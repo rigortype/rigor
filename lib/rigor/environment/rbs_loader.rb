@@ -1075,6 +1075,103 @@ module Rigor
           end
         end
 
+        # Issue #3954 — the first referenced name no declaration in `env` provides, walking `entry`'s
+        # declarations in builder order (super/self-type arguments, then members), as
+        # `[absolute_name, location]`, or nil when every reference resolves. The side filter mirrors
+        # {.collect_member_references}: the instance walk skips `:singleton` members and `initialize`;
+        # the singleton walk takes the singleton side (`:singleton` / `:singleton_instance` members).
+        # Feeds the post-build check in {#build_instance_definition} / {#build_singleton_definition}
+        # on the lazy-builder lines.
+        # Issue #3954 — true on the rbs lines whose `DefinitionBuilder` resolves method types lazily
+        # (4.3+): no eager `NoTypeFoundError` for an unresolvable member type, so the post-build check in
+        # {#reject_unresolved_definition} must supply what the builder stopped doing. Memoised: the rbs
+        # version cannot change mid-run.
+        def lazy_builder_line?
+          @lazy_builder_line ||= Gem::Version.new(::RBS::VERSION) >= Gem::Version.new("4.3")
+        end
+
+        def first_unresolved_reference(env, entry, singleton:)
+          checked = {}
+          entry_declarations(entry).each do |decl|
+            found = first_unresolved_in_declaration(env, decl, checked, singleton)
+            return found if found
+          end
+          nil
+        end
+
+        def first_unresolved_in_declaration(env, decl, checked, singleton)
+          if decl.respond_to?(:super_class)
+            decl.super_class&.args&.each do |arg|
+              found = first_unresolved_in_type(env, arg, checked)
+              return found if found
+            end
+          end
+          if decl.respond_to?(:self_types)
+            decl.self_types&.each do |self_type|
+              self_type.args.each do |arg|
+                found = first_unresolved_in_type(env, arg, checked)
+                return found if found
+              end
+            end
+          end
+          first_unresolved_in_members(env, decl.members, checked, singleton)
+        end
+
+        def first_unresolved_in_members(env, members, checked, singleton)
+          members.each do |member|
+            kind = member.respond_to?(:kind) ? member.kind : nil
+            if singleton
+              next unless %i[singleton singleton_instance].include?(kind)
+            else
+              next if kind == :singleton
+              next if member.is_a?(::RBS::AST::Members::MethodDefinition) && member.name == :initialize
+            end
+
+            found = first_unresolved_in_member(env, member, checked)
+            return found if found
+          end
+          nil
+        end
+
+        def first_unresolved_in_member(env, member, checked)
+          case member
+          when ::RBS::AST::Members::MethodDefinition
+            member.overloads.each do |overload|
+              found = first_unresolved_in_type(env, overload.method_type, checked)
+              return found if found
+            end
+            nil
+          when ::RBS::AST::Members::AttrReader, ::RBS::AST::Members::AttrWriter,
+               ::RBS::AST::Members::AttrAccessor
+            first_unresolved_in_type(env, member.type, checked)
+          when ::RBS::AST::Members::Include, ::RBS::AST::Members::Extend,
+               ::RBS::AST::Members::Prepend
+            member.args.each do |arg|
+              found = first_unresolved_in_type(env, arg, checked)
+              return found if found
+            end
+            nil
+          end
+        end
+
+        def first_unresolved_in_type(env, type, checked)
+          return if type.nil?
+
+          case type
+          when ::RBS::Types::ClassInstance, ::RBS::Types::Interface, ::RBS::Types::Alias
+            name = type.name
+            name = name.absolute! unless name.absolute?
+            return [name, type.location] unless declared_reference?(env, name, checked)
+          end
+          return unless type.respond_to?(:each_type)
+
+          type.each_type do |nested|
+            found = first_unresolved_in_type(env, nested, checked)
+            return found if found
+          end
+          nil
+        end
+
         # `DefinitionBuilder#validate_type_name`'s membership test, memoised per env walk (a project's method
         # signatures name the same handful of types over and over). A name whose normalization raises is
         # treated as declared: repairing it is not this pass's job, and a wrong stub is the worse failure.
@@ -1635,7 +1732,12 @@ module Rigor
         # already carries `RBS::VERSION` ({Cache::RbsDescriptor.rbs_gem_entry}), so switching lines re-keys.
         # The requirement is a String, not a `Gem::Requirement`, so the constant stays `Ractor.shareable?`.
         RBS_LINE_CORE_OVERLAYS = {
-          "hash_rbs3.rbs" => "< 4.0"
+          "hash_rbs3.rbs" => "< 4.0",
+          # Issue #3954 — rbs 4.3.0 core declares `Enumerator::Lazy`'s chaining methods (aliases
+          # included) and stdlib `psych` declares `Psych.parse` / `parse_stream`; the full overlays
+          # would duplicate them (`DuplicatedMethodDefinitionError` degrades the whole class).
+          "enumerator.rbs" => "< 4.3",
+          "psych.rbs" => "< 4.3"
         }.freeze
         private_constant :RBS_LINE_CORE_OVERLAYS
 
@@ -3631,7 +3733,9 @@ module Rigor
         rbs_name = canonical_module_name(rbs_name)
         return nil unless env.class_decls.key?(rbs_name)
 
-        builder.build_instance(rbs_name)
+        definition = builder.build_instance(rbs_name)
+        # Issue #3954 — post-build walk for the lazy-builder lines; see {#reject_unresolved_definition}.
+        reject_unresolved_definition(class_name, rbs_name, definition, singleton: false)
       rescue ::RBS::BaseError => e
         store_definition_build_detail(class_name, e)
         warn_about_definition_build_failure(class_name, e)
@@ -3655,10 +3759,35 @@ module Rigor
         if env.class_decls[rbs_name].is_a?(::RBS::Environment::ClassEntry)
           builder.ancestor_builder.instance_ancestors(rbs_name)
         end
-        builder.build_singleton(rbs_name)
+        definition = builder.build_singleton(rbs_name)
+        # Issue #3954 — the singleton twin of {#build_instance_definition}'s post-build walk.
+        reject_unresolved_definition(class_name, rbs_name, definition, singleton: true)
       rescue ::RBS::BaseError => e
         store_definition_build_detail(class_name, e)
         warn_about_definition_build_failure(class_name, e)
+        nil
+      end
+
+      # Issue #3954 — rbs 4.3's builder resolves method types lazily and tolerates a name no declaration
+      # provides instead of raising `NoTypeFoundError` at build, so the #997 detail recording the eager raise
+      # fed now runs off {.first_unresolved_reference}'s walk. Gated to the lazy line on purpose: on the eager
+      # lines the builder's own raise already covers the positions it validates, and the singleton side is one
+      # it never validated -- validating it there would degrade classes the eager lines have always kept (the
+      # sig/ provenance corpus drifted on exactly that). A hit degrades the definition exactly like that
+      # raise: the detail is stored, the warning fires, and the built definition is discarded for nil.
+      def lazy_builder_line?
+        self.class.lazy_builder_line?
+      end
+
+      def reject_unresolved_definition(class_name, rbs_name, definition, singleton:)
+        return definition unless lazy_builder_line?
+
+        missing = self.class.first_unresolved_reference(env, env.class_decls[rbs_name], singleton: singleton)
+        return definition unless missing
+
+        error = ::RBS::NoTypeFoundError.new(type_name: missing[0].relative!, location: missing[1])
+        store_definition_build_detail(class_name, error)
+        warn_about_definition_build_failure(class_name, error)
         nil
       end
 

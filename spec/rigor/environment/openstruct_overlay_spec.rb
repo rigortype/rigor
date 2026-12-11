@@ -30,7 +30,9 @@ RSpec.describe "OpenStruct (#1456)" do
       methods = definition(["json"])&.methods
 
       expect(methods&.[](:method_missing)&.defined_in.to_s).to eq("::RigorCoreOverlay::OpenStructMissing")
-      expect(methods.slice(:to_json, :as_json).transform_values { |m| m.defined_in.to_s })
+      # `MethodTable#slice` was removed in RBS 4.3; pick the two entries by lookup, which both lines support.
+      picked = %i[to_json as_json].to_h { |name| [name, methods&.[](name)] }
+      expect(picked.transform_values { |m| m&.defined_in.to_s })
         .to eq(to_json: "::OpenStruct", as_json: "::OpenStruct")
     end
   end

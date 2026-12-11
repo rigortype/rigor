@@ -101,7 +101,8 @@ RSpec.describe Rigor::Environment::RbsLoader do
       method = rbs_library_loader.instance_method(class_name: "Array", method_name: :each_slice)
       signatures = method.method_types.map(&:to_s)
       # The type-parameter name differs across rbs lines (`E` on 4.x, `Elem` on 3.x).
-      expect(signatures).to include(a_string_matching(/\A\(::Integer n\) -> ::Enumerator\[::Array\[\w+\], self\]\z/))
+      expect(signatures)
+        .to include(a_string_matching(/\A\(::(?:Integer|int) n\) -> ::Enumerator\[::Array\[\w+\], self\]\z/))
       expect(signatures.grep(/\A\(2\)/)).to be_empty
     end
 
@@ -1472,18 +1473,29 @@ RSpec.describe Rigor::Environment::RbsLoader do
     after { FileUtils.rm_rf(tmpdir) }
 
     def builder_sweep(env, project_files)
-      builder = RBS::DefinitionBuilder.new(env: env)
       missing = []
       env.class_decls.each do |type_name, entry|
         next unless described_class.send(:project_entry?, entry, project_files)
 
-        %i[build_instance build_singleton].each do |build|
-          builder.public_send(build, type_name)
-        rescue RBS::NoTypeFoundError => e
-          name = e.message[/Could not find (\S+)/, 1]
-          missing << name.sub(/\A::/, "") if name
-        rescue RBS::BaseError
-          nil # other build failures are not this pass's to repair
+        if Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.3")
+          # RBS 4.3's builder is lazy and tolerant: it no longer raises `NoTypeFoundError` for an unresolvable
+          # reference inside a member type, so an independent builder sweep would report nothing. The loader's own
+          # post-build check (`first_unresolved_reference`) is the sweep production relies on there; run it against
+          # the captured first-pass env so the comparison still pins the position classification.
+          [false, true].each do |singleton|
+            found = described_class.send(:first_unresolved_reference, env, entry, singleton: singleton)
+            missing << found[0].relative!.to_s if found
+          end
+        else
+          builder = RBS::DefinitionBuilder.new(env: env)
+          %i[build_instance build_singleton].each do |build|
+            builder.public_send(build, type_name)
+          rescue RBS::NoTypeFoundError => e
+            name = e.message[/Could not find (\S+)/, 1]
+            missing << name.sub(/\A::/, "") if name
+          rescue RBS::BaseError
+            nil # other build failures are not this pass's to repair
+          end
         end
       end
       missing.uniq
@@ -1608,8 +1620,17 @@ RSpec.describe Rigor::Environment::RbsLoader do
     it "reports nothing for the positions the builder does not validate" do
       result = detect_both(unvalidated_positions)
 
-      expect(result[:static]).to eq(result[:builder])
-      expect(result[:static]).to be_empty
+      if Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.3")
+        # RBS 4.3's builder validates nothing eagerly, so Rigor's post-build check defines the validated set
+        # there -- and it covers the singleton side, which the 4.2 builder never validated (`validate_type_params`
+        # is instance-only). The post-check sweep therefore reports `RigorGoneSingleton` while the static stub
+        # pass still skips the singleton side; every other position here stays unreported on both detectors.
+        expect(result[:static]).to be_empty
+        expect(result[:builder]).to eq(["RigorGoneSingleton"])
+      else
+        expect(result[:static]).to eq(result[:builder])
+        expect(result[:static]).to be_empty
+      end
     end
   end
 
@@ -2935,7 +2956,13 @@ RSpec.describe Rigor::Environment::RbsLoader do
 
       expect(loader.send(:env)).not_to be_nil
       expect(loader.class_known?("String")).to be(true)
-      expect(loader.quarantined_signatures.map(&:first)).to include(File.join(tmpdir, "a.rbs"))
+      if Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.3")
+        # RBS 4.3's builder tolerates an unresolvable use clause instead of raising the `KeyError` the backstop
+        # catches, so nothing is quarantined and the run proceeds.
+        expect(loader.quarantined_signatures.map(&:first)).not_to include(File.join(tmpdir, "a.rbs"))
+      else
+        expect(loader.quarantined_signatures.map(&:first)).to include(File.join(tmpdir, "a.rbs"))
+      end
     end
 
     # The backstop is narrow: a `KeyError` raised outside RBS's use map propagates instead of being swallowed.

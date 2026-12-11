@@ -71,6 +71,7 @@ members:
   in_source_constants:
     reads:
     - lib/rigor/analysis/runner/scope_seed.rb
+    - lib/rigor/inference/expression_typer/writes.rb
     - lib/rigor/inference/last_line/implicit_self.rb
     - lib/rigor/inference/self_call_ivar_writes.rb
     - lib/rigor/lens/run.rb

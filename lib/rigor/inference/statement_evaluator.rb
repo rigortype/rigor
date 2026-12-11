@@ -4721,6 +4721,10 @@ module Rigor
         # call. (One-argument `fetch` raises on a miss and would prove; declining it too is the
         # cheaper uniform rule.)
         return false if %i[fetch store].include?(current.name)
+        # Round 7 (finding 4): a block-taking declared verbatim call (`Hash#delete`/`Array#delete`
+        # with a block, `class_eval`/`module_exec` with a block) answers the BLOCK's value verbatim
+        # on a miss -- the fetch/store shape through a block instead of an argument.
+        return false if !current.block.nil? && %i[delete class_eval module_exec].include?(current.name)
         return false unless outermost_call_declared?(current, scope)
 
         while current.is_a?(Prism::CallNode)

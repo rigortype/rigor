@@ -1544,6 +1544,34 @@ RSpec.describe Rigor::Inference::ExpressionTyper do
       expect(dumped).to eq([":fb_r7 | String"])
     end
 
+    # Round 7 (Nit 5a) — the attribute `&&=` proven block takes the same genuine-Constant
+    # requirement: a Nominal FalseClass slot keeps the union.
+    it "keeps the union on an attribute `&&=` over a Nominal slot" do
+      source = "o3856r7b = Box3856R7b.new\n" \
+               "dump_type(o3856r7b.flag &&= :rhs_r7)\n"
+      result = analyze(nil, files: { "code.rb" => source },
+                            sig: { "code.rbs" => "class Box3856R7b\n  attr_accessor flag: FalseClass\nend\n" })
+      dumped = result.diagnostics.filter_map do |diagnostic|
+        diagnostic.message.delete_prefix("dump_type: ") if diagnostic.message.start_with?("dump_type")
+      end
+
+      expect(dumped).to eq([":rhs_r7 | FalseClass"])
+    end
+
+    # Round 7 (Nit 5b) — `<=`/`>=` are comparisons, not setters: a declared `<=` returning a
+    # never-falsey type carries proof like any other declared call.
+    it "drops the fallback behind a declared `<=` call" do
+      source = "c3856r7 = Cmp3856R7.new\n" \
+               "dump_type((c3856r7 <= 1) || :fb_r7le)\n"
+      result = analyze(nil, files: { "code.rb" => source },
+                            sig: { "code.rbs" => "class Cmp3856R7\n  def <=: (Integer) -> String\nend\n" })
+      dumped = result.diagnostics.filter_map do |diagnostic|
+        diagnostic.message.delete_prefix("dump_type: ") if diagnostic.message.start_with?("dump_type")
+      end
+
+      expect(dumped).to eq(["String"])
+    end
+
     it "keeps the fallback behind a class-body-bound value" do
       expect(dumped_types("v3856m4 = class C3856M4; 1; end\ndump_type(v3856m4 || :fallback)\n"))
         .to eq(["1 | :fallback"])

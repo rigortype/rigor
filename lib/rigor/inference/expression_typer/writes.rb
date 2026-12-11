@@ -94,6 +94,13 @@ module Rigor
           end
           return false unless scope.bound_constant_names(full_name).empty?
 
+          # Round 7 (finding 2): the census is cross-file only -- under in-memory analysis it is empty
+          # even for a constant this very file writes (`X = ARGV.first; X ||= :fb` proved and dropped
+          # the fallback). A write in the analyzed scope's own in-source table declines the same way.
+          segment = full_name.split("::").last
+          written = scope.in_source_constants.select { |key, _| key.split("::").last == segment }.values
+          return false if written.any? { |type| !type.is_a?(Type::Constant) }
+
           !typer.resolve_constant_name(full_name, rooted: rooted, caller_derived: false).nil?
         end
 

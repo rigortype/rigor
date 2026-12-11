@@ -1488,27 +1488,30 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
     # declared signature, so they never carry proof either.
     it "still joins behind a fetch-with-default call" do
       typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
-                   .with_local(:h, Rigor::Type::Combinator.nominal_of("Hash"))
+                   .with_local(:h, Rigor::Type::Combinator.nominal_of(
+                                     "Hash", type_args: [Rigor::Type::Combinator.nominal_of("Symbol"),
+                                                         Rigor::Type::Combinator.nominal_of("String")]
+                                   ))
       type, _post = typed.evaluate(Prism.parse('h.fetch(:k, v) || "fallback"', scopes: [%i[v h]]).value)
 
-      # The bare-Hash receiver types the call `Dynamic[top] | String`; the fallback's presence is the pin.
       expect(type).to eq(
         Rigor::Type::Combinator.union(
-          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.untyped,
-          Rigor::Type::Combinator.constant_of("fallback")
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
         )
       )
     end
 
     it "still joins behind a store call" do
       typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
-                   .with_local(:h, Rigor::Type::Combinator.nominal_of("Hash"))
+                   .with_local(:h, Rigor::Type::Combinator.nominal_of(
+                                     "Hash", type_args: [Rigor::Type::Combinator.nominal_of("Symbol"),
+                                                         Rigor::Type::Combinator.nominal_of("String")]
+                                   ))
       type, _post = typed.evaluate(Prism.parse('h.store(:k, v) || "fallback"', scopes: [%i[v h]]).value)
 
-      # The bare-Hash receiver types `store` as `Dynamic[top]`; the fallback's presence is the pin.
       expect(type).to eq(
         Rigor::Type::Combinator.union(
-          Rigor::Type::Combinator.untyped, Rigor::Type::Combinator.constant_of("fallback")
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
         )
       )
     end

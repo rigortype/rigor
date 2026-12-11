@@ -53,8 +53,8 @@ RSpec.describe "constant compound write value", type: :runner do
     end
 
     it "types `&&=` as the stored value" do
-      # Runtime: `nil` — the constant is falsey, so nothing is stored.
-      expect(dumped_type(<<~RUBY)).to eq(%("s"?))
+      # Runtime: `nil` — the constant is falsey, so nothing is stored; a literal write proves it (#3856).
+      expect(dumped_type(<<~RUBY)).to eq("nil")
         FLAG = nil
         dump_type(FLAG &&= "s")
       RUBY
@@ -69,8 +69,8 @@ RSpec.describe "constant compound write value", type: :runner do
     end
 
     it "resolves the binding through the lexical nesting a plain read takes" do
-      # Runtime: `3`.
-      expect(dumped_type(<<~RUBY)).to eq("3 | 9")
+      # Runtime: `3` -- a literal write, so the constant proves its truthiness and the rvalue drops (#3856).
+      expect(dumped_type(<<~RUBY)).to eq("3")
         class Holder
           LIMIT = 3
           dump_type(LIMIT ||= 9)
@@ -89,8 +89,8 @@ RSpec.describe "constant compound write value", type: :runner do
 
   describe "a bound constant path" do
     it "types `||=` as the stored value" do
-      # Runtime: `10`.
-      expect(dumped_type(<<~RUBY)).to eq(%("x" | 10))
+      # Runtime: `10` -- a literal write proves truthiness, so the rvalue drops (#3856).
+      expect(dumped_type(<<~RUBY)).to eq("10")
         module Conf
           LIMIT = 10
         end
@@ -99,8 +99,8 @@ RSpec.describe "constant compound write value", type: :runner do
     end
 
     it "types `&&=` as the stored value" do
-      # Runtime: `nil`.
-      expect(dumped_type(<<~RUBY)).to eq(%("x"?))
+      # Runtime: `nil` -- a literal falsey write proves it, so the rvalue never joins (#3856).
+      expect(dumped_type(<<~RUBY)).to eq("nil")
         module Conf
           OFF = nil
         end
@@ -286,8 +286,9 @@ RSpec.describe "constant compound write value", type: :runner do
 
   describe "a meta-new class under `||=` (issue #963)" do
     it "reads the class the first write names as the binding of a later one" do
-      # Runtime: `Line`, the first struct. The class the meta-new write declares is the binding.
-      expect(dumped_type(<<~RUBY)).to eq("Struct.new(:other) | singleton(Line)")
+      # Runtime: `Line`, the first struct. The class the meta-new write declares is the binding --
+      # a class object, truthy by form, so the second write's right-hand side never joins (#3856).
+      expect(dumped_type(<<~RUBY)).to eq("singleton(Line)")
         Line ||= Struct.new(:text) do
           def hi = text
         end

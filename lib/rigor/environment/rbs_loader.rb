@@ -1080,7 +1080,7 @@ module Rigor
         # {#reject_unresolved_definition} must supply what the builder stopped doing. Memoised: the rbs
         # version cannot change mid-run.
         def lazy_builder_line?
-          @lazy_builder_line ||= Gem::Version.new(::RBS::VERSION) >= Gem::Version.new("4.3")
+          LAZY_BUILDER_LINE
         end
 
         # Issue #3954 — the first referenced name no declaration in `env` provides, walking `entry`'s
@@ -1740,6 +1740,13 @@ module Rigor
           "psych.rbs" => "< 4.3"
         }.freeze
         private_constant :RBS_LINE_CORE_OVERLAYS
+
+        # Issue #3954 — true on the rbs lines whose `DefinitionBuilder` resolves member types lazily
+        # (4.3+): no eager `NoTypeFoundError` for an unresolvable member type, so the post-build check
+        # in {#reject_unresolved_definition} must supply what the builder stopped doing. A constant,
+        # not a memoised module ivar: the version cannot change mid-run, and a shareable `true`/`false`
+        # needs no slot (ADR-129 typing-state closure).
+        LAZY_BUILDER_LINE = Ractor.make_shareable(Gem::Version.new(::RBS::VERSION) >= Gem::Version.new("4.3"))
 
         # Adds the Rigor-shipped signature sources to `rbs_loader`: every `data/vendored_gem_sigs/<gem>/`
         # directory, then the `data/core_overlay/` files, which fill genuine holes only (e.g. `Numeric#to_f`/

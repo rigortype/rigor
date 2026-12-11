@@ -384,7 +384,168 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
         expect(loader.definition_build_failures).to be_empty
       end
 
-      it "does not pair when two certain candidates share the short name" do
+      # Review of #3863 round 3 — nesting readings accumulate whole declaration parts: `module
+      # Ledger; class Box` reaches `::Ledger::Entry` through the `Ledger` prefix.
+      it "pairs through a nested declaration's middle prefix and builds" do
+        signature = "#{ledger}module Ledger\n  class Box\n    include ::Ledger::Entry\n  end\nend\n"
+        inline = "use Other::*\n\nmodule Ledger\n  class Box\n    include Entry\n  end\nend\n"
+        result = resolution(signature, inline)
+        File.write(File.join(tmpdir, "book.rbs"), signature)
+        loader = Rigor::Environment::RbsLoader.new(signature_paths: [tmpdir],
+                                                   virtual_rbs: [[virtual_name, inline]])
+        definition = loader.instance_definition("Ledger::Box")
+
+        expect(result.records.map { |record| [record.outcome, record.detail] })
+          .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
+        expect(result.inline_standdowns.to_a).to eq([["Ledger::Box", :"Ledger/Box|::Ledger::Entry", :include]])
+        expect(definition).not_to be_nil
+        expect(loader.definition_build_failures).to be_empty
+      end
+
+      # Review of #3863 round 3 — a compact `class A::C` never reaches `::A::M`: RBS resolves the
+      # relative name at the top level, so a certain `::A::M` is a different module and must stay.
+      it "does not pair a compact-nesting mixin with the middle-prefix module" do
+        signature = <<~RBS
+          module M
+            @t: Integer
+            def top_method: () -> String
+          end
+          module A
+            module M
+              @a: Integer
+              def a_method: () -> String
+            end
+          end
+          class A::C
+            include ::A::M
+          end
+        RBS
+        inline = "use Other::*\n\nclass A::C\n  include M\nend\n"
+        result = resolution(signature, inline)
+        File.write(File.join(tmpdir, "book.rbs"), signature)
+        loader = Rigor::Environment::RbsLoader.new(signature_paths: [tmpdir],
+                                                   virtual_rbs: [[virtual_name, inline]])
+        definition = loader.instance_definition("A::C")
+
+        expect(result.records).to be_empty
+        expect(result.inline_standdowns).to be_empty
+        expect(definition).not_to be_nil
+        expect(definition.methods.keys).to include(:a_method, :top_method)
+      end
+
+      # Review of #3863 round 3 — an absolute declaration header restarts the nesting accumulation:
+      # `module A; module ::Abs` reaches `::Abs::Entry`, not `::A::Abs::Entry`.
+      it "pairs through an absolute declaration header's nesting and builds" do
+        signature = <<~RBS
+          module Abs
+            module Entry
+              @x: Integer
+              def name: () -> String
+            end
+          end
+          module A
+            module ::Abs
+              include ::Abs::Entry
+            end
+          end
+        RBS
+        inline = "use Other::*\n\nmodule A\n  module ::Abs\n    include Entry\n  end\nend\n"
+        result = resolution(signature, inline)
+        File.write(File.join(tmpdir, "book.rbs"), signature)
+        loader = Rigor::Environment::RbsLoader.new(signature_paths: [tmpdir],
+                                                   virtual_rbs: [[virtual_name, inline]])
+        definition = loader.instance_definition("Abs")
+
+        expect(result.records.map { |record| [record.outcome, record.detail] })
+          .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
+        expect(definition).not_to be_nil
+        expect(loader.definition_build_failures).to be_empty
+      end
+
+      # Review of #3863 round 3 — an absolute spelling reads as itself only, even when a relative
+      # type argument leaves the member uncertain.
+      it "does not pair an absolute-spelling mixin through a wildcard reading" do
+        signature = <<~RBS
+          module Entry[T]
+            @val: T
+            def top_method: () -> String
+          end
+          #{ledger}class Book
+            include ::Ledger::Entry
+          end
+        RBS
+        inline = "use Ledger::*\n\nclass Book\n  include ::Entry[Entry]\nend\n"
+        result = resolution(signature, inline)
+        definition, failures = build(signature, inline)
+
+        expect(result.records).to be_empty
+        expect(result.inline_standdowns).to be_empty
+        expect(definition).not_to be_nil
+        expect(failures).to be_empty
+        expect(definition.methods.keys).to include(:name, :top_method)
+      end
+
+      # Review of #3863 round 3 — clause order is UseMap's: a single clause after the wildcard
+      # settles the head, so the wildcard reading is impossible and must not pair.
+      it "does not pair through a wildcard a later single clause overrules" do
+        signature = <<~RBS
+          module Other
+            module Entry
+              @y: Integer
+              def other_method: () -> String
+            end
+          end
+          #{ledger}class Book
+            include ::Ledger::Entry
+          end
+        RBS
+        inline = "use Ledger::*, Other::Entry\n\nclass Book\n  include Entry\nend\n"
+        result = resolution(signature, inline)
+        definition, failures = build(signature, inline)
+
+        expect(result.records).to be_empty
+        expect(result.inline_standdowns).to be_empty
+        expect(definition).not_to be_nil
+        expect(failures).to be_empty
+        expect(definition.methods.keys).to include(:name, :other_method)
+      end
+
+      # Review of #3863 round 3 — an absolute wildcard spelling absolutizes idempotently.
+      it "pairs through an absolutely-spelled wildcard and builds" do
+        signature = "#{ledger}class Book\n  include ::Ledger::Entry\nend\n"
+        inline = "use ::Ledger::*\n\nclass Book\n  include Entry\nend\n"
+        result = resolution(signature, inline)
+        definition, failures = build(signature, inline)
+
+        expect(result.records.map { |record| [record.outcome, record.detail] })
+          .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
+        expect(result.inline_standdowns.to_a).to eq([["Book", :"Book|::Ledger::Entry", :include]])
+        expect(definition).not_to be_nil
+        expect(failures).to be_empty
+      end
+
+      # Review of #3863 round 3 — two certain candidates both inside the readings: the uniqueness
+      # guard must not pair either one.
+      it "does not pair when two certain candidates are both possible readings" do
+        signature = <<~RBS
+          module Other
+            module Entry
+              @y: Integer
+              def other_method: () -> String
+            end
+          end
+          #{ledger}class Book
+            include ::Ledger::Entry
+            include ::Other::Entry
+          end
+        RBS
+        result = resolution(signature, "use Ledger::*, Other::*\n\nclass Book\n  include Entry\nend\n")
+
+        expect(result.records).to be_empty
+        expect(result.inline_standdowns).to be_empty
+      end
+
+      it "does not pair when no certain candidate is a possible reading" do
         signature = <<~RBS
           module A
             module Entry

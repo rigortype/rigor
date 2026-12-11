@@ -128,9 +128,10 @@ module Rigor
       end
 
       class << self
-        # @param signature_members — `{[class, method, kind] => [signature_path, member, visibility, imports]}`,
-        #   the first project `.rbs` member declaring each key, with its effective visibility and its file's
-        #   {Imports} (nil for a file without a `use`).
+        # @param signature_members — `{[class, method, kind] =>
+        #   [signature_path, member, visibility, imports, nesting]}`, the first project `.rbs` member
+        #   declaring each key, with its effective visibility, its file's {Imports} (nil for a file
+        #   without a `use`) and its lexical nesting.
         # @param inline_members — `[[virtual_name, class_name, member, visibility, nesting, imports], ...]`, every
         #   member the inline sources declare, with the lexical nesting {.member_keys} keys a mixin by and its
         #   source's {Imports}.

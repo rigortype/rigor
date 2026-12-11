@@ -60,35 +60,81 @@ module Rigor
           catch(:uncertain) { rewrite(member) }
         end
 
-        # Every absolute name a relative `name` as written in this source may read as (issue #3863):
-        # through each wildcard (`Ledger::*` reads `Entry` as `::Ledger::Entry`), each single clause
-        # binding its head segment, and each prefix of the declaration `nesting` it is written in. A
-        # name a wildcard leaves uncertain is uncertain precisely because this set is not a singleton;
-        # a certain name outside it cannot be the same module, however its last segment coincides.
+        # Every absolute name a `name` as written in this source may read as (issue #3863): through
+        # each wildcard (`Ledger::*` reads `Entry` as `::Ledger::Entry`), each single clause binding
+        # its head segment, and each prefix of the declaration `nesting` it is written in. A name a
+        # wildcard leaves uncertain is uncertain precisely because this set is not a singleton; a
+        # certain name outside it cannot be the same module, however its last segment coincides. An
+        # absolute spelling reads as itself only.
         def possible_names(name, nesting = [])
-          spelling = name.to_s.sub(/\A::/, "")
-          readings = @clauses.flat_map { |clause| clause_readings(clause, spelling) }
-          segments = Array(nesting).flat_map { |part| part.to_s.sub(/\A::/, "").split("::") }
-          (0..segments.size).each { |count| readings << "::#{(segments.first(count) + [spelling]).join('::')}" }
-          readings.uniq
+          spelling = name.to_s
+          return [spelling] if spelling.start_with?("::")
+
+          (clause_readings(spelling) + nesting_readings(spelling, nesting)).uniq
         end
 
         private
 
-        # The absolute readings one clause gives a spelling: a wildcard's namespace over the whole
-        # spelling, or a single clause's import when it binds the spelling's head segment.
-        def clause_readings(clause, spelling)
-          case clause
-          when ::RBS::AST::Directives::Use::WildcardClause
-            ["::#{clause.namespace.to_s.sub(/::\z/, '')}::#{spelling}"]
-          else
-            head, rest = spelling.split("::", 2)
-            bound = (clause.new_name || clause.type_name.name).to_s
-            return [] unless bound == head
-
-            absolute = "::#{clause.type_name}"
-            rest ? ["#{absolute}::#{rest}"] : [absolute]
+        # The absolute readings this source's clauses give a relative spelling: a wildcard's namespace
+        # over the whole spelling — unless a single clause binding the head comes after it, since
+        # UseMap is last-wins and the later single settles the head — and each single clause's import
+        # when it binds the spelling's head segment. Names are absolutized idempotently: a clause
+        # written `::Ledger::Entry` is already absolute.
+        def clause_readings(spelling)
+          head = spelling.split("::", 2).first
+          @clauses.each_with_index.flat_map do |clause, index|
+            case clause
+            when ::RBS::AST::Directives::Use::WildcardClause
+              later_single_binds?(index, head) ? [] : [wildcard_reading(clause, spelling)]
+            else
+              single_reading(clause, spelling, head)
+            end
           end
+        end
+
+        def wildcard_reading(clause, spelling)
+          namespace = clause.namespace.to_s.sub(/\A::/, "").sub(/::\z/, "")
+          "::#{namespace}::#{spelling}"
+        end
+
+        def single_reading(clause, spelling, head)
+          bound = (clause.new_name || clause.type_name.name).to_s
+          return [] unless bound == head
+
+          absolute = "::#{clause.type_name.to_s.sub(/\A::/, '')}"
+          _head, rest = spelling.split("::", 2)
+          rest ? ["#{absolute}::#{rest}"] : [absolute]
+        end
+
+        # Whether a single clause after position `index` binds `head`, settling it against every
+        # earlier wildcard.
+        def later_single_binds?(index, head)
+          @clauses.each_with_index.any? do |clause, other|
+            other > index && !clause.is_a?(::RBS::AST::Directives::Use::WildcardClause) &&
+              (clause.new_name || clause.type_name.name).to_s == head
+          end
+        end
+
+        # The readings the declaration nesting gives a spelling: each accumulated whole part as a
+        # prefix (`module A; class C` reaches `::A::Entry`; a compact `class A::C` is one part and
+        # never reaches `::A::Entry`, matching how RBS resolves through it). A `::`-leading part
+        # restarts the accumulation, as an absolute declaration resets the cref chain. `nesting`
+        # arrives as a `/`-joined String or as an Array of written names.
+        def nesting_readings(spelling, nesting)
+          parts = nesting.is_a?(String) ? nesting.split("/") : Array(nesting)
+          segments = []
+          prefixes = [[]]
+          parts.each do |part|
+            part = part.to_s
+            if part.start_with?("::")
+              segments = part.sub(/\A::/, "").split("::")
+              prefixes = [[]]
+            else
+              segments += [part]
+            end
+            prefixes << segments.dup
+          end
+          prefixes.map { |prefix| "::#{(prefix + [spelling]).join('::')}" }
         end
 
         def clause_key(clause)

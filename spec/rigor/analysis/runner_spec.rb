@@ -153,6 +153,33 @@ RSpec.describe Rigor::Analysis::Runner do
     end
   end
 
+  # Issue #3712 review — a ContractError in one file's walk loses only that file: the row names it
+  # and the healthy file's facts still serve the run.
+  it "loses only the defective file when a walk raises ContractError" do
+    Dir.mktmpdir do |dir|
+      bad = File.join(dir, "bad.rb")
+      good = File.join(dir, "good.rb")
+      File.write(bad, "class Bad\n  def m = 1\nend\n")
+      File.write(good, "class Good\n  def m = 1\nend\n")
+      configuration = Rigor::Configuration.new("paths" => [dir])
+      runner = described_class.new(configuration: configuration, cache_store: nil)
+      original = Rigor::Inference::ScopeIndexer.method(:build_file_index)
+      allow(Rigor::Inference::ScopeIndexer).to receive(:build_file_index) do |path, parsed, **kwargs|
+        raise Rigor::Inference::DeclarationWalk::ContractError, "contract boom" if path == bad
+
+        original.call(path, parsed, **kwargs)
+      end
+
+      result = runner.run
+
+      crashes = result.diagnostics.select { |d| d.message.start_with?("internal analyzer error") }
+      expect(crashes.size).to eq(1)
+      expect(crashes.first.message).to include("contract boom")
+      expect(crashes.first.message).to include(bad)
+      expect(runner.instance_variable_get(:@project_discovered_classes).keys).to eq(["Good"])
+    end
+  end
+
   it "warns and skips a missing path when another path yields files" do
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "real.rb"), "x = 1\n")

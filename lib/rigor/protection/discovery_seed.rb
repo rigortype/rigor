@@ -116,6 +116,21 @@ module Rigor
         end
       end
 
+      # {#fold_for_buffer} with defective files dropped (issue #3712): `[fold, first_defect]`. The
+      # uncontained {#fold_for_buffer} stays for callers that must surface a defect (the oracle).
+      def fold_contained(paths:, bundles:, buffer:, constant_sources: false)
+        Inference::ScopeIndexer.without_defective_paths(paths) do |remaining|
+          fold_for_buffer(paths: remaining, bundles: bundles, buffer: buffer, constant_sources: constant_sources)
+        end
+      end
+
+      # {#tables_for_buffer} with defective files dropped (issue #3712): `[tables, first_defect]`.
+      def tables_contained(paths:, bundles:, buffer:, constant_sources: false)
+        fold, defect = fold_contained(paths: paths, bundles: bundles, buffer: buffer,
+                                      constant_sources: constant_sources)
+        [fold.tables, defect]
+      end
+
       # {#tables_for_buffer}, with the refreshed bundles beside the tables.
       # @return a {Fold}.
       def fold_for_buffer(paths:, bundles:, buffer:, constant_sources: false)
@@ -152,7 +167,8 @@ module Rigor
         return nil if bundles.nil? || bundles.empty?
 
         spelled = respell_for_buffer(paths, buffer)
-        tables = tables_for_buffer(paths: spelled, bundles: bundles, buffer: buffer, constant_sources: true)
+        # Issue #3712 — a file whose re-walk defects contributes nothing instead of crashing the probe.
+        tables, _defect = tables_contained(paths: spelled, bundles: bundles, buffer: buffer, constant_sources: true)
         with_snapshot_param_table(tables, payload.param_table, configuration,
                                   paths: spelled, bundles: bundles, buffer: buffer)
       end

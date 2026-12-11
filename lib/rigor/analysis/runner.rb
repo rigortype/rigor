@@ -1990,13 +1990,15 @@ module Rigor
         # whole discovery: empty tables, no seed bundles exposed, same row. An uncontainable C-level
         # overflow keeps the run-level abort, as it does everywhere else.
         discovery, bundles, defect = discover_with_exclusions(expansion)
-        @project_discovery_error = defect.original if defect
+        # The defect itself (not its original) is reported: its message names the dropped file.
+        @project_discovery_error = defect if defect
         @seed_bundles = bundles if bundles
         apply_discovery_result(discovery)
       rescue StandardError, SystemStackError => e
         raise if e.is_a?(SystemStackError) && e.backtrace.nil?
 
         @project_discovery_error = e
+        @seed_bundles = {}.freeze
         reset_discovery_tables
       end
 

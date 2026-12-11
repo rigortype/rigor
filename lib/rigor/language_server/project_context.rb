@@ -187,8 +187,9 @@ module Rigor
         # symlink to it) is not folded from disk through the second.
         spelled = Protection::DiscoverySeed.respell_for_buffer(configured, buffer, real_paths: discovery_real_paths)
         held = discovery_bundles
-        fold = Protection::DiscoverySeed.fold_for_buffer(paths: spelled, bundles: held, buffer: buffer,
-                                                         constant_sources: true)
+        # Issue #3712 — a file whose re-walk defects contributes nothing instead of failing the publish.
+        fold, _defect = Protection::DiscoverySeed.fold_contained(paths: spelled, bundles: held, buffer: buffer,
+                                                                 constant_sources: true)
         # Skipped when the world was reset meanwhile, or another fold adopted first.
         @world.replace(:discovery_bundles, epoch, held) { fold.adopted(configured, spelled, held) }
         fold
@@ -279,7 +280,9 @@ module Rigor
       def project_tables_for(path)
         return nil unless discovery_real_paths.include?(Analysis::BufferBinding.real_path(path))
 
-        Protection::DiscoverySeed.tables_for_buffer(paths: discovery_paths, bundles: discovery_bundles, buffer: nil)
+        # Issue #3712 — as {#discovery_fold_for}: a defective file contributes nothing.
+        Protection::DiscoverySeed.tables_contained(paths: discovery_paths, bundles: discovery_bundles,
+                                                   buffer: nil).first
       end
 
       # Builds what {#discovery_seed_for} reads once per generation, so a fork batch's children inherit it instead

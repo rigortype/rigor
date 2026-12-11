@@ -5931,15 +5931,13 @@ module Rigor
           file_classes = {}
           ClassDeclarations.collect_class_decls(root, [], file_classes)
           accumulator.merge!(file_classes) # all or nothing: an overflow above contributes none of this file (#2455)
-        rescue DeclarationWalk::ContractError
-          raise # a broken walk contract, not an unreadable file: skipping it would hide the failure
         rescue StandardError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
           first_defect = discovery_defect_for(e, path, first_defect)
+
           next
         end
-        raise first_defect if first_defect
 
         synthesize_namespace_prefixes(accumulator).freeze
       end
@@ -5966,15 +5964,13 @@ module Rigor
           physical = buffer ? buffer.resolve(path) : path
           parsed = Prism.parse(File.read(physical), filepath: path)
           fold_file_index(acc, build_file_index(path, parsed)) # all or nothing per file (#2455)
-        rescue DeclarationWalk::ContractError
-          raise # a broken walk contract, not an unreadable file: skipping it would hide the failure
         rescue StandardError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
           first_defect = discovery_defect_for(e, path, first_defect)
+
           next
         end
-        raise first_defect if first_defect
 
         finalize_def_index(acc)
       end
@@ -6008,15 +6004,13 @@ module Rigor
           code_fingerprints[path] = code_fingerprint(source, parsed.comments)
           declaration_signatures[path] = DeclarationSignature.declaration_signature(file_index)
           file_summary(file_index).each { |key, table| per_file[key][path] = table unless table.nil? }
-        rescue DeclarationWalk::ContractError
-          raise # a broken walk contract, not an unreadable file: skipping it would hide the failure
         rescue StandardError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
           first_defect = discovery_defect_for(e, path, first_defect)
+
           next
         end
-        raise first_defect if first_defect
 
         { def_index: finalize_def_index(acc), code_fingerprints: code_fingerprints,
           declaration_signatures: declaration_signatures, **per_file }
@@ -6128,27 +6122,29 @@ module Rigor
                        end
           fold_file_index(acc, file_index)
           classes.merge!(file_classes)
-        rescue DeclarationWalk::ContractError
-          raise # a broken walk contract, not an unreadable file: skipping it would hide the failure
         rescue StandardError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
           first_defect = discovery_defect_for(e, path, first_defect)
+
           next
         end
-        raise first_defect if first_defect
 
         finalize_project_index(classes, acc)
       end
 
       # The defect a discovery loop records for `error` at `path` (issue #3712): an unreadable file
-      # (`SystemCallError` / `IOError`) contributes nothing and records none — the per-file analyzer
-      # surfaces the read/parse failure separately — while any other error is attributed to its file
-      # as a {DiscoveryDefect}, keeping only the first.
+      # (`SystemCallError` / `IOError`) and a containable overflow (a backtrace-bearing
+      # `SystemStackError` — the loops already re-raised the uncontainable kind, #2455) contribute
+      # nothing and record none, the per-file analyzer reporting them separately — while any other
+      # error, `DeclarationWalk::ContractError` included, is attributed to its file as a
+      # {DiscoveryDefect}, keeping only the first.
       def discovery_defect_for(error, path, first_defect)
-        return first_defect if error.is_a?(SystemCallError) || error.is_a?(IOError)
+        return first_defect if error.is_a?(SystemCallError) || error.is_a?(IOError) || error.is_a?(SystemStackError)
 
-        first_defect || DiscoveryDefect.new(error, path)
+        raise DiscoveryDefect.new(error, path) unless first_defect
+
+        first_defect
       end
 
       # #2455 — a `SystemStackError` raised from C (`Prism.parse` of a source nested near its own cap) has no
@@ -6198,7 +6194,7 @@ module Rigor
       # @return `{ classes:, def_index:, bundles: }`.
       # @param uncertain — issue #2021: as {#discovered_project_index_for_paths}. Such a file is always re-walked and
       #   keeps no bundle, since a bundle does not record that its contributions were all possible.
-      def discovered_project_index_incremental(paths, seed_bundles:, buffer: nil, uncertain: EMPTY_PATH_SET) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
+      def discovered_project_index_incremental(paths, seed_bundles:, buffer: nil, uncertain: EMPTY_PATH_SET) # rubocop:disable Metrics/AbcSize
         classes = {}
         acc = new_def_index_accumulator
         first_defect = nil
@@ -6225,15 +6221,13 @@ module Rigor
             classes.merge!(file_classes)
             fold_file_index(acc, walked ? without_written_slots(file_index, acc) : file_index)
           end
-        rescue DeclarationWalk::ContractError
-          raise # a broken walk contract, not an unreadable file: skipping it would hide the failure
         rescue StandardError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
           first_defect = discovery_defect_for(e, path, first_defect)
+
           next
         end
-        raise first_defect if first_defect
 
         finalize_project_index(classes, acc).merge(bundles: bundles)
       end

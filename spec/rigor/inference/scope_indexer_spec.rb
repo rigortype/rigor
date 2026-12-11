@@ -963,6 +963,30 @@ RSpec.describe Rigor::Inference::ScopeIndexer do
       end
     end
 
+    # Issue #3712 review — a containable overflow keeps the #2455 silent containment: the file
+    # contributes nothing and no defect is recorded (the per-file analyzer reports its own row).
+    it "still contains a containable overflow silently" do
+      paths = fixture_paths
+      allow(described_class).to receive(:build_file_index).and_raise(SystemStackError, "too deep")
+
+      expect { described_class.discovered_project_index_for_paths(paths) }.not_to raise_error
+      expect(described_class.discovered_project_index_for_paths(paths).fetch(:classes)).to be_empty
+    end
+
+    # Issue #3712 review — a broken walk contract is attributed like any other walker defect, so
+    # only its file is lost (and the runner reports it), never the whole index.
+    it "attributes a DeclarationWalk::ContractError to its file" do
+      paths = fixture_paths
+      allow(described_class).to receive(:build_file_index)
+        .and_raise(Rigor::Inference::DeclarationWalk::ContractError, "contract boom")
+
+      expect { described_class.discovered_project_index_for_paths(paths) }
+        .to raise_error(Rigor::Inference::ScopeIndexer::DiscoveryDefect) { |error|
+          expect(error.original).to be_a(Rigor::Inference::DeclarationWalk::ContractError)
+          expect(error.path).to eq(paths.first)
+        }
+    end
+
     it "propagates a defect from the finalize step, which no per-file rescue covers" do
       paths = fixture_paths
       allow(Rigor::Inference::ScopeIndexer::MixinConstantArguments).to receive(:guard)

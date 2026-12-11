@@ -35,6 +35,10 @@ module Rigor
     # (per-file diagnostics cache, the file-level / symbol-level / negative dependency graphs, and the ADR-85
     # seed bundles), clearer read together than split across micro-classes that would all share the same ivars.
     class IncrementalSession # rubocop:disable Metrics/ClassLength
+      # Issue #3712 — the gate scan ({#gate_scan}) failed, so no closure can be bounded from it;
+      # {#affected_closure} falls back to the whole project. Carries the scan error as its cause.
+      class GateScanFailed < StandardError; end
+      private_constant :GateScanFailed
       # The outcome of a {#recheck}: the merged diagnostics plus the file sets, so a caller (or the verify
       # gate) can report what was re-analyzed versus served from cache. `added` / `removed` carry the
       # structural delta so {#run_incremental} (ADR-87 WD3) can recognise a zero-change recheck and skip the
@@ -405,7 +409,27 @@ module Rigor
         @gate_observations = nil
         return whole_project_closure(changed, added) if source_rbs_gate.moved?(@seed_bundles, changed, added, removed)
 
-        (gated_closure(changed, added, removed, param_files, param_pairs) | @stale_plugin_readers).freeze
+        begin
+          (gated_closure(changed, added, removed, param_files, param_pairs) | @stale_plugin_readers).freeze
+        rescue GateScanFailed
+          # Issue #3712 — the gate scan failed (a walker defect it no longer skips past), so no
+          # closure can be bounded from it: re-analyse the whole project. The runner reports the
+          # defect itself as a run-level internal error.
+          whole_project_closure(changed, added)
+        end
+      end
+
+      # The gate's one scan of the changed / added set ({#gated_closure}), or nil for an empty one.
+      # Issue #3712 — the scan used to skip a file a walker defect choked on, so the gate compared
+      # fingerprints from an incomplete index; it now propagates, and a failure here is {#GateScanFailed}
+      # so {#affected_closure} can fall back to the whole project. An uncontainable C-level overflow
+      # still aborts the run.
+      def gate_scan(scan)
+        scan.empty? ? nil : Inference::ScopeIndexer.scan_summary_for_paths(scan, buffer: @buffer)
+      rescue StandardError, SystemStackError => e
+        raise if e.is_a?(SystemStackError) && e.backtrace.nil?
+
+        raise GateScanFailed, e.message
       end
 
       # {#affected_closure} for an edit whose synthesized RBS is byte-identical in every file it touched.
@@ -420,7 +444,7 @@ module Rigor
         # fingerprints against bytes the user has already edited away — every dependent of the unsaved change
         # would then be served from cache, which is the stale answer whole-project editor scope exists to
         # avoid. `ScopeIndexer.scan_summary_for_paths` resolves each path through the binding.
-        summary = scan.empty? ? nil : Inference::ScopeIndexer.scan_summary_for_paths(scan, buffer: @buffer)
+        summary = gate_scan(scan)
         scan_index = summary && summary[:def_index]
         declaration_signatures = (summary && summary[:declaration_signatures]) || {}
         new_fps = symbol_fingerprints_from_index(scan_index)
@@ -636,7 +660,8 @@ module Rigor
       def whole_project_closure(changed, added)
         (@analyzed.to_set | changed | added).freeze
       end
-      private :gated_closure, :whole_project_closure, :singleton_rewrite_affected, :singleton_rewritten_constants
+      private :gated_closure, :gate_scan, :whole_project_closure, :singleton_rewrite_affected,
+              :singleton_rewritten_constants
 
       # The current project file set (cheap directory expansion, no analysis), used to detect files added /
       # removed since the last run. Also where an editor buffer's binding is re-spelled onto the set, since

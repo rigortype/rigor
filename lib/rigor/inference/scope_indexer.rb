@@ -5894,7 +5894,9 @@ module Rigor
           file_classes = {}
           ClassDeclarations.collect_class_decls(root, [], file_classes)
           accumulator.merge!(file_classes) # all or nothing: an overflow above contributes none of this file (#2455)
-        rescue StandardError, SystemStackError => e
+        rescue DeclarationWalk::ContractError
+          raise # a broken walk contract, not an unreadable file: skipping it would hide the failure
+        rescue SystemCallError, IOError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
           # Skip files that fail to parse or read; the per-file analyzer surfaces the parse error separately.
@@ -5926,7 +5928,7 @@ module Rigor
           fold_file_index(acc, build_file_index(path, parsed)) # all or nothing per file (#2455)
         rescue DeclarationWalk::ContractError
           raise # a broken walk contract, not an unreadable file: skipping it would hide the failure
-        rescue StandardError, SystemStackError => e
+        rescue SystemCallError, IOError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
           # Skip files that fail to parse or read; the per-file analyzer surfaces the parse error separately.
@@ -5965,7 +5967,7 @@ module Rigor
           file_summary(file_index).each { |key, table| per_file[key][path] = table unless table.nil? }
         rescue DeclarationWalk::ContractError
           raise # a broken walk contract, not an unreadable file: skipping it would hide the failure
-        rescue StandardError, SystemStackError => e
+        rescue SystemCallError, IOError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
           next
@@ -6055,7 +6057,9 @@ module Rigor
       # iteration, so no more than one AST is held alive at a time (peak RSS stays flat on large projects).
       #
       # Error degradation is identical to the two independent loops it replaces: a read / parse failure (the
-      # rescue's real target) contributes nothing to either table.
+      # rescue's real target) contributes nothing to either table. Issue #3712 — only unreadable files degrade
+      # that way; a walker defect (any other error) propagates instead of silently losing the file's
+      # contribution, so the caller can report it as a run-level internal error.
       #
       # @param uncertain — issue #2021: the paths whose every method contribution is `possible`
       #   ({Certainty.every_contribution}).
@@ -6079,7 +6083,7 @@ module Rigor
           classes.merge!(file_classes)
         rescue DeclarationWalk::ContractError
           raise # a broken walk contract, not an unreadable file: skipping it would hide the failure
-        rescue StandardError, SystemStackError => e
+        rescue SystemCallError, IOError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
           # Skip files that fail to parse or read; the per-file analyzer surfaces the parse error separately.
@@ -6164,7 +6168,7 @@ module Rigor
           end
         rescue DeclarationWalk::ContractError
           raise # a broken walk contract, not an unreadable file: skipping it would hide the failure
-        rescue StandardError, SystemStackError => e
+        rescue SystemCallError, IOError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
           # Skip files that fail to parse / read; the per-file analyzer surfaces the parse error separately.

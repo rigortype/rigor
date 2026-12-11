@@ -53,6 +53,47 @@ RSpec.describe Rigor::Analysis::Runner do
     end
   end
 
+  # Issue #3712 — a discovery pre-pass failure is contained as ONE run-level internal-error row (the
+  # `:check_rule` crash shape) and the run still analyses over empty discovery tables, instead of the
+  # walker's per-file rescue silently losing the file's contribution. Unguarded run: the guard would
+  # (correctly) refuse this result as a crash.
+  it "contains a discovery failure as one run-level internal-error row and still analyses" do
+    Dir.mktmpdir do |dir|
+      source_path = File.join(dir, "a.rb")
+      File.write(source_path, "class A\n  def m = 1\nend\n")
+      configuration = Rigor::Configuration.new("paths" => [dir])
+      runner = described_class.new(configuration: configuration, cache_store: nil)
+      allow(Rigor::Inference::ScopeIndexer).to receive(:discovered_project_index_for_paths)
+        .and_raise(TypeError, "discovery boom")
+
+      result = runner.run
+
+      crashes = result.diagnostics.select { |d| d.message.start_with?("internal analyzer error") }
+      expect(crashes.size).to eq(1)
+      expect(crashes.first.message).to include("TypeError")
+      expect(crashes.first.message).to include("discovery boom")
+      expect(crashes.first.severity).to eq(:error)
+      expect(crashes.first.path).to eq(configuration.config_display_path)
+      expect(Rigor::Analysis::CrashSignature.reason(crashes.first)).to eq(:check_rule)
+      expect(runner.analyzed_files).to include(source_path)
+    end
+  end
+
+  it "exposes no seed bundles when bundle-collecting discovery fails" do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "a.rb"), "class A\n  def m = 1\nend\n")
+      configuration = Rigor::Configuration.new("paths" => [dir])
+      runner = described_class.new(configuration: configuration, cache_store: nil, collect_seed_bundles: true)
+      allow(Rigor::Inference::ScopeIndexer).to receive(:discovered_project_index_incremental)
+        .and_raise(TypeError, "discovery boom")
+
+      result = runner.run
+
+      expect(result.diagnostics.any? { |d| d.message.start_with?("internal analyzer error") }).to be(true)
+      expect(runner.seed_bundles).to be_empty
+    end
+  end
+
   it "warns and skips a missing path when another path yields files" do
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "real.rb"), "x = 1\n")

@@ -450,54 +450,10 @@ module Rigor
         # collaborators without a back-reference cycle.
         @snapshots = RunSnapshots.new
         @cached_plugin_prepare_diagnostics = [].freeze
-        @project_discovered_classes = {}.freeze
-        @project_discovered_def_nodes = {}.freeze
-        # Issue #681 — the `Module.nesting` recorded per declared `def`, keyed by node identity.
-        @project_discovered_def_nestings = {}.compare_by_identity.freeze
-        @project_discovered_singleton_def_nodes = {}.freeze
-        @project_discovered_def_sources = {}.freeze
-        @project_discovered_singleton_def_sources = {}.freeze
-        @project_discovered_superclasses = {}.freeze
-        # Issue #682 — the `Module.nesting` each class / module declaration HEADER is written in.
-        @project_discovered_header_nestings = {}.freeze
-        # Issue #3538 — the compact headers the fold re-anchored; nil until discovery ran ({#header_anchors}).
-        @project_header_anchors = nil
-        @project_discovered_includes = {}.freeze
-        # Issue #1123 — the instance-side prepend table (`prepend M`, and `Recv.prepend(M)`), in
-        # instance-ancestor SEARCH order.
-        @project_discovered_prepends = {}.freeze
-        # Issue #898 — the singleton-side twin of the include table (`extend M` / `extend self`).
-        @project_discovered_extends = {}.freeze
-        @project_unpositioned_mixins = {}.freeze
-        @project_discovered_deferred_ranges = {}.freeze
-        @project_parse_contexts = {}.freeze
-        # Issue #1120 — `{refined class => {method => [refining modules]}}`, every `refine X do … end` body.
-        @project_discovered_refinements = {}.freeze
-        # Issue #1367 — the project's `Inference::GlobalWriteCensus`, which the `global.*` write rules read.
-        @project_discovered_global_write_census = Set.new.freeze
-        @project_discovered_surface_writes = {}.freeze # ADR-137 S1 (#3774) — `{path => [surface-write row]}`
-        @project_discovered_class_sources = {}.freeze
-        @project_singleton_class_sources = {}.freeze
-        # Issue #644 — the cross-file VALUE-constant publication table (`{qualified name => Type::Constant}`,
-        # literal writes only) and its per-name write attribution. The first seeds `in_source_constants` on
-        # every per-file scope so `FOO = :sym` in one file reads as `:sym` in another; the second seeds
-        # `constant_sources` only on an ADR-46 recording run, where it is the positive edge's attribution.
-        @project_constant_values = {}.freeze
-        @project_constant_sources = {}.freeze
-        # ...and the raw per-(name, path) publication census the incremental producer diffs.
-        @project_constant_writes = {}.freeze
-        @published_constant_name_set = nil
-        @constant_writer_index = nil
-        @constant_shadower_index = nil
-        @project_discovered_method_visibilities = {}.freeze
-        @project_discovered_methods = {}.freeze
-        # ADR-119 WD1 — the `possible_*` / `contested_*` siblings of the paired members, ONE Hash keyed by sibling
-        # name so no adoption or seed path names a sibling and none can drop one.
-        @project_discovery_siblings = Scope::DiscoveryIndex::EMPTY_SIBLINGS
-        # Issue #992 — the cross-file parameter-envelope table `call.wrong-arity` reads for an undeclared `def`.
-        @project_discovered_parameter_envelopes = {}.freeze
-        @project_data_member_layouts = {}.freeze
-        @project_struct_member_layouts = {}.freeze
+        reset_discovery_tables
+        # Issue #3712 — the error a failed discovery pre-pass was contained into (see
+        # {#project_discovery_failure_diagnostics}); nil until one fails, reset per run.
+        @project_discovery_error = nil
         # Issue #684 — set per run by {#project_discovery_expansion}; nil on every path that does not widen.
         @project_discovery_expansion = nil
         # Issue #1583 — whether this run widened its discovery to the configured paths, even when the widening
@@ -612,6 +568,7 @@ module Rigor
         reset_sequential_run_tables
         # Per-run reset of the deferred-discovery memo (see `#ensure_project_discovery`).
         @project_discovery_done = false
+        @project_discovery_error = nil
         # #392 — re-derive the template units each run: their source files can change between two runs of
         # one long-lived Runner (the LSP's), and a unit is never served from a cache of its own. Since
         # #1038 "re-derive" is not "recompile": a `prebuilt:` runner carries the snapshot's warm index into
@@ -1022,6 +979,7 @@ module Rigor
       def evaluate_return_types_setup(paths, specs)
         expansion = expand_paths(paths || @configuration.paths)
         @project_discovery_done = false
+        @project_discovery_error = nil
         # This entry point supplies its own expansion; it never widens (see {#project_discovery_expansion}).
         @project_discovery_expansion = nil
         @discovery_widened = false
@@ -1355,6 +1313,10 @@ module Rigor
         # raise from `#diagnostics_for_file` uses (ADR-2 § "Plugin Trust and I/O Policy"), rather than
         # dropped in silence: a plugin author whose view stopped being analysed has nothing else to read.
         diagnostics += template_unit_failure_diagnostics
+        # Issue #3712 — a discovery pre-pass failure contained by {#ensure_project_discovery}: one
+        # run-level internal-error row (the `:check_rule` crash shape, so harnesses read the run as
+        # crashed rather than measured), never a silently incomplete cross-file index.
+        diagnostics += project_discovery_failure_diagnostics
         # ADR-46 — record which project files this run actually analyzed (the `analyze_only` subset, or
         # all of them). The incremental orchestrator serves every analyzed-but-not-affected file from the
         # per-file cache, so it needs the full analyzed set to subtract the affected closure from.
@@ -1395,6 +1357,20 @@ module Rigor
         end
       end
       private :template_unit_failure_diagnostics
+
+      # Issue #3712 — the run-level row for a contained discovery failure, shaped exactly like a
+      # per-file crash row ({CrashSignature.check_rule_message}, severity `:error`) so the usual
+      # crash recognitions apply; positioned at the configuration file, which no analysed file owns.
+      def project_discovery_failure_diagnostics
+        return [] if @project_discovery_error.nil?
+
+        [Diagnostic.new(
+          path: @configuration.config_display_path, line: 1, column: 1,
+          message: CrashSignature.check_rule_message(@project_discovery_error),
+          severity: :error
+        )]
+      end
+      private :project_discovery_failure_diagnostics
 
       # Every remaining post-analysis stream `#assemble_run_diagnostics` appends — the `rbs.coverage.*`
       # build-failure ladder (widest consequence first: quarantine, env build, definition build #696, HKT scan
@@ -1830,6 +1806,60 @@ module Rigor
       # Internal: adopts a {ProjectPrePasses::Discovery} bundle (the two whole-project discovery passes)
       # onto the runner's discovery ivars, in the same assignment order the original inline pre-pass used.
       # Called only from {#ensure_project_discovery}.
+      # The empty cross-file discovery tables: the constructor's seed, and the state a failed discovery
+      # (issue #3712) leaves the run in — analysis continues over no cross-file facts rather than a
+      # half-applied or stale set.
+      def reset_discovery_tables # rubocop:disable Metrics/AbcSize, Metrics/MethodLength -- one empty table per field
+        @project_discovered_classes = {}.freeze
+        @project_discovered_def_nodes = {}.freeze
+        # Issue #681 — the `Module.nesting` recorded per declared `def`, keyed by node identity.
+        @project_discovered_def_nestings = {}.compare_by_identity.freeze
+        @project_discovered_singleton_def_nodes = {}.freeze
+        @project_discovered_def_sources = {}.freeze
+        @project_discovered_singleton_def_sources = {}.freeze
+        @project_discovered_superclasses = {}.freeze
+        # Issue #682 — the `Module.nesting` each class / module declaration HEADER is written in.
+        @project_discovered_header_nestings = {}.freeze
+        # Issue #3538 — the compact headers the fold re-anchored; nil until discovery ran ({#header_anchors}).
+        @project_header_anchors = nil
+        @project_discovered_includes = {}.freeze
+        # Issue #1123 — the instance-side prepend table (`prepend M`, and `Recv.prepend(M)`), in
+        # instance-ancestor SEARCH order.
+        @project_discovered_prepends = {}.freeze
+        # Issue #898 — the singleton-side twin of the include table (`extend M` / `extend self`).
+        @project_discovered_extends = {}.freeze
+        @project_unpositioned_mixins = {}.freeze
+        @project_discovered_deferred_ranges = {}.freeze
+        @project_parse_contexts = {}.freeze
+        # Issue #1120 — `{refined class => {method => [refining modules]}}`, every `refine X do … end` body.
+        @project_discovered_refinements = {}.freeze
+        # Issue #1367 — the project's `Inference::GlobalWriteCensus`, which the `global.*` write rules read.
+        @project_discovered_global_write_census = Set.new.freeze
+        @project_discovered_surface_writes = {}.freeze # ADR-137 S1 (#3774) — `{path => [surface-write row]}`
+        @project_discovered_class_sources = {}.freeze
+        @project_singleton_class_sources = {}.freeze
+        # Issue #644 — the cross-file VALUE-constant publication table (`{qualified name => Type::Constant}`,
+        # literal writes only) and its per-name write attribution. The first seeds `in_source_constants` on
+        # every per-file scope so `FOO = :sym` in one file reads as `:sym` in another; the second seeds
+        # `constant_sources` only on an ADR-46 recording run, where it is the positive edge's attribution.
+        @project_constant_values = {}.freeze
+        @project_constant_sources = {}.freeze
+        # ...and the raw per-(name, path) publication census the incremental producer diffs.
+        @project_constant_writes = {}.freeze
+        @published_constant_name_set = nil
+        @constant_writer_index = nil
+        @constant_shadower_index = nil
+        @project_discovered_method_visibilities = {}.freeze
+        @project_discovered_methods = {}.freeze
+        # ADR-119 WD1 — the `possible_*` / `contested_*` siblings of the paired members, ONE Hash keyed by sibling
+        # name so no adoption or seed path names a sibling and none can drop one.
+        @project_discovery_siblings = Scope::DiscoveryIndex::EMPTY_SIBLINGS
+        # Issue #992 — the cross-file parameter-envelope table `call.wrong-arity` reads for an undeclared `def`.
+        @project_discovered_parameter_envelopes = {}.freeze
+        @project_data_member_layouts = {}.freeze
+        @project_struct_member_layouts = {}.freeze
+      end
+
       def apply_discovery_result(discovery)
         @project_discovered_classes = discovery.discovered_classes
         @project_discovered_def_nodes = discovery.discovered_def_nodes
@@ -1901,6 +1931,14 @@ module Rigor
         @project_discovery_done = true
         # Issue #684 — the cross-file index spans the PROJECT even when the analysis targets a file list.
         expansion = buffer_spelled(@project_discovery_expansion || once_each(expansion))
+        # Issue #3712 — a walker defect in the discovery pre-pass (in a per-file loop or in
+        # `finalize_def_index`, which no loop rescue covers) used to be swallowed per file, so the run
+        # analysed against a silently incomplete index. The walks now propagate such errors; contain
+        # them here, at the one sink every discovery caller goes through: the run continues over empty
+        # discovery tables and reports one run-level internal-error row
+        # ({#project_discovery_failure_diagnostics}), and no partial seed bundles are exposed for the
+        # session to persist (`@seed_bundles` keeps its empty seed). An uncontainable C-level overflow
+        # keeps the run-level abort, as it does everywhere else.
         if @collect_seed_bundles
           # ADR-85 WD2 — rebuild discovery from the prior run's bundles (re-walking only changed files) and
           # capture the refreshed bundle set for the session to persist.
@@ -1911,6 +1949,11 @@ module Rigor
         else
           apply_discovery_result(@pre_passes.discover(expansion: expansion))
         end
+      rescue StandardError, SystemStackError => e
+        raise if e.is_a?(SystemStackError) && e.backtrace.nil?
+
+        @project_discovery_error = e
+        reset_discovery_tables
       end
 
       # Issue #684 — the file set the cross-file DISCOVERY pre-pass walks, when that is wider than the set

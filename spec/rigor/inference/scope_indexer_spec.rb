@@ -945,6 +945,26 @@ RSpec.describe Rigor::Inference::ScopeIndexer do
       expect(combined.fetch(:def_index)[:def_nodes]).to have_key("A")
     end
 
+    # Issue #3712 — only unreadable files degrade per file; a walker defect propagates instead of
+    # silently losing the file's contribution (the runner contains it as a run-level internal error).
+    it "propagates a walker defect instead of skipping the file" do
+      paths = fixture_paths
+      allow(described_class).to receive(:build_file_index).and_raise(TypeError, "walker boom")
+
+      expect { described_class.discovered_project_index_for_paths(paths) }.to raise_error(TypeError, "walker boom")
+      expect { described_class.discovered_def_index_for_paths(paths) }.to raise_error(TypeError, "walker boom")
+      expect { described_class.scan_summary_for_paths(paths) }.to raise_error(TypeError, "walker boom")
+    end
+
+    it "propagates a defect from the finalize step, which no per-file rescue covers" do
+      paths = fixture_paths
+      allow(Rigor::Inference::ScopeIndexer::MixinConstantArguments).to receive(:guard)
+        .and_raise(TypeError, "guard boom")
+
+      expect { described_class.discovered_project_index_for_paths(paths) }.to raise_error(TypeError, "guard boom")
+      expect { described_class.discovered_def_index_for_paths(paths) }.to raise_error(TypeError, "guard boom")
+    end
+
     it "freezes the classes table and each def_index sub-table (matching the two separate passes)" do
       paths = fixture_paths
       combined = described_class.discovered_project_index_for_paths(paths)

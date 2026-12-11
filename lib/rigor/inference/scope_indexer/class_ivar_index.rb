@@ -957,7 +957,7 @@ module Rigor
           )
         end
 
-        def detect_read_before_write(node, seen_writes, read_first, class_name = nil)
+        def detect_read_before_write(node, seen_writes, read_first, class_name)
           return unless node.is_a?(Prism::Node)
           return if IVAR_BARRIER_NODES.any? { |klass| node.is_a?(klass) }
 
@@ -993,7 +993,7 @@ module Rigor
         # Records each ivar target of a `MultiWriteNode` / nested `MultiTargetNode` into `seen_writes`, and descends
         # into any non-ivar target (a `CallTargetNode` / `IndexTargetNode` receiver such as `@obj.x, @y = …`) so an ivar
         # read inside a target receiver still counts as read-before-write.
-        def detect_multi_write_target_writes(node, seen_writes, read_first, class_name = nil)
+        def detect_multi_write_target_writes(node, seen_writes, read_first, class_name)
           targets = (node.lefts || []) + [node.rest].compact + (node.rights || [])
           targets.each do |target|
             case target
@@ -1013,12 +1013,12 @@ module Rigor
         IVAR_BARRIER_NODES = [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode].freeze
 
         # Issue #2490 — yields the children of `node` a census walk for `class_name` descends into: all of them, or only
-        # those {CensusForeignBlock.census_children} keeps when `node` runs code whose `self` is another object. A nil
-        # `class_name` keeps them all. A reentered `def` (#2941) is yielded as itself, so a walk that stops at a `def`
-        # skips it; `def_bodies:` yields its body instead, for a walk that counts its writes. `reentry: false` (a
-        # singleton-side `def`) keeps none of the reentered code.
+        # those {CensusForeignBlock.census_children} keeps when `node` runs code whose `self` is another object. A
+        # reentered `def` (#2941) is yielded as itself, so a walk that stops at a `def` skips it; `def_bodies:`
+        # yields its body instead, for a walk that counts its writes. `reentry: false` (a singleton-side `def`)
+        # keeps none of the reentered code.
         def each_census_child(node, class_name, def_bodies: false, reentry: true, &)
-          outside = class_name && CensusForeignBlock.census_children(node, class_name, reentry: reentry)
+          outside = CensusForeignBlock.census_children(node, class_name, reentry: reentry)
           return node.rigor_each_child(&) unless outside
 
           outside.each do |child|
@@ -1428,12 +1428,10 @@ module Rigor
           candidates = ivar_write_targets(def_node.body)
           # A transient `@x = nil` opener whose own method reassigns it later must still count `@x` as assigned for
           # callers, so the crediting is computed at the BUILD-time depth.
-          resolver = MethodEffectResolver.new(self, class_name, defs, effects, memo, depth)
+          resolver = MethodEffectResolver.new(self, defs, effects, memo, depth)
           assigns = Set.new
           candidates.each do |ivar|
-            if suffix_definitely_assigns_with_resolver?(statements, 0, ivar, class_name, resolver, depth)
-              assigns << ivar
-            end
+            assigns << ivar if suffix_definitely_assigns_with_resolver?(statements, 0, ivar, class_name, resolver)
           end
           memo[def_node] = assigns
         end
@@ -1451,9 +1449,9 @@ module Rigor
         # Build-time variant of `suffix_definitely_assigns?` that resolves same-class calls through the lazy `resolver`
         # (which recurses into `method_definite_assigns` for not-yet-computed callees) rather than the finished flat
         # table.
-        def suffix_definitely_assigns_with_resolver?(statements, from, target, class_name, resolver, depth)
+        def suffix_definitely_assigns_with_resolver?(statements, from, target, class_name, resolver)
           statements[from..].each do |stmt|
-            outcome = statement_assignment_outcome(stmt, target, class_name, resolver, depth, nil)
+            outcome = statement_assignment_outcome(stmt, target, class_name, resolver)
             return true if outcome == :assigned
             return false if outcome == :terminates_unassigned
           end
@@ -1463,9 +1461,8 @@ module Rigor
         # Adapts `effects.dig(class, method)` for build-time crediting: when the callee summary is not yet in the flat
         # table, compute it on demand (depth+1) via `method_definite_assigns`.
         class MethodEffectResolver
-          def initialize(indexer, class_name, defs, effects, memo, depth)
+          def initialize(indexer, defs, effects, memo, depth)
             @indexer = indexer
-            @class_name = class_name
             @defs = defs
             @effects = effects
             @memo = memo
@@ -1538,7 +1535,7 @@ module Rigor
         # `statements` without assigning fails.
         def suffix_definitely_assigns?(statements, from, target, class_name, effects)
           statements[from..].each do |stmt|
-            outcome = statement_assignment_outcome(stmt, target, class_name, effects, 0, nil)
+            outcome = statement_assignment_outcome(stmt, target, class_name, effects)
             # The statement assigned on every continuing path -> the suffix is satisfied no matter what follows.
             return true if outcome == :assigned
             # The statement terminates control here (return/raise) and the value it carried did not assign on every path
@@ -1561,16 +1558,16 @@ module Rigor
         #   :falls_through_unassigned — control may continue past it
         #                               without the assignment (keep
         #                               scanning the suffix).
-        def statement_assignment_outcome(stmt, target, class_name, effects, depth, visiting)
+        def statement_assignment_outcome(stmt, target, class_name, effects)
           case stmt
           when Prism::IfNode, Prism::UnlessNode
-            conditional_assignment_outcome(stmt, target, class_name, effects, depth, visiting)
+            conditional_assignment_outcome(stmt, target, class_name, effects)
           when Prism::CaseNode
-            case_assignment_outcome(stmt, target, class_name, effects, depth, visiting)
+            case_assignment_outcome(stmt, target, class_name, effects)
           when Prism::ReturnNode
             :terminates_unassigned
           else
-            outcome = simple_statement_outcome(stmt, target, class_name, effects, depth, visiting)
+            outcome = simple_statement_outcome(stmt, target, class_name, effects)
             # #3419 — a statement that does not assign but holds a `return` anywhere (`c and return`, a loop's, a
             # block's, a `begin`'s) may leave the method there with `target` unassigned.
             outcome == :falls_through_unassigned && holds_return?(stmt) ? :terminates_unassigned : outcome
@@ -1580,12 +1577,12 @@ module Rigor
         # The outcome of a statement that is no conditional and no `return`: a write of `target` or an unconditional
         # same-class call that assigns it, and otherwise neutral — a bare `raise`/`fail` included, which terminates
         # without a completing path that observes the seed nil.
-        def simple_statement_outcome(stmt, target, class_name, effects, depth, visiting)
+        def simple_statement_outcome(stmt, target, class_name, effects)
           case stmt
           when Prism::InstanceVariableWriteNode
             stmt.name == target && !nil_literal_value?(stmt.value) ? :assigned : :falls_through_unassigned
           when Prism::CallNode
-            assigns = unconditional_call_assigns?(stmt, target, class_name, effects, depth, visiting)
+            assigns = unconditional_call_assigns?(stmt, target, class_name, effects)
             assigns ? :assigned : :falls_through_unassigned
           else
             :falls_through_unassigned
@@ -1629,12 +1626,12 @@ module Rigor
         # path by raise (vacuously safe — no completing path observes the seed nil); `:terminates_unassigned` when a
         # path through it can return without the assignment; `:falls_through_unassigned` otherwise, an empty or absent
         # branch included.
-        def branch_assignment_outcome(branch, target, class_name, effects, depth, visiting)
+        def branch_assignment_outcome(branch, target, class_name, effects)
           stmts = top_level_statements(branch)
           return :falls_through_unassigned if stmts.empty?
 
           stmts.each do |stmt|
-            outcome = statement_assignment_outcome(stmt, target, class_name, effects, depth, visiting)
+            outcome = statement_assignment_outcome(stmt, target, class_name, effects)
             return outcome unless outcome == :falls_through_unassigned
           end
           # Reached the end of the branch without a definite assignment; safe only if the branch's last statement always
@@ -1656,15 +1653,15 @@ module Rigor
         # raise-out). A missing else arm means the fall-through path skips the assignment -> not definite. Modifier-form
         # `if`/`unless` (no else, single predicate'd statement) likewise. An `elsif` arm is read for a `return` alone:
         # it never counts as assigning.
-        def conditional_assignment_outcome(node, target, class_name, effects, depth, visiting)
+        def conditional_assignment_outcome(node, target, class_name, effects)
           else_branch = node.is_a?(Prism::IfNode) ? node.subsequent : node.else_clause
-          then_outcome = branch_assignment_outcome(node.statements, target, class_name, effects, depth, visiting)
+          then_outcome = branch_assignment_outcome(node.statements, target, class_name, effects)
           else_outcome =
             case else_branch
             when Prism::ElseNode
-              branch_assignment_outcome(else_branch.statements, target, class_name, effects, depth, visiting)
+              branch_assignment_outcome(else_branch.statements, target, class_name, effects)
             when Prism::IfNode
-              elsif_outcome = conditional_assignment_outcome(else_branch, target, class_name, effects, depth, visiting)
+              elsif_outcome = conditional_assignment_outcome(else_branch, target, class_name, effects)
               elsif_outcome == :terminates_unassigned ? elsif_outcome : :falls_through_unassigned
             else
               :falls_through_unassigned
@@ -1675,12 +1672,12 @@ module Rigor
         # `case` is a definite assignment only when there is a real `else` clause AND every `when`/`in` body plus the
         # else body definitely assigns (or raises-out). A missing else lets an unmatched subject fall through
         # unassigned.
-        def case_assignment_outcome(node, target, class_name, effects, depth, visiting)
+        def case_assignment_outcome(node, target, class_name, effects)
           else_clause = node.else_clause
           branches = node.conditions.map { |c| c.respond_to?(:statements) ? c.statements : nil }
           branches << else_clause&.statements
           outcomes = branches.map do |b|
-            branch_assignment_outcome(b, target, class_name, effects, depth, visiting)
+            branch_assignment_outcome(b, target, class_name, effects)
           end
           join_arm_outcomes(outcomes)
         end
@@ -1689,7 +1686,6 @@ module Rigor
         # always terminates the path — used to treat raise-terminated branches as non-completing (they never observe the
         # seed nil).
         def always_raises?(node)
-          node = top_level_statements(node).last if node.is_a?(Prism::StatementsNode)
           return false unless node.is_a?(Prism::CallNode)
           return false unless node.receiver.nil?
 
@@ -1699,9 +1695,8 @@ module Rigor
         # True when `call` is an unconditional, statement-level, implicit-self (or `self.`) call to a SAME-CLASS method
         # whose definite-assignment summary includes `target`. Calls through a block, on another receiver, or to an
         # unresolved name contribute nothing (the seed nil stays).
-        def unconditional_call_assigns?(call, target, class_name, effects, depth, _visiting)
+        def unconditional_call_assigns?(call, target, class_name, effects)
           return false if effects.nil? || class_name.nil?
-          return false if depth >= SAME_CLASS_CALL_DEPTH_CAP
           return false unless call.is_a?(Prism::CallNode)
           return false unless call.block.nil?
           # Implicit self (`mask!(x)`) or explicit `self.mask!(x)` only.

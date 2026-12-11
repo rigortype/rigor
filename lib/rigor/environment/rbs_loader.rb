@@ -719,7 +719,7 @@ module Rigor
             next if parsed.nil? # quarantined (unparseable) or unreadable — skip so the env survives
 
             buffer, directives, decls = parsed
-            strip_members!(decls, standdowns[file]) if standdowns.key?(file)
+            strip_members!(decls, standdowns[file], MemberConsistency::Imports.of(directives)) if standdowns.key?(file)
             add_project_parsed_decls(env, buffer, directives, decls)
           end
           add_deferred_signatures(env, subordinate, eager, standdowns: standdowns)
@@ -776,7 +776,7 @@ module Rigor
             next if parsed.nil?
 
             buffer, directives, decls = parsed
-            strip_members!(decls, standdowns[file]) if standdowns.key?(file)
+            strip_members!(decls, standdowns[file], MemberConsistency::Imports.of(directives)) if standdowns.key?(file)
             next if generic_arity_conflict(env, decls)
 
             add_project_parsed_decls(env, buffer, directives, DeferredSignaturePlan.plan(decls, env, own))
@@ -1253,7 +1253,9 @@ module Rigor
 
             buffer = ::RBS::Buffer.new(name: filename.to_s, content: content.to_s)
             _, directives, decls = ::RBS::Parser.parse_signature(buffer)
-            strip_members!(decls, inline_standdowns) unless inline_standdowns.empty?
+            unless inline_standdowns.empty?
+              strip_members!(decls, inline_standdowns, MemberConsistency::Imports.of(directives))
+            end
             add_parsed_decls(env, buffer, directives, decls)
           rescue ::RBS::BaseError
             # WD6 fail-soft: a single broken virtual RBS contribution does not pull the whole env down — for
@@ -1336,8 +1338,11 @@ module Rigor
           return if parsed.nil?
 
           each_declared_member(parsed[0]) do |class_name, member, visibility, nesting|
-            member_keys(member, nesting).each do |method_name, kind|
-              index[[class_name, method_name, kind]] ||= [file, member, visibility, parsed[1]].freeze
+            # Issue #3863 — a mixin keys by the name its file's imports resolve it to, as the inline side
+            # does; an uncertain (wildcard) name keys as written, so it pairs only with the same spelling.
+            keyed_member = MemberConsistency::Imports.member(parsed[1], member) || member
+            member_keys(keyed_member, nesting).each do |method_name, kind|
+              index[[class_name, method_name, kind]] ||= [file, member, visibility, parsed[1], nesting].freeze
             end
           end
         end
@@ -1371,7 +1376,10 @@ module Rigor
         # Removes, in place, every member contributing a key in `keys` (a Set of `[class, method, kind]`,
         # instance-variable keys included, #2440). Nested declarations are descended into after the
         # rejection, and a declaration member contributes no key, so nesting is never itself removed.
-        def strip_members!(decls, keys, prefix = [], written = [])
+        # Members key as their file's `use` imports read them, like {MemberConsistency} keys them
+        # (#3863); a mixin a wildcard leaves uncertain keys as written and also strips under a recorded
+        # key whose module it may read as.
+        def strip_members!(decls, keys, imports = nil, prefix = [], written = [])
           Array(decls).each do |decl|
             next unless declaration_with_members?(decl)
 
@@ -1379,11 +1387,29 @@ module Rigor
             nesting = written + [decl.name.to_s]
             class_name = inner.join("::")
             decl.members.reject! do |member|
-              member_keys(member, nesting.join("/")).any? do |method_name, kind|
-                keys.include?([class_name, method_name, kind])
+              resolved = MemberConsistency::Imports.member(imports, member)
+              member_keys(resolved || member, nesting.join("/")).any? do |method_name, kind|
+                keys.include?([class_name, method_name, kind]) ||
+                  (resolved.nil? && mixin_reading_standdown?(keys, class_name, kind, member, imports, nesting))
               end
             end
-            strip_members!(decl.members, keys, inner, nesting)
+            strip_members!(decl.members, keys, imports, inner, nesting)
+          end
+        end
+
+        # Whether a wildcard-uncertain mixin stands down under a recorded key whose module is one the
+        # name as written may read as under this file's imports (#3863 review, the asymmetric case of
+        # {MemberConsistency#asymmetric_mixin_pairs}): a recorded `::Ledger::Entry` strips an uncertain
+        # `Entry` under `use Ledger::*`, but never an uncertain `Foo::Entry` or one under another
+        # namespace, however the last segments coincide.
+        def mixin_reading_standdown?(keys, class_name, kind, member, imports, nesting)
+          return false unless MemberConsistency.mixin_kind(member)
+          return false if imports.nil?
+
+          readings = imports.possible_names(member.name.to_s, nesting)
+          keys.any? do |(key_class, key_method_name, key_kind)|
+            key_class == class_name && key_kind == kind &&
+              readings.include?(MemberConsistency.mixin_module_name(key_method_name))
           end
         end
 

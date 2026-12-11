@@ -50,6 +50,7 @@ module Rigor
 
         def initialize(clauses)
           @key = clauses.map { |clause| clause_key(clause) }.freeze
+          @clauses = clauses.freeze
           @wildcard = clauses.any?(::RBS::AST::Directives::Use::WildcardClause)
           @map = ::RBS::Environment::UseMap.new(table: ::RBS::Environment::UseMap::Table.new)
           clauses.each { |clause| @map.build_map(clause) unless @wildcard }
@@ -59,7 +60,95 @@ module Rigor
           catch(:uncertain) { rewrite(member) }
         end
 
+        # Every absolute name a `name` as written in this source may read as (issue #3863), with
+        # UseMap's rules applied: a later single binding the head drops every earlier clause's reading
+        # for that head, and any single binding the head drops all nesting readings. A name a wildcard
+        # leaves uncertain is uncertain precisely because this set is not a singleton; a certain name
+        # outside it cannot be the same module, however its last segment coincides. An absolute
+        # spelling reads as itself only.
+        def possible_names(name, nesting = [])
+          spelling = name.to_s
+          return [spelling] if spelling.start_with?("::")
+
+          readings = clause_readings(spelling)
+          # A single clause binding the head settles the spelling against the lexical nesting too:
+          # imports always win over nesting lookup, so no nesting reading survives one.
+          readings.concat(nesting_readings(spelling, nesting)) unless single_binds_head?(spelling.split("::", 2).first)
+          readings.uniq
+        end
+
         private
+
+        # The absolute readings this source's clauses give a relative spelling: a wildcard's namespace
+        # over the whole spelling, or a single clause's import when it binds the spelling's head
+        # segment — each dropped when a later single clause binds the head instead, since UseMap is
+        # last-wins and the later single settles the head against every earlier clause. Names are
+        # absolutized idempotently: a clause written `::Ledger::Entry` is already absolute.
+        def clause_readings(spelling)
+          head = spelling.split("::", 2).first
+          @clauses.each_with_index.flat_map do |clause, index|
+            next [] if later_single_binds?(index, head)
+
+            case clause
+            when ::RBS::AST::Directives::Use::WildcardClause then [wildcard_reading(clause, spelling)]
+            else single_reading(clause, spelling, head)
+            end
+          end
+        end
+
+        # Whether any single clause binds `head` (an alias counts under its alias name).
+        def single_binds_head?(head)
+          @clauses.any? do |clause|
+            !clause.is_a?(::RBS::AST::Directives::Use::WildcardClause) &&
+              (clause.new_name || clause.type_name.name).to_s == head
+          end
+        end
+
+        def wildcard_reading(clause, spelling)
+          namespace = clause.namespace.to_s.sub(/\A::/, "").sub(/::\z/, "")
+          "::#{namespace}::#{spelling}"
+        end
+
+        def single_reading(clause, spelling, head)
+          bound = (clause.new_name || clause.type_name.name).to_s
+          return [] unless bound == head
+
+          absolute = "::#{clause.type_name.to_s.sub(/\A::/, '')}"
+          _head, rest = spelling.split("::", 2)
+          rest ? ["#{absolute}::#{rest}"] : [absolute]
+        end
+
+        # Whether a single clause after position `index` binds `head`, settling it against every
+        # earlier clause (wildcard or single).
+        def later_single_binds?(index, head)
+          @clauses.each_with_index.any? do |clause, other|
+            other > index && !clause.is_a?(::RBS::AST::Directives::Use::WildcardClause) &&
+              (clause.new_name || clause.type_name.name).to_s == head
+          end
+        end
+
+        # The readings the declaration nesting gives a spelling: each accumulated whole part as a
+        # prefix (`module A; class C` reaches `::A::Entry`; a compact `class A::C` is one part and
+        # never reaches `::A::Entry`, matching how RBS resolves through it). A `::`-leading part
+        # starts its own accumulation from the top level, but the outer prefixes accumulated before
+        # it stay readings — RBS keeps searching them after the absolute declaration (`module A;
+        # module ::Abs` reaches both `::A::Entry` and `::Abs::Entry`). `nesting` arrives as a
+        # `/`-joined String or as an Array of written names.
+        def nesting_readings(spelling, nesting)
+          parts = nesting.is_a?(String) ? nesting.split("/") : Array(nesting)
+          segments = []
+          prefixes = [[]]
+          parts.each do |part|
+            part = part.to_s
+            segments = if part.start_with?("::")
+                         part.sub(/\A::/, "").split("::")
+                       else
+                         segments + [part]
+                       end
+            prefixes << segments.dup
+          end
+          prefixes.map { |prefix| "::#{(prefix + [spelling]).join('::')}" }
+        end
 
         def clause_key(clause)
           case clause
@@ -68,8 +157,9 @@ module Rigor
           end
         end
 
-        # Only the members {Comparator} reads types or annotations from are rewritten. An alias compares by its
-        # old name, and a mixin pair never ranks, so neither is read through the imports.
+        # An alias compares by its old name, so it is not rewritten. A mixin is rewritten in its name and
+        # arguments, because {MemberConsistency.member_keys} keys it by them: the same spelling under
+        # different imports is a different module, and an uncertain name leaves the member undecided (#3863).
         def rewrite(member)
           case member
           when ::RBS::AST::Members::MethodDefinition then method_definition(member)
@@ -78,6 +168,9 @@ module Rigor
           when ::RBS::AST::Members::InstanceVariable, ::RBS::AST::Members::ClassInstanceVariable
             member.class.new(name: member.name, type: type(member.type), location: member.location,
                              comment: member.comment)
+          when ::RBS::AST::Members::Include, ::RBS::AST::Members::Extend, ::RBS::AST::Members::Prepend
+            member.class.new(name: name(member.name), args: member.args.map { |arg| type(arg) },
+                             annotations: member.annotations, location: member.location, comment: member.comment)
           else member
           end
         end

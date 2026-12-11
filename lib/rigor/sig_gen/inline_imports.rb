@@ -15,6 +15,11 @@ module Rigor
     # synthesized), so there a relative name no clause resolves may still be one the wildcard imports, and the
     # member is reported unresolved ({#resolve} answers nil) rather than copied with a name that would mean another
     # class in `sig/`. A payload that quotes a literal, which this does not tokenize, is reported unresolved too.
+    #
+    # Clause order is `UseMap`'s (#3862): a later clause wins over an earlier one for the name it binds. In a
+    # partial run a wildcard binds nothing here, so a name an earlier single clause resolved is left unresolved
+    # whenever a later wildcard clause follows it — that wildcard may import a child of the same short name,
+    # which would win in the whole environment. A single clause after every wildcard settles its name.
     class InlineImports
       # A class name a `rigor:v1:` payload spells: not inside a word, not after `::` or `:` (a symbol), not after a
       # sigil.
@@ -30,6 +35,8 @@ module Rigor
         wildcard = clauses.any?(::RBS::AST::Directives::Use::WildcardClause)
         known = table.call if wildcard
         @unsure = wildcard && known.nil?
+        @written_at = {}
+        @skipped_wildcard_at = nil
         @map = clauses.empty? ? nil : build(clauses, known || ::RBS::Environment::UseMap::Table.new.compute_children)
       end
 
@@ -64,21 +71,40 @@ module Rigor
 
       def name(type_name)
         resolved = @map.resolve?(type_name)
-        return resolved if resolved
+        return resolved if resolved && !rebindable?(type_name)
 
         throw :unresolved if @unsure && !type_name.absolute?
 
         type_name
       end
 
+      # Whether a later wildcard clause, skipped because this run cannot see its namespace's children, may
+      # re-bind the head of `type_name` after the clause that resolved it (#3862).
+      def rebindable?(type_name)
+        return false if @skipped_wildcard_at.nil?
+
+        head = type_name.namespace.path.first || type_name.name
+        written_at = @written_at[head]
+        !written_at.nil? && written_at < @skipped_wildcard_at
+      end
+
       def build(clauses, table)
         map = ::RBS::Environment::UseMap.new(table: table)
-        clauses.each do |clause|
-          map.build_map(clause)
-        rescue ::KeyError
-          next
+        clauses.each_with_index do |clause, index|
+          begin
+            map.build_map(clause)
+          rescue ::KeyError
+            @skipped_wildcard_at = index if @unsure && clause.is_a?(::RBS::AST::Directives::Use::WildcardClause)
+            next
+          end
+          @written_at[single_head(clause)] = index if clause.is_a?(::RBS::AST::Directives::Use::SingleClause)
         end
         map
+      end
+
+      # The map key a single clause binds, exactly as `UseMap#build_map` keys it in the vendored RBS.
+      def single_head(clause)
+        clause.new_name || clause.type_name.name
       end
     end
   end

@@ -119,6 +119,7 @@ lib/rigor/environment/member_consistency.rb:
   computes: the key an RBS mixin member (`include` / `extend` / `prepend`) contributes to the inline-vs-`sig/` consistency rule (#2440)
   producers:
     Rigor::Environment::MemberConsistency.member_keys: keys a parsed RBS `include` / `extend` / `prepend` member by its module name and type arguments so an identical inline one stands down; it reads no Ruby source and records no declaration context
+    Rigor::Environment::MemberConsistency.mixin_kind: the mixin kind (`:include`, `:extend`, or `:prepend`) of a parsed RBS member, or nil for a non-mixin; it reads no Ruby source and records no declaration context
 lib/rigor/environment/missing_gem_constant_index.rb:
   computes: the top-level constant names an RBS-less gem declares
   producers:

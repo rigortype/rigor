@@ -36,7 +36,7 @@ module Rigor
     #
     # Pure over RBS AST members: no environment is consulted, so {RbsLoader} derives the same answer from its
     # inputs at build time and on an environment-cache HIT.
-    module MemberConsistency
+    module MemberConsistency # rubocop:disable Metrics/ModuleLength
       # One outcome per `(class, method, kind)` key two sources declare, or per member whose refinement
       # exceeds its own declared type (`outcome: :refinement`). `signature_path` / `signature_line` locate
       # the `.rbs` member (nil for a refinement record read off an inline member); `virtual_name` is the
@@ -128,9 +128,10 @@ module Rigor
       end
 
       class << self
-        # @param signature_members — `{[class, method, kind] => [signature_path, member, visibility, imports]}`,
-        #   the first project `.rbs` member declaring each key, with its effective visibility and its file's
-        #   {Imports} (nil for a file without a `use`).
+        # @param signature_members — `{[class, method, kind] =>
+        #   [signature_path, member, visibility, imports, nesting]}`, the first project `.rbs` member
+        #   declaring each key, with its effective visibility, its file's {Imports} (nil for a file
+        #   without a `use`) and its lexical nesting.
         # @param inline_members — `[[virtual_name, class_name, member, visibility, nesting, imports], ...]`, every
         #   member the inline sources declare, with the lexical nesting {.member_keys} keys a mixin by and its
         #   source's {Imports}.
@@ -189,15 +190,20 @@ module Rigor
         # implied instance variable, which rbs lets an explicit `@x` declaration override.
         #
         # A mixin (`include M`, `extend M`, `prepend M`) is keyed by the lexical nesting of the declaration
-        # it sits in and the module and type arguments exactly as written, `[:"A/C|M[String]", :include]`:
-        # rbs 4.2 counts every instance variable `M` declares once per declaration of the class that mixes it
-        # in, so the same `include M` in `sig/` and inline raises `InstanceVariableDuplicationError ... in ::M`
-        # for the class. A relative name resolves through the nesting it is written in, so `include M` inside
-        # `module A; class C` (`A::M` when that exists) and inside `class A::C` (`::M`) are different mixins,
-        # and so are `M` and `::M`; only an identical spelling in an identical nesting is the same member and
-        # stands down. `rbs-inline --output` mirrors the Ruby file's nesting, so its committed output still
-        # pairs with the inline buffer. A mixin with different arguments keys differently and is left alone.
-        # Two members sharing a mixin key declare no method types to compare, so they read as equal.
+        # it sits in and the module and type arguments as its file's `use` imports read them
+        # (`[:"A/C|::Ledger::M[String]", :include]` after `use Ledger::M`, issue #3863): rbs 4.2 counts
+        # every instance variable `M` declares once per declaration of the class that mixes it in, so the
+        # same module mixed in from `sig/` and inline raises `InstanceVariableDuplicationError ... in ::M`
+        # for the class. Two spellings of one module pair, and one spelling of two modules does not stand
+        # down. A name no import resolves still resolves through the nesting it is written in, so
+        # `include M` inside `module A; class C` (`A::M` when that exists) and inside `class A::C` (`::M`)
+        # are different mixins. `rbs-inline --output` mirrors the Ruby file's nesting and copies its `use`
+        # lines, so its committed output still pairs with the inline buffer. A mixin with different
+        # arguments keys differently and is left alone. When a wildcard `use` leaves the name uncertain on
+        # one side only, a candidate on the certain side whose module the uncertain spelling may read as
+        # pairs as undecided ({#asymmetric_mixin_pairs}). Two members sharing a mixin key declare
+        # no method types to compare,
+        # so they read as equal.
         #
         # `nesting` is the declaration names as written, outermost first, joined by `/`
         # ({RbsLoader.each_declared_member}); nil keys a mixin by its spelling alone.
@@ -213,6 +219,19 @@ module Rigor
           when ::RBS::AST::Members::Prepend then [[mixin_key(member, nesting), :prepend]]
           else member_method_keys(member)
           end
+        end
+
+        # The mixin kind of `member` (`:include`, `:extend`, or `:prepend`), or nil for a non-mixin.
+        def mixin_kind(member)
+          return :include if member.is_a?(::RBS::AST::Members::Include)
+          return :extend if member.is_a?(::RBS::AST::Members::Extend)
+
+          :prepend if member.is_a?(::RBS::AST::Members::Prepend)
+        end
+
+        # The module name a mixin key carries (`:"Book|::Ledger::Entry[String]"` reads `::Ledger::Entry`).
+        def mixin_module_name(method_name)
+          method_name.to_s.split("|", 2).last.to_s.sub(/\[.*\z/m, "")
         end
 
         # `[decls, imports]` for one RBS source ({Imports.of} the `use` directives heading it), or nil when it
@@ -237,18 +256,33 @@ module Rigor
 
         def mixin_key(member, nesting)
           args = member.args.empty? ? "" : "[#{member.args.join(', ')}]"
-          :"#{nesting}|#{member.name}#{args}"
+          # An absolute name resolves the same under either spelling of a nesting, so normalize there:
+          # `module A; class C` and `class A::C` spell one nesting two ways (`A/C` vs `A::C`), and the
+          # same `include ::M` in both is one member. A relative name resolves THROUGH the nesting as
+          # written (`include M` under `module A; class C` may be `A::M`, under `class A::C` commonly
+          # `::M`), so its key keeps the nesting exactly as written.
+          normalized = if member.name.absolute?
+                         nesting.to_s.split("/").flat_map { |part| part.sub(/\A::/, "").split("::") }.join("/")
+                       else
+                         nesting.to_s
+                       end
+          :"#{normalized}|#{member.name}#{args}"
         end
 
         # `inline` carries, last, its source's {Imports} and the inline member as they read it ({Imports.member}): nil
         # when a wildcard leaves a name uncertain, and every key it shares is then undecided (`sig/` binds).
         def resolve_member(state, signature_members, inline)
           _virtual_name, class_name, member, _visibility, nesting, = inline
-          overlapping = member_keys(member, nesting).filter_map do |method_name, kind|
+          # Issue #3863 — keyed as the source's imports read the member, as the signature side is: two
+          # spellings of one module pair, and one spelling of two modules does not stand down.
+          keyed_member = inline[6] || member
+          overlapping = member_keys(keyed_member, nesting).filter_map do |method_name, kind|
             key = [class_name, method_name, kind]
             owner = signature_members[key]
             owner && [key, *owner]
           end
+          overlapping += asymmetric_mixin_pairs(signature_members, inline, member, keyed_member, nesting,
+                                                class_name, overlapping)
           return if overlapping.empty?
 
           verdicts = overlapping.map do |key, path, sig_member, sig_visibility, sig_imports|
@@ -261,10 +295,68 @@ module Rigor
           apply_verdicts(state, verdicts, binds, inline[0])
         end
 
+        # Issue #3863 — the asymmetric wildcard case: a mixin whose name one side's wildcard `use` leaves
+        # uncertain keys as written, so it shares no key with the other side's resolved absolute name. When
+        # a candidate on the certain side is a module the uncertain spelling may read as
+        # ({Imports#possible_names}), pair them under the certain side's key: the comparison is undecided
+        # (the uncertain side reads nil), `sig/` binds, and the inline mixin stands down under that key.
+        # Several readable candidates pair under the first (by key) for the same reason: the drop must be
+        # reported, never left for the strip to remove silently under another member's key. Any other
+        # shape (both certain under different names, both uncertain — already paired as written above — or
+        # no certain name the spelling can read as) does not pair here.
+        def asymmetric_mixin_pairs(signature_members, inline, member, keyed_member, nesting, class_name, overlapping)
+          return [] unless mixin_kind(member)
+
+          candidates = signature_members.select do |key, entry|
+            mixin_pair_candidate?(key, entry, member, inline, class_name, overlapping)
+          end
+          return [] if candidates.empty?
+
+          key, entry = candidates.min_by { |candidate_key, _entry| candidate_key[1].to_s }
+          uncertain = Imports.member(entry[3], entry[1]).nil?
+          canonical = uncertain ? [class_name, *member_keys(keyed_member, nesting).first] : key
+          [[canonical, *entry]]
+        end
+
+        # Whether one `sig/` member is the certain side of an asymmetric mixin pair for `member`: same
+        # class and kind, not already paired, uncertain on exactly one side, and the certain side's
+        # resolved module is one the uncertain spelling may read as ({Imports#possible_names}) — a
+        # wildcard `Ledger::*` can make `Entry` be `::Ledger::Entry` but never `::Other::Entry`, and
+        # an aliased certain name pairs by its resolved name, not its alias.
+        def mixin_pair_candidate?(key, entry, member, inline, class_name, overlapping)
+          return false unless key[0] == class_name && key[2] == mixin_kind(member)
+          return false if overlapping.any? { |pair| pair.first == key }
+
+          names = asymmetric_mixin_names(entry, member, inline)
+          !names.nil? && names[:imports].possible_names(names[:uncertain], names[:nesting]).include?(names[:certain])
+        end
+
+        # `[certain:, uncertain:, imports:, nesting:]` for an asymmetric mixin pair, or nil when both
+        # sides are certain or both uncertain: the certain side's resolved module name, and the
+        # uncertain side's spelling with the imports and nesting that bound its readings.
+        def asymmetric_mixin_names(entry, member, inline)
+          sig_resolved = Imports.member(entry[3], entry[1])
+          return nil if sig_resolved.nil? == inline[6].nil?
+
+          if inline[6].nil?
+            { certain: sig_resolved.name.to_s, uncertain: member.name.to_s, imports: inline[5], nesting: inline[4] }
+          else
+            { certain: inline[6].name.to_s, uncertain: entry[1].name.to_s, imports: entry[3], nesting: entry[4] }
+          end
+        end
+
         # Issue #3827 — `[sig_side, inline_side]`, the two members as compared: as written when both sources carry
         # the same `use` clauses ({Imports.same?}), else each as its own file's imports read it.
         def compared_pair(sig_member, sig_imports, sig_resolved, inline)
-          return [sig_member, inline[2]] if Imports.same?(sig_imports, inline[5])
+          if Imports.same?(sig_imports, inline[5])
+            # Issue #3863 review — same clauses, but a wildcard leaves one side's name uncertain while
+            # the other spells it absolutely: the spellings may name different modules, so the pair is
+            # undecided (a nil side), not equal as written. Both uncertain or both certain still
+            # compare as written, as before.
+            return [sig_resolved, inline[6]] if sig_resolved.nil? != inline[6].nil?
+
+            return [sig_member, inline[2]]
+          end
 
           [sig_resolved, inline[6]]
         end

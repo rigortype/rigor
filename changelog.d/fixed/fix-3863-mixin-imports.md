@@ -1,0 +1,1 @@
+- **[member consistency]** Mixins now compare by the module their file's `use` directives resolve them to, not by spelling alone. ([#3942](https://github.com/rigortype/rigor/pull/3942))

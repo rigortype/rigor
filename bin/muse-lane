@@ -1,0 +1,328 @@
+#!/usr/bin/env bash
+# Start one Rigor lane as a Muse Code session in its own Rex tab and its own worktree.
+#
+# Muse Code can spawn subagents, but a subagent shares its parent's checkout unless it asks for a
+# managed worktree, and a Muse Code session cannot use a working directory outside the workspace it
+# started in ("workdir escapes workspace", measured 2026-12-10 against 1.4.28). So the unit of
+# parallelism here is the process: one `muse` per worktree, started with that worktree as its
+# workspace. A session in a worktree reaches the shared `.git`: `bin/rigor-claim check` and a
+# `git update-ref` into refs/rigor/* both succeeded from inside one.
+#
+# What this does, in order, and stops at the first failure:
+#
+#   1. take the claim for each --issue / --pr number under one session id (bin/rigor-claim), so a
+#      sibling session finds the number HELD before it spends anything on it. The id is
+#      `muse-<slug>-<epoch>-<pid>`, the kind of id an unattended harness has to pass by hand;
+#   2. create the worktree with its copy-on-write gem bundle (bin/rigor-worktree, through the Flake),
+#      or reuse one that already exists for this branch;
+#   3. open a Rex tab running `muse` there, with the lane preamble and the brief file as its first
+#      prompt and RIGOR_CLAIM_SESSION in its environment.
+#
+# It does not answer Muse Code's "Do you trust this workspace?" prompt: trusting a workspace loads that
+# workspace's skills, rules and hooks before the model runs, which is the user's decision, once per new
+# worktree path. The script reports the prompt when it sees it; the user picks "Trust and continue" in
+# the tab.
+#
+# The default Muse Code sandbox keeps a shell away from the Nix daemon socket (`nix develop` fails) and
+# the network (proxy-only: an SSH push or `git ls-remote` fails on DNS), and both prompts route every
+# command through `nix develop`. A lane there needs approved unsandboxed runs, or a sandbox the user has
+# deliberately loosened (`-- --sandbox-network <mode>` covers the network only). See parallel-lanes.md.
+#
+# Usage:
+#   bin/muse-lane [options] <branch> <brief-file> [-- <muse args>...]
+#   bin/muse-lane --review <pr> [options] [<edge-case-file>] [-- <muse args>...]
+#
+#   --review <pr>       start a reviewer for PR <pr> instead of a lane: a detached, read-only worktree
+#                       at the PR's head SHA with its bundle cloned and the rigor-reviewer contract as
+#                       the prompt. It takes no claim: the coordinator claims the PR for the round first
+#                       (parallel-lanes.md), and this refuses (exit 10) when another session holds it, so
+#                       run it from the coordinator's session or export RIGOR_CLAIM_SESSION=<its id>. A PR
+#                       a Muse lane opened is held under the lane's id, with the issues it closes: once the lane has
+#                       handed back, steal the PR and each of those issues, one `bin/rigor-claim steal <n>
+#                       --from <blob shown by bin/rigor-claim list>` per number. The model
+#                       defaults to $RIGOR_MUSE_REVIEW_MODEL, else muse-wonder-1.0. The optional file is
+#                       the coordinator's edge-case table, appended to the prompt.
+#   --issue <n>         claim issue <n> (repeatable)
+#   --pr <n>            claim PR <n> and the issues it closes (repeatable)
+#   --start-point <ref> where a new branch starts (default origin/master)
+#   --model <id>        Muse Code model id (lane: $RIGOR_MUSE_MODEL, else muse-ember-1.1)
+#   --effort <level>    pass --reasoning-effort <level> (default: Muse Code's own)
+#   --dry-run           print the plan and the first prompt; claim, create and start nothing
+#
+# Environment: REX_BIN overrides the rex binary (default: `rex` on PATH, else the one inside
+# /Applications/Rex.app). RIGOR_WT_ROOT is bin/rigor-worktree's own variable.
+#
+# Exit codes: 0 started (or planned, with --dry-run), 10 a number is held by another session,
+# 2 usage or environment error.
+
+set -euo pipefail
+
+prog=${0##*/}
+die() {
+  printf '%s: %s\n' "$prog" "$*" >&2
+  exit 2
+}
+
+usage() {
+  sed -n '/^# Usage:/,/^# Environment:/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2
+  exit "${1:-2}"
+}
+
+issues=()
+prs=()
+start_point=origin/master
+model=''
+review_pr=''
+effort=''
+dry_run=0
+positional=()
+muse_args=()
+
+while (($#)); do
+  case $1 in
+    --issue) (($# >= 2)) || usage; issues+=("$2"); shift 2 ;;
+    --pr) (($# >= 2)) || usage; prs+=("$2"); shift 2 ;;
+    --start-point) (($# >= 2)) || usage; start_point=$2; shift 2 ;;
+    --model) (($# >= 2)) || usage; model=$2; shift 2 ;;
+    --review) (($# >= 2)) || usage; review_pr=$2; shift 2 ;;
+    --effort) (($# >= 2)) || usage; effort=$2; shift 2 ;;
+    --dry-run) dry_run=1; shift ;;
+    -h | --help) usage 0 ;;
+    --)
+      shift
+      muse_args=("$@")
+      break
+      ;;
+    -*) die "unknown option: $1" ;;
+    *) positional+=("$1"); shift ;;
+  esac
+done
+
+if [[ -n $review_pr ]]; then
+  [[ $review_pr =~ ^[1-9][0-9]{0,9}$ ]] || die "not a ticket number: $review_pr"
+  ((${#positional[@]} <= 1)) || usage
+  ((${#issues[@]} + ${#prs[@]} == 0)) || die '--review takes no claim; drop --issue and --pr'
+  branch=review-$review_pr
+  brief=${positional[0]-}
+  model=${model:-${RIGOR_MUSE_REVIEW_MODEL:-muse-wonder-1.0}}
+else
+  ((${#positional[@]} == 2)) || usage
+  branch=${positional[0]}
+  brief=${positional[1]}
+  [[ -f $brief && -r $brief ]] || die "brief file not readable: $brief"
+  [[ -s $brief ]] || die "brief file is empty: $brief"
+  [[ $branch =~ ^[A-Za-z0-9._/-]+$ && $branch != -* ]] || die "unusable branch name: $branch"
+  model=${model:-${RIGOR_MUSE_MODEL:-muse-ember-1.1}}
+fi
+[[ -z $brief || (-f $brief && -r $brief) ]] || die "file not readable: $brief"
+for n in ${issues[@]+"${issues[@]}"} ${prs[@]+"${prs[@]}"}; do
+  [[ $n =~ ^[1-9][0-9]{0,9}$ ]] || die "not a ticket number: $n"
+done
+
+# The repository this runs in; worktrees of one clone share the common dir.
+common_dir=$(git rev-parse --git-common-dir 2>/dev/null) || die "not a git repository: $PWD"
+main_root=$(cd "$common_dir/.." && pwd -P)
+slug=${branch#codex/}
+slug=${slug//\//-}
+wt_root=${RIGOR_WT_ROOT:-$(cd "$main_root/.." && pwd -P)/rigor-wt}
+# git lists worktrees by their real path, so compare and launch with the real path.
+[[ -d $wt_root ]] && wt_root=$(cd "$wt_root" && pwd -P)
+worktree=$wt_root/$slug
+
+# The pid keeps two launches in the same second apart: bin/rigor-claim treats an equal id as the same holder.
+session_id="muse-${slug}-$(date +%s)-$$"
+
+rex_bin=${REX_BIN:-}
+if [[ -z $rex_bin ]]; then
+  if command -v rex >/dev/null 2>&1; then
+    rex_bin=$(command -v rex)
+  elif [[ -x '/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex' ]]; then
+    rex_bin='/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex'
+  fi
+fi
+if ((dry_run == 0)); then
+  [[ -n $rex_bin && -x $rex_bin ]] || die 'rex not found: put it on PATH or set REX_BIN'
+  command -v muse >/dev/null 2>&1 || die 'muse not found on PATH'
+fi
+
+claimed_line=''
+[[ ${#issues[@]} -eq 0 ]] || claimed_line="issues ${issues[*]}"
+if ((${#prs[@]})); then claimed_line="${claimed_line:+$claimed_line, }PRs ${prs[*]}"; fi
+claimed_line=${claimed_line:-none}
+
+head_sha='' base_sha='' closing='' contract_changed=0
+if [[ -n $review_pr ]]; then
+  command -v gh >/dev/null 2>&1 || die 'gh not found'
+  head_sha=$(gh pr view "$review_pr" --json headRefOid --jq .headRefOid 2>/dev/null) || die "cannot read PR $review_pr"
+  base_sha=$(gh pr view "$review_pr" --json baseRefOid --jq .baseRefOid 2>/dev/null) || die "cannot read PR $review_pr"
+  closing=$(gh pr view "$review_pr" --json closingIssuesReferences --jq '[.closingIssuesReferences[].number] | join(" ")' 2>/dev/null) || die "cannot read PR $review_pr"
+  # `gh pr view --json files` stops at 100 files, and a silent miss would skip the contract check.
+  changed=$(gh api "repos/{owner}/{repo}/pulls/$review_pr/files" --paginate --jq '.[].filename' 2>/dev/null) || die "cannot read the files of PR $review_pr"
+  # A harness loads a skill from the tree it runs in, which on a PR that edits the contract is the PR's own
+  # copy; the reviewer then reads it from origin/master (parallel-lanes.md, "Reviewer contract").
+  if grep -Eq '^(\.claude/skills/rigor-reviewer/|agents/pi-harness/contracts/|\.takt/facets/instructions/adversarial-review\.md)' <<<"$changed"; then
+    contract_changed=1
+  fi
+fi
+
+# The lane and reviewer floors live in the repository docs; this names where, instead of copying rules that
+# would drift from AGENTS.md, parallel-lanes.md and the rigor-reviewer skill.
+if [[ -n $review_pr ]]; then
+  # shellcheck disable=SC2016 # backticks here are literal text for the model, not substitutions
+  if ((contract_changed)); then
+    contract_line='This PR edits the reviewer contract itself: read the contract with `git show origin/master:.claude/skills/rigor-reviewer/SKILL.md` and do not load the skill from this tree, and say in your verdict line that you did.'
+  else
+    contract_line='Load the rigor-reviewer skill first. If it does not load, read it with `git show origin/master:.claude/skills/rigor-reviewer/SKILL.md`; if that fails, stop and report.'
+  fi
+  extra=''
+  if [[ -n $brief ]]; then
+    edge_cases=$(cat "$brief") || die "cannot read $brief"
+    extra=$(printf '\n\nEdge cases from the coordinator:\n\n%s' "$edge_cases")
+  fi
+  # `read -d ''` rather than $(cat <<EOF): bash 3.2, the macOS /bin/bash, misparses quotes and parentheses
+  # inside a heredoc nested in $( ).
+  IFS= read -r -d '' prompt <<EOF || true
+You are the reviewer of pull request #${review_pr}, a fresh agent that did not write the change. Your workspace is a detached, read-only worktree at the PR head ${head_sha}; the base commit is ${base_sha}; the issues it closes: ${closing:-none}.
+
+${contract_line}
+
+Floor, whether or not the skill loads: run every command as \`nix develop --command <cmd>\` with stdin from /dev/null; make no edits, pushes or comments on the PR; never run make verify, make check or the whole suite; references/ is read-only; put fixtures and scratch files under tmp/ in this worktree. Do not remove this worktree; whoever started you does. If a command fails with a DNS or sandbox error, say which check could not run and never count it as passed. PR #${review_pr} is held by the coordinator for this round, or by nobody; it is not yours to take, drop or steal, and neither is any other number.
+
+Return the report in the skill's fixed shape, its first line exactly \`Severe N | Moderate N | Minor N | Nit N\`, and write the same report to tmp/review-report.md in this worktree.${extra}
+EOF
+else
+  IFS= read -r -d '' prompt <<EOF || true
+You are a Rigor lane. Your workspace is this git worktree (branch ${branch}); work only here. Load the rigor-lane skill first (read .claude/skills/rigor-lane/SKILL.md if your harness does not load it); the worktree it tells you to create already exists, so skip that step and work here. Then read AGENTS.md and docs/agents/parallel-lanes.md before you act.
+
+Rules that bind you: run every development command as \`nix develop --command <cmd>\` with stdin from /dev/null; do not run make verify, make check or the whole suite (use make verify-quick between edits and make verify-changed before pushing); never edit references/; push only with bin/lane-push and open a Draft PR; never merge. The numbers claimed for session ${session_id}: ${claimed_line}. Take the claim for the pull request you open, at gh pr create, with bin/rigor-claim take --pr <number>; do not take, drop or steal any other number. If a network command fails with a DNS or sandbox error, report it and stop instead of working around it.
+
+Your task:
+
+$(cat "$brief")
+EOF
+fi
+prompt=${prompt%$'\n'}
+
+launch=(muse --model "$model")
+[[ -z $effort ]] || launch+=(--reasoning-effort "$effort")
+launch+=(${muse_args[@]+"${muse_args[@]}"} "$prompt")
+
+if ((dry_run)); then
+  printf 'session id : %s\n' "$session_id"
+  printf 'worktree   : %s\n' "$worktree"
+  if [[ -n $review_pr ]]; then
+    printf 'review     : PR %s at head %s (base %s)\n' "$review_pr" "$head_sha" "$base_sha"
+    ((contract_changed == 0)) || printf 'contract   : edited by the PR; the reviewer reads it from origin/master\n'
+  else
+    printf 'start from : %s\n' "$start_point"
+  fi
+  printf 'claims     : issues [%s] prs [%s]%s\n' "${issues[*]-}" "${prs[*]-}" "${review_pr:+ (checks that PR $review_pr is free or held by this session)}"
+  if [[ -n $rex_bin && -x $rex_bin ]]; then printf 'rex        : %s\n' "$rex_bin"; else printf 'rex        : (not found)\n'; fi
+  printf 'launch     : muse --model %s%s%s (+ prompt of %d bytes)\n' "$model" \
+    "${effort:+ --reasoning-effort $effort}" "${muse_args[*]+ ${muse_args[*]}}" "${#prompt}"
+  printf -- '--- prompt ---\n%s\n' "$prompt"
+  exit 0
+fi
+
+claimed=0
+cleanup() {
+  local status=$?
+  if ((status != 0 && claimed)); then
+    RIGOR_CLAIM_SESSION=$session_id "$main_root/bin/rigor-claim" drop --mine >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+
+claim() {
+  local status=0
+  # The claim names the lane, not this shell: the coordinator's pid and host id would make a live lane read
+  # as `pid(dead)` once the coordinator exits, which parallel-lanes.md treats as steal evidence.
+  env -u CLAUDE_PID -u CLAUDE_CODE_HOST_SESSION_ID RIGOR_CLAIM_SESSION="$session_id" \
+    "$main_root/bin/rigor-claim" take "$@" --note "muse-lane ${branch} in ${worktree}" || status=$?
+  claimed=1
+  ((status == 0)) || exit "$status"
+}
+
+for n in ${issues[@]+"${issues[@]}"}; do claim "$n"; done
+for n in ${prs[@]+"${prs[@]}"}; do claim --pr "$n"; done
+if [[ -n $review_pr ]]; then
+  # The coordinator holds the PR for the round; take nothing, only refuse when another session does.
+  "$main_root/bin/rigor-claim" check --pr "$review_pr" || {
+    status=$?
+    printf '%s: if PR %s is yours, run this from the session that claimed it or export RIGOR_CLAIM_SESSION=<its id>; if a Muse lane holds the PR or an issue it closes, steal each of those numbers first (see the header)\n' "$prog" "$review_pr" >&2
+    exit "$status"
+  }
+fi
+
+# The PR head must exist locally before a worktree can be cut at it.
+if [[ -n $review_pr ]]; then
+  git fetch --quiet origin "pull/$review_pr/head" || die "cannot fetch the head of PR $review_pr"
+fi
+
+# A copy-on-write clone of a directory: macOS `cp -c`, GNU `--reflink=auto`, else a plain copy. Which cp this
+# is depends on the PATH (the Flake puts GNU coreutils first), so probe rather than read `uname`.
+clone_dir() {
+  local from=$1 to=$2
+  cp -Rc "$from" "$to" 2>/dev/null && return 0
+  rm -rf "$to"
+  cp -R --reflink=auto "$from" "$to" 2>/dev/null && return 0
+  rm -rf "$to"
+  cp -R "$from" "$to"
+}
+
+if grep -Fxq "worktree $worktree" <<<"$(git worktree list --porcelain)"; then
+  # Reuse only the worktree this run would have made: two branch names can share a slug (feature/x and
+  # feature-x), and a lane that commits on the wrong branch updates the wrong PR.
+  if [[ -n $review_pr ]]; then
+    [[ $(git -C "$worktree" rev-parse HEAD) == "$head_sha" ]] ||
+      die "review worktree $worktree is at another head than PR $review_pr; remove it first"
+    ! git -C "$worktree" symbolic-ref -q HEAD >/dev/null ||
+      die "review worktree $worktree is on a branch, not detached; remove it first"
+    [[ -z $(git -C "$worktree" status --porcelain --untracked-files=no) ]] ||
+      die "review worktree $worktree has tracked changes; remove it first"
+    [[ ! -d $main_root/vendor/bundle || -d $worktree/vendor/bundle ]] ||
+      die "review worktree $worktree has no vendor/bundle; remove it first"
+  else
+    [[ $(git -C "$worktree" symbolic-ref --short -q HEAD || true) == "$branch" ]] ||
+      die "worktree $worktree is not on branch $branch (another branch shares the slug $slug); remove it first"
+  fi
+  printf '%s: reusing worktree %s\n' "$prog" "$worktree" >&2
+elif [[ -n $review_pr ]]; then
+  # The rigor-reviewer skill's setup: detached at the head, bundle cloned (macOS clone, else reflink).
+  git worktree add --quiet --detach "$worktree" "$head_sha" >&2 || die "git worktree add failed for $worktree"
+  mkdir -p "$worktree/vendor" "$worktree/.bundle"
+  if [[ -d $main_root/vendor/bundle ]]; then
+    clone_dir "$main_root/vendor/bundle" "$worktree/vendor/bundle" || die "cannot clone vendor/bundle into $worktree"
+  fi
+  [[ ! -f $main_root/.bundle/config ]] || cp "$main_root/.bundle/config" "$worktree/.bundle/config"
+else
+  nix develop --command "$main_root/bin/rigor-worktree" "$branch" "$start_point" </dev/null >&2 ||
+    die "bin/rigor-worktree failed for $branch"
+fi
+[[ -d $worktree ]] || die "worktree not found after creation: $worktree"
+
+# A reviewer holds nothing: it gets no claim id to drop with by mistake.
+env_args=()
+[[ -n $review_pr ]] || env_args=(--env "RIGOR_CLAIM_SESSION=$session_id")
+started=$(
+  "$rex_bin" window new "$slug" -c "$worktree" --focus=false --json \
+    ${env_args[@]+"${env_args[@]}"} -- "${launch[@]}"
+) || die 'rex could not open the tab'
+# The lane is running now and holds its numbers; a failure below must not free them under it.
+claimed=0
+# `rex --json` prints indented JSON: the window id on its own line, then the block ids as a list. Plain
+# text parsing keeps jq out of this script's requirements.
+window_id=$(grep -o '"window:[^"]*"' <<<"$started" | head -n 1 | tr -d '"') || true
+block_id=$(grep -o '"block:[^"]*"' <<<"$started" | head -n 1 | tr -d '"') || true
+[[ -n $window_id && -n $block_id ]] || die "could not read the window and block ids from: $started"
+
+# Give the TUI a moment, then say so if it is waiting on the workspace-trust question.
+sleep "${RIGOR_MUSE_SETTLE:-5}"
+screen=$("$rex_bin" capture -b "$block_id" --trim 2>/dev/null || true)
+if grep -q 'Do you trust this workspace' <<<"$screen"; then
+  printf '%s: %s waits for "Trust and continue" in its tab; answer it there.\n' "$prog" "$slug" >&2
+fi
+
+printf 'session %s\nworktree %s\nwindow  %s\nblock   %s\n' "$session_id" "$worktree" "$window_id" "$block_id"
+printf 'read it : %s capture -b %s --trim\n' "$rex_bin" "$block_id"
+[[ -n $review_pr ]] || printf 'release : RIGOR_CLAIM_SESSION=%s bin/rigor-claim drop --mine\n' "$session_id"

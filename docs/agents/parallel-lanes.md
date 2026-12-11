@@ -169,8 +169,9 @@ number. The script's header has the design and its limits, including why claims 
 4. **Route by difficulty.** Ruby semantics, cache and incremental soundness, and anything from step 2
    go to the strongest model. A contained lane (a crash guard, a marker re-point, a CLI field, a
    config or plugin change, a spec- or doc-only change) goes to the small model; the middle tier
-   only when a lane needs more than that, with the reason in the brief. Review is always the
-   strongest model. Two batches measured why (ADR-119 PR C, about 20 PRs; v0.4.3, 27 PRs): severe
+   only when a lane needs more than that, with the reason in the brief. Review follows the same line
+   (see [Reviewer contract](#reviewer-contract), "Review tiers"), not "always the strongest model".
+   Two batches measured why (ADR-119 PR C, about 20 PRs; v0.4.3, 27 PRs): severe
    review rounds cluster in Ruby-semantics logic whichever model wrote it, so semantics goes to the
    strongest model with Ruby-run witnesses; the small model's misses are posture, not logic (dropping
    an assertion, raising a pin, shaping code for a gate, scope creep), which the `rigor-lane` skill
@@ -327,7 +328,21 @@ The reviewer contract is the [`rigor-reviewer`](../../.claude/skills/rigor-revie
 the read-only review worktree, probes against Ruby, the precision half, proving the specs, naming the
 class, severity, delta rounds and the fixed report. Change it there; a second copy here drifts.
 
-The reviewer is a fresh agent on the strongest model that did not write the change. Its brief gives
+**Review tiers** (maintainer's ruling, 2026-12-11: the strongest model is not a gate on every merge). The reviewer's model follows the same line as step 4's lane routing:
+
+- **Strong tier**, the strongest model the harness offers at high effort (Claude Opus 5.5 or Fable 5.2
+  under Claude Code; `muse-wonder-1.0` under Muse Code): a PR that changes Ruby semantics, cache or
+  incremental soundness, or anything step 4 routes to the strongest model, a PR that edits the reviewer
+  contract or a gate, and the fresh convergence review at four reports. Hard problems that need a
+  consult before or during a lane go here too.
+- **Standard tier**, a capable mid-tier model at high effort (Sonnet 5.5 under Claude Code;
+  `muse-spark-1.3` under Muse Code): every other PR. The review is no lighter in shape — the same skill,
+  brief, floor and fixed report — and still never skipped.
+
+When unsure which tier a PR belongs to, take the strong one. A standard-tier review that finds a severe
+defect in a class the strong tier owns is a reason to re-review on the strong tier, not to fix and land.
+
+The reviewer is a fresh agent that did not write the change. Its brief gives
 the base commit, the PR and its issue, any edge-case table from coordinator step 2, and a first line
 telling it to load the skill. It also carries this floor inline, for a reviewer that cannot load the
 skill: every command through `nix develop --command`; no edits, pushes or comments on the PR; never

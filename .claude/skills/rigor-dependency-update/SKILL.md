@@ -221,7 +221,7 @@ for it.
 ## Push and open the PR
 
 ```sh
-git push origin HEAD:refs/heads/<branch>
+bin/lane-push
 gh pr create --draft --base master --title "Update dependencies: bundled gems + Nix Flake dev environment" \
   --body "<the two commits, per-layer>"
 ```

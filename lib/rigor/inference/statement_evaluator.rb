@@ -4666,17 +4666,39 @@ module Rigor
       # class-object receiver. Anything else (an inferred project method, a receiver whose type names
       # no single class) is not proof. Evaluating the receiver again is typing-only and runs only
       # behind the type gate, so the common `||` pays nothing.
+      def setter_call_name?(name)
+        text = name.to_s
+        text.end_with?("=") && !%w[== === =~ !=].include?(text)
+      end
+
       def outermost_call_declared?(call_node, scope)
         receiver_type, _post = sub_eval(call_node.receiver, scope)
-        definition = case receiver_type
-                     when Type::Singleton
-                       Reflection.singleton_definition(receiver_type.class_name, scope: scope)
-                     when Type::Constant
-                       Reflection.instance_definition(receiver_type.value.class.name, scope: scope)
-                     when Type::Nominal
-                       Reflection.instance_definition(receiver_type.class_name, scope: scope)
+        class_name, singleton = receiver_class_name(receiver_type)
+        return false if class_name.nil?
+        return false if singleton && call_node.name == :new
+
+        definition = if singleton
+                       Reflection.singleton_definition(class_name, scope: scope)
+                     else
+                       Reflection.instance_definition(class_name, scope: scope)
                      end
         !definition&.methods&.[](call_node.name).nil?
+      end
+
+      # Round 5 (M4) -- the receiver's single class for the declaration check: a nominal, a singleton
+      # (class-object) receiver, a literal's class, a refined/difference base, or a union whose members
+      # are all that one nominal class. Anything else names no single class and declines.
+      def receiver_class_name(type)
+        case type
+        when Type::Singleton then [type.class_name, true]
+        when Type::Constant then [type.value.class.name, false]
+        when Type::Nominal then [type.class_name, false]
+        when Type::Refined, Type::Difference then receiver_class_name(type.base)
+        when Type::Union
+          names = type.members.map { |member| member.is_a?(Type::Nominal) ? member.class_name : nil }
+          names.uniq.size == 1 && !names.first.nil? ? [names.first, false] : [nil, false]
+        else [nil, false]
+        end
       end
 
       def proof_carrying_call?(node, scope)
@@ -4689,6 +4711,11 @@ module Rigor
         # project method such as the doubt matrix's `DoubtSource#string` proves), so the check is
         # declaration-shaped, not name-shaped. Inner links need no such check: the outermost call
         # raising on a nil receiver covers them.
+        # Round 5 (M1/M2): a setter call's value is its right-hand side verbatim (`[]=`/`foo=`), so it
+        # can carry a leaky value through a declared signature; and `new` on a class-object receiver
+        # is declined outright -- its RBS entry is `Class#new` inherited, which a source-only
+        # `def self.new` shadows at runtime where the declaration check still finds the RBS entry.
+        return false if setter_call_name?(current.name)
         return false unless outermost_call_declared?(current, scope)
 
         while current.is_a?(Prism::CallNode)

@@ -1470,6 +1470,20 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       )
     end
 
+    # Issue #3856 round 5 (M1) — a setter call's value is its right-hand side verbatim, so it never
+    # carries proof even though the signature declares it.
+    it "still joins behind a setter call" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+                   .with_local(:h, Rigor::Type::Combinator.nominal_of("Hash"))
+      type, _post = typed.evaluate(Prism.parse('(h[:k] = v) || "fallback"', scopes: [%i[v h]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
     # Issue #3856 round 4 (Minor) — the statement-path `&&=` never-truthy arm: a proven Constant
     # falsey current answers the falsey fragment alone and never joins the rvalue.
     it "answers a `&&=` on a provably falsey Constant binding with the fragment alone" do

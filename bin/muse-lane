@@ -35,9 +35,12 @@
 #   --review <pr>       start a reviewer for PR <pr> instead of a lane: a detached, read-only worktree
 #                       at the PR's head SHA with its bundle cloned and the rigor-reviewer contract as
 #                       the prompt. It takes no claim: the coordinator claims the PR for the round first
-#                       (parallel-lanes.md), and this refuses (exit 10) when another session holds it. The model defaults to
-#                       $RIGOR_MUSE_REVIEW_MODEL, else muse-wonder-1.0. The optional file is the
-#                       coordinator's edge-case table, appended to the prompt.
+#                       (parallel-lanes.md), and this refuses (exit 10) when another session holds it, so
+#                       run it from the coordinator's session or export RIGOR_CLAIM_SESSION=<its id>. A PR
+#                       a Muse lane opened is held under the lane's id: take it over first with
+#                       `bin/rigor-claim steal <n> --from <blob shown by bin/rigor-claim list>`. The model
+#                       defaults to $RIGOR_MUSE_REVIEW_MODEL, else muse-wonder-1.0. The optional file is
+#                       the coordinator's edge-case table, appended to the prompt.
 #   --issue <n>         claim issue <n> (repeatable)
 #   --pr <n>            claim PR <n> and the issues it closes (repeatable)
 #   --start-point <ref> where a new branch starts (default origin/master)
@@ -97,7 +100,7 @@ done
 if [[ -n $review_pr ]]; then
   [[ $review_pr =~ ^[1-9][0-9]{0,9}$ ]] || die "not a ticket number: $review_pr"
   ((${#positional[@]} <= 1)) || usage
-  ((${#issues[@]} + ${#prs[@]} == 0)) || die '--review claims its own PR; drop --issue and --pr'
+  ((${#issues[@]} + ${#prs[@]} == 0)) || die '--review takes no claim; drop --issue and --pr'
   branch=review-$review_pr
   brief=${positional[0]-}
   model=${model:-${RIGOR_MUSE_REVIEW_MODEL:-muse-wonder-1.0}}
@@ -182,7 +185,7 @@ You are the reviewer of pull request #${review_pr}, a fresh agent that did not w
 
 ${contract_line}
 
-Floor, whether or not the skill loads: run every command as \`nix develop --command <cmd>\` with stdin from /dev/null; make no edits, pushes or comments on the PR; never run make verify, make check or the whole suite; references/ is read-only; put fixtures and scratch files under tmp/ in this worktree. Do not remove this worktree; whoever started you does. If a command fails with a DNS or sandbox error, say which check could not run and never count it as passed. PR #${review_pr} was claimed for session ${session_id}; do not take, drop or steal any other number.
+Floor, whether or not the skill loads: run every command as \`nix develop --command <cmd>\` with stdin from /dev/null; make no edits, pushes or comments on the PR; never run make verify, make check or the whole suite; references/ is read-only; put fixtures and scratch files under tmp/ in this worktree. Do not remove this worktree; whoever started you does. If a command fails with a DNS or sandbox error, say which check could not run and never count it as passed. PR #${review_pr} is held by the coordinator for this round, or by nobody; it is not yours to take, drop or steal, and neither is any other number.
 
 Return the report in the skill's fixed shape, its first line exactly \`Severe N | Moderate N | Minor N | Nit N\`, and write the same report to tmp/review-report.md in this worktree.${extra}
 EOF
@@ -243,7 +246,11 @@ for n in ${issues[@]+"${issues[@]}"}; do claim "$n"; done
 for n in ${prs[@]+"${prs[@]}"}; do claim --pr "$n"; done
 if [[ -n $review_pr ]]; then
   # The coordinator holds the PR for the round; take nothing, only refuse when another session does.
-  "$main_root/bin/rigor-claim" check --pr "$review_pr" || exit $?
+  "$main_root/bin/rigor-claim" check --pr "$review_pr" || {
+    status=$?
+    printf '%s: if PR %s is yours, run this from the session that claimed it or export RIGOR_CLAIM_SESSION=<its id>\n' "$prog" "$review_pr" >&2
+    exit "$status"
+  }
 fi
 
 # The PR head must exist locally before a worktree can be cut at it.
@@ -293,9 +300,12 @@ else
 fi
 [[ -d $worktree ]] || die "worktree not found after creation: $worktree"
 
+# A reviewer holds nothing: it gets no claim id to drop with by mistake.
+env_args=()
+[[ -n $review_pr ]] || env_args=(--env "RIGOR_CLAIM_SESSION=$session_id")
 started=$(
   "$rex_bin" window new "$slug" -c "$worktree" --focus=false --json \
-    --env "RIGOR_CLAIM_SESSION=$session_id" -- "${launch[@]}"
+    ${env_args[@]+"${env_args[@]}"} -- "${launch[@]}"
 ) || die 'rex could not open the tab'
 # The lane is running now and holds its numbers; a failure below must not free them under it.
 claimed=0
@@ -314,4 +324,4 @@ fi
 
 printf 'session %s\nworktree %s\nwindow  %s\nblock   %s\n' "$session_id" "$worktree" "$window_id" "$block_id"
 printf 'read it : %s capture -b %s --trim\n' "$rex_bin" "$block_id"
-printf 'release : RIGOR_CLAIM_SESSION=%s bin/rigor-claim drop --mine\n' "$session_id"
+[[ -n $review_pr ]] || printf 'release : RIGOR_CLAIM_SESSION=%s bin/rigor-claim drop --mine\n' "$session_id"

@@ -198,8 +198,16 @@ RSpec.describe "bin/muse-lane" do
       expect(status.exitstatus).to eq(0)
       expect(git(worktree, "rev-parse", "HEAD")).to eq(head)
       expect(File.read(File.join(worktree, "vendor", "bundle", "marker"))).to eq("gem")
+      expect(File.read(File.join(root, "rex.log"))).not_to include("RIGOR_CLAIM_SESSION")
       expect(File.read(claim_log)).to include("check --pr 55")
       expect(File.read(claim_log)).not_to include("take")
+    end
+
+    it "prints no release command for a reviewer, which holds nothing" do
+      out, _err, status = run_script("--review", "55")
+
+      expect(status.exitstatus).to eq(0)
+      expect(out).not_to include("release :")
     end
 
     it "refuses, without a worktree or a tab, when another session holds the PR" do
@@ -315,6 +323,22 @@ RSpec.describe "bin/muse-lane" do
 
     expect(status.exitstatus).to eq(0)
     expect(File.read(File.join(root, "gh.log"))).to include("api repos/{owner}/{repo}/pulls/55/files --paginate")
+  end
+
+  it "tells a reviewer the PR is the coordinator's, not its own" do
+    out, _err, status = run_script("--review", "55", "--dry-run")
+
+    expect(status.exitstatus).to eq(0)
+    expect(out).to include("is held by the coordinator for this round, or by nobody")
+    expect(out).not_to include("was claimed for session")
+  end
+
+  it "says where the PR claim should come from when another session holds it" do
+    FileUtils.touch(File.join(root, "held"))
+    _out, err, status = run_script("--review", "55")
+
+    expect(status.exitstatus).to eq(10)
+    expect(err).to include("export RIGOR_CLAIM_SESSION=<its id>")
   end
 
   it "refuses what it cannot run" do

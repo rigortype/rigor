@@ -111,7 +111,11 @@ number. The script's header has the design and its limits, including why claims 
   detached worktree at the PR's head SHA with its bundle cloned and the
   [reviewer contract](#reviewer-contract)'s floor as the prompt (read from `origin/master` when the PR
   edits the contract). It takes no claim of its own: the coordinator claims the PR for the round first,
-  and the script refuses with exit 10 when another session holds it. It writes its report to
+  and the script refuses with exit 10 when another session holds it, so run it from the coordinator's
+  session or export `RIGOR_CLAIM_SESSION=<its id>`. A Muse lane holds its numbers, and the PR it opens,
+  under its own `muse-…` id, not the coordinator's: before the review round, take the PR over with
+  `bin/rigor-claim steal <n> --from <blob shown by bin/rigor-claim list>` (the lane's tab has ended its
+  work by then), or `bin/land-pr` cannot drop it. It writes its report to
   `tmp/review-report.md` in that worktree, which the coordinator reads; the worktree is the
   coordinator's to remove.
 - **Re-read the head before briefing a reviewer**, claim or no claim. A claim stops a second session

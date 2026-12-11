@@ -5,7 +5,7 @@
 # Each example runs the shipped script in a scratch clone with a stand-in `rex` and `muse` on the path. The
 # stand-in `rex` logs its arguments and prints the JSON a real `rex window new --json` prints; nothing
 # touches a real Rex server or Muse Code. A worktree for the branch is made with plain git first, so the
-# script reuses it instead of calling `nix develop --command bin/rigor-worktree`.
+# script reuses it instead of creating one through the Flake.
 
 require "spec_helper"
 require "fileutils"

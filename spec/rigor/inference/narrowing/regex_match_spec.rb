@@ -129,8 +129,6 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
       # Named captures turn plain groups off (#1471), so `(d)` after the conditional captures nothing here.
       expect(analysis("(?<x>a)(?(<x>)b|c)(d)").statuses).to eq(1 => :required, "x" => :required)
       expect(analysis("(a)(?(1)(b))").statuses).to eq(1 => :required, 2 => :optional)
-      expect(analysis("(?(?=(a))b|c)(d)").count).to eq(2)
-      expect(analysis("(?(?=(a))b|c)(d)").statuses).to eq(2 => :required)
     end
 
     it "forgets the globals an earlier match bound, on both edges" do

@@ -26,8 +26,7 @@ module Rigor
       #   (`(?~…)`) is unknown;
       # - a group inside a conditional group (`(?(1)yes|no)`) is optional: whichever branch holds it may not
       #   run. The condition itself captures nothing (#3742): a back-reference condition (`(?(1)`,
-      #   `(?(\<name>)`, `(?('name')`) names an earlier group, and the groups of a lookahead condition are
-      #   counted for numbering but stay unknown, since a failed lookahead leaves them unset;
+      #   `(?(\<name>)`, `(?('name')`) names an earlier group;
       # - a name is required when every match sets some group of that name (`(?<n>a)|(?<n>b)`), takes its one group's
       #   status when only one group carries it, and is unknown otherwise.
       #
@@ -370,26 +369,17 @@ module Rigor
           end
 
           # Consumes a conditional group's condition, which captures nothing (#3742): a back-reference
-          # condition (`(?(1)`, `(?(\<name>)`, `(?('name')`) is skipped whole, and a lookahead condition
-          # (`(?(?=…)`, `(?(?!…)`) is parsed so its groups keep their numbering, but its tree is dropped,
-          # so their statuses stay unknown — a failed lookahead leaves them unset.
+          # condition (`(?(1)`, `(?(\<name>)`, `(?('name')`) is skipped whole. Any other condition
+          # (a lookahead form, which Ruby itself rejects as an invalid conditional pattern) is unread.
           def conditional_group
             @pos += 2
-            if %w[?= ?!].include?(@source[@pos, 2])
-              @pos += 2
-              alternation
-              raise Unreadable unless peek == ")"
+            close = @source.index(")", @pos)
+            raise Unreadable if close.nil?
 
-              @pos += 1
-            else
-              close = @source.index(")", @pos)
-              raise Unreadable if close.nil?
+            condition = @source[@pos...close]
+            raise Unreadable unless condition.match?(/\A\d+\z|\A<[^<>]+>\z|\A'[^']+'\z/)
 
-              condition = @source[@pos...close]
-              raise Unreadable unless condition.match?(/\A\d+\z|\A<[^<>]+>\z|\A'[^']+'\z/)
-
-              @pos = close + 1
-            end
+            @pos = close + 1
           end
 
           def option_group

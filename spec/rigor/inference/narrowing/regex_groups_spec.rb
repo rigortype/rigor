@@ -240,11 +240,10 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
     end
 
     # Issue #3742 — a conditional's condition captures nothing, so `(c)` after it is group 1; a group in
-    # a branch is optional, and a lookahead condition's group keeps its number with unknown status.
+    # a branch is optional.
     it "reads a conditional group without counting its condition" do
       expect(analyze("(?(1)a|b)(c)")).to have_attributes(count: 1, statuses: { 1 => :required })
       expect(analyze("(a)?(?(1)b|c)(d)")).to have_attributes(count: 2, statuses: { 1 => :optional, 2 => :required })
-      expect(analyze("(?(?=(a))b|c)(d)")).to have_attributes(count: 2, statuses: { 2 => :required })
     end
 
     it "reads nothing from a pattern whose groups it could misnumber or misjudge" do

@@ -512,11 +512,12 @@ SIG_PROVENANCE_PARAMETER_ONLY_MARKED = [
 # declared functions of `CallLadder::UserMethod` and three typer methods of the call ladder's port), the nineteen
 # declared functions of `CallLadder::ProjectSingleton` of slice S5 and the two of `CallLadder::LiteralSend` of slice S7,
 # every one fitting; 1121 after the twelve declared functions of `CallLadder::TopLevelDef` and `CallLadder::OverridingDef`
-# of slice S8; 1132 after the eleven declared functions of `CallLadder::Refined` of slice S4). A floor, not an exact
+# of slice S8; 1132 after the eleven declared functions of `CallLadder::Refined` of slice S4; 1131 after #3376 deleted
+# `CallLadder::TopLevelDef.meta_member?` and its declaration together). A floor, not an exact
 # pin, because every new declaration of a `def` raises it: raise it when the count grows, and lower it only with the
 # reason in the commit body (a deleted declaration, or a `def` the pairing stopped finding, which is the case this
 # floor exists to catch).
-SIG_PARAMETER_SHAPE_COMPARED_FLOOR = 1132
+SIG_PARAMETER_SHAPE_COMPARED_FLOOR = 1131
 
 module SigProvenanceSpecHelpers
   # The hard-rule failure for unmarked `tighter_return` rows. A row whose declared return is the bare `untyped` claims

@@ -140,9 +140,10 @@ module Rigor
         end
 
         # The instance side of {.self_type_answers?}: the discovered methods (`def`, `attr_*`,
-        # `define_method`, `alias`) of the class or any project ancestor, its `Struct.new` / `Data.define`
-        # member accessors, a `def` reached through its project ancestors (superclass chain and included
-        # modules), and an RBS method declared on an owner that PRECEDES `::Object` in the MRO.
+        # `define_method`, `alias`, and since #619 the `Struct.new` / `Data.define` member readers) of
+        # the class or any project ancestor, a `def` reached through its project ancestors (superclass
+        # chain and included modules), and an RBS method declared on an owner that PRECEDES `::Object`
+        # in the MRO.
         #
         # Issue #633 — the discovery arm walks ancestors because inheritance does not distinguish how a
         # method got there: a superclass `attr_accessor :stext` and an included module's `attr_reader` bind
@@ -157,7 +158,6 @@ module Rigor
         def instance_self_answers?(class_name, method_name, typer)
           return false if class_name.nil?
           return true if typer.scope.discovered_method_through_ancestors?(class_name, method_name, :instance)
-          return true if meta_member?(class_name, method_name, typer.scope)
           return true if typer.resolve_user_def_through_ancestors(class_name, method_name)
           return true if rbs_ancestor_answers?(class_name, method_name, typer.scope)
 
@@ -203,19 +203,9 @@ module Rigor
           Scope::ResolutionChain.for(scope, class_name.to_s, :singleton, :methods).unnamed_mixin?
         end
 
-        # A `Struct.new(:a, :b)` / `Data.define(:a, :b)` member accessor. The layouts are a discovery table of
-        # their own, separate from `discovered_methods`, so the accessor names they imply have to be asked for
-        # explicitly. Only the reader name is tested: a writer is unreachable as an implicit-self call, since
-        # bare `a = v` is a local assignment.
-        def meta_member?(class_name, method_name, scope)
-          layout = scope.struct_member_layout(class_name)
-          members = layout ? layout[:members] : scope.data_member_layout(class_name)
-          !members.nil? && members.include?(method_name.to_sym)
-        end
-
         private_class_method :declined_top_level_def_answer, :infer_top_level_user_method, :self_type_answers?,
                              :plugin_member_answers?, :instance_self_answers?, :rbs_ancestor_answers?,
-                             :singleton_self_answers?, :meta_member?
+                             :singleton_self_answers?
       end
     end
   end

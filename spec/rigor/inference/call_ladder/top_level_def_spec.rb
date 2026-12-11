@@ -161,6 +161,6 @@ RSpec.describe Rigor::Inference::CallLadder::TopLevelDef do
     scope = index.fetch(statements[9])
 
     expect(described_class.singleton_class.public_instance_methods(false)).to contain_exactly(:try_call)
-    expect { described_class.meta_member?("Line", :twice, scope) }.to raise_error(NoMethodError, /private/)
+    expect { described_class.rbs_ancestor_answers?("Line", :twice, scope) }.to raise_error(NoMethodError, /private/)
   end
 end

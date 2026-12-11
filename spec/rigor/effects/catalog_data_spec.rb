@@ -50,9 +50,13 @@ RSpec.describe "the shipped core effect catalogue" do
       base_entry = catalog.class_entry(base)
       expect(catalog.class_entry(aliased)).not_to be_nil
 
+      expect(catalog.class_entry(aliased).instance_methods.keys)
+        .to match_array(base_entry.instance_methods.keys)
       (base_entry.instance_methods.keys | catalog.class_entry(aliased).instance_methods.keys).each do |selector|
         expect(catalog.lookup(aliased, selector)&.labels&.to_a)
           .to eq(catalog.lookup(base, selector)&.labels&.to_a), "#{aliased}##{selector}"
+        expect(catalog.lookup(aliased, selector)&.mutates_receiver?)
+          .to eq(catalog.lookup(base, selector)&.mutates_receiver?), "#{aliased}##{selector} mutates"
       end
       expect(catalog.class_entry(aliased).posture_labels.to_a).to eq(base_entry.posture_labels.to_a)
     end

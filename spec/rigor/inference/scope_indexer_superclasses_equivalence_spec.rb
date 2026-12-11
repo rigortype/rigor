@@ -259,20 +259,26 @@ RSpec.describe Rigor::Inference::ScopeIndexer do
     end
 
     # Each project pre-pass skips a file it cannot read or parse; a divergence is neither, and skipping the
-    # file would both pass the check it failed and drop the file from the project index.
+    # file would both pass the check it failed and drop the file from the project index. Issue #3712: the
+    # loops attribute it to its file instead — raised immediately as a {DiscoveryDefect} carrying the
+    # divergence, so callers that can degrade per file retry without it and row it.
     it "raises out of every project pre-pass instead of skipping the file" do
       Dir.mktmpdir("rigor-superclass-prepass-") do |dir|
         path = File.join(dir, "c.rb")
         File.write(path, source)
         diverge!
-        expect { described_class.discovered_project_index_for_paths([path]) }.to raise_error(divergence)
-        expect { described_class.discovered_def_index_for_paths([path]) }.to raise_error(divergence)
-        expect { described_class.scan_summary_for_paths([path]) }.to raise_error(divergence)
+        expect { described_class.discovered_project_index_for_paths([path]) }
+          .to raise_error(described_class::DiscoveryDefect) { |e| expect(e.original).to be_a(divergence) }
+        expect { described_class.discovered_def_index_for_paths([path]) }
+          .to raise_error(described_class::DiscoveryDefect)
+        expect { described_class.scan_summary_for_paths([path]) }
+          .to raise_error(described_class::DiscoveryDefect)
         expect { described_class.discovered_project_index_incremental([path], seed_bundles: {}) }
-          .to raise_error(divergence)
-        # The parameter-inference scan's own discovery seed, which empties itself on any other error.
+          .to raise_error(described_class::DiscoveryDefect)
+        # The parameter-inference scan's own discovery seed is contained (#3712): the defective file
+        # contributes nothing instead of raising out of the best-effort protection scan.
         seed = Rigor::Inference::ParameterInferenceCollector.new(files: [path], environment: nil)
-        expect { seed.send(:discovery_seed_tables) }.to raise_error(divergence)
+        expect(seed.send(:discovery_seed_tables).fetch(:discovered_classes, {})).to eq({})
       end
     end
 
@@ -286,11 +292,17 @@ RSpec.describe Rigor::Inference::ScopeIndexer do
         instance = misspelt.new
         allow(described_class::SuperclassesCollector).to receive(:new).and_return(instance)
         expect { described_class.discovered_project_index_for_paths([path]) }
-          .to raise_error(Rigor::Inference::DeclarationWalk::UnknownVariant)
+          .to raise_error(described_class::DiscoveryDefect) do |e|
+            expect(e.original).to be_a(Rigor::Inference::DeclarationWalk::UnknownVariant)
+          end
       end
     end
 
-    it "aborts a cached run rather than re-running it without the project index" do
+    # Issue #3712 — a pre-pass contract defect no longer propagates raw out of a cached run: the file
+    # is dropped from the project index and the run carries the run-level internal-error row (which
+    # the guard refuses), instead of the cache path re-running without the index and reporting the
+    # resulting false positives as clean.
+    it "rows a cached run's pre-pass contract defect instead of re-running it without the project index" do
       Dir.mktmpdir("rigor-superclass-prepass-") do |dir|
         File.write(File.join(dir, "c.rb"), source)
         diverge!
@@ -299,7 +311,7 @@ RSpec.describe Rigor::Inference::ScopeIndexer do
           cache_store: Rigor::Cache::Store.new(root: File.join(dir, ".rigor", "cache"))
         )
         expect { InternalAnalyzerErrorGuard.check!(runner.run([dir]), context: "superclass pre-pass abort") }
-          .to raise_error(divergence, /superclass_tables/)
+          .to raise_error(InternalAnalyzerErrorGuard::AnalyzerCrashed)
       end
     end
   end

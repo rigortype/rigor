@@ -526,7 +526,8 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
 
       # Review of #3863 round 5 — two certain candidates both inside the readings: pair undecided
       # under the first candidate (by key) so the drop is REPORTED, never left for the strip to
-      # remove silently under another member's key (the cross-talk case).
+      # remove silently under another member's key (the cross-talk case). Round 6: the sig lists
+      # Other first, so file order and key order disagree — only the by-key selector passes.
       it "pairs a multi-candidate mixin as undecided under the first candidate and builds" do
         signature = <<~RBS
           module Other
@@ -536,8 +537,8 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
             end
           end
           #{ledger}class Book
-            include ::Ledger::Entry
             include ::Other::Entry
+            include ::Ledger::Entry
           end
         RBS
         inline = "use Ledger::*, Other::*\n\nclass Book\n  include Entry\nend\n"

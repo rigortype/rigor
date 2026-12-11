@@ -121,43 +121,58 @@ module Rigor
         mode_labels(node, 0)
       end
 
-      # `File.expand_path(path, dir)` and kin (#3908) — an absolute path or dir (or `__dir__`/`__FILE__`)
-      # never consults the process CWD, and `$HOME` is read only when a `~` can reach the call: a literal
-      # headed by one, or an argument nothing proves. The filesystem read of `realpath`/`realdirpath`
-      # stays whatever the arguments are. A `Pathname` receiver's own path counts only when it is the
-      # literal argument of a `Pathname.new(...)` construction.
+      # `File.expand_path(path, dir)` and kin (#3908) — an absolute path or dir (or `__dir__`) never
+      # consults the process CWD, and `$HOME` is read only when a `~` can reach the call: a literal
+      # headed by one, an argument nothing proves, or an unproven `Pathname` receiver. The filesystem
+      # read of `realpath`/`realdirpath` stays whatever the arguments are. A `Pathname` receiver's own
+      # path counts only when it is the literal argument of a `Pathname.new(...)` construction; any
+      # other receiver's path is unproven — never settled, but a `~` may reach through it.
       def path_resolution(node)
         paths = positional(node) + receiver_paths(node)
         labels = []
         labels << "io.files.read" if %i[realpath realdirpath].include?(node.name)
         labels << "reads-global.cwd" unless paths.any? { |path| settled_absolute?(path) }
-        labels << "reads-global.env" if node.name == :expand_path && paths.any? { |path| tilde_possible?(path) }
+        if node.name == :expand_path &&
+           (paths.any? { |path| tilde_possible?(path) } || unproven_receiver?(node))
+          labels << "reads-global.env"
+        end
         LabelSet.new(labels)
       end
 
       # A path argument that proves no CWD is consulted: an absolute literal (head, for an interpolated
-      # string), or `__dir__` / `__FILE__`.
+      # string) or `__dir__`. `__FILE__` does NOT settle: it is the path as invoked, relative under
+      # common invocations, and a relative dir is still resolved against the CWD.
       def settled_absolute?(node)
         case node
         when Prism::StringNode then node.unescaped.start_with?("/")
-        when Prism::SourceFileNode then true
         when Prism::CallNode then node.name == :__dir__ && node.receiver.nil?
         else literal_prefix(node)&.start_with?("/") == true
         end
       end
 
       # Whether a `~` may reach the call through this argument: a literal headed by one, or anything
-      # nothing settles — a computed string can hold one. A settled literal or `__dir__`/`__FILE__` cannot.
+      # nothing settles — a computed string can hold one. A settled literal, `__dir__`, `__FILE__` or
+      # an explicit nil dir cannot.
       def tilde_possible?(node)
         case node
         when Prism::StringNode then node.unescaped.start_with?("~")
         when Prism::InterpolatedStringNode
           head = literal_prefix(node)
           head.nil? || head.start_with?("~")
-        when Prism::SourceFileNode then false
+        when Prism::SourceFileNode, Prism::NilNode then false
         when Prism::CallNode then !(node.name == :__dir__ && node.receiver.nil?)
         else true
         end
+      end
+
+      # Whether the receiver may carry a path nothing proves: anything but no receiver (the File/Dir
+      # singleton rows, whose constant receiver is not a path) and not a literal `Pathname.new(...)`.
+      def unproven_receiver?(node)
+        receiver = node.receiver
+        return false if receiver.nil?
+        return false if receiver.is_a?(Prism::ConstantReadNode) || receiver.is_a?(Prism::ConstantPathNode)
+
+        !(receiver.is_a?(Prism::CallNode) && receiver.name == :new && pathname_constant?(receiver.receiver))
       end
 
       # The path a `Pathname` receiver carries, when it is a literal `Pathname.new(path)` argument;

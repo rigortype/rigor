@@ -1,1 +1,1 @@
-- **[skills]** The `rigor-project-init` skill now sends a third-party plugin gem to the pinned bundle `.github/rigor/Gemfile` instead of `mise use gem:<plugin>`, which leaves `rigor` unable to load it. ([#3943](https://github.com/rigortype/rigor/pull/3943))
+- **[skills]** The `rigor-project-init` skill now sends a third-party plugin gem to the pinned bundle `.github/rigor/Gemfile` instead of the channel that installed `rigortype`; with mise, `mise use gem:<plugin>` leaves `rigor` unable to load it. ([#3943](https://github.com/rigortype/rigor/pull/3943))

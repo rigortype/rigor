@@ -200,6 +200,17 @@ shape — editors launch `rigor lsp` over stdio (ADR-19), and a plain
 `PATH` lookup is the simplest thing for every editor integration to
 rely on.
 
+**Third-party plugin gems (measured 2026-12-11, [#2752](https://github.com/rigortype/rigor/issues/2752)).**
+`mise`'s `gem:` backend installs each `gem:<name>` tool into its own
+isolated `installs/gem-<name>/<version>/libexec` directory, and its
+`bin/rigor` wrapper sets `GEM_HOME` to `gem-rigortype`'s `libexec`
+alone. A separately installed `gem:<plugin>` is therefore invisible to
+`rigor` even when both tools are active in the same `mise exec`
+invocation (with `plugins: [{ gem: zeitwerk }]` in `.rigor.yml`,
+`mise exec gem:rigortype@0.5.0 gem:zeitwerk@2.7.5 -- rigor plugins --strict`
+exits 1 with `cannot load such file -- zeitwerk`). Projects that
+load a third-party plugin gem use WD9's pinned bundle instead.
+
 ### WD3 — CI is a standalone workflow template, run in an isolated job
 
 The CI channel is a **copy-pasteable standalone workflow template**
@@ -306,7 +317,11 @@ project, so contributors and CI drift apart; `mise use -g ruby@4.0`
 also changes the user's default Ruby, and a plain RubyGems binstub
 runs under whatever `ruby` is first on `PATH`. Documented install
 commands name a version, and `spec/docs/install_version_pins_spec.rb`
-holds the named version to the release.
+holds the named version to the release. Because `mise use -g
+gem:rigortype` isolates `GEM_HOME` the same way WD2 does (without
+setting `GEM_PATH`), a separate `mise use -g gem:<plugin>` is not on
+`rigor`'s gem path either; use a plain `gem install` into the active
+Ruby or WD9's pinned bundle.
 
 ### WD7 — Rigor stays latest-Ruby-only; 3.3 / 3.4 support is rejected
 
@@ -365,7 +380,7 @@ It ranks below the version manager and above a bare `gem install`
 cannot serve (WD2). What it buys: isolation from the project's bundle (Rigor's
 gems never meet the application's resolution), Dependabot updates, one
 pin read by local runs and CI alike, and a home for third-party plugin
-gems that a version manager's `gem:` backend may not load
+gems that a version manager's `gem:` backend cannot load
 ([#2752](https://github.com/rigortype/rigor/issues/2752)).
 
 **It does not provision Ruby.** Every invocation must already run a

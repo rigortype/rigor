@@ -240,7 +240,9 @@ module Rigor
       # behind the very bucket this issue exists to make honest.
       def clean_baseline(source, path)
         @oracle.baseline(source: source, path: path)
-      rescue AnalyzerCrashed
+      rescue AnalyzerCrashed, Inference::ScopeIndexer::DiscoveryDefect
+        # A walker defect attributable to one file of the oracle's seed fold (#3712) crashes this
+        # file's baseline like an analyzer crash — per-mutant harness errors, not a sweep abort.
         nil
       end
 

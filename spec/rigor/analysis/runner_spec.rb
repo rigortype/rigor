@@ -94,6 +94,35 @@ RSpec.describe Rigor::Analysis::Runner do
     end
   end
 
+  # Issue #3712 review — a reused collecting runner must not keep serving the prior run's bundles
+  # after a failed run: the unattributable-failure rescue clears `@seed_bundles` (a stale set
+  # persisted as current would seed the next LSP publish with last-good facts).
+  it "clears a reused collecting runner's seed bundles when a later run fails" do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "a.rb"), "class A\n  def m = 1\nend\n")
+      configuration = Rigor::Configuration.new("paths" => [dir])
+      runner = described_class.new(configuration: configuration, cache_store: nil, collect_seed_bundles: true)
+      armed = { value: false }
+      guard = Rigor::Inference::ScopeIndexer::MixinConstantArguments
+      original_guard = guard.method(:guard)
+      allow(guard).to receive(:guard) do |*args, **kwargs|
+        raise TypeError, "finalize boom" if armed[:value]
+
+        original_guard.call(*args, **kwargs)
+      end
+
+      clean = discovery_run(runner)
+      expect(clean.diagnostics.any? { |d| d.message.start_with?("internal analyzer error") }).to be(false)
+      expect(runner.seed_bundles).not_to be_empty
+
+      armed[:value] = true
+      failed = discovery_run(runner)
+
+      expect(failed.diagnostics.any? { |d| d.message.start_with?("internal analyzer error") }).to be(true)
+      expect(runner.seed_bundles).to be_empty
+    end
+  end
+
   # Unguarded on purpose (allowlisted in spec/docs/spec_analyzer_guard_spec.rb): the examples below
   # assert on the run-level internal-error row itself, which the guard refuses.
   def discovery_run(runner)

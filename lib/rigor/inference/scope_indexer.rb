@@ -126,12 +126,11 @@ module Rigor
       # No path whose contributions are all `possible` (issue #2021), the cross-file walks' default.
       EMPTY_PATH_SET = Set.new.freeze
 
-      # Issue #3712 — a walker defect attributable to one file of a discovery walk: the walk records
-      # the first such defect, finishes over the remaining files, then raises this carrying the
-      # original error and the file it came from. Callers that can degrade per file retry without
-      # `path` ({without_defective_paths}); the runner additionally reports `original` as its
-      # run-level internal error. A defect that cannot be attributed to a file (in the finalize fold)
-      # propagates raw instead.
+      # Issue #3712 — a walker defect attributable to one file of a discovery walk: the walk raises
+      # this immediately on the first such defect, carrying the original error and the file it came
+      # from. Callers that can degrade per file retry without `path` ({without_defective_paths});
+      # the runner stores the defect itself so its run-level internal-error row names the dropped
+      # file. A defect that cannot be attributed to a file (in the finalize fold) propagates raw.
       class DiscoveryDefect < StandardError
         # The error the walk raised, and the file whose walk raised it.
         attr_reader :original, :path
@@ -5923,7 +5922,6 @@ module Rigor
       #
       def discovered_classes_for_paths(paths, buffer: nil)
         accumulator = {}
-        first_defect = nil
         paths.each do |path|
           physical = buffer ? buffer.resolve(path) : path
           source = File.read(physical)
@@ -5934,7 +5932,7 @@ module Rigor
         rescue StandardError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
-          first_defect = discovery_defect_for(e, path, first_defect)
+          discovery_defect_for(e, path)
 
           next
         end
@@ -5959,7 +5957,6 @@ module Rigor
       #   `{ def_nodes:, def_sources:, superclasses:, includes:, class_sources: }`
       def discovered_def_index_for_paths(paths, buffer: nil)
         acc = new_def_index_accumulator
-        first_defect = nil
         paths.each do |path|
           physical = buffer ? buffer.resolve(path) : path
           parsed = Prism.parse(File.read(physical), filepath: path)
@@ -5967,7 +5964,7 @@ module Rigor
         rescue StandardError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
-          first_defect = discovery_defect_for(e, path, first_defect)
+          discovery_defect_for(e, path)
 
           next
         end
@@ -5991,7 +5988,6 @@ module Rigor
       #   visibility_entries:, global_write_census: }`.
       def scan_summary_for_paths(paths, buffer: nil)
         acc = new_def_index_accumulator
-        first_defect = nil
         code_fingerprints = {}
         declaration_signatures = {}
         per_file = { refinements: {}, defined_method_names: {}, visibility_entries: {}, global_write_census: {} }
@@ -6007,7 +6003,7 @@ module Rigor
         rescue StandardError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
-          first_defect = discovery_defect_for(e, path, first_defect)
+          discovery_defect_for(e, path)
 
           next
         end
@@ -6106,7 +6102,6 @@ module Rigor
       def discovered_project_index_for_paths(paths, buffer: nil, uncertain: EMPTY_PATH_SET)
         classes = {}
         acc = new_def_index_accumulator
-        first_defect = nil
         paths.each do |path|
           physical = buffer ? buffer.resolve(path) : path
           parsed = Prism.parse(File.read(physical), filepath: path)
@@ -6125,7 +6120,7 @@ module Rigor
         rescue StandardError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
-          first_defect = discovery_defect_for(e, path, first_defect)
+          discovery_defect_for(e, path)
 
           next
         end
@@ -6133,18 +6128,16 @@ module Rigor
         finalize_project_index(classes, acc)
       end
 
-      # The defect a discovery loop records for `error` at `path` (issue #3712): an unreadable file
-      # (`SystemCallError` / `IOError`) and a containable overflow (a backtrace-bearing
-      # `SystemStackError` — the loops already re-raised the uncontainable kind, #2455) contribute
-      # nothing and record none, the per-file analyzer reporting them separately — while any other
-      # error, `DeclarationWalk::ContractError` included, is attributed to its file as a
-      # {DiscoveryDefect}, keeping only the first.
-      def discovery_defect_for(error, path, first_defect)
-        return first_defect if error.is_a?(SystemCallError) || error.is_a?(IOError) || error.is_a?(SystemStackError)
+      # Raises the {DiscoveryDefect} a discovery loop attributes `error` at `path` to (issue #3712):
+      # an unreadable file (`SystemCallError` / `IOError`) and a containable overflow (a
+      # backtrace-bearing `SystemStackError` — the loops already re-raised the uncontainable kind,
+      # #2455) record none, the per-file analyzer reporting them separately — while any other
+      # error, `DeclarationWalk::ContractError` included, raises immediately, so the first defect
+      # in walk order is the one callers see.
+      def discovery_defect_for(error, path)
+        return if error.is_a?(SystemCallError) || error.is_a?(IOError) || error.is_a?(SystemStackError)
 
-        raise DiscoveryDefect.new(error, path) unless first_defect
-
-        first_defect
+        raise DiscoveryDefect.new(error, path)
       end
 
       # #2455 — a `SystemStackError` raised from C (`Prism.parse` of a source nested near its own cap) has no
@@ -6197,7 +6190,6 @@ module Rigor
       def discovered_project_index_incremental(paths, seed_bundles:, buffer: nil, uncertain: EMPTY_PATH_SET) # rubocop:disable Metrics/AbcSize
         classes = {}
         acc = new_def_index_accumulator
-        first_defect = nil
         bundles = {}
         paths.each do |path|
           physical = buffer ? buffer.resolve(path) : path
@@ -6224,7 +6216,7 @@ module Rigor
         rescue StandardError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
-          first_defect = discovery_defect_for(e, path, first_defect)
+          discovery_defect_for(e, path)
 
           next
         end

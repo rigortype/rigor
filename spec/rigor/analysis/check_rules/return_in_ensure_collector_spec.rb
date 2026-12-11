@@ -51,6 +51,7 @@ RSpec.describe Rigor::Analysis::CheckRules::ReturnInEnsureCollector do
       "define_singleton_method(:w) { return 1 }" => [],
       "self.define_singleton_method(:w) { return 1 }" => [],
       "send(:define_singleton_method, :w) { return 1 }" => [],
+      "send(\"define_singleton_method\", :w) { return 1 }" => [],
       "__send__(:define_singleton_method, :w) { return 1 }" => [],
       "public_send(:define_singleton_method, :w) { return 1 }" => [],
       "self.public_send(:define_singleton_method, :w) { return 1 }" => []

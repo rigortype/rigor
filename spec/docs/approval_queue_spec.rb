@@ -9,6 +9,8 @@
 # The validator is pinned by inline examples below so the format holds even while the directory is
 # empty (the steady state right after a release).
 require "spec_helper"
+require "tmpdir"
+require "support/tracked_files"
 
 APPROVAL_QUEUE_DIR = File.expand_path("../../approval-queue.d", __dir__)
 
@@ -66,6 +68,41 @@ RSpec.describe "approval-queue.d entries (ADR-123)" do
     offenses << "#{name}: slug must be lowercase [a-z0-9._-] ending in .md" unless name.match?(slug)
     offenses << "#{name}: first line must be `# <the decision>`" unless lines.first&.match?(/\A# \S/)
     offenses + field_offenses(name, lines) + section_offenses(name, lines)
+  end
+
+  # Offense strings for queued-entry precedents: an entry still in the queue is not a precedent (README).
+  define_method(:queued_precedent_offenses) do |entries_by_name|
+    url_number = %r{https://github\.com/rigortype/rigor/(?:pull|issues)/(\d+)}
+    queued_numbers = entries_by_name.values.filter_map do |content|
+      pr = content[/^- \*\*PR:\*\* (.+)$/, 1]&.strip
+      pr[url_number, 1] if pr&.match?(pr_link)
+    end.to_set
+    entries_by_name.filter_map do |name, content|
+      precedent = content[/^- \*\*Precedent:\*\* (.+)$/, 1]&.strip
+      num = precedent&.match?(link) ? precedent[url_number, 1] : nil
+      next unless num && queued_numbers.include?(num)
+
+      "#{name}: `Precedent: #{precedent}` is still in approval-queue.d/ (not yet ratified)"
+    end
+  end
+
+  # Offense strings for tracked files citing a temporary `approval-queue.d/<slug>.md` path.
+  define_method(:entry_path_reference_offenses) do |repo_root, tracked_files|
+    pattern = %r{approval-queue\.d/(?!README\.md(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+\.md}
+    tracked_files.filter_map do |rel|
+      rel_bin = rel.b
+      next if rel_bin.start_with?("approval-queue.d/".b, "references/".b) ||
+              rel_bin == "spec/docs/approval_queue_spec.rb".b
+
+      path = File.join(repo_root, rel)
+      next unless File.file?(path)
+
+      hits = File.binread(path).force_encoding(Encoding::UTF_8).scrub.scan(pattern).uniq
+      next if hits.empty?
+
+      rel_display = rel.dup.force_encoding(Encoding::UTF_8).scrub
+      "#{rel_display}: cites #{hits.join(', ')} (cite the PR link instead)"
+    end
   end
 
   # Offense strings for the release rule: on a `release/**` pull request, the queue must be empty.
@@ -171,6 +208,43 @@ RSpec.describe "approval-queue.d entries (ADR-123)" do
       expect(release_offenses("merge-queue-approval-queue", ["guard-shape.md"])).to be_empty
       expect(release_offenses(nil, ["guard-shape.md"])).to be_empty
     end
+
+    it "rejects a Precedent that names another queued entry's PR" do
+      second = good.gsub("2140", "2141").gsub("2093", "2140")
+      second_issue = good.gsub("2140", "2141").sub("[#2093](https://github.com/rigortype/rigor/pull/2093)",
+                                                   "[#2140](https://github.com/rigortype/rigor/issues/2140)")
+      second_label = good.gsub("2140", "2141").sub("[#2093]", "[#9999]").sub("pull/2093", "pull/2140")
+      other = good.gsub("2140", "2142").gsub("2093", "2094")
+
+      expect(queued_precedent_offenses("first.md" => good, "second.md" => second)).not_to be_empty
+      expect(queued_precedent_offenses("first.md" => good, "second.md" => second_issue)).not_to be_empty
+      expect(queued_precedent_offenses("first.md" => good, "second.md" => second_label)).not_to be_empty
+      expect(queued_precedent_offenses("first.md" => good, "other.md" => other)).to be_empty
+    end
+
+    it "rejects tracked references to temporary approval-queue.d/<slug>.md paths" do
+      Dir.mktmpdir do |dir|
+        %w[docs/bad.md docs/upper.md docs/readme_suf.md docs/ok.md approval-queue.d/e.md
+           references/r.md spec/docs/approval_queue_spec.rb].each do |rel|
+          path = File.join(dir, rel)
+          FileUtils.mkdir_p(File.dirname(path))
+          File.write(path, "")
+        end
+        File.write(File.join(dir, "docs/bad.md"), "See approval-queue.d/foo.md\n")
+        File.write(File.join(dir, "docs/upper.md"), "See approval-queue.d/Guard-Shape.md\n")
+        File.write(File.join(dir, "docs/readme_suf.md"), "See approval-queue.d/README.md-extra.md\n")
+        File.write(File.join(dir, "docs/ok.md"), "See approval-queue.d/README.md and approval-queue.d/<slug>.md\n")
+        File.write(File.join(dir, "approval-queue.d/e.md"), "See approval-queue.d/foo.md\n")
+        File.write(File.join(dir, "references/r.md"), "See approval-queue.d/foo.md\n")
+        File.write(File.join(dir, "spec/docs/approval_queue_spec.rb"), "See approval-queue.d/foo.md\n")
+
+        expect(entry_path_reference_offenses(dir, %w[docs/bad.md])).not_to be_empty
+        expect(entry_path_reference_offenses(dir, %w[docs/upper.md])).not_to be_empty
+        expect(entry_path_reference_offenses(dir, %w[docs/readme_suf.md])).not_to be_empty
+        allowed = %w[docs/ok.md approval-queue.d/e.md references/r.md spec/docs/approval_queue_spec.rb]
+        expect(entry_path_reference_offenses(dir, allowed)).to be_empty
+      end
+    end
   end
 
   describe "the live directory" do
@@ -190,6 +264,18 @@ RSpec.describe "approval-queue.d entries (ADR-123)" do
         Non-conforming approval-queue entries (see approval-queue.d/README.md / ADR-123):
           #{offenses.join("\n  ")}
       MSG
+    end
+
+    it "rejects Precedent links that point to a still-queued entry's PR" do
+      entries_by_name = entry_paths.select { |p| File.file?(p) }.to_h { |p| [File.basename(p), File.read(p)] }
+      expect(queued_precedent_offenses(entries_by_name)).to be_empty
+    end
+
+    it "forbids tracked references to temporary approval-queue.d/<slug>.md paths" do
+      repo_root = File.expand_path("../..", __dir__)
+      tracked = TrackedFiles.call(repo_root)
+      expect(tracked).to include("approval-queue.d/README.md".b)
+      expect(entry_path_reference_offenses(repo_root, tracked)).to be_empty
     end
 
     # GITHUB_HEAD_REF is the pull request's branch on a `pull_request` run and empty elsewhere, so

@@ -1,0 +1,1 @@
+- **[sig-gen]** A name a later wildcard `use` could re-bind is no longer written from an earlier single clause in partial runs. ([#3942](https://github.com/rigortype/rigor/pull/3942))

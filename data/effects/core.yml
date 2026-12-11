@@ -348,8 +348,8 @@ classes:
       atime: { effects: [io.files.read], why: "stats a path" }
       birthtime: { effects: [io.files.read], why: "stats a path" }
       ftype: { effects: [io.files.read], why: "stats a path" }
-      realpath: { effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, which reads the filesystem, against the process CWD when the path is relative" }
-      realdirpath: { effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, which reads the filesystem, against the process CWD when the path is relative" }
+      realpath: { narrow: path_resolution, effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, which reads the filesystem, against the process CWD when the path is relative" }
+      realdirpath: { narrow: path_resolution, effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, which reads the filesystem, against the process CWD when the path is relative" }
       identical?: { effects: [io.files.read], why: "stats both paths" }
       write: { effects: [io.files.write], why: "writes a path whole" }
       binwrite: { effects: [io.files.write], why: "writes a path whole" }
@@ -371,12 +371,12 @@ classes:
       extname: { effects: [], why: "string algebra; touches no filesystem" }
       split: { effects: [], why: "string algebra; touches no filesystem" }
       absolute_path?: { effects: [], why: "string algebra; touches no filesystem" }
-      absolute_path: { effects: [reads-global.cwd], why: "resolves a relative path against the process CWD, without `~`" }
+      absolute_path: { narrow: path_resolution, effects: [reads-global.cwd], why: "resolves a relative path against the process CWD, without `~`" }
       fnmatch: { effects: [], why: "glob matching over a string; touches no filesystem" }
       fnmatch?: { effects: [], why: "glob matching over a string; touches no filesystem" }
       # `expand_path` consults the CWD (and `~`) when the path is relative, which is process-global
       # state rather than a filesystem read.
-      expand_path: { effects: [reads-global.cwd, reads-global.env], why: "resolves against the process CWD and $HOME when the argument is relative" }
+      expand_path: { narrow: path_resolution, effects: [reads-global.cwd, reads-global.env], why: "resolves against the process CWD and $HOME when the argument is relative" }
 
   Dir:
     posture: fs
@@ -465,8 +465,8 @@ classes:
       entries: { effects: [io.files.read], why: "reads the directory" }
       glob: { effects: [io.files.read], why: "walks the filesystem" }
       find: { effects: [io.files.read], why: "walks the filesystem; the block joins by containment" }
-      realpath: { effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, against the process CWD when the path is relative" }
-      realdirpath: { effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, against the process CWD when the path is relative" }
+      realpath: { narrow: path_resolution, effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, against the process CWD when the path is relative" }
+      realdirpath: { narrow: path_resolution, effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, against the process CWD when the path is relative" }
       open: { narrow: pathname_open, effects: [io.files], why: "Pathname#open forwards to File.open, with the path as the receiver — so the mode is the FIRST argument" }
       write: { effects: [io.files.write], why: "writes the path whole" }
       binwrite: { effects: [io.files.write], why: "writes the path whole" }
@@ -479,7 +479,7 @@ classes:
       rename: { effects: [io.files.write], why: "renames the path" }
       chmod: { effects: [io.files.write], why: "changes the path's mode" }
       touch: { effects: [io.files.write], why: "creates or restamps the path" }
-      expand_path: { effects: [reads-global.cwd, reads-global.env], why: "resolves against the process CWD when the path is relative, and `~` against $HOME" }
+      expand_path: { narrow: path_resolution, effects: [reads-global.cwd, reads-global.env], why: "resolves against the process CWD when the path is relative, and `~` against $HOME" }
     singleton_methods:
       pwd: { effects: [reads-global.cwd], why: "reads the process CWD" }
       getwd: { effects: [reads-global.cwd], why: "reads the process CWD" }

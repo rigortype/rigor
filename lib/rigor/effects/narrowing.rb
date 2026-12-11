@@ -52,7 +52,7 @@ module Rigor
       SQL_TRANSACTION_VERBS = %w[BEGIN START COMMIT ROLLBACK SAVEPOINT RELEASE SET LOCK].freeze
       private_constant :SQL_READ_VERBS, :SQL_WRITE_VERBS, :SQL_TRANSACTION_VERBS
 
-      HANDLERS = %w[kernel_open file_open pathname_open time_new random_new uri_open sql_verb].freeze
+      HANDLERS = %w[kernel_open file_open pathname_open time_new random_new uri_open sql_verb path_resolution].freeze
 
       module_function
 
@@ -71,6 +71,7 @@ module Rigor
         when "random_new" then random_new(node)
         when "uri_open" then uri_open(node)
         when "sql_verb" then sql_verb(node)
+        when "path_resolution" then path_resolution(node)
         end
       end
 
@@ -118,6 +119,61 @@ module Rigor
       # path.
       def pathname_open(node)
         mode_labels(node, 0)
+      end
+
+      # `File.expand_path(path, dir)` and kin (#3908) — an absolute path or dir (or `__dir__`/`__FILE__`)
+      # never consults the process CWD, and `$HOME` is read only when a `~` can reach the call: a literal
+      # headed by one, or an argument nothing proves. The filesystem read of `realpath`/`realdirpath`
+      # stays whatever the arguments are. A `Pathname` receiver's own path counts only when it is the
+      # literal argument of a `Pathname.new(...)` construction.
+      def path_resolution(node)
+        paths = positional(node) + receiver_paths(node)
+        labels = []
+        labels << "io.files.read" if %i[realpath realdirpath].include?(node.name)
+        labels << "reads-global.cwd" unless paths.any? { |path| settled_absolute?(path) }
+        labels << "reads-global.env" if node.name == :expand_path && paths.any? { |path| tilde_possible?(path) }
+        LabelSet.new(labels)
+      end
+
+      # A path argument that proves no CWD is consulted: an absolute literal (head, for an interpolated
+      # string), or `__dir__` / `__FILE__`.
+      def settled_absolute?(node)
+        case node
+        when Prism::StringNode then node.unescaped.start_with?("/")
+        when Prism::SourceFileNode then true
+        when Prism::CallNode then node.name == :__dir__ && node.receiver.nil?
+        else literal_prefix(node)&.start_with?("/") == true
+        end
+      end
+
+      # Whether a `~` may reach the call through this argument: a literal headed by one, or anything
+      # nothing settles — a computed string can hold one. A settled literal or `__dir__`/`__FILE__` cannot.
+      def tilde_possible?(node)
+        case node
+        when Prism::StringNode then node.unescaped.start_with?("~")
+        when Prism::InterpolatedStringNode
+          head = literal_prefix(node)
+          head.nil? || head.start_with?("~")
+        when Prism::SourceFileNode then false
+        when Prism::CallNode then !(node.name == :__dir__ && node.receiver.nil?)
+        else true
+        end
+      end
+
+      # The path a `Pathname` receiver carries, when it is a literal `Pathname.new(path)` argument;
+      # any other receiver contributes nothing — its path is unproven, never settled.
+      def receiver_paths(node)
+        receiver = node.receiver
+        constructed = receiver.is_a?(Prism::CallNode) && receiver.name == :new &&
+                      pathname_constant?(receiver.receiver)
+        return [] unless constructed
+
+        first = positional(receiver).first
+        first ? [first] : []
+      end
+
+      def pathname_constant?(node)
+        (node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)) && node.name == :Pathname
       end
 
       # `Time.new` — with no positional arguments it is `Time.now`; with any it constructs from them and
@@ -196,7 +252,8 @@ module Rigor
       end
 
       private_class_method :sql_verb, :mode_labels, :argument, :positional_count, :positional,
-                           :keyword_argument, :string_literal, :literal_prefix
+                           :keyword_argument, :string_literal, :literal_prefix, :settled_absolute?,
+                           :tilde_possible?, :receiver_paths, :pathname_constant?
     end
   end
 end

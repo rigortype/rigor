@@ -99,7 +99,7 @@ number. The script's header has the design and its limits, including why claims 
   another provider has no `CLAUDE_CODE_SESSION_ID`; it must pass `RIGOR_CLAIM_SESSION` with an id a
   human can trace back to a run, or not claim at all. A claim nobody can look up is worse than none.
 - **A Muse Code lane is one process per worktree.** `bin/muse-lane <branch> <brief-file>` takes the
-  claims (`--issue`, `--pr`) under a `muse-<slug>-<epoch>` id, creates the worktree with
+  claims (`--issue`, `--pr`) under a `muse-<slug>-<epoch>-<pid>` id, creates the worktree with
   `bin/rigor-worktree`, and opens a Rex tab running `muse` there with the lane preamble and the brief.
   Muse Code's own subagents share the parent's checkout unless they ask for a managed worktree, and a
   session cannot use a working directory outside the workspace it started in, so a worktree is never
@@ -108,10 +108,12 @@ number. The script's header has the design and its limits, including why claims 
   (`nix develop` fails) or the network (an SSH push or `git ls-remote` fails on DNS), so a lane there
   needs approved unsandboxed runs or a deliberately loosened sandbox. Measured 2026-12-10 against Muse
   Code 1.4.28. `bin/muse-lane --review <pr>` starts the reviewer the same way, on `muse-wonder-1.0`: a
-  detached worktree at the PR's head SHA with its bundle cloned, the PR claimed for the round, and the
+  detached worktree at the PR's head SHA with its bundle cloned and the
   [reviewer contract](#reviewer-contract)'s floor as the prompt (read from `origin/master` when the PR
-  edits the contract). It writes its report to `tmp/review-report.md` in that worktree, which the
-  coordinator reads; the worktree and the claim are the coordinator's to remove.
+  edits the contract). It takes no claim of its own: the coordinator claims the PR for the round first,
+  and the script refuses with exit 10 when another session holds it. It writes its report to
+  `tmp/review-report.md` in that worktree, which the coordinator reads; the worktree is the
+  coordinator's to remove.
 - **Re-read the head before briefing a reviewer**, claim or no claim. A claim stops a second session
   from starting; it does not freeze a branch the holder is still rebasing.
 

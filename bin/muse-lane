@@ -12,7 +12,7 @@
 #
 #   1. take the claim for each --issue / --pr number under one session id (bin/rigor-claim), so a
 #      sibling session finds the number HELD before it spends anything on it. The id is
-#      `muse-<slug>-<epoch>`, the kind of id an unattended harness has to pass by hand;
+#      `muse-<slug>-<epoch>-<pid>`, the kind of id an unattended harness has to pass by hand;
 #   2. create the worktree with its copy-on-write gem bundle (bin/rigor-worktree, through the Flake),
 #      or reuse one that already exists for this branch;
 #   3. open a Rex tab running `muse` there, with the lane preamble and the brief file as its first
@@ -23,16 +23,19 @@
 # worktree path. The script reports the prompt when it sees it; the user picks "Trust and continue" in
 # the tab.
 #
-# A Muse Code sandbox that blocks the network (the default is proxy-only) cannot run an SSH push or
-# `git ls-remote`; pass `-- --sandbox-network <mode>` to loosen that for one lane, knowingly.
+# The default Muse Code sandbox keeps a shell away from the Nix daemon socket (`nix develop` fails) and
+# the network (proxy-only: an SSH push or `git ls-remote` fails on DNS), and both prompts route every
+# command through `nix develop`. A lane there needs approved unsandboxed runs, or a sandbox the user has
+# deliberately loosened (`-- --sandbox-network <mode>` covers the network only). See parallel-lanes.md.
 #
 # Usage:
 #   bin/muse-lane [options] <branch> <brief-file> [-- <muse args>...]
 #   bin/muse-lane --review <pr> [options] [<edge-case-file>] [-- <muse args>...]
 #
 #   --review <pr>       start a reviewer for PR <pr> instead of a lane: a detached, read-only worktree
-#                       at the PR's head SHA with its bundle cloned, the PR claimed for the round, and
-#                       the rigor-reviewer contract as the prompt. The model defaults to
+#                       at the PR's head SHA with its bundle cloned and the rigor-reviewer contract as
+#                       the prompt. It takes no claim: the coordinator claims the PR for the round first
+#                       (parallel-lanes.md), and this refuses (exit 10) when another session holds it. The model defaults to
 #                       $RIGOR_MUSE_REVIEW_MODEL, else muse-wonder-1.0. The optional file is the
 #                       coordinator's edge-case table, appended to the prompt.
 #   --issue <n>         claim issue <n> (repeatable)
@@ -58,7 +61,7 @@ die() {
 
 usage() {
   sed -n '/^# Usage:/,/^# Environment:/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2
-  exit 2
+  exit "${1:-2}"
 }
 
 issues=()
@@ -80,7 +83,7 @@ while (($#)); do
     --review) (($# >= 2)) || usage; review_pr=$2; shift 2 ;;
     --effort) (($# >= 2)) || usage; effort=$2; shift 2 ;;
     --dry-run) dry_run=1; shift ;;
-    -h | --help) usage ;;
+    -h | --help) usage 0 ;;
     --)
       shift
       muse_args=("$@")
@@ -138,13 +141,19 @@ if ((dry_run == 0)); then
   command -v muse >/dev/null 2>&1 || die 'muse not found on PATH'
 fi
 
+claimed_line=''
+[[ ${#issues[@]} -eq 0 ]] || claimed_line="issues ${issues[*]}"
+if ((${#prs[@]})); then claimed_line="${claimed_line:+$claimed_line, }PRs ${prs[*]}"; fi
+claimed_line=${claimed_line:-none}
+
 head_sha='' base_sha='' closing='' contract_changed=0
 if [[ -n $review_pr ]]; then
   command -v gh >/dev/null 2>&1 || die 'gh not found'
   head_sha=$(gh pr view "$review_pr" --json headRefOid --jq .headRefOid 2>/dev/null) || die "cannot read PR $review_pr"
   base_sha=$(gh pr view "$review_pr" --json baseRefOid --jq .baseRefOid 2>/dev/null) || die "cannot read PR $review_pr"
   closing=$(gh pr view "$review_pr" --json closingIssuesReferences --jq '[.closingIssuesReferences[].number] | join(" ")' 2>/dev/null) || die "cannot read PR $review_pr"
-  changed=$(gh pr view "$review_pr" --json files --jq '[.files[].path] | join("\n")' 2>/dev/null) || die "cannot read PR $review_pr"  # a silent miss would skip the contract check
+  # `gh pr view --json files` stops at 100 files, and a silent miss would skip the contract check.
+  changed=$(gh api "repos/{owner}/{repo}/pulls/$review_pr/files" --paginate --jq '.[].filename' 2>/dev/null) || die "cannot read the files of PR $review_pr"
   # A harness loads a skill from the tree it runs in, which on a PR that edits the contract is the PR's own
   # copy; the reviewer then reads it from origin/master (parallel-lanes.md, "Reviewer contract").
   if grep -Eq '^(\.claude/skills/rigor-reviewer/|agents/pi-harness/contracts/|\.takt/facets/instructions/adversarial-review\.md)' <<<"$changed"; then
@@ -181,9 +190,7 @@ else
   IFS= read -r -d '' prompt <<EOF || true
 You are a Rigor lane. Your workspace is this git worktree (branch ${branch}); work only here. Load the rigor-lane skill first (read .claude/skills/rigor-lane/SKILL.md if your harness does not load it); the worktree it tells you to create already exists, so skip that step and work here. Then read AGENTS.md and docs/agents/parallel-lanes.md before you act.
 
-Rules that bind you: run every development command as \`nix develop --command <cmd>\` with stdin from /dev/null; do not run make verify, make check or the whole suite (use make verify-quick between edits and make verify-changed before pushing); never edit references/; push only with bin/lane-push and open a Draft PR; never merge. The ticket numbers below were claimed for session ${session_id}; do not take, drop or steal any other number. If a network command fails with a DNS or sandbox error, report it and stop instead of working around it.
-
-Claimed: ${issues[*]+issues ${issues[*]}} ${prs[*]+PRs ${prs[*]}}
+Rules that bind you: run every development command as \`nix develop --command <cmd>\` with stdin from /dev/null; do not run make verify, make check or the whole suite (use make verify-quick between edits and make verify-changed before pushing); never edit references/; push only with bin/lane-push and open a Draft PR; never merge. The numbers claimed for session ${session_id}: ${claimed_line}. Take the claim for the pull request you open, at gh pr create, with bin/rigor-claim take --pr <number>; do not take, drop or steal any other number. If a network command fails with a DNS or sandbox error, report it and stop instead of working around it.
 
 Your task:
 
@@ -205,7 +212,7 @@ if ((dry_run)); then
   else
     printf 'start from : %s\n' "$start_point"
   fi
-  printf 'claims     : issues [%s] prs [%s]%s\n' "${issues[*]-}" "${prs[*]-}" "${review_pr:+ review PR $review_pr}"
+  printf 'claims     : issues [%s] prs [%s]%s\n' "${issues[*]-}" "${prs[*]-}" "${review_pr:+ (checks that PR $review_pr is free or held by this session)}"
   if [[ -n $rex_bin && -x $rex_bin ]]; then printf 'rex        : %s\n' "$rex_bin"; else printf 'rex        : (not found)\n'; fi
   printf 'launch     : muse --model %s%s%s (+ prompt of %d bytes)\n' "$model" \
     "${effort:+ --reasoning-effort $effort}" "${muse_args[*]+ ${muse_args[*]}}" "${#prompt}"
@@ -224,15 +231,20 @@ trap cleanup EXIT
 
 claim() {
   local status=0
-  RIGOR_CLAIM_SESSION=$session_id "$main_root/bin/rigor-claim" take "$@" \
-    --note "muse-lane ${branch}" || status=$?
+  # The claim names the lane, not this shell: the coordinator's pid and host id would make a live lane read
+  # as `pid(dead)` once the coordinator exits, which parallel-lanes.md treats as steal evidence.
+  env -u CLAUDE_PID -u CLAUDE_CODE_HOST_SESSION_ID RIGOR_CLAIM_SESSION="$session_id" \
+    "$main_root/bin/rigor-claim" take "$@" --note "muse-lane ${branch} in ${worktree}" || status=$?
   claimed=1
   ((status == 0)) || exit "$status"
 }
 
 for n in ${issues[@]+"${issues[@]}"}; do claim "$n"; done
 for n in ${prs[@]+"${prs[@]}"}; do claim --pr "$n"; done
-[[ -z $review_pr ]] || claim --pr "$review_pr"
+if [[ -n $review_pr ]]; then
+  # The coordinator holds the PR for the round; take nothing, only refuse when another session does.
+  "$main_root/bin/rigor-claim" check --pr "$review_pr" || exit $?
+fi
 
 # The PR head must exist locally before a worktree can be cut at it.
 if [[ -n $review_pr ]]; then
@@ -285,6 +297,8 @@ started=$(
   "$rex_bin" window new "$slug" -c "$worktree" --focus=false --json \
     --env "RIGOR_CLAIM_SESSION=$session_id" -- "${launch[@]}"
 ) || die 'rex could not open the tab'
+# The lane is running now and holds its numbers; a failure below must not free them under it.
+claimed=0
 # `rex --json` prints indented JSON: the window id on its own line, then the block ids as a list. Plain
 # text parsing keeps jq out of this script's requirements.
 window_id=$(grep -o '"window:[^"]*"' <<<"$started" | head -n 1 | tr -d '"') || true

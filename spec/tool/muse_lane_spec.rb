@@ -46,22 +46,28 @@ RSpec.describe "bin/muse-lane" do
     git(work, "commit", "--quiet", "-m", "Seed")
     File.write(brief, "Do the thing.\n")
     stand_in("muse", "exit 0\n")
+    stand_in_gh
+    stand_in_claim_tool
+    stand_in("rex", <<~SH)
+      printf '%s\\n' "$*" >> #{rex_log}
+      case $1 in
+        window) [[ -f #{File.join(root, 'rex-json')} ]] && { cat #{File.join(root, 'rex-json')}; exit 0; }
+                printf '{\\n  "window_id": "window:w1",\\n  "block_ids": [\\n    "block:b1"\\n  ]\\n}\\n' ;;
+        capture) printf 'Do you trust this workspace?\\n' ;;
+      esac
+    SH
+  end
+
+  def stand_in_gh
     stand_in("gh", <<~SH)
       # A stand-in `gh pr view <n> --json <field>`: the head, the base, the closing issues and the files
       # (the files come from `.gh-files`, one path per line, when present).
+      printf '%s\\n' "$*" >> #{File.join(root, 'gh.log')}
       case "$*" in
         *headRefOid*) cat #{File.join(root, 'gh-head')} 2>/dev/null || echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
         *baseRefOid*) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
         *closingIssuesReferences*) echo "12 13" ;;
         *files*) cat #{File.join(root, 'gh-files')} 2>/dev/null || true ;;
-      esac
-    SH
-    stand_in_claim_tool
-    stand_in("rex", <<~SH)
-      printf '%s\\n' "$*" >> #{rex_log}
-      case $1 in
-        window) printf '{\\n  "window_id": "window:w1",\\n  "block_ids": [\\n    "block:b1"\\n  ]\\n}\\n' ;;
-        capture) printf 'Do you trust this workspace?\\n' ;;
       esac
     SH
   end
@@ -72,7 +78,8 @@ RSpec.describe "bin/muse-lane" do
     File.write(File.join(work, "bin", "rigor-claim"), <<~SH)
       #!/usr/bin/env bash
       printf '%s: %s\\n' "$RIGOR_CLAIM_SESSION" "$*" >> #{claim_log}
-      [[ $1 == take && -f #{File.join(root, 'held')} ]] && exit 10
+      printf '%s\\n' "pid=${CLAUDE_PID:-} host=${CLAUDE_CODE_HOST_SESSION_ID:-}" >> #{claim_log}.env
+      [[ ($1 == take || $1 == check) && -f #{File.join(root, 'held')} ]] && exit 10
       exit 0
     SH
     FileUtils.chmod(0o755, File.join(work, "bin", "rigor-claim"))
@@ -87,7 +94,8 @@ RSpec.describe "bin/muse-lane" do
 
   def run_script(*)
     env = { "PATH" => "#{stubs}:#{ENV.fetch('PATH')}", "REX_BIN" => File.join(stubs, "rex"),
-            "RIGOR_WT_ROOT" => File.join(root, "wt"), "RIGOR_MUSE_SETTLE" => "0" }
+            "RIGOR_WT_ROOT" => File.join(root, "wt"), "RIGOR_MUSE_SETTLE" => "0",
+            "CLAUDE_PID" => "4242", "CLAUDE_CODE_HOST_SESSION_ID" => "coordinator-host" }
     Bundler.with_unbundled_env { Open3.capture3(env, script, *, chdir: work, stdin_data: "") }
   end
 
@@ -97,7 +105,7 @@ RSpec.describe "bin/muse-lane" do
     out, _err, status = run_script("--dry-run", "--issue", "7", "--pr", "9", "feature/x", brief)
 
     expect(status.exitstatus).to eq(0)
-    expect(out).to include("worktree   : ", "/wt/feature-x", "Do the thing.", "issues 7 PRs 9")
+    expect(out).to include("worktree   : ", "/wt/feature-x", "Do the thing.", "issues 7, PRs 9")
     expect(File.exist?(rex_log)).to be(false)
     expect(File.exist?(File.join(root, "wt", "feature-x"))).to be(false)
   end
@@ -137,14 +145,15 @@ RSpec.describe "bin/muse-lane" do
 
   it "claims every number under the session id before it opens the tab, with a distinct id per launch" do
     add_worktree("feature-x")
+    stand_in("date", "echo 1700000000")
     _out, _err, status = run_script("--issue", "7", "--pr", "9", "feature-x", brief)
     _out, _err, again = run_script("--issue", "8", "feature-x", brief)
 
     expect([status.exitstatus, again.exitstatus]).to eq([0, 0])
     claims = File.readlines(claim_log).map(&:strip)
-    expect(claims.map { |l| l.sub(/\A[^:]+: /, "") }).to eq(["take 7 --note muse-lane feature-x",
-                                                             "take --pr 9 --note muse-lane feature-x",
-                                                             "take 8 --note muse-lane feature-x"])
+    expect(claims.map { |l| l.sub(/\A[^:]+: /, "").sub(%r{ in /\S+/wt/feature-x\z}, " in WT") })
+      .to eq(["take 7 --note muse-lane feature-x in WT", "take --pr 9 --note muse-lane feature-x in WT",
+              "take 8 --note muse-lane feature-x in WT"])
     sessions = File.readlines(rex_log).grep(/\Awindow new/).map { |l| l[/RIGOR_CLAIM_SESSION=(\S+)/, 1] }
     expect(sessions.uniq.size).to eq(2)
     expect(claims.first).to start_with("#{sessions.first}: ")
@@ -182,14 +191,39 @@ RSpec.describe "bin/muse-lane" do
       File.write(File.join(work, "vendor", "bundle", "marker"), "gem")
     end
 
-    it "cuts a detached worktree at the head, clones the bundle, and claims the PR" do
+    it "cuts a detached worktree at the head, clones the bundle, and only checks the PR claim" do
       _out, _err, status = run_script("--review", "55")
       worktree = File.join(root, "wt", "review-55")
 
       expect(status.exitstatus).to eq(0)
       expect(git(worktree, "rev-parse", "HEAD")).to eq(head)
       expect(File.read(File.join(worktree, "vendor", "bundle", "marker"))).to eq("gem")
-      expect(File.read(claim_log)).to include("take --pr 55")
+      expect(File.read(claim_log)).to include("check --pr 55")
+      expect(File.read(claim_log)).not_to include("take")
+    end
+
+    it "refuses, without a worktree or a tab, when another session holds the PR" do
+      FileUtils.touch(File.join(root, "held"))
+      _out, _err, status = run_script("--review", "55")
+
+      expect(status.exitstatus).to eq(10)
+      expect(File.exist?(File.join(root, "wt", "review-55"))).to be(false)
+      expect(File.exist?(rex_log)).to be(false)
+    end
+
+    it "refuses to reuse a review worktree that is on a branch or has tracked changes" do
+      run_script("--review", "55")
+      worktree = File.join(root, "wt", "review-55")
+      File.write(File.join(worktree, "f"), "changed")
+      _out, err, status = run_script("--review", "55")
+
+      expect([status.exitstatus, err]).to match([2, include("has tracked changes")])
+
+      git(worktree, "checkout", "--quiet", "--", "f")
+      git(worktree, "checkout", "--quiet", "-b", "side")
+      _out, err, status = run_script("--review", "55")
+
+      expect([status.exitstatus, err]).to match([2, include("on a branch, not detached")])
     end
 
     it "refuses to reuse a review worktree at a stale head or without its bundle" do
@@ -228,6 +262,59 @@ RSpec.describe "bin/muse-lane" do
 
     expect(status.exitstatus).to eq(0), err
     expect(out).to include("rex        : (not found)")
+  end
+
+  it "keeps the claims when the tab is open but its ids cannot be read" do
+    add_worktree("feature-x")
+    File.write(File.join(root, "rex-json"), %({"window_id": "w1", "block_ids": ["b1"]}\n))
+    _out, err, status = run_script("--issue", "7", "feature-x", brief)
+
+    expect(status.exitstatus).to eq(2)
+    expect(err).to include("could not read the window and block ids")
+    expect(File.readlines(claim_log).grep(/drop/)).to be_empty
+  end
+
+  it "tells a lane to claim its own PR, to load the rigor-lane skill, and names the claimed numbers" do
+    out, _err, status = run_script("--dry-run", "--issue", "7", "feature-x", brief)
+
+    expect(status.exitstatus).to eq(0)
+    expect(out).to include("Load the rigor-lane skill first", "Take the claim for the pull request you open",
+                           "claimed for session muse-feature-x-", ": issues 7.")
+  end
+
+  it "plans under the macOS bash 3.2, whatever quotes and parentheses the brief holds" do
+    skip "no /bin/bash" unless File.executable?("/bin/bash")
+
+    File.write(brief, "It's a (tricky) `brief` with \"quotes\" and $HOME.\n")
+    env = { "PATH" => "#{stubs}:#{ENV.fetch('PATH')}", "RIGOR_WT_ROOT" => File.join(root, "wt") }
+    out, err, status = Bundler.with_unbundled_env do
+      Open3.capture3(env, "/bin/bash", script, "--dry-run", "feature", brief, chdir: work, stdin_data: "")
+    end
+
+    expect(status.exitstatus).to eq(0), err
+    expect(out).to include("It's a (tricky) `brief` with \"quotes\" and $HOME.")
+  end
+
+  it "prints its usage and exits 0 for --help" do
+    out, err, status = run_script("--help")
+
+    expect(status.exitstatus).to eq(0)
+    expect(out + err).to include("bin/muse-lane [options] <branch> <brief-file>")
+  end
+
+  it "does not record the coordinator's pid or host id in a lane's claim" do
+    add_worktree("feature-x")
+    _out, _err, status = run_script("--issue", "7", "feature-x", brief)
+
+    expect(status.exitstatus).to eq(0)
+    expect(File.read("#{claim_log}.env")).to eq("pid= host=\n")
+  end
+
+  it "reads every page of the PR's files, not the first 100" do
+    _out, _err, status = run_script("--review", "55", "--dry-run")
+
+    expect(status.exitstatus).to eq(0)
+    expect(File.read(File.join(root, "gh.log"))).to include("api repos/{owner}/{repo}/pulls/55/files --paginate")
   end
 
   it "refuses what it cannot run" do

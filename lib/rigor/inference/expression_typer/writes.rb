@@ -71,10 +71,44 @@ module Rigor
         # no binding the resolver can look up, and reads as unbound too, on the same condition.
         def type_of_compound_constant_write(node, scope, typer)
           rhs = typer.type_of(node.value)
-          compound_write_value(node, compound_write_constant_binding(node, scope, typer), rhs, scope, typer)
+          compound_write_value(node, compound_write_constant_binding(node, scope, typer), rhs, scope, typer,
+                               constant_proven: compound_constant_write_proven?(node, scope, typer))
         end
 
-        def compound_write_value(node, current, rhs, scope, typer)
+        # Issue #3856 (review round 2, S1) — a constant target has no mark table, so the dead-operand
+        # drop needs a proof by form: the name resolves and NO source file writes it (the census behind
+        # {.written_constant_binding} is empty), which leaves the RBS declaration as the only binding —
+        # `Integer ||= 1` truly never runs the right-hand side. A source-assigned constant carries no
+        # mark either (`X = ARGV.first; X ||= :fallback` answers `:fallback` at runtime), so it never
+        # proves here.
+        def compound_constant_write_proven?(node, scope, typer)
+          case node
+          when Prism::ConstantOperatorWriteNode, Prism::ConstantOrWriteNode, Prism::ConstantAndWriteNode
+            full_name = node.name.to_s
+            rooted = false
+          else
+            full_name = Source::ConstantPath.qualified_name_or_nil(node.target)
+            return false if full_name.nil?
+
+            rooted = Source::ConstantPath.rooted?(node.target)
+          end
+          return false unless scope.bound_constant_names(full_name).empty?
+
+          !typer.resolve_constant_name(full_name, rooted: rooted, caller_derived: false).nil?
+        end
+
+        # Issue #3856 — the `||=` drop condition: the current type excludes nil/false AND the old value
+        # is proven (a mark-free local/ivar binding, or a constant no source file writes).
+        def or_write_old_value_supplies?(node, current, scope, constant_proven: false)
+          Narrowing.narrow_falsey(current).is_a?(Type::Bot) &&
+            (constant_proven || Inference::OptimisticOrigin.or_write_old_value_proven?(node, scope))
+        end
+
+        def and_write_old_value_supplies?(node, scope, constant_proven: false)
+          constant_proven || Inference::OptimisticOrigin.and_write_old_value_proven?(node, scope)
+        end
+
+        def compound_write_value(node, current, rhs, scope, typer, constant_proven: false)
           case node
           when Prism::LocalVariableOrWriteNode, Prism::InstanceVariableOrWriteNode,
                Prism::ClassVariableOrWriteNode, Prism::GlobalVariableOrWriteNode,
@@ -97,9 +131,10 @@ module Rigor
             end
 
             # Issue #3856 — a current type that excludes nil/false supplies the value itself (the `||`
-            # rule of `StatementEvaluator#dead_operand_side`, optimism guard included).
-            if Narrowing.narrow_falsey(current).is_a?(Type::Bot) &&
-               Inference::OptimisticOrigin.resolve(node, scope).nil?
+            # rule of `StatementEvaluator#dead_operand_side`). The guard reads the OLD binding's mark, not
+            # the write node's: `resolve` on the whole `||=` falls through to the right-hand side's doubt
+            # and misses a marked old binding (review round 2, S1).
+            if or_write_old_value_supplies?(node, current, scope, constant_proven: constant_proven)
               return Narrowing.narrow_truthy(current)
             end
 
@@ -114,7 +149,7 @@ module Rigor
             # rule says the same of `h[k] &&= v`. Read as the rvalue, `if (@x &&= 1)` folded always-truthy on a
             # program that takes the else arm.
             current ||= typer.dynamic_top
-            if Inference::OptimisticOrigin.resolve(node, scope).nil?
+            if and_write_old_value_supplies?(node, scope, constant_proven: constant_proven)
               return rhs if Narrowing.narrow_falsey(current).is_a?(Type::Bot)
               return Narrowing.narrow_falsey(current) if Narrowing.narrow_truthy(current).is_a?(Type::Bot)
             end
@@ -224,6 +259,8 @@ module Rigor
 
         private_class_method :compound_write_value, :compound_write_current_binding, :compound_write_constant_binding,
                              :written_constant_binding, :unladdered_census_name?, :unnamed_path_binding,
+                             :compound_constant_write_proven?, :or_write_old_value_supplies?,
+                             :and_write_old_value_supplies?,
                              :compound_operator_result
       end
     end

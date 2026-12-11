@@ -1462,6 +1462,40 @@ RSpec.describe Rigor::Inference::ExpressionTyper do
     end
   end
 
+  # Issue #3856 round 2 (S1/m4) — a source-assigned constant has no mark channel, so `||=` over it
+  # keeps the fallback; a constant no source file writes still proves. A class-body-bound value is
+  # stamped derived (Arm K), so the guard declines and keeps the fallback the pre-#3856 engine dropped.
+  describe "`||=` over a constant target and class-body values (#3856 round 2)", type: :runner do
+    def dumped_types(source)
+      result = analyze(%(require "rigor/testing"\ninclude Rigor::Testing\n#{source}))
+      result.diagnostics.filter_map do |diagnostic|
+        diagnostic.message.delete_prefix("dump_type: ") if diagnostic.message.start_with?("dump_type")
+      end
+    end
+
+    # The files: form, not the in-memory source: the exclusion reads the constant-writers census,
+    # which only a workspace run builds (see RunnerHelpers#analyze).
+    it "keeps the fallback on `||=` over a source-assigned constant" do
+      source = "require \"rigor/testing\"\ninclude Rigor::Testing\n" \
+               "X3856SRC = ARGV.first\ndump_type(X3856SRC ||= :fallback)\n"
+      result = analyze(nil, files: { "code.rb" => source })
+      dumped = result.diagnostics.filter_map do |diagnostic|
+        diagnostic.message.delete_prefix("dump_type: ") if diagnostic.message.start_with?("dump_type")
+      end
+
+      expect(dumped).to eq([":fallback | String"])
+    end
+
+    it "drops the fallback on `||=` over a declarational constant" do
+      expect(dumped_types("dump_type(Integer ||= 1)\n")).to eq(["singleton(Integer)"])
+    end
+
+    it "keeps the fallback behind a class-body-bound value" do
+      expect(dumped_types("v3856m4 = class C3856M4; 1; end\ndump_type(v3856m4 || :fallback)\n"))
+        .to eq(["1 | :fallback"])
+    end
+  end
+
   # The HashShape per-pair fold (`try_hash_shape_block_fold`) types each pair's block from the call's entry
   # scope, one pair at a time, and assembles an exact shape. Two runtime behaviours break that model, and each
   # declined case below is paired with the fold it must leave alone.

@@ -582,6 +582,32 @@ module Rigor
         end
       end
 
+      # Issue #3856 (review round 2, S1) — whether an `||=` old value is proven truthy-shaped enough to
+      # drop the right-hand side: the old binding is a local or instance variable carrying NO mark. The
+      # whole-write `resolve` cannot answer this for `||=`: `resolve_or_write` falls through to the
+      # right-hand side's doubt whenever the old binding is not provably always truthy, so a marked old
+      # binding (`v = ARGV.first; v ||= :fallback`) read as unmarked. Class/global/constant targets have
+      # no mark table at all ({.or_write_binding} answers nil for them), so they never prove here.
+      def or_write_old_value_proven?(node, scope)
+        case node
+        when Prism::LocalVariableOrWriteNode then scope.optimistic_local(node.name).nil?
+        when Prism::InstanceVariableOrWriteNode then scope.optimistic_ivar(node.name).nil?
+        else false
+        end
+      end
+
+      # The `&&=` twin: `resolve_and_write` already joins the old binding's mark into the write's own
+      # answer, so the whole-node resolve is the right question there -- but only for the kinds that
+      # carry a mark channel. A class/global/constant `&&=` resolves its binding mark to nil by
+      # construction and must not prove.
+      def and_write_old_value_proven?(node, scope)
+        case node
+        when Prism::LocalVariableAndWriteNode, Prism::InstanceVariableAndWriteNode
+          resolve(node, scope).nil?
+        else false
+        end
+      end
+
       # Issue #3054 — `recv.x = rhs` and `recv[i] = rhs` yield the assigned value, which Prism
       # spells as the call's last argument (`x=` takes it alone, `[]=` trails the indices). The
       # compound spellings never reach here: `+=` / `[]=` operators and `||=` / `&&=` on an

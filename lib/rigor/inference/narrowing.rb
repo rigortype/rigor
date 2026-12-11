@@ -95,7 +95,10 @@ module Rigor
         when Type::Union
           Type::Combinator.union(*type.members.map { |m| narrow_truthy(m) })
         when Type::Difference
-          narrow_truthy(type.base).is_a?(Type::Bot) ? Type::Combinator.bot : type
+          # The truthy fragment of `B - S` is `truthy(B) - S` exactly; re-subtracting keeps the arm a
+          # subset of the whole difference (review round 2, m2).
+          truthy_base = narrow_truthy(type.base)
+          truthy_base.is_a?(Type::Bot) ? Type::Combinator.bot : Type::Combinator.difference(truthy_base, type.removed)
         else
           type
         end

@@ -227,6 +227,17 @@ RSpec.describe Rigor::Inference::Narrowing::Complements do
       expect(carriers.map { |carrier| described_class.narrow_falsey_other(carrier) }).to all(eq(bot))
     end
 
+    # Issue #3856 round 2 (m2) — the Difference falsey fragment is the base's fragment re-subtracted:
+    # a string-only difference never claims nil.
+    it "re-subtracts the witness from a Difference's falsey fragment" do
+      string_or_nil = combinator.union(nominal("String"), const(nil))
+
+      expect(described_class.narrow_falsey_other(combinator.difference(string_or_nil, const(nil))))
+        .to eq(combinator.difference(const(nil), const(nil)))
+      expect(described_class.narrow_falsey_other(combinator.difference(nominal("String"), const(""))))
+        .to eq(bot)
+    end
+
     it "leaves Top, Dynamic and Bot as they are in the falsey fragment" do
       carriers = [combinator.top, combinator.untyped, bot]
 

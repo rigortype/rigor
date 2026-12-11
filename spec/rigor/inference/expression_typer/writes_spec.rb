@@ -65,6 +65,24 @@ RSpec.describe Rigor::Inference::ExpressionTyper::Writes do
       expect(compound('x ||= "a"', bound).describe).to eq('"a" | Integer')
     end
 
+    # Issue #3856 round 2 (S1) — value position reads the OLD binding's mark, not the write node's:
+    # a marked binding keeps the rvalue in the union.
+    it "keeps the rvalue on `||=` over a marked binding" do
+      bound = scope.with_local(:x, string)
+                   .with_optimistic_local(:x, Rigor::Inference::OptimisticOrigin::IMPLICITLY_RETURNS_NIL)
+
+      expect(compound('x ||= "a"', bound).describe).to eq('"a" | String')
+    end
+
+    # Class/global targets have no mark channel (`or_write_binding` answers nil by construction), so
+    # a never-falsey type alone never proves the drop there.
+    it "keeps the rvalue on `||=` over a class or global variable" do
+      bound = scope.with_cvar(:@@b, string).with_global(:$c, string)
+
+      expect(compound('@@b ||= "a"', bound).describe).to eq('"a" | String')
+      expect(compound('$c ||= "a"', bound).describe).to eq('"a" | String')
+    end
+
     it "types `&&=` as the falsey part of the binding joined with the rvalue" do
       bound = scope.with_local(:x, combinator.union(integer, combinator.constant_of(nil)))
 

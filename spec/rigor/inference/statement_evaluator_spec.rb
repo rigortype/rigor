@@ -1361,6 +1361,57 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       )
     end
 
+    # Issue #3856 round 2 (S2) — the bare-read exclusion follows the read through transparent
+    # spellings, since `(v)`, `begin v end` and `(c ? v : v)` evaluate the same binding.
+    it "still joins behind a parenthesised bare read" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('(v) || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    it "still joins behind a begin-wrapped bare read" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('(begin v end) || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    it "still joins behind a same-variable ternary arm" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('(true ? v : v) || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    # Issue #3856 round 2 (S1) — the `||=` guard reads the OLD binding's mark: a marked binding keeps
+    # the rvalue in the union (and in the stored type), where the whole-write resolve used to answer
+    # the right-hand side's (absent) doubt and drop it.
+    it "keeps the union on a `||=` whose old binding is marked" do
+      marked = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+                    .with_optimistic_local(:v, Rigor::Inference::OptimisticOrigin::IMPLICITLY_RETURNS_NIL)
+      type, post = evaluate('v ||= "fallback"', base_scope: marked)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+      expect(post.local(:v)).to eq(type)
+    end
+
     it "answers the right operand behind a never-falsey call left operand of `&&`" do
       typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
       type, _post = typed.evaluate(Prism.parse('v.upcase && "hi"', scopes: [%i[v]]).value)

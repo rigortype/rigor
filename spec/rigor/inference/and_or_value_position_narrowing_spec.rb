@@ -202,6 +202,9 @@ RSpec.describe "and/or narrowing across positions" do
       expect_positions('a.join && "yes"', '"yes"')
     end
 
+    # Both guards cover `x` here — its seed binding is derived-stamped, so either alone keeps the
+    # union (review round 2, n2); `statement_evaluator_spec` proves the bare-read exclusion alone
+    # on an unmarked binding.
     it "still joins the right operand behind a bare variable read" do
       expect_positions('x || "fallback"', '"fallback" | Float')
     end

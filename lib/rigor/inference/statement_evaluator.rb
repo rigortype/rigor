@@ -1804,16 +1804,18 @@ module Rigor
         case operator
         when :or
           # Issue #3856 — a current type that excludes nil/false supplies the value itself (the `||` rule
-          # of {#dead_operand_side}, optimism guard included): `o.key ||= "x"` after an `is_a?` guard
-          # stores and answers `Integer`, never `"x" | Integer`.
+          # of {#dead_operand_side}): `v ||= "x"` over a proven-truthy `v` answers the narrowed current
+          # alone, never `"x" | current`. The guard reads the OLD binding's mark -- `resolve` on the whole
+          # write falls through to the right-hand side's doubt and misses a marked old binding (review
+          # round 2, S1) -- and only a local or instance variable carries a mark to read.
           if Narrowing.narrow_falsey(current).is_a?(Type::Bot) &&
-             Inference::OptimisticOrigin.resolve(node, entry_scope).nil?
+             Inference::OptimisticOrigin.or_write_old_value_proven?(node, entry_scope)
             Narrowing.narrow_truthy(current)
           else
             Type::Combinator.union(Narrowing.narrow_truthy(current), rhs)
           end
         when :and
-          if Inference::OptimisticOrigin.resolve(node, entry_scope).nil?
+          if Inference::OptimisticOrigin.and_write_old_value_proven?(node, entry_scope)
             return rhs if Narrowing.narrow_falsey(current).is_a?(Type::Bot)
             return Narrowing.narrow_falsey(current) if Narrowing.narrow_truthy(current).is_a?(Type::Bot)
           end
@@ -4612,10 +4614,15 @@ module Rigor
         # A bare variable read is not proof enough beyond a genuine constant: a binding's optimistic
         # mark does not survive every write form (the #3773 matrix's compound-write rows leak through
         # the binding, #2922), so a nominal-typed local may still hold the nil its type excludes. A
-        # chain fact or call (`o.key` after its guard) carries the narrowing in the type itself.
+        # chain fact or call (`o.key` after its guard) carries the narrowing in the type itself. The
+        # exclusion follows the read through transparent spellings -- parentheses, a `begin` body's last
+        # statement, and any arm of a conditional or `case` -- since `(w)`, `begin w end` and
+        # `(k ? w : w)` evaluate the same binding (review round 2, S2).
         return nil if bare_variable_read?(node.left) && !left_type.is_a?(Type::Constant)
 
         if node.is_a?(Prism::AndNode)
+          # `:right` names the proof rather than a different value: `union(Bot, rhs)` is `rhs`, so the
+          # arm is value-equivalent to the join it replaces (review round 2, n1).
           return :right if Narrowing.narrow_falsey(left_type).is_a?(Type::Bot)
           return :left if Narrowing.narrow_truthy(left_type).is_a?(Type::Bot)
 
@@ -4632,7 +4639,22 @@ module Rigor
       private_constant :BARE_VARIABLE_READS
 
       def bare_variable_read?(node)
-        BARE_VARIABLE_READS.any? { |klass| node.is_a?(klass) }
+        case node
+        when Prism::ParenthesesNode
+          bare_variable_read?(node.body)
+        when Prism::StatementsNode
+          last = node.body.last
+          !last.nil? && bare_variable_read?(last)
+        when Prism::BeginNode, Prism::ElseNode
+          bare_variable_read?(node.statements)
+        when Prism::IfNode
+          bare_variable_read?(node.statements) || bare_variable_read?(node.subsequent)
+        when Prism::CaseNode
+          node.conditions.any? { |clause| bare_variable_read?(clause.statements) } ||
+            bare_variable_read?(node.else_clause)
+        else
+          BARE_VARIABLE_READS.any? { |klass| node.is_a?(klass) }
+        end
       end
 
       # `(body)`. Threads scope through the inner expression so `(x = 1; x + 2)` binds `x` and produces `Constant[3]`.

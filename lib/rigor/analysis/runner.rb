@@ -450,7 +450,57 @@ module Rigor
         # collaborators without a back-reference cycle.
         @snapshots = RunSnapshots.new
         @cached_plugin_prepare_diagnostics = [].freeze
-        reset_discovery_tables
+        # The empty discovery tables, seeded here as literals (the ivar types are inferred from this
+        # constructor; {#reset_discovery_tables} mirrors them for the contained-failure reset — keep
+        # the two in sync).
+        @project_discovered_classes = {}.freeze
+        @project_discovered_def_nodes = {}.freeze
+        # Issue #681 — the `Module.nesting` recorded per declared `def`, keyed by node identity.
+        @project_discovered_def_nestings = {}.compare_by_identity.freeze
+        @project_discovered_singleton_def_nodes = {}.freeze
+        @project_discovered_def_sources = {}.freeze
+        @project_discovered_singleton_def_sources = {}.freeze
+        @project_discovered_superclasses = {}.freeze
+        # Issue #682 — the `Module.nesting` each class / module declaration HEADER is written in.
+        @project_discovered_header_nestings = {}.freeze
+        # Issue #3538 — the compact headers the fold re-anchored; nil until discovery ran ({#header_anchors}).
+        @project_header_anchors = nil
+        @project_discovered_includes = {}.freeze
+        # Issue #1123 — the instance-side prepend table (`prepend M`, and `Recv.prepend(M)`), in
+        # instance-ancestor SEARCH order.
+        @project_discovered_prepends = {}.freeze
+        # Issue #898 — the singleton-side twin of the include table (`extend M` / `extend self`).
+        @project_discovered_extends = {}.freeze
+        @project_unpositioned_mixins = {}.freeze
+        @project_discovered_deferred_ranges = {}.freeze
+        @project_parse_contexts = {}.freeze
+        # Issue #1120 — `{refined class => {method => [refining modules]}}`, every `refine X do … end` body.
+        @project_discovered_refinements = {}.freeze
+        # Issue #1367 — the project's `Inference::GlobalWriteCensus`, which the `global.*` write rules read.
+        @project_discovered_global_write_census = Set.new.freeze
+        @project_discovered_surface_writes = {}.freeze # ADR-137 S1 (#3774) — `{path => [surface-write row]}`
+        @project_discovered_class_sources = {}.freeze
+        @project_singleton_class_sources = {}.freeze
+        # Issue #644 — the cross-file VALUE-constant publication table (`{qualified name => Type::Constant}`,
+        # literal writes only) and its per-name write attribution. The first seeds `in_source_constants` on
+        # every per-file scope so `FOO = :sym` in one file reads as `:sym` in another; the second seeds
+        # `constant_sources` only on an ADR-46 recording run, where it is the positive edge's attribution.
+        @project_constant_values = {}.freeze
+        @project_constant_sources = {}.freeze
+        # ...and the raw per-(name, path) publication census the incremental producer diffs.
+        @project_constant_writes = {}.freeze
+        @published_constant_name_set = nil
+        @constant_writer_index = nil
+        @constant_shadower_index = nil
+        @project_discovered_method_visibilities = {}.freeze
+        @project_discovered_methods = {}.freeze
+        # ADR-119 WD1 — the `possible_*` / `contested_*` siblings of the paired members, ONE Hash keyed by sibling
+        # name so no adoption or seed path names a sibling and none can drop one.
+        @project_discovery_siblings = Scope::DiscoveryIndex::EMPTY_SIBLINGS
+        # Issue #992 — the cross-file parameter-envelope table `call.wrong-arity` reads for an undeclared `def`.
+        @project_discovered_parameter_envelopes = {}.freeze
+        @project_data_member_layouts = {}.freeze
+        @project_struct_member_layouts = {}.freeze
         # Issue #3712 — the error a failed discovery pre-pass was contained into (see
         # {#project_discovery_failure_diagnostics}); nil until one fails, reset per run.
         @project_discovery_error = nil
@@ -1806,9 +1856,9 @@ module Rigor
       # Internal: adopts a {ProjectPrePasses::Discovery} bundle (the two whole-project discovery passes)
       # onto the runner's discovery ivars, in the same assignment order the original inline pre-pass used.
       # Called only from {#ensure_project_discovery}.
-      # The empty cross-file discovery tables: the constructor's seed, and the state a failed discovery
-      # (issue #3712) leaves the run in — analysis continues over no cross-file facts rather than a
-      # half-applied or stale set.
+      # The empty cross-file discovery tables: mirrors the constructor's literal seed (kept separate so
+      # the ivar types infer from `initialize`), and the state a failed discovery (issue #3712) leaves
+      # the run in — analysis continues over no cross-file facts rather than a half-applied or stale set.
       def reset_discovery_tables # rubocop:disable Metrics/AbcSize, Metrics/MethodLength -- one empty table per field
         @project_discovered_classes = {}.freeze
         @project_discovered_def_nodes = {}.freeze

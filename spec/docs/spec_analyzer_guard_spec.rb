@@ -56,6 +56,12 @@ SPEC_ANALYZER_GUARD_ALLOWLIST = {
            "exception class, message). No `allow_*` flag can express \"expect the check-rule crash\" " \
            "without making the guard a no-op for this call, which is why these two are entries and the " \
            "two plugin-crash examples in the same file are not."
+  },
+  "spec/rigor/analysis/runner_spec.rb" => {
+    69 => "issue #3712: the example asserts on the run-level internal-error row a contained discovery " \
+          "failure produces, so the run must not go through the guard — the guard would (correctly) " \
+          "refuse the very result under test.",
+    90 => "issue #3712: the seed-bundle twin of the entry above; same unguarded run, same reason."
   }
 }.freeze
 

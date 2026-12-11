@@ -565,15 +565,31 @@ RSpec.describe Rigor::SigGen::Generator do
         described_class.new(configuration: Rigor::Configuration.new(data), paths: paths).run
       end
 
-      it "skips a name no clause resolves, and writes what a single clause or `::` settles" do
+      it "skips a name no clause resolves and a name a later wildcard could re-bind, and writes what `::` settles" do
         candidates = generate([kinds, book])
         partial = nil
         expect { partial = generate([book]) }.to output(/Could not find Item/).to_stderr
 
         expect(find(candidates, :item).rbs).to eq("def item: () -> ::Ledger::Kinds::Item")
         expect(find(partial, :item).skip_reason).to eq(:inline_import_unresolved)
-        expect(%i[first count].map { |name| find(partial, name).rbs })
-          .to eq(["def first: () -> ::Ledger::Entry", "def count: () -> ::Integer"])
+        # Issue #3862 — `Entry` here is the single clause's, but the later wildcard could import a
+        # `Ledger::Kinds::Entry` and would win in the whole environment, so it stays unresolved.
+        expect(find(partial, :first).skip_reason).to eq(:inline_import_unresolved)
+        expect(find(partial, :count).rbs).to eq("def count: () -> ::Integer")
+      end
+
+      # Issue #3862 — clause order is UseMap's: a single clause after the wildcard wins over it in a
+      # partial run too, because the later clause binds the name there as well.
+      it "writes a name a single clause after a wildcard settles, in a partial run" do
+        reordered = write_fixture("lib/book_reordered.rb", <<~RUBY)
+          # @rbs use Ledger::Kinds::*, Ledger::Entry
+          class Book
+            #: () -> Entry
+            def first = Ledger::Entry.new
+          end
+        RUBY
+
+        expect(find(generate([reordered]), :first).rbs).to eq("def first: () -> ::Ledger::Entry")
       end
 
       # Review of #3826: a run that reads every configured file is not whole when those paths name none, or when it

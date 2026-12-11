@@ -140,9 +140,10 @@ module Rigor
         end
 
         # The instance side of {.self_type_answers?}: the discovered methods (`def`, `attr_*`,
-        # `define_method`, `alias`) of the class or any project ancestor, its `Struct.new` / `Data.define`
-        # member accessors, a `def` reached through its project ancestors (superclass chain and included
-        # modules), and an RBS method declared on an owner that PRECEDES `::Object` in the MRO.
+        # `define_method`, `alias`, and since #619 the `Struct.new` / `Data.define` member readers) of
+        # the class or any project ancestor, a `def` reached through its project ancestors (superclass
+        # chain and included modules), and an RBS method declared on an owner that PRECEDES `::Object`
+        # in the MRO.
         #
         # Issue #633 — the discovery arm walks ancestors because inheritance does not distinguish how a
         # method got there: a superclass `attr_accessor :stext` and an included module's `attr_reader` bind

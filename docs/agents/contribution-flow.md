@@ -217,13 +217,13 @@ Once the change is implemented and `make verify-changed` passes:
    review reads the light run plus the local `make verify-changed`; the full run at `gh pr ready`
    and the merge queue's run on the merged result check what lands. The
    reviewer is a fresh agent that did not write the change, on the tier
-   [`parallel-lanes.md`](parallel-lanes.md) § "Reviewer contract" assigns: the strongest model the
-   harness offers (Claude Opus 5.5 under Claude Code; the Pi harness's co-primary pair is in
-   [ADR-115](../adr/115-pi-multi-model-harness.md)) for a PR that changes Ruby semantics, cache or
-   incremental soundness, the reviewer contract or a gate, and a capable mid-tier model at high effort
-   for every other PR. A harness without a model for the tier uses its best one at its highest effort;
-   one that cannot start a separate agent says so in the PR and leaves it Draft — the review is never
-   skipped silently. Give the reviewer the base commit, the PR and its
+   [`parallel-lanes.md`](parallel-lanes.md) § "Reviewer contract" (Review tiers) assigns: the strongest
+   model the harness offers for a PR that changes Ruby semantics, cache or incremental soundness, the
+   reviewer contract, a gate or the guidance that governs landing, and a capable mid-tier model for the
+   rest, both at high effort. That section is the one definition of the boundary; read it there (the Pi
+   harness's co-primary pair is in [ADR-115](../adr/115-pi-multi-model-harness.md)). A harness without a
+   model for the tier uses its best one at its highest effort; one that cannot start a separate agent
+   says so in the PR and leaves it Draft — the review is never skipped silently. Give the reviewer the base commit, the PR and its
    issue, and this repository's rules (the Flake, read-only `references/`, no local full gates, the
    release gate — a subagent does not inherit them). Ask for findings ranked by severity, each with
    a concrete failure scenario, and scope expansion labelled separately. Every reviewer brief, for

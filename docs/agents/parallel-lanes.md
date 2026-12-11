@@ -328,19 +328,33 @@ The reviewer contract is the [`rigor-reviewer`](../../.claude/skills/rigor-revie
 the read-only review worktree, probes against Ruby, the precision half, proving the specs, naming the
 class, severity, delta rounds and the fixed report. Change it there; a second copy here drifts.
 
-**Review tiers** (maintainer's ruling, 2026-12-11: the strongest model is not a gate on every merge). The reviewer's model follows the same line as step 4's lane routing:
+**Review tiers** (maintainer's ruling, 2026-12-11: the strongest model is not a gate on every merge).
+This section is the one place the boundary is defined; other files point here. The reviewer's model
+follows the same line as step 4's lane routing:
 
 - **Strong tier**, the strongest model the harness offers at high effort (Claude Opus 5.5 or Fable 5.2
-  under Claude Code; `muse-wonder-1.0` under Muse Code): a PR that changes Ruby semantics, cache or
-  incremental soundness, or anything step 4 routes to the strongest model, a PR that edits the reviewer
-  contract or a gate, and the fresh convergence review at four reports. Hard problems that need a
-  consult before or during a lane go here too.
+  under Claude Code; `muse-wonder-1.0` under Muse Code), for:
+  - a PR that changes Ruby semantics, cache or incremental soundness, or anything step 4 routes to the
+    strongest model;
+  - a PR that edits the reviewer contract, a gate, or agent guidance whose misreading leads an agent into
+    a wrong irreversible or gate-skipping action. A *gate* is a script, workflow or spec that decides
+    whether a change lands or a release ships (`bin/land-pr`, `bin/ci-required`, `.github/workflows/`,
+    the gate specs). *Guidance of that kind* is the landing, merge, claim and tier rules in
+    `AGENTS.md`, `docs/agents/` and the skills that carry them, including this section;
+  - the fresh convergence review at four reports.
 - **Standard tier**, a capable mid-tier model at high effort (Sonnet 5.5 under Claude Code;
-  `muse-spark-1.3` under Muse Code): every other PR. The review is no lighter in shape — the same skill,
-  brief, floor and fixed report — and still never skipped.
+  `muse-spark-1.3` under Muse Code): every other PR, including documentation, skill and script changes
+  that touch none of the above. The review is no lighter in shape (the same skill, brief, floor and fixed
+  report) and is still never skipped.
 
-When unsure which tier a PR belongs to, take the strong one. A standard-tier review that finds a severe
-defect in a class the strong tier owns is a reason to re-review on the strong tier, not to fix and land.
+When unsure which tier a PR belongs to, take the strong one. A consult on a hard problem before or during
+a lane belongs to the strong tier too; it is not a review. `bin/muse-lane --review <pr>` starts the
+strong tier (`muse-wonder-1.0`) unless given `--model muse-spark-1.3`.
+
+If a standard-tier review reports a severe defect in a class the strong tier owns, the lane fixes it
+first, and then one fresh strong-tier review runs on the fixed head as a new review, not a delta round
+of the earlier one. It counts as one more report toward the four, and the delta rounds that follow go to
+it. The earlier reviewer does not review the same head again.
 
 The reviewer is a fresh agent that did not write the change. Its brief gives
 the base commit, the PR and its issue, any edge-case table from coordinator step 2, and a first line

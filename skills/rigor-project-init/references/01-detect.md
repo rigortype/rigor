@@ -95,18 +95,27 @@ and `tmp/` are always excluded.
 #### Path-sourced local gems (monorepo `gems/*`)
 
 Check `Gemfile` (`path:`) and `Gemfile.lock`'s `PATH` section (`remote:`)
-for local gems inside the repository outside `vendor/` (e.g.
-`gems/*/lib`). **Do not add them to `paths:` by default**; offer them to
-the user as optional `paths:` entries with the trade-off stated:
+for local gems inside the repository outside `vendor/` (e.g. under
+`gems/`). `paths:` requires concrete directory paths (it does not
+expand globs such as `gems/*/lib`), so expand each detected gem's `lib/`
+into a literal entry (e.g. `gems/my_gem/lib`). **Do not add them to
+`paths:` by default**; offer them to the user as optional `paths:`
+entries with the trade-off stated:
 
 - **Benefit:** Rigor resolves classes and modules defined in those local
   gems instead of leaving callers unresolved.
 - **Cost:** Widening `paths:` brings those files' own diagnostics into
   the report (or into the initial baseline).
-- **RBS collision check:** If a local gem whose `lib/` is added to
-  `paths:` also ships its own `sig/`, do not load that `sig/` through
-  both `signature_paths:` and `rbs_collection` (Rigor already skips
-  collection entries for path gems).
+- **Local `sig/` and RBS collection:** When `gems/<name>/lib` is in
+  `paths:` (and in root `Gemfile.lock` `PATH`), Rigor skips
+  `rbs_collection` for that gem automatically, and does **not**
+  auto-load `gems/<name>/sig/`. If the user wants that `sig/` loaded,
+  add it to `signature_paths:` **alongside** root `sig` (declaring
+  `signature_paths:` replaces auto-detected `sig/`; see
+  [`02-configure.md`](02-configure.md) § "Existing `sig/` directory").
+  Do not add `gems/<name>/sig` to `signature_paths:` without
+  `gems/<name>/lib` in `paths:` if the gem is also in `rbs_collection`,
+  as both will load and collide.
 
 Note the **test roots** too — every directory holding the project's
 tests, not only the conventional one (`spec/`, `test/`, and any

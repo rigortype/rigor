@@ -579,8 +579,10 @@ RSpec.describe Rigor::SigGen::Generator do
       end
 
       # Issue #3862 — clause order is UseMap's: a single clause after the wildcard wins over it in a
-      # partial run too, because the later clause binds the name there as well.
+      # partial run too, because the later clause binds the name there as well. The run must be a true
+      # partial one (kinds.rb configured but unread), or a whole run's known table settles it trivially.
       it "writes a name a single clause after a wildcard settles, in a partial run" do
+        kinds
         reordered = write_fixture("lib/book_reordered.rb", <<~RUBY)
           # @rbs use Ledger::Kinds::*, Ledger::Entry
           class Book

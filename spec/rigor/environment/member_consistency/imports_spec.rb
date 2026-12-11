@@ -211,6 +211,105 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
         .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
     end
 
+    # Issue #3863 — the standdown must strip under the same key it was recorded with: a key resolved
+    # through one side's imports but stripped as written left both mixins in the environment, and the
+    # class failed to build (`InstanceVariableDuplicationError`). These load the environment for real.
+    describe "builds" do
+      let(:ledger) do
+        <<~RBS
+          module Ledger
+            module Entry
+              @x: Integer
+              def name: () -> String
+            end
+          end
+        RBS
+      end
+
+      def build(signature, inline)
+        File.write(File.join(tmpdir, "book.rbs"), signature)
+        loader = Rigor::Environment::RbsLoader.new(signature_paths: [tmpdir],
+                                                   virtual_rbs: [[virtual_name, inline]])
+        [loader.instance_definition("Book"), loader.definition_build_failures]
+      end
+
+      it "builds when both sides spell the mixin relatively under the same single-clause `use`" do
+        definition, failures = build("use Ledger::Entry\n\n#{ledger}class Book\n  include Entry\nend\n",
+                                     "use Ledger::Entry\n\nclass Book\n  include Entry\nend\n")
+
+        expect(definition).not_to be_nil
+        expect(failures).to be_empty
+      end
+
+      it "builds when `sig/` spells the mixin absolutely and inline relatively under a single-clause `use`" do
+        definition, failures = build("#{ledger}class Book\n  include ::Ledger::Entry\nend\n",
+                                     "use Ledger::Entry\n\nclass Book\n  include Entry\nend\n")
+
+        expect(definition).not_to be_nil
+        expect(failures).to be_empty
+      end
+
+      it "builds when `sig/` spells the mixin relatively under a single-clause `use` and inline absolutely" do
+        definition, failures = build("use Ledger::Entry\n\n#{ledger}class Book\n  include Entry\nend\n",
+                                     "class Book\n  include ::Ledger::Entry\nend\n")
+
+        expect(definition).not_to be_nil
+        expect(failures).to be_empty
+      end
+
+      # The asymmetric wildcard case: one side's wildcard leaves the name uncertain, so the two share
+      # no key as resolved — a unique same-short-name candidate on the certain side pairs them
+      # undecided, the inline mixin stands down, and the class still builds.
+      it "pairs a wildcard-uncertain inline mixin with the certain `sig/` one and builds" do
+        signature = "use Ledger::Entry\n\n#{ledger}class Book\n  include Entry\nend\n"
+        inline = "use Ledger::*\n\nclass Book\n  include Entry\nend\n"
+        result = resolution(signature, inline)
+        definition, failures = build(signature, inline)
+
+        expect(result.records.map { |record| [record.outcome, record.detail] })
+          .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
+        expect(result.inline_standdowns.to_a).to eq([["Book", :"Book|::Ledger::Entry", :include]])
+        expect(definition).not_to be_nil
+        expect(failures).to be_empty
+      end
+
+      it "pairs a wildcard-uncertain `sig/` mixin with the certain inline one and builds" do
+        signature = "use Ledger::*\n\n#{ledger}class Book\n  include Entry\nend\n"
+        inline = "use Ledger::Entry\n\nclass Book\n  include Entry\nend\n"
+        result = resolution(signature, inline)
+        definition, failures = build(signature, inline)
+
+        expect(result.records.map { |record| [record.outcome, record.detail] })
+          .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
+        expect(result.inline_standdowns.to_a).to eq([["Book", :"Book|::Ledger::Entry", :include]])
+        expect(definition).not_to be_nil
+        expect(failures).to be_empty
+      end
+
+      it "does not pair when two certain candidates share the short name" do
+        signature = <<~RBS
+          module A
+            module Entry
+              @x: Integer
+            end
+          end
+          module B
+            module Entry
+              @y: Integer
+            end
+          end
+          class Book
+            include ::A::Entry
+            include ::B::Entry
+          end
+        RBS
+        result = resolution(signature, "use Ledger::*\n\nclass Book\n  include Entry\nend\n")
+
+        expect(result.records).to be_empty
+        expect(result.inline_standdowns).to be_empty
+      end
+    end
+
     it "proves a contradiction from a core class an import names exactly" do
       expect(outcome("class Book\n  def count: () -> ::String\nend\n",
                      "use Integer as Count\n\nclass Book\n  def count: () -> Count\nend\n", proof: true))

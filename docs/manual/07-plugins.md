@@ -40,7 +40,9 @@ isolated `GEM_HOME`, so `rigor` cannot load a plugin gem installed
 separately with `mise use gem:<plugin>`. Use the
 [pinned bundle](01-installation.md#secondary--a-pinned-bundle)
 (`.github/rigor/Gemfile`) to pin `rigortype` and your third-party plugin
-gems together, and run Rigor with `bundle exec`.
+gems together, and run Rigor with `BUNDLE_GEMFILE=.github/rigor/Gemfile
+bundle exec rigor ...` (under `mise exec ruby@4.0 --` if your project
+runs another Ruby).
 
 ## Available plugins
 

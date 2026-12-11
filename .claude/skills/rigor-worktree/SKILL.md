@@ -78,14 +78,18 @@ Verify a reference-reading gate actually **executed** (not `pending` /
   registration is never fine. Repair:
   `git submodule update --init --filter=blob:none references/<name>`.
 
-**Push PR branches with `bin/lane-push`; elsewhere, use an explicit
-refspec and never `-u`.** For a PR branch, `bin/lane-push` rebases onto
-a freshly fetched `origin/master`, re-runs `make verify-changed`, and
-pushes with an explicit refspec and `--force-with-lease`. Outside `bin/lane-push`, a worktree branch created from `master` can carry `branch.<name>.merge = refs/heads/master`
+**Push PR branches with `nix develop --command bin/lane-push` (except
+workflows that must not auto-rebase onto `origin/master`, such as
+`release/**` and `bench-corpus-*` in `rigor-release-prep`); elsewhere,
+use an explicit refspec and never `-u`.** For a PR branch, `bin/lane-push`
+rebases onto a freshly fetched `origin/master`, runs `bin/verify-changed
+</dev/null`, and pushes `HEAD:refs/heads/<branch>` (with
+`--force-with-lease` on updates). For manual pushes, a worktree branch
+created from `master` can carry `branch.<name>.merge = refs/heads/master`
 (autoSetupMerge), and on a host whose `push.default` is `tracking` (or
 `upstream`), `git push -u origin <branch>` resolves the destination through the
 upstream config and lands the branch's commits on **remote `master`**
-directly, bypassing the PR flow. Always push as
+directly, bypassing the PR flow. For manual pushes, push as
 `git push origin <branch>:refs/heads/<branch>` (which also makes the
 `->` mapping visible in the output — read it). If it ever happens,
 restore with

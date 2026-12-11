@@ -135,8 +135,11 @@ Declaring the key REPLACES the auto-detected `sig`, so list it too if you
 want it. `signature_paths: []` is the way to opt out of project RBS
 entirely — including a `sig/` that `rigor sig-gen --write` created.
 
-List only directories that contain `.rbs` files or subdirectories of
-them. Rigor walks each path recursively.
+List only concrete directories that contain `.rbs` files or subdirectories
+of them (neither `paths:` nor `signature_paths:` expands globs). Rigor
+walks each path recursively. If you offered path-sourced local gems'
+`lib/` into `paths:` (see [`01-detect.md`](01-detect.md)) and any also
+ship a `sig/`, list them here alongside root `sig`.
 
 A plain-Ruby gem is shorter. The `balanced` default needs no
 `severity_profile:` key:

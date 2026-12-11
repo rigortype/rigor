@@ -70,25 +70,37 @@ module Rigor
           spelling = name.to_s
           return [spelling] if spelling.start_with?("::")
 
-          (clause_readings(spelling) + nesting_readings(spelling, nesting)).uniq
+          readings = clause_readings(spelling)
+          # A single clause binding the head settles the spelling against the lexical nesting too:
+          # imports always win over nesting lookup, so no nesting reading survives one.
+          readings.concat(nesting_readings(spelling, nesting)) unless single_binds_head?(spelling.split("::", 2).first)
+          readings.uniq
         end
 
         private
 
         # The absolute readings this source's clauses give a relative spelling: a wildcard's namespace
-        # over the whole spelling — unless a single clause binding the head comes after it, since
-        # UseMap is last-wins and the later single settles the head — and each single clause's import
-        # when it binds the spelling's head segment. Names are absolutized idempotently: a clause
-        # written `::Ledger::Entry` is already absolute.
+        # over the whole spelling, or a single clause's import when it binds the spelling's head
+        # segment — each dropped when a later single clause binds the head instead, since UseMap is
+        # last-wins and the later single settles the head against every earlier clause. Names are
+        # absolutized idempotently: a clause written `::Ledger::Entry` is already absolute.
         def clause_readings(spelling)
           head = spelling.split("::", 2).first
           @clauses.each_with_index.flat_map do |clause, index|
+            next [] if later_single_binds?(index, head)
+
             case clause
-            when ::RBS::AST::Directives::Use::WildcardClause
-              later_single_binds?(index, head) ? [] : [wildcard_reading(clause, spelling)]
-            else
-              single_reading(clause, spelling, head)
+            when ::RBS::AST::Directives::Use::WildcardClause then [wildcard_reading(clause, spelling)]
+            else single_reading(clause, spelling, head)
             end
+          end
+        end
+
+        # Whether any single clause binds `head` (an alias counts under its alias name).
+        def single_binds_head?(head)
+          @clauses.any? do |clause|
+            !clause.is_a?(::RBS::AST::Directives::Use::WildcardClause) &&
+              (clause.new_name || clause.type_name.name).to_s == head
           end
         end
 
@@ -118,20 +130,21 @@ module Rigor
         # The readings the declaration nesting gives a spelling: each accumulated whole part as a
         # prefix (`module A; class C` reaches `::A::Entry`; a compact `class A::C` is one part and
         # never reaches `::A::Entry`, matching how RBS resolves through it). A `::`-leading part
-        # restarts the accumulation, as an absolute declaration resets the cref chain. `nesting`
-        # arrives as a `/`-joined String or as an Array of written names.
+        # starts its own accumulation from the top level, but the outer prefixes accumulated before
+        # it stay readings — RBS keeps searching them after the absolute declaration (`module A;
+        # module ::Abs` reaches both `::A::Entry` and `::Abs::Entry`). `nesting` arrives as a
+        # `/`-joined String or as an Array of written names.
         def nesting_readings(spelling, nesting)
           parts = nesting.is_a?(String) ? nesting.split("/") : Array(nesting)
           segments = []
           prefixes = [[]]
           parts.each do |part|
             part = part.to_s
-            if part.start_with?("::")
-              segments = part.sub(/\A::/, "").split("::")
-              prefixes = [[]]
-            else
-              segments += [part]
-            end
+            segments = if part.start_with?("::")
+                         part.sub(/\A::/, "").split("::")
+                       else
+                         segments + [part]
+                       end
             prefixes << segments.dup
           end
           prefixes.map { |prefix| "::#{(prefix + [spelling]).join('::')}" }

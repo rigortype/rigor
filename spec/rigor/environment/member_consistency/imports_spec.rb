@@ -545,6 +545,96 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
         expect(result.inline_standdowns).to be_empty
       end
 
+      # Review of #3863 round 4 — the outer prefixes stay readings after an absolute header: RBS
+      # keeps searching them (`module A; module ::Abs` reaches `::A::Entry` when `::Abs::Entry` is
+      # absent), so the pair must still form through the outer prefix.
+      it "pairs through an outer nesting prefix kept after an absolute header" do
+        signature = <<~RBS
+          module A
+            module Entry
+              @x: Integer
+              def name: () -> String
+            end
+            module ::Abs
+              include ::A::Entry
+            end
+          end
+        RBS
+        inline = "use Other::*\n\nmodule A\n  module ::Abs\n    include Entry\n  end\nend\n"
+        result = resolution(signature, inline)
+        File.write(File.join(tmpdir, "book.rbs"), signature)
+        loader = Rigor::Environment::RbsLoader.new(signature_paths: [tmpdir],
+                                                   virtual_rbs: [[virtual_name, inline]])
+        definition = loader.instance_definition("Abs")
+
+        expect(result.records.map { |record| [record.outcome, record.detail] })
+          .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
+        expect(definition).not_to be_nil
+        expect(loader.definition_build_failures).to be_empty
+      end
+
+      # Review of #3863 round 4 — a single clause binding the head settles the spelling against the
+      # lexical nesting too: `Entry` under `use Other::Entry` is never the nesting's `::Box::Entry`.
+      it "does not pair through a nesting reading a single clause settles against" do
+        signature = <<~RBS
+          module Other
+            module Entry
+              def other_method: () -> String
+            end
+          end
+          module Box
+            module Entry
+              def box_method: () -> String
+            end
+            class C
+              include ::Box::Entry
+            end
+          end
+        RBS
+        inline = "use Other::Entry, Other2::*\n\nmodule Box\n  class C\n    include Entry\n  end\nend\n"
+        result = resolution(signature, inline)
+        File.write(File.join(tmpdir, "book.rbs"), signature)
+        loader = Rigor::Environment::RbsLoader.new(signature_paths: [tmpdir],
+                                                   virtual_rbs: [[virtual_name, inline]])
+        definition = loader.instance_definition("Box::C")
+
+        expect(result.records).to be_empty
+        expect(result.inline_standdowns).to be_empty
+        expect(definition).not_to be_nil
+        expect(definition.methods.keys).to include(:box_method, :other_method)
+      end
+
+      # Review of #3863 round 4 — last-wins applies to singles too: an earlier single's reading is
+      # impossible once a later single binds the same head.
+      it "does not pair through an earlier single a later single overrules" do
+        signature = <<~RBS
+          module A
+            module Entry
+              @a: Integer
+              def a_method: () -> String
+            end
+          end
+          module B
+            module Entry
+              @b: Integer
+              def b_method: () -> String
+            end
+          end
+          class Book
+            include ::A::Entry
+          end
+        RBS
+        inline = "use A::Entry, B::Entry, Other::*\n\nclass Book\n  include Entry\nend\n"
+        result = resolution(signature, inline)
+        definition, failures = build(signature, inline)
+
+        expect(result.records).to be_empty
+        expect(result.inline_standdowns).to be_empty
+        expect(definition).not_to be_nil
+        expect(failures).to be_empty
+        expect(definition.methods.keys).to include(:a_method, :b_method)
+      end
+
       it "does not pair when no certain candidate is a possible reading" do
         signature = <<~RBS
           module A

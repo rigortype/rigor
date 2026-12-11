@@ -18,10 +18,11 @@ module Rigor
       # The check is purely syntactic (no type engine involved) with a frame-aware envelope so it only
       # flags a `return` that actually belongs to the frame whose `ensure` it sits in:
       #
-      # - A `return` inside a nested `def`, a lambda (`-> {}` / `lambda {}`), or a `define_method` block (also the
-      #   block of `send` / `__send__` / `public_send` naming `define_method` by a literal Symbol or String)
-      #   within the ensure body is skipped — that `return` exits the inner frame, not the one whose
-      #   in-flight exception the ensure guards.
+      # - A `return` inside a nested `def`, a lambda (`-> {}` / `lambda {}`), or a method-defining block
+      #   (`define_method` / `define_singleton_method` with any receiver, also reached through `send` /
+      #   `__send__` / `public_send` naming one by a literal Symbol or String) within the ensure body is
+      #   skipped — that `return` exits the inner frame, not the one whose in-flight exception the
+      #   ensure guards.
       # - A `return` inside a *plain* block (`each do ... return ... end`) within the ensure body DOES
       #   belong to the enclosing method and fires.
       # - A nested `begin ... ensure ... end` *inside* an ensure body is not descended into at its own
@@ -36,14 +37,21 @@ module Rigor
         NODE_CLASSES = [Prism::BeginNode].freeze
 
         # Receiver-less calls whose attached block opens a new return frame: a `return` inside their block
-        # exits the lambda / defined method, not the method whose `ensure` we are scanning. `proc` is
-        # deliberately absent — `return` inside a `Proc` block returns from the enclosing method, so it
-        # stays in scope for the rule.
-        FRAME_BARRIER_CALL_NAMES = %i[lambda define_method].freeze
+        # exits the lambda, not the method whose `ensure` we are scanning. `proc` is deliberately absent —
+        # `return` inside a `Proc` block returns from the enclosing method, so it stays in scope for the rule.
+        FRAME_BARRIER_CALL_NAMES = %i[lambda].freeze
 
-        # The reflective spellings that reach `define_method` by a literal name (`send(:define_method, :w) { … }`).
-        # `public_send` is included: `define_method` has been public since Ruby 2.5. Their receiver is any, so
-        # `self.class.send(:define_method, …)` is a barrier too, as the literal name is what the call makes.
+        # Calls that define a method whose body is the attached block, with any receiver (#3479):
+        # `define_method` on an explicit receiver (`self.class.define_method(:w) { … }`) and
+        # `define_singleton_method` (receiver-less or on one) open the defined method's frame exactly as
+        # the receiver-less spelling does. The receiver and arguments still evaluate in the enclosing
+        # frame; only the block is walled off.
+        METHOD_DEFINING_CALL_NAMES = %i[define_method define_singleton_method].freeze
+
+        # The reflective spellings that reach a method-defining call by a literal name
+        # (`send(:define_method, :w) { … }`). `public_send` is included: both names have been public since
+        # Ruby 2.5. Their receiver is any, so `self.class.send(:define_method, …)` is a barrier too, as
+        # the literal name is what the call makes.
         REFLECTIVE_SEND_CALL_NAMES = %i[send __send__ public_send].freeze
 
         def initialize(scope_index)
@@ -146,17 +154,19 @@ module Rigor
         def frame_barrier_call?(call_node)
           return false unless call_node.block.is_a?(Prism::BlockNode)
 
-          (call_node.receiver.nil? && FRAME_BARRIER_CALL_NAMES.include?(call_node.name)) ||
-            reflective_define_method_call?(call_node)
+          method_defining_call?(call_node) ||
+            (call_node.receiver.nil? && FRAME_BARRIER_CALL_NAMES.include?(call_node.name))
         end
 
-        # `send(:define_method, …)` and the other spellings in REFLECTIVE_SEND_CALL_NAMES, when the first argument
-        # is a literal Symbol or String naming `define_method`. A computed name is not read and keeps today's answer.
-        def reflective_define_method_call?(call_node)
+        # A direct method-defining call (any receiver), or `send(:define_method, …)` and the other spellings
+        # in REFLECTIVE_SEND_CALL_NAMES when the first argument is a literal Symbol or String naming one. A
+        # computed name is not read and keeps today's answer.
+        def method_defining_call?(call_node)
+          return true if METHOD_DEFINING_CALL_NAMES.include?(call_node.name)
           return false unless REFLECTIVE_SEND_CALL_NAMES.include?(call_node.name)
 
           first = call_node.arguments&.arguments&.first
-          Source::Literals.symbol_or_string(first) == :define_method
+          METHOD_DEFINING_CALL_NAMES.include?(Source::Literals.symbol_or_string(first))
         end
       end
     end

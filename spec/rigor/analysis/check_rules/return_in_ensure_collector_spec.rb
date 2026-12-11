@@ -32,9 +32,10 @@ RSpec.describe Rigor::Analysis::CheckRules::ReturnInEnsureCollector do
     expect(described_class.diagnostics("mem.rb", [])).to eq([])
   end
 
-  # #3261 — a `return` inside the block of a reflective `define_method` call opens the defined method's frame, as a
-  # direct `define_method` block does. Each shape is one `ensure` clause holding the single statement under test.
-  describe "reflective define_method calls in an ensure clause" do
+  # #3261 / #3479 — a `return` inside the block of a method-defining call opens the defined method's frame:
+  # direct `define_method` / `define_singleton_method` with any receiver, and the reflective spellings that
+  # name one literally. Each shape is one `ensure` clause holding the single statement under test.
+  describe "method-defining calls in an ensure clause" do
     def ensure_rows(statement)
       rows("def t\n  1\nensure\n  #{statement}\nend\n")
     end
@@ -45,17 +46,18 @@ RSpec.describe Rigor::Analysis::CheckRules::ReturnInEnsureCollector do
       "public_send(:define_method, :w) { return 1 }" => [],
       "send(\"define_method\", :w) { return 1 }" => [],
       "self.class.send(:define_method, :w) { return 1 }" => [],
-      "define_method(:w) { return 1 }" => []
+      "define_method(:w) { return 1 }" => [],
+      "self.class.define_method(:w) { return 1 }" => [],
+      "define_singleton_method(:w) { return 1 }" => [],
+      "self.define_singleton_method(:w) { return 1 }" => [],
+      "send(:define_singleton_method, :w) { return 1 }" => [],
+      "__send__(:define_singleton_method, :w) { return 1 }" => [],
+      "public_send(:define_singleton_method, :w) { return 1 }" => [],
+      "self.public_send(:define_singleton_method, :w) { return 1 }" => []
     }.each do |statement, expected|
       it "does not report `#{statement}`" do
         expect(ensure_rows(statement).map(&:line)).to eq(expected)
       end
-    end
-
-    # Today's answer, not a designed one: a direct `define_singleton_method` block is not exempt either, so the
-    # reflective spelling keeps reporting with it.
-    it "keeps reporting `send(:define_singleton_method, :w) { return 1 }` as it does today" do
-      expect(ensure_rows("send(:define_singleton_method, :w) { return 1 }").map(&:line)).to eq([4])
     end
 
     it "reports `send(:instance_exec) { return 1 }`, whose return leaves the enclosing method" do
@@ -64,6 +66,14 @@ RSpec.describe Rigor::Analysis::CheckRules::ReturnInEnsureCollector do
 
     it "reports `send(:tap) { return 1 }`" do
       expect(ensure_rows("send(:tap) { return 1 }").map(&:line)).to eq([4])
+    end
+
+    it "reports a direct `instance_exec { return 1 }`, whose return leaves the enclosing method" do
+      expect(ensure_rows("instance_exec { return 1 }").map(&:line)).to eq([4])
+    end
+
+    it "reports a direct `tap { return 1 }`" do
+      expect(ensure_rows("tap { return 1 }").map(&:line)).to eq([4])
     end
 
     # A computed name is not read, so the call keeps today's answer: its block is a plain block and reports.

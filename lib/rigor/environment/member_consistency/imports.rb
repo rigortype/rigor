@@ -60,12 +60,12 @@ module Rigor
           catch(:uncertain) { rewrite(member) }
         end
 
-        # Every absolute name a `name` as written in this source may read as (issue #3863): through
-        # each wildcard (`Ledger::*` reads `Entry` as `::Ledger::Entry`), each single clause binding
-        # its head segment, and each prefix of the declaration `nesting` it is written in. A name a
-        # wildcard leaves uncertain is uncertain precisely because this set is not a singleton; a
-        # certain name outside it cannot be the same module, however its last segment coincides. An
-        # absolute spelling reads as itself only.
+        # Every absolute name a `name` as written in this source may read as (issue #3863), with
+        # UseMap's rules applied: a later single binding the head drops every earlier clause's reading
+        # for that head, and any single binding the head drops all nesting readings. A name a wildcard
+        # leaves uncertain is uncertain precisely because this set is not a singleton; a certain name
+        # outside it cannot be the same module, however its last segment coincides. An absolute
+        # spelling reads as itself only.
         def possible_names(name, nesting = [])
           spelling = name.to_s
           return [spelling] if spelling.start_with?("::")
@@ -119,7 +119,7 @@ module Rigor
         end
 
         # Whether a single clause after position `index` binds `head`, settling it against every
-        # earlier wildcard.
+        # earlier clause (wildcard or single).
         def later_single_binds?(index, head)
           @clauses.each_with_index.any? do |clause, other|
             other > index && !clause.is_a?(::RBS::AST::Directives::Use::WildcardClause) &&

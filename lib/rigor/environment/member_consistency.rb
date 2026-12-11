@@ -200,8 +200,8 @@ module Rigor
         # are different mixins. `rbs-inline --output` mirrors the Ruby file's nesting and copies its `use`
         # lines, so its committed output still pairs with the inline buffer. A mixin with different
         # arguments keys differently and is left alone. When a wildcard `use` leaves the name uncertain on
-        # one side only, a unique candidate on the certain side whose module the uncertain spelling may
-        # read as pairs as undecided ({#asymmetric_mixin_pairs}). Two members sharing a mixin key declare
+        # one side only, a candidate on the certain side whose module the uncertain spelling may read as
+        # pairs as undecided ({#asymmetric_mixin_pairs}). Two members sharing a mixin key declare
         # no method types to compare,
         # so they read as equal.
         #
@@ -297,20 +297,22 @@ module Rigor
 
         # Issue #3863 — the asymmetric wildcard case: a mixin whose name one side's wildcard `use` leaves
         # uncertain keys as written, so it shares no key with the other side's resolved absolute name. When
-        # exactly one candidate on the certain side is a module the uncertain spelling may read as
+        # a candidate on the certain side is a module the uncertain spelling may read as
         # ({Imports#possible_names}), pair them under the certain side's key: the comparison is undecided
         # (the uncertain side reads nil), `sig/` binds, and the inline mixin stands down under that key.
-        # Any other shape (both certain under different names, both uncertain — already paired as written
-        # above — a certain name the spelling cannot read as, or several candidates) does not pair here.
+        # Several readable candidates pair under the first (by key) for the same reason: the drop must be
+        # reported, never left for the strip to remove silently under another member's key. Any other
+        # shape (both certain under different names, both uncertain — already paired as written above — or
+        # no certain name the spelling can read as) does not pair here.
         def asymmetric_mixin_pairs(signature_members, inline, member, keyed_member, nesting, class_name, overlapping)
           return [] unless mixin_kind(member)
 
           candidates = signature_members.select do |key, entry|
             mixin_pair_candidate?(key, entry, member, inline, class_name, overlapping)
           end
-          return [] unless candidates.size == 1
+          return [] if candidates.empty?
 
-          key, entry = candidates.first
+          key, entry = candidates.min_by { |candidate_key, _entry| candidate_key[1].to_s }
           uncertain = Imports.member(entry[3], entry[1]).nil?
           canonical = uncertain ? [class_name, *member_keys(keyed_member, nesting).first] : key
           [[canonical, *entry]]

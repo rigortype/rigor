@@ -524,9 +524,10 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
         expect(failures).to be_empty
       end
 
-      # Review of #3863 round 3 — two certain candidates both inside the readings: the uniqueness
-      # guard must not pair either one.
-      it "does not pair when two certain candidates are both possible readings" do
+      # Review of #3863 round 5 — two certain candidates both inside the readings: pair undecided
+      # under the first candidate (by key) so the drop is REPORTED, never left for the strip to
+      # remove silently under another member's key (the cross-talk case).
+      it "pairs a multi-candidate mixin as undecided under the first candidate and builds" do
         signature = <<~RBS
           module Other
             module Entry
@@ -539,10 +540,16 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
             include ::Other::Entry
           end
         RBS
-        result = resolution(signature, "use Ledger::*, Other::*\n\nclass Book\n  include Entry\nend\n")
+        inline = "use Ledger::*, Other::*\n\nclass Book\n  include Entry\nend\n"
+        result = resolution(signature, inline)
+        definition, failures = build(signature, inline)
 
-        expect(result.records).to be_empty
-        expect(result.inline_standdowns).to be_empty
+        expect(result.records.map { |record| [record.outcome, record.detail] })
+          .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
+        expect(result.inline_standdowns.to_a).to eq([["Book", :"Book|::Ledger::Entry", :include]])
+        expect(definition).not_to be_nil
+        expect(failures).to be_empty
+        expect(definition.methods.keys).to include(:name, :other_method)
       end
 
       # Review of #3863 round 4 — the outer prefixes stay readings after an absolute header: RBS

@@ -92,6 +92,22 @@ Note the conventional source roots so Phase 4 can set `paths:`:
 are checked differently and inflate the diagnostic count. `vendor/`
 and `tmp/` are always excluded.
 
+#### Path-sourced local gems (monorepo `gems/*`)
+
+Check `Gemfile` (`path:`) and `Gemfile.lock`'s `PATH` section (`remote:`)
+for local gems inside the repository outside `vendor/` (e.g.
+`gems/*/lib`). **Do not add them to `paths:` by default**; offer them to
+the user as optional `paths:` entries with the trade-off stated:
+
+- **Benefit:** Rigor resolves classes and modules defined in those local
+  gems instead of leaving callers unresolved.
+- **Cost:** Widening `paths:` brings those files' own diagnostics into
+  the report (or into the initial baseline).
+- **RBS collision check:** If a local gem whose `lib/` is added to
+  `paths:` also ships its own `sig/`, do not load that `sig/` through
+  both `signature_paths:` and `rbs_collection` (Rigor already skips
+  collection entries for path gems).
+
 Note the **test roots** too — every directory holding the project's
 tests, not only the conventional one (`spec/`, `test/`, and any
 extra suite such as `test/system` kept elsewhere or an

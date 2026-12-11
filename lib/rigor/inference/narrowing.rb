@@ -99,6 +99,11 @@ module Rigor
           # subset of the whole difference (review round 2, m2).
           truthy_base = narrow_truthy(type.base)
           truthy_base.is_a?(Type::Bot) ? Type::Combinator.bot : Type::Combinator.difference(truthy_base, type.removed)
+        when Type::Refined
+          # Round 6 (N2) -- a refined carrier inhabits only its base's values, so its fragments are the
+          # base's fragments re-refined (`Bot` when the base fragment is).
+          truthy_base = narrow_truthy(type.base)
+          truthy_base.is_a?(Type::Bot) ? Type::Combinator.bot : Type::Refined.new(truthy_base, type.predicate_id)
         else
           type
         end

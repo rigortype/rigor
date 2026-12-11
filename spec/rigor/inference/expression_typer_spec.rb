@@ -1529,6 +1529,21 @@ RSpec.describe Rigor::Inference::ExpressionTyper do
       expect(dumped_types(source)).to eq([":fb_r5x | String"])
     end
 
+    # Round 7 (F2) — an attribute `||=` over a Nominal slot a leaky write seeded keeps the union,
+    # mirroring the local path's genuine-Constant requirement.
+    it "keeps the fallback on an attribute `||=` over a leaky-seeded slot" do
+      source = "o3856r7 = Box3856R7.new\n" \
+               "hp3856r7 = { v: ARGV.first }\nhp3856r7 => { v: vp3856r7 }\n" \
+               "o3856r7.name = vp3856r7\ndump_type(o3856r7.name ||= :fb_r7)\n"
+      result = analyze(nil, files: { "code.rb" => source },
+                            sig: { "code.rbs" => "class Box3856R7\n  attr_accessor name: String\nend\n" })
+      dumped = result.diagnostics.filter_map do |diagnostic|
+        diagnostic.message.delete_prefix("dump_type: ") if diagnostic.message.start_with?("dump_type")
+      end
+
+      expect(dumped).to eq([":fb_r7 | String"])
+    end
+
     it "keeps the fallback behind a class-body-bound value" do
       expect(dumped_types("v3856m4 = class C3856M4; 1; end\ndump_type(v3856m4 || :fallback)\n"))
         .to eq(["1 | :fallback"])

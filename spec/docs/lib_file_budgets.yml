@@ -19,10 +19,10 @@ lib/rigor/inference/acceptance.rb: 1400
 lib/rigor/inference/expression_typer.rb: 5800
 lib/rigor/inference/method_dispatcher/constant_folding.rb: 2100
 lib/rigor/inference/method_dispatcher/shape_dispatch.rb: 2400
-lib/rigor/inference/narrowing.rb: 3000
+lib/rigor/inference/narrowing.rb: 3100
 lib/rigor/inference/scope_indexer.rb: 7400
 lib/rigor/inference/scope_indexer/class_ivar_index.rb: 2100
-lib/rigor/inference/statement_evaluator.rb: 9800
+lib/rigor/inference/statement_evaluator.rb: 9900
 lib/rigor/plugin/base.rb: 1400
 lib/rigor/scope.rb: 3300
 lib/rigor/scope/discovery_index.rb: 1100

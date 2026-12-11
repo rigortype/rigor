@@ -233,6 +233,14 @@ module Rigor
             else
               Type::Combinator.difference(falsey_base, type.removed)
             end
+          when Type::Refined
+            # Round 6 (N2) -- the refined twin: the base's falsey fragment re-refined.
+            falsey_base = Narrowing.narrow_falsey(type.base)
+            if falsey_base.is_a?(Type::Bot)
+              Type::Combinator.bot
+            else
+              Type::Refined.new(falsey_base, type.predicate_id)
+            end
           else type
           end
         end

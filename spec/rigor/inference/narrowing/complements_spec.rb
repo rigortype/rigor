@@ -238,6 +238,16 @@ RSpec.describe Rigor::Inference::Narrowing::Complements do
         .to eq(bot)
     end
 
+    # Issue #3856 round 7 (N2) — the falsey twin: a Refined carrier's fragment is its base's
+    # fragment re-refined (`Bot` exactly when the base never inhabits a falsey value).
+    it "empties a Refined carrier's falsey fragment when the base never inhabits one" do
+      refined = Rigor::Type::Refined.new(nominal("String"), :lowercase_string)
+
+      expect(described_class.narrow_falsey_other(refined)).to eq(bot)
+      expect(described_class.narrow_falsey_other(Rigor::Type::Refined.new(const(nil), :lowercase_string)))
+        .to eq(Rigor::Type::Refined.new(const(nil), :lowercase_string))
+    end
+
     it "leaves Top, Dynamic and Bot as they are in the falsey fragment" do
       carriers = [combinator.top, combinator.untyped, bot]
 

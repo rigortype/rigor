@@ -4668,7 +4668,7 @@ module Rigor
       # behind the type gate, so the common `||` pays nothing.
       def setter_call_name?(name)
         text = name.to_s
-        text.end_with?("=") && !%w[== === =~ !=].include?(text)
+        text.end_with?("=") && !%w[== === =~ != <= >=].include?(text)
       end
 
       def outermost_call_declared?(call_node, scope)
@@ -4716,6 +4716,11 @@ module Rigor
         # is declined outright -- its RBS entry is `Class#new` inherited, which a source-only
         # `def self.new` shadows at runtime where the declaration check still finds the RBS entry.
         return false if setter_call_name?(current.name)
+        # Round 6 (F1): `fetch`/`store` with a default or block answer the ARGUMENT verbatim on a
+        # miss under a declared signature -- the same verbatim-RHS shape as a setter, spelled as a
+        # call. (One-argument `fetch` raises on a miss and would prove; declining it too is the
+        # cheaper uniform rule.)
+        return false if %i[fetch store].include?(current.name)
         return false unless outermost_call_declared?(current, scope)
 
         while current.is_a?(Prism::CallNode)

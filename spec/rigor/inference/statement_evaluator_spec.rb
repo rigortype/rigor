@@ -1484,6 +1484,35 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       )
     end
 
+    # Issue #3856 round 7 (F1) — `fetch`/`store` answer their argument verbatim on a miss under a
+    # declared signature, so they never carry proof either.
+    it "still joins behind a fetch-with-default call" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+                   .with_local(:h, Rigor::Type::Combinator.nominal_of("Hash"))
+      type, _post = typed.evaluate(Prism.parse('h.fetch(:k, v) || "fallback"', scopes: [%i[v h]]).value)
+
+      # The bare-Hash receiver types the call `Dynamic[top] | String`; the fallback's presence is the pin.
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.untyped,
+          Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    it "still joins behind a store call" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+                   .with_local(:h, Rigor::Type::Combinator.nominal_of("Hash"))
+      type, _post = typed.evaluate(Prism.parse('h.store(:k, v) || "fallback"', scopes: [%i[v h]]).value)
+
+      # The bare-Hash receiver types `store` as `Dynamic[top]`; the fallback's presence is the pin.
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.untyped, Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
     # Issue #3856 round 4 (Minor) — the statement-path `&&=` never-truthy arm: a proven Constant
     # falsey current answers the falsey fragment alone and never joins the rvalue.
     it "answers a `&&=` on a provably falsey Constant binding with the fragment alone" do

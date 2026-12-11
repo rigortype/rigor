@@ -1404,8 +1404,10 @@ module Rigor
       def call_or_write_type_for(node)
         current = attribute_compound_read_type(node)
         # Issue #3856 — a current type that excludes nil/false supplies the value itself (the `||` rule
-        # of `StatementEvaluator#dead_operand_side`, optimism guard included).
-        value = if Narrowing.narrow_falsey(current).is_a?(Type::Bot) &&
+        # of `StatementEvaluator#dead_operand_side`, optimism guard included). Round 7 (F2): like the
+        # local path, an attribute slot proves only over a genuine Constant current -- a slot seeded
+        # by a leaky write holds a Nominal type it cannot be trusted with.
+        value = if current.is_a?(Type::Constant) && Narrowing.narrow_falsey(current).is_a?(Type::Bot) &&
                    OptimisticOrigin.resolve(node, scope).nil?
                   Narrowing.narrow_truthy(current)
                 else
@@ -1416,7 +1418,8 @@ module Rigor
 
       def call_and_write_type_for(node)
         current = attribute_compound_read_type(node)
-        value = if OptimisticOrigin.resolve(node, scope).nil?
+        # Round 7 (F2 twin): the proven arms take the same genuine-Constant requirement as `||=`.
+        value = if current.is_a?(Type::Constant) && OptimisticOrigin.resolve(node, scope).nil?
                   if Narrowing.narrow_falsey(current).is_a?(Type::Bot)
                     type_of(node.value)
                   elsif Narrowing.narrow_truthy(current).is_a?(Type::Bot)

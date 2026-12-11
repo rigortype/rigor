@@ -1,0 +1,1 @@
+- **[effects]** `expand_path` and kin no longer report reading the CWD or `$HOME` when an absolute argument (or `__dir__`/`__FILE__`) settles the call. ([#3945](https://github.com/rigortype/rigor/pull/3945))

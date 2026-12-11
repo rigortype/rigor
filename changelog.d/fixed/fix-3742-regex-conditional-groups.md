@@ -1,0 +1,1 @@
+- **[inference]** Regex conditional groups no longer leave groups numbered after them unbound. ([#3935](https://github.com/rigortype/rigor/pull/3935))

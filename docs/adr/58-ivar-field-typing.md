@@ -364,7 +364,7 @@ writer somewhere), so it was dropped. The accepted cost is a false
 positive when an unknown-receiver writer stores a value of another
 type: a sibling then reports on the declared type, as it reports on a
 literal's type today. The decision is recorded in
-`approval-queue.d/ivar-seed-literal-write-parity.md`.
+PR [#2199](https://github.com/rigortype/rigor/pull/2199).
 
 **Amendment, 2026-10-21 — a declared ivar type wins (#1406).** The
 WD2 amendment's cost on RBS-declared readers is removed at its source.

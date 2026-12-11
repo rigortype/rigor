@@ -6,7 +6,7 @@
 # and then calls `upcase` on `acc[0]`; the expectation is the diagnostics `rigor check` reports for it, which Ruby
 # agrees with: `"X"` when the callee writes `"x"` into slot 0, a NoMethodError on `7` when nothing does. On the
 # singleton side the floor also reads the same-named instance def, so two controls pin the true positives that costs
-# (`approval-queue.d/callee-floor-singleton-side.md`).
+# (PR #2394).
 
 require "spec_helper"
 require "fileutils"

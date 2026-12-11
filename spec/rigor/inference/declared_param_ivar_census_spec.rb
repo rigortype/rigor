@@ -501,7 +501,7 @@ RSpec.describe "the ADR-58 ivar census types a write from a declared parameter (
       expect(dumps).to eq(["dump_type: String"])
     end
 
-    # PARITY-ACCEPTED (#1154, approval-queue.d/ivar-seed-literal-write-parity.md): a writer on an object the census
+    # PARITY-ACCEPTED (#1154, PR #2199): a writer on an object the census
     # cannot place records nothing, as `ReflectiveIvarWrite` leaves `o.instance_variable_set` alone, so the credit
     # stands. Each row's literal-write twin (`@x = "s"` in place of `@x = x`) reports `undefined method 'even?' for
     # "s"` on master today; the second example of each row pins that the twin still reports here.

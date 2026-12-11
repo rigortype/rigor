@@ -691,7 +691,7 @@ RSpec.describe "plugins/rigor-rspec" do
         end
 
         # An Object, BasicObject or module subject reads `String | Symbol` after the matcher, as before #2033, so a
-        # String method called there reports nothing (approval-queue.d/regexp-match-open-surface-subject.md).
+        # String method called there reports nothing (PR #2256).
         it "reads an Object, BasicObject, Kernel or Comparable subject as String | Symbol" do
           %w[Object BasicObject Kernel Comparable Object?].each do |declared|
             result = run_case_eq(declared, "expect(x).to match(/a/)\ndump_type(x)\nx.length\n")

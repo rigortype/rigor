@@ -38,4 +38,4 @@ jobs:
           gh release download v0.4.0 --repo github/gh-actions-lock --pattern linux-amd64 --output "$RUNNER_TEMP/gh-actions-lock"
           echo "f9da98f2a6e9e0ae77deadf9a2319a8a86bb002b541cc3203b247cc59fb04842  $RUNNER_TEMP/gh-actions-lock" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/gh-actions-lock"
-      - run: "$RUNNER_TEMP/gh-actions-lock" --verify
+      - run: '"$RUNNER_TEMP/gh-actions-lock" --verify'

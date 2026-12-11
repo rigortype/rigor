@@ -338,9 +338,12 @@ follows the same line as step 4's lane routing:
     strongest model;
   - a PR that edits the reviewer contract, a gate, or agent guidance whose misreading leads an agent into
     a wrong irreversible or gate-skipping action. A *gate* is a script, workflow or spec that decides
-    whether a change lands or a release ships (`bin/land-pr`, `bin/ci-required`, `.github/workflows/`,
-    the gate specs). *Guidance of that kind* is the landing, merge, claim and tier rules in
-    `AGENTS.md`, `docs/agents/` and the skills that carry them, including this section;
+    whether a change lands or a release ships (`bin/land-pr`, `bin/ci-required`,
+    `agents/pi-harness/scripts/land-when-green.sh`, `.github/workflows/`, the gate specs, and the spec
+    selection behind `make verify-quick` and `make verify-changed`). *Guidance of that kind* is anything in
+    the self-check scope of contribution-flow.md step 1 (`AGENTS.md`, `CLAUDE.md`, `docs/agents/`, ADRs,
+    skills, `.takt/` and `.github/workflows/` workflows, scripts a gate runs) where it governs landing,
+    merging, claims, release or these tiers, including this section;
   - the fresh convergence review at four reports.
 - **Standard tier**, a capable mid-tier model at high effort (Sonnet 5.5 under Claude Code;
   `muse-spark-1.3` under Muse Code): every other PR, including documentation, skill and script changes
@@ -349,11 +352,12 @@ follows the same line as step 4's lane routing:
 
 When unsure which tier a PR belongs to, take the strong one. A consult on a hard problem before or during
 a lane belongs to the strong tier too; it is not a review. `bin/muse-lane --review <pr>` starts the
-strong tier (`muse-wonder-1.0`) unless given `--model muse-spark-1.3`.
+strong tier (`muse-wonder-1.0`) unless given `--model muse-spark-1.3` or `RIGOR_MUSE_REVIEW_MODEL`.
 
 If a standard-tier review reports a severe defect in a class the strong tier owns, the lane fixes it
 first, and then one fresh strong-tier review runs on the fixed head as a new review, not a delta round
-of the earlier one. It counts as one more report toward the four, and the delta rounds that follow go to
+of the earlier one. Its brief carries contribution-flow.md step 5's list of the findings so far, and it
+confirms each earlier finding is fixed. It counts as one more report toward the four, and the delta rounds that follow go to
 it. The earlier reviewer does not review the same head again.
 
 The reviewer is a fresh agent that did not write the change. Its brief gives

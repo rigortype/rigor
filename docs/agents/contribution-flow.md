@@ -218,9 +218,8 @@ Once the change is implemented and `make verify-changed` passes:
    and the merge queue's run on the merged result check what lands. The
    reviewer is a fresh agent that did not write the change, on the tier
    [`parallel-lanes.md`](parallel-lanes.md) § "Reviewer contract" (Review tiers) assigns: the strongest
-   model the harness offers for a PR that changes Ruby semantics, cache or incremental soundness, the
-   reviewer contract, a gate or the guidance that governs landing, and a capable mid-tier model for the
-   rest, both at high effort. That section is the one definition of the boundary; read it there (the Pi
+   model the harness offers for the PRs that section lists (Ruby semantics, cache and incremental
+   soundness among them), and a capable mid-tier model for the rest, both at high effort. That section is the one definition of the boundary; read it there (the Pi
    harness's co-primary pair is in [ADR-115](../adr/115-pi-multi-model-harness.md)). A harness without a
    model for the tier uses its best one at its highest effort; one that cannot start a separate agent
    says so in the PR and leaves it Draft — the review is never skipped silently. Give the reviewer the base commit, the PR and its

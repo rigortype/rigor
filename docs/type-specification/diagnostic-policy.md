@@ -91,11 +91,14 @@ defect in Rigor. Every other file in the run MUST be analysed and reported norma
 
 The cross-file discovery pass is all or nothing per file: a file that overflows contributes nothing to any discovery
 table, in a full run and in an incremental one alike, so the findings in other files do not depend on the mode.
-Any other defect in the pass — in a per-file walk or in the fold that settles the index, which no per-file rescue
-covers — is NOT contained per file ([#3712](https://github.com/rigortype/rigor/issues/3712)): the pass as a whole
-fails into one run-level `internal analyzer error` row (`error` severity, no rule id, line 1) positioned at the
-configuration file, the run continues over empty discovery tables, and no partial discovery state is persisted for
-the next run. An unreadable file still contributes nothing and is reported by the per-file analysis as before.
+Any other defect in the pass is NOT swallowed ([#3712](https://github.com/rigortype/rigor/issues/3712)): it
+surfaces as one run-level `internal analyzer error` row (`error` severity, no rule id, line 1) positioned at the
+configuration file. A defect attributable to one file loses only that file — discovery retries without it, so
+healthy files' facts still serve the run and no finding on correct code elsewhere is manufactured. A defect that
+cannot be attributed to a file (in the fold that settles the index, which no per-file rescue covers) fails the
+pass as a whole: the run continues over empty discovery tables, and no partial discovery state is persisted for
+the next run. An unreadable file still contributes nothing and is reported by the per-file analysis as before,
+with no run-level row.
 
 A `SystemStackError` raised from C (`Prism.parse` of a source nested near Prism's own cap has no backtrace; a second
 deep `Prism.parse` after rescuing one aborts the main-thread process with a signal), or outside the per-file phases, is

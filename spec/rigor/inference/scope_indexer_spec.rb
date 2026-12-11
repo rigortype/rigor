@@ -945,15 +945,22 @@ RSpec.describe Rigor::Inference::ScopeIndexer do
       expect(combined.fetch(:def_index)[:def_nodes]).to have_key("A")
     end
 
-    # Issue #3712 — only unreadable files degrade per file; a walker defect propagates instead of
-    # silently losing the file's contribution (the runner contains it as a run-level internal error).
-    it "propagates a walker defect instead of skipping the file" do
+    # Issue #3712 — only unreadable files degrade per file; a walker defect is attributed to its
+    # file instead of silently losing the file's contribution (the runner reports it run-level and
+    # retries discovery without that file).
+    it "attributes a walker defect to its file instead of skipping it silently" do
       paths = fixture_paths
       allow(described_class).to receive(:build_file_index).and_raise(TypeError, "walker boom")
 
-      expect { described_class.discovered_project_index_for_paths(paths) }.to raise_error(TypeError, "walker boom")
-      expect { described_class.discovered_def_index_for_paths(paths) }.to raise_error(TypeError, "walker boom")
-      expect { described_class.scan_summary_for_paths(paths) }.to raise_error(TypeError, "walker boom")
+      [-> { described_class.discovered_project_index_for_paths(paths) },
+       -> { described_class.discovered_def_index_for_paths(paths) },
+       -> { described_class.scan_summary_for_paths(paths) }].each do |walk|
+        expect { walk.call }.to raise_error(Rigor::Inference::ScopeIndexer::DiscoveryDefect) { |error|
+          expect(error.original).to be_a(TypeError)
+          expect(error.original.message).to eq("walker boom")
+          expect(error.path).to eq(paths.first)
+        }
+      end
     end
 
     it "propagates a defect from the finalize step, which no per-file rescue covers" do

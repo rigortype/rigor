@@ -414,7 +414,9 @@ module Rigor
         rescue GateScanFailed
           # Issue #3712 — the gate scan failed (a walker defect it no longer skips past), so no
           # closure can be bounded from it: re-analyse the whole project. The runner reports the
-          # defect itself as a run-level internal error.
+          # defect itself as a run-level internal error when its discovery walk reaches the same
+          # code; a defect only this scan reaches (its per-file summary tables) falls back here
+          # without a row.
           whole_project_closure(changed, added)
         end
       end

@@ -48,7 +48,11 @@ module Rigor
 
       # The seed tables over `paths`, from one parse of each file.
       def for_paths(paths)
-        from_index(ScopeIndexer.discovered_project_index_for_paths(paths))
+        # Issue #3712 — a file whose walk defects contributes nothing instead of aborting sig-gen.
+        index, _defect = ScopeIndexer.without_defective_paths(paths) do |remaining|
+          ScopeIndexer.discovered_project_index_for_paths(remaining)
+        end
+        from_index(index)
       end
 
       # Maps a `{ classes:, def_index: }` discovery index onto {Scope::DiscoveryIndex} member names. Empty tables are

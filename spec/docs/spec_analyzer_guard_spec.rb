@@ -61,7 +61,8 @@ SPEC_ANALYZER_GUARD_ALLOWLIST = {
     69 => "issue #3712: the example asserts on the run-level internal-error row a contained discovery " \
           "failure produces, so the run must not go through the guard — the guard would (correctly) " \
           "refuse the very result under test.",
-    90 => "issue #3712: the seed-bundle twin of the entry above; same unguarded run, same reason."
+    90 => "issue #3712: the seed-bundle twin of the entry above; same unguarded run, same reason.",
+    100 => "issue #3712: the `discovery_run` helper the reused-runner examples share; same reason."
   }
 }.freeze
 

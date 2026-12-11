@@ -46,6 +46,24 @@ RSpec.describe Rigor::Protection::DiscoverySeed do
     runner.send(:project_scope_seed_tables)
   end
 
+  # Issue #3712 — a file whose walk defects contributes no bundle instead of failing the seed:
+  # the other files' bundles still come back (the LSP publish path must not error-loop on it).
+  it "omits a defective file's bundle and keeps the others" do
+    with_project do |paths|
+      defective = paths[1]
+      original = Rigor::Inference::ScopeIndexer.method(:build_file_index)
+      allow(Rigor::Inference::ScopeIndexer).to receive(:build_file_index) do |path, parsed, **kwargs|
+        raise TypeError, "walker boom" if path == defective
+
+        original.call(path, parsed, **kwargs)
+      end
+
+      bundles = described_class.bundles(paths: paths)
+
+      expect(bundles.keys).to match_array(paths - [defective])
+    end
+  end
+
   it "carries the extend edge in the whole-walk seed" do
     with_project do |paths|
       tables = described_class.discovery_tables(paths)

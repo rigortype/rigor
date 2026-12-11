@@ -1981,29 +1981,40 @@ module Rigor
         @project_discovery_done = true
         # Issue #684 — the cross-file index spans the PROJECT even when the analysis targets a file list.
         expansion = buffer_spelled(@project_discovery_expansion || once_each(expansion))
-        # Issue #3712 — a walker defect in the discovery pre-pass (in a per-file loop or in
-        # `finalize_def_index`, which no loop rescue covers) used to be swallowed per file, so the run
-        # analysed against a silently incomplete index. The walks now propagate such errors; contain
-        # them here, at the one sink every discovery caller goes through: the run continues over empty
-        # discovery tables and reports one run-level internal-error row
-        # ({#project_discovery_failure_diagnostics}), and no partial seed bundles are exposed for the
-        # session to persist (`@seed_bundles` keeps its empty seed). An uncontainable C-level overflow
-        # keeps the run-level abort, as it does everywhere else.
-        if @collect_seed_bundles
-          # ADR-85 WD2 — rebuild discovery from the prior run's bundles (re-walking only changed files) and
-          # capture the refreshed bundle set for the session to persist.
-          discovery, @seed_bundles = @pre_passes.discover_from_bundles(
-            expansion: expansion, seed_bundles: @restored_seed_bundles
-          )
-          apply_discovery_result(discovery)
-        else
-          apply_discovery_result(@pre_passes.discover(expansion: expansion))
-        end
+        # Issue #3712 — a walker defect in the discovery pre-pass used to be swallowed per file, so
+        # the run analysed against a silently incomplete index. A defect attributable to one file
+        # (`ScopeIndexer::DiscoveryDefect`) loses only that file: discovery retries without it (healthy files'
+        # facts still serve the run) and the first defect is reported as one run-level internal-error
+        # row ({#project_discovery_failure_diagnostics}). A defect that cannot be attributed (in
+        # `finalize_def_index`, which no loop rescue covers, or in applying the result) contains the
+        # whole discovery: empty tables, no seed bundles exposed, same row. An uncontainable C-level
+        # overflow keeps the run-level abort, as it does everywhere else.
+        discovery, bundles, defect = discover_with_exclusions(expansion)
+        @project_discovery_error = defect.original if defect
+        @seed_bundles = bundles if bundles
+        apply_discovery_result(discovery)
       rescue StandardError, SystemStackError => e
         raise if e.is_a?(SystemStackError) && e.backtrace.nil?
 
         @project_discovery_error = e
         reset_discovery_tables
+      end
+
+      # The discovery pre-pass over `expansion`'s files, retrying without each file a walker defect is
+      # attributable to (issue #3712): `[discovery, bundles_or_nil, first_defect_or_nil]`.
+      def discover_with_exclusions(expansion)
+        files = expansion.fetch(:files)
+        result, defect = Inference::ScopeIndexer.without_defective_paths(files) do |remaining|
+          current = remaining.equal?(files) ? expansion : expansion.merge(files: remaining)
+          if @collect_seed_bundles
+            # ADR-85 WD2 — rebuild discovery from the prior run's bundles (re-walking only changed files)
+            # and capture the refreshed bundle set for the session to persist.
+            @pre_passes.discover_from_bundles(expansion: current, seed_bundles: @restored_seed_bundles)
+          else
+            [@pre_passes.discover(expansion: current), nil]
+          end
+        end
+        [*result, defect]
       end
 
       # Issue #684 — the file set the cross-file DISCOVERY pre-pass walks, when that is wider than the set

@@ -94,6 +94,65 @@ RSpec.describe Rigor::Analysis::Runner do
     end
   end
 
+  # Unguarded on purpose (allowlisted in spec/docs/spec_analyzer_guard_spec.rb): the examples below
+  # assert on the run-level internal-error row itself, which the guard refuses.
+  def discovery_run(runner)
+    runner.run
+  end
+
+  def arm_discovery_failure
+    original = Rigor::Inference::ScopeIndexer.method(:discovered_project_index_for_paths)
+    armed = { value: false }
+    allow(Rigor::Inference::ScopeIndexer).to receive(:discovered_project_index_for_paths) do |*args, **kwargs|
+      raise TypeError, "discovery boom" if armed[:value]
+
+      original.call(*args, **kwargs)
+    end
+    armed
+  end
+
+  def cross_file_project(dir)
+    File.write(File.join(dir, "a.rb"), "class A\n  def hello = 1\nend\n")
+    Rigor::Configuration.new("paths" => [dir])
+  end
+
+  # Issue #3712 (reused Runner) — a failed discovery on a later run must EMPTY the tables the earlier
+  # run populated, not leave stale cross-file facts serving it.
+  it "empties a reused runner's discovery tables when a later discovery fails" do
+    Dir.mktmpdir do |dir|
+      runner = described_class.new(configuration: cross_file_project(dir), cache_store: nil)
+      armed = arm_discovery_failure
+
+      clean = discovery_run(runner)
+      expect(clean.diagnostics.any? { |d| d.message.start_with?("internal analyzer error") }).to be(false)
+      expect(runner.instance_variable_get(:@project_discovered_classes)).not_to be_empty
+
+      armed[:value] = true
+      failed = discovery_run(runner)
+
+      expect(failed.diagnostics.count { |d| d.message.start_with?("internal analyzer error") }).to eq(1)
+      expect(runner.instance_variable_get(:@project_discovered_classes)).to be_empty
+    end
+  end
+
+  # Issue #3712 (reused Runner) — the contained error is per run: a later clean discovery must not
+  # re-emit the earlier run's row.
+  it "does not re-emit a contained discovery error on a reused runner's clean run" do
+    Dir.mktmpdir do |dir|
+      runner = described_class.new(configuration: cross_file_project(dir), cache_store: nil)
+      armed = arm_discovery_failure
+      armed[:value] = true
+
+      failed = discovery_run(runner)
+      expect(failed.diagnostics.count { |d| d.message.start_with?("internal analyzer error") }).to eq(1)
+
+      armed[:value] = false
+      clean = discovery_run(runner)
+
+      expect(clean.diagnostics.any? { |d| d.message.start_with?("internal analyzer error") }).to be(false)
+    end
+  end
+
   it "warns and skips a missing path when another path yields files" do
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "real.rb"), "x = 1\n")

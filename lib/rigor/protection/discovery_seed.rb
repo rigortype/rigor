@@ -59,7 +59,11 @@ module Rigor
       # @param paths — the measured file set, in canonical (caller) order.
       # @return per-path bundles, the input {#tables_for_buffer} re-folds.
       def bundles(paths:)
-        Inference::ScopeIndexer.discovered_project_index_incremental(paths, seed_bundles: {}).fetch(:bundles)
+        # Issue #3712 — a file whose walk defects contributes no bundle instead of failing the seed.
+        index, _defect = Inference::ScopeIndexer.without_defective_paths(paths) do |remaining|
+          Inference::ScopeIndexer.discovered_project_index_incremental(remaining, seed_bundles: {})
+        end
+        index.fetch(:bundles)
       end
 
       # Issue #254 — the seed tables for ONE mutant: every measured file's bundle folded back unchanged
@@ -215,7 +219,11 @@ module Rigor
       # keeps (issue #1614). Empty tables are dropped so an empty seed stays `{}` and every consumer's "seed nothing"
       # branch keeps working.
       def discovery_tables(paths)
-        seed_tables(Inference::ScopeIndexer.discovered_project_index_for_paths(paths))
+        # Issue #3712 — as {#bundles}: a defective file contributes nothing instead of failing the seed.
+        index, _defect = Inference::ScopeIndexer.without_defective_paths(paths) do |remaining|
+          Inference::ScopeIndexer.discovered_project_index_for_paths(remaining)
+        end
+        seed_tables(index)
       end
 
       # Maps a `{ classes:, def_index: }` discovery index onto the {Scope::DiscoveryIndex} slot names both consumers

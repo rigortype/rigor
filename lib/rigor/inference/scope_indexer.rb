@@ -125,6 +125,42 @@ module Rigor
 
       # No path whose contributions are all `possible` (issue #2021), the cross-file walks' default.
       EMPTY_PATH_SET = Set.new.freeze
+
+      # Issue #3712 — a walker defect attributable to one file of a discovery walk: the walk records
+      # the first such defect, finishes over the remaining files, then raises this carrying the
+      # original error and the file it came from. Callers that can degrade per file retry without
+      # `path` ({without_defective_paths}); the runner additionally reports `original` as its
+      # run-level internal error. A defect that cannot be attributed to a file (in the finalize fold)
+      # propagates raw instead.
+      class DiscoveryDefect < StandardError
+        # The error the walk raised, and the file whose walk raised it.
+        attr_reader :original, :path
+
+        def initialize(original, path)
+          @original = original
+          @path = path
+          super("#{original.class}: #{original.message} (while indexing #{path})")
+        end
+      end
+
+      # Runs the block over `paths`, retrying without each file a per-file walker defect is
+      # attributable to (issue #3712): the defective file contributes nothing, every other file's
+      # facts stand. Returns `[result, first_defect]` — `first_defect` is the first
+      # {DiscoveryDefect} seen, or nil when the walk was clean.
+      def without_defective_paths(paths)
+        remaining = paths
+        first_defect = nil
+        begin
+          result = yield(remaining)
+        rescue DiscoveryDefect => e
+          raise unless remaining.include?(e.path)
+
+          first_defect ||= e
+          remaining -= [e.path]
+          retry
+        end
+        [result, first_defect]
+      end
       # The {IvarWriterCensus} entry kinds the project pre-pass tags with the file that records them.
       PATH_TAGGED_KINDS = %i[own_write own_write_type].to_set.freeze
 
@@ -5887,6 +5923,7 @@ module Rigor
       #
       def discovered_classes_for_paths(paths, buffer: nil)
         accumulator = {}
+        first_defect = nil
         paths.each do |path|
           physical = buffer ? buffer.resolve(path) : path
           source = File.read(physical)
@@ -5896,12 +5933,14 @@ module Rigor
           accumulator.merge!(file_classes) # all or nothing: an overflow above contributes none of this file (#2455)
         rescue DeclarationWalk::ContractError
           raise # a broken walk contract, not an unreadable file: skipping it would hide the failure
-        rescue SystemCallError, IOError, SystemStackError => e
+        rescue StandardError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
-          # Skip files that fail to parse or read; the per-file analyzer surfaces the parse error separately.
+          first_defect = discovery_defect_for(e, path, first_defect)
           next
         end
+        raise first_defect if first_defect
+
         synthesize_namespace_prefixes(accumulator).freeze
       end
 
@@ -5922,18 +5961,21 @@ module Rigor
       #   `{ def_nodes:, def_sources:, superclasses:, includes:, class_sources: }`
       def discovered_def_index_for_paths(paths, buffer: nil)
         acc = new_def_index_accumulator
+        first_defect = nil
         paths.each do |path|
           physical = buffer ? buffer.resolve(path) : path
           parsed = Prism.parse(File.read(physical), filepath: path)
           fold_file_index(acc, build_file_index(path, parsed)) # all or nothing per file (#2455)
         rescue DeclarationWalk::ContractError
           raise # a broken walk contract, not an unreadable file: skipping it would hide the failure
-        rescue SystemCallError, IOError, SystemStackError => e
+        rescue StandardError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
-          # Skip files that fail to parse or read; the per-file analyzer surfaces the parse error separately.
+          first_defect = discovery_defect_for(e, path, first_defect)
           next
         end
+        raise first_defect if first_defect
+
         finalize_def_index(acc)
       end
 
@@ -5953,6 +5995,7 @@ module Rigor
       #   visibility_entries:, global_write_census: }`.
       def scan_summary_for_paths(paths, buffer: nil)
         acc = new_def_index_accumulator
+        first_defect = nil
         code_fingerprints = {}
         declaration_signatures = {}
         per_file = { refinements: {}, defined_method_names: {}, visibility_entries: {}, global_write_census: {} }
@@ -5967,11 +6010,14 @@ module Rigor
           file_summary(file_index).each { |key, table| per_file[key][path] = table unless table.nil? }
         rescue DeclarationWalk::ContractError
           raise # a broken walk contract, not an unreadable file: skipping it would hide the failure
-        rescue SystemCallError, IOError, SystemStackError => e
+        rescue StandardError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
+          first_defect = discovery_defect_for(e, path, first_defect)
           next
         end
+        raise first_defect if first_defect
+
         { def_index: finalize_def_index(acc), code_fingerprints: code_fingerprints,
           declaration_signatures: declaration_signatures, **per_file }
       end
@@ -6057,15 +6103,16 @@ module Rigor
       # iteration, so no more than one AST is held alive at a time (peak RSS stays flat on large projects).
       #
       # Error degradation is identical to the two independent loops it replaces: a read / parse failure (the
-      # rescue's real target) contributes nothing to either table. Issue #3712 — only unreadable files degrade
-      # that way; a walker defect (any other error) propagates instead of silently losing the file's
-      # contribution, so the caller can report it as a run-level internal error.
+      # rescue's real target) contributes nothing to either table. Issue #3712 — a walker defect is attributed
+      # to its file ({DiscoveryDefect}) instead of silently losing the file's contribution; callers retry
+      # without that file ({without_defective_paths}) and the runner reports it as a run-level internal error.
       #
       # @param uncertain — issue #2021: the paths whose every method contribution is `possible`
       #   ({Certainty.every_contribution}).
       def discovered_project_index_for_paths(paths, buffer: nil, uncertain: EMPTY_PATH_SET)
         classes = {}
         acc = new_def_index_accumulator
+        first_defect = nil
         paths.each do |path|
           physical = buffer ? buffer.resolve(path) : path
           parsed = Prism.parse(File.read(physical), filepath: path)
@@ -6083,13 +6130,25 @@ module Rigor
           classes.merge!(file_classes)
         rescue DeclarationWalk::ContractError
           raise # a broken walk contract, not an unreadable file: skipping it would hide the failure
-        rescue SystemCallError, IOError, SystemStackError => e
+        rescue StandardError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
-          # Skip files that fail to parse or read; the per-file analyzer surfaces the parse error separately.
+          first_defect = discovery_defect_for(e, path, first_defect)
           next
         end
+        raise first_defect if first_defect
+
         finalize_project_index(classes, acc)
+      end
+
+      # The defect a discovery loop records for `error` at `path` (issue #3712): an unreadable file
+      # (`SystemCallError` / `IOError`) contributes nothing and records none — the per-file analyzer
+      # surfaces the read/parse failure separately — while any other error is attributed to its file
+      # as a {DiscoveryDefect}, keeping only the first.
+      def discovery_defect_for(error, path, first_defect)
+        return first_defect if error.is_a?(SystemCallError) || error.is_a?(IOError)
+
+        first_defect || DiscoveryDefect.new(error, path)
       end
 
       # #2455 — a `SystemStackError` raised from C (`Prism.parse` of a source nested near its own cap) has no
@@ -6142,6 +6201,7 @@ module Rigor
       def discovered_project_index_incremental(paths, seed_bundles:, buffer: nil, uncertain: EMPTY_PATH_SET) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
         classes = {}
         acc = new_def_index_accumulator
+        first_defect = nil
         bundles = {}
         paths.each do |path|
           physical = buffer ? buffer.resolve(path) : path
@@ -6159,8 +6219,7 @@ module Rigor
             parsed = Prism.parse(source, filepath: path)
             root = parsed.value
             file_index = build_file_index(path, parsed, uncertain: walked)
-            file_classes = {}
-            ClassDeclarations.collect_class_decls(root, [], file_classes)
+            file_classes = {}.tap { |collected| ClassDeclarations.collect_class_decls(root, [], collected) }
             fingerprint = code_fingerprint(source, parsed.comments)
             bundles[path] = build_seed_bundle(file_index, file_classes, digest, fingerprint) unless walked
             classes.merge!(file_classes)
@@ -6168,12 +6227,14 @@ module Rigor
           end
         rescue DeclarationWalk::ContractError
           raise # a broken walk contract, not an unreadable file: skipping it would hide the failure
-        rescue SystemCallError, IOError, SystemStackError => e
+        rescue StandardError, SystemStackError => e
           raise if uncontainable_overflow?(e)
 
-          # Skip files that fail to parse / read; the per-file analyzer surfaces the parse error separately.
+          first_defect = discovery_defect_for(e, path, first_defect)
           next
         end
+        raise first_defect if first_defect
+
         finalize_project_index(classes, acc).merge(bundles: bundles)
       end
 

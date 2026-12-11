@@ -74,6 +74,14 @@ RSpec.describe Rigor::Inference::ExpressionTyper::Writes do
       expect(compound('x ||= "a"', bound).describe).to eq('"a" | String')
     end
 
+    # Round 3 (S1-residual): an unmarked Nominal current type never proves the drop either — the
+    # same binding behind `||` keeps the union (bare-read guard).
+    it "keeps the rvalue on `||=` over an unmarked Nominal binding" do
+      bound = scope.with_local(:x, string)
+
+      expect(compound('x ||= "a"', bound).describe).to eq('"a" | String')
+    end
+
     # Class/global targets have no mark channel (`or_write_binding` answers nil by construction), so
     # a never-falsey type alone never proves the drop there.
     it "keeps the rvalue on `||=` over a class or global variable" do

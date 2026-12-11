@@ -1286,11 +1286,12 @@ RSpec.describe Rigor::Inference::ExpressionTyper do
       # `@x ||= 7` evaluates to `@x` whenever `@x` is already truthy (issue #617 residue (3)). This is
       # `StatementEvaluator#compound_result_type`'s answer; the two paths must not disagree. Issue
       # #3856 — a `String` binding excludes nil/false, so the rvalue is unreachable and never joins:
-      # the stored value is the binding alone.
-      bound = scope.with_ivar(:@x, Rigor::Type::Combinator.nominal_of("String"))
+      # the stored value is the binding alone. (Round 3: a Nominal current no longer proves the drop
+      # on its own — an unmarked leaky write can hold that type — so this pin seeds a Constant.)
+      bound = scope.with_ivar(:@x, Rigor::Type::Combinator.constant_of("bound"))
       type = bound.type_of(parse_expression("@x ||= 7"))
 
-      expect(type).to eq(Rigor::Type::Combinator.nominal_of("String"))
+      expect(type).to eq(Rigor::Type::Combinator.constant_of("bound"))
     end
 
     it "folds InstanceVariableOrWriteNode to the rvalue when the target is provably falsey" do
@@ -1488,6 +1489,28 @@ RSpec.describe Rigor::Inference::ExpressionTyper do
 
     it "drops the fallback on `||=` over a declarational constant" do
       expect(dumped_types("dump_type(Integer ||= 1)\n")).to eq(["singleton(Integer)"])
+    end
+
+    # Round 3 (S1-residual): unmarked leaky Nominal bindings keep the union on `||=`, exactly as
+    # the same binding behind `||` does.
+    it "keeps the fallback on `||=` over a pattern-bound variable" do
+      expect(dumped_types("hp3856 = { v: ARGV.first }\nhp3856 => { v: vp3856 }\ndump_type(vp3856 ||= :fb5)\n"))
+        .to eq([":fb5 | String"])
+    end
+
+    it "keeps the fallback on `||=` over an `&&=`-seeded variable" do
+      expect(dumped_types("ws3856 = \"seed\"\nws3856 &&= ARGV.first\ndump_type(ws3856 ||= :fb3)\n"))
+        .to eq([":fb3 | String"])
+    end
+
+    it "keeps the fallback on `||=` over a nil-seeded variable" do
+      expect(dumped_types("wn3856 = nil\nwn3856 ||= ARGV.first\ndump_type(wn3856 ||= :fb)\n"))
+        .to eq([":fb | String"])
+    end
+
+    it "keeps the fallback on `||=` over a block-parameter variable" do
+      expect(dumped_types("[[ARGV.first]].each { |ab3856, _bb| dump_type(ab3856 ||= :fb_blk) }\n"))
+        .to eq([":fb_blk | String"])
     end
 
     it "keeps the fallback behind a class-body-bound value" do

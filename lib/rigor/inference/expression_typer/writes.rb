@@ -79,7 +79,7 @@ module Rigor
         # drop needs a proof by form: the name resolves and NO source file writes it (the census behind
         # {.written_constant_binding} is empty), which leaves the RBS declaration as the only binding —
         # `Integer ||= 1` truly never runs the right-hand side. A source-assigned constant carries no
-        # mark either (`X = ARGV.first; X ||= :fallback` answers `:fallback` at runtime), so it never
+        # mark either (`X = ARGV.first; X ||= :fallback` may answer `:fallback` on a miss), so it never
         # proves here.
         def compound_constant_write_proven?(node, scope, typer)
           case node
@@ -98,14 +98,21 @@ module Rigor
         end
 
         # Issue #3856 — the `||=` drop condition: the current type excludes nil/false AND the old value
-        # is proven (a mark-free local/ivar binding, or a constant no source file writes).
+        # is proven. Proven means a mark-free local/ivar binding over a GENUINE CONSTANT current type,
+        # or a constant no source file writes. The Constant restriction mirrors the `||` bare-read
+        # guard: a Nominal-typed binding can still be an unmarked leaky write (pattern bind, `&&=`-seed,
+        # nil-seeded `||=`, block-param destructure — review round 3, S1-residual), where the same read
+        # behind `||` keeps the union.
         def or_write_old_value_supplies?(node, current, scope, constant_proven: false)
-          Narrowing.narrow_falsey(current).is_a?(Type::Bot) &&
-            (constant_proven || Inference::OptimisticOrigin.or_write_old_value_proven?(node, scope))
+          return false unless Narrowing.narrow_falsey(current).is_a?(Type::Bot)
+
+          constant_proven ||
+            (current.is_a?(Type::Constant) && Inference::OptimisticOrigin.or_write_old_value_proven?(node, scope))
         end
 
-        def and_write_old_value_supplies?(node, scope, constant_proven: false)
-          constant_proven || Inference::OptimisticOrigin.and_write_old_value_proven?(node, scope)
+        def and_write_old_value_supplies?(node, current, scope, constant_proven: false)
+          constant_proven ||
+            (current.is_a?(Type::Constant) && Inference::OptimisticOrigin.and_write_old_value_proven?(node, scope))
         end
 
         def compound_write_value(node, current, rhs, scope, typer, constant_proven: false)
@@ -149,7 +156,7 @@ module Rigor
             # rule says the same of `h[k] &&= v`. Read as the rvalue, `if (@x &&= 1)` folded always-truthy on a
             # program that takes the else arm.
             current ||= typer.dynamic_top
-            if and_write_old_value_supplies?(node, scope, constant_proven: constant_proven)
+            if and_write_old_value_supplies?(node, current, scope, constant_proven: constant_proven)
               return rhs if Narrowing.narrow_falsey(current).is_a?(Type::Bot)
               return Narrowing.narrow_falsey(current) if Narrowing.narrow_truthy(current).is_a?(Type::Bot)
             end

@@ -1808,14 +1808,15 @@ module Rigor
           # alone, never `"x" | current`. The guard reads the OLD binding's mark -- `resolve` on the whole
           # write falls through to the right-hand side's doubt and misses a marked old binding (review
           # round 2, S1) -- and only a local or instance variable carries a mark to read.
-          if Narrowing.narrow_falsey(current).is_a?(Type::Bot) &&
+          if Narrowing.narrow_falsey(current).is_a?(Type::Bot) && current.is_a?(Type::Constant) &&
              Inference::OptimisticOrigin.or_write_old_value_proven?(node, entry_scope)
             Narrowing.narrow_truthy(current)
           else
             Type::Combinator.union(Narrowing.narrow_truthy(current), rhs)
           end
         when :and
-          if Inference::OptimisticOrigin.and_write_old_value_proven?(node, entry_scope)
+          if current.is_a?(Type::Constant) &&
+             Inference::OptimisticOrigin.and_write_old_value_proven?(node, entry_scope)
             return rhs if Narrowing.narrow_falsey(current).is_a?(Type::Bot)
             return Narrowing.narrow_falsey(current) if Narrowing.narrow_truthy(current).is_a?(Type::Bot)
           end
@@ -4616,7 +4617,8 @@ module Rigor
         # the binding, #2922), so a nominal-typed local may still hold the nil its type excludes. A
         # chain fact or call (`o.key` after its guard) carries the narrowing in the type itself. The
         # exclusion follows the read through transparent spellings -- parentheses, a `begin` body's last
-        # statement, and any arm of a conditional or `case` -- since `(w)`, `begin w end` and
+        # statement or rescue/`else` clauses, any `if`/`unless` arm, a `case`/`case-in` clause, a rescue
+        # modifier -- since `(w)`, `begin w end` and
         # `(k ? w : w)` evaluate the same binding (review round 2, S2).
         return nil if bare_variable_read?(node.left) && !left_type.is_a?(Type::Constant)
 
@@ -4645,16 +4647,43 @@ module Rigor
         when Prism::StatementsNode
           last = node.body.last
           !last.nil? && bare_variable_read?(last)
-        when Prism::BeginNode, Prism::ElseNode
+        when Prism::BeginNode
+          begin_bare_read?(node)
+        when Prism::ElseNode
           bare_variable_read?(node.statements)
-        when Prism::IfNode
-          bare_variable_read?(node.statements) || bare_variable_read?(node.subsequent)
-        when Prism::CaseNode
-          node.conditions.any? { |clause| bare_variable_read?(clause.statements) } ||
-            bare_variable_read?(node.else_clause)
+        when Prism::IfNode, Prism::UnlessNode
+          conditional_bare_read?(node)
+        when Prism::CaseNode, Prism::CaseMatchNode
+          case_bare_read?(node)
+        when Prism::RescueModifierNode
+          bare_variable_read?(node.expression) || bare_variable_read?(node.rescue_expression)
         else
           BARE_VARIABLE_READS.any? { |klass| node.is_a?(klass) }
         end
+      end
+
+      def begin_bare_read?(node)
+        bare_variable_read?(node.statements) || rescue_chain_bare_read?(node.rescue_clause) ||
+          bare_variable_read?(node.else_clause)
+      end
+
+      def conditional_bare_read?(node)
+        other = node.is_a?(Prism::IfNode) ? node.subsequent : node.else_clause
+        bare_variable_read?(node.statements) || bare_variable_read?(other)
+      end
+
+      def case_bare_read?(node)
+        node.conditions.any? { |clause| bare_variable_read?(clause.statements) } ||
+          bare_variable_read?(node.else_clause)
+      end
+
+      def rescue_chain_bare_read?(node)
+        while node
+          return true if bare_variable_read?(node.statements)
+
+          node = node.next_rescue_node
+        end
+        false
       end
 
       # `(body)`. Threads scope through the inner expression so `(x = 1; x + 2)` binds `x` and produces `Constant[3]`.

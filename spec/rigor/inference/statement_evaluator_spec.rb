@@ -1396,6 +1396,56 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       )
     end
 
+    # Issue #3856 round 3 (S2-residual) — unless/case-in arms, a rescue modifier, and a begin
+    # block's rescue/else clauses are transparent spellings too.
+    it "still joins behind an unless-else bare read" do
+      typed = scope
+              .with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+              .with_local(:k, Rigor::Type::Combinator.union(Rigor::Type::Combinator.constant_of(true),
+                                                            Rigor::Type::Combinator.constant_of(false)))
+      type, _post = typed.evaluate(Prism.parse('(unless k then v else 1 end) || "fallback"', scopes: [%i[v k]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of(1),
+          Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    it "still joins behind a case-in bare read" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('(case 1; in Integer then v; else 1; end) || "fallback"',
+                                               scopes: [%i[v]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of(1),
+          Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    it "still joins behind a rescue-modifier bare read" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('(v rescue 1) || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of(1),
+          Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    it "still joins behind a begin-rescue bare read" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('(begin; raise; rescue; v; end) || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type.describe).to include('"fallback"')
+      expect(type.describe).to include("String")
+    end
+
     # Issue #3856 round 2 (S1) — the `||=` guard reads the OLD binding's mark: a marked binding keeps
     # the rvalue in the union (and in the stored type), where the whole-write resolve used to answer
     # the right-hand side's (absent) doubt and drop it.
@@ -1419,12 +1469,27 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       expect(type).to eq(Rigor::Type::Combinator.constant_of("hi"))
     end
 
-    it "answers a `||=` on a never-falsey binding with the binding alone" do
+    # Issue #3856 round 3 (S1-residual) — a Nominal-typed binding can be an unmarked leaky write
+    # (pattern bind, `&&=`-seed, nil-seeded `||=`, block-param destructure), so the drop needs a
+    # genuine Constant current type, mirroring the bare-read guard on `||`.
+    it "keeps the union on a `||=` over a never-falsey Nominal binding" do
       typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
       type, post = evaluate('v ||= "fallback"', base_scope: typed)
 
-      expect(type).to eq(Rigor::Type::Combinator.nominal_of("String"))
-      expect(post.local(:v)).to eq(Rigor::Type::Combinator.nominal_of("String"))
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+      expect(post.local(:v)).to eq(type)
+    end
+
+    it "answers a `||=` on a never-falsey Constant binding with the binding alone" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.constant_of("lit"))
+      type, post = evaluate('v ||= "fallback"', base_scope: typed)
+
+      expect(type).to eq(Rigor::Type::Combinator.constant_of("lit"))
+      expect(post.local(:v)).to eq(Rigor::Type::Combinator.constant_of("lit"))
     end
 
     it "answers a `&&=` on a never-falsey binding with the right operand" do

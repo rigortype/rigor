@@ -42,6 +42,22 @@ RSpec.describe "the shipped core effect catalogue" do
     expect(catalog.class_entry("String").posture_labels.to_a).to eq([])
   end
 
+  # Issue #3907 — `Thread::Mutex` and friends are the same classes as their top-level spellings, so a
+  # receiver typed through either spelling reads the same row; the two spellings must not drift apart.
+  it "reads the Thread::-spelled aliases of the thread primitives as the same rows" do
+    %w[Mutex Queue SizedQueue ConditionVariable].each do |base|
+      aliased = "Thread::#{base}"
+      base_entry = catalog.class_entry(base)
+      expect(catalog.class_entry(aliased)).not_to be_nil
+
+      (base_entry.instance_methods.keys | catalog.class_entry(aliased).instance_methods.keys).each do |selector|
+        expect(catalog.lookup(aliased, selector)&.labels&.to_a)
+          .to eq(catalog.lookup(base, selector)&.labels&.to_a), "#{aliased}##{selector}"
+      end
+      expect(catalog.class_entry(aliased).posture_labels.to_a).to eq(base_entry.posture_labels.to_a)
+    end
+  end
+
   it "rejects a row with no justification" do
     expect { Rigor::Effects::Catalog.new(defaults: {}, classes: { "Foo" => { "methods" => { "bar" => {} } } }) }
       .to raise_error(Rigor::Effects::Catalog::Error, /why:/)

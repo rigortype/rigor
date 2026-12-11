@@ -1403,13 +1403,30 @@ module Rigor
       # widening for these forms are follow-up work recorded on #532.
       def call_or_write_type_for(node)
         current = attribute_compound_read_type(node)
-        value = Type::Combinator.union(Narrowing.narrow_truthy(current), type_of(node.value))
+        # Issue #3856 — a current type that excludes nil/false supplies the value itself (the `||` rule
+        # of `StatementEvaluator#dead_operand_side`, optimism guard included).
+        value = if Narrowing.narrow_falsey(current).is_a?(Type::Bot) &&
+                   OptimisticOrigin.resolve(node, scope).nil?
+                  Narrowing.narrow_truthy(current)
+                else
+                  Type::Combinator.union(Narrowing.narrow_truthy(current), type_of(node.value))
+                end
         with_compound_write_safe_nav(node, value)
       end
 
       def call_and_write_type_for(node)
         current = attribute_compound_read_type(node)
-        value = Type::Combinator.union(Narrowing.narrow_falsey(current), type_of(node.value))
+        value = if OptimisticOrigin.resolve(node, scope).nil?
+                  if Narrowing.narrow_falsey(current).is_a?(Type::Bot)
+                    type_of(node.value)
+                  elsif Narrowing.narrow_truthy(current).is_a?(Type::Bot)
+                    Narrowing.narrow_falsey(current)
+                  else
+                    Type::Combinator.union(Narrowing.narrow_falsey(current), type_of(node.value))
+                  end
+                else
+                  Type::Combinator.union(Narrowing.narrow_falsey(current), type_of(node.value))
+                end
         with_compound_write_safe_nav(node, value)
       end
 

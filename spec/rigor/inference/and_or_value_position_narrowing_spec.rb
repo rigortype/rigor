@@ -186,4 +186,24 @@ RSpec.describe "and/or narrowing across positions" do
       expect_positions("!missable.nil? || 5", "5 | true")
     end
   end
+
+  # Issue #3856 — a left operand whose type excludes the edge the operator skips on supplies the value
+  # itself when the proof rides on the operand: a never-falsey call (`x.to_s`, a chain fact like the
+  # issue's `o.key` after its `is_a?` guard) drops the right operand of `||` and answers the right
+  # operand of `&&`. A bare variable read is not proof beyond a genuine constant — a binding's
+  # optimistic mark does not survive every write form (#2922; the #3773 matrix pins the decline), so
+  # `x || ...` still joins.
+  describe "never-falsey left operands (#3856)" do
+    it "drops the right operand of `||` behind a never-falsey call" do
+      expect_positions('sym.to_s || "fallback"', '"a" | "b"')
+    end
+
+    it "answers the right operand of `&&` behind a never-falsey call" do
+      expect_positions('a.join && "yes"', '"yes"')
+    end
+
+    it "still joins the right operand behind a bare variable read" do
+      expect_positions('x || "fallback"', '"fallback" | Float')
+    end
+  end
 end

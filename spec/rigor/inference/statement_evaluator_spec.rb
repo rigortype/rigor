@@ -1338,6 +1338,52 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       expect(post.local(:y).members.map(&:value)).to contain_exactly("hi", nil)
     end
 
+    # Issue #3856 — the short-circuit is not Constant-only: a left type that excludes the skipped edge
+    # proves the same thing when the proof rides on a call / chain fact (`v.upcase` here; the issue's
+    # `o.key` after its guard), for `||` (never-falsey, answering the left) and `&&` (never-falsey,
+    # answering the right), and for `||=`/`&&=` values. A bare variable read still joins: its binding's
+    # optimistic mark does not survive every write form (#2922, the #3773 matrix).
+    it "drops the right operand behind a never-falsey call left operand" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('v.upcase || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(Rigor::Type::Combinator.nominal_of("String"))
+    end
+
+    it "still joins the right operand behind a bare never-falsey variable read" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('v || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    it "answers the right operand behind a never-falsey call left operand of `&&`" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('v.upcase && "hi"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(Rigor::Type::Combinator.constant_of("hi"))
+    end
+
+    it "answers a `||=` on a never-falsey binding with the binding alone" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, post = evaluate('v ||= "fallback"', base_scope: typed)
+
+      expect(type).to eq(Rigor::Type::Combinator.nominal_of("String"))
+      expect(post.local(:v)).to eq(Rigor::Type::Combinator.nominal_of("String"))
+    end
+
+    it "answers a `&&=` on a never-falsey binding with the right operand" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, post = evaluate('v &&= "fallback"', base_scope: typed)
+
+      expect(type).to eq(Rigor::Type::Combinator.constant_of("fallback"))
+      expect(post.local(:v)).to eq(Rigor::Type::Combinator.constant_of("fallback"))
+    end
+
     # Early-return narrowing through the OR / AND seam, mirroring the `eval_if` / `eval_unless`
     # `branch_unconditionally_exits?` path. When the RHS terminates (raise / return / throw / exit / abort / fail / next
     # / break), the surviving control flow is the LHS-skipped edge alone, so the post-scope narrows the write target

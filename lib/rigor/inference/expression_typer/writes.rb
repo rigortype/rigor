@@ -96,6 +96,13 @@ module Rigor
               current = typer.dynamic_top
             end
 
+            # Issue #3856 — a current type that excludes nil/false supplies the value itself (the `||`
+            # rule of `StatementEvaluator#dead_operand_side`, optimism guard included).
+            if Narrowing.narrow_falsey(current).is_a?(Type::Bot) &&
+               Inference::OptimisticOrigin.resolve(node, scope).nil?
+              return Narrowing.narrow_truthy(current)
+            end
+
             Type::Combinator.union(Narrowing.narrow_truthy(current), rhs)
           when Prism::LocalVariableAndWriteNode, Prism::InstanceVariableAndWriteNode,
                Prism::ClassVariableAndWriteNode, Prism::GlobalVariableAndWriteNode,
@@ -106,7 +113,13 @@ module Rigor
             # `narrow_falsey(Dynamic[top])` carries as `Dynamic[top]`, the statement evaluator's reading. The index
             # rule says the same of `h[k] &&= v`. Read as the rvalue, `if (@x &&= 1)` folded always-truthy on a
             # program that takes the else arm.
-            Type::Combinator.union(Narrowing.narrow_falsey(current || typer.dynamic_top), rhs)
+            current ||= typer.dynamic_top
+            if Inference::OptimisticOrigin.resolve(node, scope).nil?
+              return rhs if Narrowing.narrow_falsey(current).is_a?(Type::Bot)
+              return Narrowing.narrow_falsey(current) if Narrowing.narrow_truthy(current).is_a?(Type::Bot)
+            end
+
+            Type::Combinator.union(Narrowing.narrow_falsey(current), rhs)
           else
             compound_operator_result(current || typer.dynamic_top, rhs, node.binary_operator, scope, typer)
           end

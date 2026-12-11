@@ -223,6 +223,9 @@ module Rigor
         def narrow_falsey_other(type)
           case type
           when Type::Singleton, Type::Tuple, Type::HashShape then Type::Combinator.bot
+          # A refinement (`Difference[String, ""]`) inhabits only its base's values, so its falsey
+          # fragment is the base's — `Bot` exactly when the base never inhabits a falsey value.
+          when Type::Difference then Narrowing.narrow_falsey(type.base)
           else type
           end
         end

@@ -1284,13 +1284,13 @@ RSpec.describe Rigor::Inference::ExpressionTyper do
 
     it "types a BOUND InstanceVariableOrWriteNode as the value it stores, not the rvalue alone" do
       # `@x ||= 7` evaluates to `@x` whenever `@x` is already truthy (issue #617 residue (3)). This is
-      # `StatementEvaluator#compound_result_type`'s answer; the two paths must not disagree.
+      # `StatementEvaluator#compound_result_type`'s answer; the two paths must not disagree. Issue
+      # #3856 — a `String` binding excludes nil/false, so the rvalue is unreachable and never joins:
+      # the stored value is the binding alone.
       bound = scope.with_ivar(:@x, Rigor::Type::Combinator.nominal_of("String"))
       type = bound.type_of(parse_expression("@x ||= 7"))
 
-      expect(type).to be_a(Rigor::Type::Union)
-      expect(type.members).to include(Rigor::Type::Combinator.constant_of(7))
-      expect(type.members).to include(Rigor::Type::Combinator.nominal_of("String"))
+      expect(type).to eq(Rigor::Type::Combinator.nominal_of("String"))
     end
 
     it "folds InstanceVariableOrWriteNode to the rvalue when the target is provably falsey" do

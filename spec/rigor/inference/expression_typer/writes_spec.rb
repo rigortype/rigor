@@ -78,8 +78,10 @@ RSpec.describe Rigor::Inference::ExpressionTyper::Writes do
       expect(compound("MEMO ||= 1").describe).to eq("1")
     end
 
-    it "types `||=` on a resolvable constant as the truthy part of its type joined with the rvalue" do
-      expect(compound("Integer ||= 1").describe).to eq("1 | singleton(Integer)")
+    # Issue #3856 — a resolvable constant whose type excludes nil/false supplies the value itself:
+    # `Integer` always exists, so the rvalue is unreachable and never joins.
+    it "types `||=` on a never-falsey resolvable constant as its truthy part alone" do
+      expect(compound("Integer ||= 1").describe).to eq("singleton(Integer)")
     end
 
     it "types a constant path write the same way" do
@@ -119,8 +121,10 @@ RSpec.describe Rigor::Inference::ExpressionTyper::Writes do
       end.first
     end
 
+    # `::TOPW` is the genuine constant 5 — never falsey, so #3856 drops the rvalue from the answer;
+    # "5" (not ":inner") is still what proves the `rooted:` read past the lexically nearer binding.
     it "passes `rooted:`, so `::X ||=` reads the top-level constant past a lexically nearer one" do
-      expect(dumped_type(<<~RUBY)).to eq("5 | 9")
+      expect(dumped_type(<<~RUBY)).to eq("5")
         ::TOPW = 5
         module Outer
           TOPW = :inner

@@ -94,6 +94,8 @@ module Rigor
           Complements.falsey_nominal?(type) ? Type::Combinator.bot : type
         when Type::Union
           Type::Combinator.union(*type.members.map { |m| narrow_truthy(m) })
+        when Type::Difference
+          narrow_truthy(type.base).is_a?(Type::Bot) ? Type::Combinator.bot : type
         else
           type
         end

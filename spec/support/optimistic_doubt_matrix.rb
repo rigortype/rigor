@@ -88,7 +88,7 @@ module OptimisticDoubtMatrix
   CONSUMERS = [
     # The `if` / ternary branch elision (ADR-101).
     Consumer.new(name: :if_elision, code: "Rigor.dump_type(v ? :hit : :miss)", kind: :arms, rule: nil),
-    # The `||` right operand (`StatementEvaluator#right_operand_dead?`).
+    # The `||` right operand (`StatementEvaluator#dead_operand_side`).
     Consumer.new(name: :or_operand, code: "Rigor.dump_type(v || :miss) == :miss ? :miss : :hit", kind: :or,
                  rule: nil),
     # A value-position `case`/`when` (`ExpressionTyper#case_when_branch_certainty`).

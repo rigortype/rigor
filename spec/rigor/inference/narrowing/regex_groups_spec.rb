@@ -239,9 +239,17 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
       expect(analyze("(?i:(x)|y)")).to have_attributes(count: 1, statuses: { 1 => :optional })
     end
 
+    # Issue #3742 — a conditional's condition captures nothing, so `(c)` after it is group 1; a group in
+    # a branch is optional, and a lookahead condition's group keeps its number with unknown status.
+    it "reads a conditional group without counting its condition" do
+      expect(analyze("(?(1)a|b)(c)")).to have_attributes(count: 1, statuses: { 1 => :required })
+      expect(analyze("(a)?(?(1)b|c)(d)")).to have_attributes(count: 2, statuses: { 1 => :optional, 2 => :required })
+      expect(analyze("(?(?=(a))b|c)(d)")).to have_attributes(count: 2, statuses: { 2 => :required })
+    end
+
     it "reads nothing from a pattern whose groups it could misnumber or misjudge" do
       [
-        "(a){2}?b", "(a)+{0}", "(a)(?#c)?b", "(a)|[[b](]", "(?(1)a|b)(c)", "(a)\\g<1>", "(?P<a>x)", "*(a)",
+        "(a){2}?b", "(a)+{0}", "(a)(?#c)?b", "(a)|[[b](]", "(a)\\g<1>", "(?P<a>x)", "*(a)",
         "(a)(?-x:#)", "(?x)(a) #", "(?#a\\)(b)", "(?#a", "(a)???", "(a){1,2}+*", "[[a]](b)", "(?)(a)"
       ].each { |source| expect(statuses(source)).to eq(:unread), source }
     end

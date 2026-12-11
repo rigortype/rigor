@@ -11,7 +11,7 @@ module Rigor
       # knows and gives up on the rest: a source it cannot read for certain answers nil, and every caller then keeps
       # the RBS answer. It gives up on a stacked quantifier (`(a){2}?`), a bracket class holding a nested class other
       # than a POSIX bracket (`[[b](]`), a `(?#…)` comment holding a backslash or followed by a quantifier, an option
-      # group that names `x` (`(?-x:…)`, `(?x)`), a conditional group (`(?(1)…)`), a subexpression call (`\g<1>`),
+      # group that names `x` (`(?-x:…)`, `(?x)`), a subexpression call (`\g<1>`),
       # an unknown `(?` form, an unbalanced parenthesis, and a quantifier with nothing to repeat. In extended (`x`)
       # mode it drops unescaped whitespace and `#` comments outside a bracket class, as Onigmo does.
       #
@@ -24,6 +24,10 @@ module Rigor
       #   the first branch at every position), which is unknown;
       # - a group inside a negative lookaround never takes part and is optional; one inside an absence group
       #   (`(?~…)`) is unknown;
+      # - a group inside a conditional group (`(?(1)yes|no)`) is optional: whichever branch holds it may not
+      #   run. The condition itself captures nothing (#3742): a back-reference condition (`(?(1)`,
+      #   `(?(\<name>)`, `(?('name')`) names an earlier group, and the groups of a lookahead condition are
+      #   counted for numbering but stay unknown, since a failed lookahead leaves them unset;
       # - a name is required when every match sets some group of that name (`(?<n>a)|(?<n>b)`), takes its one group's
       #   status when only one group carries it, and is unknown otherwise.
       #
@@ -120,11 +124,12 @@ module Rigor
         end
 
         # The context the body of a group of `kind` gets: a negative lookaround never sets its groups, an absence
-        # group is not modelled.
+        # group is not modelled, and a conditional group's branches may not run (#3742).
         def inner_context(context, kind)
           case kind
           when :never then :optional
           when :absence then :unknown
+          when :conditional then context == :unknown ? :unknown : :optional
           else context
           end
         end
@@ -347,6 +352,10 @@ module Rigor
           def group_kind
             return [:capture, nil] unless peek == "?"
 
+            if @source[@pos, 2] == "?("
+              conditional_group
+              return [:conditional, nil]
+            end
             if (named = NAMED_GROUP.match(@source, @pos))
               @pos = named.end(0)
               return [:capture, named[1] || named[2]]
@@ -358,6 +367,29 @@ module Rigor
               return [kind, nil]
             end
             option_group
+          end
+
+          # Consumes a conditional group's condition, which captures nothing (#3742): a back-reference
+          # condition (`(?(1)`, `(?(\<name>)`, `(?('name')`) is skipped whole, and a lookahead condition
+          # (`(?(?=…)`, `(?(?!…)`) is parsed so its groups keep their numbering, but its tree is dropped,
+          # so their statuses stay unknown — a failed lookahead leaves them unset.
+          def conditional_group
+            @pos += 2
+            if %w[?= ?!].include?(@source[@pos, 2])
+              @pos += 2
+              alternation
+              raise Unreadable unless peek == ")"
+
+              @pos += 1
+            else
+              close = @source.index(")", @pos)
+              raise Unreadable if close.nil?
+
+              condition = @source[@pos...close]
+              raise Unreadable unless condition.match?(/\A\d+\z|\A<[^<>]+>\z|\A'[^']+'\z/)
+
+              @pos = close + 1
+            end
           end
 
           def option_group

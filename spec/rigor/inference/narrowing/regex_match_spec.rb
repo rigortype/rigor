@@ -119,6 +119,20 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
       expect(pair.first.forget_match_globals.global(slots[1])).to be_nil
     end
 
+    # Issue #3742 — a conditional group's condition captures nothing, so the numbering after it is the
+    # numbering Ruby gives: `(a)?(?(1)b|c)(d)` has two groups, and the second is required.
+    it "reads a conditional group without counting its condition (#3742)" do
+      conditional = analysis("(a)?(?(1)b|c)(d)")
+
+      expect(conditional.count).to eq(2)
+      expect(conditional.statuses).to eq(1 => :optional, 2 => :required)
+      # Named captures turn plain groups off (#1471), so `(d)` after the conditional captures nothing here.
+      expect(analysis("(?<x>a)(?(<x>)b|c)(d)").statuses).to eq(1 => :required, "x" => :required)
+      expect(analysis("(a)(?(1)(b))").statuses).to eq(1 => :required, 2 => :optional)
+      expect(analysis("(?(?=(a))b|c)(d)").count).to eq(2)
+      expect(analysis("(?(?=(a))b|c)(d)").statuses).to eq(2 => :required)
+    end
+
     it "forgets the globals an earlier match bound, on both edges" do
       earlier = scope.with_global(:$3, string).with_global(:$1, string)
 
@@ -195,6 +209,13 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
     it "binds only the unconditional groups" do
       expect(globals(match("s =~ /(a)(b)?/"))).to eq([["MatchData", "String", :unbound], ["nil", "nil", :unbound]])
       expect(globals(match("s =~ /(a)(b)/"))).to eq([%w[MatchData String String], %w[nil nil nil]])
+    end
+
+    # Issue #3742 — the issue's pattern: Ruby numbers two groups (`[nil, "d"]` on "cd"), so the match
+    # edge binds $2 and leaves the $3 that does not exist unbound, instead of vouching for it.
+    it "binds the groups numbered as Ruby numbers them past a conditional group" do
+      expect(globals(match("s =~ /(a)?(?(1)b|c)(d)/"), %i[$~ $1 $2 $3]))
+        .to eq([["MatchData", :unbound, "String", :unbound], ["nil", :unbound, "nil", :unbound]])
     end
 
     it "declines a call with no argument or two arguments" do

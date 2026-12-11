@@ -442,9 +442,10 @@ module Rigor
             "a `return` there still exits the enclosing method."
           ],
           does_not_fire_when: [
-            "The `return` is inside a nested `def`, a lambda (`->` / `lambda`), or a `define_method` " \
-            "block within the ensure body, or the block of `send` / `__send__` / `public_send` naming " \
-            "`define_method` by a literal — it exits that inner frame, not the one the `ensure` guards.",
+            "The `return` is inside a nested `def`, a lambda (`->` / `lambda`), or a method-defining " \
+            "block (`define_method` / `define_singleton_method` with any receiver) within the ensure " \
+            "body, or the block of `send` / `__send__` / `public_send` naming one by a literal — it " \
+            "exits that inner frame, not the one the `ensure` guards.",
             "The `ensure` body contains no explicit `return` (implicit last-expression values in `ensure` " \
             "are discarded harmlessly and do not swallow exceptions)."
           ],

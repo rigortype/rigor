@@ -32,6 +32,7 @@ module ObjectEffectsRatchet # rubocop:disable Metrics/ModuleLength -- a generate
     "rigor/analysis/check_rules/always_truthy_condition_collector.rb#DEFENSIVE_PREDICATES" => [1, PREDICATE],
     "rigor/analysis/check_rules/argument_type.rb#COERCE_DISPATCH_METHODS" => [1, EQUALITY],
     "rigor/analysis/check_rules/argument_type.rb#UNIVERSAL_EQUALITY_METHODS" => [1, EQUALITY],
+    "rigor/analysis/check_rules/return_in_ensure_collector.rb#METHOD_DEFINING_CALL_NAMES" => [1, EVAL],
     "rigor/analysis/check_rules/lexical_method_sites.rb#EVAL_BLOCK_CALLS" => [1, EVAL],
     "rigor/analysis/check_rules/rebinding_block_callees.rb#PLAIN_PROC_CALLS" => [1, INVOKER],
     "rigor/analysis/check_rules/rebinding_block_callees.rb#REBINDING_CORE_CALLS" => [1, EVAL],

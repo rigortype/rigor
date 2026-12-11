@@ -41,6 +41,13 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
       expect(described_class.member(imports, variable).type.to_s).to eq("::Ledger::Entry")
     end
 
+    # Issue #3863 — a mixin keys by its name and arguments, so both are read through the imports.
+    it "reads a mixin's name and type arguments through the imports" do
+      expect(read("use Ledger::Entry\nclass A\n  include Entry\nend\n").name.to_s).to eq("::Ledger::Entry")
+      expect(read("use Ledger::Entry\nclass A\n  extend Entry[Entry]\nend\n").args.map(&:to_s)).to eq(["::Ledger::Entry"])
+      expect(read("use Ledger::*\nclass A\n  include Entry\nend\n")).to be_nil
+    end
+
     it "writes the class names of a `rigor:v1:` payload absolutely, and leaves other annotations alone" do
       member = read(<<~RBS)
         use Ledger::Entry
@@ -181,6 +188,27 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
       expect(inline_only.records.map { |record| [record.outcome, record.signature_path.nil?] })
         .to eq([[:refinement, true]])
       expect(in_signature.records.map(&:outcome)).to include(:refinement)
+    end
+
+    # Issue #3863 — mixin keys resolve through each side's imports: two spellings of one module pair
+    # (and the inline one stands down), one spelling of two modules does not.
+    it "pairs mixins two spellings of one module, and leaves one spelling of two modules alone" do
+      paired = resolution("use Ledger::Entry\n\nclass Book\n  include Entry\nend\n",
+                          "class Book\n  include ::Ledger::Entry\nend\n")
+
+      expect(paired.records.map { |record| [record.outcome, record.detail] }).to eq([[:equal, nil]])
+      expect(paired.inline_standdowns.to_a).to eq([["Book", :"Book|::Ledger::Entry", :include]])
+      unpaired = resolution("class Book\n  include Entry\nend\n",
+                            "use Ledger::Entry\n\nclass Book\n  include Entry\nend\n")
+
+      expect(unpaired.records).to be_empty
+      expect(unpaired.inline_standdowns).to be_empty
+    end
+
+    it "leaves a mixin whose name a wildcard may import undecided" do
+      expect(outcome("class Book\n  include Entry\nend\n",
+                     "use Ledger::*\n\nclass Book\n  include Entry\nend\n"))
+        .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
     end
 
     it "proves a contradiction from a core class an import names exactly" do

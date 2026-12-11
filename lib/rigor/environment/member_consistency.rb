@@ -244,7 +244,10 @@ module Rigor
         # when a wildcard leaves a name uncertain, and every key it shares is then undecided (`sig/` binds).
         def resolve_member(state, signature_members, inline)
           _virtual_name, class_name, member, _visibility, nesting, = inline
-          overlapping = member_keys(member, nesting).filter_map do |method_name, kind|
+          # Issue #3863 — keyed as the source's imports read the member, as the signature side is: two
+          # spellings of one module pair, and one spelling of two modules does not stand down.
+          keyed_member = inline[6] || member
+          overlapping = member_keys(keyed_member, nesting).filter_map do |method_name, kind|
             key = [class_name, method_name, kind]
             owner = signature_members[key]
             owner && [key, *owner]

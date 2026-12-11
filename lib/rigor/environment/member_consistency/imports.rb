@@ -68,8 +68,9 @@ module Rigor
           end
         end
 
-        # Only the members {Comparator} reads types or annotations from are rewritten. An alias compares by its
-        # old name, and a mixin pair never ranks, so neither is read through the imports.
+        # An alias compares by its old name, so it is not rewritten. A mixin is rewritten in its name and
+        # arguments, because {MemberConsistency.member_keys} keys it by them: the same spelling under
+        # different imports is a different module, and an uncertain name leaves the member undecided (#3863).
         def rewrite(member)
           case member
           when ::RBS::AST::Members::MethodDefinition then method_definition(member)
@@ -78,6 +79,9 @@ module Rigor
           when ::RBS::AST::Members::InstanceVariable, ::RBS::AST::Members::ClassInstanceVariable
             member.class.new(name: member.name, type: type(member.type), location: member.location,
                              comment: member.comment)
+          when ::RBS::AST::Members::Include, ::RBS::AST::Members::Extend, ::RBS::AST::Members::Prepend
+            member.class.new(name: name(member.name), args: member.args.map { |arg| type(arg) },
+                             annotations: member.annotations, location: member.location, comment: member.comment)
           else member
           end
         end

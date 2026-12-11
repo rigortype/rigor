@@ -1336,7 +1336,10 @@ module Rigor
           return if parsed.nil?
 
           each_declared_member(parsed[0]) do |class_name, member, visibility, nesting|
-            member_keys(member, nesting).each do |method_name, kind|
+            # Issue #3863 — a mixin keys by the name its file's imports resolve it to, as the inline side
+            # does; an uncertain (wildcard) name keys as written, so it pairs only with the same spelling.
+            keyed_member = MemberConsistency::Imports.member(parsed[1], member) || member
+            member_keys(keyed_member, nesting).each do |method_name, kind|
               index[[class_name, method_name, kind]] ||= [file, member, visibility, parsed[1]].freeze
             end
           end

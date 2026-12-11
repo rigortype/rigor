@@ -41,6 +41,23 @@ RSpec.describe Rigor::CLI, :neutral_cwd do
     expect(undocumented).to be_empty
   end
 
+  # Issue #3712 — a discovery pre-pass failure surfaces as a run-level internal-error row and a
+  # non-zero exit under `--fail-on=error`, not a silently degraded index.
+  it "exits non-zero under --fail-on=error when discovery fails" do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "a.rb"), "class A\n  def b = 1\nend\n")
+      File.write(File.join(dir, ".rigor.yml"), "paths: [.]\n")
+      allow(Rigor::Inference::ScopeIndexer).to receive(:discovered_project_index_for_paths)
+        .and_raise(TypeError, "discovery boom")
+
+      status, out, _err = Dir.chdir(dir) { run_cli("check", "--fail-on=error", "--no-stats", ".") }
+
+      expect(status).to eq(1)
+      expect(out).to include("internal analyzer error")
+      expect(out).to include("discovery boom")
+    end
+  end
+
   # `run` shifts the verb off `@argv` before dispatch, so a handler that slices again drops its
   # first real argument — and, with no arguments at all, hands `nil` to a command that iterates it.
   describe "playground argument forwarding" do

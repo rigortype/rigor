@@ -59,7 +59,11 @@ module Rigor
       # @param paths — the measured file set, in canonical (caller) order.
       # @return per-path bundles, the input {#tables_for_buffer} re-folds.
       def bundles(paths:)
-        Inference::ScopeIndexer.discovered_project_index_incremental(paths, seed_bundles: {}).fetch(:bundles)
+        # Issue #3712 — a file whose walk defects contributes no bundle instead of failing the seed.
+        index, _defect = Inference::ScopeIndexer.without_defective_paths(paths) do |remaining|
+          Inference::ScopeIndexer.discovered_project_index_incremental(remaining, seed_bundles: {})
+        end
+        index.fetch(:bundles)
       end
 
       # Issue #254 — the seed tables for ONE mutant: every measured file's bundle folded back unchanged
@@ -112,6 +116,21 @@ module Rigor
         end
       end
 
+      # {#fold_for_buffer} with defective files dropped (issue #3712): `[fold, first_defect]`. The
+      # uncontained {#fold_for_buffer} stays for callers that must surface a defect (the oracle).
+      def fold_contained(paths:, bundles:, buffer:, constant_sources: false)
+        Inference::ScopeIndexer.without_defective_paths(paths) do |remaining|
+          fold_for_buffer(paths: remaining, bundles: bundles, buffer: buffer, constant_sources: constant_sources)
+        end
+      end
+
+      # {#tables_for_buffer} with defective files dropped (issue #3712): `[tables, first_defect]`.
+      def tables_contained(paths:, bundles:, buffer:, constant_sources: false)
+        fold, defect = fold_contained(paths: paths, bundles: bundles, buffer: buffer,
+                                      constant_sources: constant_sources)
+        [fold.tables, defect]
+      end
+
       # {#tables_for_buffer}, with the refreshed bundles beside the tables.
       # @return a {Fold}.
       def fold_for_buffer(paths:, bundles:, buffer:, constant_sources: false)
@@ -148,7 +167,8 @@ module Rigor
         return nil if bundles.nil? || bundles.empty?
 
         spelled = respell_for_buffer(paths, buffer)
-        tables = tables_for_buffer(paths: spelled, bundles: bundles, buffer: buffer, constant_sources: true)
+        # Issue #3712 — a file whose re-walk defects contributes nothing instead of crashing the probe.
+        tables, _defect = tables_contained(paths: spelled, bundles: bundles, buffer: buffer, constant_sources: true)
         with_snapshot_param_table(tables, payload.param_table, configuration,
                                   paths: spelled, bundles: bundles, buffer: buffer)
       end
@@ -215,7 +235,11 @@ module Rigor
       # keeps (issue #1614). Empty tables are dropped so an empty seed stays `{}` and every consumer's "seed nothing"
       # branch keeps working.
       def discovery_tables(paths)
-        seed_tables(Inference::ScopeIndexer.discovered_project_index_for_paths(paths))
+        # Issue #3712 — as {#bundles}: a defective file contributes nothing instead of failing the seed.
+        index, _defect = Inference::ScopeIndexer.without_defective_paths(paths) do |remaining|
+          Inference::ScopeIndexer.discovered_project_index_for_paths(remaining)
+        end
+        seed_tables(index)
       end
 
       # Maps a `{ classes:, def_index: }` discovery index onto the {Scope::DiscoveryIndex} slot names both consumers

@@ -1817,6 +1817,24 @@ end
       end
     end
 
+    # Issue #3712 — the gate's scan now propagates a walker defect instead of skipping the file; a
+    # gate that cannot scan cannot bound the closure, so the recheck falls back to the whole project.
+    it "falls back to the whole-project closure when the gate scan fails" do
+      Dir.mktmpdir do |dir|
+        base, sub = write_pair(dir, base_comment: "c")
+        session = session_for(configuration(dir))
+        guarded_baseline(session)
+
+        # A comment-only edit the gate would normally skip dependents for.
+        File.write(base, "# a different comment\nclass Base\n  def greet\n    \"hi\"\n  end\nend\n")
+        allow(Rigor::Inference::ScopeIndexer).to receive(:scan_summary_for_paths)
+          .and_raise(TypeError, "scan boom")
+        recheck = guarded_recheck(session)
+
+        expect(recheck.affected).to include(base, sub)
+      end
+    end
+
     it "still re-checks dependents on a body edit (the gate must not fire on a code change)" do
       Dir.mktmpdir do |dir|
         base, sub = write_pair(dir, base_comment: "c")

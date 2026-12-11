@@ -53,6 +53,162 @@ RSpec.describe Rigor::Analysis::Runner do
     end
   end
 
+  # Issue #3712 — a discovery pre-pass failure is contained as ONE run-level internal-error row (the
+  # `:check_rule` crash shape) and the run still analyses over empty discovery tables, instead of the
+  # walker's per-file rescue silently losing the file's contribution. Unguarded run: the guard would
+  # (correctly) refuse this result as a crash.
+  it "contains a discovery failure as one run-level internal-error row and still analyses" do
+    Dir.mktmpdir do |dir|
+      source_path = File.join(dir, "a.rb")
+      File.write(source_path, "class A\n  def m = 1\nend\n")
+      configuration = Rigor::Configuration.new("paths" => [dir])
+      runner = described_class.new(configuration: configuration, cache_store: nil)
+      allow(Rigor::Inference::ScopeIndexer).to receive(:discovered_project_index_for_paths)
+        .and_raise(TypeError, "discovery boom")
+
+      result = runner.run
+
+      crashes = result.diagnostics.select { |d| d.message.start_with?("internal analyzer error") }
+      expect(crashes.size).to eq(1)
+      expect(crashes.first.message).to include("TypeError")
+      expect(crashes.first.message).to include("discovery boom")
+      expect(crashes.first.severity).to eq(:error)
+      expect(crashes.first.path).to eq(configuration.config_display_path)
+      expect(Rigor::Analysis::CrashSignature.reason(crashes.first)).to eq(:check_rule)
+      expect(runner.analyzed_files).to include(source_path)
+    end
+  end
+
+  it "exposes no seed bundles when bundle-collecting discovery fails" do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "a.rb"), "class A\n  def m = 1\nend\n")
+      configuration = Rigor::Configuration.new("paths" => [dir])
+      runner = described_class.new(configuration: configuration, cache_store: nil, collect_seed_bundles: true)
+      allow(Rigor::Inference::ScopeIndexer).to receive(:discovered_project_index_incremental)
+        .and_raise(TypeError, "discovery boom")
+
+      result = runner.run
+
+      expect(result.diagnostics.any? { |d| d.message.start_with?("internal analyzer error") }).to be(true)
+      expect(runner.seed_bundles).to be_empty
+    end
+  end
+
+  # Issue #3712 review — a reused collecting runner must not keep serving the prior run's bundles
+  # after a failed run: the unattributable-failure rescue clears `@seed_bundles` (a stale set
+  # persisted as current would seed the next LSP publish with last-good facts).
+  it "clears a reused collecting runner's seed bundles when a later run fails" do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "a.rb"), "class A\n  def m = 1\nend\n")
+      configuration = Rigor::Configuration.new("paths" => [dir])
+      runner = described_class.new(configuration: configuration, cache_store: nil, collect_seed_bundles: true)
+      armed = { value: false }
+      guard = Rigor::Inference::ScopeIndexer::MixinConstantArguments
+      original_guard = guard.method(:guard)
+      allow(guard).to receive(:guard) do |*args, **kwargs|
+        raise TypeError, "finalize boom" if armed[:value]
+
+        original_guard.call(*args, **kwargs)
+      end
+
+      clean = discovery_run(runner)
+      expect(clean.diagnostics.any? { |d| d.message.start_with?("internal analyzer error") }).to be(false)
+      expect(runner.seed_bundles).not_to be_empty
+
+      armed[:value] = true
+      failed = discovery_run(runner)
+
+      expect(failed.diagnostics.any? { |d| d.message.start_with?("internal analyzer error") }).to be(true)
+      expect(runner.seed_bundles).to be_empty
+    end
+  end
+
+  # Unguarded on purpose (allowlisted in spec/docs/spec_analyzer_guard_spec.rb): the examples below
+  # assert on the run-level internal-error row itself, which the guard refuses.
+  def discovery_run(runner)
+    runner.run
+  end
+
+  def arm_discovery_failure
+    original = Rigor::Inference::ScopeIndexer.method(:discovered_project_index_for_paths)
+    armed = { value: false }
+    allow(Rigor::Inference::ScopeIndexer).to receive(:discovered_project_index_for_paths) do |*args, **kwargs|
+      raise TypeError, "discovery boom" if armed[:value]
+
+      original.call(*args, **kwargs)
+    end
+    armed
+  end
+
+  def cross_file_project(dir)
+    File.write(File.join(dir, "a.rb"), "class A\n  def hello = 1\nend\n")
+    Rigor::Configuration.new("paths" => [dir])
+  end
+
+  # Issue #3712 (reused Runner) — a failed discovery on a later run must EMPTY the tables the earlier
+  # run populated, not leave stale cross-file facts serving it.
+  it "empties a reused runner's discovery tables when a later discovery fails" do
+    Dir.mktmpdir do |dir|
+      runner = described_class.new(configuration: cross_file_project(dir), cache_store: nil)
+      armed = arm_discovery_failure
+
+      clean = discovery_run(runner)
+      expect(clean.diagnostics.any? { |d| d.message.start_with?("internal analyzer error") }).to be(false)
+      expect(runner.instance_variable_get(:@project_discovered_classes)).not_to be_empty
+
+      armed[:value] = true
+      failed = discovery_run(runner)
+
+      expect(failed.diagnostics.count { |d| d.message.start_with?("internal analyzer error") }).to eq(1)
+      expect(runner.instance_variable_get(:@project_discovered_classes)).to be_empty
+    end
+  end
+
+  # Issue #3712 (reused Runner) — the contained error is per run: a later clean discovery must not
+  # re-emit the earlier run's row.
+  it "does not re-emit a contained discovery error on a reused runner's clean run" do
+    Dir.mktmpdir do |dir|
+      runner = described_class.new(configuration: cross_file_project(dir), cache_store: nil)
+      armed = arm_discovery_failure
+      armed[:value] = true
+
+      failed = discovery_run(runner)
+      expect(failed.diagnostics.count { |d| d.message.start_with?("internal analyzer error") }).to eq(1)
+
+      armed[:value] = false
+      clean = discovery_run(runner)
+
+      expect(clean.diagnostics.any? { |d| d.message.start_with?("internal analyzer error") }).to be(false)
+    end
+  end
+
+  # Issue #3712 review — a ContractError in one file's walk loses only that file: the row names it
+  # and the healthy file's facts still serve the run.
+  it "loses only the defective file when a walk raises ContractError" do
+    Dir.mktmpdir do |dir|
+      bad = File.join(dir, "bad.rb")
+      good = File.join(dir, "good.rb")
+      File.write(bad, "class Bad\n  def m = 1\nend\n")
+      File.write(good, "class Good\n  def m = 1\nend\n")
+      configuration = Rigor::Configuration.new("paths" => [dir])
+      runner = described_class.new(configuration: configuration, cache_store: nil)
+      original = Rigor::Inference::ScopeIndexer.method(:build_file_index)
+      allow(Rigor::Inference::ScopeIndexer).to receive(:build_file_index) do |path, parsed, **kwargs|
+        raise Rigor::Inference::DeclarationWalk::ContractError, "contract boom" if path == bad
+
+        original.call(path, parsed, **kwargs)
+      end
+
+      result = runner.run
+
+      crashes = result.diagnostics.select { |d| d.message.start_with?("internal analyzer error") }
+      expect(crashes.size).to eq(1)
+      expect(crashes.first.message).to include("contract boom")
+      expect(crashes.first.message).to include(bad)
+      expect(runner.instance_variable_get(:@project_discovered_classes).keys).to eq(["Good"])
+    end
+  end
+
   it "warns and skips a missing path when another path yields files" do
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "real.rb"), "x = 1\n")

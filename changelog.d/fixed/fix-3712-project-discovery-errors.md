@@ -1,0 +1,1 @@
+- **[analysis]** A failure in the cross-file discovery pass is now one run-level `internal analyzer error` row (and a non-zero `--fail-on=error` exit) instead of a silently incomplete index; the run continues over the remaining discovery tables (empty only when the failure cannot be attributed to one file). ([#3946](https://github.com/rigortype/rigor/pull/3946))

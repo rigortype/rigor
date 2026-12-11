@@ -228,6 +228,24 @@ RSpec.describe Rigor::Protection::MutationScanner do
     expect(crashed.ratio).to eq(0.0)
   end
 
+  # Issue #3712 review — a walker defect in the oracle's baseline fold (a `DiscoveryDefect` from
+  # the seed fold) crashes this file's baseline into `harness_errors` like an analyzer crash,
+  # instead of propagating out of `scan_file` and aborting the whole sweep.
+  it "contains a DiscoveryDefect from the baseline fold as harness_errors" do
+    File.write("joins.rb", %(def j\n  File.join("a", "b", "c")\nend\n))
+    instance = scanner
+    oracle = instance.instance_variable_get(:@oracle)
+    allow(oracle).to receive(:baseline)
+      .and_raise(Rigor::Inference::ScopeIndexer::DiscoveryDefect.new(TypeError.new("walker boom"), "joins.rb"))
+
+    crashed = instance.scan_file("joins.rb")
+
+    expect(crashed.survived).to eq(0)
+    expect(crashed.killed).to eq(0)
+    expect(crashed.harness_errors).to be >= 1
+    expect(crashed).not_to be_measured
+  end
+
   # The #264 NEIGHBOUR, which #686 sits directly on top of and must not move: a file where SOME mutants
   # failed in the harness but others were measured is the transient #264's bucket exists to make visible. It
   # still computes a ratio over the measured subset, and it is still `measured?` — so the exit gate, which

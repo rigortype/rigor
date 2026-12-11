@@ -46,6 +46,52 @@ RSpec.describe Rigor::Protection::DiscoverySeed do
     runner.send(:project_scope_seed_tables)
   end
 
+  # Issue #3712 — a file whose walk defects contributes no bundle instead of failing the seed:
+  # the other files' bundles still come back (the LSP publish path must not error-loop on it).
+  it "omits a defective file's bundle and keeps the others" do
+    with_project do |paths|
+      defective = paths[1]
+      original = Rigor::Inference::ScopeIndexer.method(:build_file_index)
+      allow(Rigor::Inference::ScopeIndexer).to receive(:build_file_index) do |path, parsed, **kwargs|
+        raise TypeError, "walker boom" if path == defective
+
+        original.call(path, parsed, **kwargs)
+      end
+
+      bundles = described_class.bundles(paths: paths)
+
+      expect(bundles.keys).to match_array(paths - [defective])
+    end
+  end
+
+  # Issue #3712 review — the contained fold must not propagate a defective file's walk error:
+  # `fold_contained`/`tables_contained` return the defect beside the degraded fold instead of
+  # raising (the LSP publish path folds buffers the same way `bundles` walks paths).
+  it "contains a defective buffer file in the fold instead of raising" do
+    with_project do |paths|
+      bundles = described_class.bundles(paths: paths)
+      defective = paths[1]
+      original = Rigor::Inference::ScopeIndexer.method(:build_file_index)
+      allow(Rigor::Inference::ScopeIndexer).to receive(:build_file_index) do |path, parsed, **kwargs|
+        raise TypeError, "walker boom" if path == defective
+
+        original.call(path, parsed, **kwargs)
+      end
+      Tempfile.create(["mutant", ".rb"]) do |tmp|
+        tmp.write("class Base; extend Helpers; def extra = 1; end\n")
+        tmp.flush
+        buffer = Rigor::Analysis::BufferBinding.new(logical_path: defective, physical_path: tmp.path)
+
+        fold, defect = described_class.fold_contained(paths: paths, bundles: bundles, buffer: buffer)
+        tables, table_defect = described_class.tables_contained(paths: paths, bundles: bundles, buffer: buffer)
+
+        expect(defect.path).to eq(defective)
+        expect(table_defect.path).to eq(defective)
+        expect(fold.tables).to eq(tables)
+      end
+    end
+  end
+
   it "carries the extend edge in the whole-walk seed" do
     with_project do |paths|
       tables = described_class.discovery_tables(paths)

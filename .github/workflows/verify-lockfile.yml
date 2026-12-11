@@ -33,5 +33,9 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - run: gh extension install github/gh-actions-lock --pin 759f9c2d44e8599fa5b29224e5a30c58b3555211 # v0.4.0
-      - run: gh actions-lock --verify
+      - name: Download and verify gh-actions-lock v0.4.0
+        run: |
+          gh release download v0.4.0 --repo github/gh-actions-lock --pattern linux-amd64 --output "$RUNNER_TEMP/gh-actions-lock"
+          echo "f9da98f2a6e9e0ae77deadf9a2319a8a86bb002b541cc3203b247cc59fb04842  $RUNNER_TEMP/gh-actions-lock" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/gh-actions-lock"
+      - run: "$RUNNER_TEMP/gh-actions-lock" --verify

@@ -157,9 +157,10 @@ silently".
   confirms the branch contains master, a "Head branch is out of date" refusal clears on its own;
   retry with backoff rather than merging `master` in again.
 - **Editing workflow `uses:` lines.** Whenever you add, remove, or change a `uses:` reference in
-  `.github/workflows/`, re-run `gh actions-lock` and commit the updated
-  `.github/workflows/actions.lock`; `verify-lockfile` is a required check on `master` and fails PRs
-  and merge-queue runs when `actions.lock` is out of sync.
+  `.github/workflows/`, re-run `gh actions-lock` and commit the updated `.github/workflows/actions.lock`
+  together with any workflow file `gh actions-lock` narrowed (e.g. `@v7` → `@v7.0.1`);
+  `verify-lockfile` is a required check on `master` and fails PRs and merge-queue runs when
+  `actions.lock` is out of sync.
 - **The main clone is shared.** Uncommitted edits in it follow every branch switch and are swept in
   by the next `git add -A`. Each parallel worker gets its own worktree.
 - **An app-created worktree is not a Rigor worktree.** A folder the Claude desktop app creates under

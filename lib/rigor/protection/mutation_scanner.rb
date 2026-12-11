@@ -235,9 +235,12 @@ module Rigor
       # would have been measured — rather than raised, so one bad file does not abort a whole sweep, and
       # rather than silently skipped, so the count the CLI already warns about accounts for it.
       #
-      # Deliberately narrow: only {AnalyzerCrashed}. Any other exception out of an oracle's baseline
-      # propagates exactly as it did before, because widening that rescue would hide unrelated harness bugs
-      # behind the very bucket this issue exists to make honest.
+      # Deliberately narrow: only {AnalyzerCrashed} and {Inference::ScopeIndexer::DiscoveryDefect}
+      # (a walker defect attributable to one file of the oracle's seed fold, #3712 — the same
+      # crashed-baseline outcome, per-mutant harness errors rather than a sweep abort). Any other
+      # exception out of an oracle's baseline propagates exactly as it did before, because widening
+      # that rescue further would hide unrelated harness bugs behind the very bucket this issue
+      # exists to make honest.
       def clean_baseline(source, path)
         @oracle.baseline(source: source, path: path)
       rescue AnalyzerCrashed, Inference::ScopeIndexer::DiscoveryDefect

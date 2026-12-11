@@ -37,8 +37,9 @@
 #                       the prompt. It takes no claim: the coordinator claims the PR for the round first
 #                       (parallel-lanes.md), and this refuses (exit 10) when another session holds it, so
 #                       run it from the coordinator's session or export RIGOR_CLAIM_SESSION=<its id>. A PR
-#                       a Muse lane opened is held under the lane's id: take it over first with
-#                       `bin/rigor-claim steal <n> --from <blob shown by bin/rigor-claim list>`. The model
+#                       a Muse lane opened is held under the lane's id, with the issues it closes: once the lane has
+#                       handed back, steal the PR and each of those issues, one `bin/rigor-claim steal <n>
+#                       --from <blob shown by bin/rigor-claim list>` per number. The model
 #                       defaults to $RIGOR_MUSE_REVIEW_MODEL, else muse-wonder-1.0. The optional file is
 #                       the coordinator's edge-case table, appended to the prompt.
 #   --issue <n>         claim issue <n> (repeatable)
@@ -248,7 +249,7 @@ if [[ -n $review_pr ]]; then
   # The coordinator holds the PR for the round; take nothing, only refuse when another session does.
   "$main_root/bin/rigor-claim" check --pr "$review_pr" || {
     status=$?
-    printf '%s: if PR %s is yours, run this from the session that claimed it or export RIGOR_CLAIM_SESSION=<its id>\n' "$prog" "$review_pr" >&2
+    printf '%s: if PR %s is yours, run this from the session that claimed it or export RIGOR_CLAIM_SESSION=<its id>; if a Muse lane holds the PR or an issue it closes, steal each of those numbers first (see the header)\n' "$prog" "$review_pr" >&2
     exit "$status"
   }
 fi

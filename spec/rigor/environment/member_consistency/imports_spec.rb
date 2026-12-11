@@ -286,6 +286,104 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
         expect(failures).to be_empty
       end
 
+      # Review of #3863 — the pairing must not strip a different module that merely shares the short
+      # name: a wildcard `Ledger::*` can make `Entry` be `::Ledger::Entry`, never `::Other::Entry`.
+      it "does not pair an uncertain mixin with a certain one its wildcard cannot import" do
+        signature = <<~RBS
+          module Other
+            module Entry
+              @y: Integer
+              def other_method: () -> String
+            end
+          end
+          #{ledger}class Book
+            include ::Other::Entry
+          end
+        RBS
+        inline = "use Ledger::*\n\nclass Book\n  include Entry\nend\n"
+        result = resolution(signature, inline)
+        definition, failures = build(signature, inline)
+
+        expect(result.records).to be_empty
+        expect(result.inline_standdowns).to be_empty
+        expect(definition).not_to be_nil
+        expect(failures).to be_empty
+        expect(definition.methods.keys).to include(:other_method, :name)
+      end
+
+      # Review of #3863 — the same for a qualified uncertain spelling: `Foo::Entry` under
+      # `Ledger::*` reads `::Ledger::Foo::Entry` (or through the nesting), never `::Ledger::Entry`.
+      it "does not pair a qualified uncertain mixin by its last segment" do
+        signature = "#{ledger}class Book\n  include ::Ledger::Entry\nend\n"
+        inline = <<~RBS
+          use Ledger::*
+          module Foo
+            module Entry
+              @z: Integer
+              def foo_method: () -> String
+            end
+          end
+          class Book
+            include Foo::Entry
+          end
+        RBS
+        result = resolution(signature, inline)
+        definition, failures = build(signature, inline)
+
+        expect(result.records).to be_empty
+        expect(result.inline_standdowns).to be_empty
+        expect(definition).not_to be_nil
+        expect(failures).to be_empty
+        expect(definition.methods.keys).to include(:name)
+      end
+
+      # Review of #3863 — both sides under the same wildcard clauses, one spelling absolute and the
+      # other relative: the pair is undecided (the relative spelling may name another module), not
+      # silently equal as written.
+      it "leaves a same-clauses pair with one absolute spelling undecided" do
+        signature = "use Ledger::*\n\n#{ledger}class Book\n  include ::Ledger::Entry\nend\n"
+        inline = "use Ledger::*\n\nclass Book\n  include Entry\nend\n"
+        result = resolution(signature, inline)
+        definition, failures = build(signature, inline)
+
+        expect(result.records.map { |record| [record.outcome, record.detail] })
+          .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
+        expect(result.inline_standdowns.to_a).to eq([["Book", :"Book|::Ledger::Entry", :include]])
+        expect(definition).not_to be_nil
+        expect(failures).to be_empty
+      end
+
+      # Review of #3863 — the alias shape: the certain side spells the module through an `as` alias,
+      # so pairing must read the certain side's resolved name, not its alias.
+      it "pairs a wildcard-uncertain mixin with an aliased certain one and builds" do
+        signature = "use Ledger::*\n\n#{ledger}class Book\n  include Entry\nend\n"
+        inline = "use Ledger::Entry as E\n\nclass Book\n  include E\nend\n"
+        result = resolution(signature, inline)
+        definition, failures = build(signature, inline)
+
+        expect(result.records.map { |record| [record.outcome, record.detail] })
+          .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
+        expect(result.inline_standdowns.to_a).to eq([["Book", :"Book|::Ledger::Entry", :include]])
+        expect(definition).not_to be_nil
+        expect(failures).to be_empty
+      end
+
+      # Review of #3863 — one nesting spelled compactly and nested: the same class and the same
+      # absolute mixin are one member either way, so the pair stands down instead of failing the build.
+      it "pairs the same absolute mixin under compact and nested declaration spellings" do
+        signature = "#{ledger}module A\n  class C\n    include ::Ledger::Entry\n  end\nend\n"
+        inline = "class A::C\n  include ::Ledger::Entry\nend\n"
+        result = resolution(signature, inline)
+        File.write(File.join(tmpdir, "book.rbs"), signature)
+        loader = Rigor::Environment::RbsLoader.new(signature_paths: [tmpdir],
+                                                   virtual_rbs: [[virtual_name, inline]])
+        definition = loader.instance_definition("A::C")
+
+        expect(result.records.map { |record| [record.outcome, record.detail] }).to eq([[:equal, nil]])
+        expect(definition).not_to be_nil
+        expect(loader.definition_build_failures).to be_empty
+      end
+
       it "does not pair when two certain candidates share the short name" do
         signature = <<~RBS
           module A

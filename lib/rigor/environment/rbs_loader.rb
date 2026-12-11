@@ -1342,7 +1342,7 @@ module Rigor
             # does; an uncertain (wildcard) name keys as written, so it pairs only with the same spelling.
             keyed_member = MemberConsistency::Imports.member(parsed[1], member) || member
             member_keys(keyed_member, nesting).each do |method_name, kind|
-              index[[class_name, method_name, kind]] ||= [file, member, visibility, parsed[1]].freeze
+              index[[class_name, method_name, kind]] ||= [file, member, visibility, parsed[1], nesting].freeze
             end
           end
         end
@@ -1378,7 +1378,7 @@ module Rigor
         # rejection, and a declaration member contributes no key, so nesting is never itself removed.
         # Members key as their file's `use` imports read them, like {MemberConsistency} keys them
         # (#3863); a mixin a wildcard leaves uncertain keys as written and also strips under a recorded
-        # key ending in the same short name.
+        # key whose module it may read as.
         def strip_members!(decls, keys, imports = nil, prefix = [], written = [])
           Array(decls).each do |decl|
             next unless declaration_with_members?(decl)
@@ -1390,23 +1390,26 @@ module Rigor
               resolved = MemberConsistency::Imports.member(imports, member)
               member_keys(resolved || member, nesting.join("/")).any? do |method_name, kind|
                 keys.include?([class_name, method_name, kind]) ||
-                  (resolved.nil? && mixin_short_standdown?(keys, class_name, method_name, kind, member))
+                  (resolved.nil? && mixin_reading_standdown?(keys, class_name, kind, member, imports, nesting))
               end
             end
             strip_members!(decl.members, keys, imports, inner, nesting)
           end
         end
 
-        # Whether a wildcard-uncertain mixin stands down under a recorded key whose module name ends in
-        # the same short name as the name as written (#3863, the asymmetric case of
-        # {MemberConsistency#asymmetric_mixin_pairs}).
-        def mixin_short_standdown?(keys, class_name, method_name, kind, member)
+        # Whether a wildcard-uncertain mixin stands down under a recorded key whose module is one the
+        # name as written may read as under this file's imports (#3863 review, the asymmetric case of
+        # {MemberConsistency#asymmetric_mixin_pairs}): a recorded `::Ledger::Entry` strips an uncertain
+        # `Entry` under `use Ledger::*`, but never an uncertain `Foo::Entry` or one under another
+        # namespace, however the last segments coincide.
+        def mixin_reading_standdown?(keys, class_name, kind, member, imports, nesting)
           return false unless MemberConsistency.mixin_kind(member)
+          return false if imports.nil?
 
-          short = MemberConsistency.mixin_short_name(method_name)
+          readings = imports.possible_names(member.name.to_s, nesting)
           keys.any? do |(key_class, key_method_name, key_kind)|
             key_class == class_name && key_kind == kind &&
-              MemberConsistency.mixin_short_name(key_method_name) == short
+              readings.include?(MemberConsistency.mixin_module_name(key_method_name))
           end
         end
 

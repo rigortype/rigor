@@ -50,6 +50,7 @@ module Rigor
 
         def initialize(clauses)
           @key = clauses.map { |clause| clause_key(clause) }.freeze
+          @clauses = clauses.freeze
           @wildcard = clauses.any?(::RBS::AST::Directives::Use::WildcardClause)
           @map = ::RBS::Environment::UseMap.new(table: ::RBS::Environment::UseMap::Table.new)
           clauses.each { |clause| @map.build_map(clause) unless @wildcard }
@@ -59,7 +60,36 @@ module Rigor
           catch(:uncertain) { rewrite(member) }
         end
 
+        # Every absolute name a relative `name` as written in this source may read as (issue #3863):
+        # through each wildcard (`Ledger::*` reads `Entry` as `::Ledger::Entry`), each single clause
+        # binding its head segment, and each prefix of the declaration `nesting` it is written in. A
+        # name a wildcard leaves uncertain is uncertain precisely because this set is not a singleton;
+        # a certain name outside it cannot be the same module, however its last segment coincides.
+        def possible_names(name, nesting = [])
+          spelling = name.to_s.sub(/\A::/, "")
+          readings = @clauses.flat_map { |clause| clause_readings(clause, spelling) }
+          segments = Array(nesting).flat_map { |part| part.to_s.sub(/\A::/, "").split("::") }
+          (0..segments.size).each { |count| readings << "::#{(segments.first(count) + [spelling]).join('::')}" }
+          readings.uniq
+        end
+
         private
+
+        # The absolute readings one clause gives a spelling: a wildcard's namespace over the whole
+        # spelling, or a single clause's import when it binds the spelling's head segment.
+        def clause_readings(clause, spelling)
+          case clause
+          when ::RBS::AST::Directives::Use::WildcardClause
+            ["::#{clause.namespace.to_s.sub(/::\z/, '')}::#{spelling}"]
+          else
+            head, rest = spelling.split("::", 2)
+            bound = (clause.new_name || clause.type_name.name).to_s
+            return [] unless bound == head
+
+            absolute = "::#{clause.type_name}"
+            rest ? ["#{absolute}::#{rest}"] : [absolute]
+          end
+        end
 
         def clause_key(clause)
           case clause

@@ -7,6 +7,10 @@ require_relative "../source/node_children"
 require_relative "refine_census"
 require_relative "refine_self"
 require_relative "../typing_state"
+# Issue #3408 — `scope_reads` reads `Scope::DiscoveryIndex::REFINEMENT_WILDCARD` at load time; requiring
+# it here keeps this file loadable alone (it defines no typing slots, so `TypingState.slots` order is
+# untouched on every product path).
+require_relative "../scope/discovery_index"
 require_relative "in_effect_refinements/proc_literals"
 require_relative "in_effect_refinements/scope_reads"
 require_relative "in_effect_refinements/refine_defs"

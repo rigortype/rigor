@@ -40,10 +40,10 @@ module Rigor
       # `scope_indexer.rb` or other files read each.
       #
       # `scope_indexer.rb` requires this file, and this file does not require it back. It requires the file of
-      # what else it names, with one exception: `in_effect_refinements.rb` reads `Scope::DiscoveryIndex` as it
-      # loads and does not require `scope.rb`, so a require of it here would stop this file, and
-      # {SharedWalkTables}, which requires this one, from loading alone. `scope_indexer.rb` has loaded both by the
-      # time it requires this file. So the file loads alone, and until `scope_indexer.rb` has loaded little of it
+      # what else it names, with one exception: `in_effect_refinements.rb` is named here without being
+      # required. Since #3408 it requires `scope/discovery_index` itself and loads alone, so requiring it
+      # here would now be safe; it stays unrequired because `scope_indexer.rb` has loaded both by the time
+      # it requires this file. So the file loads alone, and until `scope_indexer.rb` has loaded little of it
       # answers: {.constant_write_census} and {.dynamic_target_key} are a `NameError`, {.rebound_block_self}
       # answers only for a node that is no block-taking call, and {.build_in_source_constants} only for a program
       # with no `class` or `module` header and no call that takes a block.

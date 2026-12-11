@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "open3"
+require "rbconfig"
 
 # A query and its source, answering at the first occurrence of a marker string.
 InEffectRefinementsAtMarker = Struct.new(:refinements, :source) do
@@ -19,6 +21,20 @@ RSpec.describe Rigor::Inference::InEffectRefinements do
   # A query over `source` whose `at(marker, …)` answers at the first occurrence of `marker`.
   def query(source)
     InEffectRefinementsAtMarker.new(described_class.new(Prism.parse(source).value), source)
+  end
+
+  # Issue #3408 — this file loads alone: `scope_reads` reads
+  # `Scope::DiscoveryIndex::REFINEMENT_WILDCARD` at load time, so the require must pull it in
+  # (a fresh interpreter, since the spec process already has `rigor` loaded).
+  it "loads alone without `rigor` having been required first" do
+    root = File.expand_path("../../..", __dir__)
+    _stdout, stderr, status = Open3.capture3(
+      RbConfig.ruby, "-I", File.join(root, "lib"),
+      "-e", 'require "rigor/inference/in_effect_refinements"',
+      chdir: root, stdin_data: ""
+    )
+
+    expect(status.success?).to be(true), "load-alone probe failed (#{status}):\n#{stderr.lines.first(5).join}"
   end
 
   describe "lexical `using`" do

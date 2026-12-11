@@ -22,7 +22,12 @@ approval queue"; the reasoning is [ADR-123](../docs/adr/123-merge-queue-and-post
   restoring one; ADR-123's 2026-11-14 amendment says when holding beats reverting at all, and WD2's
   "the entry travels with its PR" still governs an entry that goes because its own change was
   reverted.
-- **Gate**: `spec/docs/approval_queue_spec.rb` checks the format below, rejects any `Precedent:` naming a still-queued entry's `PR:`, rejects tracked references to `approval-queue.d/<slug>.md` outside `approval-queue.d/` itself (cite the decision's PR link instead, since entry files are deleted at ratification), and fails a `release/**` pull request while any entry remains; CI's change detection fails any run, the merge queue's included, that changes `lib/rigor/version.rb` while an entry remains.
+- **Gate**: `spec/docs/approval_queue_spec.rb` checks the format below, rejects any `Precedent:`
+  naming a still-queued entry's `PR:`, rejects tracked references to `approval-queue.d/<slug>.md`
+  outside `approval-queue.d/` itself (cite the decision's PR link instead, since entry files are
+  deleted at ratification), and fails a `release/**` pull request while any entry remains; CI's
+  change detection fails any run, the merge queue's included, that changes `lib/rigor/version.rb`
+  while an entry remains.
 
 ## Entry format
 

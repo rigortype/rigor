@@ -226,6 +226,34 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
         RBS
       end
 
+      # A declared child type under each wildcard namespace the fixtures import: RBS 3.x's
+      # `UseMap` has no entry for a namespace with no declared child, so `use Other::*` raises
+      # `KeyError` at resolve time there (see the round-3 nesting examples below).
+      let(:other_dummy) do
+        <<~RBS
+          module Other
+            module Dummy
+            end
+          end
+        RBS
+      end
+
+      let(:other2_dummy) do
+        <<~RBS
+          module Other2
+            module Dummy
+            end
+          end
+        RBS
+      end
+
+      def build_class(signature, inline, class_name)
+        File.write(File.join(tmpdir, "book.rbs"), signature)
+        loader = Rigor::Environment::RbsLoader.new(signature_paths: [tmpdir],
+                                                   virtual_rbs: [[virtual_name, inline]])
+        [loader.instance_definition(class_name), loader]
+      end
+
       def build(signature, inline)
         File.write(File.join(tmpdir, "book.rbs"), signature)
         loader = Rigor::Environment::RbsLoader.new(signature_paths: [tmpdir],
@@ -385,15 +413,14 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
       end
 
       # Review of #3863 round 3 — nesting readings accumulate whole declaration parts: `module
-      # Ledger; class Box` reaches `::Ledger::Entry` through the `Ledger` prefix.
+      # Ledger; class Box` reaches `::Ledger::Entry` through the `Ledger` prefix. (The wildcard
+      # namespaces declare a dummy child in these fixtures so `use Other::*` also resolves under
+      # RBS 3.x, whose `UseMap` has no entry for a namespace with no declared child type.)
       it "pairs through a nested declaration's middle prefix and builds" do
-        signature = "#{ledger}module Ledger\n  class Box\n    include ::Ledger::Entry\n  end\nend\n"
+        signature = "#{other_dummy}#{ledger}module Ledger\n  class Box\n    include ::Ledger::Entry\n  end\nend\n"
         inline = "use Other::*\n\nmodule Ledger\n  class Box\n    include Entry\n  end\nend\n"
         result = resolution(signature, inline)
-        File.write(File.join(tmpdir, "book.rbs"), signature)
-        loader = Rigor::Environment::RbsLoader.new(signature_paths: [tmpdir],
-                                                   virtual_rbs: [[virtual_name, inline]])
-        definition = loader.instance_definition("Ledger::Box")
+        definition, loader = build_class(signature, inline, "Ledger::Box")
 
         expect(result.records.map { |record| [record.outcome, record.detail] })
           .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
@@ -406,6 +433,7 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
       # relative name at the top level, so a certain `::A::M` is a different module and must stay.
       it "does not pair a compact-nesting mixin with the middle-prefix module" do
         signature = <<~RBS
+          #{other_dummy}
           module M
             @t: Integer
             def top_method: () -> String
@@ -437,6 +465,7 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
       # `module A; module ::Abs` reaches `::Abs::Entry`, not `::A::Abs::Entry`.
       it "pairs through an absolute declaration header's nesting and builds" do
         signature = <<~RBS
+          #{other_dummy}
           module Abs
             module Entry
               @x: Integer
@@ -451,10 +480,7 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
         RBS
         inline = "use Other::*\n\nmodule A\n  module ::Abs\n    include Entry\n  end\nend\n"
         result = resolution(signature, inline)
-        File.write(File.join(tmpdir, "book.rbs"), signature)
-        loader = Rigor::Environment::RbsLoader.new(signature_paths: [tmpdir],
-                                                   virtual_rbs: [[virtual_name, inline]])
-        definition = loader.instance_definition("Abs")
+        definition, loader = build_class(signature, inline, "Abs")
 
         expect(result.records.map { |record| [record.outcome, record.detail] })
           .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
@@ -558,6 +584,7 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
       # absent), so the pair must still form through the outer prefix.
       it "pairs through an outer nesting prefix kept after an absolute header" do
         signature = <<~RBS
+          #{other_dummy}
           module A
             module Entry
               @x: Integer
@@ -585,6 +612,7 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
       # lexical nesting too: `Entry` under `use Other::Entry` is never the nesting's `::Box::Entry`.
       it "does not pair through a nesting reading a single clause settles against" do
         signature = <<~RBS
+          #{other2_dummy}
           module Other
             module Entry
               def other_method: () -> String
@@ -601,10 +629,7 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
         RBS
         inline = "use Other::Entry, Other2::*\n\nmodule Box\n  class C\n    include Entry\n  end\nend\n"
         result = resolution(signature, inline)
-        File.write(File.join(tmpdir, "book.rbs"), signature)
-        loader = Rigor::Environment::RbsLoader.new(signature_paths: [tmpdir],
-                                                   virtual_rbs: [[virtual_name, inline]])
-        definition = loader.instance_definition("Box::C")
+        definition, _loader = build_class(signature, inline, "Box::C")
 
         expect(result.records).to be_empty
         expect(result.inline_standdowns).to be_empty
@@ -616,6 +641,7 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
       # impossible once a later single binds the same head.
       it "does not pair through an earlier single a later single overrules" do
         signature = <<~RBS
+          #{other_dummy}
           module A
             module Entry
               @a: Integer

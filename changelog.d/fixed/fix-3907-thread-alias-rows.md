@@ -1,0 +1,1 @@
+- **[effects]** `Thread::Mutex`, `Thread::Queue` and the other thread primitives now read their catalogue rows under the `Thread::` spelling too. ([#3940](https://github.com/rigortype/rigor/pull/3940))

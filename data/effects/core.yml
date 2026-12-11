@@ -768,6 +768,16 @@ classes:
       lock: { effects: [], why: "no label (WD14); a contended lock waits, but the waiting is not an observable effect of this code" }
       unlock: { effects: [], why: "no label (WD14)" }
       try_lock: { effects: [], why: "no label (WD14)" }
+  # `Thread::Mutex` is the same class as `Mutex`, spelled through its defining namespace (#3907).
+  Thread::Mutex:
+    posture: value
+    why: "a lock primitive; WD14 fixes it at ∅ + containment"
+    methods:
+      synchronize: { effects: [], why: "no label; the block joins the enclosing method by containment (WD14)" }
+      sleep: { effects: [sleep], why: "releases the lock and passes time, as Kernel#sleep does (ADR-103 WD22)" }
+      lock: { effects: [], why: "no label (WD14); a contended lock waits, but the waiting is not an observable effect of this code" }
+      unlock: { effects: [], why: "no label (WD14)" }
+      try_lock: { effects: [], why: "no label (WD14)" }
   Monitor:
     posture: value
     why: "a reentrant Mutex; the same reading"
@@ -775,6 +785,15 @@ classes:
       synchronize: { effects: [], why: "no label; the block joins by containment (WD14)" }
 
   Queue:
+    posture: value
+    why: "an in-process channel; only the blocking ends are world-facing"
+    methods:
+      pop: { effects: [io], why: "blocks until another thread pushes — a wait the world decides (WD14)" }
+      shift: { effects: [io], why: "alias of pop (WD14)" }
+      deq: { effects: [io], why: "alias of pop (WD14)" }
+      push: { effects: [], why: "never blocks on a plain Queue" }
+  # `Thread::Queue` is the same class as `Queue`, spelled through its defining namespace (#3907).
+  Thread::Queue:
     posture: value
     why: "an in-process channel; only the blocking ends are world-facing"
     methods:
@@ -790,7 +809,25 @@ classes:
       push: { effects: [io], why: "blocks when the queue is full (WD14)" }
       !!str "<<": { effects: [io], why: "alias of push (WD14)" }
       enq: { effects: [io], why: "alias of push (WD14)" }
+  # `Thread::SizedQueue` is the same class as `SizedQueue`, spelled through its defining namespace (#3907).
+  Thread::SizedQueue:
+    posture: value
+    why: "a Queue with a bound, so the push end blocks too"
+    methods:
+      pop: { effects: [io], why: "blocks until another thread pushes (WD14)" }
+      push: { effects: [io], why: "blocks when the queue is full (WD14)" }
+      !!str "<<": { effects: [io], why: "alias of push (WD14)" }
+      enq: { effects: [io], why: "alias of push (WD14)" }
   ConditionVariable:
+    posture: value
+    why: "a wait primitive"
+    methods:
+      wait: { effects: [io], why: "blocks until another thread signals (WD14)" }
+      signal: { effects: [], why: "a wake-up, not a wait" }
+      broadcast: { effects: [], why: "a wake-up, not a wait" }
+  # `Thread::ConditionVariable` is the same class as `ConditionVariable`, spelled through its
+  # defining namespace (#3907).
+  Thread::ConditionVariable:
     posture: value
     why: "a wait primitive"
     methods:

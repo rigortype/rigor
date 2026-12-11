@@ -162,6 +162,77 @@ RSpec.describe Rigor::Effects::Narrowing do
     end
   end
 
+  # Issue #3908 — an absolute path or dir (or `__dir__`) consults neither the CWD nor, when no `~`
+  # can reach the call, `$HOME`; anything unproven keeps the row's labels. `__FILE__` settles
+  # nothing: it is the path as invoked, relative under common invocations.
+  describe "path resolution" do
+    def expand_labels(source)
+      labels_for(source, owner: "File", selector: "expand_path", singleton: true)
+    end
+
+    it "reads neither global for the `File.expand_path(\"../x\", __dir__)` idiom" do
+      expect(expand_labels("File.expand_path('x', __dir__)")).to eq([])
+      expect(expand_labels("File.expand_path('/x')")).to eq([])
+      expect(expand_labels("File.expand_path('x', '/base')")).to eq([])
+    end
+
+    it "still reads the CWD for a `__FILE__` dir, which is the path as invoked" do
+      expect(expand_labels("File.expand_path('x', __FILE__)")).to eq(["reads-global.cwd"])
+      expect(labels_for("File.realpath(__FILE__)", owner: "File", selector: "realpath", singleton: true))
+        .to eq(%w[io.files.read reads-global.cwd])
+    end
+
+    it "settles an interpolated head, and keeps what the head cannot prove" do
+      expect(expand_labels("File.expand_path(\"/\#{x}\")")).to eq([])
+      expect(expand_labels("File.expand_path(\"~\#{x}\")")).to eq(%w[reads-global.cwd reads-global.env])
+      expect(expand_labels("File.expand_path(\"\#{x}/y\")")).to eq(%w[reads-global.cwd reads-global.env])
+    end
+
+    it "reads no `$HOME` through an explicit nil dir" do
+      expect(expand_labels("File.expand_path('x', nil)")).to eq(["reads-global.cwd"])
+    end
+
+    it "keeps `reads-global.env` when a `~` reaches the call, and `reads-global.cwd` then" do
+      expect(expand_labels("File.expand_path('~/x')")).to eq(%w[reads-global.cwd reads-global.env])
+      expect(expand_labels("File.expand_path('x', '~/base')")).to eq(%w[reads-global.cwd reads-global.env])
+    end
+
+    it "keeps both globals for a computed argument, and only `cwd` for no argument" do
+      expect(expand_labels("File.expand_path(name)")).to eq(%w[reads-global.cwd reads-global.env])
+      expect(expand_labels("File.expand_path")).to eq(%w[reads-global.cwd])
+    end
+
+    it "settles a Pathname receiver only from a literal construction" do
+      expect(labels_for('Pathname.new("/x").expand_path', owner: "Pathname", selector: "expand_path")).to eq([])
+      expect(labels_for("path.expand_path('~')", owner: "Pathname", selector: "expand_path"))
+        .to eq(%w[reads-global.cwd reads-global.env])
+      expect(labels_for('Pathname.new("~/x").expand_path', owner: "Pathname", selector: "expand_path"))
+        .to eq(%w[reads-global.cwd reads-global.env])
+      expect(labels_for("Pathname.new(name).expand_path", owner: "Pathname", selector: "expand_path"))
+        .to eq(%w[reads-global.cwd reads-global.env])
+    end
+
+    it "keeps `$HOME` for an unproven Pathname receiver, whose path may hold a `~`" do
+      expect(labels_for("path.expand_path", owner: "Pathname", selector: "expand_path"))
+        .to eq(%w[reads-global.cwd reads-global.env])
+    end
+
+    it "keeps the filesystem read of `realpath`, dropping only `cwd` for an absolute path" do
+      expect(labels_for("File.realpath('/x')", owner: "File", selector: "realpath", singleton: true))
+        .to eq(["io.files.read"])
+      expect(labels_for("File.realpath(__dir__)", owner: "File", selector: "realpath", singleton: true))
+        .to eq(["io.files.read"])
+      expect(labels_for("File.realpath(path)", owner: "File", selector: "realpath", singleton: true))
+        .to eq(%w[io.files.read reads-global.cwd])
+      expect(labels_for("File.absolute_path('/x')", owner: "File", selector: "absolute_path", singleton: true))
+        .to eq([])
+      expect(labels_for("File.absolute_path(name)", owner: "File", selector: "absolute_path", singleton: true))
+        .to eq(["reads-global.cwd"])
+      expect(labels_for("File.absolute_path('~/x')", owner: "File", selector: "absolute_path", singleton: true))
+        .to eq(["reads-global.cwd"])
+    end
+  end
+
   it "answers nil for a handler it does not implement" do
     expect(described_class.known?("nope")).to be(false)
     expect(described_class.apply("nope", nil)).to be_nil

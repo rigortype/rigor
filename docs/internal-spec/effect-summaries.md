@@ -251,7 +251,7 @@ A value class names `mutators: array | hash | string | set` and the loader resol
 
 ### Argument-dependent narrowing
 
-A row's `narrow:` names a handler in `Rigor::Effects::Narrowing`, which reads **the call's own argument literals and nothing else**. No dataflow: the scan is observational, and a narrowing that consulted inference would make the catalogue's answer a function of analysis quality rather than of the source in front of it. Every handler is total and degrades to the row's own `effects:` — its unnarrowed upper bound — rather than guessing.
+A row's `narrow:` names a handler in `Rigor::Effects::Narrowing`, which reads **the call's own argument literals and nothing else** (`path_resolution` also reads the literal argument of a `Pathname.new(...)` receiver, the one receiver shape whose path the source itself states). No dataflow: the scan is observational, and a narrowing that consulted inference would make the catalogue's answer a function of analysis quality rather than of the source in front of it. Every handler is total and degrades to the row's own `effects:` — its unnarrowed upper bound — rather than guessing.
 
 | Handler | Reads | Rows |
 | --- | --- | --- |
@@ -262,6 +262,7 @@ A row's `narrow:` names a handler in `Rigor::Effects::Narrowing`, which reads **
 | `random_new` | positional arity: a seed makes the generator reproducible | `Random.new` |
 | `uri_open` | the scheme literal: `http(s)://`, `file://` or a bare path | `URI.open`, `OpenURI.open_uri` |
 | `sql_verb` | the SQL statement's leading verb literal: `SELECT` reads, `INSERT` / `UPDATE` / DDL writes, `BEGIN` / `COMMIT` is a transaction | plugin rows for `connection.execute` / `exec_query` / `select_all` (#387) |
+| `path_resolution` | each path argument (and a literal `Pathname.new(...)` receiver's): a settled absolute literal or `__dir__` decides no CWD is consulted (`__FILE__` settles nothing — it is the path as invoked); a `~` that may reach (literal head, or anything unproven, including an unproven receiver) keeps `$HOME` | `File.expand_path`, `File.absolute_path`, `File.realpath` / `realdirpath`, `Pathname#expand_path`, `Pathname#realpath` / `realdirpath` (#3908) |
 
 Two readings the handlers fix. An **absent** mode argument is not an unknown one — Ruby's default is `"r"`, so it reads, where a computed mode or an integer flag answers the subsystem parent. And the target tests read the **literal head** of an interpolated string, because `open("|#{cmd}")` writes the part that decides the subsystem even when the rest is computed.
 

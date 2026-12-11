@@ -1075,13 +1075,6 @@ module Rigor
           end
         end
 
-        # Issue #3954 — the first referenced name no declaration in `env` provides, walking `entry`'s
-        # declarations in builder order (super/self-type arguments, then members), as
-        # `[absolute_name, location]`, or nil when every reference resolves. The side filter mirrors
-        # {.collect_member_references}: the instance walk skips `:singleton` members and `initialize`;
-        # the singleton walk takes the singleton side (`:singleton` / `:singleton_instance` members).
-        # Feeds the post-build check in {#build_instance_definition} / {#build_singleton_definition}
-        # on the lazy-builder lines.
         # Issue #3954 — true on the rbs lines whose `DefinitionBuilder` resolves method types lazily
         # (4.3+): no eager `NoTypeFoundError` for an unresolvable member type, so the post-build check in
         # {#reject_unresolved_definition} must supply what the builder stopped doing. Memoised: the rbs
@@ -1090,6 +1083,13 @@ module Rigor
           @lazy_builder_line ||= Gem::Version.new(::RBS::VERSION) >= Gem::Version.new("4.3")
         end
 
+        # Issue #3954 — the first referenced name no declaration in `env` provides, walking `entry`'s
+        # declarations in builder order (super/self-type arguments, then members), as
+        # `[absolute_name, location]`, or nil when every reference resolves. The side filter mirrors
+        # {.collect_member_references}: the instance walk skips `:singleton` members and `initialize`;
+        # the singleton walk takes the singleton side (`:singleton` / `:singleton_instance` members).
+        # Feeds the post-build check in {#build_instance_definition} / {#build_singleton_definition}
+        # on the lazy-builder lines.
         def first_unresolved_reference(env, entry, singleton:)
           checked = {}
           entry_declarations(entry).each do |decl|

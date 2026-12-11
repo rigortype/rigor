@@ -1478,10 +1478,14 @@ RSpec.describe Rigor::Environment::RbsLoader do
         next unless described_class.send(:project_entry?, entry, project_files)
 
         if Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.3")
-          # RBS 4.3's builder is lazy and tolerant: it no longer raises `NoTypeFoundError` for an unresolvable
-          # reference inside a member type, so an independent builder sweep would report nothing. The loader's own
-          # post-build check (`first_unresolved_reference`) is the sweep production relies on there; run it against
-          # the captured first-pass env so the comparison still pins the position classification.
+          # RBS 4.3's builder is lazy for member types of non-generic classes: it no longer raises
+          # `NoTypeFoundError` for an unresolvable reference there, so an independent builder sweep would
+          # report nothing for those positions. The loader's own post-build check
+          # (`first_unresolved_reference`) is the sweep production relies on there; run it against the
+          # captured first-pass env so the comparison still pins the position classification. On this
+          # line the sweep is the check under review, so the comparison cannot catch a position BOTH
+          # walks miss (say a future member kind neither covers); the generic-live example below keeps
+          # one real-builder oracle honest, since 4.3 still validates generic classes eagerly.
           [false, true].each do |singleton|
             found = described_class.send(:first_unresolved_reference, env, entry, singleton: singleton)
             missing << found[0].relative!.to_s if found
@@ -1535,6 +1539,10 @@ RSpec.describe Rigor::Environment::RbsLoader do
 
         class ShapeGenericArg
           def x: () -> Array[RigorGoneGenericArg]
+        end
+
+        class ShapeGenericMember[T]
+          def x: () -> RigorGoneGenericMember
         end
 
         class ShapeAttr
@@ -1606,6 +1614,30 @@ RSpec.describe Rigor::Environment::RbsLoader do
       RBS
     end
 
+    # Issue #3954 (review Minor 1) — on the lazy line the sweep above is the post-check itself, so
+    # keep one position where the REAL 4.3 builder still raises eagerly: a generic class's member
+    # type (`validate_type_params` early-returns only when type params are empty).
+    it "sees the real builder raise for a generic class's dangling member type on the lazy line" do
+      skip "only the lazy (4.3+) builder skips non-generic member types" if
+        Gem::Version.new(RBS::VERSION) < Gem::Version.new("4.3")
+
+      File.write(File.join(tmpdir, "shapes.rbs"), <<~RBS)
+        class ShapeGenericLive[T]
+          def x: () -> RigorGoneLiveGeneric
+        end
+      RBS
+      captured_env = nil
+      allow(described_class).to receive(:unresolved_referenced_types).and_wrap_original do |original, *args|
+        captured_env ||= args.first
+        original.call(*args)
+      end
+      described_class.new(signature_paths: [tmpdir]).send(:env)
+
+      builder = RBS::DefinitionBuilder.new(env: captured_env)
+      expect { builder.build_instance(RBS::TypeName.parse("::ShapeGenericLive")) }
+        .to raise_error(RBS::NoTypeFoundError)
+    end
+
     it "reports the same names for every position the builder validates" do
       result = detect_both(validated_positions)
 
@@ -1613,7 +1645,7 @@ RSpec.describe Rigor::Environment::RbsLoader do
       expect(result[:static]).to include(
         "RigorGoneReturn", "RigorGoneParam", "RigorGoneNested::Deep", "RigorGoneGenericArg", "RigorGoneAttr",
         "RigorGoneBlockParam", "_RigorGoneInterface", "rigor_gone_alias", "RigorGoneSuperArg",
-        "RigorGoneMixinArg", "RigorGoneSelfTypeArg"
+        "RigorGoneMixinArg", "RigorGoneSelfTypeArg", "RigorGoneGenericMember"
       )
     end
 
@@ -1621,7 +1653,8 @@ RSpec.describe Rigor::Environment::RbsLoader do
       result = detect_both(unvalidated_positions)
 
       if Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.3")
-        # RBS 4.3's builder validates nothing eagerly, so Rigor's post-build check defines the validated set
+        # RBS 4.3's builder no longer validates member types of non-generic classes eagerly (super/mixin
+        # arguments and generic classes still are), so Rigor's post-build check defines the validated set
         # there -- and it covers the singleton side, which the 4.2 builder never validated (`validate_type_params`
         # is instance-only). The post-check sweep therefore reports `RigorGoneSingleton` while the static stub
         # pass still skips the singleton side; every other position here stays unreported on both detectors.

@@ -136,6 +136,24 @@ RSpec.describe "bundled RBS definition builds" do
     expect(definition_build_failures(env)).to be_empty
   end
 
+  # Issue #3954 (review Minor 2) — the raw-builder sweep above cannot see a post-build rejection: on
+  # the lazy-builder line (RBS 4.3+) `reject_unresolved_definition` degrades a class whose member type
+  # no declaration provides AFTER the builder succeeds. Driving every class through the loader pins
+  # the production view: no recorded definition-build failure anywhere in the bundled environment.
+  it "records no definition-build failure through the loader over the bundled environment" do
+    loader = Rigor::Environment::RbsLoader.new(
+      libraries: Rigor::Environment::DEFAULT_LIBRARIES,
+      signature_paths: Rigor::Environment::RbsLoader.gem_overlay_sig_paths(%w[activesupport addressable])
+    )
+
+    env.class_decls.each_key do |name|
+      loader.instance_definition(name.to_s)
+      loader.singleton_definition(name.to_s)
+    end
+
+    expect(loader.definition_build_failures).to be_empty
+  end
+
   # Issue #299's narrow-environment tail. The bundled supplements that re-open a stdlib library's classes
   # (a mixin for `CGI`, a superclass for `Prism::ParseResult`, `| ...` overload continuations for
   # `StringScanner` / `Resolv`) are library-gated in `RbsLoader.build_env_for`: an environment built

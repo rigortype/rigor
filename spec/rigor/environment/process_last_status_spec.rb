@@ -25,8 +25,8 @@ RSpec.describe "Process.last_status" do
       expect(method).not_to be_nil
       expect(method.method_types.map(&:to_s)).to eq(["() -> ::Process::Status?"])
       if Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.3")
-        # RBS 4.3's core declares `Process.last_status` itself, so the overlay is gated off and the core
-        # declaration (same type) stands in its place.
+        # RBS 4.3's core declares `Process.last_status` itself; the overlay still loads but its extend
+        # stands down to the core's direct declaration (same type).
         expect(method.defs.map { |definition| definition.member.location.buffer.name.to_s })
           .to all(end_with("process.rbs"))
       else

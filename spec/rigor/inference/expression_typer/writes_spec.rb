@@ -91,6 +91,20 @@ RSpec.describe Rigor::Inference::ExpressionTyper::Writes do
       expect(compound('$c ||= "a"', bound).describe).to eq('"a" | String')
     end
 
+    # Issue #3856 round 4 (Minor 2) — the proven `&&=` never-truthy arm answers the falsey fragment
+    # alone for a Constant current; a Nominal NilClass current is not proven and keeps the union.
+    it "types `&&=` on a provably falsey Constant binding as the falsey fragment alone" do
+      bound = scope.with_local(:x, combinator.constant_of(nil))
+
+      expect(compound("x &&= 1", bound).describe).to eq("nil")
+    end
+
+    it "keeps the union on `&&=` over a Nominal NilClass binding" do
+      bound = scope.with_local(:x, combinator.nominal_of("NilClass"))
+
+      expect(compound("x &&= 1", bound).describe).to eq("1 | NilClass")
+    end
+
     it "types `&&=` as the falsey part of the binding joined with the rvalue" do
       bound = scope.with_local(:x, combinator.union(integer, combinator.constant_of(nil)))
 

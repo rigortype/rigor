@@ -194,8 +194,14 @@ RSpec.describe "and/or narrowing across positions" do
   # optimistic mark does not survive every write form (#2922; the #3773 matrix pins the decline), so
   # `x || ...` still joins.
   describe "never-falsey left operands (#3856)" do
-    it "drops the right operand of `||` behind a never-falsey call" do
-      expect_positions('sym.to_s || "fallback"', '"a" | "b"')
+    # Round 4: `to_s` is answered by `NilClass`, so it no longer proves the drop (sound, wider);
+    # `upcase` carries proof because a nil receiver raises instead of answering.
+    it "still joins the right operand of `||` behind a NilClass-answered call" do
+      expect_positions('sym.to_s || "fallback"', '"a" | "b" | "fallback"')
+    end
+
+    it "drops the right operand of `||` behind a proof-carrying call" do
+      expect_positions('"a".upcase || "fallback"', '"A"')
     end
 
     it "answers the right operand of `&&` behind a never-falsey call" do

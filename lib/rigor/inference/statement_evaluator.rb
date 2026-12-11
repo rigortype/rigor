@@ -4615,12 +4615,13 @@ module Rigor
         # A bare variable read is not proof enough beyond a genuine constant: a binding's optimistic
         # mark does not survive every write form (the #3773 matrix's compound-write rows leak through
         # the binding, #2922), so a nominal-typed local may still hold the nil its type excludes. A
-        # chain fact or call (`o.key` after its guard) carries the narrowing in the type itself. The
+        # chain fact or call (`o.key` after its guard) carries the narrowing in the type itself; which
+        # spellings carry proof is {#dead_operand_proven?}'s question. The
         # exclusion follows the read through transparent spellings -- parentheses, a `begin` body's last
         # statement or rescue/`else` clauses, any `if`/`unless` arm, a `case`/`case-in` clause, a rescue
         # modifier -- since `(w)`, `begin w end` and
         # `(k ? w : w)` evaluate the same binding (review round 2, S2).
-        return nil if bare_variable_read?(node.left) && !left_type.is_a?(Type::Constant)
+        return nil unless dead_operand_proven?(node.left, left_type, left_scope)
 
         if node.is_a?(Prism::AndNode)
           # `:right` names the proof rather than a different value: `union(Bot, rhs)` is `rhs`, so the
@@ -4632,6 +4633,50 @@ module Rigor
         elsif Narrowing.narrow_falsey(left_type).is_a?(Type::Bot)
           :left
         end
+      end
+
+      # Issue #3856 round 4 — the drop's proof must ride on the operand itself, not flow through a
+      # binding. A genuine `Type::Constant` left type is proof (a folded literal cannot hide a nil).
+      # Otherwise the left must be a proof-carrying call chain: every link a plain `.` call (never
+      # `&.`), every method unanswered by `NilClass` (a nil receiver RAISES instead of answering, so
+      # a value the expression produces came from a non-nil receiver chain), an explicit receiver at
+      # the head (a receiverless call's body can return the leaky binding verbatim), and a bottom
+      # receiver that is neither a container literal (its read-back slot IS the stored value) nor a
+      # write (its value is the right-hand side's). Nil-preserving derivations of a leaky Nominal
+      # binding -- `(w = v)`, `[v].first`, `v.itself`, `v.tap {}`, `(v || v)`, an inferred method
+      # returning the binding -- fail one of these by form and keep the union, as a bare read does.
+      # The cost: `v.to_s` (answered by `NilClass`, nil-mapping) no longer proves either.
+      def dead_operand_proven?(node, left_type, scope)
+        return true if left_type.is_a?(Type::Constant)
+        return false if bare_variable_read?(node)
+
+        proof_carrying_call?(node, scope)
+      end
+
+      def proof_carrying_call?(node, scope)
+        current = unwrap_value_node(node)
+        return false unless current.is_a?(Prism::CallNode)
+
+        while current.is_a?(Prism::CallNode)
+          return false if current.receiver.nil? || current.safe_navigation?
+          return false if Inference::OptimisticOrigin.nil_answers?(current.name, scope, current)
+
+          current = unwrap_value_node(current.receiver)
+        end
+        !container_or_write_node?(current)
+      end
+
+      def unwrap_value_node(node)
+        while node.is_a?(Prism::ParenthesesNode) || node.is_a?(Prism::StatementsNode)
+          node = node.is_a?(Prism::ParenthesesNode) ? node.body : node.body.last
+          return node if node.nil?
+        end
+        node
+      end
+
+      def container_or_write_node?(node)
+        node.is_a?(Prism::ArrayNode) || node.is_a?(Prism::HashNode) ||
+          node.class.name.to_s.end_with?("WriteNode")
       end
 
       BARE_VARIABLE_READS = [

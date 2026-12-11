@@ -31,6 +31,17 @@ plugins:
       schema_file: db/schema.rb
 ```
 
+### Third-party plugin gems
+
+A plugin gem that is **not** bundled inside `rigortype` must sit in the
+same RubyGems/Bundler environment as `rigor`. In particular, `mise`'s
+`gem:` backend (`mise use gem:rigortype`) gives each `gem:` tool its own
+isolated `GEM_HOME`, so `rigor` cannot load a plugin gem installed
+separately with `mise use gem:<plugin>`. Use the
+[pinned bundle](01-installation.md#secondary--a-pinned-bundle)
+(`.github/rigor/Gemfile`) to pin `rigortype` and your third-party plugin
+gems together, and run Rigor with `bundle exec`.
+
 ## Available plugins
 
 Rigor ships a catalogue of production plugins under

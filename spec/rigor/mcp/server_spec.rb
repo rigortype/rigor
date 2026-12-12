@@ -803,6 +803,22 @@ RSpec.describe Rigor::MCP::Server do
       end
     end
 
+    # Issue #3472 (round 2) — a FIFO `*.rb` inside a source directory is skipped at expansion under the
+    # restriction, so the check call answers instead of blocking on whichever reader reaches it first.
+    it "skips a FIFO source file with isError=false instead of blocking" do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "a.rb"), "x = 1\n")
+        File.mkfifo(File.join(dir, "held.rb"))
+        config = File.join(dir, "cfg.yml")
+        File.write(config, "paths: [#{dir}]\n")
+
+        resp = Timeout.timeout(30) { tool_call("rigor_check", { "config" => config }) }
+
+        expect(resp.dig("result", "isError")).to be(false)
+        expect(Rigor::Configuration::Loader.regular_files_only?).to be(false)
+      end
+    end
+
     # Writes `requests` to a real `rigor mcp` in `dir`, keeps its stdin open as a client does, and answers the
     # responses by id that arrive within the deadline.
     def serve(dir, requests, deadline_seconds: 120)

@@ -1991,7 +1991,7 @@ module Rigor
         # at load. Placed last so the modifier cannot capture a method that is meant to be reachable.
         private
 
-        # Issue #3472 — the regular-file refusal of {#project_sig_files}, behind the same `defined?` guard
+        # Issue #3472 — the regular-file refusal of {.project_sig_files}, behind the same `defined?` guard
         # as `Baseline.load`'s: the gate lives on {Configuration::Loader}, which the umbrella loads before
         # the environment in every real run, and this file stays loadable without it.
         def refuse_non_regular_signature_files(files)

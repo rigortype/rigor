@@ -59,7 +59,15 @@ module Rigor
       end
 
       def directory_files(dir, exclude_patterns, base: Dir.pwd)
-        reject_excluded(RootedGlob.glob(dir, RUBY_GLOB), exclude_patterns, base: base)
+        files = reject_excluded(RootedGlob.glob(dir, RUBY_GLOB), exclude_patterns, base: base)
+        # Issue #3472 — under `rigor mcp` a FIFO named `*.rb` inside a source directory would block
+        # whichever reader reaches it first (the discovery index, the parser, the cache digest), so
+        # discovery drops non-regular files there. Explicit file arguments need no such drop: they are
+        # already gated by `File.file?` in {.ruby_files} and {.unusable}.
+        return files unless defined?(::Rigor::Configuration::Loader) &&
+                            ::Rigor::Configuration::Loader.regular_files_only?
+
+        files.select { |path| File.file?(path) }
       end
 
       # The configured project files, expanded as `rigor check` expands its configured paths: a directory globs,
@@ -67,6 +75,13 @@ module Rigor
       # The file list a cross-file discovery seed is folded over ({Protection::DiscoverySeed}).
       def configured_files(configuration)
         Array(configuration.paths).flat_map do |path|
+          # Issue #3472 — under `rigor mcp` an existing non-regular entry kept verbatim here would be
+          # read by the discovery seed and block; a missing path stays verbatim (its reader skips it).
+          if defined?(::Rigor::Configuration::Loader) && ::Rigor::Configuration::Loader.regular_files_only? &&
+             File.exist?(path) && !File.file?(path) && !File.directory?(path)
+            next []
+          end
+
           next [path] unless File.directory?(path)
 
           directory_files(path, configuration.exclude_patterns, base: configuration.exclude_base)

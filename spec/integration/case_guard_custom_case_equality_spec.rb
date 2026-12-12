@@ -29,12 +29,12 @@ RSpec.describe "a when guard over a class with its own self.=== (#3447)" do
     guarded_run(Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil), %w[lib])
   end
 
-  def rules_for(source)
-    run_files("demo.rb" => source).diagnostics.map(&:qualified_rule).reject { |r| r == "dump.type" }
+  def rules_for(source, sig: {})
+    run_files({ "demo.rb" => source }, sig).diagnostics.map(&:qualified_rule).reject { |r| r == "dump.type" }
   end
 
-  def dumps_for(source)
-    run_files("demo.rb" => source).diagnostics.select { |d| d.qualified_rule == "dump.type" }.map(&:message)
+  def dumps_for(source, sig: {})
+    run_files({ "demo.rb" => source }, sig).diagnostics.select { |d| d.qualified_rule == "dump.type" }.map(&:message)
   end
 
   around do |example|
@@ -116,10 +116,13 @@ RSpec.describe "a when guard over a class with its own self.=== (#3447)" do
     expect(dumps_for(source)).to eq(["dump_type: Dynamic[top]"])
   end
 
+  # The custom must not fold to a constant (review): `= false` lets the typer fold the whole
+  # `if` condition and the branches are taken by value, so the narrowing gate is never consulted
+  # and the example would pass with the gate deleted. `other.is_a?(String)` stays opaque.
   it "keeps the if-form Foo === x falsey edge unsubtracted" do
     source = <<~RUBY
       class Foo
-        def self.===(other) = false
+        def self.===(other) = other.is_a?(String)
       end
 
       def probe
@@ -133,6 +136,47 @@ RSpec.describe "a when guard over a class with its own self.=== (#3447)" do
     RUBY
 
     expect(dumps_for(source)).to eq(["dump_type: Foo"])
+  end
+
+  it "honours a define_singleton_method(:===) outside the class body" do
+    source = <<~RUBY
+      class Foo
+      end
+
+      Foo.define_singleton_method(:===) { |other| other.is_a?(String) }
+
+      def probe
+        foo = Foo.new
+        case foo
+        when Foo then 1
+        else
+          Rigor.dump_type(foo)
+        end
+      end
+    RUBY
+
+    expect(rules_for(source)).not_to include("flow.unreachable-clause")
+    expect(dumps_for(source)).to eq(["dump_type: Foo"])
+  end
+
+  it "honours a signature-declared self.=== on an RBS ancestor of a project subclass" do
+    source = <<~RUBY
+      class Sub < Base
+      end
+
+      def probe
+        sub = Sub.new
+        case sub
+        when Sub then 1
+        else
+          Rigor.dump_type(sub)
+        end
+      end
+    RUBY
+    sig = { "base.rbs" => "class Base\n  def self.===: (untyped) -> bool\nend\n" }
+
+    expect(rules_for(source, sig: sig)).not_to include("flow.unreachable-clause")
+    expect(dumps_for(source, sig: sig)).to eq(["dump_type: Sub"])
   end
 
   it "keeps a value-position case arm over a self.=== class at maybe certainty" do

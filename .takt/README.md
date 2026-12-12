@@ -81,6 +81,9 @@ provider:
   above covers the reviewer. In an `edit` step Muse writes files and runs commands without asking,
   inside its own sandbox (#3922).
 - The default profile takes `develop` and `ship`. Under Muse Code's default sandbox a shell cannot
-  reach the Nix daemon socket, keeps `.git` read-only and reaches the network only through a proxy
+  reach the Nix daemon socket or the network
   ([`parallel-lanes.md`](../docs/agents/parallel-lanes.md), measured in the TUI, not through
-  `muse acp`), so neither step is expected to finish there. No workflow has been run to the end.
+  `muse acp`), and the sandbox keeps `.git` read-only (#3922), so neither step is expected to finish
+  there. No workflow has been run to the end.
+- The `adversary` mapping acts only in a workflow that runs that persona; `rigor-ready-for-agent`
+  does not.

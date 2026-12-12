@@ -1,0 +1,1 @@
+`rigor check` with a non-UTF-8 locale (for example `LC_ALL=ja_JP.SJIS`) now analyzes Japanese file-name arguments instead of silently skipping them: argument paths whose bytes are valid UTF-8 are re-tagged as UTF-8 during expansion.

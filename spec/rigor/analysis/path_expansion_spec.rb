@@ -11,15 +11,8 @@ require "rigor/configuration"
 # directory is dropped at expansion, so no downstream reader (the discovery index, the parser, the
 # cache digest, the required-features scan) ever opens it. Outside the restriction the glob stands.
 RSpec.describe Rigor::Analysis::PathExpansion do
-  around do |example|
-    Dir.mktmpdir("rigor-path-expansion-") do |dir|
-      @dir = dir
-      example.run
-    end
-  end
-
-  def write_rb(name)
-    path = File.join(@dir, name)
+  def write_rb(dir, name)
+    path = File.join(dir, name)
     FileUtils.mkdir_p(File.dirname(path))
     File.write(path, "x = 1\n")
     path
@@ -27,31 +20,35 @@ RSpec.describe Rigor::Analysis::PathExpansion do
 
   describe ".directory_files" do
     it "drops a FIFO *.rb under the regular-files restriction, and keeps it outside" do
-      regular = write_rb("lib/a.rb")
-      fifo = File.join(@dir, "lib", "held.rb")
-      File.mkfifo(fifo)
+      Dir.mktmpdir("rigor-path-expansion-") do |dir|
+        regular = write_rb(dir, "lib/a.rb")
+        fifo = File.join(dir, "lib", "held.rb")
+        File.mkfifo(fifo)
 
-      restricted = Rigor::Configuration::Loader.regular_files_only do
-        described_class.directory_files(File.join(@dir, "lib"), [])
+        restricted = Rigor::Configuration::Loader.regular_files_only do
+          described_class.directory_files(File.join(dir, "lib"), [])
+        end
+        expect(restricted).to eq([regular])
+        expect(described_class.directory_files(File.join(dir, "lib"), [])).to include(fifo)
       end
-      expect(restricted).to eq([regular])
-      expect(described_class.directory_files(File.join(@dir, "lib"), [])).to include(fifo)
     end
   end
 
   describe ".configured_files" do
     it "drops an existing non-regular entry under the restriction, and keeps a missing one verbatim" do
-      regular = write_rb("lib/a.rb")
-      fifo = File.join(@dir, "held.rb")
-      File.mkfifo(fifo)
-      missing = File.join(@dir, "missing.rb")
-      configuration = Rigor::Configuration.new("paths" => [File.join(@dir, "lib"), fifo, missing])
+      Dir.mktmpdir("rigor-path-expansion-") do |dir|
+        regular = write_rb(dir, "lib/a.rb")
+        fifo = File.join(dir, "held.rb")
+        File.mkfifo(fifo)
+        missing = File.join(dir, "missing.rb")
+        configuration = Rigor::Configuration.new("paths" => [File.join(dir, "lib"), fifo, missing])
 
-      restricted = Rigor::Configuration::Loader.regular_files_only do
-        described_class.configured_files(configuration)
+        restricted = Rigor::Configuration::Loader.regular_files_only do
+          described_class.configured_files(configuration)
+        end
+        expect(restricted).to eq([regular, missing])
+        expect(described_class.configured_files(configuration)).to include(fifo)
       end
-      expect(restricted).to eq([regular, missing])
-      expect(described_class.configured_files(configuration)).to include(fifo)
     end
   end
 end

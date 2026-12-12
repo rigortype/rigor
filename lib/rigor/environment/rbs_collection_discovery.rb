@@ -129,13 +129,14 @@ module Rigor
         gem_paths_from(collection_root, data, Set.new).map { |dir| dir.parent.basename.to_s }.uniq
       end
 
-      # Issue #3030 — whether `file`, found under the collection gem directory `root`, sits below a `_`-prefixed
-      # directory (`_test/`, `_scripts/`). Such a file is not part of the gem's signatures: rbs's
-      # `EnvironmentLoader` loads a collection gem as a library, and `RBS::FileFinder.each_file(skip_hidden: true)`
-      # drops every file with a `_`-prefixed directory between it and the library root. A `git` source never
-      # copies them into the collection (`Sources::Git#cp_r` prunes them), but a `local` source symlinks the whole
-      # `<name>/<version>/` directory, so gem_rbs_collection's own `bin/test` setup brings each gem's `_test/`
-      # fixtures along. Only the directories count, as in rbs: a `_`-prefixed file name is loaded.
+      # Issue #3030 — whether `file`, found under the library directory `root` (a collection gem directory or, issue
+      # #3044, a bundled gem's `sig/`), sits below a `_`-prefixed directory (`_test/`, `_scripts/`, `_patches/`). Such a
+      # file is not part of the gem's signatures: rbs's `EnvironmentLoader` loads either as a library, and
+      # `RBS::FileFinder.each_file(skip_hidden: true)` drops every file with a `_`-prefixed directory between it and the
+      # library root. A `git` source never copies them into the collection (`Sources::Git#cp_r` prunes them), but a
+      # `local` source symlinks the whole `<name>/<version>/` directory, so gem_rbs_collection's own `bin/test` setup
+      # brings each gem's `_test/` fixtures along. Only the directories count, as in rbs: a `_`-prefixed file name is
+      # loaded.
       def self.hidden_file?(root, file)
         relative = Pathname(file.to_s).relative_path_from(Pathname(root.to_s))
         relative.ascend.drop(1).any? { |part| part.basename.to_s.start_with?("_") }

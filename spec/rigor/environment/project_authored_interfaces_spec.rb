@@ -12,7 +12,7 @@ require "rigor/environment/project_authored_interfaces"
 # `spec/integration/plugins/rbs_inline_interface_argument_plugin_spec.rb` (an inline `@rbs!` interface).
 RSpec.describe Rigor::Environment::ProjectAuthoredInterfaces do
   let(:loader_class) do
-    Struct.new(:entry, :project_signature_paths, :virtual_rbs, :collection_signature_paths) do
+    Struct.new(:entry, :project_signature_paths, :virtual_rbs, :library_signature_paths) do
       def interface_definition(_name) = entry && Struct.new(:entry).new(entry)
     end
   end

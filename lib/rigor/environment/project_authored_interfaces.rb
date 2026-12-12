@@ -16,9 +16,9 @@ module Rigor
     # A file is one the loader reads from a signature path when `Dir.glob("<path>/**/*.rbs")` lists it
     # (`RbsLoader.project_sig_files`), which no path through a dot-directory does: with `signature_paths: [.]` the
     # `.gem_rbs_collection/` tree is under the root and is not the project's. {PATTERN} is matched against the path
-    # below the root, by the same rules. A file under an rbs-collection directory is a library's wherever the
-    # directory is: a gem directory the loader reads as a collection path, and anything under the lockfile's install
-    # `path:` (`Environment#rbs_collection_root`), which also holds the gems the lockfile does not name.
+    # below the root, by the same rules. A file under an rbs-collection directory is a library's wherever the directory
+    # is: a directory the loader reads as a library path (a bundled gem's `sig/` too), and anything under the lockfile's
+    # install `path:` (`Environment#rbs_collection_root`), which also holds the gems the lockfile does not name.
     module ProjectAuthoredInterfaces
       PATTERN = "**/*.rbs"
 
@@ -34,9 +34,9 @@ module Rigor
         return false if buffers.empty? || buffers.any?(&:nil?)
 
         roots = directories(loader.project_signature_paths)
-        collections = directories(loader.collection_signature_paths + [environment.rbs_collection_root].compact)
+        libraries = directories(loader.library_signature_paths + [environment.rbs_collection_root].compact)
         buffers.all? do |name|
-          virtual?(loader, name) || project_file?(File.absolute_path(name), roots, collections)
+          virtual?(loader, name) || project_file?(File.absolute_path(name), roots, libraries)
         end
       end
 
@@ -48,8 +48,8 @@ module Rigor
         loader.virtual_rbs.any? { |name, _content| name == buffer_name }
       end
 
-      def project_file?(path, roots, collections)
-        return false if collections.any? { |directory| path.start_with?(directory) }
+      def project_file?(path, roots, libraries)
+        return false if libraries.any? { |directory| path.start_with?(directory) }
 
         roots.any? do |root|
           path.start_with?(root) && File.fnmatch?(PATTERN, path.delete_prefix(root), File::FNM_PATHNAME)

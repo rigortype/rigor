@@ -31,8 +31,8 @@ module Rigor
         # because a directory replaced by a file of the same name leaves an existence row fresh. The `--incremental`
         # slot records kind rows for the same paths ({Runner#incremental_slot_rows},
         # {Runner#baseline_dependency_rows}, #1977).
-        def root_presence_entries(roots, pre_eval, signature_root_candidates)
-          (roots + pre_eval + signature_root_candidates)
+        def root_presence_entries(roots, pre_eval, signature_root_candidates, collection_root = nil)
+          (roots + pre_eval + signature_root_candidates + Array(collection_root))
             .uniq.map { |path| Cache::Descriptor::FileEntry.kind(path: path) }
         end
 

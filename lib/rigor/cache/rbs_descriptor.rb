@@ -267,10 +267,12 @@ module Rigor
         # Issue #3481 — one listing row for the collection install root itself: which gem directories
         # EXIST decides coverage (and with it the bundled overlays), so an empty `<gem>/<version>/`
         # directory appearing or disappearing must move the validation although no `.rbs` file set
-        # changes. Recorded whether or not the root exists yet, for the reverse direction.
+        # changes. Recorded whether or not the root exists yet, for the reverse direction. `:kinds`,
+        # not `:names` (review): a version directory replaced by a same-named file reads as missing
+        # by discovery and must move the row too.
         if loader.respond_to?(:collection_root) && loader.collection_root
           entries << Descriptor::GlobEntry.compute(
-            root: loader.collection_root.to_s, pattern: File.join("*", "*"), mode: :names
+            root: loader.collection_root.to_s, pattern: File.join("*", "*"), mode: :kinds
           )
         end
         entries

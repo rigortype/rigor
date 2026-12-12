@@ -342,4 +342,38 @@ RSpec.describe Rigor::Analysis::IncrementalRunSlot::WriteGuard do
     write("fx[1]/lib/b.rb", "")
     expect(guard.admits?(rows)).to be(false)
   end
+
+  # Issue #3481 (review) — the collection listing row's own root is named at the mark: a gem
+  # directory leaving it mid-run moves the root's change time, and removing the root itself is
+  # caught against the recorded presence. Either once admitted a slot vouching for a tree the
+  # analysis never saw.
+  it "refuses the write once a gem directory leaves the collection root (#3481)" do
+    write("rbs_collection.lock.yaml", "---\npath: \".gem_rbs_collection\"\ngems: []\n")
+    FileUtils.mkdir_p(".gem_rbs_collection/bargem/1.0")
+    rows = Rigor::Cache::Descriptor.new(
+      globs: [Rigor::Cache::Descriptor::GlobEntry.compute(
+        root: File.join(Dir.pwd, ".gem_rbs_collection"), pattern: "*/*", mode: :kinds
+      )]
+    )
+    guard = start
+    expect(guard.admits?(rows)).to be(true)
+
+    FileUtils.rm_rf(".gem_rbs_collection/bargem")
+    expect(guard.admits?(rows)).to be(false)
+  end
+
+  it "refuses the write once the collection root itself is removed (#3481)" do
+    write("rbs_collection.lock.yaml", "---\npath: \".gem_rbs_collection\"\ngems: []\n")
+    FileUtils.mkdir_p(".gem_rbs_collection/bargem/1.0")
+    rows = Rigor::Cache::Descriptor.new(
+      globs: [Rigor::Cache::Descriptor::GlobEntry.compute(
+        root: File.join(Dir.pwd, ".gem_rbs_collection"), pattern: "*/*", mode: :kinds
+      )]
+    )
+    guard = start
+    expect(guard.admits?(rows)).to be(true)
+
+    FileUtils.rm_rf(".gem_rbs_collection")
+    expect(guard.admits?(rows)).to be(false)
+  end
 end

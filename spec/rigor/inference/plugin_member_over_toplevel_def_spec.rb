@@ -360,6 +360,24 @@ RSpec.describe "a plugin-supplied member beats a top-level def of the same name 
     RUBY
   end
 
+  # Issue #3369 (review) — a bare send's target is asked about by its own name, not the outer `send`:
+  # the veto gates rules on the target, so the plugin member still beats the top-level def.
+  it "reads a bare send of a plugin member instead of a top-level def of the same name" do
+    expect(widget_messages(<<~RUBY)).to be_empty
+      def shout
+        send(:label).upcase
+      end
+    RUBY
+  end
+
+  it "STILL binds the top-level def for a bare send of a name the plugin does not claim" do
+    expect(widget_messages(<<~RUBY)).to include(/undefined method .upcase./)
+      def shout
+        send(:nope).upcase
+      end
+    RUBY
+  end
+
   it "STILL binds the top-level def for a name the plugin does not claim" do
     expect(widget_messages(<<~RUBY)).to include(/undefined method .upcase./)
       def shout

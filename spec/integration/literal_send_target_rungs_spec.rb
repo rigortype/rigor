@@ -59,9 +59,15 @@ RSpec.describe "literal send asks the top-level-def and overriding-def rungs (#3
   end
 
   it "answers a send from the receiver's own overriding def over an ancestor's declaration (#3368)" do
+    # `Sub` is declared (without `target`) so the dispatcher answers the ancestor's `-> nil` for a Sub
+    # receiver: without the declaration the dispatcher declines and the user-method fallback answers the
+    # same body the overriding rung reads, and the example would pass with the rung removed.
     sig = <<~RBS
       class Base
         def target: () -> nil
+      end
+
+      class Sub < Base
       end
     RBS
     source = <<~RUBY

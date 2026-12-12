@@ -64,7 +64,7 @@ module Rigor
           local_def = typer.scope.bindable_top_level_def_for(method_name)
           return declined_top_level_def_answer(method_name, typer.scope) if local_def.nil?
           return nil if self_type_answers?(method_name, typer)
-          return nil if plugin_member_answers?(node, receiver, method_name, typer.scope)
+          return nil if plugin_member_answers?(site, receiver, method_name, typer.scope)
 
           local_inference = infer_top_level_user_method(local_def, receiver, node, arg_types, block_type, typer)
           return local_inference if local_inference
@@ -131,12 +131,25 @@ module Rigor
         # unmodelled, `scope.self_type` is nil, `receiver` is the synthetic `Object` / `Dynamic[Top]` stand-in
         # that {ExpressionTyper#call_receiver_type_for} substitutes, and asking a plugin about THAT receiver would be
         # asking about a `self` the engine has not modelled — #316's / #319's territory, which this stays out of.
-        def plugin_member_answers?(node, receiver, method_name, scope)
+        def plugin_member_answers?(site, receiver, method_name, scope)
           return false if scope.self_type.nil?
 
-          MethodDispatcher.plugin_member_answers?(
-            call_node: node, scope: scope, receiver_type: receiver, method_name: method_name
-          )
+          node = site.call_node
+          # Issue #3369 (review) — a literal-send target's node names `:send`, not the target, so asking
+          # plugins about that node gates `dynamic_return` rules on the wrong name and binds the top-level
+          # `def` ahead of a plugin member the plain call honours. When the site's name is not the node's,
+          # ask the gate-level question instead (#3597's `plugin_member_possible?`): a rule body run on a
+          # node that does not write the call says nothing about the target, and "a plugin may answer"
+          # is the conservative veto.
+          if node.respond_to?(:name) && node.name == method_name
+            MethodDispatcher.plugin_member_answers?(
+              call_node: node, scope: scope, receiver_type: receiver, method_name: method_name
+            )
+          else
+            MethodDispatcher.plugin_member_possible?(
+              site: SendTargetName.new(method_name), scope: scope, receiver_type: receiver
+            )
+          end
         end
 
         # The instance side of {.self_type_answers?}: the discovered methods (`def`, `attr_*`,
@@ -202,6 +215,12 @@ module Rigor
           # module whose own module set is unknown, may answer any name ahead of the top-level `def`.
           Scope::ResolutionChain.for(scope, class_name.to_s, :singleton, :methods).unnamed_mixin?
         end
+
+        # The gate-level site a send target offers {MethodDispatcher.plugin_member_possible?}: only the
+        # target name, as `ArgumentType::RequiredCall` offers its name to the same question (#3597). No
+        # rule body is run on it.
+        SendTargetName = Data.define(:name)
+        private_constant :SendTargetName
 
         private_class_method :declined_top_level_def_answer, :infer_top_level_user_method, :self_type_answers?,
                              :plugin_member_answers?, :instance_self_answers?, :rbs_ancestor_answers?,

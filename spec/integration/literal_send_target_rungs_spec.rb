@@ -420,4 +420,57 @@ RSpec.describe "literal send asks the top-level-def and overriding-def rungs (#3
 
     expect(diagnostics(source)).to eq([[8, "call.undefined-method"]])
   end
+
+  # Round 3 — the explicit arm's may-answer chain arms (open names, unnamed mixin) decline
+  # to Dynamic rather than bind: either may define the name the tables do not enumerate.
+  it "declines an explicit send whose receiver chain opens its names (#3970 review)" do
+    source = <<~RUBY
+      def format(x) = 1
+
+      FLAGS = [:aaa]
+
+      class W
+        attr_accessor(*FLAGS)
+      end
+
+      W.new.send(:format, "x").upcase
+      W.new.send(:format, "x").bit_length
+      1.upcase
+    RUBY
+
+    expect(diagnostics(source)).to eq([[11, "call.undefined-method"]])
+  end
+
+  it "declines an explicit send whose receiver mixes in unnamed modules (#3970 review)" do
+    source = <<~RUBY
+      def format(x) = 1
+
+      MODS = []
+
+      class V
+        include(*MODS)
+      end
+
+      V.new.send(:format, "x").upcase
+      V.new.send(:format, "x").bit_length
+      1.upcase
+    RUBY
+
+    expect(diagnostics(source)).to eq([[11, "call.undefined-method"]])
+  end
+
+  # Round 3 — a class-object receiver answers through the Class→Object chain, so a
+  # BasicObject descendant's own send binds the top-level def (it is not unreachable).
+  it "binds a BasicObject descendant class object's send (#3970 review)" do
+    source = <<~RUBY
+      def format(x) = 1
+
+      class Bare < BasicObject; end
+
+      Bare.send(:format, "x").upcase
+      Bare.send(:format, "x").bit_length
+    RUBY
+
+    expect(diagnostics(source)).to eq([[5, "call.undefined-method"]])
+  end
 end

@@ -1,0 +1,125 @@
+# frozen_string_literal: true
+
+require "rbs"
+require_relative "../../type"
+require_relative "../../rbs_extended"
+require_relative "param_overlap"
+require_relative "overload_reach/argument_lists"
+require_relative "overload_reach/arms"
+require_relative "overload_reach/call_shape"
+require_relative "overload_reach/pinned_parameter"
+require_relative "overload_reach/priors"
+require_relative "overload_reach/reached"
+
+module Rigor
+  module Inference
+    module MethodDispatcher
+      # ADR-140 WD2 (#3790, slice S2) — the one walk over a method's overloads. {.reach} answers a frozen {Reached}:
+      # every arm some value of the arguments may take, which {Reached} turns into WD3's two answers.
+      #
+      # The steps, in order:
+      #
+      # 1. {CallShape} keeps the overloads the call's arity, block and keywords admit.
+      # 2. {Arms} merges the ties: overloads one declaration spells with identical parameters.
+      # 3. {ArgumentLists} spells a union argument, or a `Dynamic`'s union facet, out as argument lists.
+      # 4. For each list, the arms are read in declared order through {ParamOverlap}; each one not proven `:none` is
+      #    reached, and the first proven `:all` ends the walk.
+      # 5. {Priors} drops what a named row says to drop.
+      #
+      # Position decides nothing else: an arm is left out only by a proof or by a {Priors} row.
+      #
+      # No production code calls it until the second half of slice S2; only specs load it.
+      module OverloadReach
+        # What a call site knows beside the declaration and its arguments. `self_type`, `instance_type` and
+        # `type_vars` are the receiver substitution of the return path, whichever path asks (WD2).
+        # `block_given` is whether the call engages a block. `keywords_last` says the last argument is the call's
+        # keyword hash, and `splats` holds the indices of its splat arguments, or nil. `source_definers` is
+        # {ParamOverlap::Context}'s reader, or nil.
+        Call = Data.define(:environment, :self_type, :instance_type, :type_vars, :block_given, :keywords_last, :splats,
+                           :source_definers) do
+          def oracle_context
+            ParamOverlap::Context.new(environment.rbs_loader, self_type, instance_type, type_vars, source_definers)
+          end
+        end
+
+        # What the walk reads for every pair: the oracle's context, the method's `rigor:v1:param:` overrides and the
+        # {Call}.
+        Reading = Data.define(:context, :overrides, :call)
+
+        # One arm one argument list reaches. `unevidenced` is {Priors}' P1 mark.
+        Step = Data.define(:arm, :verdict, :unevidenced)
+
+        module_function
+
+        # @param definition — the method's `RBS::Definition::Method`
+        # @param args — the argument types, in call order
+        # @param call — the {Call}
+        # @return the {Reached}
+        def reach(definition, args, call)
+          overrides = RbsExtended.param_type_override_map(definition, environment: call.environment)
+          reading = Reading.new(call.oracle_context, overrides, call)
+          arms = Arms.merged(CallShape.admitted(definition.defs, args, call), overrides)
+          lists = ArgumentLists.of(args)
+          walks = lists.map { |list| walk(arms, list, reading) }
+          sole = definition.defs.first.type if definition.defs.size == 1
+          Reached.of(arms, lists, walks, sole, args)
+        end
+
+        # The {Step}s one argument list takes, in declared order.
+        def walk(arms, list, reading)
+          bottom = list.any? { |element| element.given.is_a?(Type::Bot) }
+          steps = []
+          arms.each do |arm|
+            step = step(arm, list, reading)
+            next if step.verdict == :none
+
+            steps << step
+            # P3 picks among every arm, as the affinity order it keeps does, so a `bot` argument has no cut.
+            break if step.verdict == :all && !bottom
+          end
+          steps = Priors.drop_unevidenced(steps)
+          bottom ? Priors.bottom_pick(steps, reading.call) : steps
+        end
+
+        # An arm is as strong as the strongest way it can bind the call. A binding {CallShape} could not state for
+        # certain proves nothing but `:none`.
+        def step(arm, list, reading)
+          bound = arm.shape.bindings.filter_map { |params| binding_step(arm, params, list, reading) }
+          return Step.new(arm, :none, false) if bound.empty?
+
+          verdict = arm.shape.certain ? bound.map(&:verdict).max_by { |found| strength(found) } : :unknown
+          Step.new(arm, verdict, bound.all?(&:unevidenced))
+        end
+
+        # WD2's fold over one binding: the weakest of the pairs, `:all` with none; nil when it is `:none`.
+        def binding_step(arm, params, list, reading)
+          unevidenced = false
+          verdicts = params.each_with_index.map do |param, index|
+            verdict = pair_verdict(param, list[index].read, arm, reading)
+            unevidenced ||= verdict == :unknown && Priors.unevidenced?(param, list[index].read, reading)
+            verdict
+          end
+          verdict = verdicts.min_by { |found| strength(found) } || :all
+          Step.new(arm, verdict, unevidenced) unless verdict == :none
+        end
+
+        def pair_verdict(param, read, arm, reading)
+          override = reading.overrides[param.name]
+          return ParamOverlap.carrier_verdict(override, read) if override
+
+          type_params = arm.type_params
+          verdict = ParamOverlap.verdict(param.type, read, reading.context, type_params)
+          return verdict unless verdict == :part
+
+          # `rand(n)`: an Integer is part of `(?0)` only for one value, so the reach is no proof of an overlap a plain
+          # union may rest on (ADR-140 § "Consequences").
+          PinnedParameter.value_dependent?(param.type, read, reading.context, type_params) ? :unknown : :part
+        end
+
+        def strength(verdict) = ParamOverlap::VERDICTS.index(verdict)
+
+        private_class_method :walk, :step, :binding_step, :pair_verdict, :strength
+      end
+    end
+  end
+end

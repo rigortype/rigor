@@ -1,0 +1,40 @@
+# A rescue clause reads every name the body moved as untyped, with four consequences E2 accepts
+
+- **PR:** [#3992](https://github.com/rigortype/rigor/pull/3992)
+- **Issue:** [#3789](https://github.com/rigortype/rigor/issues/3789)
+- **Class:** open-choice
+- **Precedent:** [ADR-139](../docs/adr/139-control-flow-edges-from-source-scopes.md)
+- **Decided:** 2026-12-13
+
+## Background
+
+ADR-139 R2 enters a rescue clause with what every raise source of the body agrees on, and `Dynamic[top]` for the
+rest. Slice E2 builds that for rescue clauses and rescue modifiers. The ADR left #2493's `buf` to E2, and its text did
+not say what happens to a constant's narrowing, to the readers other than `rigor check`, or to true positives that
+some fixtures pinned.
+
+## Options and trade-offs
+
+- **#2493's `buf`** (`buf = ""; begin; buf << "x"; Integer(s); rescue; buf; end`): read `Dynamic[top]` as R2 says, or
+  keep master's `String` through a content rule of its own. The second keeps a name scan for one carrier.
+- **A constant's narrowing:** `Scope` holds no binding for a constant, so the identity test drops `return unless LIMIT`
+  whenever the body tests `LIMIT` again. Keeping it while every source holds the guard's own record costs one more
+  comparison and cannot outlive a rebind, because a rebind drops the record.
+- **Readers off the check path** (`type-of`, the language server, parameter inference, sig-gen, the scanners): one entry
+  for every reader, a split by reader, or the split #1837 made. One entry brings back #1837's false positive, a
+  `possible-nil-receiver` inside a callee whose parameter an arm passes a written local to. A split by reader is a
+  change of its own, #3989.
+- **Lost true positives:** a join at the clause would keep them and report values no raise carries (#1397).
+
+## Decision
+
+`buf` reads `Dynamic[top]`. A constant's narrowing survives on its guard record. The readers off the check path keep
+#1837's split, so `type-of` can print a type that `check` withholds until #3989 lands. The lost true positives are
+accepted, `rebinding_paths.rb`'s `rescue_clause` among them, as ADR-139's Consequences already say. This follows the
+ADR's order of costs: a withheld value reports nothing, and a kept one reported on correct programs.
+
+## To undo
+
+Revert the pull request: the two edges then read `ClauseWidening`'s scan again, and the false positives of #2691 and
+#2806 return. To undo one choice, change `Scope#keep_raised_constants` for the constants or
+`Scope#at_raise_edge_unwithheld` for the other readers. Slice E3 reuses `Scope#at_raise_edge`.

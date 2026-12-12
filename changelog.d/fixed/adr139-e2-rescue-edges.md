@@ -1,0 +1,3 @@
+- **[inference]** A `rescue` clause and a rescue modifier's fallback read every name the body changed as untyped, instead of some names at the value they held before the body, so `x = nil; begin; x = "s"; work(x); rescue ArgumentError; end; x.upcase` no longer reports a possible nil receiver. ([#3992](https://github.com/rigortype/rigor/pull/3992))
+  - This now covers a local the clause never mentions, a class variable, a global, and an instance variable set through `instance_variable_set`.
+  - A misuse of such a name inside the clause is no longer reported, and after the `begin` fewer are.

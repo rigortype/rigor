@@ -132,6 +132,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       entry.at_raise_edge(sources).constant_narrowing("LIMIT")
     end
 
+    # A guard: the two below hold the rule.
     it "stays narrowed past another test of it in the body" do
       expect(dumps(<<~RUBY)).to eq(["String"])
         LIMIT = ENV["LIMIT"]

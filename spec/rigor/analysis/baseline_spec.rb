@@ -2,6 +2,8 @@
 
 require "spec_helper"
 require "tempfile"
+require "timeout"
+require "tmpdir"
 require "rigor/analysis/baseline"
 require "rigor/analysis/diagnostic"
 
@@ -26,6 +28,48 @@ RSpec.describe Rigor::Analysis::Baseline do
     it "returns an empty baseline when the path does not exist" do
       baseline = described_class.load("/nonexistent/path.yml")
       expect(baseline).to be_empty
+    end
+
+    # Issue #3472 — under `rigor mcp`'s regular-files restriction a baseline naming a FIFO is refused
+    # with the configuration read's message shape instead of blocking the server on the open. The FIFO
+    # has no writer; the restricted open is non-blocking and the type is checked on the descriptor.
+    it "refuses a FIFO baseline inside the regular-files restriction instead of blocking on it" do
+      Dir.mktmpdir do |dir|
+        fifo = File.join(dir, "baseline.yml")
+        File.mkfifo(fifo)
+
+        message = Timeout.timeout(10) do
+          Rigor::Configuration::Loader.regular_files_only do
+            described_class.load(fifo)
+            nil
+          rescue Rigor::ConfigurationError => e
+            e.message
+          end
+        end
+        expect(message).to eq("baseline path is not a regular file: #{fifo} (rigor mcp reads only regular files)")
+      end
+    end
+
+    it "names a directory baseline as a directory inside the restriction, as the config read does" do
+      Dir.mktmpdir do |dir|
+        message = Rigor::Configuration::Loader.regular_files_only do
+          described_class.load(dir)
+          nil
+        rescue Rigor::ConfigurationError => e
+          e.message
+        end
+        expect(message).to eq("baseline path is a directory: #{dir}")
+      end
+    end
+
+    it "loads a regular baseline inside the regular-files restriction" do
+      Tempfile.create(["baseline", ".yml"]) do |f|
+        f.write("version: 1\nignored: []\n")
+        f.flush
+
+        baseline = Rigor::Configuration::Loader.regular_files_only { described_class.load(f.path) }
+        expect(baseline).to be_empty
+      end
     end
 
     it "loads rule-ID rows from a well-formed YAML file" do

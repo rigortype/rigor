@@ -2,6 +2,8 @@
 
 require "yaml"
 
+require_relative "../configuration_error"
+
 module Rigor
   module Analysis
     # ADR-22 Slice 1 — PHPStan-shaped per-project baseline.
@@ -72,7 +74,11 @@ module Rigor
           return nil if path.nil?
           return new([], project_root: project_root) unless File.exist?(path)
 
-          raw = YAML.safe_load_file(path, permitted_classes: [Symbol])
+          raw = if regular_files_restricted?
+                  read_restricted_yaml(path)
+                else
+                  YAML.safe_load_file(path, permitted_classes: [Symbol])
+                end
           parse_loaded(raw, path: path, project_root: project_root)
         end
 
@@ -105,6 +111,30 @@ module Rigor
         end
 
         private
+
+        # Issue #3472 — under `rigor mcp` ({Configuration::Loader.regular_files_only}) a baseline naming a
+        # FIFO or `/dev/stdin` would block the server or read its JSON-RPC stream, so the same regular-file
+        # rule the configuration read enforces applies here: a non-blocking open, the type checked on the
+        # descriptor, and a {ConfigurationError} — the CLI's usage error, which the MCP tool surfaces as
+        # `isError` — instead of a hang. Outside the restriction (the CLI) a pipe or device is read as
+        # asked, matching `Loader.read_config_yaml`'s two routes. The `defined?` guard keeps this file
+        # loadable without the configuration loaded (the umbrella loads it first in every real run).
+        def regular_files_restricted?
+          defined?(::Rigor::Configuration::Loader) && ::Rigor::Configuration::Loader.regular_files_only?
+        end
+
+        def read_restricted_yaml(path)
+          File.open(path, File::RDONLY | File::NONBLOCK, binmode: true) do |io|
+            stat = io.stat
+            raise ConfigurationError, "baseline path is a directory: #{path}" if stat.directory?
+            unless stat.file?
+              raise ConfigurationError,
+                    "baseline path is not a regular file: #{path} (rigor mcp reads only regular files)"
+            end
+
+            YAML.safe_load(io, filename: path, permitted_classes: [Symbol])
+          end
+        end
 
         def parse_loaded(raw, path:, project_root:)
           raise LoadError, "#{path}: expected a Hash at top level, got #{raw.class}" unless raw.is_a?(Hash)

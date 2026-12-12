@@ -151,6 +151,11 @@ module Rigor
 
       def self.regular_files_only?
         @regular_files_only_lock.synchronize { @regular_files_only_depth.positive? }
+      rescue Ractor::IsolationError
+        # Inside a Ractor pool worker the lock is unshareable and unreadable. The restriction is entered
+        # on the main process, whose expansion already filtered the files workers receive (#3472), so a
+        # worker reads it as off instead of tripping on the lock.
+        false
       end
 
       # Reads `path` (which MUST exist) plus every file listed in its `includes:` chain, merging them under the

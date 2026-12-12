@@ -761,6 +761,64 @@ RSpec.describe Rigor::MCP::Server do
       end
     end
 
+    # Issue #3472 — the same rule covers the other files a configuration names: a `baseline:` naming a
+    # FIFO refuses the check call with `isError` instead of blocking the server on the read.
+    it "refuses a baseline that is not a regular file with isError instead of blocking" do
+      Dir.mktmpdir do |dir|
+        fifo = File.join(dir, "baseline.yml")
+        File.mkfifo(fifo)
+        config = File.join(dir, "cfg.yml")
+        File.write(config, "paths: [#{dir}]\nbaseline: #{fifo}\n")
+
+        resp = Timeout.timeout(30) { tool_call("rigor_check", { "config" => config }) }
+
+        expect(resp.dig("result", "isError")).to be(true)
+        expect(resp.dig("result", "content", 0, "text"))
+          .to include("baseline path is not a regular file: #{fifo}")
+        expect(resp.dig("result", "content", 0, "text")).not_to include("Internal error")
+        expect(Rigor::Configuration::Loader.regular_files_only?).to be(false)
+      end
+    end
+
+    # Issue #3472 (review) — a FIFO `*.rbs` inside `signature_paths:` refuses the check call the same
+    # way, end to end: the signature readers that run before the environment build must not block, so
+    # the call answers `isError` with the refusal instead of hanging the server.
+    it "refuses a signature file that is not a regular file with isError instead of blocking" do
+      Dir.mktmpdir do |dir|
+        sig_dir = File.join(dir, "sig")
+        FileUtils.mkdir_p(sig_dir)
+        fifo = File.join(sig_dir, "held.rbs")
+        File.mkfifo(fifo)
+        File.write(File.join(dir, "a.rb"), "x = 1\n")
+        config = File.join(dir, "cfg.yml")
+        File.write(config, "paths: [#{dir}]\nsignature_paths: [#{sig_dir}]\n")
+
+        resp = Timeout.timeout(30) { tool_call("rigor_check", { "config" => config }) }
+
+        expect(resp.dig("result", "isError")).to be(true)
+        expect(resp.dig("result", "content", 0, "text"))
+          .to include("signature path is not a regular file: #{fifo}")
+        expect(resp.dig("result", "content", 0, "text")).not_to include("Internal error")
+        expect(Rigor::Configuration::Loader.regular_files_only?).to be(false)
+      end
+    end
+
+    # Issue #3472 (round 2) — a FIFO `*.rb` inside a source directory is skipped at expansion under the
+    # restriction, so the check call answers instead of blocking on whichever reader reaches it first.
+    it "skips a FIFO source file with isError=false instead of blocking" do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "a.rb"), "x = 1\n")
+        File.mkfifo(File.join(dir, "held.rb"))
+        config = File.join(dir, "cfg.yml")
+        File.write(config, "paths: [#{dir}]\n")
+
+        resp = Timeout.timeout(30) { tool_call("rigor_check", { "config" => config }) }
+
+        expect(resp.dig("result", "isError")).to be(false)
+        expect(Rigor::Configuration::Loader.regular_files_only?).to be(false)
+      end
+    end
+
     # Writes `requests` to a real `rigor mcp` in `dir`, keeps its stdin open as a client does, and answers the
     # responses by id that arrive within the deadline.
     def serve(dir, requests, deadline_seconds: 120)

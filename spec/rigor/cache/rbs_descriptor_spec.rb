@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "timeout"
 require "rigor/cache/rbs_descriptor"
 require "rigor/cache/rbs_environment"
 require "rigor/environment/rbs_loader"
@@ -237,6 +238,27 @@ RSpec.describe Rigor::Cache::RbsDescriptor do
                               "env-cache key, so whichever runs second is served the first's marshalled " \
                               "env forever. Digest the input (issue #876 — #610's failure shape on the " \
                               "cache-KEY side, which the producer gate cannot see)."
+      end
+    end
+  end
+
+  # Issue #3472 — under `rigor mcp`'s regular-files restriction the signature digest refuses a FIFO
+  # signature file instead of blocking on the hashing read.
+  describe ".signature_file_digest" do
+    it "refuses a FIFO signature file under the regular-files restriction" do
+      Dir.mktmpdir do |dir|
+        fifo = File.join(dir, "held.rbs")
+        File.mkfifo(fifo)
+
+        message = Timeout.timeout(10) do
+          Rigor::Configuration::Loader.regular_files_only do
+            described_class.signature_file_digest(fifo)
+            nil
+          rescue Rigor::ConfigurationError => e
+            e.message
+          end
+        end
+        expect(message).to eq("signature path is not a regular file: #{fifo} (rigor mcp reads only regular files)")
       end
     end
   end

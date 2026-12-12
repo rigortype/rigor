@@ -64,7 +64,7 @@ Both routes read a file as libyaml reads it, so a byte order mark (UTF-8 or UTF-
 and `rigor mcp` ([#3473](https://github.com/rigortype/rigor/issues/3473)). The CLI opens a file blocking, so a named
 FIFO waits for its writer; it reads a configuration file that is not a regular file (`--config=<(…)`,
 `--config=/dev/null`) as asked. Under `rigor mcp` every
-configuration file a tool call reads MUST be a regular file ([`mcp.md`](mcp.md) § Configuration).
+configuration file a tool call reads MUST be a regular file ([`mcp.md`](mcp.md) § Configuration), and so MUST the `baseline:` and `signature_paths:` files a configuration names ([#3472](https://github.com/rigortype/rigor/issues/3472)).
 
 **A tier-2 failure MUST reach the user as a `rigor:` line, never as a backtrace.** `Rigor::CLI#run`
 rescues `Rigor::ConfigurationError` for every command, prints `rigor: <message>` and exits `64` — the

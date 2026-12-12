@@ -329,7 +329,11 @@ Every configuration file a tool call reads — the `config` argument, the sessio
 `.rigor.yml` and every file its `includes:` pulls in — MUST be a regular file. The server's stdin is the
 JSON-RPC channel, so a `/dev/stdin`, a FIFO or another device would read the protocol stream or block
 the server; such a file is the command's usage error (`config path is not a regular file: …`), with
-`isError: true`. The CLI outside `rigor mcp` keeps reading pipes and devices
+`isError: true`. The same rule holds for the other files a configuration names that the call reads —
+the `baseline:` file and the `signature_paths:` files — refused the same way (`baseline path is not a
+regular file: …`, `signature path is not a regular file: …`) ([#3472](https://github.com/rigortype/rigor/issues/3472)).
+On the check route source discovery needs no such refusal: it reads regular files only, and the
+required-features scan skips a non-regular source the same way, so a FIFO source is skipped, never opened. The CLI outside `rigor mcp` keeps reading pipes and devices
 ([#3432](https://github.com/rigortype/rigor/issues/3432)).
 
 ## Tool results

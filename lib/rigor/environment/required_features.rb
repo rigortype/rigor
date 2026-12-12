@@ -165,6 +165,13 @@ module Rigor
           next unless File.directory?(root.to_s)
 
           RootedGlob.glob(root.to_s, "**/*.rbs").each do |path|
+            # Issue #3472 — under `rigor mcp` a FIFO signature file blocks here, before the environment
+            # build's own enumeration refusal can run, so the read is refused first, in the same shape.
+            # The `defined?` guard keeps this leaf file loadable without the configuration (its header).
+            if defined?(::Rigor::Configuration) && ::Rigor::Configuration.respond_to?(:refuse_non_regular_file!)
+              ::Rigor::Configuration.refuse_non_regular_file!(path, kind: "signature")
+            end
+
             acc.merge(declared_names(File.binread(path)))
           rescue SystemCallError, IOError
             next
@@ -224,6 +231,13 @@ module Rigor
 
       # @return `[features, declared names]` for one file ({.scan_source}).
       def scan_in(path)
+        # Issue #3472 — under `rigor mcp` a FIFO source would block this read; discovery reads regular
+        # files only, so the scan skips it exactly as it skips an unreadable one.
+        if defined?(::Rigor::Configuration) && ::Rigor::Configuration.respond_to?(:non_regular_file?) &&
+           ::Rigor::Configuration.non_regular_file?(path)
+          return NOTHING
+        end
+
         scan_source(File.binread(path))
       rescue SystemCallError, IOError
         NOTHING

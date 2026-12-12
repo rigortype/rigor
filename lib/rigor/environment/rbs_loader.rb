@@ -2,6 +2,7 @@
 
 require "rbs"
 
+require_relative "../configuration_error"
 require_relative "../type"
 require_relative "../inference/rbs_type_translator"
 require_relative "../builtins/imported_refinements"
@@ -687,6 +688,12 @@ module Rigor
             if collection.include?(path.to_s)
               files = files.reject { |file| RbsCollectionDiscovery.hidden_file?(path, file) }
             end
+            # Issue #3472 — under `rigor mcp` a signature file that is not a regular file (a FIFO named
+            # `*.rbs` inside a `signature_paths:` directory) would block the server when a reader reaches
+            # it, so the enumeration refuses it with the configuration read's regular-file rule and
+            # message shape instead. After the hidden-file filter: a file that would never load cannot
+            # block a read. Outside the restriction the file is read as before.
+            refuse_non_regular_signature_files(files.to_a)
             files.map { |p| File.expand_path(p) }
           end.to_set
         end
@@ -889,7 +896,7 @@ module Rigor
         # unreadable / not valid UTF-8. Mirrors `RBS::EnvironmentLoader#each_signature`'s per-file parse so
         # the decls register identically to the loader's batch path.
         def parse_signature_file(file)
-          content = File.read(file, encoding: "UTF-8")
+          content = read_signature_file(file)
           return nil if invalid_encoding?(content)
 
           buffer = ::RBS::Buffer.new(name: file, content: content)
@@ -897,6 +904,28 @@ module Rigor
           [buffer, directives, decls]
         rescue ::RBS::ParsingError, *UnreadableSignature::ERRORS
           nil
+        end
+
+        # Issue #3472 — the read behind {.parse_signature_file}. Under the MCP restriction the type is
+        # checked on the open descriptor (a non-blocking open, as the configuration read does), so a
+        # signature file swapped for a FIFO between enumeration and this read is refused here instead of
+        # blocking; a directory still fails its read into the quarantine below. Outside the restriction
+        # the plain read stands.
+        def read_signature_file(file)
+          unless defined?(::Rigor::Configuration) && ::Rigor::Configuration.respond_to?(:refuse_non_regular_file!) &&
+                 ::Rigor::Configuration::Loader.regular_files_only?
+            return File.read(file, encoding: "UTF-8")
+          end
+
+          File.open(file, File::RDONLY | File::NONBLOCK, binmode: true) do |io|
+            stat = io.stat
+            if !stat.file? && !stat.directory?
+              raise ConfigurationError,
+                    "signature path is not a regular file: #{file} (rigor mcp reads only regular files)"
+            end
+
+            io.read.force_encoding("UTF-8")
+          end
         end
 
         # The project `signature_paths:` files that FAIL to parse (or are not valid UTF-8), as
@@ -1961,6 +1990,19 @@ module Rigor
         # singleton class; `private_class_method` looks for them one level further out and raises NameError
         # at load. Placed last so the modifier cannot capture a method that is meant to be reachable.
         private
+
+        # Issue #3472 — the regular-file refusal of {.project_sig_files}, behind the same `defined?` guard
+        # as `Baseline.load`'s: the gate lives on {Configuration::Loader}, which the umbrella loads before
+        # the environment in every real run, and this file stays loadable without it.
+        def refuse_non_regular_signature_files(files)
+          configured = defined?(::Rigor::Configuration) &&
+                       ::Rigor::Configuration.respond_to?(:refuse_non_regular_file!)
+          return unless configured
+
+          files.each do |file|
+            ::Rigor::Configuration.refuse_non_regular_file!(file, kind: "signature")
+          end
+        end
 
         # Whether one `signature_paths:` entry is a directory the loader would read one of `twin_files`
         # from. Both sides are canonicalised first, which is what makes a symlinked or case-variant

@@ -176,6 +176,28 @@ module Rigor
       Loader.load_with_includes(path, visited: visited)
     end
 
+    # Issue #3472 — whether `path` is refused by the regular-files restriction
+    # ({Loader.regular_files_only}): it exists, is no regular file and no directory (a directory's read
+    # fails at once into the downstream quarantine; a path that cannot be stat'ed is skipped there too).
+    # Outside the restriction nothing is refused. Defined here, not in {Loader}, whose module-length
+    # budget the two helpers alone would break.
+    def self.non_regular_file?(path)
+      return false unless Loader.regular_files_only?
+
+      stat = File.stat(path)
+      !stat.file? && !stat.directory?
+    rescue SystemCallError
+      false
+    end
+
+    # Issue #3472 — the refusal, in the configuration read's message shape (`kind` names the file's
+    # role, e.g. `signature`): a {ConfigurationError}, never a block or an internal error.
+    def self.refuse_non_regular_file!(path, kind:)
+      return unless non_regular_file?(path)
+
+      raise ConfigurationError, "#{kind} path is not a regular file: #{path} (rigor mcp reads only regular files)"
+    end
+
     # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/MethodLength, Metrics/PerceivedComplexity
     #
     # @param effects_key_present — ADR-103 WD15 — whether the file this `data` came from carried an

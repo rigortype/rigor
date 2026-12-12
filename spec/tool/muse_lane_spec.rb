@@ -270,7 +270,7 @@ RSpec.describe "bin/muse-lane" do
   end
 
   it "reviews on the strong model as soon as one path is outside that list" do
-    %w[lib/rigor/inference/x.rb bin/land-pr .github/workflows/ci.yml docs/agents/x.md docs/adr/1-x.md
+    %w[lib/rigor/inference/x.rb bin/x .github/workflows/x.yml docs/agents/x.md docs/adr/1-x.md
        editors/x/SKILL.md editors/vscode/package.json editors/vscode/src/releaseLock.ts docs/manual/AGENTS.md
        AGENTS.md editors/vscode/.claude/commands/land.md docs/manual/.claude/settings.json
        spec/a_spec.rb].each do |path|

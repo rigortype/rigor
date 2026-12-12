@@ -50,7 +50,12 @@ module Rigor
               self_type = self_type_override ||
                           SelfSubstitute.for(receiver, receiver_args, context.method_name, args, context.block_type) ||
                           (kind == :singleton ? Type::Combinator.singleton_of(class_name) : instance_type)
-              assemble(definition, descriptor, self_type, self_type, instance_type, type_vars, context, args)
+              # Positional, in `initialize`'s order: a keyword call to the private `new` allocates a Hash per value.
+              new(
+                definition, class_name, kind, context.method_name, self_type, instance_type, type_vars,
+                context.environment, context.scope, context.call_node, keywords_last?(context, args),
+                splats(context, args), facet(self_type)
+              )
             end
 
             # The block-parameter probe's value; the arguments are {.for_return}'s, less the override.
@@ -75,7 +80,11 @@ module Rigor
                 # The return path's verdict knows the call has a block, which a collection adder's turns on.
                 reach_self = substitute unless SelfSubstitute::COLLECTION_ADDERS.include?(method_name)
               end
-              assemble(definition, descriptor, self_type, reach_self, instance_type, type_vars, context, args)
+              new(
+                definition, class_name, kind, context.method_name, self_type, instance_type, type_vars,
+                context.environment, context.scope, context.call_node, keywords_last?(context, args),
+                splats(context, args), facet(reach_self)
+              )
             end
 
             private :new
@@ -85,18 +94,12 @@ module Rigor
             # The call node's facts are read against the call's own argument list, `context.args`. A different
             # `args` is {SplatArity.tuple_expansion}'s (#1813): its splats are spelled out, so it has none, and its
             # last entry is still the call's keyword hash when the call ends in one.
-            # rubocop:disable-next Metrics/ParameterLists -- what the two builders settled, with no carrier of its own
-            def assemble(definition, descriptor, self_type, reach_self, instance_type, type_vars, context, args)
-              class_name, kind, = descriptor
-              call_node = context.call_node
-              node_args = context.args || args
-              splats = args.equal?(node_args) ? splat_indices(call_node, args) : nil
-              # Positional, in `initialize`'s order: a keyword call to the private `new` allocates a Hash per value.
-              new(
-                definition, class_name, kind, context.method_name, self_type, instance_type, type_vars,
-                context.environment, context.scope, call_node, ArgumentNodes.keyword_hash_last?(call_node, node_args),
-                splats, facet(reach_self)
-              )
+            def keywords_last?(context, args)
+              ArgumentNodes.keyword_hash_last?(context.call_node, context.args || args)
+            end
+
+            def splats(context, args)
+              splat_indices(context.call_node, args) if args.equal?(context.args || args)
             end
 
             # Selection reads the static facet of a `Dynamic` self (#1092), which is a return-side answer.

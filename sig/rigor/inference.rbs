@@ -296,7 +296,6 @@ module Rigor
           # `declared_singleton_return`).
           def self.for_return: (untyped, untyped, untyped, untyped, CallContext context, untyped, untyped) -> Resolved
           def self.for_block: (untyped, untyped, untyped, untyped, CallContext context, untyped) -> Resolved
-          def self.assemble: (untyped, untyped, untyped, untyped, untyped, untyped, CallContext context, untyped) -> Resolved
           # authored: the parameter types hold by construction: `definition` is what `MethodLookup.lookup_method`,
           # `InterfaceShape.accepting` or `DeclaredConstructor` found; `class_name` and `kind` are `receiver_descriptor`'s
           # (or `DeclaredConstructor`'s `String`); `type_vars` binds RBS type-parameter Symbols; `environment` is non-nil

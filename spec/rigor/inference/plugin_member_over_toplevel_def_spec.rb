@@ -67,6 +67,10 @@ RSpec.describe "a plugin-supplied member beats a top-level def of the same name 
     def format(x)
       1
     end
+
+    def foo
+      nil
+    end
   RUBY
 
   def schema_source = <<~RUBY
@@ -146,7 +150,7 @@ RSpec.describe "a plugin-supplied member beats a top-level def of the same name 
     klass = Class.new(Rigor::Plugin::Base) do
       manifest(id: "vetofixture", version: "0.1.0")
 
-      dynamic_return methods: %i[errors label] do |call_node, scope|
+      dynamic_return methods: %i[errors label foo] do |call_node, scope|
         next nil unless call_node.is_a?(Prism::CallNode)
         next nil unless call_node.receiver.nil?
         next nil unless scope&.self_type.is_a?(Rigor::Type::Nominal)
@@ -163,7 +167,7 @@ RSpec.describe "a plugin-supplied member beats a top-level def of the same name 
     klass = Class.new(Rigor::Plugin::Base) do
       manifest(id: "vetodeclining", version: "0.1.0")
 
-      dynamic_return methods: %i[format] do |call_node, scope|
+      dynamic_return methods: %i[format send] do |call_node, scope|
         next nil unless call_node.is_a?(Prism::CallNode)
         next nil unless call_node.receiver.nil?
         next nil unless scope&.self_type.is_a?(Rigor::Type::Nominal)
@@ -413,9 +417,9 @@ RSpec.describe "a plugin-supplied member beats a top-level def of the same name 
     end
   end
 
-  def gadget_messages(body)
+  def gadget_messages(body, shadow = shadow_source)
     files = {
-      "shadow.rb" => shadow_source,
+      "shadow.rb" => shadow,
       "app/gadget.rb" => "class Gadget\n#{body}end\n"
     }
     run_project(files, plugins: ["rigor-vetodeclining"], requirer: declining_requirer).map(&:message)
@@ -433,6 +437,47 @@ RSpec.describe "a plugin-supplied member beats a top-level def of the same name 
     expect(gadget_messages(<<~RUBY)).to be_empty
       def shout
         format("x").bit_length
+      end
+    RUBY
+  end
+
+  # flip this when #3963 is fixed: the dispatch plugin tier gates on the outer `send` node, so a
+  # vetoed send target answers `Dynamic[top]` and stays silent where the plain call fires — the
+  # deliberate cannot-tell cost of the veto-Dynamic answer above.
+  it "stays silent where the plain call fires, while the dispatch tier cannot honour its veto" do
+    expect(gadget_messages(<<~RUBY)).to be_empty
+      def shout
+        send(:format, "x").upcase
+      end
+    RUBY
+    expect(gadget_messages(<<~RUBY)).to include(/undefined method .upcase./)
+      def shout
+        format("x").upcase
+      end
+    RUBY
+  end
+
+  # Round 3 — a block-form plain `send(:send)` is an aligned call of a top-level `def send`, not a
+  # send target: its one argument counts even, so the gate-level veto must not fire for it.
+  it "binds a top-level def send for a block-form plain send call" do
+    sends = <<~RUBY
+      def send(name)
+        1
+      end
+    RUBY
+    expect(gadget_messages(<<~RUBY, sends)).to include(/undefined method .upcase./)
+      def shout
+        send(:send) { }.upcase
+      end
+    RUBY
+  end
+
+  # Round 3 — an escaped selector spelling the member name is still that target: the comparison is
+  # on the unescaped name, so the veto sees the send target and the member beats the nil def.
+  it "reads a bare send with an escaped selector naming a plugin member" do
+    expect(widget_messages(<<~'RUBY')).to be_empty
+      def shout
+        send(:"\x66oo").upcase
       end
     RUBY
   end

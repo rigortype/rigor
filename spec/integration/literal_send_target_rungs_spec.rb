@@ -4,8 +4,10 @@
 # top-level-def rung and the overriding-def rung ahead of the dispatcher, as a plain call does. Before the
 # fix `send(:format, "x")` read `Kernel#format`'s `String` where the project top-level `def format` answers
 # `1`, and `sub.send(:target)` read a project ancestor's `-> nil` declaration where `sub.target` reads the
-# subclass's own `def`. Each source carries a control line that must still fire, so the clean lines are
-# pinned against a blanket silence rather than against nothing.
+# subclass's own `def`. The rung examples carry a control line that must still fire, so clean lines are
+# pinned against a blanket silence; the alias-floor examples pin the argument alignment itself (each
+# call with fresh locals), through the top-level rung, the overriding rung, and the
+# user-method fallback an undeclared receiver reaches.
 
 require "spec_helper"
 require "fileutils"
@@ -142,5 +144,41 @@ RSpec.describe "literal send asks the top-level-def and overriding-def rungs (#3
     RUBY
 
     expect(diagnostics(source, sig: sig)).to eq([])
+  end
+
+  # The same alignment through the user-method fallback: with no declaration of the receiver, a send
+  # target falls past the dispatcher to that rung with the outer node — floors land in their slots.
+  it "floors a shared user-method argument in its own slot, as the plain call does" do
+    source = <<~RUBY
+      class PBox
+        def mrg(x, y, z)
+          y[:zz] = 5
+          x
+        end
+      end
+
+      h1 = { k: 1 }
+      w1 = { w: 0 }
+      PBox.new.mrg(h1, h1, w1)[:zz].bit_length
+      h2 = { k: 1 }
+      w2 = { w: 0 }
+      PBox.new.send(:mrg, h2, h2, w2)[:zz].bit_length
+    RUBY
+
+    expect(diagnostics(source)).to eq([])
+  end
+
+  it "does not floor an unshared last user-method argument, as the plain call does not" do
+    source = <<~RUBY
+      class PBox2
+        def m3u(x, y, z) = z
+      end
+
+      a1 = [1, 2]
+      c1 = [3, 4]
+      PBox2.new.send(:m3u, a1, a1, c1).first.nope
+    RUBY
+
+    expect(diagnostics(source)).to eq([[7, "call.undefined-method"]])
   end
 end

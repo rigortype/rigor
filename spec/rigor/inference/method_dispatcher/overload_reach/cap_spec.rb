@@ -133,6 +133,17 @@ RSpec.describe "OverloadReach past the cap" do
     expect(widened(overloads, [integer], 8, others: [c.bot]).last.first).to eq(%w[:f :i])
   end
 
+  it "drops nothing from a list whose arguments are all two-member unions" do
+    pairs = [c.union(integer, c.nominal_of("Symbol"))] * 4
+    i = (["Integer"] * 4).join(", ")
+    y = (["Symbol"] * 4).join(", ")
+    expect(lists.of(pairs).size).to eq(1)
+    p1 = "(nil, #{i}) -> :a | (Object, #{y}) -> :b | (Object, #{i}) -> :c"
+    expect(answers(OverloadReachCap.walked(p1, [c.untyped, *pairs])).first).to eq(%w[:a :b :c])
+    p3 = "(Float, #{i}) -> :f | (Integer, #{i}) -> :i | (Integer, #{y}) -> :y"
+    expect(answers(OverloadReachCap.walked(p3, [c.bot, *pairs])).first).to eq(%w[:f :i :y])
+  end
+
   it "never answers less than the lists it stands for" do
     calls = OverloadReachCap.calls(3000)
     stub_const("#{lists.name}::CAP", Float::INFINITY)

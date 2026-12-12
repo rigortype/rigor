@@ -72,10 +72,11 @@ RSpec.describe "literal send asks the top-level-def and overriding-def rungs (#3
       class K
         def run = send(:format, "x").bit_length
         def run2 = self.send(:format, "x").bit_length
+        def run3 = self.send(:format, "x").upcase
       end
     RUBY
 
-    expect(diagnostics(source)).to eq([])
+    expect(diagnostics(source)).to eq([[6, "call.undefined-method"]])
   end
 
   # Issue #3970 constraints — `public_send` cannot reach the private top-level `def`, and a plain
@@ -269,5 +270,81 @@ RSpec.describe "literal send asks the top-level-def and overriding-def rungs (#3
     RUBY
 
     expect(diagnostics(source)).to eq([[7, "call.undefined-method"]])
+  end
+
+  # Issue #3970 (review) — a BasicObject descendant's MRO has no Object, so the private top-level
+  # def is unreachable through it, implicit or explicit: the answer is Dynamic, never the def's body.
+  it "does not bind the top-level def for a BasicObject receiver or self (#3970)" do
+    source = <<~RUBY
+      def format(x) = 1
+
+      class Bare < BasicObject
+        def m = format("x").upcase
+      end
+
+      Bare.new.send(:format, "x").upcase
+      Bare.new.send(:format, "x").bit_length
+    RUBY
+
+    expect(diagnostics(source)).to eq([])
+  end
+
+  # Issue #3970 (review) — the remaining receiver carriers: a Struct member reader answers ahead of
+  # the def, a memberless Struct and an anonymous Struct bind it, a class-object receiver binds it
+  # unless its own singleton def answers, and a Hash shape binds it unless RBS ahead of Object wins.
+  it "judges Struct, Singleton and HashShape receivers (#3970)" do
+    source = <<~RUBY
+      def format(x) = 1
+      def length(x) = "s"
+
+      S = Struct.new(:format)
+      S.new(5).send(:format).upcase
+      S.new(5).send(:format).bit_length
+
+      Plain = Struct.new(:aaa)
+      Plain.new("x").send(:format, "y").upcase
+      Struct.new(:aaa).new("x").send(:format, "y").upcase
+
+      class K
+      end
+
+      K.send(:format, "x").upcase
+
+      class K2
+        def self.format(x) = "s"
+      end
+
+      K2.send(:format, "x").upcase
+      K2.send(:format, "x").bit_length
+
+      { "a" => 1 }.send(:format, "x").upcase
+      { "a" => 1 }.send(:length).upcase
+    RUBY
+
+    expect(diagnostics(source)).to eq(
+      [[5, "call.undefined-method"], [9, "call.undefined-method"], [10, "call.undefined-method"],
+       [15, "call.undefined-method"], [22, "call.undefined-method"], [24, "call.undefined-method"],
+       [25, "call.undefined-method"]]
+    )
+  end
+
+  # Issue #3970 (review) — a union receiver binds only when every member provably never answers;
+  # members that disagree decline to Dynamic.
+  it "binds a union receiver only when every member never answers (#3970)" do
+    source = <<~RUBY
+      def format(x) = 1
+
+      class Greeter
+        def format(x) = "s"
+      end
+
+      def probe(flag)
+        (flag ? Object.new : "s").send(:format, "x").upcase
+        (flag ? Greeter.new : Object.new).send(:format, "x").upcase
+        (flag ? Greeter.new : Object.new).send(:format, "x").bit_length
+      end
+    RUBY
+
+    expect(diagnostics(source)).to eq([[8, "call.undefined-method"]])
   end
 end

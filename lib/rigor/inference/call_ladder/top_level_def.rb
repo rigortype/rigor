@@ -9,10 +9,12 @@ require_relative "../method_dispatcher"
 module Rigor
   module Inference
     module CallLadder
-      # The `top_level_def` rung of the call ladder (ADR-116 WD12): an implicit-self call of a name the project defines
-      # as a top-level `def`, answered by re-typing that `def`'s body, where the call's own `self` does not answer the
-      # name itself. `ExpressionTyper` asks it in a call's ladder, behind the literal-`send` rung. {ExpressionTyper} is
-      # not required here: it requires this file, and `Scope` is loaded before either.
+      # The `top_level_def` rung of the call ladder (ADR-116 WD12): an implicit-self call — or an
+      # explicit-receiver `send` / `__send__` target (#3970) — of a name the project defines as a
+      # top-level `def`, answered by re-typing that `def`'s body, where the call's own `self` (or the
+      # send's receiver) does not answer the name itself. `ExpressionTyper` asks it in a call's ladder,
+      # behind the literal-`send` rung. {ExpressionTyper} is not required here: it requires this file,
+      # and `Scope` is loaded before either.
       #
       # {.try_call} is the rung, asked with the call's site and the walking typer, and the module's one entry: only the
       # ladder's entries ask it, so it has no second entry. Every other function is private to the module.
@@ -27,8 +29,9 @@ module Rigor
         # v0.0.3 A — implicit-self calls prefer a same-named top-level `def` over RBS dispatch. Without this, a
         # helper like `def select(...)` defined inside an `RSpec.describe ... do ... end` block mis-routes
         # through `Enumerable#select` / `Object#select` and the caller observes `Array[Elem]` instead of the
-        # helper's actual return type. The check fires only for `node.receiver.nil?` (true implicit self), so
-        # explicit-receiver dispatch is unaffected.
+        # helper's actual return type. The implicit-self check fires only for `node.receiver.nil?` (true
+        # implicit self), so a plain explicit-receiver call is unaffected; an explicit-receiver
+        # `send` / `__send__` target asks the receiver question instead (#3970, {.explicit_send_veto}).
         #
         # Issue #316 — the lookup goes through the confidence-gated `Scope#bindable_top_level_def_for`, not the
         # raw table: inside a block whose `self` is unmodelled, a top-level `def` from ANOTHER file is not
@@ -68,7 +71,11 @@ module Rigor
           explicit_send = !node.receiver.nil? && explicit_send_target?(node, method_name, arg_types.size)
           return nil if !node.receiver.nil? && !explicit_send
 
-          local_def = typer.scope.bindable_top_level_def_for(method_name)
+          # Issue #3970 (review) — the #316 gate is about the block's unmodelled `self`, which an
+          # explicit receiver does not depend on: the send reaches the project's top-level `def`
+          # whatever block it sits in, cross-file included, so the explicit entry reads the raw table.
+          local_def = explicit_send ? typer.scope.top_level_def_for(method_name) :
+                                      typer.scope.bindable_top_level_def_for(method_name)
           return declined_top_level_def_answer(method_name, typer.scope) if local_def.nil?
 
           case binding_veto(site, typer, explicit_send)
@@ -275,7 +282,11 @@ module Rigor
           when Type::StructInstance, Type::DataInstance
             return :answers if receiver_type.members.key?(method_name.to_sym)
 
-            instance_receiver_verdict(receiver_type.class_name, method_name, typer)
+            # Issue #3970 (review) — an anonymous layout carries no class name, but its ancestry is
+            # the core `Struct` / `Data` one, which reaches `::Object` and answers no name ahead of
+            # it that RBS declares there; judge it under that name instead of declining undecided.
+            instance_receiver_verdict(receiver_type.class_name || anonymous_layout_class(receiver_type),
+                                      method_name, typer)
           when Type::Nominal then instance_receiver_verdict(receiver_type.class_name, method_name, typer)
           when Type::Singleton then singleton_receiver_verdict(receiver_type.class_name, method_name, typer)
           when Type::Constant then instance_receiver_verdict(receiver_type.value.class.name, method_name, typer)
@@ -310,6 +321,9 @@ module Rigor
         # ({#explicit_send_veto}).
         def binding_veto(site, typer, explicit_send)
           return explicit_send_veto(site.receiver, site.method_name, typer) if explicit_send
+          # Issue #3970 (review) — an implicit-self call inside a `BasicObject` descendant never
+          # reaches `Object`'s private top-level def either; the cannot-tell answer stands in.
+          return :dynamic if implicit_object_unreachable?(typer.scope)
           return :decline if self_type_answers?(site.method_name, typer)
           return :bind unless plugin_member_answers?(site, site.receiver, site.method_name, typer.scope)
 
@@ -337,10 +351,45 @@ module Rigor
           return :answers if typer.scope.discovered_method_through_ancestors?(class_name, method_name, :instance)
           return :answers if typer.resolve_user_def_through_ancestors(class_name, method_name)
           return :answers if rbs_ancestor_answers?(class_name, method_name, typer.scope)
+          # Issue #3970 (review) — a `BasicObject` descendant's MRO has no `Object`, so the private
+          # top-level def is unreachable there however open the chain looks; undecidable, not `:never`.
+          return :may_answer if object_unreachable?(class_name, typer.scope)
           return :may_answer if Scope::DiscoveryIndex.open_names_on_chain?(typer.scope, class_name, :instance)
           return :may_answer if Scope::DiscoveryIndex.unnamed_mixin_on_chain?(typer.scope, class_name)
 
           :never
+        end
+
+        # Issue #3970 (review) — whether `class_name`'s instance MRO never reaches `::Object`, so a
+        # top-level `def` (a private `Object` method) cannot be reached through it. The RBS ancestry
+        # decides when it names the chain; a class RBS does not know falls to the project superclass
+        # table. A singleton receiver is NOT judged here: a class object's own ancestry passes
+        # `Class`/`Module` to `Object` whatever the class inherits.
+        def object_unreachable?(class_name, scope)
+          ancestors = ExternalAncestorResolution.instance_ancestor_names(class_name, scope: scope)
+          return true if ancestors.include?("BasicObject") && !ancestors.include?("Object")
+          return false unless ancestors.empty?
+
+          seen = {}
+          current = class_name.to_s
+          while (superclass = scope.discovered_superclasses[current]) && !seen[current]
+            seen[current] = true
+            bare = superclass.to_s.delete_prefix("::")
+            return true if bare == "BasicObject"
+            return false if bare == "Object"
+
+            current = bare
+          end
+          false
+        end
+
+        # The implicit-self arm of {.object_unreachable?}: only an instance `self` can be cut off
+        # from `Object` (a singleton `self` reaches it through `Class`).
+        def implicit_object_unreachable?(scope)
+          self_type = scope.self_type
+          return false unless self_type.is_a?(Type::Nominal)
+
+          object_unreachable?(self_type.class_name, scope)
         end
 
         # The singleton side of {.explicit_receiver_verdict}: {#singleton_self_answers?} split the
@@ -359,11 +408,18 @@ module Rigor
           :never
         end
 
+        # Issue #3970 (review) — the core layout an anonymous `StructInstance` / `DataInstance`
+        # descends from, for {.explicit_receiver_verdict}.
+        def anonymous_layout_class(receiver_type)
+          receiver_type.is_a?(Type::StructInstance) ? "Struct" : "Data"
+        end
+
         private_class_method :declined_top_level_def_answer, :infer_top_level_user_method, :self_type_answers?,
                              :plugin_member_answers?, :instance_self_answers?, :rbs_ancestor_answers?,
                              :singleton_self_answers?, :send_target?, :explicit_send_target?,
                              :cannot_tell_send_answer, :explicit_receiver_verdict, :instance_receiver_verdict,
-                             :singleton_receiver_verdict, :explicit_send_veto, :union_receiver_verdict, :binding_veto
+                             :singleton_receiver_verdict, :explicit_send_veto, :union_receiver_verdict, :binding_veto,
+                             :object_unreachable?, :implicit_object_unreachable?, :anonymous_layout_class
       end
     end
   end

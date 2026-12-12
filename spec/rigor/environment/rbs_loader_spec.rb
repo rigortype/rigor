@@ -320,6 +320,19 @@ RSpec.describe Rigor::Environment::RbsLoader do
         end
         expect(message).to eq("signature path is not a regular file: #{fifo} (rigor mcp reads only regular files)")
       end
+
+      # Issue #3472 (review) — entries the CLI quarantine skips (a dangling symlink, a directory named
+      # `*.rbs`) stay skipped under the restriction: only a read that could block is refused, never a
+      # whole-call internal error.
+      it "still builds under the restriction with a dangling symlink and a directory named *.rbs" do
+        File.symlink("missing-target.rbs", sig_dir.join("dangle.rbs"))
+        FileUtils.mkdir_p(sig_dir.join("sub.rbs"))
+
+        built = Rigor::Configuration::Loader.regular_files_only do
+          described_class.build_env_for(libraries: [], signature_paths: [sig_dir])
+        end
+        expect(built).to be_a(RBS::Environment)
+      end
     end
   end
 

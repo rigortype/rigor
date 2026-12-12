@@ -50,6 +50,18 @@ RSpec.describe Rigor::Analysis::Baseline do
       end
     end
 
+    it "names a directory baseline as a directory inside the restriction, as the config read does" do
+      Dir.mktmpdir do |dir|
+        message = Rigor::Configuration::Loader.regular_files_only do
+          described_class.load(dir)
+          nil
+        rescue Rigor::ConfigurationError => e
+          e.message
+        end
+        expect(message).to eq("baseline path is a directory: #{dir}")
+      end
+    end
+
     it "loads a regular baseline inside the regular-files restriction" do
       Tempfile.create(["baseline", ".yml"]) do |f|
         f.write("version: 1\nignored: []\n")

@@ -219,6 +219,13 @@ module Rigor
       # run loads instead of crashing on the digest. Also the per-file digest of
       # {IncrementalSnapshot.fingerprint}'s `sig:`, `core:` and `bundle-sig` parts.
       def self.signature_file_digest(path)
+        # Issue #3472 — under `rigor mcp` a FIFO signature file would block the digest read; refuse it
+        # in the configuration read's shape before hashing (a {ConfigurationError} is not one of the
+        # unreadable errors below, so it propagates as the usage error it is).
+        if defined?(::Rigor::Configuration) && ::Rigor::Configuration.respond_to?(:refuse_non_regular_file!)
+          ::Rigor::Configuration.refuse_non_regular_file!(path, kind: "signature")
+        end
+
         FileDigest.hexdigest(path)
       rescue *Environment::UnreadableSignature::ERRORS
         UNREADABLE_DIGEST

@@ -57,6 +57,13 @@ module Rigor
       # @param virtual_rbs — the loader's virtual entries.
       def collect(signature_paths:, virtual_rbs: nil)
         files = roots(signature_paths).flat_map { |root| RootedGlob.glob(root, "**/*.rbs").sort }
+        # Issue #3472 — under `rigor mcp` a FIFO signature file would block the per-file read below (and
+        # its rescue would swallow a refusal raised inside the block), so refuse before collecting.
+        if defined?(::Rigor::Configuration) && ::Rigor::Configuration.respond_to?(:refuse_non_regular_file!)
+          files.each do |path|
+            ::Rigor::Configuration.refuse_non_regular_file!(path, kind: "signature")
+          end
+        end
         sources = files.filter_map do |path|
           [path, File.read(path)]
         rescue StandardError

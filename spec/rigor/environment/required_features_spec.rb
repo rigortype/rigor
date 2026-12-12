@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "timeout"
 require "tmpdir"
 require "fileutils"
 require "rigor/environment/required_features"
@@ -11,6 +12,38 @@ RSpec.describe Rigor::Environment::RequiredFeatures do
       path = File.join(dir, "a.rb")
       File.binwrite(path, source)
       described_class.scan([path])
+    end
+  end
+
+  # Issue #3472 — under `rigor mcp`'s regular-files restriction the sig scan refuses a FIFO signature
+  # file (it runs before the environment build's own refusal) and the source scan skips a FIFO source,
+  # instead of either blocking on the read.
+  it "refuses a FIFO signature file under the regular-files restriction instead of blocking on it" do
+    Dir.mktmpdir do |dir|
+      fifo = File.join(dir, "held.rbs")
+      File.mkfifo(fifo)
+
+      message = Timeout.timeout(10) do
+        Rigor::Configuration::Loader.regular_files_only do
+          described_class.sig_names([dir])
+          nil
+        rescue Rigor::ConfigurationError => e
+          e.message
+        end
+      end
+      expect(message).to eq("signature path is not a regular file: #{fifo} (rigor mcp reads only regular files)")
+    end
+  end
+
+  it "skips a FIFO source under the regular-files restriction instead of blocking on it" do
+    Dir.mktmpdir do |dir|
+      fifo = File.join(dir, "held.rb")
+      File.mkfifo(fifo)
+
+      scanned = Timeout.timeout(10) do
+        Rigor::Configuration::Loader.regular_files_only { described_class.scan([fifo]) }
+      end
+      expect(scanned).to be_empty
     end
   end
 

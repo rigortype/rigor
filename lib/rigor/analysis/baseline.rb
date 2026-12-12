@@ -125,7 +125,9 @@ module Rigor
 
         def read_restricted_yaml(path)
           File.open(path, File::RDONLY | File::NONBLOCK, binmode: true) do |io|
-            unless io.stat.file?
+            stat = io.stat
+            raise ConfigurationError, "baseline path is a directory: #{path}" if stat.directory?
+            unless stat.file?
               raise ConfigurationError,
                     "baseline path is not a regular file: #{path} (rigor mcp reads only regular files)"
             end

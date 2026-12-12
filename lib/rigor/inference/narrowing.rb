@@ -9,6 +9,7 @@ require_relative "../environment"
 require_relative "../rbs_extended"
 require_relative "../analysis/fact_store"
 require_relative "../builtins/regex_refinement"
+require_relative "certainty_gate"
 require_relative "guard_rebinding"
 require_relative "intervening_ivar_reset"
 require_relative "last_line"
@@ -153,10 +154,9 @@ module Rigor
       # Three-valued truthiness certainty of a predicate's type, derived from the truthy /
       # falsey fragments above: `:truthy` when no inhabitant is falsey (the falsey fragment is
       # `Bot`), `:falsey` when no inhabitant is truthy, nil when both fragments are inhabited —
-      # or when the type itself is nil / `Bot` (dead code is not a certainty claim). This is the
-      # single owner of the judgment branch elision reads (`StatementEvaluator#live_branch_for_if`,
-      # which a value-position conditional reaches too since issue #1003), so the type a dead
-      # branch is elided from and the scope that stops flowing through it can never disagree.
+      # or when the type itself is nil / `Bot` (dead code is not a certainty claim). Raw: it reads a
+      # type and no doubt, so its one caller is {CertaintyGate.truthiness}, which every reader asks
+      # (docs/internal-spec/inference-engine.md § "One certainty gate").
       def predicate_certainty(type)
         return nil if type.nil? || type.is_a?(Type::Bot)
 
@@ -554,13 +554,50 @@ module Rigor
       end
 
       # Issue #3445 — whether a `case`/`when` with no `else` has no "nothing matched" path: its subject reads `Bot` in
-      # `scope`, the falsey scope after the last clause. An inferred parameter's `Bot` proves nothing (ADR-67).
-      def exhausted_when_case?(node, scope)
+      # `scope`, the falsey scope after the last clause. An inferred parameter's `Bot` proves nothing (ADR-67), and nor
+      # does that of a subject that may be the `nil` its type omits (#1177), except where {.miss_exhausts?} says the
+      # verdict stands. `entry` is the scope the `case` enters with: the clauses' narrowing has dropped the subject's
+      # mark from `scope`.
+      def exhausted_when_case?(node, scope, entry:)
         return false unless node.is_a?(Prism::CaseNode) && node.else_clause.nil? && node.conditions.any?
 
         slot = case_subject_slot(node.predicate, scope)
-        slot&.current.is_a?(Type::Bot) && !(%i[local ivar].include?(slot.kind) && scope.inferred_param?(slot.name))
+        slot&.current.is_a?(Type::Bot) && !(%i[local ivar].include?(slot.kind) && scope.inferred_param?(slot.name)) &&
+          (!CertaintyGate.doubtful?(node.predicate, entry, declines_on: :carrier) || miss_exhausts?(node, entry))
       end
+
+      # Whether the total `case` `node` keeps its verdict over a subject that may be the `nil` its type omits (#3773
+      # S3). Two reasons: a clause matches `nil`, so the miss runs an arm the type holds; or the test that leaves the
+      # subject no value is a literal. `elsif v == :b` is computed from the carrier, so a reader that types the program
+      # keeps its verdict until #3773 S8, and the `case` agrees with it: `case %i[a b].sample when :a then 1 when :b
+      # then 2 end` gains no `nil`. A class test that completes it declines, as `if v.is_a?(C)` keeps its `nil`.
+      def miss_exhausts?(node, entry)
+        return true if completing_test(node, Type::Combinator.constant_of(nil), entry)
+
+        test = completing_test(node, case_subject_slot(node.predicate, entry)&.current, entry)
+        test.nil? || lexical_class_name(test, entry).nil?
+      end
+      private_class_method :miss_exhausts?
+
+      # The `when` test of `node` after which no value of the subject type `type` is left unmatched, or nil when some
+      # value is, or when `type` had none to start with (dead code).
+      def completing_test(node, type, scope)
+        node.conditions.each do |clause|
+          return nil if type.nil? || type.is_a?(Type::Bot)
+
+          rest = case_when_types(scope, type, clause.conditions).last
+          left = type
+          if rest.is_a?(Type::Bot)
+            return clause.conditions.find do |test|
+              left = apply_case_when_condition(scope, type, test, left)[:falsey]
+              left.is_a?(Type::Bot)
+            end
+          end
+          type = rest
+        end
+        nil
+      end
+      private_class_method :completing_test
 
       CASE_SUBJECT_KINDS = %i[local ivar global constant].freeze
       private_constant :CASE_SUBJECT_KINDS
@@ -2959,21 +2996,18 @@ module Rigor
         # An operand's `[truthy, falsey]` edges with a dead edge as `nil`. An absent arm evaluates
         # to `nil`, so only its falsey edge is live. Otherwise the edge the operand's type proves
         # unreachable is dropped — unless that proof rests on an optimistically nil-free lookup
-        # (ADR-101, issue #313), which `branch_certainty` refuses to elide an arm on as well.
+        # (ADR-101, issue #313), which {CertaintyGate} declines as it does for `branch_certainty`.
         def settled_edges(node, scope)
           return [nil, scope] if node.nil?
 
           truthy, falsey = operand_edges(node, scope)
-          case predicate_certainty(scope.type_of(node))
-          when :truthy then optimistic_operand?(node, scope) ? [truthy, falsey] : [truthy, nil]
-          when :falsey then optimistic_operand?(node, scope) ? [truthy, falsey] : [nil, falsey]
+          type = scope.type_of(node)
+          node = node.body.last while node.is_a?(Prism::StatementsNode) && !node.body.empty?
+          case CertaintyGate.truthiness(node, type, scope, declines_on: :carrier)
+          when :truthy then [truthy, nil]
+          when :falsey then [nil, falsey]
           else [truthy, falsey]
           end
-        end
-
-        def optimistic_operand?(node, scope)
-          node = node.body.last while node.is_a?(Prism::StatementsNode) && !node.body.empty?
-          !OptimisticOrigin.typing_cause(node, scope).nil?
         end
 
         def join_live_edges(left, right)

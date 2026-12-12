@@ -693,9 +693,11 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
       end
     end
 
-    # Issue #3947 — the certain inline member pairs undecided and stands down; the uncertain third
-    # member, whose own key matches no `sig/` key (the `A/C` vs `A::C` nesting spelling), was
+    # Issue #3947 — the certain inline member pairs undecided and stands down; the uncertain
+    # second member, whose own key matches no `sig/` key (the `A/C` vs `A::C` nesting spelling), was
     # nevertheless fallback-stripped under the paired key with no row of its own. It pairs too.
+    # The sig side carries the one uncertain mixin only: a second sig spelling of the same
+    # module would self-duplicate in the build (review round 1, N1).
     def signature3947
       <<~RBS
         use Z::*
@@ -716,7 +718,6 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
           end
 
           class C
-            include Entry
             include A::Entry
           end
         end
@@ -739,7 +740,15 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
 
       expect(result.records.map { |record| [record.outcome, record.detail] })
         .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]] * 2)
-      expect(result.inline_standdowns.to_a).to include(["A::C", :"A::C|A::Entry", :include])
+      expect(result.inline_standdowns.to_a)
+        .to include(["A::C", :"A/C|::A::Entry", :include], ["A::C", :"A::C|A::Entry", :include])
+      File.write(File.join(tmpdir, "book.rbs"), signature3947)
+      loader = Rigor::Environment::RbsLoader.new(signature_paths: [tmpdir],
+                                                 virtual_rbs: [[virtual_name, inline3947]])
+      allow(loader).to receive(:warn)
+      loader.instance_definition("A::C")
+
+      expect(loader.definition_build_failures).to be_empty
     end
 
     it "proves a contradiction from a core class an import names exactly" do

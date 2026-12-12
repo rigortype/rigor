@@ -410,6 +410,12 @@ module Rigor
             # compare as written, as before.
             return [sig_resolved, inline[6]] if sig_resolved.nil? != inline[6].nil?
 
+            # A mixin pair compares as its imports read it even under one set of clauses: the
+            # arguments ride the comparison, and as-written respellings of one module
+            # (`Box[Entry]` against `Box[::Ledger::Entry]`) are one mixin, not an
+            # argument mismatch.
+            return [sig_resolved, inline[6]] if sig_resolved && inline[6] && mixin_kind(sig_member) && mixin_kind(inline[2])
+
             return [sig_member, inline[2]]
           end
 
@@ -438,8 +444,8 @@ module Rigor
         # one mixin apart from their type arguments: same nesting-and-module key with the `[…]`
         # suffix removed from both. The loader's strip reads the same test ({RbsLoader} #3944).
         def mixin_standdown_key?(key_method_name, member, nesting)
-          base = mixin_key(member, nesting).to_s.sub(/\[[^\]]*\]\z/, "")
-          key_method_name.to_s.sub(/\[[^\]]*\]\z/, "") == base
+          base = mixin_key(member, nesting).to_s.sub(/\[.*\z/m, "")
+          key_method_name.to_s.sub(/\[.*\z/m, "") == base
         end
         public :mixin_standdown_key?
 

@@ -1,0 +1,1 @@
+- **[sig-gen]** `sig-gen --write` now declares shells through a whole superclass chain above a core class (`Hash` → `MyHash` → `SubHash`), so a method returning a grandchild subclass no longer writes a type name `rbs validate` rejects. ([#3978](https://github.com/rigortype/rigor/pull/3978))

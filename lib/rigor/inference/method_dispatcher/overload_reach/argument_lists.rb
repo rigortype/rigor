@@ -53,7 +53,7 @@ module Rigor
           end
 
           def whole(members, arg)
-            Element.new(members.flat_map(&:reads).uniq, arg, members.any?(&:gradual))
+            Element.new(members.flat_map(&:reads), arg, members.any?(&:gradual))
           end
 
           private_class_method :elements, :facet_elements, :whole

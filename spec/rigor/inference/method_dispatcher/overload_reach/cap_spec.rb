@@ -106,6 +106,14 @@ RSpec.describe "OverloadReach past the cap" do
                    [integer], 8, others: [integer])).to eq([1, [%w[:a :b], ":a | :b", ["Integer"]]])
   end
 
+  it "counts an argument taken where one of the arm's bindings takes it" do
+    # `**opts` that may be empty binds the optional parameter or none, and an arm with no parameter takes the call.
+    call = OverloadReachWalk.call(block: true, keywords: true)
+    definition = OverloadReachWalk.definition("(?Integer) { (Integer) -> void } -> :i")
+    reached = OverloadReachWalk.walk.reach(definition, [c.union(integer, *symbols(8))], call)
+    expect(OverloadReachWalk.block_params(reached)).to eq(["Integer"])
+  end
+
   it "reads each member taken as no proof where two arguments are read whole" do
     crossed = "(Integer, Symbol) { (Integer) -> void } -> :a | (Symbol, Integer) { (Integer) -> void } -> :b"
     wide = c.union(integer, *symbols(8))

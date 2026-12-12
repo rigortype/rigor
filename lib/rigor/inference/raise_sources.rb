@@ -204,8 +204,21 @@ module Rigor
         Collector.new(frame: frame(statements), entry: entry, scopes: [entry], views: [nil])
       end
 
+      # The part of a barrier node that runs where it is written: a `class`'s superclass, a `class <<`'s object, a
+      # `def`'s receiver. Nil for any other node.
+      def header(node)
+        case node
+        when Prism::ClassNode then node.superclass
+        when Prism::SingletonClassNode then node.expression
+        when Prism::DefNode then node.receiver
+        end
+      end
+
       def walk(node, view, map)
-        return if BARRIER_CLASSES.include?(node.class)
+        if BARRIER_CLASSES.include?(node.class)
+          run_here = header(node)
+          return run_here && walk(run_here, view, map)
+        end
 
         if node.is_a?(Prism::BlockNode)
           writes = view ? view.writes : block_writes(node, Set.new).freeze

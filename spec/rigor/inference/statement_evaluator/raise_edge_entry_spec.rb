@@ -246,4 +246,26 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
                      config: { "parameter_inference" => true })
     expect(result.diagnostics.map(&:message)).to eq(["dump_type: Dynamic[Integer]"])
   end
+
+  # No handler evaluates these headers' writes, so each is recorded as a raise source of its own.
+  {
+    "a singleton class body's expression" => "class << (x = s); self; end",
+    "a singleton class body's bare write" => "class << x = s; self; end",
+    "a singleton definition's receiver" => "def (x = s).foo = 1",
+    "an immediate block's parameter default" => "[].each { |v = (x = s)| v }"
+  }.each do |title, write|
+    it "withholds a name written in #{title}" do
+      expect(dumps(<<~RUBY)).to eq(["Dynamic[top]"])
+        def m(s)
+          x = nil
+          begin
+            #{write}
+            Integer(s)
+          rescue ArgumentError
+            Rigor.dump_type(x)
+          end
+        end
+      RUBY
+    end
+  end
 end

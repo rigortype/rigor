@@ -3332,10 +3332,11 @@ module Rigor
       end
 
       # The nodes whose handler types their operands rather than evaluating them, beside every node with no handler
-      # (`yield`, `super`, a flip-flop).
+      # (`yield`, `super`, a flip-flop), and those whose header or parameter defaults no handler evaluates.
       TYPED_OPERAND_NODES = Set[
         Prism::ReturnNode, Prism::NextNode, Prism::BreakNode, Prism::InNode,
-        Prism::CallOrWriteNode, Prism::CallAndWriteNode, Prism::CallOperatorWriteNode
+        Prism::CallOrWriteNode, Prism::CallAndWriteNode, Prism::CallOperatorWriteNode,
+        Prism::BlockNode, Prism::ClassNode, Prism::SingletonClassNode, Prism::DefNode
       ].freeze
       private_constant :TYPED_OPERAND_NODES
 
@@ -3346,13 +3347,24 @@ module Rigor
       def record_operand_raises(node)
         return unless typing_state[RETRY_FRAMES]&.any?(RaiseSources::Collector)
 
-        operands = node.is_a?(Prism::InNode) ? node.pattern : node
+        operands = typed_operands(node)
         return unless OperandEffects.threads?(operands)
 
         typing_state.without(JUMP_SINKS) do
           threading = evaluator_at(scope, next_scope_sink: nil, on_enter: nil, operand_recorder: nil)
-          after = threading.send(:thread_operand_children, operands, scope, OperandWalk.new(nil), scope)
+          threads = operands.equal?(RaiseSources.header(node)) ? :thread_operand : :thread_operand_children
+          after = threading.send(threads, operands, scope, OperandWalk.new(nil), scope)
           record_raise_source(operands, after)
+        end
+      end
+
+      # The subtree of `node` whose operands {#record_operand_raises} threads, or nil for none.
+      def typed_operands(node)
+        case node
+        when Prism::InNode then node.pattern
+        when Prism::BlockNode then node.parameters
+        when Prism::ClassNode, Prism::SingletonClassNode, Prism::DefNode then RaiseSources.header(node)
+        else node
         end
       end
 

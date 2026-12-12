@@ -2617,12 +2617,15 @@ RSpec.describe Rigor::Environment::RbsLoader do
     it "does not stand down a different module sharing the mixin spelling (#3944 review)" do
       File.write(sig_file,
                  "module Box[T]\n  @content: T\nend\n" \
-                 "module Other\n  module Box[T]\n    @other_content: T\n    def other_method: () -> String\n  end\nend\n" \
+                 "module Other\n  module Box[T]\n    @other_content: T\n    " \
+                 "def other_method: () -> String\n  end\nend\n" \
                  "class Ctl\n  include Box[String]\nend\n")
-      loader = described_class.new(signature_paths: [tmpdir],
-                                     virtual_rbs: [[virtual_name, "class Ctl\n  include Box[String]\nend\n"],
-                                                   ["virtual:rbs-inline:/app/lib/other.rb",
-                                                    "use Other::Box\n\nclass Ctl\n  include Box[Integer]\nend\n"]])
+      loader = described_class.new(
+        signature_paths: [tmpdir],
+        virtual_rbs: [[virtual_name, "class Ctl\n  include Box[String]\nend\n"],
+                      ["virtual:rbs-inline:/app/lib/other.rb",
+                       "use Other::Box\n\nclass Ctl\n  include Box[Integer]\nend\n"]]
+      )
       allow(loader).to receive(:warn)
       expect(build_both(loader, "Ctl")).to be_empty
       expect(loader.instance_definition("Ctl").ancestors.ancestors.map { |a| a.name.to_s }).to include("::Other::Box")
@@ -2652,7 +2655,8 @@ RSpec.describe Rigor::Environment::RbsLoader do
     # not let the argument-mismatched pairing take the same `sig/` entry again — one row
     # per inline member per `sig/` entry, not two.
     it "reports an asymmetric-and-argument-mismatched member once (#3944 review)" do
-      loader = build_loader("use Z::*\n\nmodule Z\n  module Dummy\n  end\n  module Box[T]\n    @content: T\n  end\nend\n" \
+      loader = build_loader("use Z::*\n\nmodule Z\n  module Dummy\n  end\n  " \
+                            "module Box[T]\n    @content: T\n  end\nend\n" \
                             "class Book\n  include ::Z::Box[Entry]\nend\n",
                             "class Book\n  include ::Z::Box[Integer]\nend\n")
       expect(build_both(loader, "Book")).to be_empty

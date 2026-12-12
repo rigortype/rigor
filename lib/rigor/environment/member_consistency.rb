@@ -424,7 +424,9 @@ module Rigor
             # arguments ride the comparison, and as-written respellings of one module
             # (`Box[Entry]` against `Box[::Ledger::Entry]`) are one mixin, not an
             # argument mismatch.
-            return [sig_resolved, inline[6]] if sig_resolved && inline[6] && mixin_kind(sig_member) && mixin_kind(inline[2])
+            if sig_resolved && inline[6] && mixin_kind(sig_member) && mixin_kind(inline[2])
+              return [sig_resolved, inline[6]]
+            end
 
             return [sig_member, inline[2]]
           end

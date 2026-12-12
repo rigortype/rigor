@@ -78,8 +78,16 @@ module DispatchParity
     decline_override: { dumps: %w[non-empty-string P0], rule: :return_override },
     decline_private: { dumps: ["P0"], rule: :private_member },
     identity_spaceship: { dumps: ["Integer?"], rule: :identity_spaceship },
-    selector_self_other: { dumps: [":r1", "P1"], relation: :parity },
+    # `Box[String]` at a `self` of `Box[Integer]`: type arguments never exclude an overload (ADR-140 WD1), so the walk
+    # reaches both, and they disagree.
+    selector_self_other: { dumps: [":r1", "Dynamic[top]"], relation: :parity },
     selector_self_same: { dumps: [":r0", "P0"], relation: :parity },
+    # A `**` hash on a method with no keywords: the probe still selects through `Reach.block_reach` (until S7).
+    dsp_self_other: { dumps: [":r1", "P1"], relation: :parity },
+    dsp_union_untaken: {
+      dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :no_overload_takes_call
+    },
+    gra_splat: { dumps: ["Dynamic[:r0 | :r1 | :r2]", "Dynamic[top]"], relation: :parity, rule: :splat },
     provenance_vs: { dumps: ["top"] },
     provenance_kvs: { dumps: ["top"] },
     provenance_vsb: { dumps: ["top"] },

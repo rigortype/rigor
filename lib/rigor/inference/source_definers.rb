@@ -57,10 +57,10 @@ module Rigor
         Analysis::DependencyRecorder.read_last_segment(:class, name) if Analysis::DependencyRecorder.active?
         return true if Scope::DiscoveryIndex.rewritten_surface?(envelopes)
         return true if ObjectMixins.macro_named?(@scope, name, member)
+        # Cost only: a class the project neither declares nor reopens has no project chain to walk.
         return false if envelopes.empty? && !@scope.known_user_class?(name)
 
         Scope::DiscoveryIndex.open_names_on_chain?(@scope, name, :instance) ||
-          Scope::DiscoveryIndex.unnamed_mixin_on_chain?(@scope, name) ||
           surface.chain_answers?(@scope, name, member, open_mixins: true)
       end
 

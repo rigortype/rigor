@@ -6,8 +6,9 @@ require_relative "../../../../support/overload_reach_walk"
 
 # ADR-140 WD2 to WD4 (#3790, slice S2): each mutant is one edit to the walk's files that breaks a rule of the walk, the
 # ties or the priors. The edited sources are loaded as `OverloadReachMutant`, and at least one probe below must answer
-# differently; a mutant nothing notices means the specs do not check that rule. The walk has no caller, so a signature
-# in `tool/dispatch_answer_census/mutants.rb` would be empty; the rows move there with the wiring.
+# differently; a mutant nothing notices means the specs do not check that rule. The mutants a dispatch parity row notices
+# are the `W-` rows of `tool/dispatch_answer_census/mutants.rb`; these change no answer the block probe reads there, so
+# a signature would be empty until the return path reads the walk (S3).
 module OverloadReachMutants
   DIRECTORY = File.expand_path("../../../../../lib/rigor/inference/method_dispatcher", __dir__)
   # In load order, the entry last: its requires are dropped.
@@ -15,14 +16,6 @@ module OverloadReachMutants
              overload_reach/call_shape overload_reach/coverage overload_reach/reached overload_reach].freeze
 
   MUTANTS = [
-    { id: "no_cut", rule: "an :all arm does not end the walk",
-      find: "break if step.verdict == :all && !bottom", replace: "" },
-    { id: "part_cuts", rule: "a :part arm ends the walk",
-      find: "break if step.verdict == :all && !bottom", replace: "break if %i[all part].include?(step.verdict)" },
-    { id: "unknown_dropped", rule: "an :unknown arm is not reached",
-      find: "next if step.verdict == :none\n", replace: "next if %i[none unknown].include?(step.verdict)\n" },
-    { id: "strongest_pair", rule: "an arm is as strong as its strongest pair",
-      find: "min_by { |pair| strength(pair) } || :all", replace: "max_by { |pair| strength(pair) } || :all" },
     { id: "uncertain_shape_proves", rule: "a keyword or splat binding proves :all",
       find: "verdict = arm.shape.certain ? bound.first.verdict : :unknown",
       replace: "verdict = bound.first.verdict" },
@@ -48,8 +41,6 @@ module OverloadReachMutants
       find: "(gradual || arms.any? { |arm| arm.verdict == :unknown })", replace: "gradual" },
     { id: "facet_joins_plainly", rule: "a facet's lists join plainly",
       find: "(gradual || arms.any?", replace: "(arms.any?" },
-    { id: "unmatched_list_ignored", rule: "a list no arm takes is ignored",
-      find: "lists.zip(walks).all? {", replace: "lists.zip(walks).any? {" },
     { id: "whole_list_complete", rule: "a list read whole that reaches an arm is taken",
       find: "return true if by_partial.key?([])", replace: "return true if by_partial.any?" },
     { id: "whole_list_by_member", rule: "a member some arm takes proves every combination with it",
@@ -60,15 +51,10 @@ module OverloadReachMutants
       find: "return steps if list.any?(&:whole?)", replace: "" },
     { id: "whole_list_part", rule: "an undecided member leaves a whole argument :part",
       find: "verdicts.include?(:unknown) ? :unknown : :part", replace: ":part" },
-    { id: "block_first_arm", rule: "the block answer is the first arm's",
-      find: "answers.first if answers.all? { |answer| VaryingBlockSupply.agree?(answer, answers.first) }",
-      replace: "answers.first" },
     { id: "no_cap", rule: "argument lists are not capped",
       find: "count * members.size } > CAP", replace: "count * members.size } > 1000" },
     { id: "required_block_kept", rule: "a call without a block reaches a required-block overload",
       find: "fitting.reject { |type_def, _| type_def.type.block&.required }", replace: "fitting" },
-    { id: "block_not_engaged", rule: "a call with a block reaches blockless overloads",
-      find: "engaging.empty? ? fitting : engaging", replace: "fitting" },
     { id: "p1_dropped", rule: "P1 drops nothing",
       find: "evidenced.empty? ? steps : evidenced", replace: "steps" },
     { id: "p1_drops_all", rule: "P1 drops the only arm reached",

@@ -70,6 +70,9 @@ class Rows
     Rigor.dump_type(k <=> k) # row: identity_spaceship
     Rigor.dump_type(bi.same(bs) { |v| Rigor.dump_type(v) }) # row: selector_self_other
     Rigor.dump_type(bi.same(bi) { |v| Rigor.dump_type(v) }) # row: selector_self_same
+    Rigor.dump_type(bi.same(bs, **h) { |v| Rigor.dump_type(v) }) # row: dsp_self_other
+    Rigor.dump_type(k.pos(src.int_or_sym, **h) { |v| Rigor.dump_type(v) }) # row: dsp_union_untaken
+    Rigor.dump_type(k.gra(*any) { |v| Rigor.dump_type(v) }) # row: gra_splat
     Rigor.dump_type(k.vs(u)) # row: provenance_vs
     Rigor.dump_type(k.kvs(k: u)) # row: provenance_kvs
     Rigor.dump_type(k.vsb(u) {}) # row: provenance_vsb

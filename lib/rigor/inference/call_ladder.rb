@@ -121,11 +121,6 @@ module Rigor
                      "what the entry asks ahead of it, so the fix asks the rung once, above the return into it."
           ),
           ExceptionRow.new(
-            name: :index_read_without_non_nil_retry, entry: :index_read, written_in: nil, omits: %i[non_nil_retry],
-            gates: [], issue: 3370,
-            because: "`h[:a] += 1` on a receiver that may be nil reads `Dynamic[top]` where `h[:a]` reads the member."
-          ),
-          ExceptionRow.new(
             name: :splat_index_read, entry: :index_read, written_in: :splat_index_read_type,
             omits: %i[user_method project_singleton],
             gates: [Gate.new(rung: :overriding_def, ask: :overriding_own_def?, answer: :dynamic_top)], issue: nil,

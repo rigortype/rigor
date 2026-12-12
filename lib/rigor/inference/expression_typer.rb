@@ -360,8 +360,17 @@ module Rigor
         overriding_def = CallLadder::OverridingDef.try_call(site, self)
         return overriding_def if overriding_def
 
-        MethodDispatcher.dispatch_site(site) || CallLadder::UserMethod.try_call(site, self) ||
-          CallLadder::ProjectSingleton.try_call(site, self)
+        result = MethodDispatcher.dispatch_site(site) || CallLadder::UserMethod.try_call(site, self) ||
+                 CallLadder::ProjectSingleton.try_call(site, self)
+        # Issue #3370 — the non-nil retry a plain `c[k]` call makes on a `T | nil` receiver: the ladder is
+        # exhausted here only because the nil arm vetoed the union, so it re-runs on the stripped receiver
+        # (`nil[k]` raises, so `[]` is not one of the methods NilClass itself answers) and answers that
+        # result. The write node has no `[]` call node to re-dispatch, so the retry block re-runs this
+        # ladder instead of {#try_non_nil_receiver_retry}'s call re-entry; the stripped receiver carries
+        # no nil arm, so the re-run's own retry declines and the recursion stops there.
+        result || try_non_nil_receiver_retry(node, receiver, :[]) do |non_nil|
+          implicit_index_read_type(node, non_nil, arg_types)
+        end
       end
 
       # Issue #1889 — the type a block-form `inject` / `reduce` accumulator parameter holds across the block's runs,
@@ -1169,7 +1178,13 @@ module Rigor
       def splat_index_read_type(node, receiver, arg_types)
         return dynamic_top if CallLadder::OverridingDef.overriding_own_def?(receiver, :[], self)
 
-        MethodDispatcher.dispatch_site(index_read_site(node, receiver, arg_types))
+        result = MethodDispatcher.dispatch_site(index_read_site(node, receiver, arg_types))
+        # Issue #3370 — the same non-nil retry as the non-splat read: a nil arm vetoing the union's
+        # dispatch is not the splat's missing positional correspondence, so the stripped receiver is
+        # dispatched again, through this branch's own gate and dispatcher.
+        result || try_non_nil_receiver_retry(node, receiver, :[]) do |non_nil|
+          splat_index_read_type(node, non_nil, arg_types)
+        end
       end
 
       # Issue #527 slice 0 — the RBS lookup, its `rescue`, and the `::Object` MRO cut-off moved to
@@ -1786,13 +1801,17 @@ module Rigor
         unresolved_call_result(node, receiver)
       end
 
-      def try_non_nil_receiver_retry(node, receiver)
+      # Issue #3370 — `method_name` and the retry block serve the `index_read` entry: the compound index
+      # write's node names no method (it is an operator/or write node), so the caller passes the read's
+      # `[]` for the NilClass test and the block that re-runs its ladder on the stripped receiver, where
+      # the default re-enters the call ladder on `node` as a plain call does.
+      def try_non_nil_receiver_retry(node, receiver, method_name = nil, &on_retry)
         return nil unless receiver.is_a?(Type::Union)
         # When NilClass DEFINES the method (`nil?`, `to_s`, `==`, `inspect`, …), the nil arm is a live
         # returner, not the veto — the union declined on some other member, and answering the stripped
         # receiver's result would drop the nil arm's contribution (`(Journal | nil).nil?` must never
         # answer the non-nil arm's constant-folded `false`). Retry only when the nil path raises.
-        return nil if nil_class_defines?(node.name)
+        return nil if nil_class_defines?(method_name || node.name)
 
         non_nil = Narrowing.narrow_non_nil(receiver)
         # Structural equality, not identity: `narrow_non_nil` rebuilds a Union even when it removed
@@ -1801,7 +1820,7 @@ module Rigor
         # running the pipeline twice for that non-answer perturbs the flow bookkeeping for nothing.
         return nil if non_nil.is_a?(Type::Bot) || non_nil.is_a?(Type::Dynamic) || non_nil == receiver
 
-        call_dispatch_type_for(node, receiver_override: non_nil)
+        on_retry ? on_retry.call(non_nil) : call_dispatch_type_for(node, receiver_override: non_nil)
       end
 
       # Conservative when NilClass's definition is unavailable: without the proof that the nil path

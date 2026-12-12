@@ -34,7 +34,10 @@
 # "Acceptance gates (cold analysis)" warns that the type_of shadow failed, and
 # whenever either has no verdict: missing from the run, ending other than
 # success or skipped, unreadable, or still pending when the wait runs out. The
-# cumulative "Release gate allocations" warning is not a hold. Read the job
+# cumulative "Release gate allocations" warning is not a hold. A rerun leaves the
+# earlier attempt's check runs in the suite, so a job's verdict is its newest one
+# (the highest id, the rule bin/ci-required applies), while a warning on any of
+# them that ran still holds. Read the job
 # summary, and land by hand with bin/land-pr if the warning is answered or
 # accepted (contribution-flow.md step 3).
 #
@@ -69,29 +72,35 @@ holding_title() {
 # Read the advisory jobs of check suite $1. Print one line per reason to hold;
 # return 0 clear, 1 unreadable, 2 a job still pending, 3 hold.
 advisory_state() {
-  local rows job row_suite id status conclusion url name found pending=0 hold=0 titles title
+  local rows job row_suite id status conclusion url name pending=0 hold=0 titles title
+  local newest newest_status newest_conclusion newest_url
   rows="$(gh api --paginate "repos/rigortype/rigor/commits/$sha/check-runs?filter=all&per_page=100" \
     --jq '.check_runs[] | "\(.check_suite.id)\t\(.id)\t\(.status)\t\(.conclusion)\t\(.html_url)\t\(.name)"')" ||
     return 1
   for job in "$ALLOC_JOB" "$SHADOW_JOB"; do
-    found=0
+    newest=0
     while IFS=$'\t' read -r row_suite id status conclusion url name; do
       [[ "$row_suite" == "$1" && "$name" == "$job" ]] || continue
-      found=1
-      if [[ "$status" != completed ]]; then
-        pending=1
-      elif [[ "$conclusion" == success ]]; then
-        titles="$(gh api --paginate "repos/rigortype/rigor/check-runs/$id/annotations" --jq '.[] | .title // ""')" ||
-          return 1
-        while IFS= read -r title; do
-          holding_title "$title" && { echo "$job warns \"$title\": $url"; hold=1; }
-        done <<<"$titles"
-      elif [[ "$conclusion" != skipped ]]; then
-        echo "$job concluded $conclusion, so it has no verdict: $url"
-        hold=1
+      if ((id > newest)); then
+        newest=$id newest_status=$status newest_conclusion=$conclusion newest_url=$url
       fi
+      # A cancelled or failed run may have warned before it stopped; a skipped one never ran.
+      [[ "$status" == completed && "$conclusion" != skipped ]] || continue
+      titles="$(gh api --paginate "repos/rigortype/rigor/check-runs/$id/annotations" --jq '.[] | .title // ""')" ||
+        return 1
+      while IFS= read -r title; do
+        holding_title "$title" && { echo "$job warns \"$title\": $url"; hold=1; }
+      done <<<"$titles"
     done <<<"$rows"
-    ((found)) || { echo "$job has no check run in the run that passed"; hold=1; }
+    if ((newest == 0)); then
+      echo "$job has no check run in the run that passed"
+      hold=1
+    elif [[ "$newest_status" != completed ]]; then
+      pending=1
+    elif [[ "$newest_conclusion" != success && "$newest_conclusion" != skipped ]]; then
+      echo "$job concluded $newest_conclusion, so it has no verdict: $newest_url"
+      hold=1
+    fi
   done
   ((hold)) && return 3
   ((pending)) && return 2

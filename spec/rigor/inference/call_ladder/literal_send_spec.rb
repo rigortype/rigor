@@ -4,9 +4,10 @@ require "spec_helper"
 require "prism"
 
 # ADR-116 C4 — `CallLadder::LiteralSend` is the `literal_send` rung of the call ladder: `recv.send(:name, …)` with a
-# literal name, typed as `recv.name(…)`. Its target is a site of its own, asked of the dispatcher, the user-method rung
-# and the project-singleton rung in that order (the `send_target` entry), and a receiver with a `send` of its own is
-# answered ahead of them from that body. The examples index a snippet, build the call's site as the typer would, and
+# literal name, typed as `recv.name(…)`. Its target is a site of its own, asked of the top-level-def and
+# overriding-def rungs, the dispatcher, the user-method rung and the project-singleton rung in that order (the
+# `send_target` entry; #3368, #3369), and a receiver with a `send` of its own is answered ahead of them from that
+# body. The examples index a snippet, build the call's site as the typer would, and
 # ask the module with a real typer over the snippet's scope. The order of the target's rungs is the order pin's
 # (`spec/rigor/inference/call_ladder_spec.rb`); what each rung answers is its own spec's.
 RSpec.describe Rigor::Inference::CallLadder::LiteralSend do

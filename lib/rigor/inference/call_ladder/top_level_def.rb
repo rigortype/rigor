@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
+require_relative "../../source/reflective_call"
 require_relative "../../type"
+require_relative "../dynamic_origin"
 require_relative "../external_ancestor_resolution"
 require_relative "../method_dispatcher"
 
@@ -64,7 +66,19 @@ module Rigor
           local_def = typer.scope.bindable_top_level_def_for(method_name)
           return declined_top_level_def_answer(method_name, typer.scope) if local_def.nil?
           return nil if self_type_answers?(method_name, typer)
-          return nil if plugin_member_answers?(node, receiver, method_name, typer.scope)
+
+          if plugin_member_answers?(site, receiver, method_name, typer.scope)
+            # Issue #3369 (review round 2) — a plain call's veto falls through to the dispatcher, whose
+            # plugin tier answers the member. A send target's veto cannot be honoured downstream (the
+            # tier gates on the outer `:send` node; #3963), so falling through would read whatever RBS
+            # declares for the name — contradicting the veto's own cannot-tell and inverting Ruby
+            # (`send(:format, "x")` runs the top-level `def`). The cannot-tell answer is `Dynamic[top]`.
+            if send_target?(node, method_name, arg_types.size)
+              return DynamicOrigin.untyped(DynamicOrigin::FRAMEWORK_DSL_BOUNDARY, scope: typer.scope, node: node)
+            end
+
+            return nil
+          end
 
           local_inference = infer_top_level_user_method(local_def, receiver, node, arg_types, block_type, typer)
           return local_inference if local_inference
@@ -131,12 +145,26 @@ module Rigor
         # unmodelled, `scope.self_type` is nil, `receiver` is the synthetic `Object` / `Dynamic[Top]` stand-in
         # that {ExpressionTyper#call_receiver_type_for} substitutes, and asking a plugin about THAT receiver would be
         # asking about a `self` the engine has not modelled — #316's / #319's territory, which this stays out of.
-        def plugin_member_answers?(node, receiver, method_name, scope)
+        def plugin_member_answers?(site, receiver, method_name, scope)
           return false if scope.self_type.nil?
 
-          MethodDispatcher.plugin_member_answers?(
-            call_node: node, scope: scope, receiver_type: receiver, method_name: method_name
-          )
+          node = site.call_node
+          # Issue #3369 (review) — a literal-send target's node names `:send`, not the target, so asking
+          # plugins about that node gates `dynamic_return` rules on the wrong name and binds the top-level
+          # `def` ahead of a plugin member the plain call honours. For such a site, ask the gate-level
+          # question instead (#3597's `plugin_member_possible?`): a rule body run on a node that does not
+          # write the call says nothing about the target, and "a plugin may answer" is the conservative
+          # veto. Any other site — a plain call, whose node names the method, or a synthetic site whose
+          # node merely stands in at another call — is asked with its explicit method name.
+          if send_target?(node, method_name, site.args.size)
+            MethodDispatcher.plugin_member_possible?(
+              site: SendTargetName.new(method_name), scope: scope, receiver_type: receiver
+            )
+          else
+            MethodDispatcher.plugin_member_answers?(
+              call_node: node, scope: scope, receiver_type: receiver, method_name: method_name
+            )
+          end
         end
 
         # The instance side of {.self_type_answers?}: the discovered methods (`def`, `attr_*`,
@@ -203,9 +231,30 @@ module Rigor
           Scope::ResolutionChain.for(scope, class_name.to_s, :singleton, :methods).unnamed_mixin?
         end
 
+        # The gate-level site a send target offers {MethodDispatcher.plugin_member_possible?}: only the
+        # target name, as `ArgumentType::RequiredCall` offers its name to the same question (#3597). No
+        # rule body is run on it.
+        SendTargetName = Data.define(:name)
+        private_constant :SendTargetName
+
+        # Whether `node` is the outer `send` of a literal-send target named `method_name` with
+        # `arg_count` target arguments — the exact shape {CallLadder::LiteralSend} builds its target
+        # site from, as the {Source::ReflectiveCall} seam reads it (the literal selector's unescaped
+        # name, its arguments starting one slot in) and one more argument node than the target takes.
+        # The count is what separates a target from an aligned plain call of a user `send`
+        # (`send(:send) { }` takes its one argument in even count), and matches
+        # {ExpressionTyper#send_target_misaligned?}'s shape.
+        def send_target?(node, method_name, arg_count)
+          invocation = Source::ReflectiveCall.invocation(node)
+          return false unless invocation && invocation.method_name == method_name &&
+                              invocation.argument_offset == 1
+
+          node.arguments.arguments.size == arg_count + 1
+        end
+
         private_class_method :declined_top_level_def_answer, :infer_top_level_user_method, :self_type_answers?,
                              :plugin_member_answers?, :instance_self_answers?, :rbs_ancestor_answers?,
-                             :singleton_self_answers?
+                             :singleton_self_answers?, :send_target?
       end
     end
   end

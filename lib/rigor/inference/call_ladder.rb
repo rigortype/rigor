@@ -128,18 +128,6 @@ module Rigor
                      "the rungs that type a body are not asked: the own-`def` rung is asked through its gate " \
                      "(`CallLadder::OverridingDef.overriding_own_def?`) and answers `Dynamic[top]`, and only the " \
                      "dispatcher follows."
-          ),
-          ExceptionRow.new(
-            name: :send_target_without_top_level_def, entry: :send_target, written_in: nil, omits: %i[top_level_def],
-            gates: [], issue: 3369,
-            because: "`send(:name, …)` on implicit `self` reads the RBS method of that name where `name(…)` reads " \
-                     "the project's top-level `def`."
-          ),
-          ExceptionRow.new(
-            name: :send_target_without_overriding_def, entry: :send_target, written_in: nil,
-            omits: %i[overriding_def], gates: [], issue: 3368,
-            because: "`x.send(:name)` reads a declaration a project ancestor wrote where `x.name` reads the " \
-                     "receiver's own `def`."
           )
         ]
       )

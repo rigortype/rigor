@@ -4,7 +4,9 @@ require "prism"
 
 require_relative "../genuine_send"
 require_relative "../method_dispatcher"
+require_relative "overriding_def"
 require_relative "project_singleton"
+require_relative "top_level_def"
 require_relative "user_method"
 
 module Rigor
@@ -13,8 +15,9 @@ module Rigor
       # The `literal_send` rung of the call ladder (ADR-116 WD12): `recv.send(:name, …)` with a literal name, typed as
       # `recv.name(…)` would be. `ExpressionTyper` asks it in a call's ladder, behind the refined rung. Its own
       # sequence is the `send_target` entry of `CallLadder::ENTRIES`: the target is a site of its own (the inner name
-      # and arguments, no block), asked of the dispatcher and then of the user-method and project-singleton rungs, and
-      # a receiver with a `send` of its own is answered ahead of them from that `send`'s body. {ExpressionTyper} is not
+      # and arguments, no block), asked of the top-level-def and overriding-def rungs, then the dispatcher, then
+      # the user-method and project-singleton rungs, and a receiver with a `send` of its own is answered ahead of
+      # them from that `send`'s body. {ExpressionTyper} is not
       # required here: it requires this file, and `Scope` is loaded before either.
       #
       # {.try_call} is the rung, asked with the call's site and the walking typer, and the module's one entry. Every
@@ -23,7 +26,7 @@ module Rigor
       # The module holds no state. It reads the scope as `typer.scope` and calls back one method of the typer,
       # `type_of`, for the target's arguments. That is the typer's own entry, public for every caller, and
       # `CallLadder::PORT` lists it as a public callback (`CallLadder::PUBLIC_CALLBACKS`), not a re-entry point. The
-      # module hands the typer on only to the two rungs it asks, and to `CallLadder::UserMethod.infer` for an own
+      # module hands the typer on only to the rungs it asks, and to `CallLadder::UserMethod.infer` for an own
       # `send`.
       module LiteralSend
         module_function
@@ -60,7 +63,15 @@ module Rigor
             receiver: receiver, method_name: inner_name, args: inner_args,
             block_type: nil, environment: typer.scope.environment, call_node: node, scope: typer.scope
           )
-          MethodDispatcher.dispatch_site(target) || CallLadder::UserMethod.try_call(target, typer) ||
+          # Issues #3369 / #3368 — the target asks the same rungs ahead of the dispatcher that a plain call
+          # asks (the `send_target` entry of {CallLadder::RUNGS}): a top-level `def` for a bare `send` on
+          # implicit self, and the receiver's own overriding `def` over an ancestor's declaration. Both
+          # read the site's method name, so the outer `send` node standing in as the call node is inert for
+          # them beyond the top-level rung's implicit-self test, which the `send` node's own receiver
+          # answers exactly as the plain call's node would.
+          CallLadder::TopLevelDef.try_call(target, typer) ||
+            CallLadder::OverridingDef.try_call(target, typer) ||
+            MethodDispatcher.dispatch_site(target) || CallLadder::UserMethod.try_call(target, typer) ||
             CallLadder::ProjectSingleton.try_call(target, typer)
         end
 

@@ -22,8 +22,7 @@ require_relative "../support/optimistic_doubt_matrix"
 #   o  over-declined: it declines on the carrier although the miss agrees with the control's conclusion
 #   b  blind: it concludes nothing from the control either
 #
-# Every `L` is tied to the open issue whose fix removes it. The third letter of a word is the value-position
-# `case`/`when`, which consults no mark at all (#1177, slice S3): its `L` belongs to #1177 on every row.
+# Every `L` is tied to the open issue whose fix removes it.
 #
 # What reads the mark and no cell senses is listed in `OptimisticDoubtMatrix::NOT_SENSED`.
 # The spellings the slice S2 programs share.
@@ -55,25 +54,27 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
     end
   end
 
-  # No issue: the mark holds, the conclusion is true on a miss, or the consumer is blind. The one `L` these rows
-  # hold is the `case`/`when` column. Flip these when #1177 is fixed: each third-letter `L` becomes `h`. The copies
-  # through control flow (a ternary, `if` / `unless`, a sequence, a `begin` body) hold since the resolver became
-  # total (#3773 slice S2); the value forms of #3760 and the container slots of #3767 hold in the two rule columns,
-  # and their typing columns are in the group of values computed from a carrier below.
+  # No issue: the mark holds, the conclusion is true on a miss, or the consumer is blind. The value-position
+  # `case`/`when` (the third letter) holds since it takes its verdict from the certainty gate (#1177 part 2, #3773
+  # slice S3). It is blind on `array_conversion`, as every column there is: `Array(x).first` is itself a read that
+  # can miss, so the control is marked too, and the engine answers both arms for either. The copies through control
+  # flow (a ternary, `if` / `unless`, a sequence, a `begin` body) hold since the resolver became total (#3773 slice
+  # S2); the value forms of #3760 and the container slots of #3767 hold in the two rule columns, and their typing
+  # columns are in the group of values computed from a carrier below.
   describe "forms no consumer leaks through" do
     it_behaves_like "pinned rows", nil, {
-      direct: "hbbhhbh hhLhhhh hbbhhbh",
-      copy: "hbbhhbh hhLhhhh hbbhhbh",
-      chain_assign: "hbbhhbh hhLhhhh hbbhhbh",
-      write_value: "hbbhhbh hhLhhhh hbbhhbh",
-      and_write_value: "hbbhhbh hhLhhhh hbbhhbh",
-      attribute_write_value: "hbbhhbh hhLhhhh hbbhhbh",
-      paren: "hbbhhbh hhLhhhh hbbhhbh",
-      multi_literal: "hbbhhbh hhLhhhh hbbhhbh",
+      direct: "hbbhhbh hhhhhhh hbbhhbh",
+      copy: "hbbhhbh hhhhhhh hbbhhbh",
+      chain_assign: "hbbhhbh hhhhhhh hbbhhbh",
+      write_value: "hbbhhbh hhhhhhh hbbhhbh",
+      and_write_value: "hbbhhbh hhhhhhh hbbhhbh",
+      attribute_write_value: "hbbhhbh hhhhhhh hbbhhbh",
+      paren: "hbbhhbh hhhhhhh hbbhhbh",
+      multi_literal: "hbbhhbh hhhhhhh hbbhhbh",
       splat: "bbbbbbb bbbbbbb bbbbbbb",
-      nested_target: "hbbhhbh hhLhhhh hbbhhbh",
+      nested_target: "hbbhhbh hhhhhhh hbbhhbh",
       operator_write: "pbbppbp ppppppp pbbppbp",
-      ivar: "hbbhhbh hhLhhhh hbbhhbh",
+      ivar: "hbbhhbh hhhhhhh hbbhhbh",
       ivar_other_method: "bbbbbbb bbbbbbb bbbbbbb",
       class_variable: "bbbbbbb bbbbbbb bbbbbbb",
       index_write: "bbbbbbb bbbbbbb bbbbbbb",
@@ -81,15 +82,15 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       attribute_or_write: "bbbbbbb bbbbbbb bbbbbbb",
       push: "bbbbbbb bbbbbbb bbbbbbb",
       hash_store: "bbbbbbb bbbbbbb bbbbbbb",
-      modifier_if: "hbbhhbh hhLhhhh hbbhhbh",
-      and_value: "hbbhhbh hhLhhhh hbbhhbh",
+      modifier_if: "hbbhhbh hhhhhhh hbbhhbh",
+      and_value: "hbbhhbh hhhhhhh hbbhhbh",
       or_nil: "hbbhhbh hhhhhhh hbbhhbh",
       for_index: "bbbbbbb bbbbbbb bbbbbbb",
       capture_pattern: "bbbbbbb bbbbbbb bbbbbbb",
-      array_conversion: "bbbbbbb bbLbbbb bbbbbbb",
+      array_conversion: "bbbbbbb bbbbbbb bbbbbbb",
       interpolated_symbol: "pbbppbb pbbppbb pbbppbb",
       interpolated_regexp: "pbbppbb pbbppbb pbbppbb",
-      safe_navigation: "hbbhhbh hhLhhhh hbbhhbh",
+      safe_navigation: "hbbhhbh hhhhhhh hbbhhbh",
       block_parameter: "bbbbbbb bbbbbbb bbbbbbb",
       block_destructure: "bbbbbbb bbbbbbb bbbbbbb",
       element_call: "pbbppbp ppppppp pbbppbp",
@@ -98,7 +99,7 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       negation: "bbbpbbo bbbpbbo bbbpbbo",
       nil_comparison: "bbbpbbo hhopbho bbbpbbo",
       defined: "bbbbbbb bbbbbbb bbbbbbb",
-      narrow_respond_to: "hbbhhbh hhLhhhh hbbhhbh",
+      narrow_respond_to: "hbbhhbh hhhhhhh hbbhhbh",
       forwarding_super: "bbbbbbb bbbbbbb bbbbbbb",
       super_call: "bbbbbbb bbbbbbb bbbbbbb",
       lambda_call: "bbbbbbb bbbbbbb bbbbbbb",
@@ -106,11 +107,11 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       default_keyword_parameter: "bbbbbbb bbbbbbb bbbbbbb",
       lambda_literal: "pbbppbb pbbppbb pbbppbb",
       nested_def: "ppppppp ppppppp ppppppp",
-      paren_multi: "hbbhhbh hhLhhhh hbbhhbh",
-      ternary: "hbbhhbh hhLhhhh hbbhhbh",
-      if_value: "hbbhhbh hhLhhhh hbbhhbh",
-      unless_value: "hbbhhbh hhLhhhh hbbhhbh",
-      begin_value: "hbbhhbh hhLhhhh hbbhhbh"
+      paren_multi: "hbbhhbh hhhhhhh hbbhhbh",
+      ternary: "hbbhhbh hhhhhhh hbbhhbh",
+      if_value: "hbbhhbh hhhhhhh hbbhhbh",
+      unless_value: "hbbhhbh hhhhhhh hbbhhbh",
+      begin_value: "hbbhhbh hhhhhhh hbbhhbh"
     }
   end
 
@@ -182,9 +183,9 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   end
 
   # `a || b` resolves to the left operand's mark although a miss yields `b`. Flip this when #1299 is fixed (#3773
-  # slice S8): each `o` becomes `p`.
+  # slice S8): each `o` becomes `p`. The `case`/`when` letter is `o` since slice S3, as the `if` letters were.
   describe "the value fallback (#1299)" do
-    it_behaves_like "pinned rows", 1299, { or_default: "obboobo oopoooo obboobo" }
+    it_behaves_like "pinned rows", 1299, { or_default: "obboobo ooooooo obboobo" }
   end
 
   # A verdict the resolver now declines in the rule columns because its expression carries a doubt, although the
@@ -237,11 +238,8 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       expect(pins.keys).to match_array(matrix::FORMS.map(&:name))
     end
 
-    it "names an issue for every leak outside the case/when column, and for nothing else" do
-      case_when = matrix::CONSUMERS.index { |consumer| consumer.name == :case_when }
-      leaking = pins.select do |_, (_, expected)|
-        expected.split.any? { |word| word.chars.each_with_index.any? { |letter, i| letter == "L" && i != case_when } }
-      end
+    it "names an issue for every leak, and for nothing else" do
+      leaking = pins.select { |_, (_, expected)| expected.include?("L") }
       expect(pins.select { |_, (issue, expected)| issue && !expected.match?(/[Lo]/) }.keys).to eq([])
       expect(leaking.reject { |_, (issue, _)| issue }.keys).to eq([])
       expect(pins.values.filter_map(&:first).uniq).to contain_exactly(1177, 1299, 2922, 3773)
@@ -267,16 +265,15 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
     end
 
     # #3773's second gate, metamorphic: a form that only passes the carrier's value on admits at least what the bare
-    # read admits, for every consumer that consults the mark (`case`/`when` does not until slice S3). A form that
-    # lost the doubt would admit one answer where the bare read admits two. A form that computes its value from the
-    # carrier is held in the two rule columns only, until slice S8 (`COMPUTED_IDENTITY_FORMS`).
+    # read admits, for every consumer. A form that lost the doubt would admit one answer where the bare read admits
+    # two. A form that computes its value from the carrier is held in the two rule columns only, until
+    # slice S8 (`COMPUTED_IDENTITY_FORMS`).
     it "admits through an identity form at least what the bare read admits" do
       direct = matrix::FORMS.find { |form| form.name == :direct }
-      consulting = matrix::CONSUMERS.reject { |consumer| consumer.name == :case_when }
       reporting = matrix::CONSUMERS.reject { |consumer| matrix::TYPING_CONSUMERS.include?(consumer.name) }
       narrower = matrix::IDENTITY_FORMS.flat_map do |name|
         form = matrix::FORMS.find { |candidate| candidate.name == name }
-        consumers = matrix::COMPUTED_IDENTITY_FORMS.include?(name) ? reporting : consulting
+        consumers = matrix::COMPUTED_IDENTITY_FORMS.include?(name) ? reporting : matrix::CONSUMERS
         matrix::CARRIERS.flat_map do |carrier|
           consumers.filter_map do |consumer|
             missing = admitted(carrier, :optimistic, direct, consumer) - admitted(carrier, :optimistic, form, consumer)
@@ -294,8 +291,7 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       matrix::CARRIERS.each do |carrier|
         concluding = matrix::CONSUMERS.select { |consumer| admitted(carrier, :control, direct, consumer).size == 1 }
         expect(concluding).not_to be_empty, carrier.name.to_s
-        declined = concluding.reject { |consumer| consumer.name == :case_when }
-        expect(declined.map { |consumer| admitted(carrier, :optimistic, direct, consumer).size }).to all(eq(2))
+        expect(concluding.map { |consumer| admitted(carrier, :optimistic, direct, consumer).size }).to all(eq(2))
       end
     end
   end
@@ -366,7 +362,7 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   # Issue #3773 S2 — whole programs over a declared source. Each answer is the engine's dump and its diagnostics,
   # in source order. The false-positive guards must answer as before the default arm; the issue repros and the held
   # forms stop concluding on the carrier, while their controls still report.
-  describe "the programs slice S2 pins" do
+  describe "the programs slices S2 and S3 pin" do
     let(:src_sig) do
       <<~RBS
         class Src
@@ -378,6 +374,9 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
           def str: () -> String
           def flag: () -> bool
           def note: (untyped) -> void
+          def modes: () -> Array[:a | :b]
+          def mode: () -> (:a | :b)
+          def mixed: () -> Array[:a | String]
         end
       RBS
     end
@@ -684,7 +683,7 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
           ["def m\n  s = \"x\#{Src.new.strings.first}\"\n  t = s ? s.size : nil\n  t + 1\nend\n", []],
         "an inspect value" =>
           ["def m\n  v = Src.new.strings.first.inspect\n  w = v ? v.size : nil\n  w + 1\nend\n", []],
-        # The base reports this one too: the value-position `case`/`when` consults no mark (slice S3).
+        # The base reports this one too: a `case` in statement position holds every arm, whatever the subject.
         "a case over a to_s value (as on the base)" =>
           ["def m\n  s = Src.new.strings.first.to_s\n  y = case s when String then 1 else nil end\n  y + 1\nend\n",
            ["call.possible-nil-receiver"]],
@@ -697,6 +696,125 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
           ["def m\n  port = Integer(ARGV.first)\n  host = if port then \"h:\#{port}\" end\n  host.size\nend\n",
            []]
       }
+    end
+
+    # #3773 slice S3 (#1177 part 2). A `case` over a marked subject holds the arm a miss takes, in the positions
+    # that typed it from the subject's type alone (an argument here), as statement position did already.
+    describe "a value-position case over a marked subject (S3)" do
+      one = "Src.new.ones[k]"
+      str = "Src.new.map[k]"
+      {
+        "nil over a Hash[Symbol, 1] read (#1177)" => [one, "case v when nil then 1 else 2 end", "1 | 2"],
+        "NilClass" => [str, "case v when NilClass then 1 else 2 end", "1 | 2"],
+        "a class the read names, with an else" => [str, "case v when String then 1 else 2 end", "1 | 2"],
+        "a literal the read names, with an else" => [one, "case v when 1 then 1 else 2 end", "1 | 2"],
+        "several patterns in one when" => [one, "case v when 2, nil then 1 else 2 end", "1 | 2"],
+        "a splat" => [one, "case v when *[nil] then 1 else 2 end", "1 | 2"],
+        "a copy" => ["(w = #{str}; w)", "case v when NilClass then 1 else 2 end", "1 | 2"],
+        "the control: a declared 1" => ["Src.new.ones.fetch(k)", "case v when nil then 1 else 2 end", "2"],
+        "the control: a declared String" => ["Src.new.str", "case v when NilClass then 1 else 2 end", "2"],
+        "the control: a guarded read" => ["#{str}\n  return unless v", "case v when NilClass then 1 else 2 end", "2"],
+        "the control: a copy its carrier guards" =>
+          ["#{str}\n  v = v ? v : \"d\"", "case v when NilClass then 1 else 2 end", "2"],
+        # A computed subject: a typing reader keeps the type's verdict until slice S8.
+        "a to_s subject" => [str, "case v.to_s when NilClass then 1 else 2 end", "2"],
+        "a container subject" => [str, "case [v, 1] when Array then 1 else 2 end", "1"]
+      }.each do |label, (subject, kase, type)|
+        it "#{label}: #{type}" do
+          source = "def m(k)\n  v = #{subject}\n  Rigor.dump_type(#{kase})\nend\n"
+          expect(findings(source)).to eq(["dump_type: #{type}"])
+        end
+      end
+    end
+
+    # A total `case` with no `else` drops the `nil` of matching no clause, where its subject is proof. Over a marked
+    # one it agrees with its `if` / `elsif` twin, which keeps that `nil` when the test that completes it is a class
+    # test and not when it is a comparison with a literal (a value computed from the carrier). `r + 1` after it
+    # reports exactly where the twin's does, so each pair below carries one expectation. Flip the silent ones that a
+    # miss refutes when slice S8 lands.
+    describe "a total case over a marked subject, beside its if twin (S3)" do
+      {
+        "a class" => ["Src.new.map[k]", "case v when String then 1 end", "if v.is_a?(String) then 1 end", true],
+        "literals over a sample" =>
+          ["%i[a b].sample", "case v when :a then 1 when :b then 2 end",
+           "if v == :a then 1 elsif v == :b then 2 end", false],
+        "literals over a declared element" =>
+          ["Src.new.modes.first", "case v when :a then 1 when :b then 2 end",
+           "if v == :a then 1 elsif v == :b then 2 end", false],
+        "literals in one when" =>
+          ["%i[a b].sample", "case v when :a, :b then 1 end", "if v == :a || v == :b then 1 end", false],
+        "one literal" => ["Src.new.ones[k]", "case v when 1 then 1 end", "if v == 1 then 1 end", false],
+        "a class, then a literal over a sample" =>
+          ["[:a, 'x'].sample", "case v when String then 1 when :a then 2 end",
+           "if v.is_a?(String) then 1 elsif v == :a then 2 end", false],
+        "a class, then a literal over a declared element" =>
+          ["Src.new.mixed.first", "case v when String then 1 when :a then 2 end",
+           "if v.is_a?(String) then 1 elsif v == :a then 2 end", false],
+        "a class that completes it, then a literal" =>
+          ["%i[a b].sample", "case v when Symbol then 1 when :a then 2 end",
+           "if v.is_a?(Symbol) then 1 elsif v == :a then 2 end", true],
+        "a class that completes it, then a literal in one when" =>
+          ["%i[a b].sample", "case v when Symbol, :a then 1 end", "if v.is_a?(Symbol) || v == :a then 1 end", true],
+        "a literal, then a class over a sample" =>
+          ["%i[a b].sample", "case v when :a then 1 when Symbol then 2 end",
+           "if v == :a then 1 elsif v.is_a?(Symbol) then 2 end", true],
+        "a literal, then a class over a declared element" =>
+          ["Src.new.modes.first", "case v when :a then 1 when Symbol then 2 end",
+           "if v == :a then 1 elsif v.is_a?(Symbol) then 2 end", true],
+        "a literal and a class in one when" =>
+          ["%i[a b].sample", "case v when :a, Symbol then 1 end", "if v == :a || v.is_a?(Symbol) then 1 end",
+           true]
+      }.each do |label, (subject, kase, twin, reports)|
+        it "#{label}: #{'no ' unless reports}nil, as the twin" do
+          programs = [kase, twin].map { |form| "def m(k)\n  v = #{subject}\n  r = #{form}\n  r + 1\nend\n" }
+          nil_reports = programs.map { |source| findings(source).include?("call.possible-nil-receiver") }
+          expect(nil_reports).to eq([reports, reports])
+          argument = "def m(k)\n  v = #{subject}\n  Rigor.dump_type((#{kase}).nil?)\nend\n"
+          expect(findings(argument)).to eq(["dump_type: #{reports ? 'bool' : 'false'}"])
+        end
+      end
+
+      # The miss runs a clause that names `nil`, so `r` is never `nil` and the verdict stands. The class twins keep
+      # a `nil` no run produces (`is_a?` does not fold), so these are not held to them.
+      {
+        "a class, then nil" => "case v when String then 1 when nil then 2 end",
+        "nil, then a class" => "case v when nil then 1 when String then 2 end",
+        "nil and a class in one when" => "case v when nil, String then 1 end",
+        "a class nil is an instance of" => "case v when Object then 1 end"
+      }.each do |label, kase|
+        it "#{label}: no nil, since the miss runs a clause" do
+          expect(findings("def m(k)\n  v = Src.new.map[k]\n  r = #{kase}\n  r + 1\nend\n")).to eq([])
+        end
+      end
+
+      {
+        "the control: a class over a fetch" => "Src.new.map.fetch(k)",
+        "the control: a class over a guarded read" => "Src.new.map[k]\n  return 0 unless v",
+        "a class over a to_s value (until S8)" => "Src.new.map[k].to_s"
+      }.each do |label, subject|
+        it "#{label}: no nil" do
+          source = "def m(k)\n  v = #{subject}\n  r = case v when String then 1 end\n  r + 1\nend\n"
+          expect(findings(source)).to eq([])
+        end
+      end
+    end
+
+    # Launder row L2 for a `case`, read by the reporting rule: a subject's doubt is dropped only where the arm a miss
+    # takes is in the type.
+    describe "a case as a predicate (S3, row L2)" do
+      {
+        "both arms truthy, over the carrier" => ["case v when NilClass then 5 else 5 end", [S2Programs::TRUTHY]],
+        "no subject" => ["case when v then 5 else 5 end", [S2Programs::TRUTHY]],
+        "the arm a miss takes is nil" => ["case v when NilClass then nil else 5 end", []],
+        "a computed subject, whose dropped arm is nil" => ["case [v, 1][0] when NilClass then nil else 5 end", []],
+        "a total case that keeps its verdict" => ["case Src.new.ones[k] when 1 then 5 end", []],
+        "a subject that binds the name an arm reads" => ["case (w = Src.new.ones[k]) when 2 then 1 else w end", []]
+      }.each do |label, (kase, expected)|
+        it label do
+          source = "def m(k)\n  v = Src.new.map[k]\n  return :miss unless (#{kase})\n  v\nend\n"
+          expect(findings(source)).to eq(expected)
+        end
+      end
     end
   end
 end

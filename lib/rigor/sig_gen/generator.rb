@@ -209,7 +209,9 @@ module Rigor
             demote_overridden_base_methods(
               demote_bot_proposals(
                 demote_unresolvable_superclasses(
-                  demote_generic_reopenings(demote_inline_generic_classes(resolve_superclass_spellings(candidates)))
+                  shelter_core_chain_shells(
+                    demote_generic_reopenings(demote_inline_generic_classes(resolve_superclass_spellings(candidates)))
+                  )
                 )
               )
             )
@@ -495,6 +497,100 @@ module Rigor
             acc[candidate.path] << ancestor if withheld.include?(ancestor)
           end
         end
+      end
+
+      # Issue #3496 — {#register_core_subclass_shell} shelters a DIRECT subclass of a core class, so
+      # `class MyHash < Hash` is declared beside the methods returning it. A subclass of THAT subclass
+      # (`class SubHash < MyHash`) got no shell: its declaring candidate's snapshot holds only the direct
+      # shell, and a method returning `SubHash` then writes a type name no declaration resolves
+      # (`RBS::NoTypeFoundError` under `rbs validate`). Every undeclared project class whose recorded
+      # superclass chain reaches a core class through project classes — two or more links up — gets a
+      # shell here, riding on the candidates of the file that declares it (or, when that file produced
+      # none, on every candidate, so the declaration still reaches disk). The walk reads the whole-run
+      # `@superclass_nestings`, so file order does not matter; a link whose token the nesting shadows or
+      # that no recorded declaration continues ends the chain without shells, as the direct rule declines.
+      def shelter_core_chain_shells(candidates)
+        shells = core_chain_shell_names
+        return candidates if shells.empty?
+
+        by_path = core_shell_paths_by_path(candidates, shells)
+        candidates.map do |candidate|
+          extra = by_path.fetch(candidate.path, nil)
+          next candidate if extra.nil?
+
+          merged = (candidate.class_shells + extra.to_a).uniq
+          merged.size == candidate.class_shells.size ? candidate : candidate.with_class_shells(merged)
+        end
+      end
+
+      # `{ shell name => [candidate paths] }`: the files whose candidates declare the class (its own
+      # candidates, or any candidate from its file, whose `class_superclasses` record it).
+      def shell_declaring_paths(candidates, shells)
+        candidates.each_with_object({}) do |candidate, declaring|
+          shells.each do |name|
+            next unless candidate.class_name == name || (candidate.class_superclasses || {}).key?(name)
+
+            (declaring[name] ||= []) << candidate.path
+          end
+        end
+      end
+
+      # `{ path => Set[shell name] }`: each shell rides on its declaring files, or on every candidate
+      # when the declaring file produced none.
+      def core_shell_paths_by_path(candidates, shells)
+        declaring = shell_declaring_paths(candidates, shells)
+        shells.each_with_object(Hash.new { |h, k| h[k] = Set.new }) do |name, by_path|
+          paths = declaring[name]
+          if paths.nil? || paths.empty?
+            candidates.each { |candidate| by_path[candidate.path] << name }
+          else
+            paths.uniq.each { |path| by_path[path] << name }
+          end
+        end
+      end
+
+      # The undeclared project classes whose superclass chain reaches a core or stdlib class.
+      def core_chain_shell_names
+        loader = @environment&.rbs_loader
+        return [] if loader.nil?
+
+        @superclass_nestings.keys.each_with_object(Set.new) do |name, acc|
+          next if class_known?(name)
+
+          acc.merge(core_chain_from(name, loader))
+        end.to_a
+      end
+
+      # `name` and every project ancestor up to the core link, or [] when the chain ends anywhere else
+      # (an unrecorded superclass, a loop, or \#735's unresolvable tail).
+      def core_chain_from(name, loader)
+        chain = []
+        seen = {}
+        current = name
+        while (entry = @superclass_nestings[current]) && !seen[current]
+          seen[current] = true
+          prefix, spelling = entry
+          chain << current unless class_known?(current)
+          return chain if core_superclass_token?(loader, spelling, prefix)
+
+          parent = bare_superclass_name(spelling)
+          return [] unless @superclass_nestings.key?(parent)
+
+          current = parent
+        end
+        []
+      end
+
+      # Whether a recorded superclass token names a core or stdlib class at `prefix` — the direct
+      # rule's test ({#register_core_subclass_shell}), factored for the chain walk: a rooted token
+      # cannot be shadowed, an unrooted one is the project's when the nesting declares the name.
+      def core_superclass_token?(loader, spelling, prefix)
+        bare = bare_superclass_name(spelling)
+        return false unless loader.core_or_stdlib_class?(bare)
+        return true if spelling.start_with?("::")
+
+        namespaces = TypeNameQualification.enclosing_namespaces(prefix.join("::"))
+        !TypeNameQualification.shadowed?(bare.split("::").first, namespaces, method(:declared_constant?))
       end
 
       # `[class name, method name]` pairs an UNSIGNED override shadows: for every candidate that will not

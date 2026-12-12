@@ -181,6 +181,44 @@ RSpec.describe Rigor::SigGen::Generator do
       expect(validation_errors).to be_empty
     end
 
+    # Issue #3496 — the chain above a core class: a subclass of a core-subclass shell is itself
+    # undeclared, so a method returning it writes a type name `rbs validate` cannot resolve.
+    it "declares a subclass of a core-subclass shell, and its own subclass (#3496)" do
+      written = generate(
+        { "lib/chain.rb" => <<~RUBY },
+          class MyHash < Hash; end
+          class SubHash < MyHash; end
+          class SubSubHash < SubHash; end
+          class Maker
+            def make_sub = SubHash.new
+            def make_subsub = SubSubHash.new
+          end
+        RUBY
+        name: "chain"
+      )
+
+      expect(written).to include(
+        "class MyHash < ::Hash[untyped, untyped]\nend",
+        "class SubHash < ::MyHash\nend",
+        "class SubSubHash < ::SubHash\nend",
+        "def make_sub: () -> SubHash"
+      )
+      expect(validation_errors).to be_empty
+    end
+
+    it "declares the chain when the shells and the use sit in different files (#3496)" do
+      written = generate(
+        {
+          "lib/shapes.rb" => "class MyHash < Hash; end\nclass SubHash < MyHash; end\n",
+          "lib/maker.rb" => "class Maker\n  def make_sub = SubHash.new\nend\n"
+        },
+        name: "maker"
+      )
+
+      expect(written).to include("def make_sub: () -> SubHash")
+      expect(validation_errors).to be_empty
+    end
+
     it "declares a non-generic one bare" do
       written = generate(
         { "lib/errors.rb" => "class MyError < StandardError; end\nclass Raiser\n  def err = MyError.new\nend\n" },

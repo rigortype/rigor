@@ -292,3 +292,28 @@ reads its upper bound (#2828), and with no bound it takes every class object.
 
 Precision costs this accepts, each `:part` where Ruby takes every value: a literal at its singleton class (`nil` at
 `Nominal[NilClass]`, `true` at `Nominal[TrueClass]`), since only a `Constant` is exact.
+
+## Amendment 2026-12-13 — S2's readings of the walk
+
+The first half of S2 (#3790) implements WD2 to WD4 as `Inference::MethodDispatcher::OverloadReach`
+(`lib/rigor/inference/method_dispatcher/overload_reach.rb`), with no caller. The decision text left the cases below
+open. Each is read as stated here. Three rows narrow a reach: the one-member facet, the tie's variable names, and the
+block on a call where some overload declares one. The others keep or widen it.
+
+| Case | Reading |
+| --- | --- |
+| A union argument with a member no arm takes, beside one some arm takes | The return is `Dynamic[join]`, even of one arm, and no block parameter binds. That `Dynamic` as the next argument is read by its one member (below), so `x + y` with `y` an `Integer \| MyNum` is `Dynamic[Integer]`, and an argument of that type reads as exactly `Integer`, though the value may be a `MyNum` |
+| Several union arguments | The cap of 8 counts the combinations. Past it every argument is read whole, as one list, and that reading never answers less than the lists it stands for: no reached arm is lost, no `Dynamic` turns plain and no further block parameter binds. So P1 and P3 drop nothing there. The row above holds unless every combination is proven to take an arm: the members of one argument each have an arm that takes them with every combination of the others. Each member being taken by some arm is no proof with two unions: `(Integer, Symbol)` and `(Symbol, Integer)` take no two Integers. An answer that depends on the arguments, through a method type variable, is outside this: the caller is handed the whole union, so `[T] (T) { (T) -> void }` binds one block parameter where the separate lists, one `T` each, bind none |
+| A `Dynamic` facet | One member is read as that member, as several are; a facet that is only `nil` is undecided as a bare `Dynamic` is, but P1 drops no arm for it. Past the cap the facet is read whole. A call with a facet read this way joins several arms as `Dynamic[join]`, and the caller binds type variables from the `Dynamic`, not from the member |
+| Part of an argument at a parameter that takes it only by value (`rand(n)` at `?0`) | `:unknown`, not `:part`, so the join is the `Dynamic[Float \| Integer]` of § "Consequences" |
+| A block on a call where no overload of fitting arity and keywords declares one | The block is ignored, as Ruby ignores it. Where one declares a block, the overloads without one are out, also when the block overload is refuted by type |
+| An untyped `(?)` parameter list | `:unknown`, with or without arguments |
+| Keywords and splats, until S7 | An overload is out only when its arity, a missing required key or an undeclared key refutes the call. Only a known shape refutes by key: an undeclared key it surely holds, or, when it is closed, a required key it lacks. A keyword hash that may be empty reads as no argument or one. What is left is `:unknown`, never `:all`. A keyword's value is not read |
+| Ties | Method type variables compare by position and bounds, not by name. A `rigor:v1:param:` override stands in for the type it overrides. A required and an optional block are the same presence. Equal returns need no join, and `bot` beside `nil` is not a nil-only tie |
+| A merged tie reached beside another arm | Its optimistic mark, or its `Dynamic`, carries into the join |
+| A method with one overload | It keeps its declared return; its block parameters bind only where the walk reaches it |
+| P3 | The affinity order picks among every arm the other arguments and P1 leave, with no stop at an `:all`. Past the cap it does not pick |
+
+`Integer#-` with `bigdecimal` loaded reaches its `BigDecimal` arm for a `Numeric`, as a `:part` of a plain union. No
+row above drops it. S3 decides it before it reads the walk, because the `integer_minus_numeric` pin holds an answer
+without it.

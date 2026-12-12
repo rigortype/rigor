@@ -169,7 +169,8 @@ RSpec.describe Rigor::Inference::ExpressionTyper::Writes do
                                      combinator.constant_of(nil)
                                    ))
 
-      expect(described_class.type_of_index_compound_write(node_of("x[*[0]] += 1"), bound, nil).describe).to eq("11 | 21")
+      written = described_class.type_of_index_compound_write(node_of("x[*[0]] += 1"), bound, nil)
+      expect(written.describe).to eq("11 | 21")
     end
 
     it "hands the tracer to the evaluator, so a fallback inside the write is recorded on it" do

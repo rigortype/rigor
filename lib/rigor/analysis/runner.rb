@@ -1736,7 +1736,18 @@ module Rigor
       end
 
       def signature_rows
-        DependencyRows.signature_rows(@snapshots.signature_paths, @configuration.core_root, signature_root_candidates)
+        DependencyRows.signature_rows(@snapshots.signature_paths, @configuration.core_root,
+                                      signature_root_candidates, collection_install_root)
+      end
+
+      # Issue #3481 — the collection install root for the baseline rows, read the way the environment
+      # reads it ({Environment::RbsCollectionDiscovery.install_root}). The plain run descriptor reads
+      # it off the loader instead.
+      def collection_install_root
+        Rigor::Environment::RbsCollectionDiscovery.install_root(
+          lockfile_path: @configuration.rbs_collection_lockfile, project_root: Dir.pwd,
+          auto_detect: @configuration.rbs_collection_auto_detect
+        )
       end
 
       # The project's own signature roots, whether or not they exist:

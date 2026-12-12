@@ -77,12 +77,14 @@ module Rigor
 
         # A loader's two readers {Cache::RbsDescriptor} takes signature roots from. `core_root` (issue #2517) is the
         # selected core, which the slot key names by path only, so its files are `owned` rows like the project's own.
-        SignatureRoots = Struct.new(:signature_paths, :core_root)
+        SignatureRoots = Struct.new(:signature_paths, :core_root, :collection_root)
         private_constant :SignatureRoots
 
-        # The signature tree's rows, the project's own and the rest.
-        def signature_rows(signature_paths, core_root, signature_root_candidates)
-          roots = SignatureRoots.new(signature_paths, core_root)
+        # The signature tree's rows, the project's own and the rest. `collection_root` is the
+        # `rbs collection` install root (#3481), whose gem-directory listing {RbsDescriptor.glob_entries}
+        # rows on the real loader and must row here too, or the incremental slot's baseline misses it.
+        def signature_rows(signature_paths, core_root, signature_root_candidates, collection_root = nil)
+          roots = SignatureRoots.new(signature_paths, core_root, collection_root)
           own = (signature_root_candidates + [core_root].compact)
                 .map { |root| File.join(File.absolute_path(root.to_s), "") }
           own_files, other_files = Cache::RbsDescriptor.file_entries(roots, comparator: :stat)

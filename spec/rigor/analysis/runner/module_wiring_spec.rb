@@ -13,7 +13,8 @@ RSpec.describe "Runner thin callers into the moved modules" do
     instance_double(
       Rigor::Configuration,
       pre_eval: :pre_eval, paths: :paths, core_root: :core_root, bundler_bundle_path: :bundle_path,
-      bundler_auto_detect: :auto_detect, signature_paths: ["sig_x"]
+      bundler_auto_detect: :auto_detect, signature_paths: ["sig_x"],
+      rbs_collection_lockfile: :lockfile, rbs_collection_auto_detect: :collection_auto_detect
     )
   end
   let(:candidates) { Rigor::Environment.project_signature_root_candidates(["sig_x"]) }
@@ -52,10 +53,11 @@ RSpec.describe "Runner thin callers into the moved modules" do
       expect_wired(rows, :analysis_reads_attributed?, :post, :pre, :reads)
     end
 
-    it "signature_rows: the snapshot's signature paths, the core root, the candidates" do
+    it "signature_rows: the snapshot's signature paths, the core root, the candidates, the collection root" do
       set(snapshots: instance_double(Rigor::Analysis::Runner::RunSnapshots, signature_paths: :sig_paths))
+      allow(Rigor::Environment::RbsCollectionDiscovery).to receive(:install_root).and_return(:collection_root)
 
-      expect_wired(rows, :signature_rows, :sig_paths, :core_root, candidates)
+      expect_wired(rows, :signature_rows, :sig_paths, :core_root, candidates, :collection_root)
     end
 
     it "discovery_glob_entries: the widening flag, then `paths:`" do

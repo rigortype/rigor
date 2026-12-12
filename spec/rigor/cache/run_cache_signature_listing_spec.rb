@@ -159,13 +159,96 @@ RSpec.describe "run-result cache invalidation on a signature-root listing change
     end
   end
 
+  # Issue #3481: an EMPTY collection gem directory appearing or disappearing changes
+  # what the environment reads (coverage source :rbs_collection vs a bundled overlay), but it
+  # changes no `.rbs` file set and no lockfile, so neither the run key nor the per-root `**/*.rbs`
+  # listings moved and the warm slot served the pre-directory answer in both directions.
+  def write_collection_lockfiles(dir)
+    File.write(File.join(dir, "Gemfile.lock"), <<~LOCK)
+      GEM
+        remote: https://rubygems.org/
+        specs:
+          activesupport (7.1.0)
+          bargem (1.0)
+
+      PLATFORMS
+        ruby
+
+      DEPENDENCIES
+        activesupport (= 7.1.0)
+        bargem (= 1.0)
+
+      BUNDLED WITH
+         2.5.0
+    LOCK
+    File.write(File.join(dir, "rbs_collection.lock.yaml"), <<~YAML)
+      ---
+      path: ".gem_rbs_collection"
+      gems:
+        - name: activesupport
+          version: '7.1'
+          source:
+            type: git
+        - name: bargem
+          version: '1.0'
+          source:
+            type: git
+    YAML
+  end
+
+  def with_collection_project(empty_dir:)
+    Dir.mktmpdir("rigor-3481-") do |dir|
+      FileUtils.mkdir_p(File.join(dir, "lib"))
+      File.write(File.join(dir, "lib", "a.rb"), "x = 1.minutes\n")
+      write_collection_lockfiles(dir)
+      FileUtils.mkdir_p(File.join(dir, ".gem_rbs_collection", "bargem", "1.0"))
+      File.write(File.join(dir, ".gem_rbs_collection", "bargem", "1.0", "bargem.rbs"), "class BargemMarker\nend\n")
+      as_dir = File.join(dir, ".gem_rbs_collection", "activesupport", "7.1")
+      FileUtils.mkdir_p(as_dir) if empty_dir
+      yield dir, as_dir
+    end
+  end
+
+  it "re-runs when an empty collection gem directory disappears (#3481)" do
+    with_collection_project(empty_dir: true) do |dir, as_dir|
+      cold = check(dir)
+      expect(cold).to include("undefined method `minutes'")
+
+      FileUtils.rm_rf(as_dir)
+      warm = check(dir)
+
+      expect(warm).not_to include("undefined method `minutes'")
+      expect(warm).to include("rbs.coverage.missing-gem")
+    end
+  end
+
+  it "re-runs when an empty collection gem directory appears (#3481)" do
+    with_collection_project(empty_dir: false) do |dir, as_dir|
+      cold = check(dir)
+      expect(cold).not_to include("undefined method `minutes'")
+
+      FileUtils.mkdir_p(as_dir)
+      warm = check(dir)
+
+      expect(warm).to include("undefined method `minutes'")
+    end
+  end
+
+  it "still hits when the collection directory set does not change (#3481)" do
+    with_collection_project(empty_dir: true) do |dir, _as_dir|
+      check(dir)
+
+      expect(cache_stats(dir)).to eq("analysis.run-diagnostics: 1 hit, 0 misses")
+    end
+  end
+
   # The dedup branch itself ({RbsDescriptor.glob_entries}'s `uniq`), which needs a root reachable TWICE —
   # an explicit `signature_paths:` entry that is also a bundled plugin's `sig/` (#610). Two rows for one
   # root would be two contributions to the same composition slot. Deleting the `uniq` turns this red.
   it "contributes one row for a root the loader reaches twice" do
     with_project do |dir|
       root = Pathname.new(File.join(dir, "sig"))
-      loader = instance_double(Rigor::Environment::RbsLoader, signature_paths: [root, root])
+      loader = instance_double(Rigor::Environment::RbsLoader, signature_paths: [root, root], collection_root: nil)
 
       rows = Rigor::Cache::RbsDescriptor.glob_entries(loader)
 

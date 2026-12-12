@@ -12,7 +12,10 @@ require "rigor/configuration"
 # cache digest, the required-features scan) ever opens it. Outside the restriction the glob stands.
 RSpec.describe Rigor::Analysis::PathExpansion do
   around do |example|
-    Dir.mktmpdir("rigor-path-expansion-") { |dir| @dir = dir; example.run }
+    Dir.mktmpdir("rigor-path-expansion-") do |dir|
+      @dir = dir
+      example.run
+    end
   end
 
   def write_rb(name)

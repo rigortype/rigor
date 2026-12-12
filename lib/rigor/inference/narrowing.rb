@@ -18,6 +18,7 @@ require_relative "narrowing/complements"
 require_relative "narrowing/case_literals"
 require_relative "narrowing/presence_predicates"
 require_relative "narrowing/regex_match"
+require_relative "external_ancestor_resolution"
 require_relative "operand_effects"
 require_relative "optimistic_origin"
 require_relative "project_method_ownership"
@@ -176,6 +177,9 @@ module Rigor
       # shape, kept here so the branch a `case` expression's type drops and the clause whose
       # body scope goes dead derive from one judgment.
       def class_pattern_certainty(subject_type, class_name, environment:, scope: nil)
+        # Issue #3447 — a custom `self.===` matches no membership certainty.
+        return :maybe if scope && !module_case_equality?(class_name, scope)
+
         truthy_bot = narrow_class(subject_type, class_name, environment: environment,
                                                             scope: scope).is_a?(Type::Bot)
         falsey_bot = narrow_not_class(subject_type, class_name, environment: environment,
@@ -536,9 +540,9 @@ module Rigor
         return [body_scope, scope] if slot.nil?
 
         truthy_type, falsey_type = case_when_types(scope, slot.current, conditions)
-        classes = conditions.map do |condition|
-          lexical_class_name(condition, scope) || case_equality_target_class(condition)
-        end
+        # Issue #3447 (review) — the gated target, so a declined custom `===` records no
+        # bot-guard class and stamps no gradual mark for a narrowing that never happened.
+        classes = conditions.map { |condition| when_condition_class(condition, scope) }
         body_scope = record_bot_guard(narrow_guarded_slot(body_scope, slot, truthy_type), slot, truthy_type, classes)
         marked = unwrap_case_subject(subject).is_a?(Prism::LocalVariableReadNode) && scope.gradual_narrowing?(slot.name)
         # A marked subject keeps its mark under any `when` (`when "r"` narrows it without writing it); an unmarked one
@@ -593,7 +597,8 @@ module Rigor
 
       # Returns `[body_scope, falsey_scope]` for one clause of a `case` with a subject: a `when` clause narrows
       # through {.case_when_scopes}, and an `in` clause only for a bare class pattern ({.bare_class_pattern_node}),
-      # which matches exactly when `subject.is_a?(C)`. Every other pattern can fail to match where a class test
+      # which matches exactly when `C === subject` — declined on both edges when `C` defines its own
+      # `self.===`, like a `when` guard (#3447). Every other pattern can fail to match where a class test
       # passes (deconstruction arity, hash keys, a guard), so it narrows neither edge. The pattern's bindings are
       # the caller's to apply.
       def case_clause_scopes(subject, clause, scope)
@@ -1983,7 +1988,7 @@ module Rigor
         # constant argument, and on an instance variable (#1446). The Range / Regexp receivers stay local-only.
         def analyse_case_equality_on_slot(receiver, arg, scope)
           class_name = lexical_class_name(receiver, scope)
-          return nil if class_name.nil?
+          return nil if class_name.nil? || !module_case_equality?(class_name, scope)
 
           slot = receiver_slot(arg, scope, kinds: CLASS_GUARD_SLOT_KINDS)
           return nil if slot.nil?
@@ -1999,7 +2004,7 @@ module Rigor
         # (`(1..10) === x.foo`) are not a common method-chain shape and stay deferred.
         def analyse_case_equality_on_chain(receiver, chain_arg, scope)
           class_name = lexical_class_name(receiver, scope)
-          return nil if class_name.nil?
+          return nil if class_name.nil? || !module_case_equality?(class_name, scope)
 
           address = stable_chain_address(chain_arg)
           return nil if address.nil?
@@ -2019,6 +2024,9 @@ module Rigor
 
         def analyse_case_equality_receiver(receiver, scope, local_name, current)
           if (class_name = lexical_class_name(receiver, scope))
+            # Issue #3447 — a custom `self.===` answers neither edge as membership does.
+            return nil unless module_case_equality?(class_name, scope)
+
             return class_predicate_scopes(scope, local_name, current, class_name, exact: false)
           end
           if regexp_literal?(receiver)
@@ -2042,8 +2050,124 @@ module Rigor
         # itself whatever the subject's class defines, and `nil` is `NilClass`'s only instance, so `when nil` is
         # `when NilClass`; `true` and `false` likewise.
         def when_condition_class(condition, scope)
-          lexical_class_name(condition, scope) || case_equality_target_class(condition) ||
+          class_name = lexical_class_name(condition, scope)
+          # Issue #3447 — a class whose singleton chain overrides `===` is no class test Rigor
+          # reads: the condition is unrecognised, so neither edge narrows and the case keeps
+          # its unmatched path.
+          return nil if class_name && !module_case_equality?(class_name, scope)
+
+          class_name || case_equality_target_class(condition) ||
             SINGLETON_WHEN_LITERAL_CLASSES[unwrap_parens(condition).class]
+        end
+
+        # Issue #3447 — whether `class_name === x` runs `Module#===` (membership), the only
+        # reading under which a class guard's edges are sound. A `self.===` on the class or an
+        # ancestor's singleton class — in project source or in a signature — answers as the
+        # program defines it, which may match non-members and miss members, so neither edge
+        # narrows. An unnameable singleton chain (an unnamed mixin) may carry one and declines
+        # the same way. No evidence of an override anywhere is `Module#===`, as before.
+        def module_case_equality?(class_name, scope)
+          !singleton_case_equality_overridden?(class_name, scope) &&
+            !rbs_case_equality_overridden?(class_name, scope)
+        end
+        public :module_case_equality?
+
+        def singleton_case_equality_overridden?(class_name, scope)
+          # Issue #3447 (review) — a `define_singleton_method(:===)` outside the class body is in
+          # no per-class table; the file being read naming one counts for every class, as rescue's
+          # {ErrorInfo.own_case_equality?} reads it. Cross-file definers stay unread (the per-file
+          # limit rescue documents).
+          return true if scope.discovery&.defines_case_equality
+          return true if foreign_singleton_case_equality?(class_name, scope)
+          return true if scope.discovered_method_through_ancestors?(class_name, :===, :singleton)
+          return true unless scope.singleton_def_through_ancestors(class_name, :===).first.nil?
+
+          Scope::ResolutionChain.for(scope, class_name.to_s, :singleton, :methods).unnamed_mixin?
+        end
+
+        # Issue #3447 (round 2) — a foreign singleton definer (`def C.===` outside C's body, a
+        # constant-receiver `define_singleton_method(:===)` in any file, or a
+        # `C.singleton_class.class_eval { def === }`) files no per-class def table; its mark is the
+        # opaque object-singleton envelope under each name the receiver constant can denote
+        # ({ScopeIndexer#record_object_singleton}). Ask the class's own name and every name on its
+        # singleton chain, ancestors included, since the def is inherited.
+        def foreign_singleton_case_equality?(class_name, scope)
+          key = [Scope::DiscoveryIndex::ENVELOPE_OBJECT_SINGLETON_KIND, :===]
+          names = [class_name.to_s]
+          chain = Scope::ResolutionChain.for(scope, class_name.to_s, :singleton, :methods)
+          chain.entries.each do |entry|
+            names << entry.name.to_s unless entry.external?
+            names.concat(Array(entry.candidates)) if entry.external?
+          end
+          names.any? { |name| scope.parameter_envelopes_of(name).key?(key) }
+        rescue StandardError
+          false
+        end
+
+        def rbs_case_equality_overridden?(class_name, scope)
+          return true if rbs_singleton_case_equality?(class_name, scope)
+          return true if extended_module_case_equality?(class_name, scope)
+
+          # Issue #3447 (review) — a guarded class RBS does not know answers nothing itself, but
+          # its singleton chain still inherits an RBS ancestor's `self.===`: ask every external
+          # ancestor candidate the project ancestry names. Superclass edges only (round 2): an
+          # included module's `self.===` never becomes the class's own, so an include edge must
+          # not decline the guard.
+          external_ancestor_candidates(class_name, scope, mixins: false).any? do |candidate|
+            rbs_singleton_case_equality?(candidate, scope)
+          end
+        end
+
+        # Issue #3447 (round 2) — an extended module's instance `===` becomes the class's own
+        # (`extend` grafts instance methods onto the singleton class) and is inherited by
+        # subclasses: ask each module the project extends the class (or a project ancestor) with,
+        # read through its own file's nesting, against the RBS environment.
+        def extended_module_case_equality?(class_name, scope)
+          extended_name_candidates(class_name, scope).any? do |candidate|
+            rbs_instance_case_equality?(candidate, scope)
+          end
+        end
+
+        def rbs_instance_case_equality?(class_name, scope)
+          definition = ExternalAncestorResolution.method_definition(class_name, :===, :instance, scope: scope)
+          return false if definition.nil? || !definition.respond_to?(:defined_in)
+
+          owner = definition.defined_in
+          !owner.nil? && owner.to_s.delete_prefix("::") != "Module"
+        end
+
+        def extended_name_candidates(class_name, scope)
+          candidates = []
+          visited = {}
+          queue = [class_name.to_s]
+          until queue.empty?
+            name = queue.shift
+            next if visited[name]
+
+            visited[name] = true
+            Array(scope.discovered_extends[name]).each do |raw|
+              candidates.concat(scope.ancestor_name_candidates(name, raw))
+            end
+            superclass = Array(scope.discovered_superclasses[name]).first
+            queue.concat(scope.ancestor_name_candidates(name, superclass)) if superclass
+          end
+          candidates
+        rescue StandardError
+          []
+        end
+
+        def rbs_singleton_case_equality?(class_name, scope)
+          definition = ExternalAncestorResolution.method_definition(class_name, :===, :singleton, scope: scope)
+          return false if definition.nil? || !definition.respond_to?(:defined_in)
+
+          owner = definition.defined_in
+          !owner.nil? && owner.to_s.delete_prefix("::") != "Module"
+        end
+
+        def external_ancestor_candidates(class_name, scope, mixins: true)
+          Array(scope.external_ancestor_name_candidates(class_name, mixins: mixins)).flatten(1)
+        rescue StandardError
+          []
         end
 
         SINGLETON_WHEN_LITERAL_CLASSES = {

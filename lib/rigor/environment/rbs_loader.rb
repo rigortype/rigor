@@ -1515,7 +1515,8 @@ module Rigor
               resolved = MemberConsistency::Imports.member(imports, member)
               member_keys(resolved || member, nesting.join("/")).any? do |method_name, kind|
                 keys.include?([class_name, method_name, kind]) ||
-                  (resolved.nil? && mixin_reading_standdown?(keys, class_name, kind, member, imports, nesting))
+                  (resolved.nil? && mixin_reading_standdown?(keys, class_name, kind, member, imports, nesting)) ||
+                  arg_mismatched_standdown?(keys, class_name, kind, resolved || member, nesting)
               end
             end
             strip_members!(decl.members, keys, imports, inner, nesting)
@@ -1527,6 +1528,18 @@ module Rigor
         # {MemberConsistency#asymmetric_mixin_pairs}): a recorded `::Ledger::Entry` strips an uncertain
         # `Entry` under `use Ledger::*`, but never an uncertain `Foo::Entry` or one under another
         # namespace, however the last segments coincide.
+        # Issue #3944 — the argument-mismatched twin of {mixin_reading_standdown?}: a recorded
+        # `Box[String]` key strips the certain inline `Box[Integer]` of the same module, which the
+        # exact key never matches and the build would count twice.
+        def arg_mismatched_standdown?(keys, class_name, kind, member, nesting)
+          return false unless MemberConsistency.mixin_kind(member)
+
+          keys.any? do |(key_class, key_method_name, key_kind)|
+            key_class == class_name && key_kind == kind &&
+              MemberConsistency.mixin_standdown_key?(key_method_name, member, nesting.join("/"))
+          end
+        end
+
         def mixin_reading_standdown?(keys, class_name, kind, member, imports, nesting)
           return false unless MemberConsistency.mixin_kind(member)
           return false if imports.nil?

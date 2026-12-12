@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
+require_relative "../../source/reflective_call"
 require_relative "../../type"
+require_relative "../dynamic_origin"
 require_relative "../external_ancestor_resolution"
 require_relative "../method_dispatcher"
 
@@ -71,7 +73,9 @@ module Rigor
             # tier gates on the outer `:send` node; #3963), so falling through would read whatever RBS
             # declares for the name — contradicting the veto's own cannot-tell and inverting Ruby
             # (`send(:format, "x")` runs the top-level `def`). The cannot-tell answer is `Dynamic[top]`.
-            return Type::Combinator.untyped if send_target?(node, method_name, arg_types.size)
+            if send_target?(node, method_name, arg_types.size)
+              return DynamicOrigin.untyped(DynamicOrigin::FRAMEWORK_DSL_BOUNDARY, scope: typer.scope, node: node)
+            end
 
             return nil
           end
@@ -235,18 +239,17 @@ module Rigor
 
         # Whether `node` is the outer `send` of a literal-send target named `method_name` with
         # `arg_count` target arguments — the exact shape {CallLadder::LiteralSend} builds its target
-        # site from: a literal `SymbolNode` selector (compared unescaped, as `LiteralSend` builds the
-        # name) and one more argument node than the target takes. The count is what separates a target
-        # from an aligned plain call of a user `send` (`send(:send) { }` takes its one argument in even
-        # count), and matches {ExpressionTyper#send_target_misaligned?}'s shape.
+        # site from, as the {Source::ReflectiveCall} seam reads it (the literal selector's unescaped
+        # name, its arguments starting one slot in) and one more argument node than the target takes.
+        # The count is what separates a target from an aligned plain call of a user `send`
+        # (`send(:send) { }` takes its one argument in even count), and matches
+        # {ExpressionTyper#send_target_misaligned?}'s shape.
         def send_target?(node, method_name, arg_count)
-          return false unless node.respond_to?(:name) && %i[send __send__ public_send].include?(node.name)
+          invocation = Source::ReflectiveCall.invocation(node)
+          return false unless invocation && invocation.method_name == method_name &&
+                              invocation.argument_offset == 1
 
-          arguments = node.arguments&.arguments
-          return false if arguments.nil? || arguments.size != arg_count + 1
-
-          selector = arguments.first
-          selector.is_a?(Prism::SymbolNode) && selector.unescaped.to_sym == method_name
+          node.arguments.arguments.size == arg_count + 1
         end
 
         private_class_method :declined_top_level_def_answer, :infer_top_level_user_method, :self_type_answers?,

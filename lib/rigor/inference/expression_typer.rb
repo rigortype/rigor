@@ -7,6 +7,7 @@ require_relative "../reflection"
 require_relative "../ast"
 require_relative "clause_widening"
 require_relative "../source/constant_path"
+require_relative "../source/reflective_call"
 require_relative "../source/node_children"
 require_relative "../source/node_walker"
 require_relative "../analysis/self_call_resolution_recorder"
@@ -1693,9 +1694,9 @@ module Rigor
       # counts even, splats type their slot, and a forwarding selector is no literal.
       def send_target_misaligned?(call_node, arguments, arg_types)
         return false if arguments.nil? || arg_types.size != arguments.size - 1
-        return false unless call_node.respond_to?(:name) && %i[send __send__ public_send].include?(call_node.name)
 
-        arguments.first.is_a?(Prism::SymbolNode)
+        invocation = Source::ReflectiveCall.invocation(call_node)
+        !invocation.nil? && !invocation.method_name.nil? && invocation.argument_offset == 1
       end
 
       # Issue #3099 — {MethodDispatcher::ArgumentNodes.literal_empty_double_splat?}, as overload selection asks it.

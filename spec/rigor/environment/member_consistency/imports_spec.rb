@@ -693,6 +693,55 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
       end
     end
 
+    # Issue #3947 — the certain inline member pairs undecided and stands down; the uncertain third
+    # member, whose own key matches no `sig/` key (the `A/C` vs `A::C` nesting spelling), was
+    # nevertheless fallback-stripped under the paired key with no row of its own. It pairs too.
+    def signature3947
+      <<~RBS
+        use Z::*
+
+        module Z
+          module Dummy
+          end
+        end
+
+        module Q
+          module Dummy
+          end
+        end
+
+        module A
+          module Entry
+            @x: Integer
+          end
+
+          class C
+            include Entry
+            include A::Entry
+          end
+        end
+      RBS
+    end
+
+    def inline3947
+      <<~RBS
+        use Q::*
+
+        class A::C
+          include ::A::Entry
+          include A::Entry
+        end
+      RBS
+    end
+
+    it "reports a both-uncertain member whose readings contain a paired standdown key (#3947)" do
+      result = resolution(signature3947, inline3947)
+
+      expect(result.records.map { |record| [record.outcome, record.detail] })
+        .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]] * 2)
+      expect(result.inline_standdowns.to_a).to include(["A::C", :"A::C|A::Entry", :include])
+    end
+
     it "proves a contradiction from a core class an import names exactly" do
       expect(outcome("class Book\n  def count: () -> ::String\nend\n",
                      "use Integer as Count\n\nclass Book\n  def count: () -> Count\nend\n", proof: true))

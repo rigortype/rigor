@@ -59,7 +59,11 @@ module Rigor
       NO_RECORDS = [].freeze
       # Issue #3827 — the verdict for a member one of whose names a wildcard `use` may import.
       UNCERTAIN_IMPORT = [:undecided, "a type name may be one a wildcard `use` imports"].freeze
-      private_constant :NO_RECORDS, :UNCERTAIN_IMPORT
+      # Issue #3944 — the verdict for one module mixed in with different type arguments from the two
+      # sources: one mixin whatever the arguments, but the arguments differ, so they cannot be
+      # judged equal and `sig/` binds.
+      ARG_MISMATCHED_MIXIN = [:undecided, "the same module is mixed in with different type arguments"].freeze
+      private_constant :NO_RECORDS, :UNCERTAIN_IMPORT, :ARG_MISMATCHED_MIXIN
 
       # The key kinds {.member_keys} gives a variable member.
       VARIABLE_KINDS = %i[instance_variable class_instance_variable].freeze
@@ -276,13 +280,8 @@ module Rigor
           # Issue #3863 — keyed as the source's imports read the member, as the signature side is: two
           # spellings of one module pair, and one spelling of two modules does not stand down.
           keyed_member = inline[6] || member
-          overlapping = member_keys(keyed_member, nesting).filter_map do |method_name, kind|
-            key = [class_name, method_name, kind]
-            owner = signature_members[key]
-            owner && [key, *owner]
-          end
-          overlapping += asymmetric_mixin_pairs(signature_members, inline, member, keyed_member, nesting,
-                                                class_name, overlapping)
+          overlapping = overlapping_pairs(state, signature_members, inline, member, keyed_member, nesting,
+                                          class_name)
           return if overlapping.empty?
 
           verdicts = overlapping.map do |key, path, sig_member, sig_visibility, sig_imports|
@@ -295,6 +294,22 @@ module Rigor
           apply_verdicts(state, verdicts, binds, inline[0])
         end
 
+        # Every `sig/` pair {.resolve_member} compares for one inline member: the exact-key pairs,
+        # then the three mixin pairings that recover a pair the keys missed (asymmetric wildcard
+        # #3863, both-uncertain standdown #3947, argument-mismatched #3944), each blind to the
+        # pairs the earlier ones took.
+        def overlapping_pairs(state, signature_members, inline, member, keyed_member, nesting, class_name)
+          pairs = member_keys(keyed_member, nesting).filter_map do |method_name, kind|
+            key = [class_name, method_name, kind]
+            owner = signature_members[key]
+            owner && [key, *owner]
+          end
+          pairs += asymmetric_mixin_pairs(signature_members, inline, member, keyed_member, nesting,
+                                          class_name, pairs)
+          pairs += both_uncertain_standdown_pairs(state, signature_members, member, inline, class_name, pairs)
+          pairs + arg_mismatched_mixin_pairs(signature_members, member, keyed_member, nesting, class_name, pairs)
+        end
+
         # Issue #3863 — the asymmetric wildcard case: a mixin whose name one side's wildcard `use` leaves
         # uncertain keys as written, so it shares no key with the other side's resolved absolute name. When
         # a candidate on the certain side is a module the uncertain spelling may read as
@@ -304,7 +319,8 @@ module Rigor
         # reported, never left for the strip to remove silently under another member's key. Any other
         # shape (both certain under different names, both uncertain — already paired as written above — or
         # no certain name the spelling can read as) does not pair here.
-        def asymmetric_mixin_pairs(signature_members, inline, member, keyed_member, nesting, class_name, overlapping)
+        def asymmetric_mixin_pairs(signature_members, inline, member, keyed_member, nesting, class_name,
+                                   overlapping)
           return [] unless mixin_kind(member)
 
           candidates = signature_members.select do |key, entry|
@@ -316,6 +332,45 @@ module Rigor
           uncertain = Imports.member(entry[3], entry[1]).nil?
           canonical = uncertain ? [class_name, *member_keys(keyed_member, nesting).first] : key
           [[canonical, *entry]]
+        end
+
+        # Issue #3947 — the both-uncertain remainder: an inline mixin no `sig/` key matches (both
+        # sides uncertain pair nowhere asymmetrically) whose name may read as a module an earlier
+        # member's standdown already names. The strip removes it under that key either way
+        # ({RbsLoader#mixin_reading_standdown?}), so pair it under its own written key and report
+        # the drop instead of leaving it silent. Only a standdown recorded earlier in the same
+        # inline order counts, which is the shape the fallback can reach.
+        def both_uncertain_standdown_pairs(state, signature_members, member, inline, class_name, overlapping)
+          return [] unless inline[6].nil? && inline[5]
+
+          paired = paired_standdown_key(state, member, inline, class_name)
+          return [] if paired.nil?
+
+          entry = standdown_entry(signature_members, paired, member, class_name, overlapping)
+          return [] if entry.nil?
+
+          [[[class_name, *member_keys(member, inline[4]).first], *entry]]
+        end
+
+        # The recorded standdown key (from an earlier inline member) of the same class and kind
+        # whose module `member`'s name may read as under its source's imports, or nil.
+        def paired_standdown_key(state, member, inline, class_name)
+          readings = inline[5].possible_names(member.name.to_s, inline[4])
+          state[:inline].find do |key_class, key_method_name, key_kind|
+            key_class == class_name && key_kind == mixin_kind(member) &&
+              readings.include?(mixin_module_name(key_method_name))
+          end
+        end
+
+        # The `sig/` entry the paired standdown was recorded under, or the first unpaired `sig/`
+        # mixin entry of the same class and kind (the verdict is undecided either way: one side of
+        # the comparison reads nil).
+        def standdown_entry(signature_members, paired, member, class_name, overlapping)
+          signature_members[paired] ||
+            signature_members.find do |key, _entry|
+              key[0] == class_name && key[2] == mixin_kind(member) &&
+                overlapping.none? { |pair| pair.first == key }
+            end&.last
         end
 
         # Whether one `sig/` member is the certain side of an asymmetric mixin pair for `member`: same
@@ -361,11 +416,46 @@ module Rigor
           [sig_resolved, inline[6]]
         end
 
+        # Issue #3944 — a `sig/` mixin of the same module as the inline one, under the same class,
+        # kind and key spelling but with different type arguments: paired under the `sig/` key.
+        # The keyed (imports-read) inline member spells the module as the `sig/` key does, so the
+        # comparison is over the arguments alone ({.compare_resolved} judges those undecided).
+        def arg_mismatched_mixin_pairs(signature_members, member, keyed_member, nesting, class_name, overlapping)
+          return [] unless mixin_kind(member)
+
+          candidates = signature_members.select do |key, _entry|
+            key[0] == class_name && key[2] == mixin_kind(member) &&
+              overlapping.none? { |pair| pair.first == key } &&
+              mixin_standdown_key?(key[1], keyed_member, nesting)
+          end
+          return [] if candidates.empty?
+
+          key, entry = candidates.min_by { |candidate_key, _entry| candidate_key[1].to_s }
+          [[key, *entry]]
+        end
+
+        # Whether `key_method_name` (a recorded mixin key, `Nesting|Name[Args]`) and `member` are
+        # one mixin apart from their type arguments: same nesting-and-module key with the `[…]`
+        # suffix removed from both. The loader's strip reads the same test ({RbsLoader} #3944).
+        def mixin_standdown_key?(key_method_name, member, nesting)
+          base = mixin_key(member, nesting).to_s.sub(/\[[^\]]*\]\z/, "")
+          key_method_name.to_s.sub(/\[[^\]]*\]\z/, "") == base
+        end
+        public :mixin_standdown_key?
+
         # The two members compared as {.compared_pair} gives them; a nil side is uncertain.
         def compare_resolved(comparator, sig_member, inline_member, method_name)
           return UNCERTAIN_IMPORT if sig_member.nil? || inline_member.nil?
+          return ARG_MISMATCHED_MIXIN if arg_mismatched_mixin?(sig_member, inline_member)
 
           comparator.compare(sig_member, inline_member, method_name)
+        end
+
+        # Whether both sides mix in one module of the same kind with different type arguments.
+        def arg_mismatched_mixin?(sig_member, inline_member)
+          kind = mixin_kind(sig_member)
+          !kind.nil? && kind == mixin_kind(inline_member) &&
+            sig_member.args.map(&:to_s) != inline_member.args.map(&:to_s)
         end
 
         # Records each key's outcome and files the losing side: every `.rbs` member the inline one displaces

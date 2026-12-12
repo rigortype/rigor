@@ -2599,11 +2599,16 @@ RSpec.describe Rigor::Environment::RbsLoader do
       expect(loader.instance_definition("Ctl").methods.keys).to include(:go)
     end
 
-    # Guard: a mixin with other type arguments is not a duplicate of sig/'s and is left in place.
-    it "leaves an inline mixin with different type arguments alone (guard)" do
-      loader = build_loader("module Box[T]\nend\nclass Ctl\n  include Box[String]\nend\n",
+    # Issue #3944 — the same resolved module with different type arguments is one mixin: the pair is
+    # undecided (the arguments differ, so no comparison can judge them equal), `sig/` binds, the
+    # inline mixin stands down at `:info`, and the class builds instead of failing with an
+    # instance-variable duplication from counting the module's variables twice.
+    it "stands down an inline mixin of the same module with different type arguments (#3944)" do
+      loader = build_loader("module Box[T]\n  @content: T\nend\nclass Ctl\n  include Box[String]\nend\n",
                             "class Ctl\n  include Box[Integer]\nend\n")
-      expect(rows(loader)).to be_empty
+      expect(build_both(loader, "Ctl")).to be_empty
+      expect(rows(loader)).to eq([["Ctl", :"Ctl|Box[String]", :include, :undecided]])
+      expect(loader.instance_definition("Ctl")).not_to be_nil
     end
 
     # The reviewer's g1 / g1b: `include M` inside `module A; class C` resolves `M` through `A` (to `A::M`),

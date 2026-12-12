@@ -3363,8 +3363,7 @@ module Rigor
         case node
         when Prism::InNode then node.pattern
         when Prism::BlockNode then node.parameters
-        when Prism::ClassNode, Prism::SingletonClassNode, Prism::DefNode then RaiseSources.header(node)
-        else node
+        else RaiseSources::BARRIER_CLASSES.include?(node.class) ? RaiseSources.header(node) : node
         end
       end
 

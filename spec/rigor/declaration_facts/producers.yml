@@ -327,6 +327,10 @@ lib/rigor/inference/project_patched_visibility.rb:
     Rigor::Inference::ProjectPatchedScanner::Visibility#mark_nested: 'issue #1708, reads the visibility a pre_eval: file gives each def in a class, module or class << body (a bare private / protected / public / module_function toggle, the def-argument form, private_class_method def self.x) for the pre_eval: registry only, so a private patch does not answer an explicit-receiver call; it walks no analysed file and writes no discovery table; ModuleFunctionState reads the module_function mode, not the private / protected / public default a def takes, and this asks it only whether a call is bare'
     Rigor::Inference::ProjectPatchedScanner::Visibility#read_body: 'issue #1708, reads the visibility a pre_eval: file gives each def in a class, module or class << body (a bare private / protected / public / module_function toggle, the def-argument form, private_class_method def self.x) for the pre_eval: registry only, so a private patch does not answer an explicit-receiver call; it walks no analysed file and writes no discovery table; ModuleFunctionState reads the module_function mode, not the private / protected / public default a def takes, and this asks it only whether a call is bare'
     Rigor::Inference::ProjectPatchedScanner::Visibility#unchanged_module_function_copy?: 'issue #3056, decides whether a named module_function call re-copies the instance def onto the singleton — only when the def binding changed since the last copy — for the pre_eval: registry only; it writes no discovery table and derives no declaration context'
+lib/rigor/inference/raise_sources.rb:
+  computes: the part of a class, singleton class or def node that runs where the node is written, so can raise there
+  producers:
+    Rigor::Inference::RaiseSources#header: 'answers the superclass, class << object or def receiver expression as a raise source of the enclosing begin body (#3789); it reads no body and derives no declaration context'
 lib/rigor/inference/receiver_blind_block.rb:
   computes: whether a block can see the hash an in-place transform is rewriting
   producers:

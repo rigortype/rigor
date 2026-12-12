@@ -210,7 +210,7 @@ to E7 go.
   positives of #2064 and the stale global of #1464, and added no diagnostic row on the five corpora it ran.
 - Negative: R2 is less precise inside a rescue clause than today's scan for a local the body only narrows, and past
   a `begin` it can silence a true positive (`r = nil; begin; r = fetch; rescue; warn; end; r.x`). In the prototype
-  #2493's `buf` reads `Dynamic[top]` in the clause where master reads `String`; E2 adjudicates it.
+  #2493's `buf` reads `Dynamic[top]` in the clause where master reads `String`; E2 accepts it.
 - Carry-over: state held outside `Scope` (#2798) is outside this rule. Fixpoint convergence (#1260, #2678) is not
   changed by it.
 

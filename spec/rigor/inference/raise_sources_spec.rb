@@ -367,7 +367,7 @@ RSpec.describe "Rigor::Inference::RaiseSources" do
     end
 
     Rigor::Inference::RaiseSources::BARRIER_CLASSES.each do |klass|
-      it "F4: leaves out every node under a #{klass.name.split('::').last}" do
+      it "F4: leaves out every node under a #{klass.name.split('::').last} but its header" do
         if klass == Prism::ProgramNode
           expect(raise_sources.frame(Prism.parse("y").value)).to be_empty
         else
@@ -376,8 +376,19 @@ RSpec.describe "Rigor::Inference::RaiseSources" do
           expect(barrier).to be_a(klass)
           map = raise_sources.frame(body)
           expect(map).to include(call_named(body, :work) => nil)
-          expect(nodes_of(barrier).none? { |node| map.key?(node) }).to be(true)
+          header = raise_sources.header(barrier)
+          expect(nodes_of(barrier).select { |node| map.key?(node) }).to eq(header ? nodes_of(header) : [])
         end
+      end
+    end
+
+    { "class K < (h); y; end" => "a class's superclass", "class << h; y; end" => "a `class <<`'s object",
+      "def h.m(a = y) = y" => "a `def`'s receiver" }.each do |source, label|
+      it "F4: holds #{label}, which runs where it is written" do
+        body = body_of(source)
+        map = raise_sources.frame(body)
+        expect(map).to include(call_named(body, :h) => nil)
+        expect(map.keys.grep(Prism::CallNode).map(&:name)).to eq([:h])
       end
     end
 

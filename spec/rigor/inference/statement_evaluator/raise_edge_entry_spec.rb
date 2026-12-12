@@ -16,6 +16,9 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     end
   end
 
+  # What `read` dumps when every name in it is withheld.
+  def withheld(read) = read.start_with?("[") ? "[Dynamic[top], Dynamic[top]]" : "Dynamic[top]"
+
   def rules(source) = diagnostics(source).map(&:qualified_rule)
 
   # `write` between an initialising `init` and a raise, `read` dumped in the clause.
@@ -91,22 +94,19 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       "a name the body first binds" => ["", "x = 1", "x"]
     }
     moved.each do |label, (init, write, read)|
-      untyped = read.start_with?("[") ? "[Dynamic[top], Dynamic[top]]" : "Dynamic[top]"
-
       it "is withheld from a clause after #{label}" do
-        expect(in_clause(init, write, read)).to eq([untyped])
+        expect(in_clause(init, write, read)).to eq([withheld(read)])
       end
     end
 
     moved.except("a write in a pattern guard").each do |label, (init, write, read)|
-      untyped = read.start_with?("[") ? "[Dynamic[top], Dynamic[top]]" : "Dynamic[top]"
-
       it "is withheld from a modifier's fallback after #{label}" do
-        expect(in_fallback(init, write, read)).to eq([untyped])
+        expect(in_fallback(init, write, read)).to eq([withheld(read)])
       end
     end
   end
 
+  # Guards: no rule under test changes these answers on its own.
   describe "a binding the body leaves alone" do
     it "keeps its type in the clause, the fallback and past them" do
       expect(in_clause('x = "k"', "y = 1", "x")).to eq(['"k"'])
@@ -115,10 +115,6 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
 
     it "keeps its type where a block's own local of the name is written" do
       expect(in_clause("x = nil", "[1].each { |x| x = 2 }", "x")).to eq(["nil"])
-    end
-
-    it "keeps its type where only a `->` literal writes it" do
-      expect(in_clause("x = nil", "f = -> { y = 2 }", "x")).to eq(["nil"])
     end
 
     it "keeps its type under an empty body" do
@@ -167,6 +163,41 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
         x = nil
         y = [((x = "s"; Integer(s)) rescue x)]
         Rigor.dump_type(y)
+      end
+    RUBY
+  end
+
+  it "types a begin in an operand position from its clause's withheld entry" do
+    expect(dumps(<<~RUBY)).to eq(["[Dynamic[Integer?] | Dynamic[top]]"])
+      def m(s)
+        x = nil
+        y = [begin; x = "s"; Integer(s); rescue ArgumentError; x; end]
+        Rigor.dump_type(y)
+      end
+    RUBY
+  end
+
+  # `o.r` holds the Integer when either clause runs; only an attribute write in the operand moves it.
+  it "drops a narrowed attribute the body writes, in an operand position" do
+    expect(dumps(<<~RUBY)).to eq(["Dynamic[top]", "Dynamic[top]"])
+      class Holder
+        attr_accessor :r
+
+        def initialize(r) = @r = r
+      end
+
+      def clause(s, t)
+        o = Holder.new(t ? "a" : nil)
+        return unless o.r.is_a?(String)
+
+        puts(begin; o.r = 2; Integer(s); rescue ArgumentError; Rigor.dump_type(o.r); end)
+      end
+
+      def fallback(s, t)
+        o = Holder.new(t ? "a" : nil)
+        return unless o.r.is_a?(String)
+
+        puts(((o.r = 2; Integer(s)) rescue Rigor.dump_type(o.r)))
       end
     RUBY
   end

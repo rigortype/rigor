@@ -63,7 +63,11 @@ module Rigor
           names = clause_class_names(clause)
           return false if names.nil?
 
+          # Issue #3447 (round 2) — the mirror of {#record}'s skip: a later clause whose own
+          # custom `===` may match outside the cover is not proven covered either.
           names.all? do |name|
+            next false unless Inference::Narrowing.module_case_equality?(name, @scope)
+
             ancestors = ancestor_names(name)
             !ancestors.nil? && @earlier.any? { |earlier| ancestors.any? { |ancestor| covered_by?(ancestor, earlier) } }
           end

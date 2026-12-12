@@ -9,27 +9,8 @@ provider:
     # takt's embedded Pi cannot see the `devin/` provider (it comes from a pi
     # extension), so lanes go through the Devin CLI provider instead.
     lane-cheap: { provider: devin, model: swe-2-flash-high }
-    # Muse Code through `muse acp` (the takt fork's `muse` provider). Opt-in only: only the `muse`
-    # assignment below points at these, selected with `--runtime-assignment muse`.
-    # The key comes from the META_API_KEY environment variable, set only on the takt process like the
-    # Anthropic key above; never store it here. For a `readonly` step the provider passes
-    # --disable-write --disable-shell. In an `edit` step Muse writes files and runs shell commands without
-    # asking, inside its own sandbox. That sandbox keeps a shell off the Nix daemon socket, keeps `.git`
-    # read-only and limits the network to a proxy, so `develop` and `ship` are not expected to run
-    # `nix develop`, commit or push under this assignment as it stands (not run; issue #3922).
-    muse-lane: { provider: muse, model: muse-ember-1.1 }
-    muse-reviewer: { provider: muse, model: muse-wonder-1.0 }
   defaults: { profile: lane-cheap }
   targets:
     personas:
       architect: { profile: opus-api }
       adversary: { profile: opus-api }
-  assignments:
-    # Lanes on Muse Ember, the adversarial review on Muse Wonder; the architect stays on Opus. Replaces
-    # the targets above while selected.
-    muse:
-      defaults: { profile: muse-lane }
-      targets:
-        personas:
-          architect: { profile: opus-api }
-          adversary: { profile: muse-reviewer }

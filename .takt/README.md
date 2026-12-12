@@ -50,3 +50,37 @@ takt workflow doctor rigor-ready-for-agent
 ```
 
 Provider and model per persona are bound in `.takt/runtime.yaml`.
+
+### Muse Code lanes (personal runtime file, takt fork only)
+
+The `muse` provider exists only in the takt fork (`zonuexe/takt`, branch `tadsan`). Upstream takt
+rejects a whole runtime file that names it, so no profile for it belongs in `.takt/runtime.yaml`. With
+the fork, keep a complete file of your own, for example `~/.takt/rigor-muse.yaml`:
+
+```yaml
+version: 1
+provider:
+  profiles:
+    opus-api: { provider: claude-sdk, model: claude-opus-5-5 }
+    muse-lane: { provider: muse, model: muse-ember-1.1 }
+    muse-reviewer: { provider: muse, model: muse-wonder-1.0, permission_mode: readonly }
+  defaults: { profile: muse-lane }
+  targets:
+    personas:
+      architect: { profile: opus-api }
+      adversary: { profile: muse-reviewer }
+```
+
+`takt run --runtime-file ~/.takt/rigor-muse.yaml` uses it in place of the project's
+`.takt/runtime.yaml`. Before you do:
+
+- Muse Code signs in with `META_API_KEY` from the takt process environment, or else with the saved
+  `muse login`. Never store a key in a runtime file.
+- The provider disables writes and the shell (`--disable-write --disable-shell`) only for a step whose
+  permission mode resolves to `readonly`; `edit: false` alone resolves to `edit`. `permission_mode`
+  above covers the reviewer. In an `edit` step Muse writes files and runs commands without asking,
+  inside its own sandbox (#3922).
+- The default profile takes `develop` and `ship`. Under Muse Code's default sandbox a shell cannot
+  reach the Nix daemon socket, keeps `.git` read-only and reaches the network only through a proxy
+  ([`parallel-lanes.md`](../docs/agents/parallel-lanes.md), measured in the TUI, not through
+  `muse acp`), so neither step is expected to finish there. No workflow has been run to the end.

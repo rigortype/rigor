@@ -61,23 +61,19 @@ module Rigor
           arg_types = site.args
           method_name = site.method_name
           block_type = site.block_type
-          return nil unless node.receiver.nil?
+          # Issue #3970 — an explicit-receiver `send` / `__send__` target reaches the top-level `def`
+          # as surely as an implicit-self call does: the def is a private `Object` method ahead of
+          # `Kernel` in every MRO and `send` ignores visibility. A plain explicit call (`x.format`)
+          # and an explicit `public_send` (which cannot reach a private method) stay declined here.
+          explicit_send = !node.receiver.nil? && explicit_send_target?(node, method_name, arg_types.size)
+          return nil if !node.receiver.nil? && !explicit_send
 
           local_def = typer.scope.bindable_top_level_def_for(method_name)
           return declined_top_level_def_answer(method_name, typer.scope) if local_def.nil?
-          return nil if self_type_answers?(method_name, typer)
 
-          if plugin_member_answers?(site, receiver, method_name, typer.scope)
-            # Issue #3369 (review round 2) — a plain call's veto falls through to the dispatcher, whose
-            # plugin tier answers the member. A send target's veto cannot be honoured downstream (the
-            # tier gates on the outer `:send` node; #3963), so falling through would read whatever RBS
-            # declares for the name — contradicting the veto's own cannot-tell and inverting Ruby
-            # (`send(:format, "x")` runs the top-level `def`). The cannot-tell answer is `Dynamic[top]`.
-            if send_target?(node, method_name, arg_types.size)
-              return DynamicOrigin.untyped(DynamicOrigin::FRAMEWORK_DSL_BOUNDARY, scope: typer.scope, node: node)
-            end
-
-            return nil
+          case binding_veto(site, typer, explicit_send)
+          when :decline then return nil
+          when :dynamic then return cannot_tell_send_answer(typer.scope, node)
           end
 
           local_inference = infer_top_level_user_method(local_def, receiver, node, arg_types, block_type, typer)
@@ -252,9 +248,122 @@ module Rigor
           node.arguments.arguments.size == arg_count + 1
         end
 
+        # Issue #3970 — whether `node` is an explicit-receiver `send` / `__send__` whose literal target
+        # is `method_name` (see {.send_target?}). `public_send` is excluded: it cannot reach the
+        # private top-level `def`, so the rung stays out of it exactly as a plain call stays out.
+        def explicit_send_target?(node, method_name, arg_count)
+          return false unless %i[send __send__].include?(node.name)
+
+          send_target?(node, method_name, arg_count)
+        end
+
+        # The cannot-tell answer for a send target whose ahead-of-the-top-level-def question a veto
+        # or an undecidable receiver left open (issues #3369, #3970): `Dynamic[top]`, never the RBS
+        # declaration the dispatcher fell through to would have read for the name.
+        def cannot_tell_send_answer(scope, node)
+          DynamicOrigin.untyped(DynamicOrigin::FRAMEWORK_DSL_BOUNDARY, scope: scope, node: node)
+        end
+
+        # Issue #3970 — where the explicit send's receiver stands against the top-level `def` (a
+        # private `Object` method, the last link of every MRO): `:answers` when a method ahead of
+        # `::Object` provably answers the name (the rung declines and the ordinary tiers answer it),
+        # `:never` when provably nothing ahead of `::Object` answers (the rung binds the def), and
+        # `:may_answer` where the receiver cannot be decided (the rung declines to `Dynamic`).
+        def explicit_receiver_verdict(receiver_type, method_name, typer)
+          case receiver_type
+          when Type::Union then union_receiver_verdict(receiver_type, method_name, typer)
+          when Type::StructInstance, Type::DataInstance
+            return :answers if receiver_type.members.key?(method_name.to_sym)
+
+            instance_receiver_verdict(receiver_type.class_name, method_name, typer)
+          when Type::Nominal then instance_receiver_verdict(receiver_type.class_name, method_name, typer)
+          when Type::Singleton then singleton_receiver_verdict(receiver_type.class_name, method_name, typer)
+          when Type::Constant then instance_receiver_verdict(receiver_type.value.class.name, method_name, typer)
+          when Type::Tuple then instance_receiver_verdict("Array", method_name, typer)
+          when Type::HashShape then instance_receiver_verdict("Hash", method_name, typer)
+          else :may_answer
+          end
+        end
+
+        # Issue #3970 — the explicit-send arm of {.try_call} as one decision: `:decline` (the receiver
+        # provably answers ahead of `::Object`, so the ordinary tiers answer), `:dynamic` (the receiver
+        # cannot be decided, or a plugin may answer the target on it — the cannot-tell answer), or
+        # `:bind` (nothing ahead of `::Object` answers, so the shared tail binds the top-level def).
+        def explicit_send_veto(receiver, method_name, typer)
+          verdict = explicit_receiver_verdict(receiver, method_name, typer)
+          return :decline if verdict == :answers
+          return :dynamic if verdict == :may_answer
+
+          return :dynamic if MethodDispatcher.plugin_member_possible?(
+            site: SendTargetName.new(method_name), scope: typer.scope, receiver_type: receiver
+          )
+
+          :bind
+        end
+
+        # Issue #3970 — {#try_call}'s veto as one decision, for both entries: `:decline` (fall through
+        # to the ordinary tiers), `:dynamic` (the cannot-tell answer), or `:bind` (proceed to the
+        # shared tail). The implicit-self entry keeps its two vetoes — the enclosing `self` answering
+        # the name, and a plugin answering it — where a send target's plugin veto answers `:dynamic`
+        # because the plugin tier downstream gates on the outer `:send` node and cannot honour it
+        # (#3369 review round 2, #3963); the explicit-send entry puts the receiver question instead
+        # ({#explicit_send_veto}).
+        def binding_veto(site, typer, explicit_send)
+          return explicit_send_veto(site.receiver, site.method_name, typer) if explicit_send
+          return :decline if self_type_answers?(site.method_name, typer)
+          return :bind unless plugin_member_answers?(site, site.receiver, site.method_name, typer.scope)
+
+          send_target?(site.call_node, site.method_name, site.args.size) ? :dynamic : :decline
+        end
+
+        # The union arm of {.explicit_receiver_verdict}: every member must agree — a union whose
+        # members disagree, or an empty one, cannot be decided.
+        def union_receiver_verdict(receiver_type, method_name, typer)
+          return :may_answer if receiver_type.members.empty?
+
+          verdicts = receiver_type.members.map { |member| explicit_receiver_verdict(member, method_name, typer) }
+          return :answers if verdicts.all? { |verdict| verdict == :answers }
+          return :never if verdicts.all? { |verdict| verdict == :never }
+
+          :may_answer
+        end
+
+        # The instance side of {.explicit_receiver_verdict}: {#instance_self_answers?} split into its
+        # proven answers (a discovered def, a def through the project ancestors, an RBS declaration on
+        # an owner before `::Object`) and its may-answers (an open-named or unnamed-mixin chain, where
+        # the name may be defined by a method no table enumerates).
+        def instance_receiver_verdict(class_name, method_name, typer)
+          return :may_answer if class_name.nil?
+          return :answers if typer.scope.discovered_method_through_ancestors?(class_name, method_name, :instance)
+          return :answers if typer.resolve_user_def_through_ancestors(class_name, method_name)
+          return :answers if rbs_ancestor_answers?(class_name, method_name, typer.scope)
+          return :may_answer if Scope::DiscoveryIndex.open_names_on_chain?(typer.scope, class_name, :instance)
+          return :may_answer if Scope::DiscoveryIndex.unnamed_mixin_on_chain?(typer.scope, class_name)
+
+          :never
+        end
+
+        # The singleton side of {.explicit_receiver_verdict}: {#singleton_self_answers?} split the
+        # same way — its proven arms answer, its unnamed-mixin arm only may.
+        def singleton_receiver_verdict(class_name, method_name, typer)
+          return :may_answer if class_name.nil?
+
+          scope = typer.scope
+          return :answers if scope.discovered_method_through_ancestors?(class_name, method_name, :singleton)
+          return :answers unless scope.singleton_def_through_ancestors(class_name, method_name).first.nil?
+
+          declared = ExternalAncestorResolution.method_definition(class_name, method_name, :singleton, scope: scope)
+          return :answers if ExternalAncestorResolution.declared_on_class?(declared, class_name)
+          return :may_answer if Scope::ResolutionChain.for(scope, class_name.to_s, :singleton, :methods).unnamed_mixin?
+
+          :never
+        end
+
         private_class_method :declined_top_level_def_answer, :infer_top_level_user_method, :self_type_answers?,
                              :plugin_member_answers?, :instance_self_answers?, :rbs_ancestor_answers?,
-                             :singleton_self_answers?, :send_target?
+                             :singleton_self_answers?, :send_target?, :explicit_send_target?,
+                             :cannot_tell_send_answer, :explicit_receiver_verdict, :instance_receiver_verdict,
+                             :singleton_receiver_verdict, :explicit_send_veto, :union_receiver_verdict, :binding_veto
       end
     end
   end

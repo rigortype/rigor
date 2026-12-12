@@ -48,6 +48,95 @@ RSpec.describe "literal send asks the top-level-def and overriding-def rungs (#3
     expect(diagnostics(source)).to eq([[6, "call.undefined-method"]])
   end
 
+  # Issue #3970 — `send` with an EXPLICIT receiver reaches the top-level `def` too: it is a private
+  # `Object` method, ahead of `Kernel` in every MRO, and `send` ignores visibility. Before the fix the
+  # rung's implicit-self test declined the explicit form and the dispatcher answered `Kernel#format`'s
+  # `String`. The control line pins the clean lines against a blanket silence.
+  it "answers an explicit-receiver send and __send__ from the top-level def (#3970)" do
+    source = <<~RUBY
+      def format(x) = 1
+
+      Object.new.send(:format, "x").bit_length
+      Object.new.__send__(:format, "x").bit_length
+      "s".send(:format, "x").bit_length
+      "s".send(:format, "x").upcase
+    RUBY
+
+    expect(diagnostics(source)).to eq([[6, "call.undefined-method"]])
+  end
+
+  it "answers an explicit self.send from the top-level def (#3970)" do
+    source = <<~RUBY
+      def format(x) = 1
+
+      class K
+        def run = send(:format, "x").bit_length
+        def run2 = self.send(:format, "x").bit_length
+      end
+    RUBY
+
+    expect(diagnostics(source)).to eq([])
+  end
+
+  # Issue #3970 constraints — `public_send` cannot reach the private top-level `def`, and a plain
+  # explicit call never reached it either; both keep answering `Kernel#format`'s `String`.
+  it "does not bind the top-level def for an explicit public_send or a plain call (#3970)" do
+    source = <<~RUBY
+      def format(x) = 1
+
+      "s".public_send(:format, "x").bit_length
+      "s".public_send(:format, "x").upcase
+      "s".format("x").bit_length
+    RUBY
+
+    expect(diagnostics(source)).to eq([[3, "call.undefined-method"], [5, "call.undefined-method"]])
+  end
+
+  # Issue #3970 constraint — a receiver whose own class defines the name answers with that method, not
+  # the top-level `def` behind it in the MRO.
+  it "lets the receiver's own def win over the top-level def (#3970)" do
+    source = <<~RUBY
+      def format(x) = 1
+
+      class Greeter
+        def format(x) = "s"
+      end
+
+      Greeter.new.send(:format, "x").upcase
+      Greeter.new.send(:format, "x").bit_length
+    RUBY
+
+    expect(diagnostics(source)).to eq([[8, "call.undefined-method"]])
+  end
+
+  # Issue #3970 constraint — an RBS declaration on an owner before `::Object` (`Array#first`) also wins
+  # over the top-level `def`; only a name owned by `Object`/`Kernel` themselves binds it.
+  it "lets an RBS ancestor before Object win over the top-level def (#3970)" do
+    source = <<~RUBY
+      def first(x) = "s"
+
+      [1, 2].send(:first).bit_length
+      [1, 2].send(:first).upcase
+    RUBY
+
+    expect(diagnostics(source)).to eq([[4, "call.undefined-method"]])
+  end
+
+  # Issue #3970 constraint — where the receiver cannot be decided, the send declines to `Dynamic`
+  # rather than picking the top-level body or the `Kernel` declaration.
+  it "declines to Dynamic where the explicit receiver cannot be decided (#3970)" do
+    source = <<~RUBY
+      def format(x) = 1
+
+      def probe(thing)
+        thing.send(:format, "x").bit_length
+        thing.send(:format, "x").upcase
+      end
+    RUBY
+
+    expect(diagnostics(source)).to eq([])
+  end
+
   it "binds the top-level def's parameters to the send's own arguments, not its selector (#3369)" do
     source = <<~RUBY
       def shout(x) = x.upcase

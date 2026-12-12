@@ -118,6 +118,9 @@ module Rigor
             # parameter keyed on the class argument is rebound before the overloads are compared, so the other
             # parameters `Base.node_rule`'s overloads declare alike stay bound.
             def reached_block_params(resolved, args, signature)
+              sole = OverloadReach.sole_without_arguments(resolved.definition) if args.empty?
+              return block_params_of(sole, resolved, resolved.type_vars, signature) || [] if sole
+
               reached = OverloadReach.reach(resolved.definition, args, reach_call(resolved))
               reached.block_answer do |method_type, given|
                 params = block_params_of(method_type, resolved, singleton_type_vars(method_type, resolved, given),

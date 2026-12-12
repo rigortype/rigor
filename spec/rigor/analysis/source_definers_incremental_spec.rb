@@ -95,6 +95,8 @@ RSpec.describe "source definers of an interface member across files (#2823)" do
     "a class beside the argument's" => "class Other < Integer\n  include Elsewhere\nend\n",
     "a mixin the project declares with no such member" =>
       "module Ext\n  def other = 1\nend\nclass String\n  include Ext\nend\n",
+    "an undeclared mixin of a class built by a core constructor, which is no String (#1979)" =>
+      "class Odd < Struct.new(:a)\n  include Elsewhere\nend\n",
     "a def of another name" => "class String\n  def to_ints = 1\nend\n",
     "an undeclared mixin of a class that inherits Object alone" => "class Other < Object\n  include Elsewhere\nend\n",
     "an undeclared mixin of a class that inherits BasicObject" =>

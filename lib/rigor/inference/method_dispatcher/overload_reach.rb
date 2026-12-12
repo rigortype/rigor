@@ -69,6 +69,10 @@ module Rigor
           Reached.of(arms, lists.zip(walks), sole, args, complete)
         end
 
+        # The one overload a call with a block and no arguments reaches, read without building a {Reached}; nil where
+        # only {.reach} can say. Most block calls are of this kind (`xs.each { |x| }`).
+        def sole_without_arguments(definition) = CallShape.sole_engaging(definition.defs)
+
         # The {Step}s one argument list takes, in declared order.
         def walk(arms, list, reading)
           bottom = list.any? { |element| element.given.is_a?(Type::Bot) }

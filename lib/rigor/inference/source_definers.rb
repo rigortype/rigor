@@ -16,7 +16,8 @@ module Rigor
     # - Otherwise only a surface the tables cannot enumerate may answer it: a `method_missing`, a mixin neither RBS nor
     #   the project declares, a hook-capable module, a `class_eval`, a macro with computed names. Those are read on the
     #   project chain of `name` and of every project class below it, a class whose superclass the tables do not know
-    #   among them.
+    #   among them unless its superclass is a constructor call that cannot answer `name` (`Struct.new(:a)`, #1979). A
+    #   module has no class below it, and the oracle asks the argument's own class too.
     #
     # Not read: what one object's singleton gains (`def s.to_int`, `s.extend(M)` with an `M` nothing declares), and a
     # subclass whose superclass is written through a constant alias (`S = String; class X < S`) and which names the
@@ -42,9 +43,9 @@ module Rigor
         return true if @scope.project_method_name?(member)
         return true if open_surface?(name, member)
         return !ObjectMixins.answer(@scope, member).nil? if name == ObjectMixins::OWNER
-        return false if ROOTS.include?(name)
+        return false if ROOTS.include?(name) || @scope.environment&.rbs_module?(name)
 
-        RefinedDispatch::OwnMethod.each_subclass(@scope, name) do |subclass|
+        RefinedDispatch::OwnMethod.each_subclass(@scope, name, possible_only: true) do |subclass|
           return true if open_surface?(subclass, member)
         end
         false

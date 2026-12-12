@@ -21,6 +21,8 @@ module Rigor
 
           # `admitted` is {CallShape.admitted}'s list of `[type_def, shape]` pairs.
           def merged(admitted, overrides)
+            return admitted.map { |type_def, shape| Arm.new([type_def.type].freeze, shape) } if admitted.size < 2
+
             groups = admitted.group_by do |type_def, _|
               [type_def.member.__id__, type_def.type.block.nil?, parameters_key(type_def.type, overrides)]
             end

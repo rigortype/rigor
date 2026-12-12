@@ -85,6 +85,7 @@ module Rigor
             # The call node's facts are read against the call's own argument list, `context.args`. A different
             # `args` is {SplatArity.tuple_expansion}'s (#1813): its splats are spelled out, so it has none, and its
             # last entry is still the call's keyword hash when the call ends in one.
+            # rubocop:disable-next Metrics/ParameterLists -- what the two builders settled, with no carrier of its own
             def assemble(definition, descriptor, self_type, reach_self, instance_type, type_vars, context, args)
               class_name, kind, = descriptor
               call_node = context.call_node

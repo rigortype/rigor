@@ -26,6 +26,11 @@ RSpec.describe Rigor::Inference::SourceDefiners do
     expect(edges("Kernel", :to_int).grep(/subclass_of/)).to be_empty
   end
 
+  it "asks a module for itself alone, since no class is below one" do
+    expect(edges("Comparable", :to_int)).to include("defines:to_int", "class:Comparable", "mark:Comparable")
+    expect(edges("Comparable", :to_int).grep(/subclass_of/)).to be_empty
+  end
+
   it "asks Object for a top-level include too" do
     expect(edges("Object", :to_int)).to include("class:#{Rigor::Inference::ObjectMixins::TOPLEVEL_INCLUDE_KEY}")
   end

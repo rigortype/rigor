@@ -243,6 +243,30 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       expect(OverloadReachWalk.block_params(reached)).to be_nil
     end
 
+    # The block probe reads most calls through this shortcut, so it must answer what the walk does, or nothing.
+    it "reads the one overload a block call without arguments reaches as the walk does" do
+      blocks = { one: "() { (Integer) -> void } -> :a", opt: "(?Integer) ?{ (String) -> void } -> :b",
+                 rest: "(*Integer) { (Symbol) -> void } -> :c", none: "() -> :d", req: "(Integer) { () -> void } -> :e",
+                 trail: "(*Integer, String) { () -> void } -> :f", key: "(k: Integer) { () -> void } -> :g",
+                 okey: "(?k: Integer) { () -> void } -> :h", any: "(?) -> :i" }
+      answered = [1, 2, 3].flat_map { |size| blocks.keys.permutation(size).to_a }.count do |names|
+        method = OverloadReachWalk.definition(blocks.values_at(*names).join(" | "))
+        sole = described_class.sole_without_arguments(method)
+        next if sole.nil?
+
+        walked = described_class.reach(method, [], OverloadReachWalk.call(block: true))
+        expect([walked.arms.map(&:overloads), walked.complete]).to eq([[[sole]], true]), names.inspect
+      end
+      expect(answered).to be > 100
+    end
+
+    it "leaves a call without arguments to the walk where no overload or several could take its block" do
+      ["() -> :a", "(?) -> :a", "(Integer) { () -> void } -> :a | () -> :b",
+       "() { (Integer) -> void } -> :a | () { (String) -> void } -> :b"].each do |source|
+        expect(described_class.sole_without_arguments(OverloadReachWalk.definition(source))).to be_nil, source
+      end
+    end
+
     it "does not fall back to a blockless overload where a block overload is only refuted by type" do
       expect(arms("(Integer) { () -> void } -> :block | (String) -> :without", [const("a")], block: true)).to eq([])
     end

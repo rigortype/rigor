@@ -95,7 +95,8 @@ RSpec.describe "bin/muse-lane" do
   def run_script(*)
     env = { "PATH" => "#{stubs}:#{ENV.fetch('PATH')}", "REX_BIN" => File.join(stubs, "rex"),
             "RIGOR_WT_ROOT" => File.join(root, "wt"), "RIGOR_MUSE_SETTLE" => "0",
-            "CLAUDE_PID" => "4242", "CLAUDE_CODE_HOST_SESSION_ID" => "coordinator-host" }
+            "CLAUDE_PID" => "4242", "CLAUDE_CODE_HOST_SESSION_ID" => "coordinator-host",
+            "RIGOR_MUSE_STRONG_MODEL" => nil, "RIGOR_MUSE_STANDARD_MODEL" => nil }
     Bundler.with_unbundled_env { Open3.capture3(env, script, *, chdir: work, stdin_data: "") }
   end
 
@@ -253,6 +254,114 @@ RSpec.describe "bin/muse-lane" do
       expect(status.exitstatus).to eq(2)
       expect(err).to include("another head")
     end
+  end
+
+  def review_plan(files, *)
+    File.write(File.join(root, "gh-files"), files.map { |f| "#{f}\n" }.join)
+    run_script("--review", "55", "--dry-run", *)
+  end
+
+  it "reviews a PR of documentation and editor support on the standard model" do
+    out, err, status = review_plan(%w[docs/manual/a.md docs/handbook/b.md editors/x/README.md changelog.d/1.md
+                                      README.md])
+
+    expect(status.exitstatus).to eq(0), err
+    expect(out).to include("tier       : standard (every changed path", "muse --model muse-spark-1.3")
+  end
+
+  it "reviews on the strong model as soon as one path is outside that list" do
+    %w[lib/rigor/inference/x.rb bin/x .github/workflows/x.yml docs/agents/x.md docs/adr/1-x.md
+       editors/x/SKILL.md editors/vscode/package.json editors/vscode/src/releaseLock.ts docs/manual/AGENTS.md
+       AGENTS.md editors/vscode/.claude/commands/land.md docs/manual/.claude/settings.json
+       spec/a_spec.rb].each do |path|
+      out, _err, status = review_plan(["docs/manual/a.md", path])
+
+      expect(status.exitstatus).to eq(0)
+      expect(out).to include("tier       : strong (changes #{path})", "muse --model muse-wonder-1.0")
+    end
+  end
+
+  it "asks for a renamed file's old name too" do
+    review_plan(%w[docs/manual/a.md])
+
+    expect(File.read(File.join(root, "gh.log"))).to include(".previous_filename")
+  end
+
+  it "takes the coordinator's --tier over the paths, and says so when it lowers it" do
+    out, err, status = review_plan(%w[lib/x.rb], "--tier", "standard")
+
+    expect(status.exitstatus).to eq(0)
+    expect(out).to include("tier       : standard (from --tier)", "muse --model muse-spark-1.3")
+    expect(err).to include("note: --tier standard on a PR that changes lib/x.rb")
+
+    out, _err, _status = review_plan(%w[README.md], "--tier", "strong")
+
+    expect(out).to include("muse --model muse-wonder-1.0")
+  end
+
+  it "refuses to lower a PR that edits the reviewer contract, by --tier or by --model" do
+    [["--tier", "standard"], ["--model", "muse-spark-1.3"]].each do |args|
+      _out, err, status = review_plan(%w[.claude/skills/rigor-reviewer/SKILL.md], *args)
+
+      expect([status.exitstatus, err]).to match([2, include("edits the reviewer contract")])
+    end
+  end
+
+  it "says when --model, not the tier, chose the model" do
+    out, _err, _status = review_plan(%w[lib/x.rb], "--model", "own-x")
+
+    expect(out).to include("tier       : strong (changes lib/x.rb); model set by --model")
+  end
+
+  it "takes each tier's model from its variable, and --model over both" do
+    File.write(File.join(root, "gh-files"), "README.md\n")
+    env = { "PATH" => "#{stubs}:#{ENV.fetch('PATH')}", "RIGOR_WT_ROOT" => File.join(root, "wt"),
+            "RIGOR_MUSE_STANDARD_MODEL" => "std-x", "RIGOR_MUSE_STRONG_MODEL" => "strong-x" }
+    plans = [[], ["--tier", "strong"], ["--model", "own-x"]].map do |args|
+      Bundler.with_unbundled_env do
+        Open3.capture3(env, script, "--review", "55", "--dry-run", *args, chdir: work, stdin_data: "")
+      end.first
+    end
+
+    expect(plans.map { |plan| plan[/muse --model (\S+)/, 1] }).to eq(%w[std-x strong-x own-x])
+  end
+
+  it "consults the strong model in this checkout with writes and the shell disabled" do
+    File.write(brief, "Is the cache sound?\n")
+    out, err, status = run_script("--consult", brief, "--", "--sandbox-network", "restricted")
+
+    expect(status.exitstatus).to eq(0), err
+    line = File.readlines(rex_log).grep(/\Awindow new/).first
+    expect(line).to include("window new consult -c #{File.realpath(work)} ", "muse --model muse-wonder-1.0",
+                            "--sandbox-network restricted --disable-write --disable-shell You are consulted")
+    expect(File.read(rex_log)).to include("Is the cache sound?")
+    expect(line).not_to include("--env")
+    expect(out).not_to include("session ", "release :")
+    expect(File.exist?(claim_log)).to be(false)
+    expect(File.exist?(File.join(root, "wt"))).to be(false)
+  end
+
+  it "refuses a consult or a tier it cannot run, and says why" do
+    empty = File.join(root, "empty.md")
+    File.write(empty, "")
+    { ["--consult", File.join(root, "missing.md")] => "question file not readable",
+      ["--consult", empty] => "question file is empty",
+      ["--consult", brief, "--issue", "7"] => "--consult takes no claim",
+      ["--consult", brief, "--review", "55"] => "not both",
+      ["--tier", "strong", "feature", brief] => "--tier applies to --review only",
+      ["--review", "55", "--tier", "weak"] => "unknown tier: weak" }.each do |args, message|
+      _out, err, status = run_script("--dry-run", *args)
+      expect([status.exitstatus, err]).to match([2, include(message)]), "for #{args.inspect}: #{err}"
+    end
+    _out, _err, status = run_script("--dry-run", "--consult", brief, "extra")
+    expect(status.exitstatus).to eq(2)
+  end
+
+  it "shows the consult's whole argv under --dry-run" do
+    out, _err, _status = run_script("--dry-run", "--consult", brief, "--", "--sandbox-network", "restricted")
+
+    expect(out).to include("launch     : muse --model muse-wonder-1.0 --sandbox-network restricted " \
+                           "--disable-write --disable-shell (+ prompt")
   end
 
   it "refuses an edge-case path that is not a file" do

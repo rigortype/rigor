@@ -64,6 +64,7 @@ module Rigor
           local_def = typer.scope.bindable_top_level_def_for(method_name)
           return declined_top_level_def_answer(method_name, typer.scope) if local_def.nil?
           return nil if self_type_answers?(method_name, typer)
+
           if plugin_member_answers?(site, receiver, method_name, typer.scope)
             # Issue #3369 (review round 2) — a plain call's veto falls through to the dispatcher, whose
             # plugin tier answers the member. A send target's veto cannot be honoured downstream (the

@@ -417,10 +417,30 @@ module Rigor
         end
 
         def self.kinds_signature(paths)
-          rows = paths.map { |path| "#{path}#{FIELD_SEPARATOR}#{lstat_kind(path)}#{ROW_SEPARATOR}" }
+          rows = paths.map do |path|
+            kind = lstat_kind(path)
+            # Issue #3481 (round 2) — a symlink row must move when its target flips between
+            # a directory and anything else (coverage gates on the followed `directory?`):
+            # record the followed kind for a link, dangling included.
+            kind = followed_symlink_kind(path) if kind == :symlink
+            "#{path}#{FIELD_SEPARATOR}#{kind}#{ROW_SEPARATOR}"
+          end
           Digest::SHA256.hexdigest(rows.join)
         end
         private_class_method :kinds_signature
+
+        # What a symlink at `path` resolves to: `:symlink_directory`, `:symlink_file`,
+        # `:symlink_other`, or `:symlink_dangling` when the target is gone.
+        def self.followed_symlink_kind(path)
+          case File.stat(path).ftype
+          when "directory" then :symlink_directory
+          when "file" then :symlink_file
+          else :symlink_other
+          end
+        rescue SystemCallError
+          :symlink_dangling
+        end
+        private_class_method :followed_symlink_kind
 
         # ADR-87 WD2 — fresh iff re-globbing + re-stat-ing reproduces the recorded signature. Zero file-content
         # bytes are read in the default mode, no stat at all in `:names`, and one `lstat` per match in `:kinds`.

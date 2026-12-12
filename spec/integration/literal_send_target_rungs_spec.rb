@@ -1,0 +1,84 @@
+# frozen_string_literal: true
+
+# Issues #3369 / #3368 — the `send_target` entry of the call ladder: a literal `send`'s target asks the
+# top-level-def rung and the overriding-def rung ahead of the dispatcher, as a plain call does. Before the
+# fix `send(:format, "x")` read `Kernel#format`'s `String` where the project top-level `def format` answers
+# `1`, and `sub.send(:target)` read a project ancestor's `-> nil` declaration where `sub.target` reads the
+# subclass's own `def`. Each source carries a control line that must still fire, so the clean lines are
+# pinned against a blanket silence rather than against nothing.
+
+require "spec_helper"
+require "fileutils"
+require "tmpdir"
+
+require "rigor/analysis/runner"
+require "rigor/configuration"
+
+RSpec.describe "literal send asks the top-level-def and overriding-def rungs (#3369, #3368)" do
+  def diagnostics(source, sig: nil)
+    FileUtils.mkdir_p("lib")
+    File.write(File.join("lib", "t.rb"), source)
+    if sig
+      FileUtils.mkdir_p("sig")
+      File.write(File.join("sig", "base.rbs"), sig)
+    end
+    configuration = Rigor::Configuration.new(
+      Rigor::Configuration::DEFAULTS.merge("paths" => %w[lib], "workers" => 0)
+    )
+    result = guarded_run(Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil), %w[lib])
+    result.diagnostics.map { |d| [d.line, d.qualified_rule] }
+  end
+
+  around do |example|
+    Dir.mktmpdir("rigor-literal-send-rungs-") { |dir| Dir.chdir(dir) { example.run } }
+  end
+
+  it "answers a bare send from the top-level def a plain call answers from (#3369)" do
+    source = <<~RUBY
+      def format(x) = 1
+
+      format("x").bit_length
+      send(:format, "x").bit_length
+      public_send(:format, "x").bit_length
+      send(:format, "x").upcase
+    RUBY
+
+    expect(diagnostics(source)).to eq([[6, "call.undefined-method"]])
+  end
+
+  it "binds the top-level def's parameters to the send's own arguments, not its selector (#3369)" do
+    source = <<~RUBY
+      def shout(x) = x.upcase
+
+      shout("a").size
+      send(:shout, "a").size
+      send(:shout, "a").bit_length
+    RUBY
+
+    expect(diagnostics(source)).to eq([[5, "call.undefined-method"]])
+  end
+
+  it "answers a send from the receiver's own overriding def over an ancestor's declaration (#3368)" do
+    sig = <<~RBS
+      class Base
+        def target: () -> nil
+      end
+    RBS
+    source = <<~RUBY
+      class Base
+        def target = nil
+      end
+
+      class Sub < Base
+        def target = "real"
+      end
+
+      Sub.new.target.upcase
+      Sub.new.send(:target).upcase
+      Sub.new.public_send(:target).upcase
+      Base.new.send(:target).upcase
+    RUBY
+
+    expect(diagnostics(source, sig: sig)).to eq([[12, "call.undefined-method"]])
+  end
+end

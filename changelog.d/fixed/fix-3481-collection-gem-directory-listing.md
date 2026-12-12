@@ -1,0 +1,1 @@
+- **[cache]** Run-result cache slots now re-validate when an empty `rbs collection` gem directory appears or disappears, instead of serving the answer from before the directory changed. ([#3979](https://github.com/rigortype/rigor/pull/3979))

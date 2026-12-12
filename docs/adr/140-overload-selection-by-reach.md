@@ -295,15 +295,16 @@ Precision costs this accepts, each `:part` where Ruby takes every value: a liter
 
 ## Amendment 2026-12-13 — S2's readings of the walk
 
-The first half of S2 (#3790) implements WD2 to WD4 as `Inference::MethodDispatcher::OverloadReach`
-(`lib/rigor/inference/method_dispatcher/overload_reach.rb`), with no caller. The decision text left the cases below
-open. Each is read as stated here. Three rows narrow a reach: the one-member facet, the tie's variable names, and the
+S2 (#3790) implements WD2 to WD4 as `Inference::MethodDispatcher::OverloadReach`
+(`lib/rigor/inference/method_dispatcher/overload_reach.rb`), and the block-parameter probe reads it for a call with
+neither a keyword hash nor a splat (#2823). The decision text left the cases below open. Each is read as stated here. Three rows narrow a reach: the one-member facet, the tie's variable names, and the
 block on a call where some overload declares one. The others keep or widen it.
 
 | Case | Reading |
 | --- | --- |
 | A union argument with a member no arm takes, beside one some arm takes | The return is `Dynamic[join]`, even of one arm, and no block parameter binds. That `Dynamic` as the next argument is read by its one member (below), so `x + y` with `y` an `Integer \| MyNum` is `Dynamic[Integer]`, and an argument of that type reads as exactly `Integer`, though the value may be a `MyNum` |
-| Several union arguments | The cap of 8 counts the combinations. Past it every argument is read whole, as one list, and that reading never answers less than the lists it stands for: no reached arm is lost, no `Dynamic` turns plain and no further block parameter binds. So P1 and P3 drop nothing there. The row above holds unless every combination is proven to take an arm: the members of one argument each have an arm that takes them with every combination of the others. Each member being taken by some arm is no proof with two unions: `(Integer, Symbol)` and `(Symbol, Integer)` take no two Integers. An answer that depends on the arguments, through a method type variable, is outside this: the caller is handed the whole union, so `[T] (T) { (T) -> void }` binds one block parameter where the separate lists, one `T` each, bind none |
+| Several union arguments | The cap of 8 counts the combinations. Past it every argument is read whole, as one list, and that reading never answers less than the lists it stands for: no reached arm is lost, no `Dynamic` turns plain and no further block parameter binds. So P1 and P3 drop nothing there. The row above holds unless every combination is proven to take an arm: the members of one argument each have an arm that takes them with every combination of the others. Each member being taken by some arm is no proof with two unions: `(Integer, Symbol)` and `(Symbol, Integer)` take no two Integers. |
+| A block parameter that depends on the arguments, through a method type variable | The lists that reach one arm are joined argument by argument before its block parameters are read, and the arms are compared after. So `[T] (T) { (T) -> void }` at `Integer \| Symbol` has one answer, the one it has past the cap, where the argument is read whole |
 | A `Dynamic` facet | One member is read as that member, as several are; a facet that is only `nil` is undecided as a bare `Dynamic` is, but P1 drops no arm for it. Past the cap the facet is read whole. A call with a facet read this way joins several arms as `Dynamic[join]`, and the caller binds type variables from the `Dynamic`, not from the member |
 | Part of an argument at a parameter that takes it only by value (`rand(n)` at `?0`) | `:unknown`, not `:part`, so the join is the `Dynamic[Float \| Integer]` of § "Consequences" |
 | A block on a call where no overload of fitting arity and keywords declares one | The block is ignored, as Ruby ignores it. Where one declares a block, the overloads without one are out, also when the block overload is refuted by type |

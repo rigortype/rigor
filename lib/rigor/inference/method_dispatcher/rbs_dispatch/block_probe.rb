@@ -19,11 +19,12 @@ module Rigor
     module MethodDispatcher
       module RbsDispatch
         # ADR-116 WD14 (#3487, slice P1) — the block-parameter probe (Phase C sub-phase 1): the positional block
-        # parameters, or the whole {BlockSignature}, that the overloads {Reach.block_reach} reached declare. Each union
-        # member and the one selected overload answer alone; several reached overloads answer only what they all
-        # declare alike. It builds its own `Resolved` ({Resolved.for_block}) after its own lookup and names none of
-        # the return path's member declines. It names {MethodLookup}, {ReceiverProjection}, {Resolved}, {Reach} and
-        # {TypeVarBinding} of the tier, never {RbsDispatch} itself.
+        # parameters, or the whole {BlockSignature}, that the overloads the call reached declare: {OverloadReach}'s
+        # walk (ADR-140), or {Reach.block_reach} for a call with a keyword hash or a splat. Each union member and the
+        # one reached overload answer alone; several reached overloads answer only what they all declare alike. It
+        # builds its own `Resolved` ({Resolved.for_block}) after its own lookup and names none of the return path's
+        # member declines. It names {MethodLookup}, {ReceiverProjection}, {Resolved}, {Reach} and {TypeVarBinding} of
+        # the tier, never {RbsDispatch} itself.
         module BlockProbe
           class << self
             # `signature` answers the whole {BlockSignature} instead of the positional list (issue #3265); a probe with
@@ -98,9 +99,10 @@ module Rigor
               declared && InterfaceShape.accepting(declared, args, block: true, call_node: context.call_node)
             end
 
-            # The block parameters of the overloads {Reach.block_reach} reached: the one overload the call selected,
-            # with its `singleton(T)` variables bound from the arguments, or what every reached overload declares
-            # alike. Nothing reached, or no sound narrower reading ({Reach::OVER_LIMIT}), is no information (`[]`).
+            # The block parameters of the overloads the call reached, a keyword hash or a splat through
+            # {Reach.block_reach} until ADR-140's S7: the one overload the call selected, with its `singleton(T)`
+            # variables bound from the arguments, or what every reached overload declares alike. Nothing reached, or no
+            # sound narrower reading ({Reach::OVER_LIMIT}), is no information (`[]`).
             def extract_block_param_types(resolved, args, signature)
               return reached_block_params(resolved, args, signature) unless resolved.keywords_last || resolved.splats
 
@@ -111,8 +113,8 @@ module Rigor
               block_params_of(reached, resolved, singleton_type_vars(reached, resolved, args), signature) || []
             end
 
-            # ADR-140 WD3's block answer over {OverloadReach}'s walk: what every reached overload declares alike, each with
-            # its `singleton(T)` variables bound from the arguments that reach it, or no information (`[]`).
+            # ADR-140 WD3's block answer over {OverloadReach}'s walk: what every reached overload declares alike, each
+            # with its `singleton(T)` variables bound from the arguments that reach it, or no information (`[]`).
             def reached_block_params(resolved, args, signature)
               reached = OverloadReach.reach(resolved.definition, args, reach_call(resolved))
               reached.block_answer do |method_type, given|

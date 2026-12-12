@@ -17,8 +17,7 @@ module Rigor
       # The rows are ADR-140's table as amended on 2026-12-07; the amendment lists each narrowing toward
       # `:unknown` and the guard that carries it.
       #
-      # No production code calls it until slice S2; only specs load it. A pure function of the RBS environment
-      # and the {Context}: no instance state, no memo.
+      # {OverloadReach} calls it. A pure function of the RBS environment and the {Context}: no instance state, no memo.
       module ParamOverlap # rubocop:disable Metrics/ModuleLength
         # WD2's order, weakest first: the walk (S2) folds an arm's pairs with it.
         VERDICTS = %i[none unknown part all].freeze
@@ -94,16 +93,18 @@ module Rigor
         NO_TYPE_PARAMS = [].freeze
         EMPTY_TYPE_VARS = {}.freeze
 
-        # What a call site knows beside the two types: the loader, the receiver substitution, and (from S2) a
-        # reader of source-defined members. Every argument is positional and may be nil but the loader;
+        # What a call site knows beside the two types: the loader, the receiver substitution, and (from S2) a reader of
+        # source-defined members ({SourceDefiners}). Every argument is positional and may be nil but the loader;
         # `type_vars` maps a class variable's Symbol to a Rigor type.
         #
-        # The reader's contract: `source_definers.call(name, member)` answers true when the project's source could
-        # make instances of the class or module `name`, or of any class the source declares below it, respond to
-        # `member` by any means: a `def`, a mixin, `alias`, an `attr_*`, `define_method`, delegation, or anything
-        # else it adds. When in doubt it answers true. The interface row asks it for every RBS ancestor of the
-        # argument's class, modules included. Since {RbsLoader#descendants_within} reads the RBS alone, a `:none`
-        # proof for an argument that is not a `Constant` needs the reader: with no reader it answers `:unknown`.
+        # The reader's contract: `source_definers.call(name, member)` answers true when the project's source could make
+        # instances of the class or module `name`, or of any class the source declares below it, respond to `member` by
+        # any means: a `def`, a mixin, `alias`, an `attr_*`, `define_method`, delegation, or anything else it adds.
+        # When in doubt it answers true. `Object`, `Kernel` and `BasicObject` stand for themselves alone: no argument
+        # {.proven_missing?} asks about is an instance of one of them and nothing narrower. The interface row asks it
+        # for every RBS ancestor of the argument's class, modules included. Since {RbsLoader#descendants_within} reads
+        # the RBS alone, a `:none` proof for an argument that is not a `Constant` needs the reader: with no reader it
+        # answers `:unknown`.
         class Context
           attr_reader :loader, :self_type, :instance_type, :type_vars, :source_definers
 

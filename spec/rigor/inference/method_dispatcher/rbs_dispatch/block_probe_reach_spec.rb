@@ -1,0 +1,83 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+# ADR-140 slice S2 (#2823) — the block-parameter probe reads a call's overloads through `OverloadReach`: what every
+# reached overload declares alike, or nothing. A call with a keyword hash or a splat still goes through
+# `RbsDispatch::Reach.block_reach` (until S7).
+RSpec.describe "the block probe over the walk (#2823)", type: :runner do
+  let(:sig) do
+    { "pick.rbs" => <<~RBS }
+      class Widget
+      end
+      class Gadget
+      end
+      class Pick
+        def any: () -> untyped
+        def int_or_sym: () -> (Integer | Symbol)
+        def two: (Integer) { (Integer) -> void } -> void | (String) { (String) -> void } -> void
+        def alike: (Integer) { (Symbol, Integer) -> void } -> void | (String) { (Symbol, Integer) -> void } -> void
+        def part: (Integer) { (Symbol, Integer) -> void } -> void | (String) { (Symbol, String) -> void } -> void
+        def conv: (_ToInt) { (Integer) -> void } -> void | (String) { (String) -> void } -> void
+        def keyed: (Integer, ?k: Integer) { (Integer) -> void } -> void
+                 | (String, ?k: Integer) { (String) -> void } -> void
+        def own: [T] (T) { (T) -> void } -> void
+        def own2: [T] (T) { (Array[T]) -> void } -> void | (String, String) { (String) -> void } -> void
+        def make: [T] (singleton(T)) { (T) -> void } -> void
+        def make2: (singleton(Widget)) { (Widget) -> void } -> void | (singleton(Gadget)) { (Gadget) -> void } -> void
+        def pair: (Integer, String) { (Integer) -> void } -> void | (String, Integer) { (String) -> void } -> void
+      end
+    RBS
+  end
+
+  def bound(call)
+    source = "pk = Pick.new\npk.#{call}\n"
+    analyze(source, sig: sig).diagnostics.select { |d| d.rule.to_s == "dump.type" }
+                             .map { |d| d.message.delete_prefix("dump_type: ") }
+  end
+
+  def errors(call) = analyze("pk = Pick.new\npk.#{call}\n", sig: sig).diagnostics.select(&:error?).map(&:rule)
+
+  it "binds no overload's block parameter for an untyped argument the overloads split on" do
+    expect(bound("two(pk.any) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+    expect(errors("two(pk.any) { |v| v.upcase }")).to eq([])
+    expect(errors("two(pk.any) { |v| v.even? }")).to eq([])
+  end
+
+  it "binds the overload a typed argument takes, and still reports a wrong call on it" do
+    expect(bound('two("a") { |v| Rigor.dump_type(v) }')).to eq(["String"])
+    expect(errors('two("a") { |v| v.even? }')).to eq(["call.undefined-method"])
+  end
+
+  it "binds what the reached overloads declare alike, whole lists only" do
+    expect(bound("alike(pk.any) { |s, i| Rigor.dump_type([s, i]) }")).to eq(["[Symbol, Integer]"])
+    expect(bound("part(pk.any) { |s, i| Rigor.dump_type([s, i]) }")).to eq(["[Dynamic[top], Dynamic[top]]"])
+  end
+
+  it "reads the arguments together, not one at a time" do
+    expect(bound('pair("a", 1) { |v| Rigor.dump_type(v) }')).to eq(["String"])
+    expect(bound("pair(pk.any, 1) { |v| Rigor.dump_type(v) }")).to eq(["String"])
+  end
+
+  it "proves an interface parameter refuses a class with neither RBS nor source for the member" do
+    expect(bound("conv(String.new) { |v| Rigor.dump_type(v) }")).to eq(["String"])
+  end
+
+  it "leaves a bare method type variable unbound, for one list or several (#2845)" do
+    expect(bound("own(1) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+    expect(bound("own(pk.int_or_sym) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+    expect(bound("own2(pk.int_or_sym) { |v| Rigor.dump_type(v) }")).to eq(["Array[Dynamic[top]]"])
+  end
+
+  it "binds singleton(T) to the instances of a union of class objects, whose lists one overload takes" do
+    expect(bound("make(rand > 0.5 ? Widget : Gadget) { |v| Rigor.dump_type(v) }")).to eq(["Gadget | Widget"])
+    expect(bound("make2(rand > 0.5 ? Widget : Gadget) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+    expect(bound("make2(Gadget) { |v| Rigor.dump_type(v) }")).to eq(["Gadget"])
+  end
+
+  it "binds nothing for a keyword call or a splat the overloads split on" do
+    expect(bound("keyed(pk.any, k: 1) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+    expect(bound('keyed("a", k: 1) { |v| Rigor.dump_type(v) }')).to eq(["String"])
+    expect(bound("two(*pk.any) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+  end
+end

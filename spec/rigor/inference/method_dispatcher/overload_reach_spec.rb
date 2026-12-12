@@ -5,7 +5,7 @@ require "rigor/inference/method_dispatcher/overload_reach"
 require_relative "../../../support/overload_reach_walk"
 
 # ADR-140 WD2 to WD4 (#3790, slice S2): the walk, its ties, its priors and the two answers, on declarations each example
-# spells. No production code calls it yet, so nothing in `spec/integration/overload_reach_pins_spec.rb` moves with it.
+# spells. `rbs_dispatch/block_probe_reach_spec.rb` reads the block answer through the engine.
 RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
   let(:c) { Rigor::Type::Combinator }
 
@@ -127,6 +127,39 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
     it "binds what every reached arm declares alike" do
       overloads = "(Integer) { (Symbol) -> void } -> :i | (String) { (Symbol) -> void } -> :s"
       expect(block_params(overloads, [c.untyped], block: true)).to eq(["Symbol"])
+    end
+
+    def supplied(overloads, args)
+      supplied = []
+      answer = walked(overloads, args, block: true).block_answer do |method_type, given|
+        supplied << given.map(&:describe)
+        method_type.block.type.required_positionals.zip(given).map(&:last)
+      end
+      [supplied, answer&.map(&:describe)]
+    end
+
+    it "joins one arm's argument lists before its block parameters are read" do
+      arg = c.union(nominal("Integer"), nominal("Symbol"))
+      expect(supplied("[T] (T) { (T) -> void } -> :a", [arg])).to eq([[["Integer | Symbol"]], ["Integer | Symbol"]])
+      # Past the cap the argument is one list, read whole, and the answer is the same.
+      wide = c.union(*%i[a b c d e f g h i].map { |name| const(name) })
+      expect(supplied("[T] (T) { (T) -> void } -> :a", [wide]).last).to eq([wide.describe])
+    end
+
+    it "joins only the lists that reach the arm" do
+      overloads = "[T < Integer] (T) { (T) -> void } -> :a | [T] (T) { (T) -> void } -> :b"
+      arg = c.union(nominal("Integer"), nominal("Symbol"))
+      expect(supplied(overloads, [arg]).first).to eq([["Integer"], ["Symbol"]])
+    end
+
+    it "joins the arguments as given, a facet's member as its Dynamic" do
+      arg = c.dynamic(c.union(nominal("Integer"), nominal("Symbol")))
+      expect(supplied("[T] (T) { (T) -> void } -> :a", [arg]).first).to eq([["Dynamic[Integer | Symbol]"]])
+    end
+
+    it "binds nothing for one arm whose joined lists one member does not reach" do
+      overloads = "(Integer) { (Integer) -> void } -> :a"
+      expect(supplied(overloads, [c.union(nominal("Integer"), nominal("Symbol"))])).to eq([[], nil])
     end
 
     it "tells a varying block supply from a fixed one of the same types" do

@@ -29,13 +29,14 @@ module Rigor
       #
       # Position decides nothing else: an arm is left out only by a proof or by a {Priors} row.
       #
-      # No production code calls it until the second half of slice S2; only specs load it.
+      # The block-parameter probe calls it for a call with neither a keyword hash nor a splat (slice S2); the return
+      # path does from S3 and the rest from S7.
       module OverloadReach
         # What a call site knows beside the declaration and its arguments. `self_type`, `instance_type` and
         # `type_vars` are the receiver substitution of the return path, whichever path asks (WD2).
         # `block_given` is whether the call engages a block. `keywords_last` says the last argument is the call's
         # keyword hash, and `splats` holds the indices of its splat arguments, or nil. `source_definers` is
-        # {ParamOverlap::Context}'s reader, or nil.
+        # {ParamOverlap::Context}'s reader ({SourceDefiners}), or nil.
         Call = Data.define(:environment, :self_type, :instance_type, :type_vars, :block_given, :keywords_last, :splats,
                            :source_definers) do
           def oracle_context

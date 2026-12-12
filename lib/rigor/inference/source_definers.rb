@@ -18,6 +18,10 @@ module Rigor
     #   project chain of `name` and of every project class below it, a class whose superclass the tables do not know
     #   among them.
     #
+    # Not read: what one object's singleton gains (`def s.to_int`, `s.extend(M)` with an `M` nothing declares), and a
+    # subclass whose superclass is written through a constant alias (`S = String; class X < S`) and which names the
+    # member nowhere.
+    #
     # ADR-46 — each question files what its answer read whichever way it went: `defines:<member>`, the class and `mark:`
     # edges of each class asked, and the `subclass_of:` edges of the walk.
     class SourceDefiners

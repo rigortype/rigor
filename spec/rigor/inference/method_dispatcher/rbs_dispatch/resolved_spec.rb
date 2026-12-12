@@ -122,8 +122,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::Resolved do
   describe "I3: the value" do
     it "pins its readers: no argument list, block, block_required or verdict" do
       expect(described_class.public_instance_methods(false).sort).to eq(
-        %i[call_node class_name definition environment instance_type keywords_last kind method_name scope
-           selector_self self_type splats type_vars]
+        %i[call_node class_name definition environment instance_type keywords_last kind method_name reach_self
+           scope selector_self self_type splats type_vars]
       )
     end
 
@@ -177,6 +177,36 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::Resolved do
       resolved = described_class.for_block(definition, ["_Each", :interface, []], receiver, {},
                                            context(receiver, :each), [])
       expect(resolved.self_type).to equal(receiver)
+    end
+
+    # ADR-140 WD2: the walk reads an overload's parameters under the return path's receiver substitution.
+    describe "#reach_self, the self the overloads are read with" do
+      def selves(receiver, method_name)
+        descriptor = ["Array", :instance, [comb.union(comb.constant_of(1), comb.constant_of(2))]]
+        block = context(receiver, method_name, block_type: comb.nominal_of("Integer"))
+        path = described_class.for_return(definition, descriptor, receiver, {}, block, [receiver], nil)
+        probe = described_class.for_block(definition, descriptor, receiver, {}, context(receiver, method_name),
+                                          [receiver])
+        [path.selector_self, probe.reach_self, probe.self_type].map(&:describe)
+      end
+
+      let(:pinned) { comb.nominal_of("Array", type_args: [comb.union(comb.constant_of(1), comb.constant_of(2))]) }
+
+      it "is the return path's widened one where the block parameter keeps the pinned arguments" do
+        expect(selves(pinned, :tap)).to eq(["Array[Integer]", "Array[Integer]", "Array[1 | 2]"])
+      end
+
+      it "is the raw class for a collection adder, whose call has a block" do
+        expect(selves(pinned, :concat)).to eq(["Array", "Array", "Array[1 | 2]"])
+      end
+
+      it "is the raw class where the verdict declines" do
+        expect(selves(pinned, :map!)).to eq(%w[Array Array Array])
+      end
+
+      it "is the static facet of a Dynamic receiver's" do
+        expect(selves(comb.dynamic(pinned), :tap).first(2)).to eq(["Array[Integer]", "Array[Integer]"])
+      end
     end
 
     it "reads the call node's keyword hash and splats" do

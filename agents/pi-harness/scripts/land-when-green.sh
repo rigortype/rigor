@@ -36,8 +36,8 @@
 # success or skipped, unreadable, or still pending when the wait runs out. The
 # cumulative "Release gate allocations" warning is not a hold. A rerun leaves the
 # earlier attempt's check runs in the suite, so a job's verdict is its newest one
-# (the highest id, the rule bin/ci-required applies), while a warning on any
-# successful one still holds. Read the job
+# (the highest id, the rule bin/ci-required applies), while a warning on any of
+# them that ran still holds. Read the job
 # summary, and land by hand with bin/land-pr if the warning is answered or
 # accepted (contribution-flow.md step 3).
 #
@@ -84,7 +84,8 @@ advisory_state() {
       if ((id > newest)); then
         newest=$id newest_status=$status newest_conclusion=$conclusion newest_url=$url
       fi
-      [[ "$status" == completed && "$conclusion" == success ]] || continue
+      # A cancelled or failed run may have warned before it stopped; a skipped one never ran.
+      [[ "$status" == completed && "$conclusion" != skipped ]] || continue
       titles="$(gh api --paginate "repos/rigortype/rigor/check-runs/$id/annotations" --jq '.[] | .title // ""')" ||
         return 1
       while IFS= read -r title; do

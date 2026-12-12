@@ -104,7 +104,7 @@ RSpec.describe "agents/pi-harness/scripts/land-when-green.sh" do
   end
 
   # The head's check runs as the advisory read lists them (suite, id, status, conclusion, url, name, tab-separated),
-  # then one annotation-title reply per advisory job that concluded success. The same names in an older suite
+  # then one annotation-title reply per advisory job that ran to a conclusion. The same names in an older suite
   # (1, failed) must be ignored.
   def advisory(alloc: %w[completed success], shadow: %w[completed success], titles: {}, jobs: [alloc_job, shadow_job])
     verdicts = { alloc_job => alloc, shadow_job => shadow }
@@ -113,11 +113,15 @@ RSpec.describe "agents/pi-harness/scripts/land-when-green.sh" do
     rows += [alloc_job, shadow_job].map { |job| ["1", 9, "completed", "failure", "https://example.test/old", job].join("\t") }
     rows << ["2", 33, "completed", "success", "https://example.test/job/33", "Lint"].join("\t")
     [[rows.join("\n"), 0]] +
-      jobs.select { |job| verdicts[job] == %w[completed success] }.map { |job| [titles.fetch(job, ""), 0] }
+      jobs.select { |job| ran?(*verdicts[job]) }.map { |job| [titles.fetch(job, ""), 0] }
+  end
+
+  def ran?(status, conclusion)
+    status == "completed" && conclusion != "skipped"
   end
 
   # The advisory read after a rerun: one suite holding more than one attempt's check runs, each given as
-  # [job, id, conclusion], then the annotation-title replies for the successful ones, in listing order.
+  # [job, id, conclusion], then the annotation-title replies for the ones that ran, in listing order.
   def attempts(*runs, titles: [])
     rows = runs.map { |job, id, conclusion| ["2", id, "completed", conclusion, "https://example.test/job/#{id}", job] }
     [[rows.map { |row| row.join("\t") }.join("\n"), 0]] + titles.map { |title| [title, 0] }
@@ -249,28 +253,36 @@ RSpec.describe "agents/pi-harness/scripts/land-when-green.sh" do
   # runs in the suite, and they held the landing of a passing rerun.
   it "judges a rerun by each advisory job's newest check run, in whatever order they are listed" do
     listed = attempts([alloc_job, 41, "skipped"], [alloc_job, 31, "cancelled"],
-                      [shadow_job, 32, "cancelled"], [shadow_job, 42, "skipped"])
+                      [shadow_job, 32, "cancelled"], [shadow_job, 42, "skipped"], titles: ["", ""])
     out, code = run_script(replies: start + poll("12 success 2") + listed + land("12 success 2"))
 
     expect([code, enqueued?]).to eq([0, true]), out
   end
 
   it "holds when the newest attempt of an advisory job has no verdict, whatever an earlier one said" do
-    listed = attempts([alloc_job, 31, "success"], [alloc_job, 41, "cancelled"], [shadow_job, 32, "skipped"],
-                      titles: [""])
+    listed = attempts([alloc_job, 41, "cancelled"], [alloc_job, 31, "success"], [shadow_job, 32, "skipped"],
+                      titles: ["", ""])
     out, code = run_script(replies: start + poll("12 success 2") + listed)
 
     expect([code, enqueued?]).to eq([6, false])
     expect(out).to include("concluded cancelled, so it has no verdict: https://example.test/job/41")
   end
 
-  it "still holds on an earlier attempt's warning after a clean rerun" do
-    listed = attempts([alloc_job, 31, "success"], [alloc_job, 41, "success"], [shadow_job, 32, "skipped"],
-                      titles: ["Engine allocations", ""])
-    out, code = run_script(replies: start + poll("12 success 2") + listed)
+  # A rerun copies the jobs it does not run again without their annotations, so the warning stays only on the
+  # earlier check run, which may also have been cancelled after it warned. GitHub lists the newest first.
+  it "still holds on an earlier attempt's warning, however that attempt ended and in either listing order" do
+    %w[success cancelled].each do |earlier|
+      newest_first = [[alloc_job, 41, "success"], [alloc_job, 31, earlier]]
+      [newest_first, newest_first.reverse].each do |runs|
+        FileUtils.rm_f(Dir.glob(File.join(root, "*")))
+        titles = runs.map { |_, id, _| id == 31 ? "Engine allocations" : "" }
+        listed = attempts(*runs, [shadow_job, 32, "skipped"], titles: titles)
+        out, code = run_script(replies: start + poll("12 success 2") + listed)
 
-    expect([code, enqueued?]).to eq([6, false])
-    expect(out).to include(%(warns "Engine allocations": https://example.test/job/31))
+        expect([earlier, runs.first[1], code, enqueued?]).to eq([earlier, runs.first[1], 6, false])
+        expect(out).to include(%(warns "Engine allocations": https://example.test/job/31))
+      end
+    end
   end
 
   # The script matches advisory jobs and warnings by literal; a rename at the source must fail here, not open the

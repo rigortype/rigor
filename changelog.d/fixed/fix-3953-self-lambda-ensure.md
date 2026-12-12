@@ -1,0 +1,1 @@
+- **[flow]** `self.lambda { return … }` inside an `ensure` clause no longer reports `flow.return-in-ensure` (also through `self.send` / `self.__send__` with a literal name). ([#3972](https://github.com/rigortype/rigor/pull/3972))

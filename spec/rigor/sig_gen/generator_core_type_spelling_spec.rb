@@ -219,6 +219,60 @@ RSpec.describe Rigor::SigGen::Generator do
       expect(validation_errors).to be_empty
     end
 
+    # Issue #3496 (review) — a namespaced chain: the links resolve through the lexical nesting, not
+    # by the bare superclass token, so `NotFound < AppError` inside `App` finds `App::AppError`.
+    it "declares a namespaced chain above a core class (#3496)" do
+      written = generate(
+        { "lib/errors.rb" => <<~RUBY },
+          module App
+            class AppError < StandardError; end
+            class NotFound < AppError; end
+            class Raiser
+              def err = NotFound.new("x")
+            end
+          end
+        RUBY
+        name: "errors"
+      )
+
+      expect(written).to include("class NotFound < ::App::AppError")
+      expect(validation_errors).to be_empty
+    end
+
+    # Issue #3496 (review) — a plain subclass of a meta-defined class (`Data.define`) chains to the
+    # core layout through the meta class's recorded nestings entry.
+    it "declares a subclass of a meta-defined core layout (#3496)" do
+      written = generate(
+        { "lib/points.rb" => <<~RUBY },
+          MyData = Data.define(:x)
+          class Sub < MyData; end
+          class Maker
+            def make_sub = Sub.new(1)
+          end
+        RUBY
+        name: "points"
+      )
+
+      expect(written).to include("class Sub < ::MyData", "def make_sub: () -> Sub")
+      expect(validation_errors).to be_empty
+    end
+
+    # Issue #3496 (review) — the declaring file has written candidates of its own: the shells ride
+    # there (with their superclass spellings), and the using file's signature resolves across files.
+    it "declares the chain beside written candidates in the declaring file (#3496)" do
+      written = generate(
+        {
+          "lib/shapes.rb" => "class MyHash < Hash; end\nclass SubHash < MyHash; end\n" \
+                             "class Thing\n  def size = 1\nend\n",
+          "lib/maker.rb" => "class Maker\n  def make_sub = SubHash.new\nend\n"
+        },
+        name: "maker"
+      )
+
+      expect(written).to include("def make_sub: () -> SubHash")
+      expect(validation_errors).to be_empty
+    end
+
     it "declares a non-generic one bare" do
       written = generate(
         { "lib/errors.rb" => "class MyError < StandardError; end\nclass Raiser\n  def err = MyError.new\nend\n" },

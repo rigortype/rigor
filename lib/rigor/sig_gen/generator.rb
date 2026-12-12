@@ -518,15 +518,38 @@ module Rigor
           extra = by_path.fetch(candidate.path, nil)
           next candidate if extra.nil?
 
-          merged = (candidate.class_shells + extra.to_a).uniq
-          merged.size == candidate.class_shells.size ? candidate : candidate.with_class_shells(merged)
+          sheltered_candidate(candidate, extra.to_a)
         end
       end
 
-      # `{ shell name => [candidate paths] }`: the files whose candidates declare the class (its own
-      # candidates, or any candidate from its file, whose `class_superclasses` record it).
+      # `candidate` carrying the sheltered chain `shells` and each shell's own superclass spelling
+      # (issue #3496 review — a shell on a file that never declared the class otherwise writes bare,
+      # losing the ancestry the shell exists to record).
+      def sheltered_candidate(candidate, shells)
+        merged_shells = (candidate.class_shells + shells).uniq
+        # Only spellings the candidate lacks: its own were already resolved against the nestings
+        # ({#resolve_superclass_spellings}), and the raw recorded token would un-resolve them.
+        merged_supers = candidate.class_superclasses.merge(shell_superclass_spellings(candidate, shells))
+        return candidate if merged_shells.size == candidate.class_shells.size &&
+                            merged_supers == candidate.class_superclasses
+
+        candidate.with_class_shells(merged_shells).with_class_superclasses(merged_supers)
+      end
+
+      def shell_superclass_spellings(candidate, shells)
+        shells.filter_map do |name|
+          spelling = @superclass_nestings[name]&.last
+          [name, spelling] if spelling && !candidate.class_superclasses.key?(name)
+        end.to_h
+      end
+
+      # `{ shell name => [candidate paths] }`: the files whose WRITTEN candidates declare the class
+      # (issue #3496 review — a declaring file whose candidates are all skipped or already declared
+      # is never written, so a shell riding only there declares nothing where the use is written).
       def shell_declaring_paths(candidates, shells)
         candidates.each_with_object({}) do |candidate, declaring|
+          next unless written?(candidate)
+
           shells.each do |name|
             next unless candidate.class_name == name || (candidate.class_superclasses || {}).key?(name)
 
@@ -542,7 +565,13 @@ module Rigor
         shells.each_with_object(Hash.new { |h, k| h[k] = Set.new }) do |name, by_path|
           paths = declaring[name]
           if paths.nil? || paths.empty?
-            candidates.each { |candidate| by_path[candidate.path] << name }
+            # The fallback serves candidates that REFERENCE the class (a return type), never ones
+            # resting on it as a superclass: sheltering there would fabricate the declaration the
+            # cascade demotes a subclass for lacking (#3496 review).
+            candidates.each do |candidate|
+              by_path[candidate.path] << name if written?(candidate) &&
+                                                  !superclass_chain_includes?(candidate.class_name, name)
+            end
           else
             paths.uniq.each { |path| by_path[path] << name }
           end
@@ -562,7 +591,7 @@ module Rigor
       end
 
       # `name` and every project ancestor up to the core link, or [] when the chain ends anywhere else
-      # (an unrecorded superclass, a loop, or \#735's unresolvable tail).
+      # (an unrecorded superclass, a loop, or #735's unresolvable tail).
       def core_chain_from(name, loader)
         chain = []
         seen = {}
@@ -573,12 +602,42 @@ module Rigor
           chain << current unless class_known?(current)
           return chain if core_superclass_token?(loader, spelling, prefix)
 
-          parent = bare_superclass_name(spelling)
+          parent = resolve_superclass_link(bare_superclass_name(spelling), spelling, prefix)
           return [] unless @superclass_nestings.key?(parent)
 
           current = parent
         end
         []
+      end
+
+      # The qualified name a superclass token written at `prefix` resolves to, as Ruby resolves it:
+      # innermost enclosing namespace first (a link the nestings or the declared classes know),
+      # then outward, then the bare token. A rooted token resolves as written.
+      def resolve_superclass_link(bare, spelling, prefix)
+        return bare if spelling.start_with?("::")
+
+        prefix.size.downto(1) do |n|
+          candidate = (prefix.first(n) + [bare]).join("::")
+          return candidate if @superclass_nestings.key?(candidate) || declared_constant?(candidate)
+        end
+        bare
+      end
+
+      # Whether `target` is on `class_name`'s recorded superclass chain (itself included).
+      def superclass_chain_includes?(class_name, target)
+        seen = {}
+        current = class_name
+        while current && !seen[current]
+          return true if current == target
+
+          seen[current] = true
+          entry = @superclass_nestings[current]
+          break if entry.nil?
+
+          prefix, spelling = entry
+          current = resolve_superclass_link(bare_superclass_name(spelling), spelling, prefix)
+        end
+        false
       end
 
       # Whether a recorded superclass token names a core or stdlib class at `prefix` — the direct
@@ -1392,6 +1451,10 @@ module Rigor
           @class_shells << class_name
           @source_classes << class_name
           @class_superclasses[class_name] = MetaClassShape::SUPERCLASSES.fetch(layout.kind)
+          # Issue #3496 (review) — the whole-run nestings too, or a plain subclass of the meta class
+          # (`class Sub < MyData`) has no recorded link the chain walk can follow to `::Data`.
+          @superclass_nestings[class_name] ||=
+            [class_name.split("::")[0..-2], MetaClassShape::SUPERCLASSES.fetch(layout.kind)]
         end
       end
 

@@ -39,7 +39,9 @@ module Rigor
       end.to_set.freeze
 
       ABSENT = Object.new.freeze
-      private_constant :ABSENT
+      NONE = [].freeze
+      BINDING_KINDS = { locals: :local, ivars: :ivar, cvars: :cvar, globals: :global }.freeze
+      private_constant :ABSENT, :NONE, :BINDING_KINDS
 
       # The view of a node inside a block: `locals`, the names the enclosing blocks declare, and `writes`, the chains
       # the outermost enclosing block writes — `[:attr, kind, name, method]`, `[:index, kind, name]` and
@@ -98,15 +100,74 @@ module Rigor
           true
         end
 
+        # Whether the block holds for every source's scope and view.
+        def every?
+          index = 0
+          while index < scopes.size
+            return false unless yield(scopes[index], views[index])
+
+            index += 1
+          end
+          true
+        end
+
+        # `acc` folded over each source's scope and view, in order.
+        def fold(acc)
+          scopes.each_with_index { |scope, index| acc = yield(acc, scope, views[index]) }
+          acc
+        end
+
+        # The names of the binding table `field` (`:locals`, `:ivars`, `:cvars` or `:globals`) that some source binds to
+        # another object than the body's entry does, or that only one of the two binds. The frame-local specials
+        # ({Scope.frame_special?}) are not among them: the clause's own entry rules answer those.
+        def moved_names(field)
+          table = RaiseSources.binding_table(entry, field)
+          moved = nil
+          seen = table
+          scopes.each_with_index do |scope, index|
+            bound = RaiseSources.binding_table(scope, field)
+            next if bound.equal?(seen) || bound.equal?(table)
+
+            seen = bound if views[index].nil?
+            moved = collect_moved(field, table, bound, index, moved)
+          end
+          moved || NONE
+        end
+
+        # Whether the source `scope` under `view` says nothing of the variable: a local the enclosing blocks declare,
+        # or an instance variable of a block that runs, or may run, on another `self`.
+        def silent?(kind, name, scope, view)
+          return false if view.nil?
+
+          case kind
+          when :local then view.locals.include?(name)
+          when :ivar then scope.opaque_block_self? || scope.self_type != entry.self_type
+          else false
+          end
+        end
+
         private
+
+        def collect_moved(field, table, bound, index, moved)
+          kind = BINDING_KINDS.fetch(field)
+          add = lambda do |name|
+            (moved ||= Set.new) << name if !moved&.include?(name) && reached?(kind, name, index)
+          end
+          bound.each { |name, type| add.call(name) unless type.equal?(table[name]) }
+          table.each_key { |name| add.call(name) unless bound.key?(name) }
+          moved
+        end
+
+        def reached?(kind, name, index)
+          !silent?(kind, name, scopes[index], views[index]) && !(kind == :global && Scope.frame_special?(name))
+        end
 
         def abstains?(scope, view, key, table, type)
           return false if view.nil?
 
           kind = key.receiver_kind
           name = key.receiver_name
-          return true if kind == :local && view.locals.include?(name)
-          return true if kind == :ivar && (scope.opaque_block_self? || scope.self_type != entry.self_type)
+          return true if silent?(kind, name, scope, view)
 
           writes = view.writes
           return false if writes.include?([:root, kind, name])
@@ -128,6 +189,16 @@ module Rigor
         map = {}.compare_by_identity
         walk(statements, nil, map)
         map.freeze
+      end
+
+      def binding_table(scope, field)
+        case field
+        when :locals then scope.locals
+        when :ivars then scope.ivars
+        when :cvars then scope.cvars
+        when :globals then scope.globals
+        else raise ArgumentError, "no binding table #{field.inspect}"
+        end
       end
 
       def collector(statements, entry)

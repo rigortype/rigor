@@ -5,7 +5,6 @@ require "prism"
 require_relative "../type"
 require_relative "../reflection"
 require_relative "../ast"
-require_relative "clause_widening"
 require_relative "../source/constant_path"
 require_relative "../source/reflective_call"
 require_relative "../source/node_children"
@@ -951,43 +950,24 @@ module Rigor
         { value: type.value }
       end
 
-      # `begin; body; rescue R => e; r1; rescue; r2; else; e; ensure; f; end`. The result is the union of
-      # every value-producing branch: the body (or the else-clause when present, since it replaces the body's
-      # value when no exception fires), plus each rescue body in the rescue chain. The ensure clause runs but
-      # does not contribute to the begin's value.
+      # `begin; body; else; e; ensure; f; end`: the body's value, or the else-clause's when present, since it replaces
+      # the body's when no exception fires. The ensure clause runs but does not contribute to the begin's value.
+      #
+      # ADR-139 R2 (#3789) — a rescue clause's value depends on the scopes the body raises from, which only evaluating
+      # the body gives, so a `begin` with one is evaluated ({#type_of_raising}).
       def type_of_begin(node)
-        rescue_clause = node.rescue_clause
-        else_clause = node.else_clause
+        return type_of_raising(node) if node.rescue_clause
+        return type_of(node.else_clause) if node.else_clause
 
-        primary_type =
-          if else_clause
-            type_of(else_clause)
-          elsif node.statements
-            statements_or_nil(node.statements)
-          else
-            Type::Combinator.constant_of(nil)
-          end
-
-        rescue_types = rescue_chain_types(rescue_clause, node.statements)
-        Type::Combinator.union(primary_type, *rescue_types)
+        node.statements ? statements_or_nil(node.statements) : Type::Combinator.constant_of(nil)
       end
 
-      # Issue #1360 — the evaluator binds `$!` in a rescue clause it enters; a clause typed here, such as one in a
-      # `begin` passed as an argument, reads `$!`, `$@` and `$?` unbound rather than an enclosing clause's.
-      #
-      # Issue #1839 — it also reads each name the `body` writes as `Dynamic[top]` ({ClauseWidening}), as the evaluator's
-      # rescue clause does: `[begin; conn = make; work; rescue; conn; end]` holds the connection, not the entry's `nil`.
-      def rescue_chain_types(rescue_node, body)
-        arm_scope = rescue_arm_scope
-        writes = ClauseWidening.writes([body])
-        types = []
-        current = rescue_node
-        while current
-          arm_typer = typer_under(ClauseWidening.widen(arm_scope, writes, current.statements) || arm_scope)
-          types << arm_typer.send(:statements_or_nil, current.statements)
-          current = current.subsequent
-        end
-        types
+      # The value the statement evaluator gives a `begin … rescue` or a rescue modifier, so a clause in an operand
+      # position reads what it reads as a statement. Like a loop's ({#type_of_loop}), the value of the evaluation that
+      # threaded the operand is read back where it ran from this very scope.
+      def type_of_raising(node)
+        LoopValueRecord.fetch(node, scope) ||
+          LoopValueRecord.miss { StatementEvaluator.raising_value(node, scope, tracer) }
       end
 
       def type_of_rescue(node)
@@ -1000,14 +980,11 @@ module Rigor
       # is raised and `fallback`'s type otherwise; both paths are reachable, so the result is their union. Issue #1360
       # — `fallback` runs with `$!` and `$@` bound to the `StandardError` it rescued ({ErrorInfo.modifier_entry}).
       def type_of_rescue_modifier(node)
+        return type_of_raising(node) if OperandEffects.threads?(node)
+
         fallback = node.rescue_expression
-        fallback_type =
-          if ErrorInfo.read_in?(fallback)
-            typer_under(ErrorInfo.modifier_entry(scope, fallback)).type_of(fallback)
-          else
-            type_of(fallback)
-          end
-        Type::Combinator.union(type_of(node.expression), fallback_type)
+        fallback_typer = ErrorInfo.read_in?(fallback) ? typer_under(ErrorInfo.modifier_entry(scope, fallback)) : self
+        Type::Combinator.union(type_of(node.expression), fallback_typer.type_of(fallback))
       end
 
       # A typer that shares this one's tracer and operand types but reads `other_scope`.

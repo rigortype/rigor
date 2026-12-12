@@ -16,57 +16,54 @@ The session handoff (ADR-98). It answers ONE question: what should the next sess
 Transient; replaced wholesale. Backlog lives in GitHub Issues, release planning in Milestones.
 If this file disagrees with an ADR, the CHANGELOG, or an issue, this file is the one that is wrong.
 
-## State at 2026-12-08: stabilising for v0.5.0
+## State at 2026-12-13: v0.5.1, the systemic engine fixes
 
-v0.4.9 shipped on 2026-12-01; `changelog.d/` holds 70 fragments for v0.5.0. The approval queue is
-empty (`approval-queue.d/` holds only its README; the last batch was ratified on 2026-12-08).
+v0.5.0 shipped on 2026-12-10. Since then only small fixes have landed, with their fragments in
+`changelog.d/`. `approval-queue.d/` holds two entries the maintainer has not ratified,
+`ci-split-memo-audit.md` and `land-pr-review-report-cap.md`.
 
-- **The v0.5.0 design programme (#3547) has landed.** Every wave slice is closed, including #409
-  (effects on by default, the last engine landing), definition (143-S0 to S4) and references R0 to R3
-  (#3567). What is left on the milestone from it is bookkeeping and release prep:
-  - #1651: the maintainer accepted the loss on 2026-12-05. It closes at release prep after the re-run
-    its last comment names.
-  - #3726: `docs/UPGRADE.md` and `skills/rigor-upgrade` for a pinned bundle, written at release prep.
-  - #2732 and #376 are umbrellas; move what is left of them to v0.6.0 at release prep.
-- **Four campaigns opened after the plan are part-landed; their rest is on v0.5.x** (the cut below).
-  Each remaining slice changes answers:
-  - ADR-101 fail-closed doubt (#3773): S0 (#3780) and S2 (#3817) landed. S3, S5 to S8 and S10 are left.
-    Eleven element-read folds S2 declined are pinned `[]` with "flip at S8".
-  - ADR-137 surface writes (#3774): S0 (#3782) and S1 (#3814) landed; S2 to S8 are left. #3829 holds the
-    `dynamic_call_share` margin S1 left.
-  - ADR-139 edges from source scopes (#3789): E1 landed (#3806); E2 is left.
-  - ADR-140 overloads by reach (#3790): S0 (#3791) and S1 (#3802, the oracle with no
-    caller) landed; the slices that give it a caller are left.
-- **ADR-141 makes the built-in `RBS::InlineParser` reader the default in v0.5.0** (#2542, #3834 requires
-  `rbs` in the rbs-inline plugin). Its open follow-ups are the release's main stability risk:
-  - #3828: `use Nope::*` in `sig/` takes the RBS environment down.
-  - #3811: an inline buffer that fails to load is dropped silently.
-  - #3812 and #3827: the generic mismatch, and member consistency without `@rbs use`.
-  - #3796: synthesis drops post-required parameters, so correct calls get an arity report.
-  - #3819 and #3820: sig-gen and reader gaps.
-- **Open v0.5.0 engine bugs:** #3807, #3800, #3799 and #3794. The class-mixed precision items #3761 and
-  #3763 moved to v0.5.x with the campaigns.
-- **Gates.** The memo audit runs as one process per vCPU over a share of `lib/`
-  (`tool/memo_audit_split.rb`) and has a 30-minute timeout. Open problems:
-  - #3836: 17 `--incremental` examples raise KeyMismatch under the audit.
-  - #3816: `engine_diag_diff` runs with the target's baseline, so it hides rows.
-  - #3787: verify-changed selects no dispatcher specs for `contested_overloads.rb`.
+**The maintainer set the v0.5.1 milestone on 2026-12-13: 50 issues, four campaigns.** Each campaign has one
+root cause, a ratified design, and its first slices on `master`. The slice tables are in the ADRs;
+#3773's is in the issue.
 
-## The v0.5.0 cut (maintainer, 2026-12-08)
+| Campaign | Root cause | Landed | Next slice |
+|---|---|---|---|
+| #3789, [ADR-139](adr/139-control-flow-edges-from-source-scopes.md) | Control-flow edges patch names a write scan found, not the scopes evaluation produced | E0 (#3793), E1 (#3806) | E2: rescue and rescue modifier |
+| #3790, [ADR-140](adr/140-overload-selection-by-reach.md) | Overloads are chosen by list position | S0 (#3791), S1 (#3802): the `ParamOverlap` oracle, with no caller | S2: the block probe; fixes the false positive #2823 |
+| #3773, [ADR-101](adr/101-optimistic-carrier-branch-elision.md) | The optimistic-read mark is lost, so a flow rule folds a predicate `nil` still reaches | S0 and the matrix (#3780), S2 (#3817) | S3: one certainty gate; #1177 part 2 |
+| #3779, [ADR-138](adr/138-run-points-and-deferred-entry.md) | A deferred body is read with the facts of its creation point | R0 (#3781), R1 (#3815) | R2a: lambdas and stored blocks; closes #3751. R3: neutral extraction |
 
-v0.5.0 is a stabilisation release.
+Each remaining behaviour slice changes answers. Whether the release waits for all 50 is not decided; ask the
+maintainer before moving an unfinished slice and its issues to v0.5.x.
 
-- **In:** the open v0.5.0 engine bugs, and the ADR-141 follow-ups that crash, drop input silently or
-  report on correct code: #3828, #3811, #3796, #3827 and #3812, all on the milestone.
-- **Out:** the four campaigns' remaining slices and #3761/#3763 are on v0.5.x, each with a comment
-  saying so. A slice that closes a false positive on its own may come back.
-- **Not on the milestone:** #3819 and #3820 lose facts without declaring wrong ones, and #3819's
-  overwrite case predates ADR-141.
+**Outside v0.5.1:**
+
+- ADR-137 surface writes (#3774): S2 to S8 stay on v0.5.x, and most issues it covers are on v0.6.0.
+- Alias and mutation tracking (#601, #2499): it waits for ADR-135's grant work on v0.6.0.
+- #3721, #3750 and #3755 belong to these campaigns but stay on v0.6.0. ADR-140 S7 and ADR-138 R6 name
+  them, so settle the milestone when one of those slices starts.
+
+## Before starting a slice
+
+- **Claims.** The "Triage" session took over #3773, #3789 and #3790 on 2026-12-13, with #2823 and #1177.
+  #3779 and #3751 are still held by session `923bb6ba`, which ended on 2026-12-10 with its
+  work landed, so they can be stolen when R2a or R3 starts.
+- **Shared files.** E2 and R2a both edit `statement_evaluator.rb`, so run them one after the other.
+- **S2 of #3790 is two PRs:** the walk behind specs with no caller, then the wiring, so the answer census
+  shows the wiring alone.
+- **#3773 has a slice its table omits.** S11 covers the global, constant and constant-path stores; it is in
+  the issue's comments. The element-read folds S2 declined are pinned "flip at S8".
+- **E4 of #3789 decides how far E5 to E7 go,** from its measured pass counts. Do not plan them earlier.
+- **Gates.** The matrices (`edge_matrix`, `run_point_matrix`, `optimistic_doubt_matrix`) pin today's wrong
+  answers by issue number; a slice flips the pins it fixes. Each ADR names its corpus measurements.
+  - #3829: `dynamic_call_share` sits close to its pin, so a slice that answers `Dynamic` can fail it.
+  - #3836: 17 `--incremental` examples raise KeyMismatch under the memo audit, which CI does not run on them.
 
 ## Next
 
-1. Run lanes on the "In" list (`docs/agents/parallel-lanes.md` first). The files the lanes share decide
-   the order: the inline-RBS reader and plugin for #3828, #3811, #3796, #3827 and #3812; the engine's
-   fact invalidation for #3807, #3799 and #3794.
-2. Only an explicit `/rigor-release-prep` starts the release. Its owed items: the #1651 re-run, #3726,
-   and withholding `definitionProvider` per #3547 if a definition lane regressed.
+1. Three lanes started on 2026-12-13, each ending at a Draft PR for review: E2 (`adr139-e2-rescue-edges`),
+   the first PR of S2 (`adr140-s2a-reach-walk`) and S3 (`adr101-s3-certainty-gate`). Check those branches
+   before starting any of them again. R3 (#3779) can start beside them; R2a follows E2.
+2. Open fix PRs #3972 to #3975 and #3977 to #3980 belong to another session. Check their claims
+   before touching them.
+3. Only an explicit `/rigor-release-prep` starts the v0.5.1 release.

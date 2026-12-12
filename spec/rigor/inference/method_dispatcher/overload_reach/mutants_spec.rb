@@ -6,9 +6,9 @@ require_relative "../../../../support/overload_reach_walk"
 
 # ADR-140 WD2 to WD4 (#3790, slice S2): each mutant is one edit to the walk's files that breaks a rule of the walk, the
 # ties or the priors. The edited sources are loaded as `OverloadReachMutant`, and at least one probe below must answer
-# differently; a mutant nothing notices means the specs do not check that rule. The mutants a dispatch parity row notices
-# are the `W-` rows of `tool/dispatch_answer_census/mutants.rb`; these change no answer the block probe reads there, so
-# a signature would be empty until the return path reads the walk (S3).
+# differently; a mutant nothing notices means the specs do not check that rule. The mutants a dispatch parity row
+# notices are the `W-` rows of `tool/dispatch_answer_census/mutants.rb`; these change no answer the block probe reads
+# there, so a signature would be empty until the return path reads the walk (S3).
 module OverloadReachMutants
   DIRECTORY = File.expand_path("../../../../../lib/rigor/inference/method_dispatcher", __dir__)
   # In load order, the entry last: its requires are dropped.

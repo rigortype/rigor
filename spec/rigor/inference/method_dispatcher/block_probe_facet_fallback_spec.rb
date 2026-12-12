@@ -67,8 +67,8 @@ RSpec.describe "Block parameters of a faceted argument's fallback (#1750)", type
     RUBY
   end
 
-  # Type arguments never exclude an overload, so `Array[Integer]` is not proven to miss `(Array[String])`; a keyword call
-  # still reads the selection, which proves nothing about `(String | :x)`.
+  # Type arguments never exclude an overload, so `Array[Integer]` is not proven to miss `(Array[String])`; a keyword
+  # call still reads the selection, which proves nothing about `(String | :x)`.
   it "binds nothing where the overloads are not provable and disagree" do
     expect(dumped_types(<<~RUBY)).to eq(["Dynamic[top]", "Dynamic[top]"])
       w.listed(w.ints_or_nil(w.untyped_value)) { |v| dump_type(v) }

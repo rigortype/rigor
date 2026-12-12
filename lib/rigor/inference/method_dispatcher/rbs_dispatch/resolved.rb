@@ -23,10 +23,10 @@ module Rigor
         #   {SelfSubstitute} keeps them for a call with no block (#1130).
         #
         # The two verdicts can differ through `SelfSubstitute::COLLECTION_ADDERS`, so the value holds the `self_type`
-        # each path settled on, never a verdict. `reach_self` is the `self` {OverloadReach} reads an overload's parameters
-        # with, which is the return path's whichever path asks (ADR-140 WD2); the block probe's `self_type` differs from
-        # it where a block parameter keeps the receiver's value-pinned type arguments. It holds no argument list, block type or `block_required`: a
-        # distributed call reads each argument list on its own.
+        # each path settled on, never a verdict. `reach_self` is the `self` {OverloadReach} reads an overload's
+        # parameters with, which is the return path's whichever path asks (ADR-140 WD2); the block probe's `self_type`
+        # differs from it where a block parameter keeps the receiver's value-pinned type arguments. It holds no argument
+        # list, block type or `block_required`: a distributed call reads each argument list on its own.
         #
         # A plain class that freezes itself, as {CallContext} is (ADR-116 WD12), built once per dispatch and once per
         # probe. `new` is private so only the builders construct it, and private `new` costs the keyword form its

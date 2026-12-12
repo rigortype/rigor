@@ -2648,6 +2648,17 @@ RSpec.describe Rigor::Environment::RbsLoader do
       expect(rows(loader)).to eq([["Book", :"Book|Box[::Ledger::Entry]", :include, :equal]])
     end
 
+    # Review round 1 (M4): an asymmetric pair recorded under the canonical inline key must
+    # not let the argument-mismatched pairing take the same `sig/` entry again — one row
+    # per inline member per `sig/` entry, not two.
+    it "reports an asymmetric-and-argument-mismatched member once (#3944 review)" do
+      loader = build_loader("use Z::*\n\nmodule Z\n  module Dummy\n  end\n  module Box[T]\n    @content: T\n  end\nend\n" \
+                            "class Book\n  include ::Z::Box[Entry]\nend\n",
+                            "class Book\n  include ::Z::Box[Integer]\nend\n")
+      expect(build_both(loader, "Book")).to be_empty
+      expect(rows(loader)).to eq([["Book", :"Book|::Z::Box[Integer]", :include, :undecided]])
+    end
+
     # The reviewer's g1 / g1b: `include M` inside `module A; class C` resolves `M` through `A` (to `A::M`),
     # inside `class A::C` it does not (to `::M`). Different mixins, so both stay and `A::C` keeps both.
     it "keeps an inline include whose lexical nesting differs from sig/'s (g1b)" do

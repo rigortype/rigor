@@ -366,11 +366,21 @@ module Rigor
         # mixin entry of the same class and kind (the verdict is undecided either way: one side of
         # the comparison reads nil).
         def standdown_entry(signature_members, paired, member, class_name, overlapping)
-          signature_members[paired] ||
-            signature_members.find do |key, _entry|
-              key[0] == class_name && key[2] == mixin_kind(member) &&
-                overlapping.none? { |pair| pair.first == key }
-            end&.last
+          entry = signature_members[paired]
+          return entry if entry && !entry_paired?(overlapping, paired, entry)
+
+          signature_members.find do |key, candidate|
+            key[0] == class_name && key[2] == mixin_kind(member) &&
+              !entry_paired?(overlapping, key, candidate)
+          end&.last
+        end
+
+        # Whether `entry` (under `key`) is already one of this inline member's pairs: by
+        # recorded key, or by member identity — an asymmetric pair records under the
+        # canonical inline key, so a key-only test lets a later pairing take the same
+        # `sig/` entry twice and report the member twice.
+        def entry_paired?(overlapping, key, entry)
+          overlapping.any? { |pair| pair.first == key || pair[2].equal?(entry[1]) }
         end
 
         # Whether one `sig/` member is the certain side of an asymmetric mixin pair for `member`: same
@@ -380,7 +390,7 @@ module Rigor
         # an aliased certain name pairs by its resolved name, not its alias.
         def mixin_pair_candidate?(key, entry, member, inline, class_name, overlapping)
           return false unless key[0] == class_name && key[2] == mixin_kind(member)
-          return false if overlapping.any? { |pair| pair.first == key }
+          return false if entry_paired?(overlapping, key, entry)
 
           names = asymmetric_mixin_names(entry, member, inline)
           !names.nil? && names[:imports].possible_names(names[:uncertain], names[:nesting]).include?(names[:certain])
@@ -429,9 +439,9 @@ module Rigor
         def arg_mismatched_mixin_pairs(signature_members, member, keyed_member, nesting, class_name, overlapping)
           return [] unless mixin_kind(member)
 
-          candidates = signature_members.select do |key, _entry|
+          candidates = signature_members.select do |key, entry|
             key[0] == class_name && key[2] == mixin_kind(member) &&
-              overlapping.none? { |pair| pair.first == key } &&
+              !entry_paired?(overlapping, key, entry) &&
               mixin_standdown_key?(key[1], keyed_member, nesting)
           end
           return [] if candidates.empty?

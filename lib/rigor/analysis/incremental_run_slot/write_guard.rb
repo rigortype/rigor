@@ -78,8 +78,13 @@ module Rigor
                             fingerprint
 
           lockfiles = lockfile_paths(configuration)
+          # Issue #3481 (review) — the collection install root takes its place among the named
+          # signature roots: the mark records whether it is there, so {#globs_unchanged?} can vouch
+          # for the collection listing row's own root coming, going or gaining a gem directory.
+          collection_root = collection_install_root(configuration)
           named = Array(roots) + configuration.pre_eval +
-                  Environment.project_signature_root_candidates(configuration.signature_paths)
+                  Environment.project_signature_root_candidates(configuration.signature_paths) +
+                  Array(collection_root)
           presence = (lockfiles + named.map { |path| File.absolute_path(path.to_s) }).to_h do |path|
             [path, Cache::Descriptor::FileEntry.kind_of(path)]
           end
@@ -159,6 +164,16 @@ module Rigor
           (configured + %w[Gemfile.lock rbs_collection.lock.yaml].map { |path| File.absolute_path(path) }).uniq
         end
         private_class_method :lockfile_paths
+
+        # Issue #3481 (review) — the `rbs collection` install root for `configuration`, whether or
+        # not it exists on disk: the mark records its presence either way.
+        def self.collection_install_root(configuration)
+          Environment::RbsCollectionDiscovery.install_root(
+            lockfile_path: configuration.rbs_collection_lockfile, project_root: Dir.pwd,
+            auto_detect: configuration.rbs_collection_auto_detect
+          )
+        end
+        private_class_method :collection_install_root
 
         def initialize(started_ns:, device:, lockfiles:, presence: {}, stamp_dir: nil, configuration: nil,
                        dependency_rows: [])
@@ -258,8 +273,20 @@ module Rigor
           entries.none? do |entry|
             listed = RootedGlob.glob(entry.root, File.join(File.dirname(entry.pattern), ""))
             matched = entry.mode == :stat ? RootedGlob.glob(entry.root, entry.pattern) : []
-            (listed + matched).any? { |path| changed?(path, strict: strict) }
+            glob_root_changed?(entry, strict: strict) ||
+              (listed + matched).any? { |path| changed?(path, strict: strict) }
           end
+        end
+
+        # Issue #3481 (review) — a glob row's own root: its change time moves when an entry the
+        # listing names comes or goes (the `*/*` collection row's root gains and loses gem
+        # directories), which the listed children alone cannot vouch for when the root itself is
+        # the parent. A root the mark recorded present and has since vanished counts as changed;
+        # one absent then and absent now does not.
+        def glob_root_changed?(entry, strict:)
+          absolute = File.absolute_path(entry.root)
+          missing = @presence.key?(absolute) && present_at_mark?(absolute)
+          changed?(entry.root, strict: strict, missing: missing)
         end
 
         # A lockfile is compared by its presence and change time: one absent at the mark must still be absent, one

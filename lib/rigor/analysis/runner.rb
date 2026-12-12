@@ -1623,7 +1623,7 @@ module Rigor
 
       def root_presence_entries(expansion)
         DependencyRows.root_presence_entries(expansion.fetch(:roots), @configuration.pre_eval,
-                                             signature_root_candidates)
+                                             signature_root_candidates, collection_install_root)
       end
 
       def plugin_boundary_rows
@@ -1726,7 +1726,7 @@ module Rigor
         pinned = Cache::Descriptor.new(files: pinned.files, globs: (pinned.globs + bundle_sig_glob_entries).uniq)
         BaselineRows.new(
           owned: Cache::Descriptor.new(
-            files: own.files + kind_entries(signature_root_candidates) +
+            files: own.files + kind_entries(signature_root_candidates + Array(collection_install_root)) +
                    discovery_file_entries({ files: files }) + required_missing_entries +
                    unanalysed_pre_eval_entries(files),
             globs: (own.globs + discovery_glob_entries).uniq
@@ -1736,7 +1736,18 @@ module Rigor
       end
 
       def signature_rows
-        DependencyRows.signature_rows(@snapshots.signature_paths, @configuration.core_root, signature_root_candidates)
+        DependencyRows.signature_rows(@snapshots.signature_paths, @configuration.core_root,
+                                      signature_root_candidates, collection_install_root)
+      end
+
+      # Issue #3481 — the collection install root for the baseline rows, read the way the environment
+      # reads it ({Environment::RbsCollectionDiscovery.install_root}). The plain run descriptor reads
+      # it off the loader instead.
+      def collection_install_root
+        Rigor::Environment::RbsCollectionDiscovery.install_root(
+          lockfile_path: @configuration.rbs_collection_lockfile, project_root: Dir.pwd,
+          auto_detect: @configuration.rbs_collection_auto_detect
+        )
       end
 
       # The project's own signature roots, whether or not they exist:

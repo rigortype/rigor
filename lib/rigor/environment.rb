@@ -370,6 +370,11 @@ module Rigor
           auto_detect: rbs_collection_auto_detect,
           skip_gem_names: skip_gem_names
         ).map(&:to_s)
+        # Issue #3481 — the install root itself, whether or not it exists, rides the loader so the
+        # run descriptor can list its gem directories even before any of them does.
+        collection_root = RbsCollectionDiscovery.install_root(
+          lockfile_path: rbs_collection_lockfile, project_root: root, auto_detect: rbs_collection_auto_detect
+        )
         # Issue #3030 — a gem the project's `signature_paths:` already loads a copy of (a gem_rbs_collection working
         # tree next to its `_test/` lockfile) loads from there alone. The coverage classification below still sees
         # the whole list: the gem has RBS either way.
@@ -430,6 +435,7 @@ module Rigor
           # Issue #3030 — the collection gem directories, loaded as rbs loads a library: without the files below a
           # `_`-prefixed directory (each gem's `_test/` fixtures).
           collection_signature_paths: collection_paths,
+          collection_root: collection_root,
           required_features: required_features || RequiredFeatures.scan(source_files, sig_paths: resolved_paths),
           core_root: core_root
         )
@@ -464,9 +470,7 @@ module Rigor
           hkt_registry: Builtins::HktBuiltins.registry,
           missing_rbs_gems: missing_gems,
           missing_rbs_bundle_path: bundle_root,
-          rbs_collection_root: RbsCollectionDiscovery.install_root(
-            lockfile_path: rbs_collection_lockfile, project_root: root, auto_detect: rbs_collection_auto_detect
-          )
+          rbs_collection_root: collection_root
         )
       end
 

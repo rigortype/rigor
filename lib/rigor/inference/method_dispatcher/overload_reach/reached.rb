@@ -63,17 +63,26 @@ module Rigor
           end
 
           # WD3's block column: the parameters every reached overload declares alike, or nil. An argument list no arm
-          # takes leaves nothing to agree with.
+          # takes leaves nothing to agree with. One arm's lists are joined, argument by argument, before the arms are
+          # compared: `[T] (T) { (T) -> void }` declares one parameter whichever member of a union reaches it.
           def block_answer
             return nil unless complete
 
             answers = arms.flat_map do |arm|
-              arm.argument_lists.flat_map { |list| arm.overloads.map { |method_type| yield(method_type, list) } }
+              given = joined_arguments(arm.argument_lists)
+              arm.overloads.map { |method_type| yield(method_type, given) }
             end
             answers.first if answers.all? { |answer| VaryingBlockSupply.agree?(answer, answers.first) }
           end
 
           private
+
+          # Every list spells the same call, so they are of one length.
+          def joined_arguments(lists)
+            return lists.first if lists.size == 1
+
+            lists.transpose.map { |members| Type::Combinator.union(*members.uniq) }
+          end
 
           def sole_answer
             type = yield(sole, args)

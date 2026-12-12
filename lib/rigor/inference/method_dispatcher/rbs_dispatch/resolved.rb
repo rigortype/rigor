@@ -23,7 +23,9 @@ module Rigor
         #   {SelfSubstitute} keeps them for a call with no block (#1130).
         #
         # The two verdicts can differ through `SelfSubstitute::COLLECTION_ADDERS`, so the value holds the `self_type`
-        # each path settled on, never a verdict. It holds no argument list, block type or `block_required`: a
+        # each path settled on, never a verdict. `reach_self` is the `self` {OverloadReach} reads an overload's parameters
+        # with, which is the return path's whichever path asks (ADR-140 WD2); the block probe's `self_type` differs from
+        # it where a block parameter keeps the receiver's value-pinned type arguments. It holds no argument list, block type or `block_required`: a
         # distributed call reads each argument list on its own.
         #
         # A plain class that freezes itself, as {CallContext} is (ADR-116 WD12), built once per dispatch and once per
@@ -32,7 +34,7 @@ module Rigor
         # (two objects per build, where a public one allocates one), so the fields go to `new` positionally (one).
         class Resolved
           attr_reader :definition, :class_name, :kind, :method_name, :self_type, :instance_type, :type_vars,
-                      :environment, :scope, :call_node, :keywords_last, :splats
+                      :environment, :scope, :call_node, :keywords_last, :splats, :reach_self
 
           class << self
             # The return path's value. `descriptor` is {ReceiverProjection.receiver_descriptor}'s
@@ -48,14 +50,14 @@ module Rigor
               self_type = self_type_override ||
                           SelfSubstitute.for(receiver, receiver_args, context.method_name, args, context.block_type) ||
                           (kind == :singleton ? Type::Combinator.singleton_of(class_name) : instance_type)
-              assemble(definition, descriptor, self_type, instance_type, type_vars, context, args)
+              assemble(definition, descriptor, self_type, self_type, instance_type, type_vars, context, args)
             end
 
             # The block-parameter probe's value; the arguments are {.for_return}'s, less the override.
             def for_block(definition, descriptor, receiver, type_vars, context, args)
               class_name, kind, receiver_args = descriptor
               instance_type = Type::Combinator.nominal_of(class_name)
-              self_type = block_self_type(kind, class_name, instance_type, receiver)
+              self_type = reach_self = block_self_type(kind, class_name, instance_type, receiver)
 
               # Issue #1130 — a block parameter that receives `self` (`Object#tap` yields it) must see the
               # receiver's type arguments through the SAME {SelfSubstitute} verdict the return path applies
@@ -66,9 +68,14 @@ module Rigor
               # `1 | 2` per slot, the parity an explicit `a, b = [1, 2]` gets) are the substitution the
               # binder should see. A verdict decline (an element-changing mutator like `map!`) keeps the
               # raw nominal, so that receiver's block parameter still arrives without its type arguments.
-              substitute = SelfSubstitute.for(receiver, receiver_args, context.method_name, args, nil)
-              self_type = Type::Combinator.nominal_of(class_name, type_args: receiver_args) if substitute
-              assemble(definition, descriptor, self_type, instance_type, type_vars, context, args)
+              method_name = context.method_name
+              substitute = SelfSubstitute.for(receiver, receiver_args, method_name, args, nil)
+              if substitute
+                self_type = Type::Combinator.nominal_of(class_name, type_args: receiver_args)
+                # The return path's verdict knows the call has a block, which a collection adder's turns on.
+                reach_self = substitute unless SelfSubstitute::COLLECTION_ADDERS.include?(method_name)
+              end
+              assemble(definition, descriptor, self_type, reach_self, instance_type, type_vars, context, args)
             end
 
             private :new
@@ -78,7 +85,7 @@ module Rigor
             # The call node's facts are read against the call's own argument list, `context.args`. A different
             # `args` is {SplatArity.tuple_expansion}'s (#1813): its splats are spelled out, so it has none, and its
             # last entry is still the call's keyword hash when the call ends in one.
-            def assemble(definition, descriptor, self_type, instance_type, type_vars, context, args)
+            def assemble(definition, descriptor, self_type, reach_self, instance_type, type_vars, context, args)
               class_name, kind, = descriptor
               call_node = context.call_node
               node_args = context.args || args
@@ -87,9 +94,12 @@ module Rigor
               new(
                 definition, class_name, kind, context.method_name, self_type, instance_type, type_vars,
                 context.environment, context.scope, call_node, ArgumentNodes.keyword_hash_last?(call_node, node_args),
-                splats
+                splats, facet(reach_self)
               )
             end
+
+            # Selection reads the static facet of a `Dynamic` self (#1092), which is a return-side answer.
+            def facet(self_type) = self_type.is_a?(Type::Dynamic) ? self_type.static_facet : self_type
 
             # What RBS `self` reads in a block parameter of the member: the class's instance or singleton, and inside
             # an interface member the receiver (ADR-130 WD1).
@@ -116,7 +126,7 @@ module Rigor
 
           # rubocop:disable Metrics/ParameterLists -- the value's fields, built only by the two builders above.
           def initialize(definition, class_name, kind, method_name, self_type, instance_type, type_vars,
-                         environment, scope, call_node, keywords_last, splats)
+                         environment, scope, call_node, keywords_last, splats, reach_self)
             # rubocop:enable Metrics/ParameterLists
             @definition = definition
             @class_name = class_name
@@ -130,6 +140,7 @@ module Rigor
             @call_node = call_node
             @keywords_last = keywords_last
             @splats = splats
+            @reach_self = reach_self
             freeze
           end
 

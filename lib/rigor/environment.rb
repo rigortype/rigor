@@ -430,8 +430,8 @@ module Rigor
           # Issues #3030 / #3044 — the directories loaded as rbs loads a library, without the files below a
           # `_`-prefixed directory: the collection gem directories (each gem's `_test/` fixtures) and the bundled
           # gems' own `sig/` (the patches a gem keeps for its own type check, `sig/_patches/`). A directory the
-          # project also names in `signature_paths:` is read whole, as rbs reads `-I`.
-          library_signature_paths: collection_paths + (gem_sig_paths - resolved_paths.map(&:to_s)),
+          # project's `signature_paths:` or a plugin's manifest also names is read whole, as rbs reads `-I`.
+          library_signature_paths: collection_paths + (gem_sig_paths - resolved_paths.map(&:to_s) - plugin_sig_paths),
           required_features: required_features || RequiredFeatures.scan(source_files, sig_paths: resolved_paths),
           core_root: core_root
         )

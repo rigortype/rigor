@@ -45,9 +45,9 @@ RSpec.describe "a bundled gem's _-prefixed sig/ directories" do
     write("#{dir}/sig/_public.rbs", "class FetcherUnderscoreFile\nend\n")
   end
 
-  def loader(signature_paths: [])
-    Rigor::Environment.for_project(root: project, signature_paths: signature_paths, bundler_auto_detect: true)
-                      .rbs_loader
+  def loader(signature_paths: [], plugin_registry: nil)
+    Rigor::Environment.for_project(root: project, signature_paths: signature_paths, bundler_auto_detect: true,
+                                   plugin_registry: plugin_registry).rbs_loader
   end
 
   {
@@ -77,6 +77,23 @@ RSpec.describe "a bundled gem's _-prefixed sig/ directories" do
     rbs_loader = loader(signature_paths: [File.join(project, gem_dir("gems/fetcher-1.0"), "sig")])
 
     expect(rbs_loader.class_known?("FetcherTool")).to be(true)
+  end
+
+  # A plugin gem installed in the analysed project's bundle is in both lists. Read by the library rule on one side
+  # only, its `_`-prefixed files loaded without the `use` quarantine, and the unresolvable one below took the whole
+  # environment down.
+  it "reads the directory whole when a plugin's manifest names it" do
+    dir = gem_dir("gems/fetcher-1.0")
+    write_fetcher(dir)
+    write("#{dir}/sig/_core/dangling.rbs", "use Missing::*\nclass FetcherDangling\nend\n")
+    plugin_sig = Pathname(project).join(dir, "sig")
+    registry = Class.new(Rigor::Plugin::Registry) { define_method(:signature_paths) { [plugin_sig] } }.new
+
+    rbs_loader = loader(plugin_registry: registry)
+
+    expect(rbs_loader.class_known?("Fetcher")).to be(true)
+    expect(rbs_loader.class_known?("FetcherTool")).to be(true)
+    expect(rbs_loader.class_known?("FetcherDangling")).to be(false)
   end
 
   it "reports no undefined method on a constant only the skipped files declare" do

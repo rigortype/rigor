@@ -117,6 +117,19 @@ RSpec.describe "an interface parameter of a collection gem under a root signatur
     expect(mismatches(["."])).to eq([[2, "expected _Mine,"]])
   end
 
+  # Issue #3044 — a bundled gem's own `sig/` is a library's too, until a `signature_paths:` entry names it.
+  it "is silent for the interface of a bundled gem's sig/ under the root, and checks it when an entry names it" do
+    gem_sig = "vendor/bundle/ruby/4.0.0/gems/quack_gem-1.0.0/sig"
+    FileUtils.mkdir_p([gem_sig, "sig", "lib"])
+    File.write("#{gem_sig}/quack.rbs", gem_rbs)
+    File.write("Gemfile.lock", gem_lock)
+    File.write("sig/app.rbs", project_rbs)
+    File.write("lib/app.rb", source)
+
+    expect(mismatches([Dir.pwd])).to eq([[2, "expected _Mine,"]])
+    expect(mismatches([File.join(Dir.pwd, gem_sig), File.join(Dir.pwd, "sig")]).map(&:first)).to eq([1, 2])
+  end
+
   # The lockfile names another gem, so no collection path covers `quack_gem/1.0/`: the signature path's own glob
   # loads it. It is still under the lockfile's install `path:`, which is a library's directory.
   { "vendor/rbs" => ".", "sig/collection" => "sig" }.each do |install_path, signature_path|

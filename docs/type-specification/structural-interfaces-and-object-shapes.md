@@ -156,7 +156,8 @@ It checks that each method the interface requires exists, and no more:
   interface the parameter names is the project's own. An interface is the project's own when each of its
   declarations is in an inline RBS buffer of the project's source, or in a file that `<path>/**/*.rbs` lists for a
   configured `signature_paths:` entry and that is not under the `rbs collection` install directory (the lockfile's
-  `path:`, whichever gems the lockfile names). A path through a
+  `path:`, whichever gems the lockfile names) nor under the `sig/` of a gem in the project's bundle, unless an
+  entry names that `sig/` directory itself ([#3044](https://github.com/rigortype/rigor/issues/3044)). A path through a
   dot-directory is not listed, so with `signature_paths: [.]` the `.gem_rbs_collection/` tree is not the project's.
   An interface that core, stdlib, a gem, an rbs-collection entry or a plugin declares is not checked there: the bundled signatures omit methods
   their classes have at runtime (`URI::Generic#to_str`), so `URI.parse(uri)` would be reported on correct code. A

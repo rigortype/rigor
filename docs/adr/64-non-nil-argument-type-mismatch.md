@@ -108,7 +108,7 @@ for a method with several overloads. Two things change; the criterion above does
   channel after the translated acceptance, which reads an interface as `untyped`. "The project
   declares" means every declaration is an inline RBS buffer or a file `<path>/**/*.rbs` lists for a
   configured `signature_paths:` entry, outside the `rbs collection` install directory the lockfile's
-  `path:` names and outside a bundled gem's own `sig/` that no entry names itself
+  `path:` names and outside a bundled gem's `sig/` that Rigor loads as a library
   (`Environment::ProjectAuthoredInterfaces`). An interface from core, stdlib, a gem, an
   rbs-collection entry or a plugin does not: the bundled RBS omits methods its classes have
   (`URI::Generic#to_str`), and the first build reported `URI.parse(uri)` for it. A parameter

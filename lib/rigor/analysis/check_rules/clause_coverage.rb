@@ -23,7 +23,8 @@ module Rigor
       # class, so on a non-literal subject it is never proven.
       #
       # The proof assumes `when Base` matches every instance of a class below `Base`, as `Module#===` does. A class that
-      # defines its own `self.===` could break that; no such case has been observed.
+      # defines its own `self.===` breaks that, so {#record} skips declined customs the way the narrowing gate does
+      # (#3447): they name no class for coverage.
       class ClauseCoverage
         # The carriers issue #1429 counts as literal, plus the value-pinned `nil`, `true` and `false`, whose `Nominal`
         # is the single value itself.
@@ -46,7 +47,12 @@ module Rigor
           return if @scope.nil?
 
           parts = clause.is_a?(Prism::WhenNode) ? clause.conditions : (pattern_alternatives(clause.pattern) || [])
-          @earlier.concat(parts.filter_map { |part| class_name(part) })
+          # Issue #3447 (review) — a declined custom `===` may match nothing, so it covers no
+          # later clause: only classes whose `===` is `Module#===` record coverage.
+          @earlier.concat(parts.filter_map do |part|
+            name = class_name(part)
+            name if name && Inference::Narrowing.module_case_equality?(name, @scope)
+          end)
         end
 
         # True when the `:prior_exhaustion` verdict on `clause` may stand.

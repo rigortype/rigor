@@ -540,9 +540,9 @@ module Rigor
         return [body_scope, scope] if slot.nil?
 
         truthy_type, falsey_type = case_when_types(scope, slot.current, conditions)
-        classes = conditions.map do |condition|
-          lexical_class_name(condition, scope) || case_equality_target_class(condition)
-        end
+        # Issue #3447 (review) — the gated target, so a declined custom `===` records no
+        # bot-guard class and stamps no gradual mark for a narrowing that never happened.
+        classes = conditions.map { |condition| when_condition_class(condition, scope) }
         body_scope = record_bot_guard(narrow_guarded_slot(body_scope, slot, truthy_type), slot, truthy_type, classes)
         marked = unwrap_case_subject(subject).is_a?(Prism::LocalVariableReadNode) && scope.gradual_narrowing?(slot.name)
         # A marked subject keeps its mark under any `when` (`when "r"` narrows it without writing it); an unmarked one
@@ -597,7 +597,8 @@ module Rigor
 
       # Returns `[body_scope, falsey_scope]` for one clause of a `case` with a subject: a `when` clause narrows
       # through {.case_when_scopes}, and an `in` clause only for a bare class pattern ({.bare_class_pattern_node}),
-      # which matches exactly when `subject.is_a?(C)`. Every other pattern can fail to match where a class test
+      # which matches exactly when `C === subject` — declined on both edges when `C` defines its own
+      # `self.===`, like a `when` guard (#3447). Every other pattern can fail to match where a class test
       # passes (deconstruction arity, hash keys, a guard), so it narrows neither edge. The pattern's bindings are
       # the caller's to apply.
       def case_clause_scopes(subject, clause, scope)
@@ -2069,8 +2070,14 @@ module Rigor
           !singleton_case_equality_overridden?(class_name, scope) &&
             !rbs_case_equality_overridden?(class_name, scope)
         end
+        public :module_case_equality?
 
         def singleton_case_equality_overridden?(class_name, scope)
+          # Issue #3447 (review) — a `define_singleton_method(:===)` outside the class body is in
+          # no per-class table; the file being read naming one counts for every class, as rescue's
+          # {ErrorInfo.own_case_equality?} reads it. Cross-file definers stay unread (the per-file
+          # limit rescue documents).
+          return true if scope.discovery&.defines_case_equality
           return true if scope.discovered_method_through_ancestors?(class_name, :===, :singleton)
           return true unless scope.singleton_def_through_ancestors(class_name, :===).first.nil?
 
@@ -2078,11 +2085,28 @@ module Rigor
         end
 
         def rbs_case_equality_overridden?(class_name, scope)
+          return true if rbs_singleton_case_equality?(class_name, scope)
+
+          # Issue #3447 (review) — a guarded class RBS does not know answers nothing itself, but
+          # its singleton chain still inherits an RBS ancestor's `self.===`: ask every external
+          # ancestor candidate the project ancestry names.
+          external_ancestor_candidates(class_name, scope).any? do |candidate|
+            rbs_singleton_case_equality?(candidate, scope)
+          end
+        end
+
+        def rbs_singleton_case_equality?(class_name, scope)
           definition = ExternalAncestorResolution.method_definition(class_name, :===, :singleton, scope: scope)
           return false if definition.nil? || !definition.respond_to?(:defined_in)
 
           owner = definition.defined_in
           !owner.nil? && owner.to_s.delete_prefix("::") != "Module"
+        end
+
+        def external_ancestor_candidates(class_name, scope)
+          Array(scope.external_ancestor_name_candidates(class_name)).flatten(1)
+        rescue StandardError
+          []
         end
 
         SINGLETON_WHEN_LITERAL_CLASSES = {

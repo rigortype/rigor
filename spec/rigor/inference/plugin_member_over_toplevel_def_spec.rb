@@ -159,6 +159,23 @@ RSpec.describe "a plugin-supplied member beats a top-level def of the same name 
     klass
   end
 
+  let(:declining_format_plugin) do
+    klass = Class.new(Rigor::Plugin::Base) do
+      manifest(id: "vetodeclining", version: "0.1.0")
+
+      dynamic_return methods: %i[format] do |call_node, scope|
+        next nil unless call_node.is_a?(Prism::CallNode)
+        next nil unless call_node.receiver.nil?
+        next nil unless scope&.self_type.is_a?(Rigor::Type::Nominal)
+        next nil unless scope.self_type.class_name == "Widget"
+
+        Rigor::Type::Combinator.untyped
+      end
+    end
+    stub_const("VetoDecliningPlugin", klass)
+    klass
+  end
+
   # The second tier the veto asks. A Tier C `heredoc_templates` emission puts the member in
   # `SyntheticMethodIndex` rather than in any `dynamic_return` block, so the two tiers have to be asked
   # separately; asking only the first would leave every macro-synthesised reader shadowed.
@@ -388,23 +405,6 @@ RSpec.describe "a plugin-supplied member beats a top-level def of the same name 
   # on the outer `send` node), so the target answers `Dynamic[top]` — the cannot-tell answer — instead
   # of falling through to whatever RBS declares for the name (`Kernel#format`'s `String`, which the
   # top-level `def format` shadows at runtime and Ruby runs).
-  let(:declining_format_plugin) do
-    klass = Class.new(Rigor::Plugin::Base) do
-      manifest(id: "vetodeclining", version: "0.1.0")
-
-      dynamic_return methods: %i[format] do |call_node, scope|
-        next nil unless call_node.is_a?(Prism::CallNode)
-        next nil unless call_node.receiver.nil?
-        next nil unless scope&.self_type.is_a?(Rigor::Type::Nominal)
-        next nil unless scope.self_type.class_name == "Widget"
-
-        Rigor::Type::Combinator.untyped
-      end
-    end
-    stub_const("VetoDecliningPlugin", klass)
-    klass
-  end
-
   def declining_requirer
     plugin = declining_format_plugin
     lambda do |_name|

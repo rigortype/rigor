@@ -569,8 +569,10 @@ module Rigor
             # resting on it as a superclass: sheltering there would fabricate the declaration the
             # cascade demotes a subclass for lacking (#3496 review).
             candidates.each do |candidate|
-              by_path[candidate.path] << name if written?(candidate) &&
-                                                  !superclass_chain_includes?(candidate.class_name, name)
+              next unless written?(candidate)
+              next if superclass_chain_includes?(candidate.class_name, name)
+
+              by_path[candidate.path] << name
             end
           else
             paths.uniq.each { |path| by_path[path] << name }

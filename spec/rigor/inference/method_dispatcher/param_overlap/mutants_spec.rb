@@ -6,7 +6,8 @@ require "rigor/inference/method_dispatcher/param_overlap"
 # ADR-140 WD1 (#3790, slice S1): each mutant is one edit to `param_overlap.rb` that weakens a proof row. The edited
 # source is loaded as `ParamOverlapMutant`, and it must change at least one verdict of the G-R matrix
 # (`ruby_truth_spec.rb`) or of the proof probes below; a mutant nothing notices means the specs do not check that
-# row. Slice S2 moves these into `tool/dispatch_answer_census/mutants.rb` (decision D9).
+# row. The second half of slice S2, which gives the oracle its caller, moves these into
+# `tool/dispatch_answer_census/mutants.rb` (decision D9).
 module ParamOverlapMutants
   PATH = File.expand_path("../../../../../lib/rigor/inference/method_dispatcher/param_overlap.rb", __dir__)
 

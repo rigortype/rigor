@@ -292,3 +292,28 @@ reads its upper bound (#2828), and with no bound it takes every class object.
 
 Precision costs this accepts, each `:part` where Ruby takes every value: a literal at its singleton class (`nil` at
 `Nominal[NilClass]`, `true` at `Nominal[TrueClass]`), since only a `Constant` is exact.
+
+## Amendment 2026-12-13 — S2's readings of the walk
+
+The first half of S2 (#3790) implements WD2 to WD4 as `Inference::MethodDispatcher::OverloadReach`
+(`lib/rigor/inference/method_dispatcher/overload_reach.rb`), with no caller. The decision text left the cases below
+open. Each is read as stated here, and all but the one-member facet and the tie's variable names keep or widen a
+reach.
+
+| Case | Reading |
+| --- | --- |
+| A union argument with a member no arm takes, beside one some arm takes | The return is `Dynamic[join]`, even of one arm, and no block parameter binds. Past the cap the argument is read whole, so such a member does not show |
+| Several union arguments | The cap of 8 counts the combinations. Past it every argument is read whole, as one list |
+| A `Dynamic` facet | One member is read as that member, as several are; a facet that is only `nil` is read as a bare `Dynamic`. Past the cap the facet is read whole. A call with a facet read this way joins several arms as `Dynamic[join]`, and the caller binds type variables from the `Dynamic`, not from the member |
+| Part of an argument at a parameter that takes it only by value (`rand(n)` at `?0`) | `:unknown`, not `:part`, so the join is the `Dynamic[Float \| Integer]` of § "Consequences" |
+| A block on a call where no overload of fitting arity and keywords declares one | The block is ignored, as Ruby ignores it. Where one declares a block, the overloads without one are out, also when the block overload is refuted by type |
+| An untyped `(?)` parameter list | `:unknown`, with or without arguments |
+| Keywords and splats, until S7 | An overload is out only when its arity, a missing required key or an undeclared key refutes the call, and only a closed shape refutes by key. A keyword hash that may be empty reads as no argument or one. What is left is `:unknown`, never `:all`. A keyword's value is not read |
+| Ties | Method type variables compare by position and bounds, not by name. A `rigor:v1:param:` override stands in for the type it overrides. A required and an optional block are the same presence. Equal returns need no join, and `bot` beside `nil` is not a nil-only tie |
+| A merged tie reached beside another arm | Its optimistic mark, or its `Dynamic`, carries into the join |
+| A method with one overload | It keeps its declared return; its block parameters bind only where the walk reaches it |
+| P3 | The affinity order picks among every arm the other arguments leave, with no stop at an `:all` |
+
+`Integer#-` with `bigdecimal` loaded reaches its `BigDecimal` arm for a `Numeric`, as a `:part` of a plain union. No
+row above drops it. S3 decides it before it reads the walk, because the `integer_minus_numeric` pin holds an answer
+without it.

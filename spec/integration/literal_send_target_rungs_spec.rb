@@ -17,6 +17,37 @@ require "rigor/analysis/runner"
 require "rigor/configuration"
 
 RSpec.describe "literal send asks the top-level-def and overriding-def rungs (#3369, #3368)" do
+  # unless its own singleton def answers, and a Hash shape binds it unless RBS ahead of Object wins.
+  let(:carrier_source) { <<~RUBY }
+    def format(x) = 1
+    def length(x) = "s"
+
+    S = Struct.new(:format)
+    S.new(5).send(:format).upcase
+    S.new(5).send(:format).bit_length
+
+    Plain = Struct.new(:aaa)
+    Plain.new("x").send(:format, "y").upcase
+    Struct.new(:aaa).new("x").send(:format, "y").upcase
+    Data.define(:aaa).new("x").send(:format, "y").upcase
+    Data.define(:aaa).new("x").send(:format, "y").bit_length
+
+    class K
+    end
+
+    K.send(:format, "x").upcase
+
+    class K2
+      def self.format(x) = "s"
+    end
+
+    K2.send(:format, "x").upcase
+    K2.send(:format, "x").bit_length
+
+    { "a" => 1 }.send(:format, "x").upcase
+    { "a" => 1 }.send(:length).upcase
+  RUBY
+
   def diagnostics(source, sig: nil)
     FileUtils.mkdir_p("lib")
     File.write(File.join("lib", "t.rb"), source)
@@ -29,6 +60,16 @@ RSpec.describe "literal send asks the top-level-def and overriding-def rungs (#3
     )
     result = guarded_run(Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil), %w[lib])
     result.diagnostics.map { |d| [d.line, d.qualified_rule] }
+  end
+
+  def diagnostics_in(files)
+    FileUtils.mkdir_p("lib")
+    files.each { |name, source| File.write(File.join("lib", name), source) }
+    configuration = Rigor::Configuration.new(
+      Rigor::Configuration::DEFAULTS.merge("paths" => %w[lib], "workers" => 0)
+    )
+    result = guarded_run(Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil), %w[lib])
+    result.diagnostics.map { |d| [d.path, d.line, d.qualified_rule] }
   end
 
   around do |example|
@@ -280,6 +321,7 @@ RSpec.describe "literal send asks the top-level-def and overriding-def rungs (#3
 
       class Bare < BasicObject
         def m = format("x").upcase
+        def n = format("x").bit_length
       end
 
       Bare.new.send(:format, "x").upcase
@@ -289,42 +331,73 @@ RSpec.describe "literal send asks the top-level-def and overriding-def rungs (#3
     expect(diagnostics(source)).to eq([])
   end
 
-  # Issue #3970 (review) — the remaining receiver carriers: a Struct member reader answers ahead of
-  # the def, a memberless Struct and an anonymous Struct bind it, a class-object receiver binds it
-  # unless its own singleton def answers, and a Hash shape binds it unless RBS ahead of Object wins.
-  it "judges Struct, Singleton and HashShape receivers (#3970)" do
+  # Issue #3970 (review) — a BasicObject descendant that answers the name itself still answers it:
+  # the own method wins over the unreachable-binding decline, implicit and explicit alike.
+  it "lets a BasicObject descendant's own def answer its implicit and explicit sends (#3970)" do
     source = <<~RUBY
       def format(x) = 1
-      def length(x) = "s"
 
-      S = Struct.new(:format)
-      S.new(5).send(:format).upcase
-      S.new(5).send(:format).bit_length
-
-      Plain = Struct.new(:aaa)
-      Plain.new("x").send(:format, "y").upcase
-      Struct.new(:aaa).new("x").send(:format, "y").upcase
-
-      class K
+      class Bare < BasicObject
+        def format(x) = "s"
+        def m = format("x").bit_length
       end
 
-      K.send(:format, "x").upcase
-
-      class K2
-        def self.format(x) = "s"
-      end
-
-      K2.send(:format, "x").upcase
-      K2.send(:format, "x").bit_length
-
-      { "a" => 1 }.send(:format, "x").upcase
-      { "a" => 1 }.send(:length).upcase
+      Bare.new.send(:format, "x").bit_length
     RUBY
 
-    expect(diagnostics(source)).to eq(
+    expect(diagnostics(source)).to eq([[5, "call.undefined-method"], [8, "call.undefined-method"]])
+  end
+
+  # Issue #3970 (review) — the ancestry walk resolves superclass tokens through the lexical
+  # nesting: a nested chain to BasicObject is unreachable, a nested BasicObject shadow is not.
+  it "resolves nested and shadowed BasicObject tokens through the nesting (#3970)" do
+    source = <<~RUBY
+      def format(x) = 1
+
+      module M
+        class B < BasicObject; end
+        class A < B; end
+      end
+
+      M::A.new.send(:format, "x").upcase
+
+      module N
+        class BasicObject; end
+        class C < BasicObject; end
+      end
+
+      N::C.new.send(:format, "x").upcase
+    RUBY
+
+    expect(diagnostics(source)).to eq([[15, "call.undefined-method"]])
+  end
+
+  # Issue #3970 (review) — an explicit send inside an opaque block binds a CROSS-FILE top-level def:
+  # the receiver, not the block's unmodelled self, decides, so the #316 gate does not decline it
+  # (the implicit cross-file send in the same block still declines to Dynamic).
+  it "binds a cross-file top-level def for an explicit send inside an opaque block (#3970)" do
+    files = {
+      "a.rb" => "def format(x) = 1\n",
+      "b.rb" => <<~RUBY
+        File.open("out.txt", "w") do |f|
+          Object.new.send(:format, "x").upcase
+          Object.new.send(:format, "x").bit_length
+          send(:format, "x").upcase
+        end
+      RUBY
+    }
+
+    expect(diagnostics_in(files)).to eq([["lib/b.rb", 2, "call.undefined-method"]])
+  end
+
+  # Issue #3970 (review) — the remaining receiver carriers: a Struct member reader answers ahead of
+  # the def, a memberless Struct and an anonymous Struct bind it, a class-object receiver binds it
+
+  it "judges Struct, Singleton and HashShape receivers (#3970)" do
+    expect(diagnostics(carrier_source)).to eq(
       [[5, "call.undefined-method"], [9, "call.undefined-method"], [10, "call.undefined-method"],
-       [15, "call.undefined-method"], [22, "call.undefined-method"], [24, "call.undefined-method"],
-       [25, "call.undefined-method"]]
+       [11, "call.undefined-method"], [17, "call.undefined-method"], [24, "call.undefined-method"],
+       [26, "call.undefined-method"], [27, "call.undefined-method"]]
     )
   end
 

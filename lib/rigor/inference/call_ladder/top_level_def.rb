@@ -324,13 +324,19 @@ module Rigor
         # ({#explicit_send_veto}).
         def binding_veto(site, typer, explicit_send)
           return explicit_send_veto(site.receiver, site.method_name, typer) if explicit_send
-          # Issue #3970 (review) — an implicit-self call inside a `BasicObject` descendant never
-          # reaches `Object`'s private top-level def either; the cannot-tell answer stands in.
-          return :dynamic if implicit_object_unreachable?(typer.scope)
           return :decline if self_type_answers?(site.method_name, typer)
-          return :bind unless plugin_member_answers?(site, site.receiver, site.method_name, typer.scope)
 
-          send_target?(site.call_node, site.method_name, site.args.size) ? :dynamic : :decline
+          if plugin_member_answers?(site, site.receiver, site.method_name, typer.scope)
+            return send_target?(site.call_node, site.method_name, site.args.size) ? :dynamic : :decline
+          end
+
+          # Issue #3970 (review) — only where the rung would otherwise bind: an implicit-self call
+          # inside a `BasicObject` descendant never reaches `Object`'s private top-level def, so
+          # the cannot-tell answer stands in for the bind (a self that answers the name itself was
+          # already declined above, as the explicit arm orders its proven answers first).
+          return :dynamic if implicit_object_unreachable?(typer.scope)
+
+          :bind
         end
 
         # The union arm of {.explicit_receiver_verdict}: every member must agree — a union whose
@@ -375,15 +381,27 @@ module Rigor
 
           seen = {}
           current = class_name.to_s
-          while (superclass = scope.discovered_superclasses[current]) && !seen[current]
+          while (token = scope.discovered_superclasses[current]) && !seen[current]
             seen[current] = true
-            bare = superclass.to_s.delete_prefix("::")
-            return true if bare == "BasicObject"
-            return false if bare == "Object"
+            resolved = resolve_project_superclass(current, token, scope)
+            return true if resolved == "BasicObject"
+            return false if resolved == "Object"
+            break if resolved.nil?
 
-            current = bare
+            current = resolved
           end
           false
+        end
+
+        # The qualified class a superclass token written at `class_name` resolves to: the first
+        # lexical candidate ({Scope#ancestor_name_candidates}) the project declares, else the bare
+        # token — so a nested `B` finds `M::B` and a shadowed `BasicObject` stays the project's
+        # own class, never `::BasicObject` (issue #3970 review).
+        def resolve_project_superclass(class_name, token, scope)
+          candidates = scope.ancestor_name_candidates(class_name, token)
+          candidates.find { |candidate| scope.discovered_classes.include?(candidate) } || candidates.last
+        rescue StandardError
+          token.to_s.delete_prefix("::")
         end
 
         # The implicit-self arm of {.object_unreachable?}: only an instance `self` can be cut off
@@ -422,7 +440,8 @@ module Rigor
                              :singleton_self_answers?, :send_target?, :explicit_send_target?,
                              :cannot_tell_send_answer, :explicit_receiver_verdict, :instance_receiver_verdict,
                              :singleton_receiver_verdict, :explicit_send_veto, :union_receiver_verdict, :binding_veto,
-                             :object_unreachable?, :implicit_object_unreachable?, :anonymous_layout_class
+                             :object_unreachable?, :implicit_object_unreachable?, :anonymous_layout_class,
+                             :resolve_project_superclass
       end
     end
   end

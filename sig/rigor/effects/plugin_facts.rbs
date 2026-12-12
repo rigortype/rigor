@@ -135,6 +135,7 @@ module Rigor
 
       # `registry` extended with every plugin's `effect_labels:` under its own owner. Rejected
       # extensions land in {#warnings} instead of raising.
+      # sig-gen gap: #3789 — the rescue arm reads the `registry` the body rebinds as `Dynamic[top]` (ADR-139 R2).
       def extend_registry: (Registry registry) -> Registry
     end
   end

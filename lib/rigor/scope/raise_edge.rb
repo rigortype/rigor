@@ -37,25 +37,23 @@ module Rigor
       floored.at_raise_edge_facts(sources)
     end
 
-    # The fact half of {#at_raise_edge}: this scope with each fact some source does not hold absent, and its bindings
-    # and marks as they are.
-    def at_raise_edge_facts(sources)
-      kept = keep_raised_constants(sources)
-      kept = kept.keep_raised_indexed(sources).keep_raised_chains(sources)
-      kept.keep_raised_sets(sources)
-    end
+    # The entry a reader of the index off the check path records the clause under (parameter inference, `type-of`): the
+    # fact half, with what the body may have stored in each local it moved. Such a reader takes the binding as the value
+    # the clause hands on, so a literal shape the body mutated must not reach it. A `retried` clause keeps its locals as
+    # the retry widening gave them.
+    def at_raise_edge_unwithheld(sources, retried: false)
+      facts = at_raise_edge_facts(sources)
+      return facts if retried
 
-    # The entry a recorder that keeps no withheld binding records the clause under (parameter inference, `type-of`): the
-    # fact half, with what the body may have stored in each local it moved. Such a recorder reads the binding as the
-    # value the clause hands on, so a literal shape the body mutated must not reach it.
-    def at_raise_edge_unwithheld(sources)
-      sources.moved_names(:locals).reduce(at_raise_edge_facts(sources)) do |acc, name|
+      sources.moved_names(:locals).reduce(facts) do |acc, name|
         type = acc.local(name)
         next acc unless type && Inference::UnknownStoreWidening.callee_floorable?(type)
 
         acc.with_mutated_local(name, Inference::UnknownStoreWidening.callee_block_floor(type))
       end
     end
+
+    protected
 
     # This scope with `name` of the binding table `field` reading `Dynamic[top]`: the value is withheld, because a
     # write the edge cannot place may have ended it.
@@ -69,9 +67,14 @@ module Rigor
       else raise ArgumentError, "no raise-edge floor for the binding table #{field.inspect}"
       end
     end
-    protected :floor_raised_binding
 
-    protected
+    # The fact half of {#at_raise_edge}: this scope with each fact some source does not hold absent, and its bindings
+    # and marks as they are.
+    def at_raise_edge_facts(sources)
+      kept = keep_raised_constants(sources)
+      kept = kept.keep_raised_indexed(sources).keep_raised_chains(sources)
+      kept.keep_raised_sets(sources)
+    end
 
     # A constant has no binding, so its fact is the guard's record as well as the type: a source that only narrowed the
     # constant further holds the entry's record still, and nothing has rebound the constant since that guard.

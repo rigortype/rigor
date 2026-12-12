@@ -423,7 +423,10 @@ SIG_PROVENANCE_RESIDUE = {
   # move class the same way and were already marked.
   # -1 (#3612): `record_class_existence`, declared `void`, ends on a `DependencyRecorder` recording call; with those
   # declared `void`, sig-gen renders it and the row reads `return_intent`.
-  "sig/rigor/scope.rbs" => 40,
+  # +2 (#3789): `at_raise_edge` and `at_raise_edge_unwithheld`, the two methods of `scope/raise_edge.rb` the evaluator
+  # and the typer call. Both fold through protected helpers that take the collector undeclared, so sig-gen has no
+  # candidate for either.
+  "sig/rigor/scope.rbs" => 42,
   "sig/rigor/sig_gen/skip_reason_catalog.rbs" => 8,
   "sig/rigor/source.rbs" => 4,
   "sig/rigor/testing.rbs" => 4,

@@ -3566,7 +3566,7 @@ module Rigor
         return [nil, entry_scope] if sources.nil?
 
         entry = entry_scope.at_raise_edge(sources, retried: retried)
-        plain = retried ? entry_scope.at_raise_edge_facts(sources) : entry_scope.at_raise_edge_unwithheld(sources)
+        plain = entry_scope.at_raise_edge_unwithheld(sources, retried: retried)
         [plain == entry ? nil : plain, entry]
       end
 

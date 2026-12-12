@@ -34,6 +34,39 @@ RSpec.describe Rigor::Analysis::PathExpansion do
     end
   end
 
+  # Issue #3486 — under a non-UTF-8 locale argv is tagged with the locale encoding while the names on
+  # disk are UTF-8 bytes; expansion re-tags valid-UTF-8 bytes so the existing file is found.
+  describe "locale-tagged paths" do
+    def sjis_tagged(path)
+      path.dup.force_encoding("Windows-31J")
+    end
+
+    it "finds a UTF-8-named file given a Windows-31J-tagged path in ruby_files and unusable" do
+      Dir.mktmpdir("rigor-path-expansion-") do |dir|
+        path = write_rb(dir, "日本.rb")
+
+        expect(described_class.ruby_files([sjis_tagged(path)], [])).to eq([path])
+        expect(described_class.unusable([sjis_tagged(path)])).to eq([])
+        expect(described_class.unusable([sjis_tagged(File.join(dir, "missing.rb"))]))
+          .to eq([[File.join(dir, "missing.rb"), "no such file or directory"]])
+      end
+    end
+
+    it "finds UTF-8-named files under a Windows-31J-tagged directory in directory_files" do
+      Dir.mktmpdir("rigor-path-expansion-") do |dir|
+        path = write_rb(dir, "lib/日本.rb")
+
+        expect(described_class.directory_files(sjis_tagged(File.join(dir, "lib")), [])).to eq([path])
+      end
+    end
+
+    it "keeps a path whose bytes are not valid UTF-8 tagged as given" do
+      bytes = "lib/\x82\xa0.rb".dup.force_encoding("Windows-31J")
+
+      expect(described_class.normalize_path_encoding(bytes).encoding).to eq(Encoding.find("Windows-31J"))
+    end
+  end
+
   describe ".configured_files" do
     it "drops an existing non-regular entry under the restriction, and keeps a missing one verbatim" do
       Dir.mktmpdir("rigor-path-expansion-") do |dir|

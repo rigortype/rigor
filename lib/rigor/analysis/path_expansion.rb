@@ -24,6 +24,7 @@ module Rigor
       # The `.rb` files an ordinary (non-buffer) check over `paths` would analyze.
       def ruby_files(paths, exclude_patterns, base: Dir.pwd)
         Array(paths).flat_map do |path|
+          path = normalize_path_encoding(path)
           if File.directory?(path)
             directory_files(path, exclude_patterns, base: base)
           elsif File.file?(path) && path.end_with?(".rb")
@@ -38,6 +39,7 @@ module Rigor
       # worded as `rigor check` words them.
       def unusable(paths)
         Array(paths).each_with_object([]) do |path, bad|
+          path = normalize_path_encoding(path)
           next if File.directory?(path) || (File.file?(path) && path.end_with?(".rb"))
 
           bad << [path, unusable_message(path)]
@@ -59,7 +61,9 @@ module Rigor
       end
 
       def directory_files(dir, exclude_patterns, base: Dir.pwd)
-        files = reject_excluded(RootedGlob.glob(dir, RUBY_GLOB), exclude_patterns, base: base)
+        dir = normalize_path_encoding(dir)
+        files = reject_excluded(RootedGlob.glob(dir, RUBY_GLOB).map { |path| normalize_path_encoding(path) },
+                                exclude_patterns, base: base)
         # Issue #3472 — under `rigor mcp` a FIFO named `*.rb` inside a source directory would block
         # whichever reader reaches it first (the discovery index, the parser, the cache digest), so
         # discovery drops non-regular files there. Explicit file arguments need no such drop: they are
@@ -75,6 +79,7 @@ module Rigor
       # The file list a cross-file discovery seed is folded over ({Protection::DiscoverySeed}).
       def configured_files(configuration)
         Array(configuration.paths).flat_map do |path|
+          path = normalize_path_encoding(path)
           # Issue #3472 — under `rigor mcp` an existing non-regular entry kept verbatim here would be
           # read by the discovery seed and block; a missing path stays verbatim (its reader skips it).
           if defined?(::Rigor::Configuration::Loader) && ::Rigor::Configuration::Loader.regular_files_only? &&
@@ -144,6 +149,20 @@ module Rigor
         File.realpath(dir)
       rescue SystemCallError
         File.absolute_path(dir)
+      end
+
+      # Issue #3486 — argv and glob results arrive tagged with the locale encoding
+      # (`Encoding.default_external` under `LC_ALL=ja_JP.SJIS` is Windows-31J) while the names on disk
+      # are UTF-8 bytes, so file checks transcode the tagged bytes and never find the file. Rigor's
+      # path space is UTF-8: a path whose bytes are valid UTF-8 is re-tagged UTF-8 (bytes unchanged,
+      # so non-UTF-8 locales find the same names they spell); a path whose bytes are not valid UTF-8
+      # keeps its tag and today's behaviour.
+      def normalize_path_encoding(path)
+        string = path.to_s
+        return string if string.encoding == Encoding::UTF_8
+
+        utf8 = string.dup.force_encoding(Encoding::UTF_8)
+        utf8.valid_encoding? ? utf8 : string
       end
 
       def real_file(absolute, real_dirs)

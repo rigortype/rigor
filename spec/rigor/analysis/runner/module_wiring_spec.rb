@@ -36,8 +36,11 @@ RSpec.describe "Runner thin callers into the moved modules" do
 
     before { set(configuration: configuration, buffer: :buffer) }
 
-    it "root_presence_entries: the expansion's roots, `pre_eval:`, the signature root candidates" do
-      expect_wired(rows, :root_presence_entries, :roots, :pre_eval, candidates, with: [{ roots: :roots }])
+    it "root_presence_entries: roots, `pre_eval:`, candidates, collection root" do
+      allow(Rigor::Environment::RbsCollectionDiscovery).to receive(:install_root).and_return(:collection_root)
+
+      expect_wired(rows, :root_presence_entries, :roots, :pre_eval, candidates, :collection_root,
+                   with: [{ roots: :roots }])
     end
 
     it "plugin_boundary_rows and producer_watch_glob_entries: the registry's plugins" do

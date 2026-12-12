@@ -59,6 +59,7 @@ require_relative "unknown_store_widening"
 require_relative "unthreaded_rebinds"
 require_relative "version_guard"
 require_relative "expression_typer/composites"
+require_relative "expression_typer/missed_clause"
 require_relative "expression_typer/per_element_assemblers"
 require_relative "expression_typer/writes"
 require_relative "call_ladder/user_method"
@@ -851,30 +852,44 @@ module Rigor
       # Issue #1429 — each arm is typed under the subject's clause narrowing (`Narrowing.case_when_scopes`), the
       # scope the statement evaluator runs the arm in: `when Symbol then n` on `n: Integer | Symbol` answers
       # `Symbol`, and the `else` arm reads the subject every earlier clause has ruled out.
+      #
+      # #1177 — a subject {CertaintyGate} doubts is read as a value of its type (a hit) and as what a miss answers. An
+      # arm is in the type when either can take it, and each stops at the clause that surely matches it. A `case` with
+      # no `else` keeps the verdict of its hits (`Narrowing.exhausted_when_case?` says why).
       def type_of_case(node)
         return type_of_case_simple_union(node) if node.is_a?(Prism::CaseMatchNode)
         return scope.evaluate(node, tracer: tracer).first if node.predicate.nil?
 
-        subject_type = type_of(node.predicate)
+        type_of_case_clauses(node, type_of(node.predicate))
+      end
+
+      def type_of_case_clauses(node, subject_type)
         candidates = []
-        reached_yes = false
+        hitting = true
+        missing = CertaintyGate.doubtful?(node.predicate, scope, declines_on: :carrier)
         clause_scope = scope
 
         node.conditions.each do |when_node|
           body_scope, next_scope = Narrowing.case_when_scopes(node.predicate, when_node.conditions, clause_scope)
-          certainty = case_when_branch_certainty(node.predicate, subject_type, when_node)
-          candidates << case_arm_type(when_node, body_scope) unless certainty == :no
-          if certainty == :yes
-            reached_yes = true
-            break
-          end
+          hit = hitting ? case_when_branch_certainty(subject_type, when_node) : :no
+          miss = missing ? MissedClause.certainty(node.predicate, when_node, scope, self) : :no
+          candidates << case_arm_type(when_node, body_scope) unless hit == :no && miss == :no
+          hitting &&= hit != :yes
+          missing &&= miss != :yes
+          break unless hitting || missing
+
           clause_scope = next_scope
         end
 
-        unless reached_yes || Narrowing.exhausted_when_case?(node, clause_scope, entry: scope)
+        if unmatched_arm?(node, clause_scope, hitting, missing)
           candidates << case_arm_type(node.else_clause, clause_scope)
         end
         Type::Combinator.union(*candidates)
+      end
+
+      # Whether a hit or a miss no clause surely matched answers the `else`, or the `nil` of having none.
+      def unmatched_arm?(node, clause_scope, hitting, missing)
+        (hitting || (missing && node.else_clause)) && !Narrowing.exhausted_when_case?(node, clause_scope)
       end
 
       # The value of one `case` arm (`nil` for an absent `else`), typed under `arm_scope`.
@@ -886,26 +901,12 @@ module Rigor
 
       def type_of_case_simple_union(node)
         branch_types = node.conditions.map { |branch| type_of(branch) }
-        Type::Combinator.union(*branch_types, type_of_case_else(node))
+        Type::Combinator.union(*branch_types, case_arm_type(node.else_clause, scope))
       end
 
-      def type_of_case_else(node)
-        return Type::Combinator.constant_of(nil) if node.else_clause.nil?
-
-        type_of(node.else_clause)
-      end
-
-      # Combines per-pattern certainty across a `when` clause's conditions (`when a, b, c` ≡ `a === s || b
-      # === s || c === s`). `:yes` if any pattern is `:yes`; `:no` if all are `:no`; `:maybe` otherwise.
-      #
-      # #1177 — the verdict is read off the subject's type, so it stands only where {CertaintyGate} lets it: a `subject`
-      # that may be the `nil` its type omits can take any clause or the `else`, as an `if` over it can take either arm.
-      def case_when_branch_certainty(subject, subject_type, when_node)
-        results = when_node.conditions.map { |c| case_when_pattern_certainty(subject_type, c) }
-        certain = results.include?(:yes) || results.all?(:no)
-        return :maybe if !certain || CertaintyGate.doubtful?(subject, scope, declines_on: :carrier)
-
-        results.include?(:yes) ? :yes : :no
+      # The certainty of a `when` clause over a subject of type `subject_type`.
+      def case_when_branch_certainty(subject_type, when_node)
+        MissedClause.join(when_node.conditions.map { |c| case_when_pattern_certainty(subject_type, c) })
       end
 
       # Static three-valued certainty for `pattern === subject`. Specialises two pattern shapes:

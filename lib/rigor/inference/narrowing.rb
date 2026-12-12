@@ -554,50 +554,19 @@ module Rigor
       end
 
       # Issue #3445 — whether a `case`/`when` with no `else` has no "nothing matched" path: its subject reads `Bot` in
-      # `scope`, the falsey scope after the last clause. An inferred parameter's `Bot` proves nothing (ADR-67), and nor
-      # does that of a subject that may be the `nil` its type omits (#1177), except where {.miss_exhausts?} says the
-      # verdict stands. `entry` is the scope the `case` enters with: the clauses' narrowing has dropped the subject's
-      # mark from `scope`.
-      def exhausted_when_case?(node, scope, entry:)
+      # `scope`, the falsey scope after the last clause. An inferred parameter's `Bot` proves nothing (ADR-67).
+      #
+      # The one certainty reader that does not ask {CertaintyGate}: over a subject that may be the `nil` its type omits
+      # the verdict stands, and a miss no clause takes is not typed. Asking the gate was built and withdrawn (#3988):
+      # the marks are kept on values that cannot miss (`h[k] || raise`, a `key?`-guarded read, `[1, 'a'].sample`), so
+      # it reported `call.possible-nil-receiver` on correct programs. Asked again when the marks are exact (#1299,
+      # #3830) and the gate knows a miss's answer (#3773 S8).
+      def exhausted_when_case?(node, scope)
         return false unless node.is_a?(Prism::CaseNode) && node.else_clause.nil? && node.conditions.any?
 
         slot = case_subject_slot(node.predicate, scope)
-        slot&.current.is_a?(Type::Bot) && !(%i[local ivar].include?(slot.kind) && scope.inferred_param?(slot.name)) &&
-          (!CertaintyGate.doubtful?(node.predicate, entry, declines_on: :carrier) || miss_exhausts?(node, entry))
+        slot&.current.is_a?(Type::Bot) && !(%i[local ivar].include?(slot.kind) && scope.inferred_param?(slot.name))
       end
-
-      # Whether the total `case` `node` keeps its verdict over a subject that may be the `nil` its type omits (#3773
-      # S3). Two reasons: a clause matches `nil`, so the miss runs an arm the type holds; or the test that leaves the
-      # subject no value is a literal. `elsif v == :b` is computed from the carrier, so a reader that types the program
-      # keeps its verdict until #3773 S8, and the `case` agrees with it: `case %i[a b].sample when :a then 1 when :b
-      # then 2 end` gains no `nil`. A class test that completes it declines, as `if v.is_a?(C)` keeps its `nil`.
-      def miss_exhausts?(node, entry)
-        return true if completing_test(node, Type::Combinator.constant_of(nil), entry)
-
-        test = completing_test(node, case_subject_slot(node.predicate, entry)&.current, entry)
-        test.nil? || lexical_class_name(test, entry).nil?
-      end
-      private_class_method :miss_exhausts?
-
-      # The `when` test of `node` after which no value of the subject type `type` is left unmatched, or nil when some
-      # value is, or when `type` had none to start with (dead code).
-      def completing_test(node, type, scope)
-        node.conditions.each do |clause|
-          return nil if type.nil? || type.is_a?(Type::Bot)
-
-          rest = case_when_types(scope, type, clause.conditions).last
-          left = type
-          if rest.is_a?(Type::Bot)
-            return clause.conditions.find do |test|
-              left = apply_case_when_condition(scope, type, test, left)[:falsey]
-              left.is_a?(Type::Bot)
-            end
-          end
-          type = rest
-        end
-        nil
-      end
-      private_class_method :completing_test
 
       CASE_SUBJECT_KINDS = %i[local ivar global constant].freeze
       private_constant :CASE_SUBJECT_KINDS

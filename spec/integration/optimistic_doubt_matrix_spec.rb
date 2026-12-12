@@ -377,6 +377,18 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
           def modes: () -> Array[:a | :b]
           def mode: () -> (:a | :b)
           def mixed: () -> Array[:a | String]
+          def trues: () -> Hash[Symbol, true]
+          def need: (String) -> String
+          def boxes: () -> Array[Box]
+          def box: () -> Box
+        end
+
+        class Box
+          attr_accessor one: 1
+          attr_accessor none: nil
+        end
+
+        class Plain
         end
       RBS
     end
@@ -727,76 +739,91 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       end
     end
 
-    # A total `case` with no `else` drops the `nil` of matching no clause, where its subject is proof. Over a marked
-    # one it agrees with its `if` / `elsif` twin, which keeps that `nil` when the test that completes it is a class
-    # test and not when it is a comparison with a literal (a value computed from the carrier). `r + 1` after it
-    # reports exactly where the twin's does, so each pair below carries one expectation. Flip the silent ones that a
-    # miss refutes when slice S8 lands.
-    describe "a total case over a marked subject, beside its if twin (S3)" do
+    # What a miss does at each clause, read off the test alone: it stops at a clause that surely matches `nil`, and a
+    # clause that surely does not keeps the verdict of the type.
+    describe "what a miss does at a clause (S3)" do
+      one = "Src.new.trues[k]"
+      str = "Src.new.map[k]"
       {
-        "a class" => ["Src.new.map[k]", "case v when String then 1 end", "if v.is_a?(String) then 1 end", true],
-        "literals over a sample" =>
-          ["%i[a b].sample", "case v when :a then 1 when :b then 2 end",
-           "if v == :a then 1 elsif v == :b then 2 end", false],
-        "literals over a declared element" =>
-          ["Src.new.modes.first", "case v when :a then 1 when :b then 2 end",
-           "if v == :a then 1 elsif v == :b then 2 end", false],
-        "literals in one when" =>
-          ["%i[a b].sample", "case v when :a, :b then 1 end", "if v == :a || v == :b then 1 end", false],
-        "one literal" => ["Src.new.ones[k]", "case v when 1 then 1 end", "if v == 1 then 1 end", false],
-        "a class, then a literal over a sample" =>
-          ["[:a, 'x'].sample", "case v when String then 1 when :a then 2 end",
-           "if v.is_a?(String) then 1 elsif v == :a then 2 end", false],
-        "a class, then a literal over a declared element" =>
-          ["Src.new.mixed.first", "case v when String then 1 when :a then 2 end",
-           "if v.is_a?(String) then 1 elsif v == :a then 2 end", false],
-        "a class that completes it, then a literal" =>
-          ["%i[a b].sample", "case v when Symbol then 1 when :a then 2 end",
-           "if v.is_a?(Symbol) then 1 elsif v == :a then 2 end", true],
-        "a class that completes it, then a literal in one when" =>
-          ["%i[a b].sample", "case v when Symbol, :a then 1 end", "if v.is_a?(Symbol) || v == :a then 1 end", true],
-        "a literal, then a class over a sample" =>
-          ["%i[a b].sample", "case v when :a then 1 when Symbol then 2 end",
-           "if v == :a then 1 elsif v.is_a?(Symbol) then 2 end", true],
-        "a literal, then a class over a declared element" =>
-          ["Src.new.modes.first", "case v when :a then 1 when Symbol then 2 end",
-           "if v == :a then 1 elsif v.is_a?(Symbol) then 2 end", true],
-        "a literal and a class in one when" =>
-          ["%i[a b].sample", "case v when :a, Symbol then 1 end", "if v == :a || v.is_a?(Symbol) then 1 end",
-           true]
-      }.each do |label, (subject, kase, twin, reports)|
-        it "#{label}: #{'no ' unless reports}nil, as the twin" do
-          programs = [kase, twin].map { |form| "def m(k)\n  v = #{subject}\n  r = #{form}\n  r + 1\nend\n" }
-          nil_reports = programs.map { |source| findings(source).include?("call.possible-nil-receiver") }
-          expect(nil_reports).to eq([reports, reports])
-          argument = "def m(k)\n  v = #{subject}\n  Rigor.dump_type((#{kase}).nil?)\nend\n"
-          expect(findings(argument)).to eq(["dump_type: #{reports ? 'bool' : 'false'}"])
+        "stops at a nil clause" => [one, 'case v when nil then "unset" when true then "on" else nil end'],
+        "stops at a nil clause of a copy" =>
+          ["c ? #{one} : true", 'case v when nil then "unset" when true then "on" else nil end'],
+        "stops at a nil clause after the hits" => [one, 'case v when true then "on" when nil then "unset" else 0 end'],
+        "passes a literal" => [one, 'case v when false then 0 else "on-or-unset" end'],
+        "passes a core class" => [str, 'case v when Integer then 0 else "x" end']
+      }.each do |label, (subject, kase)|
+        it "#{label}: the argument stays a String" do
+          expect(findings("def m(k, c)\n  v = #{subject}\n  Src.new.need(#{kase})\nend\n")).to eq([])
         end
       end
 
-      # The miss runs a clause that names `nil`, so `r` is never `nil` and the verdict stands. The class twins keep
-      # a `nil` no run produces (`is_a?` does not fold), so these are not held to them.
-      {
-        "a class, then nil" => "case v when String then 1 when nil then 2 end",
-        "nil, then a class" => "case v when nil then 1 when String then 2 end",
-        "nil and a class in one when" => "case v when nil, String then 1 end",
-        "a class nil is an instance of" => "case v when Object then 1 end"
-      }.each do |label, kase|
-        it "#{label}: no nil, since the miss runs a clause" do
-          expect(findings("def m(k)\n  v = Src.new.map[k]\n  r = #{kase}\n  r + 1\nend\n")).to eq([])
-        end
+      it "reads a predicate's own miss answer" do
+        source = "def m(k)\n  v = Src.new.map[k]\n  " \
+                 "Rigor.dump_type(case v.nil? when NilClass then 1 else 2 end)\nend\n"
+        expect(findings(source)).to eq(["dump_type: 2"])
       end
 
+      it "stops at a nil clause of a subject that writes" do
+        kase = 'case (v = Src.new.trues[k]) when nil then "unset" when true then "on" else nil end'
+        expect(findings("def m(k)\n  Src.new.need(#{kase})\n  v\nend\n")).to eq([])
+      end
+
+      # The test stands second, after a clause every hit takes: it is in the type only when a miss may take it.
       {
-        "the control: a class over a fetch" => "Src.new.map.fetch(k)",
-        "the control: a class over a guarded read" => "Src.new.map[k]\n  return 0 unless v",
-        "a class over a to_s value (until S8)" => "Src.new.map[k].to_s"
-      }.each do |label, subject|
-        it "#{label}: no nil" do
-          source = "def m(k)\n  v = #{subject}\n  r = case v when String then 1 end\n  r + 1\nend\n"
-          expect(findings(source)).to eq([])
+        "a Regexp" => ["/a/", "1 | 3"],
+        "a Regexp with an interpolation" => ["/\#{k}/", "1 | 3"],
+        "a String with an interpolation" => ["\"a\#{k}\"", "1 | 3"],
+        "an Array" => ["[nil]", "1 | 3"],
+        "a Range" => ["1..5", "1 | 3"],
+        "a Range with one literal bound" => ["(1..k)", "1 | 3"],
+        "a constant Range" => ["SPAN", "1 | 3"],
+        "another core class" => ["Integer", "1 | 3"],
+        "nil" => ["nil", "1 | 2"],
+        "NilClass" => ["NilClass", "1 | 2"],
+        "a core ancestor of NilClass" => ["Object", "1 | 2"],
+        "a Range with no literal bound" => ["k..c", "1 | 2 | 3"],
+        "a project class" => ["Plain", "1 | 2 | 3"],
+        "a core class with its own ===" => ["Integer", "1 | 2 | 3",
+                                            "class Integer\n  def self.===(other) = true\nend\n"],
+        "a method call" => ["c.pattern", "1 | 2 | 3"],
+        "a lookup that may miss too" => ["Src.new.ones[c]", "1 | 2 | 3"],
+        "a splat" => ["*[nil]", "1 | 2 | 3"]
+      }.each do |label, (test, type, prelude)|
+        it "#{label}: #{type}" do
+          source = "#{prelude}SPAN = (1..5)\ndef m(k, c)\n  v = Src.new.map[k]\n  " \
+                   "Rigor.dump_type(case v when String then 1 when #{test} then 2 else 3 end)\nend\n"
+          expect(findings(source)).to eq(["dump_type: #{type}"])
         end
       end
+    end
+
+    # A total `case` with no `else` drops the `nil` of matching no clause (#3445), over a marked subject too: the
+    # marks are on values that cannot miss as well, so typing that `nil` reported on correct programs.
+    describe "a total case over a marked subject (S3)" do
+      def self.totalled(subject, kase) = "def m(k)\n  v = #{subject}\n  r = #{kase}\n  r + 1\nend\n"
+
+      it_behaves_like "pinned programs", {
+        "correct: a read or a raise" =>
+          [totalled("Src.new.map[k] || raise(KeyError)", "case v when Integer then 1 when String then 2 end"), []],
+        "correct: a key?-guarded read" =>
+          ["def m(k)\n  h = Src.new.map\n  return 0 unless h.key?(k)\n  v = h[k]\n  " \
+           "r = case v when String then 1 end\n  r + 1\nend\n", []],
+        "correct: a sample of classes" =>
+          [totalled('[1, "a"].sample', "case v when Integer then 1 when String then 2 end"), []],
+        "correct: a sample of literals" =>
+          [totalled("%i[a b].sample", "case v when :a then 1 when :b then 2 end"), []],
+        "correct: a sample of a literal, then a class" =>
+          [totalled("%i[a b].sample", "case v when :a then 1 when Symbol then 2 end"), []],
+        "correct: a direct read as an argument" =>
+          ["def m(k)\n  Src.new.need(case (Src.new.map[k] || raise) when String then \"x\" end)\nend\n", []],
+        # Flip this when #3773 S8 lands: a missing key answers `nil` here, and `r + 1` raises.
+        "the missed nil of a class" => [totalled("Src.new.map[k]", "case v when String then 1 end"), []],
+        "the missed nil of a literal" => [totalled("Src.new.ones[k]", "case v when 1 then 1 end"), []],
+        # Flip this when #3773 S8 lands: a missing key makes the condition `nil`.
+        "the missed nil under a guard" =>
+          ["def m(k)\n  v = Src.new.ones[k]\n  r = case v when 1 then 5 end\n  return :never unless r\n  r\nend\n",
+           [S2Programs::TRUTHY]]
+      }
     end
 
     # Launder row L2 for a `case`, read by the reporting rule: a subject's doubt is dropped only where the arm a miss
@@ -807,14 +834,31 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         "no subject" => ["case when v then 5 else 5 end", [S2Programs::TRUTHY]],
         "the arm a miss takes is nil" => ["case v when NilClass then nil else 5 end", []],
         "a computed subject, whose dropped arm is nil" => ["case [v, 1][0] when NilClass then nil else 5 end", []],
-        "a total case that keeps its verdict" => ["case Src.new.ones[k] when 1 then 5 end", []],
-        "a subject that binds the name an arm reads" => ["case (w = Src.new.ones[k]) when 2 then 1 else w end", []]
+        "a total case that keeps its verdict" => ["case u when 1 then 5 end", []],
+        "a test over a subject" => ["case k when v then 5 else 5 end", []],
+        "a subject that binds the name an arm reads" => ["case (w = Src.new.ones[k]) when 2 then 1 else w end", []],
+        "a test that binds the name an arm reads" => ["case when (w = Src.new.ones[k]) then 1 else w || 1 end", []],
+        "a test that binds it inside an Array" => ["case when [w = Src.new.ones[k]] then w else 1 end", []],
+        "a test that copies an earlier test's name" =>
+          ["case when (w = Src.new.ones[k]) then 1 when (x = w) then x else 1 end", []]
       }.each do |label, (kase, expected)|
         it label do
-          source = "def m(k)\n  v = Src.new.map[k]\n  return :miss unless (#{kase})\n  v\nend\n"
+          source = "def m(k)\n  v = Src.new.map[k]\n  u = Src.new.ones[k]\n  " \
+                   "return :miss unless (#{kase})\n  [u, v]\nend\n"
           expect(findings(source)).to eq(expected)
         end
       end
+    end
+
+    # A value computed through a marked receiver is derived, so these two readers show which doubt they decline on.
+    describe "an attribute's ||= and &&= (S3)" do
+      it_behaves_like "pinned programs", {
+        "||= through a marked receiver" => ["Rigor.dump_type(Src.new.boxes.first.one ||= :z)\n", ["dump_type: 1 | :z"]],
+        "||= through a proven one" => ["Rigor.dump_type(Src.new.box.one ||= :z)\n", ["dump_type: 1"]],
+        "&&= through a marked receiver" =>
+          ["Rigor.dump_type(Src.new.boxes.first.none &&= :z)\n", ["dump_type: :z?"]],
+        "&&= through a proven one" => ["Rigor.dump_type(Src.new.box.none &&= :z)\n", ["dump_type: nil"]]
+      }
     end
   end
 end

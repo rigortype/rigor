@@ -42,40 +42,73 @@ RSpec.describe Rigor::Inference::CertaintyGate do
     expect { described_class.doubtful?(node, scope, declines_on: :nothing) }.to raise_error(ArgumentError, /:nothing/)
   end
 
-  # The ratchet: a reader that asks the raw judgment, or the resolver, itself can forget the mark. The resolver's one
-  # other caller is the write sites' reader, which binds the cause and judges nothing.
-  describe "as the only reader of the raw judgment" do
-    def breaches(path, source)
-      found = []
-      walk = lambda do |node, owner|
-        owner = node.name if node.is_a?(Prism::DefNode)
-        found << [path, owner, node.name] if node.is_a?(Prism::CallNode) && raw?(node)
-        node.rigor_each_child { |child| walk.call(child, owner) }
+  describe ".old_value_proven?" do
+    {
+      "v ||= 1" => [true, false], "v &&= 1" => [true, false], "v ||= m" => [true, false], "v &&= m" => [false, false],
+      "@v ||= 1" => [true, false], "@v &&= 1" => [true, false],
+      "@@v ||= 1" => [false, false], "$v &&= 1" => [false, false], "V ||= 1" => [false, false]
+    }.each do |source, (unmarked, marked)|
+      it "answers #{unmarked} for #{source}, and #{marked} with the old binding marked" do
+        write = Prism.parse(source, scopes: [%i[v m]]).value.statements.body.first
+        miss = scope.with_local(:m, type).with_optimistic_local(:m, :implicitly_returns_nil, miss: nil)
+        expect(described_class.old_value_proven?(write, miss)).to be(unmarked)
+        both = miss.with_optimistic_local(:v, :derived).with_optimistic_ivar(:@v, :derived)
+        expect(described_class.old_value_proven?(write, both)).to be(marked)
       end
-      walk.call(Prism.parse(source).value, nil)
-      found
     end
+  end
 
-    # `Narrowing.predicate_certainty(type)`, also receiverless inside `Narrowing`; `OptimisticOrigin.typing_cause` and
-    # `.resolve`. `InferredParamGuard` has a two-argument method of the first name.
-    def raw?(call)
+  # The ratchet: a reader that asks the raw judgment, the resolver or a mark table itself can forget what the gate
+  # checks. It reads spellings, so a `send`, a `method(…)` or an alias passes it, and so does a verdict that asks
+  # nothing: `Narrowing.exhausted_when_case?` is the one known, for the reason its comment gives.
+  describe "as the only reader of the raw judgment" do
+    resolver = %i[resolve resolve_node operand]
+    tables = %i[optimistic_origin optimistic_local optimistic_ivar optimistic_origins optimistic_locals
+                optimistic_ivars]
+
+    # `Narrowing.predicate_certainty(type)`, also receiverless inside `Narrowing` (`InferredParamGuard` has a
+    # two-argument method of that name); `OptimisticOrigin`'s entry points; a mark table read off a scope.
+    raw = lambda do |call|
       case call.name
       when :predicate_certainty then call.arguments&.arguments&.size == 1
       when :typing_cause then true
-      when :resolve then call.receiver&.slice.to_s.end_with?("OptimisticOrigin")
+      when *resolver then call.receiver&.slice.to_s.end_with?("OptimisticOrigin")
+      when *tables then !call.receiver.nil?
       else false
       end
     end
 
-    it "finds no other caller in lib" do
-      root = File.expand_path("../../..", __dir__)
-      found = Dir.glob("lib/**/*.rb", base: root).flat_map do |path|
-        breaches(path, File.read(File.join(root, path), encoding: Encoding::UTF_8))
+    define_method(:breaches) do |source|
+      found = []
+      walk = lambda do |node, owner|
+        owner = node.name if node.is_a?(Prism::DefNode)
+        found << [owner, node.name] if node.is_a?(Prism::CallNode) && raw.call(node)
+        node.rigor_each_child { |child| walk.call(child, owner) }
       end
-      gate = "lib/rigor/inference/certainty_gate.rb"
-      expect(found).to contain_exactly(
-        [gate, :truthiness, :predicate_certainty], [gate, :doubtful?, :typing_cause], [gate, :doubtful?, :resolve],
-        ["lib/rigor/inference/statement_evaluator.rb", :optimistic_origin_for, :resolve]
+      walk.call(Prism.parse(source).value, nil)
+      found.uniq
+    end
+
+    it "finds no other caller in lib" do
+      owners = %w[lib/rigor/inference/optimistic_origin.rb lib/rigor/scope.rb]
+      root = File.expand_path("../../..", __dir__)
+      found = (Dir.glob("lib/**/*.rb", base: root) - owners).to_h do |path|
+        [path.delete_prefix("lib/rigor/inference/"),
+         breaches(File.read(File.join(root, path), encoding: Encoding::UTF_8))]
+      end
+      expect(found.reject { |_, calls| calls.empty? }).to eq(
+        "certainty_gate.rb" => [%i[truthiness predicate_certainty], %i[old_value_proven? optimistic_local],
+                                %i[old_value_proven? optimistic_ivar], %i[doubtful? typing_cause],
+                                %i[doubtful? resolve]],
+        # The write sites and the loop rebind carry a mark on and judge nothing.
+        "statement_evaluator.rb" => [%i[optimistic_origin_for resolve]],
+        "captured_locals.rb" => [%i[optimistic_mark optimistic_ivar], %i[optimistic_mark optimistic_local]],
+        # Keeps the declared type of the read that carries the mark itself.
+        "expression_typer.rb" => [%i[widen_optimistic_predicate_constant optimistic_origin]],
+        # `rigor sig-gen` adds the `nil` a lookup's own mark stands for; no verdict rests on it.
+        "def_return_typer.rb" => [%i[optimistic_value? optimistic_local], %i[optimistic_value? optimistic_ivar],
+                                  %i[optimistic_call? optimistic_origin], %i[optimistic_write? optimistic_local],
+                                  %i[optimistic_write? optimistic_ivar]]
       )
     end
 
@@ -85,9 +118,15 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         def b(type) = Inference::Narrowing.predicate_certainty(type)
         def c(node) = OptimisticOrigin.typing_cause(node, scope).nil?
         def d(node) = Inference::OptimisticOrigin.resolve(node, scope).nil?
-        def e(node) = predicate_certainty(node, scope)
+        def e(node) = OptimisticOrigin.operand(node, scope).nil?
+        def f(node) = OptimisticOrigin.resolve_node(node, scope).nil?
+        def g(node) = scope.optimistic_origin(node).nil?
+        def h(node) = scope.optimistic_local(node.name).nil?
+        def i(node) = scope.optimistic_ivars.key?(node.name)
+        def j(node) = predicate_certainty(node, scope)
+        def k(node) = resolve(node)
       RUBY
-      expect(breaches("x.rb", source).map { |_, owner, _| owner }).to eq(%i[a b c d])
+      expect(breaches(source).map(&:first)).to eq(%i[a b c d e f g h i])
     end
   end
 end

@@ -7,7 +7,8 @@ module Rigor
     # The one certainty gate (ADR-101 § Amendment 2026-12-06, layer 2; docs/internal-spec/inference-engine.md § "One
     # certainty gate"). A verdict drawn from an expression's type stands only when the expression carries no doubt
     # ({OptimisticOrigin}) its reader must honour. Every reader of a certainty judgment asks here, so a reader cannot
-    # forget the mark as the value-position `case` / `when` did (#1177).
+    # forget the mark as the value-position `case` / `when` did (#1177). One does not, by decision: a total `case` with
+    # no `else` ({Narrowing.exhausted_when_case?}).
     #
     # Each question takes `declines_on:`, with no default, so a reader says which doubts stop it:
     #
@@ -26,8 +27,23 @@ module Rigor
         verdict unless verdict.nil? || doubtful?(node, scope, declines_on: declines_on)
       end
 
+      # Issue #3856 — whether the old value of an `||=` / `&&=` carries no doubt of any kind, so its type may decide
+      # which operand the write answers. Only a local or instance variable has a mark to read; a class variable,
+      # global or constant is never proven. The `||=` question is the old binding's alone, since the write's own
+      # answer falls through to the right-hand side's doubt and misses a marked old binding; the `&&=` write's answer
+      # joins that mark already.
+      def old_value_proven?(write, scope)
+        case write
+        when Prism::LocalVariableOrWriteNode then scope.optimistic_local(write.name).nil?
+        when Prism::InstanceVariableOrWriteNode then scope.optimistic_ivar(write.name).nil?
+        when Prism::LocalVariableAndWriteNode, Prism::InstanceVariableAndWriteNode
+          !doubtful?(write, scope, declines_on: :any_doubt)
+        else false
+        end
+      end
+
       # Whether a doubt on `node` stops a verdict read off its type: the question of a reader whose verdict is not a
-      # truthiness (a `when` clause's certainty, a total `case`, a dead clause, a folded constant).
+      # truthiness (a `when` clause's certainty, a dead clause, a folded constant).
       def doubtful?(node, scope, declines_on:)
         case declines_on
         when :carrier then !OptimisticOrigin.typing_cause(node, scope).nil?

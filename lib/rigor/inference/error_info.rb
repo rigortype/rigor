@@ -220,7 +220,7 @@ module Rigor
       def backtrace_type
         Type::Combinator.nominal_of("Array", type_args: [Type::Combinator.nominal_of("String")])
       end
-      private_class_method :rescued_type, :exception_instance?, :own_case_equality?, :exception_class?, :backtrace_type
+      private_class_method :rescued_type, :exception_instance?, :exception_class?, :backtrace_type
     end
   end
 end

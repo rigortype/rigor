@@ -1847,14 +1847,14 @@ module Rigor
           # write falls through to the right-hand side's doubt and misses a marked old binding (review
           # round 2, S1) -- and only a local or instance variable carries a mark to read.
           if Narrowing.narrow_falsey(current).is_a?(Type::Bot) && current.is_a?(Type::Constant) &&
-             Inference::OptimisticOrigin.or_write_old_value_proven?(node, entry_scope)
+             CertaintyGate.old_value_proven?(node, entry_scope)
             Narrowing.narrow_truthy(current)
           else
             Type::Combinator.union(Narrowing.narrow_truthy(current), rhs)
           end
         when :and
           if current.is_a?(Type::Constant) &&
-             Inference::OptimisticOrigin.and_write_old_value_proven?(node, entry_scope)
+             CertaintyGate.old_value_proven?(node, entry_scope)
             return rhs if Narrowing.narrow_falsey(current).is_a?(Type::Bot)
             return Narrowing.narrow_falsey(current) if Narrowing.narrow_truthy(current).is_a?(Type::Bot)
           end
@@ -2543,8 +2543,7 @@ module Rigor
       def eval_case(node)
         subject_type, post_pred = node.predicate ? sub_eval(node.predicate, scope) : [nil, scope]
         branch_results, falsey_scope = eval_case_when_branches(subject_type, node.predicate, node.conditions, post_pred)
-        if pattern_case_matches_every_path?(node, branch_results) ||
-           Narrowing.exhausted_when_case?(node, falsey_scope, entry: post_pred)
+        if pattern_case_matches_every_path?(node, branch_results) || Narrowing.exhausted_when_case?(node, falsey_scope)
           return unmatched_pattern_result(branch_results, node.conditions, post_pred)
         end
 

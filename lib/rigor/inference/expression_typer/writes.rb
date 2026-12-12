@@ -114,12 +114,12 @@ module Rigor
           return false unless Narrowing.narrow_falsey(current).is_a?(Type::Bot)
 
           constant_proven ||
-            (current.is_a?(Type::Constant) && Inference::OptimisticOrigin.or_write_old_value_proven?(node, scope))
+            (current.is_a?(Type::Constant) && CertaintyGate.old_value_proven?(node, scope))
         end
 
         def and_write_old_value_supplies?(node, current, scope, constant_proven: false)
           constant_proven ||
-            (current.is_a?(Type::Constant) && Inference::OptimisticOrigin.and_write_old_value_proven?(node, scope))
+            (current.is_a?(Type::Constant) && CertaintyGate.old_value_proven?(node, scope))
         end
 
         def compound_write_value(node, current, rhs, scope, typer, constant_proven: false)

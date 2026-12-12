@@ -11,6 +11,7 @@ rescue LoadError
   require "rbs"
 end
 
+require_relative "path_expansion"
 require_relative "../version"
 require_relative "../cache/descriptor"
 require_relative "../cache/engine_source"
@@ -117,7 +118,9 @@ module Rigor
       # code under `--fail-on=warning`. The roots are kept in the order and spelling written, not normalised: a
       # missing root is reported as written (`./extra` is not `extra`), and the order of the roots is the order
       # the diagnostics come out in, so two runs that differ only in either are two slots (a forgone hit, never a
-      # wrong one).
+      # wrong one). The one exception is the string TAG (#3486): bytes are kept, only the encoding label is
+      # retagged to UTF-8 when the bytes are valid UTF-8, so the probe's raw argv and the runner's expanded
+      # roots — the same spellings apart from their tags — share the slot they wrote.
       #
       # Added to the DIAGNOSTICS key only. The ADR-103 effects sidecar derives its identity from {#descriptor}
       # without it: the effect table is a function of the analysed files, and no path-error row reaches it.
@@ -127,7 +130,11 @@ module Rigor
       def with_roots(descriptor, roots)
         return nil if descriptor.nil?
 
-        entry = config_entry("roots", Marshal.dump(Array(roots).map(&:to_s)))
+        # Issue #3486 (review) — Marshal distinguishes string tags, so a locale-tagged root and its
+        # UTF-8 retag keyed differently and every non-UTF-8-locale run missed the slot it wrote.
+        # Normalizing here keeps the probe's raw argv and the runner's expanded roots on one key.
+        normalized = Array(roots).map { |root| PathExpansion.normalize_path_encoding(root) }
+        entry = config_entry("roots", Marshal.dump(normalized))
         Cache::Descriptor.new(
           gems: descriptor.gems, dependencies: descriptor.dependencies, plugins: descriptor.plugins,
           configs: descriptor.configs + [entry]

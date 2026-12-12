@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../analysis/path_expansion"
 require_relative "../environment"
 require_relative "../project_environment"
 require_relative "../run_scoped_slots"
@@ -74,6 +75,9 @@ module Rigor
       # Whether `arg` names something {#collect} reads: a directory, or a `.rb` file. The CLI's
       # `observation` report splits roots on this, so "observed" means what the collector does (#1398).
       def self.readable_root?(arg)
+        # Issue #3486 (review) — re-tag a locale-tagged argument whose bytes are valid UTF-8, as
+        # {Generator#resolve_paths} does, so the observation report reads the same roots.
+        arg = Analysis::PathExpansion.normalize_path_encoding(arg)
         File.directory?(arg) || (File.file?(arg) && arg.end_with?(".rb"))
       end
 
@@ -88,6 +92,7 @@ module Rigor
 
       def resolve_paths(args)
         args.flat_map do |arg|
+          arg = Analysis::PathExpansion.normalize_path_encoding(arg)
           if File.directory?(arg)
             RootedGlob.glob(arg, "**/*.rb")
           elsif self.class.readable_root?(arg)

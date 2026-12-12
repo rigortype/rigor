@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../analysis/path_expansion"
 require_relative "../configuration"
 require_relative "../environment"
 require_relative "../run_scoped_slots"
@@ -823,6 +824,9 @@ module Rigor
 
       def resolve_paths(args)
         args.flat_map do |arg|
+          # Issue #3486 (review) — a locale-tagged argument names its file only once re-tagged
+          # UTF-8; without this the command resolved zero files and exited 0 over no candidates.
+          arg = Analysis::PathExpansion.normalize_path_encoding(arg)
           if File.directory?(arg)
             RootedGlob.glob(arg, "**/*.rb")
           elsif File.file?(arg) && arg.end_with?(".rb")

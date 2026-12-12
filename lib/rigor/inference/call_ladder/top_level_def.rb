@@ -74,8 +74,11 @@ module Rigor
           # Issue #3970 (review) — the #316 gate is about the block's unmodelled `self`, which an
           # explicit receiver does not depend on: the send reaches the project's top-level `def`
           # whatever block it sits in, cross-file included, so the explicit entry reads the raw table.
-          local_def = explicit_send ? typer.scope.top_level_def_for(method_name) :
-                                      typer.scope.bindable_top_level_def_for(method_name)
+          local_def = if explicit_send
+                        typer.scope.top_level_def_for(method_name)
+                      else
+                        typer.scope.bindable_top_level_def_for(method_name)
+                      end
           return declined_top_level_def_answer(method_name, typer.scope) if local_def.nil?
 
           case binding_veto(site, typer, explicit_send)

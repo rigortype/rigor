@@ -1,0 +1,1 @@
+- **[engine]** A `when C` / `C === x` class guard no longer narrows past a class that defines its own `self.===` (on itself or an ancestor), so a reachable `else` stays reachable and an exhaustive-looking case keeps its `nil` arm. ([#3977](https://github.com/rigortype/rigor/pull/3977))

@@ -234,6 +234,21 @@ RSpec.describe "run-result cache invalidation on a signature-root listing change
     end
   end
 
+  # Issue #3481 (review) — the listing row is `:kinds`: a version directory replaced by a
+  # same-named file reads as missing by discovery, which a `:names` row cannot see.
+  it "re-runs when an empty collection gem directory is replaced by a file (#3481)" do
+    with_collection_project(empty_dir: true) do |dir, as_dir|
+      check(dir)
+
+      FileUtils.rm_rf(as_dir)
+      File.write(as_dir, "")
+
+      warm = check(dir)
+      expect(warm).not_to include("undefined method `minutes'")
+      expect(warm).to include("rbs.coverage.missing-gem")
+    end
+  end
+
   it "still hits when the collection directory set does not change (#3481)" do
     with_collection_project(empty_dir: true) do |dir, _as_dir|
       check(dir)

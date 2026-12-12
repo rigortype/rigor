@@ -1623,7 +1623,7 @@ module Rigor
 
       def root_presence_entries(expansion)
         DependencyRows.root_presence_entries(expansion.fetch(:roots), @configuration.pre_eval,
-                                             signature_root_candidates)
+                                             signature_root_candidates, collection_install_root)
       end
 
       def plugin_boundary_rows
@@ -1726,7 +1726,7 @@ module Rigor
         pinned = Cache::Descriptor.new(files: pinned.files, globs: (pinned.globs + bundle_sig_glob_entries).uniq)
         BaselineRows.new(
           owned: Cache::Descriptor.new(
-            files: own.files + kind_entries(signature_root_candidates) +
+            files: own.files + kind_entries(signature_root_candidates + Array(collection_install_root)) +
                    discovery_file_entries({ files: files }) + required_missing_entries +
                    unanalysed_pre_eval_entries(files),
             globs: (own.globs + discovery_glob_entries).uniq

@@ -1517,7 +1517,7 @@ module Rigor
               member_keys(resolved || member, nesting.join("/")).any? do |method_name, kind|
                 keys.include?([class_name, method_name, kind]) ||
                   (resolved.nil? && mixin_reading_standdown?(keys, class_name, kind, member, imports, nesting)) ||
-                  arg_mismatched_standdown?(keys, class_name, kind, member, nesting)
+                  arg_mismatched_standdown?(keys, class_name, kind, resolved || member, nesting)
               end
             end
             strip_members!(decl.members, keys, imports, inner, nesting)

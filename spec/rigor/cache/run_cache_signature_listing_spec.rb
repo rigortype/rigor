@@ -249,6 +249,26 @@ RSpec.describe "run-result cache invalidation on a signature-root listing change
     end
   end
 
+  # Issue #3481 (round 2) — a version symlink whose target is removed keeps its `(path,
+  # :symlink)` lstat row while discovery's followed `directory?` flips: the `:kinds` row
+  # records the followed kind, so the flip re-runs.
+  it "re-runs when a collection version symlink loses its target directory (#3481)" do
+    with_collection_project(empty_dir: false) do |dir, as_dir|
+      target = File.join(dir, "as-target")
+      FileUtils.mkdir_p(target)
+      FileUtils.mkdir_p(File.dirname(as_dir))
+      File.symlink(target, as_dir)
+      cold = check(dir)
+      expect(cold).to include("undefined method `minutes'")
+
+      FileUtils.rm_rf(target)
+      warm = check(dir)
+
+      expect(warm).not_to include("undefined method `minutes'")
+      expect(warm).to include("rbs.coverage.missing-gem")
+    end
+  end
+
   it "still hits when the collection directory set does not change (#3481)" do
     with_collection_project(empty_dir: true) do |dir, _as_dir|
       check(dir)

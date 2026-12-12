@@ -6,6 +6,7 @@
 # Issues a `stale(#N)` row may name. Each was open when its row was pinned.
 open_issues:
   601: "Aliasing optimism: mutation and escape evidence updates exactly one binding (umbrella)"
+  1240: "Slice A does not see a local written in a block parameter's default"
   1282: A lambda that rebinds a captured local is invisible after it is called
   1283: Carry global and class-variable rebinds across the retry edge
   1298: Escaping-closure content floor drops the Array member of a mixed Array | Hash seed

@@ -29,7 +29,7 @@ assertions:
   '26': Dynamic[top]
   '27': Dynamic[top]
   '28': Dynamic[top]
-  '29': "[Dynamic[top]]"
+  '29': "[OtherError]"
   '30': "[1]"
   '31': Dynamic[top]
   '32': KeyError?

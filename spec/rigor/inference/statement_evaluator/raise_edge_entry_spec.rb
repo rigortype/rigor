@@ -106,7 +106,63 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     end
   end
 
-  # Guards: no rule under test changes these answers on its own.
+  # The sources hold `"a"` where `puts 1` can raise and `"a"?` elsewhere, so they differ by type and not only by object.
+  describe "a local the body only tests" do
+    it "is withheld where a source reads it narrowed" do
+      expect(in_clause('v = h ? "a" : nil', "puts 1 if v", "v")).to eq(["Dynamic[top]"])
+    end
+
+    it "keeps its type under a test of another value" do
+      expect(in_clause('v = h ? "a" : nil', "puts 1 if o", "v")).to eq(['"a"?'])
+    end
+  end
+
+  describe "a constant a guard narrowed before the begin" do
+    let(:environment) { Rigor::Environment.default }
+    let(:string) { Rigor::Type::Combinator.nominal_of("String") }
+    let(:before_guard) { Rigor::Type::Combinator.union(string, Rigor::Type::Combinator.constant_of(nil)) }
+    let(:entry) do
+      Rigor::Scope.empty(environment: environment).with_constant_narrowing("LIMIT", string, before_guard)
+    end
+
+    # The narrowing the clause reads when the body raises from the entry and from `source`.
+    def at_clause(source)
+      sources = Rigor::Inference::RaiseSources.collector(Prism.parse("1").value.statements, entry)
+      sources.push(source)
+      entry.at_raise_edge(sources).constant_narrowing("LIMIT")
+    end
+
+    it "stays narrowed past another test of it in the body" do
+      expect(dumps(<<~RUBY)).to eq(["String"])
+        LIMIT = ENV["LIMIT"]
+
+        def m(s)
+          return unless LIMIT
+          begin
+            puts 1 if LIMIT.is_a?(String)
+            Integer(s)
+          rescue ArgumentError
+            Rigor.dump_type(LIMIT)
+          end
+        end
+      RUBY
+    end
+
+    it "stays narrowed where a source narrowed it further under the same guard record" do
+      narrower = Rigor::Type::Combinator.constant_of("a")
+      expect(at_clause(entry.with_constant_narrowing("LIMIT", narrower, before_guard))).to equal(string)
+    end
+
+    it "is dropped where a source holds it under another guard's record" do
+      rebound = entry.without_constant_narrowing("LIMIT")
+      other = Rigor::Type::Combinator.constant_of("a")
+      expect(at_clause(rebound.with_constant_narrowing("LIMIT", other, other))).to be_nil
+      expect(at_clause(rebound)).to be_nil
+    end
+  end
+
+  # Guards, except the shadowing block, which `Collector#silent?` decides: no rule under test changes these answers on
+  # its own. "a name the body first binds", above, is one too.
   describe "a binding the body leaves alone" do
     it "keeps its type in the clause, the fallback and past them" do
       expect(in_clause('x = "k"', "y = 1", "x")).to eq(['"k"'])
@@ -220,6 +276,87 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
         end
       end
     RUBY
+  end
+
+  # Issue #2691's chain facts: Ruby reads the Integer in the clause.
+  { "a truthiness" => "o.r", "an `is_a?`" => "o.r.is_a?(String)" }.each do |label, guard|
+    it "drops #{label} chain fact the body writes" do
+      expect(dumps(<<~RUBY)).to eq(["Dynamic[top]"])
+        class Holder
+          attr_accessor :r
+
+          def initialize(r) = @r = r
+        end
+
+        def m(s, t)
+          o = Holder.new(t ? "a" : nil)
+          return unless #{guard}
+          begin
+            o.r = 2
+            Integer(s)
+          rescue ArgumentError
+            Rigor.dump_type(o.r)
+          end
+        end
+      RUBY
+    end
+  end
+
+  # A reader of the index off the check path (`type-of`, the language server, parameter inference, sig-gen, the
+  # scanners) keeps the clause's own bindings, because a withheld argument in an arm would reach a callee's inferred
+  # parameter (#1837).
+  describe "the entry a reader off the check path takes" do
+    # The type of the last read of `name`, as `type-of` answers it.
+    def type_of_last_read(source, node_class)
+      program = Prism.parse(source).value
+      index = Rigor::Inference::ScopeIndexer.index(program, default_scope: Rigor::Scope.empty(
+        environment: Rigor::Environment.default
+      ))
+      read = nil
+      Rigor::Source::NodeWalker.each(program) { |node| read = node if node.is_a?(node_class) }
+      index[read].type_of(read).describe
+    end
+
+    # flip this when #3989 is fixed: Ruby reads "s", and `check` answers `Dynamic[top]`.
+    it "reads a global the modifier's expression writes at its earlier value" do
+      source = "def work(s) = Integer(s)\ndef m(s)\n  $g = nil\n  ($g = \"s\"; work(s)) rescue p($g)\nend\n"
+      expect(type_of_last_read(source, Prism::GlobalVariableReadNode)).to eq("nil")
+    end
+
+    # flip this when #3989 is fixed: Ruby reads "s", and `check` answers `Dynamic[top]`.
+    it "reads a local a returned begin writes at its earlier value" do
+      source = <<~RUBY
+        def work(s) = Integer(s)
+        def m(s)
+          x = nil
+          return begin; x = "s"; work(s); rescue ArgumentError; p(x); end
+        end
+      RUBY
+      expect(type_of_last_read(source, Prism::LocalVariableReadNode)).to eq("nil")
+    end
+
+    it "reports nothing on a callee that tests the parameter an arm passes a written local" do
+      source = <<~RUBY
+        class Subject
+          def m(s)
+            conn = 1
+            begin
+              conn = 2
+              Integer(s)
+            rescue ArgumentError
+              use(conn)
+            end
+          end
+
+          def use(v)
+            w = v.nil? ? v : 3
+            w.succ
+          end
+        end
+      RUBY
+      result = analyze(files: { "code.rb" => source }, config: { "parameter_inference" => true })
+      expect(result.diagnostics.map(&:qualified_rule)).to eq([])
+    end
   end
 
   it "hands parameter inference no literal shape the body has mutated" do

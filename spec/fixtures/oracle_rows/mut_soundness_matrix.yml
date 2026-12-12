@@ -486,9 +486,9 @@ rows:
     group: closed-seam
     route: a rescue clause entered after the begin body emptied the array
     observes: xs.size == 0
-    dumps: ["Array[Dynamic[top] | String]","non-negative-int"]
+    dumps: ["Dynamic[top]","Dynamic[top]"]
     mutation: ["xs.clear"]
-    state: withheld(unknown-store-floor)
+    state: withheld(clause-entry-floor)
     program: |
       def m
         xs = ARGV + ["a"]

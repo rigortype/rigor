@@ -72,6 +72,10 @@ ALLOWED_ANCESTRY_WALKERS = {
     "into an RBS-less gem; order-independent and capped at 16 by design",
   "lib/rigor/inference/expression_typer.rb#external_gem_reached_through_ancestry?" =>
     "the loop of `ancestry_step_leaves_project?`, the same reporting-only union",
+  "lib/rigor/inference/call_ladder/top_level_def.rb#object_unreachable?" =>
+    "issue #3970: asks whether the class's MRO reaches `::Object` at all (a BasicObject chain, or a " \
+    "shadowed `Object` token), not which definer Ruby calls; the answer only withholds (undecidable " \
+    "rather than never), and it resolves tokens through `Scope#ancestor_name_candidates`",
   "lib/rigor/inference/last_line/implicit_self.rb#class_side?" =>
     "universal over the class side's whole ancestry, project and RBS alike (no ancestor may carry a Ruby " \
     "reader), to withhold; order-independent, and it continues into RBS ancestors the chain does not expand",

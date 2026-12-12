@@ -272,7 +272,8 @@ RSpec.describe "bin/muse-lane" do
   it "reviews on the strong model as soon as one path is outside that list" do
     %w[lib/rigor/inference/x.rb bin/land-pr .github/workflows/ci.yml docs/agents/x.md docs/adr/1-x.md
        editors/x/SKILL.md editors/vscode/package.json editors/vscode/src/releaseLock.ts docs/manual/AGENTS.md
-       AGENTS.md editors/vscode/.claude/commands/land.md docs/manual/.claude/settings.json spec/a_spec.rb].each do |path|
+       AGENTS.md editors/vscode/.claude/commands/land.md docs/manual/.claude/settings.json
+       spec/a_spec.rb].each do |path|
       out, _err, status = review_plan(["docs/manual/a.md", path])
 
       expect(status.exitstatus).to eq(0)

@@ -262,7 +262,8 @@ RSpec.describe "bin/muse-lane" do
   end
 
   it "reviews a PR of documentation and editor support on the standard model" do
-    out, err, status = review_plan(%w[docs/manual/a.md docs/handbook/b.md editors/x/y.ts changelog.d/1.md README.md])
+    out, err, status = review_plan(%w[docs/manual/a.md docs/handbook/b.md editors/x/README.md changelog.d/1.md
+                                      README.md])
 
     expect(status.exitstatus).to eq(0), err
     expect(out).to include("tier       : standard (every changed path", "muse --model muse-spark-1.3")
@@ -270,7 +271,8 @@ RSpec.describe "bin/muse-lane" do
 
   it "reviews on the strong model as soon as one path is outside that list" do
     %w[lib/rigor/inference/x.rb bin/land-pr .github/workflows/ci.yml docs/agents/x.md docs/adr/1-x.md
-       editors/x/SKILL.md docs/manual/AGENTS.md AGENTS.md spec/a_spec.rb].each do |path|
+       editors/x/SKILL.md editors/vscode/package.json editors/vscode/src/releaseLock.ts docs/manual/AGENTS.md
+       AGENTS.md spec/a_spec.rb].each do |path|
       out, _err, status = review_plan(["docs/manual/a.md", path])
 
       expect(status.exitstatus).to eq(0)
@@ -296,11 +298,18 @@ RSpec.describe "bin/muse-lane" do
     expect(out).to include("muse --model muse-wonder-1.0")
   end
 
-  it "refuses --tier standard on a PR that edits the reviewer contract" do
-    _out, err, status = review_plan(%w[.claude/skills/rigor-reviewer/SKILL.md], "--tier", "standard")
+  it "refuses to lower a PR that edits the reviewer contract, by --tier or by --model" do
+    [["--tier", "standard"], ["--model", "muse-spark-1.3"]].each do |args|
+      _out, err, status = review_plan(%w[.claude/skills/rigor-reviewer/SKILL.md], *args)
 
-    expect(status.exitstatus).to eq(2)
-    expect(err).to include("edits the reviewer contract")
+      expect([status.exitstatus, err]).to match([2, include("edits the reviewer contract")])
+    end
+  end
+
+  it "says when --model, not the tier, chose the model" do
+    out, _err, _status = review_plan(%w[lib/x.rb], "--model", "own-x")
+
+    expect(out).to include("tier       : strong (changes lib/x.rb); model set by --model")
   end
 
   it "takes each tier's model from its variable, and --model over both" do
@@ -325,18 +334,33 @@ RSpec.describe "bin/muse-lane" do
     expect(line).to include("window new consult -c #{File.realpath(work)} ", "muse --model muse-wonder-1.0",
                             "--sandbox-network restricted --disable-write --disable-shell You are consulted")
     expect(File.read(rex_log)).to include("Is the cache sound?")
+    expect(line).not_to include("--env")
     expect(out).not_to include("session ", "release :")
     expect(File.exist?(claim_log)).to be(false)
     expect(File.exist?(File.join(root, "wt"))).to be(false)
   end
 
-  it "refuses a consult or a tier it cannot run" do
-    [["--consult", File.join(root, "missing.md")], ["--consult", brief, "--issue", "7"],
-     ["--consult", brief, "--review", "55"], ["--consult", brief, "extra"], ["--tier", "strong", "feature", brief],
-     ["--review", "55", "--tier", "weak"]].each do |args|
-      _out, _err, status = run_script(*args)
-      expect(status.exitstatus).to eq(2), "expected exit 2 for #{args.inspect}"
+  it "refuses a consult or a tier it cannot run, and says why" do
+    empty = File.join(root, "empty.md")
+    File.write(empty, "")
+    { ["--consult", File.join(root, "missing.md")] => "question file not readable",
+      ["--consult", empty] => "question file is empty",
+      ["--consult", brief, "--issue", "7"] => "--consult takes no claim",
+      ["--consult", brief, "--review", "55"] => "not both",
+      ["--tier", "strong", "feature", brief] => "--tier applies to --review only",
+      ["--review", "55", "--tier", "weak"] => "unknown tier: weak" }.each do |args, message|
+      _out, err, status = run_script("--dry-run", *args)
+      expect([status.exitstatus, err]).to match([2, include(message)]), "for #{args.inspect}: #{err}"
     end
+    _out, _err, status = run_script("--dry-run", "--consult", brief, "extra")
+    expect(status.exitstatus).to eq(2)
+  end
+
+  it "shows the consult's whole argv under --dry-run" do
+    out, _err, _status = run_script("--dry-run", "--consult", brief, "--", "--sandbox-network", "restricted")
+
+    expect(out).to include("launch     : muse --model muse-wonder-1.0 --sandbox-network restricted " \
+                           "--disable-write --disable-shell (+ prompt")
   end
 
   it "refuses an edge-case path that is not a file" do

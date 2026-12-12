@@ -353,9 +353,10 @@ follows the same line as step 4's lane routing:
 
 When unsure which tier a PR belongs to, take the strong one. A consult on a hard problem before or during
 a lane belongs to the strong tier too; it is not a review. Under Muse Code, `bin/muse-lane --review <pr>`
-picks the standard tier by itself only when every changed path is documentation or editor support, and the
-strong tier otherwise; the coordinator says `--tier standard` or `--tier strong` when they judge it
-differently. `bin/muse-lane --consult <question-file>` puts a question to `muse-wonder-1.0` with workspace
+picks the standard tier by itself only when every changed path is in `docs/manual/`, `docs/handbook/`,
+`docs/notes/` or `changelog.d/`, is `docs/types.md` or a root `README*.md`, or is Markdown under `editors/`
+(agent guidance files excepted), and the strong tier otherwise; the coordinator says `--tier standard` or
+`--tier strong` when they judge it differently. `bin/muse-lane --consult <question-file>` puts a question to `muse-wonder-1.0` with workspace
 writes and the shell disabled.
 
 If a standard-tier review reports a severe defect in a class the strong tier owns, the lane fixes it

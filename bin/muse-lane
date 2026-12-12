@@ -43,15 +43,16 @@
 #                       --from <blob shown by bin/rigor-claim list>` per number. The optional file is
 #                       the coordinator's edge-case table, appended to the prompt.
 #   --tier <tier>       the review tier, `strong` or `standard` (parallel-lanes.md, "Review tiers").
-#                       Without it, a PR whose every changed path is documentation or editor support
-#                       (the list is standard_path below) is `standard` and anything else is `strong`.
-#                       Say `standard` for a PR you judged to be outside the strong tier; a PR that
-#                       edits the reviewer contract refuses it. The models are
+#                       Without it, a PR whose every changed path is in the documentation list
+#                       (standard_path below) is `standard` and anything else is `strong`.
+#                       Say `standard` for a PR you judged to be outside the strong tier. A PR that
+#                       edits the reviewer contract refuses it, and any other --model. The models are
 #                       $RIGOR_MUSE_STRONG_MODEL (muse-wonder-1.0) and $RIGOR_MUSE_STANDARD_MODEL
 #                       (muse-spark-1.3).
 #   --consult <file>    ask the strong model the question in <file>, in this checkout, with Muse Code's
 #                       workspace writes and shell disabled (--disable-write --disable-shell). It takes
-#                       no claim and makes no worktree; the answer stays in the tab.
+#                       no claim and makes no worktree; the answer stays in the tab. The two flags
+#                       cover Muse Code's own write tools and shell, not an MCP server you configured.
 #   --issue <n>         claim issue <n> (repeatable)
 #   --pr <n>            claim PR <n> and the issues it closes (repeatable)
 #   --start-point <ref> where a new branch starts (default origin/master)
@@ -190,7 +191,7 @@ claimed_line=${claimed_line:-none}
 standard_path() {
   case $1 in
     AGENTS.md | CLAUDE.md | SKILL.md | */AGENTS.md | */CLAUDE.md | */SKILL.md) return 1 ;;
-    docs/manual/* | docs/handbook/* | docs/notes/* | docs/types.md | editors/* | changelog.d/* | README.md | README.*.md) return 0 ;;
+    docs/manual/* | docs/handbook/* | docs/notes/* | docs/types.md | editors/*.md | changelog.d/* | README.md | README.*.md) return 0 ;;
   esac
   return 1
 }
@@ -229,10 +230,14 @@ if [[ -n $review_pr ]]; then
     tier_line="strong (changes $strong_path)"
   else
     tier=standard
-    tier_line='standard (every changed path is documentation or editor support)'
+    tier_line='standard (every changed path is in the documentation list)'
   fi
   if [[ -z $model ]]; then
     if [[ $tier == strong ]]; then model=$strong_model; else model=$standard_model; fi
+  else
+    ((contract_changed == 0)) || [[ $model == "$strong_model" ]] ||
+      die "PR $review_pr edits the reviewer contract; --model may only name the strong model ($strong_model)"
+    tier_line="$tier_line; model set by --model"
   fi
 fi
 
@@ -306,8 +311,8 @@ if ((dry_run)); then
   fi
   printf 'claims     : issues [%s] prs [%s]%s\n' "${issues[*]-}" "${prs[*]-}" "${review_pr:+ (checks that PR $review_pr is free or held by this session)}"
   if [[ -n $rex_bin && -x $rex_bin ]]; then printf 'rex        : %s\n' "$rex_bin"; else printf 'rex        : (not found)\n'; fi
-  printf 'launch     : muse --model %s%s%s (+ prompt of %d bytes)\n' "$model" \
-    "${effort:+ --reasoning-effort $effort}" "${muse_args[*]+ ${muse_args[*]}}" "${#prompt}"
+  # The argv itself, all but the prompt, which is printed below.
+  printf 'launch     : %s (+ prompt of %d bytes)\n' "${launch[*]:0:${#launch[@]}-1}" "${#prompt}"
   printf -- '--- prompt ---\n%s\n' "$prompt"
   exit 0
 fi

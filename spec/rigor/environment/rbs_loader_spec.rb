@@ -2611,6 +2611,23 @@ RSpec.describe Rigor::Environment::RbsLoader do
       expect(loader.instance_definition("Ctl")).not_to be_nil
     end
 
+    # Review round 1 (S1): one written spelling of two modules — a recorded `Box[String]`
+    # standdown must not strip another file's `Other::Box[Integer]`, whose `other_method`
+    # would silently vanish from the definition.
+    it "does not stand down a different module sharing the mixin spelling (#3944 review)" do
+      File.write(sig_file,
+                 "module Box[T]\n  @content: T\nend\n" \
+                 "module Other\n  module Box[T]\n    @other_content: T\n    def other_method: () -> String\n  end\nend\n" \
+                 "class Ctl\n  include Box[String]\nend\n")
+      loader = described_class.new(signature_paths: [tmpdir],
+                                     virtual_rbs: [[virtual_name, "class Ctl\n  include Box[String]\nend\n"],
+                                                   ["virtual:rbs-inline:/app/lib/other.rb",
+                                                    "use Other::Box\n\nclass Ctl\n  include Box[Integer]\nend\n"]])
+      allow(loader).to receive(:warn)
+      expect(build_both(loader, "Ctl")).to be_empty
+      expect(loader.instance_definition("Ctl").ancestors.ancestors.map { |a| a.name.to_s }).to include("::Other::Box")
+    end
+
     # The reviewer's g1 / g1b: `include M` inside `module A; class C` resolves `M` through `A` (to `A::M`),
     # inside `class A::C` it does not (to `::M`). Different mixins, so both stay and `A::C` keeps both.
     it "keeps an inline include whose lexical nesting differs from sig/'s (g1b)" do

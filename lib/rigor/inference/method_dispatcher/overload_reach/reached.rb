@@ -2,6 +2,7 @@
 
 require_relative "../../../type"
 require_relative "../../block_signature"
+require_relative "../../dynamic_origin"
 require_relative "../keyword_arguments"
 require_relative "../param_overlap"
 
@@ -55,7 +56,9 @@ module Rigor
 
             types = returns.map(&:type).uniq
             joined = Type::Combinator.union(*types)
-            joined = Type::Combinator.dynamic(joined) if join_gradual?(returns, types)
+            if join_gradual?(returns, types)
+              joined = DynamicOrigin.dynamic(joined, DynamicOrigin::INFERRED_RETURN_UNTYPED)
+            end
             ReturnAnswer.new(joined, returns.any?(&:optimistic))
           end
 

@@ -107,7 +107,8 @@ number. The script's header has the design and its limits, including why claims 
   new worktree path, and the sandbox. A sandboxed Muse Code shell cannot reach the Nix daemon socket
   (`nix develop` fails) or the network (an SSH push or `git ls-remote` fails on DNS), so a lane there
   needs approved unsandboxed runs or a deliberately loosened sandbox. Measured 2026-12-10 against Muse
-  Code 1.4.28. `bin/muse-lane --review <pr>` starts the reviewer the same way, on `muse-wonder-1.0`: a
+  Code 1.4.28. `bin/muse-lane --review <pr>` starts the reviewer the same way, on the model of its
+  [review tier](#reviewer-contract): a
   detached worktree at the PR's head SHA with its bundle cloned and the
   [reviewer contract](#reviewer-contract)'s floor as the prompt (read from `origin/master` when the PR
   edits the contract). It takes no claim of its own: the coordinator claims the PR for the round first,
@@ -351,8 +352,11 @@ follows the same line as step 4's lane routing:
   report) and is still never skipped.
 
 When unsure which tier a PR belongs to, take the strong one. A consult on a hard problem before or during
-a lane belongs to the strong tier too; it is not a review. `bin/muse-lane --review <pr>` starts the
-strong tier (`muse-wonder-1.0`) unless given `--model muse-spark-1.3` or `RIGOR_MUSE_REVIEW_MODEL`.
+a lane belongs to the strong tier too; it is not a review. Under Muse Code, `bin/muse-lane --review <pr>`
+picks the standard tier by itself only when every changed path is documentation or editor support, and the
+strong tier otherwise; the coordinator says `--tier standard` or `--tier strong` when they judge it
+differently. `bin/muse-lane --consult <question-file>` puts a question to `muse-wonder-1.0` with workspace
+writes and the shell disabled.
 
 If a standard-tier review reports a severe defect in a class the strong tier owns, the lane fixes it
 first, and then one fresh strong-tier review runs on the fixed head as a new review, not a delta round

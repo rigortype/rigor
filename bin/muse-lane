@@ -31,6 +31,7 @@
 # Usage:
 #   bin/muse-lane [options] <branch> <brief-file> [-- <muse args>...]
 #   bin/muse-lane --review <pr> [options] [<edge-case-file>] [-- <muse args>...]
+#   bin/muse-lane --consult <question-file> [options] [-- <muse args>...]
 #
 #   --review <pr>       start a reviewer for PR <pr> instead of a lane: a detached, read-only worktree
 #                       at the PR's head SHA with its bundle cloned and the rigor-reviewer contract as
@@ -39,13 +40,22 @@
 #                       run it from the coordinator's session or export RIGOR_CLAIM_SESSION=<its id>. A PR
 #                       a Muse lane opened is held under the lane's id, with the issues it closes: once the lane has
 #                       handed back, steal the PR and each of those issues, one `bin/rigor-claim steal <n>
-#                       --from <blob shown by bin/rigor-claim list>` per number. The model
-#                       defaults to $RIGOR_MUSE_REVIEW_MODEL, else muse-wonder-1.0. The optional file is
+#                       --from <blob shown by bin/rigor-claim list>` per number. The optional file is
 #                       the coordinator's edge-case table, appended to the prompt.
+#   --tier <tier>       the review tier, `strong` or `standard` (parallel-lanes.md, "Review tiers").
+#                       Without it, a PR whose every changed path is documentation or editor support
+#                       (the list is standard_path below) is `standard` and anything else is `strong`.
+#                       Say `standard` for a PR you judged to be outside the strong tier; a PR that
+#                       edits the reviewer contract refuses it. The models are
+#                       $RIGOR_MUSE_STRONG_MODEL (muse-wonder-1.0) and $RIGOR_MUSE_STANDARD_MODEL
+#                       (muse-spark-1.3).
+#   --consult <file>    ask the strong model the question in <file>, in this checkout, with Muse Code's
+#                       workspace writes and shell disabled (--disable-write --disable-shell). It takes
+#                       no claim and makes no worktree; the answer stays in the tab.
 #   --issue <n>         claim issue <n> (repeatable)
 #   --pr <n>            claim PR <n> and the issues it closes (repeatable)
 #   --start-point <ref> where a new branch starts (default origin/master)
-#   --model <id>        Muse Code model id (lane: $RIGOR_MUSE_MODEL, else muse-ember-1.1)
+#   --model <id>        Muse Code model id, over any tier (lane: $RIGOR_MUSE_MODEL, else muse-ember-1.1)
 #   --effort <level>    pass --reasoning-effort <level> (default: Muse Code's own)
 #   --dry-run           print the plan and the first prompt; claim, create and start nothing
 #
@@ -73,6 +83,9 @@ prs=()
 start_point=origin/master
 model=''
 review_pr=''
+consult=0
+question=''
+tier=''
 effort=''
 dry_run=0
 positional=()
@@ -85,6 +98,8 @@ while (($#)); do
     --start-point) (($# >= 2)) || usage; start_point=$2; shift 2 ;;
     --model) (($# >= 2)) || usage; model=$2; shift 2 ;;
     --review) (($# >= 2)) || usage; review_pr=$2; shift 2 ;;
+    --consult) (($# >= 2)) || usage; consult=1; question=$2; shift 2 ;;
+    --tier) (($# >= 2)) || usage; tier=$2; shift 2 ;;
     --effort) (($# >= 2)) || usage; effort=$2; shift 2 ;;
     --dry-run) dry_run=1; shift ;;
     -h | --help) usage 0 ;;
@@ -98,13 +113,29 @@ while (($#)); do
   esac
 done
 
-if [[ -n $review_pr ]]; then
+[[ -z $tier || -n $review_pr ]] || die '--tier applies to --review only'
+[[ -z $tier || $tier == strong || $tier == standard ]] || die "unknown tier: $tier (strong or standard)"
+strong_model=${RIGOR_MUSE_STRONG_MODEL:-muse-wonder-1.0}
+standard_model=${RIGOR_MUSE_STANDARD_MODEL:-muse-spark-1.3}
+
+mode=lane
+if ((consult)); then
+  mode=consult
+  [[ -z $review_pr ]] || die 'give --review or --consult, not both'
+  ((${#positional[@]} == 0)) || usage
+  ((${#issues[@]} + ${#prs[@]} == 0)) || die '--consult takes no claim; drop --issue and --pr'
+  [[ -f $question && -r $question ]] || die "question file not readable: $question"
+  [[ -s $question ]] || die "question file is empty: $question"
+  branch=consult
+  brief=$question
+  model=${model:-$strong_model}
+elif [[ -n $review_pr ]]; then
+  mode=review
   [[ $review_pr =~ ^[1-9][0-9]{0,9}$ ]] || die "not a ticket number: $review_pr"
   ((${#positional[@]} <= 1)) || usage
   ((${#issues[@]} + ${#prs[@]} == 0)) || die '--review takes no claim; drop --issue and --pr'
   branch=review-$review_pr
   brief=${positional[0]-}
-  model=${model:-${RIGOR_MUSE_REVIEW_MODEL:-muse-wonder-1.0}}
 else
   ((${#positional[@]} == 2)) || usage
   branch=${positional[0]}
@@ -128,6 +159,10 @@ wt_root=${RIGOR_WT_ROOT:-$(cd "$main_root/.." && pwd -P)/rigor-wt}
 # git lists worktrees by their real path, so compare and launch with the real path.
 [[ -d $wt_root ]] && wt_root=$(cd "$wt_root" && pwd -P)
 worktree=$wt_root/$slug
+# A consult reads the checkout it is asked from; it cannot write there, so it needs no worktree of its own.
+if [[ $mode == consult ]]; then
+  worktree=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a checkout: $PWD"
+fi
 
 # The pid keeps two launches in the same second apart: bin/rigor-claim treats an equal id as the same holder.
 session_id="muse-${slug}-$(date +%s)-$$"
@@ -150,18 +185,54 @@ claimed_line=''
 if ((${#prs[@]})); then claimed_line="${claimed_line:+$claimed_line, }PRs ${prs[*]}"; fi
 claimed_line=${claimed_line:-none}
 
-head_sha='' base_sha='' closing='' contract_changed=0
+# The standard review tier is an allowlist, so a path this does not know takes the strong tier: parallel-lanes.md
+# says to take the strong one when unsure. Agent guidance is strong wherever it sits.
+standard_path() {
+  case $1 in
+    AGENTS.md | CLAUDE.md | SKILL.md | */AGENTS.md | */CLAUDE.md | */SKILL.md) return 1 ;;
+    docs/manual/* | docs/handbook/* | docs/notes/* | docs/types.md | editors/* | changelog.d/* | README.md | README.*.md) return 0 ;;
+  esac
+  return 1
+}
+
+head_sha='' base_sha='' closing='' contract_changed=0 strong_path='' tier_line=''
 if [[ -n $review_pr ]]; then
   command -v gh >/dev/null 2>&1 || die 'gh not found'
   head_sha=$(gh pr view "$review_pr" --json headRefOid --jq .headRefOid 2>/dev/null) || die "cannot read PR $review_pr"
   base_sha=$(gh pr view "$review_pr" --json baseRefOid --jq .baseRefOid 2>/dev/null) || die "cannot read PR $review_pr"
   closing=$(gh pr view "$review_pr" --json closingIssuesReferences --jq '[.closingIssuesReferences[].number] | join(" ")' 2>/dev/null) || die "cannot read PR $review_pr"
   # `gh pr view --json files` stops at 100 files, and a silent miss would skip the contract check.
-  changed=$(gh api "repos/{owner}/{repo}/pulls/$review_pr/files" --paginate --jq '.[].filename' 2>/dev/null) || die "cannot read the files of PR $review_pr"
+  # A rename counts under both names, so moving a file out of the engine does not lower the tier.
+  changed=$(gh api "repos/{owner}/{repo}/pulls/$review_pr/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null) || die "cannot read the files of PR $review_pr"
   # A harness loads a skill from the tree it runs in, which on a PR that edits the contract is the PR's own
   # copy; the reviewer then reads it from origin/master (parallel-lanes.md, "Reviewer contract").
   if grep -Eq '^(\.claude/skills/rigor-reviewer/|agents/pi-harness/contracts/|\.takt/facets/instructions/adversarial-review\.md)' <<<"$changed"; then
     contract_changed=1
+  fi
+  if [[ -z $changed ]]; then
+    strong_path='(no changed files listed)'
+  else
+    while IFS= read -r path; do
+      standard_path "$path" || { strong_path=$path; break; }
+    done <<<"$changed"
+  fi
+  if ((contract_changed)) && [[ $tier == standard ]]; then
+    die "PR $review_pr edits the reviewer contract, which is strong tier (parallel-lanes.md)"
+  fi
+  if [[ -n $tier ]]; then
+    tier_line="$tier (from --tier)"
+    if [[ $tier == standard && -n $strong_path ]]; then
+      printf '%s: note: --tier standard on a PR that changes %s; check parallel-lanes.md, "Review tiers"\n' "$prog" "$strong_path" >&2
+    fi
+  elif [[ -n $strong_path ]]; then
+    tier=strong
+    tier_line="strong (changes $strong_path)"
+  else
+    tier=standard
+    tier_line='standard (every changed path is documentation or editor support)'
+  fi
+  if [[ -z $model ]]; then
+    if [[ $tier == strong ]]; then model=$strong_model; else model=$standard_model; fi
   fi
 fi
 
@@ -190,6 +261,17 @@ Floor, whether or not the skill loads: run every command as \`nix develop --comm
 
 Return the report in the skill's fixed shape, its first line exactly \`Severe N | Moderate N | Minor N | Nit N\`, and write the same report to tmp/review-report.md in this worktree.${extra}
 EOF
+elif [[ $mode == consult ]]; then
+  asked=$(cat "$brief") || die "cannot read $brief"
+  IFS= read -r -d '' prompt <<EOF || true
+You are consulted on a hard problem in Rigor. Your workspace is a checkout you only read: workspace writes and the shell are disabled, so run nothing and change nothing. Read AGENTS.md and whatever code and documents the question needs.
+
+Answer with a recommendation, the evidence for it as file:line, and what you could not verify by reading alone, naming the command that would.
+
+The question:
+
+${asked}
+EOF
 else
   IFS= read -r -d '' prompt <<EOF || true
 You are a Rigor lane. Your workspace is this git worktree (branch ${branch}); work only here. Load the rigor-lane skill first (read .claude/skills/rigor-lane/SKILL.md if your harness does not load it); the worktree it tells you to create already exists, so skip that step and work here. Then read AGENTS.md and docs/agents/parallel-lanes.md before you act.
@@ -205,13 +287,19 @@ prompt=${prompt%$'\n'}
 
 launch=(muse --model "$model")
 [[ -z $effort ]] || launch+=(--reasoning-effort "$effort")
-launch+=(${muse_args[@]+"${muse_args[@]}"} "$prompt")
+launch+=(${muse_args[@]+"${muse_args[@]}"})
+# Last, so an argument after `--` cannot take them back.
+[[ $mode != consult ]] || launch+=(--disable-write --disable-shell)
+launch+=("$prompt")
 
 if ((dry_run)); then
-  printf 'session id : %s\n' "$session_id"
+  [[ $mode == consult ]] || printf 'session id : %s\n' "$session_id"
   printf 'worktree   : %s\n' "$worktree"
-  if [[ -n $review_pr ]]; then
+  if [[ $mode == consult ]]; then
+    printf 'consult    : read-only (--disable-write --disable-shell)\n'
+  elif [[ -n $review_pr ]]; then
     printf 'review     : PR %s at head %s (base %s)\n' "$review_pr" "$head_sha" "$base_sha"
+    printf 'tier       : %s\n' "$tier_line"
     ((contract_changed == 0)) || printf 'contract   : edited by the PR; the reviewer reads it from origin/master\n'
   else
     printf 'start from : %s\n' "$start_point"
@@ -254,6 +342,8 @@ if [[ -n $review_pr ]]; then
   }
 fi
 
+[[ -z $review_pr ]] || printf '%s: review tier %s, model %s\n' "$prog" "$tier_line" "$model" >&2
+
 # The PR head must exist locally before a worktree can be cut at it.
 if [[ -n $review_pr ]]; then
   git fetch --quiet origin "pull/$review_pr/head" || die "cannot fetch the head of PR $review_pr"
@@ -270,7 +360,9 @@ clone_dir() {
   cp -R "$from" "$to"
 }
 
-if grep -Fxq "worktree $worktree" <<<"$(git worktree list --porcelain)"; then
+if [[ $mode == consult ]]; then
+  : # this checkout, as it is
+elif grep -Fxq "worktree $worktree" <<<"$(git worktree list --porcelain)"; then
   # Reuse only the worktree this run would have made: two branch names can share a slug (feature/x and
   # feature-x), and a lane that commits on the wrong branch updates the wrong PR.
   if [[ -n $review_pr ]]; then
@@ -303,7 +395,7 @@ fi
 
 # A reviewer holds nothing: it gets no claim id to drop with by mistake.
 env_args=()
-[[ -n $review_pr ]] || env_args=(--env "RIGOR_CLAIM_SESSION=$session_id")
+[[ $mode != lane ]] || env_args=(--env "RIGOR_CLAIM_SESSION=$session_id")
 started=$(
   "$rex_bin" window new "$slug" -c "$worktree" --focus=false --json \
     ${env_args[@]+"${env_args[@]}"} -- "${launch[@]}"
@@ -323,6 +415,7 @@ if grep -q 'Do you trust this workspace' <<<"$screen"; then
   printf '%s: %s waits for "Trust and continue" in its tab; answer it there.\n' "$prog" "$slug" >&2
 fi
 
-printf 'session %s\nworktree %s\nwindow  %s\nblock   %s\n' "$session_id" "$worktree" "$window_id" "$block_id"
+[[ $mode == consult ]] || printf 'session %s\n' "$session_id"
+printf 'worktree %s\nwindow  %s\nblock   %s\n' "$worktree" "$window_id" "$block_id"
 printf 'read it : %s capture -b %s --trim\n' "$rex_bin" "$block_id"
-[[ -n $review_pr ]] || printf 'release : RIGOR_CLAIM_SESSION=%s bin/rigor-claim drop --mine\n' "$session_id"
+[[ $mode != lane ]] || printf 'release : RIGOR_CLAIM_SESSION=%s bin/rigor-claim drop --mine\n' "$session_id"

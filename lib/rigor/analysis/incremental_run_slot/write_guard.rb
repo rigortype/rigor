@@ -82,18 +82,27 @@ module Rigor
           # signature roots: the mark records whether it is there, so {#globs_unchanged?} can vouch
           # for the collection listing row's own root coming, going or gaining a gem directory.
           collection_root = collection_install_root(configuration)
-          named = Array(roots) + configuration.pre_eval +
-                  Environment.project_signature_root_candidates(configuration.signature_paths) +
-                  Array(collection_root)
-          presence = (lockfiles + named.map { |path| File.absolute_path(path.to_s) }).to_h do |path|
-            [path, Cache::Descriptor::FileEntry.kind_of(path)]
-          end
+          presence = mark_presence(configuration, roots, lockfiles, collection_root)
           rows = dependency_rows(configuration)
           return nil if rows.nil?
 
-          new(started_ns: started_ns, device: device, lockfiles: lockfiles, presence: presence,
-              stamp_dir: stamp_dir(cache_root), configuration: configuration, dependency_rows: rows)
+          guard = new(started_ns: started_ns, device: device, lockfiles: lockfiles, presence: presence,
+                      stamp_dir: stamp_dir(cache_root), configuration: configuration, dependency_rows: rows)
+          guard.send(:snapshot_collection, collection_root)
+          guard
         end
+
+        # The presence table the mark records: every lockfile and named root absolute-path keyed
+        # to what it is ({Cache::Descriptor::FileEntry.kind_of}).
+        def self.mark_presence(configuration, roots, lockfiles, collection_root)
+          named = Array(roots) + configuration.pre_eval +
+                  Environment.project_signature_root_candidates(configuration.signature_paths) +
+                  Array(collection_root)
+          (lockfiles + named.map { |path| File.absolute_path(path.to_s) }).to_h do |path|
+            [path, Cache::Descriptor::FileEntry.kind_of(path)]
+          end
+        end
+        private_class_method :mark_presence
 
         # Issue #1814 — the opted-in gems' `(name, version, mode)` rows as the key carries them; nil when they cannot
         # be resolved, which takes no mark (the key could not be computed either).
@@ -175,6 +184,21 @@ module Rigor
         end
         private_class_method :collection_install_root
 
+        # Issue #3481 (round 2) — the followed kind of every `<gem>/<version>` entry under the
+        # collection root at the mark ({Cache::Descriptor::FileEntry.kind_of} follows symlinks, as
+        # discovery's `directory?` does): a version symlink whose target flips mid-run moves no
+        # change time the guard otherwise reads, so the listing itself is snapshotted and compared.
+        def self.collection_listing_kinds(root)
+          return {} if root.nil?
+
+          RootedGlob.glob(root, "*/*").to_h do |path|
+            [path, Cache::Descriptor::FileEntry.kind_of(path)]
+          end
+        rescue StandardError
+          {}
+        end
+        private_class_method :collection_listing_kinds
+
         def initialize(started_ns:, device:, lockfiles:, presence: {}, stamp_dir: nil, configuration: nil,
                        dependency_rows: [])
           @stamp_dir = stamp_dir
@@ -184,7 +208,17 @@ module Rigor
           @presence = presence
           @configuration = configuration
           @dependency_rows = dependency_rows
+          @collection_root = nil
+          @collection_kinds = {}
         end
+
+        # Issue #3481 (round 2) — snapshot the collection listing's followed kinds at the
+        # mark (see {collection_listing_unchanged?}); a bare-constructed guard snapshots none.
+        def snapshot_collection(root)
+          @collection_root = root&.to_s
+          @collection_kinds = self.class.send(:collection_listing_kinds, @collection_root)
+        end
+        private :snapshot_collection
 
         # True when nothing the guard watches moved since the mark:
         #
@@ -212,10 +246,20 @@ module Rigor
         # @param pinned — a {Cache::Descriptor} of the rows it does
         def admits?(rows, pinned: Cache::Descriptor.new)
           !clock_stepped_back? && @lockfiles.none? { |path| lockfile_changed?(path) } && dependency_rows_unchanged? &&
+            collection_listing_unchanged? &&
             files_unchanged?(rows.files, strict: true) && globs_unchanged?(rows.globs, strict: true) &&
             files_unchanged?(pinned.files, strict: false) && globs_unchanged?(pinned.globs, strict: false)
         rescue StandardError
           false
+        end
+
+        # Issue #3481 (round 2) — the collection listing as snapshotted at the mark, kinds
+        # followed: a version entry appearing, going, or flipping kind (a symlink target
+        # removed or swapped mid-run) refuses the write.
+        def collection_listing_unchanged?
+          return true if @collection_root.nil?
+
+          self.class.send(:collection_listing_kinds, @collection_root) == @collection_kinds
         end
 
         # `descriptor` with every `:stat` row's recording instant no later than the mark. A row recorded as the run

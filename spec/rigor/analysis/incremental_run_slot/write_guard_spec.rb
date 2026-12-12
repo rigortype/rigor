@@ -376,4 +376,24 @@ RSpec.describe Rigor::Analysis::IncrementalRunSlot::WriteGuard do
     FileUtils.rm_rf(".gem_rbs_collection")
     expect(guard.admits?(rows)).to be(false)
   end
+
+  # Issue #3481 (round 2) — a version symlink whose target is removed mid-run moves no
+  # change time the guard reads (the link itself is untouched): the mark snapshots the
+  # followed kinds of the listing, so the flip refuses the write.
+  it "refuses the write once a collection version symlink loses its target (#3481)" do
+    write("rbs_collection.lock.yaml", "---\npath: \".gem_rbs_collection\"\ngems: []\n")
+    FileUtils.mkdir_p(".gem_rbs_collection/bargem")
+    FileUtils.mkdir_p("elsewhere")
+    File.symlink(File.join(Dir.pwd, "elsewhere"), ".gem_rbs_collection/bargem/1.0")
+    rows = Rigor::Cache::Descriptor.new(
+      globs: [Rigor::Cache::Descriptor::GlobEntry.compute(
+        root: File.join(Dir.pwd, ".gem_rbs_collection"), pattern: "*/*", mode: :kinds
+      )]
+    )
+    guard = start
+    expect(guard.admits?(rows)).to be(true)
+
+    FileUtils.rm_rf("elsewhere")
+    expect(guard.admits?(rows)).to be(false)
+  end
 end

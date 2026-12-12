@@ -47,8 +47,10 @@ The rules:
 - **R2. Raise edges (rescue, rescue modifier, ensure) are identity or floor.** A binding survives only when every
   reached source holds the identical object; otherwise it is `Dynamic[top]`. A name bound in only some sources is
   `Dynamic[top]` too, never unbound and never `nil`. A fact survives on the same identity test; otherwise it is
-  dropped. A mark follows its own rule in `Scope#join`, folded over the sources; #3773's launder table supersedes
-  that rule for the marks it lists when it lands. The sources are the pre-scopes of the may-raise points (WD3).
+  dropped. A constant has no binding in `Scope`, so its narrowing also survives where every source still holds the
+  guard record it was made under, because the body has then only narrowed it further. A mark follows its own
+  rule in `Scope#join`, folded over the sources; #3773's launder table supersedes that rule for the marks it lists
+  when it lands. The sources are the pre-scopes of the may-raise points (WD3).
 - **R3. Back and exit edges are propose and check.** The existing fixpoints and overlays stay as proposers. One
   `closed?(target, sources)` over every field floors whatever the proposal does not cover. `BodyFixpoint` widens
   before its last pass, which makes that pass the check at the same pass count (#1220). Arm and join edges are

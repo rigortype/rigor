@@ -2,6 +2,7 @@
 
 require_relative "field_policy"
 require_relative "../inference/dynamic_origin"
+require_relative "../inference/unknown_store_widening"
 
 module Rigor
   # ADR-139 R2 (#3789) — the scope a raise edge enters its clause with, folded over the edge's raise sources
@@ -47,6 +48,18 @@ module Rigor
       kept = keep_raised_constants(sources)
       kept = kept.keep_raised_indexed(sources).keep_raised_chains(sources)
       kept.keep_raised_sets(sources)
+    end
+
+    # The entry a recorder that keeps no withheld binding records the clause under (parameter inference, `type-of`): the
+    # fact half, with what the body may have stored in each local it moved. Such a recorder reads the binding as the
+    # value the clause hands on, so a literal shape the body mutated must not reach it.
+    def at_raise_edge_unwithheld(sources)
+      sources.moved_names(:locals).reduce(at_raise_edge_facts(sources)) do |acc, name|
+        type = acc.local(name)
+        next acc unless type && Inference::UnknownStoreWidening.callee_floorable?(type)
+
+        acc.with_mutated_local(name, Inference::UnknownStoreWidening.callee_block_floor(type))
+      end
     end
 
     # This scope with `name` of the binding table `field` reading `Dynamic[top]`: the value is withheld, because a

@@ -38,7 +38,7 @@ RSpec.describe "ParamOverlap hygiene" do
 
   it "reads the walk's files" do
     expect(ParamOverlapHygiene::WALK.map { |file| File.basename(file, ".rb") }).to contain_exactly(
-      "overload_reach", "argument_lists", "arms", "call_shape", "pinned_parameter", "priors", "reached"
+      "overload_reach", "argument_lists", "arms", "call_shape", "coverage", "pinned_parameter", "priors", "reached"
     )
   end
 

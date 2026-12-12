@@ -12,7 +12,7 @@ module OverloadReachMutants
   DIRECTORY = File.expand_path("../../../../../lib/rigor/inference/method_dispatcher", __dir__)
   # In load order, the entry last: its requires are dropped.
   FILES = %w[overload_reach/pinned_parameter overload_reach/priors overload_reach/argument_lists overload_reach/arms
-             overload_reach/call_shape overload_reach/reached overload_reach].freeze
+             overload_reach/call_shape overload_reach/coverage overload_reach/reached overload_reach].freeze
 
   MUTANTS = [
     { id: "no_cut", rule: "an :all arm does not end the walk",
@@ -22,8 +22,7 @@ module OverloadReachMutants
     { id: "unknown_dropped", rule: "an :unknown arm is not reached",
       find: "next if step.verdict == :none\n", replace: "next if %i[none unknown].include?(step.verdict)\n" },
     { id: "strongest_pair", rule: "an arm is as strong as its strongest pair",
-      find: "verdict = verdicts.min_by { |found| strength(found) } || :all",
-      replace: "verdict = verdicts.max_by { |found| strength(found) } || :all" },
+      find: "min_by { |pair| strength(pair) } || :all", replace: "max_by { |pair| strength(pair) } || :all" },
     { id: "uncertain_shape_proves", rule: "a keyword or splat binding proves :all",
       find: "verdict = arm.shape.certain ? bound.first.verdict : :unknown",
       replace: "verdict = bound.first.verdict" },
@@ -50,7 +49,18 @@ module OverloadReachMutants
     { id: "facet_joins_plainly", rule: "a facet's lists join plainly",
       find: "(gradual || arms.any?", replace: "(arms.any?" },
     { id: "unmatched_list_ignored", rule: "a list no arm takes is ignored",
-      find: "walks.none?(&:empty?)", replace: "walks.any?(&:any?)" },
+      find: "lists.zip(walks).all? {", replace: "lists.zip(walks).any? {" },
+    { id: "whole_list_complete", rule: "a list read whole that reaches an arm is taken",
+      find: "return true if bindings.any? { |found| covers?(found) }", replace: "return true if bindings.any?" },
+    { id: "whole_list_by_member", rule: "a member some arm takes proves every combination with it",
+      find: "position == index ? verdicts[member] != :none : verdicts.none?(:none)",
+      replace: "position == index ? verdicts[member] != :none : index || verdicts.none?(:none)" },
+    { id: "whole_list_undecided", rule: "a list read whole is never proven",
+      find: "list.each_with_index.any? do", replace: "[].each_with_index.any? do" },
+    { id: "whole_list_priors", rule: "the priors read a list read whole",
+      find: "return steps if list.any?(&:whole?)", replace: "" },
+    { id: "whole_list_part", rule: "an undecided member leaves a whole argument :part",
+      find: "verdicts.include?(:unknown) ? :unknown : :part", replace: ":part" },
     { id: "block_first_arm", rule: "the block answer is the first arm's",
       find: "answers.first if answers.all? { |answer| VaryingBlockSupply.agree?(answer, answers.first) }",
       replace: "answers.first" },
@@ -122,8 +132,24 @@ module OverloadReachMutants
     ]
   end
 
+  # Probes past the cap, where the arguments are read whole.
+  def whole_probes
+    c = Rigor::Type::Combinator
+    i = c.nominal_of("Integer")
+    s = c.nominal_of("String")
+    symbols = %i[a b c d e f g h].map { |name| c.constant_of(name) }
+    [
+      ["(Integer) { (Integer) -> void } -> :i | (Float) -> :f", [c.union(i, *symbols)], { block: true }],
+      ["(Integer) -> :i | (Symbol) -> :y", [c.union(i, *symbols)], {}],
+      ["(Integer, String) -> :a | (String, Integer) -> :b", [c.union(i, s, *symbols)] * 2, {}],
+      ["(Integer, Symbol) -> :a | (Symbol, Integer) -> :b", [c.union(i, *symbols)] * 2, {}],
+      ["(nil, Integer) -> :a | (Object, Symbol) -> :b", [c.untyped, c.union(i, *symbols)], {}],
+      ["(0 | Symbol) -> :a | (Object) -> :b", [c.union(i, *symbols)], {}]
+    ]
+  end
+
   def answers(walk)
-    probes.map do |declarations, args, site|
+    (probes + whole_probes).map do |declarations, args, site|
       call = OverloadReachWalk.call(**site)
       # The edited copy reads the same call through its own `Call`.
       call = walk::Call.new(**call.to_h)

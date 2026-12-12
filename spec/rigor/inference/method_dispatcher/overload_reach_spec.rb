@@ -67,10 +67,13 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       expect(arms("(?) -> :any | (Integer) -> :int", [const(1)])).to eq([[":any", :unknown], [":int", :all]])
     end
 
-    it "reads a class type variable and self through the receiver substitution" do
-      site = { self_type: nominal("Integer"), vars: { Elem: nominal("String") } }
-      expect(arms("(self) -> :self | (String) -> :string", [nominal("String")], **site)).to eq([[":string", :all]])
-      expect(arms("(self) -> :self | (String) -> :string", [nominal("Integer")], **site)).to eq([[":self", :all]])
+    it "reads self, instance and a class type variable through the receiver substitution, each its own" do
+      site = { self_type: nominal("Integer"), instance_type: nominal("String"), vars: { Elem: nominal("Symbol") } }
+      overloads = "(self) -> :self | (instance) -> :instance | (Elem) -> :elem | (Object) -> :object"
+      expect(arms(overloads, [nominal("Integer")], **site)).to eq([[":self", :all]])
+      expect(arms(overloads, [nominal("String")], **site)).to eq([[":instance", :all]])
+      expect(arms(overloads, [nominal("Symbol")], **site)).to eq([[":elem", :all]])
+      expect(arms(overloads, [nominal("Float")], **site)).to eq([[":object", :all]])
     end
 
     it "reads a rigor:v1:param: override in place of the declared parameter" do
@@ -259,6 +262,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       expect(arms(overloads, [untyped_hash], keywords: true)).to eq([[":none", :unknown]])
       expect(arms(overloads, [c.untyped], keywords: true)).to eq([[":none", :unknown], [":int", :unknown]])
       expect(arms(overloads, [shape({})], keywords: true)).to eq([[":none", :unknown]])
+      optional = shape({ a: const(1) }, optional_keys: [:a])
+      expect(arms(overloads, [optional], keywords: true)).to eq([[":none", :unknown]])
       expect(arms(overloads, [shape({ a: const(1) })], keywords: true)).to eq([])
     end
 
@@ -300,11 +305,15 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       )
       expect(arms("[T] (Integer) -> T | (Integer) -> :b", [const(1)])).to eq([["T & :b", :all]])
       expect(arms("[T < String] (T) -> :a | [T] (T) -> :b", [const(1)])).to eq([[":b", :all]])
+      lower = "[T > Integer] (T) -> :a | [S > String] (S) -> :b"
+      expect(arms(lower, [const(1)]).map(&:first)).to eq(%w[:a :b])
       recursive = "[T < Array[T]] (T) -> :a | [S < Array[S]] (S) -> :b"
       expect(arms(recursive, [c.untyped]).map(&:first)).to eq([":a & :b"])
     end
 
     it "tells the kinds of parameter apart" do
+      trailing = "(Integer, *String, Symbol) -> :a | (Integer, *String, Float) -> :b"
+      expect(arms(trailing, [const(1), const(:s)])).to eq([[":a", :all]])
       expect(arms("(Integer) -> :a | (?Integer) -> :b", [nominal("Numeric")])).to eq([[":a", :part], [":b", :part]])
       expect(arms("(Integer, ?k: Integer) -> :a | (Integer, ?j: Integer) -> :b", [nominal("Numeric")])).to eq(
         [[":a", :part], [":b", :part]]
@@ -393,8 +402,23 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       expect(walked("(Object) -> :o | () -> :none", [arg]).arms.map(&:argument_lists)).to eq([[[arg]]])
     end
 
+    it "reads a facet inside a union argument per member too" do
+      arg = c.union(nominal("Symbol"), c.dynamic(c.union(nominal("Integer"), nominal("String"))))
+      expect(arms(overloads, [arg])).to eq([[":i", :all], [":s", :all], [":y", :all]])
+      expect(returned(overloads, [arg])).to eq("Dynamic[:i | :s | :y]")
+    end
+
     it "reads a one-member facet as that member" do
       expect(returned(overloads, [c.dynamic(nominal("String"))])).to eq(":s")
+    end
+
+    # `x + y` with `y` an `Integer | MyNum` answers a `Dynamic[Integer]` that may hold a `MyNum`.
+    it "reads the walk's own Dynamic of an unmatched member back as the member that matched" do
+      plus = "(Integer) -> Integer | (Float) -> Float"
+      sum = walked(plus, [c.union(nominal("Integer"), animal("MyNum"))])
+            .return_answer { |method_type, _| OverloadReachWalk.translate(method_type.type.return_type) }.type
+      expect(sum).to eq(c.dynamic(nominal("Integer")))
+      expect(returned(plus, [sum])).to eq("Integer")
     end
 
     it "reads a facet past the cap whole, still gradual" do
@@ -428,6 +452,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       expect(arms("(:a | Integer) -> :wide | (String) -> :s", [c.untyped]).map(&:first)).to eq(%w[:wide :s])
       expect(arms("(ReachTruth::flag?) -> :pinned | (Integer) -> :i", [c.untyped])).to eq([[":i", :unknown]])
       expect(arms("(ReachTruth::loop_a) -> :loop | (Integer) -> :i", [c.untyped]).map(&:first)).to eq(%w[:loop :i])
+      expect(arms("(bool) -> :bool | (Integer) -> :i", [c.untyped])).to eq([[":i", :unknown]])
     end
 
     it "P1 keeps the arm where the argument says the value, or where no other arm is reached" do
@@ -454,6 +479,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       note = ["rigor:v1:param: id int_mask[1, 2]"]
       expect(arms(overloads, [c.untyped], annotations: note)).to eq([[":other", :unknown]])
       expect(arms(overloads, [const(3)], annotations: note)).to eq([[":id", :all]])
+      # An Integer is evidence, where an untyped argument is none.
+      expect(arms(overloads, [nominal("Integer")], annotations: note)).to eq([[":id", :unknown], [":other", :all]])
     end
 
     it "P2 makes no list of a Dynamic facet's nil" do
@@ -461,6 +488,9 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       expect(arms(overloads, [c.dynamic(c.union(nominal("Integer"), const(nil)))])).to eq([[":i", :all]])
       expect(arms(overloads, [c.union(nominal("Integer"), const(nil))])).to eq([[":i", :all], [":n", :all]])
       expect(arms("(Integer) -> :i | (String) -> :s", [c.dynamic(const(nil))]).map(&:last).uniq).to eq([:unknown])
+      # A facet that is only nil makes its list as given, and P1 does not read it as a bare Dynamic.
+      expect(arms("(nil) -> :n | (String) -> :s", [c.dynamic(const(nil))]).map(&:first)).to eq(%w[:n :s])
+      expect(arms("(nil) -> :n | (String) -> :s", [c.untyped]).map(&:first)).to eq(%w[:s])
     end
 
     it "P3 reads the receiver-affinity arm for a bot argument" do
@@ -471,6 +501,11 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       expect(arms("(untyped) -> :any | (Integer) -> :i", [c.bot], self_type: nominal("Integer"))).to eq(
         [[":i", :unknown]]
       )
+    end
+
+    it "P1 drops its arm before P3 picks" do
+      overloads = "(nil, Integer) -> :n | (Float, Integer) -> :f"
+      expect(arms(overloads, [c.untyped, c.bot], self_type: nominal("Integer"))).to eq([[":f", :unknown]])
     end
   end
 

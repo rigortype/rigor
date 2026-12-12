@@ -7,6 +7,7 @@ require_relative "param_overlap"
 require_relative "overload_reach/argument_lists"
 require_relative "overload_reach/arms"
 require_relative "overload_reach/call_shape"
+require_relative "overload_reach/coverage"
 require_relative "overload_reach/pinned_parameter"
 require_relative "overload_reach/priors"
 require_relative "overload_reach/reached"
@@ -24,7 +25,7 @@ module Rigor
       # 3. {ArgumentLists} spells a union argument, or a `Dynamic`'s union facet, out as argument lists.
       # 4. For each list, the arms are read in declared order through {ParamOverlap}; each one not proven `:none` is
       #    reached, and the first proven `:all` ends the walk.
-      # 5. {Priors} drops what a named row says to drop.
+      # 5. {Priors} drops what a named row says to drop, except from a list read whole.
       #
       # Position decides nothing else: an arm is left out only by a proof or by a {Priors} row.
       #
@@ -46,8 +47,9 @@ module Rigor
         # {Call}.
         Reading = Data.define(:context, :overrides, :call)
 
-        # One arm one argument list reaches. `unevidenced` is {Priors}' P1 mark.
-        Step = Data.define(:arm, :verdict, :unevidenced)
+        # One arm one argument list reaches. `unevidenced` is {Priors}' P1 mark. `bindings` holds, for each way the arm
+        # may bind the list, the verdicts of each argument's reads, which {Coverage} asks about.
+        Step = Data.define(:arm, :verdict, :unevidenced, :bindings)
 
         module_function
 
@@ -62,7 +64,8 @@ module Rigor
           lists = ArgumentLists.of(args)
           walks = lists.map { |list| walk(arms, list, reading) }
           sole = definition.defs.first.type if definition.defs.size == 1
-          Reached.of(arms, lists, walks, sole, args)
+          complete = lists.zip(walks).all? { |list, steps| Coverage.proven?(list, steps) }
+          Reached.of(arms, lists.zip(walks), sole, args, complete)
         end
 
         # The {Step}s one argument list takes, in declared order.
@@ -77,6 +80,9 @@ module Rigor
             # P3 picks among every arm, as the affinity order it keeps does, so a `bot` argument has no cut.
             break if step.verdict == :all && !bottom
           end
+          # A list read whole stands for many, and a prior speaks for one of them: what it drops here, another keeps.
+          return steps if list.any?(&:whole?)
+
           steps = Priors.drop_unevidenced(steps)
           bottom ? Priors.bottom_pick(steps, reading.call) : steps
         end
@@ -85,22 +91,30 @@ module Rigor
         # certain proves nothing but `:none`, and that only when every binding is.
         def step(arm, list, reading)
           bound = arm.shape.bindings.filter_map { |params| binding_step(arm, params, list, reading) }
-          return Step.new(arm, :none, false) if bound.empty?
+          return Step.new(arm, :none, false, []) if bound.empty?
 
           verdict = arm.shape.certain ? bound.first.verdict : :unknown
-          Step.new(arm, verdict, bound.all?(&:unevidenced))
+          Step.new(arm, verdict, bound.all?(&:unevidenced), bound.flat_map(&:bindings))
         end
 
         # WD2's fold over one binding: the weakest of the pairs, `:all` with none; nil when it is `:none`.
         def binding_step(arm, params, list, reading)
-          unevidenced = false
-          verdicts = params.each_with_index.map do |param, index|
-            verdict = pair_verdict(param, list[index].read, arm, reading)
-            unevidenced ||= verdict == :unknown && Priors.unevidenced?(param, list[index].read, reading)
-            verdict
+          pairs = params.zip(list).map { |param, element| [param, element.reads] }
+          found = pairs.map { |param, reads| reads.map { |read| pair_verdict(param, read, arm, reading) } }
+          verdict = found.map { |verdicts| whole_verdict(verdicts) }.min_by { |pair| strength(pair) } || :all
+          return if verdict == :none
+
+          unevidenced = pairs.zip(found).any? do |(param, reads), verdicts|
+            verdicts == [:unknown] && Priors.unevidenced?(param, reads.first, reading)
           end
-          verdict = verdicts.min_by { |found| strength(found) } || :all
-          Step.new(arm, verdict, unevidenced) unless verdict == :none
+          Step.new(arm, verdict, unevidenced, [found])
+        end
+
+        # WD1's verdict for an argument read whole, from its members' verdicts.
+        def whole_verdict(verdicts)
+          return verdicts.first if verdicts.uniq.size == 1
+
+          verdicts.include?(:unknown) ? :unknown : :part
         end
 
         def pair_verdict(param, read, arm, reading)
@@ -118,7 +132,7 @@ module Rigor
 
         def strength(verdict) = ParamOverlap::VERDICTS.index(verdict)
 
-        private_class_method :walk, :step, :binding_step, :pair_verdict, :strength
+        private_class_method :walk, :step, :binding_step, :whole_verdict, :pair_verdict, :strength
       end
     end
   end

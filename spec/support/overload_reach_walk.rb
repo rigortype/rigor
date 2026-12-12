@@ -9,11 +9,11 @@ module OverloadReachWalk
   module_function
 
   # One RBS method whose overloads come from `declarations`: one source each, the later ones standing for `...`
-  # overloading, so overloads of two sources belong to two declarations.
+  # overloading, so overloads of two sources belong to two declarations. The class has one type parameter, `Elem`.
   def definition(*declarations, annotations: [])
     defs = declarations.flat_map do |source|
-      marks = annotations.map { |text| "%a{#{text}} " }.join
-      _, _, decls = RBS::Parser.parse_signature("class Declares\n  #{marks}def m: #{source}\nend\n")
+      marks = annotations.map { |text| "%a(#{text}) " }.join
+      _, _, decls = RBS::Parser.parse_signature("class Declares[Elem]\n  #{marks}def m: #{source}\nend\n")
       member = decls.first.members.first
       member.overloads.map do |overload|
         RBS::Definition::Method::TypeDef.new(type: overload.method_type, member: member, defined_in: nil,
@@ -31,8 +31,9 @@ module OverloadReachWalk
   end
 
   # A call site with no block, keywords or splat, on a project with no source.
-  def call(self_type: nil, vars: {}, block: false, keywords: false, splats: nil, source: ReachTruth::NO_SOURCE)
-    walk::Call.new(environment, self_type, self_type, vars, block, keywords, splats, source)
+  def call(self_type: nil, instance_type: self_type, vars: {}, block: false, keywords: false, splats: nil,
+           source: ReachTruth::NO_SOURCE)
+    walk::Call.new(environment, self_type, instance_type, vars, block, keywords, splats, source)
   end
 
   # The walk under test; the mutant spec points it at an edited copy.

@@ -16,21 +16,21 @@ module Rigor
         # - `sole`: the method's only overload, or nil when it declares several. One overload is not selected, so the
         #   return is its return whatever was reached.
         # - `args`: the argument types as given.
-        # - `complete`: whether every argument list reached an arm.
+        # - `complete`: whether every argument list is proven to reach an arm ({Coverage}).
         # - `gradual`: whether a `Dynamic`'s facet was read member by member.
         #
         # Neither answer translates RBS. Each yields `(method_type, args)`, the arguments being the list that reached
         # the overload, and combines what the block returns.
         Reached = Data.define(:arms, :sole, :args, :complete, :gradual) do
           class << self
-            # `walks` holds one Array of {Step}s for each of `lists`.
-            def of(arms, lists, walks, sole, args)
-              steps = lists.zip(walks).flat_map { |list, walk| walk.map { |step| [step, list] } }
+            # `walks` holds the `[list, steps]` pair of each argument list.
+            def of(arms, walks, sole, args, complete)
+              steps = walks.flat_map { |list, walk| walk.map { |step| [step, list] } }
               reached = arms.filter_map do |arm|
                 taken = steps.select { |step, _| step.arm.equal?(arm) }
                 reached_arm(arm, taken) unless taken.empty?
               end
-              new(reached.freeze, sole, args, walks.none?(&:empty?), lists.any? { |list| list.any?(&:gradual) })
+              new(reached.freeze, sole, args, complete, walks.any? { |list, _| list.any?(&:gradual) })
             end
 
             private
@@ -62,7 +62,7 @@ module Rigor
           # WD3's block column: the parameters every reached overload declares alike, or nil. An argument list no arm
           # takes leaves nothing to agree with.
           def block_answer
-            return nil if none? || !complete
+            return nil unless complete
 
             answers = arms.flat_map do |arm|
               arm.argument_lists.flat_map { |list| arm.overloads.map { |method_type| yield(method_type, list) } }

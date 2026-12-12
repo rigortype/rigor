@@ -1,0 +1,40 @@
+# frozen_string_literal: true
+
+require_relative "optimistic_origin"
+
+module Rigor
+  module Inference
+    # The one certainty gate (ADR-101 § Amendment 2026-12-06, layer 2; docs/internal-spec/inference-engine.md § "One
+    # certainty gate"). A verdict drawn from an expression's type stands only when the expression carries no doubt
+    # ({OptimisticOrigin}) its reader must honour. Every reader of a certainty judgment asks here, so a reader cannot
+    # forget the mark as the value-position `case` / `when` did (#1177).
+    #
+    # Each question takes `declines_on:`, with no default, so a reader says which doubts stop it:
+    #
+    # - `:carrier`: the value may be the carrier itself, a read or a copy of one. A reader that types the program
+    #   asks this. On a value computed from a carrier the miss answer is unknown, and declining there would type the
+    #   other arm into the program, so such a reader keeps the type's verdict until miss agreement (#3773 S8).
+    # - `:any_doubt`: the value may also be computed from a carrier. A reader that reports asks this, since
+    #   withholding a report costs recall only, and so does one that drops an `&&` / `||` operand.
+    module CertaintyGate
+      module_function
+
+      # The truthiness `type` proves for `node` under `scope` (`:truthy` / `:falsey`), or nil when the type proves
+      # none or a doubt stops the reader. The only caller of `Narrowing.predicate_certainty`.
+      def truthiness(node, type, scope, declines_on:)
+        verdict = Narrowing.predicate_certainty(type)
+        verdict unless verdict.nil? || doubtful?(node, scope, declines_on: declines_on)
+      end
+
+      # Whether a doubt on `node` stops a verdict read off its type: the question of a reader whose verdict is not a
+      # truthiness (a `when` clause's certainty, a total `case`, a dead clause, a folded constant).
+      def doubtful?(node, scope, declines_on:)
+        case declines_on
+        when :carrier then !OptimisticOrigin.typing_cause(node, scope).nil?
+        when :any_doubt then !OptimisticOrigin.resolve(node, scope).nil?
+        else raise ArgumentError, "declines_on: #{declines_on.inspect}"
+        end
+      end
+    end
+  end
+end

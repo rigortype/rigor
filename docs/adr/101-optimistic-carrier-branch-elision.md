@@ -165,7 +165,9 @@ and a value derived from it stands for its type or whatever it evaluates to on a
    read under the edge it runs on, so a copy its own carrier guards (`w = v ? v : "d"`) is no copy: read after the
    join, where the falsey edge keeps the mark, it kept a dead `nil` arm alive in eleven spellings the review's
    second round measured. A reader that reports declines on every doubt, since withholding a report costs only
-   recall.
+   recall. Landed in #3773 slice S3 as `Inference::CertaintyGate`, without the miss answer (S8). A total `case` with
+   no `else` over a carrier agrees with its `if` / `elsif` twin: it keeps the `nil` of matching no clause when a class
+   test completes it, and keeps the type's verdict when a literal does.
 3. *Bindings.* A write binds the right-hand side's doubt through one binder with a required keyword. A narrowing
    is not a write: it keeps the mark unless the binding's miss answer is known and fails the same narrowing.
 4. *Stores.* The inferred-return memo entry carries the doubt and replays it onto the call node, and a callee

@@ -1,0 +1,3 @@
+- **[rbs]** Signatures a bundled gem keeps under a `_`-prefixed directory of its `sig/` are no longer loaded, as in rbs. ([#3967](https://github.com/rigortype/rigor/pull/3967))
+  - down's `sig/_patches/http.rbs` reopens the optional http gem's `HTTP`, so a project without http's own signatures got a false `call.undefined-method` on `HTTP.get`.
+  - A gem's `sig/` directory named in `signature_paths:` is still read whole.

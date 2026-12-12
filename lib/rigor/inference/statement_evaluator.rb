@@ -1767,7 +1767,23 @@ module Rigor
         current_type = current_type_for(kind, node.name)
         rhs_type, post_rhs = sub_eval(node.value, compound_value_scope(kind, node.name, op))
         result_type = compound_result_type(current_type, rhs_type, op, node, scope)
-        [result_type, rebind_variable(post_rhs, kind, node.name, result_type)]
+        rebound = rebind_variable(post_rhs, kind, node.name, result_type)
+        # Issue #3456 — the compound-write twin of the plain writes' #667 stamp: `@y ||= MODE` copies
+        # the published constant through this path, whose rebind dropped the mark the plain write
+        # re-stamps, so the next read reported. Stamped on a copy exactly as {#eval_ivar_write} does;
+        # the mark only ever withholds, so keeping it where the compound form may have kept the old
+        # value instead is the false-positive-safe side (the join-union rule of #667).
+        return [result_type, rebound] unless published_constant_copy?(node.value, rhs_type, post_rhs)
+
+        [result_type, with_compound_copy_mark(rebound, kind, node.name)]
+      end
+
+      # Issue #3456 — the built-in kinds that carry the #667 mark; a global write never stamps one
+      # (the plain-write twin {#eval_global_write} keeps that parity).
+      def with_compound_copy_mark(scope_after, kind, name)
+        return scope_after if kind == :global
+
+        scope_after.with_published_constant_mark(kind, name)
       end
 
       # Issue #2214 — the scope a compound write's value operand runs in. `x &&= v` runs `v` only when `x` is truthy,

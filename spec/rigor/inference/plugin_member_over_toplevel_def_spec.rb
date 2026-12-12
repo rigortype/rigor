@@ -63,6 +63,10 @@ RSpec.describe "a plugin-supplied member beats a top-level def of the same name 
     def label
       nil
     end
+
+    def format(x)
+      1
+    end
   RUBY
 
   def schema_source = <<~RUBY
@@ -374,6 +378,61 @@ RSpec.describe "a plugin-supplied member beats a top-level def of the same name 
     expect(widget_messages(<<~RUBY)).to include(/undefined method .upcase./)
       def shout
         send(:nope).upcase
+      end
+    RUBY
+  end
+
+  # Issue #3369 (review round 2) — a gate that admits by name while its body declines (the shape of
+  # shipped plugins: a methods-only gate plus a receiver check in the body) still vetoes a send target
+  # by the gate-level question. The veto then cannot be honoured downstream (the dispatch tier gates
+  # on the outer `send` node), so the target answers `Dynamic[top]` — the cannot-tell answer — instead
+  # of falling through to whatever RBS declares for the name (`Kernel#format`'s `String`, which the
+  # top-level `def format` shadows at runtime and Ruby runs).
+  let(:declining_format_plugin) do
+    klass = Class.new(Rigor::Plugin::Base) do
+      manifest(id: "vetodeclining", version: "0.1.0")
+
+      dynamic_return methods: %i[format] do |call_node, scope|
+        next nil unless call_node.is_a?(Prism::CallNode)
+        next nil unless call_node.receiver.nil?
+        next nil unless scope&.self_type.is_a?(Rigor::Type::Nominal)
+        next nil unless scope.self_type.class_name == "Widget"
+
+        Rigor::Type::Combinator.untyped
+      end
+    end
+    stub_const("VetoDecliningPlugin", klass)
+    klass
+  end
+
+  def declining_requirer
+    plugin = declining_format_plugin
+    lambda do |_name|
+      Rigor::Plugin.register(plugin)
+      true
+    end
+  end
+
+  def gadget_messages(body)
+    files = {
+      "shadow.rb" => shadow_source,
+      "app/gadget.rb" => "class Gadget\n#{body}end\n"
+    }
+    run_project(files, plugins: ["rigor-vetodeclining"], requirer: declining_requirer).map(&:message)
+  end
+
+  it "answers a bare send whose gate admits but whose body declines with Dynamic, not Kernel#format" do
+    expect(gadget_messages(<<~RUBY)).to be_empty
+      def shout
+        send(:format, "x").bit_length
+      end
+    RUBY
+  end
+
+  it "still binds the top-level def for the plain call of the same name" do
+    expect(gadget_messages(<<~RUBY)).to be_empty
+      def shout
+        format("x").bit_length
       end
     RUBY
   end

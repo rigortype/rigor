@@ -64,7 +64,16 @@ module Rigor
           local_def = typer.scope.bindable_top_level_def_for(method_name)
           return declined_top_level_def_answer(method_name, typer.scope) if local_def.nil?
           return nil if self_type_answers?(method_name, typer)
-          return nil if plugin_member_answers?(site, receiver, method_name, typer.scope)
+          if plugin_member_answers?(site, receiver, method_name, typer.scope)
+            # Issue #3369 (review round 2) — a plain call's veto falls through to the dispatcher, whose
+            # plugin tier answers the member. A send target's veto cannot be honoured downstream (the
+            # tier gates on the outer `:send` node; #3963), so falling through would read whatever RBS
+            # declares for the name — contradicting the veto's own cannot-tell and inverting Ruby
+            # (`send(:format, "x")` runs the top-level `def`). The cannot-tell answer is `Dynamic[top]`.
+            return Type::Combinator.untyped if send_target?(node, method_name)
+
+            return nil
+          end
 
           local_inference = infer_top_level_user_method(local_def, receiver, node, arg_types, block_type, typer)
           return local_inference if local_inference
@@ -137,17 +146,18 @@ module Rigor
           node = site.call_node
           # Issue #3369 (review) — a literal-send target's node names `:send`, not the target, so asking
           # plugins about that node gates `dynamic_return` rules on the wrong name and binds the top-level
-          # `def` ahead of a plugin member the plain call honours. When the site's name is not the node's,
-          # ask the gate-level question instead (#3597's `plugin_member_possible?`): a rule body run on a
-          # node that does not write the call says nothing about the target, and "a plugin may answer"
-          # is the conservative veto.
-          if node.respond_to?(:name) && node.name == method_name
-            MethodDispatcher.plugin_member_answers?(
-              call_node: node, scope: scope, receiver_type: receiver, method_name: method_name
-            )
-          else
+          # `def` ahead of a plugin member the plain call honours. For such a site, ask the gate-level
+          # question instead (#3597's `plugin_member_possible?`): a rule body run on a node that does not
+          # write the call says nothing about the target, and "a plugin may answer" is the conservative
+          # veto. Any other site — a plain call, whose node names the method, or a synthetic site whose
+          # node merely stands in at another call — is asked with its explicit method name.
+          if send_target?(node, method_name)
             MethodDispatcher.plugin_member_possible?(
               site: SendTargetName.new(method_name), scope: scope, receiver_type: receiver
+            )
+          else
+            MethodDispatcher.plugin_member_answers?(
+              call_node: node, scope: scope, receiver_type: receiver, method_name: method_name
             )
           end
         end
@@ -222,9 +232,18 @@ module Rigor
         SendTargetName = Data.define(:name)
         private_constant :SendTargetName
 
+        # Whether `node` is the outer `send` of a literal-send target named `method_name` — the exact
+        # shape {CallLadder::LiteralSend} builds its target site from (a literal `SymbolNode` selector).
+        def send_target?(node, method_name)
+          return false unless node.respond_to?(:name) && %i[send __send__ public_send].include?(node.name)
+
+          selector = node.arguments&.arguments&.first
+          selector.is_a?(Prism::SymbolNode) && selector.value.to_sym == method_name
+        end
+
         private_class_method :declined_top_level_def_answer, :infer_top_level_user_method, :self_type_answers?,
                              :plugin_member_answers?, :instance_self_answers?, :rbs_ancestor_answers?,
-                             :singleton_self_answers?
+                             :singleton_self_answers?, :send_target?
       end
     end
   end

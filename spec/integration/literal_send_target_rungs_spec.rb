@@ -87,4 +87,60 @@ RSpec.describe "literal send asks the top-level-def and overriding-def rungs (#3
 
     expect(diagnostics(source, sig: sig)).to eq([[12, "call.undefined-method"]])
   end
+
+  # Issue #3369 (review round 2) — a send target's body is re-typed with the target's argument types
+  # against the OUTER send node's N+1 argument nodes, so the shared-argument floor landed one slot
+  # late: a stale floored shape fired here, and an unshared last parameter was over-floored silent.
+  # Each source makes one call with fresh locals (a call widens the locals it took).
+  it "floors a shared top-level argument in its own slot, as the plain call does" do
+    source = <<~RUBY
+      def growh(x, y, z)
+        y[:zz] = 5
+        x
+      end
+
+      h1 = { k: 1 }
+      w1 = { w: 0 }
+      send(:growh, h1, h1, w1)[:zz].bit_length
+    RUBY
+
+    expect(diagnostics(source)).to eq([])
+  end
+
+  it "does not floor an unshared last top-level argument, as the plain call does not" do
+    source = <<~RUBY
+      def m3z(x, y, z) = z
+
+      a1 = [1, 2]
+      c1 = [3, 4]
+      send(:m3z, a1, a1, c1).first.nope
+    RUBY
+
+    expect(diagnostics(source)).to eq([[5, "call.undefined-method"]])
+  end
+
+  it "floors a shared overriding argument in its own slot, as the plain call does" do
+    sig = <<~RBS
+      class Base
+        def target: (untyped, untyped, untyped) -> untyped
+      end
+
+      class Sub < Base
+      end
+    RBS
+    source = <<~RUBY
+      class Sub < Base
+        def target(x, y, z)
+          y[:zz] = 5
+          x
+        end
+      end
+
+      h1 = { k: 1 }
+      w1 = { w: 0 }
+      Sub.new.send(:target, h1, h1, w1)[:zz].bit_length
+    RUBY
+
+    expect(diagnostics(source, sig: sig)).to eq([])
+  end
 end

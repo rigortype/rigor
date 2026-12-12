@@ -1663,6 +1663,7 @@ module Rigor
       # ({AliasMutationFloor.shared_arguments}).
       def positional_correspondence(call_node, arg_types)
         arguments = call_node.arguments&.arguments
+        arguments = arguments[1..] if send_target_misaligned?(call_node, arguments, arg_types)
         shared = AliasMutationFloor.shared_arguments(call_node, arguments, arg_types, scope)
         arg_types = AliasMutationFloor.floor_shared_arguments(arguments, arg_types, shared) if shared
         unless splat_arguments?(call_node)
@@ -1682,6 +1683,20 @@ module Rigor
 
       UNKNOWN_KEYWORDS = Type::Combinator.hash_shape_of({}, extra_keys: :open)
       private_constant :UNKNOWN_KEYWORDS
+
+      # Issue #3369 (review round 2) — a literal send's target is re-typed with the OUTER `send` node
+      # standing as its call node, whose argument list carries the selector slot the target's argument
+      # types do not: zipped as-is, every shared-argument floor lands one slot late (and a phantom floor
+      # trails the last). The shape is exact and cannot arise from an aligned call: a literal-selector
+      # `send` / `__send__` / `public_send` (the names {CallLadder::LiteralSend} reads reflectively)
+      # whose types count one short of its argument nodes. An aligned plain call to a user `send`
+      # counts even, splats type their slot, and a forwarding selector is no literal.
+      def send_target_misaligned?(call_node, arguments, arg_types)
+        return false if arguments.nil? || arg_types.size != arguments.size - 1
+        return false unless call_node.respond_to?(:name) && %i[send __send__ public_send].include?(call_node.name)
+
+        arguments.first.is_a?(Prism::SymbolNode)
+      end
 
       # Issue #3099 — {MethodDispatcher::ArgumentNodes.literal_empty_double_splat?}, as overload selection asks it.
       def literal_empty_double_splat?(argument)

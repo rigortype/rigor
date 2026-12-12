@@ -191,6 +191,7 @@ claimed_line=${claimed_line:-none}
 standard_path() {
   case $1 in
     AGENTS.md | CLAUDE.md | SKILL.md | */AGENTS.md | */CLAUDE.md | */SKILL.md) return 1 ;;
+    */.claude/* | */.muse/* | */.takt/*) return 1 ;;
     docs/manual/* | docs/handbook/* | docs/notes/* | docs/types.md | editors/*.md | changelog.d/* | README.md | README.*.md) return 0 ;;
   esac
   return 1
@@ -312,7 +313,9 @@ if ((dry_run)); then
   printf 'claims     : issues [%s] prs [%s]%s\n' "${issues[*]-}" "${prs[*]-}" "${review_pr:+ (checks that PR $review_pr is free or held by this session)}"
   if [[ -n $rex_bin && -x $rex_bin ]]; then printf 'rex        : %s\n' "$rex_bin"; else printf 'rex        : (not found)\n'; fi
   # The argv itself, all but the prompt, which is printed below.
-  printf 'launch     : %s (+ prompt of %d bytes)\n' "${launch[*]:0:${#launch[@]}-1}" "${#prompt}"
+  printf 'launch     :'
+  printf ' %q' "${launch[@]:0:${#launch[@]}-1}"
+  printf ' (+ prompt of %d bytes)\n' "${#prompt}"
   printf -- '--- prompt ---\n%s\n' "$prompt"
   exit 0
 fi

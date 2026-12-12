@@ -59,7 +59,8 @@ RSpec.describe "the typer and indexer block entries drop back-edge marks (#3786)
   end
 
   it "the indexer's entry drops the written locals' marks, and keeps the rest" do
-    call, block = call_and_block("k = Class.new do\n    v.upcase\n    v = nil\n    w.upcase\n    g.upcase\n    g = nil\n  end")
+    klass = "k = Class.new do\n    v.upcase\n    v = nil\n    w.upcase\n    g.upcase\n    g = nil\n  end"
+    call, block = call_and_block(klass)
 
     entry = Rigor::Inference::ScopeIndexer::NodePropagation
             .send(:unentered_block_entry, call, block, {}, marked_scope)

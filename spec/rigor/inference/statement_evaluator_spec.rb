@@ -1338,6 +1338,248 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       expect(post.local(:y).members.map(&:value)).to contain_exactly("hi", nil)
     end
 
+    # Issue #3856 — the short-circuit is not Constant-only: a left type that excludes the skipped edge
+    # proves the same thing when the proof rides on a call / chain fact (`v.upcase` here; the issue's
+    # `o.key` after its guard), for `||` (never-falsey, answering the left) and `&&` (never-falsey,
+    # answering the right), and for `||=`/`&&=` values. A bare variable read still joins: its binding's
+    # optimistic mark does not survive every write form (#2922, the #3773 matrix).
+    it "drops the right operand behind a never-falsey call left operand" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('v.upcase || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(Rigor::Type::Combinator.nominal_of("String"))
+    end
+
+    it "still joins the right operand behind a bare never-falsey variable read" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('v || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    # Issue #3856 round 2 (S2) — the bare-read exclusion follows the read through transparent
+    # spellings, since `(v)`, `begin v end` and `(c ? v : v)` evaluate the same binding.
+    it "still joins behind a parenthesised bare read" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('(v) || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    it "still joins behind a begin-wrapped bare read" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('(begin v end) || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    it "still joins behind a same-variable ternary arm" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('(true ? v : v) || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    # Issue #3856 round 3 (S2-residual) — unless/case-in arms, a rescue modifier, and a begin
+    # block's rescue/else clauses are transparent spellings too.
+    it "still joins behind an unless-else bare read" do
+      typed = scope
+              .with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+              .with_local(:k, Rigor::Type::Combinator.union(Rigor::Type::Combinator.constant_of(true),
+                                                            Rigor::Type::Combinator.constant_of(false)))
+      type, _post = typed.evaluate(Prism.parse('(unless k then v else 1 end) || "fallback"', scopes: [%i[v k]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of(1),
+          Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    it "still joins behind a case-in bare read" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('(case 1; in Integer then v; else 1; end) || "fallback"',
+                                               scopes: [%i[v]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of(1),
+          Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    it "still joins behind a rescue-modifier bare read" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('(v rescue 1) || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of(1),
+          Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    it "still joins behind a begin-rescue bare read" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('(begin; raise; rescue; v; end) || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type.describe).to include('"fallback"')
+      expect(type.describe).to include("String")
+    end
+
+    # Issue #3856 round 5 (Minor) — container-literal receivers are not proof-carrying: the read-back
+    # slot IS the stored (possibly leaky) value, so the union stands.
+    it "still joins behind a container read-back" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('[v].first || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    it "still joins behind a hash-literal read-back" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('{ k: v }[:k] || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    # Issue #3856 round 5 (M1) — a setter call's value is its right-hand side verbatim, so it never
+    # carries proof even though the signature declares it.
+    it "still joins behind a setter call" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+                   .with_local(:h, Rigor::Type::Combinator.nominal_of("Hash"))
+      type, _post = typed.evaluate(Prism.parse('(h[:k] = v) || "fallback"', scopes: [%i[v h]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    # Issue #3856 round 7 (F1) — `fetch`/`store` answer their argument verbatim on a miss under a
+    # declared signature, so they never carry proof either.
+    it "still joins behind a fetch-with-default call" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+                   .with_local(:h, Rigor::Type::Combinator.nominal_of(
+                                     "Hash", type_args: [Rigor::Type::Combinator.nominal_of("Symbol"),
+                                                         Rigor::Type::Combinator.nominal_of("String")]
+                                   ))
+      type, _post = typed.evaluate(Prism.parse('h.fetch(:k, v) || "fallback"', scopes: [%i[v h]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    it "still joins behind a store call" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+                   .with_local(:h, Rigor::Type::Combinator.nominal_of(
+                                     "Hash", type_args: [Rigor::Type::Combinator.nominal_of("Symbol"),
+                                                         Rigor::Type::Combinator.nominal_of("String")]
+                                   ))
+      type, _post = typed.evaluate(Prism.parse('h.store(:k, v) || "fallback"', scopes: [%i[v h]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    # Issue #3856 round 4 (Minor) — the statement-path `&&=` never-truthy arm: a proven Constant
+    # falsey current answers the falsey fragment alone and never joins the rvalue.
+    it "answers a `&&=` on a provably falsey Constant binding with the fragment alone" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.constant_of(nil))
+      type, post = evaluate('v &&= "fallback"', base_scope: typed)
+
+      expect(type).to eq(Rigor::Type::Combinator.constant_of(nil))
+      expect(post.local(:v)).to eq(Rigor::Type::Combinator.constant_of(nil))
+    end
+
+    # Issue #3856 round 2 (S1) — the `||=` guard reads the OLD binding's mark: a marked binding keeps
+    # the rvalue in the union (and in the stored type), where the whole-write resolve used to answer
+    # the right-hand side's (absent) doubt and drop it.
+    it "keeps the union on a `||=` whose old binding is marked" do
+      marked = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+                    .with_optimistic_local(:v, Rigor::Inference::OptimisticOrigin::IMPLICITLY_RETURNS_NIL)
+      type, post = evaluate('v ||= "fallback"', base_scope: marked)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+      expect(post.local(:v)).to eq(type)
+    end
+
+    it "answers the right operand behind a never-falsey call left operand of `&&`" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('v.upcase && "hi"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(Rigor::Type::Combinator.constant_of("hi"))
+    end
+
+    # Issue #3856 round 3 (S1-residual) — a Nominal-typed binding can be an unmarked leaky write
+    # (pattern bind, `&&=`-seed, nil-seeded `||=`, block-param destructure), so the drop needs a
+    # genuine Constant current type, mirroring the bare-read guard on `||`.
+    it "keeps the union on a `||=` over a never-falsey Nominal binding" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, post = evaluate('v ||= "fallback"', base_scope: typed)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+      expect(post.local(:v)).to eq(type)
+    end
+
+    it "answers a `||=` on a never-falsey Constant binding with the binding alone" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.constant_of("lit"))
+      type, post = evaluate('v ||= "fallback"', base_scope: typed)
+
+      expect(type).to eq(Rigor::Type::Combinator.constant_of("lit"))
+      expect(post.local(:v)).to eq(Rigor::Type::Combinator.constant_of("lit"))
+    end
+
+    it "answers a `&&=` on a never-falsey binding with the right operand" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, post = evaluate('v &&= "fallback"', base_scope: typed)
+
+      expect(type).to eq(Rigor::Type::Combinator.constant_of("fallback"))
+      expect(post.local(:v)).to eq(Rigor::Type::Combinator.constant_of("fallback"))
+    end
+
     # Early-return narrowing through the OR / AND seam, mirroring the `eval_if` / `eval_unless`
     # `branch_unconditionally_exits?` path. When the RHS terminates (raise / return / throw / exit / abort / fail / next
     # / break), the surviving control flow is the LHS-skipped edge alone, so the post-scope narrows the write target

@@ -68,6 +68,28 @@ RSpec.describe Rigor::Inference::Narrowing do
       expect(described_class.narrow_truthy(integer_one)).to eq(integer_one)
     end
 
+    # Issue #3856 round 2 (m2) — the Difference truthy fragment is the base's fragment re-subtracted.
+    # Issue #3856 round 7 (N2) — a Refined carrier's fragments are its base's fragments re-refined.
+    it "re-refines a Refined carrier's truthy fragment" do
+      combinator = Rigor::Type::Combinator
+      refined = Rigor::Type::Refined.new(combinator.nominal_of("String"), :lowercase_string)
+
+      expect(described_class.narrow_truthy(refined)).to eq(refined)
+      expect(described_class.narrow_truthy(Rigor::Type::Refined.new(constant_nil, :lowercase_string)))
+        .to eq(combinator.bot)
+    end
+
+    it "re-subtracts the witness from a Difference's truthy fragment" do
+      combinator = Rigor::Type::Combinator
+      string_or_nil = combinator.union(combinator.nominal_of("String"), combinator.constant_of(nil))
+
+      expect(described_class.narrow_truthy(combinator.difference(string_or_nil, combinator.nominal_of("String"))))
+        .to eq(combinator.difference(combinator.nominal_of("String"), combinator.nominal_of("String")))
+      expect(described_class.narrow_truthy(combinator.difference(combinator.constant_of(nil),
+                                                                 combinator.constant_of(nil))))
+        .to eq(combinator.bot)
+    end
+
     it "preserves a non-falsey Nominal" do
       expect(described_class.narrow_truthy(integer_nominal)).to eq(integer_nominal)
     end

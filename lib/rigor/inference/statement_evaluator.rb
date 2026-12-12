@@ -1766,7 +1766,7 @@ module Rigor
       def compound_eval(node, kind:, op:) # rubocop:disable Naming/MethodParameterName
         current_type = current_type_for(kind, node.name)
         rhs_type, post_rhs = sub_eval(node.value, compound_value_scope(kind, node.name, op))
-        result_type = compound_result_type(current_type, rhs_type, op)
+        result_type = compound_result_type(current_type, rhs_type, op, node, scope)
         [result_type, rebind_variable(post_rhs, kind, node.name, result_type)]
       end
 
@@ -1800,11 +1800,27 @@ module Rigor
         kind == :ivar ? bound.without_ivar_guard(name) : bound
       end
 
-      def compound_result_type(current, rhs, operator)
+      def compound_result_type(current, rhs, operator, node, entry_scope)
         case operator
         when :or
-          Type::Combinator.union(Narrowing.narrow_truthy(current), rhs)
+          # Issue #3856 — a current type that excludes nil/false supplies the value itself (the `||` rule
+          # of {#dead_operand_side}): `v ||= "x"` over a proven-truthy `v` answers the narrowed current
+          # alone, never `"x" | current`. The guard reads the OLD binding's mark -- `resolve` on the whole
+          # write falls through to the right-hand side's doubt and misses a marked old binding (review
+          # round 2, S1) -- and only a local or instance variable carries a mark to read.
+          if Narrowing.narrow_falsey(current).is_a?(Type::Bot) && current.is_a?(Type::Constant) &&
+             Inference::OptimisticOrigin.or_write_old_value_proven?(node, entry_scope)
+            Narrowing.narrow_truthy(current)
+          else
+            Type::Combinator.union(Narrowing.narrow_truthy(current), rhs)
+          end
         when :and
+          if current.is_a?(Type::Constant) &&
+             Inference::OptimisticOrigin.and_write_old_value_proven?(node, entry_scope)
+            return rhs if Narrowing.narrow_falsey(current).is_a?(Type::Bot)
+            return Narrowing.narrow_falsey(current) if Narrowing.narrow_truthy(current).is_a?(Type::Bot)
+          end
+
           Type::Combinator.union(Narrowing.narrow_falsey(current), rhs)
         else
           dispatch_operator(current, rhs, operator)
@@ -4522,8 +4538,11 @@ module Rigor
         # A dead RHS is still evaluated and its scope still joins, so a write inside it nil-injects exactly as
         # before; only its value is dropped, because it cannot be the value of the expression.
         joined_scope = UntypedRejoin.apply(join_with_nil_injection(left_scope, right_scope), left_scope, [node.right])
-        type = skipped_type
-        type = Type::Combinator.union(skipped_type, right_type) unless right_operand_dead?(node, left_type, left_scope)
+        type = case dead_operand_side(node, left_type, left_scope)
+               when :left then skipped_type
+               when :right then right_type
+               else Type::Combinator.union(skipped_type, right_type)
+               end
         return [type, joined_scope] unless edges
 
         ran = ran_edge(node, right_scope, and_node ? truthy_right : falsey_right, and_node)
@@ -4578,20 +4597,208 @@ module Rigor
         OperandEffects.any?(node.right) || and_or_right_effects?(node.left)
       end
 
-      # Whether a genuine `Constant` left operand proves the RHS never supplies the value: `false && b` and
-      # `1 || b`. The gate is `Constant`-only (issue #152 evaluated a wider one and declined it).
+      # Which operand certainly supplies the value, when the left type alone proves it (issue #3856):
+      # `:left` — the right operand never supplies it (`1 || b`, `false && b`, and every left type that
+      # excludes the edge the operator skips on: never-falsey for `||`, never-truthy for `&&`, guard-
+      # narrowed chain facts included, so `o.key || "x"` after `return unless o.key.is_a?(Integer)` reads
+      # `Integer`, never `"x" | Integer`). `:right` — `a && b` with a never-falsey left, whose value is
+      # `b`'s. Otherwise nil: both operands may supply it and their types join. Issue #152's wider gate
+      # was declined before the optimism mark existed; the mark is what makes the wider reading sound.
       #
       # Issue #313 — it MUST decline an optimistically nil-free operand. A uniform-valued literal hash reads as a lone
       # `Constant` (`UNIFORM[key]` → `1`), so without the mark `UNIFORM[key] || key` would discard the author's
       # fallback, and `MAP[key].nil? && b` would drop `b` the program runs when the lookup misses. The mark is
       # resolved against the LEFT operand's post-scope, as `branch_certainty` does for `if`, so a write in the left
       # operand (`(v = MAP[key]) || key`) is judged by the binding it just made rather than by an older one.
-      def right_operand_dead?(node, left_type, left_scope)
-        return false unless left_type.is_a?(Type::Constant)
-        return false unless Inference::OptimisticOrigin.typing_cause(node.left, left_scope).nil?
+      def dead_operand_side(node, left_type, left_scope)
+        # The type test is the cheap gate and depends only on the type, so it runs before the proof
+        # walk (review round 4, Nit): most lefts are ruled out here and never pay for it.
+        side = operand_side_by_type(node, left_type)
+        return nil if side.nil?
+        return nil unless Inference::OptimisticOrigin.resolve(node.left, left_scope).nil?
+        # A bare variable read is not proof enough beyond a genuine constant: a binding's optimistic
+        # mark does not survive every write form (the #3773 matrix's compound-write rows leak through
+        # the binding, #2922), so a nominal-typed local may still hold the nil its type excludes. A
+        # chain fact or call (`o.key` after its guard) carries the narrowing in the type itself; which
+        # spellings carry proof is {#dead_operand_proven?}'s question. The
+        # exclusion follows the read through transparent spellings -- parentheses, a `begin` body's last
+        # statement or rescue/`else` clauses, any `if`/`unless` arm, a `case`/`case-in` clause, a rescue
+        # modifier -- since `(w)`, `begin w end` and
+        # `(k ? w : w)` evaluate the same binding (review round 2, S2).
+        return nil unless dead_operand_proven?(node.left, left_type, left_scope)
 
-        truthy = left_type.value ? true : false
-        node.is_a?(Prism::AndNode) ? !truthy : truthy
+        side
+      end
+
+      def operand_side_by_type(node, left_type)
+        if node.is_a?(Prism::AndNode)
+          # `:right` names the proof rather than a different value: `union(Bot, rhs)` is `rhs`, so the
+          # arm is value-equivalent to the join it replaces (review round 2, n1).
+          return :right if Narrowing.narrow_falsey(left_type).is_a?(Type::Bot)
+          return :left if Narrowing.narrow_truthy(left_type).is_a?(Type::Bot)
+
+          nil
+        elsif Narrowing.narrow_falsey(left_type).is_a?(Type::Bot)
+          :left
+        end
+      end
+
+      # Issue #3856 rounds 4-5 — the drop's proof must ride on the operand itself, not flow through a
+      # binding. A genuine `Type::Constant` left type is proof (a folded literal cannot hide a nil).
+      # Otherwise the left must be a proof-carrying call chain: every link a plain `.` call (never
+      # `&.`), every method unanswered by `NilClass` (a nil receiver RAISES instead of answering, so
+      # a value the expression produces came from a non-nil receiver chain), an explicit receiver at
+      # the head (a receiverless call's body can return the leaky binding verbatim), and a bottom
+      # receiver that is neither a container literal (its read-back slot IS the stored value) nor a
+      # write (its value is the right-hand side's). Nil-preserving derivations of a leaky Nominal
+      # binding -- `(w = v)`, `[v].first`, `v.itself`, `v.tap {}`, `(v || v)`, an inferred method
+      # returning the binding -- fail one of these by form and keep the union, as a bare read does.
+      # The cost: `v.to_s` (answered by `NilClass`, nil-mapping) no longer proves either.
+      def dead_operand_proven?(node, left_type, scope)
+        return true if left_type.is_a?(Type::Constant)
+        return false if bare_variable_read?(node)
+
+        proof_carrying_call?(node, scope)
+      end
+
+      # Whether the outermost call's method is declared in RBS (core, stdlib, a gem, or the project's
+      # own sig) for its receiver's class -- instance side for a value receiver, singleton side for a
+      # class-object receiver. Anything else (an inferred project method, a receiver whose type names
+      # no single class) is not proof. Evaluating the receiver again is typing-only and runs only
+      # behind the type gate, so the common `||` pays nothing.
+      def setter_call_name?(name)
+        text = name.to_s
+        text.end_with?("=") && !%w[== === =~ != <= >=].include?(text)
+      end
+
+      def outermost_call_declared?(call_node, scope)
+        receiver_type, _post = sub_eval(call_node.receiver, scope)
+        class_name, singleton = receiver_class_name(receiver_type)
+        return false if class_name.nil?
+        return false if singleton && call_node.name == :new
+
+        definition = if singleton
+                       Reflection.singleton_definition(class_name, scope: scope)
+                     else
+                       Reflection.instance_definition(class_name, scope: scope)
+                     end
+        !definition&.methods&.[](call_node.name).nil?
+      end
+
+      # Round 5 (M4) -- the receiver's single class for the declaration check: a nominal, a singleton
+      # (class-object) receiver, a literal's class, a refined/difference base, or a union whose members
+      # are all that one nominal class. Anything else names no single class and declines.
+      def receiver_class_name(type)
+        case type
+        when Type::Singleton then [type.class_name, true]
+        when Type::Constant then [type.value.class.name, false]
+        when Type::Nominal then [type.class_name, false]
+        when Type::Refined, Type::Difference then receiver_class_name(type.base)
+        when Type::Union
+          names = type.members.map { |member| member.is_a?(Type::Nominal) ? member.class_name : nil }
+          names.uniq.size == 1 && !names.first.nil? ? [names.first, false] : [nil, false]
+        else [nil, false]
+        end
+      end
+
+      def proof_carrying_call?(node, scope)
+        current = unwrap_value_node(node)
+        return false unless current.is_a?(Prism::CallNode)
+        # Round 5 (Severe): the OUTERMOST call's return must not be an inferred one. A project-defined
+        # method's body can re-export a leaky value verbatim (`def m(x); x; end` called as `o.m(v)`,
+        # a constant returned from a singleton), and the inferred return carries no mark to decline
+        # on. An RBS-declared return is trusted by design (the issue's `o.key` case; a sig-declared
+        # project method such as the doubt matrix's `DoubtSource#string` proves), so the check is
+        # declaration-shaped, not name-shaped. Inner links need no such check: the outermost call
+        # raising on a nil receiver covers them.
+        # Round 5 (M1/M2): a setter call's value is its right-hand side verbatim (`[]=`/`foo=`), so it
+        # can carry a leaky value through a declared signature; and `new` on a class-object receiver
+        # is declined outright -- its RBS entry is `Class#new` inherited, which a source-only
+        # `def self.new` shadows at runtime where the declaration check still finds the RBS entry.
+        return false if setter_call_name?(current.name)
+        # Round 6 (F1): `fetch`/`store` with a default or block answer the ARGUMENT verbatim on a
+        # miss under a declared signature -- the same verbatim-RHS shape as a setter, spelled as a
+        # call. (One-argument `fetch` raises on a miss and would prove; declining it too is the
+        # cheaper uniform rule.)
+        return false if %i[fetch store].include?(current.name)
+        # Round 7 (finding 4): a block-taking declared verbatim call (`Hash#delete`/`Array#delete`
+        # with a block, `class_eval`/`module_exec` with a block) answers the BLOCK's value verbatim
+        # on a miss -- the fetch/store shape through a block instead of an argument.
+        return false if !current.block.nil? && %i[delete class_eval module_exec].include?(current.name)
+        return false unless outermost_call_declared?(current, scope)
+
+        while current.is_a?(Prism::CallNode)
+          return false if current.receiver.nil? || current.safe_navigation?
+          return false if Inference::OptimisticOrigin.nil_answers?(current.name, scope, current)
+
+          current = unwrap_value_node(current.receiver)
+        end
+        !container_or_write_node?(current)
+      end
+
+      def unwrap_value_node(node)
+        while node.is_a?(Prism::ParenthesesNode) || node.is_a?(Prism::StatementsNode)
+          node = node.is_a?(Prism::ParenthesesNode) ? node.body : node.body.last
+          return node if node.nil?
+        end
+        node
+      end
+
+      def container_or_write_node?(node)
+        node.is_a?(Prism::ArrayNode) || node.is_a?(Prism::HashNode) ||
+          node.class.name.to_s.end_with?("WriteNode")
+      end
+
+      BARE_VARIABLE_READS = [
+        Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::ClassVariableReadNode,
+        Prism::GlobalVariableReadNode, Prism::ConstantReadNode, Prism::ConstantPathNode
+      ].freeze
+      private_constant :BARE_VARIABLE_READS
+
+      def bare_variable_read?(node)
+        case node
+        when Prism::ParenthesesNode
+          bare_variable_read?(node.body)
+        when Prism::StatementsNode
+          last = node.body.last
+          !last.nil? && bare_variable_read?(last)
+        when Prism::BeginNode
+          begin_bare_read?(node)
+        when Prism::ElseNode
+          bare_variable_read?(node.statements)
+        when Prism::IfNode, Prism::UnlessNode
+          conditional_bare_read?(node)
+        when Prism::CaseNode, Prism::CaseMatchNode
+          case_bare_read?(node)
+        when Prism::RescueModifierNode
+          bare_variable_read?(node.expression) || bare_variable_read?(node.rescue_expression)
+        else
+          BARE_VARIABLE_READS.any? { |klass| node.is_a?(klass) }
+        end
+      end
+
+      def begin_bare_read?(node)
+        bare_variable_read?(node.statements) || rescue_chain_bare_read?(node.rescue_clause) ||
+          bare_variable_read?(node.else_clause)
+      end
+
+      def conditional_bare_read?(node)
+        other = node.is_a?(Prism::IfNode) ? node.subsequent : node.else_clause
+        bare_variable_read?(node.statements) || bare_variable_read?(other)
+      end
+
+      def case_bare_read?(node)
+        node.conditions.any? { |clause| bare_variable_read?(clause.statements) } ||
+          bare_variable_read?(node.else_clause)
+      end
+
+      def rescue_chain_bare_read?(node)
+        while node
+          return true if bare_variable_read?(node.statements)
+
+          node = node.next_rescue_node
+        end
+        false
       end
 
       # `(body)`. Threads scope through the inner expression so `(x = 1; x + 2)` binds `x` and produces `Constant[3]`.

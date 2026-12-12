@@ -65,6 +65,46 @@ RSpec.describe Rigor::Inference::ExpressionTyper::Writes do
       expect(compound('x ||= "a"', bound).describe).to eq('"a" | Integer')
     end
 
+    # Issue #3856 round 2 (S1) — value position reads the OLD binding's mark, not the write node's:
+    # a marked binding keeps the rvalue in the union.
+    it "keeps the rvalue on `||=` over a marked binding" do
+      bound = scope.with_local(:x, string)
+                   .with_optimistic_local(:x, Rigor::Inference::OptimisticOrigin::IMPLICITLY_RETURNS_NIL)
+
+      expect(compound('x ||= "a"', bound).describe).to eq('"a" | String')
+    end
+
+    # Round 3 (S1-residual): an unmarked Nominal current type never proves the drop either — the
+    # same binding behind `||` keeps the union (bare-read guard).
+    it "keeps the rvalue on `||=` over an unmarked Nominal binding" do
+      bound = scope.with_local(:x, string)
+
+      expect(compound('x ||= "a"', bound).describe).to eq('"a" | String')
+    end
+
+    # Class/global targets have no mark channel (`or_write_binding` answers nil by construction), so
+    # a never-falsey type alone never proves the drop there.
+    it "keeps the rvalue on `||=` over a class or global variable" do
+      bound = scope.with_cvar(:@@b, string).with_global(:$c, string)
+
+      expect(compound('@@b ||= "a"', bound).describe).to eq('"a" | String')
+      expect(compound('$c ||= "a"', bound).describe).to eq('"a" | String')
+    end
+
+    # Issue #3856 round 4 (Minor 2) — the proven `&&=` never-truthy arm answers the falsey fragment
+    # alone for a Constant current; a Nominal NilClass current is not proven and keeps the union.
+    it "types `&&=` on a provably falsey Constant binding as the falsey fragment alone" do
+      bound = scope.with_local(:x, combinator.constant_of(nil))
+
+      expect(compound("x &&= 1", bound).describe).to eq("nil")
+    end
+
+    it "keeps the union on `&&=` over a Nominal NilClass binding" do
+      bound = scope.with_local(:x, combinator.nominal_of("NilClass"))
+
+      expect(compound("x &&= 1", bound).describe).to eq("1 | NilClass")
+    end
+
     it "types `&&=` as the falsey part of the binding joined with the rvalue" do
       bound = scope.with_local(:x, combinator.union(integer, combinator.constant_of(nil)))
 
@@ -78,8 +118,10 @@ RSpec.describe Rigor::Inference::ExpressionTyper::Writes do
       expect(compound("MEMO ||= 1").describe).to eq("1")
     end
 
-    it "types `||=` on a resolvable constant as the truthy part of its type joined with the rvalue" do
-      expect(compound("Integer ||= 1").describe).to eq("1 | singleton(Integer)")
+    # Issue #3856 — a resolvable constant whose type excludes nil/false supplies the value itself:
+    # `Integer` always exists, so the rvalue is unreachable and never joins.
+    it "types `||=` on a never-falsey resolvable constant as its truthy part alone" do
+      expect(compound("Integer ||= 1").describe).to eq("singleton(Integer)")
     end
 
     it "types a constant path write the same way" do
@@ -119,8 +161,10 @@ RSpec.describe Rigor::Inference::ExpressionTyper::Writes do
       end.first
     end
 
+    # `::TOPW` is the genuine constant 5 — never falsey, so #3856 drops the rvalue from the answer;
+    # "5" (not ":inner") is still what proves the `rooted:` read past the lexically nearer binding.
     it "passes `rooted:`, so `::X ||=` reads the top-level constant past a lexically nearer one" do
-      expect(dumped_type(<<~RUBY)).to eq("5 | 9")
+      expect(dumped_type(<<~RUBY)).to eq("5")
         ::TOPW = 5
         module Outer
           TOPW = :inner

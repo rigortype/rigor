@@ -85,8 +85,8 @@ RSpec.describe "variable `&&=` value", type: :runner do
 
   describe "controls" do
     it "keeps a bound target's `&&=` as the value it stores" do
-      # Runtime: `"refreshed"`, `1` and `2`.
-      expect(dumped_types(<<~RUBY)).to eq([%("refreshed"), "1?", "2"])
+      # Runtime: `"refreshed"`, `nil` (a provably falsey `&&=` never stores) and `2`.
+      expect(dumped_types(<<~RUBY)).to eq([%("refreshed"), "nil", "2"])
         class App
           def initialize = (@token = "init")
           def refresh = dump_type(@token &&= "refreshed")

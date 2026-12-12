@@ -223,6 +223,24 @@ module Rigor
         def narrow_falsey_other(type)
           case type
           when Type::Singleton, Type::Tuple, Type::HashShape then Type::Combinator.bot
+          # A refinement (`Difference[String, ""]`) inhabits only its base's values, so its falsey
+          # fragment is the base's falsey fragment minus the removed witness (`Bot` exactly when the
+          # base never inhabits a falsey value) (review round 2, m2).
+          when Type::Difference
+            falsey_base = Narrowing.narrow_falsey(type.base)
+            if falsey_base.is_a?(Type::Bot)
+              Type::Combinator.bot
+            else
+              Type::Combinator.difference(falsey_base, type.removed)
+            end
+          when Type::Refined
+            # Round 6 (N2) -- the refined twin: the base's falsey fragment re-refined.
+            falsey_base = Narrowing.narrow_falsey(type.base)
+            if falsey_base.is_a?(Type::Bot)
+              Type::Combinator.bot
+            else
+              Type::Refined.new(falsey_base, type.predicate_id)
+            end
           else type
           end
         end

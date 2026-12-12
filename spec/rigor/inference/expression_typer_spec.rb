@@ -1284,13 +1284,14 @@ RSpec.describe Rigor::Inference::ExpressionTyper do
 
     it "types a BOUND InstanceVariableOrWriteNode as the value it stores, not the rvalue alone" do
       # `@x ||= 7` evaluates to `@x` whenever `@x` is already truthy (issue #617 residue (3)). This is
-      # `StatementEvaluator#compound_result_type`'s answer; the two paths must not disagree.
-      bound = scope.with_ivar(:@x, Rigor::Type::Combinator.nominal_of("String"))
+      # `StatementEvaluator#compound_result_type`'s answer; the two paths must not disagree. Issue
+      # #3856 — a `String` binding excludes nil/false, so the rvalue is unreachable and never joins:
+      # the stored value is the binding alone. (Round 3: a Nominal current no longer proves the drop
+      # on its own — an unmarked leaky write can hold that type — so this pin seeds a Constant.)
+      bound = scope.with_ivar(:@x, Rigor::Type::Combinator.constant_of("bound"))
       type = bound.type_of(parse_expression("@x ||= 7"))
 
-      expect(type).to be_a(Rigor::Type::Union)
-      expect(type.members).to include(Rigor::Type::Combinator.constant_of(7))
-      expect(type.members).to include(Rigor::Type::Combinator.nominal_of("String"))
+      expect(type).to eq(Rigor::Type::Combinator.constant_of("bound"))
     end
 
     it "folds InstanceVariableOrWriteNode to the rvalue when the target is provably falsey" do
@@ -1459,6 +1460,121 @@ RSpec.describe Rigor::Inference::ExpressionTyper do
       # Constant["3"]]` — strictly tighter than the RBS-projected `Array[String]`.
       expect(type).to be_a(Rigor::Type::Tuple)
       expect(type.elements.map(&:value)).to eq(%w[1 2 3])
+    end
+  end
+
+  # Issue #3856 round 2 (S1/m4) — a source-assigned constant has no mark channel, so `||=` over it
+  # keeps the fallback; a constant no source file writes still proves. A class-body-bound value is
+  # stamped derived (Arm K), so the guard declines and keeps the fallback the pre-#3856 engine dropped.
+  describe "`||=` over a constant target and class-body values (#3856 round 2)", type: :runner do
+    def dumped_types(source)
+      result = analyze(%(require "rigor/testing"\ninclude Rigor::Testing\n#{source}))
+      result.diagnostics.filter_map do |diagnostic|
+        diagnostic.message.delete_prefix("dump_type: ") if diagnostic.message.start_with?("dump_type")
+      end
+    end
+
+    # The files: form, not the in-memory source: the exclusion reads the constant-writers census,
+    # which only a workspace run builds (see RunnerHelpers#analyze).
+    it "keeps the fallback on `||=` over a source-assigned constant" do
+      source = "require \"rigor/testing\"\ninclude Rigor::Testing\n" \
+               "X3856SRC = ARGV.first\ndump_type(X3856SRC ||= :fallback)\n"
+      result = analyze(nil, files: { "code.rb" => source })
+      dumped = result.diagnostics.filter_map do |diagnostic|
+        diagnostic.message.delete_prefix("dump_type: ") if diagnostic.message.start_with?("dump_type")
+      end
+
+      expect(dumped).to eq([":fallback | String"])
+    end
+
+    it "drops the fallback on `||=` over a declarational constant" do
+      expect(dumped_types("dump_type(Integer ||= 1)\n")).to eq(["singleton(Integer)"])
+    end
+
+    # Round 3 (S1-residual): unmarked leaky Nominal bindings keep the union on `||=`, exactly as
+    # the same binding behind `||` does.
+    it "keeps the fallback on `||=` over a pattern-bound variable" do
+      expect(dumped_types("hp3856 = { v: ARGV.first }\nhp3856 => { v: vp3856 }\ndump_type(vp3856 ||= :fb5)\n"))
+        .to eq([":fb5 | String"])
+    end
+
+    it "keeps the fallback on `||=` over an `&&=`-seeded variable" do
+      expect(dumped_types("ws3856 = \"seed\"\nws3856 &&= ARGV.first\ndump_type(ws3856 ||= :fb3)\n"))
+        .to eq([":fb3 | String"])
+    end
+
+    it "keeps the fallback on `||=` over a nil-seeded variable" do
+      expect(dumped_types("wn3856 = nil\nwn3856 ||= ARGV.first\ndump_type(wn3856 ||= :fb)\n"))
+        .to eq([":fb | String"])
+    end
+
+    it "keeps the fallback on `||=` over a block-parameter variable" do
+      expect(dumped_types("[[ARGV.first]].each { |ab3856, _bb| dump_type(ab3856 ||= :fb_blk) }\n"))
+        .to eq([":fb_blk | String"])
+    end
+
+    # Round 5 (Severe) — an inferred (project-defined) outermost call re-exports a leaky value
+    # verbatim; its bare-Nominal inferred return carries no mark, so the drop must not fire.
+    it "keeps the fallback behind a receiverless inferred identity call" do
+      source = "def tm3856r5(x); x; end\n" \
+               "hp3856r5 = { v: ARGV.first }\nhp3856r5 => { v: vp3856r5 }\n" \
+               "dump_type(tm3856r5(vp3856r5) || :fb_r5)\n"
+      expect(dumped_types(source)).to eq([":fb_r5 | String"])
+    end
+
+    it "keeps the fallback behind an explicit-receiver inferred identity call" do
+      source = "class O3856R5; def m(x); x; end; end\n" \
+               "hp3856r5 = { v: ARGV.first }\nhp3856r5 => { v: vp3856r5 }\n" \
+               "dump_type(O3856R5.new.m(vp3856r5) || :fb_r5x)\n"
+      expect(dumped_types(source)).to eq([":fb_r5x | String"])
+    end
+
+    # Round 7 (F2) — an attribute `||=` over a Nominal slot a leaky write seeded keeps the union,
+    # mirroring the local path's genuine-Constant requirement.
+    it "keeps the fallback on an attribute `||=` over a leaky-seeded slot" do
+      source = "o3856r7 = Box3856R7.new\n" \
+               "hp3856r7 = { v: ARGV.first }\nhp3856r7 => { v: vp3856r7 }\n" \
+               "o3856r7.name = vp3856r7\ndump_type(o3856r7.name ||= :fb_r7)\n"
+      result = analyze(nil, files: { "code.rb" => source },
+                            sig: { "code.rbs" => "class Box3856R7\n  attr_accessor name: String\nend\n" })
+      dumped = result.diagnostics.filter_map do |diagnostic|
+        diagnostic.message.delete_prefix("dump_type: ") if diagnostic.message.start_with?("dump_type")
+      end
+
+      expect(dumped).to eq([":fb_r7 | String"])
+    end
+
+    # Round 7 (Nit 5a) — the attribute `&&=` proven block takes the same genuine-Constant
+    # requirement: a Nominal FalseClass slot keeps the union.
+    it "keeps the union on an attribute `&&=` over a Nominal slot" do
+      source = "o3856r7b = Box3856R7b.new\n" \
+               "dump_type(o3856r7b.flag &&= :rhs_r7)\n"
+      result = analyze(nil, files: { "code.rb" => source },
+                            sig: { "code.rbs" => "class Box3856R7b\n  attr_accessor flag: FalseClass\nend\n" })
+      dumped = result.diagnostics.filter_map do |diagnostic|
+        diagnostic.message.delete_prefix("dump_type: ") if diagnostic.message.start_with?("dump_type")
+      end
+
+      expect(dumped).to eq([":rhs_r7 | FalseClass"])
+    end
+
+    # Round 7 (Nit 5b) — `<=`/`>=` are comparisons, not setters: a declared `<=` returning a
+    # never-falsey type carries proof like any other declared call.
+    it "drops the fallback behind a declared `<=` call" do
+      source = "c3856r7 = Cmp3856R7.new\n" \
+               "dump_type((c3856r7 <= 1) || :fb_r7le)\n"
+      result = analyze(nil, files: { "code.rb" => source },
+                            sig: { "code.rbs" => "class Cmp3856R7\n  def <=: (Integer) -> String\nend\n" })
+      dumped = result.diagnostics.filter_map do |diagnostic|
+        diagnostic.message.delete_prefix("dump_type: ") if diagnostic.message.start_with?("dump_type")
+      end
+
+      expect(dumped).to eq(["String"])
+    end
+
+    it "keeps the fallback behind a class-body-bound value" do
+      expect(dumped_types("v3856m4 = class C3856M4; 1; end\ndump_type(v3856m4 || :fallback)\n"))
+        .to eq(["1 | :fallback"])
     end
   end
 

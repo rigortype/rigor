@@ -162,7 +162,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
   end
 
   # Guards, except the shadowing block, which `Collector#silent?` decides: no rule under test changes these answers on
-  # its own. "a name the body first binds", above, is one too.
+  # its own. "a name the body first binds" and "keeps its type under a test of another value", above, are two more.
   describe "a binding the body leaves alone" do
     it "keeps its type in the clause, the fallback and past them" do
       expect(in_clause('x = "k"', "y = 1", "x")).to eq(['"k"'])
@@ -278,27 +278,31 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     RUBY
   end
 
-  # Issue #2691's chain facts: Ruby reads the Integer in the clause.
+  # Issue #2691's chain facts: Ruby reads nil in the clause. The truthiness one is a guard: a bare truthiness test
+  # narrows no attribute read today.
   { "a truthiness" => "o.r", "an `is_a?`" => "o.r.is_a?(String)" }.each do |label, guard|
     it "drops #{label} chain fact the body writes" do
-      expect(dumps(<<~RUBY)).to eq(["Dynamic[top]"])
+      source = <<~RUBY
+        require "rigor/testing"
         class Holder
           attr_accessor :r
-
-          def initialize(r) = @r = r
         end
 
-        def m(s, t)
-          o = Holder.new(t ? "a" : nil)
+        def m(s)
+          o = Holder.new
+          o.r = "a"
           return unless #{guard}
           begin
-            o.r = 2
+            o.r = nil
             Integer(s)
           rescue ArgumentError
             Rigor.dump_type(o.r)
           end
         end
       RUBY
+      result = analyze(files: { "code.rb" => source },
+                       sig: { "holder.rbs" => "class Holder\n  attr_accessor r: String?\nend\n" })
+      expect(result.diagnostics.map(&:message)).to eq(["dump_type: String?"])
     end
   end
 

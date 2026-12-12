@@ -33,19 +33,19 @@ module Rigor
           def unread_shape?(rbs_type, read, loader)
             return false if read.is_a?(Type::Tuple) || read.is_a?(Type::HashShape)
 
-            name, kind, = RbsDispatch::ReceiverProjection.receiver_descriptor(read)
-            return false unless kind == :instance
+            name, = RbsDispatch::ReceiverProjection.receiver_descriptor(read)
+            return false if name.nil?
 
             alternatives(rbs_type, loader).any? do |type|
               shape?(type) && %i[equal subclass].include?(loader.class_ordering(name, shape_class(type)))
             end
           end
 
+          # The `nil` of an optional is left out: it is a pinned value, so it decides none of the questions above.
           def alternatives(rbs_type, loader, depth = 0)
             case rbs_type
             when ::RBS::Types::Union then rbs_type.types.flat_map { |type| alternatives(type, loader, depth) }
-            when ::RBS::Types::Optional
-              alternatives(rbs_type.type, loader, depth) + [::RBS::Types::Bases::Nil.new(location: nil)]
+            when ::RBS::Types::Optional then alternatives(rbs_type.type, loader, depth)
             when ::RBS::Types::Alias
               expanded = loader.expand_type_alias(rbs_type) if depth < ALIAS_DEPTH_LIMIT
               expanded ? alternatives(expanded, loader, depth + 1) : [rbs_type]

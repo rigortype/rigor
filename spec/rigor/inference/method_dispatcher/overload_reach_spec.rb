@@ -78,6 +78,14 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       note = ["rigor:v1:param: id non-empty-string"]
       expect(arms(overloads, [const("a")], annotations: note)).to eq([[":id", :all]])
       expect(arms(overloads, [nominal("Integer")], annotations: note)).to eq([[":id", :unknown], [":other", :all]])
+      expect(arms(overloads, [c.untyped], annotations: note)).to eq([[":id", :unknown], [":other", :all]])
+    end
+
+    it "joins nothing where the reached arms return one type, or where one arm is reached" do
+      expect(returned("(Integer) -> :x | (String) -> :x", [c.untyped])).to eq(":x")
+      reached = walked("(ReachTruth::Walker) -> :w | () -> :none", [c.union(animal("Dog"), animal("Cat"))])
+      expect(OverloadReachWalk.arms(reached)).to eq([[":w", :unknown]])
+      expect(reached.return_answer { |_, args| args.first }.type).to eq(c.union(animal("Dog"), animal("Cat")))
     end
 
     it "answers a frozen value" do
@@ -292,6 +300,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       )
       expect(arms("[T] (Integer) -> T | (Integer) -> :b", [const(1)])).to eq([["T & :b", :all]])
       expect(arms("[T < String] (T) -> :a | [T] (T) -> :b", [const(1)])).to eq([[":b", :all]])
+      recursive = "[T < Array[T]] (T) -> :a | [S < Array[S]] (S) -> :b"
+      expect(arms(recursive, [c.untyped]).map(&:first)).to eq([":a & :b"])
     end
 
     it "tells the kinds of parameter apart" do
@@ -346,6 +356,12 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       expect(returned(overloads, [c.union(nominal("Integer"), nominal("String"))])).to eq(":i | :s")
     end
 
+    it "gives an arm its weakest verdict over the lists" do
+      expect(arms("(Integer) -> :i | (String) -> :s", [c.union(nominal("Integer"), c.untyped)])).to eq(
+        [[":i", :unknown], [":s", :unknown]]
+      )
+    end
+
     it "reads a union past the cap whole" do
       split = walked(overloads, [c.union(literals(7), const("a"))])
       expect(OverloadReachWalk.arms(split)).to eq([[":i", :all], [":s", :all]])
@@ -374,6 +390,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       expect(OverloadReachWalk.arms(reached)).to eq([[":i", :all], [":s", :all]])
       expect(OverloadReachWalk.returned(reached)).to eq("Dynamic[:i | :s]")
       expect(reached.arms.map(&:argument_lists)).to eq([[[arg]], [[arg]]])
+      expect(walked("(Object) -> :o | () -> :none", [arg]).arms.map(&:argument_lists)).to eq([[[arg]]])
     end
 
     it "reads a one-member facet as that member" do
@@ -409,11 +426,15 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       expect(arms(value_pinned, [c.untyped])).to eq([["bool", :unknown]])
       expect(arms("(:a | :b | nil) -> :pinned | (Integer) -> :i", [c.untyped])).to eq([[":i", :unknown]])
       expect(arms("(:a | Integer) -> :wide | (String) -> :s", [c.untyped]).map(&:first)).to eq(%w[:wide :s])
+      expect(arms("(ReachTruth::flag?) -> :pinned | (Integer) -> :i", [c.untyped])).to eq([[":i", :unknown]])
+      expect(arms("(ReachTruth::loop_a) -> :loop | (Integer) -> :i", [c.untyped]).map(&:first)).to eq(%w[:loop :i])
     end
 
     it "P1 keeps the arm where the argument says the value, or where no other arm is reached" do
       expect(arms(value_pinned, [c.union(c.untyped, const(nil))])).to eq([["false", :all], ["bool", :unknown]])
       expect(arms("(nil) -> :nil | (true) -> :true", [c.untyped]).map(&:first)).to eq(%w[:nil :true])
+      # `**opts` may pass nothing, and the arm takes that.
+      expect(arms("(?nil) -> :nil | (Integer) -> :i", [c.untyped], keywords: true).map(&:first)).to eq(%w[:nil :i])
     end
 
     it "P1 drops a tuple or record arm for an Array of unknown arity or a Hash of unknown keys" do
@@ -424,6 +445,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       expect(arms(tuple_arm, [animal("MyArr")])).to eq([[":array", :unknown]])
       expect(arms("({ a: Integer }) -> :record | (Hash[untyped, untyped]) -> :hash", [hash])).to eq([[":hash", :all]])
       expect(arms(tuple_arm, [c.tuple_of(const(1), const(2))])).to eq([[":tuple", :all]])
+      expect(arms(tuple_arm, [c.tuple_of(const(1), c.untyped)]).map(&:first)).to eq(%w[:tuple :array])
       expect(arms(tuple_arm, [nominal("Object")]).map(&:first)).to eq(%w[:tuple :array])
     end
 

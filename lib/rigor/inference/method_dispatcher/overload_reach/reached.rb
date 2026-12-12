@@ -67,8 +67,6 @@ module Rigor
             answers = arms.flat_map do |arm|
               arm.argument_lists.flat_map { |list| arm.overloads.map { |method_type| yield(method_type, list) } }
             end
-            return nil if answers.any?(&:nil?)
-
             answers.first if answers.all? { |answer| VaryingBlockSupply.agree?(answer, answers.first) }
           end
 

@@ -61,8 +61,6 @@ module Rigor
 
           # P3 — the one step whose arm {ReceiverAffinity} orders first.
           def bottom_pick(steps, call)
-            return steps if steps.size < 2
-
             first = ReceiverAffinity.reorder(steps.map { |step| step.arm.overloads.first },
                                              self_type: call.self_type, environment: call.environment).first
             steps.select { |step| step.arm.overloads.first.equal?(first) }

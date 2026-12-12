@@ -41,6 +41,7 @@ module ReachTruth
         def puts: (*untyped) -> nil
       end
 
+      type flag = :on | :off
       type loop_a = loop_b
       type loop_b = loop_a
     end

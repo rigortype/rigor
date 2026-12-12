@@ -81,13 +81,13 @@ module Rigor
           bottom ? Priors.bottom_pick(steps, reading.call) : steps
         end
 
-        # An arm is as strong as the strongest way it can bind the call. A binding {CallShape} could not state for
-        # certain proves nothing but `:none`.
+        # What one arm answers for one list. A certain shape has one binding. One {CallShape} could not state for
+        # certain proves nothing but `:none`, and that only when every binding is.
         def step(arm, list, reading)
           bound = arm.shape.bindings.filter_map { |params| binding_step(arm, params, list, reading) }
           return Step.new(arm, :none, false) if bound.empty?
 
-          verdict = arm.shape.certain ? bound.map(&:verdict).max_by { |found| strength(found) } : :unknown
+          verdict = arm.shape.certain ? bound.first.verdict : :unknown
           Step.new(arm, verdict, bound.all?(&:unevidenced))
         end
 

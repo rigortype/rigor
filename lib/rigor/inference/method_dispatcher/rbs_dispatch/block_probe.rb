@@ -114,11 +114,17 @@ module Rigor
             end
 
             # ADR-140 WD3's block answer over {OverloadReach}'s walk: what every reached overload declares alike, each
-            # with its `singleton(T)` variables bound from the arguments that reach it, or no information (`[]`).
+            # with its `singleton(T)` variables bound from the arguments that reach it, or no information (`[]`). A
+            # parameter keyed on the class argument is rebound before the overloads are compared, so the other
+            # parameters `Base.node_rule`'s overloads declare alike stay bound.
             def reached_block_params(resolved, args, signature)
               reached = OverloadReach.reach(resolved.definition, args, reach_call(resolved))
               reached.block_answer do |method_type, given|
-                block_params_of(method_type, resolved, singleton_type_vars(method_type, resolved, given), signature)
+                params = block_params_of(method_type, resolved, singleton_type_vars(method_type, resolved, given),
+                                         signature)
+                next params if signature || params.nil?
+
+                ClassKeyedBlockParams.rebind(resolved.definition, resolved.method_name, args, params)
               end || []
             end
 

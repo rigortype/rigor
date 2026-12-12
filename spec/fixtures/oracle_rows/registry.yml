@@ -91,8 +91,9 @@ withheld_rules:
     reads as Dynamic[top] in the body (Inference::DeferredCaptureWrites).
   grown-floor: "#2555. A synthesised carrier under a remover nothing narrows takes the :grown floor."
   clause-entry-floor: >-
-    #1231, #1839. A local or instance variable the protected body writes enters a rescue or ensure clause as
-    Dynamic[top] (Inference::ClauseWidening).
+    #1231, #1839, #3789. A binding the protected body moves enters a rescue clause or a modifier's fallback as
+    Dynamic[top] (Scope#at_raise_edge), and a local or instance variable it writes an ensure clause
+    (Inference::ClauseWidening).
   untyped-attribute: >-
     A write through an attribute writer drops the reader's chain narrowing, and the reader answers its instance
     variable's census type, gradual when an unannotated parameter seeds it.

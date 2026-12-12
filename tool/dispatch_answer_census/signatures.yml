@@ -1,6 +1,6 @@
 # Pinned by `tool/dispatch_answer_census.rb --record-signatures` on the base engine (#3570).
 # A slice never edits this file; see tool/dispatch_answer_census/mutants.rb.
-recorded_on: 69d6ef38e1fa10d6c6ed230ba7fc49ebad8b2247
+recorded_on: c0b5aad872c1b4c822a5533c42541fb21c7755e6
 signatures:
   control:
     rows: {}

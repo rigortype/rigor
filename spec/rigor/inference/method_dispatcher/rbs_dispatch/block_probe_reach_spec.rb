@@ -12,7 +12,12 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
       end
       class Gadget
       end
+      class Array[unchecked out Elem]
+        def alike_to: (self) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
+      end
       class Pick
+        def ints: () -> Array[Integer]
+        def count: (Integer) { (Integer) -> void } -> void | (String, String) { (String) -> void } -> void
         def any: () -> untyped
         def int_or_sym: () -> (Integer | Symbol)
         def two: (Integer) { (Integer) -> void } -> void | (String) { (String) -> void } -> void
@@ -79,5 +84,12 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
     expect(bound("keyed(pk.any, k: 1) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
     expect(bound('keyed("a", k: 1) { |v| Rigor.dump_type(v) }')).to eq(["String"])
     expect(bound("two(*pk.any) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+    expect(bound("count(*pk.any) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+  end
+
+  # The block parameter keeps the receiver's pinned arguments (`Array[1 | 2]`); the overloads are read under the return
+  # path's `self`, `Array[Integer]`.
+  it "reads an overload's self parameter as the return path does" do
+    expect(bound("ints.then { [1, 2].alike_to(pk.ints) { |v| Rigor.dump_type(v) } }")).to eq(["Integer"])
   end
 end

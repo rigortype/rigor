@@ -56,6 +56,7 @@ RSpec.describe "source definers of an interface member across files (#2823)" do
     "an attr_reader on a subclass" => "class MyStr < String\n  attr_reader :to_int\nend\n",
     "a literal define_method" => "class String\n  define_method(:to_int) { 1 }\nend\n",
     "a delegator macro" => "class MyStr < String\n  extend Forwardable\n  def_delegators :@n, :to_int\nend\n",
+    "a class-body macro handed the name" => "class String\n  dsl_method :to_int\nend\n",
     "a computed define_method" => "class String\n  %w[a].each { |n| define_method(n) { 1 } }\nend\n",
     "a computed attr_reader on a subclass" => "class MyStr < String\n  attr_reader(*NAMES)\nend\n",
     "a class_eval" => "String.class_eval(File.read(\"x\"))\n",
@@ -71,6 +72,8 @@ RSpec.describe "source definers of an interface member across files (#2823)" do
     "a mixin nothing declares, on an ancestor" => "class Object\n  include Elsewhere\nend\n",
     "a top-level include of a module nothing declares" => "include Elsewhere\n",
     "a mixin of an unnamed module" => "class String\n  include(*MODS)\nend\n",
+    "a mixin whose own mixins are unnamed" =>
+      "module Ext\n  include(*MODS)\nend\nclass String\n  include Ext\nend\n",
     "a mixin RBS declares the member on" => "class MyStr < String\n  include Declared\nend\n"
   }.each do |title, added_source|
     it "withholds the proof, and re-checks an unchanged caller, for #{title}" do
@@ -93,7 +96,9 @@ RSpec.describe "source definers of an interface member across files (#2823)" do
     "a mixin the project declares with no such member" =>
       "module Ext\n  def other = 1\nend\nclass String\n  include Ext\nend\n",
     "a def of another name" => "class String\n  def to_ints = 1\nend\n",
-    "an undeclared mixin of a class that inherits Object alone" => "class Other < Object\n  include Elsewhere\nend\n"
+    "an undeclared mixin of a class that inherits Object alone" => "class Other < Object\n  include Elsewhere\nend\n",
+    "an undeclared mixin of a class that inherits BasicObject" =>
+      "class Other < BasicObject\n  include Elsewhere\nend\n"
   }.each do |title, added_source|
     it "keeps the proof beside #{title}" do
       project do |lib, config, _snapshot|

@@ -204,27 +204,45 @@ module Rigor
         candidates = Inference::MethodDispatcher::RbsDispatch.without_interface_dispatch do
           resolved.flat_map { |path| analyse_file(path, @environment) }
         end
-        demoted = shelter_withheld_classes(
+        finalize_candidates(demote_candidates(candidates))
+      ensure
+        RunScopedSlots.release
+      end
+
+      private
+
+      # The demotion cascade, outermost last. Spellings resolve again after the chain
+      # shelter so a shell's superclass token names the emitted class (round-2 F-A);
+      # the first cascade runs before the override demotion can unwrite a file.
+      def demote_candidates(candidates)
+        shelter_withheld_classes(
           demote_platform_guarded(
             demote_overridden_base_methods(
               demote_bot_proposals(
                 demote_unresolvable_superclasses(
-                  shelter_core_chain_shells(
-                    demote_generic_reopenings(demote_inline_generic_classes(resolve_superclass_spellings(candidates)))
+                  resolve_superclass_spellings(
+                    shelter_core_chain_shells(
+                      demote_generic_reopenings(demote_inline_generic_classes(resolve_superclass_spellings(candidates)))
+                    )
                   )
                 )
               )
             )
           )
         )
-        # Again after the override demotion: a demoted method can leave its file with nothing to write, and a class
-        # shell riding on that file then declares nothing a subclass elsewhere could rest on.
-        annotate_effects(stamp_generic_reopenings(demote_unresolvable_superclasses(demoted)))
-      ensure
-        RunScopedSlots.release
       end
 
-      private
+      # Again after the override demotion: a demoted method can leave its file with nothing to write, and a class
+      # shell riding on that file then declares nothing a subclass elsewhere could rest on. The shelter runs
+      # again here so a chain shell follows its declaring file's written-ness (round-2 F-B), and spellings
+      # resolve again after it so a re-homed shell's superclass token names the emitted class (F-A).
+      def finalize_candidates(demoted)
+        annotate_effects(stamp_generic_reopenings(
+                           demote_unresolvable_superclasses(
+                             resolve_superclass_spellings(shelter_core_chain_shells(demoted))
+                           )
+                         ))
+      end
 
       # ADR-103 WD9 — the annotation-emission slot ADR-14 reserved, run LAST so a candidate a later
       # demotion turns into a skip never carries an annotation it will not print. Only emittable rows are
@@ -604,8 +622,15 @@ module Rigor
           chain << current unless class_known?(current)
           return chain if core_superclass_token?(loader, spelling, prefix)
 
-          parent = resolve_superclass_link(bare_superclass_name(spelling), spelling, prefix)
-          return [] unless @superclass_nestings.key?(parent)
+          parent = resolve_superclass_link(bare_superclass_name(spelling), spelling, prefix, current)
+          # Round-2 F-C — a mid-chain link only a committed signature declares ends the
+          # project walk but not the chain: the classes collected so far still shell
+          # against the known parent.
+          unless @superclass_nestings.key?(parent)
+            return chain if class_known?(parent)
+
+            return []
+          end
 
           current = parent
         end
@@ -615,11 +640,15 @@ module Rigor
       # The qualified name a superclass token written at `prefix` resolves to, as Ruby resolves it:
       # innermost enclosing namespace first (a link the nestings or the declared classes know),
       # then outward, then the bare token. A rooted token resolves as written.
-      def resolve_superclass_link(bare, spelling, prefix)
+      def resolve_superclass_link(bare, spelling, prefix, full = nil)
         return bare if spelling.start_with?("::")
 
         prefix.size.downto(1) do |n|
           candidate = (prefix.first(n) + [bare]).join("::")
+          # Round-2 F-D — the class being opened is not yet a candidate for its own
+          # superclass token (#2579): `class B < B` inside `module C` means `A::B`.
+          next if candidate == full
+
           return candidate if @superclass_nestings.key?(candidate) || declared_constant?(candidate)
         end
         bare
@@ -637,7 +666,7 @@ module Rigor
           break if entry.nil?
 
           prefix, spelling = entry
-          current = resolve_superclass_link(bare_superclass_name(spelling), spelling, prefix)
+          current = resolve_superclass_link(bare_superclass_name(spelling), spelling, prefix, current)
         end
         false
       end

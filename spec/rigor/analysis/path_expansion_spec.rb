@@ -65,6 +65,39 @@ RSpec.describe Rigor::Analysis::PathExpansion do
 
       expect(described_class.normalize_path_encoding(bytes).encoding).to eq(Encoding.find("Windows-31J"))
     end
+
+    it "never mutates (or thaws) its argument" do
+      tagged = sjis_tagged("lib/日本.rb").freeze
+
+      normalized = described_class.normalize_path_encoding(tagged)
+
+      expect(normalized.encoding).to eq(Encoding::UTF_8)
+      expect(tagged.encoding).to eq(Encoding.find("Windows-31J"))
+      expect(tagged).to be_frozen
+    end
+
+    it "finds a UTF-8-named file given a Windows-31J-tagged configured path" do
+      Dir.mktmpdir("rigor-path-expansion-") do |dir|
+        path = write_rb(dir, "lib/日本.rb")
+        configuration = Rigor::Configuration.new("paths" => [sjis_tagged(path)])
+
+        expect(described_class.configured_files(configuration)).to eq([path])
+      end
+    end
+
+    # Review of #3486 — the exclude base arrives locale-tagged (config dir / cwd) while glob
+    # results are UTF-8; comparing them raised Encoding::CompatibilityError and crashed the run.
+    it "applies excludes when the base is Windows-31J-tagged and the files are UTF-8" do
+      Dir.mktmpdir("rigor-path-expansion-") do |dir|
+        base = File.join(dir, "日本")
+        file = write_rb(base, "lib/a.rb")
+        excluded = write_rb(base, "vendor/b.rb")
+
+        result = described_class.reject_excluded([file, excluded], ["vendor/**"], base: sjis_tagged(base))
+
+        expect(result).to eq([file])
+      end
+    end
   end
 
   describe ".configured_files" do

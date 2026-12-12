@@ -62,8 +62,7 @@ module Rigor
 
       def directory_files(dir, exclude_patterns, base: Dir.pwd)
         dir = normalize_path_encoding(dir)
-        files = reject_excluded(RootedGlob.glob(dir, RUBY_GLOB).map { |path| normalize_path_encoding(path) },
-                                exclude_patterns, base: base)
+        files = reject_excluded(RootedGlob.glob(dir, RUBY_GLOB), exclude_patterns, base: base)
         # Issue #3472 — under `rigor mcp` a FIFO named `*.rb` inside a source directory would block
         # whichever reader reaches it first (the discovery index, the parser, the cache digest), so
         # discovery drops non-regular files there. Explicit file arguments need no such drop: they are
@@ -115,9 +114,14 @@ module Rigor
 
         absolute_patterns, relative_patterns = exclude_patterns.partition { |pattern| pattern.start_with?("/") }
         relative_patterns = relative_patterns.map { |pattern| pattern.sub(%r{\A(?:\./+)+}, "") }
-        logical_base = File.absolute_path(base)
-        context = { cwd: Dir.pwd, base: logical_base, real_base: real_directory(logical_base), real_dirs: {} }
-        file_list.reject { |path| excluded?(path, absolute_patterns, relative_patterns, context) }
+        # Issue #3486 (review) — the base and cwd arrive locale-tagged under a non-UTF-8 locale
+        # while the glob results are UTF-8; comparing them raised Encoding::CompatibilityError.
+        # Normalizing every side to UTF-8 (bytes unchanged) keeps the comparison tag-only.
+        logical_base = File.absolute_path(normalize_path_encoding(base))
+        context = { cwd: normalize_path_encoding(Dir.pwd), base: logical_base,
+                    real_base: real_directory(logical_base), real_dirs: {} }
+        file_list.map { |path| normalize_path_encoding(path) }
+                 .reject { |path| excluded?(path, absolute_patterns, relative_patterns, context) }
       end
 
       def excluded?(path, absolute_patterns, relative_patterns, context)
@@ -151,12 +155,12 @@ module Rigor
         File.absolute_path(dir)
       end
 
-      # Issue #3486 — argv and glob results arrive tagged with the locale encoding
+      # Issue #3486 — argv arrives tagged with the locale encoding
       # (`Encoding.default_external` under `LC_ALL=ja_JP.SJIS` is Windows-31J) while the names on disk
       # are UTF-8 bytes, so file checks transcode the tagged bytes and never find the file. Rigor's
       # path space is UTF-8: a path whose bytes are valid UTF-8 is re-tagged UTF-8 (bytes unchanged,
       # so non-UTF-8 locales find the same names they spell); a path whose bytes are not valid UTF-8
-      # keeps its tag and today's behaviour.
+      # keeps its tag and today's behaviour. Glob results already arrive UTF-8-tagged.
       def normalize_path_encoding(path)
         string = path.to_s
         return string if string.encoding == Encoding::UTF_8

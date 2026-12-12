@@ -11,6 +11,7 @@ rescue LoadError
   require "rbs"
 end
 
+require_relative "path_expansion"
 require_relative "../version"
 require_relative "../cache/descriptor"
 require_relative "../cache/engine_source"
@@ -127,7 +128,11 @@ module Rigor
       def with_roots(descriptor, roots)
         return nil if descriptor.nil?
 
-        entry = config_entry("roots", Marshal.dump(Array(roots).map(&:to_s)))
+        # Issue #3486 (review) — Marshal distinguishes string tags, so a locale-tagged root and its
+        # UTF-8 retag keyed differently and every non-UTF-8-locale run missed the slot it wrote.
+        # Normalizing here keeps the probe's raw argv and the runner's expanded roots on one key.
+        normalized = Array(roots).map { |root| PathExpansion.normalize_path_encoding(root) }
+        entry = config_entry("roots", Marshal.dump(normalized))
         Cache::Descriptor.new(
           gems: descriptor.gems, dependencies: descriptor.dependencies, plugins: descriptor.plugins,
           configs: descriptor.configs + [entry]

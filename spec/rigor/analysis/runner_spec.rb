@@ -3201,5 +3201,25 @@ RSpec.describe Rigor::Analysis::Runner do
         expect(matching_globs.size).to eq(1)
       end
     end
+
+    # Issue #3486 (review) — the check route's own expansion loop: a locale-tagged file argument
+    # is analysed, a tagged missing path still errors, and the roots the cache key sees are retagged.
+    it "expands Windows-31J-tagged file and missing arguments (#3486)" do
+      Dir.mktmpdir("rigor-runner-expand-paths-") do |dir|
+        tagged = ->(path) { path.dup.force_encoding("Windows-31J") }
+        file = File.join(dir, "lib", "日本.rb")
+        FileUtils.mkdir_p(File.dirname(file))
+        File.write(file, "x = 1\n")
+        missing = File.join(dir, "lib", "ない.rb")
+        configuration = Rigor::Configuration.new("paths" => [dir])
+        runner = described_class.new(configuration: configuration, cache_store: nil)
+
+        expansion = runner.send(:expand_paths, [tagged.call(file), tagged.call(missing)])
+
+        expect(expansion.fetch(:files)).to eq([file])
+        expect(expansion.fetch(:roots)).to eq([file, missing])
+        expect(expansion.fetch(:errors).map(&:message)).to eq(["no such file or directory (skipped)"])
+      end
+    end
   end
 end

@@ -118,7 +118,9 @@ module Rigor
       # code under `--fail-on=warning`. The roots are kept in the order and spelling written, not normalised: a
       # missing root is reported as written (`./extra` is not `extra`), and the order of the roots is the order
       # the diagnostics come out in, so two runs that differ only in either are two slots (a forgone hit, never a
-      # wrong one).
+      # wrong one). The one exception is the string TAG (#3486): bytes are kept, only the encoding label is
+      # retagged to UTF-8 when the bytes are valid UTF-8, so the probe's raw argv and the runner's expanded
+      # roots — the same spellings apart from their tags — share the slot they wrote.
       #
       # Added to the DIAGNOSTICS key only. The ADR-103 effects sidecar derives its identity from {#descriptor}
       # without it: the effect table is a function of the analysed files, and no path-error row reaches it.

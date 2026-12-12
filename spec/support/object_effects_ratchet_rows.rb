@@ -218,6 +218,7 @@ module ObjectEffectsRatchet # rubocop:disable Metrics/ModuleLength -- a generate
     "rigor/inference/statement_evaluator.rb#METHOD_BODY_BLOCK_CALLS" => [1, EVAL],
     "rigor/inference/statement_evaluator.rb#SELF_REBINDING_BLOCK_CALLS" => [1, EVAL],
     "rigor/inference/statement_evaluator.rb#foreign_block_call?" => [1, EVAL],
+    "rigor/inference/statement_evaluator.rb#proof_carrying_call?" => [2, TYPING],
     "rigor/inference/stored_block_call.rb#CONSTRUCTORS" => [1, nil],
     "rigor/inference/stored_block_call.rb#DEFINERS" => [1, EVAL],
     "rigor/inference/struct_fold_safety.rb#FIXED_READS" => [1, DISPATCH],

@@ -2,6 +2,7 @@
 
 require "rbs"
 
+require_relative "../configuration_error"
 require_relative "../type"
 require_relative "../inference/rbs_type_translator"
 require_relative "../builtins/imported_refinements"
@@ -684,6 +685,11 @@ module Rigor
             next [] unless path.directory?
 
             files = RootedGlob.glob(path, "**/*.rbs")
+            # Issue #3472 — under `rigor mcp` a signature file that is not a regular file (a FIFO named
+            # `*.rbs` inside a `signature_paths:` directory) would block the server when the per-file
+            # read reaches it, so the enumeration refuses it with the configuration read's regular-file
+            # rule and message shape instead. Outside the restriction the file is read as before.
+            refuse_non_regular_signature_files(files.to_a)
             if collection.include?(path.to_s)
               files = files.reject { |file| RbsCollectionDiscovery.hidden_file?(path, file) }
             end
@@ -1961,6 +1967,21 @@ module Rigor
         # singleton class; `private_class_method` looks for them one level further out and raises NameError
         # at load. Placed last so the modifier cannot capture a method that is meant to be reachable.
         private
+
+        # Issue #3472 — the regular-file refusal of {#project_sig_files}, behind the same `defined?` guard
+        # as `Baseline.load`'s: the gate lives on {Configuration::Loader}, which the umbrella loads before
+        # the environment in every real run, and this file stays loadable without it.
+        def refuse_non_regular_signature_files(files)
+          return unless defined?(::Rigor::Configuration::Loader) &&
+                        ::Rigor::Configuration::Loader.regular_files_only?
+
+          files.each do |file|
+            next if File.stat(file).file?
+
+            raise ConfigurationError,
+                  "signature path is not a regular file: #{file} (rigor mcp reads only regular files)"
+          end
+        end
 
         # Whether one `signature_paths:` entry is a directory the loader would read one of `twin_files`
         # from. Both sides are canonicalised first, which is what makes a symlinked or case-variant

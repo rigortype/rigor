@@ -390,6 +390,14 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
 
         class Plain
         end
+
+        class SignedEquality
+          def self.===: (untyped) -> bool
+        end
+
+        module SignedPattern
+          def ===: (untyped) -> bool
+        end
       RBS
     end
 
@@ -750,11 +758,20 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
           ["c ? #{one} : true", 'case v when nil then "unset" when true then "on" else nil end'],
         "stops at a nil clause after the hits" => [one, 'case v when true then "on" when nil then "unset" else 0 end'],
         "passes a literal" => [one, 'case v when false then 0 else "on-or-unset" end'],
-        "passes a core class" => [str, 'case v when Integer then 0 else "x" end']
+        "passes a core class" => [str, 'case v when Integer then 0 else "x" end'],
+        "passes a project class" => [str, 'case v when Plain then 0 else "x" end']
       }.each do |label, (subject, kase)|
         it "#{label}: the argument stays a String" do
           expect(findings("def m(k, c)\n  v = #{subject}\n  Src.new.need(#{kase})\nend\n")).to eq([])
         end
+      end
+
+      it "does not read a namespace Rigor made up to load a signature" do
+        sig = "class Undeclared::Inner\nend\nclass Reads\n  def map: () -> Hash[Symbol, String]\nend\n"
+        source = "def m(k)\n  v = Reads.new.map[k]\n  " \
+                 "Rigor.dump_type(case v when String then 1 when Undeclared then 2 else 3 end)\nend\n"
+        dumps = analyze(source, sig: { "reads.rbs" => sig }).diagnostics.select { |d| d.rule == "dump.type" }
+        expect(dumps.map(&:message)).to eq(["dump_type: 1 | 2 | 3"])
       end
 
       it "reads a predicate's own miss answer" do
@@ -782,7 +799,38 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         "NilClass" => ["NilClass", "1 | 2"],
         "a core ancestor of NilClass" => ["Object", "1 | 2"],
         "a Range with no literal bound" => ["k..c", "1 | 2 | 3"],
-        "a project class" => ["Plain", "1 | 2 | 3"],
+        "a class with only a signature" => ["Plain", "1 | 3"],
+        "a class in source" => ["Mine", "1 | 3", "class Mine\nend\n"],
+        "a module in source" => ["Mine", "1 | 3", "module Mine\nend\n"],
+        "a gem class" => ["Prism::CallNode", "1 | 3"],
+        "a class with an unread superclass" => ["Mine", "1 | 3", "class Mine < Unread::Base\nend\n"],
+        "a module NilClass includes" =>
+          ["Mine", "1 | 2 | 3", "module Mine\nend\nclass NilClass\n  include Mine\nend\n"],
+        "a module Object includes" =>
+          ["Mine", "1 | 2 | 3", "module Mine\nend\nclass Object\n  include Mine\nend\n"],
+        "a class while NilClass includes what Rigor cannot name" =>
+          ["Mine", "1 | 2 | 3",
+           "class Mine\nend\nclass NilClass\n  include(*ARGV.map { |name| Object.const_get(name) })\nend\n"],
+        "a class with its own ===" =>
+          ["Mine", "1 | 2 | 3", "class Mine\n  def self.===(other) = true\nend\n"],
+        "a class that inherits one" =>
+          ["Mine", "1 | 2 | 3", "class Base\n  def self.===(other) = true\nend\nclass Mine < Base\nend\n"],
+        "a class that extends one" =>
+          ["Mine", "1 | 2 | 3", "module Mod\n  def ===(other) = true\nend\nclass Mine\n  extend Mod\nend\n"],
+        "a class that defines one by name" =>
+          ["Mine", "1 | 2 | 3", "class Mine\n  define_singleton_method(:===) { |other| true }\nend\n"],
+        "a class given one from outside" =>
+          ["Mine", "1 | 2 | 3", "class Mine\nend\nMine.define_singleton_method(:===) { |other| true }\n"],
+        "a class that delegates one" =>
+          ["Mine", "1 | 2 | 3", "class Mine\n  class << self\n    attr_reader :===\n    alias === name\n  end\nend\n"],
+        "a class that extends what Rigor cannot name" =>
+          ["Mine", "1 | 2 | 3", "class Mine\n  extend(*ARGV.map { |name| Object.const_get(name) })\nend\n"],
+        "a signature with its own ===" => ["SignedEquality", "1 | 2 | 3"],
+        "a class that inherits a signature's" => ["Mine", "1 | 2 | 3", "class Mine < SignedEquality\nend\n"],
+        "a class that extends a signature's" =>
+          ["Mine", "1 | 2 | 3", "class Mine\n  extend SignedPattern\nend\n"],
+        "a core class with its own === in core" => ["SystemCallError", "1 | 2 | 3"],
+        "an unresolved constant" => ["Unread", "1 | 2 | 3"],
         "a core class with its own ===" => ["Integer", "1 | 2 | 3",
                                             "class Integer\n  def self.===(other) = true\nend\n"],
         "a method call" => ["c.pattern", "1 | 2 | 3"],

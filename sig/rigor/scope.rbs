@@ -410,6 +410,9 @@ module Rigor
     def evaluate: (untyped node, ?tracer: Inference::FallbackTracer?) -> [Type::t, Scope]
     def user_method_return: (untyped def_node, Type::t receiver, Array[Type::t] arg_types) -> Type::t?
     def join: (Scope other) -> Scope
+    def at_raise_edge: (untyped sources, ?retried: bool) -> Scope
+    def at_raise_edge_facts: (untyped sources) -> Scope
+    def at_raise_edge_unwithheld: (untyped sources) -> Scope
     def ==: (untyped other) -> bool
     alias eql? ==
     def hash: () -> Integer

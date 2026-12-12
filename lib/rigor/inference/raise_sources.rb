@@ -118,8 +118,7 @@ module Rigor
         end
 
         # The names of the binding table `field` (`:locals`, `:ivars`, `:cvars` or `:globals`) that some source binds to
-        # another object than the body's entry does, or that only one of the two binds. The frame-local specials
-        # ({Scope.frame_special?}) are not among them: the clause's own entry rules answer those.
+        # another object than the body's entry does, or that only one of the two binds.
         def moved_names(field)
           table = RaiseSources.binding_table(entry, field)
           moved = nil
@@ -159,7 +158,7 @@ module Rigor
         end
 
         def reached?(kind, name, index)
-          !silent?(kind, name, scopes[index], views[index]) && !(kind == :global && Scope.frame_special?(name))
+          !silent?(kind, name, scopes[index], views[index])
         end
 
         def abstains?(scope, view, key, table, type)

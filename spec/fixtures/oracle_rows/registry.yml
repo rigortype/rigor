@@ -27,13 +27,11 @@ open_issues:
   2641: Callee census does not follow a part of the parameter handed to another method
   2642: Callee census misses Set adders through an alias
   2675: "Callee floor: a self-call captured in a callee's lambda is not followed"
-  2691: A rescue clause starts from the pre-begin narrowed scope, ignoring writes in the begin body
   2695: "Alias floor: a part floor applies the trigger's own mutator to the container"
   2700: "Alias floor: an argument kept by a call the scan does not count as keeping"
   2701: "Alias floor: a local copied from a method parameter a callee writes"
   2702: "Alias floor: a mutation by name leaves a non-local holder, Hash value or block parameter stale"
   2703: "Alias floor: a conversion or bound-method receiver is not traced to the local"
-  2806: A literal instance_variable_set before a raising call is not seen by the rescue clause
   2913: Constant[Set] is not widened by closure, &:sym, method(...), instance_eval or def-mutated-global escapes
   2923: Rescue/ensure raise-point set does not cover ensure entries or block-body raises
   2925: "loop do … end has no back-edge: a write in the block is not joined into the next iteration"

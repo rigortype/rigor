@@ -23,13 +23,6 @@ module Rigor
     RETRY_EDGE_BINDINGS = %i[locals ivars].freeze
     private_constant :RAISE_EDGE_BINDINGS, :RETRY_EDGE_BINDINGS
 
-    # Whether the global `name` is one Ruby keeps per frame or thread (`$~` and its readers, `$_`, `$!`, `$@`, `$?`).
-    # `Inference::ErrorInfo`, `LastStatus` and `LastLine` answer those at a clause's entry, not its raise sources.
-    def self.frame_special?(name)
-      name == LAST_LINE || ERROR_INFO_GLOBALS.include?(name) || LAST_STATUS_GLOBALS.include?(name) ||
-        MATCH_DATA_GLOBAL_NAME.match?(name.name)
-    end
-
     # The entry of a clause reached by raising from any of `sources`, from this scope: the one the body was entered
     # with, less what its own entry rules forget. A `retried` clause, one of a `begin` a `retry` targets, keeps the
     # locals, the instance variables and the marks the retry widening gave it.
@@ -37,7 +30,9 @@ module Rigor
       marked = retried ? self : fold_raise_marks(sources)
       bindings = retried ? RAISE_EDGE_BINDINGS - RETRY_EDGE_BINDINGS : RAISE_EDGE_BINDINGS
       floored = bindings.reduce(marked) do |scope, field|
-        sources.moved_names(field).reduce(scope) { |acc, name| acc.floor_raised_binding(field, name) }
+        sources.moved_names(field).reduce(scope) do |acc, name|
+          field == :globals && frame_special?(name) ? acc : acc.floor_raised_binding(field, name)
+        end
       end
       floored.at_raise_edge_facts(sources)
     end
@@ -182,6 +177,13 @@ module Rigor
     end
 
     private
+
+    # Whether the global `name` is one Ruby keeps per frame or thread (`$~` and its readers, `$_`, `$!`, `$@`, `$?`).
+    # `Inference::ErrorInfo`, `LastStatus` and `LastLine` answer those at a clause's entry, not its raise sources.
+    def frame_special?(name)
+      name == LAST_LINE || ERROR_INFO_GLOBALS.include?(name) || LAST_STATUS_GLOBALS.include?(name) ||
+        MATCH_DATA_GLOBAL_NAME.match?(name.name)
+    end
 
     def hide_refs(mine, theirs, silent)
       (mine.reject { |ref| silent.call(mark_kind(ref[0]), ref[1]) } |

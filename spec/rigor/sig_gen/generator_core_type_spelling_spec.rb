@@ -181,6 +181,244 @@ RSpec.describe Rigor::SigGen::Generator do
       expect(validation_errors).to be_empty
     end
 
+    # Issue #3496 — the chain above a core class: a subclass of a core-subclass shell is itself
+    # undeclared, so a method returning it writes a type name `rbs validate` cannot resolve.
+    it "declares a subclass of a core-subclass shell, and its own subclass (#3496)" do
+      written = generate(
+        { "lib/chain.rb" => <<~RUBY },
+          class MyHash < Hash; end
+          class SubHash < MyHash; end
+          class SubSubHash < SubHash; end
+          class Maker
+            def make_sub = SubHash.new
+            def make_subsub = SubSubHash.new
+          end
+        RUBY
+        name: "chain"
+      )
+
+      expect(written).to include(
+        "class MyHash < ::Hash[untyped, untyped]\nend",
+        "class SubHash < ::MyHash\nend",
+        "class SubSubHash < ::SubHash\nend",
+        "def make_sub: () -> SubHash"
+      )
+      expect(validation_errors).to be_empty
+    end
+
+    it "declares the chain when the shells and the use sit in different files (#3496)" do
+      written = generate(
+        {
+          "lib/shapes.rb" => "class MyHash < Hash; end\nclass SubHash < MyHash; end\n",
+          "lib/maker.rb" => "class Maker\n  def make_sub = SubHash.new\nend\n"
+        },
+        name: "maker"
+      )
+
+      expect(written).to include("def make_sub: () -> SubHash")
+      expect(validation_errors).to be_empty
+    end
+
+    # Issue #3496 (review) — a namespaced chain: the links resolve through the lexical nesting, not
+    # by the bare superclass token, so `NotFound < AppError` inside `App` finds `App::AppError`.
+    it "declares a namespaced chain above a core class (#3496)" do
+      written = generate(
+        { "lib/errors.rb" => <<~RUBY },
+          module App
+            class AppError < StandardError; end
+            class NotFound < AppError; end
+            class Raiser
+              def err = NotFound.new("x")
+            end
+          end
+        RUBY
+        name: "errors"
+      )
+
+      expect(written).to include("class NotFound < ::App::AppError")
+      expect(validation_errors).to be_empty
+    end
+
+    # Issue #3496 (review) — a plain subclass of a meta-defined class (`Data.define`) chains to the
+    # core layout through the meta class's recorded nestings entry.
+    it "declares a subclass of a meta-defined core layout (#3496)" do
+      written = generate(
+        { "lib/points.rb" => <<~RUBY },
+          MyData = Data.define(:x)
+          class Sub < MyData; end
+          class Maker
+            def make_sub = Sub.new(1)
+          end
+        RUBY
+        name: "points"
+      )
+
+      expect(written).to include("class Sub < ::MyData", "def make_sub: () -> Sub")
+      expect(validation_errors).to be_empty
+    end
+
+    # Issue #3496 (review) — the declaring file has written candidates of its own: the shells ride
+    # there (with their superclass spellings), and the using file's signature resolves across files.
+    it "declares the chain beside written candidates in the declaring file (#3496)" do
+      written = generate(
+        {
+          "lib/shapes.rb" => "class MyHash < Hash; end\nclass SubHash < MyHash; end\n" \
+                             "class Thing\n  def size = 1\nend\n",
+          "lib/maker.rb" => "class Maker\n  def make_sub = SubHash.new\nend\n"
+        },
+        name: "maker"
+      )
+
+      expect(written).to include("def make_sub: () -> SubHash")
+      expect(validation_errors).to be_empty
+    end
+
+    # Round 2 (F-E) — the declaring file's only candidates are skipped, so the shells fall
+    # back to the referencing file; and the fallback shells carry their superclass spelling.
+    it "carries the chain when the declaring file's only method is skipped (#3496 review)" do
+      written = generate(
+        {
+          "lib/shapes.rb" => "class MyHash < Hash; end\nclass SubHash < MyHash; end\n" \
+                             "class Thing\n  def dyn(x) = x.foo\nend\n",
+          "lib/maker.rb" => "class Maker\n  def make_sub = SubHash.new\nend\n"
+        },
+        name: "maker"
+      )
+
+      expect(written).to include("def make_sub: () -> SubHash")
+      expect(validation_errors).to be_empty
+    end
+
+    it "carries the chain when sig/ already declares the declaring file (#3496 review)" do
+      written = generate(
+        {
+          "lib/shapes.rb" => "class MyHash < Hash; end\nclass SubHash < MyHash; end\n" \
+                             "class Thing\n  def x = 1\nend\n",
+          "sig/shapes.rbs" => "class Thing\n  def x: () -> 1\nend\n",
+          "lib/maker.rb" => "class Maker\n  def make_sub = SubHash.new\nend\n"
+        },
+        name: "maker"
+      )
+
+      expect(written).to include("def make_sub: () -> SubHash")
+      expect(validation_errors).to be_empty
+    end
+
+    it "spells the superclass on a fallback shell (#3496 review)" do
+      written = generate(
+        {
+          "lib/shapes.rb" => "class MyHash < Hash; end\nclass SubHash < MyHash; end\n",
+          "lib/maker.rb" => "class Maker\n  def make_sub = SubHash.new\nend\n"
+        },
+        name: "maker"
+      )
+
+      expect(written).to include("class SubHash < ::MyHash")
+      expect(validation_errors).to be_empty
+    end
+
+    # Round 2 (F-A) — spellings resolve again after sheltering, so a chain link two project
+    # classes above the core link names the emitted class, not the raw token.
+    it "declares a namespaced chain two links deep in the declaring file (#3496 review)" do
+      written = generate(
+        {
+          "lib/shadow.rb" => <<~RUBY
+            class Base; end
+            module App
+              class Base < StandardError; end
+              class Mid < Base; end
+              class Leaf < Mid; end
+              class Raiser
+                def err = Leaf.new("x")
+              end
+            end
+          RUBY
+        },
+        name: "shadow"
+      )
+
+      expect(written).to include("class Leaf < ::App::Mid")
+      expect(written).to include("class Mid < ::App::Base")
+      expect(validation_errors).to be_empty
+    end
+
+    it "declares a namespaced chain when only the using file is written (#3496 review)" do
+      written = generate(
+        {
+          "lib/shapes.rb" => "module App\n  class AppError < StandardError; end\n  " \
+                             "class NotFound < AppError; end\nend\n",
+          "lib/maker.rb" => "module App\n  class Raiser\n    def err = NotFound.new(\"x\")\n  end\nend\n"
+        },
+        name: "maker"
+      )
+
+      expect(written).to include("class NotFound < ::App::AppError")
+      expect(validation_errors).to be_empty
+    end
+
+    # Round 2 (F-B) — the declaring file is written at shelter time but a later demotion
+    # (unsigned override) leaves it nothing to write: the second shelter re-homes the chain.
+    it "carries the chain when a later demotion unwrites the declaring file (#3496 review)" do
+      written = generate(
+        {
+          "lib/errors.rb" => <<~RUBY,
+            module Lib
+              class Error < StandardError; end
+              class SubError < Error; end
+              class Base
+                def t(_x) = nil
+              end
+              class Over < Base
+                def t(x) = x.foo
+              end
+            end
+          RUBY
+          "lib/maker.rb" => "class Maker\n  def make_err = Lib::SubError.new(\"x\")\nend\n"
+        },
+        name: "maker"
+      )
+
+      expect(written).to include("SubError")
+      expect(validation_errors).to be_empty
+    end
+
+    # Round 2 (F-C/F-D) — a mid-chain link only a committed signature declares still ends a
+    # chain the leaf shells against; a self-named superclass token falls through (#2579).
+    it "declares a leaf whose mid-chain link lives only in sig/ (#3496 review)" do
+      written = generate(
+        {
+          "sig/mid.rbs" => "class Mid < ::Hash[untyped, untyped]\nend\n",
+          "lib/leaf.rb" => "class Leaf < Mid; end\nclass Maker\n  def m = Leaf.new\nend\n"
+        },
+        name: "leaf"
+      )
+
+      expect(written).to include("class Leaf < ::Mid")
+      expect(validation_errors).to be_empty
+    end
+
+    it "chains through a self-named superclass to the outer same-name class (#3496 review)" do
+      written = generate(
+        {
+          "lib/nest.rb" => <<~RUBY
+            module A
+              class B < StandardError; end
+              module C
+                class B < B; end
+                class Raiser
+                  def err = B.new("x")
+                end
+              end
+            end
+          RUBY
+        },
+        name: "nest"
+      )
+
+      expect(written).to include("class B < ::A::B")
+      expect(validation_errors).to be_empty
+    end
+
     it "declares a non-generic one bare" do
       written = generate(
         { "lib/errors.rb" => "class MyError < StandardError; end\nclass Raiser\n  def err = MyError.new\nend\n" },

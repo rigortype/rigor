@@ -141,6 +141,38 @@ RSpec.describe Rigor::Inference::ExpressionTyper::Writes do
       expect(described_class.type_of_index_compound_write(node, bound, nil).describe).to eq("2")
     end
 
+    # Issue #3370 — the read takes the non-nil retry a plain `c[k]` call takes: on a receiver that may be
+    # nil the union arm vetoes dispatch, and the stripped receiver answers the member type.
+    it "reads a nilable hash receiver through the non-nil retry, as the plain read does" do
+      bound = scope.with_local(:x, combinator.union(
+                                     combinator.hash_shape_of({ a: combinator.constant_of(1) }),
+                                     combinator.constant_of(nil)
+                                   ))
+
+      expect(described_class.type_of_index_compound_write(node_of("x[:a] += 1"), bound, nil).describe).to eq("2")
+    end
+
+    it "reads a nilable string receiver through the non-nil retry, as the plain read does" do
+      bound = scope.with_local(:x, combinator.union(
+                                     combinator.constant_of("ab"),
+                                     combinator.constant_of(nil)
+                                   ))
+
+      expect(described_class.type_of_index_compound_write(node_of('x[0] += "x"'), bound, nil).describe).to eq('"ax"')
+    end
+
+    # The splat branch takes the same retry through its gate and the dispatcher alone: a Tuple | nil
+    # receiver's splat read answers the element union on the stripped receiver, as the plain read does.
+    it "reads a nilable tuple receiver under a splat index through the non-nil retry" do
+      bound = scope.with_local(:x, combinator.union(
+                                     combinator.tuple_of(combinator.constant_of(10), combinator.constant_of(20)),
+                                     combinator.constant_of(nil)
+                                   ))
+
+      written = described_class.type_of_index_compound_write(node_of("x[*[0]] += 1"), bound, nil)
+      expect(written.describe).to eq("11 | 21")
+    end
+
     it "hands the tracer to the evaluator, so a fallback inside the write is recorded on it" do
       tracer = Rigor::Inference::FallbackTracer.new
       bound = scope.with_local(:x, combinator.hash_shape_of({ a: combinator.constant_of(1) }))

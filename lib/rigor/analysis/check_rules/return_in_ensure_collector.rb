@@ -154,8 +154,21 @@ module Rigor
         def frame_barrier_call?(call_node)
           return false unless call_node.block.is_a?(Prism::BlockNode)
 
-          method_defining_call?(call_node) ||
-            (call_node.receiver.nil? && FRAME_BARRIER_CALL_NAMES.include?(call_node.name))
+          method_defining_call?(call_node) || lambda_call?(call_node)
+        end
+
+        # Receiver-less `lambda`, and the explicit-`self` spellings that reach the same private method
+        # (#3953): `Kernel#lambda` is private, so `self.lambda { … }` is the one explicit-receiver
+        # spelling that runs — `o.lambda` raises NoMethodError — and `self.send` / `self.__send__`
+        # naming `lambda` literally reach it too (`public_send` cannot reach a private method). A
+        # computed name is not read, matching `method_defining_call?`.
+        def lambda_call?(call_node)
+          return true if call_node.receiver.nil? && FRAME_BARRIER_CALL_NAMES.include?(call_node.name)
+          return false unless call_node.receiver.is_a?(Prism::SelfNode)
+          return true if FRAME_BARRIER_CALL_NAMES.include?(call_node.name)
+          return false unless %i[send __send__].include?(call_node.name)
+
+          FRAME_BARRIER_CALL_NAMES.include?(Source::Literals.symbol_or_string(call_node.arguments&.arguments&.first))
         end
 
         # A direct method-defining call (any receiver), or `send(:define_method, …)` and the other spellings

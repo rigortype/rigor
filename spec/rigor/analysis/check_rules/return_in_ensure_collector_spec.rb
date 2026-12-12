@@ -83,6 +83,33 @@ RSpec.describe Rigor::Analysis::CheckRules::ReturnInEnsureCollector do
     end
   end
 
+  # #3953 — `Kernel#lambda` is private, so `self.lambda { … }` is the one explicit-receiver spelling
+  # that runs (any other receiver raises NoMethodError); `self.send` / `self.__send__` naming `lambda`
+  # reach it too. `public_send` cannot reach a private method and stays a plain block.
+  describe "self lambda calls in an ensure clause" do
+    def ensure_rows(statement)
+      rows("def t\n  1\nensure\n  #{statement}\nend\n")
+    end
+
+    {
+      "self.lambda { return 1 }" => [],
+      "self.send(:lambda) { return 1 }" => [],
+      "self.__send__(:lambda) { return 1 }" => [],
+      "self.send(\"lambda\") { return 1 }" => [],
+      "self.public_send(:lambda) { return 1 }" => [4],
+      "other.lambda { return 1 }" => [4],
+      "self.send(meth) { return 1 }" => [4]
+    }.each do |statement, expected|
+      it "reports `#{statement}` as #{expected.inspect}" do
+        expect(ensure_rows(statement).map(&:line)).to eq(expected)
+      end
+    end
+
+    it "still reports a bare return beside the self lambda" do
+      expect(rows("def t\n  1\nensure\n  self.lambda { return 1 }\n  return 2\nend\n").map(&:line)).to eq([5])
+    end
+  end
+
   it "keeps the per-result builder private" do
     expect(described_class.respond_to?(:build_return_in_ensure_diagnostic)).to be(false)
   end

@@ -1,0 +1,1 @@
+- **[inference]** The `[]` read of a compound index write (`c[k] += v`) now takes the non-nil retry a plain `c[k]` call takes, so on a nilable receiver it answers the member type instead of `Dynamic[top]`. ([#3960](https://github.com/rigortype/rigor/pull/3960))

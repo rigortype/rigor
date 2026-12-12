@@ -2078,21 +2078,82 @@ module Rigor
           # {ErrorInfo.own_case_equality?} reads it. Cross-file definers stay unread (the per-file
           # limit rescue documents).
           return true if scope.discovery&.defines_case_equality
+          return true if foreign_singleton_case_equality?(class_name, scope)
           return true if scope.discovered_method_through_ancestors?(class_name, :===, :singleton)
           return true unless scope.singleton_def_through_ancestors(class_name, :===).first.nil?
 
           Scope::ResolutionChain.for(scope, class_name.to_s, :singleton, :methods).unnamed_mixin?
         end
 
+        # Issue #3447 (round 2) — a foreign singleton definer (`def C.===` outside C's body, a
+        # constant-receiver `define_singleton_method(:===)` in any file, or a
+        # `C.singleton_class.class_eval { def === }`) files no per-class def table; its mark is the
+        # opaque object-singleton envelope under each name the receiver constant can denote
+        # ({ScopeIndexer#record_object_singleton}). Ask the class's own name and every name on its
+        # singleton chain, ancestors included, since the def is inherited.
+        def foreign_singleton_case_equality?(class_name, scope)
+          key = [Scope::DiscoveryIndex::ENVELOPE_OBJECT_SINGLETON_KIND, :===]
+          names = [class_name.to_s]
+          chain = Scope::ResolutionChain.for(scope, class_name.to_s, :singleton, :methods)
+          chain.entries.each do |entry|
+            names << entry.name.to_s unless entry.external?
+            names.concat(Array(entry.candidates)) if entry.external?
+          end
+          names.any? { |name| scope.parameter_envelopes_of(name).key?(key) }
+        rescue StandardError
+          false
+        end
+
         def rbs_case_equality_overridden?(class_name, scope)
           return true if rbs_singleton_case_equality?(class_name, scope)
+          return true if extended_module_case_equality?(class_name, scope)
 
           # Issue #3447 (review) — a guarded class RBS does not know answers nothing itself, but
           # its singleton chain still inherits an RBS ancestor's `self.===`: ask every external
-          # ancestor candidate the project ancestry names.
-          external_ancestor_candidates(class_name, scope).any? do |candidate|
+          # ancestor candidate the project ancestry names. Superclass edges only (round 2): an
+          # included module's `self.===` never becomes the class's own, so an include edge must
+          # not decline the guard.
+          external_ancestor_candidates(class_name, scope, mixins: false).any? do |candidate|
             rbs_singleton_case_equality?(candidate, scope)
           end
+        end
+
+        # Issue #3447 (round 2) — an extended module's instance `===` becomes the class's own
+        # (`extend` grafts instance methods onto the singleton class) and is inherited by
+        # subclasses: ask each module the project extends the class (or a project ancestor) with,
+        # read through its own file's nesting, against the RBS environment.
+        def extended_module_case_equality?(class_name, scope)
+          extended_name_candidates(class_name, scope).any? do |candidate|
+            rbs_instance_case_equality?(candidate, scope)
+          end
+        end
+
+        def rbs_instance_case_equality?(class_name, scope)
+          definition = ExternalAncestorResolution.method_definition(class_name, :===, :instance, scope: scope)
+          return false if definition.nil? || !definition.respond_to?(:defined_in)
+
+          owner = definition.defined_in
+          !owner.nil? && owner.to_s.delete_prefix("::") != "Module"
+        end
+
+        def extended_name_candidates(class_name, scope)
+          candidates = []
+          visited = {}
+          queue = [class_name.to_s]
+          until queue.empty?
+            name = queue.shift
+            next if visited[name]
+
+            visited[name] = true
+            Array(scope.discovered_extends[name]).each do |raw|
+              candidates.concat(scope.ancestor_name_candidates(name, raw))
+            end
+            superclass = Array(scope.discovered_superclasses[name]).first
+            queue.concat(scope.ancestor_name_candidates(name, superclass)) if superclass
+          end
+          candidates
+        rescue StandardError
+          []
         end
 
         def rbs_singleton_case_equality?(class_name, scope)
@@ -2103,8 +2164,8 @@ module Rigor
           !owner.nil? && owner.to_s.delete_prefix("::") != "Module"
         end
 
-        def external_ancestor_candidates(class_name, scope)
-          Array(scope.external_ancestor_name_candidates(class_name)).flatten(1)
+        def external_ancestor_candidates(class_name, scope, mixins: true)
+          Array(scope.external_ancestor_name_candidates(class_name, mixins: mixins)).flatten(1)
         rescue StandardError
           []
         end

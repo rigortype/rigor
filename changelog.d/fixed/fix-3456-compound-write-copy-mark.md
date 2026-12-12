@@ -1,0 +1,1 @@
+`flow.always-truthy-condition` no longer fires on `@y ||= MODE` (and the `&&=` / operator-write spellings) when the right-hand side copies a constant another file publishes, matching the plain-write withholding.

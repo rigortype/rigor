@@ -156,7 +156,7 @@ RSpec.describe Rigor::Cache::RbsDescriptor do
         project_signature_paths: [[], [project_sig_dir]],
         core_root: [nil, core_dir],
         subordinate_signature_paths: [[], [collection_sig_dir]],
-        collection_signature_paths: [[], [collection_sig_dir]]
+        library_signature_paths: [[], [collection_sig_dir]]
       }
     end
 

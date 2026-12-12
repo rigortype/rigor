@@ -135,7 +135,7 @@ RSpec.describe "rbs collection RBS in a gem_rbs_collection _test/ directory" do
 
     rbs_loader = loader_class.new(
       libraries: [Rigor::Environment::RequiredFeatures.token("prime")],
-      signature_paths: [gem_dir], collection_signature_paths: [gem_dir]
+      signature_paths: [gem_dir], library_signature_paths: [gem_dir]
     )
 
     expect(instance_types(rbs_loader, "Prime", :each)).to eq(["() -> ::Integer"])

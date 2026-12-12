@@ -39,8 +39,8 @@ module Rigor
           core_root: loader.respond_to?(:core_root) ? loader.core_root : nil,
           subordinate_signature_paths:
             loader.respond_to?(:subordinate_signature_paths) ? loader.subordinate_signature_paths : [],
-          collection_signature_paths:
-            loader.respond_to?(:collection_signature_paths) ? loader.collection_signature_paths : []
+          library_signature_paths:
+            loader.respond_to?(:library_signature_paths) ? loader.library_signature_paths : []
         )
       end
 

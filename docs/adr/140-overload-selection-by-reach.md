@@ -297,8 +297,9 @@ Precision costs this accepts, each `:part` where Ruby takes every value: a liter
 
 S2 (#3790) implements WD2 to WD4 as `Inference::MethodDispatcher::OverloadReach`
 (`lib/rigor/inference/method_dispatcher/overload_reach.rb`), and the block-parameter probe reads it for a call with
-neither a keyword hash nor a splat (#2823). The decision text left the cases below open. Each is read as stated here. Three rows narrow a reach: the one-member facet, the tie's variable names, and the
-block on a call where some overload declares one. The others keep or widen it.
+neither a keyword hash nor a splat (#2823). The decision text left the cases below open. Each is read as stated
+here. Three rows narrow a reach: the one-member facet, the tie's variable names, and the block on a call where some
+overload declares one. The others keep or widen it.
 
 | Case | Reading |
 | --- | --- |

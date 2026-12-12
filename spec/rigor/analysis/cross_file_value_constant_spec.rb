@@ -571,6 +571,72 @@ RSpec.describe "cross-file value constants" do
       expect(flow_warnings("b.rb" => config, "a.rb" => reader)).to eq(["a.rb:4"])
     end
 
+    it "withholds ivar compound-write copies (#3456)" do
+      # Issue #3456 — `@y ||= MODE` copies the published constant through a compound write, which
+      # rebound the ivar without the stamp the plain write carries, so the very next read reported.
+      # The `&&=` and operator-write spellings copy through the same path and stamp the same way.
+      config_with_step = "module AppConfig\n  MODE = :production\n  STEP = 1\nend\n"
+      reader = <<~RUBY
+        class K
+          def chk
+            @y ||= AppConfig::MODE
+            @y == :production ? 1 : 2
+          end
+
+          def chk_and
+            @flag = true
+            @flag &&= AppConfig::MODE
+            @flag == :production ? 1 : 2
+          end
+
+          def chk_op
+            @count = 0
+            @count += AppConfig::STEP
+            @count == 1 ? 1 : 2
+          end
+        end
+      RUBY
+      expect(flow_warnings("b.rb" => config_with_step, "a.rb" => reader)).to eq([])
+    end
+
+    it "keeps firing on a compound write of a constant this file declares (#3456)" do
+      source = <<~RUBY
+        class K
+          OWN = :production
+
+          def chk
+            @y ||= OWN
+            @y == :production ? 1 : 2
+          end
+        end
+      RUBY
+      expect(flow_warnings("b.rb" => source)).to eq(["b.rb:6"])
+    end
+
+    it "withholds local and cvar compound-write copies, and drops the mark on a plain rebound (#3456)" do
+      reader = <<~RUBY
+        class K
+          def local_copy
+            m = nil
+            m ||= AppConfig::MODE
+            m == :production ? 1 : 2
+          end
+
+          def cvar_copy
+            @@y ||= AppConfig::MODE
+            @@y == :production ? 1 : 2
+          end
+
+          def rebound
+            @y ||= AppConfig::MODE
+            @y = :production
+            @y == :production ? 1 : 2
+          end
+        end
+      RUBY
+      expect(flow_warnings("b.rb" => config, "a.rb" => reader)).to eq(["a.rb:16"])
+    end
+
     it "leaves the copied value itself intact" do
       # The carrier discipline: the withholding may only remove a firing, never the value. `m` still types
       # `:production`, so dispatch, argument typing and `call.undefined-method` keep the precision #644

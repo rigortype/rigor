@@ -623,6 +623,7 @@ RSpec.describe "cross-file value constants" do
           end
 
           def cvar_copy
+            @@y = nil
             @@y ||= AppConfig::MODE
             @@y == :production ? 1 : 2
           end
@@ -634,7 +635,23 @@ RSpec.describe "cross-file value constants" do
           end
         end
       RUBY
-      expect(flow_warnings("b.rb" => config, "a.rb" => reader)).to eq(["a.rb:16"])
+      expect(flow_warnings("b.rb" => config, "a.rb" => reader)).to eq(["a.rb:17"])
+    end
+
+    # Round 1 (F3) — a `||=` over a proven truthy old value never takes the copy, so stamping
+    # it would withhold a fold this file can see; the same-file comparison still fires.
+    it "keeps firing on a ||=-over-proven-value copy (#3456 review)" do
+      reader = <<~RUBY
+        class K
+          def chk
+            @y = :local
+            @y ||= AppConfig::MODE
+            @y == :local ? 1 : 2
+          end
+        end
+      RUBY
+
+      expect(flow_warnings("b.rb" => config, "a.rb" => reader)).to eq(["a.rb:5"])
     end
 
     it "leaves the copied value itself intact" do

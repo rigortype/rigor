@@ -195,5 +195,13 @@ RSpec.describe Rigor::Analysis::RunCacheKey do
     it "a nil descriptor stays nil through `with_roots`" do
       expect(described_class.with_roots(nil, %w[lib])).to be_nil
     end
+
+    # Issue #3486 (review) — Marshal distinguishes string tags, so the probe's raw locale-tagged
+    # argv and the runner's retagged roots keyed differently and every non-UTF-8-locale run missed.
+    it "keys a locale-tagged root and its UTF-8 retag identically" do
+      tagged = "日本.rb".dup.force_encoding("Windows-31J")
+
+      expect(key(roots: [tagged])).to eq(key(roots: ["日本.rb"]))
+    end
   end
 end

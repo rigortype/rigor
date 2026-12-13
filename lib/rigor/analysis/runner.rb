@@ -2494,6 +2494,9 @@ module Rigor
         files = []
         bad = []
         Array(paths).each do |path|
+          # Issue #3486 — a locale-tagged path (argv under `LC_ALL=ja_JP.SJIS`) names its file only
+          # once re-tagged UTF-8; normalize here, at the check route's own expansion loop.
+          path = PathExpansion.normalize_path_encoding(path)
           if File.directory?(path)
             files.concat(PathExpansion.directory_files(path, @configuration.exclude_patterns,
                                                        base: @configuration.exclude_base))
@@ -2506,7 +2509,8 @@ module Rigor
             bad << [path, PathExpansion.unusable_message(path)]
           end
         end
-        { files: files, roots: Array(paths).map(&:to_s), errors: path_expansion_errors(bad, any_files: files.any?) }
+        { files: files, roots: Array(paths).map { |path| PathExpansion.normalize_path_encoding(path) },
+          errors: path_expansion_errors(bad, any_files: files.any?) }
       end
 
       # A bad path *among valid ones* is a warn-and-skip — the run still does useful work, so `rigor check

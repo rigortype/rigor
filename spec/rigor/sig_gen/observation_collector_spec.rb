@@ -48,6 +48,17 @@ RSpec.describe Rigor::SigGen::ObservationCollector do
     expect(candidates.map(&:method_name)).to include(:greet)
   end
 
+  # Issue #3486 (round 3) — the instance resolve_paths normalization is load-bearing too:
+  # a tagged directory root must be walked as a directory, not returned raw as a file
+  # (`File.read` then raises on the transcoded path).
+  it "collects observations through a Windows-31J-tagged directory root (#3486)" do
+    write_fixture("lib/calc.rb", "class Calc\n  def greet(n); n; end\nend\n")
+    spec_file = write_fixture("spec/日本/calc_spec.rb", "calc = Calc.new\ncalc.greet(\"Alice\")\n")
+    tagged_dir = File.dirname(spec_file).dup.force_encoding("Windows-31J")
+
+    expect(collector(paths: [tagged_dir]).collect.keys).to contain_exactly(["Calc", :greet])
+  end
+
   # Issue #2869 — the collector releases its run-scoped slots, so the generator's later interface-dispatch install
   # (checked under the memo audit, ADR-129 WD1) does not find the collector's return-memo entries.
   it "leaves no run-scoped slot filled, so an audited run-level install after it passes" do

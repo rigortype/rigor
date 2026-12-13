@@ -51,6 +51,10 @@ The rules:
   guard record it was made under, because the body has then only narrowed it further. A mark follows its own
   rule in `Scope#join`, folded over the sources; #3773's launder table supersedes that rule for the marks it lists
   when it lands. The sources are the pre-scopes of the may-raise points (WD3).
+  One content scan supplements the identity test. A call nested in an operand applies no effect to the scope
+  ([#1257](https://github.com/rigortype/rigor/issues/1257)), so `work(fill!(xs), s)` leaves `xs` at the identical
+  `[]` at every source. A local that survives the test and whose object the body may have mutated reads its content
+  floor (`Array[Dynamic[top]]`), not its literal shape. The scan (`ClauseContentFloor`) goes away with #1257.
 - **R3. Back and exit edges are propose and check.** The existing fixpoints and overlays stay as proposers. One
   `closed?(target, sources)` over every field floors whatever the proposal does not cover. `BodyFixpoint` widens
   before its last pass, which makes that pass the check at the same pass count (#1220). Arm and join edges are
@@ -186,7 +190,7 @@ to E7 go.
 |---|---|
 | E0 | This ADR; the field-row table (EG1) and the node-class edge table (EG2), with no reader; the edge matrix pinned at today's answers (EG3) |
 | E1 | The raise-point recorder: the pre-scope of each may-raise point, operand writes (floored per WD3 until the recorder is finer than a statement), immediate block bodies |
-| E2 | Rescue and rescue modifier under R2 (`Scope#at_raise_edge`); `clause_fact_scope` and the content half of `ClauseWidening` deleted. WD3's `work(x = "s", Integer(s))` example is a must-not-regress fixture: the clause reads `x` as `Dynamic[top]`, as master does |
+| E2 | Rescue and rescue modifier under R2 (`Scope#at_raise_edge`); `clause_fact_scope` deleted, and the content half of `ClauseWidening` reduced to `ClauseContentFloor`, the supplement R2 keeps until #1257 is fixed. WD3's `work(x = "s", Integer(s))` example is a must-not-regress fixture: the clause reads `x` as `Dynamic[top]`, as master does |
 | E3 | Ensure under R2, on the raise and jump paths; deletes `ClauseWidening`, `#ensure_writes`, `#clause_writes` and `#widen_clause_entry`, which only this edge still reads. `x = nil; begin; x = 1; return; ensure; x.succ; end` is a must-not-regress fixture |
 | E4 | `closed?`; `while`/`until` under R3, with pass counts measured |
 | E5 | `for`, `loop do`; the precision `loop do`'s `StopIteration` sources cost is measured (WD4) |

@@ -29,6 +29,7 @@ require_relative "../analysis/check_rules/published_constant_guard"
 require_relative "struct_fold_safety"
 require_relative "statement_evaluator/def_arguments_and_assertions"
 require_relative "statement_evaluator/pattern_bindings"
+require_relative "clause_content_floor"
 require_relative "closure_escape_analyzer"
 require_relative "self_preserving_block"
 require_relative "content_join"
@@ -2947,7 +2948,7 @@ module Rigor
                   widen_clause_entry(exit_scope, ensure_writes(node), clause.statements)
         return sub_eval(clause, exit_scope).last unless widened
 
-        record_operand_clause(clause.statements, widened) if record_widened
+        record_operand_clause(clause.statements, widened.forget_error_info.forget_last_status) if record_widened
 
         widened_options = record_widened ? {} : UNRECORDED
         if jumps
@@ -3011,15 +3012,15 @@ module Rigor
       # Issue #1839 — an operand evaluator ({#thread_operand}) records only the later operands its walk takes, so the
       # index's walk hands a clause it evaluated the scope of the `begin`'s nearest recorded ancestor, which binds
       # each name the body writes as the `begin` found it: `puts(begin; conn = make; work; rescue; conn.size; end)`
-      # read `conn` as `nil`. On the check path it records the clause's `statements` under the `widened` entry, with
-      # `$!`, `$@` and `$?` unbound as the walk leaves them for a clause the evaluator did not enter; the
-      # walk fills the clause's nodes from there. The clause's later operands are recorded by its own pass. An
+      # read `conn` as `nil`. On the check path it records the clause's `statements` under the `entry` the clause
+      # has at statement level, so `$!` and a `rescue => e` reference read the exception there too; the walk fills the
+      # clause's nodes from there. The clause's later operands are recorded by its own pass. An
       # evaluator that records its nodes itself skips this: its pass over the clause records `statements` right
       # after, and the index keeps the last visit, so the `@on_enter` test is a guard no example can fail.
-      def record_operand_clause(statements, widened)
-        return unless statements && widened && @on_enter.nil? && @operand_recorder && widening_recorded?
+      def record_operand_clause(statements, entry)
+        return unless statements && @on_enter.nil? && @operand_recorder && widening_recorded?
 
-        @operand_recorder.call(statements, widened.forget_error_info.forget_last_status)
+        @operand_recorder.call(statements, entry)
       end
 
       # Whether this pass records the per-node index under a clause's widened entry: only the check path asks for that
@@ -3053,9 +3054,12 @@ module Rigor
       end
 
       # The scope a rescue clause of `node` enters with: it runs after any prefix of the body, so neither a `$_`
-      # (issue #1359) nor a guard's narrowing of a global or constant (issue #1429) the body may rebind holds there.
+      # (issue #1359) nor a guard's narrowing of a global or constant (issue #1429) the body may rebind holds there,
+      # nor what a local's object held before the body mutated it in an operand ({ClauseContentFloor}, issue #1257).
       def rescue_entry_scope(node, entry)
-        forget_guard_if_rebinds(LastLine.forget_if_set(entry, node.statements), node.statements)
+        body = node.statements
+        entered = forget_guard_if_rebinds(LastLine.forget_if_set(entry, body), body)
+        node.rescue_clause && body ? ClauseContentFloor.enter(entered, body) : entered
       end
 
       # The {RaiseSources::Collector} the evaluation of `node`'s primary body from `entry` fills, or nil for a `begin`
@@ -3534,14 +3538,13 @@ module Rigor
       def collect_rescue_chain_results(rescue_node, entry_scope, edge: nil, retried: false, sources: nil)
         return [] if rescue_node.nil?
 
-        entered = entry_scope
-        plain, entry_scope = raised_entries(entered, sources, retried)
+        plain, entry_scope = raised_entries(entry_scope, sources, retried)
         on_enter = edge ? retry_scope_recorder(edge) : @on_enter
         results = []
         current = rescue_node
         while current
-          record_operand_clause(current.statements, entry_scope) unless entry_scope.equal?(entered)
           rescue_scope = PatternBindings.bind_rescue_reference(current, entry_scope, self)
+          record_operand_clause(current.statements, rescue_scope)
           arm = if plain
                   eval_widened_clause(current.statements, PatternBindings.bind_rescue_reference(current, plain, self),
                                       rescue_scope, on_enter: on_enter)
@@ -3565,7 +3568,7 @@ module Rigor
         return [nil, entry_scope] if sources.nil?
 
         entry = entry_scope.at_raise_edge(sources, retried: retried)
-        plain = entry_scope.at_raise_edge_unwithheld(sources, retried: retried)
+        plain = entry_scope.at_raise_edge_facts(sources)
         [plain == entry ? nil : plain, entry]
       end
 
@@ -4895,7 +4898,7 @@ module Rigor
         # `Float(u = s) rescue u.strip` reads neither unbound nor the `nil` a raise before the write would leave.
         sources.push(after_expression)
         fallback = node.rescue_expression
-        entry = scope.at_raise_edge(sources)
+        entry = ClauseContentFloor.enter(scope, node.expression).at_raise_edge(sources)
         record_modifier_fallback(fallback, entry, walk) unless entry.equal?(scope)
         arm_entry = ErrorInfo.modifier_entry(entry, fallback)
         after_rescue = thread_operand(fallback, arm_entry, OperandWalk.new(nil), arm_entry)

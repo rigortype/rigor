@@ -503,6 +503,29 @@ rows:
         end
       end
       m
+  - id: closed-3340-rescue-entry-operand
+    from: [3340, 1257]
+    group: closed-seam
+    route: a rescue clause entered after a callee emptied the array inside an operand of the raising call
+    observes: xs.size == 0
+    dumps: ["Array","non-negative-int"]
+    mutation: ["wipe(xs)"]
+    state: withheld(unknown-store-floor)
+    program: |
+      def wipe(a) = a.clear
+      def work(_a) = raise("x")
+      def m
+        xs = ARGV + ["a"]
+        return if xs.empty?
+        begin
+          work(wipe(xs))
+        rescue StandardError
+          puts "emptied" if xs.size == 0
+          dump_type(xs.dup)
+          dump_type(xs.size)
+        end
+      end
+      m
   - id: closed-3340-ivar-self-call
     from: [3340]
     group: closed-seam

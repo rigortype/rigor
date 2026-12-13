@@ -414,7 +414,7 @@ module Rigor
     # the `FieldPolicy::ROWS` field list).
     def at_raise_edge: (untyped sources, ?retried: bool) -> Scope
     # sig-gen gap: #160 — as above, rooted on `sources`.
-    def at_raise_edge_unwithheld: (untyped sources, ?retried: bool) -> Scope
+    def at_raise_edge_facts: (untyped sources) -> Scope
     def ==: (untyped other) -> bool
     alias eql? ==
     def hash: () -> Integer

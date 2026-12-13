@@ -2,7 +2,6 @@
 
 require_relative "field_policy"
 require_relative "../inference/dynamic_origin"
-require_relative "../inference/unknown_store_widening"
 
 module Rigor
   # ADR-139 R2 (#3789) — the scope a raise edge enters its clause with, folded over the edge's raise sources
@@ -25,32 +24,24 @@ module Rigor
 
     # The entry of a clause reached by raising from any of `sources`, from this scope: the one the body was entered
     # with, less what its own entry rules forget. A `retried` clause, one of a `begin` a `retry` targets, keeps the
-    # locals, the instance variables and the marks the retry widening gave it.
+    # locals and the instance variables the retry widening gave it.
     def at_raise_edge(sources, retried: false)
-      marked = retried ? self : fold_raise_marks(sources)
       bindings = retried ? RAISE_EDGE_BINDINGS - RETRY_EDGE_BINDINGS : RAISE_EDGE_BINDINGS
-      floored = bindings.reduce(marked) do |scope, field|
+      floored = bindings.reduce(fold_raise_marks(sources)) do |scope, field|
         sources.moved_names(field).reduce(scope) do |acc, name|
-          field == :globals && frame_special?(name) ? acc : acc.floor_raised_binding(field, name)
+          acc.floor_raised_binding(field, name)
         end
       end
       floored.at_raise_edge_facts(sources)
     end
 
-    # The entry a reader of the index off the check path records the clause under (parameter inference, `type-of`): the
-    # fact half, with what the body may have stored in each local it moved. Such a reader takes the binding as the value
-    # the clause hands on, so a literal shape the body mutated must not reach it. A `retried` clause keeps its locals as
-    # the retry widening gave them.
-    def at_raise_edge_unwithheld(sources, retried: false)
-      facts = at_raise_edge_facts(sources)
-      return facts if retried
-
-      sources.moved_names(:locals).reduce(facts) do |acc, name|
-        type = acc.local(name)
-        next acc unless type && Inference::UnknownStoreWidening.callee_floorable?(type)
-
-        acc.with_mutated_local(name, Inference::UnknownStoreWidening.callee_block_floor(type))
-      end
+    # The fact half of {#at_raise_edge}: this scope with each fact some source does not hold absent, and its bindings
+    # and marks as they are. A reader of the index off the check path records the clause under it (parameter inference,
+    # `type-of`).
+    def at_raise_edge_facts(sources)
+      kept = keep_raised_constants(sources)
+      kept = kept.keep_raised_indexed(sources).keep_raised_chains(sources)
+      kept.keep_raised_sets(sources)
     end
 
     protected
@@ -66,14 +57,6 @@ module Rigor
       when :globals then with_global(name, floor)
       else raise ArgumentError, "no raise-edge floor for the binding table #{field.inspect}"
       end
-    end
-
-    # The fact half of {#at_raise_edge}: this scope with each fact some source does not hold absent, and its bindings
-    # and marks as they are.
-    def at_raise_edge_facts(sources)
-      kept = keep_raised_constants(sources)
-      kept = kept.keep_raised_indexed(sources).keep_raised_chains(sources)
-      kept.keep_raised_sets(sources)
     end
 
     # A constant has no binding, so its fact is the guard's record as well as the type: a source that only narrowed the
@@ -180,13 +163,6 @@ module Rigor
     end
 
     private
-
-    # Whether the global `name` is one Ruby keeps per frame or thread (`$~` and its readers, `$_`, `$!`, `$@`, `$?`).
-    # `Inference::ErrorInfo`, `LastStatus` and `LastLine` answer those at a clause's entry, not its raise sources.
-    def frame_special?(name)
-      name == LAST_LINE || ERROR_INFO_GLOBALS.include?(name) || LAST_STATUS_GLOBALS.include?(name) ||
-        MATCH_DATA_GLOBAL_NAME.match?(name.name)
-    end
 
     def hide_refs(mine, theirs, silent)
       (mine.reject { |ref| silent.call(mark_kind(ref[0]), ref[1]) } |

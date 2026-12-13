@@ -1,4 +1,4 @@
-# A rescue clause reads every name the body moved as untyped, with four consequences E2 accepts
+# A rescue clause reads every name the body moved as untyped, with five consequences E2 accepts
 
 - **PR:** [#3992](https://github.com/rigortype/rigor/pull/3992)
 - **Issue:** [#3789](https://github.com/rigortype/rigor/issues/3789)
@@ -24,12 +24,15 @@ some fixtures pinned.
   for every reader, a split by reader, or the split #1837 made. One entry brings back #1837's false positive, a
   `possible-nil-receiver` inside a callee whose parameter an arm passes a written local to. A split by reader is a
   change of its own, #3989.
+- **A mutation inside an operand** (`work(fill!(xs), s)`): an operand call applies no effect (#1257), so the identity
+  test keeps `xs` at `[]`. Leave the false positive to #1257, or keep master's content scan beside R2 until then.
 - **Lost true positives:** a join at the clause would keep them and report values no raise carries (#1397).
 
 ## Decision
 
 `buf` reads `Dynamic[top]`. A constant's narrowing survives on its guard record. The readers off the check path keep
-#1837's split, so `type-of` can print a type that `check` withholds until #3989 lands. The lost true positives are
+#1837's split, so `type-of` can print a type that `check` withholds until #3989 lands. Master's content scan stays
+as a supplement (`ClauseContentFloor`) that goes away with #1257. The lost true positives are
 accepted, `rebinding_paths.rb`'s `rescue_clause` among them, as ADR-139's Consequences already say. This follows the
 ADR's order of costs: a withheld value reports nothing, and a kept one reported on correct programs.
 
@@ -37,4 +40,4 @@ ADR's order of costs: a withheld value reports nothing, and a kept one reported 
 
 Revert the pull request: the two edges then read `ClauseWidening`'s scan again, and the false positives of #2691 and
 #2806 return. To undo one choice, change `Scope#keep_raised_constants` for the constants or
-`Scope#at_raise_edge_unwithheld` for the other readers. Slice E3 reuses `Scope#at_raise_edge`.
+`StatementEvaluator#raised_entries` for the other readers. Slice E3 reuses `Scope#at_raise_edge`.

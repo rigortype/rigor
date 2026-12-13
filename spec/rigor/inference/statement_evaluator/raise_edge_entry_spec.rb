@@ -21,6 +21,17 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
 
   def rules(source) = diagnostics(source).map(&:qualified_rule)
 
+  # The type of the last read of a `node_class`, as `type-of` answers it.
+  def type_of_last_read(source, node_class)
+    program = Prism.parse(source).value
+    index = Rigor::Inference::ScopeIndexer.index(program, default_scope: Rigor::Scope.empty(
+      environment: Rigor::Environment.default
+    ))
+    read = nil
+    Rigor::Source::NodeWalker.each(program) { |node| read = node if node.is_a?(node_class) }
+    index[read].type_of(read).describe
+  end
+
   # `write` between an initialising `init` and a raise, `read` dumped in the clause.
   def in_clause(init, write, read)
     dumps(<<~RUBY)
@@ -49,10 +60,15 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     RUBY
   end
 
-  describe "a name written once and never mentioned in the clause" do
-    # `work("z")` raises after the write, so each read past the `begin` finds the String.
-    { "local" => "x", "ivar" => "@x", "class variable" => "@@x", "global" => "$e2_x" }.each do |label, name|
-      it "reports nothing past the begin for a #{label}" do
+  # `work("z")` raises before any reset, so each read in and past the `begin` finds the String.
+  describe "a name set before the raise" do
+    {
+      "local" => ["x", 'x = "s"', ""],
+      "ivar" => ["@x", 'instance_variable_set(:@x, "s")', "instance_variable_set(:@x, nil)"],
+      "class variable" => ["@@x", '@@x = "s"', "@@x = nil"],
+      "global" => ["$e2_x", '$e2_x = "s"', "$e2_x = nil"]
+    }.each do |label, (name, set, reset)|
+      it "reports nothing in the clause or past the begin for a #{label}" do
         expect(rules(<<~RUBY)).to eq([])
           class Subject
             def work(s) = Integer(s)
@@ -60,9 +76,11 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
             def m(s)
               #{name} = nil
               begin
-                #{name} = "s"
+                #{set}
                 work(s)
+                #{reset}
               rescue ArgumentError
+                #{name}.upcase
               end
               #{name}.upcase
             end
@@ -70,8 +88,30 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
         RUBY
       end
     end
+
+    # A control: the rule changes neither report.
+    it "reports the read of one the body leaves nil" do
+      expect(diagnostics(<<~RUBY).map(&:line)).to eq([10, 12])
+        class Subject
+          def work(s) = Integer(s)
+
+          def m(s)
+            $e2_x = nil
+            begin
+              work(s)
+            rescue ArgumentError
+              $e2_x.upcase
+            end
+            $e2_x.upcase
+          end
+        end
+      RUBY
+    end
   end
 
+  # The class variable, global and `instance_variable_set` rows read the value before the body until #3789. The other
+  # rows guard the replacement: the name scan it removed withheld them too. "a name the body first binds" fails under
+  # no single-line mutation, since an unbound local reads `Dynamic[top]` as well.
   describe "a moved binding" do
     moved = {
       "a plain local write" => ["x = nil", 'x = "s"', "x"],
@@ -99,7 +139,9 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       end
     end
 
-    moved.except("a write in a pattern guard").each do |label, (init, write, read)|
+    # The fallback enters by the same fold, so it repeats the rows that were wrong and one local.
+    repeated = moved.select { |label, _| label.match?(/class variable|global|instance_variable_set|plain local/) }
+    repeated.each do |label, (init, write, read)|
       it "is withheld from a modifier's fallback after #{label}" do
         expect(in_fallback(init, write, read)).to eq([withheld(read)])
       end
@@ -112,6 +154,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       expect(in_clause('v = h ? "a" : nil', "puts 1 if v", "v")).to eq(["Dynamic[top]"])
     end
 
+    # A control, as above.
     it "keeps its type under a test of another value" do
       expect(in_clause('v = h ? "a" : nil', "puts 1 if o", "v")).to eq(['"a"?'])
     end
@@ -163,7 +206,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
   end
 
   # Guards, except the shadowing block, which `Collector#silent?` decides: no rule under test changes these answers on
-  # its own. "a name the body first binds" and "keeps its type under a test of another value", above, are two more.
+  # its own. "a name the body first binds", above, is one more.
   describe "a binding the body leaves alone" do
     it "keeps its type in the clause, the fallback and past them" do
       expect(in_clause('x = "k"', "y = 1", "x")).to eq(['"k"'])
@@ -182,6 +225,182 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
         end
         Rigor.dump_type(x)
       RUBY
+    end
+  end
+
+  # Issue #1257 — an operand call applies no effect to the scope, so the local keeps its literal shape at every raise
+  # source and only the content scan (`ClauseContentFloor`) sees the mutation. Ruby reads the filled object each time.
+  describe "a literal shape a call in an operand mutates" do
+    let(:helpers) do
+      "def work(*args) = Integer(args.last)\ndef fill!(xs) = xs << 'x'\ndef note!(buf) = buf << 'zz'\n" \
+        "def peek(xs) = xs.size\n"
+    end
+
+    {
+      "a callee's argument" => ["work(fill!(xs), s)", "Array[Dynamic[top]]"],
+      "a keyword argument" => ["work(s, k: fill!(xs))", "Array[Dynamic[top]]"],
+      "a splat" => ["work(*fill!(xs), s)", "Array[Dynamic[top]]"],
+      "an array literal" => ["[fill!(xs)]", "Array[Dynamic[top]]"],
+      "a hash literal" => ["{ k: fill!(xs) }", "Array[Dynamic[top]]"],
+      "an interpolation" => ['"#{fill!(xs)}"', "Array[Dynamic[top]]"], # rubocop:disable Lint/InterpolationCheck
+      "a `yield`" => ["yield(fill!(xs))", "Array[Dynamic[top]]"],
+      "a `raise`" => ["raise ArgumentError, fill!(xs).to_s", "Array[Dynamic[top]]"],
+      "a multi-assignment" => ["a, b = fill!(xs), 1", "Array[Dynamic[top]]"],
+      "an `instance_eval`" => ['work(xs.instance_eval { push("x") }, s)', "Array[Dynamic[top]]"],
+      "a literal `send`" => ['work(xs.send(:push, "x"), s)', "Array[Dynamic[top]]"],
+      "a Method object" => ['work(xs.method(:push).call("x"), s)', "Array[Dynamic[top]]"]
+    }.each do |label, (call, floor)|
+      it "reads its content floor in the clause and the fallback past #{label}" do
+        expect(dumps(<<~RUBY)).to eq([floor, floor])
+          #{helpers}
+          def clause(s)
+            xs = []
+            begin
+              #{call}
+              Integer(s)
+            rescue ArgumentError
+              Rigor.dump_type(xs)
+            end
+          end
+
+          def fallback(s)
+            xs = []
+            (#{call}; Integer(s)) rescue Rigor.dump_type(xs)
+          end
+        RUBY
+      end
+    end
+
+    it "reads its content floor in a begin that is an operand itself" do
+      expect(dumps(<<~RUBY)).to eq(["Array[Dynamic[top]]"])
+        #{helpers}
+        def m(s)
+          xs = []
+          [begin; work(fill!(xs), s); rescue ArgumentError; Rigor.dump_type(xs); end]
+        end
+      RUBY
+    end
+
+    it "folds no comparison on the size of a String a callee grew" do
+      expect(rules(<<~RUBY)).to eq([])
+        #{helpers}
+        def grown(s)
+          buf = +"abc"
+          work(note!(buf), s) rescue (return :grown if buf.size > 3)
+        end
+      RUBY
+    end
+
+    # The last method is the control: its `xs` is empty, since nothing in its body stores.
+    it "reports only where the body leaves the object alone" do
+      expect(diagnostics(<<~RUBY).map { |d| [d.line, d.qualified_rule] }).to eq([[26, "call.undefined-method"]])
+        #{helpers}
+        def filled(s)
+          xs = []
+          begin
+            work(fill!(xs), s)
+          rescue ArgumentError
+            xs.first.upcase
+          end
+        end
+
+        def modifier(s)
+          xs = []
+          work(fill!(xs), s) rescue xs.first.upcase
+        end
+
+        def control(s)
+          xs = []
+          begin
+            work(peek(xs), s)
+          rescue ArgumentError
+            xs.first.upcase
+          end
+        end
+      RUBY
+    end
+
+    # A guard: master's scan gave this reader the same answer.
+    it "reads its content floor off the check path too" do
+      source = "#{helpers}def m(s)\n  xs = []\n  begin\n    work(fill!(xs), s)\n  rescue ArgumentError\n    " \
+               "p(xs)\n  end\nend\n"
+      expect(type_of_last_read(source, Prism::LocalVariableReadNode)).to eq("Array[Dynamic[top]]")
+    end
+  end
+
+  # `s =~ /(b)/` set them for the entry; the body's own match, or a block's, replaces them before the raise.
+  it "withholds the match variables where the body matches again, or may" do
+    expect(dumps(<<~RUBY)).to eq(["Dynamic[top]", "Dynamic[top]"])
+      def rematched(s, t)
+        return unless s =~ /(b)/
+        begin
+          t =~ /z/
+          Integer(s)
+        rescue ArgumentError
+          Rigor.dump_type($~)
+        end
+      end
+      def forgotten(s)
+        return unless s =~ /(b)/
+        begin
+          s.gsub!(/a/) { 1 }
+          Integer(s)
+        rescue ArgumentError
+          Rigor.dump_type($1)
+        end
+      end
+    RUBY
+  end
+
+  # A control for the example above.
+  it "keeps the match variables where the body matches nothing" do
+    expect(dumps(<<~RUBY)).to eq(["MatchData"])
+      def m(s)
+        return unless s =~ /(b)/
+        begin
+          Integer(s)
+        rescue ArgumentError
+          Rigor.dump_type($~)
+        end
+      end
+    RUBY
+  end
+
+  describe "`$!` and the reference of a clause in an operand position" do
+    it "read the exception the clause rescued, as at statement level" do
+      expect(dumps(<<~RUBY)).to eq(["ArgumentError"] * 3)
+        def m(s)
+          begin; Integer(s); rescue ArgumentError; Rigor.dump_type($!); end
+          [begin; Integer(s); rescue ArgumentError; Rigor.dump_type($!); end]
+          [begin; Integer(s); rescue ArgumentError => e; Rigor.dump_type(e); end]
+        end
+      RUBY
+    end
+
+    it "read the inner exception in a nested clause, and the outer one past it" do
+      expect(dumps(<<~RUBY)).to eq(%w[ArgumentError KeyError])
+        def m(s)
+          raise KeyError
+        rescue KeyError
+          [begin; Integer(s); rescue ArgumentError; Rigor.dump_type($!); end]
+          Rigor.dump_type($!)
+        end
+      RUBY
+    end
+  end
+
+  # An operand's value is typed again by what holds it. Without the record of the evaluation that threaded it
+  # (`#record_raising_value`), `depth` nested clauses cost `2**(depth + 1) - 2` evaluations.
+  { "begin" => ["[begin; work(%s); rescue ArgumentError; 1; end]", :eval_begin],
+    "rescue modifier" => ["[(work(%s) rescue xs)]", :thread_rescue_modifier] }.each do |label, (form, evaluation)|
+    it "evaluates each #{label} nested in operands once" do
+      nested = Array.new(6).reduce("s") { |inner, _| format(form, inner) }
+      program = Prism.parse("def m(s)\n  xs = 1\n  v = #{nested}\n  v\nend\n").value
+      count = 0
+      trace = TracePoint.new(:call) { |call| count += 1 if call.method_id == evaluation }
+      scope = Rigor::Scope.empty(environment: Rigor::Environment.default)
+      trace.enable { Rigor::Inference::ScopeIndexer.index(program, default_scope: scope, widen_clauses: true) }
+      expect(count).to eq(6)
     end
   end
 
@@ -311,17 +530,6 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
   # scanners) keeps the clause's own bindings, because a withheld argument in an arm would reach a callee's inferred
   # parameter (#1837).
   describe "the entry a reader off the check path takes" do
-    # The type of the last read of `name`, as `type-of` answers it.
-    def type_of_last_read(source, node_class)
-      program = Prism.parse(source).value
-      index = Rigor::Inference::ScopeIndexer.index(program, default_scope: Rigor::Scope.empty(
-        environment: Rigor::Environment.default
-      ))
-      read = nil
-      Rigor::Source::NodeWalker.each(program) { |node| read = node if node.is_a?(node_class) }
-      index[read].type_of(read).describe
-    end
-
     # flip this when #3989 is fixed: Ruby reads "s", and `check` answers `Dynamic[top]`.
     it "reads a global the modifier's expression writes at its earlier value" do
       source = "def work(s) = Integer(s)\ndef m(s)\n  $g = nil\n  ($g = \"s\"; work(s)) rescue p($g)\nend\n"
@@ -364,6 +572,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     end
   end
 
+  # A guard for parameter inference: `ClauseContentFloor` is all that widens `xs` there.
   it "hands parameter inference no literal shape the body has mutated" do
     source = <<~RUBY
       class Subject
@@ -386,7 +595,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     RUBY
     result = analyze(files: { "code.rb" => %(require "rigor/testing"\n#{source}) },
                      config: { "parameter_inference" => true })
-    expect(result.diagnostics.map(&:message)).to eq(["dump_type: Dynamic[Integer]"])
+    expect(result.diagnostics.map(&:message)).to eq(["dump_type: 1 | Dynamic[top]"])
   end
 
   # No handler evaluates these headers' writes, so each is recorded as a raise source of its own.

@@ -8,7 +8,7 @@
 
 ## Background
 
-Slice E2 of ADR-139 adds two public methods to `Scope`, `at_raise_edge` and `at_raise_edge_unwithheld`, and makes a
+Slice E2 of ADR-139 adds two public methods to `Scope`, `at_raise_edge` and `at_raise_edge_facts`, and makes a
 rescue clause read the names its body moved as `Dynamic[top]`. `rigor sig-gen` renders a return for neither method, and
 no longer renders one for `PluginFacts#extend_registry`, whose block-level `rescue` follows a rebind of `registry`. The
 slice also adds `RaiseSources#header`, which names the class, singleton class and def nodes.

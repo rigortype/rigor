@@ -65,7 +65,8 @@ RSpec.describe Rigor::Inference::ScopeIndexer do
 
     # Issue #1839 — an operand evaluator records none of a `begin`'s nodes, so a widened rescue or `ensure` clause
     # of one in an operand position, and a rescue modifier's fallback, are recorded under their widened entries
-    # explicitly, on the check path only, with the enclosing clause's `$!` unbound as the index walk leaves it.
+    # explicitly, on the check path only. A rescue clause reads the exception it rescued in `$!` there, as at statement
+    # level (issue #3789); a fallback reads it unbound, never the enclosing clause's.
     describe "widen_clauses: in an operand position" do
       let(:source) do
         <<~RUBY
@@ -98,7 +99,9 @@ RSpec.describe Rigor::Inference::ScopeIndexer do
 
       it "records the clauses' and the fallback's widened entries when set" do
         untyped = Rigor::Type::Combinator.untyped
-        expect(operand_reads(true)).to eq([untyped, nil, untyped, untyped, nil])
+        expect(operand_reads(true)).to eq(
+          [untyped, Rigor::Type::Combinator.nominal_of("StandardError"), untyped, untyped, nil]
+        )
       end
 
       it "records neither by default" do

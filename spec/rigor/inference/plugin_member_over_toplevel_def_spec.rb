@@ -433,6 +433,17 @@ RSpec.describe "a plugin-supplied member beats a top-level def of the same name 
     RUBY
   end
 
+  # Issue #3970 (review) — the explicit-receiver arm puts the same gate-level question: a plugin
+  # whose gate admits `format` vetoes the bind, and the cannot-tell answer stays silent where the
+  # bound top-level def's `1` would fire on `.upcase`.
+  it "answers Dynamic for an explicit send a plugin gate admits by name (#3970)" do
+    expect(gadget_messages(<<~RUBY)).to be_empty
+      def shout
+        Gadget.new.send(:format, "x").upcase
+      end
+    RUBY
+  end
+
   it "still binds the top-level def for the plain call of the same name" do
     expect(gadget_messages(<<~RUBY)).to be_empty
       def shout

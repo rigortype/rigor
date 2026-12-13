@@ -1,0 +1,1 @@
+- **[engine]** `obj.send(:name, …)` and `obj.__send__(:name, …)` now resolve a project top-level `def` of that name the way an implicit-self `send(:name, …)` does, instead of answering the `Kernel` method of the same name; `public_send` and plain explicit calls are unchanged. ([#3975](https://github.com/rigortype/rigor/pull/3975))

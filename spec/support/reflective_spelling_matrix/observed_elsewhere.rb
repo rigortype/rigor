@@ -36,6 +36,9 @@ module ReflectiveSpellingMatrix
     "rigor/inference/opaque_mutation.rb#METHOD_OBJECT_NAMES" => "observed by the opaque_mutation.rb#SEND_NAMES column",
     "rigor/inference/call_ladder/literal_send.rb#try_call" =>
       "observed by the call_ladder/literal_send.rb#LITERAL_SEND_SELECTORS column",
+    "rigor/inference/call_ladder/top_level_def.rb#explicit_send_target?" =>
+      "observed by the call_ladder/literal_send.rb#LITERAL_SEND_SELECTORS column (the `send_target` " \
+      "entry reaches the top-level-def rung's explicit arm on the same literal sends)",
     "rigor/inference/last_line/self_evidence.rb#METHOD_OBJECTS" =>
       "observed by the last_line/self_evidence.rb#SENDS column (both read by `Scan#taints_file?`)",
     "rigor/inference/refine_census.rb#NAMING_CALLS" =>

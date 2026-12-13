@@ -64,11 +64,13 @@ module Rigor
             block_type: nil, environment: typer.scope.environment, call_node: node, scope: typer.scope
           )
           # Issues #3369 / #3368 — the target asks the same rungs ahead of the dispatcher that a plain call
-          # asks (the `send_target` entry of {CallLadder::RUNGS}): a top-level `def` for a bare `send` on
-          # implicit self, and the receiver's own overriding `def` over an ancestor's declaration. Both
+          # asks (the `send_target` entry of {CallLadder::RUNGS}): a top-level `def` for a `send` target,
+          # on implicit self or on an explicit receiver the rung judges ahead of `::Object` (#3970), and
+          # the receiver's own overriding `def` over an ancestor's declaration. Both
           # read the site's method name, so the outer `send` node standing in as the call node is inert for
-          # them beyond the top-level rung's implicit-self test, which the `send` node's own receiver
-          # answers exactly as the plain call's node would.
+          # them beyond the top-level rung's receiver/name tests, which the `send` node's own receiver
+          # and selector answer (explicit_send_target? reads the name to engage `send`/`__send__` and
+          # decline `public_send`, #3970).
           CallLadder::TopLevelDef.try_call(target, typer) ||
             CallLadder::OverridingDef.try_call(target, typer) ||
             MethodDispatcher.dispatch_site(target) || CallLadder::UserMethod.try_call(target, typer) ||

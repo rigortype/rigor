@@ -2667,6 +2667,8 @@ RSpec.describe Rigor::Environment::RbsLoader do
     # same class when the member already paired its real twin asymmetrically: the fallback
     # entry's module must be one the member's name may read as.
     it "does not double-report a member behind an unrelated fallback twin (#3944 review)" do
+      skip "requires the sources-based RBS::Environment (rbs 4.x)" unless RBS::Environment.new.respond_to?(:sources)
+
       loader = build_loader(
         "module Box[T]\n  @content: T\nend\nmodule Extra\n  @extra: String\nend\n" \
         "class Book\n  include ::Box[String]\n  include Extra\nend\n",

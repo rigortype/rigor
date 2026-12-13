@@ -54,6 +54,13 @@ module Rigor
         # the literal name is what the call makes.
         REFLECTIVE_SEND_CALL_NAMES = %i[send __send__ public_send].freeze
 
+        # The reflective spellings that reach the private `Kernel#lambda` by a literal name, on
+        # any receiver: `send` dispatches private methods on every receiver (unlike the direct
+        # call, where only `self` and `Kernel` run), so the receiver does not gate this arm —
+        # `method_defining_call?` reads it the same way. `public_send` cannot reach a private
+        # method and stays out.
+        LAMBDA_SEND_CALL_NAMES = %i[send __send__].freeze
+
         def initialize(scope_index)
           @scope_index = scope_index
           @results = []
@@ -157,18 +164,24 @@ module Rigor
           method_defining_call?(call_node) || lambda_call?(call_node)
         end
 
-        # Receiver-less `lambda`, and the explicit-`self` spellings that reach the same private method
-        # (#3953): `Kernel#lambda` is private, so `self.lambda { … }` is the one explicit-receiver
-        # spelling that runs — `o.lambda` raises NoMethodError — and `self.send` / `self.__send__`
-        # naming `lambda` literally reach it too (`public_send` cannot reach a private method). A
-        # computed name is not read, matching `method_defining_call?`.
+        # Receiver-less `lambda`, the explicit-`self` spelling (#3953), and the `Kernel` constant
+        # spellings (`Kernel.lambda`, `::Kernel.lambda`, `Kernel::lambda`) reach the same private
+        # method directly — `lambda` is a public module function on `Kernel`, while any other
+        # explicit receiver raises NoMethodError. `send` / `__send__` naming `lambda` literally
+        # reach it on any receiver (`public_send` cannot reach a private method). A computed name
+        # is not read, matching `method_defining_call?`.
         def lambda_call?(call_node)
-          return true if call_node.receiver.nil? && FRAME_BARRIER_CALL_NAMES.include?(call_node.name)
-          return false unless call_node.receiver.is_a?(Prism::SelfNode)
-          return true if FRAME_BARRIER_CALL_NAMES.include?(call_node.name)
-          return false unless %i[send __send__].include?(call_node.name)
+          return true if FRAME_BARRIER_CALL_NAMES.include?(call_node.name) &&
+                         (call_node.receiver.nil? || call_node.receiver.is_a?(Prism::SelfNode) ||
+                          kernel_receiver?(call_node.receiver))
+          return false unless LAMBDA_SEND_CALL_NAMES.include?(call_node.name)
 
           FRAME_BARRIER_CALL_NAMES.include?(Source::Literals.symbol_or_string(call_node.arguments&.arguments&.first))
+        end
+
+        def kernel_receiver?(receiver)
+          (receiver.is_a?(Prism::ConstantReadNode) && receiver.name == :Kernel) ||
+            (receiver.is_a?(Prism::ConstantPathNode) && receiver.parent.nil? && receiver.name == :Kernel)
         end
 
         # A direct method-defining call (any receiver), or `send(:define_method, …)` and the other spellings

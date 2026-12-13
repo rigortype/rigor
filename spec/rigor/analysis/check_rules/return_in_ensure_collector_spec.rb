@@ -86,6 +86,9 @@ RSpec.describe Rigor::Analysis::CheckRules::ReturnInEnsureCollector do
   # #3953 — `Kernel#lambda` is private, so `self.lambda { … }` is the one explicit-receiver spelling
   # that runs (any other receiver raises NoMethodError); `self.send` / `self.__send__` naming `lambda`
   # reach it too. `public_send` cannot reach a private method and stays a plain block.
+  # Round 1 — `send` reaches the private method on ANY receiver, and `Kernel.lambda` (a public
+  # module function) runs directly; both stay silent. A direct call on any other receiver, and
+  # `public_send` anywhere, still fire.
   describe "self lambda calls in an ensure clause" do
     def ensure_rows(statement)
       rows("def t\n  1\nensure\n  #{statement}\nend\n")
@@ -97,6 +100,15 @@ RSpec.describe Rigor::Analysis::CheckRules::ReturnInEnsureCollector do
       "self.__send__(:lambda) { return 1 }" => [],
       "self.send(\"lambda\") { return 1 }" => [],
       "self.public_send(:lambda) { return 1 }" => [4],
+      "send(:lambda) { return 1 }" => [],
+      "__send__(:lambda) { return 1 }" => [],
+      "send(\"lambda\") { return 1 }" => [],
+      "other.send(:lambda) { return 1 }" => [],
+      "other.__send__(\"lambda\") { return 1 }" => [],
+      "Kernel.lambda { return 1 }" => [],
+      "::Kernel.lambda { return 1 }" => [],
+      "Kernel::lambda { return 1 }" => [],
+      "other.public_send(:lambda) { return 1 }" => [4],
       "other.lambda { return 1 }" => [4],
       "self.send(meth) { return 1 }" => [4]
     }.each do |statement, expected|

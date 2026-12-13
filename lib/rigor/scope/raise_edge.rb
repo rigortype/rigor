@@ -25,6 +25,7 @@ module Rigor
     # The entry of a clause reached by raising from any of `sources`, from this scope: the one the body was entered
     # with, less what its own entry rules forget. A `retried` clause, one of a `begin` a `retry` targets, keeps the
     # locals and the instance variables the retry widening gave it.
+    # Its marks fold as any clause's do; no program is known whose answer depends on that.
     def at_raise_edge(sources, retried: false)
       bindings = retried ? RAISE_EDGE_BINDINGS - RETRY_EDGE_BINDINGS : RAISE_EDGE_BINDINGS
       floored = bindings.reduce(fold_raise_marks(sources)) do |scope, field|

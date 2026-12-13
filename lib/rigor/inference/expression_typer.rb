@@ -818,18 +818,24 @@ module Rigor
       # It delegates to the statement evaluator instead of re-deriving the edges, so the two positions share
       # one narrowing application, one branch elision (ADR-47 WD5 version guards, the ADR-101
       # optimistic-carrier decline) and one terminating-arm rule, and cannot drift apart again. Only the
-      # value is read; the post-scope belongs to whichever walk owns the statement.
+      # value is read; the post-scope belongs to whichever walk owns the statement. The value is recorded where an
+      # operand walk threads the conditional, so a clause nested in its branches is not evaluated once more per level
+      # (#3789).
       def type_of_conditional(node)
-        LoopValueRecord.fetch(node, scope) || LoopValueRecord.miss { scope.evaluate(node, tracer: tracer).first }
+        LoopValueRecord.fetch(node, scope) || LoopValueRecord.miss { record_conditional(node) }
+      end
+
+      def record_conditional(node)
+        type = scope.evaluate(node, tracer: tracer).first
+        LoopValueRecord.conditional(node, scope, type, portable: true) if OperandEffects.threads?(node)
+        type
       end
 
       # `a && b` / `a || b` in value position. Issue #1016: this handler used to type both operands in the
       # receiver scope, so `x.finite? && x` read `Float | false` while the statement form bound
       # `false | finite-float`. Like `type_of_conditional`, it delegates to the statement evaluator, which owns
       # the RHS narrowing, the constant short-circuit and its issue #313 optimistic-carrier decline.
-      def type_of_and_or(node)
-        scope.evaluate(node, tracer: tracer).first
-      end
+      def type_of_and_or(node) = type_of_conditional(node)
 
       # Three-valued evaluation of `case predicate when pattern` dispatch. For each `when` clause we ask:
       # under static types, does `pattern === predicate` definitely match (`:yes`), definitely not match
@@ -856,7 +862,7 @@ module Rigor
       # the arms the subject's type can take. With no such arm the `case` keeps the verdict of its type.
       def type_of_case(node)
         return type_of_case_simple_union(node) if node.is_a?(Prism::CaseMatchNode)
-        return scope.evaluate(node, tracer: tracer).first if node.predicate.nil?
+        return type_of_conditional(node) if node.predicate.nil?
 
         type_of_case_clauses(node, type_of(node.predicate))
       end

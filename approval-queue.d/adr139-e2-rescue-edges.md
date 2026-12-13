@@ -1,4 +1,4 @@
-# A rescue clause reads every name the body moved as untyped, with five consequences E2 accepts
+# A rescue clause reads every name the body moved as untyped, with six consequences E2 accepts
 
 - **PR:** [#3992](https://github.com/rigortype/rigor/pull/3992)
 - **Issue:** [#3789](https://github.com/rigortype/rigor/issues/3789)
@@ -10,8 +10,8 @@
 
 ADR-139 R2 enters a rescue clause with what every raise source of the body agrees on, and `Dynamic[top]` for the
 rest. Slice E2 builds that for rescue clauses and rescue modifiers. The ADR left #2493's `buf` to E2, and its text did
-not say what happens to a constant's narrowing, to the readers other than `rigor check`, or to true positives that
-some fixtures pinned.
+not say what happens to a constant's narrowing, to the match variables and `$_`, to the readers other than
+`rigor check`, or to true positives that some fixtures pinned.
 
 ## Options and trade-offs
 
@@ -20,6 +20,9 @@ some fixtures pinned.
 - **A constant's narrowing:** `Scope` holds no binding for a constant, so the identity test drops `return unless LIMIT`
   whenever the body tests `LIMIT` again. Keeping it while every source holds the guard's own record costs one more
   comparison and cannot outlive a rebind, because a rebind drops the record.
+- **`$~`, `$1` and its kind, and `$_`:** let them follow R2 as any other global, or exempt them and keep the value they
+  had before the `begin`. The exemption keeps a wrong value: where `s =~ /(b)/` narrowed them and the body then runs
+  `t =~ /z/`, master's clause kept the first match, and Ruby reads the second.
 - **Readers off the check path** (`type-of`, the language server, parameter inference, sig-gen, the scanners): one entry
   for every reader, a split by reader, or the split #1837 made. One entry brings back #1837's false positive, a
   `possible-nil-receiver` inside a callee whose parameter an arm passes a written local to. A split by reader is a
@@ -30,11 +33,13 @@ some fixtures pinned.
 
 ## Decision
 
-`buf` reads `Dynamic[top]`. A constant's narrowing survives on its guard record. The readers off the check path keep
-#1837's split, so `type-of` can print a type that `check` withholds until #3989 lands. Master's content scan stays
-as a supplement (`ClauseContentFloor`) that goes away with #1257. The lost true positives are
-accepted, `rebinding_paths.rb`'s `rescue_clause` among them, as ADR-139's Consequences already say. This follows the
-ADR's order of costs: a withheld value reports nothing, and a kept one reported on correct programs.
+`buf` reads `Dynamic[top]`. A constant's narrowing survives on its guard record. The match variables
+and `$_` follow R2: they read `Dynamic[top]` where the body may have matched or read a line, and keep their type where
+it did not. The readers off the check path keep #1837's split, so `type-of` can print a type that `check` withholds
+until #3989 lands. Master's content scan stays as a supplement (`ClauseContentFloor`) that goes away with #1257. The
+lost true positives are accepted, `rebinding_paths.rb`'s `rescue_clause` among them, as ADR-139's Consequences already
+say. This follows the ADR's order of costs: a withheld value reports nothing, and a kept one reported on correct
+programs.
 
 ## To undo
 

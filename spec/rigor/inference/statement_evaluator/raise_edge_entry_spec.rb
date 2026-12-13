@@ -60,7 +60,8 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     RUBY
   end
 
-  # `work("z")` raises before any reset, so each read in and past the `begin` finds the String.
+  # `work("z")` raises before any reset, so each read in and past the `begin` finds the String. The local row is a
+  # guard: master withheld it too.
   describe "a name set before the raise" do
     {
       "local" => ["x", 'x = "s"', ""],
@@ -139,7 +140,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       end
     end
 
-    # The fallback enters by the same fold, so it repeats the rows that were wrong and one local.
+    # The fallback enters by the same fold, so it repeats the rows that were wrong and one local, a guard.
     repeated = moved.select { |label, _| label.match?(/class variable|global|instance_variable_set|plain local/) }
     repeated.each do |label, (init, write, read)|
       it "is withheld from a modifier's fallback after #{label}" do
@@ -271,6 +272,26 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       end
     end
 
+    it "reads its content floor in a fallback past a symbol block and a `yield` of the local" do
+      expect(dumps(<<~RUBY)).to eq(["Array[Dynamic[Integer]]", "Array[Dynamic[top]]"])
+        #{helpers}
+        def symbol_block(s)
+          xs = [1]
+          work([xs].each(&:clear), s) rescue Rigor.dump_type(xs)
+        end
+
+        def yielded(s)
+          xs = []
+          work((yield xs), s) rescue Rigor.dump_type(xs)
+        end
+      RUBY
+    end
+
+    # A guard: the scan looks into no nested `def`, whose `xs` is its own.
+    it "keeps its shape past a method definition that mutates a parameter of the same name" do
+      expect(in_clause("xs = []", "def helper(xs) = xs.send(:push, 1)", "xs")).to eq(["[]"])
+    end
+
     it "reads its content floor in a begin that is an operand itself" do
       expect(dumps(<<~RUBY)).to eq(["Array[Dynamic[top]]"])
         #{helpers}
@@ -389,18 +410,100 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     end
   end
 
-  # An operand's value is typed again by what holds it. Without the record of the evaluation that threaded it
-  # (`#record_raising_value`), `depth` nested clauses cost `2**(depth + 1) - 2` evaluations.
-  { "begin" => ["[begin; work(%s); rescue ArgumentError; 1; end]", :eval_begin],
-    "rescue modifier" => ["[(work(%s) rescue xs)]", :thread_rescue_modifier] }.each do |label, (form, evaluation)|
-    it "evaluates each #{label} nested in operands once" do
-      nested = Array.new(6).reduce("s") { |inner, _| format(form, inner) }
-      program = Prism.parse("def m(s)\n  xs = 1\n  v = #{nested}\n  v\nend\n").value
+  # An operand's value is typed again by what holds it, and a conditional's branch from a narrowed scope built anew each
+  # time. Without the record of the evaluation that threaded it (`LoopValueRecord`), `depth` nested clauses cost
+  # `2**(depth + 1) - 2` evaluations.
+  describe "the evaluations of clauses nested in operands" do
+    def evaluations(form, evaluation, depth: 6)
+      nested = Array.new(depth).reduce("s") { |inner, _| format(form, inner) }
+      source = "class C\ndef reset(a) = (@y = nil; Integer(a))\ndef m(s)\nxs = 1\nv = #{nested}\nv\nend\nend\n"
+      program = Prism.parse(source).value
       count = 0
       trace = TracePoint.new(:call) { |call| count += 1 if call.method_id == evaluation }
       scope = Rigor::Scope.empty(environment: Rigor::Environment.default)
       trace.enable { Rigor::Inference::ScopeIndexer.index(program, default_scope: scope, widen_clauses: true) }
-      expect(count).to eq(6)
+      count
+    end
+
+    { "begin" => ["[begin; work(%s); rescue ArgumentError; 1; end]", :eval_begin],
+      "rescue modifier" => ["[(work(%s) rescue xs)]", :thread_rescue_modifier] }.each do |label, (form, evaluation)|
+      it "are one for each #{label}" do
+        expect(evaluations(form, evaluation)).to eq(6)
+      end
+    end
+
+    # Guards for the cost before ADR-139 R2, which is one evaluation for each pair of levels: the indexer's walk of each
+    # branch evaluates it again.
+    { "an `if`" => "(if s then begin; work(%s); rescue ArgumentError; 1; end else 0 end)",
+      "a ternary" => "(s ? begin; work(%s); rescue ArgumentError; 1; end : 0)",
+      "an `&&`" => "(s && begin; work(%s); rescue ArgumentError; 1; end)",
+      "an `||`" => "(begin; work(%s); rescue ArgumentError; nil; end || 0)",
+      "an `&&=`" => "(xs &&= begin; work(%s); rescue ArgumentError; 1; end)",
+      "a `case`" => "(case s when 1 then begin; work(%s); rescue ArgumentError; 1; end else 0 end)",
+      "a `case` without a subject" => "(case when s then begin; work(%s); rescue ArgumentError; 1; end else 0 end)" }
+      .each do |label, form|
+      it "are no more than the pairs of levels where each is the value of #{label}" do
+        expect(evaluations(form, :eval_begin)).to be <= 6 * 7 / 2
+      end
+    end
+
+    # The call resets the narrowed `@y` only in the typer's own evaluation, so the threaded value does not stand for it.
+    it "stay below the exponential where the threaded value is not the one the typer reads" do
+      form = "((@y = s) && @y && begin; reset(%s); @y; rescue ArgumentError; 1; end)"
+      expect(evaluations(form, :eval_begin)).to be < (2**6)
+    end
+  end
+
+  # An operand evaluation leaves out what a statement's call resets, so its value does not stand for the typer's own
+  # where a reset would have applied. Each call below may leave nil in what the value reads last. Guards: master typed
+  # the value on its own.
+  describe "the value of a construct that holds a clause, in an operand position" do
+    let(:clause) { "begin; Integer(s); rescue ArgumentError; 0; end" }
+
+    {
+      "an instance variable a method resets" =>
+        ["(t ? (clear(1); CLAUSE; @x) : 0)", '["i" | 0 | nil]'],
+      "a match variable another match sets" =>
+        ["(t ? (s =~ /(a)/; CLAUSE; $1) : 0)", "[0 | String | nil]"],
+      "an instance variable a block may reset" =>
+        ["(t ? (yield; CLAUSE; @x) : 0)", '["i" | 0 | nil]'],
+      "a match variable an argument sets" =>
+        ["(t ? ($stdout.puts(s.sub(/(a)/, '')); CLAUSE; $1) : 0)", "[0 | String | nil]"],
+      "a match variable an array element sets" =>
+        ["(t ? ([s.sub(/(a)/, '')]; CLAUSE; $1) : 0)", "[0 | String | nil]"]
+    }.each do |label, (value, type)|
+      it "keeps the reset of #{label}" do
+        expect(dumps(<<~RUBY)).to eq([type])
+          class Subject
+            def initialize = @x = "i"
+            def clear(_a) = @x = nil
+
+            def m(s, t)
+              return unless @x && s =~ /(z)/
+              v = [#{value.sub('CLAUSE', clause)}]
+              Rigor.dump_type(v)
+            end
+          end
+        RUBY
+      end
+    end
+
+    it "keeps the narrowing a called method's signature asserts" do
+      source = <<~RUBY
+        require "rigor/testing"
+        class Subject
+          def check!(value) = value.nil? ? raise(ArgumentError) : nil
+
+          def m(s, t)
+            x = t ? "a" : nil
+            v = [(t ? (check!(x); #{clause}; x) : 0)]
+            Rigor.dump_type(v)
+          end
+        end
+      RUBY
+      sig = "class Subject\n  %a{rigor:v1:assert value is String}\n  def check!: (String? value) -> void\nend\n"
+      result = analyze(files: { "code.rb" => source }, sig: { "subject.rbs" => sig })
+      expect(result.diagnostics.map(&:message)).to eq(['dump_type: ["a" | 0]'])
     end
   end
 
@@ -443,6 +546,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     RUBY
   end
 
+  # A guard: master answered the same, from the clause typed on its own.
   it "types a begin in an operand position from its clause's withheld entry" do
     expect(dumps(<<~RUBY)).to eq(["[Dynamic[Integer?] | Dynamic[top]]"])
       def m(s)
@@ -478,6 +582,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     RUBY
   end
 
+  # A guard: master entered each clause the same way.
   it "enters each clause of a chain from the body's sources, not from an earlier clause" do
     expect(dumps(<<~RUBY)).to eq(["Dynamic[top]", '"k"', "Dynamic[top]", '"k"'])
       def m(s)
@@ -498,8 +603,8 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     RUBY
   end
 
-  # Issue #2691's chain facts: Ruby reads nil in the clause. The truthiness one is a guard: a bare truthiness test
-  # narrows no attribute read today.
+  # Issue #2691's chain facts: Ruby reads nil in the clause. Both are guards: master dropped the `is_a?`
+  # narrowing too, and a bare truthiness test narrows no attribute read today.
   { "a truthiness" => "o.r", "an `is_a?`" => "o.r.is_a?(String)" }.each do |label, guard|
     it "drops #{label} chain fact the body writes" do
       source = <<~RUBY
@@ -548,6 +653,48 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       expect(type_of_last_read(source, Prism::LocalVariableReadNode)).to eq("nil")
     end
 
+    # Guards: master's scan gave each of these answers. They go away with this entry (#3989).
+    {
+      "that only removes from it" => ["h = { a: 1 }", "h.delete(:a)", "h", "{ ?a: 1 }"],
+      "that removes by a block" =>
+        ["h = { a: 1 }", "h.reject! { |_k, v| v }", "h", "Hash[Dynamic[top] | Symbol, 1 | Dynamic[top]]"],
+      "that removes and stores" =>
+        ["h = { a: 1 }", "h.delete(:a)\nh[:b] = 2", "h", "Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer]"],
+      "that removes and binds it again" =>
+        ["h = { a: 1 }", "h.delete(:a)\nh ||= {}", "h", "Hash[Dynamic[top] | Symbol, 1 | Dynamic[top]]"],
+      "that removes through an alias it hands on" =>
+        ["h = { a: 1 }", "g = h\ng.delete(:a)\no.take(g)", "h", "Hash[Dynamic[top] | Symbol, 1 | Dynamic[top]]"],
+      "that removes from a literal union's collection" =>
+        ["h = %w[a b].select { |e| e == s }", "h.pop", "h", 'Array["a" | "b" | Dynamic[top]]']
+    }.each do |label, (init, body, read, type)|
+      it "reads the contents past a body #{label}" do
+        source = "def m(s, o)\n#{init}\nbegin\n#{body}\nInteger(s)\nrescue ArgumentError\np(#{read})\nend\nend\n"
+        expect(type_of_last_read(source, Prism::LocalVariableReadNode)).to eq(type)
+      end
+    end
+
+    # A guard, as above.
+    it "drops an attribute's narrowing the body writes" do
+      source = <<~RUBY
+        class Box
+          attr_accessor :r
+          def initialize(r) = @r = r
+        end
+        def m(s)
+          box = Box.new(s)
+          return unless box.r.is_a?(String)
+          begin
+            box.r = 2
+            Integer(s)
+          rescue ArgumentError
+            box.r
+          end
+        end
+      RUBY
+      expect(type_of_last_read(source, Prism::CallNode)).to eq("Dynamic[top]")
+    end
+
+    # A guard, as above.
     it "reports nothing on a callee that tests the parameter an arm passes a written local" do
       source = <<~RUBY
         class Subject
@@ -598,7 +745,8 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     expect(result.diagnostics.map(&:message)).to eq(["dump_type: 1 | Dynamic[top]"])
   end
 
-  # No handler evaluates these headers' writes, so each is recorded as a raise source of its own.
+  # No handler evaluates these headers' writes, so each is recorded as a raise source of its own. The block parameter's
+  # default is a guard: master withheld it too.
   {
     "a singleton class body's expression" => "class << (x = s); self; end",
     "a singleton class body's bare write" => "class << x = s; self; end",

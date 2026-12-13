@@ -145,7 +145,7 @@ module Rigor
         Prism::IfNode => :eval_recorded_if,
         Prism::UnlessNode => :eval_recorded_unless,
         Prism::ElseNode => :eval_else,
-        Prism::CaseNode => :eval_case,
+        Prism::CaseNode => :eval_recorded_case,
         Prism::CaseMatchNode => :eval_case,
         Prism::WhenNode => :eval_when_or_in,
         Prism::InNode => :eval_when_or_in,
@@ -155,8 +155,8 @@ module Rigor
         Prism::WhileNode => :eval_recorded_loop,
         Prism::UntilNode => :eval_recorded_loop,
         Prism::ForNode => :eval_recorded_for,
-        Prism::AndNode => :eval_and_or,
-        Prism::OrNode => :eval_and_or,
+        Prism::AndNode => :eval_recorded_and_or,
+        Prism::OrNode => :eval_recorded_and_or,
         Prism::ParenthesesNode => :eval_parentheses,
         Prism::DefNode => :eval_def,
         Prism::ClassNode => :eval_class_or_module,
@@ -505,9 +505,9 @@ module Rigor
       # `super` runs on `self`, may write any of them, as an implicit-self call may. Inside an operand the statement
       # that holds it answers instead.
       def reset_ivars_past_unknown_code(node, after)
-        return after if @in_operand || !InterveningIvarReset.candidate?(node)
+        return after unless InterveningIvarReset.candidate?(node)
 
-        OpaqueMutation.yielded(node, InterveningIvarReset.after_operand(node, after))
+        statement_effect(after) { OpaqueMutation.yielded(node, InterveningIvarReset.after_operand(node, after)) }
       end
 
       # Issue #1429 — a compound write or a `for` loop calls a method its syntax does not spell (`r += r` calls `r.+`,
@@ -2860,7 +2860,7 @@ module Rigor
       # for `ExpressionTyper#type_of_raising` when this pass evaluates an operand, which the typer types again.
       def record_raising_value(node)
         result = yield
-        LoopValueRecord.conditional(node, scope, result.first) if @in_operand
+        LoopValueRecord.conditional(node, scope, result.first, portable: true) if @in_operand
         result
       end
 
@@ -3615,12 +3615,38 @@ module Rigor
 
       def eval_recorded_unless(node) = record_conditional_value(node) { eval_unless(node) }
 
+      def eval_recorded_and_or(node) = record_conditional_value(node) { eval_and_or(node) }
+
+      # Only a `case` without a subject: the typer reads one with a subject arm by arm (`ExpressionTyper#type_of_case`).
+      def eval_recorded_case(node)
+        node.predicate ? eval_case(node) : record_conditional_value(node) { eval_case(node) }
+      end
+
+      # The scope after the statement effect the block applies to `entry`. Inside an operand the effect is left out, as
+      # the statement that holds the operand answers instead, and the count of left-out effects moves when it would have
+      # changed the scope: the operand's value is then not the one its own typing gives.
+      def statement_effect(entry)
+        after = yield
+        return after if !@in_operand || after.equal?(entry)
+
+        LoopValueRecord.withhold_effect
+        entry
+      end
+
       # The "evaluated a loop" gate is a memory-only guard: recording every conditional would give the same answers, at
       # the cost of a retained scope per `if` node, so no behavioural example pins it.
+      #
+      # ADR-139 (#3789) — an operand conditional that had to be threaded, one that holds a `begin … rescue` for one, is
+      # recorded as well, and answers any scope of the same state, where its evaluation left out no statement effect
+      # ({#statement_effect}). Where it did, the typer records its own (`ExpressionTyper#type_of_conditional`).
       def record_conditional_value(node)
-        before = LoopValueRecord.loops_evaluated
+        loops = LoopValueRecord.loops_evaluated
+        withheld = LoopValueRecord.effects_withheld
         result = yield
-        LoopValueRecord.conditional(node, scope, result.first) unless LoopValueRecord.loops_evaluated == before
+        portable = @in_operand && LoopValueRecord.effects_withheld == withheld && OperandEffects.threads?(node)
+        if portable || LoopValueRecord.loops_evaluated != loops
+          LoopValueRecord.conditional(node, scope, result.first, portable: portable)
+        end
         result
       end
 
@@ -5185,8 +5211,7 @@ module Rigor
         # scope; the spec MUST in § "Fact stability and mutation" names captured locals a first-class invalidation
         # category. (The escaping / unknown path already widened to Dynamic[top] via `record_closure_escape_if_any`.)
         post_scope = block_capture_continuation(node, post_scope)
-        statement_call = !call_type.nil? && !@in_operand
-        post_scope = apply_post_return_narrowing(node, post_scope) if statement_call
+        post_scope = typed_call_effect(call_type, post_scope) { apply_post_return_narrowing(node, post_scope) }
         # Flow-folding G1 / G2 — widen a local- or instance-variable binding when the call is an in-place mutator on it
         # (e.g. `arms << x`, `@tags << hashtag`). Stops a literal-shape carrier (`Tuple` / `HashShape`) from outliving
         # its justification when the value is mutated. Always-safe (loses precision, never invents facts).
@@ -5233,7 +5258,9 @@ module Rigor
         # of the enclosing class (we cannot prove purity without an effect system). Reset each ivar whose current local
         # binding has narrowed below the class-ivar seed back to the seed itself, so a subsequent `if @flag` predicate
         # observes the seed's union (not the pre-call narrowed value). Always-safe (only widens; no new facts).
-        post_scope = invalidate_ivars_for_intervening_call(node, post_scope) if statement_call
+        post_scope = typed_call_effect(call_type, post_scope) do
+          invalidate_ivars_for_intervening_call(node, post_scope)
+        end
         # Issue #1889 — `instance_variable_set` on `self` writes an ivar no write node shows. It runs after the reset
         # above, which would join a literal-name write back into the class seed.
         post_scope = ReflectiveIvarWrite.apply(node, post_scope) { type_operand(ReflectiveIvarWrite.value_node(node)) }
@@ -5246,8 +5273,12 @@ module Rigor
         # combinator result); the `||=` is a runtime no-op that pins the INFERRED type back to Scope for
         # the negative rules when a helper's return widens to `Scope?` under call-site binding (#524).
         post_scope ||= scope
-        statement_call ? rebind_statement_specials(node, post_scope) : post_scope
+        typed_call_effect(call_type, post_scope) { rebind_statement_specials(node, post_scope) }
       end
+
+      # {#statement_effect} of a call {#eval_call} typed; `entry` for a threaded operand, which has no `call_type` and
+      # is evaluated the same way wherever its statement is.
+      def typed_call_effect(call_type, entry, &) = call_type.nil? ? entry : statement_effect(entry, &)
 
       # `post_scope`, past a statement call, with the specials the call rebinds: the match globals and `$_` forgotten
       # when it may rebind them in this frame, and `$?` bound when it, or an operand, certainly ran a subprocess, since
@@ -5322,8 +5353,10 @@ module Rigor
       # threads it: `$stdout.puts(Integer(v = $2))` keeps `$1` narrowed as `$stdout.puts(Integer($2))` does. `$_`
       # is forgotten the same way when they may set it (`line = gets.chomp`, issue #1359).
       def forget_operand_specials(node, invoked)
-        return invoked if @in_operand
+        statement_effect(invoked) { operand_specials_forgotten(node, invoked) }
+      end
 
+      def operand_specials_forgotten(node, invoked)
         if invoked.match_globals_bound? && MatchRebinding.operands_may_rebind?(node, scope)
           invoked = invoked.forget_match_globals
         end
@@ -5342,8 +5375,10 @@ module Rigor
       # it may set it ({LastLine.may_set?}, issue #1359). Inside an operand the statement that holds it answers
       # instead.
       def forget_rebound_specials(after, node)
-        return after if @in_operand
+        statement_effect(after) { rebound_specials_forgotten(after, node) }
+      end
 
+      def rebound_specials_forgotten(after, node)
         if after.match_globals_bound? && MatchRebinding.value_may_rebind?(node, scope)
           after = after.forget_match_globals
         end

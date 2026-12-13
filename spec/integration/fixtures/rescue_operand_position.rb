@@ -73,7 +73,8 @@ end
 
 # The arm of a retried `begin` is not widened (#2062). It reads the retry
 # edge's entry here as at statement level (#3789), so `conn` is
-# `String | nil`: a gap this file pins.
+# `String | nil` and the one report on the line is a false positive, the
+# statement form's own. ADR-139 slice E6 (#3789) revisits both.
 def operand_retry
   tries = 0
   conn = nil

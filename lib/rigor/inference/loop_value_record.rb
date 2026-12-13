@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "../scope/field_policy"
 require_relative "../typing_state"
 
 module Rigor
@@ -11,8 +12,11 @@ module Rigor
     # the receiver of (`(while …).itself`), each narrowing and rule that types that operand. Each such typing of a
     # loop nested in another loop re-ran the inner loop's passes, once more per level of nesting.
     #
-    # The record is reused only for the very scope object the loop was evaluated from, so it answers exactly what an
-    # evaluation would. It is not compared with `Scope#==`, which ignores several fields (`match_frame`,
+    # A `begin … rescue`, a rescue modifier and a conditional that holds one are read back the same way (ADR-139,
+    # #3789): each typing of one evaluates its body again, and the body's operands with it.
+    #
+    # A loop's record is reused only for the very scope object the loop was evaluated from, so it answers exactly what
+    # an evaluation would. It is not compared with `Scope#==`, which ignores several fields (`match_frame`,
     # `declared_refinements`, `struct_fold_safe_locals`, the opaque-block flags, `lexical_nesting`, the origins tables,
     # `discovery`): across the cost spec's 10933 reads every match was an identity match, and `lib/` read no record at
     # all (issue #2262). It lives in a per-thread map keyed by the loop node. The map's keys are weak but its values
@@ -37,6 +41,15 @@ module Rigor
         reason: "a count of the loops this thread evaluated, incremented in place and read as a delta"
       )
       private_constant :LOOPS_EVALUATED
+
+      # ADR-139 (#3789) — a Resource read only as a delta, like {LOOPS_EVALUATED}: the statement effects an operand
+      # evaluation left out that would have changed its scope.
+      EFFECTS_WITHHELD = TypingState.resource(
+        :operand_effects_withheld,
+        read_exemption: :delta_internal, run_scoped: true,
+        reason: "a count of the statement effects operand evaluations left out, read as a delta"
+      )
+      private_constant :EFFECTS_WITHHELD
 
       # Issue #2767 — the ADR-55 fixpoint summaries are an ambient input of a loop's value: an ADR-55 fixpoint
       # evaluates a recursive method's body several times from the same body scope object, each time under a wider
@@ -75,11 +88,15 @@ module Rigor
       # How many loops this thread has evaluated, so a conditional can tell whether its evaluation held one.
       def loops_evaluated = TypingState.current[LOOPS_EVALUATED] || 0
 
+      def effects_withheld = TypingState.current[EFFECTS_WITHHELD] || 0
+
+      def withhold_effect = TypingState.current.write(EFFECTS_WITHHELD, effects_withheld + 1)
+
       # The same record for a conditional that evaluated a loop in a branch: `id(c ? (while …) : 0)` types the
       # conditional again from the scope it was evaluated from, and each typing evaluated the loop again from a
       # branch scope of its own, which multiplied the passes of every loop nested in it (issue #2262).
-      def conditional(node, scope, type)
-        record = [scope, type, generation]
+      def conditional(node, scope, type, portable: false)
+        record = [scope, type, generation, portable]
         state = TypingState.current
         state.log_write(RECORD, node, record)
         state.weak_key_map(RECORD)[node] = record
@@ -90,15 +107,22 @@ module Rigor
       # which touches when it writes another Table while a capture is open.
       def miss(&) = TypingState.current.memo_miss(RECORD, &)
 
-      # The recorded value of `node` evaluated from `scope` itself in the current summary generation, or nil.
+      # The recorded value of `node` evaluated from `scope` itself in the current summary generation, or nil. A
+      # `portable` record, whose value is the one the reader's own evaluation would give, also answers a scope that
+      # holds the same state in every field ({Scope::FieldPolicy.same_state?}): each typing of a narrowed branch builds
+      # its scope anew. A loop's record is not one: an operand evaluation made it, and the reader evaluates the loop as
+      # a statement.
       def fetch(node, scope)
         state = TypingState.current
         slot = state[RECORD]&.[](node)
         state.log_read(RECORD, node, slot || TypingState::ABSENT)
         return nil if slot.nil?
 
-        recorded, type, recorded_generation = slot
-        recorded.equal?(scope) && recorded_generation == generation ? type : nil
+        recorded, type, recorded_generation, portable = slot
+        return nil unless recorded_generation == generation
+
+        held = recorded.equal?(scope) || (portable && Scope::FieldPolicy.same_state?(recorded, scope))
+        held ? type : nil
       end
     end
   end

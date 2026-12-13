@@ -284,11 +284,15 @@ module Rigor
                                           class_name)
           return if overlapping.empty?
 
-          verdicts = overlapping.map do |key, path, sig_member, sig_visibility, sig_imports|
+          verdicts = overlapping.map do |key, path, sig_member, sig_visibility, sig_imports, _nesting, fallback|
             sig_resolved = Imports.member(sig_imports, sig_member)
             record_signature_refinements(state, class_name, sig_member, sig_resolved, path)
             pair = compared_pair(sig_member, sig_imports, sig_resolved, inline)
-            [key, path, sig_member, compare_resolved(state[:comparator], *pair, key[1]), sig_visibility, *pair]
+            # A both-uncertain fallback pair is undecided by construction (the inline side reads
+            # nil under its wildcard): forcing UNCERTAIN_IMPORT keeps compared_pair's same-clauses
+            # as-written arm from verdicting it :equal against a genuinely different module.
+            verdict = fallback ? UNCERTAIN_IMPORT : compare_resolved(state[:comparator], *pair, key[1])
+            [key, path, sig_member, verdict, sig_visibility, *pair]
           end
           binds = inline_binds?(state[:comparator], verdicts, overlapping.map(&:first), inline)
           apply_verdicts(state, verdicts, binds, inline[0])
@@ -350,7 +354,7 @@ module Rigor
           entry = standdown_entry(signature_members, paired, member, class_name, overlapping, readings)
           return [] if entry.nil?
 
-          [[[class_name, *member_keys(member, inline[4]).first], *entry]]
+          [[[class_name, *member_keys(member, inline[4]).first], *entry, :standdown_fallback]]
         end
 
         # The recorded standdown key (from an earlier inline member) of the same class and kind
@@ -375,7 +379,7 @@ module Rigor
           signature_members.find do |key, candidate|
             key[0] == class_name && key[2] == mixin_kind(member) &&
               !entry_paired?(overlapping, key, candidate) &&
-              bare_readings.include?(mixin_module_name(candidate[1].name).delete_prefix("::"))
+              bare_readings.include?(mixin_module_name((Imports.member(candidate[3], candidate[1]) || candidate[1]).name).delete_prefix("::"))
           end&.last
         end
 

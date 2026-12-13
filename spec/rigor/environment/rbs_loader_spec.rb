@@ -2678,6 +2678,40 @@ RSpec.describe Rigor::Environment::RbsLoader do
 
     # The reviewer's g1 / g1b: `include M` inside `module A; class C` resolves `M` through `A` (to `A::M`),
     # inside `class A::C` it does not (to `::M`). Different mixins, so both stay and `A::C` keeps both.
+    # Review round 3 — one uncertain inline member family, two rows against two distinct
+    # sig/ entries: the asymmetric pair stands down under the sig key, the second member
+    # under its own key via the both-uncertain fallback (forced undecided, since the
+    # fallback's inline side reads nil by construction).
+    it "reports two uncertain includes against two distinct sig entries (#3944 review)" do
+      loader = build_loader(
+        "module Z\n  module Entry\n  end\nend\n" \
+        "class Book\n  include ::Z::Entry\n  include Z::Entry\nend\n",
+        "use Z::*\n\nclass Book\n  include Entry\n  include Entry\nend\n"
+      )
+      expect(build_both(loader, "Book")).to be_empty
+      expect(rows(loader)).to eq([
+        ["Book", :"Book|::Z::Entry", :include, :undecided],
+        ["Book", :"Book|Entry", :include, :undecided]
+      ])
+    end
+
+    # Review round 3 — a both-uncertain fallback pair verdicts undecided, never the
+    # same-clauses as-written :equal: the two sig entries are genuinely different
+    # modules, and the fallback member must report its drop.
+    it "verdicts a same-clauses fallback pair undecided, not equal (#3944 review)" do
+      loader = build_loader(
+        "use Z::*\n\nmodule Z\n  module Dummy\n  end\nend\n" \
+        "module A\n  module Entry\n    @x: Integer\n  end\n  module A\n    module Entry\n      @y: String\n    end\n  end\n" \
+        "  class C\n    include A::Entry\n  end\nend\n",
+        "use Z::*\n\nclass A::C\n  include ::A::Entry\n  include A::Entry\nend\n"
+      )
+      expect(build_both(loader, "A::C")).to be_empty
+      expect(rows(loader)).to eq([
+        ["A::C", :"A/C|::A::Entry", :include, :undecided],
+        ["A::C", :"A::C|A::Entry", :include, :undecided]
+      ])
+    end
+
     it "keeps an inline include whose lexical nesting differs from sig/'s (g1b)" do
       loader = build_loader("module M\nend\nmodule A\n  module M\n  end\nend\nclass A::C\n  include M\nend\n",
                             "module A\n  class C\n    include M\n  end\nend\n")

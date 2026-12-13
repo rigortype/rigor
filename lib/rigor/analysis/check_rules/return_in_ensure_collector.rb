@@ -165,9 +165,10 @@ module Rigor
         end
 
         # Receiver-less `lambda`, the explicit-`self` spelling (#3953), and the `Kernel` constant
-        # spellings (`Kernel.lambda`, `::Kernel.lambda`, `Kernel::lambda`) reach the same private
-        # method directly — `lambda` is a public module function on `Kernel`, while any other
-        # explicit receiver raises NoMethodError. `send` / `__send__` naming `lambda` literally
+        # spellings (`Kernel.lambda`, `::Kernel.lambda`, `Kernel::lambda`, `Object::Kernel.lambda`)
+        # reach `Kernel#lambda` — the first two through the private method, the `Kernel` spellings
+        # through the public module function; any other explicit receiver raises NoMethodError.
+        # `send` / `__send__` naming `lambda` literally
         # reach it on any receiver (`public_send` cannot reach a private method). A computed name
         # is not read, matching `method_defining_call?`.
         def lambda_call?(call_node)
@@ -181,7 +182,7 @@ module Rigor
 
         def kernel_receiver?(receiver)
           (receiver.is_a?(Prism::ConstantReadNode) && receiver.name == :Kernel) ||
-            (receiver.is_a?(Prism::ConstantPathNode) && receiver.parent.nil? && receiver.name == :Kernel)
+            (receiver.is_a?(Prism::ConstantPathNode) && receiver.name == :Kernel)
         end
 
         # A direct method-defining call (any receiver), or `send(:define_method, …)` and the other spellings

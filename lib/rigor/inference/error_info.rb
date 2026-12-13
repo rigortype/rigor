@@ -232,9 +232,9 @@ module Rigor
 
       def literal_definer_name(node)
         return nil unless node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
+        return nil unless node.unescaped.valid_encoding?
 
-        name = node.unescaped.to_sym
-        DEFINERS.include?(name) ? name : nil
+        DEFINERS.include?(node.unescaped.to_sym) ? node.unescaped.to_sym : nil
       end
 
       def exception_class?(class_name, scope)

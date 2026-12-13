@@ -68,8 +68,9 @@ module Rigor
           # on implicit self or on an explicit receiver the rung judges ahead of `::Object` (#3970), and
           # the receiver's own overriding `def` over an ancestor's declaration. Both
           # read the site's method name, so the outer `send` node standing in as the call node is inert for
-          # them beyond the top-level rung's implicit-self test, which the `send` node's own receiver
-          # answers exactly as the plain call's node would.
+          # them beyond the top-level rung's receiver/name tests, which the `send` node's own receiver
+          # and selector answer (explicit_send_target? reads the name to engage `send`/`__send__` and
+          # decline `public_send`, #3970).
           CallLadder::TopLevelDef.try_call(target, typer) ||
             CallLadder::OverridingDef.try_call(target, typer) ||
             MethodDispatcher.dispatch_site(target) || CallLadder::UserMethod.try_call(target, typer) ||

@@ -71,9 +71,9 @@ def operand_else
   take(v = 1, begin; conn = make; work; rescue; conn.size; else; 0; end, v)
 end
 
-# The arm of a retried `begin` is not widened (#2062). In an operand
-# position it is not recorded under the retry edge either, and reads the
-# entry binding (`tries` as 0, `conn` as nil): a gap this file pins.
+# The arm of a retried `begin` is not widened (#2062). It reads the retry
+# edge's entry here as at statement level (#3789), so `conn` is
+# `String | nil`: a gap this file pins.
 def operand_retry
   tries = 0
   conn = nil

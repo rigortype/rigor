@@ -1777,6 +1777,7 @@ module Rigor
         # side outright): the result provably is not the copy, so stamping would withhold a fold
         # this file can see (round-1 F3).
         return [result_type, rebound] if op == :or && or_write_rhs_dropped?(node, current_type)
+        return [result_type, rebound] if op == :and && and_write_rhs_dropped?(node, current_type)
         return [result_type, rebound] unless published_constant_copy?(node.value, rhs_type, post_rhs)
 
         [result_type, with_compound_copy_mark(rebound, kind, node.name)]
@@ -1785,6 +1786,14 @@ module Rigor
       # Whether {#compound_result_type}'s `||=` arm answers the proven old value alone (the same
       # condition states it there): local/ivar only, since a marked old binding is what the guard
       # reads and class/global targets carry no mark table.
+      # Whether {#compound_result_type}'s `&&=` arm answers the proven old value alone (the same
+      # condition states it there): the RHS never reaches the result, so stamping a copy of it
+      # would attribute the result to a constant the code provably does not hold.
+      def and_write_rhs_dropped?(node, current_type)
+        current_type.is_a?(Type::Constant) && Narrowing.narrow_truthy(current_type).is_a?(Type::Bot) &&
+          Inference::OptimisticOrigin.and_write_old_value_proven?(node, scope)
+      end
+
       def or_write_rhs_dropped?(node, current_type)
         Narrowing.narrow_falsey(current_type).is_a?(Type::Bot) && current_type.is_a?(Type::Constant) &&
           Inference::OptimisticOrigin.or_write_old_value_proven?(node, scope)

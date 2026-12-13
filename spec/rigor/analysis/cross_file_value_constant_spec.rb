@@ -654,6 +654,20 @@ RSpec.describe "cross-file value constants" do
       expect(flow_warnings("b.rb" => config, "a.rb" => reader)).to eq(["a.rb:5"])
     end
 
+    it "keeps firing on an &&=-over-proven-nil copy (#3456 review)" do
+      reader = <<~RUBY
+        class K
+          def chk
+            @y = nil
+            @y &&= AppConfig::MODE
+            @y == nil ? 1 : 2
+          end
+        end
+      RUBY
+
+      expect(flow_warnings("b.rb" => config, "a.rb" => reader)).to eq(["a.rb:5"])
+    end
+
     it "leaves the copied value itself intact" do
       # The carrier discipline: the withholding may only remove a firing, never the value. `m` still types
       # `:production`, so dispatch, argument typing and `call.undefined-method` keep the precision #644

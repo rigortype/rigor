@@ -2599,15 +2599,122 @@ RSpec.describe Rigor::Environment::RbsLoader do
       expect(loader.instance_definition("Ctl").methods.keys).to include(:go)
     end
 
-    # Guard: a mixin with other type arguments is not a duplicate of sig/'s and is left in place.
-    it "leaves an inline mixin with different type arguments alone (guard)" do
-      loader = build_loader("module Box[T]\nend\nclass Ctl\n  include Box[String]\nend\n",
+    # Issue #3944 — the same resolved module with different type arguments is one mixin: the pair is
+    # undecided (the arguments differ, so no comparison can judge them equal), `sig/` binds, the
+    # inline mixin stands down at `:info`, and the class builds instead of failing with an
+    # instance-variable duplication from counting the module's variables twice.
+    it "stands down an inline mixin of the same module with different type arguments (#3944)" do
+      loader = build_loader("module Box[T]\n  @content: T\nend\nclass Ctl\n  include Box[String]\nend\n",
                             "class Ctl\n  include Box[Integer]\nend\n")
-      expect(rows(loader)).to be_empty
+      expect(build_both(loader, "Ctl")).to be_empty
+      expect(rows(loader)).to eq([["Ctl", :"Ctl|Box[String]", :include, :undecided]])
+      expect(loader.instance_definition("Ctl")).not_to be_nil
+    end
+
+    # Review round 1 (S1): one written spelling of two modules — a recorded `Box[String]`
+    # standdown must not strip another file's `Other::Box[Integer]`, whose `other_method`
+    # would silently vanish from the definition.
+    it "does not stand down a different module sharing the mixin spelling (#3944 review)" do
+      File.write(sig_file,
+                 "module Box[T]\n  @content: T\nend\n" \
+                 "module Other\n  module Box[T]\n    @other_content: T\n    " \
+                 "def other_method: () -> String\n  end\nend\n" \
+                 "class Ctl\n  include Box[String]\nend\n")
+      loader = described_class.new(
+        signature_paths: [tmpdir],
+        virtual_rbs: [[virtual_name, "class Ctl\n  include Box[String]\nend\n"],
+                      ["virtual:rbs-inline:/app/lib/other.rb",
+                       "use Other::Box\n\nclass Ctl\n  include Box[Integer]\nend\n"]]
+      )
+      allow(loader).to receive(:warn)
+      expect(build_both(loader, "Ctl")).to be_empty
+      expect(loader.instance_definition("Ctl").ancestors.ancestors.map { |a| a.name.to_s }).to include("::Other::Box")
+    end
+
+    # Review round 1 (M1): nested type arguments are still one mixin — the `[…]` suffix
+    # strip must cross inner brackets (`Box[Array[String]]` against `Box[Array[Integer]]`).
+    it "stands down an inline mixin whose differing arguments nest (#3944 review)" do
+      loader = build_loader("module Box[T]\n  @content: T\nend\nclass Ctl\n  include Box[Array[String]]\nend\n",
+                            "class Ctl\n  include Box[Array[Integer]]\nend\n")
+      expect(build_both(loader, "Ctl")).to be_empty
+      expect(rows(loader)).to eq([["Ctl", :"Ctl|Box[Array[String]]", :include, :undecided]])
+    end
+
+    # Review round 1 (M2): under one set of `use` clauses, an argument respelled to the same
+    # module (`Box[Entry]` against `Box[::Ledger::Entry]`) is one mixin, not a mismatch —
+    # the pair is equal and stands down silently at `:info`-free `:equal`.
+    it "reads respelled-but-equal mixin arguments as equal under shared clauses (#3944 review)" do
+      loader = build_loader("use Ledger::Entry\n\nmodule Ledger\n  module Entry\n    @x: String\n  end\nend\n" \
+                            "module Box[T]\n  @content: T\nend\nclass Book\n  include Box[Entry]\nend\n",
+                            "use Ledger::Entry\n\nclass Book\n  include Box[::Ledger::Entry]\nend\n")
+      expect(build_both(loader, "Book")).to be_empty
+      expect(rows(loader)).to eq([["Book", :"Book|Box[::Ledger::Entry]", :include, :equal]])
+    end
+
+    # Review round 1 (M4): an asymmetric pair recorded under the canonical inline key must
+    # not let the argument-mismatched pairing take the same `sig/` entry again — one row
+    # per inline member per `sig/` entry, not two.
+    it "reports an asymmetric-and-argument-mismatched member once (#3944 review)" do
+      loader = build_loader("use Z::*\n\nmodule Z\n  module Dummy\n  end\n  " \
+                            "module Box[T]\n    @content: T\n  end\nend\n" \
+                            "class Book\n  include ::Z::Box[Entry]\nend\n",
+                            "class Book\n  include ::Z::Box[Integer]\nend\n")
+      expect(build_both(loader, "Book")).to be_empty
+      expect(rows(loader)).to eq([["Book", :"Book|::Z::Box[Integer]", :include, :undecided]])
+    end
+
+    # Review round 2 — the both-uncertain fallback must not pair an unrelated mixin of the
+    # same class when the member already paired its real twin asymmetrically: the fallback
+    # entry's module must be one the member's name may read as.
+    it "does not double-report a member behind an unrelated fallback twin (#3944 review)" do
+      skip "requires the sources-based RBS::Environment (rbs 4.x)" unless RBS::Environment.new.respond_to?(:sources)
+
+      loader = build_loader(
+        "module Box[T]\n  @content: T\nend\nmodule Extra\n  @extra: String\nend\n" \
+        "class Book\n  include ::Box[String]\n  include Extra\nend\n",
+        "use Z::*\n\nclass Book\n  include ::Box[String]\n  include Box[String]\nend\n"
+      )
+      expect(build_both(loader, "Book")).to be_empty
+      expect(rows(loader)).to eq([["Book", :"Book|::Box[String]", :include, :undecided]])
     end
 
     # The reviewer's g1 / g1b: `include M` inside `module A; class C` resolves `M` through `A` (to `A::M`),
     # inside `class A::C` it does not (to `::M`). Different mixins, so both stay and `A::C` keeps both.
+    # Review round 3 — one uncertain inline member family, two rows against two distinct
+    # sig/ entries: the asymmetric pair stands down under the sig key, the second member
+    # under its own key via the both-uncertain fallback (forced undecided, since the
+    # fallback's inline side reads nil by construction).
+    it "reports two uncertain includes against two distinct sig entries (#3944 review)" do
+      loader = build_loader(
+        "module Z\n  module Entry\n  end\nend\n" \
+        "class Book\n  include ::Z::Entry\n  include Z::Entry\nend\n",
+        "use Z::*\n\nclass Book\n  include Entry\n  include Entry\nend\n"
+      )
+      expect(build_both(loader, "Book")).to be_empty
+      expect(rows(loader)).to eq([
+                                   ["Book", :"Book|::Z::Entry", :include, :undecided],
+                                   ["Book", :"Book|Entry", :include, :undecided]
+                                 ])
+    end
+
+    # Review round 3 — a both-uncertain fallback pair verdicts undecided, never the
+    # same-clauses as-written :equal: the two sig entries are genuinely different
+    # modules, and the fallback member must report its drop.
+    it "verdicts a same-clauses fallback pair undecided, not equal (#3944 review)" do
+      loader = build_loader(
+        "use Z::*\n\nmodule Z\n  module Dummy\n  end\nend\n" \
+        "module A\n  module Entry\n    @x: Integer\n  end\n" \
+        "module A\n  module Entry\n    @y: String\n  end\nend\n" \
+        "class C\n    include A::Entry\n  end\nend\n",
+        "use Z::*\n\nclass A::C\n  include ::A::Entry\n  include A::Entry\nend\n"
+      )
+      expect(build_both(loader, "A::C")).to be_empty
+      expect(rows(loader)).to eq([
+                                   ["A::C", :"A/C|::A::Entry", :include, :undecided],
+                                   ["A::C", :"A::C|A::Entry", :include, :undecided]
+                                 ])
+    end
+
     it "keeps an inline include whose lexical nesting differs from sig/'s (g1b)" do
       loader = build_loader("module M\nend\nmodule A\n  module M\n  end\nend\nclass A::C\n  include M\nend\n",
                             "module A\n  class C\n    include M\n  end\nend\n")

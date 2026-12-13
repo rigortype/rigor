@@ -368,7 +368,8 @@ module Rigor
 
         # The `sig/` entry the paired standdown was recorded under, or the first unpaired `sig/`
         # mixin entry of the same class and kind whose module is one `member` may read as (the
-        # verdict is undecided either way: one side of the comparison reads nil). The readings
+        # verdict is forced undecided: the inline side reads nil under its wildcard,
+        # even where the compared sides are both non-nil as-written spellings). The readings
         # gate keeps the fallback from pairing an unrelated mixin of the same class when the
         # member already paired its real twin (round 2).
         def standdown_entry(signature_members, paired, member, class_name, overlapping, readings)
@@ -377,9 +378,10 @@ module Rigor
 
           bare_readings = readings.map { |reading| reading.delete_prefix("::") }
           signature_members.find do |key, candidate|
+            resolved_candidate = Imports.member(candidate[3], candidate[1]) || candidate[1]
             key[0] == class_name && key[2] == mixin_kind(member) &&
               !entry_paired?(overlapping, key, candidate) &&
-              bare_readings.include?(mixin_module_name((Imports.member(candidate[3], candidate[1]) || candidate[1]).name).delete_prefix("::"))
+              bare_readings.include?(mixin_module_name(resolved_candidate.name).delete_prefix("::"))
           end&.last
         end
 

@@ -2690,9 +2690,9 @@ RSpec.describe Rigor::Environment::RbsLoader do
       )
       expect(build_both(loader, "Book")).to be_empty
       expect(rows(loader)).to eq([
-        ["Book", :"Book|::Z::Entry", :include, :undecided],
-        ["Book", :"Book|Entry", :include, :undecided]
-      ])
+                                   ["Book", :"Book|::Z::Entry", :include, :undecided],
+                                   ["Book", :"Book|Entry", :include, :undecided]
+                                 ])
     end
 
     # Review round 3 — a both-uncertain fallback pair verdicts undecided, never the
@@ -2701,15 +2701,16 @@ RSpec.describe Rigor::Environment::RbsLoader do
     it "verdicts a same-clauses fallback pair undecided, not equal (#3944 review)" do
       loader = build_loader(
         "use Z::*\n\nmodule Z\n  module Dummy\n  end\nend\n" \
-        "module A\n  module Entry\n    @x: Integer\n  end\n  module A\n    module Entry\n      @y: String\n    end\n  end\n" \
-        "  class C\n    include A::Entry\n  end\nend\n",
+        "module A\n  module Entry\n    @x: Integer\n  end\n" \
+        "module A\n  module Entry\n    @y: String\n  end\nend\n" \
+        "class C\n    include A::Entry\n  end\nend\n",
         "use Z::*\n\nclass A::C\n  include ::A::Entry\n  include A::Entry\nend\n"
       )
       expect(build_both(loader, "A::C")).to be_empty
       expect(rows(loader)).to eq([
-        ["A::C", :"A/C|::A::Entry", :include, :undecided],
-        ["A::C", :"A::C|A::Entry", :include, :undecided]
-      ])
+                                   ["A::C", :"A/C|::A::Entry", :include, :undecided],
+                                   ["A::C", :"A::C|A::Entry", :include, :undecided]
+                                 ])
     end
 
     it "keeps an inline include whose lexical nesting differs from sig/'s (g1b)" do

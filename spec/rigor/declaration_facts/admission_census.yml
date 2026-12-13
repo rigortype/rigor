@@ -334,6 +334,7 @@ members:
     - lib/rigor/inference/last_line/implicit_self.rb
     - lib/rigor/inference/macro_block_self_type.rb
     - lib/rigor/inference/method_dispatcher/rbs_dispatch/method_lookup.rb
+    - lib/rigor/inference/narrowing.rb
     - lib/rigor/inference/refined_dispatch/class_object.rb
     - lib/rigor/inference/refined_dispatch/constructed_class.rb
     - lib/rigor/inference/refined_dispatch/own_method.rb
@@ -433,6 +434,7 @@ members:
     - lib/rigor/inference/last_line/implicit_self.rb
     - lib/rigor/inference/macro_block_self_type.rb
     - lib/rigor/inference/method_dispatcher/rbs_dispatch/method_lookup.rb
+    - lib/rigor/inference/narrowing.rb
     - lib/rigor/inference/refined_dispatch/class_object.rb
     - lib/rigor/inference/refined_dispatch/constructed_class.rb
     - lib/rigor/inference/singleton_hook_decline.rb
@@ -561,6 +563,7 @@ members:
   defines_case_equality:
     reads:
     - lib/rigor/inference/error_info.rb
+    - lib/rigor/inference/narrowing.rb
     copies: []
   implicit_self_evidence:
     reads:

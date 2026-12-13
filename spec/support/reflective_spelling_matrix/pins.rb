@@ -342,6 +342,25 @@ module ReflectiveSpellingMatrix # rubocop:disable Metrics/ModuleLength -- a gene
         public_method_block: [%i[implicit self constant local], BLOCK_PASS]
       }
     },
+    "rigor/inference/error_info.rb#SEND_CALLS" => {
+      digest: "665d428ed20a",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        dunder_send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        public_send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_send: [%i[implicit self constant local], NESTED],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS],
+        public_method_block: [%i[implicit self constant local], BLOCK_PASS]
+      }
+    },
     "rigor/inference/global_write_census.rb#SEND_CALLS" => {
       digest: "2fe30b4c7fa4",
       exceptions: {

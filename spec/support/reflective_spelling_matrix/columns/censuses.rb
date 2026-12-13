@@ -66,6 +66,12 @@ module ReflectiveSpellingMatrix
     Rigor::Inference::ConstructionEscape.frame_call_name?(node)
   end
 
+  # Whether the call names `===` as a definer, direct or through a sender (the per-file rescue census).
+  column "rigor/inference/error_info.rb#SEND_CALLS",
+         target: :define_method, args: ":===", program: "%<prelude>s%<call>s { true }\n" do |_source, node|
+    Rigor::Inference::ErrorInfo.defines_case_equality?(node)
+  end
+
   # The file's global write census, less its global writers: `define_method(:write)` defines `write`, a computed
   # name any method.
   column "rigor/inference/global_write_census.rb#SEND_CALLS",

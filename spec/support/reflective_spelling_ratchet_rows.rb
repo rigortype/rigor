@@ -60,6 +60,7 @@ module ReflectiveSpellingRatchet
     "rigor/inference/construction_escape.rb#SEND_CALLS" => [{ sender: 3 }, nil],
     "rigor/inference/flow_tracer.rb#bind" => [{ binder: 1 }, TRACE_KIND],
     "rigor/inference/flow_tracer.rb#dispatch" => [{ reader: 1 }, HASH_KEY],
+    "rigor/inference/error_info.rb#SEND_CALLS" => [{ sender: 3 }, nil],
     "rigor/inference/genuine_send.rb#project_definer" => [{ sender: 2 }, GENUINE_SEND_CHECK],
     "rigor/inference/genuine_send.rb#rbs_genuine?" => [{ sender: 2 }, GENUINE_SEND_CHECK],
     "rigor/inference/global_write_census.rb#SEND_CALLS" => [{ sender: 3 }, nil],

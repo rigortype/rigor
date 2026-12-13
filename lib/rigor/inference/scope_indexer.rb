@@ -1563,7 +1563,7 @@ module Rigor
           census_symbol(node, methods_acc) if methods_acc.mentions_refine?
         when Prism::CallNode
           census_literal_arguments(node, qualified_prefix, methods_acc) if methods_acc.mentions_refine?
-          if DeclarationWalk::Rules.receiver_eval_call?(node)
+          if DeclarationWalk::Rules.receiver_eval_call?(node) || send_eval_walk_call?(node)
             record_singleton_eval_definers(node, owner_prefix, in_singleton_class, methods_acc.at(node))
             record_constant_singleton_eval_defs(node, qualified_prefix, methods_acc.at(node))
             return walk_eval_methods_and_defs(node, qualified_prefix, in_singleton_class, methods_acc,
@@ -1745,6 +1745,7 @@ module Rigor
       def record_call_node_methods(node, qualified_prefix, in_singleton_class, methods_acc, source_path)
         record_define_method(node, qualified_prefix, in_singleton_class, methods_acc) if node.name == :define_method
         record_sent_constant_define_method(node, qualified_prefix, methods_acc)
+        record_singleton_class_define_call(node, qualified_prefix, methods_acc)
         record_attr_methods(node, qualified_prefix, in_singleton_class, methods_acc) if attr_macro(node)
         record_module_attr_methods(node, qualified_prefix, methods_acc) if MODULE_ATTR_MACROS.key?(node.name)
         record_forwardable_methods(node, qualified_prefix, in_singleton_class, methods_acc)
@@ -1768,6 +1769,7 @@ module Rigor
           record_literal_self_definer(node, class_name, in_singleton_class, accumulator)
         elsif SURFACE_SEND_CALLS.include?(node.name)
           record_sent_define_method(node, class_name, in_singleton_class, accumulator)
+          record_sent_singleton_definer(node, class_name, in_singleton_class, accumulator)
           record_literal_self_definer(node, class_name, in_singleton_class, accumulator)
         elsif MODULE_NEW_MIXIN_CALLS.include?(node.name)
           record_module_new_mixin(node, class_name, in_singleton_class, accumulator)
@@ -1788,6 +1790,18 @@ module Rigor
 
       def record_open_singleton_definer(node, class_name, in_singleton_class, accumulator)
         return if in_singleton_class || !computed_first_name?(node.arguments&.arguments)
+
+        record_surface_mark(accumulator, class_name, Scope::DiscoveryIndex::ENVELOPE_OPEN_SINGLETON_NAMES_MARK)
+      end
+
+      # The `send`-spelled twin of {#record_open_singleton_definer}: a literal-named
+      # dispatch to `define_singleton_method` with a computed name opens the singleton side.
+      def record_sent_singleton_definer(node, class_name, in_singleton_class, accumulator)
+        return if in_singleton_class
+
+        arguments = node.arguments&.arguments
+        return unless arguments && literal_method_name(arguments.first) == :define_singleton_method
+        return unless computed_first_name?(arguments.drop(1))
 
         record_surface_mark(accumulator, class_name, Scope::DiscoveryIndex::ENVELOPE_OPEN_SINGLETON_NAMES_MARK)
       end
@@ -3358,7 +3372,7 @@ module Rigor
 
         supersede_singleton_def_nodes(node, qualified_prefix, in_singleton_class, defs_singleton, accumulator,
                                       def_owner_prefix)
-        if DeclarationWalk::Rules.receiver_eval_call?(node)
+        if DeclarationWalk::Rules.receiver_eval_call?(node) || send_eval_walk_call?(node)
           return walk_eval_singleton_defs(node, qualified_prefix, in_singleton_class, accumulator,
                                           def_owner_prefix, singleton_cref: singleton_cref,
                                                             defs_singleton: defs_singleton)
@@ -3622,9 +3636,22 @@ module Rigor
       end
 
       def define_singleton_method_names(node, call = :define_singleton_method)
+        arguments = node.arguments&.arguments || []
+        if SURFACE_SEND_CALLS.include?(node.name)
+          return nil unless arguments.length > 1
+
+          dispatched = literal_method_name(arguments.first)
+          # A computed dispatch may name this definer; whether it reads :all then follows
+          # the name argument, as for the direct spelling. A literal other name is another
+          # call entirely.
+          return literal_names_or_all(arguments[1..1]) if dispatched.nil?
+          return nil unless dispatched == call
+
+          return literal_names_or_all(arguments[1..1])
+        end
         return nil unless node.name == call
 
-        literal_names_or_all(node.arguments&.arguments&.first(1) || [])
+        literal_names_or_all(arguments.first(1))
       end
 
       def literal_names_or_all(arguments)
@@ -5540,8 +5567,36 @@ module Rigor
       # body, which opens another definee, nor one inside another `def`, which installs only when that runs.
       # `instance_eval` on the singleton class is not filed: its defs land on the singleton class's own singleton (Ruby
       # 4.0.5 raises NoMethodError on `Const.x` there).
+      # Issue #3447 (round 3) — the `instance_eval` family on a singleton class: its `def`s land on the
+      # singleton's own singleton (not filed), but a `define_method` call there runs on the singleton
+      # class itself, so it defines the class object's method and files like the `class_eval` calls.
+      INSTANCE_EVAL_BLOCK_CALLS = %i[instance_eval instance_exec].to_set.freeze
+      private_constant :INSTANCE_EVAL_BLOCK_CALLS
+
+      # Whether `node` is a literal-`send`-spelled eval call (`Const.send(:class_eval) { … }`,
+      # `Const.singleton_class.send(:class_eval) { … }`): the direct spelling's eval branch.
+      # The receiver check belongs to the call sites, which take it for a singleton-class or
+      # constant receiver — the shapes whose eval owner the walks can name.
+      # Whether `node` is a send-spelled eval call the walks take their eval branch for: a
+      # singleton-class or constant receiver, the shapes whose eval owner they can name.
+      def send_eval_walk_call?(node)
+        node.is_a?(Prism::CallNode) && send_spelled_eval_call?(node) &&
+          (singleton_class_of_receiver?(node.receiver) || constant_shaped?(node.receiver))
+      end
+
+      def send_spelled_eval_call?(node)
+        return false unless node.is_a?(Prism::CallNode) && node.block.is_a?(Prism::BlockNode) &&
+                            SURFACE_SEND_CALLS.include?(node.name)
+
+        named = literal_method_name(node.arguments&.arguments&.first)
+        CLASS_EVAL_BLOCK_CALLS.include?(named) || INSTANCE_EVAL_BLOCK_CALLS.include?(named)
+      end
+
       def record_constant_singleton_eval_defs(node, qualified_prefix, tables)
-        return unless CLASS_EVAL_BLOCK_CALLS.include?(node.name)
+        eval_name = node.name
+        eval_name = literal_method_name(node.arguments&.arguments&.first) if SURFACE_SEND_CALLS.include?(node.name)
+        instance_eval = INSTANCE_EVAL_BLOCK_CALLS.include?(eval_name)
+        return unless instance_eval || CLASS_EVAL_BLOCK_CALLS.include?(eval_name)
 
         receiver = node.receiver
         return unless singleton_class_of_receiver?(receiver)
@@ -5551,9 +5606,108 @@ module Rigor
 
         # A bare, `self` or local receiver of `singleton_class` renders no constant, so it yields no candidate.
         candidates = constant_receiver_candidates(receiver.receiver, qualified_prefix)
-        each_refinement_def(body) do |def_node|
-          candidates.each { |owner| record_object_singleton(tables, owner, def_node.name) }
+        unless instance_eval
+          each_refinement_def(body) do |def_node|
+            candidates.each { |owner| record_object_singleton(tables, owner, def_node.name) }
+          end
         end
+        each_eval_define_call(body) { |call| file_singleton_define_call(call, candidates, tables) }
+      end
+
+      # Issue #3447 (round 3) — `Const.singleton_class.define_method(:x)` and its `send` spelling,
+      # outside any eval block: the same object-singleton filing as the eval-body calls.
+      def record_singleton_class_define_call(node, qualified_prefix, tables)
+        return unless singleton_class_of_receiver?(node.receiver)
+
+        candidates = constant_receiver_candidates(node.receiver.receiver, qualified_prefix)
+        file_singleton_define_call(node, candidates, tables)
+      end
+
+      # The `define_method` calls an eval body on a singleton class runs on that singleton class
+      # (#3447 round 3): a literal name files the object-singleton envelope, a computed one the
+      # open-singleton-names mark, on every name the constant can denote.
+      def file_singleton_define_call(call, candidates, tables)
+        name = singleton_define_call_name(call)
+        return if name.nil?
+
+        if name == :computed
+          candidates.each do |owner|
+            record_surface_mark(tables, owner, Scope::DiscoveryIndex::ENVELOPE_OPEN_SINGLETON_NAMES_MARK)
+          end
+        else
+          candidates.each { |owner| record_object_singleton(tables, owner, name) }
+        end
+      end
+
+      # The name a singleton-class definer call defines: its literal method name, `:computed` when
+      # the name argument is not a literal, nil when the call defines nothing readable.
+      def singleton_define_call_name(call)
+        arguments = call.arguments&.arguments
+        return nil if arguments.nil? || arguments.empty?
+        return literal_method_name(arguments.first) || :computed if call.name == :define_method
+        return nil unless SURFACE_SEND_CALLS.include?(call.name)
+
+        sent_define_call_name(arguments)
+      end
+
+      # The name a send-spelled singleton definer defines: the second argument through a
+      # literal `send(:define_method, …)`, `:computed` through a computed dispatch (either
+      # may name the definer), nil through a literal other dispatch.
+      def sent_define_call_name(arguments)
+        dispatched = literal_method_name(arguments.first)
+        return :computed if dispatched.nil?
+        return nil unless dispatched == :define_method
+        return nil if arguments.length < 2
+
+        literal_method_name(arguments[1]) || :computed
+      end
+
+      # Every call in an eval body that runs at eval time: the {#each_refinement_def} boundaries
+      # (a nested declaration or `def` body installs only when that runs), yielding calls instead
+      # of defs. A nested eval call stops the walk (its own filing owns its targets), as does a
+      # definer call's body block (it installs when the defined method runs, not at eval time);
+      # a definer call on any receiver but nil/`self` defines elsewhere and is not yielded.
+      def each_eval_define_call(node, &)
+        case node
+        when Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode
+          return
+        when Prism::CallNode
+          return if eval_block_call?(node)
+
+          if define_body_call?(node)
+            yield node if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+            node.receiver&.rigor_each_child { |child| each_eval_define_call(child, &) }
+            node.arguments&.rigor_each_child { |child| each_eval_define_call(child, &) }
+            return
+          end
+          yield node
+        end
+
+        node.rigor_each_child { |child| each_eval_define_call(child, &) }
+      end
+
+      # Whether `node` is an eval call whose body a nested walk must not enter: the
+      # `class_eval` family and the `instance_eval` family, spelled directly or through a
+      # literal-named `send`.
+      def eval_block_call?(node)
+        # A bare or `self` eval keeps `self` on the singleton class, so a definer inside it
+        # still lands there; only an eval on another receiver stops the walk.
+        return false if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+        return true if CLASS_EVAL_BLOCK_CALLS.include?(node.name) || INSTANCE_EVAL_BLOCK_CALLS.include?(node.name)
+        return false unless SURFACE_SEND_CALLS.include?(node.name)
+
+        named = literal_method_name(node.arguments&.arguments&.first)
+        CLASS_EVAL_BLOCK_CALLS.include?(named) || INSTANCE_EVAL_BLOCK_CALLS.include?(named)
+      end
+
+      # Whether `node` defines a method through a block the walk must not enter: a
+      # `define_method` / `define_singleton_method` call, spelled directly or through a
+      # literal-named `send`.
+      def define_body_call?(node)
+        return true if %i[define_method define_singleton_method].include?(node.name)
+        return false unless SURFACE_SEND_CALLS.include?(node.name)
+
+        %i[define_method define_singleton_method].include?(literal_method_name(node.arguments&.arguments&.first))
       end
 
       def record_self_surface_evidence(node, qualified_prefix, tables)
@@ -5689,13 +5843,28 @@ module Rigor
         arguments = node.arguments&.arguments
         return if arguments.nil? || arguments.empty?
 
-        if node.name == :define_singleton_method
-          name = literal_method_name(arguments.first)
-          record_method(accumulator, class_name, name, :singleton) if name && !in_singleton_class
-        elsif literal_method_name(arguments.first) == :define_method && arguments.length > 1
+        dispatched = SURFACE_SEND_CALLS.include?(node.name) ? literal_method_name(arguments.first) : nil
+        if node.name == :define_singleton_method || dispatched == :define_singleton_method
+          record_literal_singleton_definer(arguments, class_name, in_singleton_class, dispatched, accumulator)
+        elsif dispatched == :define_method && arguments.length > 1
           name = literal_method_name(arguments[1])
           record_method(accumulator, class_name, name, in_singleton_class ? :singleton : :instance) if name
         end
+      end
+
+      # The name a direct or send-spelled `define_singleton_method` on `self` records on the
+      # class object's singleton side: the first argument direct, the second through `send`.
+      def record_literal_singleton_definer(arguments, class_name, in_singleton_class, dispatched, accumulator)
+        return if in_singleton_class
+
+        name = if dispatched == :define_singleton_method
+                 return unless arguments.length > 1
+
+                 literal_method_name(arguments[1])
+               else
+                 literal_method_name(arguments.first)
+               end
+        record_method(accumulator, class_name, name, :singleton) if name
       end
 
       # Issue #2793 — a `define_method` on `self` whose name is not a literal defines a method this walk cannot name,

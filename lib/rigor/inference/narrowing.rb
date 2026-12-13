@@ -2075,8 +2075,9 @@ module Rigor
         def singleton_case_equality_overridden?(class_name, scope)
           # Issue #3447 (review) — a `define_singleton_method(:===)` outside the class body is in
           # no per-class table; the file being read naming one counts for every class, as rescue's
-          # {ErrorInfo.own_case_equality?} reads it. Cross-file definers stay unread (the per-file
-          # limit rescue documents).
+          # {ErrorInfo.own_case_equality?} reads it. Cross-file literal definers are read through
+          # the envelope below; the per-file limit remains for definers no table enumerates
+          # (round 3: `send`-spelled and computed names in eval bodies now file there too).
           return true if scope.discovery&.defines_case_equality
           return true if foreign_singleton_case_equality?(class_name, scope)
           return true if scope.discovered_method_through_ancestors?(class_name, :===, :singleton)
@@ -2086,22 +2087,49 @@ module Rigor
         end
 
         # Issue #3447 (round 2) — a foreign singleton definer (`def C.===` outside C's body, a
-        # constant-receiver `define_singleton_method(:===)` in any file, or a
-        # `C.singleton_class.class_eval { def === }`) files no per-class def table; its mark is the
-        # opaque object-singleton envelope under each name the receiver constant can denote
-        # ({ScopeIndexer#record_object_singleton}). Ask the class's own name and every name on its
-        # singleton chain, ancestors included, since the def is inherited.
+        # constant-receiver `define_singleton_method(:===)` in any file, a
+        # `C.singleton_class.class_eval { def === }`, or a `define_method` on the singleton class
+        # by any spelling, round 3) files no per-class def table; its mark is the opaque
+        # object-singleton envelope — or, for a computed name, the open-singleton-names mark —
+        # under each name the receiver constant can denote
+        # ({ScopeIndexer#record_object_singleton}). Ask the class's own name and its SUPERCLASS
+        # chain's names only: an extended module's own singleton def is never inherited through
+        # `extend` (round 3), so module entries do not count.
         def foreign_singleton_case_equality?(class_name, scope)
           key = [Scope::DiscoveryIndex::ENVELOPE_OBJECT_SINGLETON_KIND, :===]
+          open_mark = Scope::DiscoveryIndex::ENVELOPE_OPEN_SINGLETON_NAMES_MARK
           names = [class_name.to_s]
-          chain = Scope::ResolutionChain.for(scope, class_name.to_s, :singleton, :methods)
-          chain.entries.each do |entry|
-            names << entry.name.to_s unless entry.external?
-            names.concat(Array(entry.candidates)) if entry.external?
+          names.concat(superclass_spellings(class_name, scope))
+          names.concat(external_ancestor_candidates(class_name, scope, mixins: false))
+          names.any? do |name|
+            bucket = scope.parameter_envelopes_of(name)
+            bucket.key?(key) || bucket.key?(open_mark)
           end
-          names.any? { |name| scope.parameter_envelopes_of(name).key?(key) }
         rescue StandardError
           false
+        end
+
+        # Every spelling the project superclass chain above `class_name` can denote, nearest
+        # first (the same candidate resolution {#extended_name_candidates} walks for extends).
+        def superclass_spellings(class_name, scope)
+          spellings = []
+          visited = {}
+          queue = [class_name.to_s]
+          until queue.empty?
+            name = queue.shift
+            next if visited[name]
+
+            visited[name] = true
+            token = Array(scope.discovered_superclasses[name]).first
+            next unless token
+
+            candidates = scope.ancestor_name_candidates(name, token)
+            spellings.concat(candidates)
+            queue.concat(candidates)
+          end
+          spellings
+        rescue StandardError
+          []
         end
 
         def rbs_case_equality_overridden?(class_name, scope)
@@ -2133,7 +2161,10 @@ module Rigor
           return false if definition.nil? || !definition.respond_to?(:defined_in)
 
           owner = definition.defined_in
-          !owner.nil? && owner.to_s.delete_prefix("::") != "Module"
+          # Round 3 — a bare module answers `===` from `Kernel` (the universal default below
+          # `Module` in every singleton chain); only an owner outside that default chain is a
+          # custom `===` that can shadow `Module#===` through `extend`.
+          !owner.nil? && !%w[Module Kernel Object BasicObject].include?(owner.to_s.delete_prefix("::"))
         end
 
         def extended_name_candidates(class_name, scope)

@@ -41,6 +41,37 @@ RSpec.describe "a when guard over a class with its own self.=== (#3447)" do
     Dir.mktmpdir("rigor-case-guard-self-eq-") { |dir| Dir.chdir(dir) { example.run } }
   end
 
+  let(:record_plain) do
+    record_custom.gsub("BaseD3447", "PBaseD3447").gsub("def self.===(other) = false\n", "")
+                 .gsub("SubD3447", "PSubD3447").gsub("OtherD3447", "POtherD3447")
+                 .gsub("FPDC3447", "PFPDC3447").gsub("\bd\b", "pd")
+  end
+  # Round 3 — the record skip isolated: a declined custom base covers nothing, so the later
+  # plain subclass clause is reachable; the plain-base control still fires unreachable.
+  let(:record_custom) do
+    <<~RUBY
+      class BaseD3447
+        def self.===(other) = false
+      end
+      class SubD3447 < BaseD3447
+      end
+      class OtherD3447
+      end
+
+      class FPDC3447
+        def make = SubD3447.new
+      end
+
+      d = FPDC3447.new.make
+      case d
+      when BaseD3447 then 1
+      when nil then 2
+      when OtherD3447 then 3
+      when SubD3447 then 4
+      end
+    RUBY
+  end
+
   it "keeps the else of a case over a self.=== class reachable and the subject unsubtracted" do
     source = <<~RUBY
       class Foo
@@ -451,5 +482,148 @@ RSpec.describe "a when guard over a class with its own self.=== (#3447)" do
 
     expect(rules_for(source)).not_to include("flow.unreachable-clause")
     expect(dumps_for(source)).to eq(["dump_type: U2"])
+  end
+
+  # Round 3 — a `define_method` on the singleton class, by any spelling an eval body or a
+  # direct call runs it, declines the guard like the `def` forms do; computed names decline
+  # through the open-singleton-names mark.
+  it "honours define_method on the singleton class in an eval block, cross-file" do
+    result = run_files(
+      { "a.rb" => "class CEDM3447\nend\n\nCEDM3447.singleton_class.class_eval do\n  " \
+                  "define_method(:===) { |other| false }\nend\n",
+        "b.rb" => <<~RUBY }
+          def probe
+            c = CEDM3447.new
+            case c
+            when CEDM3447 then 1
+            else
+              Rigor.dump_type(c)
+            end
+          end
+        RUBY
+    )
+
+    expect(result.diagnostics.map(&:qualified_rule)).not_to include("flow.unreachable-clause")
+    expect(result.diagnostics.select { |d| d.qualified_rule == "dump.type" }.map(&:message))
+      .to eq(["dump_type: CEDM3447"])
+  end
+
+  it "honours define_method on the singleton class via instance_eval, cross-file" do
+    result = run_files(
+      { "a.rb" => "class IEDM3447\nend\n\nIEDM3447.singleton_class.instance_eval do\n  " \
+                  "define_method(:===) { |other| false }\nend\n",
+        "b.rb" => <<~RUBY }
+          def probe
+            c = IEDM3447.new
+            case c
+            when IEDM3447 then 1
+            else
+              Rigor.dump_type(c)
+            end
+          end
+        RUBY
+    )
+
+    expect(result.diagnostics.map(&:qualified_rule)).not_to include("flow.unreachable-clause")
+    expect(result.diagnostics.select { |d| d.qualified_rule == "dump.type" }.map(&:message))
+      .to eq(["dump_type: IEDM3447"])
+  end
+
+  it "honours singleton_class.send(:define_method, :===)" do
+    source = <<~RUBY
+      class SDSM3447
+      end
+
+      SDSM3447.singleton_class.send(:define_method, :===) { |other| other.is_a?(String) }
+
+      def probe
+        c = SDSM3447.new
+        case c
+        when SDSM3447 then 1
+        else
+          Rigor.dump_type(c)
+        end
+      end
+    RUBY
+
+    expect(rules_for(source)).not_to include("flow.unreachable-clause")
+    expect(dumps_for(source)).to eq(["dump_type: SDSM3447"])
+  end
+
+  it "declines the guard under a computed-name define_singleton_method" do
+    source = <<~RUBY
+      class CDG13447
+      end
+
+      meth_name3447 = ARGV[0].to_sym
+
+      CDG13447.define_singleton_method(meth_name3447) { |other| false }
+
+      def probe
+        c = CDG13447.new
+        case c
+        when CDG13447 then 1
+        else
+          Rigor.dump_type(c)
+        end
+      end
+    RUBY
+
+    expect(rules_for(source)).not_to include("flow.unreachable-clause")
+    expect(dumps_for(source)).to eq(["dump_type: CDG13447"])
+  end
+
+  it "does not let a declined custom clause cover a later plain subclass clause" do
+    expect(rules_for(record_custom, sig: { "f.rbs" => "class FPDC3447\n  def make: () -> (OtherD3447 | nil)\nend\n" }))
+      .not_to include("flow.unreachable-clause")
+    expect(rules_for(record_plain, sig: { "f.rbs" => "class PFPDC3447\n  def make: () -> (POtherD3447 | nil)\nend\n" }))
+      .to include("flow.unreachable-clause")
+  end
+
+  # Round 3 — precision narrow sides: an RBS module declaring no `===` answers from Kernel
+  # (the universal default), and a foreign definer on an extended module's own singleton is
+  # never inherited through `extend`; both guards still narrow.
+  it "still narrows the guard when an extended RBS module declares no ===" do
+    source = <<~RUBY
+      class CEmpty3447
+        extend MEmpty3447
+      end
+
+      def probe
+        c = CEmpty3447.new
+        case c
+        when CEmpty3447 then 1
+        else
+          Rigor.dump_type(c)
+        end
+      end
+    RUBY
+
+    expect(rules_for(source, sig: { "m.rbs" => "module MEmpty3447\nend\n" }))
+      .to include("flow.unreachable-clause")
+  end
+
+  it "still narrows the guard under a foreign definer on an extended module's singleton" do
+    source = <<~RUBY
+      module OMod3447
+      end
+
+      def OMod3447.===(other) = false
+
+      class OCls3447
+        extend OMod3447
+      end
+
+      def probe
+        c = OCls3447.new
+        case c
+        when OCls3447 then 1
+        else
+          Rigor.dump_type(c)
+        end
+      end
+    RUBY
+
+    expect(rules_for(source)).to include("flow.unreachable-clause")
   end
 end

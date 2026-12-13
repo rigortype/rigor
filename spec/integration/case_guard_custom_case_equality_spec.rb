@@ -550,6 +550,92 @@ RSpec.describe "a when guard over a class with its own self.=== (#3447)" do
     expect(dumps_for(source)).to eq(["dump_type: SDSM3447"])
   end
 
+  # Round 4 — a send-spelled constant define_singleton_method files and censuses like
+  # the direct spelling: cross-file through the envelope, same-file through the census.
+  it "honours a send-spelled cross-file define_singleton_method(:===)" do
+    result = run_files(
+      { "a.rb" => "class SF3447\nend\n\nSF3447.send(:define_singleton_method, :===) { |other| false }\n",
+        "b.rb" => <<~RUBY }
+          def probe
+            c = SF3447.new
+            case c
+            when SF3447 then 1
+            else
+              Rigor.dump_type(c)
+            end
+          end
+        RUBY
+    )
+
+    expect(result.diagnostics.map(&:qualified_rule)).not_to include("flow.unreachable-clause")
+    expect(result.diagnostics.select { |d| d.qualified_rule == "dump.type" }.map(&:message))
+      .to eq(["dump_type: SF3447"])
+  end
+
+  it "honours a send-spelled same-file define_singleton_method(:===)" do
+    source = <<~RUBY
+      class SSF3447
+      end
+
+      SSF3447.send(:define_singleton_method, :===) { |other| false }
+
+      def probe
+        c = SSF3447.new
+        case c
+        when SSF3447 then 1
+        else
+          Rigor.dump_type(c)
+        end
+      end
+    RUBY
+
+    expect(rules_for(source)).not_to include("flow.unreachable-clause")
+    expect(dumps_for(source)).to eq(["dump_type: SSF3447"])
+  end
+
+  # Round 4 — the eval walk stops at a definer body and at nested evals: a define_method
+  # inside another define_method's body installs only when that method runs, so the guard
+  # still narrows; a plain block body in the eval still runs at eval time and declines.
+  it "narrows past a define_method nested in a definer body in an eval block" do
+    result = run_files(
+      { "a.rb" => "class NDM3447\nend\n\nNDM3447.singleton_class.class_eval do\n  " \
+                  "define_method(:helper) { define_method(:===) { |other| false } }\nend\n",
+        "b.rb" => <<~RUBY }
+          def probe
+            c = NDM3447.new
+            case c
+            when NDM3447 then 1
+            else
+              Rigor.dump_type(c)
+            end
+          end
+        RUBY
+    )
+
+    expect(result.diagnostics.map(&:qualified_rule)).to include("flow.unreachable-clause")
+  end
+
+  it "honours a define_method in a plain block inside an eval block, cross-file" do
+    result = run_files(
+      { "a.rb" => "class EBM3447\nend\n\nEBM3447.singleton_class.class_eval do\n  " \
+                  "[1].each { define_method(:===) { |other| false } }\nend\n",
+        "b.rb" => <<~RUBY }
+          def probe
+            c = EBM3447.new
+            case c
+            when EBM3447 then 1
+            else
+              Rigor.dump_type(c)
+            end
+          end
+        RUBY
+    )
+
+    expect(result.diagnostics.map(&:qualified_rule)).not_to include("flow.unreachable-clause")
+    expect(result.diagnostics.select { |d| d.qualified_rule == "dump.type" }.map(&:message))
+      .to eq(["dump_type: EBM3447"])
+  end
+
   it "declines the guard under a computed-name define_singleton_method" do
     source = <<~RUBY
       class CDG13447

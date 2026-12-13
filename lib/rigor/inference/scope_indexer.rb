@@ -3623,9 +3623,15 @@ module Rigor
       end
 
       def define_singleton_method_names(node, call = :define_singleton_method)
+        arguments = node.arguments&.arguments || []
+        if SURFACE_SEND_CALLS.include?(node.name)
+          return nil unless literal_method_name(arguments.first) == call && arguments.length > 1
+
+          return literal_names_or_all(arguments[1..1])
+        end
         return nil unless node.name == call
 
-        literal_names_or_all(node.arguments&.arguments&.first(1) || [])
+        literal_names_or_all(arguments.first(1))
       end
 
       def literal_names_or_all(arguments)
@@ -5609,16 +5615,47 @@ module Rigor
 
       # Every call in an eval body that runs at eval time: the {#each_refinement_def} boundaries
       # (a nested declaration or `def` body installs only when that runs), yielding calls instead
-      # of defs.
+      # of defs. A nested eval call stops the walk (its own filing owns its targets), as does a
+      # definer call's body block (it installs when the defined method runs, not at eval time);
+      # a definer call on any receiver but nil/`self` defines elsewhere and is not yielded.
       def each_eval_define_call(node, &)
         case node
         when Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode
           return
         when Prism::CallNode
+          return if eval_block_call?(node)
+
+          if define_body_call?(node)
+            yield node if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+            node.receiver&.rigor_each_child { |child| each_eval_define_call(child, &) }
+            node.arguments&.rigor_each_child { |child| each_eval_define_call(child, &) }
+            return
+          end
           yield node
         end
 
         node.rigor_each_child { |child| each_eval_define_call(child, &) }
+      end
+
+      # Whether `node` is an eval call whose body a nested walk must not enter: the
+      # `class_eval` family and the `instance_eval` family, spelled directly or through a
+      # literal-named `send`.
+      def eval_block_call?(node)
+        return true if CLASS_EVAL_BLOCK_CALLS.include?(node.name) || INSTANCE_EVAL_BLOCK_CALLS.include?(node.name)
+        return false unless SURFACE_SEND_CALLS.include?(node.name)
+
+        named = literal_method_name(node.arguments&.arguments&.first)
+        CLASS_EVAL_BLOCK_CALLS.include?(named) || INSTANCE_EVAL_BLOCK_CALLS.include?(named)
+      end
+
+      # Whether `node` defines a method through a block the walk must not enter: a
+      # `define_method` / `define_singleton_method` call, spelled directly or through a
+      # literal-named `send`.
+      def define_body_call?(node)
+        return true if %i[define_method define_singleton_method].include?(node.name)
+        return false unless SURFACE_SEND_CALLS.include?(node.name)
+
+        %i[define_method define_singleton_method].include?(literal_method_name(node.arguments&.arguments&.first))
       end
 
       def record_self_surface_evidence(node, qualified_prefix, tables)

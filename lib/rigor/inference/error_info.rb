@@ -31,9 +31,11 @@ module Rigor
       MODIFIER_NAMES = [ERROR_INFO, BACKTRACE, :$?].freeze
       EXCEPTION_ORDERINGS = Set[:equal, :subclass].freeze
       DEFINERS = Set[:define_method, :define_singleton_method].freeze
+      SEND_CALLS = Set[:send, :__send__, :public_send].freeze
       # The class guards a clause may put on `$!` ({.guarded?}).
       GUARDS = Set[:is_a?, :kind_of?, :instance_of?, :respond_to?].freeze
-      private_constant :ERROR_INFO, :BACKTRACE, :NAMES, :MODIFIER_NAMES, :EXCEPTION_ORDERINGS, :GUARDS, :DEFINERS
+      private_constant :ERROR_INFO, :BACKTRACE, :NAMES, :MODIFIER_NAMES, :EXCEPTION_ORDERINGS, :GUARDS, :DEFINERS,
+                       :SEND_CALLS
 
       module_function
 
@@ -207,10 +209,27 @@ module Rigor
       # True when `node` is a `define_method` or `define_singleton_method` call whose literal name is `===`.
       # `Inference::ScopeIndexer` records whether a file holds one ({Scope::DiscoveryIndex#defines_case_equality}).
       def defines_case_equality?(node)
-        return false unless node.is_a?(Prism::CallNode) && DEFINERS.include?(node.name)
+        return false unless node.is_a?(Prism::CallNode)
 
-        name = node.arguments&.arguments&.first
-        (name.is_a?(Prism::SymbolNode) || name.is_a?(Prism::StringNode)) && name.unescaped == "==="
+        arguments = node.arguments&.arguments || []
+        if DEFINERS.include?(node.name)
+          literal_case_equality_name?(arguments.first)
+        elsif SEND_CALLS.include?(node.name) && DEFINERS.include?(literal_definer_name(arguments.first))
+          literal_case_equality_name?(arguments[1])
+        else
+          false
+        end
+      end
+
+      def literal_case_equality_name?(node)
+        (node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)) && node.unescaped == "==="
+      end
+
+      def literal_definer_name(node)
+        return nil unless node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
+
+        name = node.unescaped.to_sym
+        DEFINERS.include?(name) ? name : nil
       end
 
       def exception_class?(class_name, scope)
@@ -220,7 +239,8 @@ module Rigor
       def backtrace_type
         Type::Combinator.nominal_of("Array", type_args: [Type::Combinator.nominal_of("String")])
       end
-      private_class_method :rescued_type, :exception_instance?, :own_case_equality?, :exception_class?, :backtrace_type
+      private_class_method :rescued_type, :exception_instance?, :own_case_equality?, :exception_class?, :backtrace_type,
+                           :literal_case_equality_name?, :literal_definer_name
     end
   end
 end

@@ -189,6 +189,7 @@ module ObjectEffectsRatchet # rubocop:disable Metrics/ModuleLength -- a generate
     "rigor/inference/scope_indexer.rb#CLASS_EVAL_BLOCK_CALLS" => [1, EVAL],
     "rigor/inference/scope_indexer.rb#COMPARISON_OPERATORS" => [1, EQUALITY],
     "rigor/inference/scope_indexer.rb#DEFINER_NAME_CALLS" => [1, EVAL],
+    "rigor/inference/scope_indexer.rb#define_body_call?" => [2, EVAL],
     "rigor/inference/scope_indexer.rb#HOOK_EVAL_CALLS" => [1, EVAL],
     "rigor/inference/scope_indexer.rb#MIXIN_KINDS" => [1, MIXIN],
     "rigor/inference/scope_indexer.rb#MIXIN_SELF_CALLS" => [1, MIXIN],

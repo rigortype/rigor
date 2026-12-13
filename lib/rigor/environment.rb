@@ -437,10 +437,6 @@ module Rigor
           # gems' own `sig/` (the patches a gem keeps for its own type check, `sig/_patches/`). A directory the
           # project's `signature_paths:` or a plugin's manifest also names is read whole, as rbs reads `-I`.
           library_signature_paths: collection_paths + (gem_sig_paths - resolved_paths.map(&:to_s) - plugin_sig_paths),
-          # Issue #3030 — the collection gem directories, loaded as rbs loads a library: without the files below a
-          # `_`-prefixed directory (each gem's `_test/` fixtures).
-          collection_signature_paths: collection_paths,
-
           collection_root: collection_root,
           required_features: required_features || RequiredFeatures.scan(source_files, sig_paths: resolved_paths),
           core_root: core_root

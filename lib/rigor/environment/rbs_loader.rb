@@ -2066,7 +2066,8 @@ module Rigor
         @libraries = libraries.map(&:to_s).freeze
         @signature_paths = signature_paths.map { |p| Pathname(p) }.freeze
         assign_reopen_inputs(project_signature_paths, required_features)
-        assign_partition(deferred_signature_paths, subordinate_signature_paths, library_signature_paths, collection_root)
+        assign_partition(deferred_signature_paths, subordinate_signature_paths, library_signature_paths,
+                         collection_root)
         @cache_store = cache_store
         @virtual_rbs = virtual_rbs.map { |name, content| [name.to_s.dup.freeze, content.to_s.dup.freeze].freeze }.freeze
         # Per-loader memoization bucket. Held as a single mutable Hash so the loader instance itself can be
@@ -2269,7 +2270,8 @@ module Rigor
       # down against a colliding generic arity ({.add_deferred_signatures}). Issue #2978 — and the subset that stands
       # down member by member to the rest. Issue #3044 — and the subset read by the library rule. Every entry of each is
       # also in `@signature_paths`, so the env cache descriptor already digests these files.
-      def assign_partition(deferred_signature_paths, subordinate_signature_paths, library_signature_paths, collection_root)
+      def assign_partition(deferred_signature_paths, subordinate_signature_paths, library_signature_paths,
+                           collection_root)
         @deferred_signature_paths = deferred_signature_paths.map { |p| Pathname(p) }.freeze
         @subordinate_signature_paths = subordinate_signature_paths.map { |p| Pathname(p) }.freeze
         @library_signature_paths = library_signature_paths.map { |p| Pathname.new(p).freeze }.freeze

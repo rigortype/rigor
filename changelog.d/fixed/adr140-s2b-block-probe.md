@@ -1,0 +1,4 @@
+- **[inference]** A block parameter is no longer typed from the first of several overloads when an `untyped` argument could take any of them, so calling `v.upcase` in `x.two(untyped_value) { |v| v.upcase }` no longer reports an undefined method on `Integer`. ([#3994](https://github.com/rigortype/rigor/pull/3994))
+  - The parameter keeps its type when every overload the arguments may take declares the same one, or when the other arguments rule the rest out.
+  - A call with a keyword argument or a splat is read as before.
+  - The parameter is now untyped where one value of an argument fits no overload, such as the file in `File.open(path) { |f| ... }` when `path` may be `nil`.

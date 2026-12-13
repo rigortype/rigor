@@ -784,6 +784,88 @@ RSpec.describe "a when guard over a class with its own self.=== (#3447)" do
     expect(result.diagnostics.map(&:qualified_rule)).to include("flow.unreachable-clause")
   end
 
+  # Round 6 — computed-name twins: a self-send DSM with a computed name opens the
+  # singleton side; a computed dispatch on the singleton class opens it too.
+  it "declines the guard under a self-send DSM with a computed name, cross-file" do
+    result = run_files(
+      { "a.rb" => "class CNM3447\n  send(:define_singleton_method, ARGV[0].to_sym) { |other| false }\nend\n",
+        "b.rb" => <<~RUBY }
+          def probe
+            c = CNM3447.new
+            case c
+            when CNM3447 then 1
+            else
+              Rigor.dump_type(c)
+            end
+          end
+        RUBY
+    )
+
+    expect(result.diagnostics.map(&:qualified_rule)).not_to include("flow.unreachable-clause")
+    expect(result.diagnostics.select { |d| d.qualified_rule == "dump.type" }.map(&:message))
+      .to eq(["dump_type: CNM3447"])
+  end
+
+  it "declines the guard under a computed-dispatch singleton_class send, cross-file" do
+    result = run_files(
+      { "a.rb" => "class CDS3447\nend\n\nCDS3447.singleton_class.send(ARGV[0].to_sym, :===) { |o| false }\n",
+        "b.rb" => <<~RUBY }
+          def probe
+            c = CDS3447.new
+            case c
+            when CDS3447 then 1
+            else
+              Rigor.dump_type(c)
+            end
+          end
+        RUBY
+    )
+
+    expect(result.diagnostics.map(&:qualified_rule)).not_to include("flow.unreachable-clause")
+    expect(result.diagnostics.select { |d| d.qualified_rule == "dump.type" }.map(&:message))
+      .to eq(["dump_type: CDS3447"])
+  end
+
+  # Round 6 (F5) — same-file, the census-computed arm alone declines the guard here:
+  # no envelope files a computed-dispatch singleton_class send.
+  it "declines the guard under a same-file computed-dispatch singleton_class send" do
+    source = <<~RUBY
+      class CDSF3447
+      end
+
+      CDSF3447.singleton_class.send(ARGV[0].to_sym, :===) { |other| false }
+
+      def probe
+        c = CDSF3447.new
+        case c
+        when CDSF3447 then 1
+        else
+          Rigor.dump_type(c)
+        end
+      end
+    RUBY
+
+    expect(rules_for(source)).not_to include("flow.unreachable-clause")
+    expect(dumps_for(source)).to eq(["dump_type: CDSF3447"])
+  end
+
+  # Round 6 (F6, kept) — a block-carrying computed send may replace a known singleton
+  # method, so the call reads Dynamic rather than the stale recorded body.
+  it "reads Dynamic for a method a block-carrying computed send may replace" do
+    source = <<~RUBY
+      class DSB3447
+        def self.known = 1
+        send(ARGV[0].to_sym, :known) { "s" }
+      end
+
+      def probe
+        Rigor.dump_type(DSB3447.known)
+      end
+    RUBY
+
+    expect(dumps_for(source)).to eq(["dump_type: Dynamic[top]"])
+  end
+
   it "declines the guard under a computed-name define_singleton_method" do
     source = <<~RUBY
       class CDG13447

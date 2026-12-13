@@ -1767,7 +1767,44 @@ module Rigor
         current_type = current_type_for(kind, node.name)
         rhs_type, post_rhs = sub_eval(node.value, compound_value_scope(kind, node.name, op))
         result_type = compound_result_type(current_type, rhs_type, op, node, scope)
-        [result_type, rebind_variable(post_rhs, kind, node.name, result_type)]
+        rebound = rebind_variable(post_rhs, kind, node.name, result_type)
+        # Issue #3456 — the compound-write twin of the plain writes' #667 stamp: `@y ||= MODE` copies
+        # the published constant through this path, whose rebind dropped the mark the plain write
+        # re-stamps, so the next read reported. Stamped on a copy exactly as {#eval_ivar_write} does;
+        # the mark only ever withholds, so keeping it where the compound form may have kept the old
+        # value instead is the false-positive-safe side (the join-union rule of #667). The exception
+        # is a `||=` whose old value is proven truthy ({#compound_result_type} drops the right-hand
+        # side outright): the result provably is not the copy, so stamping would withhold a fold
+        # this file can see (round-1 F3).
+        return [result_type, rebound] if op == :or && or_write_rhs_dropped?(node, current_type)
+        return [result_type, rebound] if op == :and && and_write_rhs_dropped?(node, current_type)
+        return [result_type, rebound] unless published_constant_copy?(node.value, rhs_type, post_rhs)
+
+        [result_type, with_compound_copy_mark(rebound, kind, node.name)]
+      end
+
+      # Whether {#compound_result_type}'s `||=` arm answers the proven old value alone (the same
+      # condition states it there): local/ivar only, since a marked old binding is what the guard
+      # reads and class/global targets carry no mark table.
+      # Whether {#compound_result_type}'s `&&=` arm answers the proven old value alone (the same
+      # condition states it there): the RHS never reaches the result, so stamping a copy of it
+      # would attribute the result to a constant the code provably does not hold.
+      def and_write_rhs_dropped?(node, current_type)
+        current_type.is_a?(Type::Constant) && Narrowing.narrow_truthy(current_type).is_a?(Type::Bot) &&
+          Inference::OptimisticOrigin.and_write_old_value_proven?(node, scope)
+      end
+
+      def or_write_rhs_dropped?(node, current_type)
+        Narrowing.narrow_falsey(current_type).is_a?(Type::Bot) && current_type.is_a?(Type::Constant) &&
+          Inference::OptimisticOrigin.or_write_old_value_proven?(node, scope)
+      end
+
+      # Issue #3456 — the built-in kinds that carry the #667 mark; a global write never stamps one
+      # (the plain-write twin {#eval_global_write} keeps that parity).
+      def with_compound_copy_mark(scope_after, kind, name)
+        return scope_after if kind == :global
+
+        scope_after.with_published_constant_mark(kind, name)
       end
 
       # Issue #2214 — the scope a compound write's value operand runs in. `x &&= v` runs `v` only when `x` is truthy,

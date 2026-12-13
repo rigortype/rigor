@@ -51,6 +51,37 @@ module ReflectiveSpellingMatrix # rubocop:disable Metrics/ModuleLength -- a gene
         public_method_block: [%i[implicit self constant local], BLOCK_PASS]
       }
     },
+    "rigor/analysis/check_rules/return_in_ensure_collector.rb#LAMBDA_SEND_CALL_NAMES" => {
+      digest: "5a52cff54150",
+      exceptions: {
+        send_symbol: [%i[constant local], SENDER],
+        dunder_send_symbol: [%i[constant local], SENDER],
+        public_send_symbol: [%i[implicit self], PUBLIC_SEND],
+        send_string: [%i[constant local], STRING_NAME],
+        public_send_string: [%i[implicit self], PUBLIC_SEND],
+        dunder_send_string: [%i[constant local], STRING_NAME],
+        send_invalid_bytes: [%i[implicit self], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self], NO_LITERAL_NAME],
+        dunder_send_invalid_bytes: [%i[implicit self], NO_LITERAL_NAME],
+        dunder_send_interpolated: [%i[implicit self], NO_LITERAL_NAME],
+        dunder_send_computed: [%i[implicit self], NO_LITERAL_NAME],
+        public_send_invalid_bytes: [%i[implicit self], NO_LITERAL_NAME],
+        public_send_interpolated: [%i[implicit self], NO_LITERAL_NAME],
+        send_send: [%i[implicit self], NESTED],
+        send_public_send: [%i[implicit self], NESTED],
+        public_send_send: [%i[implicit self], NESTED],
+        method_call: [%i[implicit self], HANDLE],
+        public_method_call: [%i[implicit self], HANDLE],
+        bind_call: [%i[implicit self], HANDLE],
+        bind_then_call: [%i[implicit self], HANDLE],
+        symbol_block: [%i[implicit self], BLOCK_PASS],
+        method_block: [%i[implicit self], BLOCK_PASS],
+        public_method_block: [%i[implicit self], BLOCK_PASS],
+        own_send: [%i[constant local], OWN_SEND]
+      }
+    },
     "rigor/analysis/check_rules/return_in_ensure_collector.rb#REFLECTIVE_SEND_CALL_NAMES" => {
       digest: "648f787d2a9d",
       exceptions: {

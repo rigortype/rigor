@@ -72,6 +72,16 @@ module ReflectiveSpellingMatrix
     Rigor::Analysis::CheckRules::ReturnInEnsureCollector.new(nil).collect(Prism.parse(source).value).size
   end
 
+  # How many `return`s in the `ensure` the rule reports for a lambda spelling: 0 when the
+  # call's block is a frame barrier (`lambda` reaches the private `Kernel#lambda` by the
+  # direct, `self`/`Kernel`, and any-receiver `send` spellings alike).
+  column "rigor/analysis/check_rules/return_in_ensure_collector.rb#LAMBDA_SEND_CALL_NAMES",
+         target: :lambda, args: "",
+         program: "class K\n%<prelude>s  def run\n    begin\n    ensure\n      " \
+                  "%<call>s do\n        return 1\n      end\n    end\n  end\nend\n" do |source, _node|
+    Rigor::Analysis::CheckRules::ReturnInEnsureCollector.new(nil).collect(Prism.parse(source).value).size
+  end
+
   # The `call.deprecated-ruby2-keywords` messages under a stated 4.1 runtime.
   column "rigor/analysis/check_rules/ruby_deprecations.rb#SEND_NAMES",
          target: :ruby2_keywords, args: ":m",

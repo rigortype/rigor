@@ -26,6 +26,7 @@ module ReflectiveSpellingRatchet
     "rigor/analysis/check_rules/rebinding_block_callees/dispatch.rb#METHOD_READERS" => [{ reader: 5 }, nil],
     "rigor/analysis/check_rules/rebinding_block_callees/dispatch.rb#METHOD_WRAPPERS" => [{ binder: 1 }, nil],
     "rigor/analysis/check_rules/return_in_ensure_collector.rb#REFLECTIVE_SEND_CALL_NAMES" => [{ sender: 3 }, nil],
+    "rigor/analysis/check_rules/return_in_ensure_collector.rb#LAMBDA_SEND_CALL_NAMES" => [{ sender: 2 }, nil],
     "rigor/analysis/check_rules/ruby_deprecations.rb#SEND_NAMES" => [{ sender: 2 }, nil],
     "rigor/analysis/check_rules/source_arity.rb#settle_by_definitions" => [{ reader: 1 }, DEPENDENCY_KIND],
     "rigor/analysis/reachability/scan.rb#SENDS" => [{ sender: 3 }, nil],

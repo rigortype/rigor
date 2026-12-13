@@ -2027,7 +2027,8 @@ module Rigor
       end
 
       attr_reader :libraries, :signature_paths, :cache_store, :virtual_rbs, :deferred_signature_paths,
-                  :project_signature_paths, :core_root, :subordinate_signature_paths, :library_signature_paths
+                  :project_signature_paths, :core_root, :subordinate_signature_paths, :library_signature_paths,
+                  :collection_root
 
       # @param libraries — stdlib library names to load on top of core (e.g.,
       #   `["pathname", "json"]`). Empty by default. Each entry MUST correspond to a directory under the
@@ -2054,15 +2055,19 @@ module Rigor
       #   member to the rest of it (a bundle gem's `rbs collection` copy, behind the gem's own `sig/`).
       # @param library_signature_paths — issues #3030 / #3044 — the subset of `signature_paths:` that are `rbs
       #   collection` gem directories or bundled gems' `sig/`, read by {.project_sig_files}' library rule.
+      # @param collection_root — issue #3481 — the collection install root (`rbs_collection.lock.yaml`'s `path:`),
+      #   whether or not it exists: the run descriptor lists its gem directories so an empty one appearing or
+      #   disappearing moves the validation.
       def initialize(libraries: [], signature_paths: [], cache_store: nil, virtual_rbs: [], # rubocop:disable Metrics/ParameterLists
                      deferred_signature_paths: [], project_signature_paths: [], required_features: [], core_root: nil,
-                     subordinate_signature_paths: [], library_signature_paths: [])
+                     subordinate_signature_paths: [], library_signature_paths: [], collection_root: nil)
         @core_root = core_root.nil? ? nil : CoreRoot.validate!(core_root)
         CoreRoot.reject_overlap!(@core_root, project_signature_paths) if @core_root
         @libraries = libraries.map(&:to_s).freeze
         @signature_paths = signature_paths.map { |p| Pathname(p) }.freeze
         assign_reopen_inputs(project_signature_paths, required_features)
-        assign_partition(deferred_signature_paths, subordinate_signature_paths, library_signature_paths)
+        assign_partition(deferred_signature_paths, subordinate_signature_paths, library_signature_paths,
+                         collection_root)
         @cache_store = cache_store
         @virtual_rbs = virtual_rbs.map { |name, content| [name.to_s.dup.freeze, content.to_s.dup.freeze].freeze }.freeze
         # Per-loader memoization bucket. Held as a single mutable Hash so the loader instance itself can be
@@ -2265,10 +2270,14 @@ module Rigor
       # down against a colliding generic arity ({.add_deferred_signatures}). Issue #2978 — and the subset that stands
       # down member by member to the rest. Issue #3044 — and the subset read by the library rule. Every entry of each is
       # also in `@signature_paths`, so the env cache descriptor already digests these files.
-      def assign_partition(deferred_signature_paths, subordinate_signature_paths, library_signature_paths)
+      def assign_partition(deferred_signature_paths, subordinate_signature_paths, library_signature_paths,
+                           collection_root)
         @deferred_signature_paths = deferred_signature_paths.map { |p| Pathname(p) }.freeze
         @subordinate_signature_paths = subordinate_signature_paths.map { |p| Pathname(p) }.freeze
         @library_signature_paths = library_signature_paths.map { |p| Pathname.new(p).freeze }.freeze
+        # Issue #3481 — the collection install root, kept whole-run so the run descriptor can list
+        # its gem directories whether or not any exists yet.
+        @collection_root = collection_root.nil? ? nil : Pathname(collection_root.to_s)
       end
 
       # Issue #2174 — the subset of `signature_paths:` the user configured (every entry is also in

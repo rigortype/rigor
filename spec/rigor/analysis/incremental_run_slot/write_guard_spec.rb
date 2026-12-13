@@ -342,4 +342,75 @@ RSpec.describe Rigor::Analysis::IncrementalRunSlot::WriteGuard do
     write("fx[1]/lib/b.rb", "")
     expect(guard.admits?(rows)).to be(false)
   end
+
+  # Issue #3481 (review) — the collection listing row's own root is named at the mark: a gem
+  # directory leaving it mid-run moves the root's change time, and removing the root itself is
+  # caught against the recorded presence. Either once admitted a slot vouching for a tree the
+  # analysis never saw.
+  it "refuses the write once a gem directory leaves the collection root (#3481)" do
+    write("rbs_collection.lock.yaml", "---\npath: \".gem_rbs_collection\"\ngems: []\n")
+    FileUtils.mkdir_p(".gem_rbs_collection/bargem/1.0")
+    rows = Rigor::Cache::Descriptor.new(
+      globs: [Rigor::Cache::Descriptor::GlobEntry.compute(
+        root: File.join(Dir.pwd, ".gem_rbs_collection"), pattern: "*/*", mode: :kinds
+      )]
+    )
+    guard = start
+    expect(guard.admits?(rows)).to be(true)
+
+    FileUtils.rm_rf(".gem_rbs_collection/bargem")
+    expect(guard.admits?(rows)).to be(false)
+  end
+
+  it "refuses the write once the collection root itself is removed (#3481)" do
+    write("rbs_collection.lock.yaml", "---\npath: \".gem_rbs_collection\"\ngems: []\n")
+    FileUtils.mkdir_p(".gem_rbs_collection/bargem/1.0")
+    rows = Rigor::Cache::Descriptor.new(
+      globs: [Rigor::Cache::Descriptor::GlobEntry.compute(
+        root: File.join(Dir.pwd, ".gem_rbs_collection"), pattern: "*/*", mode: :kinds
+      )]
+    )
+    guard = start
+    expect(guard.admits?(rows)).to be(true)
+
+    FileUtils.rm_rf(".gem_rbs_collection")
+    expect(guard.admits?(rows)).to be(false)
+  end
+
+  # Round 3 — the root watch isolated: with an empty listing at the mark the snapshot
+  # compares equal (`{}` == `{}`), so only the named-root watch refuses a removed root.
+  it "refuses the write once an empty collection root is removed (#3481 review)" do
+    write("rbs_collection.lock.yaml", "---\npath: \".gem_rbs_collection\"\ngems: []\n")
+    FileUtils.mkdir_p(".gem_rbs_collection")
+    rows = Rigor::Cache::Descriptor.new(
+      globs: [Rigor::Cache::Descriptor::GlobEntry.compute(
+        root: File.join(Dir.pwd, ".gem_rbs_collection"), pattern: "*/*", mode: :kinds
+      )]
+    )
+    guard = start
+    expect(guard.admits?(rows)).to be(true)
+
+    FileUtils.rm_rf(".gem_rbs_collection")
+    expect(guard.admits?(rows)).to be(false)
+  end
+
+  # Issue #3481 (round 2) — a version symlink whose target is removed mid-run moves no
+  # change time the guard reads (the link itself is untouched): the mark snapshots the
+  # followed kinds of the listing, so the flip refuses the write.
+  it "refuses the write once a collection version symlink loses its target (#3481)" do
+    write("rbs_collection.lock.yaml", "---\npath: \".gem_rbs_collection\"\ngems: []\n")
+    FileUtils.mkdir_p(".gem_rbs_collection/bargem")
+    FileUtils.mkdir_p("elsewhere")
+    File.symlink(File.join(Dir.pwd, "elsewhere"), ".gem_rbs_collection/bargem/1.0")
+    rows = Rigor::Cache::Descriptor.new(
+      globs: [Rigor::Cache::Descriptor::GlobEntry.compute(
+        root: File.join(Dir.pwd, ".gem_rbs_collection"), pattern: "*/*", mode: :kinds
+      )]
+    )
+    guard = start
+    expect(guard.admits?(rows)).to be(true)
+
+    FileUtils.rm_rf("elsewhere")
+    expect(guard.admits?(rows)).to be(false)
+  end
 end

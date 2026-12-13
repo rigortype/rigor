@@ -214,7 +214,8 @@ module Rigor
         arguments = node.arguments&.arguments || []
         if DEFINERS.include?(node.name)
           literal_case_equality_name?(arguments.first)
-        elsif SEND_CALLS.include?(node.name) && DEFINERS.include?(literal_definer_name(arguments.first))
+        elsif SEND_CALLS.include?(node.name) &&
+              (DEFINERS.include?(literal_definer_name(arguments.first)) || computed_dispatch?(arguments.first))
           literal_case_equality_name?(arguments[1])
         else
           false
@@ -223,6 +224,10 @@ module Rigor
 
       def literal_case_equality_name?(node)
         (node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)) && node.unescaped == "==="
+      end
+
+      def computed_dispatch?(node)
+        !(node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode))
       end
 
       def literal_definer_name(node)
@@ -240,7 +245,7 @@ module Rigor
         Type::Combinator.nominal_of("Array", type_args: [Type::Combinator.nominal_of("String")])
       end
       private_class_method :rescued_type, :exception_instance?, :own_case_equality?, :exception_class?, :backtrace_type,
-                           :literal_case_equality_name?, :literal_definer_name
+                           :literal_case_equality_name?, :literal_definer_name, :computed_dispatch?
     end
   end
 end

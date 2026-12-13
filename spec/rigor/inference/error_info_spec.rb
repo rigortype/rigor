@@ -145,6 +145,20 @@ RSpec.describe Rigor::Inference::ErrorInfo do
       expect(names.call("define_singleton_method(:call) { true }")).to be(false)
       expect(names.call("define_singleton_method(name) { true }")).to be(false)
       expect(names.call("foo(:===)")).to be(false)
+      # Round 5 — the send spellings count too, computed dispatch included when the
+      # second argument literally names ===.
+      expect(names.call("obj.send(:define_method, :===) { true }")).to be(true)
+      expect(names.call("obj.public_send('define_singleton_method', '===') { true }")).to be(true)
+      expect(names.call("obj.send(meth, :===) { true }")).to be(true)
+      expect(names.call("obj.send(:define_method, :call) { true }")).to be(false)
+      expect(names.call("obj.send(:tap, :===) { true }")).to be(false)
+    end
+
+    # Round 5 — the send-spelled census declines rescue typing the same per-file way the
+    # direct spelling does, even for an unrelated receiver.
+    it "declines rescue typing on a send-spelled definer, as on the direct spelling" do
+      source = "obj.send(:define_method, :===) { true }\nbegin; x; rescue ArgumentError; $!; end"
+      expect(last_read(source, :$!)).to eq(Rigor::Type::Combinator.untyped)
     end
 
     it "is gathered for the file, and declines every rescued class there" do

@@ -343,10 +343,11 @@ module Rigor
         def both_uncertain_standdown_pairs(state, signature_members, member, inline, class_name, overlapping)
           return [] unless inline[6].nil? && inline[5]
 
-          paired = paired_standdown_key(state, member, inline, class_name)
+          readings = inline[5].possible_names(member.name.to_s, inline[4])
+          paired = paired_standdown_key(state, member, class_name, readings)
           return [] if paired.nil?
 
-          entry = standdown_entry(signature_members, paired, member, class_name, overlapping)
+          entry = standdown_entry(signature_members, paired, member, class_name, overlapping, readings)
           return [] if entry.nil?
 
           [[[class_name, *member_keys(member, inline[4]).first], *entry]]
@@ -354,8 +355,7 @@ module Rigor
 
         # The recorded standdown key (from an earlier inline member) of the same class and kind
         # whose module `member`'s name may read as under its source's imports, or nil.
-        def paired_standdown_key(state, member, inline, class_name)
-          readings = inline[5].possible_names(member.name.to_s, inline[4])
+        def paired_standdown_key(state, member, class_name, readings)
           state[:inline].find do |key_class, key_method_name, key_kind|
             key_class == class_name && key_kind == mixin_kind(member) &&
               readings.include?(mixin_module_name(key_method_name))
@@ -363,15 +363,19 @@ module Rigor
         end
 
         # The `sig/` entry the paired standdown was recorded under, or the first unpaired `sig/`
-        # mixin entry of the same class and kind (the verdict is undecided either way: one side of
-        # the comparison reads nil).
-        def standdown_entry(signature_members, paired, member, class_name, overlapping)
+        # mixin entry of the same class and kind whose module is one `member` may read as (the
+        # verdict is undecided either way: one side of the comparison reads nil). The readings
+        # gate keeps the fallback from pairing an unrelated mixin of the same class when the
+        # member already paired its real twin (round 2).
+        def standdown_entry(signature_members, paired, member, class_name, overlapping, readings)
           entry = signature_members[paired]
           return entry if entry && !entry_paired?(overlapping, paired, entry)
 
+          bare_readings = readings.map { |reading| reading.delete_prefix("::") }
           signature_members.find do |key, candidate|
             key[0] == class_name && key[2] == mixin_kind(member) &&
-              !entry_paired?(overlapping, key, candidate)
+              !entry_paired?(overlapping, key, candidate) &&
+              bare_readings.include?(mixin_module_name(candidate[1].name).delete_prefix("::"))
           end&.last
         end
 

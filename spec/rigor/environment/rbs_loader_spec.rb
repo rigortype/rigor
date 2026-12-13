@@ -2663,6 +2663,19 @@ RSpec.describe Rigor::Environment::RbsLoader do
       expect(rows(loader)).to eq([["Book", :"Book|::Z::Box[Integer]", :include, :undecided]])
     end
 
+    # Review round 2 — the both-uncertain fallback must not pair an unrelated mixin of the
+    # same class when the member already paired its real twin asymmetrically: the fallback
+    # entry's module must be one the member's name may read as.
+    it "does not double-report a member behind an unrelated fallback twin (#3944 review)" do
+      loader = build_loader(
+        "module Box[T]\n  @content: T\nend\nmodule Extra\n  @extra: String\nend\n" \
+        "class Book\n  include ::Box[String]\n  include Extra\nend\n",
+        "use Z::*\n\nclass Book\n  include ::Box[String]\n  include Box[String]\nend\n"
+      )
+      expect(build_both(loader, "Book")).to be_empty
+      expect(rows(loader)).to eq([["Book", :"Book|::Box[String]", :include, :undecided]])
+    end
+
     # The reviewer's g1 / g1b: `include M` inside `module A; class C` resolves `M` through `A` (to `A::M`),
     # inside `class A::C` it does not (to `::M`). Different mixins, so both stay and `A::C` keeps both.
     it "keeps an inline include whose lexical nesting differs from sig/'s (g1b)" do

@@ -122,6 +122,20 @@ module Rigor
         )
       end
 
+      # A copy carrying more superclass spellings: a chain shell sheltered onto a file that never
+      # declared the class still needs the class's own superclass written beside it (#3496 review).
+      def with_class_superclasses(class_superclasses)
+        self.class.new(
+          path: @path, class_name: @class_name, method_name: @method_name, kind: @kind,
+          classification: @classification, inferred_return: @inferred_return,
+          declared_return_rbs: @declared_return_rbs, rbs: @rbs, skip_reason: @skip_reason,
+          namespace_kinds: @namespace_kinds, class_shells: @class_shells,
+          class_superclasses: class_superclasses, annotations: @annotations, effect_reason: @effect_reason,
+          declared_rbs: @declared_rbs, declared_annotations: @declared_annotations,
+          class_type_params: @class_type_params
+        )
+      end
+
       def to_h
         {
           file: path,

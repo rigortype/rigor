@@ -3,6 +3,7 @@
 require "rbs"
 require_relative "../../type"
 require_relative "../rbs_type_translator"
+require_relative "param_overlap/free_arguments"
 require_relative "rbs_dispatch/receiver_projection"
 
 module Rigor
@@ -126,9 +127,11 @@ module Rigor
         # @param arg — the argument's Rigor type
         # @param context — the call site's {Context}
         # @param type_params — the arm's `method_type.type_params` (Array of `RBS::AST::TypeParam`)
+        # @param overload — the `RBS::MethodType` the parameter belongs to; without it no interface with type arguments
+        #   is proven `:all`
         # @return `:all`, `:part`, `:unknown` or `:none`
-        def verdict(rbs_type, arg, context, type_params = NO_TYPE_PARAMS)
-          verdict_at(rbs_type, arg, context, type_params, 0)
+        def verdict(rbs_type, arg, context, type_params = NO_TYPE_PARAMS, overload = nil)
+          verdict_at(rbs_type, arg, context, type_params, overload, 0)
         end
 
         # A parameter that is already a Rigor type (a `rigor:v1:param:` override, a substituted bound): `:all` when
@@ -146,48 +149,50 @@ module Rigor
           param_type.accepts(arg, mode: :gradual).yes? && !gradual_inside?(arg) ? :all : :unknown
         end
 
-        def verdict_at(rbs_type, arg, context, type_params, depth)
+        def verdict_at(rbs_type, arg, context, type_params, overload, depth)
           if arg.is_a?(Type::Union)
             return combine_argument(arg.members.map do |member|
-              verdict_at(rbs_type, member, context, type_params, depth)
+              verdict_at(rbs_type, member, context, type_params, overload, depth)
             end)
           end
 
           case rbs_type
           when ::RBS::Types::Bases::Any, ::RBS::Types::Bases::Top, ::RBS::Types::Bases::Void then :all
-          when ::RBS::Types::Alias then alias_row(rbs_type, arg, context, type_params, depth)
+          when ::RBS::Types::Alias then alias_row(rbs_type, arg, context, type_params, overload, depth)
           when ::RBS::Types::Optional
-            param_join([verdict_at(rbs_type.type, arg, context, type_params, depth),
-                        leaf(rbs_type, arg, context, type_params, depth)])
+            param_join([verdict_at(rbs_type.type, arg, context, type_params, overload, depth),
+                        leaf(rbs_type, arg, context, type_params, overload, depth)])
           when ::RBS::Types::Union
-            param_join(rbs_type.types.map { |member| verdict_at(member, arg, context, type_params, depth) })
+            param_join(rbs_type.types.map { |member| verdict_at(member, arg, context, type_params, overload, depth) })
           when ::RBS::Types::Intersection
-            intersection_join(rbs_type.types.map { |member| verdict_at(member, arg, context, type_params, depth) })
-          else leaf(rbs_type, arg, context, type_params, depth)
+            intersection_join(rbs_type.types.map do |member|
+              verdict_at(member, arg, context, type_params, overload, depth)
+            end)
+          else leaf(rbs_type, arg, context, type_params, overload, depth)
           end
         end
 
-        def alias_row(rbs_type, arg, context, type_params, depth)
+        def alias_row(rbs_type, arg, context, type_params, overload, depth)
           return :unknown if depth >= ALIAS_DEPTH_LIMIT
 
           expanded = context.loader.expand_type_alias(rbs_type)
           return :unknown if expanded.nil?
 
-          verdict_at(expanded, arg, context, type_params, depth + 1)
+          verdict_at(expanded, arg, context, type_params, overload, depth + 1)
         end
 
         # The leaf rows. An `Optional` reaches here for its `nil` half.
-        def leaf(rbs_type, arg, context, type_params, depth)
+        def leaf(rbs_type, arg, context, type_params, overload, depth)
           return :unknown unless class_evidence?(arg)
 
           name, kind, = RbsDispatch::ReceiverProjection.receiver_descriptor(arg)
           return :unknown if name.nil?
 
           argument = Argument.new(name.delete_prefix("::"), kind == :singleton, arg.is_a?(Type::Constant), arg)
-          leaf_row(rbs_type, argument, context, type_params, depth)
+          leaf_row(rbs_type, argument, context, type_params, overload, depth)
         end
 
-        def leaf_row(rbs_type, argument, context, type_params, depth)
+        def leaf_row(rbs_type, argument, context, type_params, overload, depth)
           case rbs_type
           when ::RBS::Types::Optional, ::RBS::Types::Bases::Nil then literal_row(nil, argument, context)
           when ::RBS::Types::Bases::Bool
@@ -195,8 +200,8 @@ module Rigor
           when ::RBS::Types::Literal then literal_row(rbs_type.literal, argument, context)
           when ::RBS::Types::ClassInstance then class_instance_row(rbs_type, argument, context, type_params)
           when ::RBS::Types::ClassSingleton then singleton_row(rbs_type, argument, context, type_params)
-          when ::RBS::Types::Interface then interface_row(rbs_type, argument, context)
-          when ::RBS::Types::Variable then variable_row(rbs_type, argument, context, type_params, depth)
+          when ::RBS::Types::Interface then interface_row(rbs_type, argument, context, overload)
+          when ::RBS::Types::Variable then variable_row(rbs_type, argument, context, type_params, overload, depth)
           when ::RBS::Types::Bases::Self then substituted(context.self_type, argument, context)
           when ::RBS::Types::Bases::Instance then substituted(context.instance_type, argument, context)
           when ::RBS::Types::Tuple, ::RBS::Types::Record then shape_row(rbs_type, argument, context, type_params)
@@ -311,7 +316,9 @@ module Rigor
             type.is_a?(Type::Difference)
         end
 
-        def interface_row(rbs_type, argument, context)
+        # Type arguments withhold `:all` unless they are the method's own free variables (`[X] (_Each[X])`), which the
+        # call may bind to anything: such an interface is read as the bare one ({FreeArguments}).
+        def interface_row(rbs_type, argument, context, overload)
           loader = context.loader
           names = loader.interface_method_names(rbs_type.name.to_s)
           return :unknown if names.nil? || !interface_decidable?(argument, loader)
@@ -325,7 +332,7 @@ module Rigor
           end
           return :unknown if names.any? { |member| undefined_member?(definition, member) }
 
-          rbs_type.args.empty? ? :all : :unknown
+          rbs_type.args.empty? || FreeArguments.all?(rbs_type.args, overload) ? :all : :unknown
         end
 
         def interface_decidable?(argument, loader)
@@ -384,13 +391,13 @@ module Rigor
           definer != root && !loader.rbs_module?(definer.to_s)
         end
 
-        def variable_row(rbs_type, argument, context, type_params, depth)
+        def variable_row(rbs_type, argument, context, type_params, overload, depth)
           type_param = method_type_param(rbs_type.name, type_params)
           if type_param
             return :unknown unless type_param.lower_bound_type.nil?
 
             bound = type_param.upper_bound_type
-            return bound.nil? ? :all : verdict_at(bound, argument.type, context, type_params, depth)
+            return bound.nil? ? :all : verdict_at(bound, argument.type, context, type_params, overload, depth)
           end
 
           # An unbound class variable may carry a class-level bound the context does not hold.

@@ -88,7 +88,7 @@ durable record):
 | `C[args]` | the class row is `:all` and `Acceptance` answers `yes` | by the class row only; type arguments never exclude | `:unknown` |
 | literal, `nil`, `bool` | an equal `Constant` | a different `Constant`; an unrelated class | same class: `:part` |
 | alias | the expansion's verdict (`RbsLoader#expand_type_alias`) | the expansion's verdict | unresolved: `:unknown` |
-| interface | `A` is core or stdlib and has every member, no type arguments | `A` is core or stdlib and lacks a member | `:unknown` (a project class; concrete type arguments) |
+| interface | `A` is core or stdlib and has every member, and the type arguments, if any, are the method's own free variables (amendment 2026-12-13) | `A` is core or stdlib and lacks a member | `:unknown` (a project class; any other type arguments) |
 | union, optional | some member `:all` | every member `:none` | `:unknown` if any member is, else `:part` |
 | intersection | every member `:all` | some member `:none` | `:unknown` |
 | method type variable | unbounded; or the bound's verdict | the bound's verdict (#3033) | |
@@ -298,13 +298,14 @@ Precision costs this accepts, each `:part` where Ruby takes every value: a liter
 S2 (#3790) implements WD2 to WD4 as `Inference::MethodDispatcher::OverloadReach`
 (`lib/rigor/inference/method_dispatcher/overload_reach.rb`), and the block-parameter probe reads it for a call with
 neither a keyword hash nor a splat (#2823). The decision text left the cases below open. Each is read as stated
-here. Three rows narrow a reach: the one-member facet, the tie's variable names, and the block on a call where some
-overload declares one. The others keep or widen it.
+here. Four rows narrow a reach: the one-member facet, the interface over free variables, the tie's variable names, and
+the block on a call where some overload declares one. The others keep or widen it.
 
 | Case | Reading |
 | --- | --- |
 | A union argument with a member no arm takes, beside one some arm takes | The return is `Dynamic[join]`, even of one arm, and no block parameter binds. That `Dynamic` as the next argument is read by its one member (below), so `x + y` with `y` an `Integer \| MyNum` is `Dynamic[Integer]`, and an argument of that type reads as exactly `Integer`, though the value may be a `MyNum` |
 | Several union arguments | The cap of 8 counts the combinations. Past it every argument is read whole, as one list, and that reading never answers less than the lists it stands for: no reached arm is lost, no `Dynamic` turns plain and no further block parameter binds. So P1 and P3 drop nothing there. The row above holds unless every combination is proven to take an arm: the members of one argument each have an arm that takes them with every combination of the others. Each member being taken by some arm is no proof with two unions: `(Integer, Symbol)` and `(Symbol, Integer)` take no two Integers. |
+| An interface whose type arguments are the method's own type variables (`[X] (_Each[X])`) | Read as the bare interface, as a bare `X` takes every value, when the variables are distinct, unbounded, and mentioned by no other parameter and no other variable's bound. So `Array#zip` ends at `[X] (_Each[X])` and its block keeps the element type. Any other type argument leaves `:unknown`: a concrete type, `untyped` among them, a class type variable, a bounded one, or a shared one. One binding need not suit two arguments: in `[X] (X, _Sink[X])` the sink may refuse the value beside it. The block is no parameter here, since it receives the binding |
 | A block parameter that depends on the arguments, through a method type variable | The lists that reach one arm are joined argument by argument before its block parameters are read, and the arms are compared after. So `[T] (T) { (T) -> void }` at `Integer \| Symbol` has one answer, the one it has past the cap, where the argument is read whole |
 | A `Dynamic` facet | One member is read as that member, as several are; a facet that is only `nil` is undecided as a bare `Dynamic` is, but P1 drops no arm for it. Past the cap the facet is read whole. A call with a facet read this way joins several arms as `Dynamic[join]`, and the caller binds type variables from the `Dynamic`, not from the member |
 | Part of an argument at a parameter that takes it only by value (`rand(n)` at `?0`) | `:unknown`, not `:part`, so the join is the `Dynamic[Float \| Integer]` of § "Consequences" |

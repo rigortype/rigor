@@ -127,7 +127,7 @@ module Rigor
           return ParamOverlap.carrier_verdict(override, read) if override
 
           type_params = arm.type_params
-          verdict = ParamOverlap.verdict(param.type, read, reading.context, type_params)
+          verdict = ParamOverlap.verdict(param.type, read, reading.context, type_params, arm.overloads.first)
           return verdict unless verdict == :part
 
           # `rand(n)`: an Integer is part of `(?0)` only for one value, so the reach is no proof of an overlap a plain

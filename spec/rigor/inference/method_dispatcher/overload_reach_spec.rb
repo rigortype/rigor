@@ -50,6 +50,25 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       expect(returned(dog_or_cat, [c.untyped], block: true)).to eq("Dynamic[:cat | :dog]")
     end
 
+    # `_Each[X]` over a variable the overload binds for itself constrains nothing, so it ends the walk as `_Each` would.
+    it "ends at an interface over the overload's own free variables" do
+      array = nominal("Array", [nominal("Integer")])
+      [["[X] (_Each[X])", 1], ["[X, Y] (_Each[X], _Each[Y])", 2], ["[U] (*_Each[U])", 2],
+       ["[X] (array[X])", 1], ["[X, Y] (RBS::Ops::_CaseEqual[X, Y])", 1]].each do |params, count|
+        expect(arms("#{params} -> :free | (*untyped) -> :rest", [array] * count)).to eq([[":free", :all]]), params
+      end
+    end
+
+    it "goes on past an interface whose type arguments something constrains" do
+      array = nominal("Array", [nominal("Integer")])
+      ["(_Each[Integer])", "(_Each[untyped])", "[X < Integer] (_Each[X])", "[X > Integer] (_Each[X])",
+       "[X] (_Each[Array[X]])", "[X] (RBS::Ops::_CaseEqual[X, X])", "[X] (_Each[X], ?X)", "[X] (_Each[X], ?Array[X])",
+       "[X] (_Each[X], ?singleton(X))", "[X, Y < Array[X]] (_Each[X], ?Y)"].each do |params|
+        reached = arms("#{params} -> :held | (*untyped) -> :rest", [array])
+        expect(reached).to eq([[":held", :unknown], [":rest", :all]]), params
+      end
+    end
+
     it "folds an arm's pairs to the weakest" do
       overloads = "(Integer, Integer) -> :a | (Integer, untyped) -> :b | (Integer, String) -> :c"
       expect(arms(overloads, [nominal("Numeric"), nominal("String")])).to eq([[":b", :part], [":c", :part]])

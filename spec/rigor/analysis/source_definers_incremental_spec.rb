@@ -71,6 +71,12 @@ RSpec.describe "source definers of an interface member across files (#2823)" do
       "class Odd < pick_a_class\n  include Elsewhere\nend\n",
     "a mixin nothing declares, on an ancestor" => "class Object\n  include Elsewhere\nend\n",
     "a top-level include of a module nothing declares" => "include Elsewhere\n",
+    "a top-level include of a project module with computed methods" =>
+      "module Conv\n  %w[a].each { |n| define_method(n) { 1 } }\nend\ninclude Conv\n",
+    "a mixin into Object of a project module with computed methods" =>
+      "module Conv\n  %w[a].each { |n| define_method(n) { 1 } }\nend\nclass Object\n  include Conv\nend\n",
+    "a top-level include of a project module with a method_missing" =>
+      "module Conv\n  def method_missing(*) = 1\nend\ninclude Conv\n",
     "a mixin of an unnamed module" => "class String\n  include(*MODS)\nend\n",
     "a mixin whose own mixins are unnamed" =>
       "module Ext\n  include(*MODS)\nend\nclass String\n  include Ext\nend\n",
@@ -91,12 +97,42 @@ RSpec.describe "source definers of an interface member across files (#2823)" do
     end
   end
 
+  it "re-checks an unchanged caller when a module included at the top level gains a surface nobody can list" do
+    project do |lib, config, snapshot|
+      conv = File.join(lib, "conv.rb")
+      File.write(conv, "module Conv\n  def other = 1\nend\n")
+      File.write(File.join(lib, "top.rb"), "include Conv\n")
+      expect(process_run(config, [lib], snapshot)).to eq(["String"])
+
+      File.write(conv, "module Conv\n  %w[a].each { |n| define_method(n) { 1 } }\nend\n")
+      expect(cold_run(config)).to eq(["Dynamic[top]"])
+      expect(process_run(config, [lib], snapshot)).to eq(["Dynamic[top]"])
+    end
+  end
+
+  # The answer is computed once a run: `b.rb` asks what `a.rb` asked, so its edges come from the stored read set.
+  it "re-checks every file that asked the same question, the one a stored answer served among them" do
+    project do |lib, config, snapshot|
+      File.write(File.join(lib, "b.rb"), "pk = Pick.new\npk.on(pk.str) { |v| Rigor.dump_type([v]) }\n")
+      added = File.join(lib, "added.rb")
+      expect(process_run(config, [lib], snapshot)).to contain_exactly("String", "[String]")
+
+      File.write(added, "class MyStr < String\n  include Elsewhere\nend\n")
+      expect(cold_run(config)).to contain_exactly("Dynamic[top]", "[Dynamic[top]]")
+      expect(process_run(config, [lib], snapshot)).to contain_exactly("Dynamic[top]", "[Dynamic[top]]")
+
+      File.delete(added)
+      expect(process_run(config, [lib], snapshot)).to contain_exactly("String", "[String]")
+    end
+  end
+
   {
     "a class beside the argument's" => "class Other < Integer\n  include Elsewhere\nend\n",
     "a mixin the project declares with no such member" =>
       "module Ext\n  def other = 1\nend\nclass String\n  include Ext\nend\n",
     "an undeclared mixin of a class built by a core constructor, which is no String (#1979)" =>
       "class Odd < Struct.new(:a)\n  include Elsewhere\nend\n",
+    "a top-level include of a project module with no such member" => "module Ext\n  def other = 1\nend\ninclude Ext\n",
     "a def of another name" => "class String\n  def to_ints = 1\nend\n",
     "an undeclared mixin of a class that inherits Object alone" => "class Other < Object\n  include Elsewhere\nend\n",
     "an undeclared mixin of a class that inherits BasicObject" =>

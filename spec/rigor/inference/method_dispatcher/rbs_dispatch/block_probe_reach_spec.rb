@@ -30,6 +30,8 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
         def own2: [T] (T) { (Array[T]) -> void } -> void | (String, String) { (String) -> void } -> void
         def make: [T] (singleton(T)) { (T) -> void } -> void
         def make2: (singleton(Widget)) { (Widget) -> void } -> void | (singleton(Gadget)) { (Gadget) -> void } -> void
+        def made: [T] (singleton(T)) { (T) -> void } -> void | (Widget) { (Widget) -> void } -> void
+        def held: () -> Widget
         def pair: (Integer, String) { (Integer) -> void } -> void | (String, Integer) { (String) -> void } -> void
       end
     RBS
@@ -78,6 +80,20 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
     expect(bound("make(rand > 0.5 ? Widget : Gadget) { |v| Rigor.dump_type(v) }")).to eq(["Gadget | Widget"])
     expect(bound("make2(rand > 0.5 ? Widget : Gadget) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
     expect(bound("make2(Gadget) { |v| Rigor.dump_type(v) }")).to eq(["Gadget"])
+  end
+
+  # The whole argument binds no `T`: one member of it is no class object. The first overload is reached by the other.
+  it "binds singleton(T) from the members that reach the overload, not from the whole argument" do
+    expect(bound("made(rand > 0.5 ? Widget : pk.held) { |v| Rigor.dump_type(v) }")).to eq(["Widget"])
+  end
+
+  # `[X] (_Each[X])` takes any Array, so the walk ends there and never reaches `(*_Each[U])`, which disagrees.
+  it "binds the parameters of zip with one and two arguments" do
+    expect(bound('ints.zip(["a"]) { |x, _y| Rigor.dump_type(x) }')).to eq(["Integer"])
+    expect(bound('ints.zip(["a"], [1]) { |x, _y, _z| Rigor.dump_type(x) }')).to eq(["Integer"])
+    expect(bound('ints.lazy.zip(["a"]) { |x, _y| Rigor.dump_type(x) }')).to eq(["Integer"])
+    expect(bound('ints.lazy.zip(["a"], [1]) { |x, _y| Rigor.dump_type(x) }')).to eq(["Dynamic[top]"])
+    expect(errors('ints.zip(["a"]) { |x, _y| x.upcase }')).to eq(["call.undefined-method"])
   end
 
   it "binds nothing for a keyword call or a splat the overloads split on" do

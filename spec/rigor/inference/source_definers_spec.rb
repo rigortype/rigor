@@ -34,4 +34,39 @@ RSpec.describe Rigor::Inference::SourceDefiners do
   it "asks Object for a top-level include too" do
     expect(edges("Object", :to_int)).to include("class:#{Rigor::Inference::ObjectMixins::TOPLEVEL_INCLUDE_KEY}")
   end
+
+  # A fresh environment is a fresh memo.
+  def fresh_scope = Rigor::Scope.empty(environment: Rigor::Environment.new)
+
+  def with_tables(scope, **tables) = scope.with_discovery(scope.discovery.with(**tables))
+
+  def defining(scope, name)
+    methods = { "Other" => { name => :instance } }
+    with_tables(scope, discovered_methods: methods, possible_discovered_methods: methods)
+  end
+
+  it "computes one answer a run, and files its edges for each file that asks" do
+    allow(Rigor::Inference::RefinedDispatch::OwnMethod).to receive(:each_subclass).and_call_original
+    scope = fresh_scope
+    asked = %w[a.rb b.rb].map do |path|
+      Rigor::Analysis::DependencyRecorder.record_for(path) { described_class.reader(scope).call("String", :to_int) }
+    end
+
+    expect(Rigor::Inference::RefinedDispatch::OwnMethod).to have_received(:each_subclass).once
+    expect(asked.first.missing).to include("defines:to_int", "subclass_of:*")
+    expect(asked.last.missing).to eq(asked.first.missing)
+  end
+
+  it "answers each member apart, and each class" do
+    reader = described_class.reader(defining(fresh_scope, :to_str))
+    expect([reader.call("String", :to_int), reader.call("String", :to_str)]).to eq([false, true])
+    reader = described_class.reader(with_tables(fresh_scope, discovered_includes: { "String" => ["Elsewhere"] }))
+    expect([reader.call("Integer", :to_str), reader.call("String", :to_str)]).to eq([false, true])
+  end
+
+  it "keeps the answers of two projects apart where no run names them, though neither holds a def" do
+    none = fresh_scope
+    some = defining(none, :to_int)
+    expect([none, some].map { |scope| described_class.reader(scope).call("String", :to_int) }).to eq([false, true])
+  end
 end

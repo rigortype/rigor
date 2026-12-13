@@ -270,14 +270,15 @@ module Rigor
       # Launder row L2 for a `case` / `when`: its value is one of the arms', so the subject's doubt is dropped where the
       # arm a miss takes is in the type. {CertaintyGate} keeps it there for a subject that may be the carrier itself;
       # over a subject computed from one it keeps the type's verdict, which may have dropped that arm, so such a doubt
-      # is passed on. So is any doubt with no `else`: a total `case` may have dropped the `nil` of matching no clause
-      # ({Narrowing.exhausted_when_case?}). Without a subject every arm is typed, so each test's doubt is dropped. A
-      # subject or a test that binds is followed first (the binder guard), a test over a subject keeps its doubt, and
-      # an arm's is {DERIVED}: an arm is not read under the edge its clause runs on.
+      # is passed on. So is one over a `case` with a test Rigor cannot decide for a miss, which types no arm for it
+      # ({ExpressionTyper::MissedClause.arm}), and any doubt with no `else`: a total `case` may have dropped the `nil`
+      # of matching no clause ({Narrowing.exhausted_when_case?}). Without a subject every arm is typed, so each test's
+      # doubt is dropped. A subject or a test that binds is followed first (the binder guard), a test over a subject
+      # keeps its doubt, and an arm's is {DERIVED}: an arm is not read under the edge its clause runs on.
       def resolve_case(node, scope)
         subject = node.predicate
         doubt = subject && operand(subject, scope)
-        return DERIVED if doubt && (doubt == DERIVED || node.else_clause.nil?)
+        return DERIVED if doubt && (doubt == DERIVED || !missed_arm_typed?(node, scope))
 
         tests = node.conditions.flat_map(&:conditions)
         pending = bindings_after_all([subject, *tests].compact, scope)
@@ -286,6 +287,10 @@ module Rigor
         inner = with_pending(scope, pending)
         parts = [*(tests if subject), *node.conditions.map(&:statements), node.else_clause].compact
         DERIVED if parts.any? { |part| operand(part, inner) }
+      end
+
+      def missed_arm_typed?(node, scope)
+        !node.else_clause.nil? && !ExpressionTyper::MissedClause.arm(node, scope).nil?
       end
 
       # {.bindings_after} over `parts` run in order, each read under what the ones before it bound.

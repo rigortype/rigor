@@ -62,7 +62,10 @@ RSpec.describe Rigor::Inference::CertaintyGate do
   # checks. It reads spellings, so a `send`, a `method(…)` or an alias passes it, and so does a verdict that asks
   # nothing: `Narrowing.exhausted_when_case?` is the one known, for the reason its comment gives.
   describe "as the only reader of the raw judgment" do
-    resolver = %i[resolve resolve_node operand]
+    # Every reader of a node's doubt or miss answer, taken off the module, so a new one is held too.
+    resolver = origin.singleton_methods(false).select do |name|
+      origin.method(name).parameters.map(&:last) == %i[node scope]
+    end
     tables = %i[optimistic_origin optimistic_local optimistic_ivar optimistic_origins optimistic_locals
                 optimistic_ivars]
 
@@ -100,11 +103,15 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         "certainty_gate.rb" => [%i[truthiness predicate_certainty], %i[old_value_proven? optimistic_local],
                                 %i[old_value_proven? optimistic_ivar], %i[doubtful? typing_cause],
                                 %i[doubtful? resolve]],
+        # What a miss answers at each clause of a `case` the gate doubts.
+        "expression_typer/missed_clause.rb" => [%i[arm miss_answer]],
         # The write sites and the loop rebind carry a mark on and judge nothing.
-        "statement_evaluator.rb" => [%i[optimistic_origin_for resolve]],
+        "statement_evaluator.rb" => [%i[optimistic_rhs_miss miss_answer], %i[optimistic_origin_for resolve],
+                                     %i[eval_multi_write destructuring_marks]],
         "captured_locals.rb" => [%i[optimistic_mark optimistic_ivar], %i[optimistic_mark optimistic_local]],
-        # Keeps the declared type of the read that carries the mark itself.
-        "expression_typer.rb" => [%i[widen_optimistic_predicate_constant optimistic_origin]],
+        # Keeps the declared type of the read that carries the mark itself, and reads which boolean a miss adds.
+        "expression_typer.rb" => [%i[widen_optimistic_predicate_constant optimistic_origin],
+                                  %i[widen_optimistic_predicate_constant miss_answer]],
         # `rigor sig-gen` adds the `nil` a lookup's own mark stands for; no verdict rests on it.
         "def_return_typer.rb" => [%i[optimistic_value? optimistic_local], %i[optimistic_value? optimistic_ivar],
                                   %i[optimistic_call? optimistic_origin], %i[optimistic_write? optimistic_local],
@@ -124,9 +131,11 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         def h(node) = scope.optimistic_local(node.name).nil?
         def i(node) = scope.optimistic_ivars.key?(node.name)
         def j(node) = predicate_certainty(node, scope)
-        def k(node) = resolve(node)
+        def k(node) = OptimisticOrigin.any_doubt?(node, scope)
+        def l(node) = OptimisticOrigin.miss_answer(node, scope)
+        def m(node) = resolve(node)
       RUBY
-      expect(breaches(source).map(&:first)).to eq(%i[a b c d e f g h i])
+      expect(breaches(source).map(&:first)).to eq(%i[a b c d e f g h i k l])
     end
   end
 end

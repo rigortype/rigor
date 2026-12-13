@@ -38,9 +38,24 @@ does not decline where declining types an arm no run takes. The missed `nil` is 
 
 Two related readings follow:
 
-- A value-position `case` with an `else` does ask the gate, and reads what a miss does at each clause, so it types
-  only the arms a hit or a miss can take. That is S8's miss agreement, brought forward for this reader alone.
+- A value-position `case` does ask the gate, and types beside the arms of the subject's type the one arm a missing
+  key surely takes. That is S8's miss agreement, brought forward for this reader alone. It is decided for literals and
+  core classes only. A test of a project or gem class ends it, and the `case` keeps the verdict of its type: a miss
+  carried past such a test, or read as refused by it, reported on correct programs.
 - Row L2 lets a `case` drop its subject's doubt only past an `else`, since a total `case` may have dropped its `nil`.
+
+The cost is accepted. A value-position `case` with an `else` now reports over the same three subjects, through the arm a miss takes:
+
+```ruby
+v = h[k] || raise(KeyError) # or h[k] behind h.key?(k), or %w[a b].sample
+upcase_it(case v when String then v else nil end) # call.argument-type-mismatch, although v is always a String
+```
+
+[#1177](https://github.com/rigortype/rigor/issues/1177) asks for this report where the key is missing, and
+`upcase_it(v.is_a?(String) ? v : nil)` gives it over all three before this change. Revisit with the marks:
+[#1299](https://github.com/rigortype/rigor/issues/1299) for `|| raise`,
+[#3830](https://github.com/rigortype/rigor/issues/3830) for `key?`, and
+[#3991](https://github.com/rigortype/rigor/issues/3991) for `sample`.
 
 ## To undo
 

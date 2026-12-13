@@ -2,41 +2,56 @@
 
 require "prism"
 
-require_relative "../../reflection"
+require_relative "../../source/constant_path"
 require_relative "../../type"
 require_relative "../certainty_gate"
 require_relative "../error_info"
 require_relative "../narrowing"
 require_relative "../optimistic_origin"
+require_relative "writes"
 
 module Rigor
   module Inference
     class ExpressionTyper
-      # What the miss of a marked `case` subject does at a `when` clause (#3773 S3): `:yes` when the clause surely takes
-      # it, `:no` when it surely does not, `:maybe` otherwise. The value-position `case` types the arm a miss can take
-      # beside the arms its type can ({ExpressionTyper#type_of_case}). Every answer is read off the test alone.
-      # Stateless: `typer` types a test, `scope` is the one the `case` is typed in.
+      # The arm the miss of a marked `case` subject surely takes (#3773 S3). The value-position `case` types it beside
+      # the arms the subject's type can take ({ExpressionTyper#type_of_case}), and row L2 drops the subject's doubt only
+      # where there is one ({OptimisticOrigin.resolve_case}). Both read it off the tests alone, so they agree.
+      #
+      # A test is decided when Ruby's own `===` answers it: a literal, a constant of the analysed file that holds one,
+      # or a core class or module. Any other test ends the reading with no arm, and the `case` keeps the verdict of its
+      # type. Carrying the miss past such a test typed arms no run takes and reported on correct programs (#3988).
       module MissedClause
-        # The classes whose `===` is run on a constant test.
-        TESTS = [*Narrowing::VALUE_EQUALITY_CLASSES, Range, Regexp].freeze
+        # The literals a miss may match, each the one object it names.
+        SINGLETONS = { Prism::NilNode => nil, Prism::TrueNode => true, Prism::FalseNode => false }.freeze
         # The literals no `nil`, `true` or `false` matches, whatever they hold.
         REFUSING_LITERALS = Set[
-          Prism::InterpolatedRegularExpressionNode, Prism::InterpolatedStringNode, Prism::ArrayNode
+          Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::SymbolNode,
+          Prism::StringNode, Prism::InterpolatedStringNode, Prism::RegularExpressionNode,
+          Prism::InterpolatedRegularExpressionNode, Prism::ArrayNode
         ].freeze
-        RANGE_BOUNDS = Set[Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::StringNode].freeze
-        # The owners of the `===` every class object, or every module's instance, answers without one of its own.
-        UNIVERSAL_OWNERS = Set["Module", "Object", "Kernel", "BasicObject"].freeze
-        private_constant :TESTS, :REFUSING_LITERALS, :RANGE_BOUNDS, :UNIVERSAL_OWNERS
+        # A range with one of these for a bound refuses them too, whatever its other bound is.
+        RANGE_BOUNDS = Set[Prism::IntegerNode, Prism::FloatNode, Prism::StringNode].freeze
+        CONSTANTS = Set[Prism::ConstantReadNode, Prism::ConstantPathNode].freeze
+        # The classes whose `===` is run on the value a constant of the file holds.
+        VALUES = [*Narrowing::VALUE_EQUALITY_CLASSES, Range, Regexp].freeze
+        private_constant :SINGLETONS, :REFUSING_LITERALS, :RANGE_BOUNDS, :CONSTANTS, :VALUES
 
         module_function
 
-        # The miss is the subject's own miss answer where one is known (`v.nil?` answers `true`), and `nil` otherwise.
-        # A boolean miss {OptimisticOrigin.miss_answer} cannot tell is in the subject's type already
-        # (`ExpressionTyper#widen_optimistic_predicate_constant`).
-        def certainty(subject, when_node, scope, typer)
-          answer = OptimisticOrigin.miss_answer(subject, scope)
+        # The `when` or `else` node a miss of `node`'s subject surely takes, or nil: an undecided test comes first, or
+        # no clause matches and there is no `else`. The miss is the subject's own miss answer where one is known
+        # (`v.nil?` answers `true`), and `nil` otherwise. A boolean miss {OptimisticOrigin.miss_answer} cannot tell is
+        # in the subject's type already (`ExpressionTyper#widen_optimistic_predicate_constant`).
+        def arm(node, scope)
+          answer = OptimisticOrigin.miss_answer(node.predicate, scope)
           answer = nil if answer.equal?(OptimisticOrigin::UNKNOWN_MISS)
-          join(when_node.conditions.map { |test| test_certainty(answer, test, scope, typer) })
+          node.conditions.each do |clause|
+            case join(clause.conditions.map { |test| test_certainty(answer, test, scope) })
+            when :yes then return clause
+            when :maybe then return nil
+            end
+          end
+          node.else_clause
         end
 
         # The certainty of a clause from its tests' (`when a, b, c` ≡ `a === s || b === s || c === s`).
@@ -46,92 +61,59 @@ module Rigor
           results.all?(:no) ? :no : :maybe
         end
 
-        # What `test === answer` gives: `:maybe` for a test whose `===` Rigor cannot read, or that may itself be a miss.
-        def test_certainty(answer, test, scope, typer)
+        # What `test === answer` gives, `:maybe` for an undecided test.
+        def test_certainty(answer, test, scope)
+          test = test.body.body.first while test.is_a?(Prism::ParenthesesNode) && test.body&.body&.size == 1
           return :no if refusing_literal?(test)
+          return SINGLETONS[test.class] == answer ? :yes : :no if SINGLETONS.key?(test.class)
 
-          class_name = Narrowing.lexical_class_name(test, scope)
-          return class_certainty(answer, class_name, scope) if class_name && known_class?(class_name, scope)
+          return :maybe unless CONSTANTS.include?(test.class)
 
-          type = typer.type_of(test)
-          return :maybe unless type.is_a?(Type::Constant) && TESTS.any? { |klass| type.value.is_a?(klass) }
-          return :maybe if CertaintyGate.doubtful?(test, scope, declines_on: :any_doubt)
-
-          type.value === answer ? :yes : :no # rubocop:disable Style/CaseEquality
+          constant_certainty(answer, test, scope)
         end
 
-        # One of {REFUSING_LITERALS}, or a range with one bound that is a number or a String, whatever the other is.
         def refusing_literal?(test)
-          test = test.body.body.first while test.is_a?(Prism::ParenthesesNode) && test.body&.body&.size == 1
           return true if REFUSING_LITERALS.include?(test.class)
 
           test.is_a?(Prism::RangeNode) && [test.left, test.right].any? { RANGE_BOUNDS.include?(it.class) }
         end
 
-        # Whether the object a miss answers is an instance of `class_name`, where the class's `===` asks that.
+        # A constant, read through the typer: its ladder walks the ancestors too, so a project class that shadows a core
+        # name is seen, and it files the ADR-46 edges of what it reads.
+        def constant_certainty(answer, test, scope)
+          type = scope.type_of(test)
+          case type
+          when Type::Singleton then class_certainty(answer, type.class_name, scope)
+          when Type::Constant then value_certainty(answer, type.value, test, scope)
+          else :maybe
+          end
+        end
+
         def class_certainty(answer, class_name, scope)
-          return :maybe unless module_case_equality?(class_name, scope)
+          return :maybe unless scope.environment.rbs_loader&.core_class?(class_name)
+          return :maybe if ErrorInfo.own_case_equality?(class_name, scope)
 
-          certainty = Narrowing.class_pattern_certainty(Type::Combinator.constant_of(answer), class_name,
-                                                        environment: scope.environment, scope: scope)
-          return certainty if certainty == :yes
-
-          mixed_in?(answer.class.name, class_name, scope) ? :maybe : :no
+          Narrowing.class_pattern_certainty(Type::Combinator.constant_of(answer), class_name,
+                                            environment: scope.environment, scope: scope)
         end
 
-        # Whether the project may mix `class_name` into a class `owner` inherits from: an environment orders the
-        # signatures alone, so it does not see `class Object; include Plain; end`.
-        def mixed_in?(owner, class_name, scope)
-          [owner, "Object", "Kernel", "BasicObject"].any? do |ancestor|
-            chain = Scope::ResolutionChain.for(scope, ancestor, :instance, :methods)
-            chain.unnamed_mixin? || chain.entries.any? { |entry| entry_names(entry).include?(class_name) }
-          end
+        def value_certainty(answer, value, test, scope)
+          return :maybe unless VALUES.any? { |klass| value.is_a?(klass) } && file_constant?(test, scope)
+
+          value === answer ? :yes : :no # rubocop:disable Style/CaseEquality
         end
 
-        def entry_names(entry) = entry.external? ? Array(entry.candidates) : [entry.name]
+        # Whether the analysed file assigns the constant `test` names. A signature's literal is a claim about a value
+        # another file may hold otherwise, and `Scope#published_constant?` (which files the ADR-46 edge) is true of one
+        # that another file assigns.
+        def file_constant?(test, scope)
+          name = Source::ConstantPath.qualified_name_or_nil(test)
+          return false if scope.published_constant?(name, rooted: Source::ConstantPath.rooted?(test))
 
-        # A class or module the project or a signature declares; a name Rigor made up to load a signature is neither.
-        def known_class?(class_name, scope)
-          return true if Reflection.discovered_class?(class_name, scope: scope)
-
-          loader = scope.environment.rbs_loader
-          !loader.nil? && loader.class_known?(class_name) && !loader.synthesized_type_names.include?(class_name)
+          Writes.in_source_types(name, scope).any?
         end
-
-        # Whether `class_name === x` runs `Module#===`, as far as Rigor reads: no `===` on the class object, one of its
-        # ancestors or a module it extends, in source or in a signature, and not a class a plugin answers for.
-        def module_case_equality?(class_name, scope)
-          return false if plugin_class?(class_name, scope) || ErrorInfo.own_case_equality?(class_name, scope)
-          return false if scope.discovered_method_through_ancestors?(class_name, :===, :singleton)
-
-          chain = Scope::ResolutionChain.for(scope, class_name, :singleton, :methods)
-          return false if chain.unnamed_mixin?
-
-          chain.entries.none? do |entry|
-            on_class_object = entry.external? ? entry.superclass_edge : entry.side == :singleton
-            kind = on_class_object ? :singleton : :instance
-            entry_names(entry).any? { |name| declares_case_equality?(name, kind, scope) }
-          end
-        end
-
-        # Whether a signature gives `name` an `===` other than the one every class object has.
-        def declares_case_equality?(name, kind, scope)
-          definition = if kind == :singleton then Reflection.singleton_method_definition(name, :===, scope: scope)
-                       else Reflection.instance_method_definition(name, :===, scope: scope)
-                       end
-          owner = definition&.defined_in
-          !owner.nil? && !UNIVERSAL_OWNERS.include?(owner.to_s.delete_prefix("::"))
-        end
-
-        def plugin_class?(class_name, scope)
-          registry = scope.environment.plugin_registry
-          return false if registry.nil?
-
-          registry.open_receiver?(class_name) ||
-            registry.contribution_index.owns_receiver?(class_name, scope.environment)
-        end
-        private_class_method :test_certainty, :refusing_literal?, :class_certainty, :mixed_in?, :entry_names,
-                             :known_class?, :module_case_equality?, :declares_case_equality?, :plugin_class?
+        private_class_method :test_certainty, :refusing_literal?, :constant_certainty, :class_certainty,
+                             :value_certainty, :file_constant?
       end
     end
   end

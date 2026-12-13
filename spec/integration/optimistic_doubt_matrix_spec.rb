@@ -391,13 +391,7 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         class Plain
         end
 
-        class SignedEquality
-          def self.===: (untyped) -> bool
-        end
-
-        module SignedPattern
-          def ===: (untyped) -> bool
-        end
+        SIGNED: 1
       RBS
     end
 
@@ -759,19 +753,18 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         "stops at a nil clause after the hits" => [one, 'case v when true then "on" when nil then "unset" else 0 end'],
         "passes a literal" => [one, 'case v when false then 0 else "on-or-unset" end'],
         "passes a core class" => [str, 'case v when Integer then 0 else "x" end'],
-        "passes a project class" => [str, 'case v when Plain then 0 else "x" end']
+        "does not read a project class" => [str, 'case v when Plain then 0 else "x" end'],
+        "does not read a module mixed into Object" => [str,
+                                                       'case v when Kern then "a" when String then "b" else nil end'],
+        "does not read an unresolved constant" => [str,
+                                                   'case v when Unread then "a" when String then "b" else nil end'],
+        "stops at a nil clause before a project class" =>
+          [one, 'case v when nil then "unset" when Plain then 1 when true then "on" else nil end']
       }.each do |label, (subject, kase)|
         it "#{label}: the argument stays a String" do
-          expect(findings("def m(k, c)\n  v = #{subject}\n  Src.new.need(#{kase})\nend\n")).to eq([])
+          prelude = "module Kern\nend\nclass Object\n  include Kern\nend\n"
+          expect(findings("#{prelude}def m(k, c)\n  v = #{subject}\n  Src.new.need(#{kase})\nend\n")).to eq([])
         end
-      end
-
-      it "does not read a namespace Rigor made up to load a signature" do
-        sig = "class Undeclared::Inner\nend\nclass Reads\n  def map: () -> Hash[Symbol, String]\nend\n"
-        source = "def m(k)\n  v = Reads.new.map[k]\n  " \
-                 "Rigor.dump_type(case v when String then 1 when Undeclared then 2 else 3 end)\nend\n"
-        dumps = analyze(source, sig: { "reads.rbs" => sig }).diagnostics.select { |d| d.rule == "dump.type" }
-        expect(dumps.map(&:message)).to eq(["dump_type: 1 | 2 | 3"])
       end
 
       it "reads a predicate's own miss answer" do
@@ -787,6 +780,16 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
 
       # The test stands second, after a clause every hit takes: it is in the type only when a miss may take it.
       {
+        "true" => ["true", "1 | 3"],
+        "false" => ["false", "1 | 3"],
+        "an Integer" => ["1", "1 | 3"],
+        "a Float" => ["1.0", "1 | 3"],
+        "a Rational" => ["1r", "1 | 3"],
+        "a Complex" => ["1i", "1 | 3"],
+        "a String" => ["\"a\"", "1 | 3"],
+        "a Range with a Float bound" => ["(1.0..k)", "1 | 3"],
+        "a constant Regexp" => ["UNSET", "1 | 3", "UNSET = /a/\n"],
+        "a constant Integer" => ["UNSET", "1 | 3", "UNSET = 1\n"],
         "a Regexp" => ["/a/", "1 | 3"],
         "a Regexp with an interpolation" => ["/\#{k}/", "1 | 3"],
         "a String with an interpolation" => ["\"a\#{k}\"", "1 | 3"],
@@ -795,51 +798,32 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         "a Range with one literal bound" => ["(1..k)", "1 | 3"],
         "a constant Range" => ["SPAN", "1 | 3"],
         "another core class" => ["Integer", "1 | 3"],
+        "a rooted core class" => ["::Integer", "1 | 3"],
+        "a core module" => ["Comparable", "1 | 3"],
         "nil" => ["nil", "1 | 2"],
         "NilClass" => ["NilClass", "1 | 2"],
         "a core ancestor of NilClass" => ["Object", "1 | 2"],
-        "a Range with no literal bound" => ["k..c", "1 | 2 | 3"],
-        "a class with only a signature" => ["Plain", "1 | 3"],
-        "a class in source" => ["Mine", "1 | 3", "class Mine\nend\n"],
-        "a module in source" => ["Mine", "1 | 3", "module Mine\nend\n"],
-        "a gem class" => ["Prism::CallNode", "1 | 3"],
-        "a class with an unread superclass" => ["Mine", "1 | 3", "class Mine < Unread::Base\nend\n"],
-        "a module NilClass includes" =>
-          ["Mine", "1 | 2 | 3", "module Mine\nend\nclass NilClass\n  include Mine\nend\n"],
-        "a module Object includes" =>
-          ["Mine", "1 | 2 | 3", "module Mine\nend\nclass Object\n  include Mine\nend\n"],
-        "a class while NilClass includes what Rigor cannot name" =>
-          ["Mine", "1 | 2 | 3",
-           "class Mine\nend\nclass NilClass\n  include(*ARGV.map { |name| Object.const_get(name) })\nend\n"],
-        "a class with its own ===" =>
-          ["Mine", "1 | 2 | 3", "class Mine\n  def self.===(other) = true\nend\n"],
-        "a class that inherits one" =>
-          ["Mine", "1 | 2 | 3", "class Base\n  def self.===(other) = true\nend\nclass Mine < Base\nend\n"],
-        "a class that extends one" =>
-          ["Mine", "1 | 2 | 3", "module Mod\n  def ===(other) = true\nend\nclass Mine\n  extend Mod\nend\n"],
-        "a class that defines one by name" =>
-          ["Mine", "1 | 2 | 3", "class Mine\n  define_singleton_method(:===) { |other| true }\nend\n"],
-        "a class given one from outside" =>
-          ["Mine", "1 | 2 | 3", "class Mine\nend\nMine.define_singleton_method(:===) { |other| true }\n"],
-        "a class that delegates one" =>
-          ["Mine", "1 | 2 | 3", "class Mine\n  class << self\n    attr_reader :===\n    alias === name\n  end\nend\n"],
-        "a class that extends what Rigor cannot name" =>
-          ["Mine", "1 | 2 | 3", "class Mine\n  extend(*ARGV.map { |name| Object.const_get(name) })\nend\n"],
-        "a signature with its own ===" => ["SignedEquality", "1 | 2 | 3"],
-        "a class that inherits a signature's" => ["Mine", "1 | 2 | 3", "class Mine < SignedEquality\nend\n"],
-        "a class that extends a signature's" =>
-          ["Mine", "1 | 2 | 3", "class Mine\n  extend SignedPattern\nend\n"],
-        "a core class with its own === in core" => ["SystemCallError", "1 | 2 | 3"],
-        "an unresolved constant" => ["Unread", "1 | 2 | 3"],
-        "a core class with its own ===" => ["Integer", "1 | 2 | 3",
-                                            "class Integer\n  def self.===(other) = true\nend\n"],
-        "a method call" => ["c.pattern", "1 | 2 | 3"],
-        "a lookup that may miss too" => ["Src.new.ones[c]", "1 | 2 | 3"],
-        "a splat" => ["*[nil]", "1 | 2 | 3"]
+        "a Range with no literal bound" => %w[k..c 1],
+        "a Range with a String bound" => ["(\"a\"..k)", "1 | 3"],
+        "a Symbol" => [":a", "1 | 3"],
+        "a constant this file assigns nil" => ["UNSET", "1 | 2", "UNSET = nil\n"],
+        "a core class whose core === is its own" => ["SystemCallError", "1 | 3"],
+        "a core class with its own ===" =>
+          ["Integer", "1", "class Integer\n  def self.===(other) = true\nend\n"],
+        "a class with only a signature" => %w[Plain 1],
+        "a class in source" => ["Mine", "1", "class Mine\nend\n"],
+        "a module Object includes" => ["Mine", "1", "module Mine\nend\nclass Object\n  include Mine\nend\n"],
+        "a gem class" => ["Prism::CallNode", "1"],
+        "an unresolved constant" => %w[Unread 1],
+        "a constant only a signature gives a value" => %w[SIGNED 1],
+        "a local that holds a literal" => %w[one 1],
+        "a method call" => ["c.pattern", "1"],
+        "a lookup that may miss too" => ["Src.new.ones[c]", "1"],
+        "a splat" => ["*[nil]", "1"]
       }.each do |label, (test, type, prelude)|
         it "#{label}: #{type}" do
-          source = "#{prelude}SPAN = (1..5)\ndef m(k, c)\n  v = Src.new.map[k]\n  " \
-                   "Rigor.dump_type(case v when String then 1 when #{test} then 2 else 3 end)\nend\n"
+          source = "#{prelude}SPAN = (1..5)\ndef m(k, c)\n  one = 1\n  v = Src.new.map[k]\n  " \
+                   "Rigor.dump_type(case v when String then 1 when #{test} then 2 else 3 end)\n  one\nend\n"
           expect(findings(source)).to eq(["dump_type: #{type}"])
         end
       end
@@ -874,6 +858,65 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       }
     end
 
+    # A project class whose `===` matches `nil`, where Rigor may not see it on the class (#3988 review, round 2). Read
+    # as refusing the miss, the first condition was reported always truthy; carried past, the second argument was.
+    describe "a project test that matches nil (S3)" do
+      equality = "def self.===(other) = true"
+      {
+        "a def outside the body" => ["class Blank\nend\ndef Blank.===(other) = true\n"],
+        "a define_singleton_method in another file" =>
+          ["class Blank\nend\n", "Blank.define_singleton_method(:===) { |other| true }\n"],
+        "an unresolved superclass" => ["class Blank < Unread::Base\nend\n"],
+        "a constant found through an ancestor" =>
+          ["class Up\n  class Blank\n    #{equality}\n  end\nend\nclass Reader < Up\nend\n"],
+        "a core name found through an ancestor" =>
+          ["class Up\n  class Integer\n    #{equality}\n  end\nend\nclass Reader < Up\nend\n", "", "Integer"],
+        "a module mixed into Object" => ["module Blank\nend\nclass Object\n  include Blank\nend\n"],
+        "a module mixed into NilClass in another file" =>
+          ["module Blank\nend\n", "class NilClass\n  include Blank\nend\n"],
+        "a constant nil in another file" => ["", "Blank = nil\n"]
+      }.each do |label, (prelude, other, test)|
+        it "#{label}: both programs are silent" do
+          test ||= "Blank"
+          reader = <<~RUBY
+            #{prelude}class Reader
+              def m(k)
+                v = Src.new.map[k]
+                return :absent unless (case v when String then 5 when #{test} then nil else 5 end)
+                v
+              end
+
+              def n(k)
+                v = Src.new.map[k]
+                Src.new.need(case v when #{test} then "a" when String then "b" else nil end)
+              end
+            end
+          RUBY
+          result = analyze(files: { "reader.rb" => reader, "other.rb" => other.to_s }, sig: { "src.rbs" => src_sig },
+                           config: OptimisticDoubtMatrix::ENGINE_CONFIG)
+          expect(result.diagnostics.map(&:rule)).to eq([])
+        end
+      end
+    end
+
+    # What the reading costs: the marks are on values that cannot miss (#1299, #3830, #3991), and a test Rigor cannot
+    # decide for a miss ends it. A `false:` row flips when its issue is fixed, the `missed:` one with #3773 S8.
+    describe "a case with an else over a marked subject (S3)" do
+      {
+        "a missing key" => ["v = h[k]", "else nil", true],
+        "false: a read or a raise" => ["v = h[k] || raise(KeyError)", "else nil", true],
+        "false: a key?-guarded read" => ["return unless h.key?(k)\n  v = h[k]", "else nil", true],
+        "false: a sample of a literal" => ["v = [h.to_s, k.to_s].sample", "else nil", true],
+        "missed: a project class tested before the else" => ["v = h[k]", "when Plain then \"p\" else nil", false]
+      }.each do |label, (subject, rest, reported)|
+        it label do
+          source = "def m(k)\n  h = Src.new.map\n  #{subject}\n  " \
+                   "Src.new.need(case v when String then v #{rest} end)\n  h\nend\n"
+          expect(findings(source)).to eq(reported ? ["call.argument-type-mismatch"] : [])
+        end
+      end
+    end
+
     # Launder row L2 for a `case`, read by the reporting rule: a subject's doubt is dropped only where the arm a miss
     # takes is in the type.
     describe "a case as a predicate (S3, row L2)" do
@@ -884,6 +927,10 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         "a computed subject, whose dropped arm is nil" => ["case [v, 1][0] when NilClass then nil else 5 end", []],
         "a total case that keeps its verdict" => ["case u when 1 then 5 end", []],
         "a test over a subject" => ["case k when v then 5 else 5 end", []],
+        "a test Rigor cannot decide for a miss" =>
+          ["case v when String then 5 when Plain then nil else 5 end", []],
+        "a core class no miss matches" =>
+          ["case v when String then 5 when Integer then nil else 5 end", [S2Programs::TRUTHY]],
         "a subject that binds the name an arm reads" => ["case (w = Src.new.ones[k]) when 2 then 1 else w end", []],
         "a test that binds the name an arm reads" => ["case when (w = Src.new.ones[k]) then 1 else w || 1 end", []],
         "a test that binds it inside an Array" => ["case when [w = Src.new.ones[k]] then w else 1 end", []],

@@ -853,9 +853,8 @@ module Rigor
       # scope the statement evaluator runs the arm in: `when Symbol then n` on `n: Integer | Symbol` answers
       # `Symbol`, and the `else` arm reads the subject every earlier clause has ruled out.
       #
-      # #1177 — a subject {CertaintyGate} doubts is read as a value of its type (a hit) and as what a miss answers. An
-      # arm is in the type when either can take it, and each stops at the clause that surely matches it. A `case` with
-      # no `else` keeps the verdict of its hits (`Narrowing.exhausted_when_case?` says why).
+      # #1177 — over a subject {CertaintyGate} doubts, the arm a miss surely takes ({MissedClause.arm}) is typed beside
+      # the arms the subject's type can take. With no such arm the `case` keeps the verdict of its type.
       def type_of_case(node)
         return type_of_case_simple_union(node) if node.is_a?(Prism::CaseMatchNode)
         return scope.evaluate(node, tracer: tracer).first if node.predicate.nil?
@@ -864,32 +863,31 @@ module Rigor
       end
 
       def type_of_case_clauses(node, subject_type)
+        doubtful = CertaintyGate.doubtful?(node.predicate, scope, declines_on: :carrier)
+        missed = doubtful ? MissedClause.arm(node, scope) : nil
         candidates = []
         hitting = true
-        missing = CertaintyGate.doubtful?(node.predicate, scope, declines_on: :carrier)
         clause_scope = scope
 
         node.conditions.each do |when_node|
+          break unless hitting || missed
+
           body_scope, next_scope = Narrowing.case_when_scopes(node.predicate, when_node.conditions, clause_scope)
           hit = hitting ? case_when_branch_certainty(subject_type, when_node) : :no
-          miss = missing ? MissedClause.certainty(node.predicate, when_node, scope, self) : :no
-          candidates << case_arm_type(when_node, body_scope) unless hit == :no && miss == :no
+          candidates << case_arm_type(when_node, body_scope) if hit != :no || when_node.equal?(missed)
           hitting &&= hit != :yes
-          missing &&= miss != :yes
-          break unless hitting || missing
-
+          missed = nil if when_node.equal?(missed)
           clause_scope = next_scope
         end
 
-        if unmatched_arm?(node, clause_scope, hitting, missing)
-          candidates << case_arm_type(node.else_clause, clause_scope)
-        end
+        unmatched = unmatched_arm?(node, clause_scope, hitting, missed)
+        candidates << case_arm_type(node.else_clause, clause_scope) if unmatched
         Type::Combinator.union(*candidates)
       end
 
-      # Whether a hit or a miss no clause surely matched answers the `else`, or the `nil` of having none.
-      def unmatched_arm?(node, clause_scope, hitting, missing)
-        (hitting || (missing && node.else_clause)) && !Narrowing.exhausted_when_case?(node, clause_scope)
+      # Whether a hit no clause surely matched answers the `else` (or the `nil` of having none), or a miss surely does.
+      def unmatched_arm?(node, clause_scope, hitting, missed)
+        !missed.nil? || (hitting && !Narrowing.exhausted_when_case?(node, clause_scope))
       end
 
       # The value of one `case` arm (`nil` for an absent `else`), typed under `arm_scope`.

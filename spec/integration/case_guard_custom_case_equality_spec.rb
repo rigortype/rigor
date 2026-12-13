@@ -826,8 +826,8 @@ RSpec.describe "a when guard over a class with its own self.=== (#3447)" do
       .to eq(["dump_type: CDS3447"])
   end
 
-  # Round 6 (F5) — same-file, the census-computed arm alone declines the guard here:
-  # no envelope files a computed-dispatch singleton_class send.
+  # Round 6 — same-file computed-dispatch singleton_class send declines (envelope and
+  # census both read it; the census-only arm is pinned by the CEN3447 example below).
   it "declines the guard under a same-file computed-dispatch singleton_class send" do
     source = <<~RUBY
       class CDSF3447
@@ -864,6 +864,90 @@ RSpec.describe "a when guard over a class with its own self.=== (#3447)" do
     RUBY
 
     expect(dumps_for(source)).to eq(["dump_type: Dynamic[top]"])
+  end
+
+  # Round 7 — a send-spelled eval on a constant receiver walks as an eval: its
+  # `def self.===` lands on the constant's singleton side and declines the guard.
+  it "honours a def self.=== in a send-spelled constant class_eval, cross-file" do
+    result = run_files(
+      { "a.rb" => "class SCE3447\nend\n\nSCE3447.send(:class_eval) { def self.===(other) = false }\n",
+        "b.rb" => <<~RUBY }
+          def probe
+            c = SCE3447.new
+            case c
+            when SCE3447 then 1
+            else
+              Rigor.dump_type(c)
+            end
+          end
+        RUBY
+    )
+
+    expect(result.diagnostics.map(&:qualified_rule)).not_to include("flow.unreachable-clause")
+    expect(result.diagnostics.select { |d| d.qualified_rule == "dump.type" }.map(&:message))
+      .to eq(["dump_type: SCE3447"])
+  end
+
+  # Round 7 (F4) — a def under a send-spelled singleton eval inside another class body
+  # lands on the singleton's singleton, never the lexical owner: no phantom slot.
+  it "narrows past a def self.=== in a nested send-spelled singleton eval" do
+    result = run_files(
+      { "a.rb" => "class InnerF43447\nend\n\nclass OuterF43447\n  " \
+                  "InnerF43447.singleton_class.send(:class_eval) { def self.===(other) = false }\nend\n",
+        "b.rb" => <<~RUBY }
+          def probe
+            c = OuterF43447.new
+            case c
+            when OuterF43447 then 1
+            else
+              Rigor.dump_type(c)
+            end
+          end
+        RUBY
+    )
+
+    expect(result.diagnostics.map(&:qualified_rule)).to include("flow.unreachable-clause")
+  end
+
+  # Round 7 (F5) — a computed-dispatch send naming === on an unrelated local declines
+  # the same-file guard through the census alone (no envelope names the class).
+  it "declines the guard under a same-file computed send naming === on a local" do
+    source = <<~RUBY
+      class CEN3447
+      end
+
+      CEN3447.new.send(ARGV[0].to_sym, :===) { |other| false }
+
+      def probe
+        c = CEN3447.new
+        case c
+        when CEN3447 then 1
+        else
+          Rigor.dump_type(c)
+        end
+      end
+    RUBY
+
+    expect(rules_for(source)).not_to include("flow.unreachable-clause")
+    expect(dumps_for(source)).to eq(["dump_type: CEN3447"])
+  end
+
+  # Round 7 (F3) — computed dispatch with a literal name files per-name: a sibling
+  # singleton method keeps its recorded body.
+  it "keeps a sibling singleton method a computed-dispatch send does not name" do
+    source = <<~RUBY
+      class F3P3447
+        def self.other = 2
+      end
+
+      F3P3447.send(ARGV[0].to_sym, :known) { "s" }
+
+      def probe
+        Rigor.dump_type(F3P3447.other)
+      end
+    RUBY
+
+    expect(dumps_for(source)).to eq(["dump_type: 2"])
   end
 
   it "declines the guard under a computed-name define_singleton_method" do

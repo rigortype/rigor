@@ -152,6 +152,9 @@ RSpec.describe Rigor::Inference::ErrorInfo do
       expect(names.call("obj.send(meth, :===) { true }")).to be(true)
       expect(names.call("obj.send(:define_method, :call) { true }")).to be(false)
       expect(names.call("obj.send(:tap, :===) { true }")).to be(false)
+      # Round 7 — an invalid-UTF-8 escape name is not a literal definer (and must not
+      # crash the census interning it).
+      expect(names.call(%q{obj.send("\xff", :===) { true }})).to be(false)
     end
 
     # Round 5 — the send-spelled census declines rescue typing the same per-file way the

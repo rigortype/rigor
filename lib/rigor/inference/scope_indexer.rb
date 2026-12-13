@@ -1564,7 +1564,8 @@ module Rigor
         when Prism::CallNode
           census_literal_arguments(node, qualified_prefix, methods_acc) if methods_acc.mentions_refine?
           if DeclarationWalk::Rules.receiver_eval_call?(node) ||
-             (send_spelled_singleton_eval?(node) && singleton_class_of_receiver?(node.receiver))
+             (send_spelled_eval_call?(node) &&
+             (singleton_class_of_receiver?(node.receiver) || constant_shaped?(node.receiver)))
             record_singleton_eval_definers(node, owner_prefix, in_singleton_class, methods_acc.at(node))
             record_constant_singleton_eval_defs(node, qualified_prefix, methods_acc.at(node))
             return walk_eval_methods_and_defs(node, qualified_prefix, in_singleton_class, methods_acc,
@@ -3374,7 +3375,8 @@ module Rigor
         supersede_singleton_def_nodes(node, qualified_prefix, in_singleton_class, defs_singleton, accumulator,
                                       def_owner_prefix)
         if DeclarationWalk::Rules.receiver_eval_call?(node) ||
-           (send_spelled_singleton_eval?(node) && singleton_class_of_receiver?(node.receiver))
+           (send_spelled_eval_call?(node) &&
+             (singleton_class_of_receiver?(node.receiver) || constant_shaped?(node.receiver)))
           return walk_eval_singleton_defs(node, qualified_prefix, in_singleton_class, accumulator,
                                           def_owner_prefix, singleton_cref: singleton_cref,
                                                             defs_singleton: defs_singleton)
@@ -5575,10 +5577,11 @@ module Rigor
       INSTANCE_EVAL_BLOCK_CALLS = %i[instance_eval instance_exec].to_set.freeze
       private_constant :INSTANCE_EVAL_BLOCK_CALLS
 
-      # Whether `node` is a literal-`send`-spelled eval call on a singleton-class receiver
-      # (`Const.singleton_class.send(:class_eval) { … }`): the direct spelling's eval branch,
-      # which {#record_constant_singleton_eval_defs} reads through the named method.
-      def send_spelled_singleton_eval?(node)
+      # Whether `node` is a literal-`send`-spelled eval call (`Const.send(:class_eval) { … }`,
+      # `Const.singleton_class.send(:class_eval) { … }`): the direct spelling's eval branch.
+      # The receiver check belongs to the call sites, which take it for a singleton-class or
+      # constant receiver — the shapes whose eval owner the walks can name.
+      def send_spelled_eval_call?(node)
         return false unless node.is_a?(Prism::CallNode) && node.block.is_a?(Prism::BlockNode) &&
                             SURFACE_SEND_CALLS.include?(node.name)
 

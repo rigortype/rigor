@@ -43,6 +43,7 @@ members:
     - lib/rigor/analysis/check_rules/undefined_method.rb
     - lib/rigor/analysis/runner.rb
     - lib/rigor/analysis/template_units.rb
+    - lib/rigor/inference/call_ladder/top_level_def.rb
     - lib/rigor/inference/definer_candidates.rb
     - lib/rigor/inference/in_effect_refinements/scope_reads.rb
     - lib/rigor/inference/last_line/implicit_self.rb
@@ -329,6 +330,7 @@ members:
     - lib/rigor/analysis/incremental_session.rb
     - lib/rigor/analysis/runner.rb
     - lib/rigor/analysis/worker_session.rb
+    - lib/rigor/inference/call_ladder/top_level_def.rb
     - lib/rigor/inference/last_line/implicit_self.rb
     - lib/rigor/inference/macro_block_self_type.rb
     - lib/rigor/inference/method_dispatcher/rbs_dispatch/method_lookup.rb

@@ -16,6 +16,7 @@ module ReflectiveSpellingRatchet
   COUNTERPART_COPY = "D3: the counterpart copy `StatementEvaluator` passes to `type_of`"
   RECEIVER_READ = "a receiver write re-read as its read node (narrowing), not a reflective spelling"
   HANDLE_COPY = "`OpaqueMutation.method_object_target` reads `recv.method(:m).call` as a copied `recv.m` call"
+  VERDICT_KIND = "the veto verdict tag `:bind`"
 
   # `"path#site" => [{ kind => count }, reason]`, generated from the scan when 132-S0 landed.
   ROWS = {
@@ -49,6 +50,9 @@ module ReflectiveSpellingRatchet
     "rigor/inference/call_ladder/literal_send.rb#LITERAL_SEND_SELECTORS" => [{ sender: 3 }, nil],
     "rigor/inference/call_ladder/literal_send.rb#try_call" => [{ sender: 1 }, nil],
     "rigor/inference/call_ladder/refined.rb#REFINED_NAMING_CALLS" => [{ reader: 2, sender: 3 }, nil],
+    "rigor/inference/call_ladder/top_level_def.rb#binding_veto" => [{ binder: 1 }, VERDICT_KIND],
+    "rigor/inference/call_ladder/top_level_def.rb#explicit_send_target?" => [{ sender: 2 }, nil],
+    "rigor/inference/call_ladder/top_level_def.rb#explicit_send_veto" => [{ binder: 1 }, VERDICT_KIND],
     "rigor/inference/callee_write_census.rb#OPAQUE" => [{ reader: 2, sender: 3 }, nil],
     "rigor/inference/callee_write_census.rb#SENDS" => [{ sender: 3 }, nil],
     "rigor/inference/census_foreign_block.rb#SEND_CALLS" => [{ sender: 3 }, nil],

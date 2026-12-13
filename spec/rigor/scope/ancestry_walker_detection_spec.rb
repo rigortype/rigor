@@ -76,6 +76,10 @@ ALLOWED_ANCESTRY_WALKERS = {
     "issue #3970: asks whether the class's MRO reaches `::Object` at all (a BasicObject chain, or a " \
     "shadowed `Object` token), not which definer Ruby calls; the answer only withholds (undecidable " \
     "rather than never), and it resolves tokens through `Scope#ancestor_name_candidates`",
+  "lib/rigor/inference/narrowing.rb#extended_name_candidates" =>
+    "issue #3447: collects the modules extended along the project superclass chain (their instance " \
+    "`===` becomes the class's own) to ask RBS; a withholding union — any hit declines the guard — " \
+    "and order-independent",
   "lib/rigor/inference/last_line/implicit_self.rb#class_side?" =>
     "universal over the class side's whole ancestry, project and RBS alike (no ancestor may carry a Ruby " \
     "reader), to withhold; order-independent, and it continues into RBS ancestors the chain does not expand",

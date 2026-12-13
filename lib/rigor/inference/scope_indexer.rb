@@ -1745,6 +1745,7 @@ module Rigor
       def record_call_node_methods(node, qualified_prefix, in_singleton_class, methods_acc, source_path)
         record_define_method(node, qualified_prefix, in_singleton_class, methods_acc) if node.name == :define_method
         record_sent_constant_define_method(node, qualified_prefix, methods_acc)
+        record_singleton_class_define_call(node, qualified_prefix, methods_acc)
         record_attr_methods(node, qualified_prefix, in_singleton_class, methods_acc) if attr_macro(node)
         record_module_attr_methods(node, qualified_prefix, methods_acc) if MODULE_ATTR_MACROS.key?(node.name)
         record_forwardable_methods(node, qualified_prefix, in_singleton_class, methods_acc)
@@ -5540,8 +5541,15 @@ module Rigor
       # body, which opens another definee, nor one inside another `def`, which installs only when that runs.
       # `instance_eval` on the singleton class is not filed: its defs land on the singleton class's own singleton (Ruby
       # 4.0.5 raises NoMethodError on `Const.x` there).
+      # Issue #3447 (round 3) — the `instance_eval` family on a singleton class: its `def`s land on the
+      # singleton's own singleton (not filed), but a `define_method` call there runs on the singleton
+      # class itself, so it defines the class object's method and files like the `class_eval` calls.
+      INSTANCE_EVAL_BLOCK_CALLS = %i[instance_eval instance_exec].to_set.freeze
+      private_constant :INSTANCE_EVAL_BLOCK_CALLS
+
       def record_constant_singleton_eval_defs(node, qualified_prefix, tables)
-        return unless CLASS_EVAL_BLOCK_CALLS.include?(node.name)
+        instance_eval = INSTANCE_EVAL_BLOCK_CALLS.include?(node.name)
+        return unless instance_eval || CLASS_EVAL_BLOCK_CALLS.include?(node.name)
 
         receiver = node.receiver
         return unless singleton_class_of_receiver?(receiver)
@@ -5551,9 +5559,66 @@ module Rigor
 
         # A bare, `self` or local receiver of `singleton_class` renders no constant, so it yields no candidate.
         candidates = constant_receiver_candidates(receiver.receiver, qualified_prefix)
-        each_refinement_def(body) do |def_node|
-          candidates.each { |owner| record_object_singleton(tables, owner, def_node.name) }
+        unless instance_eval
+          each_refinement_def(body) do |def_node|
+            candidates.each { |owner| record_object_singleton(tables, owner, def_node.name) }
+          end
         end
+        each_eval_define_call(body) { |call| file_singleton_define_call(call, candidates, tables) }
+      end
+
+      # Issue #3447 (round 3) — `Const.singleton_class.define_method(:x)` and its `send` spelling,
+      # outside any eval block: the same object-singleton filing as the eval-body calls.
+      def record_singleton_class_define_call(node, qualified_prefix, tables)
+        return unless singleton_class_of_receiver?(node.receiver)
+
+        candidates = constant_receiver_candidates(node.receiver.receiver, qualified_prefix)
+        file_singleton_define_call(node, candidates, tables)
+      end
+
+      # The `define_method` calls an eval body on a singleton class runs on that singleton class
+      # (#3447 round 3): a literal name files the object-singleton envelope, a computed one the
+      # open-singleton-names mark, on every name the constant can denote.
+      def file_singleton_define_call(call, candidates, tables)
+        name = singleton_define_call_name(call)
+        return if name.nil?
+
+        if name == :computed
+          candidates.each do |owner|
+            record_surface_mark(tables, owner, Scope::DiscoveryIndex::ENVELOPE_OPEN_SINGLETON_NAMES_MARK)
+          end
+        else
+          candidates.each { |owner| record_object_singleton(tables, owner, name) }
+        end
+      end
+
+      # The name a singleton-class definer call defines: its literal method name, `:computed` when
+      # the name argument is not a literal, nil when the call defines nothing readable.
+      def singleton_define_call_name(call)
+        arguments = call.arguments&.arguments
+        return nil if arguments.nil? || arguments.empty?
+
+        if call.name == :define_method
+          literal_method_name(arguments.first) || :computed
+        elsif SURFACE_SEND_CALLS.include?(call.name) && literal_method_name(arguments.first) == :define_method
+          return nil if arguments.length < 2
+
+          literal_method_name(arguments[1]) || :computed
+        end
+      end
+
+      # Every call in an eval body that runs at eval time: the {#each_refinement_def} boundaries
+      # (a nested declaration or `def` body installs only when that runs), yielding calls instead
+      # of defs.
+      def each_eval_define_call(node, &)
+        case node
+        when Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode
+          return
+        when Prism::CallNode
+          yield node
+        end
+
+        node.rigor_each_child { |child| each_eval_define_call(child, &) }
       end
 
       def record_self_surface_evidence(node, qualified_prefix, tables)

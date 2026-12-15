@@ -61,7 +61,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
 
     it "goes on past an interface whose type arguments something constrains" do
       array = nominal("Array", [nominal("Integer")])
-      ["(_Each[Integer])", "(_Each[untyped])", "[X < Integer] (_Each[X])", "[X > Integer] (_Each[X])",
+      ["(_Each[Integer])", "(_Each[untyped])", "(_Each[Elem])", "[X < Integer] (_Each[X])", "[X > Integer] (_Each[X])",
        "[X] (_Each[Array[X]])", "[X] (RBS::Ops::_CaseEqual[X, X])", "[X] (_Each[X], ?X)", "[X] (_Each[X], ?Array[X])",
        "[X] (_Each[X], ?singleton(X))", "[X, Y < Array[X]] (_Each[X], ?Y)"].each do |params|
         reached = arms("#{params} -> :held | (*untyped) -> :rest", [array])

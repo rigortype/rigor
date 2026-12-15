@@ -107,3 +107,10 @@
   reason: >-
     A positional distribution whose lists all reach one overload other than `chosen`. Every list selecting `chosen`
     answers as not distributed, and `chosen` is what the whole argument selects, so no measured call reaches it.
+- method: positional_block_reach
+  expression: return UNMATCHED unless method_type
+  reason: >-
+    Reached only through a `**` hash on a method that declares no keywords (`double_splat_block_reach`), since every
+    other plain call reads the walk (ADR-140 S2). There `list_taken?` keeps a list only where `keyword_matches` takes it
+    with the genuine selection `genuine_block_match` runs, which differs only in reading a trailing keyword hash that
+    such a method cannot declare, so a list it keeps always has a genuine match. Revisit with S7.

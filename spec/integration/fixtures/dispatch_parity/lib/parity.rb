@@ -73,6 +73,10 @@ class Rows
     Rigor.dump_type(bi.same(bs, **h) { |v| Rigor.dump_type(v) }) # row: dsp_self_other
     Rigor.dump_type(k.pos(src.int_or_sym, **h) { |v| Rigor.dump_type(v) }) # row: dsp_union_untaken
     Rigor.dump_type(k.gra(*any) { |v| Rigor.dump_type(v) }) # row: gra_splat
+    Rigor.dump_type(k.vary(**h) { |v| Rigor.dump_type(v) }) # row: dsp_one_overload
+    Rigor.dump_type(k.pos(1, **h) { |v| Rigor.dump_type(v) }) # row: dsp_literal
+    Rigor.dump_type(k.pos(u, **h) { |v| Rigor.dump_type(v) }) # row: dsp_union
+    Rigor.dump_type(k.pos4(u, u, u, u, **h) { |v| Rigor.dump_type(v) }) # row: dsp_over_limit
     Rigor.dump_type(k.vs(u)) # row: provenance_vs
     Rigor.dump_type(k.kvs(k: u)) # row: provenance_kvs
     Rigor.dump_type(k.vsb(u) {}) # row: provenance_vsb

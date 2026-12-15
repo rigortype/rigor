@@ -88,6 +88,10 @@ module DispatchParity
       dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :no_overload_takes_call
     },
     gra_splat: { dumps: ["Dynamic[:r0 | :r1 | :r2]", "Dynamic[top]"], relation: :parity, rule: :splat },
+    dsp_one_overload: { dumps: [":r0", "P0"], relation: :parity },
+    dsp_literal: { dumps: [":r0", "P0"], relation: :parity },
+    dsp_union: { dumps: [":r0 | :r1", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
+    dsp_over_limit: { dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
     provenance_vs: { dumps: ["top"] },
     provenance_kvs: { dumps: ["top"] },
     provenance_vsb: { dumps: ["top"] },

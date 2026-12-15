@@ -80,6 +80,7 @@ RSpec.describe "source definers of an interface member across files (#2823)" do
     "a mixin of an unnamed module" => "class String\n  include(*MODS)\nend\n",
     "a mixin whose own mixins are unnamed" =>
       "module Ext\n  include(*MODS)\nend\nclass String\n  include Ext\nend\n",
+    "a top-level include of a module RBS declares the member on" => "include Declared\n",
     "a mixin RBS declares the member on" => "class MyStr < String\n  include Declared\nend\n"
   }.each do |title, added_source|
     it "withholds the proof, and re-checks an unchanged caller, for #{title}" do

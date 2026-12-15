@@ -1,0 +1,45 @@
+module Rigor
+  module Inference
+    # ADR-139 (#3789): the raise sources of a `begin` body.
+    module RaiseSources
+      type write = [Symbol, Symbol, Symbol] | [Symbol, Symbol, Symbol, Symbol]
+
+      # The view of a node inside a block.
+      class View < Data
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader locals: Array[Symbol]
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader writes: Set[write]
+
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
+        def self.new: (locals: Array[Symbol], writes: Set[write]) -> instance
+                    | (Array[Symbol] locals, Set[write] writes) -> instance
+      end
+
+      # The sources one evaluation of a `begin` body records.
+      class Collector < Data
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader frame: Hash[Prism::Node, View?]
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader entry: Scope
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader scopes: Array[Scope]
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader views: Array[View?]
+
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
+        def self.new: (frame: Hash[Prism::Node, View?], entry: Scope, scopes: Array[Scope], views: Array[View?]) -> instance
+                    | (Hash[Prism::Node, View?] frame, Scope entry, Array[Scope] scopes, Array[View?] views) -> instance
+        def record: (Prism::Node node, Scope scope) -> bool
+        def push: (Scope scope) -> void
+        def fact_identical?: (untyped key, Type::t object, Symbol table) { (Scope) -> Type::t? } -> bool
+        def every?: () { (Scope, View?) -> boolish } -> bool
+        def silent?: (Symbol kind, Symbol name, Scope scope, View? view) -> bool
+      end
+
+      def self?.binding_table: (Scope scope, Symbol field) -> Hash[Symbol, Type::t]
+      def self?.collector: (Prism::Node statements, Scope entry) -> Collector
+      def self?.header: (Prism::Node node) -> Prism::Node?
+    end
+  end
+end

@@ -18,8 +18,9 @@ module Rigor
       # where there is one ({OptimisticOrigin.resolve_case}). Both read it off the tests alone, so they agree.
       #
       # A test is decided when Ruby's own `===` answers it: a literal, a constant of the analysed file that holds one,
-      # or a core class or module. Any other test ends the reading with no arm, and the `case` keeps the verdict of its
-      # type. Carrying the miss past such a test typed arms no run takes and reported on correct programs (#3988).
+      # or a core class or module read from its signature. Any other test ends the reading with no arm, and the `case`
+      # keeps the verdict of its type. Carrying the miss past such a test typed arms no run takes and reported on
+      # correct programs (#3988).
       module MissedClause
         # The literals a miss may match, each the one object it names.
         SINGLETONS = { Prism::NilNode => nil, Prism::TrueNode => true, Prism::FalseNode => false }.freeze
@@ -89,12 +90,16 @@ module Rigor
           end
         end
 
+        # A core module is never a sure miss: the project may mix it into `NilClass` or an ancestor of it, which the
+        # signatures do not show. A class cannot be mixed in.
         def class_certainty(answer, class_name, scope)
-          return :maybe unless scope.environment.rbs_loader&.core_class?(class_name)
+          environment = scope.environment
+          return :maybe unless environment.rbs_loader&.core_class?(class_name)
           return :maybe if ErrorInfo.own_case_equality?(class_name, scope)
 
-          Narrowing.class_pattern_certainty(Type::Combinator.constant_of(answer), class_name,
-                                            environment: scope.environment, scope: scope)
+          certainty = Narrowing.class_pattern_certainty(Type::Combinator.constant_of(answer), class_name,
+                                                        environment: environment, scope: scope)
+          certainty == :no && environment.rbs_module?(class_name) ? :maybe : certainty
         end
 
         def value_certainty(answer, value, test, scope)

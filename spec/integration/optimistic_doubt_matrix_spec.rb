@@ -799,7 +799,13 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         "a constant Range" => ["SPAN", "1 | 3"],
         "another core class" => ["Integer", "1 | 3"],
         "a rooted core class" => ["::Integer", "1 | 3"],
-        "a core module" => ["Comparable", "1 | 3"],
+        "a core module" => %w[Comparable 1],
+        "a core module NilClass includes" => ["Comparable", "1", "class NilClass\n  include Comparable\nend\n"],
+        "a core module Object includes" => ["Comparable", "1", "class Object\n  include Comparable\nend\n"],
+        "a core module Kernel includes" => ["Comparable", "1", "module Kernel\n  include Comparable\nend\n"],
+        "a core module nil has" => ["Kernel", "1 | 2"],
+        "a sure miss beside an undecided test" => ["1, Blank", "1", "class Blank\n  def self.===(other) = true\nend\n"],
+        "a sure miss beside a sure match" => ["1, nil", "1 | 2"],
         "nil" => ["nil", "1 | 2"],
         "NilClass" => ["NilClass", "1 | 2"],
         "a core ancestor of NilClass" => ["Object", "1 | 2"],
@@ -874,9 +880,18 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         "a module mixed into Object" => ["module Blank\nend\nclass Object\n  include Blank\nend\n"],
         "a module mixed into NilClass in another file" =>
           ["module Blank\nend\n", "class NilClass\n  include Blank\nend\n"],
-        "a constant nil in another file" => ["", "Blank = nil\n"]
-      }.each do |label, (prelude, other, test)|
-        it "#{label}: both programs are silent" do
+        "a constant nil in another file" => ["", "Blank = nil\n"],
+        "a core module mixed into NilClass" => ["class NilClass\n  include Comparable\nend\n", "", "Comparable"],
+        "a core module mixed into NilClass in another file" =>
+          ["", "class NilClass\n  include Comparable\nend\n", "Comparable"],
+        "a core module mixed into Kernel in another file" =>
+          ["", "module Kernel\n  include Comparable\nend\n", "Comparable"],
+        # Flip this when a core class's `===` is read from the program as well as from its signature.
+        "a core class's === redefined outside it" =>
+          ["", "def Integer.===(other) = other.nil? || super\n", "Integer",
+           %w[call.argument-type-mismatch flow.always-truthy-condition]]
+      }.each do |label, (prelude, other, test, reported)|
+        it "#{label}: #{reported ? reported.join(', ') : 'both programs are silent'}" do
           test ||= "Blank"
           reader = <<~RUBY
             #{prelude}class Reader
@@ -894,7 +909,7 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
           RUBY
           result = analyze(files: { "reader.rb" => reader, "other.rb" => other.to_s }, sig: { "src.rbs" => src_sig },
                            config: OptimisticDoubtMatrix::ENGINE_CONFIG)
-          expect(result.diagnostics.map(&:rule)).to eq([])
+          expect(result.diagnostics.map(&:rule).sort).to eq(reported || [])
         end
       end
     end

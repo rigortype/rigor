@@ -40,7 +40,7 @@ Two related readings follow:
 
 - A value-position `case` does ask the gate, and types beside the arms of the subject's type the one arm a missing
   key surely takes. That is S8's miss agreement, brought forward for this reader alone. It is decided for literals and
-  core classes only. A test of a project or gem class ends it, and the `case` keeps the verdict of its type: a miss
+  core classes and modules only, a core module only where it surely matches. A test of a project or gem class ends it, and the `case` keeps the verdict of its type: a miss
   carried past such a test, or read as refused by it, reported on correct programs.
 - Row L2 lets a `case` drop its subject's doubt only past an `else`, since a total `case` may have dropped its `nil`.
 
@@ -56,6 +56,12 @@ upcase_it(case v when String then v else nil end) # call.argument-type-mismatch,
 [#1299](https://github.com/rigortype/rigor/issues/1299) for `|| raise`,
 [#3830](https://github.com/rigortype/rigor/issues/3830) for `key?`, and
 [#3991](https://github.com/rigortype/rigor/issues/3991) for `sample`.
+
+A core class's `===` is read from its signature, as the type side and a declared `String?` already read it; this
+change applies that premise to a missed lookup. A program that redefines it to match `nil` outside a class body
+(`def Integer.===(o) = o.nil? || super`, a `define_singleton_method` in another file, a singleton `===` on a core
+superclass) gets a false report from `case v when String then 5 when Integer then nil else 5 end`. That program is
+pinned to flip when the program's `===` is read as well.
 
 ## To undo
 

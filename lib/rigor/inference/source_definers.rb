@@ -89,7 +89,8 @@ module Rigor
       end
 
       # A top-level `include M` is `Object.include(M)`, filed under its own key: its modules are asked what those of
-      # `class Object; include M; end` are.
+      # `class Object; include M; end` are. Guard: `ObjectMixins` also answers for a chain cut at its walk budget, which
+      # the open surfaces asked here and in {#may_define?} report as nothing found.
       def object_mixin?(member)
         !ObjectMixins.answer(@scope, member).nil? || open_surface?(ObjectMixins::TOPLEVEL_INCLUDE_KEY, member)
       end

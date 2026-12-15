@@ -1,6 +1,6 @@
 # Pinned by `tool/dispatch_answer_census.rb --record-signatures` on the base engine (#3570).
 # A slice never edits this file; see tool/dispatch_answer_census/mutants.rb.
-recorded_on: c0b5aad872c1b4c822a5533c42541fb21c7755e6
+recorded_on: 2c15cce490c79a1cc3699dc315a97b5d57305a19
 signatures:
   control:
     rows: {}
@@ -8,6 +8,9 @@ signatures:
     name_errors: 0
   A:
     rows:
+      bleeding_edge:dsp_union:dump.type:0:
+      - ":r0 | :r1"
+      - Dynamic[top]
       bleeding_edge:optional_block_union:dump.type:0:
       - ":r0 | :r1"
       - Dynamic[top]
@@ -23,6 +26,9 @@ signatures:
       bleeding_edge:provenance_vsb:dump.type:0:
       - top
       - Dynamic[top]
+      default:dsp_union:dump.type:0:
+      - ":r0 | :r1"
+      - Dynamic[top]
       default:optional_block_union:dump.type:0:
       - ":r0 | :r1"
       - Dynamic[top]
@@ -35,7 +41,7 @@ signatures:
       default:provenance_vsb:dump.type:0:
       - top
       - Dynamic[top]
-    census_rows: 10
+    census_rows: 12
     name_errors: 0
   B:
     rows:
@@ -723,11 +729,35 @@ signatures:
       bleeding_edge:def_declaration_object_surface:dump.type:0:
       - MyRuleOverride
       -
+      bleeding_edge:dsp_literal:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:dsp_literal:dump.type:1:
+      - P0
+      -
+      bleeding_edge:dsp_one_overload:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:dsp_one_overload:dump.type:1:
+      - P0
+      -
+      bleeding_edge:dsp_over_limit:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:dsp_over_limit:dump.type:1:
+      - Dynamic[top]
+      -
       bleeding_edge:dsp_self_other:dump.type:0:
       - ":r1"
       -
       bleeding_edge:dsp_self_other:dump.type:1:
       - P1
+      -
+      bleeding_edge:dsp_union:dump.type:0:
+      - ":r0 | :r1"
+      -
+      bleeding_edge:dsp_union:dump.type:1:
+      - Dynamic[top]
       -
       bleeding_edge:dsp_union_untaken:dump.type:0:
       - Dynamic[top]
@@ -1479,11 +1509,35 @@ signatures:
       default:def_declaration_object_surface:dump.type:0:
       - MyRuleOverride
       -
+      default:dsp_literal:dump.type:0:
+      - ":r0"
+      -
+      default:dsp_literal:dump.type:1:
+      - P0
+      -
+      default:dsp_one_overload:dump.type:0:
+      - ":r0"
+      -
+      default:dsp_one_overload:dump.type:1:
+      - P0
+      -
+      default:dsp_over_limit:dump.type:0:
+      - Dynamic[top]
+      -
+      default:dsp_over_limit:dump.type:1:
+      - Dynamic[top]
+      -
       default:dsp_self_other:dump.type:0:
       - ":r1"
       -
       default:dsp_self_other:dump.type:1:
       - P1
+      -
+      default:dsp_union:dump.type:0:
+      - ":r0 | :r1"
+      -
+      default:dsp_union:dump.type:1:
+      - Dynamic[top]
       -
       default:dsp_union_untaken:dump.type:0:
       - Dynamic[top]
@@ -2136,7 +2190,7 @@ signatures:
       default:union_receiver_varying:dump.type:1:
       - P0
       -
-    census_rows: 1096
+    census_rows: 1128
     name_errors: 2
   rescue-probe-swallow:
     rows:

@@ -118,6 +118,7 @@ comparison) appears nowhere else in this index.
 | 2026-06-01 | [「型システムポエム」(myuon) — Rigor 観点考察](20260601-type-system-poem-rigor-review.md) |
 | 2026-06-04 | [Elixir v1.20 の漸進的集合論型システム — Rigor 観点考察](20260604-elixir-v1.20-type-system-rigor-review.md) |
 | 2026-07-12 | [Ren et al. 2013「The Ruby Type Checker (rtc)」— Rigor 観点考察](20260712-ren-2013-ruby-type-checker-rigor-review.md) |
+| 2026-12-16 | [ZRuby (tenderlove/zruby) の仕様と参照論文 — Rigor 型付けへの示唆](20261216-zruby-spec-and-papers-survey.md) |
 
 ## Infrastructure & upstream
 

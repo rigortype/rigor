@@ -62,23 +62,21 @@ RSpec.describe Rigor::Inference::CertaintyGate do
   # checks. It reads spellings, so a `send`, a `method(…)` or an alias passes it, and so does a verdict that asks
   # nothing: `Narrowing.exhausted_when_case?` is the one known, for the reason its comment gives.
   describe "as the only reader of the raw judgment" do
-    # Every public method of the resolver, and the arm a miss takes: a new one is held until it is listed below.
-    resolver = origin.singleton_methods(false)
-    # `join` combines a clause's certainties and reads no doubt.
+    # Any call on the resolver, whatever its name, so a new method is held until it is listed below and a call of a
+    # removed one shows; and the arm a miss takes. `join` combines a clause's certainties and reads no doubt.
     missed = Rigor::Inference::ExpressionTyper::MissedClause.singleton_methods(false) - %i[join]
     tables = %i[optimistic_origin optimistic_local optimistic_ivar optimistic_origins optimistic_locals
                 optimistic_ivars optimistic_local_miss optimistic_ivar_miss]
 
     # `Narrowing.predicate_certainty(type)`, also receiverless inside `Narrowing` (`InferredParamGuard` has a
-    # two-argument method of that name); `OptimisticOrigin`'s entry points; a mark table read off a scope.
+    # two-argument method of that name); any call on `OptimisticOrigin`; a mark table read off a scope.
     raw = lambda do |call|
       case call.name
       when :predicate_certainty then call.arguments&.arguments&.size == 1
       when :typing_cause then true
-      when *resolver then call.receiver&.slice.to_s.end_with?("OptimisticOrigin")
       when *missed then call.receiver&.slice.to_s.end_with?("MissedClause")
       when *tables then !call.receiver.nil?
-      else false
+      else call.receiver&.slice.to_s.end_with?("OptimisticOrigin")
       end
     end
 
@@ -153,9 +151,10 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         def m(mark) = Inference::OptimisticOrigin.bound_miss(mark)
         def n(node) = ExpressionTyper::MissedClause.arm(node, scope)
         def o(name) = scope.optimistic_local_miss(name)
+        def q(node) = Inference::OptimisticOrigin.removed_reader(node)
         def p(node) = resolve(node)
       RUBY
-      expect(breaches(source).map(&:first)).to eq(%i[a b c d e f g h i k l m n o])
+      expect(breaches(source).map(&:first)).to eq(%i[a b c d e f g h i k l m n o q])
     end
   end
 end

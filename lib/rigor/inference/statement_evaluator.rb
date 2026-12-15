@@ -1792,12 +1792,12 @@ module Rigor
       # would attribute the result to a constant the code provably does not hold.
       def and_write_rhs_dropped?(node, current_type)
         current_type.is_a?(Type::Constant) && Narrowing.narrow_truthy(current_type).is_a?(Type::Bot) &&
-          Inference::OptimisticOrigin.and_write_old_value_proven?(node, scope)
+          CertaintyGate.old_value_proven?(node, scope)
       end
 
       def or_write_rhs_dropped?(node, current_type)
         Narrowing.narrow_falsey(current_type).is_a?(Type::Bot) && current_type.is_a?(Type::Constant) &&
-          Inference::OptimisticOrigin.or_write_old_value_proven?(node, scope)
+          CertaintyGate.old_value_proven?(node, scope)
       end
 
       # Issue #3456 — the built-in kinds that carry the #667 mark; a global write never stamps one

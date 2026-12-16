@@ -613,8 +613,11 @@ lib/rigor/inference/scope_indexer/constant_tables.rb:
 lib/rigor/inference/scope_indexer/ctor_call_credit.rb:
   computes: 'issue #4011, the ivars initialize definitely assigns through same-class calls that the class ivar census adds to init_writes, read from the instance-def table and WD3''s summary'
   producers:
+    Rigor::Inference::ScopeIndexer::CtorCallCredit: 'issue #4011, BARRIERS and OPAQUE_NODES list the nodes its body walks stop at or treat as code the def table cannot follow; it derives no declaration context'
+    Rigor::Inference::ScopeIndexer::CtorCallCredit#extended_names: 'issue #4011, collects the short names of the classes the file subclasses or prepends to, only to withhold a credit; it reads no declaration context of the walk and feeds no declaration'
+    Rigor::Inference::ScopeIndexer::CtorCallCredit#opaque?: 'issue #4011, answers whether a body runs super, yield, a reflective self call or hands self on, stopping at a nested def, class or module; it reads no declaration context and derives none'
+    Rigor::Inference::ScopeIndexer::CtorCallCredit#record_extending_call: 'issue #4011, the Class.new(Y) and prepend arm of extended_names; an implicit or self receiver names the enclosing class by the lexical prefix the walk passes in, and it derives no declaration context'
     Rigor::Inference::ScopeIndexer::CtorCallCredit#self_call_names: 'issue #4011, lists the names of the implicit- and self-receiver calls in a body, stopping at a nested def, class or module, whose calls run on another object or not at all; it derives no declaration context'
-    Rigor::Inference::ScopeIndexer::CtorCallCredit#subclass_table: 'issue #4011, maps each superclass short name to the lexically nested names of the file''s class X < Y declarations, only to withhold a credit a subclass may override; it reads no declaration context of the walk and feeds no declaration'
 lib/rigor/inference/scope_indexer/cvar_hierarchy.rb:
   computes: 'issue #3219, the in-file superclass tree the class-cvar census joins each class''s cvar entries along'
   producers:

@@ -45,21 +45,40 @@ RSpec.describe Rigor::Inference::ScopeIndexer::CtorCallCredit do
     expect(c(body)).to eq(:@n => "0?")
   end
 
-  it "keeps the `nil` when a subclass the file declares, directly or not, defines a callee" do
+  it "keeps the `nil` for a class the file subclasses, by either spelling, or prepends a module to" do
     source = "class Base\ndef initialize; configure; end\ndef configure; @limit = 10; end\ndef r; @limit; end\nend\n" \
-             "class Mid < Base; end\nclass Leaf < Mid; def configure; end; end\n" \
-             "class Other\ndef initialize; configure; end\ndef configure; @x = 1; end\ndef r; @x; end\nend\n" \
-             "class Unrelated; def configure; end; end\n"
+             "class Leaf < Base; define_method(:configure) {}; end\n" \
+             "class Anon\ndef initialize; configure; end\ndef configure; @a = 1; end\ndef r; @a; end\nend\n" \
+             "Quiet = Class.new(Anon) { def configure; end }\n" \
+             "class Pre\nprepend Hook\ndef initialize; configure; end\ndef configure; @p = 1; end\n" \
+             "def r; @p; end\nend\n" \
+             "class Other\ndef initialize; configure; end\ndef configure; @x = 1; end\ndef r; @x; end\nend\n"
 
-    expect(seeds(source)).to include("Base" => { :@limit => "10?" }, "Other" => { :@x => "1" })
+    expect(seeds(source)).to include("Base" => { :@limit => "10?" }, "Anon" => { :@a => "1?" },
+                                     "Pre" => { :@p => "1?" }, "Other" => { :@x => "1" })
   end
 
-  it "reads each subclass by its nesting, and its superclass by its last segment" do
-    root = Prism.parse("module M\nclass A < ::X::B; end\nend\nclass C < M::A; end\nclass D; end\n").value
+  # Each passes control to code the def table does not show, which may read the ivar while it is still nil.
+  it "keeps the `nil` when construction runs `super`, `yield`, a reflective call, or hands `self` on" do
+    body = "def initialize; reset; end\ndef reset; send(:check); method(:check).call; Helper.run(self); " \
+           "@n = 0; end\ndef check; end\ndef r; @n; end"
+    init = "def initialize; super; yield; load; end\ndef load; @m = 1; end\ndef r; @m; end"
 
-    table = described_class.subclass_table(root)
+    expect(c(body)).to eq(:@n => "0?")
+    expect(c(init)).to eq(:@m => "1?")
+  end
 
-    expect(table).to eq("B" => ["M::A"], "A" => ["C"])
-    expect(described_class.descendants("Q::B", table)).to eq(%w[M::A C])
+  it "keeps the `nil` when `initialize` or a callee it reaches is a possible def" do
+    body = "def initialize; end\nif ENV['X']\ndef initialize; reset; end\nend\ndef reset; @n = 0; end\ndef r; @n; end"
+    callee = "def initialize; reset; end\ndef reset; end\nif ENV['X']\ndef reset; @m = 0; end\nend\ndef r; @m; end"
+
+    expect(c(body)).to eq(:@n => "0?")
+    expect(c(callee)).to eq(:@m => "0?")
+  end
+
+  it "reads the classes a file extends by their last segment" do
+    root = Prism.parse("module M\nclass A < ::X::B\nprepend Q\nend\nend\nK = Class.new(M::C)\nD.prepend(Q)\n").value
+
+    expect(described_class.extended_names(root)).to eq(Set["B", "A", "C", "D"])
   end
 end

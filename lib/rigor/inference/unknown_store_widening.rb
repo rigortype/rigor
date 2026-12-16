@@ -142,9 +142,10 @@ module Rigor
       # removes a key leaves it stale.
       #
       # Every other carrier floors to what {.callee_block_floor} leaves of it, **gradual at the top**, every element
-      # with it and no literal kept (#4016): a tuple reads `Dynamic[Array[Dynamic[top]]]`, a literal String `Dynamic[String]`, a `non-empty-array[Integer]`
-      # `Dynamic[Array[Integer]]`. What the floor withdraws there is a value, a size or an emptiness witness, and a
-      # nominal in its place is a claim the declared side can refute on correct code: `d = "asc"; puts d; d`
+      # with it and no literal kept (#4016): a tuple reads `Dynamic[Array[Dynamic[top]]]`, a literal String
+      # `Dynamic[String]`, a `non-empty-array[Integer]` `Dynamic[Array[Integer]]`. What the floor withdraws there
+      # is a value, a size or an emptiness witness, and a nominal in its place is a claim the declared side can
+      # refute on correct code: `d = "asc"; puts d; d`
       # against a return declared `"asc" | "desc"` is a `String` that fits no member, and `xs = [1, 2]; log(xs); xs`
       # against `non-empty-array[Integer]` an `Array` that may be empty (WD13: a nominal floor can put a finding on
       # correct code against a literal-typed declaration; a gradual one can only lose one). An empty closed shape
@@ -189,8 +190,8 @@ module Rigor
       # ADR-135 WD6 and WD11 — the floor of a container proven frozen ({FrozenLocal}): its own shape cannot change, so
       # a `Tuple` keeps its arity and a `HashShape` its keys and their presence, and each slot takes
       # {.mutable_value_floor}, since frozen proves nothing below the container (`[[1], "a"].freeze` reads
-      # `[Dynamic[Array[Dynamic[top]]], Dynamic[String]]` once unread code has held it). Member-wise on a `Union`; any other type,
-      # a frozen String included, has no slot and is returned as it is.
+      # `[Dynamic[Array[Dynamic[top]]], Dynamic[String]]` once unread code has held it). Member-wise on a `Union`;
+      # any other type, a frozen String included, has no slot and is returned as it is.
       def frozen_container_floor(type)
         case type
         when Type::Union then Type::Combinator.union(*type.members.map { |member| frozen_container_floor(member) })

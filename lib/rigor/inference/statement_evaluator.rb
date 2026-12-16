@@ -3638,13 +3638,15 @@ module Rigor
       #
       # ADR-139 (#3789) — an operand conditional that had to be threaded, one that holds a `begin … rescue` for one, is
       # recorded as well, and answers any scope of the same state, where its evaluation left out no statement effect
-      # ({#statement_effect}). Where it did, the typer records its own (`ExpressionTyper#type_of_conditional`).
+      # ({#statement_effect}). Where it did, nothing is recorded, a loop or not: the value predates the withheld effect
+      # (an ivar reset), and the typer records its own (`ExpressionTyper#type_of_conditional`).
       def record_conditional_value(node)
         loops = LoopValueRecord.loops_evaluated
         withheld = LoopValueRecord.effects_withheld
         result = yield
-        portable = @in_operand && LoopValueRecord.effects_withheld == withheld && OperandEffects.threads?(node)
-        if portable || LoopValueRecord.loops_evaluated != loops
+        clean = LoopValueRecord.effects_withheld == withheld
+        portable = @in_operand && clean && OperandEffects.threads?(node)
+        if portable || (clean && LoopValueRecord.loops_evaluated != loops)
           LoopValueRecord.conditional(node, scope, result.first, portable: portable)
         end
         result

@@ -454,11 +454,86 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     end
   end
 
+  # Which evaluations leave a record that answers any scope of the same state. No answer tells the gates apart (a
+  # record made elsewhere holds the value the typer would compute), so each is pinned on the records themselves.
+  describe "the portable records of conditionals" do
+    let(:clause) { "begin; Integer(s); rescue ArgumentError; 0; end" }
+
+    # The node classes of the conditionals' portable records the walk (and, with `read`, typing every node) leaves. A
+    # clause's own record (`BeginNode`) is left out.
+    def portable_records(body, read: false)
+      program = Prism.parse("def m(s, t)\n#{body}\nend\n").value
+      records = []
+      allow(Rigor::Inference::LoopValueRecord).to receive(:conditional).and_wrap_original do |original, *args, **opts|
+        records << args.first.class.name.split("::").last if opts[:portable] && !args.first.is_a?(Prism::BeginNode)
+        original.call(*args, **opts)
+      end
+      scope = Rigor::Scope.empty(environment: Rigor::Environment.default)
+      index = Rigor::Inference::ScopeIndexer.index(program, default_scope: scope, widen_clauses: true)
+      Rigor::Source::NodeWalker.each(program) { |node| index[node].type_of(node) } if read
+      records
+    end
+
+    it "come from an operand that threads its clause" do
+      expect(portable_records("v = [(t ? #{clause} : 0)]\nv")).to include("IfNode")
+    end
+
+    it "do not come from a statement-level conditional" do
+      expect(portable_records("if t then #{clause} else 0 end\nnil")).to be_empty
+    end
+
+    it "do not come from an operand that threads nothing, evaluated or typed" do
+      expect(portable_records("v = [(t ? 1 : 0), (t && 1), (case when t then 1 end)]\nv", read: true)).to be_empty
+    end
+
+    it "do not come from a `case` with a subject" do
+      expect(portable_records("v = [(case t when 1 then #{clause} else 0 end)]\nv")).to be_empty
+    end
+  end
+
   # An operand evaluation leaves out what a statement's call resets, so its value does not stand for the typer's own
   # where a reset would have applied. Each call below may leave nil in what the value reads last. Guards: master typed
   # the value on its own.
   describe "the value of a construct that holds a clause, in an operand position" do
     let(:clause) { "begin; Integer(s); rescue ArgumentError; 0; end" }
+
+    # Review report 3's five loop shapes. Ruby answers "unset", "unset", "cleared", "unset" and "unset".
+    let(:loop_holders) do
+      <<~RUBY
+        class Cache
+          def initialize = @x = "i"
+          def clear(_a) = @x = nil
+          def and_for(_n)
+            return unless @x
+            name = "n"
+            x = [(name && (clear(1); (for i in [1] do i end); @x))][0]
+            x ? "set" : "unset"
+          end
+          def or_while(n)
+            return unless @x
+            off = nil
+            x = [off || (clear(1); (while n > 0; n -= 1; end); @x)].first
+            x ? "set" : "unset"
+          end
+          def and_eq(n)
+            return unless @x
+            name = "n"
+            x = [(name && (clear(1); (until n.zero?; n -= 1; end); @x))][0]
+            x == "i" ? "kept" : "cleared"
+          end
+          def if_break_begin(n)
+            return unless @x
+            x = [(n ? (clear(1); (while n > 0; break; end); begin; Integer(n); rescue ArgumentError; 0; end; @x) : "i")][0]
+            x ? "set" : "unset"
+          end
+          def if_while(n)
+            return unless @x
+            x = [(n ? (clear(1); (while n > 0; n -= 1; end); @x) : "i")][0]
+            x ? "set" : "unset"
+          end
+        end
+      RUBY
+    end
 
     {
       "an instance variable a method resets" =>
@@ -486,6 +561,57 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
           end
         RUBY
       end
+    end
+
+    # Review report 3, S-A and S-B: the holder's value was recorded although the reset was withheld, as a loop ran.
+    {
+      "`&&` holding a `for`" => ["(t && (clear(1); (for i in [1] do i end); @x))", '["i" | Dynamic[top] | nil]'],
+      "`||` holding a `while`" => ["(u || (clear(1); (while n > 0; n -= 1; end); @x))", '["i"?]'],
+      "`&&` holding an `until`" =>
+        ["(t && (clear(1); (until n.zero?; n -= 1; end); @x))", '["i" | Dynamic[top] | nil]'],
+      "an `if` holding a `break` and a clause" =>
+        ["(t ? (clear(1); (while n > 0; break; end); CLAUSE; @x) : 0)", '["i" | 0 | nil]'],
+      "a ternary holding a `while`" => ["(t ? (clear(1); (while n > 0; n -= 1; end); @x) : 0)", '["i" | 0 | nil]'],
+      "a `case` without a subject holding a `while`" =>
+        ["(case; when t then (clear(1); (while n > 0; n -= 1; end); @x); else 0; end)", '["i" | 0 | nil]']
+    }.each do |label, (value, type)|
+      it "keeps the reset of an instance variable before a loop, in #{label}" do
+        expect(dumps(<<~RUBY)).to eq([type])
+          class Subject
+            def initialize = @x = "i"
+            def clear(_a) = @x = nil
+
+            def m(s, t, n)
+              return unless @x
+              u = nil
+              v = [#{value.sub('CLAUSE', clause)}]
+              Rigor.dump_type(v)
+            end
+          end
+        RUBY
+      end
+    end
+
+    # The loop's second pass enters with `@x` moved, so a record that ignored instance variables answers the first's.
+    it "reads an instance variable a block's later pass writes" do
+      expect(dumps(<<~RUBY)).to eq(['["a" | 0 | 1 | nil]'])
+        class Subject
+          def work(s) = s
+
+          def m(s)
+            @x = nil
+            3.times do
+              v = [(s ? begin; work(s); @x; rescue ArgumentError; 1; end : 0)]
+              Rigor.dump_type(v)
+              @x = "a"
+            end
+          end
+        end
+      RUBY
+    end
+
+    it "reports no condition on the value a loop's holder reads after a reset, on the check path" do
+      expect(rules(loop_holders)).to eq([])
     end
 
     it "keeps the narrowing a called method's signature asserts" do

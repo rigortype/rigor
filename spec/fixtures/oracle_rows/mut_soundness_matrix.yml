@@ -3140,8 +3140,9 @@ rows:
       end
       Holder.new.run(Filler2.new)
   # --- #4016: a floored element class certifies again through a derived value, a literal member or a nested tuple. ---
-  # --- Each is a rowless hand-off whose callee rewrites the elements, then one derived read; stale(#601) rows are ---
-  # --- carriers the floor does not reach yet (ADR-135 S4a, S6). ---
+  # --- A stale row hands a local, slot or member to a callee that rewrites its elements (rowless, or the #2296 ---
+  # --- resolved store), then reads it once. The twins spell the rewrite directly; the control reads the size. ---
+  # --- Rows not stale(#4016) are carriers or holders the floor does not reach yet (ADR-135 S4a, S6). ---
   - id: floor-4016-derived-succ-twin
     from: [4016]
     group: open-issue
@@ -3218,6 +3219,41 @@ rows:
         a = [1, 2]
         o.record(a)
         puts a.first.then { |v| v.upcase }
+      end
+      run(Rewriter.new)
+  - id: floor-4016-derived-tap
+    from: [4016]
+    group: open-issue
+    route: a self-yielding tap block parameter bound to the floored element
+    state: stale(#4016)
+    fires: [call.undefined-method@7]
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_s)
+      end
+      def run(o)
+        a = [1, 2]
+        o.record(a)
+        a.first.tap { |v| puts v.upcase }
+      end
+      run(Rewriter.new)
+  - id: floor-4016-derived-return
+    from: [4016]
+    group: open-issue
+    route: a method returning a derived read of the floored element, read by its caller
+    state: stale(#4016)
+    fires: [call.undefined-method@10]
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_s)
+      end
+      def pick(o)
+        a = [1, 2]
+        o.record(a)
+        a.first.succ
+      end
+      def run(o)
+        puts pick(o).upcase
       end
       run(Rewriter.new)
   - id: floor-4016-derived-argument-side
@@ -3432,7 +3468,7 @@ rows:
     group: open-issue
     route: "a control: the container's class is a binding fact, so a size read after the floor stays Integer"
     dumps: ["Integer"]
-    no_control: "the row has no mutation: it holds that the fix for #4016 must not reach the container's own class, which a floor that wrapped every dispatch on a floored receiver would turn gradual"
+    mutation: ["o.record(a)"]
     state: sound
     program: |
       class Rewriter
@@ -3497,7 +3533,7 @@ rows:
     from: [4016]
     group: open-issue
     route: "a Data member handed off keeps its tuple: a non-local holder (ADR-135 S6)"
-    state: stale(#601)
+    state: stale(#2498)
     fires: [call.undefined-method@8]
     program: |
       class Rewriter
@@ -3514,7 +3550,7 @@ rows:
     from: [4016]
     group: open-issue
     route: "an instance-variable slot handed off keeps its tuple: a non-local holder (ADR-135 S6)"
-    state: stale(#601)
+    state: stale(#2494)
     fires: [call.undefined-method@8]
     program: |
       class Rewriter

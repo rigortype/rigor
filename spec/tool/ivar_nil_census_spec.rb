@@ -50,6 +50,29 @@ RSpec.describe IvarNilCensus do
     expect(paths(source)).to eq("ivar_classes" => 1, "more_than_initialize" => 1, "by_path" => { "factory_new" => 1 })
   end
 
+  it "reads a `class << self` def as a singleton method, and counts only a call on the class itself" do
+    source = <<~RUBY
+      class K
+        class << self
+          def build = allocate
+          def other = Thing.new
+        end
+        def initialize = @k = 1
+      end
+      class L
+        class << obj
+          def initialize = @x = 1
+        end
+        def self.make = Other.allocate
+        def String.q = @y = 1
+        def go = @l = 1
+      end
+    RUBY
+
+    expect(paths(source)).to eq("ivar_classes" => 2, "more_than_initialize" => 1,
+                                "by_path" => { "allocate" => 1, "initialize" => 1 })
+  end
+
   it "does not take a nested def's write or call for its enclosing def's" do
     source = "class K\ndef self.make\ndef inner = new\nend\ndef go\ndef inner2 = @x = 1\nend\nend\n"
 

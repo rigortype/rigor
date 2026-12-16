@@ -17,18 +17,21 @@
 #
 # `rigor check --no-cache --no-baseline --no-stats --workers 0 --format json TARGET...` runs in this process with
 # the working directory at the corpus (the counters are process-local and would not cross a `fork`). The instrument
-# wraps `contribute_read_before_write_nil!` and `credit_ctor_definite_assigns!`. For each (class, ivar) whose read
-# came before any write in some method and which has a census entry, the gate's outcome is one of:
+# wraps `ClassIvarIndex.contribute_read_before_write_nil!` and `CtorCallCredit.credit!`. For each (class, ivar)
+# whose read came before any write in some method and which has a census entry, the gate's outcome is one of:
 #
 # - `nil_added` — no constructor write was credited, so the entry gained `nil`;
-# - `ctor_call` — `initialize` assigns the ivar only through a same-class call WD3 proves (the #4011 credit);
+# - `ctor_call` — `initialize` assigns the ivar only through a same-class call WD3 proves (the #4011 credit), on
+#   every run that saw the entry;
 # - `ctor_write` — `initialize`, a plugin initializer or the class body writes it, the gate before #4011.
 #
 # The pre-pass runs more than once per file (the scope index is rebuilt for each pass), so an outcome is keyed by
-# class and ivar and counted once. A class that two files reopen counts once too.
+# class and ivar and counted once: `nil_added` if any run added `nil`, `ctor_call` if every run credited it. A class
+# that two files reopen counts once too.
 #
 # The construction-path half counts, per class or module that writes an ivar in a `def`, whether it defines
-# `initialize`, `initialize_copy`, a singleton method that calls `allocate`, and a singleton method that calls `new`.
+# `initialize`, `initialize_copy`, and a singleton method (`def self.x` or one in `class << self`) that calls
+# `allocate` or `new` on the implicit or `self` receiver.
 # Classes are named by their lexical nesting; a constant resolves to nothing, so `class A::B` is `A::B`.
 #
 # ## Output
@@ -49,45 +52,62 @@ module IvarNilCensus
   ROOT = File.expand_path("..", __dir__)
   COMPLETED_EXITS = [0, 1].freeze
 
-  # Prepended over the singleton class of `Rigor::Inference::ScopeIndexer::ClassIvarIndex`.
+  # Prepended over the singleton classes of `ClassIvarIndex` (the gate) and `CtorCallCredit` (the #4011 credit).
+  # One `build_class_ivar_index` call runs the credit and then the gate, so `credited` holds the credit of the call
+  # whose gate is being read. `OUTCOMES` keeps every outcome a (class, ivar) got, over every call and file.
   module Instrument
-    OUTCOMES = {}
-    CREDITED = Hash.new { |hash, key| hash[key] = Set.new }
-    private_constant :OUTCOMES, :CREDITED
+    OUTCOMES = Hash.new { |hash, key| hash[key] = Set.new }
+    private_constant :OUTCOMES
 
     def self.outcomes = OUTCOMES
 
-    def self.credited = CREDITED
+    def self.credited = (@credited ||= {})
 
-    private
+    # A key whose every outcome was the credit is `ctor_call`; one that ever gained `nil` is `nil_added`.
+    def self.outcome_of(seen)
+      return "nil_added" if seen.include?("nil_added")
 
-    def credit_ctor_definite_assigns!(def_node, class_name, method_assign_effects, init_set)
-      before = init_set.dup
-      result = super
-      Instrument.credited[class_name].merge(init_set - before)
-      result
+      seen == Set["ctor_call"] ? "ctor_call" : "ctor_write"
     end
 
-    def contribute_read_before_write_nil!(accumulator, read_before_write, init_writes)
+    def self.record(accumulator, read_before_write, init_writes)
       read_before_write.each do |class_name, ivars|
-        per_class = accumulator[class_name]
-        next if per_class.nil?
-
+        per_class = accumulator[class_name] or next
         init_set = init_writes[class_name] || Set.new
         ivars.each do |ivar|
           next unless per_class.key?(ivar)
 
-          Instrument.outcomes[[class_name, ivar.to_s]] = Instrument.outcome(class_name, ivar, init_set)
+          OUTCOMES[[class_name, ivar.to_s]] << outcome(class_name, ivar, init_set)
         end
       end
-      super
     end
-  end
 
-  def Instrument.outcome(class_name, ivar, init_set)
-    return "nil_added" unless init_set.include?(ivar)
+    def self.outcome(class_name, ivar, init_set)
+      return "nil_added" unless init_set.include?(ivar)
 
-    credited[class_name].include?(ivar) ? "ctor_call" : "ctor_write"
+      credited.fetch(class_name, Set.new).include?(ivar) ? "ctor_call" : "ctor_write"
+    end
+
+    # Over `CtorCallCredit.credit!`: what it added to each class's set, which held every direct write already.
+    module Credit
+      def credit!(init_writes, *rest)
+        before = init_writes.transform_values(&:dup)
+        result = super
+        Instrument.credited.clear
+        init_writes.each { |name, set| Instrument.credited[name] = set - before.fetch(name, Set.new) }
+        result
+      end
+    end
+
+    # Over `ClassIvarIndex.contribute_read_before_write_nil!`.
+    module Gate
+      private
+
+      def contribute_read_before_write_nil!(accumulator, read_before_write, init_writes)
+        Instrument.record(accumulator, read_before_write, init_writes)
+        super
+      end
+    end
   end
 
   # Walks one parsed file for the construction paths of each class that writes an ivar in a `def`.
@@ -98,25 +118,32 @@ module IvarNilCensus
       @classes = {}
     end
 
-    def walk(node, prefix = [])
+    # `singleton` is true below a `class << self`, whose defs are singleton methods of the enclosing class.
+    def walk(node, prefix = [], singleton: false)
       case node
       when Prism::ClassNode, Prism::ModuleNode
-        name = prefix + [node.constant_path.slice]
-        node.body && walk(node.body, name)
+        node.body && walk(node.body, prefix + [node.constant_path.slice])
+        return
+      when Prism::SingletonClassNode
+        # `class << obj` opens another object's singleton class: none of the enclosing class's paths.
+        node.body && node.expression.is_a?(Prism::SelfNode) && walk(node.body, prefix, singleton: true)
         return
       when Prism::DefNode
-        record_def(node, prefix.join("::")) unless prefix.empty?
+        record_def(node, prefix.join("::"), singleton) unless prefix.empty?
         return
       end
-      node.compact_child_nodes.each { |child| walk(child, prefix) }
+      node.compact_child_nodes.each { |child| walk(child, prefix, singleton: singleton) }
     end
 
     private
 
-    def record_def(node, class_name)
+    # A singleton method's `allocate` or `new` counts only on the implicit or `self` receiver: the class's own.
+    def record_def(node, class_name, singleton)
+      return if node.receiver && !node.receiver.is_a?(Prism::SelfNode)
+
       entry = (@classes[class_name] ||= { "ivars" => false, "paths" => Set.new })
-      entry["ivars"] ||= writes_ivar?(node)
-      if node.receiver
+      entry["ivars"] ||= writes_ivar?(node) unless singleton
+      if singleton || node.receiver
         entry["paths"] << "allocate" if calls?(node, :allocate)
         entry["paths"] << "factory_new" if calls?(node, :new)
       elsif %i[initialize initialize_copy].include?(node.name)
@@ -131,7 +158,8 @@ module IvarNilCensus
     end
 
     def calls?(node, name)
-      return true if node.is_a?(Prism::CallNode) && node.name == name
+      return true if node.is_a?(Prism::CallNode) && node.name == name &&
+                     (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode))
 
       node.compact_child_nodes.any? { |child| !child.is_a?(Prism::DefNode) && calls?(child, name) }
     end
@@ -157,7 +185,8 @@ module IvarNilCensus
     $LOAD_PATH.unshift(File.join(ROOT, "lib"))
     require "rigor/cli"
     require "rigor/inference/scope_indexer"
-    Rigor::Inference::ScopeIndexer::ClassIvarIndex.singleton_class.prepend(Instrument)
+    Rigor::Inference::ScopeIndexer::ClassIvarIndex.singleton_class.prepend(Instrument::Gate)
+    Rigor::Inference::ScopeIndexer::CtorCallCredit.singleton_class.prepend(Instrument::Credit)
 
     Dir.chdir(corpus_dir) do
       files = corpus_files(targets)
@@ -177,7 +206,7 @@ module IvarNilCensus
   end
 
   def report(files)
-    outcomes = Instrument.outcomes
+    outcomes = Instrument.outcomes.transform_values { |seen| Instrument.outcome_of(seen) }
     totals = Hash.new(0)
     outcomes.each_value { |outcome| totals[outcome] += 1 }
     ctor_call = outcomes.select { |_, outcome| outcome == "ctor_call" }.keys.sort.map { |k| k.join("#") }

@@ -25,13 +25,15 @@ RSpec.describe Rigor::Inference::RunPoint do
     end
 
     it "answers :core where only core or standard-library methods run" do
-      ["s.strip", "puts s", "File.read(s)", "list.each { puts 1 }", "n += 1", "x = s.length", "[s.strip]"]
+      ["s.strip", "puts s", "File.read(s)", "list.each { puts 1 }", "n += 1", "x = s.length", "[s.strip]",
+       "[s].each { |x| x.strip }"]
         .each { |source| expect(level(source)).to eq(:core), source }
     end
 
     it "answers :foreign where project, gem or unresolved code may run" do
       ["helper", "s.send(:strip)", "list.each(&blk)", "list.each { helper }", "yield", "super", "[helper]",
-       "proc { }.call", "list.each { yield }", "x = helper"].each do |source|
+       "proc { }.call", "list.each { yield }", "x = helper",
+       "puts(helper)"].each do |source|
         expect(level(source)).to eq(:foreign),
                                  source
       end

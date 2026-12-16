@@ -791,7 +791,7 @@ module Rigor
         # target is unioned into `init_writes` instead — used by the finalisation step to suppress nil contribution for
         # ivars the constructor guarantees are initialised. A singleton-side def (`def self.initialize`) is no
         # initializer: `new` never calls it (#3419).
-        def collect_read_before_write_evidence(def_node, class_name, read_before_write, init_writes, # rubocop:disable Metrics/ParameterLists
+        def collect_read_before_write_evidence(def_node, class_name, read_before_write, init_writes,
                                                default_scope = nil, singleton: false, method_assign_effects: nil)
           return if read_before_write.nil? || init_writes.nil?
 
@@ -807,13 +807,7 @@ module Rigor
                             additional_initializer?(class_name, def_node.name, default_scope))
             init_set = (init_writes[class_name] ||= Set.new)
             seen_writes.each { |name| init_set << name }
-            if def_node.name == :initialize
-              credit_ctor_definite_assigns!(def_node, class_name, method_assign_effects, init_set)
-            end
-            # #3419 — `initialize`'s own read of an ivar still unset is evidence too; a plugin's initializer may run
-            # after code that sets it, so it gives none.
-            read_first = EMPTY_GUARDED_IVARS
-            read_first = initializer_own_nil_reads(def_node, class_name) if def_node.name == :initialize
+            read_first = initializer_evidence(def_node, class_name, init_set, method_assign_effects)
           end
 
           return if read_first.empty?
@@ -822,13 +816,23 @@ module Rigor
           read_first.each { |name| rbw_set << name }
         end
 
-        # ADR-58 WD3 amendment (#4011) — an ivar `initialize` definitely assigns non-nil on every completing path through
-        # an unconditional, statement-level same-class call (`def initialize; reset; end`) is a constructor write, as
-        # a direct `@x = v` in the body is: it joins `init_writes`, so the read-before-write `nil` stays out of the
-        # union. The candidates are the ivars some same-class method definitely assigns (WD3's flat summary); each is
-        # credited only when WD3's own suffix analysis over the whole `initialize` body holds. Credit-only: it never
-        # removes an entry, and a conditional or block-wrapped call, a non-`self` receiver or an early `return` before
-        # the call credits nothing. A plugin-declared initializer is not credited this way.
+        # What an initializer adds beyond its own writes. #3419 — `initialize`'s own read of an ivar still unset is
+        # read-before-write evidence; a plugin's initializer may run after code that sets it, so it gives none. #4011 —
+        # `initialize` alone is credited with what its same-class calls definitely assign.
+        def initializer_evidence(def_node, class_name, init_set, method_assign_effects)
+          return EMPTY_GUARDED_IVARS unless def_node.name == :initialize
+
+          credit_ctor_definite_assigns!(def_node, class_name, method_assign_effects, init_set)
+          initializer_own_nil_reads(def_node, class_name)
+        end
+
+        # ADR-58 WD3 amendment (#4011) — an ivar `initialize` definitely assigns non-nil on every completing path
+        # through an unconditional, statement-level same-class call (`def initialize; reset; end`) is a constructor
+        # write, as a direct `@x = v` in the body is: it joins `init_writes`, so the read-before-write `nil` stays out
+        # of the union. The candidates are the ivars some same-class method definitely assigns (WD3's flat summary);
+        # each is credited only when WD3's own suffix analysis over the whole `initialize` body holds. Credit-only: it
+        # never removes an entry, and a conditional or block-wrapped call, a non-`self` receiver or an early `return`
+        # before the call credits nothing. A plugin-declared initializer is not credited this way.
         def credit_ctor_definite_assigns!(def_node, class_name, method_assign_effects, init_set)
           per_class = method_assign_effects&.[](class_name)
           return if per_class.nil? || per_class.empty?
@@ -2064,8 +2068,8 @@ module Rigor
                              :collect_def_ivar_writes, :collect_block_ivar_writes, :collect_initializer_block_ivars,
                              :record_attr_writer_ivars, :collect_define_method_block_ivars,
                              :collect_receiver_writer_ivars, :define_method_written_ivars, :block_initializer?,
-                             :collect_read_before_write_evidence, :credit_ctor_definite_assigns!, :initializer_own_nil_reads,
-                             :runs_object_code?,
+                             :collect_read_before_write_evidence, :initializer_evidence, :credit_ctor_definite_assigns!,
+                             :initializer_own_nil_reads, :runs_object_code?,
                              :additional_initializer?,
                              :class_matches_constraint?, :collect_class_body_ivar_writes,
                              :join_self_extended_body_writes, :join_self_extended_bodies!,

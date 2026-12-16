@@ -166,6 +166,8 @@ proceed without breaching the robustness principle.
 | Keep the survey's "M3 EXCUSED, do not pursue" | **Superseded for the protection lens** — excused on *precision* (leaf scripts, no call sites); the protection pilot + real apps with call sites re-open it. |
 | Full TypeProf whole-program abstract interpreter as the default | **Deferred** — Rigor is per-file/incremental (ADR-46); the call-site pass is budget-gated (WD3/WD5), not a default whole-program worklist. |
 | Infer params before [ADR-58](58-ivar-field-typing.md) precision exists | **N/A — already met** — ADR-58's concrete-write ivar typing is realized, so an inferred param feeding `@x = param` immediately sharpens the read. |
+| Guess a nominal from the in-body method set (TypeGuessr-style: `x.upcase` → `String \| Symbol`) | **Rejected, every use** (2026-12-17, [note](../notes/20261217-type-guessr-and-must-reach-param-calls.md)) — without a runtime index the candidate set misses definers, so a single candidate is more often wrong; displayed it claims a closed world, in the body walk it needs the WD6b guard, at callers it is the row above. |
+| Report a call to a user method whose body must call a method the argument's type lacks (`up(1)`) | **Deferred, measured** (2026-12-17, same note) — a shadow probe over eight trees fired twice, both false positives on a supertype argument; restricted to exact-class arguments it fires on none and kills 14 of 71 literal type-swap mutants. Re-enter with that restriction, an amendment separating it from an inferred parameter type, and edit-time evidence. |
 
 ## Re-evaluation triggers
 

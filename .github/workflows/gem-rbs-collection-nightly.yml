@@ -1,0 +1,65 @@
+name: gem_rbs_collection nightly
+
+# Nightly check against the latest ruby/gem_rbs_collection: verifies that every
+# RBS file in the collection parses, translates through RbsTypeTranslator, and
+# builds an RbsLoader environment without errors or quarantined signatures.
+#
+# Advisory scheduled workflow (not part of ci.yml's `CI required` fan-in). The
+# `pull_request` trigger is scoped to edits of this workflow and its runner
+# script so changes are verified before reaching master.
+on:
+  schedule:
+    # Daily at 03:23 UTC — off the hour, before ci.yml's 04:37 UTC daily run.
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "gem_rbs_collection branch, tag, or ref to test"
+        required: false
+        default: main
+  pull_request:
+    paths:
+      - .github/workflows/gem-rbs-collection-nightly.yml
+      - tool/check_gem_rbs_collection.rb
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check-gem-rbs-collection:
+    name: Parse latest gem_rbs_collection
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout Rigor
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1.348.0
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+
+      - name: Clone ruby/gem_rbs_collection
+        env:
+          REF: ${{ inputs.ref || 'main' }}
+        run: |
+          git init /tmp/gem_rbs_collection
+          git -C /tmp/gem_rbs_collection remote add origin https://github.com/ruby/gem_rbs_collection.git
+          git -C /tmp/gem_rbs_collection fetch --depth 1 origin "$REF"
+          git -C /tmp/gem_rbs_collection checkout FETCH_HEAD
+          git -C /tmp/gem_rbs_collection rev-parse HEAD
+
+      - name: Check all RBS files in gem_rbs_collection
+        run: |
+          bundle exec ruby tool/check_gem_rbs_collection.rb \
+            --markdown-summary "$GITHUB_STEP_SUMMARY" \
+            /tmp/gem_rbs_collection

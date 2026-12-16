@@ -913,6 +913,42 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ClassIvarIndex do
 
       expect(c(body)).to eq(:@x => "1?")
     end
+
+    # ADR-58 WD3 amendment (#4011) — an ivar `initialize` definitely assigns through an unconditional call of a method
+    # of its class is written by the constructor, as a direct write in its body is.
+    describe "an ivar `initialize` assigns through a call of a method of its class" do
+      it "adds none when the callee definitely assigns it, on the implicit or `self` receiver, at any depth WD3 reads" do
+        body = "def initialize; reset; self.load; end\ndef reset; @n = 0; end\ndef load; @m = :m; end\n" \
+               "def n; @n; end\ndef m; @m; end"
+
+        expect(c(body)).to eq(:@n => "0", :@m => ":m")
+        expect(c("def initialize; pick; end\ndef pick\nif c\n@x = 1\nelse\n@x = 2\nend\nend\ndef r; @x; end"))
+          .to eq(:@x => "1 | 2")
+      end
+
+      it "keeps it for a conditional call, a call in a block, on another receiver, or after an early `return`" do
+        body = "def initialize(a, o); reset if a; [1].each { load }; o.fill; return if a; tail; end\n" \
+               "def reset; @n = 0; end\ndef load; @m = 1; end\ndef fill; @f = 2; end\ndef tail; @t = 3; end\n" \
+               "def r; @n; @m; @f; @t; end"
+
+        expect(c(body)).to eq(:@n => "0?", :@m => "1?", :@f => "2?", :@t => "3?")
+      end
+
+      it "keeps it when the callee may leave it, writes `nil`, or only delegates" do
+        body = "def initialize; maybe; clear; outer; end\ndef maybe; @x = 1 if c; end\ndef clear; @y = nil; end\n" \
+               "def outer; inner; end\ndef inner; @z = 1; end\ndef r; @x; @y; @z; end"
+
+        # A method's WD3 summary holds only the ivars it writes itself, so `outer` credits nothing for `@z`.
+        expect(c(body)).to eq(:@x => "1?", :@y => "nil", :@z => "1?")
+      end
+
+      it "credits `initialize` alone: not a singleton-side one, nor a method of another class" do
+        source = "class C\ndef self.initialize; reset; end\ndef reset; @n = 0; end\ndef r; @n; end\nend\n" \
+                 "class D\ndef initialize; reset; end\ndef r; @k; end\nend\nclass E; def reset; @k = 1; end; end\n"
+
+        expect(seeds(source)).to eq("C" => { :@n => "0?" }, "E" => { :@k => "1" })
+      end
+    end
   end
 
   # ADR-38 — a plugin declares further initializers: a `def` by name, or a block-taking call.
@@ -1731,7 +1767,7 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ClassIvarIndex do
     expect(described_class::ATTR_WRITER_MACROS).to eq(%i[attr_writer attr_accessor])
   end
 
-  it "leaves none of its 102 functions and none of its 21 constants on ScopeIndexer" do
+  it "leaves none of its 103 functions and none of its 21 constants on ScopeIndexer" do
     functions = described_class.private_instance_methods(false)
     constants = %i[IVAR_WRITE_NODES IVAR_BARRIER_NODES EMPTY_GUARDED_IVARS EMPTY_IVAR_SET TAIL_VALUE_DEPTH_CAP
                    SAME_CLASS_CALL_DEPTH_CAP MethodEffectResolver OPERATOR_CHAIN_UNION_CAP AND_WRITE_CONTRIBUTIONS
@@ -1739,7 +1775,7 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ClassIvarIndex do
                    CONSTANT_IVAR_VALUES SINGLETON_IVAR_WRITES BindingTargets ATTR_WRITER_MACROS OBJECT_CODE_BARRIERS
                    BLOCK_RETURN_BARRIERS SEND_CALLS DECLARATION_BODIES]
 
-    expect(functions.size).to eq(102)
+    expect(functions.size).to eq(103)
     expect(functions.select { |name| indexer.respond_to?(name, true) }).to eq([])
     expect(constants.select { |name| indexer.const_defined?(name, false) }).to eq([])
     expect(constants.reject { |name| described_class.const_defined?(name, false) }).to eq([])

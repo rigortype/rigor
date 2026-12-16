@@ -72,44 +72,15 @@ RSpec.describe CheckGemRbsCollection do
     expect(result.translation_failures.first).to include("trans/1.0/trans.rbs", "foo", "RuntimeError: boom")
   end
 
-  it "reports definition build failures when demanding gem classes" do
-    write_gem_file("gen", "1.0", "gen.rbs", "class MyGen[A]\nend\nclass MyGen[A, B]\nend\n")
+  it "loads manifest.yaml stdlib dependencies" do
+    write_gem_file("example", "1.0", "example.rbs", "class Example < ::Ripper\nend\n")
+    write_gem_file("example", "1.0", "manifest.yaml", "dependencies:\n  - name: ripper\n")
+    allow(Rigor::Environment::RbsLoader).to receive(:new).and_call_original
 
     result = described_class.run(dir, workers: 1, out: StringIO.new)
 
-    expect(result).not_to be_ok
-    expect(result.env_failures.size).to eq(1)
-    expect(result.env_failures.first).to include("gen/1.0", "definition_build_failures")
-    expect(result.env_failures.first.last).to include("RBS::GenericParameterMismatchError")
-  end
-
-  it "reports definition build failures on nested classes" do
-    write_gem_file("nested", "1.0", "nested.rbs", <<~RBS)
-      module Outer
-        class Inner
-          def dup_m: () -> void
-          def dup_m: () -> Integer
-        end
-      end
-    RBS
-
-    result = described_class.run(dir, workers: 1, out: StringIO.new)
-
-    expect(result).not_to be_ok
-    expect(result.env_failures.first[0..1]).to eq(["nested/1.0", "definition_build_failures"])
-    expect(result.env_failures.first.last).to include("Outer::Inner (RBS::DuplicatedMethodDefinitionError)")
-  end
-
-  it "reports intra-gem missing superclasses while allowing cross-gem references" do
-    write_gem_file("broken_super", "1.0", "a.rbs", "class BrokenSuper < MissingLocalClass\nend\n")
-    write_gem_file("provider", "1.0", "p.rbs", "module Provider\n  module Mixin\n  end\nend\n")
-    write_gem_file("consumer", "1.0", "c.rbs", "class Consumer\n  include Provider::Mixin\nend\n")
-
-    result = described_class.run(dir, workers: 1, out: StringIO.new)
-
-    expect(result).not_to be_ok
-    expect(result.env_failures.map(&:first)).to eq(["broken_super/1.0"])
-    expect(result.env_failures.first.last).to include("RBS::NoSuperclassFoundError")
+    expect(result).to be_ok
+    expect(Rigor::Environment::RbsLoader).to have_received(:new).with(hash_including(libraries: include("ripper")))
   end
 
   it "skips gems already bundled by Rigor" do

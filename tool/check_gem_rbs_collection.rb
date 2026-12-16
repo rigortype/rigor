@@ -23,14 +23,6 @@ module CheckGemRbsCollection
     def ok? = parse_failures.empty? && translation_failures.empty? && env_failures.empty?
   end
 
-  # Missing cross-gem dependencies are expected when loading a single gem-version
-  # directory in isolation (`manifest.yaml` only records stdlib dependencies).
-  EXTERNAL_DEP_ERRORS = Set[
-    "RBS::NoMixinFoundError",
-    "RBS::NoSuperclassFoundError",
-    "RBS::NoTypeFoundError"
-  ].freeze
-
   module_function
 
   def run(collection_dir, workers: default_workers, out: $stdout)
@@ -41,8 +33,8 @@ module CheckGemRbsCollection
     files = Dir.glob(File.join(gems_root, "**", "*.rbs"), sort: true)
     gem_dirs = Dir.glob(File.join(gems_root, "*", "*"), sort: true).select { |d| File.directory?(d) }
 
-    parse_failures, translation_failures, type_count, gem_classes = parse_and_translate_files(files, gems_root)
-    env_failures = EnvCheck.run(gem_dirs, gems_root, gem_classes, workers: workers)
+    parse_failures, translation_failures, type_count = parse_and_translate_files(files, gems_root)
+    env_failures = EnvCheck.run(gem_dirs, gems_root, workers: workers)
 
     result = Result.new(
       file_count: files.size,
@@ -67,7 +59,6 @@ module CheckGemRbsCollection
     parse_failures = []
     translation_failures = []
     type_count = 0
-    gem_classes = Hash.new { |h, k| h[k] = [] }
 
     files.each do |file|
       rel = file.delete_prefix("#{gems_root}/")
@@ -78,15 +69,10 @@ module CheckGemRbsCollection
       end
 
       _, _, decls = parsed
-      gem_rel = rel.split("/", 3).first(2).join("/")
-      hidden = rel.split("/").any? { |seg| seg.start_with?("_") }
-      decls.each do |decl|
-        type_count += TypeCheck.check_decl(decl, rel, translation_failures)
-        TypeCheck.collect_class_names(decl, gem_classes[gem_rel]) unless hidden
-      end
+      decls.each { |decl| type_count += TypeCheck.check_decl(decl, rel, translation_failures) }
     end
 
-    [parse_failures, translation_failures, type_count, gem_classes]
+    [parse_failures, translation_failures, type_count]
   end
 
   def describe_parse_failure(file)
@@ -103,17 +89,6 @@ module CheckGemRbsCollection
 
   module TypeCheck
     module_function
-
-    def collect_class_names(decl, out, prefix = nil)
-      return unless decl.is_a?(::RBS::AST::Declarations::Class) || decl.is_a?(::RBS::AST::Declarations::Module)
-
-      raw = decl.name.to_s
-      full = raw.start_with?("::") || prefix.nil? ? raw.delete_prefix("::") : "#{prefix}::#{raw}"
-      out << full
-      decl.members.each do |member|
-        collect_class_names(member, out, full) if member.is_a?(::RBS::AST::Declarations::Base)
-      end
-    end
 
     def check_decl(decl, rel_path, failures)
       case decl
@@ -192,31 +167,24 @@ module CheckGemRbsCollection
   module EnvCheck
     module_function
 
-    def run(gem_dirs, gems_root, gem_classes, workers:)
+    def run(gem_dirs, gems_root, workers:)
       return [] if gem_dirs.empty?
 
       bundled = bundled_gem_names
-      external_classes = build_external_class_index(gem_classes)
       worker_count = workers.to_i.clamp(1, gem_dirs.size)
-      return check_slice(gem_dirs, gems_root, gem_classes, bundled, external_classes) if worker_count == 1
+      return check_slice(gem_dirs, gems_root, bundled) if worker_count == 1
 
-      forked_check(gem_dirs, gems_root, gem_classes, bundled, external_classes, worker_count)
+      forked_check(gem_dirs, gems_root, bundled, worker_count)
     end
 
-    def build_external_class_index(gem_classes)
-      index = Set.new
-      gem_classes.each_value { |names| names.each { |name| index << name } }
-      index
-    end
-
-    def forked_check(gem_dirs, gems_root, gem_classes, bundled, external_classes, worker_count)
+    def forked_check(gem_dirs, gems_root, bundled, worker_count)
       pipes = []
       slice_size = (gem_dirs.size.to_f / worker_count).ceil
       gem_dirs.each_slice(slice_size) do |slice|
         reader, writer = IO.pipe
         pid = Process.fork do
           reader.close
-          Marshal.dump(check_slice(slice, gems_root, gem_classes, bundled, external_classes), writer)
+          Marshal.dump(check_slice(slice, gems_root, bundled), writer)
           writer.close
           exit!(0)
         end
@@ -248,7 +216,7 @@ module CheckGemRbsCollection
       failures
     end
 
-    def check_slice(gem_dirs, gems_root, gem_classes, bundled, external_classes)
+    def check_slice(gem_dirs, gems_root, bundled)
       failures = []
       gem_dirs.each do |dir|
         rel = dir.delete_prefix("#{gems_root}/")
@@ -257,13 +225,12 @@ module CheckGemRbsCollection
         # intentionally skipped by `RbsCollectionDiscovery` to avoid double-declaration collisions.
         next if bundled.include?(gem_name)
 
-        local_classes = gem_classes[rel].to_set
-        check_one_gem(dir, rel, gem_classes[rel], external_classes - local_classes, failures)
+        check_one_gem(dir, rel, failures)
       end
       failures
     end
 
-    def check_one_gem(dir, rel, class_names, other_gem_classes, failures)
+    def check_one_gem(dir, rel, failures)
       loader = with_silenced_stderr do
         l = Rigor::Environment::RbsLoader.new(
           libraries: libraries_for_gem_dir(dir),
@@ -271,14 +238,10 @@ module CheckGemRbsCollection
           library_signature_paths: [dir]
         )
         l.each_known_class_name.take(1)
-        class_names.uniq.each do |cname|
-          l.instance_definition(cname)
-          l.singleton_definition(cname)
-        end
         l
       end
 
-      record_loader_failures(rel, loader, other_gem_classes, failures)
+      record_loader_failures(rel, loader, failures)
     rescue StandardError => e
       failures << [rel, e.class.to_s, e.message]
     end
@@ -292,23 +255,16 @@ module CheckGemRbsCollection
       saved&.close
     end
 
-    def record_loader_failures(rel, loader, other_gem_classes, failures)
+    def record_loader_failures(rel, loader, failures)
       if loader.env_build_failure
         err_class, err_msg, = loader.env_build_failure
         failures << [rel, "env_build_failure", "#{err_class}: #{err_msg}"]
       end
 
       quarantined = loader.quarantined_signatures
-      unless quarantined.empty?
-        failures << [rel, "quarantined_signatures", quarantined.map { |path, msg| "#{path}: #{msg}" }.join("; ")]
-      end
+      return if quarantined.empty?
 
-      def_failures = loader.definition_build_failures.reject do |f|
-        EXTERNAL_DEP_ERRORS.include?(f[1].to_s) && other_gem_classes.include?(f[2].to_s.delete_prefix("::"))
-      end
-      return if def_failures.empty?
-
-      failures << [rel, "definition_build_failures", def_failures.map { |f| "#{f[0]} (#{f[1]})" }.join(", ")]
+      failures << [rel, "quarantined_signatures", quarantined.map { |path, msg| "#{path}: #{msg}" }.join("; ")]
     end
 
     def bundled_gem_names

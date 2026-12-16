@@ -486,6 +486,10 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       expect(portable_records("v = [(t ? 1 : 0), (t && 1), (case when t then 1 end)]\nv", read: true)).to be_empty
     end
 
+    it "do not come from a conditional that threads nothing inside a threaded clause" do
+      expect(portable_records("v = [begin; (t ? 1 : 0); Integer(s); rescue ArgumentError; 0; end]\nv")).to be_empty
+    end
+
     it "do not come from a `case` with a subject" do
       expect(portable_records("v = [(case t when 1 then #{clause} else 0 end)]\nv")).to be_empty
     end

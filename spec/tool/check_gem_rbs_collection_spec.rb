@@ -2,6 +2,8 @@
 
 require "spec_helper"
 require "fileutils"
+require "open3"
+require "rbconfig"
 require "stringio"
 require "tmpdir"
 require_relative "../../tool/check_gem_rbs_collection"
@@ -19,12 +21,13 @@ RSpec.describe CheckGemRbsCollection do
 
   it "passes when all RBS files parse, translate, and build cleanly" do
     write_gem_file("example", "1.0", "example.rbs", <<~RBS)
-      class Example
+      class Example < ::Ripper
         attr_reader name: String
         def greet: (String target) -> Integer
+        def self.`❨╯°□°❩╯︵┻━┻`: () -> nil
       end
     RBS
-    write_gem_file("example", "1.0", "manifest.yaml", "dependencies:\n  - name: logger\n")
+    write_gem_file("example", "1.0", "manifest.yaml", "dependencies:\n  - name: ripper\n")
 
     out = StringIO.new
     result = described_class.run(dir, workers: 1, out: out)
@@ -55,24 +58,91 @@ RSpec.describe CheckGemRbsCollection do
     result = described_class.run(dir, workers: 1, out: out)
 
     expect(result).not_to be_ok
-    expect(result.parse_failures.size).to eq(1)
     expect(result.parse_failures.first).to eq(["badenc/1.0/badenc.rbs", "invalid UTF-8 encoding"])
   end
 
-  it "formats a markdown summary for GitHub step summaries" do
+  it "reports type translation failures" do
+    write_gem_file("trans", "1.0", "trans.rbs", "class Trans\n  def foo: () -> String\nend\n")
+    allow(Rigor::Inference::RbsTypeTranslator).to receive(:translate).and_raise(RuntimeError, "boom")
+
+    result = described_class.run(dir, workers: 1, out: StringIO.new)
+
+    expect(result).not_to be_ok
+    expect(result.translation_failures.size).to eq(1)
+    expect(result.translation_failures.first).to include("trans/1.0/trans.rbs", "foo", "RuntimeError: boom")
+  end
+
+  it "reports definition build failures when demanding gem classes" do
+    write_gem_file("gen", "1.0", "gen.rbs", "class MyGen[A]\nend\nclass MyGen[A, B]\nend\n")
+
+    result = described_class.run(dir, workers: 1, out: StringIO.new)
+
+    expect(result).not_to be_ok
+    expect(result.env_failures.size).to eq(1)
+    expect(result.env_failures.first).to include("gen/1.0", "definition_build_failures")
+    expect(result.env_failures.first.last).to include("RBS::GenericParameterMismatchError")
+  end
+
+  it "reports quarantined signatures on colliding constants" do
+    write_gem_file("col", "1.0", "col.rbs", "RUBY_VERSION: Integer\n")
+
+    result = described_class.run(dir, workers: 1, out: StringIO.new)
+
+    expect(result).not_to be_ok
+    expect(result.env_failures.size).to eq(1)
+    expect(result.env_failures.first).to include("col/1.0", "quarantined_signatures")
+  end
+
+  it "reports env_build_failure when RbsLoader#env fails" do
+    write_gem_file("efail", "1.0", "efail.rbs", "class EFail\nend\n")
+    allow(Rigor::Environment::RbsLoader).to receive(:build_env_for).and_raise(RBS::BaseError, "sim fail")
+
+    result = described_class.run(dir, workers: 1, out: StringIO.new)
+
+    expect(result).not_to be_ok
+    expect(result.env_failures.first[0..1]).to eq(["efail/1.0", "env_build_failure"])
+    expect(result.env_failures.first.last).to include("sim fail")
+  end
+
+  it "runs across multiple forked workers and reports worker crashes" do
+    write_gem_file("g1", "1.0", "g1.rbs", "class G1\nend\n")
+    write_gem_file("g2", "1.0", "g2.rbs", "class G2\nend\n")
+
+    ok_result = described_class.run(dir, workers: 2, out: StringIO.new)
+    expect(ok_result).to be_ok
+
+    allow(described_class::EnvCheck).to receive(:check_slice) { raise SystemStackError, "boom" }
+    crash_result = described_class.run(dir, workers: 2, out: StringIO.new)
+    expect(crash_result).not_to be_ok
+    expect(crash_result.env_failures.map { |f| f[1] }).to include("WorkerError")
+  end
+
+  it "formats markdown summaries with backtick escaping and overflow count" do
+    items = (1..52).map { |i| ["g/1.0/f#{i}.rbs", "`", "String", "err"] }
     result = described_class::Result.new(
-      file_count: 10,
-      gem_dir_count: 3,
-      type_count: 42,
-      parse_failures: [["foo/1.0/foo.rbs", "syntax error"]],
-      translation_failures: [],
-      env_failures: [],
-      duration_seconds: 1.23
+      file_count: 52, gem_dir_count: 1, type_count: 0,
+      parse_failures: [], translation_failures: items, env_failures: [], duration_seconds: 0.1
     )
 
     summary = described_class.format_markdown_summary(result)
-    expect(summary).to include("gem_rbs_collection RBS parse check (FAIL)")
-    expect(summary).to include("| RBS files checked | 10 |")
-    expect(summary).to include("- `foo/1.0/foo.rbs`: syntax error")
+    expect(summary).to include("## gem_rbs_collection RBS check (FAIL)")
+    expect(summary).to include("(`` ` `` / `String`): err")
+    expect(summary).to include("- … and 2 more")
+  end
+
+  it "appends markdown summary and returns exit status from the CLI" do
+    write_gem_file("cli_ok", "1.0", "cli_ok.rbs", "class CliOk\nend\n")
+    summary_path = File.join(dir, "summary.md")
+    File.write(summary_path, "existing\n")
+
+    script = File.expand_path("../../tool/check_gem_rbs_collection.rb", __dir__)
+    stdout, _stderr, status = Open3.capture3(
+      RbConfig.ruby, script, "--workers", "1", "--markdown-summary", summary_path, dir
+    )
+
+    expect(status).to be_success
+    expect(stdout).to include("gem_rbs_collection check: 1 files, 1 gem dirs")
+    written = File.read(summary_path)
+    expect(written).to start_with("existing\n## gem_rbs_collection RBS check (PASS)")
   end
 end

@@ -282,7 +282,7 @@ jobs:
           # When a spec starts reading one of these, drop it from both.
           skip_re='\.(md|sh)$|^editors/|^data/oss-sweep/|^tool/(steep|sorbet)/|^Dockerfile(\.dockerignore)?$'
           skip_re="$skip_re|^apps/rigor-playground/(frontend/[^/]*\.html$|frontend/_(headers|redirects)$|wasm/.*\.(html|mjs|json)$|fly\.toml$|Dockerfile$)"
-          skip_re="$skip_re|^\.github/workflows/(vscode-extension|playground-wasm|container|oss-sweep|ruby-next|engine-warm|engine-wall|release-gate)\.yml$"
+          skip_re="$skip_re|^\.github/workflows/(vscode-extension|playground-wasm|container|oss-sweep|ruby-next|engine-warm|engine-wall|release-gate|gem-rbs-collection-nightly)\.yml$"
           non_code=$(printf '%s\n' "$changed" | grep -vE "$skip_re" || true)
           if [ -n "$non_code" ]; then
             echo "Files the Ruby suite reads changed — running the full suite."

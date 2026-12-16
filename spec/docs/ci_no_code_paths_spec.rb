@@ -52,7 +52,7 @@ CI_NO_CODE_UNREAD = [
   # a workflow added there fails this guard until it is exempted here on purpose. ci.yml is absent on purpose:
   # this spec and the link check read it, and changing it must run the suite.
   %r{\A\.github/workflows/(?:vscode-extension|playground-wasm|container|oss-sweep)\.yml\z},
-  %r{\A\.github/workflows/(?:ruby-next|engine-warm|engine-wall|release-gate)\.yml\z}
+  %r{\A\.github/workflows/(?:ruby-next|engine-warm|engine-wall|release-gate|gem-rbs-collection-nightly)\.yml\z}
 ].freeze
 
 RSpec.describe "CI no-code path list (ci.yml `skip_re`)" do

@@ -826,13 +826,10 @@ module Rigor
           initializer_own_nil_reads(def_node, class_name)
         end
 
-        # ADR-58 WD3 amendment (#4011) — an ivar `initialize` definitely assigns non-nil on every completing path
-        # through an unconditional, statement-level same-class call (`def initialize; reset; end`) is a constructor
-        # write, as a direct `@x = v` in the body is: it joins `init_writes`, so the read-before-write `nil` stays out
-        # of the union. The candidates are the ivars some same-class method definitely assigns (WD3's flat summary);
-        # each is credited only when WD3's own suffix analysis over the whole `initialize` body holds. Credit-only: it
-        # never removes an entry, and a conditional or block-wrapped call, a non-`self` receiver or an early `return`
-        # before the call credits nothing. A plugin-declared initializer is not credited this way.
+        # ADR-58 WD3 amendment (#4011) — an ivar WD3's suffix analysis proves `initialize` assigns non-nil through an
+        # unconditional same-class call (`def initialize; reset; end`) is a constructor write, as a direct `@x = v` is:
+        # it joins `init_writes`, keeping the read-before-write `nil` out. The candidates are the ivars WD3's flat
+        # summary holds for the class. Credit-only; a plugin-declared initializer is not credited this way.
         def credit_ctor_definite_assigns!(def_node, class_name, method_assign_effects, init_set)
           per_class = method_assign_effects&.[](class_name)
           return if per_class.nil? || per_class.empty?

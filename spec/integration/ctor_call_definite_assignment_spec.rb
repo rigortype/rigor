@@ -12,7 +12,7 @@ RSpec.describe "ctor definite assignment through a same-class call (#4011)", typ
   def rows(source)
     lines = source.lines
     analyze(files: { "code.rb" => source }).diagnostics
-                                            .map { |d| [d.rule.to_s, lines[d.line - 1].strip] }.sort
+                                           .map { |d| [d.rule.to_s, lines[d.line - 1].strip] }.sort
   end
 
   it "reports at parity with a direct constructor write" do

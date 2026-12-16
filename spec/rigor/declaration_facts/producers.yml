@@ -555,6 +555,7 @@ lib/rigor/inference/scope_indexer/class_ivar_index.rb:
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#collect_receiver_writer_ivars: the explicit-receiver arm of the ivar census walk (#2488); it resolves the receiver through eval_receiver_prefix, the resolution walk_ivars_eval_call? already gives a class_eval receiver, and records only the receiver class's attr_writer names and define_method block writes, deriving no declaration context of its own
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#collect_singleton_method_defs: grandfathered
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#collect_truthy_test_ivars: grandfathered
+    Rigor::Inference::ScopeIndexer::ClassIvarIndex#credit_ctor_definite_assigns!: 'issue #4011, adds to the class''s init_writes set the ivars WD3''s suffix analysis proves initialize assigns through same-class calls; it reads the method-assign summary build_method_assign_effects keyed by the class name the walk resolved and derives no declaration context'
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#define_method_written_ivars: lists the ivar names a define_method block body writes (#1768), stopping at a nested def, class or module as gather_ivar_writes does; it records them under the class the walk passes in and derives no declaration context
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#detect_multi_write_target_writes: grandfathered
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#detect_read_before_write: grandfathered
@@ -562,6 +563,7 @@ lib/rigor/inference/scope_indexer/class_ivar_index.rb:
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#gather_aliased_mutations: grandfathered
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#gather_ivar_writes: grandfathered
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#holds_return?: 'answers whether a statement of the transient-nil summary holds a return that leaves the method (#3419), stopping at a nested def, class, module or lambda, whose return leaves another method; it reads no declaration context and derives none'
+    Rigor::Inference::ScopeIndexer::ClassIvarIndex#initializer_evidence: 'issue #4011, the initialize-only arm of collect_read_before_write_evidence; it hands the init_writes set to credit_ctor_definite_assigns! and returns initializer_own_nil_reads, under the class name the walk resolved, deriving no declaration context'
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#ivar_write_targets: grandfathered
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#join_self_extended_bodies!: 'issue #3681 review, joins each module body''s writes after the walk, once it knows whether the module has one body in this file and one declaring file in discovered_class_sources; it takes the qualified names walk_ivars_declaration resolved and derives no declaration context of its own'
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#join_self_extended_body_writes: 'issue #3635, joins a module body''s ivar writes into the census entries of the ivars ModuleObjectIvars.joinable names; it takes the qualified name walk_ivars_declaration resolved and derives no declaration context of its own'

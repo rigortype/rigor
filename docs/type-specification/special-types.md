@@ -38,6 +38,8 @@ untyped = Dynamic[top]
 - the value crossed a gradual boundary or otherwise came from unchecked information;
 - the current control-flow analysis can still prove the static facet `T`.
 
+A fact the analysis has withdrawn is therefore never kept as a facet. ADR-135's mutable-value floor leaves a container element it cannot vouch for as `Dynamic[top]`, not `Dynamic[Integer]`: dispatch and overload selection read the facet, so a facet kept there certified the withdrawn class through every derived value ([#4016](https://github.com/rigortype/rigor/issues/4016)).
+
 `Dynamic[T]` is **not** surface RBS syntax and MUST NOT be accepted as an ordinary user-authored type. It is an implementation form. The full algebra (joins, intersections, differences, generic-slot preservation) is in [value-lattice.md](value-lattice.md).
 
 ### Subtyping versus consistency

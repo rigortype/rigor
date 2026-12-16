@@ -141,8 +141,8 @@ module Rigor
       # measurement, not on proof (ADR-135 WD6, "What the kept key set contradicts", #3646): a callee that adds or
       # removes a key leaves it stale.
       #
-      # Every other carrier floors to what {.callee_block_floor} leaves of it, **gradual at the top**: a tuple reads
-      # `Dynamic[Array[Dynamic[Integer]]]`, a literal String `Dynamic[String]`, a `non-empty-array[Integer]`
+      # Every other carrier floors to what {.callee_block_floor} leaves of it, **gradual at the top**, every element
+      # with it and no literal kept (#4016): a tuple reads `Dynamic[Array[Dynamic[top]]]`, a literal String `Dynamic[String]`, a `non-empty-array[Integer]`
       # `Dynamic[Array[Integer]]`. What the floor withdraws there is a value, a size or an emptiness witness, and a
       # nominal in its place is a claim the declared side can refute on correct code: `d = "asc"; puts d; d`
       # against a return declared `"asc" | "desc"` is a `String` that fits no member, and `xs = [1, 2]; log(xs); xs`
@@ -189,7 +189,7 @@ module Rigor
       # ADR-135 WD6 and WD11 — the floor of a container proven frozen ({FrozenLocal}): its own shape cannot change, so
       # a `Tuple` keeps its arity and a `HashShape` its keys and their presence, and each slot takes
       # {.mutable_value_floor}, since frozen proves nothing below the container (`[[1], "a"].freeze` reads
-      # `[Array[Dynamic[Integer]], String]` once unread code has held it). Member-wise on a `Union`; any other type,
+      # `[Dynamic[Array[Dynamic[top]]], Dynamic[String]]` once unread code has held it). Member-wise on a `Union`; any other type,
       # a frozen String included, has no slot and is returned as it is.
       def frozen_container_floor(type)
         case type

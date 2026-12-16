@@ -8586,7 +8586,7 @@ module Rigor
         end
       end
 
-      # ADR-135 WD13 (#3558) — a gradual carrier (`Dynamic[Array[Dynamic[Integer]]]`, what the mutable-value floor
+      # ADR-135 WD13 (#3558) — a gradual carrier (`Dynamic[Array[Dynamic[top]]]`, what the mutable-value floor
       # leaves of a tuple) joins as the carrier it wraps, and the carrier in the answer is gradual again
       # ({MutationWidening.regradual}). Declined as shapeless, a store after the floor (`row = [1]; o.keep(row);
       # row << 2` in a loop body) left the continuation binding in place, the `nil` of the zero-iteration path with

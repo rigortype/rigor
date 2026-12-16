@@ -3,8 +3,9 @@
 # Issue #2296 — a callee that mutates its parameter inside a block of its body (`def poke(acc) = 2.times { |i| acc[i]
 # = "x" }`) left the caller's argument at its literal shape, so `acc = [7, 9]; poke(acc); acc[0].upcase` reported
 # `undefined method 'upcase' for 7` on code Ruby runs to `"X"` (`XXH3#hash_long`, the instance behind #2104). The floor
-# now counts that channel and keeps the element type as a gradual `Dynamic` (`Array[Dynamic[Integer]]`, #2647), not the
-# bare carrier the escaping-block census answers. A Set argument grown through a Set-only adder (`add`, `merge`) is
+# now counts that channel and makes the element gradual (`Array[Dynamic[top]]`: #2647 kept the class as a facet,
+# `Array[Dynamic[Integer]]`, which dispatch then certified, #4016), not the bare carrier the escaping-block census
+# answers. A Set argument grown through a Set-only adder (`add`, `merge`) is
 # floored the same way, and only a Set: `Hash#merge` returns a new Hash.
 #
 # Ruby witnesses (`ruby -e '...'`, Ruby 4.0): the `poke` row prints `"X"`; `local_only` leaves `acc[0] + 1` at `8`; an

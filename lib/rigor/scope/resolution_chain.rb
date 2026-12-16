@@ -2,6 +2,7 @@
 
 require_relative "../typing_state"
 require_relative "../memo_audit"
+require_relative "discovery_index"
 
 module Rigor
   class Scope

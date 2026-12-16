@@ -108,4 +108,52 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
   it "reads an overload's self parameter as the return path does" do
     expect(bound("ints.then { [1, 2].alike_to(pk.ints) { |v| Rigor.dump_type(v) } }")).to eq(["Integer"])
   end
+
+  # The method's own `[U]` is not the receiver class's `U`: `each_with_object`'s memo is not the hash's value.
+  context "with a method type variable named as the receiver class's" do
+    let(:sig) do
+      { "capture.rbs" => <<~RBS }
+        class Ledger[T, U] < Hash[T, U]
+          def self.sample: () -> Ledger[String, Integer]
+        end
+        class Indifferent[T, U] < Hash[T, U]
+        end
+        class Hash[unchecked out K, unchecked out V]
+          def indifferent: () -> Indifferent[String, Integer]
+        end
+        class Tree[A]
+          include Enumerable[A]
+          def self.of_strings: () -> Tree[String]
+          def each: () { (A) -> void } -> void
+        end
+        class Box[T]
+          def self.of_float: () -> Box[Float]
+          def plain: [T] (T) { (T) -> void } -> void
+        end
+      RBS
+    end
+
+    def diagnostics(source)
+      analyze(source, sig: sig).diagnostics.map { |d| [d.rule.to_s, d.message.delete_prefix("dump_type: ")] }
+    end
+
+    it "binds a block parameter typed by it from nothing of the receiver's" do
+      expect(diagnostics(<<~RUBY)).to eq([["dump.type", "Dynamic[top]"]] * 4)
+        Ledger.sample.each_with_object({}) { |(_k, _c), memo| Rigor.dump_type(memo) }
+        { "a" => 1 }.indifferent.each_with_object({}) { |(_k, _c), memo| Rigor.dump_type(memo) }
+        Tree.of_strings.inject(0) { |sum, _s| Rigor.dump_type(sum) }
+        Box.of_float.plain("s") { |v| Rigor.dump_type(v) }
+      RUBY
+    end
+
+    it "reports nothing on the calls a capture misread" do
+      expect(diagnostics(<<~RUBY)).to eq([])
+        Ledger.sample.each_with_object({}) { |(key, count), memo| memo[key] = count * 2 }
+        Ledger.sample.each_with_object([]) { |(key, _count), memo| memo << key }
+        { "a" => 1 }.indifferent.each_with_object({}) { |(key, count), memo| memo[key] = count * 2 }
+        Tree.of_strings.inject(0) { |sum, s| sum.abs + s.size }
+        Box.of_float.plain("s") { |v| v.upcase }
+      RUBY
+    end
+  end
 end

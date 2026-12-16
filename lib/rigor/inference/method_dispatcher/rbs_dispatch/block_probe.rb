@@ -164,9 +164,19 @@ module Rigor
                 block,
                 self_type: resolved.self_type,
                 instance_type: resolved.instance_type,
-                type_vars: type_vars,
+                type_vars: own_variables_shadowed(method_type, type_vars, resolved.type_vars),
                 alias_expander: resolved.environment.rbs_loader
               )
+            end
+
+            # The method's own type variables shadow the receiver class's of the same name: `[U]` on
+            # `Enumerable#each_with_object` is not `Hash`'s `U`. A name the method declares keeps a binding only
+            # when its arguments bound it (`singleton(T)` from a class argument), which replaces the receiver's
+            # entry; one still holding the receiver's entry is unbound, so its parameter reads `Dynamic[top]`.
+            def own_variables_shadowed(method_type, type_vars, receiver_vars)
+              own = method_type.respond_to?(:type_params) ? method_type.type_params.map(&:name) : []
+              captured = own.select { |name| receiver_vars.key?(name) && type_vars[name].equal?(receiver_vars[name]) }
+              captured.empty? ? type_vars : type_vars.except(*captured)
             end
 
             # `RBS::Types::Block#type` is normally an `RBS::Types::Function` carrying the block's parameter

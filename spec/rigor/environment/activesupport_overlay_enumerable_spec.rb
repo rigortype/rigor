@@ -86,8 +86,8 @@ RSpec.describe "ADR-72 ActiveSupport overlay — core_ext/enumerable and core_ex
     # local floors after the first such call: each later read here is of the floored local. The first dump is the
     # reader's own answer and is unchanged.
     expect(dumps(result)).to eq(
-      ["Array[2 | 4 | 6]", "Array[Dynamic[Integer]]", "Array[Dynamic[Integer]]", "Array[Dynamic[Integer]]",
-       "Dynamic[Integer]?", "Dynamic[Integer]?", "Hash[Dynamic[top], Dynamic[top]]", "bool"]
+      ["Array[2 | 4 | 6]", "Array[Dynamic[top]]", "Array[Dynamic[top]]", "Array[Dynamic[top]]",
+       "Dynamic[top]?", "Dynamic[top]?", "Hash[Dynamic[top], Dynamic[top]]", "bool"]
     )
   end
 

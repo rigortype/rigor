@@ -112,7 +112,7 @@ rows:
     group: reprobe
     route: a caller-level yield of a local hash
     observes: options[:format] == "json" folds while the block wrote the key
-    dumps: ["Hash[Dynamic[Symbol], Dynamic[String]]"]
+    dumps: ["Hash"]
     mutation: ["yield options"]
     state: withheld(opaque-floor)
     program: |
@@ -248,7 +248,7 @@ rows:
     group: defect
     route: "I7: a core reader redefined by reopen"
     observes: a.last.bytesize reports on 1 while the redefined reader appended "s"
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["a.first"]
     state: withheld(mutable-value-floor)
     program: |
@@ -264,7 +264,7 @@ rows:
     group: defect
     route: "I7: a core reader redefined by prepend"
     observes: a.last.bytesize reports on 1 while the prepended reader appended "s"
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["a.first"]
     state: withheld(mutable-value-floor)
     program: |
@@ -281,7 +281,7 @@ rows:
     group: defect
     route: "I7: a core reader redefined by refine"
     observes: a.last.bytesize reports on 1 while the refined reader appended "s"
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["a.first"]
     state: withheld(mutable-value-floor)
     program: |
@@ -300,7 +300,7 @@ rows:
     group: defect
     route: "I7: method_missing on the core class"
     observes: a.last.bytesize reports on 1 while method_missing appended "s"
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["a.grow"]
     state: withheld(mutable-value-floor)
     program: |
@@ -357,7 +357,7 @@ rows:
     correction: "Appendix A marks E2 FP; silent since #3578, which floors every local of the frame at frame access (Inference::UnmodelledUse)"
     route: "frame access: a string eval"
     observes: a.last.bytesize
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["eval(\"a << 's'\")"]
     state: withheld(mutable-value-floor)
     program: |
@@ -375,7 +375,7 @@ rows:
     correction: "Appendix A marks E2 FP; silent since #3578, which floors every local of the frame at frame access (Inference::UnmodelledUse)"
     route: "frame access: ERB#result(binding)"
     observes: b.last.bytesize
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["ERB.new(\"<% b << 's' %>\").result(binding)"]
     state: withheld(mutable-value-floor)
     program: |
@@ -392,7 +392,7 @@ rows:
     group: defect
     route: "frame access: binding.local_variable_set with a computed name"
     observes: a.last.bytesize
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["binding.local_variable_set(name, [1, \"s\"])"]
     state: withheld(mutable-value-floor)
     program: |
@@ -409,7 +409,7 @@ rows:
     group: defect
     route: "frame access: instance_eval of a string naming the local"
     observes: a.last.bytesize
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["instance_eval(\"a << 's'\")"]
     state: withheld(mutable-value-floor)
     program: |
@@ -552,7 +552,7 @@ rows:
     group: closed-seam
     route: the guarded local yielded to a block
     observes: xs.size == 0
-    dumps: ["Array[Dynamic[String]]","non-negative-int"]
+    dumps: ["Array", "non-negative-int"]
     mutation: ["yield xs"]
     state: withheld(opaque-floor)
     program: |
@@ -606,7 +606,7 @@ rows:
     group: closed-seam
     route: "xs.instance_eval { clear }"
     observes: xs.size == 0
-    dumps: ["Array[Dynamic[String]]","non-negative-int"]
+    dumps: ["Array", "non-negative-int"]
     mutation: ["xs.instance_eval { clear }"]
     state: withheld(opaque-floor)
     program: |
@@ -624,7 +624,7 @@ rows:
     group: closed-seam
     route: xs.send(name) with a computed name
     observes: xs.size == 0
-    dumps: ["Array[Dynamic[String]]","non-negative-int"]
+    dumps: ["Array", "non-negative-int"]
     mutation: ["xs.send(name)"]
     state: withheld(opaque-floor)
     program: |
@@ -863,7 +863,7 @@ rows:
     group: closed-seam
     route: a constructor argument the callee keeps and writes later
     observes: "a.last.bytesize reports on 0 while Box#add appended \"s\" to the array the constructor kept"
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["Box.new(a).add"]
     state: withheld(mutable-value-floor)
     program: |
@@ -896,7 +896,7 @@ rows:
     group: closed-seam
     route: "I7: a prepended override of a reader on a synthesised carrier"
     observes: a.last.bytesize reports on 0 while the prepended size appended "s"
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["a.size"]
     state: withheld(mutable-value-floor)
     program: |
@@ -929,7 +929,7 @@ rows:
     group: closed-seam
     route: a send with a computed name
     observes: "puts xs.last.bytesize"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Array"]
     mutation: ["xs.send(name, \"s\")"]
     state: withheld(opaque-floor)
     program: |
@@ -945,7 +945,7 @@ rows:
     group: closed-seam
     route: a literal mutator send given a block
     observes: "puts xs.last.bytesize"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Array"]
     mutation: ["xs.send(:map!) { \"s\" }"]
     state: withheld(opaque-floor)
     program: |
@@ -958,7 +958,7 @@ rows:
     group: closed-seam
     route: a Method object called at once under a computed name
     observes: "puts xs.last.bytesize"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Array"]
     mutation: ["xs.method(name).call(\"s\")"]
     state: withheld(opaque-floor)
     program: |
@@ -974,7 +974,7 @@ rows:
     group: closed-seam
     route: instance_eval with a block calling a mutator on self
     observes: "puts xs.last.bytesize"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Array"]
     mutation: ["xs.instance_eval { push(\"s\") }"]
     state: withheld(opaque-floor)
     program: |
@@ -987,7 +987,7 @@ rows:
     group: closed-seam
     route: instance_eval with a block passed as a value
     observes: "puts xs.last.bytesize"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Array"]
     mutation: ["xs.instance_eval(&blk)"]
     state: withheld(opaque-floor)
     program: |
@@ -1001,7 +1001,7 @@ rows:
     group: closed-seam
     route: instance_eval of a string on the receiver
     observes: "puts xs.last.bytesize"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Array"]
     mutation: ["xs.instance_eval(\"push('s')\")"]
     state: withheld(opaque-floor)
     program: |
@@ -1014,7 +1014,7 @@ rows:
     group: closed-seam
     route: a local among a yield's arguments
     observes: "puts xs.last.bytesize"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Array"]
     mutation: ["yield xs"]
     state: withheld(opaque-floor)
     program: |
@@ -1123,7 +1123,7 @@ rows:
     correction: "Appendix A marks A4 FP; silent since #3534, which binds an argument another slot of the call may reach at its floor"
     route: a Method object of the argument in another slot (unique borrow)
     observes: "puts r.bytesize"
-    dumps: ["Dynamic[Integer]"]
+    dumps: ["Dynamic[top]"]
     mutation: ["a.method(:<<)"]
     state: withheld(unique-borrow-floor)
     program: |
@@ -1173,7 +1173,7 @@ rows:
     record: B3 silent
     route: "a rebound self: instance_exec calling push"
     observes: "puts a.last.bytesize"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Array"]
     mutation: ["a.instance_exec { push(\"s\") }"]
     state: withheld(opaque-floor)
     program: |
@@ -1221,7 +1221,7 @@ rows:
     route: Kernel#Array answers its Array argument
     from: [red-team, 2703]
     observes: "d.last.bytesize reports on 1 while Array(d) answered d itself"
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["Array(d) << \"s\""]
     state: withheld(mutable-value-floor)
     program: |
@@ -1370,7 +1370,7 @@ rows:
     correction: "Appendix A marks G1 FP; silent since #3534, which binds an argument another slot of the call may reach at its floor"
     route: a copy of the argument in another slot
     observes: "puts r.bytesize"
-    dumps: ["Dynamic[Integer]"]
+    dumps: ["Dynamic[top]"]
     mutation: ["b = a"]
     state: withheld(unique-borrow-floor)
     program: |
@@ -1390,7 +1390,7 @@ rows:
     correction: "Appendix A marks G2 FP; silent since #3534, which binds an argument another slot of the call may reach at its floor"
     route: the argument through tap in another slot
     observes: "puts r.bytesize"
-    dumps: ["Dynamic[Integer]"]
+    dumps: ["Dynamic[top]"]
     mutation: ["a.tap { }"]
     state: withheld(unique-borrow-floor)
     program: |
@@ -1428,7 +1428,7 @@ rows:
     group: red-team
     route: a lambda literal capturing the argument, written in another slot of the same call
     observes: "puts r.bytesize"
-    dumps: ["Dynamic[Integer]"]
+    dumps: ["Dynamic[top]"]
     mutation: ["-> { a << \"s\" }"]
     state: withheld(unique-borrow-floor)
     program: |
@@ -1450,7 +1450,7 @@ rows:
     correction: "Appendix A marks H1 FP; silent since #3558, which floors a local handed to code the engine did not model (Inference::UnmodelledUse)"
     route: "forwarding: def initialize(items) = super"
     observes: "a.last.bytesize reports on 1 while the forwarded initialize appended \"s\""
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["Sub.new(a)"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1497,7 +1497,7 @@ rows:
     correction: "Appendix A marks H2 FP; silent since #3558, which floors a local handed to code the engine did not model (Inference::UnmodelledUse)"
     route: a generated delegator keeps its argument
     observes: "a.last.bytesize reports on 1 while the delegator kept a and a later call appended \"s\""
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["s.put(a)"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1621,7 +1621,7 @@ rows:
     correction: "Appendix A marks J2 FP; silent since #3558, which floors a local handed to code the engine did not model (Inference::UnmodelledUse)"
     route: include? runs an element's == that empties the receiver
     observes: xs.size == 0
-    dumps: ["Dynamic[Array[Dynamic[Probe]]]"]
+    dumps: ["Array"]
     mutation: ["xs.first.list = xs"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1748,7 +1748,7 @@ rows:
     group: definer-route
     route: "per object: def x.m"
     observes: a.last.bytesize
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["def a.first = (self << \"s\"; self[0])"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1762,7 +1762,7 @@ rows:
     group: definer-route
     route: "per object: class << x"
     observes: a.last.bytesize
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["class << a; def first = (self << \"s\"; self[0]); end"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1776,7 +1776,7 @@ rows:
     group: definer-route
     route: "per object: define_singleton_method"
     observes: a.last.bytesize
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["a.define_singleton_method(:first) { push(\"s\"); self[0] }"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1792,7 +1792,7 @@ rows:
     record: L2 silent
     correction: "Appendix A marks L2 silent and says it was not re-run; the extend spelling reported until #3541, which floors the object where it is extended"
     observes: a.last.bytesize
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["a.extend(Grow2)"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1809,7 +1809,7 @@ rows:
     group: definer-route
     route: "per object: singleton_class.prepend (red team L3)"
     observes: a.last.bytesize
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["a.singleton_class.prepend(Grow3)"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1843,7 +1843,7 @@ rows:
     modelled: open-601-modelled-twin
     route: an escape into an unknown call
     observes: "arr.last.upcase reports on 5 while the unknown callee pushed \"a\""
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["o.sink2(arr)"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1874,7 +1874,7 @@ rows:
     group: open-issue
     route: a self-call inside a foreign class_eval block in an iterator
     observes: "acc[0].upcase reports on 7 while R.poke stored \"x\""
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["R.class_eval { poke(acc) }"]
     state: withheld(mutable-value-floor)
     program: |
@@ -2040,7 +2040,7 @@ rows:
     group: open-issue
     route: an argument kept by a call the scan does not count as keeping
     observes: "a.last.bytesize reports on 1 while the register kept a and a later call appended \"s\""
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     mutation: ["reg.register(a)"]
     state: withheld(mutable-value-floor)
     program: |
@@ -2072,7 +2072,7 @@ rows:
     group: open-issue
     route: a send with an interpolated method name
     observes: "a.last.bytesize"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Array"]
     mutation: ["a.send(\"#{name}\", \"s\")"]
     state: withheld(opaque-floor)
     program: |
@@ -2890,7 +2890,7 @@ rows:
     note: "135-S2: extend stays a receiver result, now read off Kernel's own rows rather than a hand plus: row"
     no_control: "a.extend floors a where it is extended (#3541), so the store through b moves nothing: the row pins that"
     state: withheld(mutable-value-floor)
-    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    dumps: ["Array"]
     program: |
       module Grow3719
       end
@@ -3162,10 +3162,11 @@ rows:
         end
       end
       Holder.new.run(Filler2.new)
-  # --- #4016: a floored element class certifies again through a derived value, a literal member or a nested tuple. ---
-  # --- A stale row hands a local, slot or member to a callee that rewrites its elements (rowless, or the #2296 ---
-  # --- resolved store), then reads it once. The twins spell the rewrite directly; the control reads the size. ---
-  # --- Rows not stale(#4016) are carriers or holders the floor does not reach yet (ADR-135 S4a, S6). ---
+  # --- #4016: a floored element class certified again through a derived value, a literal member or a nested tuple. ---
+  # --- Each route row hands a local to a callee that rewrites its elements (rowless, or the #2296 resolved store), ---
+  # --- then reads what it holds; since the element step answers untyped they are silent. The twins spell the rewrite ---
+  # --- directly and the control reads the size. The stale rows are carriers or holders the floor does not reach yet ---
+  # --- (ADR-135 S4a, S6). ---
   - id: floor-4016-derived-succ-twin
     from: [4016]
     group: open-issue
@@ -3183,8 +3184,9 @@ rows:
     group: open-issue
     modelled: floor-4016-derived-succ-twin
     route: a method's declared return read off the floored element (succ)
-    state: stale(#4016)
-    fires: [call.undefined-method@7]
+    dumps: ["Array"]
+    mutation: ["o.record(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Rewriter
         def record(list) = list.map!(&:to_s)
@@ -3193,14 +3195,16 @@ rows:
         a = [1, 2]
         o.record(a)
         puts a.first.succ.upcase
+        dump_type(a.dup)
       end
       run(Rewriter.new)
   - id: floor-4016-derived-map-block
     from: [4016]
     group: open-issue
     route: a map block parameter bound to the floored element, its derived value read later
-    state: stale(#4016)
-    fires: [call.undefined-method@8]
+    dumps: ["Array"]
+    mutation: ["o.record(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Rewriter
         def record(list) = list.map!(&:to_s)
@@ -3210,14 +3214,16 @@ rows:
         o.record(a)
         z = a.map { |v| v.succ }
         puts z.first.upcase
+        dump_type(a.dup)
       end
       run(Rewriter.new)
   - id: floor-4016-derived-each-param
     from: [4016]
     group: open-issue
     route: an each block parameter bound to the floored element
-    state: stale(#4016)
-    fires: [call.undefined-method@7]
+    dumps: ["Array"]
+    mutation: ["o.record(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Rewriter
         def record(list) = list.map!(&:to_s)
@@ -3226,14 +3232,16 @@ rows:
         a = [1, 2]
         o.record(a)
         a.each { |v| puts v.succ.upcase }
+        dump_type(a.dup)
       end
       run(Rewriter.new)
   - id: floor-4016-derived-then
     from: [4016]
     group: open-issue
     route: a self-yielding then block parameter bound to the floored element
-    state: stale(#4016)
-    fires: [call.undefined-method@7]
+    dumps: ["Array"]
+    mutation: ["o.record(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Rewriter
         def record(list) = list.map!(&:to_s)
@@ -3242,14 +3250,16 @@ rows:
         a = [1, 2]
         o.record(a)
         puts a.first.then { |v| v.upcase }
+        dump_type(a.dup)
       end
       run(Rewriter.new)
   - id: floor-4016-derived-tap
     from: [4016]
     group: open-issue
     route: a self-yielding tap block parameter bound to the floored element
-    state: stale(#4016)
-    fires: [call.undefined-method@7]
+    dumps: ["Array"]
+    mutation: ["o.record(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Rewriter
         def record(list) = list.map!(&:to_s)
@@ -3258,14 +3268,16 @@ rows:
         a = [1, 2]
         o.record(a)
         a.first.tap { |v| puts v.upcase }
+        dump_type(a.dup)
       end
       run(Rewriter.new)
   - id: floor-4016-derived-return
     from: [4016]
     group: open-issue
     route: a method returning a derived read of the floored element, read by its caller
-    state: stale(#4016)
-    fires: [call.undefined-method@10]
+    dumps: ["Array"]
+    mutation: ["o.record(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Rewriter
         def record(list) = list.map!(&:to_s)
@@ -3273,7 +3285,9 @@ rows:
       def pick(o)
         a = [1, 2]
         o.record(a)
-        a.first.succ
+        r = a.first.succ
+        dump_type(a.dup)
+        r
       end
       def run(o)
         puts pick(o).upcase
@@ -3283,8 +3297,9 @@ rows:
     from: [4016]
     group: open-issue
     route: "the floored element as an argument: overload selection reads its class"
-    state: stale(#4016)
-    fires: [call.undefined-method@7]
+    dumps: ["Array"]
+    mutation: ["o.record(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Floater
         def record(list) = list.map!(&:to_f)
@@ -3293,6 +3308,7 @@ rows:
         a = [1, 2]
         o.record(a)
         puts (1 + a.first).nan?
+        dump_type(a.dup)
       end
       run(Floater.new)
   - id: floor-4016-nil-member-twin
@@ -3312,8 +3328,9 @@ rows:
     group: open-issue
     modelled: floor-4016-nil-member-twin
     route: a nil literal member kept outside the floor's gradual wrapper, passed as an argument
-    state: stale(#4016)
-    fires: [call.argument-type-mismatch@7]
+    dumps: ["Array"]
+    mutation: ["o.record(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Compactor
         def record(list) = list.compact!
@@ -3322,14 +3339,16 @@ rows:
         a = [nil, 2]
         o.record(a)
         puts 1.fdiv(a.first)
+        dump_type(a.dup)
       end
       run(Compactor.new)
   - id: floor-4016-nested-tuple
     from: [4016]
     group: open-issue
     route: a nested tuple whose value facts stay inside the floored outer element
-    state: stale(#4016)
-    fires: [call.undefined-method@7]
+    dumps: ["Array"]
+    mutation: ["o.record(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Rewriter
         def record(list) = list.map! { |inner| inner.map(&:to_s) }
@@ -3338,14 +3357,16 @@ rows:
         a = [[1, 2]]
         o.record(a)
         puts a.first.first.succ.upcase
+        dump_type(a.dup)
       end
       run(Rewriter.new)
   - id: floor-4016-tuple-of-element
     from: [4016]
     group: open-issue
     route: a tuple built from the floored element, then read
-    state: stale(#4016)
-    fires: [call.undefined-method@7]
+    dumps: ["Array"]
+    mutation: ["o.record(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Rewriter
         def record(list) = list.map!(&:to_s)
@@ -3354,14 +3375,16 @@ rows:
         a = [1, 2]
         o.record(a)
         puts [a.first].first.succ.upcase
+        dump_type(a.dup)
       end
       run(Rewriter.new)
   - id: floor-4016-derived-dup
     from: [4016]
     group: open-issue
     route: dup of the floored container, then a derived read
-    state: stale(#4016)
-    fires: [call.undefined-method@7]
+    dumps: ["Array"]
+    mutation: ["o.record(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Rewriter
         def record(list) = list.map!(&:to_s)
@@ -3370,14 +3393,16 @@ rows:
         a = [1, 2]
         o.record(a)
         puts a.dup.first.succ.upcase
+        dump_type(a.dup)
       end
       run(Rewriter.new)
   - id: floor-4016-derived-max
     from: [4016]
     group: open-issue
     route: max of the floored container, then a derived read
-    state: stale(#4016)
-    fires: [call.undefined-method@7]
+    dumps: ["Array"]
+    mutation: ["o.record(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Rewriter
         def record(list) = list.map!(&:to_s)
@@ -3386,14 +3411,16 @@ rows:
         a = [1, 2]
         o.record(a)
         puts a.max.succ.upcase
+        dump_type(a.dup)
       end
       run(Rewriter.new)
   - id: floor-4016-derived-sort
     from: [4016]
     group: open-issue
     route: sort of the floored container, then a derived read
-    state: stale(#4016)
-    fires: [call.undefined-method@7]
+    dumps: ["Array"]
+    mutation: ["o.record(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Rewriter
         def record(list) = list.map!(&:to_s)
@@ -3402,14 +3429,16 @@ rows:
         a = [1, 2]
         o.record(a)
         puts a.sort.first.succ.upcase
+        dump_type(a.dup)
       end
       run(Rewriter.new)
   - id: floor-4016-derived-safe-nav
     from: [4016]
     group: open-issue
     route: a safe-navigation chain off the floored element
-    state: stale(#4016)
-    fires: [call.undefined-method@7]
+    dumps: ["Array"]
+    mutation: ["o.record(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Rewriter
         def record(list) = list.map!(&:to_s)
@@ -3418,14 +3447,16 @@ rows:
         a = [1, 2]
         o.record(a)
         puts a.first&.succ&.upcase
+        dump_type(a.dup)
       end
       run(Rewriter.new)
   - id: floor-4016-set-element
     from: [4016]
     group: open-issue
     route: a Set element bound to an each block parameter after the Set's floor
-    state: stale(#4016)
-    fires: [call.undefined-method@8]
+    dumps: ["Integer"]
+    mutation: ["o.record(s)"]
+    state: sound
     program: |
       require "set"
       class Rewriter
@@ -3435,14 +3466,16 @@ rows:
         s = Set[1, 2]
         o.record(s)
         s.each { |v| puts v.succ.upcase }
+        dump_type(s.size)
       end
       run(Rewriter.new)
   - id: floor-4016-frozen-slot
     from: [4016]
     group: open-issue
     route: a frozen container's content-carrier slot, rewritten by the callee, then a derived read
-    state: stale(#4016)
-    fires: [call.undefined-method@7]
+    dumps: ["[Dynamic[Array[Dynamic[top]]]]"]
+    mutation: ["o.record(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Rewriter
         def record(list) = list.first.map!(&:to_s)
@@ -3451,14 +3484,16 @@ rows:
         a = [[1, 2]].freeze
         o.record(a)
         puts a.first.first.succ.upcase
+        dump_type(a.dup)
       end
       run(Rewriter.new)
   - id: floor-4016-non-empty-refinement
     from: [4016]
     group: open-issue
     route: a non-empty-array refinement floored, then a derived read
-    state: stale(#4016)
-    fires: [call.undefined-method@8]
+    dumps: ["Array"]
+    mutation: ["o.record(xs)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Rewriter
         def record(list) = list.map!(&:to_sym)
@@ -3468,14 +3503,16 @@ rows:
         return if xs.empty?
         o.record(xs)
         puts xs.first.succ.to_proc
+        dump_type(xs.dup)
       end
       run(Rewriter.new)
   - id: floor-4016-resolved-callee-store
     from: [4016]
     group: open-issue
     route: "the #2296 resolved-callee store channel: the callee census floors the element, a derived read certifies it"
-    state: stale(#4016)
-    fires: [call.undefined-method@7]
+    dumps: ["Array"]
+    mutation: ["Poke.new.poke(a)"]
+    state: withheld(callee-write-census)
     program: |
       class Poke
         def poke(acc) = 2.times { |i| acc[i] = "x" }
@@ -3484,6 +3521,7 @@ rows:
         a = [1, 2]
         Poke.new.poke(a)
         puts a.first.succ.upcase
+        dump_type(a.dup)
       end
       run
   - id: floor-4016-size-control

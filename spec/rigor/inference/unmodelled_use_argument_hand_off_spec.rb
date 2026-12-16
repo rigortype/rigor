@@ -15,7 +15,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
   end
 
-  let(:floored) { "Dynamic[Array[Dynamic[Integer]]]" }
+  let(:floored) { "Dynamic[Array[Dynamic[top]]]" }
 
   describe "a hand-off that is no proven borrow" do
     it "floors a tuple, a hash shape and a String handed to a call on an untyped receiver" do
@@ -461,7 +461,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "floors a splatted String, which is handed on itself, and a splatted union member-wise" do
-      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[String]", "Dynamic[String] | [Dynamic[Array[Dynamic[Integer]]]]"])
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[String]", "Dynamic[String] | [Dynamic[Array[Dynamic[top]]]]"])
         def string(o)
           s = +"str"
           o.keep(*s)
@@ -791,7 +791,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "joins a store into a gradual carrier in a block and in an each_with_object memo" do
-      joined = ["Dynamic[Array[2 | Dynamic[Integer]]]", "Dynamic[Array[1 | 2 | Dynamic[Integer]]]"]
+      joined = ["Dynamic[Array[2 | Dynamic[top]]]", "Dynamic[Array[1 | 2 | Dynamic[top]]]"]
       expect(dumped_types(<<~RUBY)).to eq(joined)
         def captured(o)
           row = nil
@@ -812,7 +812,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "leaves the carrier a loop stores into gradual, with what the store added, and a nil beside it as it was" do
-      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[2 | Dynamic[Integer]]]", "Dynamic[String]?"])
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[2 | Dynamic[top]]]", "Dynamic[String]?"])
         def run(o)
           i = 0
           while i < 2
@@ -847,7 +847,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
           a.last.upcase
         end
       RUBY
-      expect(dumped_types(source)).to eq(["Dynamic[Array[Dynamic[Integer]]]"])
+      expect(dumped_types(source)).to eq(["Dynamic[Array[Dynamic[top]]]"])
       expect(reported(%(require "rigor/testing"\ninclude Rigor::Testing\n#{source}), {})).to eq([])
     end
   end
@@ -923,7 +923,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
 
     # A precision limit: the pass reads the frame after the statement, so a literal the statement rebinds floors.
     it "floors a literal the statement itself rebinds, which is no refinement" do
-      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[Dynamic[Integer]]]"])
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[Dynamic[top]]]"])
         def run(o)
           a = [1]
           a = [o.keep(a).size, 2]
@@ -993,7 +993,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
           dump_type(shape)
         end
       RUBY
-        ['["a", "b"]', "[Dynamic[Array[Dynamic[Integer]]], 2]", "{ k: Dynamic[Array[Dynamic[Integer]]], l: 2 }"]
+        ['["a", "b"]', "[Dynamic[Array[Dynamic[top]]], 2]", "{ k: Dynamic[Array[Dynamic[top]]], l: 2 }"]
       )
     end
 

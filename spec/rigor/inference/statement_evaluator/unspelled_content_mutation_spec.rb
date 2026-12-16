@@ -484,7 +484,7 @@ RSpec.describe "content facts past a mutation the call site does not spell", typ
   end
 
   it "drops the shape of a local whose alias, and of an instance variable that, receives a computed `send`" do
-    expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]", "Array[Dynamic[String]]"])
+    expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[top]]", "Array[Dynamic[top]]"])
       class Sender
         def initialize
           @xs = gets.to_s.chars

@@ -84,4 +84,4 @@ shape = SchemaWalk.collect([[:required, :email, nil], [:optional, :tags, [[:requ
 # it (its rows reach `block.call`), and `nested`, a parameter of a block that may
 # run later, may be any captured local's object. The store makes its keys and
 # values gradual.
-assert_type("{ required: Hash, optional: Hash, declared: Hash[Dynamic[Symbol], Dynamic[[]]] }", shape)
+assert_type("{ required: Hash, optional: Hash, declared: Hash[Dynamic[top], Dynamic[top]] }", shape)

@@ -93,7 +93,7 @@ RSpec.describe Rigor::Inference::OpaqueMutation do
 
     it "gives a literal shape one unknown store" do
       tuple = combinator.tuple_of(combinator.constant_of(1), combinator.constant_of(2))
-      expect(floored(tuple).describe).to eq("Array[Dynamic[Integer]]")
+      expect(floored(tuple).describe).to eq("Array[Dynamic[top]]")
       expect(floored(combinator.constant_of("ab")).describe).to eq("String")
     end
 

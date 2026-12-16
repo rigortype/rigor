@@ -120,10 +120,15 @@ module Rigor
       # nominal (`Hash[String, Set[String]]`) is a claim this seam may not grow, and is left alone; a value-pinned one
       # (`Hash["a" | "b", 1]`) holds a first-store answer the unknown store falsifies, and takes the gradual arm, as a
       # block's unknown-store binding does.
-      def callee_block_floor(type)
+      #
+      # `keep_literals:` is false only from {.gradual_floor}, the mutable-value floor (#4016): there the unread code
+      # may also have removed an element, so a literal member (`nil` in `[nil, 2]`) is no more a fact than the class.
+      # A store cannot remove one, so this channel keeps it.
+      def callee_block_floor(type, keep_literals: true)
         widened = widen_store(type, :[]=, unknown_arguments(2)) || type
-        widened = callee_set_floor(widened) || widened
-        dynamic_elements(value_pinned_collection?(widened) ? gradual_content(widened) : widened)
+        widened = callee_set_floor(widened, keep_literals: keep_literals) || widened
+        dynamic_elements(value_pinned_collection?(widened) ? gradual_content(widened) : widened,
+                         keep_literals: keep_literals)
       end
 
       # ADR-135 WD6 and WD13 — the mutable-value floor: what `type` can still say once code the engine did not model
@@ -167,7 +172,7 @@ module Rigor
 
       # {.callee_block_floor} of `type`, gradual at the top where it changed anything.
       def gradual_floor(type)
-        floored = callee_block_floor(type)
+        floored = callee_block_floor(type, keep_literals: false)
         return type if floored == type
         return floored if floored.is_a?(Type::Dynamic)
 
@@ -223,64 +228,69 @@ module Rigor
       # Issue #2296 — `type` after a callee that grows the parameter through a Set-only adder (`s.add(x)`,
       # `s.merge(xs)`): a Set carrier takes one unknown store, and anything else, a Hash under `merge` included, is
       # returned as nil (unchanged).
-      def callee_set_floor(type)
+      def callee_set_floor(type, keep_literals: true)
         widened = widen_store(type, :add, unknown_arguments(1))
-        widened && dynamic_elements(widened)
+        widened && dynamic_elements(widened, keep_literals: keep_literals)
       end
 
-      # Issue #2647 — `type` with each container element the unknown store widened (`Dynamic[top] | String`, which an
-      # element read back out fails a literal-typed parameter with, although the callee stored a value the call never
-      # shows) made a gradual `Dynamic[String]`: the floor may forget a fact, never claim the nominal class. An element
-      # that carries no `Dynamic[top]` arm (a class-level `Array[Integer]`, which the floor leaves alone) is returned as
-      # it is. Scoped to the callee floor's two entry points, so a local mutation's unknown-store widening keeps its
+      # Issues #2647 and #4016 — `type` with each container element the unknown store widened (`Dynamic[top] | String`,
+      # which an element read back out fails a literal-typed parameter with, although the callee stored a value the
+      # call never shows) made gradual: the floor may forget a fact, never claim one. The class members go with the
+      # gradual arm, not into a `Dynamic[String]`: a facet is a class the analysis can still prove
+      # (special-types.md), and dispatch and overload selection read it, so `a.first.succ.upcase` or `1 + a.first`
+      # certified the class again after the floor (#4016). A nested carrier (`[[1, 2]]`'s element) is such a member.
+      # A literal member stays beside the gradual arm only under `keep_literals:` ({.callee_block_floor}). An element
+      # that carries no `Dynamic[top]` arm (a class-level `Array[Integer]`, which the floor leaves alone) is returned
+      # as it is. Scoped to the callee floor's two entry points, so a local mutation's unknown-store widening keeps its
       # answer.
-      def dynamic_elements(type)
-        return type unless needs_dynamic?(type)
+      def dynamic_elements(type, keep_literals: true)
+        return type unless needs_dynamic?(type, keep_literals)
 
         case type
-        when Type::Union then Type::Combinator.union(*type.members.map { |member| dynamic_elements(member) })
-        when Type::Difference then Type::Combinator.difference(dynamic_elements(type.base), type.removed)
+        when Type::Union
+          Type::Combinator.union(*type.members.map { |member| dynamic_elements(member, keep_literals: keep_literals) })
+        when Type::Difference
+          Type::Combinator.difference(dynamic_elements(type.base, keep_literals: keep_literals), type.removed)
         when Type::Nominal
           return type unless CONTAINER_CLASSES.include?(type.class_name) && !type.type_args.empty?
 
-          Type::Combinator.nominal_of(type.class_name, type_args: type.type_args.map { |arg| dynamic_element(arg) })
+          args = type.type_args.map { |arg| dynamic_element(arg, keep_literals) }
+          Type::Combinator.nominal_of(type.class_name, type_args: args)
         else type
         end
       end
 
-      # True when {.dynamic_elements} would change `type`: a container element with a `Dynamic[top]` member and a class
-      # member (neither a literal nor `Dynamic[top]`). Reads with `any?` only, so the common unchanged type is not
-      # rebuilt.
-      def needs_dynamic?(type)
+      # True when {.dynamic_elements} would change `type`: a container element with a `Dynamic[top]` member and a
+      # member it would drop (a class member, or under `keep_literals` false any member). Reads with `any?` only, so
+      # the common unchanged type is not rebuilt.
+      def needs_dynamic?(type, keep_literals)
         case type
-        when Type::Union then type.members.any? { |member| needs_dynamic?(member) }
-        when Type::Difference then needs_dynamic?(type.base)
+        when Type::Union then type.members.any? { |member| needs_dynamic?(member, keep_literals) }
+        when Type::Difference then needs_dynamic?(type.base, keep_literals)
         when Type::Nominal
-          CONTAINER_CLASSES.include?(type.class_name) && type.type_args.any? { |arg| needs_dynamic_element?(arg) }
+          CONTAINER_CLASSES.include?(type.class_name) &&
+            type.type_args.any? { |arg| needs_dynamic_element?(arg, keep_literals) }
         else false
         end
       end
 
-      def needs_dynamic_element?(arg)
+      def needs_dynamic_element?(arg, keep_literals)
         return false unless arg.is_a?(Type::Union)
 
         arg.members.any? { |member| gradual_top?(member) } &&
-          arg.members.any? { |member| !member.is_a?(Type::Constant) && !gradual_top?(member) }
+          arg.members.any? { |member| !gradual_top?(member) && !(keep_literals && member.is_a?(Type::Constant)) }
       end
 
       def gradual_top?(member) = Type::Combinator.untyped?(member)
 
-      # `Dynamic[top] | A | B` as `Dynamic[A | B]` for the class members; a literal member (a value-pinned key) and any
-      # other element stay as they are.
-      def dynamic_element(arg)
+      # `Dynamic[top] | A | B` as the gradual member alone, a literal member (a value-pinned key) kept beside it under
+      # `keep_literals`.
+      def dynamic_element(arg, keep_literals)
         members = arg.is_a?(Type::Union) ? arg.members : [arg]
-        gradual, known = members.partition { |member| gradual_top?(member) }
-        return arg if gradual.empty?
+        return arg unless members.any? { |member| gradual_top?(member) }
 
-        literals, classes = known.partition { |member| member.is_a?(Type::Constant) }
-        return arg if classes.empty?
-
-        Type::Combinator.union(*literals, DynamicOrigin.dynamic(Type::Combinator.union(*classes), FLOOR))
+        literals = keep_literals ? members.grep(Type::Constant) : []
+        Type::Combinator.union(*literals, DynamicOrigin.untyped(FLOOR))
       end
 
       def unknown_arguments(count) = Array.new(count) { DynamicOrigin.untyped(FLOOR) }

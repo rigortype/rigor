@@ -294,7 +294,7 @@ RSpec.describe Rigor::Inference::UnknownStoreWidening do
     # refined type can refute on correct code; a gradual one can only lose a finding.
     it "floors a tuple, a literal String and an emptiness witness gradual at the top" do
       non_empty = Rigor::Type::Combinator.non_empty_array(Rigor::Type::Combinator.nominal_of("Integer"))
-      expect(floor(Rigor::Type::Combinator.tuple_of(c(1))).describe).to eq("Dynamic[Array[Dynamic[Integer]]]")
+      expect(floor(Rigor::Type::Combinator.tuple_of(c(1))).describe).to eq("Dynamic[Array[Dynamic[top]]]")
       expect(floor(c("lit")).describe).to eq("Dynamic[String]")
       expect(floor(non_empty)).to be_a(Rigor::Type::Dynamic)
       expect(floor(Rigor::Type::Combinator.non_empty_string).describe).to eq("Dynamic[String]")
@@ -324,14 +324,14 @@ RSpec.describe Rigor::Inference::UnknownStoreWidening do
 
     it "keeps a tuple's arity and floors each slot that carries a content fact" do
       tuple = Rigor::Type::Combinator.tuple_of(Rigor::Type::Combinator.tuple_of(c(1)), c("a"), c(2))
-      expect(floor(tuple).describe).to eq("[Dynamic[Array[Dynamic[Integer]]], Dynamic[String], 2]")
+      expect(floor(tuple).describe).to eq("[Dynamic[Array[Dynamic[top]]], Dynamic[String], 2]")
     end
 
     it "keeps a hash shape's keys and their presence and floors each value" do
       shape = Rigor::Type::HashShape.new({ k: Rigor::Type::Combinator.tuple_of(c(1)), l: c(2) },
                                          required_keys: [:k], optional_keys: [:l], extra_keys: :closed)
       floored = floor(shape)
-      expect(floored.describe).to eq("{ k: Dynamic[Array[Dynamic[Integer]]], ?l: 2 }")
+      expect(floored.describe).to eq("{ k: Dynamic[Array[Dynamic[top]]], ?l: 2 }")
       expect([floored.required_keys, floored.optional_keys, floored.closed?]).to eq([[:k], [:l], true])
     end
 

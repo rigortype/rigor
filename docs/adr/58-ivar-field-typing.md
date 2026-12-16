@@ -722,8 +722,8 @@ Implementation Framework" (PPPJ 2014), would lift a declaration-sourced
 `nil` or `Dynamic` that correct code carries. The census
 ([`docs/notes/20261217-ivar-construction-path-census.md`](../notes/20261217-ivar-construction-path-census.md))
 answers no for the axis itself. Every class on the corpora that writes
-an ivar in a `def` builds its instances through `initialize`: no
-singleton method calls `allocate`, and a factory that calls `new` runs
+an ivar in a `def` builds its instances through `initialize`: none
+has a singleton method that calls `allocate` on itself, and a factory that calls `new` runs
 `initialize` before it mutates another receiver, which WD2 already
 declined to read. The reads that carry the `nil` are `@x` reads on
 `self`, whose construction path the method cannot know, so tracking the
@@ -740,27 +740,40 @@ sibling method while `def initialize = @n = 0` read `0`.
 
 Decision: an ivar for which WD3's suffix analysis over the whole
 `initialize` body holds joins `init_writes`, as a direct write does
-(`ClassIvarIndex.credit_ctor_definite_assigns!`). WD3's limits carry
-over unchanged: a conditional or block-wrapped call, a non-`self`
-receiver, a `return` that may leave before the call, a callee that may
-leave the ivar unset or writes `nil`, and a callee that only delegates
-credit nothing. The credit only removes the read-before-write `nil`; an
-explicit `@x = nil` elsewhere, the guarded-write `nil` and the chain
-joins stay. A plugin-declared initializer is not credited this way.
+(`ScopeIndexer::CtorCallCredit`, run once per file after the walk).
+WD3's limits carry over unchanged: a conditional or block-wrapped call,
+a non-`self` receiver, a `return` that may leave before the call, a
+callee that may leave the ivar unset or writes `nil`, and a callee that
+only delegates credit nothing. The credit only removes the
+read-before-write `nil`; an explicit `@x = nil` elsewhere, the
+guarded-write `nil` and the chain joins stay. A plugin-declared
+initializer is not credited this way.
 
-The credit is held to **parity with a direct constructor write**, the
-standard the 2026-10-21 amendment set (#1154). Dropping the `nil` takes away
-what silenced the rows a direct write already gets:
-`call.undefined-method` on `@n.nope` and `flow.always-truthy-condition`
-on `if @n` now report through a call as they do after `@n = 0` in
-`initialize`. A subclass that overrides the credited callee is accepted
-as WD3 already accepts it. The issue's framing, which allowed no new
-finding, does not survive this: a seed `nil` is a suppressor as well as
-a constituent, so the aligned rule is parity, not "never more rows".
+A credited call differs from a direct write in one respect: it runs
+code while the ivar is still `nil`. The common reset method reads the
+old value first (`def reset = (log(@count) if @count; @count = 0)`),
+and its first call, from `initialize`, sees `nil`. So the credit is
+withheld when a statement of `initialize` up to the assigning one, or a
+same-class method those statements reach (the assigning callee
+included), reads the ivar before writing it. It is also withheld when a
+subclass the file declares defines such a callee, since a template-method
+hook (`def configure; end` in `Unlimited < Base`) skips the write. A
+subclass in another file is not seen; that case stays as WD3 already
+leaves it for the transient-nil elision.
+
+Within those limits the credit is held to **parity with a direct
+constructor write**, the standard the 2026-10-21 amendment set (#1154).
+Dropping the `nil` takes away what silenced the rows a direct write
+already gets: `call.undefined-method` on `@n.nope` and
+`flow.always-truthy-condition` on `if @n` in a sibling method now
+report through a call as they do after `@n = 0` in `initialize`. The
+issue's framing, which allowed no new finding, does not survive this: a
+seed `nil` is a suppressor as well as a constituent, so the aligned
+rule is parity, not "never more rows".
 
 Measured (2026-12-17, `tool/ivar_nil_census.rb` and
-`tool/engine_diag_diff.rb`): 79 census entries lose a read-before-write
-`nil` (35 in CRuby `lib`, 2 in Redmine, 1 in kanwei `algorithms`, 41 in
+`tool/engine_diag_diff.rb`): 72 census entries lose a read-before-write
+`nil` (31 in CRuby `lib`, 2 in Redmine, 1 in kanwei `algorithms`, 38 in
 Rigor's own `lib`). The differential removes the two uri/ldap
 `def.return-type-mismatch` rows WD3's status had called param-sourced,
 `fp-silenced`, and adds no row on CRuby `lib`, Redmine, Mastodon

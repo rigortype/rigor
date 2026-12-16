@@ -92,6 +92,7 @@ module DispatchParity
     dsp_literal: { dumps: [":r0", "P0"], relation: :parity },
     dsp_union: { dumps: [":r0 | :r1", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
     dsp_over_limit: { dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
+    dsp_unmatched: { dumps: [":r0", "Dynamic[top]"], relation: :parity },
     provenance_vs: { dumps: ["top"] },
     provenance_kvs: { dumps: ["top"] },
     provenance_vsb: { dumps: ["top"] },

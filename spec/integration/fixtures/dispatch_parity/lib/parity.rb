@@ -77,6 +77,7 @@ class Rows
     Rigor.dump_type(k.pos(1, **h) { |v| Rigor.dump_type(v) }) # row: dsp_literal
     Rigor.dump_type(k.pos(u, **h) { |v| Rigor.dump_type(v) }) # row: dsp_union
     Rigor.dump_type(k.pos4(u, u, u, u, **h) { |v| Rigor.dump_type(v) }) # row: dsp_over_limit
+    Rigor.dump_type(k.one(u, **h) { |v| Rigor.dump_type(v) }) # row: dsp_unmatched
     Rigor.dump_type(k.vs(u)) # row: provenance_vs
     Rigor.dump_type(k.kvs(k: u)) # row: provenance_kvs
     Rigor.dump_type(k.vsb(u) {}) # row: provenance_vsb

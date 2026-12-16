@@ -3,8 +3,8 @@
 
 # Verifies that every RBS file in a `ruby/gem_rbs_collection` checkout parses,
 # translates through `Rigor::Inference::RbsTypeTranslator`, and builds an
-# `Rigor::Environment::RbsLoader` environment without unrecoverable errors,
-# quarantined signatures, or definition-build failures.
+# `Rigor::Environment::RbsLoader` environment without unrecoverable errors or
+# quarantined signatures.
 #
 # Usage:
 #   bundle exec ruby tool/check_gem_rbs_collection.rb [--workers N] [--markdown-summary PATH] <collection-dir>

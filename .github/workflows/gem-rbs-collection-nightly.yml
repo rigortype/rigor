@@ -2,7 +2,7 @@ name: gem_rbs_collection nightly
 
 # Nightly check against the latest ruby/gem_rbs_collection: verifies that every
 # RBS file in the collection parses, translates through RbsTypeTranslator, and
-# builds an RbsLoader environment without definition-build failures.
+# builds an RbsLoader environment without errors or quarantined signatures.
 #
 # Advisory scheduled workflow (not part of ci.yml's `CI required` fan-in). The
 # `pull_request` trigger is scoped to edits of this workflow and its runner

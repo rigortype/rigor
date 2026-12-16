@@ -212,14 +212,26 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
     }
   end
 
-  # A narrowing rebinds through `Scope#with_local`, which drops the mark on both edges; `respond_to?` narrows
-  # nothing and is the control in the first group. Flip these when #3773 slice S5 lands: each `L` becomes `h`.
-  describe "narrowing a marked binding (#3773)" do
-    it_behaves_like "pinned rows", 3773, {
-      narrow_class: "LbbLLbL LLLLLLL LbbLLbL",
-      narrow_case: "LbbLLbL LLLLLLL LbbLLbL",
-      narrow_equality: "LbbLLbL LLLLLLL LbbLLbL",
-      narrow_then_copy: "LbbLLbL LLLLLLL LbbLLbL"
+  # A narrowing is not a write: an edge keeps the mark unless the binding's miss answer fails the same narrowing
+  # (#3773 slice S5). The first rows narrow by a test `nil` passes on the edge the consumer runs on, so each answers
+  # as the bare read does; before S5 every letter here that is not `b` was `L`. `respond_to?` narrows nothing and is
+  # their control, in the first group. The three guards are the other half: `nil` fails each on the edge the consumer
+  # runs on, so the mark is dropped and the conclusion is proof, as it was before S5.
+  describe "narrowing a marked binding (#3773 S5)" do
+    it_behaves_like "pinned rows", nil, {
+      narrow_class: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_case: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_equality: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_then_copy: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_kind_of: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_instance_of: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_inequality: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_or: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_ivar: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_case_in: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_nil_guard: "pbbppbp ppppppp pbbppbp",
+      narrow_truthy_guard: "pbbppbp ppppppp pbbppbp",
+      narrow_class_guard: "pbbppbp ppppppp pbbppbp"
     }
   end
 
@@ -362,7 +374,7 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   # Issue #3773 S2 — whole programs over a declared source. Each answer is the engine's dump and its diagnostics,
   # in source order. The false-positive guards must answer as before the default arm; the issue repros and the held
   # forms stop concluding on the carrier, while their controls still report.
-  describe "the programs slices S2 and S3 pin" do
+  describe "the programs slices S2, S3 and S5 pin" do
     let(:src_sig) do
       <<~RBS
         class Src
@@ -857,10 +869,10 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         # Flip this when #3773 S8 lands: a missing key answers `nil` here, and `r + 1` raises.
         "the missed nil of a class" => [totalled("Src.new.map[k]", "case v when String then 1 end"), []],
         "the missed nil of a literal" => [totalled("Src.new.ones[k]", "case v when 1 then 1 end"), []],
-        # Flip this when #3773 S8 lands: a missing key makes the condition `nil`.
+        # A missing key makes the condition `nil`. Not reported since #3773 S5: the clause narrows `v` and keeps its
+        # mark, so the `case` that reads it binds `r` with a doubt.
         "the missed nil under a guard" =>
-          ["def m(k)\n  v = Src.new.ones[k]\n  r = case v when 1 then 5 end\n  return :never unless r\n  r\nend\n",
-           [S2Programs::TRUTHY]]
+          ["def m(k)\n  v = Src.new.ones[k]\n  r = case v when 1 then 5 end\n  return :never unless r\n  r\nend\n", []]
       }
     end
 
@@ -969,6 +981,62 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
           ["Rigor.dump_type(Src.new.boxes.first.none &&= :z)\n", ["dump_type: :z?"]],
         "&&= through a proven one" => ["Rigor.dump_type(Src.new.box.none &&= :z)\n", ["dump_type: nil"]]
       }
+    end
+
+    # #3773 slice S5 — a narrowing is not a write. `v` is a `Hash[Symbol, String]` read, which misses to `nil`; the
+    # code after the narrowing runs on the edge named. Where `nil` passes the narrowing onto that edge the mark is
+    # kept and both arms stay; where `nil` fails it the binding is proof there and the arm is elided, as before S5.
+    describe "narrowing a marked binding (S5)" do
+      def self.narrowed(narrowing, name = "v")
+        "def m(k)\n  #{name} = Src.new.map[k]\n  #{narrowing}\n  Rigor.dump_type(#{name} ? :hit : :miss)\nend\n"
+      end
+
+      {
+        "is_a?" => "return :o if v.is_a?(Symbol)",
+        "kind_of?" => "return :o if v.kind_of?(Symbol)",
+        "instance_of?" => "return :o if v.instance_of?(Symbol)",
+        "a class's ===" => "return :o if Symbol === v",
+        "== against a literal" => 'return :o if v == "a"',
+        "!= against a literal" => 'return :o unless v != "a"',
+        "a when clause" => "case v\n  when Symbol then return :o\n  end",
+        "an in clause of a bare class" => "case v\n  in Symbol then return :o\n  else 0\n  end",
+        "an || of two tests" => 'return :o if v.is_a?(Symbol) || v == "a"',
+        "an && whose first operand nil fails" => "return :o if !v.nil? && v.empty?",
+        "a test every hit passes" => "return :o if v.is_a?(String)"
+      }.each do |label, narrowing|
+        it "keeps the mark past #{label}, which nil does not take" do
+          expect(findings(self.class.narrowed(narrowing))).to eq(["dump_type: :hit | :miss"])
+        end
+      end
+
+      it "keeps the mark of an instance variable" do
+        expect(findings(self.class.narrowed("return :o if @v.is_a?(Symbol)", "@v"))).to eq(["dump_type: :hit | :miss"])
+      end
+
+      {
+        "nil?" => "return :o if v.nil?",
+        "a truthiness test" => "return :o unless v",
+        "a negation" => "return :o if !v",
+        "is_a?" => "return :o unless v.is_a?(String)",
+        "a class's ===" => "return :o unless String === v",
+        "== against a literal" => 'return :o unless v == "a"',
+        "an && over the binding" => "return :o unless v && v.size > 0",
+        "an || with nil?" => "return :o if v.nil? || v.empty?",
+        "a when clause with an else" => "case v\n  when String then 1\n  else return :o\n  end"
+      }.each do |label, narrowing|
+        it "drops the mark past #{label}, which nil fails" do
+          expect(findings(self.class.narrowed(narrowing))).to eq(["dump_type: :hit"])
+        end
+      end
+
+      # The rule reads the binding's recorded miss answer, not `nil`: `v` misses to `""`, which passes `if v`, so the
+      # arm keeps the doubt and the comparison inside it certifies nothing. The control is the same program over a
+      # value that cannot miss.
+      it "keeps a mark whose miss answer is unknown on both edges" do
+        program = "def m(k)\n  v = %s.to_s\n  if v\n    return :miss unless v == \"1\"\n  end\n  :hit\nend\n"
+        expect(findings(format(program, "Src.new.ones[k]"))).to eq([])
+        expect(findings(format(program, "1"))).to eq([S2Programs::TRUTHY, S2Programs::TRUTHY])
+      end
     end
   end
 end

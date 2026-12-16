@@ -169,7 +169,8 @@ and a value derived from it stands for its type or whatever it evaluates to on a
    read by the value-position `case` / `when` only, until S8. A total `case` with no `else` stays outside the gate and
    keeps the type's verdict, because the marks are still on values that cannot miss.
 3. *Bindings.* A write binds the right-hand side's doubt through one binder with a required keyword. A narrowing
-   is not a write: it keeps the mark unless the binding's miss answer is known and fails the same narrowing.
+   is not a write: it keeps the mark unless the binding's miss answer is known and fails the same narrowing. The
+   narrowing half landed in #3773 slice S5.
 4. *Stores.* The inferred-return memo entry carries the doubt and replays it onto the call node, and a callee
    inferred per call site binds its parameters with the argument's doubt. Global, constant and class-variable
    stores are left to a later slice of the same issue.

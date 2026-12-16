@@ -120,6 +120,7 @@ comparison) appears nowhere else in this index.
 | 2026-07-12 | [Ren et al. 2013「The Ruby Type Checker (rtc)」— Rigor 観点考察](20260712-ren-2013-ruby-type-checker-rigor-review.md) |
 | 2026-12-16 | [ZRuby (tenderlove/zruby) の仕様と参照論文 — Rigor 型付けへの示唆](20261216-zruby-spec-and-papers-survey.md) |
 | 2026-12-17 | [TypeGuessr's method-set inference, and a shadow probe for must-raise calls to user methods](20261217-type-guessr-and-must-reach-param-calls.md) |
+| 2026-12-17 | [Ivar construction-path census (#4011) — null result for per-path typing, WD3 credit for the read-before-write gate](20261217-ivar-construction-path-census.md) |
 
 ## Infrastructure & upstream
 

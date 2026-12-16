@@ -7,7 +7,7 @@ decision this note feeds.
 ## The question
 
 ```ruby
-def up(x)   #=> Dynamic[top]
+def up(x)   # x: Dynamic[top]
   x.upcase  #=> Dynamic[top]
 end
 up("a")     #=> "A"
@@ -67,15 +67,18 @@ helper.
 
 ## The probe: calls that must raise
 
-The one reading that is a proof rather than a guess: a method the body *must* call on a parameter, judged
-against the argument the call site actually passes.
+The reading closest to a proof: a method the body calls on a parameter on every path that completes the
+earlier statements normally, judged against the argument the call site actually passes. It is not a proof.
+It assumes each earlier statement returns normally and leaves the parameter's method table alone, and it
+drops a parameter only on a meta call made *on* it (see § Reading).
 
 1. **Summary, per def, memoised by def identity.** For each required positional parameter, the methods called
    on it as a bare receiver in straight-line position: the top-level statements of a plain `StatementsNode`
    body (a def-level `rescue`/`ensure` gives no summary), in evaluation order, up to the first statement that
-   contains anything but calls, literals, local and ivar reads and writes, arrays, hashes and interpolation. A
-   block, `&.`, `&&`/`||`, any conditional, `return`, a receiverless `raise`/`exit`/`throw`/`loop`/`catch`,
-   `binding` or `eval` ends the scan. A reassignment of the parameter, or a meta call on it (`extend`,
+   contains anything but calls, literals, `self`, constant reads and paths, local and ivar reads and writes,
+   arrays, hashes, parentheses and interpolation. A block, `&.`, `&&`/`||`, any conditional, `return`, a
+   receiverless `raise`/`fail`/`exit`/`exit!`/`abort`/`throw`/`loop`/`catch`, `binding` or `eval` ends the
+   scan. A reassignment of the parameter, or a meta call on it (`extend`,
    `instance_eval`, `send`, `respond_to?`, `define_singleton_method`, …), drops that parameter from then on.
    A def with post parameters is skipped.
 2. **Judgement, per call site of the file walk.** The ladder's three user-method rungs (top-level def,
@@ -85,8 +88,9 @@ against the argument the call site actually passes.
    applies: project `def`s on the class, `method_missing`, refinements, open receivers, plugins. Re-typed
    bodies (a scope with no `source_path`) and calls with no positional correspondence are not judged.
 3. **A mutant stand-in.** For each literal argument that feeds a summarised parameter, the same question with
-   the literal's class swapped as ADR-62's `type_swap` operator swaps it (String/Symbol → Integer, Integer/Float
-   → String). Asked in process; no file is rewritten.
+   the literal's class swapped as ADR-62's `type_swap` operator swaps it (String → Integer, Integer/Float →
+   String; `lib/rigor/protection/mutator.rb`), extended to Symbol → Integer, which that operator does not
+   mutate. Asked in process; no file is rewritten.
 
 The probe was loaded with `RUBYOPT=-r` into `rigor check --no-cache --workers=0` and records only. Synthetic
 controls fired on `up(1)`, `two(1, 2)` (`Integer#length`), `Box.new.wrap(3)`, `Box.make(4)` and
@@ -103,13 +107,17 @@ Private `rsync` copies of the survey targets, configured paths; Rigor's own `lib
 | liquid | 1,305 | 18 | 0 | 0 | 0 |
 | haml | 1,234 | 32 | 0 | 0 | 0 |
 | mail | 4,880 | 43 | 0 | 0 | 0 |
-| redmine | 18,761 | 152 | 0 | 39 | 0 |
+| redmine | 18,761 | 152 | 0 | 38 | 0 |
 | mastodon | 61,738 | 232 | 0 | 8 | 8 |
-| Rigor `lib` | 571,558 | 2,672 | 1 | 24 | 6 |
+| Rigor `lib` | 571,558 | 2,672 | 1 | 23 | 6 |
 | `plugins/*/lib` | 31,333 | 259 | 1 | 0 | 0 |
 
 "Resolved" counts every ladder entry, re-typed bodies included; "judged" counts distinct file-walk call sites
-with a non-empty summary and plain positional arguments.
+with a non-empty summary and plain positional arguments. The probe took argument nodes from the raw argument
+list while the ladder's types are shifted past a `send` selector, so at a `send(:m, …)` site it read the
+selector as the first argument. Two such mutants (redmine `app/models/query.rb:1156`, Rigor
+`lib/rigor/inference/statement_evaluator.rb:4628`) are dropped from the table; neither was a kill, and neither
+fired. No target's test roots were analysed: every configuration lists only `lib` or `app` under `paths:`.
 
 **Both fires are false positives**, of one shape. The argument's static type is a supertype, and the method is
 defined on the runtime subclass:
@@ -126,29 +134,43 @@ workaround is not visible to them. A restriction to arguments whose exact class 
 carrier) removes both fires and keeps every kill, because each mutant is a literal. That restriction was
 applied after the fact and has not been run against a new target.
 
-**The kills are real.** All 14 are a literal swapped to `0` on a method `Integer` lacks:
-`deprecate_api('2022-03-30')` (mastodon, `date.to_datetime`, 8 sites) and
-`add_declaration_sourced(:ivar, …)` (Rigor's `Scope`, `kind.to_sym`, 6 sites). Master kills none of them,
-because neither def has a signature. Redmine's 39 mutants all feed parameters whose summarised methods
-`Integer` also answers.
+**The kills are real, and narrow.** All 14 are a literal swapped to `0` on a method `Integer` lacks, in two
+defs: `deprecate_api('2022-03-30')` (mastodon, `date.to_datetime`, 8 String mutants) and
+`add_declaration_sourced(:ivar, …)` (Rigor's `Scope`, `kind.to_sym`, 6 Symbol mutants). Master kills none of
+them, because neither def has a signature. Under ADR-62's own operator, without the Symbol extension, the
+count is 8 kills of 63 mutants (13%), all in the one mastodon def. Redmine's 38 mutants all feed parameters
+whose summarised methods `Integer` also answers.
 
-**Cost** is within run-to-run noise. Each target ran once per arm, at a load average of about 8: Rigor `lib`
-203 s with the probe and 205 s without; `plugins` 37 s and 34 s; mastodon 61 s and 60 s; the rest within 1 s.
+**Cost** was within 3 s on one run per arm, at a load average of about 8 (an `uptime` reading at the start):
+Rigor `lib` 203 s with the probe and 205 s without; `plugins` 37 s and 34 s; mastodon 61 s and 60 s; the rest
+within 1 s. One run per arm cannot separate a few percent from noise.
 
 ## Reading
 
 - The probe's zero-false-positive gate failed as written: 2 fires, 2 false positives, 0 true positives in
   committed code. With the exact-class restriction the committed-code yield is 0, as expected for bugs that
   crash on first run.
-- Its kill rate on literal type swaps is 14 of 71 (20%), all on sites master does not protect. Literal
-  arguments into summarised parameters are rare: 71 across eight trees.
+- Its kill rate on literal type swaps is 14 of 69 with the Symbol extension and 8 of 63 (13%) under ADR-62's
+  operator, from two defs, all on sites master does not protect. Literal arguments into summarised
+  parameters are rare: 69 across eight trees.
+- The exact-class restriction does not close the shapes the summary assumes away. In the reviewer's fixtures,
+  each with an exact-class argument, the probe fired where Ruby raises something else first (a user
+  `check!(x)` that raises `ArgumentError`; `Kernel.raise`) and where the call succeeds (a helper that does
+  `o.extend(Shout)` on the parameter before `x.shout`, a false positive on correct code). The inline rule has
+  the second exposure too (`o = Object.new; decorate!(o); o.shout` reports `call.undefined-method`), but there
+  the caller can see the helper; across a call boundary it cannot.
 - The value, if any, is edit-time and agent-loop feedback (a just-typed `up(1)`), which a corpus of committed
   code cannot measure.
 
 ## Decision fed to ADR-67
 
-- The nominal guess from the in-body method set: rejected, in every use.
-- The must-raise call-site check: deferred. Re-enter with the exact-class restriction, an ADR-67 amendment that
-  separates "a parameter's inferred type" from "a call proven to raise `NoMethodError`", and evidence from the
-  edit-time surface (the language server, or an agent loop's mutation oracle) that the 20% literal-swap kill rate
-  turns into caught edits.
+- The nominal guess from the in-body method set: not pursued in any of the three uses. This narrows the
+  2026-07-06 spike, which called carrier-free nominal resolution FP-safe (zero or several matches give
+  `untyped`) but low-yield: with an index that misses definers, a single match is not safe either. WD2's own
+  re-evaluation trigger (a codebase without the AR-attribute trap) still stands for the structural bound.
+- The must-raise call-site check: deferred. Re-enter with the exact-class restriction; a summary that also
+  ends at the parameter escaping into an earlier call and at a non-local exit through a user or qualified
+  call; a run over test roots, where deliberate wrong-type calls (`expect { up(1) }.to raise_error`) live; an
+  ADR-67 amendment that separates "a parameter's inferred type" from "a call that must raise
+  `NoMethodError`"; and evidence from the edit-time surface (the language server, or an agent loop's mutation
+  oracle) that the measured kills turn into caught edits.

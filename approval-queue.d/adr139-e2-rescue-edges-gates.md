@@ -35,4 +35,7 @@ slice also adds `RaiseSources#header`, which names the class, singleton class an
 ## To undo
 
 The `plugin_facts.rbs` pin returns to 10 when ADR-139's cover rule (WD2, #3789) keeps the widest raise source. The two
-markers go when sig-gen can type a `reduce` over an untyped receiver, or when the collector is declared in `sig/`.
+markers go when sig-gen can type a `reduce` over an untyped receiver, or when `RaiseSources::Collector#moved_names` and
+`#fold` carry a declared return. `sig/rigor/inference/raise_sources.rbs` declares the collector's members, and leaves
+those two out because sig-gen confirms no return for them; with the members declared, sig-gen still skips both `Scope`
+rows.

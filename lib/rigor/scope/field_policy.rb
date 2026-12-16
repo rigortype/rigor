@@ -32,45 +32,171 @@ module Rigor
         environment: :entry
       }.freeze
 
+      # ADR-138 G2 (#3779, slice R3): what each field does at a run point (`run_point`, the restore
+      # `Scope#forget_guard_narrowings` makes where {Inference::RunPoint} answers `:foreign`) and at the entry of a
+      # deferred body (`deferred_entry`, `MatchRebinding.block_entry` for a lambda or a block that runs later), with the
+      # reason for both:
+      #
+      # - `keep` — the field is left as it is;
+      # - `restore` — some of its entries take a weaker value: the union with a guard's pre-guard binding, or
+      #   `Dynamic[top]`;
+      # - `floor` — some of its entries take ADR-135 WD6's floor;
+      # - `reset` — some of its entries are removed or unbound.
+      #
+      # The rows hold the behaviour of the day slice R3 landed; each behaviour slice of ADR-138 that changes one
+      # amends its row.
+      RUN_POINT_POLICIES = %i[keep restore floor reset].freeze
+
       ROWS = {
-        locals: { class: :binding, fail_closed: :dynamic_top },
-        ivars: { class: :binding, fail_closed: :dynamic_top },
-        cvars: { class: :binding, fail_closed: :dynamic_top },
-        globals: { class: :binding, fail_closed: :dynamic_top },
-        fact_store: { class: :fact, fail_closed: :absent },
-        indexed_narrowings: { class: :fact, fail_closed: :absent },
-        method_chain_narrowings: { class: :fact, fail_closed: :absent },
-        constant_narrowings: { class: :fact, fail_closed: :absent },
-        bot_guard_classes: { class: :fact, fail_closed: :absent },
-        struct_fold_safe_locals: { class: :fact, fail_closed: :absent },
-        declaration_sourced: { class: :mark, fail_closed: :own_join },
-        published_constant_sourced: { class: :mark, fail_closed: :own_join },
-        repeated_or_writes: { class: :mark, fail_closed: :own_join },
-        optimistic_locals: { class: :mark, fail_closed: :own_join },
-        optimistic_ivars: { class: :mark, fail_closed: :own_join },
-        local_origins: { class: :mark, fail_closed: :own_join },
-        ivar_origins: { class: :mark, fail_closed: :own_join },
-        guard_records: { class: :mark, fail_closed: :own_join },
+        locals: {
+          class: :binding, fail_closed: :dynamic_top, run_point: :keep, deferred_entry: :restore,
+          reason: "A run point restores no local; the local half of WD2 is slice R6. A deferred body reads a " \
+                  "captured local its frame writes after the closure as `Dynamic[top]` " \
+                  "(`DeferredCaptureWrites.entry`, WD3 item 2)."
+        },
+        ivars: {
+          class: :binding, fail_closed: :dynamic_top, run_point: :restore, deferred_entry: :restore,
+          reason: "`Scope#forget_guard_narrowings` restores an ivar a class guard narrowed to the union with its " \
+                  "pre-guard binding, at a run point and at a deferred entry alike (#1446)."
+        },
+        cvars: {
+          class: :binding, fail_closed: :dynamic_top, run_point: :keep, deferred_entry: :keep,
+          reason: "No guard records a class variable, so neither restore reaches one."
+        },
+        globals: {
+          class: :binding, fail_closed: :dynamic_top, run_point: :restore, deferred_entry: :reset,
+          reason: "A run point restores a guard-narrowed global to the union with its pre-guard binding (#1429). A " \
+                  "deferred entry does that too and unbinds the frame-local specials: `$!`, `$@` and `$?` " \
+                  "(`FreshFrameBlocks.closure_entry`), `$_` (`LastLine.block_entry`) and the match globals " \
+                  "(`MatchRebinding.block_entry`)."
+        },
+        fact_store: {
+          class: :fact, fail_closed: :absent, run_point: :keep, deferred_entry: :keep,
+          reason: "Neither restore drops a fact itself; a fact on a local the deferred entry widens goes with the " \
+                  "binding (`Scope#with_local`)."
+        },
+        indexed_narrowings: {
+          class: :fact, fail_closed: :absent, run_point: :keep, deferred_entry: :keep,
+          reason: "Method-chain and indexed narrowings across a run point are ADR-138's stated limit."
+        },
+        method_chain_narrowings: {
+          class: :fact, fail_closed: :absent, run_point: :keep, deferred_entry: :keep,
+          reason: "Method-chain and indexed narrowings across a run point are ADR-138's stated limit."
+        },
+        constant_narrowings: {
+          class: :fact, fail_closed: :absent, run_point: :restore, deferred_entry: :restore,
+          reason: "`Scope#forget_guard_narrowings` restores a guard-narrowed constant to the union with its " \
+                  "pre-guard binding (#1429)."
+        },
+        bot_guard_classes: {
+          class: :fact, fail_closed: :absent, run_point: :keep, deferred_entry: :keep,
+          reason: "It names the classes a guard left `bot`, which the restored binding no longer reads; neither " \
+                  "restore clears it."
+        },
+        struct_fold_safe_locals: {
+          class: :fact, fail_closed: :absent, run_point: :keep, deferred_entry: :keep,
+          reason: "A per-local proof the predicate does not read."
+        },
+        declaration_sourced: {
+          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
+          reason: "A restore keeps the mark: it withholds findings on the seed, and a guard's restore does not " \
+                  "reseed."
+        },
+        published_constant_sourced: {
+          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
+          reason: "A restore keeps the mark, for the same reason as `declaration_sourced`."
+        },
+        repeated_or_writes: {
+          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
+          reason: "A record of writes the evaluator has seen; no code at a run point retracts one."
+        },
+        optimistic_locals: {
+          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
+          reason: "ADR-101's mark is kept on a binding a restore leaves alone."
+        },
+        optimistic_ivars: {
+          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
+          reason: "ADR-101's mark is kept on a binding a restore leaves alone."
+        },
+        local_origins: {
+          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
+          reason: "Where a local's value came from; a restore changes no local's origin."
+        },
+        ivar_origins: {
+          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
+          reason: "Where an ivar's value came from; a restore changes no ivar's origin."
+        },
+        guard_records: {
+          class: :mark, fail_closed: :own_join, run_point: :reset, deferred_entry: :reset,
+          reason: "`Scope#forget_guard_narrowings` empties the records once it has restored each one, at a run point " \
+                  "and at a deferred entry."
+        },
         # A fact set that mostly intersects, but whose `:grown` member joins by union and floors the carrier
         # (`Scope#join_fact_sets`). Dropping the set would drop a floor, so it follows its own join, as the
         # declaration-sourced mark does.
-        construction_facts: { class: :mark, fail_closed: :own_join },
+        construction_facts: {
+          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
+          reason: "ADR-135's grants and floors are asked at their own triggers (WD12), not at the run-point restore; " \
+                  "WD2's `:local` records are slice R6."
+        },
         # Narrowing rewrites `self_type` in flow (`Scope#with_self_type`). The entry's is sound because the entry
         # dominates every source of an edge inside one body and `self` never rebinds there.
-        self_type: { class: :frame, fail_closed: :entry },
-        source_path: { class: :frame, fail_closed: :entry },
-        lexical_nesting: { class: :frame, fail_closed: :entry },
-        singleton_class_body: { class: :frame, fail_closed: :entry },
-        opaque_block_self: { class: :frame, fail_closed: :entry },
-        block_self_unknown: { class: :frame, fail_closed: :entry },
-        match_frame: { class: :frame, fail_closed: :entry },
-        declared_refinements: { class: :frame, fail_closed: :entry },
-        dynamic_origins: { class: :side_table, fail_closed: :shared },
-        void_origins: { class: :side_table, fail_closed: :shared },
-        plugin_typed_calls: { class: :side_table, fail_closed: :shared },
-        optimistic_origins: { class: :side_table, fail_closed: :shared },
-        environment: { class: :environment, fail_closed: :entry },
-        discovery: { class: :environment, fail_closed: :entry }
+        self_type: {
+          class: :frame, fail_closed: :entry, run_point: :keep, deferred_entry: :keep,
+          reason: "`self` does not rebind at a run point, and a block or lambda body keeps the enclosing `self`."
+        },
+        source_path: {
+          class: :frame, fail_closed: :entry, run_point: :keep, deferred_entry: :keep,
+          reason: "A property of the file."
+        },
+        lexical_nesting: {
+          class: :frame, fail_closed: :entry, run_point: :keep, deferred_entry: :keep,
+          reason: "A property of where the code is written."
+        },
+        singleton_class_body: {
+          class: :frame, fail_closed: :entry, run_point: :keep, deferred_entry: :keep,
+          reason: "A property of where the code is written."
+        },
+        opaque_block_self: {
+          class: :frame, fail_closed: :entry, run_point: :keep, deferred_entry: :keep,
+          reason: "Stamped at a block's entry by the call's own rule, not by a run point."
+        },
+        block_self_unknown: {
+          class: :frame, fail_closed: :entry, run_point: :keep, deferred_entry: :keep,
+          reason: "Stamped at a block's entry by the call's own rule, not by a run point."
+        },
+        match_frame: {
+          class: :frame, fail_closed: :entry, run_point: :keep, deferred_entry: :keep,
+          reason: "The frame body a block body still belongs to."
+        },
+        declared_refinements: {
+          class: :frame, fail_closed: :entry, run_point: :keep, deferred_entry: :keep,
+          reason: "Refinements are lexical; no code at a run point changes which are in effect."
+        },
+        dynamic_origins: {
+          class: :side_table, fail_closed: :shared, run_point: :keep, deferred_entry: :keep,
+          reason: "A per-node record shared by reference, not flow state."
+        },
+        void_origins: {
+          class: :side_table, fail_closed: :shared, run_point: :keep, deferred_entry: :keep,
+          reason: "A per-node record shared by reference, not flow state."
+        },
+        plugin_typed_calls: {
+          class: :side_table, fail_closed: :shared, run_point: :keep, deferred_entry: :keep,
+          reason: "A per-node record shared by reference, not flow state."
+        },
+        optimistic_origins: {
+          class: :side_table, fail_closed: :shared, run_point: :keep, deferred_entry: :keep,
+          reason: "A per-node record shared by reference, not flow state."
+        },
+        environment: {
+          class: :environment, fail_closed: :entry, run_point: :keep, deferred_entry: :keep,
+          reason: "The run's environment, fixed for the run."
+        },
+        discovery: {
+          class: :environment, fail_closed: :entry, run_point: :keep, deferred_entry: :keep,
+          reason: "The run's discovery tables, fixed for the run."
+        }
       }.transform_values(&:freeze).freeze
 
       # Raises `ArgumentError` naming each of `fields` without a row and each row naming none of `fields`; returns nil

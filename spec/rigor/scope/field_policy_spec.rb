@@ -40,8 +40,55 @@ RSpec.describe Rigor::Scope::FieldPolicy do
 
   it "gives each row the fail-closed value its class allows, and nothing else" do
     described_class::ROWS.each do |field, row|
-      expect(row.keys).to eq(%i[class fail_closed]), field.to_s
+      expect(row.keys).to eq(%i[class fail_closed run_point deferred_entry reason]), field.to_s
       expect(row[:fail_closed]).to eq(described_class::FAIL_CLOSED.fetch(row[:class])), field.to_s
+    end
+  end
+
+  # ADR-138 gate G2 (#3779, slice R3): every row says what the field does at a run point and at a deferred entry, and
+  # why. The expected cells are the behaviour R3 landed on; a behaviour slice that changes one amends both.
+  describe "the run-point and deferred-entry columns (ADR-138 G2)" do
+    let(:expected_cells) do
+      changed = %i[locals ivars globals constant_narrowings guard_records]
+      kept = (fields - changed).to_h { |field| [field, %i[keep keep]] }
+      kept.merge(
+        locals: %i[keep restore], ivars: %i[restore restore], globals: %i[restore reset],
+        constant_narrowings: %i[restore restore], guard_records: %i[reset reset]
+      )
+    end
+
+    it "gives every row a policy from ADR-138's set in both columns" do
+      expect(described_class::RUN_POINT_POLICIES).to eq(%i[keep restore floor reset])
+      described_class::ROWS.each do |field, row|
+        expect(described_class::RUN_POINT_POLICIES).to include(row.fetch(:run_point)), field.to_s
+        expect(described_class::RUN_POINT_POLICIES).to include(row.fetch(:deferred_entry)), field.to_s
+      end
+    end
+
+    it "gives every row a reason" do
+      described_class::ROWS.each do |field, row|
+        expect(row.fetch(:reason)).to be_a(String).and(match(/\S/)), field.to_s
+      end
+    end
+
+    it "holds the policy each field has today" do
+      actual = described_class::ROWS.transform_values { |row| [row.fetch(:run_point), row.fetch(:deferred_entry)] }
+      expect(actual).to eq(expected_cells)
+    end
+
+    # The rows say what `Scope#forget_guard_narrowings`, the run-point restore, does: it moves exactly the fields
+    # whose `run_point` is not `keep`.
+    it "matches the fields the run-point restore rebuilds" do
+      guarded = Rigor::Scope.empty
+                            .with_guarded_global(:$g, Rigor::Type::Combinator.nominal_of("String"),
+                                                 Rigor::Type::Combinator.constant_of(nil))
+      restored = guarded.forget_guard_narrowings
+      moved = fields.reject do |field|
+        restored.instance_variable_get(:"@#{field}").equal?(guarded.instance_variable_get(:"@#{field}"))
+      end
+      not_kept = described_class::ROWS.reject { |_, row| row.fetch(:run_point) == :keep }.keys
+      expect(moved - not_kept).to eq([])
+      expect(moved).to include(:globals, :guard_records)
     end
   end
 

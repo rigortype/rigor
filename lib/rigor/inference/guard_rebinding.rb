@@ -7,6 +7,7 @@ require_relative "../type"
 require_relative "external_ancestor_resolution"
 require_relative "fresh_frame_blocks"
 require_relative "project_method_ownership"
+require_relative "run_point"
 require_relative "stored_block_call"
 
 module Rigor
@@ -62,7 +63,7 @@ module Rigor
       # The owners whose methods a project object answers the same way any object does.
       UNIVERSAL_OWNERS = Set["Kernel", "Object", "BasicObject"].freeze
       # The nodes that write a global or a constant.
-      WRITE_NODES = [
+      WRITE_NODES = Set[
         Prism::GlobalVariableWriteNode, Prism::GlobalVariableOrWriteNode, Prism::GlobalVariableAndWriteNode,
         Prism::GlobalVariableOperatorWriteNode, Prism::GlobalVariableTargetNode,
         Prism::ConstantWriteNode, Prism::ConstantOrWriteNode, Prism::ConstantAndWriteNode,
@@ -70,18 +71,10 @@ module Rigor
         Prism::ConstantPathOrWriteNode, Prism::ConstantPathAndWriteNode, Prism::ConstantPathOperatorWriteNode,
         Prism::ConstantPathTargetNode
       ].freeze
-      # Code that runs code the method does not show.
-      FOREIGN_NODES = [Prism::YieldNode, Prism::SuperNode, Prism::ForwardingSuperNode].freeze
-      REBINDING_NODES = (WRITE_NODES + FOREIGN_NODES).to_set.freeze
-      # Nodes that call methods the syntax does not spell as a `CallNode`: an operator write calls its operator (`r +=
-      # 1` calls `r.+`), an attribute or index compound write calls the reader and the writer (`r.val ||= 1`, `r[0] +=
-      # 1`), and a `for` loop calls `each` on its collection.
-      IMPLICIT_CALL_NODES = Set[
-        Prism::LocalVariableOperatorWriteNode, Prism::InstanceVariableOperatorWriteNode,
-        Prism::ClassVariableOperatorWriteNode, Prism::CallOperatorWriteNode, Prism::CallOrWriteNode,
-        Prism::CallAndWriteNode, Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode,
-        Prism::ForNode
-      ].freeze
+      # The operator writes of a variable, by the table each reads its operand from. They and the attribute or index
+      # compound writes and the `for` loop are the `implicit_call` kind of {ControlFlowEdges::RUN_POINTS}: an operator
+      # write calls its operator (`r += 1` calls `r.+`), an attribute or index compound write calls the reader and the
+      # writer (`r.val ||= 1`, `r[0] += 1`), and a `for` loop calls `each` on its collection.
       VARIABLE_OPERATOR_WRITES = {
         Prism::LocalVariableOperatorWriteNode => :local, Prism::InstanceVariableOperatorWriteNode => :ivar,
         Prism::ClassVariableOperatorWriteNode => :cvar
@@ -95,8 +88,7 @@ module Rigor
         ObjectSpace: %i[define_finalizer]
       }.transform_values(&:freeze).freeze
       private_constant :CODE_RUNNING_NAMES, :BLOCK_OR_CODE_NAMES, :UNIVERSAL_DELEGATES, :CODE_OBJECT_CLASSES,
-                       :UNIVERSAL_OWNERS, :WRITE_NODES, :FOREIGN_NODES,
-                       :REBINDING_NODES, :IMPLICIT_CALL_NODES, :VARIABLE_OPERATOR_WRITES, :DEFERRED_BLOCK_CALLS
+                       :UNIVERSAL_OWNERS, :WRITE_NODES, :VARIABLE_OPERATOR_WRITES, :DEFERRED_BLOCK_CALLS
 
       module_function
 
@@ -118,9 +110,10 @@ module Rigor
 
       # True when running `node` may rebind one: it writes a global, a constant or an instance variable a class guard
       # narrowed, yields, calls `super`, or holds a call, spelled or implicit ({.implicit_call_may_rebind?}), whose
-      # method may run foreign code. A `def` and a lambda literal run nothing where they are written. Each node is
-      # visited once: a call's literal block is reached as one of its children, so a nested block chain costs its
-      # size, not its depth's power.
+      # method may run foreign code. A `def` and a lambda literal run nothing where they are written. The scan is
+      # ADR-138's run-point predicate ({RunPoint.scan}) answering `:foreign`, with {.rebinds?} as its subscriber.
+      # Each node is visited once: a call's literal block is reached as one of its children, so a nested block chain
+      # costs its size, not its depth's power.
       #
       # A local the scanned code writes has no binding in `scope` yet, so the scan reads it as the code writes it
       # ({ScanScope.with_scanned_locals}): `copy = $sep; copy.length` is a `String` call. A literal block's parameters
@@ -128,20 +121,13 @@ module Rigor
       def may_rebind?(node, scope)
         return false unless node.is_a?(Prism::Node)
 
-        scan(node, ScanScope.with_scanned_locals(node, scope))
+        RunPoint.scan(node, ScanScope.with_scanned_locals(node, scope), self) == :foreign
       end
 
-      def scan(node, scope)
-        return false unless node.is_a?(Prism::Node)
-        return true if REBINDING_NODES.include?(node.class)
-        return true if guarded_ivar_write?(node, scope)
-        return false if node.is_a?(Prism::DefNode) || node.is_a?(Prism::LambdaNode)
-        return scan_call(node, scope) if node.is_a?(Prism::CallNode)
-        return true if IMPLICIT_CALL_NODES.include?(node.class) && implicit_call_may_rebind?(node, scope)
-
-        found = false
-        node.rigor_each_child { |child| found ||= scan(child, scope) }
-        found
+      # The subscriber hook {RunPoint.scan} asks of each node {.may_rebind?} reaches: true when `node` itself rebinds a
+      # global, a constant or an instance variable a class guard narrowed, whatever runs there.
+      def rebinds?(node, scope)
+        WRITE_NODES.include?(node.class) || guarded_ivar_write?(node, scope)
       end
 
       # Issue #1446 — true when `node` writes an instance variable a class guard narrowed
@@ -156,24 +142,14 @@ module Rigor
         end
       end
 
-      def scan_call(node, scope)
-        return true if call_runs_foreign_code?(node, scope)
-        return true if scan(node.receiver, scope) || scan(node.arguments, scope)
-
-        block = node.block
-        return scan(block, scope) unless block.is_a?(Prism::BlockNode)
-
-        scan(block, ScanScope.block_scope(node, block, scope))
-      end
-
       # True when `node` is a compound write or `for` loop that calls a method its syntax does not spell.
       def implicit_call_node?(node)
-        IMPLICIT_CALL_NODES.include?(node.class)
+        RunPoint.kind(node.class) == :implicit_call
       end
 
       # True when the method a compound write or a `for` loop calls without spelling it may run foreign code
-      # ({IMPLICIT_CALL_NODES}). The operator of an attribute or index operator write runs on the value the reader
-      # returns, typed through the dispatcher; one it cannot type counts.
+      # ({RunPoint}'s `implicit_call` kind). The operator of an attribute or index operator write runs on the value
+      # the reader returns, typed through the dispatcher; one it cannot type counts.
       def implicit_call_may_rebind?(node, scope)
         kind = VARIABLE_OPERATOR_WRITES[node.class]
         return type_method_foreign?(variable_type(kind, node.name, scope), node.binary_operator, scope) if kind
@@ -329,7 +305,7 @@ module Rigor
         owner = definition.respond_to?(:defined_in) ? definition.defined_in : nil
         owner&.to_s&.delete_prefix("::")
       end
-      private_class_method :scan, :guarded_ivar_write?, :scan_call, :receiver_targets, :foreign_target?,
+      private_class_method :guarded_ivar_write?, :receiver_targets, :foreign_target?,
                            :universal_delegate_foreign?, :method_owner, :deferred_block_call?,
                            :compound_write_foreign?,
                            :compound_receiver_type, :compound_accessors, :compound_read_type, :variable_type

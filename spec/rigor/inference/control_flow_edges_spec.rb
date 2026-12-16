@@ -3,7 +3,8 @@
 require "spec_helper"
 
 # ADR-139 gate EG2 (#3789): every Prism node class is straight-line, unevaluated, or names the edges it owns. A node
-# class Prism adds fails here until it is classified.
+# class Prism adds fails here until it is classified. ADR-138 gate G1 (#3779, slice R3): the same classes, one
+# enumeration, each have one run-point kind.
 RSpec.describe Rigor::Inference::ControlFlowEdges do
   let(:prism_nodes) do
     Prism.constants.select { |name| (klass = Prism.const_get(name)).is_a?(Class) && klass < Prism::Node }
@@ -45,5 +46,48 @@ RSpec.describe Rigor::Inference::ControlFlowEdges do
   it "reads a yield as straight-line and defined? as unevaluated" do
     expect(straight).to include(:YieldNode)
     expect(unevaluated).to eq(%i[DefinedNode])
+  end
+
+  describe "the run-point column (ADR-138 G1)" do
+    let(:run_points) { described_class::RUN_POINTS }
+    let(:kinded) { run_points.values.flatten }
+
+    it "names ADR-138's run-point kinds, in order" do
+      expect(run_points.keys).to eq(described_class::RUN_POINT_KINDS)
+      expect(described_class::RUN_POINT_KINDS).to eq(%i[inert composite call implicit_call definition foreign])
+    end
+
+    it "gives every node class of the edge tables one kind, and names no other class" do
+      expect(kinded.tally.select { |_, count| count > 1 }.keys).to eq([])
+      expect(kinded.sort).to eq((edged + straight + unevaluated).sort)
+      expect(prism_nodes - kinded).to eq([])
+    end
+
+    # The `inert` kind is read without visiting children, so a class there must have none.
+    it "lists as inert only classes with no child node" do
+      child_fields = [Prism::Reflection::NodeField, Prism::Reflection::OptionalNodeField,
+                      Prism::Reflection::NodeListField]
+      with_children = run_points.fetch(:inert).select do |name|
+        Prism::Reflection.fields_for(Prism.const_get(name)).any? { |field| child_fields.include?(field.class) }
+      end
+      expect(with_children).to eq([])
+    end
+
+    # The kinds the predicate reads by name, pinned by content: a reclassification amends ADR-138 too.
+    it "gives the load-bearing node classes the kinds GuardRebinding read before R3" do
+      expect(run_points.fetch(:call)).to eq(%i[CallNode])
+      expect(run_points.fetch(:definition)).to eq(%i[DefNode LambdaNode])
+      expect(run_points.fetch(:foreign)).to eq(%i[ForwardingSuperNode SuperNode YieldNode])
+      expect(run_points.fetch(:implicit_call)).to eq(
+        %i[CallAndWriteNode CallOperatorWriteNode CallOrWriteNode ClassVariableOperatorWriteNode ForNode
+           IndexAndWriteNode IndexOperatorWriteNode IndexOrWriteNode InstanceVariableOperatorWriteNode
+           LocalVariableOperatorWriteNode]
+      )
+    end
+
+    it "answers :foreign at run time for a class it does not hold" do
+      expect(Rigor::Inference::RunPoint.kind(Class.new(Prism::Node))).to eq(:foreign)
+      expect(Rigor::Inference::RunPoint.kind(Prism::IntegerNode)).to eq(:inert)
+    end
   end
 end

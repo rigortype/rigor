@@ -523,7 +523,15 @@ module Rigor
       # string-endpoint ranges narrow to `String`; regexp literals narrow as
       # {.regexp_case_equality_type} says; a `nil`, `true` or `false` literal narrows as its
       # class does ({.when_condition_class}).
+      #
+      # Issue #3773 S5 — a clause narrows its subject and writes nothing, so each edge keeps the subject's optimistic
+      # mark unless the binding's miss answer fails the clause ({OptimisticOrigin.keep_narrowed_marks}).
       def case_when_scopes(subject, conditions, scope)
+        edges = case_clause_edges(subject, conditions, scope)
+        OptimisticOrigin.keep_narrowed_marks(scope, edges) { |probe| case_clause_edges(subject, conditions, probe) }
+      end
+
+      def case_clause_edges(subject, conditions, scope)
         # Applied even when the subject is not a narrowable local read.
         body_scope, tested = when_regex_globals_scopes(conditions, scope)
 
@@ -591,6 +599,7 @@ module Rigor
         body = pattern.is_a?(Prism::RegularExpressionNode) ? apply_when_regex_globals([pattern], scope) : forgotten
         [body, forgotten]
       end
+      private_class_method :case_clause_edges
 
       # Issue #3445 — whether a `case`/`when` with no `else` has no "nothing matched" path: its subject reads `Bot` in
       # `scope`, the falsey scope after the last clause. An inferred parameter's `Bot` proves nothing (ADR-67).
@@ -783,7 +792,9 @@ module Rigor
         edges = analyse_shape(node, scope)
         reader = last_line_condition(node)
         edges = LastLine.predicate_scopes(reader, scope, edges) if reader
-        keep_gradual_marks(node, scope, edges)
+        edges = keep_gradual_marks(node, scope, edges)
+        # Issue #3773 S5 — nor does it write the optimistic mark away: an edge keeps it unless the miss fails the guard.
+        OptimisticOrigin.keep_narrowed_marks(scope, edges) { |probe| analyse_shape(node, probe) }
       end
 
       # Issue #2656 — a guard edge narrows a local; it does not write it. So a local a class guard marked as a gradual

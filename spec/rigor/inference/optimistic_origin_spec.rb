@@ -171,6 +171,141 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
     end
   end
 
+  # Issue #3773 S5. A narrowing rebinds through `Scope#with_local`, which drops the mark as a write must, so the
+  # edges take it back unless the binding's miss answer fails the narrowing. Each keep here is paired with the edge
+  # of the same predicate that must drop it: a pass that kept every mark would make the binding doubtful for good.
+  describe ".keep_narrowed_marks" do
+    let(:lookup) { described_class::IMPLICITLY_RETURNS_NIL }
+    let(:string) { Rigor::Type::Combinator.nominal_of("String") }
+    let(:marked) { scope.with_local(:v, string).with_optimistic_local(:v, lookup, miss: nil) }
+
+    def edges_of(source, entry)
+      predicate = Prism.parse(source, scopes: [[:v]]).value.statements.body.first
+      Rigor::Inference::Narrowing.predicate_scopes(predicate, entry)
+    end
+
+    def marks_of(source, entry, reader = :optimistic_local, name = :v)
+      edges_of(source, entry).map { |edge| edge.public_send(reader, name) }
+    end
+
+    {
+      "v.is_a?(String)" => [nil, :implicitly_returns_nil],
+      "v.is_a?(Symbol)" => [nil, :implicitly_returns_nil],
+      "v.kind_of?(String)" => [nil, :implicitly_returns_nil],
+      "v.instance_of?(String)" => [nil, :implicitly_returns_nil],
+      "String === v" => [nil, :implicitly_returns_nil],
+      'v == "a"' => [nil, :implicitly_returns_nil],
+      'v != "a"' => [:implicitly_returns_nil, nil],
+      "v.nil?" => [:implicitly_returns_nil, nil],
+      "!v" => [:implicitly_returns_nil, nil],
+      "!v.is_a?(String)" => [:implicitly_returns_nil, nil],
+      'v.is_a?(String) || v == "a"' => [nil, :implicitly_returns_nil],
+      "v.is_a?(String) && v.empty?" => [nil, :implicitly_returns_nil],
+      "v.nil? || v.empty?" => [:implicitly_returns_nil, nil]
+    }.each do |source, expected|
+      it "answers #{expected.inspect} on the edges of `#{source}` for a binding that misses to nil" do
+        expect(marks_of(source, marked)).to eq(expected)
+      end
+    end
+
+    it "keeps the cause and the miss answer the binding recorded" do
+      derived = scope.with_local(:v, string).with_optimistic_local(:v, described_class::DERIVED, miss: nil)
+      falsey = edges_of("v.is_a?(String)", derived).last
+
+      expect(falsey.optimistic_local(:v)).to eq(described_class::DERIVED)
+      expect(falsey.optimistic_local_miss(:v)).to be_nil
+    end
+
+    it "keeps a mark that recorded no miss answer on both edges, the truthy edge of a truthiness test included" do
+      unknown = scope.with_local(:v, string).with_optimistic_local(:v, described_class::DERIVED)
+
+      expect(marks_of("v", unknown)).to eq([described_class::DERIVED, described_class::DERIVED])
+      expect(marks_of("v.is_a?(String)", unknown)).to eq([described_class::DERIVED, described_class::DERIVED])
+      expect(edges_of("v", unknown).first.optimistic_local_miss(:v)).to equal(described_class::UNKNOWN_MISS)
+    end
+
+    it "tests the recorded answer, not nil: a binding that misses to true keeps its mark where true passes" do
+      bool = Rigor::Type::Combinator.constant_of(false)
+      missing_true = scope.with_local(:v, bool).with_optimistic_local(:v, lookup, miss: true)
+
+      expect(marks_of("v.nil?", missing_true)).to eq([nil, lookup])
+      expect(marks_of("v.is_a?(String)", missing_true)).to eq([nil, lookup])
+      expect(marks_of("v == true", missing_true)).to eq([lookup, nil])
+    end
+
+    it "keeps an instance variable's mark the same way" do
+      either = Rigor::Type::Combinator.union(string, Rigor::Type::Combinator.nominal_of("Integer"))
+      entry = scope.with_ivar(:@v, either).with_optimistic_ivar(:@v, lookup, miss: nil)
+
+      expect(marks_of("@v.is_a?(String)", entry, :optimistic_ivar, :@v)).to eq([nil, lookup])
+      expect(marks_of("!@v", entry, :optimistic_ivar, :@v)).to eq([lookup, nil])
+    end
+
+    it "leaves the mark of a name the narrowing does not rebind, and of an unmarked one" do
+      other = marked.with_local(:w, string).with_optimistic_local(:w, lookup, miss: nil)
+      predicate = Prism.parse("v.is_a?(String)", scopes: [%i[v w]]).value.statements.body.first
+      edges = Rigor::Inference::Narrowing.predicate_scopes(predicate, other)
+
+      expect(edges.map { |edge| edge.optimistic_local(:w) }).to eq([lookup, lookup])
+      expect(marks_of("v.is_a?(String)", scope.with_local(:v, string))).to eq([nil, nil])
+    end
+
+    it "keeps the mark on the clause of a when that nil takes, and drops it where nil matches no condition" do
+      subject_node = Prism.parse("v", scopes: [[:v]]).value.statements.body.first
+      edges = lambda do |condition|
+        conditions = [Prism.parse(condition).value.statements.body.first]
+        Rigor::Inference::Narrowing.case_when_scopes(subject_node, conditions, marked)
+                                   .map { |edge| edge.optimistic_local(:v) }
+      end
+
+      expect(edges.call("String")).to eq([nil, lookup])
+      expect(edges.call("NilClass")).to eq([lookup, nil])
+      # A String literal narrows nothing, so the clause says nothing about the miss and both edges keep the mark.
+      expect(edges.call('"a"')).to eq([lookup, lookup])
+    end
+
+    describe "called with edges of its own" do
+      let(:narrowed) { marked.with_local(:v, string) }
+
+      it "answers nil for no edges, and the edges themselves when none lost a mark, without probing" do
+        untouched = [marked, marked.with_self_type(string)]
+        expect(described_class.keep_narrowed_marks(marked, nil) { raise "probed" }).to be_nil
+        expect(described_class.keep_narrowed_marks(marked, untouched) { raise "probed" }).to equal(untouched)
+      end
+
+      it "probes over the miss answer on private side tables" do
+        probes = []
+        described_class.keep_narrowed_marks(marked, [narrowed, narrowed]) do |probe|
+          probes << probe
+          nil
+        end
+
+        expect(probes.map { |probe| probe.local(:v) }).to eq([Rigor::Type::Combinator.constant_of(nil)])
+        expect(probes.first.optimistic_origins).not_to equal(marked.optimistic_origins)
+        expect(probes.first.optimistic_local(:v)).to be_nil
+      end
+
+      it "keeps the mark on both edges when the narrowing says nothing about the probe" do
+        kept = described_class.keep_narrowed_marks(marked, [narrowed, narrowed]) { nil }
+        expect(kept.map { |edge| edge.optimistic_local(:v) }).to eq([lookup, lookup])
+      end
+
+      it "drops it on the edge the probe reads as bot only" do
+        bot = Rigor::Type::Combinator.bot
+        kept = described_class.keep_narrowed_marks(marked, [narrowed, narrowed]) do |probe|
+          [probe.with_local(:v, bot), probe]
+        end
+        expect(kept.map { |edge| edge.optimistic_local(:v) }).to eq([nil, lookup])
+      end
+
+      it "does not probe a mark that recorded no answer" do
+        unknown = scope.with_local(:v, string).with_optimistic_local(:v, lookup)
+        kept = described_class.keep_narrowed_marks(unknown, [narrowed, narrowed]) { raise "probed" }
+        expect(kept.map { |edge| edge.optimistic_local(:v) }).to eq([lookup, lookup])
+      end
+    end
+  end
+
   # Issue #313. The mark attaches to a value, but every consumer reads a predicate *expression*, and the
   # guard people actually write is `v.nil?` rather than the bare carrier. Each of these shapes folded to an
   # unmarked `Constant` before the derivation, so the elision deleted the branch the program takes on a miss.

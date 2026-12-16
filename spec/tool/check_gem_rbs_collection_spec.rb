@@ -83,6 +83,43 @@ RSpec.describe CheckGemRbsCollection do
     expect(result.env_failures.first.last).to include("RBS::GenericParameterMismatchError")
   end
 
+  it "reports definition build failures on nested classes" do
+    write_gem_file("nested", "1.0", "nested.rbs", <<~RBS)
+      module Outer
+        class Inner
+          def dup_m: () -> void
+          def dup_m: () -> Integer
+        end
+      end
+    RBS
+
+    result = described_class.run(dir, workers: 1, out: StringIO.new)
+
+    expect(result).not_to be_ok
+    expect(result.env_failures.first[0..1]).to eq(["nested/1.0", "definition_build_failures"])
+    expect(result.env_failures.first.last).to include("Outer::Inner (RBS::DuplicatedMethodDefinitionError)")
+  end
+
+  it "reports intra-gem missing superclasses while allowing cross-gem references" do
+    write_gem_file("broken_super", "1.0", "a.rbs", "class BrokenSuper < MissingLocalClass\nend\n")
+    write_gem_file("provider", "1.0", "p.rbs", "module Provider\n  module Mixin\n  end\nend\n")
+    write_gem_file("consumer", "1.0", "c.rbs", "class Consumer\n  include Provider::Mixin\nend\n")
+
+    result = described_class.run(dir, workers: 1, out: StringIO.new)
+
+    expect(result).not_to be_ok
+    expect(result.env_failures.map(&:first)).to eq(["broken_super/1.0"])
+    expect(result.env_failures.first.last).to include("RBS::NoSuperclassFoundError")
+  end
+
+  it "skips gems already bundled by Rigor" do
+    write_gem_file("cgi", "0.5", "core.rbs", "RUBY_VERSION: Integer\n")
+
+    result = described_class.run(dir, workers: 1, out: StringIO.new)
+
+    expect(result).to be_ok
+  end
+
   it "reports quarantined signatures on colliding constants" do
     write_gem_file("col", "1.0", "col.rbs", "RUBY_VERSION: Integer\n")
 
@@ -111,7 +148,10 @@ RSpec.describe CheckGemRbsCollection do
     ok_result = described_class.run(dir, workers: 2, out: StringIO.new)
     expect(ok_result).to be_ok
 
-    allow(described_class::EnvCheck).to receive(:check_slice) { raise SystemStackError, "boom" }
+    allow(described_class::EnvCheck).to receive(:check_slice) do
+      $stderr.reopen(File::NULL)
+      raise SystemStackError, "boom"
+    end
     crash_result = described_class.run(dir, workers: 2, out: StringIO.new)
     expect(crash_result).not_to be_ok
     expect(crash_result.env_failures.map { |f| f[1] }).to include("WorkerError")

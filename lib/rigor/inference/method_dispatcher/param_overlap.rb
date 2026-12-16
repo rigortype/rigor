@@ -3,6 +3,7 @@
 require "rbs"
 require_relative "../../type"
 require_relative "../rbs_type_translator"
+require_relative "param_overlap/bounds"
 require_relative "param_overlap/free_arguments"
 require_relative "rbs_dispatch/receiver_projection"
 
@@ -285,7 +286,7 @@ module Rigor
           param_name = rbs_type.name.to_s
           type_param = method_type_param(rbs_type.name, type_params)
           if type_param
-            bound = type_param.upper_bound_type
+            bound = Bounds.upper(type_param)
             return argument.class_object ? :all : instance_against_singleton(argument, context) if bound.nil?
             return :unknown unless bound.is_a?(::RBS::Types::ClassInstance)
 
@@ -394,9 +395,9 @@ module Rigor
         def variable_row(rbs_type, argument, context, type_params, overload, depth)
           type_param = method_type_param(rbs_type.name, type_params)
           if type_param
-            return :unknown unless type_param.lower_bound_type.nil?
+            return :unknown unless Bounds.lower(type_param).nil?
 
-            bound = type_param.upper_bound_type
+            bound = Bounds.upper(type_param)
             return bound.nil? ? :all : verdict_at(bound, argument.type, context, type_params, overload, depth)
           end
 
@@ -472,7 +473,7 @@ module Rigor
 
         def unprovable_variable?(name, context, type_params)
           type_param = method_type_param(name, type_params)
-          return !(type_param.upper_bound_type.nil? && type_param.lower_bound_type.nil?) if type_param
+          return !(Bounds.upper(type_param).nil? && Bounds.lower(type_param).nil?) if type_param
 
           bound = context.type_vars[name]
           bound.nil? || (!Type::Combinator.untyped?(bound) && gradual_inside?(bound))

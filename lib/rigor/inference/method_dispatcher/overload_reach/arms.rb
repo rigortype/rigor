@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rbs"
+require_relative "../param_overlap/bounds"
 require_relative "../singleton_type_params"
 
 module Rigor
@@ -73,7 +74,7 @@ module Rigor
             found = []
             while found.size < mentioned.size
               param = type_params.find { |candidate| candidate.name == mentioned[found.size] }
-              found << [param.upper_bound_type, param.lower_bound_type].map do |bound|
+              found << [ParamOverlap::Bounds.upper(param), ParamOverlap::Bounds.lower(param)].map do |bound|
                 bound && numbered(bound, type_params, mentioned)
               end
             end

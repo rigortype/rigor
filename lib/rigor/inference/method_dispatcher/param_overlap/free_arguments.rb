@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rbs"
+require_relative "bounds"
 
 module Rigor
   module Inference
@@ -31,7 +32,7 @@ module Rigor
             overload.type.each_param.one? { |param| mentions?(param.type, name) }
           end
 
-          def bounds(param) = [param.upper_bound_type, param.lower_bound_type].compact
+          def bounds(param) = [Bounds.upper(param), Bounds.lower(param)].compact
 
           def mentions?(type, name)
             case type

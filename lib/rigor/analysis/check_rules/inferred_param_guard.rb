@@ -141,11 +141,8 @@ module Rigor
         # The arm certainty `StatementEvaluator#branch_certainty` elides on: a decidable version guard, else the
         # predicate's folded truthiness unless an optimistic carrier props it up.
         def predicate_certainty(predicate, scope)
-          guard = Inference::VersionGuard.verdict(predicate)
-          return guard if guard
-          return nil unless Inference::OptimisticOrigin.typing_cause(predicate, scope).nil?
-
-          Inference::Narrowing.predicate_certainty(scope.type_of(predicate))
+          Inference::VersionGuard.verdict(predicate) ||
+            Inference::CertaintyGate.truthiness(predicate, scope.type_of(predicate), scope, declines_on: :carrier)
         end
       end
     end

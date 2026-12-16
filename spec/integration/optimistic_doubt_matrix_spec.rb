@@ -22,8 +22,7 @@ require_relative "../support/optimistic_doubt_matrix"
 #   o  over-declined: it declines on the carrier although the miss agrees with the control's conclusion
 #   b  blind: it concludes nothing from the control either
 #
-# Every `L` is tied to the open issue whose fix removes it. The third letter of a word is the value-position
-# `case`/`when`, which consults no mark at all (#1177, slice S3): its `L` belongs to #1177 on every row.
+# Every `L` is tied to the open issue whose fix removes it.
 #
 # What reads the mark and no cell senses is listed in `OptimisticDoubtMatrix::NOT_SENSED`.
 # The spellings the slice S2 programs share.
@@ -55,25 +54,27 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
     end
   end
 
-  # No issue: the mark holds, the conclusion is true on a miss, or the consumer is blind. The one `L` these rows
-  # hold is the `case`/`when` column. Flip these when #1177 is fixed: each third-letter `L` becomes `h`. The copies
-  # through control flow (a ternary, `if` / `unless`, a sequence, a `begin` body) hold since the resolver became
-  # total (#3773 slice S2); the value forms of #3760 and the container slots of #3767 hold in the two rule columns,
-  # and their typing columns are in the group of values computed from a carrier below.
+  # No issue: the mark holds, the conclusion is true on a miss, or the consumer is blind. The value-position
+  # `case`/`when` (the third letter) holds since it takes its verdict from the certainty gate (#1177 part 2, #3773
+  # slice S3). It is blind on `array_conversion`, as every column there is: `Array(x).first` is itself a read that
+  # can miss, so the control is marked too, and the engine answers both arms for either. The copies through control
+  # flow (a ternary, `if` / `unless`, a sequence, a `begin` body) hold since the resolver became total (#3773 slice
+  # S2); the value forms of #3760 and the container slots of #3767 hold in the two rule columns, and their typing
+  # columns are in the group of values computed from a carrier below.
   describe "forms no consumer leaks through" do
     it_behaves_like "pinned rows", nil, {
-      direct: "hbbhhbh hhLhhhh hbbhhbh",
-      copy: "hbbhhbh hhLhhhh hbbhhbh",
-      chain_assign: "hbbhhbh hhLhhhh hbbhhbh",
-      write_value: "hbbhhbh hhLhhhh hbbhhbh",
-      and_write_value: "hbbhhbh hhLhhhh hbbhhbh",
-      attribute_write_value: "hbbhhbh hhLhhhh hbbhhbh",
-      paren: "hbbhhbh hhLhhhh hbbhhbh",
-      multi_literal: "hbbhhbh hhLhhhh hbbhhbh",
+      direct: "hbbhhbh hhhhhhh hbbhhbh",
+      copy: "hbbhhbh hhhhhhh hbbhhbh",
+      chain_assign: "hbbhhbh hhhhhhh hbbhhbh",
+      write_value: "hbbhhbh hhhhhhh hbbhhbh",
+      and_write_value: "hbbhhbh hhhhhhh hbbhhbh",
+      attribute_write_value: "hbbhhbh hhhhhhh hbbhhbh",
+      paren: "hbbhhbh hhhhhhh hbbhhbh",
+      multi_literal: "hbbhhbh hhhhhhh hbbhhbh",
       splat: "bbbbbbb bbbbbbb bbbbbbb",
-      nested_target: "hbbhhbh hhLhhhh hbbhhbh",
+      nested_target: "hbbhhbh hhhhhhh hbbhhbh",
       operator_write: "pbbppbp ppppppp pbbppbp",
-      ivar: "hbbhhbh hhLhhhh hbbhhbh",
+      ivar: "hbbhhbh hhhhhhh hbbhhbh",
       ivar_other_method: "bbbbbbb bbbbbbb bbbbbbb",
       class_variable: "bbbbbbb bbbbbbb bbbbbbb",
       index_write: "bbbbbbb bbbbbbb bbbbbbb",
@@ -81,15 +82,15 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       attribute_or_write: "bbbbbbb bbbbbbb bbbbbbb",
       push: "bbbbbbb bbbbbbb bbbbbbb",
       hash_store: "bbbbbbb bbbbbbb bbbbbbb",
-      modifier_if: "hbbhhbh hhLhhhh hbbhhbh",
-      and_value: "hbbhhbh hhLhhhh hbbhhbh",
+      modifier_if: "hbbhhbh hhhhhhh hbbhhbh",
+      and_value: "hbbhhbh hhhhhhh hbbhhbh",
       or_nil: "hbbhhbh hhhhhhh hbbhhbh",
       for_index: "bbbbbbb bbbbbbb bbbbbbb",
       capture_pattern: "bbbbbbb bbbbbbb bbbbbbb",
-      array_conversion: "bbbbbbb bbLbbbb bbbbbbb",
+      array_conversion: "bbbbbbb bbbbbbb bbbbbbb",
       interpolated_symbol: "pbbppbb pbbppbb pbbppbb",
       interpolated_regexp: "pbbppbb pbbppbb pbbppbb",
-      safe_navigation: "hbbhhbh hhLhhhh hbbhhbh",
+      safe_navigation: "hbbhhbh hhhhhhh hbbhhbh",
       block_parameter: "bbbbbbb bbbbbbb bbbbbbb",
       block_destructure: "bbbbbbb bbbbbbb bbbbbbb",
       element_call: "pbbppbp ppppppp pbbppbp",
@@ -98,7 +99,7 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       negation: "bbbpbbo bbbpbbo bbbpbbo",
       nil_comparison: "bbbpbbo hhopbho bbbpbbo",
       defined: "bbbbbbb bbbbbbb bbbbbbb",
-      narrow_respond_to: "hbbhhbh hhLhhhh hbbhhbh",
+      narrow_respond_to: "hbbhhbh hhhhhhh hbbhhbh",
       forwarding_super: "bbbbbbb bbbbbbb bbbbbbb",
       super_call: "bbbbbbb bbbbbbb bbbbbbb",
       lambda_call: "bbbbbbb bbbbbbb bbbbbbb",
@@ -106,11 +107,11 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       default_keyword_parameter: "bbbbbbb bbbbbbb bbbbbbb",
       lambda_literal: "pbbppbb pbbppbb pbbppbb",
       nested_def: "ppppppp ppppppp ppppppp",
-      paren_multi: "hbbhhbh hhLhhhh hbbhhbh",
-      ternary: "hbbhhbh hhLhhhh hbbhhbh",
-      if_value: "hbbhhbh hhLhhhh hbbhhbh",
-      unless_value: "hbbhhbh hhLhhhh hbbhhbh",
-      begin_value: "hbbhhbh hhLhhhh hbbhhbh"
+      paren_multi: "hbbhhbh hhhhhhh hbbhhbh",
+      ternary: "hbbhhbh hhhhhhh hbbhhbh",
+      if_value: "hbbhhbh hhhhhhh hbbhhbh",
+      unless_value: "hbbhhbh hhhhhhh hbbhhbh",
+      begin_value: "hbbhhbh hhhhhhh hbbhhbh"
     }
   end
 
@@ -182,9 +183,9 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   end
 
   # `a || b` resolves to the left operand's mark although a miss yields `b`. Flip this when #1299 is fixed (#3773
-  # slice S8): each `o` becomes `p`.
+  # slice S8): each `o` becomes `p`. The `case`/`when` letter is `o` since slice S3, as the `if` letters were.
   describe "the value fallback (#1299)" do
-    it_behaves_like "pinned rows", 1299, { or_default: "obboobo oopoooo obboobo" }
+    it_behaves_like "pinned rows", 1299, { or_default: "obboobo ooooooo obboobo" }
   end
 
   # A verdict the resolver now declines in the rule columns because its expression carries a doubt, although the
@@ -237,11 +238,8 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       expect(pins.keys).to match_array(matrix::FORMS.map(&:name))
     end
 
-    it "names an issue for every leak outside the case/when column, and for nothing else" do
-      case_when = matrix::CONSUMERS.index { |consumer| consumer.name == :case_when }
-      leaking = pins.select do |_, (_, expected)|
-        expected.split.any? { |word| word.chars.each_with_index.any? { |letter, i| letter == "L" && i != case_when } }
-      end
+    it "names an issue for every leak, and for nothing else" do
+      leaking = pins.select { |_, (_, expected)| expected.include?("L") }
       expect(pins.select { |_, (issue, expected)| issue && !expected.match?(/[Lo]/) }.keys).to eq([])
       expect(leaking.reject { |_, (issue, _)| issue }.keys).to eq([])
       expect(pins.values.filter_map(&:first).uniq).to contain_exactly(1177, 1299, 2922, 3773)
@@ -267,16 +265,15 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
     end
 
     # #3773's second gate, metamorphic: a form that only passes the carrier's value on admits at least what the bare
-    # read admits, for every consumer that consults the mark (`case`/`when` does not until slice S3). A form that
-    # lost the doubt would admit one answer where the bare read admits two. A form that computes its value from the
-    # carrier is held in the two rule columns only, until slice S8 (`COMPUTED_IDENTITY_FORMS`).
+    # read admits, for every consumer. A form that lost the doubt would admit one answer where the bare read admits
+    # two. A form that computes its value from the carrier is held in the two rule columns only, until
+    # slice S8 (`COMPUTED_IDENTITY_FORMS`).
     it "admits through an identity form at least what the bare read admits" do
       direct = matrix::FORMS.find { |form| form.name == :direct }
-      consulting = matrix::CONSUMERS.reject { |consumer| consumer.name == :case_when }
       reporting = matrix::CONSUMERS.reject { |consumer| matrix::TYPING_CONSUMERS.include?(consumer.name) }
       narrower = matrix::IDENTITY_FORMS.flat_map do |name|
         form = matrix::FORMS.find { |candidate| candidate.name == name }
-        consumers = matrix::COMPUTED_IDENTITY_FORMS.include?(name) ? reporting : consulting
+        consumers = matrix::COMPUTED_IDENTITY_FORMS.include?(name) ? reporting : matrix::CONSUMERS
         matrix::CARRIERS.flat_map do |carrier|
           consumers.filter_map do |consumer|
             missing = admitted(carrier, :optimistic, direct, consumer) - admitted(carrier, :optimistic, form, consumer)
@@ -294,8 +291,7 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       matrix::CARRIERS.each do |carrier|
         concluding = matrix::CONSUMERS.select { |consumer| admitted(carrier, :control, direct, consumer).size == 1 }
         expect(concluding).not_to be_empty, carrier.name.to_s
-        declined = concluding.reject { |consumer| consumer.name == :case_when }
-        expect(declined.map { |consumer| admitted(carrier, :optimistic, direct, consumer).size }).to all(eq(2))
+        expect(concluding.map { |consumer| admitted(carrier, :optimistic, direct, consumer).size }).to all(eq(2))
       end
     end
   end
@@ -366,7 +362,7 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   # Issue #3773 S2 — whole programs over a declared source. Each answer is the engine's dump and its diagnostics,
   # in source order. The false-positive guards must answer as before the default arm; the issue repros and the held
   # forms stop concluding on the carrier, while their controls still report.
-  describe "the programs slice S2 pins" do
+  describe "the programs slices S2 and S3 pin" do
     let(:src_sig) do
       <<~RBS
         class Src
@@ -378,7 +374,24 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
           def str: () -> String
           def flag: () -> bool
           def note: (untyped) -> void
+          def modes: () -> Array[:a | :b]
+          def mode: () -> (:a | :b)
+          def mixed: () -> Array[:a | String]
+          def trues: () -> Hash[Symbol, true]
+          def need: (String) -> String
+          def boxes: () -> Array[Box]
+          def box: () -> Box
         end
+
+        class Box
+          attr_accessor one: 1
+          attr_accessor none: nil
+        end
+
+        class Plain
+        end
+
+        SIGNED: 1
       RBS
     end
 
@@ -684,7 +697,7 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
           ["def m\n  s = \"x\#{Src.new.strings.first}\"\n  t = s ? s.size : nil\n  t + 1\nend\n", []],
         "an inspect value" =>
           ["def m\n  v = Src.new.strings.first.inspect\n  w = v ? v.size : nil\n  w + 1\nend\n", []],
-        # The base reports this one too: the value-position `case`/`when` consults no mark (slice S3).
+        # The base reports this one too: a `case` in statement position holds every arm, whatever the subject.
         "a case over a to_s value (as on the base)" =>
           ["def m\n  s = Src.new.strings.first.to_s\n  y = case s when String then 1 else nil end\n  y + 1\nend\n",
            ["call.possible-nil-receiver"]],
@@ -696,6 +709,265 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         "an if without else over Integer(ARGV.first)" =>
           ["def m\n  port = Integer(ARGV.first)\n  host = if port then \"h:\#{port}\" end\n  host.size\nend\n",
            []]
+      }
+    end
+
+    # #3773 slice S3 (#1177 part 2). A `case` over a marked subject holds the arm a miss takes, in the positions
+    # that typed it from the subject's type alone (an argument here), as statement position did already.
+    describe "a value-position case over a marked subject (S3)" do
+      one = "Src.new.ones[k]"
+      str = "Src.new.map[k]"
+      {
+        "nil over a Hash[Symbol, 1] read (#1177)" => [one, "case v when nil then 1 else 2 end", "1 | 2"],
+        "NilClass" => [str, "case v when NilClass then 1 else 2 end", "1 | 2"],
+        "a class the read names, with an else" => [str, "case v when String then 1 else 2 end", "1 | 2"],
+        "a literal the read names, with an else" => [one, "case v when 1 then 1 else 2 end", "1 | 2"],
+        "several patterns in one when" => [one, "case v when 2, nil then 1 else 2 end", "1 | 2"],
+        "a splat" => [one, "case v when *[nil] then 1 else 2 end", "1 | 2"],
+        "a copy" => ["(w = #{str}; w)", "case v when NilClass then 1 else 2 end", "1 | 2"],
+        "the control: a declared 1" => ["Src.new.ones.fetch(k)", "case v when nil then 1 else 2 end", "2"],
+        "the control: a declared String" => ["Src.new.str", "case v when NilClass then 1 else 2 end", "2"],
+        "the control: a guarded read" => ["#{str}\n  return unless v", "case v when NilClass then 1 else 2 end", "2"],
+        "the control: a copy its carrier guards" =>
+          ["#{str}\n  v = v ? v : \"d\"", "case v when NilClass then 1 else 2 end", "2"],
+        # A computed subject: a typing reader keeps the type's verdict until slice S8.
+        "a to_s subject" => [str, "case v.to_s when NilClass then 1 else 2 end", "2"],
+        "a container subject" => [str, "case [v, 1] when Array then 1 else 2 end", "1"]
+      }.each do |label, (subject, kase, type)|
+        it "#{label}: #{type}" do
+          source = "def m(k)\n  v = #{subject}\n  Rigor.dump_type(#{kase})\nend\n"
+          expect(findings(source)).to eq(["dump_type: #{type}"])
+        end
+      end
+    end
+
+    # What a miss does at each clause, read off the test alone: it stops at a clause that surely matches `nil`, and a
+    # clause that surely does not keeps the verdict of the type.
+    describe "what a miss does at a clause (S3)" do
+      one = "Src.new.trues[k]"
+      str = "Src.new.map[k]"
+      {
+        "stops at a nil clause" => [one, 'case v when nil then "unset" when true then "on" else nil end'],
+        "stops at a nil clause of a copy" =>
+          ["c ? #{one} : true", 'case v when nil then "unset" when true then "on" else nil end'],
+        "stops at a nil clause after the hits" => [one, 'case v when true then "on" when nil then "unset" else 0 end'],
+        "passes a literal" => [one, 'case v when false then 0 else "on-or-unset" end'],
+        "passes a core class" => [str, 'case v when Integer then 0 else "x" end'],
+        "does not read a project class" => [str, 'case v when Plain then 0 else "x" end'],
+        "does not read a module mixed into Object" => [str,
+                                                       'case v when Kern then "a" when String then "b" else nil end'],
+        "does not read an unresolved constant" => [str,
+                                                   'case v when Unread then "a" when String then "b" else nil end'],
+        "stops at a nil clause before a project class" =>
+          [one, 'case v when nil then "unset" when Plain then 1 when true then "on" else nil end']
+      }.each do |label, (subject, kase)|
+        it "#{label}: the argument stays a String" do
+          prelude = "module Kern\nend\nclass Object\n  include Kern\nend\n"
+          expect(findings("#{prelude}def m(k, c)\n  v = #{subject}\n  Src.new.need(#{kase})\nend\n")).to eq([])
+        end
+      end
+
+      it "reads a predicate's own miss answer" do
+        source = "def m(k)\n  v = Src.new.map[k]\n  " \
+                 "Rigor.dump_type(case v.nil? when NilClass then 1 else 2 end)\nend\n"
+        expect(findings(source)).to eq(["dump_type: 2"])
+      end
+
+      it "stops at a nil clause of a subject that writes" do
+        kase = 'case (v = Src.new.trues[k]) when nil then "unset" when true then "on" else nil end'
+        expect(findings("def m(k)\n  Src.new.need(#{kase})\n  v\nend\n")).to eq([])
+      end
+
+      # The test stands second, after a clause every hit takes: it is in the type only when a miss may take it.
+      {
+        "true" => ["true", "1 | 3"],
+        "false" => ["false", "1 | 3"],
+        "an Integer" => ["1", "1 | 3"],
+        "a Float" => ["1.0", "1 | 3"],
+        "a Rational" => ["1r", "1 | 3"],
+        "a Complex" => ["1i", "1 | 3"],
+        "a String" => ["\"a\"", "1 | 3"],
+        "a Range with a Float bound" => ["(1.0..k)", "1 | 3"],
+        "a constant Regexp" => ["UNSET", "1 | 3", "UNSET = /a/\n"],
+        "a constant Integer" => ["UNSET", "1 | 3", "UNSET = 1\n"],
+        "a Regexp" => ["/a/", "1 | 3"],
+        "a Regexp with an interpolation" => ["/\#{k}/", "1 | 3"],
+        "a String with an interpolation" => ["\"a\#{k}\"", "1 | 3"],
+        "an Array" => ["[nil]", "1 | 3"],
+        "a Range" => ["1..5", "1 | 3"],
+        "a Range with one literal bound" => ["(1..k)", "1 | 3"],
+        "a constant Range" => ["SPAN", "1 | 3"],
+        "another core class" => ["Integer", "1 | 3"],
+        "a rooted core class" => ["::Integer", "1 | 3"],
+        "a core module" => %w[Comparable 1],
+        "a core module NilClass includes" => ["Comparable", "1", "class NilClass\n  include Comparable\nend\n"],
+        "a core module Object includes" => ["Comparable", "1", "class Object\n  include Comparable\nend\n"],
+        "a core module Kernel includes" => ["Comparable", "1", "module Kernel\n  include Comparable\nend\n"],
+        "a core module nil has" => ["Kernel", "1 | 2"],
+        "a sure miss beside an undecided test" => ["1, Blank", "1", "class Blank\n  def self.===(other) = true\nend\n"],
+        "a sure miss beside a sure match" => ["1, nil", "1 | 2"],
+        "nil" => ["nil", "1 | 2"],
+        "NilClass" => ["NilClass", "1 | 2"],
+        "a core ancestor of NilClass" => ["Object", "1 | 2"],
+        "a Range with no literal bound" => %w[k..c 1],
+        "a Range with a String bound" => ["(\"a\"..k)", "1 | 3"],
+        "a Symbol" => [":a", "1 | 3"],
+        "a constant this file assigns nil" => ["UNSET", "1 | 2", "UNSET = nil\n"],
+        "a core class whose core === is its own" => ["SystemCallError", "1 | 3"],
+        "a core class with its own ===" =>
+          ["Integer", "1", "class Integer\n  def self.===(other) = true\nend\n"],
+        "a class with only a signature" => %w[Plain 1],
+        "a class in source" => ["Mine", "1", "class Mine\nend\n"],
+        "a module Object includes" => ["Mine", "1", "module Mine\nend\nclass Object\n  include Mine\nend\n"],
+        "a gem class" => ["Prism::CallNode", "1"],
+        "an unresolved constant" => %w[Unread 1],
+        "a constant only a signature gives a value" => %w[SIGNED 1],
+        "a local that holds a literal" => %w[one 1],
+        "a method call" => ["c.pattern", "1"],
+        "a lookup that may miss too" => ["Src.new.ones[c]", "1"],
+        "a splat" => ["*[nil]", "1"]
+      }.each do |label, (test, type, prelude)|
+        it "#{label}: #{type}" do
+          source = "#{prelude}SPAN = (1..5)\ndef m(k, c)\n  one = 1\n  v = Src.new.map[k]\n  " \
+                   "Rigor.dump_type(case v when String then 1 when #{test} then 2 else 3 end)\n  one\nend\n"
+          expect(findings(source)).to eq(["dump_type: #{type}"])
+        end
+      end
+    end
+
+    # A total `case` with no `else` drops the `nil` of matching no clause (#3445), over a marked subject too: the
+    # marks are on values that cannot miss as well, so typing that `nil` reported on correct programs.
+    describe "a total case over a marked subject (S3)" do
+      def self.totalled(subject, kase) = "def m(k)\n  v = #{subject}\n  r = #{kase}\n  r + 1\nend\n"
+
+      it_behaves_like "pinned programs", {
+        "correct: a read or a raise" =>
+          [totalled("Src.new.map[k] || raise(KeyError)", "case v when Integer then 1 when String then 2 end"), []],
+        "correct: a key?-guarded read" =>
+          ["def m(k)\n  h = Src.new.map\n  return 0 unless h.key?(k)\n  v = h[k]\n  " \
+           "r = case v when String then 1 end\n  r + 1\nend\n", []],
+        "correct: a sample of classes" =>
+          [totalled('[1, "a"].sample', "case v when Integer then 1 when String then 2 end"), []],
+        "correct: a sample of literals" =>
+          [totalled("%i[a b].sample", "case v when :a then 1 when :b then 2 end"), []],
+        "correct: a sample of a literal, then a class" =>
+          [totalled("%i[a b].sample", "case v when :a then 1 when Symbol then 2 end"), []],
+        "correct: a direct read as an argument" =>
+          ["def m(k)\n  Src.new.need(case (Src.new.map[k] || raise) when String then \"x\" end)\nend\n", []],
+        # Flip this when #3773 S8 lands: a missing key answers `nil` here, and `r + 1` raises.
+        "the missed nil of a class" => [totalled("Src.new.map[k]", "case v when String then 1 end"), []],
+        "the missed nil of a literal" => [totalled("Src.new.ones[k]", "case v when 1 then 1 end"), []],
+        # Flip this when #3773 S8 lands: a missing key makes the condition `nil`.
+        "the missed nil under a guard" =>
+          ["def m(k)\n  v = Src.new.ones[k]\n  r = case v when 1 then 5 end\n  return :never unless r\n  r\nend\n",
+           [S2Programs::TRUTHY]]
+      }
+    end
+
+    # A project class whose `===` matches `nil`, where Rigor may not see it on the class (#3988 review, round 2). Read
+    # as refusing the miss, the first condition was reported always truthy; carried past, the second argument was.
+    describe "a project test that matches nil (S3)" do
+      equality = "def self.===(other) = true"
+      {
+        "a def outside the body" => ["class Blank\nend\ndef Blank.===(other) = true\n"],
+        "a define_singleton_method in another file" =>
+          ["class Blank\nend\n", "Blank.define_singleton_method(:===) { |other| true }\n"],
+        "an unresolved superclass" => ["class Blank < Unread::Base\nend\n"],
+        "a constant found through an ancestor" =>
+          ["class Up\n  class Blank\n    #{equality}\n  end\nend\nclass Reader < Up\nend\n"],
+        "a core name found through an ancestor" =>
+          ["class Up\n  class Integer\n    #{equality}\n  end\nend\nclass Reader < Up\nend\n", "", "Integer"],
+        "a module mixed into Object" => ["module Blank\nend\nclass Object\n  include Blank\nend\n"],
+        "a module mixed into NilClass in another file" =>
+          ["module Blank\nend\n", "class NilClass\n  include Blank\nend\n"],
+        "a constant nil in another file" => ["", "Blank = nil\n"],
+        "a core module mixed into NilClass" => ["class NilClass\n  include Comparable\nend\n", "", "Comparable"],
+        "a core module mixed into NilClass in another file" =>
+          ["", "class NilClass\n  include Comparable\nend\n", "Comparable"],
+        "a core module mixed into Kernel in another file" =>
+          ["", "module Kernel\n  include Comparable\nend\n", "Comparable"],
+        # Flip this when a core class's `===` is read from the program as well as from its signature.
+        "a core class's === redefined outside it" =>
+          ["", "def Integer.===(other) = other.nil? || super\n", "Integer",
+           %w[call.argument-type-mismatch flow.always-truthy-condition]]
+      }.each do |label, (prelude, other, test, reported)|
+        it "#{label}: #{reported ? reported.join(', ') : 'both programs are silent'}" do
+          test ||= "Blank"
+          reader = <<~RUBY
+            #{prelude}class Reader
+              def m(k)
+                v = Src.new.map[k]
+                return :absent unless (case v when String then 5 when #{test} then nil else 5 end)
+                v
+              end
+
+              def n(k)
+                v = Src.new.map[k]
+                Src.new.need(case v when #{test} then "a" when String then "b" else nil end)
+              end
+            end
+          RUBY
+          result = analyze(files: { "reader.rb" => reader, "other.rb" => other.to_s }, sig: { "src.rbs" => src_sig },
+                           config: OptimisticDoubtMatrix::ENGINE_CONFIG)
+          expect(result.diagnostics.map(&:rule).sort).to eq(reported || [])
+        end
+      end
+    end
+
+    # What the reading costs: the marks are on values that cannot miss (#1299, #3830, #3991), and a test Rigor cannot
+    # decide for a miss ends it. A `false:` row flips when its issue is fixed, the `missed:` one with #3773 S8.
+    describe "a case with an else over a marked subject (S3)" do
+      {
+        "a missing key" => ["v = h[k]", "else nil", true],
+        "false: a read or a raise" => ["v = h[k] || raise(KeyError)", "else nil", true],
+        "false: a key?-guarded read" => ["return unless h.key?(k)\n  v = h[k]", "else nil", true],
+        "false: a sample of a literal" => ["v = [h.to_s, k.to_s].sample", "else nil", true],
+        "missed: a project class tested before the else" => ["v = h[k]", "when Plain then \"p\" else nil", false]
+      }.each do |label, (subject, rest, reported)|
+        it label do
+          source = "def m(k)\n  h = Src.new.map\n  #{subject}\n  " \
+                   "Src.new.need(case v when String then v #{rest} end)\n  h\nend\n"
+          expect(findings(source)).to eq(reported ? ["call.argument-type-mismatch"] : [])
+        end
+      end
+    end
+
+    # Launder row L2 for a `case`, read by the reporting rule: a subject's doubt is dropped only where the arm a miss
+    # takes is in the type.
+    describe "a case as a predicate (S3, row L2)" do
+      {
+        "both arms truthy, over the carrier" => ["case v when NilClass then 5 else 5 end", [S2Programs::TRUTHY]],
+        "no subject" => ["case when v then 5 else 5 end", [S2Programs::TRUTHY]],
+        "the arm a miss takes is nil" => ["case v when NilClass then nil else 5 end", []],
+        "a computed subject, whose dropped arm is nil" => ["case [v, 1][0] when NilClass then nil else 5 end", []],
+        "a total case that keeps its verdict" => ["case u when 1 then 5 end", []],
+        "a test over a subject" => ["case k when v then 5 else 5 end", []],
+        "a test Rigor cannot decide for a miss" =>
+          ["case v when String then 5 when Plain then nil else 5 end", []],
+        "a core class no miss matches" =>
+          ["case v when String then 5 when Integer then nil else 5 end", [S2Programs::TRUTHY]],
+        "a subject that binds the name an arm reads" => ["case (w = Src.new.ones[k]) when 2 then 1 else w end", []],
+        "a test that binds the name an arm reads" => ["case when (w = Src.new.ones[k]) then 1 else w || 1 end", []],
+        "a test that binds it inside an Array" => ["case when [w = Src.new.ones[k]] then w else 1 end", []],
+        "a test that copies an earlier test's name" =>
+          ["case when (w = Src.new.ones[k]) then 1 when (x = w) then x else 1 end", []]
+      }.each do |label, (kase, expected)|
+        it label do
+          source = "def m(k)\n  v = Src.new.map[k]\n  u = Src.new.ones[k]\n  " \
+                   "return :miss unless (#{kase})\n  [u, v]\nend\n"
+          expect(findings(source)).to eq(expected)
+        end
+      end
+    end
+
+    # A value computed through a marked receiver is derived, so these two readers show which doubt they decline on.
+    describe "an attribute's ||= and &&= (S3)" do
+      it_behaves_like "pinned programs", {
+        "||= through a marked receiver" => ["Rigor.dump_type(Src.new.boxes.first.one ||= :z)\n", ["dump_type: 1 | :z"]],
+        "||= through a proven one" => ["Rigor.dump_type(Src.new.box.one ||= :z)\n", ["dump_type: 1"]],
+        "&&= through a marked receiver" =>
+          ["Rigor.dump_type(Src.new.boxes.first.none &&= :z)\n", ["dump_type: :z?"]],
+        "&&= through a proven one" => ["Rigor.dump_type(Src.new.box.none &&= :z)\n", ["dump_type: nil"]]
       }
     end
   end

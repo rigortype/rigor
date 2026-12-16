@@ -3,7 +3,7 @@
 require "prism"
 
 require_relative "../../source/node_children"
-require_relative "../../inference/optimistic_origin"
+require_relative "../../inference/certainty_gate"
 require_relative "inferred_param_guard"
 require_relative "published_constant_guard"
 require_relative "../diagnostic"
@@ -142,7 +142,7 @@ module Rigor
           # positives than the miss it would model, so `MAP[key].nil?` folding to `false` says nothing about
           # whether the key was there. The spec forbids this rule concluding from such a value; the derivation
           # is what carries the mark across `.nil?`, `!` and `&&` / `||` to the predicate the rule reads.
-          return unless Inference::OptimisticOrigin.resolve(predicate, scope).nil?
+          return if Inference::CertaintyGate.doubtful?(predicate, scope, declines_on: :any_doubt)
 
           predicate_type = scope.type_of(predicate)
           return unless predicate_type.is_a?(Type::Constant)

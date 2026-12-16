@@ -3,8 +3,8 @@
 require "prism"
 
 require_relative "../../source/node_children"
+require_relative "../../inference/certainty_gate"
 require_relative "../../inference/narrowing"
-require_relative "../../inference/optimistic_origin"
 require_relative "inferred_param_guard"
 require_relative "clause_coverage"
 require_relative "../diagnostic"
@@ -208,7 +208,7 @@ module Rigor
           # Issue #3753 — a subject whose nil-freeness is a bet ({Inference::OptimisticOrigin}) may be the `nil` its
           # type omits, which any clause or the `else` may take: read no clause of it as dead, as
           # `flow.always-truthy-condition` folds no predicate over it.
-          return unless Inference::OptimisticOrigin.resolve(subject, scope).nil?
+          return if Inference::CertaintyGate.doubtful?(subject, scope, declines_on: :any_doubt)
 
           entry_type
         end

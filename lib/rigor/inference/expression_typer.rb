@@ -44,6 +44,7 @@ require_relative "match_rebinding"
 require_relative "method_dispatcher"
 require_relative "mutation_widening"
 require_relative "narrowing"
+require_relative "certainty_gate"
 require_relative "optimistic_origin"
 require_relative "receiver_alias"
 require_relative "recursion_rebinding"
@@ -58,6 +59,7 @@ require_relative "unknown_store_widening"
 require_relative "unthreaded_rebinds"
 require_relative "version_guard"
 require_relative "expression_typer/composites"
+require_relative "expression_typer/missed_clause"
 require_relative "expression_typer/per_element_assemblers"
 require_relative "expression_typer/writes"
 require_relative "call_ladder/user_method"
@@ -850,31 +852,42 @@ module Rigor
       # Issue #1429 — each arm is typed under the subject's clause narrowing (`Narrowing.case_when_scopes`), the
       # scope the statement evaluator runs the arm in: `when Symbol then n` on `n: Integer | Symbol` answers
       # `Symbol`, and the `else` arm reads the subject every earlier clause has ruled out.
+      #
+      # #1177 — over a subject {CertaintyGate} doubts, the arm a miss surely takes ({MissedClause.arm}) is typed beside
+      # the arms the subject's type can take. With no such arm the `case` keeps the verdict of its type.
       def type_of_case(node)
         return type_of_case_simple_union(node) if node.is_a?(Prism::CaseMatchNode)
         return scope.evaluate(node, tracer: tracer).first if node.predicate.nil?
 
-        subject_type = type_of(node.predicate)
+        type_of_case_clauses(node, type_of(node.predicate))
+      end
+
+      def type_of_case_clauses(node, subject_type)
+        doubtful = CertaintyGate.doubtful?(node.predicate, scope, declines_on: :carrier)
+        missed = doubtful ? MissedClause.arm(node, scope) : nil
         candidates = []
-        reached_yes = false
+        hitting = true
         clause_scope = scope
 
         node.conditions.each do |when_node|
-          conditions = when_node.respond_to?(:conditions) ? when_node.conditions : []
-          body_scope, next_scope = Narrowing.case_when_scopes(node.predicate, conditions, clause_scope)
-          certainty = case_when_branch_certainty(subject_type, when_node)
-          candidates << case_arm_type(when_node, body_scope) unless certainty == :no
-          if certainty == :yes
-            reached_yes = true
-            break
-          end
+          break unless hitting || missed
+
+          body_scope, next_scope = Narrowing.case_when_scopes(node.predicate, when_node.conditions, clause_scope)
+          hit = hitting ? case_when_branch_certainty(subject_type, when_node) : :no
+          candidates << case_arm_type(when_node, body_scope) if hit != :no || when_node.equal?(missed)
+          hitting &&= hit != :yes
+          missed = nil if when_node.equal?(missed)
           clause_scope = next_scope
         end
 
-        unless reached_yes || Narrowing.exhausted_when_case?(node, clause_scope)
-          candidates << case_arm_type(node.else_clause, clause_scope)
-        end
+        unmatched = unmatched_arm?(node, clause_scope, hitting, missed)
+        candidates << case_arm_type(node.else_clause, clause_scope) if unmatched
         Type::Combinator.union(*candidates)
+      end
+
+      # Whether a hit no clause surely matched answers the `else` (or the `nil` of having none), or a miss surely does.
+      def unmatched_arm?(node, clause_scope, hitting, missed)
+        !missed.nil? || (hitting && !Narrowing.exhausted_when_case?(node, clause_scope))
       end
 
       # The value of one `case` arm (`nil` for an absent `else`), typed under `arm_scope`.
@@ -886,26 +899,12 @@ module Rigor
 
       def type_of_case_simple_union(node)
         branch_types = node.conditions.map { |branch| type_of(branch) }
-        Type::Combinator.union(*branch_types, type_of_case_else(node))
+        Type::Combinator.union(*branch_types, case_arm_type(node.else_clause, scope))
       end
 
-      def type_of_case_else(node)
-        return Type::Combinator.constant_of(nil) if node.else_clause.nil?
-
-        type_of(node.else_clause)
-      end
-
-      # Combines per-pattern certainty across a `when` clause's conditions (`when a, b, c` ≡ `a === s || b
-      # === s || c === s`). `:yes` if any pattern is `:yes`; `:no` if all are `:no`; `:maybe` otherwise.
+      # The certainty of a `when` clause over a subject of type `subject_type`.
       def case_when_branch_certainty(subject_type, when_node)
-        return :maybe unless when_node.respond_to?(:conditions)
-
-        results = when_node.conditions.map { |c| case_when_pattern_certainty(subject_type, c) }
-        return :maybe if results.empty?
-        return :yes if results.include?(:yes)
-        return :no if results.all?(:no)
-
-        :maybe
+        MissedClause.join(when_node.conditions.map { |c| case_when_pattern_certainty(subject_type, c) })
       end
 
       # Static three-valued certainty for `pattern === subject`. Specialises two pattern shapes:
@@ -1424,7 +1423,7 @@ module Rigor
         # local path, an attribute slot proves only over a genuine Constant current -- a slot seeded
         # by a leaky write holds a Nominal type it cannot be trusted with.
         value = if current.is_a?(Type::Constant) && Narrowing.narrow_falsey(current).is_a?(Type::Bot) &&
-                   OptimisticOrigin.resolve(node, scope).nil?
+                   !CertaintyGate.doubtful?(node, scope, declines_on: :any_doubt)
                   Narrowing.narrow_truthy(current)
                 else
                   Type::Combinator.union(Narrowing.narrow_truthy(current), type_of(node.value))
@@ -1435,7 +1434,8 @@ module Rigor
       def call_and_write_type_for(node)
         current = attribute_compound_read_type(node)
         # Round 7 (F2 twin): the proven arms take the same genuine-Constant requirement as `||=`.
-        value = if current.is_a?(Type::Constant) && OptimisticOrigin.resolve(node, scope).nil?
+        value = if current.is_a?(Type::Constant) &&
+                   !CertaintyGate.doubtful?(node, scope, declines_on: :any_doubt)
                   if Narrowing.narrow_falsey(current).is_a?(Type::Bot)
                     type_of(node.value)
                   elsif Narrowing.narrow_truthy(current).is_a?(Type::Bot)
@@ -1533,7 +1533,7 @@ module Rigor
         # The carrier read itself keeps its declared answer even when that is a literal `true` /
         # `false` — the mark says its nil-freeness is a bet, not that the value's class widened.
         return type if scope.optimistic_origin(node)
-        return type if OptimisticOrigin.typing_cause(node, scope).nil?
+        return type unless CertaintyGate.doubtful?(node, scope, declines_on: :carrier)
 
         # Widen only toward what a miss really answers: a safe-navigation call answers `nil`, and
         # `!recv&.empty?` answers `true` either way, so widening either would invent the other boolean.

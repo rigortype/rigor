@@ -60,6 +60,7 @@ require_relative "narrowing"
 require_relative "operand_chain_effects"
 require_relative "popped_element"
 require_relative "operand_walk"
+require_relative "certainty_gate"
 require_relative "optimistic_origin"
 require_relative "loop_store_sites"
 require_relative "loop_value_record"
@@ -1791,12 +1792,12 @@ module Rigor
       # would attribute the result to a constant the code provably does not hold.
       def and_write_rhs_dropped?(node, current_type)
         current_type.is_a?(Type::Constant) && Narrowing.narrow_truthy(current_type).is_a?(Type::Bot) &&
-          Inference::OptimisticOrigin.and_write_old_value_proven?(node, scope)
+          CertaintyGate.old_value_proven?(node, scope)
       end
 
       def or_write_rhs_dropped?(node, current_type)
         Narrowing.narrow_falsey(current_type).is_a?(Type::Bot) && current_type.is_a?(Type::Constant) &&
-          Inference::OptimisticOrigin.or_write_old_value_proven?(node, scope)
+          CertaintyGate.old_value_proven?(node, scope)
       end
 
       # Issue #3456 — the built-in kinds that carry the #667 mark; a global write never stamps one
@@ -1846,14 +1847,14 @@ module Rigor
           # write falls through to the right-hand side's doubt and misses a marked old binding (review
           # round 2, S1) -- and only a local or instance variable carries a mark to read.
           if Narrowing.narrow_falsey(current).is_a?(Type::Bot) && current.is_a?(Type::Constant) &&
-             Inference::OptimisticOrigin.or_write_old_value_proven?(node, entry_scope)
+             CertaintyGate.old_value_proven?(node, entry_scope)
             Narrowing.narrow_truthy(current)
           else
             Type::Combinator.union(Narrowing.narrow_truthy(current), rhs)
           end
         when :and
           if current.is_a?(Type::Constant) &&
-             Inference::OptimisticOrigin.and_write_old_value_proven?(node, entry_scope)
+             CertaintyGate.old_value_proven?(node, entry_scope)
             return rhs if Narrowing.narrow_falsey(current).is_a?(Type::Bot)
             return Narrowing.narrow_falsey(current) if Narrowing.narrow_truthy(current).is_a?(Type::Bot)
           end
@@ -2515,25 +2516,19 @@ module Rigor
       # it contributes no diagnostics and its writes do not join into the post-`if` scope. The guard expression's own
       # type stays `bool`, which is what keeps `flow.always-truthy-condition` off it — a version guard is intentional,
       # not a redundant condition. See {VersionGuard} for the folded shapes and the reference-Ruby premise.
-      def branch_certainty(predicate, pred_type, post_pred)
-        guard = VersionGuard.verdict(predicate)
-        return guard if guard
-        return nil if optimistic_carrier?(predicate, post_pred)
-
-        Narrowing.predicate_certainty(pred_type)
-      end
-
+      #
       # ADR-101 — the branch elision MUST NOT conclude truthiness from a carrier whose nil-freeness rests on
       # the `%a{implicitly-returns-nil}` that `RbsDispatch` reads past. Such a value is optimistic, not proof
-      # (see {Inference::OptimisticOrigin} and docs/internal-spec/inference-engine.md), so eliding an arm on
+      # (see {CertaintyGate} and docs/internal-spec/inference-engine.md), so eliding an arm on
       # it deletes a branch the program really takes when the lookup misses.
       #
       # The decline lives here and NOT in `Complements.falsey_nominal?` / `Narrowing.narrow_falsey`: `&&=` / `||=` and
       # the and/or surviving-left edge read those too, and widening the falsey fragment there would re-admit
       # `nil` into a bound local and buy `possible nil receiver` false positives — a soundness fix paid for
       # in FPs, which is the wrong trade.
-      def optimistic_carrier?(predicate, scope)
-        !Inference::OptimisticOrigin.typing_cause(predicate, scope).nil?
+      def branch_certainty(predicate, pred_type, post_pred)
+        VersionGuard.verdict(predicate) ||
+          CertaintyGate.truthiness(predicate, pred_type, post_pred, declines_on: :carrier)
       end
 
       def eval_else(node)
@@ -4652,7 +4647,7 @@ module Rigor
         # walk (review round 4, Nit): most lefts are ruled out here and never pay for it.
         side = operand_side_by_type(node, left_type)
         return nil if side.nil?
-        return nil unless Inference::OptimisticOrigin.resolve(node.left, left_scope).nil?
+        return nil if CertaintyGate.doubtful?(node.left, left_scope, declines_on: :any_doubt)
         # A bare variable read is not proof enough beyond a genuine constant: a binding's optimistic
         # mark does not survive every write form (the #3773 matrix's compound-write rows leak through
         # the binding, #2922), so a nominal-typed local may still hold the nil its type excludes. A

@@ -1,0 +1,160 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require "rigor/source/node_children"
+
+# Issue #3773 S3 — the one certainty gate (docs/internal-spec/inference-engine.md § "One certainty gate"). What each
+# reader concludes through it is pinned in spec/integration/optimistic_doubt_matrix_spec.rb.
+RSpec.describe Rigor::Inference::CertaintyGate do
+  origin = Rigor::Inference::OptimisticOrigin
+
+  let(:type) { Rigor::Type::Combinator.nominal_of("String") }
+  let(:node) { Prism.parse("v", scopes: [[:v]]).value.statements.body.first }
+  let(:scope) { Rigor::Scope.empty.with_local(:v, type) }
+
+  def marked(cause) = cause ? scope.with_optimistic_local(:v, cause, miss: nil) : scope
+
+  {
+    nil => %i[truthy truthy],
+    origin::IMPLICITLY_RETURNS_NIL => [nil, nil],
+    origin::PLUGIN_NIL_FREE => [nil, nil],
+    origin::COPIED => [nil, nil],
+    origin::DERIVED => [:truthy, nil]
+  }.each do |cause, (carrier, any_doubt)|
+    it "over #{cause.inspect} answers a typing reader #{carrier.inspect} and a reporting one #{any_doubt.inspect}" do
+      expect(described_class.truthiness(node, type, marked(cause), declines_on: :carrier)).to eq(carrier)
+      expect(described_class.truthiness(node, type, marked(cause), declines_on: :any_doubt)).to eq(any_doubt)
+      expect(described_class.doubtful?(node, marked(cause), declines_on: :carrier)).to be(carrier.nil?)
+      expect(described_class.doubtful?(node, marked(cause), declines_on: :any_doubt)).to be(any_doubt.nil?)
+    end
+  end
+
+  it "answers what the type proves, and nil where it proves nothing" do
+    combinator = Rigor::Type::Combinator
+    { combinator.constant_of(nil) => :falsey, combinator.constant_of(1) => :truthy,
+      combinator.union(combinator.constant_of(nil), type) => nil, combinator.bot => nil }.each do |read, expected|
+      expect(described_class.truthiness(node, read, scope, declines_on: :carrier)).to eq(expected)
+    end
+  end
+
+  it "takes the reader's doubt with no default, and no other value" do
+    expect { described_class.doubtful?(node, scope) }.to raise_error(ArgumentError, /declines_on/)
+    expect { described_class.doubtful?(node, scope, declines_on: :nothing) }.to raise_error(ArgumentError, /:nothing/)
+  end
+
+  describe ".old_value_proven?" do
+    {
+      "v ||= 1" => [true, false], "v &&= 1" => [true, false], "v ||= m" => [true, false], "v &&= m" => [false, false],
+      "@v ||= 1" => [true, false], "@v &&= 1" => [true, false],
+      "@@v ||= 1" => [false, false], "$v &&= 1" => [false, false], "V ||= 1" => [false, false]
+    }.each do |source, (unmarked, marked)|
+      it "answers #{unmarked} for #{source}, and #{marked} with the old binding marked" do
+        write = Prism.parse(source, scopes: [%i[v m]]).value.statements.body.first
+        miss = scope.with_local(:m, type).with_optimistic_local(:m, :implicitly_returns_nil, miss: nil)
+        expect(described_class.old_value_proven?(write, miss)).to be(unmarked)
+        both = miss.with_optimistic_local(:v, :derived).with_optimistic_ivar(:@v, :derived)
+        expect(described_class.old_value_proven?(write, both)).to be(marked)
+      end
+    end
+  end
+
+  # The ratchet: a reader that asks the raw judgment, the resolver or a mark table itself can forget what the gate
+  # checks. It reads spellings, so a `send`, a `method(…)` or an alias passes it, and so does a verdict that asks
+  # nothing: `Narrowing.exhausted_when_case?` is the one known, for the reason its comment gives.
+  describe "as the only reader of the raw judgment" do
+    # Any call on the resolver, whatever its name, so a new method is held until it is listed below and a call of a
+    # removed one shows; and the arm a miss takes. `join` combines a clause's certainties and reads no doubt.
+    missed = Rigor::Inference::ExpressionTyper::MissedClause.singleton_methods(false) - %i[join]
+    tables = %i[optimistic_origin optimistic_local optimistic_ivar optimistic_origins optimistic_locals
+                optimistic_ivars optimistic_local_miss optimistic_ivar_miss]
+
+    # `Narrowing.predicate_certainty(type)`, also receiverless inside `Narrowing` (`InferredParamGuard` has a
+    # two-argument method of that name); any call on `OptimisticOrigin`; a mark table read off a scope.
+    raw = lambda do |call|
+      case call.name
+      when :predicate_certainty then call.arguments&.arguments&.size == 1
+      when :typing_cause then true
+      when *missed then call.receiver&.slice.to_s.end_with?("MissedClause")
+      when *tables then !call.receiver.nil?
+      else call.receiver&.slice.to_s.end_with?("OptimisticOrigin")
+      end
+    end
+
+    define_method(:breaches) do |source|
+      found = []
+      walk = lambda do |node, owner|
+        owner = node.name if node.is_a?(Prism::DefNode)
+        found << [owner, node.name] if node.is_a?(Prism::CallNode) && raw.call(node)
+        node.rigor_each_child { |child| walk.call(child, owner) }
+      end
+      walk.call(Prism.parse(source).value, nil)
+      found.uniq
+    end
+
+    # Each caller outside the owners, by file and method, with why it is not a reader the gate must stand in for.
+    define_method(:listed) do
+      {
+        "certainty_gate.rb" => [%i[truthiness predicate_certainty], %i[old_value_proven? optimistic_local],
+                                %i[old_value_proven? optimistic_ivar], %i[doubtful? typing_cause],
+                                %i[doubtful? resolve]],
+        # What a miss answers at each clause of a `case` the gate doubts, and the arm it takes, beside the hits.
+        "expression_typer/missed_clause.rb" => [%i[arm miss_answer]],
+        # Keeps the declared type of the read that carries the mark itself, and reads which boolean a miss adds.
+        "expression_typer.rb" => [%i[type_of_case_clauses arm],
+                                  %i[widen_optimistic_predicate_constant optimistic_origin],
+                                  %i[widen_optimistic_predicate_constant miss_answer]],
+        # The write sites and the loop rebind carry a mark on and judge nothing. `proof_carrying_call?` asks whether a
+        # call's method can answer `nil` at all, which no mark records (the `&&` / `||` rule's case iii).
+        "statement_evaluator.rb" => [%i[optimistic_rhs_miss miss_answer], %i[optimistic_origin_for resolve],
+                                     %i[eval_multi_write destructuring_marks],
+                                     %i[eval_multi_write destructuring_slot_mark],
+                                     %i[proof_carrying_call? nil_answers?]],
+        "multi_target_binder.rb" => [%i[apply_bindings slot_cause]],
+        "captured_locals.rb" => [%i[bind carry_local_mark], %i[bind_ivar carry_ivar_mark],
+                                 %i[optimistic_mark optimistic_ivar], %i[optimistic_mark optimistic_local]],
+        # A narrowed edge rebinds a name and carries its mark on.
+        "narrowing.rb" => [%i[local_truthiness_edges carry_local_mark], %i[analyse_ivar carry_ivar_mark]],
+        # The dispatcher records the mark on the call whose overload omits `nil`.
+        "method_dispatcher/rbs_dispatch/return_translation.rb" => [%i[record_optimistic_nil_free optimistic_overload?]],
+        "method_dispatcher/rbs_dispatch/enumerable_sum.rb" => [%i[combining_overload? matching_type_def]],
+        # `rigor sig-gen` adds the `nil` a lookup's own mark stands for; no verdict rests on it.
+        "def_return_typer.rb" => [%i[optimistic_value? optimistic_local], %i[optimistic_value? optimistic_ivar],
+                                  %i[optimistic_call? optimistic_origin], %i[optimistic_write? optimistic_local],
+                                  %i[optimistic_write? optimistic_ivar]]
+      }
+    end
+
+    it "finds no other caller in lib" do
+      owners = %w[lib/rigor/inference/optimistic_origin.rb lib/rigor/scope.rb]
+      root = File.expand_path("../../..", __dir__)
+      found = (Dir.glob("lib/**/*.rb", base: root) - owners).to_h do |path|
+        [path.delete_prefix("lib/rigor/inference/"),
+         breaches(File.read(File.join(root, path), encoding: Encoding::UTF_8))]
+      end
+      expect(found.reject { |_, calls| calls.empty? }).to eq(listed)
+    end
+
+    it "sees each spelling a reader could use" do
+      source = <<~RUBY
+        def a(type) = predicate_certainty(type)
+        def b(type) = Inference::Narrowing.predicate_certainty(type)
+        def c(node) = OptimisticOrigin.typing_cause(node, scope).nil?
+        def d(node) = Inference::OptimisticOrigin.resolve(node, scope).nil?
+        def e(node) = OptimisticOrigin.operand(node, scope).nil?
+        def f(node) = OptimisticOrigin.resolve_node(node, scope).nil?
+        def g(node) = scope.optimistic_origin(node).nil?
+        def h(node) = scope.optimistic_local(node.name).nil?
+        def i(node) = scope.optimistic_ivars.key?(node.name)
+        def j(node) = predicate_certainty(node, scope)
+        def k(node) = OptimisticOrigin.any_doubt?(node, scope)
+        def l(node) = OptimisticOrigin.miss_answer(node, scope)
+        def m(mark) = Inference::OptimisticOrigin.bound_miss(mark)
+        def n(node) = ExpressionTyper::MissedClause.arm(node, scope)
+        def o(name) = scope.optimistic_local_miss(name)
+        def q(node) = Inference::OptimisticOrigin.removed_reader(node)
+        def p(node) = resolve(node)
+      RUBY
+      expect(breaches(source).map(&:first)).to eq(%i[a b c d e f g h i k l m n o q])
+    end
+  end
+end

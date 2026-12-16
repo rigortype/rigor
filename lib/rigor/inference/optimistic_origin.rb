@@ -21,9 +21,9 @@ module Rigor
     # attaches to — the value here is *not* `Dynamic`; it is an ordinary `Union` / `Constant` / `Nominal`
     # that happens to have been produced optimistically.
     #
-    # Issue #286: the `if` / `unless` branch elision is one consumer of `Narrowing.predicate_certainty`; the
-    # other two are `flow.always-truthy-condition` and `StatementEvaluator#dead_operand_side`, and the
-    # spec passage above binds all three. This channel is what lets a certainty judgment tell the two apart.
+    # Issue #286: a reader that concludes something from a value's truthiness (the `if` / `unless` branch elision,
+    # `flow.always-truthy-condition`, `StatementEvaluator#dead_operand_side`, …) is bound by the spec passage above,
+    # and this channel is what lets its judgment tell proof from optimism. Each reads it through {CertaintyGate}.
     #
     # Issue #313: the mark is attached to a *value* — the call node that produced it, or the local / ivar it
     # was bound to — but every one of those consumers reads a *predicate expression*, and a predicate is
@@ -191,6 +191,7 @@ module Rigor
         when Prism::ParenthesesNode then resolve_through_parentheses(node, scope)
         when Prism::StatementsNode, Prism::IfNode, Prism::UnlessNode, Prism::ElseNode, Prism::BeginNode
           resolve_copy(node, scope)
+        when Prism::CaseNode then resolve_case(node, scope)
         when Prism::DefNode, Prism::LambdaNode then nil
         when Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode then resolve_class_body(node)
         else derived(resolve_children(node, scope))
@@ -263,6 +264,41 @@ module Rigor
           next cause if arm.nil? || edge_reread?(arm, node.predicate, index.zero?)
 
           stronger_cause(cause, operand(arm, edges[index]))
+        end
+      end
+
+      # Launder row L2 for a `case` / `when`: its value is one of the arms', so the subject's doubt is dropped where the
+      # arm a miss takes is in the type. {CertaintyGate} keeps it there for a subject that may be the carrier itself;
+      # over a subject computed from one it keeps the type's verdict, which may have dropped that arm, so such a doubt
+      # is passed on. So is one over a `case` with a test Rigor cannot decide for a miss, which types no arm for it
+      # ({ExpressionTyper::MissedClause.arm}), and any doubt with no `else`: a total `case` may have dropped the `nil`
+      # of matching no clause ({Narrowing.exhausted_when_case?}). Without a subject every arm is typed, so each test's
+      # doubt is dropped. A subject or a test that binds is followed first (the binder guard), a test over a subject
+      # keeps its doubt, and an arm's is {DERIVED}: an arm is not read under the edge its clause runs on.
+      def resolve_case(node, scope)
+        subject = node.predicate
+        doubt = subject && operand(subject, scope)
+        return DERIVED if doubt && (doubt == DERIVED || !missed_arm_typed?(node, scope))
+
+        tests = node.conditions.flat_map(&:conditions)
+        pending = bindings_after_all([subject, *tests].compact, scope)
+        return DERIVED if pending == false
+
+        inner = with_pending(scope, pending)
+        parts = [*(tests if subject), *node.conditions.map(&:statements), node.else_clause].compact
+        DERIVED if parts.any? { |part| operand(part, inner) }
+      end
+
+      def missed_arm_typed?(node, scope)
+        !node.else_clause.nil? && !ExpressionTyper::MissedClause.arm(node, scope).nil?
+      end
+
+      # {.bindings_after} over `parts` run in order, each read under what the ones before it bound.
+      def bindings_after_all(parts, scope)
+        parts.reduce(nil) do |pending, part|
+          break false if pending == false
+
+          bindings_after(part, with_pending(scope, pending), pending)
         end
       end
 
@@ -579,32 +615,6 @@ module Rigor
         case node
         when Prism::LocalVariableAndWriteNode then scope.optimistic_local(node.name)
         when Prism::InstanceVariableAndWriteNode then scope.optimistic_ivar(node.name)
-        end
-      end
-
-      # Issue #3856 (review round 2, S1) — whether an `||=` old value is proven truthy-shaped enough to
-      # drop the right-hand side: the old binding is a local or instance variable carrying NO mark. The
-      # whole-write `resolve` cannot answer this for `||=`: `resolve_or_write` falls through to the
-      # right-hand side's doubt whenever the old binding is not provably always truthy, so a marked old
-      # binding (`v = ARGV.first; v ||= :fallback`) read as unmarked. Class/global/constant targets have
-      # no mark table at all ({.or_write_binding} answers nil for them), so they never prove here.
-      def or_write_old_value_proven?(node, scope)
-        case node
-        when Prism::LocalVariableOrWriteNode then scope.optimistic_local(node.name).nil?
-        when Prism::InstanceVariableOrWriteNode then scope.optimistic_ivar(node.name).nil?
-        else false
-        end
-      end
-
-      # The `&&=` twin: `resolve_and_write` already joins the old binding's mark into the write's own
-      # answer, so the whole-node resolve is the right question there -- but only for the kinds that
-      # carry a mark channel. A class/global/constant `&&=` resolves its binding mark to nil by
-      # construction and must not prove.
-      def and_write_old_value_proven?(node, scope)
-        case node
-        when Prism::LocalVariableAndWriteNode, Prism::InstanceVariableAndWriteNode
-          resolve(node, scope).nil?
-        else false
         end
       end
 

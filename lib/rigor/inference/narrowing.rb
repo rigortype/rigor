@@ -9,6 +9,7 @@ require_relative "../environment"
 require_relative "../rbs_extended"
 require_relative "../analysis/fact_store"
 require_relative "../builtins/regex_refinement"
+require_relative "certainty_gate"
 require_relative "guard_rebinding"
 require_relative "intervening_ivar_reset"
 require_relative "last_line"
@@ -153,10 +154,9 @@ module Rigor
       # Three-valued truthiness certainty of a predicate's type, derived from the truthy /
       # falsey fragments above: `:truthy` when no inhabitant is falsey (the falsey fragment is
       # `Bot`), `:falsey` when no inhabitant is truthy, nil when both fragments are inhabited —
-      # or when the type itself is nil / `Bot` (dead code is not a certainty claim). This is the
-      # single owner of the judgment branch elision reads (`StatementEvaluator#live_branch_for_if`,
-      # which a value-position conditional reaches too since issue #1003), so the type a dead
-      # branch is elided from and the scope that stops flowing through it can never disagree.
+      # or when the type itself is nil / `Bot` (dead code is not a certainty claim). Raw: it reads a
+      # type and no doubt, so its one caller is {CertaintyGate.truthiness}, which every reader asks
+      # (docs/internal-spec/inference-engine.md § "One certainty gate").
       def predicate_certainty(type)
         return nil if type.nil? || type.is_a?(Type::Bot)
 
@@ -555,6 +555,12 @@ module Rigor
 
       # Issue #3445 — whether a `case`/`when` with no `else` has no "nothing matched" path: its subject reads `Bot` in
       # `scope`, the falsey scope after the last clause. An inferred parameter's `Bot` proves nothing (ADR-67).
+      #
+      # The one certainty reader that does not ask {CertaintyGate}: over a subject that may be the `nil` its type omits
+      # the verdict stands, and a miss no clause takes is not typed. Asking the gate was built and withdrawn (#3988):
+      # the marks are kept on values that cannot miss (`h[k] || raise`, a `key?`-guarded read, `[1, 'a'].sample`), so
+      # it reported `call.possible-nil-receiver` on correct programs. Asked again when the marks are exact (#1299,
+      # #3830) and the gate knows a miss's answer (#3773 S8).
       def exhausted_when_case?(node, scope)
         return false unless node.is_a?(Prism::CaseNode) && node.else_clause.nil? && node.conditions.any?
 
@@ -2959,21 +2965,18 @@ module Rigor
         # An operand's `[truthy, falsey]` edges with a dead edge as `nil`. An absent arm evaluates
         # to `nil`, so only its falsey edge is live. Otherwise the edge the operand's type proves
         # unreachable is dropped — unless that proof rests on an optimistically nil-free lookup
-        # (ADR-101, issue #313), which `branch_certainty` refuses to elide an arm on as well.
+        # (ADR-101, issue #313), which {CertaintyGate} declines as it does for `branch_certainty`.
         def settled_edges(node, scope)
           return [nil, scope] if node.nil?
 
           truthy, falsey = operand_edges(node, scope)
-          case predicate_certainty(scope.type_of(node))
-          when :truthy then optimistic_operand?(node, scope) ? [truthy, falsey] : [truthy, nil]
-          when :falsey then optimistic_operand?(node, scope) ? [truthy, falsey] : [nil, falsey]
+          type = scope.type_of(node)
+          node = node.body.last while node.is_a?(Prism::StatementsNode) && !node.body.empty?
+          case CertaintyGate.truthiness(node, type, scope, declines_on: :carrier)
+          when :truthy then [truthy, nil]
+          when :falsey then [nil, falsey]
           else [truthy, falsey]
           end
-        end
-
-        def optimistic_operand?(node, scope)
-          node = node.body.last while node.is_a?(Prism::StatementsNode) && !node.body.empty?
-          !OptimisticOrigin.typing_cause(node, scope).nil?
         end
 
         def join_live_edges(left, right)

@@ -1303,6 +1303,24 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
       expect_answers(table) { |source| expression(source) }
     end
 
+    # #3773 S3. A subject that may be the carrier is dropped only past an `else`: without one the `case` may have
+    # dropped the `nil` of matching no clause. A computed subject is passed on.
+    it "drops a case's subject doubt where the arm a miss takes is typed (row L2), and keeps a test's and an arm's" do
+      table = { "case v when nil then 1 else 2 end" => nil, "case v when nil then 1 end" => derived,
+                "case v.to_s when nil then 1 else 2 end" => derived, "case (c ? v : 1) when 1 then 1 else 2 end" => nil,
+                "case c when v then 1 else 2 end" => derived, "case c when 1 then v else 2 end" => derived,
+                "case c when 1 then 1 else v end" => derived, "case v when nil then 1 else v end" => derived,
+                "case c when 1 then 2 end" => nil, "case when v then 1 else 2 end" => nil,
+                "case when v then 1 end" => nil, "case when c then v end" => derived,
+                "case (w = v) when nil then 1 else w end" => derived, "case (w = v) when nil then 1 else 2 end" => nil,
+                "case (t += v) when nil then 1 else 2 end" => derived, "case when (w = v) then w end" => derived,
+                "case when (w = v) then 1 when (w = 1) then 2 else w end" => nil,
+                "case when [w = v] then w else 2 end" => derived,
+                "case when (w = v) then 1 when (x = w) then x else 2 end" => derived,
+                "case v; in nil then 1; else 2; end" => derived }
+      expect_answers(table) { |source| expression(source) }
+    end
+
     # Review round 2 of #3817: an arm is read under the edge it runs on, so a carrier its predicate proves non-nil
     # there is no copy, while the other edge, where a miss lands, keeps the carrier's doubt.
     it "reads each arm under the edge it runs on" do

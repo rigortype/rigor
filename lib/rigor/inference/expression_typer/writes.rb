@@ -97,11 +97,15 @@ module Rigor
           # Round 7 (finding 2): the census is cross-file only -- under in-memory analysis it is empty
           # even for a constant this very file writes (`X = ARGV.first; X ||= :fb` proved and dropped
           # the fallback). A write in the analyzed scope's own in-source table declines the same way.
-          segment = full_name.split("::").last
-          written = scope.in_source_constants.select { |key, _| key.split("::").last == segment }.values
-          return false if written.any? { |type| !type.is_a?(Type::Constant) }
+          return false if in_source_types(full_name, scope).any? { |type| !type.is_a?(Type::Constant) }
 
           !typer.resolve_constant_name(full_name, rooted: rooted, caller_derived: false).nil?
+        end
+
+        # The types the scope's in-source table holds for the constants that share `name`'s last segment.
+        def in_source_types(name, scope)
+          segment = name.split("::").last
+          scope.in_source_constants.select { |key, _| key.split("::").last == segment }.values
         end
 
         # Issue #3856 — the `||=` drop condition: the current type excludes nil/false AND the old value
@@ -114,12 +118,12 @@ module Rigor
           return false unless Narrowing.narrow_falsey(current).is_a?(Type::Bot)
 
           constant_proven ||
-            (current.is_a?(Type::Constant) && Inference::OptimisticOrigin.or_write_old_value_proven?(node, scope))
+            (current.is_a?(Type::Constant) && CertaintyGate.old_value_proven?(node, scope))
         end
 
         def and_write_old_value_supplies?(node, current, scope, constant_proven: false)
           constant_proven ||
-            (current.is_a?(Type::Constant) && Inference::OptimisticOrigin.and_write_old_value_proven?(node, scope))
+            (current.is_a?(Type::Constant) && CertaintyGate.old_value_proven?(node, scope))
         end
 
         def compound_write_value(node, current, rhs, scope, typer, constant_proven: false)

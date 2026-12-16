@@ -36,7 +36,7 @@
 # effects ownership question), #2674 (a cross-file over-floor), and #3088 and #3089 (refinements a signature
 # carries) have no content-fact cell to run.
 harness: mut-soundness-matrix
-required_sources: [3719, 1285, 2425, 2672, 3539, 3540, 3541, 3578, 3340, 2608, 2621, 2555, opaque-mutation, red-team, i7, 601, 2374, 2401, 2416, 2494, 2632, 2633, 2639, 2667, 2673, 2700, 2703, 2704, 3331, 2396, 2431, 2495, 2613, 2625, 2695, 2697, 2701, 2702, 2913, 3109, 3351, 1008, 2376, 2609, 2612, 2634, 2640, 2641, 2642, 2669, 2675, 2393, 2498, 2499, 3124, 3125, 3126, 3134, 3136, 3172, 1251, 1298, 1311, 2434, 2629, 3457, 3646]
+required_sources: [3719, 1285, 2425, 2672, 3539, 3540, 3541, 3578, 3340, 2608, 2621, 2555, opaque-mutation, red-team, i7, 601, 2374, 2401, 2416, 2494, 2632, 2633, 2639, 2667, 2673, 2700, 2703, 2704, 3331, 2396, 2431, 2495, 2613, 2625, 2695, 2697, 2701, 2702, 2913, 3109, 3351, 1008, 2376, 2609, 2612, 2634, 2640, 2641, 2642, 2669, 2675, 2393, 2498, 2499, 3124, 3125, 3126, 3134, 3136, 3172, 1251, 1298, 1311, 2434, 2629, 3457, 3646, 4016]
 red_team_rows: [A1, A2, A3, A4, B1, B2, B3, B4, C1, C2, C3, D1, D2, E1, E2, F1, G1, G2, G3, H1, H2, I1, I2, I3, J1, J2, J3, K1, K2, K4, L2]
 rows:
   # --- Re-probes (#3555 § Gate): the design found these fixed (E11). ---
@@ -3139,3 +3139,392 @@ rows:
         end
       end
       Holder.new.run(Filler2.new)
+  # --- #4016: a floored element class certifies again through a derived value, a literal member or a nested tuple. ---
+  # --- Each is a rowless hand-off whose callee rewrites the elements, then one derived read; stale(#601) rows are ---
+  # --- carriers the floor does not reach yet (ADR-135 S4a, S6). ---
+  - id: floor-4016-derived-succ-twin
+    from: [4016]
+    group: open-issue
+    route: "the I5 twin of floor-4016-derived-succ: the rewrite spelled directly, which the engine models"
+    dumps: ["Array"]
+    mutation: ["a.map!(&:to_s)"]
+    state: withheld(unknown-store-floor)
+    program: |
+      a = [1, 2]
+      a.map!(&:to_s)
+      puts a.first.succ.upcase
+      dump_type(a.dup)
+  - id: floor-4016-derived-succ
+    from: [4016]
+    group: open-issue
+    modelled: floor-4016-derived-succ-twin
+    route: a method's declared return read off the floored element (succ)
+    state: stale(#4016)
+    fires: [call.undefined-method@7]
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_s)
+      end
+      def run(o)
+        a = [1, 2]
+        o.record(a)
+        puts a.first.succ.upcase
+      end
+      run(Rewriter.new)
+  - id: floor-4016-derived-map-block
+    from: [4016]
+    group: open-issue
+    route: a map block parameter bound to the floored element, its derived value read later
+    state: stale(#4016)
+    fires: [call.undefined-method@8]
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_s)
+      end
+      def run(o)
+        a = [1, 2]
+        o.record(a)
+        z = a.map { |v| v.succ }
+        puts z.first.upcase
+      end
+      run(Rewriter.new)
+  - id: floor-4016-derived-each-param
+    from: [4016]
+    group: open-issue
+    route: an each block parameter bound to the floored element
+    state: stale(#4016)
+    fires: [call.undefined-method@7]
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_s)
+      end
+      def run(o)
+        a = [1, 2]
+        o.record(a)
+        a.each { |v| puts v.succ.upcase }
+      end
+      run(Rewriter.new)
+  - id: floor-4016-derived-then
+    from: [4016]
+    group: open-issue
+    route: a self-yielding then block parameter bound to the floored element
+    state: stale(#4016)
+    fires: [call.undefined-method@7]
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_s)
+      end
+      def run(o)
+        a = [1, 2]
+        o.record(a)
+        puts a.first.then { |v| v.upcase }
+      end
+      run(Rewriter.new)
+  - id: floor-4016-derived-argument-side
+    from: [4016]
+    group: open-issue
+    route: "the floored element as an argument: overload selection reads its class"
+    state: stale(#4016)
+    fires: [call.undefined-method@7]
+    program: |
+      class Floater
+        def record(list) = list.map!(&:to_f)
+      end
+      def run(o)
+        a = [1, 2]
+        o.record(a)
+        puts (1 + a.first).nan?
+      end
+      run(Floater.new)
+  - id: floor-4016-nil-member-twin
+    from: [4016]
+    group: open-issue
+    route: "the I5 twin of floor-4016-nil-member-argument: compact! spelled directly"
+    dumps: ["Array[Integer]"]
+    mutation: ["a.compact!"]
+    state: sound
+    program: |
+      a = [nil, 2]
+      a.compact!
+      puts 1.fdiv(a.first)
+      dump_type(a.dup)
+  - id: floor-4016-nil-member-argument
+    from: [4016]
+    group: open-issue
+    modelled: floor-4016-nil-member-twin
+    route: a nil literal member kept outside the floor's gradual wrapper, passed as an argument
+    state: stale(#4016)
+    fires: [call.argument-type-mismatch@7]
+    program: |
+      class Compactor
+        def record(list) = list.compact!
+      end
+      def run(o)
+        a = [nil, 2]
+        o.record(a)
+        puts 1.fdiv(a.first)
+      end
+      run(Compactor.new)
+  - id: floor-4016-nested-tuple
+    from: [4016]
+    group: open-issue
+    route: a nested tuple whose value facts stay inside the floored outer element
+    state: stale(#4016)
+    fires: [call.undefined-method@7]
+    program: |
+      class Rewriter
+        def record(list) = list.map! { |inner| inner.map(&:to_s) }
+      end
+      def run(o)
+        a = [[1, 2]]
+        o.record(a)
+        puts a.first.first.succ.upcase
+      end
+      run(Rewriter.new)
+  - id: floor-4016-tuple-of-element
+    from: [4016]
+    group: open-issue
+    route: a tuple built from the floored element, then read
+    state: stale(#4016)
+    fires: [call.undefined-method@7]
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_s)
+      end
+      def run(o)
+        a = [1, 2]
+        o.record(a)
+        puts [a.first].first.succ.upcase
+      end
+      run(Rewriter.new)
+  - id: floor-4016-derived-dup
+    from: [4016]
+    group: open-issue
+    route: dup of the floored container, then a derived read
+    state: stale(#4016)
+    fires: [call.undefined-method@7]
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_s)
+      end
+      def run(o)
+        a = [1, 2]
+        o.record(a)
+        puts a.dup.first.succ.upcase
+      end
+      run(Rewriter.new)
+  - id: floor-4016-derived-max
+    from: [4016]
+    group: open-issue
+    route: max of the floored container, then a derived read
+    state: stale(#4016)
+    fires: [call.undefined-method@7]
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_s)
+      end
+      def run(o)
+        a = [1, 2]
+        o.record(a)
+        puts a.max.succ.upcase
+      end
+      run(Rewriter.new)
+  - id: floor-4016-derived-sort
+    from: [4016]
+    group: open-issue
+    route: sort of the floored container, then a derived read
+    state: stale(#4016)
+    fires: [call.undefined-method@7]
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_s)
+      end
+      def run(o)
+        a = [1, 2]
+        o.record(a)
+        puts a.sort.first.succ.upcase
+      end
+      run(Rewriter.new)
+  - id: floor-4016-derived-safe-nav
+    from: [4016]
+    group: open-issue
+    route: a safe-navigation chain off the floored element
+    state: stale(#4016)
+    fires: [call.undefined-method@7]
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_s)
+      end
+      def run(o)
+        a = [1, 2]
+        o.record(a)
+        puts a.first&.succ&.upcase
+      end
+      run(Rewriter.new)
+  - id: floor-4016-set-element
+    from: [4016]
+    group: open-issue
+    route: a Set element bound to an each block parameter after the Set's floor
+    state: stale(#4016)
+    fires: [call.undefined-method@8]
+    program: |
+      require "set"
+      class Rewriter
+        def record(set) = set.map!(&:to_s)
+      end
+      def run(o)
+        s = Set[1, 2]
+        o.record(s)
+        s.each { |v| puts v.succ.upcase }
+      end
+      run(Rewriter.new)
+  - id: floor-4016-frozen-slot
+    from: [4016]
+    group: open-issue
+    route: a frozen container's content-carrier slot, rewritten by the callee, then a derived read
+    state: stale(#4016)
+    fires: [call.undefined-method@7]
+    program: |
+      class Rewriter
+        def record(list) = list.first.map!(&:to_s)
+      end
+      def run(o)
+        a = [[1, 2]].freeze
+        o.record(a)
+        puts a.first.first.succ.upcase
+      end
+      run(Rewriter.new)
+  - id: floor-4016-non-empty-refinement
+    from: [4016]
+    group: open-issue
+    route: a non-empty-array refinement floored, then a derived read
+    state: stale(#4016)
+    fires: [call.undefined-method@8]
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_sym)
+      end
+      def run(o)
+        xs = Dir.children("/")
+        return if xs.empty?
+        o.record(xs)
+        puts xs.first.succ.to_proc
+      end
+      run(Rewriter.new)
+  - id: floor-4016-resolved-callee-store
+    from: [4016]
+    group: open-issue
+    route: "the #2296 resolved-callee store channel: the callee census floors the element, a derived read certifies it"
+    state: stale(#4016)
+    fires: [call.undefined-method@7]
+    program: |
+      class Poke
+        def poke(acc) = 2.times { |i| acc[i] = "x" }
+      end
+      def run
+        a = [1, 2]
+        Poke.new.poke(a)
+        puts a.first.succ.upcase
+      end
+      run
+  - id: floor-4016-size-control
+    from: [4016]
+    group: open-issue
+    route: "a control: the container's class is a binding fact, so a size read after the floor stays Integer"
+    dumps: ["Integer"]
+    no_control: "the row has no mutation: it holds that the fix for #4016 must not reach the container's own class, which a floor that wrapped every dispatch on a floored receiver would turn gradual"
+    state: sound
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_s)
+      end
+      def run(o)
+        a = [1, 2]
+        o.record(a)
+        dump_type(a.size)
+      end
+      run(Rewriter.new)
+  - id: floor-4016-nominal-array-new
+    from: [4016]
+    group: open-issue
+    route: an engine-built nominal (Array.new with a non-literal size) is not floored at all (ADR-135 S4a)
+    state: stale(#601)
+    fires: [call.undefined-method@7]
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_s)
+      end
+      def run(o, n)
+        xs = Array.new(n) { |i| i }
+        o.record(xs)
+        puts xs.first.upcase
+      end
+      run(Rewriter.new, 2)
+  - id: floor-4016-nominal-dir-children
+    from: [4016]
+    group: open-issue
+    route: a signature's nominal return (Dir.children) is not floored at all (ADR-135 S4a)
+    state: stale(#601)
+    fires: [call.undefined-method@7]
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_sym)
+      end
+      def run(o)
+        xs = Dir.children("/")
+        o.record(xs)
+        puts xs.first.to_proc unless xs.empty?
+      end
+      run(Rewriter.new)
+  - id: floor-4016-nominal-hash-default
+    from: [4016]
+    group: open-issue
+    route: an engine-built Hash.new(0) value is not floored at all (ADR-135 S4a)
+    state: stale(#601)
+    fires: [call.undefined-method@8]
+    program: |
+      class Rewriter
+        def record(h) = h.transform_values!(&:to_s)
+      end
+      def run(o, k)
+        h = Hash.new(0)
+        h[k] += 1
+        o.record(h)
+        puts h[k].upcase
+      end
+      run(Rewriter.new, :a)
+  - id: floor-4016-data-member
+    from: [4016]
+    group: open-issue
+    route: "a Data member handed off keeps its tuple: a non-local holder (ADR-135 S6)"
+    state: stale(#601)
+    fires: [call.undefined-method@8]
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_s)
+      end
+      Box = Data.define(:items)
+      def run(o)
+        box = Box.new(items: [1, 2])
+        o.record(box.items)
+        puts box.items.first.upcase
+      end
+      run(Rewriter.new)
+  - id: floor-4016-ivar-slot
+    from: [4016]
+    group: open-issue
+    route: "an instance-variable slot handed off keeps its tuple: a non-local holder (ADR-135 S6)"
+    state: stale(#601)
+    fires: [call.undefined-method@8]
+    program: |
+      class Rewriter
+        def record(list) = list.map!(&:to_s)
+      end
+      class Holder
+        def run(o)
+          @list = [1, 2]
+          o.record(@list)
+          puts @list.first.upcase
+        end
+      end
+      Holder.new.run(Rewriter.new)

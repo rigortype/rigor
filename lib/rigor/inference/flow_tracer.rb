@@ -137,6 +137,11 @@ module Rigor
         recorder
       end
 
+      # Runs the block with no recorder installed on this thread, so nothing it types is traced. For a second typing
+      # of code the trace has already walked (the miss probe of `OptimisticOrigin.keep_narrowed_marks`), whose
+      # binds and unions are no event of the program.
+      def suspended(&) = TypingState.current.with(RECORDER, nil, &)
+
       # `Scope#with_local` — the moment a local enters the scope.
       def bind(name, type)
         recording&.emit(:bind, data: { name: name.to_s, type: describe(type) })

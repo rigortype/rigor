@@ -287,6 +287,31 @@ RSpec.describe Rigor::Inference::DefReturnTyper do
       expect(signature_return("def m\n  x = ARGV.first\n  x\nend\n")).to eq("String?")
     end
 
+    # #3773 S5, review round 1 of #4026: a guard a miss fails proves the binding, so the signature adds no `nil`;
+    # that holds for a binding whose miss answer is unknown too, which a guard proves as before S5. A guard a miss
+    # passes keeps the lookup's `nil`, which Ruby does return there.
+    {
+      "a truthiness guard" => ["x = ARGV.first\n  return \"\" unless x", "\"\" | String"],
+      "a guard a miss passes" => ["x = ARGV.first\n  return \"\" if x == \"a\"", "\"\" | String | nil"],
+      "a block-written lookup, then a truthiness guard" =>
+        ["x = ARGV.first\n  [1, 2].each { x = ARGV.last }\n  return \"\" unless x", "\"\" | String"],
+      "a block-written lookup, then a nil? guard" =>
+        ["x = ARGV.first\n  [1, 2].each { x = ARGV.last }\n  return \"\" if x.nil?", "\"\" | String"],
+      "an || of two lookups" => ["x = ARGV.first || ARGV.last\n  return \"\" unless x", "\"\" | String"],
+      "a ternary of two lookups" => ["x = c ? ARGV.first : ARGV.last\n  return \"\" unless x", "\"\" | String"],
+      "a conditional block write, then a nil? guard" =>
+        ["x = ARGV.first\n  ARGV.each { |s| x = ARGV.last if s.empty? }\n  return \"\" if x.nil?", "\"\" | String"]
+    }.each do |label, (body, expected)|
+      it "types #{label} as #{expected}" do
+        expect(signature_return("def m(c)\n  #{body}\n  x\nend\n")).to eq(expected)
+      end
+    end
+
+    it "adds no nil in the body of a when of literals" do
+      source = "def m\n  x = ARGV.first\n  case x\n  when \"a\", \"b\" then x\n  else \"\"\n  end\nend\n"
+      expect(signature_return(source)).to eq("\"\" | String")
+    end
+
     # Review round 1 of #3817 (finding 2): a literal destructure marks each slot with its own element's cause.
     it "keeps a lookup slot's nil and adds none to a derived slot of the same literal destructure" do
       expect(signature_return("def m\n  a, b = ARGV.first, ARGV.first.to_s\n  a\nend\n")).to eq("String?")

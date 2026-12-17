@@ -112,7 +112,7 @@ module EngineDiagDiff
   # `rigor check` print `./`-prefixed paths; the prefix is dropped so the rows key like any other
   # corpus-relative spelling (`app/foo.rb`), which is what floors and adjudication entries name. Issue #3342:
   # a stood-down plugin signature's message names its file under the engine checkout, so each `--measure`
-  # child also rewrites its own engine directory to {ENGINE_TOKEN}: the same row reads `…/base/plugins/…`
+  # child also rewrites its own engine directory to ENGINE_TOKEN: the same row reads `…/base/plugins/…`
   # on one side and `…/head/plugins/…` on the other, and would otherwise diff as removed plus added.
   def rows(document, engine_dir = nil)
     document.fetch("diagnostics").map do |hash|

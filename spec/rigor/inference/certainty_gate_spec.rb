@@ -112,6 +112,14 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         "multi_target_binder.rb" => [%i[apply_bindings slot_cause]],
         "captured_locals.rb" => [%i[bind carry_local_mark], %i[bind_ivar carry_ivar_mark],
                                  %i[optimistic_mark optimistic_ivar], %i[optimistic_mark optimistic_local]],
+        # A raise source's marks are compared by identity, joined and hidden at a rescue entry; they are carried on, and
+        # no verdict reads them there (ADR-139 R2).
+        "lib/rigor/scope/raise_edge.rb" => [%i[same_raise_marks? optimistic_locals],
+                                            %i[same_raise_marks? optimistic_ivars],
+                                            %i[join_raise_marks optimistic_locals],
+                                            %i[join_raise_marks optimistic_ivars],
+                                            %i[hiding_raise_marks optimistic_locals],
+                                            %i[hiding_raise_marks optimistic_ivars]],
         # A narrowed edge rebinds a name and carries its mark on.
         "narrowing.rb" => [%i[local_truthiness_edges carry_local_mark], %i[analyse_ivar carry_ivar_mark]],
         # The dispatcher records the mark on the call whose overload omits `nil`.

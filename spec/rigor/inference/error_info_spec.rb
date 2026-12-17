@@ -165,9 +165,9 @@ RSpec.describe Rigor::Inference::ErrorInfo do
     end
   end
 
-  # The evaluator binds `$!` in a clause it enters, and the expression typer has it evaluate a value-position `begin`
-  # (issue #3789). The plain scope index and a clause typed on its own read `$!` unbound, never the enclosing clause's;
-  # the check path's index records the clause as the statement form does (`raise_edge_entry_spec.rb`).
+  # The evaluator binds `$!` in a clause it enters; the scope index and the expression typer read a clause or fallback
+  # they reach without it with `$!` unbound, never the enclosing clause's.
+  # A value-position `begin` is typed that way until #TBD-operand enters it from its raise sources (ADR-139 R2).
   describe "an unentered clause" do
     let(:outer) { "begin; raise ArgumentError; rescue ArgumentError\n%s\nend" }
 
@@ -183,11 +183,11 @@ RSpec.describe Rigor::Inference::ErrorInfo do
       expect(last_read(format(outer, "warn($!)"), :$!)).to eq(Rigor::Type::Combinator.nominal_of("ArgumentError"))
     end
 
-    it "types a value-position `begin`'s clause with the exception it rescued, and a clause typed directly unbound" do
+    it "types a value-position `begin`'s clauses, and a clause typed directly, with `$!` unbound" do
       rescuing = scope.with_global(:$!, error_t).with_global(:$?, error_t)
       begin_node = Prism.parse("begin; :ok; rescue KeyError; $!; end").value.statements.body.first
 
-      expect(rescuing.type_of(begin_node).describe(:short)).to eq(":ok | KeyError")
+      expect(rescuing.type_of(begin_node).describe(:short)).to eq(":ok | Dynamic[top]")
       expect(rescuing.type_of(begin_node.rescue_clause)).to eq(Rigor::Type::Combinator.untyped)
     end
   end

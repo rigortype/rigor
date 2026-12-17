@@ -39,7 +39,8 @@ it did not. The readers off the check path keep #1837's split, so `type-of` can 
 until #3989 lands. Master's content scan stays as a supplement (`ClauseContentFloor`) that goes away with #1257. The
 lost true positives are accepted, `rebinding_paths.rb`'s `rescue_clause` among them, as ADR-139's Consequences already
 say. This follows the ADR's order of costs: a withheld value reports nothing, and a kept one reported on correct
-programs.
+programs. All of this holds at statement level: an operand-position clause keeps master's typing, after review report 5,
+and #TBD-operand takes it up.
 
 ## To undo
 

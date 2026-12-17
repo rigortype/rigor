@@ -2,8 +2,9 @@
 
 require "spec_helper"
 
-# Which scope a record answers: the very one it was evaluated from, and for a `portable` record one that holds the same
-# state. `Scope#==` leaves several fields out, so it does not decide that.
+# Which scope a record answers: the very one it was evaluated from. `Scope#==` leaves several fields out, so it does not
+# decide that, and a scope that only holds the same state is not answered either: reading an operand-position clause
+# back by its state is #TBD-operand's (ADR-139 R2).
 RSpec.describe Rigor::Inference::LoopValueRecord do
   let(:node) { Prism.parse("[(s rescue 1)]").value }
   let(:type) { Rigor::Type::Combinator.constant_of(1) }
@@ -16,13 +17,13 @@ RSpec.describe Rigor::Inference::LoopValueRecord do
     expect(described_class.fetch(node, same_state)).to be_nil
   end
 
-  it "answers a scope of the same state from a portable record" do
-    described_class.conditional(node, scope, type, portable: true)
-    expect(described_class.fetch(node, same_state)).to equal(type)
+  it "answers no scope of the same state" do
+    described_class.conditional(node, scope, type)
+    expect(described_class.fetch(node, same_state)).to be_nil
   end
 
   it "answers no scope that differs in a binding or in a field `Scope#==` leaves out" do
-    described_class.conditional(node, scope, type, portable: true)
+    described_class.conditional(node, scope, type)
     framed = same_state.with_match_frame(node)
     expect(framed).to eq(scope)
     expect(described_class.fetch(node, framed)).to be_nil

@@ -8,7 +8,6 @@ require_relative "element_read_widening"
 require_relative "jump_targets"
 require_relative "mutation_widening"
 require_relative "receiver_alias"
-require_relative "reflective_ivar_write"
 
 module Rigor
   module Inference
@@ -71,31 +70,19 @@ module Rigor
       OPAQUE_NODES = Set[
         Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::DefinedNode
       ].freeze
-      # A rescue modifier's fallback that reads no state.
-      LITERAL_NODES = Set[
-        Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::IntegerNode, Prism::FloatNode, Prism::StringNode,
-        Prism::SymbolNode
-      ].freeze
-      private_constant :LITERAL_NODES, :LOCAL_WRITE_NODES, :OUTLIVING_WRITE_NODES, :INSTANCE_WRITE_NODES,
-                       :GLOBAL_WRITE_NODES, :COMPOUND_LOCAL_WRITES,
+      private_constant :LOCAL_WRITE_NODES, :OUTLIVING_WRITE_NODES, :INSTANCE_WRITE_NODES, :GLOBAL_WRITE_NODES,
+                       :COMPOUND_LOCAL_WRITES,
                        :COMPOUND_INSTANCE_WRITES, :JUMP_NODES, :SCOPE_NODES, :NON_LOCAL_READ_NODES, :OPAQUE_NODES
 
       module_function
 
       def any?(node)
-        node.is_a?(Prism::Node) && effect?(node, 0, true, false)
-      end
-
-      # True when the evaluator must thread `node`: {.any?}, or it holds a raise edge ({.raise_edge?}), whose clause is
-      # entered from scopes only threading gives, or a literal `instance_variable_set`, whose write the call's own
-      # post-effects make.
-      def threads?(node)
-        node.is_a?(Prism::Node) && effect?(node, 0, true, true)
+        node.is_a?(Prism::Node) && effect?(node, 0, true)
       end
 
       # `nesting` counts the blocks and lambdas between `node` and the expression's root; `jumps` is false once
-      # the walk has crossed a construct that retargets a jump; `edges` adds what {.threads?} counts.
-      def effect?(node, nesting, jumps, edges)
+      # the walk has crossed a construct that retargets a jump.
+      def effect?(node, nesting, jumps)
         klass = node.class
         return true if LOCAL_WRITE_NODES.include?(klass) && node.depth >= nesting
         return true if OUTLIVING_WRITE_NODES.include?(klass)
@@ -103,32 +90,13 @@ module Rigor
         return true if klass == Prism::CallNode && outliving_mutation?(node, nesting)
         return block_defined_method_mutation?(node, nesting) if OPAQUE_NODES.include?(klass)
 
-        child_effect?(node, nesting, jumps, edges)
-      end
-
-      def child_effect?(node, nesting, jumps, edges)
-        return true if edges && nesting.zero? && raise_edge?(node)
-
-        nesting += 1 if SCOPE_NODES.include?(node.class)
+        nesting += 1 if SCOPE_NODES.include?(klass)
         jumps &&= !JumpTargets.boundary?(node)
         found = false
-        node.rigor_each_child { |child| found ||= effect?(child, nesting, jumps, edges) }
+        node.rigor_each_child { |child| found ||= effect?(child, nesting, jumps) }
         found
       end
-      private_class_method :effect?, :child_effect?
-
-      # ADR-139 R2 (#3789) — a `begin` with a rescue clause, or a rescue modifier whose fallback reads anything: the
-      # clause is entered from the scopes the body raises from, which only threading the body gives. One in a block is
-      # evaluated with the block's own statements. A literal `instance_variable_set` is the write no write node shows.
-      def raise_edge?(node)
-        case node
-        when Prism::BeginNode then !node.rescue_clause.nil?
-        when Prism::RescueModifierNode then !LITERAL_NODES.include?(node.rescue_expression.class)
-        when Prism::CallNode then !ReflectiveIvarWrite.literal_name(node).nil?
-        else false
-        end
-      end
-      private_class_method :raise_edge?
+      private_class_method :effect?
 
       # Issue #3163 — the one effect an opaque node has: a `def` under a block or lambda whose body mutates a
       # non-local in place ({.method_mutation?}).

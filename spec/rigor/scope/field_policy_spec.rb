@@ -189,22 +189,4 @@ RSpec.describe Rigor::Scope::FieldPolicy do
       expect(err).to include("fields without a row")
     end
   end
-
-  # A portable `LoopValueRecord` answers a scope `same_state?` accepts, so a field it skipped would hand a value typed
-  # under one state to a scope in another.
-  describe ".same_state?" do
-    let(:scope) { Rigor::Scope.empty }
-
-    it "holds for a copy" do
-      expect(described_class.same_state?(scope, scope.dup)).to be(true)
-    end
-
-    it "fails for two scopes that differ in any one field" do
-      described_class::ROWS.each_key do |field|
-        other = scope.dup
-        other.instance_variable_set(:"@#{field}", Object.new)
-        expect(described_class.same_state?(scope, other)).to be(false), field.to_s
-      end
-    end
-  end
 end

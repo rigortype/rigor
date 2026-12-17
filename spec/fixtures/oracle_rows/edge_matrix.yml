@@ -162,7 +162,9 @@ rows:
   - { id: rescue_in_block/chain, state: withheld(untyped-attribute), dump: "Dynamic[top]" }
   - { id: rescue_modifier/local, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue_modifier/ivar, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
-  - { id: rescue_modifier/ivar_set, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
+  # The modifier threads its expression, but an operand only where a write node shows its effect, so the literal
+  # `instance_variable_set` writes past the raise sources until #TBD-operand threads it (ADR-139 R2).
+  - { id: rescue_modifier/ivar_set, state: stale(#2806), dump: "\"a\"" }
   - { id: rescue_modifier/cvar, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue_modifier/global, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue_modifier/slot, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }

@@ -159,8 +159,7 @@ list kept beside the memo. State without a kind fails the gate.
         push and pop each take a fresh id, as stage 0's harness did. The push inside `with_call_site_frame` alone
         does not give this, since the push happens at that frame's own id.
       - **Delta-internal:** the read only feeds a before/after delta taken within the same computation, so with no
-        write in between the delta is zero. `loops_evaluated` and
-        `operand_effects_withheld` in `record_conditional_value` qualify.
+        write in between the delta is zero. `loops_evaluated` in `record_conditional_value` qualifies.
 
       The ADR-55 summaries' lazy initialisation (`||= {}` on entry) moves off the hit path in stage 1, so a
       return-memo hit neither reads nor writes them. Stage 0's harness counted writes and bumped the id on every

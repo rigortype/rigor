@@ -215,19 +215,6 @@ module Rigor
         }
       }.transform_values(&:freeze).freeze
 
-      IVARS = ROWS.keys.map { |field| :"@#{field}" }.freeze
-      private_constant :IVARS
-
-      # Whether two scopes hold the same state in every field, the ones `Scope#==` leaves out included: what typing a
-      # node from either answers is then the same.
-      def self.same_state?(left, right)
-        IVARS.all? do |name|
-          mine = left.instance_variable_get(name)
-          other = right.instance_variable_get(name)
-          mine.equal?(other) || mine == other
-        end
-      end
-
       # Raises `ArgumentError` naming each of `fields` without a row and each row naming none of `fields`; returns nil
       # when there is neither.
       def self.check!(fields)

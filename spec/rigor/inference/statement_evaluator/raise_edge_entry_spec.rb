@@ -130,6 +130,8 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       "a write in a `yield` operand" => ["x = nil", 'yield(x = "s", Integer(s))', "x"],
       "a write in a nested begin" => ["x = nil", 'begin; x = "s"; Integer(s); ensure; x = nil; end', "x"],
       "a write in an attribute write's value" => ["x = nil", 'o.a += (x = "s"; Integer(s)); x = nil', "x"],
+      "a write in an attribute `||=`'s value" => ["x = nil", 'o.a ||= (x = "s"; Integer(s)); x = nil', "x"],
+      "a write in an attribute `&&=`'s value" => ["x = nil", 'o.a &&= (x = "s"; Integer(s)); x = nil', "x"],
       "a write in a pattern guard" =>
         ["x = nil", 'case 1; in Integer if (x = "s"; Integer(s)); 1; end; x = nil', "x"],
       "a name the body first binds" => ["", "x = 1", "x"]
@@ -141,11 +143,23 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     end
 
     # The fallback enters by the same fold, so it repeats the rows that were wrong and one local, a guard.
-    repeated = moved.select { |label, _| label.match?(/class variable|global|instance_variable_set|plain local/) }
+    repeated = moved.select { |label, _| label.match?(/class variable|global|plain local/) }
     repeated.each do |label, (init, write, read)|
       it "is withheld from a modifier's fallback after #{label}" do
         expect(in_fallback(init, write, read)).to eq([withheld(read)])
       end
+    end
+
+    # Ruby enters the fallback with `x` the String: the scopes inside `expr` are sources, not only the one it ends in.
+    it "is withheld from a modifier's fallback after a write `expr` resets before it ends" do
+      expect(in_fallback("x = nil", 'x = "s"; Integer(s); x = nil', "x")).to eq(["Dynamic[top]"])
+    end
+
+    # The modifier threads `expr`, but an operand only where a write node shows its effect, so the literal
+    # `instance_variable_set` writes past the sources and the fallback reads the entry, as on master, until
+    # #TBD-operand threads it.
+    it "is read at the entry in a modifier's fallback after an `instance_variable_set`" do
+      expect(in_fallback("@x = nil", 'instance_variable_set(:@x, "s")', "@x")).to eq(["nil"])
     end
   end
 
@@ -292,8 +306,9 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       expect(in_clause("xs = []", "def helper(xs) = xs.send(:push, 1)", "xs")).to eq(["[]"])
     end
 
-    it "reads its content floor in a begin that is an operand itself" do
-      expect(dumps(<<~RUBY)).to eq(["Array[Dynamic[top]]"])
+    # A `begin` in an operand position is typed as on master, so its clause reads the shape: #TBD-operand.
+    it "keeps its shape in a begin that is an operand itself" do
+      expect(dumps(<<~RUBY)).to eq(["[]"])
         #{helpers}
         def m(s)
           xs = []
@@ -387,9 +402,11 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     RUBY
   end
 
+  # An operand-position `begin` is typed as on master: its `$!` reads unbound, and its reference the class it names.
+  # Reading `$!` as at statement level is #TBD-operand's.
   describe "`$!` and the reference of a clause in an operand position" do
-    it "read the exception the clause rescued, as at statement level" do
-      expect(dumps(<<~RUBY)).to eq(["ArgumentError"] * 3)
+    it "read `$!` unbound and the reference as the class the clause names" do
+      expect(dumps(<<~RUBY)).to eq(%w[ArgumentError Dynamic[top] ArgumentError])
         def m(s)
           begin; Integer(s); rescue ArgumentError; Rigor.dump_type($!); end
           [begin; Integer(s); rescue ArgumentError; Rigor.dump_type($!); end]
@@ -398,8 +415,8 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       RUBY
     end
 
-    it "read the inner exception in a nested clause, and the outer one past it" do
-      expect(dumps(<<~RUBY)).to eq(%w[ArgumentError KeyError])
+    it "read `$!` unbound in a nested clause, and the outer exception past it" do
+      expect(dumps(<<~RUBY)).to eq(%w[Dynamic[top] KeyError])
         def m(s)
           raise KeyError
         rescue KeyError
@@ -410,9 +427,8 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     end
   end
 
-  # An operand's value is typed again by what holds it, and a conditional's branch from a narrowed scope built anew each
-  # time. Without the record of the evaluation that threaded it (`LoopValueRecord`), `depth` nested clauses cost
-  # `2**(depth + 1) - 2` evaluations.
+  # Guards: an operand-position clause is typed as on master (#TBD-operand), so nesting costs what master pays. The
+  # typer types each clause once, and the evaluator evaluates one in a conditional's branch once per pair of levels.
   describe "the evaluations of clauses nested in operands" do
     def evaluations(form, evaluation, depth: 6)
       nested = Array.new(depth).reduce("s") { |inner, _| format(form, inner) }
@@ -425,15 +441,13 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       count
     end
 
-    { "begin" => ["[begin; work(%s); rescue ArgumentError; 1; end]", :eval_begin],
-      "rescue modifier" => ["[(work(%s) rescue xs)]", :thread_rescue_modifier] }.each do |label, (form, evaluation)|
-      it "are one for each #{label}" do
+    { "begin" => ["[begin; work(%s); rescue ArgumentError; 1; end]", :type_of_begin],
+      "rescue modifier" => ["[(work(%s) rescue xs)]", :type_of_rescue_modifier] }.each do |label, (form, evaluation)|
+      it "are one typing for each #{label}" do
         expect(evaluations(form, evaluation)).to eq(6)
       end
     end
 
-    # Guards for the cost before ADR-139 R2, which is one evaluation for each pair of levels: the indexer's walk of each
-    # branch evaluates it again.
     { "an `if`" => "(if s then begin; work(%s); rescue ArgumentError; 1; end else 0 end)",
       "a ternary" => "(s ? begin; work(%s); rescue ArgumentError; 1; end : 0)",
       "an `&&`" => "(s && begin; work(%s); rescue ArgumentError; 1; end)",
@@ -447,51 +461,57 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       end
     end
 
-    # The call resets the narrowed `@y` only in the typer's own evaluation, so the threaded value does not stand for it.
-    it "stay below the exponential where the threaded value is not the one the typer reads" do
+    # Each `&&` evaluates its right operand once more per level here, on master too.
+    it "are master's where the clause follows a narrowed instance variable" do
       form = "((@y = s) && @y && begin; reset(%s); @y; rescue ArgumentError; 1; end)"
-      expect(evaluations(form, :eval_begin)).to be < (2**6)
+      expect(evaluations(form, :eval_begin)).to be <= 120
     end
   end
 
-  # Which evaluations leave a record that answers any scope of the same state. No answer tells the gates apart (a
-  # record made elsewhere holds the value the typer would compute), so each is pinned on the records themselves.
-  describe "the portable records of conditionals" do
-    let(:clause) { "begin; Integer(s); rescue ArgumentError; 0; end" }
+  # Review report 5's 17 witnesses (S-1, S-3, S-4): an operand-position value computed with a reset withheld reached a
+  # reader that master fed the statement value. Ruby answers "unset" in each; master and this branch report nothing.
+  describe "the value of an operand that holds a clause, after a call resets what it reads" do
+    loop_clause = "while true; clear(1); begin; Integer(s); rescue ArgumentError; 0; end; break(@x); end"
+    late_clause = "clear(1); begin; Integer(s); rescue ArgumentError; 0; end; @x"
+    in_body = "begin; Integer(s); %s; rescue ArgumentError; raise; end"
+    {
+      "a loop's break value" => "[(#{loop_clause})][0]",
+      "a begin ending in a loop" => "[(#{format(in_body, 'while true; clear(1); break(@x); end')})][0]",
+      "a begin ending in an `if`" => "[(#{format(in_body, 'if s; clear(1); @x; else; "i"; end')})][0]",
+      "a loop in the clause" =>
+        '[(begin; Integer(s); "i"; rescue ArgumentError; while true; clear(1); break(@x); end; end)][0]',
+      "a begin argument" => "id(#{format(in_body, 'while true; clear(1); break(@x); end')})",
+      "a begin ending in `&&`" => "[(#{format(in_body, 'clear(1) && @x')})][0]",
+      "a begin receiver" => "(#{format(in_body, 'while true; clear(1); break(@x); end')}).itself",
+      "a begin hash value" => "{ k: (#{format(in_body, 'while true; clear(1); break(@x); end')}) }[:k]",
+      "a loop after a begin operand" => "[(begin; Integer(s); rescue ArgumentError; 0; end), (#{loop_clause})][1]",
+      "a loop after a write operand" => "[(_n = 1), (#{loop_clause})][1]",
+      "a loop as a later argument" => "pair((_n = 1), (#{loop_clause}))",
+      "an `if` begin after a write operand" =>
+        "[(_n = 1), (#{format(in_body, 'if s; clear(1); @x; else; "i"; end')})][1]",
+      "an `if` as a later argument" => "pair((_n = 1), if s; #{late_clause}; else; \"i\"; end)",
+      "a ternary after a write operand" => "[(_n = 1), s ? (#{late_clause}) : \"i\"][1]",
+      "a ternary after a begin operand" =>
+        "[(begin; Integer(s); rescue ArgumentError; 0; end), s ? (#{late_clause}) : \"i\"][1]",
+      "an `if` begin as a later argument" => "pair((_n = 1), #{format(in_body, 'if s; clear(1); @x; else; "i"; end')})",
+      "a loop after a `yield`" => "id(#{format(in_body, 'while true; yield; break(@x); end')})"
+    }.each do |label, value|
+      it "reports nothing on #{label}" do
+        expect(rules(<<~RUBY)).to eq([])
+          class Cache
+            def initialize = @x = "i"
+            def clear(_a) = (@x = nil; true)
+            def id(v) = v
+            def pair(_a, b) = b
 
-    # The node classes of the conditionals' portable records the walk (and, with `read`, typing every node) leaves. A
-    # clause's own record (`BeginNode`) is left out.
-    def portable_records(body, read: false)
-      program = Prism.parse("def m(s, t)\n#{body}\nend\n").value
-      records = []
-      allow(Rigor::Inference::LoopValueRecord).to receive(:conditional).and_wrap_original do |original, *args, **opts|
-        records << args.first.class.name.split("::").last if opts[:portable] && !args.first.is_a?(Prism::BeginNode)
-        original.call(*args, **opts)
+            def m(s)
+              return unless @x
+              x = #{value}
+              x ? "set" : "unset"
+            end
+          end
+        RUBY
       end
-      scope = Rigor::Scope.empty(environment: Rigor::Environment.default)
-      index = Rigor::Inference::ScopeIndexer.index(program, default_scope: scope, widen_clauses: true)
-      Rigor::Source::NodeWalker.each(program) { |node| index[node].type_of(node) } if read
-      records
-    end
-
-    it "come from an operand that threads its clause" do
-      expect(portable_records("v = [(t ? #{clause} : 0)]\nv")).to include("IfNode")
-    end
-
-    it "do not come from a statement-level conditional" do
-      expect(portable_records("if t then #{clause} else 0 end\nnil")).to be_empty
-    end
-
-    it "do not come from an operand that threads nothing, evaluated or typed" do
-      expect(portable_records("v = [(t ? 1 : 0), (t && 1), (case when t then 1 end)]\nv", read: true)).to be_empty
-    end
-
-    it "do not come from a conditional that threads nothing inside a threaded clause" do
-      expect(portable_records("v = [begin; (t ? 1 : 0); Integer(s); rescue ArgumentError; 0; end]\nv")).to be_empty
-    end
-
-    it "do not come from a `case` with a subject" do
-      expect(portable_records("v = [(case t when 1 then #{clause} else 0 end)]\nv")).to be_empty
     end
   end
 
@@ -567,7 +587,8 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       end
     end
 
-    # Review report 3, S-A and S-B: the holder's value was recorded although the reset was withheld, as a loop ran.
+    # Review report 3, S-A and S-B: the holder's value was recorded although the reset was withheld, as a loop ran. The
+    # ternary keeps master's answer, which loses the reset (#1257): an operand-position fix is #TBD-operand's.
     {
       "`&&` holding a `for`" => ["(t && (clear(1); (for i in [1] do i end); @x))", '["i" | Dynamic[top] | nil]'],
       "`||` holding a `while`" => ["(u || (clear(1); (while n > 0; n -= 1; end); @x))", '["i"?]'],
@@ -575,7 +596,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
         ["(t && (clear(1); (until n.zero?; n -= 1; end); @x))", '["i" | Dynamic[top] | nil]'],
       "an `if` holding a `break` and a clause" =>
         ["(t ? (clear(1); (while n > 0; break; end); CLAUSE; @x) : 0)", '["i" | 0 | nil]'],
-      "a ternary holding a `while`" => ["(t ? (clear(1); (while n > 0; n -= 1; end); @x) : 0)", '["i" | 0 | nil]'],
+      "a ternary holding a `while`" => ["(t ? (clear(1); (while n > 0; n -= 1; end); @x) : 0)", '["i" | 0]'],
       "a `case` without a subject holding a `while`" =>
         ["(case; when t then (clear(1); (while n > 0; n -= 1; end); @x); else 0; end)", '["i" | 0 | nil]']
     }.each do |label, (value, type)|
@@ -614,8 +635,10 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       RUBY
     end
 
-    it "reports no condition on the value a loop's holder reads after a reset, on the check path" do
-      expect(rules(loop_holders)).to eq([])
+    # `if_while` keeps master's false positive (#1257, #TBD-operand); the other four report nothing.
+    it "reports only master's condition on the value a loop's holder reads after a reset, on the check path" do
+      expect(diagnostics(loop_holders).map { |d| [d.line, d.qualified_rule] })
+        .to eq([[31, "flow.always-truthy-condition"]])
     end
 
     it "keeps the narrowing a called method's signature asserts" do
@@ -666,8 +689,9 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     RUBY
   end
 
-  it "types a rescue modifier in an operand position from its withheld entry" do
-    expect(dumps(<<~RUBY)).to eq(["[Dynamic[Integer?] | Dynamic[top]]"])
+  # An operand-position modifier is typed as on master: its fallback reads the entry's `nil` (#TBD-operand).
+  it "types a rescue modifier in an operand position from its entry" do
+    expect(dumps(<<~RUBY)).to eq(["[Dynamic[Integer?]?]"])
       def m(s)
         x = nil
         y = [((x = "s"; Integer(s)) rescue x)]
@@ -687,9 +711,10 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     RUBY
   end
 
-  # `o.r` holds the Integer when either clause runs; only an attribute write in the operand moves it.
-  it "drops a narrowed attribute the body writes, in an operand position" do
-    expect(dumps(<<~RUBY)).to eq(["Dynamic[top]", "Dynamic[top]"])
+  # `o.r` holds the Integer when either clause runs. An operand-position clause is typed as on master, which keeps the
+  # narrowing (#TBD-operand).
+  it "keeps a narrowed attribute the body writes, in an operand position" do
+    expect(dumps(<<~RUBY)).to eq(%w[String String])
       class Holder
         attr_accessor :r
 

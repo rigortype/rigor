@@ -221,9 +221,9 @@ rescue => e
   $!.key if KeyError === e # QUIET-1360
 end
 
-# A clause or fallback the analysis types without entering it (a rescue modifier's fallback, a `do` block with a rescue
-# clause in a value position) reads `$!` unbound, never the enclosing clause's ArgumentError; a `begin` in a value
-# position answers the value its clause answers as a statement, the class the clause names (#3789) (Ruby: :a,
+# A clause or fallback the analysis types without entering it (a rescue modifier's fallback, a `begin` or `do` block
+# with a rescue clause in a value position) reads `$!` unbound, never the enclosing clause's ArgumentError. The `begin`
+# in a value position reads the class its clause names once #TBD-operand enters it from its raise sources (Ruby: :a,
 # :a, the ENOENT's errno, :a, [:b], the OtherError, and the ArgumentError in the `ensure` reached normally).
 def unentered_clauses(h, path, xs)
   raise ArgumentError
@@ -241,7 +241,7 @@ rescue ArgumentError
   rescue KeyError
     $!.key # QUIET-1360
   end.inspect)
-  assert_type("[OtherError]", [begin; raise OtherError; rescue OtherError; $!; end])
+  assert_type("[Dynamic[top]]", [begin; raise OtherError; rescue OtherError; $!; end])
   assert_type("[1]", [begin; 1; ensure; assert_type("Dynamic[top]", $!); end])
   k
 end

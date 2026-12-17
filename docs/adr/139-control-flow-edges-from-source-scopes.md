@@ -190,8 +190,8 @@ to E7 go.
 |---|---|
 | E0 | This ADR; the field-row table (EG1) and the node-class edge table (EG2), with no reader; the edge matrix pinned at today's answers (EG3) |
 | E1 | The raise-point recorder: the pre-scope of each may-raise point, operand writes (floored per WD3 until the recorder is finer than a statement), immediate block bodies |
-| E2 | Rescue and rescue modifier under R2 (`Scope#at_raise_edge`); `clause_fact_scope` deleted, and the content half of `ClauseWidening` reduced to `ClauseContentFloor`, the supplement R2 keeps until #1257 is fixed. WD3's `work(x = "s", Integer(s))` example is a must-not-regress fixture: the clause reads `x` as `Dynamic[top]`, as master does |
-| E3 | Ensure under R2, on the raise and jump paths; deletes `ClauseWidening`, `#ensure_writes`, `#clause_writes` and `#widen_clause_entry`, which only this edge still reads. `x = nil; begin; x = 1; return; ensure; x.succ; end` is a must-not-regress fixture |
+| E2 | Rescue and rescue modifier under R2 (`Scope#at_raise_edge`) at statement level, an operand position following in #TBD-operand; `clause_fact_scope` deleted, and the content half of `ClauseWidening` reduced to `ClauseContentFloor`, the supplement R2 keeps until #1257 is fixed. WD3's `work(x = "s", Integer(s))` example is a must-not-regress fixture: the clause reads `x` as `Dynamic[top]`, as master does |
+| E3 | Ensure under R2, on the raise and jump paths; deletes `#ensure_writes`, `#clause_writes` and `#widen_clause_entry`, which only this edge still reads, and `ClauseWidening` once #TBD-operand no longer types an operand-position clause from it. `x = nil; begin; x = 1; return; ensure; x.succ; end` is a must-not-regress fixture |
 | E4 | `closed?`; `while`/`until` under R3, with pass counts measured |
 | E5 | `for`, `loop do`; the precision `loop do`'s `StopIteration` sources cost is measured (WD4) |
 | E6 | `retry`; the retry widening stays as a checked proposer |

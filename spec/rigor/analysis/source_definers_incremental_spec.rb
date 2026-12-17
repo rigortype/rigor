@@ -127,6 +127,33 @@ RSpec.describe "source definers of an interface member across files (#2823)" do
     end
   end
 
+  # ADR-129 WD1's key audit: a warm run's unchanged files hold their definitions as handles, which resolve through the
+  # run's `DefNodeResolver` Frame. The memo does not key on it, so its computation asks only whether a def is there.
+  it "keys a warm run's answer on the run's definition resolver, under the memo audit" do
+    Rigor::Inference::MemoAudit.enable!
+    project do |lib, config, snapshot|
+      File.write(File.join(lib, "ext.rb"), "module Ext
+  def method_missing(*) = 1
+end
+")
+      subclass = File.join(lib, "s.rb")
+      File.write(subclass, "class MyStr < String
+end
+")
+      expect(process_run(config, [lib], snapshot)).to eq(["String"])
+
+      File.write(subclass, "class MyStr < String
+  include Ext
+end
+")
+      expect(process_run(config, [lib], snapshot)).to eq(["Dynamic[top]"])
+      expect(Rigor::Inference::MemoAudit.drain.map(&:message)).to eq([])
+    end
+  ensure
+    Rigor::Inference::MemoAudit.drain
+    Rigor::Inference::MemoAudit.disable!
+  end
+
   {
     "a class beside the argument's" => "class Other < Integer\n  include Elsewhere\nend\n",
     "a mixin the project declares with no such member" =>

@@ -26,3 +26,12 @@ assertions:
   '22': "[7, 8, 9]"
   '23': "[1, 2, 3]"
   '24': "[10, 9, 8]"
+  '25': Array[Integer]
+  '26': Array[String]
+  '27': Array[Integer]
+  '28': Array[Float]
+  '29': Enumerator[Integer, Range]
+  '30': Array[Dynamic[top]]
+  '31': Array[Dynamic[top]]
+  '32': Float
+  '33': Dynamic[top]

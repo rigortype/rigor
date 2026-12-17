@@ -77,3 +77,21 @@ assert_type("[7, 8, 9]", (1...10).last(3))
 # (`min(n)` ascending, `max(n)` descending).
 assert_type("[1, 2, 3]", (1..10).min(3))
 assert_type("[10, 9, 8]", (1..10).max(3))
+
+# Issue #1712 — a literal range too long for the per-element fold binds
+# `Elem` to its endpoints' class, so its block parameter is no longer
+# `Dynamic[top]`.
+assert_type("Array[Integer]", (1..10).map { |n| n + 1 })
+assert_type("Array[String]", ("a".."k").map { |s| s.upcase })
+
+# `step` / `%` (core_overlay/range.rbs): the element follows the step. An
+# Integer step keeps `Elem`; a Float step yields Floats to a block, and
+# the blockless ArithmeticSequence stays untyped because its `first`
+# answers the Integer begin (`(1..10).step(2.0).first` is `1`).
+assert_type("Array[Integer]", (1..10).step(2).to_a)
+assert_type("Array[Float]", (1.0..2.0).step(1).to_a)
+assert_type("Enumerator[Integer, Range]", (1..10) % 3)
+assert_type("Array[Dynamic[top]]", (1..10).step(0.5).to_a)
+assert_type("Array[Dynamic[top]]", (1..10).step(Rational(1, 2)).to_a)
+(1..10).step(0.5) { |v| assert_type("Float", v) }
+((1..10) % 0.5).each { |v| assert_type("Dynamic[top]", v) }

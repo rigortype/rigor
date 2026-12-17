@@ -34,16 +34,9 @@ module Rigor
       # borrows the census's own statement analysis from {ClassIvarIndex} (`indexer`). Credit-only: it never removes
       # an entry. A plugin-declared initializer is not credited this way.
       module CtorCallCredit
-        # Calls on the implicit or `self` receiver that run object code by a name or a block the def table does not
-        # follow.
-        REFLECTIVE_CALLS = %i[send public_send __send__ method public_method instance_exec instance_eval
-                              define_singleton_method].to_set.freeze
-        private_constant :REFLECTIVE_CALLS
-
         # Self calls that resolve outside the class without running its code.
-        SAFE_CALLS = %i[raise fail puts print p pp warn format sprintf printf require require_relative loop lambda
-                        proc block_given? freeze frozen? nil? is_a? kind_of? instance_of? Integer Float String Array
-                        Hash Rational Complex catch throw].to_set.freeze
+        SAFE_CALLS = %i[raise fail puts print p pp warn format sprintf printf require require_relative lambda proc
+                        block_given? Integer Float String Array Hash Rational Complex catch throw].to_set.freeze
         private_constant :SAFE_CALLS
 
         # Class-body calls whose symbol arguments name methods they alias, define, remove or turn into attributes.
@@ -186,19 +179,16 @@ module Rigor
           end
         end
 
-        # True when `node` runs object code a def table cannot follow: a `super`, a `yield`, a {REFLECTIVE_CALLS}
-        # call on the object, or `self` anywhere but as a call's receiver (an argument, a value, an element).
+        # True when `node` runs object code a def table cannot follow: a `super`, a `yield`, or `self` anywhere but as
+        # a call's receiver (an argument, a value, an element). A reflective self call (`send`, `method`,
+        # `instance_exec`) is caught as a self call no def answers.
         def opaque?(node)
           return false unless node.is_a?(Prism::Node)
           return false if BARRIERS.any? { |klass| node.is_a?(klass) }
           return true if OPAQUE_NODES.any? { |klass| node.is_a?(klass) }
 
           children = node.compact_child_nodes
-          if self_call?(node)
-            return true if REFLECTIVE_CALLS.include?(node.name)
-
-            children -= [node.receiver]
-          end
+          children -= [node.receiver] if node.is_a?(Prism::CallNode) && self_call?(node)
           children.any? { |child| opaque?(child) }
         end
 
@@ -264,7 +254,7 @@ module Rigor
           return acc unless node.is_a?(Prism::Node)
           return acc if BARRIERS.any? { |klass| node.is_a?(klass) }
 
-          acc << node.name if self_call?(node)
+          acc << node.name if node.is_a?(Prism::CallNode) && self_call?(node)
           node.compact_child_nodes.each { |child| self_call_names(child, acc) }
           acc
         end

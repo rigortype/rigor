@@ -1094,8 +1094,8 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         "frozen literals" => ["", "when \"a\".freeze, \"b\".freeze then (v.size if v)"]
       }.each do |label, (setup, clause)|
         it "reports nothing in the body of a when of #{label}" do
-          source = "class Decl\n  NAMES = %w[a b].freeze\n  def m(k)\n    v = Src.new.map[k]\n#{setup}    case v\n    " \
-                   "#{clause}\n    else 0\n    end\n  end\nend\n"
+          body = "v = Src.new.map[k]\n#{setup}    case v\n    #{clause}\n    else 0\n    end"
+          source = "class Decl\n  NAMES = %w[a b].freeze\n  def m(k)\n    #{body}\n  end\nend\n"
           sig = { "src.rbs" => src_sig, "decl.rbs" => "class Decl\n  def m: (Symbol) -> Integer\nend\n" }
           found = analyze(source, sig: sig, config: OptimisticDoubtMatrix::ENGINE_CONFIG).diagnostics
           expect(found.map { |d| "#{d.line}: #{d.rule}" }).to eq([])

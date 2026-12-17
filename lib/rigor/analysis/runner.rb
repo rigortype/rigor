@@ -365,9 +365,10 @@ module Rigor
         # diagnostics are byte-identical.
         @record_self_calls = record_self_calls
         @unresolved_self_calls = {}
-        # ADR-103 WD13 — effect collection. Derived from the configuration, never from a flag: the
-        # `effects:` block (or an implicit one, which is how `rigor effects` opts in) is the ONLY switch.
-        # Observational — diagnostics are byte-identical whichever way it resolves.
+        # ADR-103 WD13 — effect collection. Derived from the configuration, never from a flag: on by
+        # default since v0.5.0, off only with a written `effects: false` (an absent key reads as
+        # `effects: {}`; an implicit block is how `rigor effects` opts in). Observational —
+        # diagnostics are byte-identical whichever way it resolves.
         @record_effects = configuration.effects_enabled?
         # ADR-103 WD6 / #385 — the project's `effects.attribution:` table, built once and carried on the
         # collection window so a fork-pool worker scans under the same claims the parent does.

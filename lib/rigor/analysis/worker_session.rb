@@ -398,8 +398,9 @@ module Rigor
         @analysis_disclosures || {}
       end
 
-      # ADR-103 WD12 — the per-file {Effects::FileCollection}s this session collected (empty unless the
-      # configuration carries an `effects:` block). Marshal-clean by construction — frozen Hashes of
+      # ADR-103 WD12 — the per-file {Effects::FileCollection}s this session collected (empty unless
+      # collection is on — off only with a written `effects: false`). Marshal-clean by construction —
+      # frozen Hashes of
       # Strings, `LabelSet`s of frozen Arrays, and `Data` edges — so the fork pool ships them back to the
       # coordinator, which folds them into the runner's collection exactly as the sequential path would.
       def drain_effects

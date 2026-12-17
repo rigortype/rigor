@@ -94,7 +94,7 @@ MPL-2.0, matching the parent Rigor project.
 
 ## Effects ([ADR-103](../../docs/adr/103-effect-labels.md) WD10)
 
-Inert unless the project has an `effects:` block. ActionMailer is the
+Inert only when the project writes `effects: false`. ActionMailer is the
 clearest lazy-builder-then-transport shape in Rails, and the labels
 read straight off the syntax:
 

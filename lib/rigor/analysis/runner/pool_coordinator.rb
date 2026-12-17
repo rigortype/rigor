@@ -129,7 +129,8 @@ module Rigor
         end
 
         # ADR-103 WD12 — the per-file {Effects::FileCollection}s the fork pool captured this run (empty
-        # unless the configuration carries an `effects:` block and a pool run occurred). The runner merges
+        # unless collection is on — off only with a written `effects: false` — and a pool run occurred).
+        # The runner merges
         # these with its own sequential records before the post-pool fixpoint.
         attr_reader :collected_effects
 

@@ -7,7 +7,7 @@ It does two things with them — names their effect vocabulary and the
 entry-point preset `effects.snapshot.reach:` adopts, and types the four
 `Rails.` singleton readers.
 
-The effect half is inert unless the project has an `effects:` block in
+The effect half is inert only when the project writes `effects: false` in
 `.rigor.yml`. See [ADR-103](../../docs/adr/103-effect-labels.md) for
 what effect labels are and
 [`docs/internal-spec/plugin.md`](../../docs/internal-spec/plugin.md)

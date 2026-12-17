@@ -155,6 +155,81 @@ module Rigor
         rebound.with_optimistic_ivar(name, stronger_cause(scope.optimistic_ivar(name), optimistic), miss: miss)
       end
 
+      # Issue #3773 S5 — `edges`, the `[truthy, falsey]` scopes a narrowing of `scope` answered, with each mark
+      # `scope` holds put back on the edge that lost it. A narrowing is not a write: it rebinds the local or instance
+      # variable to the fragment of its type the edge admits, and the value on that edge is the one the binding held,
+      # so its doubt stands. The mark stays dropped only where the binding's recorded miss answer fails the same
+      # narrowing, which is the proof that a miss does not reach the edge (`return unless v`, `if v.is_a?(String)`).
+      #
+      # The block answers the edges of the same narrowing over a probe scope, one that binds a name the narrowing took
+      # the mark of to its miss answer: the miss fails an edge exactly where the probe reads the name as `bot` there,
+      # and a narrowing that says nothing about the probe keeps the mark. Each name is probed alone, the others as
+      # the program binds them: one narrowing can read another name's value (`a.is_a?(String) ? b.nil? : !b.nil?`),
+      # and a probe that bound every name to its miss at once read `a` as proven where only `a` misses. A predicate
+      # that takes the mark of k names so costs k more narrowings of itself. The block MUST NOT come back here: a
+      # probe still holds the other names' marks, so a pass run inside it would probe each of them again, and the
+      # cost would be factorial in k.
+      #
+      # A binding that recorded no answer ({UNKNOWN_MISS}) cannot be probed, and its mark is left as the narrowing
+      # left it: dropped, as before this rule. Keeping it instead made every guard stop proving such a binding
+      # (`v = a[k] || b[k]; return unless v`), which reported on correct programs; it waits for miss agreement
+      # (#3773 S8).
+      #
+      # The probe is a second typing of the predicate over a value the program may never hold, so it runs on private
+      # side tables and with `rigor trace` and the effect collection suspended, as the `key?`-guarded re-walk does.
+      def keep_narrowed_marks(scope, edges)
+        return edges if edges.nil? || edges.all? { |edge| marks_kept?(scope, edge) }
+
+        lost = %i[local ivar].flat_map { |kind| probeable_marks(kind, scope, edges) }
+        lost.reduce(edges) do |kept, (kind, name, mark)|
+          probed = unobserved { yield(miss_probe(kind, scope, name, mark)) }
+          kept.each_with_index.map do |edge, index|
+            next edge if bound_marks(kind, edge).key?(name) || (probed && miss_fails?(kind, probed[index], name))
+
+            remark(kind, edge, name, mark)
+          end
+        end
+      end
+
+      # Whether `edge` holds both mark tables of `scope` untouched, so no narrowing dropped a mark on it.
+      def marks_kept?(scope, edge)
+        edge.optimistic_locals.equal?(scope.optimistic_locals) && edge.optimistic_ivars.equal?(scope.optimistic_ivars)
+      end
+
+      # The `[kind, name, mark]` of each mark of `scope` an edge lost and whose miss answer is recorded.
+      def probeable_marks(kind, scope, edges)
+        bound_marks(kind, scope).filter_map do |name, mark|
+          next if bound_miss(mark).equal?(UNKNOWN_MISS) || edges.all? { |edge| bound_marks(kind, edge).key?(name) }
+
+          [kind, name, mark]
+        end
+      end
+
+      # Runs the block with nothing it types recorded by `rigor trace` or into the file's effect collection.
+      def unobserved(&) = FlowTracer.suspended { Effects::Collector.suspended(&) }
+
+      def bound_marks(kind, scope) = kind == :local ? scope.optimistic_locals : scope.optimistic_ivars
+
+      # `scope` with `name` bound to its miss answer, on private side tables.
+      def miss_probe(kind, scope, name, mark)
+        isolated = scope.with_isolated_side_tables
+        type = Type::Combinator.constant_of(bound_miss(mark))
+        kind == :local ? isolated.with_local(name, type) : isolated.with_ivar(name, type)
+      end
+
+      # Whether the probe's `edge` reads `name` as `bot`: the miss answer fails the narrowing there.
+      def miss_fails?(kind, edge, name) = (kind == :local ? edge.local(name) : edge.ivar(name)).is_a?(Type::Bot)
+
+      def remark(kind, edge, name, mark)
+        cause = bound_cause(mark)
+        miss = bound_miss(mark)
+        if kind == :local
+          edge.with_optimistic_local(name, cause, miss: miss)
+        else
+          edge.with_optimistic_ivar(name, cause, miss: miss)
+        end
+      end
+
       # The effective optimistic-nil-free cause of an expression under `scope`, or nil when its nil-freeness is
       # a property of the value rather than a bet. The single owner of the judgment: `ExpressionTyper`,
       # `StatementEvaluator` and `AlwaysTruthyConditionCollector` all route here, so the three consumers the

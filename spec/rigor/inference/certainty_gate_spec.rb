@@ -112,8 +112,10 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         "multi_target_binder.rb" => [%i[apply_bindings slot_cause]],
         "captured_locals.rb" => [%i[bind carry_local_mark], %i[bind_ivar carry_ivar_mark],
                                  %i[optimistic_mark optimistic_ivar], %i[optimistic_mark optimistic_local]],
-        # A narrowed edge rebinds a name and carries its mark on.
-        "narrowing.rb" => [%i[local_truthiness_edges carry_local_mark], %i[analyse_ivar carry_ivar_mark]],
+        # A narrowed edge rebinds a name and carries its mark on: the falsey edge of a truthiness test, and every edge
+        # the binding's miss answer does not fail (#3773 slice S5).
+        "narrowing.rb" => [%i[predicate_scopes keep_narrowed_marks], %i[case_when_scopes keep_narrowed_marks],
+                           %i[local_truthiness_edges carry_local_mark], %i[analyse_ivar carry_ivar_mark]],
         # The dispatcher records the mark on the call whose overload omits `nil`.
         "method_dispatcher/rbs_dispatch/return_translation.rb" => [%i[record_optimistic_nil_free optimistic_overload?]],
         "method_dispatcher/rbs_dispatch/enumerable_sum.rb" => [%i[combining_overload? matching_type_def]],

@@ -468,8 +468,14 @@ module Rigor
       def predicate_scopes(node, scope)
         return [scope, scope] if node.nil?
 
-        result = analyse(node, scope)
-        result || [scope, scope]
+        edges = analyse(node, scope)
+        return [scope, scope] if edges.nil?
+
+        # Issue #3773 S5 — a guard narrows a binding and writes nothing, so an edge keeps the optimistic mark unless
+        # the binding's miss answer fails the guard. Applied here, to the whole predicate and not in {.analyse}: an
+        # operand's edges are read only through the predicate's, and a probe that re-entered this pass for each
+        # operand would cost a narrowing per marked name at every level.
+        OptimisticOrigin.keep_narrowed_marks(scope, edges) { |probe| analyse(node, probe) }
       end
 
       # Issue #1468 — the scope the arguments and block of a safe-navigation call `recv&.m(…)` run under. Ruby
@@ -523,7 +529,44 @@ module Rigor
       # string-endpoint ranges narrow to `String`; regexp literals narrow as
       # {.regexp_case_equality_type} says; a `nil`, `true` or `false` literal narrows as its
       # class does ({.when_condition_class}).
+      #
+      # Issue #3773 S5 — a clause narrows its subject and writes nothing, so each edge keeps the subject's optimistic
+      # mark unless the binding's miss answer fails the clause ({OptimisticOrigin.keep_narrowed_marks}).
       def case_when_scopes(subject, conditions, scope)
+        edges = case_clause_edges(subject, conditions, scope)
+        OptimisticOrigin.keep_narrowed_marks(scope, edges) do |probe|
+          probed = case_clause_edges(subject, conditions, probe)
+          next probed if clause_reads_subject?(subject, conditions, scope, edges.first)
+
+          [miss_refusing_body(subject, probe), probed.last]
+        end
+      end
+
+      # Whether the clause says something about its subject: it narrowed it on the body edge, or each condition names
+      # a class (`when Object` narrows a String by nothing and admits `nil`, which the probe finds). A clause that says
+      # nothing (`when "a"` over a String, `when *NAMES`, `when expected`, `when "a".freeze`) says nothing about a miss
+      # either, and its body edge is left as the clause left it, as before #3773 S5: for the core `===` of the values
+      # such a clause names no `nil`, `true` or `false` enters the body, and keeping the mark there reported a `nil`
+      # on correct programs.
+      def clause_reads_subject?(subject, conditions, scope, body)
+        slot = case_subject_slot(subject, scope)
+        return true if slot.nil? || conditions.all? { |condition| lexical_class_name(condition, scope) }
+
+        case slot.kind
+        when :local then body.local(slot.name) != slot.current
+        when :ivar then body.ivar(slot.name) != slot.current
+        else true
+        end
+      end
+      private_class_method :clause_reads_subject?
+
+      # `probe` with the clause's subject read as `bot`: how a probe says that no miss enters a body.
+      def miss_refusing_body(subject, probe)
+        narrow_slot(probe, case_subject_slot(subject, probe), Type::Combinator.bot)
+      end
+      private_class_method :miss_refusing_body
+
+      def case_clause_edges(subject, conditions, scope)
         # C1 — `case x when /re/` runs `/re/ === x`, which sets the regex match-data globals
         # exactly as a successful `=~` does. Narrow `$~`/`$&`/`$1..$N` on the clause body (the
         # match edge); the falsey scope keeps the entry globals because a later clause may match
@@ -552,6 +595,7 @@ module Rigor
         falsey_scope = falsey_scope.with_gradual_narrowing_mark(slot.name) if marked
         [body_scope, falsey_scope]
       end
+      private_class_method :case_clause_edges
 
       # Issue #3445 — whether a `case`/`when` with no `else` has no "nothing matched" path: its subject reads `Bot` in
       # `scope`, the falsey scope after the last clause. An inferred parameter's `Bot` proves nothing (ADR-67).

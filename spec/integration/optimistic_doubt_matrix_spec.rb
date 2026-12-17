@@ -212,14 +212,26 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
     }
   end
 
-  # A narrowing rebinds through `Scope#with_local`, which drops the mark on both edges; `respond_to?` narrows
-  # nothing and is the control in the first group. Flip these when #3773 slice S5 lands: each `L` becomes `h`.
-  describe "narrowing a marked binding (#3773)" do
-    it_behaves_like "pinned rows", 3773, {
-      narrow_class: "LbbLLbL LLLLLLL LbbLLbL",
-      narrow_case: "LbbLLbL LLLLLLL LbbLLbL",
-      narrow_equality: "LbbLLbL LLLLLLL LbbLLbL",
-      narrow_then_copy: "LbbLLbL LLLLLLL LbbLLbL"
+  # A narrowing is not a write: an edge keeps the mark unless the binding's miss answer fails the same narrowing
+  # (#3773 slice S5). The first rows narrow by a test `nil` passes on the edge the consumer runs on, so each answers
+  # as the bare read does; before S5 every letter here that is not `b` was `L`. `respond_to?` narrows nothing and is
+  # their control, in the first group. The three guards are the other half: `nil` fails each on the edge the consumer
+  # runs on, so the mark is dropped and the conclusion is proof, as it was before S5.
+  describe "narrowing a marked binding (#3773 S5)" do
+    it_behaves_like "pinned rows", nil, {
+      narrow_class: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_case: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_equality: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_then_copy: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_kind_of: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_instance_of: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_inequality: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_or: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_ivar: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_case_in: "hbbhhbh hhhhhhh hbbhhbh",
+      narrow_nil_guard: "pbbppbp ppppppp pbbppbp",
+      narrow_truthy_guard: "pbbppbp ppppppp pbbppbp",
+      narrow_class_guard: "pbbppbp ppppppp pbbppbp"
     }
   end
 
@@ -362,7 +374,7 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   # Issue #3773 S2 — whole programs over a declared source. Each answer is the engine's dump and its diagnostics,
   # in source order. The false-positive guards must answer as before the default arm; the issue repros and the held
   # forms stop concluding on the carrier, while their controls still report.
-  describe "the programs slices S2 and S3 pin" do
+  describe "the programs slices S2, S3 and S5 pin" do
     let(:src_sig) do
       <<~RBS
         class Src
@@ -969,6 +981,184 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
           ["Rigor.dump_type(Src.new.boxes.first.none &&= :z)\n", ["dump_type: :z?"]],
         "&&= through a proven one" => ["Rigor.dump_type(Src.new.box.none &&= :z)\n", ["dump_type: nil"]]
       }
+    end
+
+    # #3773 slice S5 — a narrowing is not a write. `v` is a `Hash[Symbol, String]` read, which misses to `nil`; the
+    # code after the narrowing runs on the edge named. Where `nil` passes the narrowing onto that edge the mark is
+    # kept and both arms stay; where `nil` fails it the binding is proof there and the arm is elided, as before S5.
+    describe "narrowing a marked binding (S5)" do
+      def self.narrowed(narrowing, name = "v")
+        "def m(k)\n  #{name} = Src.new.map[k]\n  #{narrowing}\n  Rigor.dump_type(#{name} ? :hit : :miss)\nend\n"
+      end
+
+      {
+        "is_a?" => "return :o if v.is_a?(Symbol)",
+        "kind_of?" => "return :o if v.kind_of?(Symbol)",
+        "instance_of?" => "return :o if v.instance_of?(Symbol)",
+        "a class's ===" => "return :o if Symbol === v",
+        "== against a literal" => 'return :o if v == "a"',
+        "!= against a literal" => 'return :o unless v != "a"',
+        "a when clause" => "case v\n  when Symbol then return :o\n  end",
+        "an in clause of a bare class" => "case v\n  in Symbol then return :o\n  else 0\n  end",
+        "an || of two tests" => 'return :o if v.is_a?(Symbol) || v == "a"',
+        "an && whose first operand nil fails" => "return :o if !v.nil? && v.empty?",
+        "a test every hit passes" => "return :o if v.is_a?(String)"
+      }.each do |label, narrowing|
+        it "keeps the mark past #{label}, which nil does not take" do
+          expect(findings(self.class.narrowed(narrowing))).to eq(["dump_type: :hit | :miss"])
+        end
+      end
+
+      it "keeps the mark of an instance variable" do
+        expect(findings(self.class.narrowed("return :o if @v.is_a?(Symbol)", "@v"))).to eq(["dump_type: :hit | :miss"])
+      end
+
+      {
+        "nil?" => "return :o if v.nil?",
+        "a truthiness test" => "return :o unless v",
+        "a negation" => "return :o if !v",
+        "is_a?" => "return :o unless v.is_a?(String)",
+        "a class's ===" => "return :o unless String === v",
+        "== against a literal" => 'return :o unless v == "a"',
+        "an && over the binding" => "return :o unless v && v.size > 0",
+        "an || with nil?" => "return :o if v.nil? || v.empty?",
+        "a when clause with an else" => "case v\n  when String then 1\n  else return :o\n  end"
+      }.each do |label, narrowing|
+        it "drops the mark past #{label}, which nil fails" do
+          expect(findings(self.class.narrowed(narrowing))).to eq(["dump_type: :hit"])
+        end
+      end
+
+      # A binding that recorded no miss answer cannot be probed, so a guard proves it as before S5: each program
+      # answers what the unamended engine answers. Keeping the mark there (review 1 of #4026) made `return unless v`
+      # stop proving `v`, and the re-test under it typed a `nil` no run produces. Miss agreement (#3773 S8) decides
+      # these; until then the guards a miss passes leak on such a binding, as they did.
+      unknown = {
+        "a ternary's arm" => "v = Src.new.flag ? Src.new.map[k] : Src.new.str",
+        "an if's arm" => "v = if Src.new.flag then Src.new.map[k] else Src.new.str end",
+        "an || default" => "v = Src.new.map[k] || Src.new.map[:default]",
+        "a begin body" => "v = begin; Src.new.map[k]; end",
+        "a sequence's last statement" => "v = (Src.new.note(1); Src.new.map[k])",
+        "a local a block writes" => "v = Src.new.map[k]\n  [1, 2].each { v = Src.new.map[:x] }",
+        "a copy of one" => "u = Src.new.flag ? Src.new.map[k] : Src.new.str\n  v = u",
+        "a derived value" => "v = Src.new.map[k].to_s"
+      }
+      guards = {
+        "return unless v" => "return :o unless v\n  Rigor.dump_type(v ? :hit : :miss)",
+        "return if v.nil?" => "return :o if v.nil?\n  Rigor.dump_type(v ? :hit : :miss)",
+        "return unless v.is_a?(String)" => "return :o unless v.is_a?(String)\n  Rigor.dump_type(v ? :hit : :miss)",
+        "if v" => "if v\n    Rigor.dump_type(v ? :hit : :miss)\n  end"
+      }
+      unknown.each do |binding, write|
+        guards.each do |guard, rest|
+          it "leaves the mark of #{binding} dropped past `#{guard}`" do
+            expect(findings("def m(k)\n  #{write}\n  #{rest}\nend\n")).to eq(["dump_type: :hit"])
+          end
+        end
+      end
+
+      # The correct programs review 1 found reported: a guard, then a redundant re-test, under a declared return.
+      {
+        "a ternary's arm, && re-test" => ["v = Src.new.flag ? Src.new.map[k] : Src.new.str",
+                                          "return 0 unless v\n  n = v && v.size\n  n + 1"],
+        "a ternary's arm, modifier re-test" => ["v = Src.new.flag ? Src.new.map[k] : Src.new.str",
+                                                "return 0 unless v\n  v.size if v"],
+        "a block-written local" => ["v = Src.new.map[k]\n  [1, 2].each { v = Src.new.map[:x] }",
+                                    "return 0 unless v\n  v.size if v"],
+        "a block-written local, nil? guard" =>
+          ["v = Src.new.map[k]\n  [1, 2].each { |i| v = Src.new.map[:x] if i > 1 }",
+           "return 0 if v.nil?\n  n = v.nil? ? nil : v.size\n  n + 1"],
+        "an || default" => ["v = Src.new.map[k] || Src.new.map[:default]", "return 0 unless v\n  v.size if v"],
+        "an || default, nil? guard" => ["v = Src.new.map[k] || Src.new.map[:default]",
+                                        "return 0 if v.nil?\n  n = v ? v.size : nil\n  n + 1"],
+        "a when of literals" =>
+          ["v = Src.new.map[k]", "case v\n  when \"a\", \"b\" then (v ? v.size : nil) + 1\n  else 0\n  end"],
+        "a when of literals, modifier re-test" => ["v = Src.new.map[k]",
+                                                   "case v\n  when \"a\", \"b\"\n    v.size if v\n  else\n    0\n  end"]
+      }.each do |label, (write, rest)|
+        it "reports nothing on #{label}" do
+          body = "#{write}\n  #{rest}".gsub("\n", "\n  ")
+          source = "class Decl\n  def m(k)\n    #{body}\n  end\nend\n"
+          sig = { "src.rbs" => src_sig, "decl.rbs" => "class Decl\n  def m: (Symbol) -> Integer\nend\n" }
+          found = analyze(source, sig: sig, config: OptimisticDoubtMatrix::ENGINE_CONFIG).diagnostics
+          expect(found.map { |d| "#{d.line}: #{d.rule}" }).to eq([])
+        end
+      end
+
+      # Review round 2 of #4026: a clause that cannot narrow its subject reads its body as before S5. No miss enters
+      # it, and keeping the mark there reported the redundant re-test under a declared return.
+      {
+        "a splatted list" => ["", "when *NAMES then (v.size if v)"],
+        "a String local" => ["    expected = Src.new.str\n", "when expected then (v.size if v)"],
+        "a call beside a literal" => ["", "when Src.new.str, \"b\" then (v.size if v)"],
+        "frozen literals" => ["", "when \"a\".freeze, \"b\".freeze then (v.size if v)"]
+      }.each do |label, (setup, clause)|
+        it "reports nothing in the body of a when of #{label}" do
+          body = "v = Src.new.map[k]\n#{setup}    case v\n    #{clause}\n    else 0\n    end"
+          source = "class Decl\n  NAMES = %w[a b].freeze\n  def m(k)\n    #{body}\n  end\nend\n"
+          sig = { "src.rbs" => src_sig, "decl.rbs" => "class Decl\n  def m: (Symbol) -> Integer\nend\n" }
+          found = analyze(source, sig: sig, config: OptimisticDoubtMatrix::ENGINE_CONFIG).diagnostics
+          expect(found.map { |d| "#{d.line}: #{d.rule}" }).to eq([])
+        end
+      end
+
+      # Review round 2 of #4026: each name is probed alone. With both bound to their miss at once the guard read
+      # `a` as proven; Ruby reaches the read with `a` missing whenever `b` hits.
+      {
+        "a class test" => "a.is_a?(String) ? b.nil? : !b.nil?",
+        "a nil? test" => "a.nil? ? !b.nil? : b.nil?"
+      }.each do |label, guard|
+        it "keeps both marks past a ternary guard that reads one name under #{label} of the other" do
+          source = "def m(k)\n  a = Src.new.map[:a]\n  b = Src.new.map[:b]\n  return :o unless (#{guard})\n  " \
+                   "Rigor.dump_type(a ? :hit : :miss)\n  Rigor.dump_type(b ? :hit : :miss)\nend\n"
+          expect(findings(source)).to eq(["dump_type: :hit | :miss", "dump_type: :hit | :miss"])
+        end
+      end
+
+      # No `nil`, `true` or `false` matches a clause of literals, so its body drops the mark although the clause
+      # narrows a String subject by nothing; its falsey edge, which a miss takes, keeps it.
+      it "drops the mark in the body of a when of literals and keeps it past the clause" do
+        body = "case v\n  when \"a\", \"b\" then Rigor.dump_type(v ? :hit : :miss)\n  " \
+               "else Rigor.dump_type(v ? :hit : :miss)\n  end"
+        expect(findings("def m(k)\n  v = Src.new.map[k]\n  #{body}\nend\n"))
+          .to eq(["dump_type: :hit", "dump_type: :hit | :miss"])
+      end
+
+      # Review rounds 1 and 2 of #4026: the pass is applied once to a whole predicate, with one probe for each name it
+      # took the mark of, and no probe comes back to the pass. A predicate over k marked names so costs at most k more
+      # narrowings of itself. Run from every operand, each probe re-entering the pass, the cost was factorial: the ten
+      # guards below took 67 s. The counts are of `Narrowing.analyse` over the whole program, against what the engine
+      # made before the rule (79, 119 and 65) and the names the program marks (8, 10 and 8).
+      describe "the cost of the probe" do
+        names = ->(count) { (1..count).map { |i| "v#{i}" } }
+        lookups = ->(count) { names.call(count).map { |name| "  #{name} = Src.new.mixed[k]\n" }.join }
+        guards = ->(count) { names.call(count).map { |name| "#{name}.is_a?(String)" } }
+        {
+          "a destructure of eight, each tested" =>
+            ["def m(k)\n  #{names.call(8).join(', ')} = Src.new.str.split(\",\")\n  " \
+             "return nil unless #{names.call(8).join(' && ')}\n  [v1, v2, v3]\nend\n", 79, 8],
+          "ten class guards in one &&" =>
+            ["def m(k)\n#{lookups.call(10)}  if #{guards.call(10).join(' && ')}\n    1\n  end\nend\n", 119, 10],
+          "eight class guards nested to the right" =>
+            ["def m(k)\n#{lookups.call(8)}  if #{guards.call(8).join(' && (')}#{')' * 7}\n    1\n  end\nend\n", 65, 8]
+        }.each do |label, (source, before, names_marked)|
+          it "stays linear in the names of #{label}" do
+            calls = 0
+            ceiling = (names_marked + 1) * before
+            # A factorial run is stopped at the first call over the bound, so the example fails and does not hang.
+            allow(Rigor::Inference::Narrowing).to receive(:analyse).and_wrap_original do |original, *arguments|
+              throw :over_the_bound if (calls += 1) > ceiling
+              original.call(*arguments)
+            end
+            sig = "class Src\n  def mixed: () -> Hash[Symbol, Integer | String]\n  def str: () -> String\nend\n"
+            catch(:over_the_bound) do
+              analyze(source, sig: { "src.rbs" => sig }, config: OptimisticDoubtMatrix::ENGINE_CONFIG)
+            end
+
+            expect(calls).to be_between(before, ceiling)
+          end
+        end
+      end
     end
   end
 end

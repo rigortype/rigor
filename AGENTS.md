@@ -122,6 +122,8 @@ before the next release.
   [`docs/internal-spec/`](docs/internal-spec/README.md) in the same change.
 - In this repository *interface* means structural typing, and *protocol* means ADR-28's path-scoped
   behavioural contract. Check [`CONTEXT.md`](CONTEXT.md) before using either term.
+- Assert observable behaviour in specs (e.g. diagnostics, inferred types, emitted RBS), not only
+  `not_to raise_error`, `status.success?`, or a standalone single-file `require` pin.
 
 ## Types and Comments
 

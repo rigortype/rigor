@@ -413,8 +413,9 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     RUBY
   end
 
-  # An operand-position `begin` is typed as on master: its `$!` reads unbound, and its reference the class it names.
-  # Reading `$!` as at statement level is #4037's.
+  # An operand-position `begin` that is not threaded is typed as on master, and its `$!` reads unbound. One that is
+  # threaded (it holds a write or `=> e`) records its clause under the statement-form entry, so its reference reads the
+  # class the clause names. Reading `$!` as at statement level in the first is #4037's.
   describe "`$!` and the reference of a clause in an operand position" do
     it "read `$!` unbound and the reference as the class the clause names" do
       expect(dumps(<<~RUBY)).to eq(%w[ArgumentError Dynamic[top] ArgumentError])
@@ -438,8 +439,9 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     end
   end
 
-  # Guards: an operand-position clause is typed as on master (#4037), so nesting costs what master pays. The
+  # Guards: an operand-position clause is typed as on master (#4037), so nesting costs master's evaluation counts. The
   # typer types each clause once, and the evaluator evaluates one in a conditional's branch once per pair of levels.
+  # The counts are not the time: a threaded operand clause costs more per evaluation (Known limits of #3992).
   describe "the evaluations of clauses nested in operands" do
     def evaluations(form, evaluation, depth: 6)
       nested = Array.new(depth).reduce("s") { |inner, _| format(form, inner) }

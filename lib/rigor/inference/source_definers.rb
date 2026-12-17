@@ -27,7 +27,10 @@ module Rigor
     # - a subclass whose superclass is written through a constant alias (`S = String; class X < S`);
     # - a string `eval` or `class_eval` in a class body (`class Integer; eval(source); end`);
     # - a mixin through a receiver the tables cannot name (`[String].each { |c| c.include(M) }`);
-    # - the fields of a constructor call that are computed (`Struct.new(*NAMES)`).
+    # - the fields of a constructor call that are computed (`Struct.new(*NAMES)`);
+    # - a top-level `include` whose argument is no constant (`include m`, `include(*MODS)`);
+    # - the body a `Struct.new(:a) { ... }` block gives, or a reopened constant-assigned Struct (`S = Struct.new(:a)`
+    #   then `class S` or `S.class_eval`), where a `method_missing`, an undeclared mixin or a computed name sits.
     #
     # ADR-46 — each question files what its answer read whichever way it went: `defines:<member>`, the class and `mark:`
     # edges of each class asked, and the `subclass_of:` edges of the walk. A question is answered once a run, in a
@@ -89,8 +92,9 @@ module Rigor
       end
 
       # A top-level `include M` is `Object.include(M)`, filed under its own key: its modules are asked what those of
-      # `class Object; include M; end` are. Guard: `ObjectMixins` also answers for a chain cut at its walk budget, which
-      # the open surfaces asked here and in {#may_define?} report as nothing found.
+      # `class Object; include M; end` are. `ObjectMixins.answer` is kept as a guard: the open
+      # surfaces of `Object` and of the key already give each answer of it that was measured, a chain cut at its walk
+      # budget among them, because `chain_answers?` reads a cut chain as one that may answer.
       def object_mixin?(member)
         !ObjectMixins.answer(@scope, member).nil? || open_surface?(ObjectMixins::TOPLEVEL_INCLUDE_KEY, member)
       end

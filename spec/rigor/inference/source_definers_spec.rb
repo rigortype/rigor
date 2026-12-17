@@ -31,8 +31,10 @@ RSpec.describe Rigor::Inference::SourceDefiners do
     expect(edges("Comparable", :to_int).grep(/subclass_of/)).to be_empty
   end
 
+  # `ObjectMixins` files the key's class edge as well; the mark edge is the open-surface question's own.
   it "asks Object for a top-level include too" do
-    expect(edges("Object", :to_int)).to include("class:#{Rigor::Inference::ObjectMixins::TOPLEVEL_INCLUDE_KEY}")
+    key = Rigor::Inference::ObjectMixins::TOPLEVEL_INCLUDE_KEY
+    expect(edges("Object", :to_int)).to include("class:#{key}", "mark:#{key}")
   end
 
   # A fresh environment is a fresh memo.

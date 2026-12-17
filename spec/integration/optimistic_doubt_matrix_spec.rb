@@ -1085,6 +1085,36 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         end
       end
 
+      # Review round 2 of #4026: a clause that cannot narrow its subject reads its body as before S5. No miss enters
+      # it, and keeping the mark there reported the redundant re-test under a declared return.
+      {
+        "a splatted list" => ["", "when *NAMES then (v.size if v)"],
+        "a String local" => ["    expected = Src.new.str\n", "when expected then (v.size if v)"],
+        "a call beside a literal" => ["", "when Src.new.str, \"b\" then (v.size if v)"],
+        "frozen literals" => ["", "when \"a\".freeze, \"b\".freeze then (v.size if v)"]
+      }.each do |label, (setup, clause)|
+        it "reports nothing in the body of a when of #{label}" do
+          source = "class Decl\n  NAMES = %w[a b].freeze\n  def m(k)\n    v = Src.new.map[k]\n#{setup}    case v\n    " \
+                   "#{clause}\n    else 0\n    end\n  end\nend\n"
+          sig = { "src.rbs" => src_sig, "decl.rbs" => "class Decl\n  def m: (Symbol) -> Integer\nend\n" }
+          found = analyze(source, sig: sig, config: OptimisticDoubtMatrix::ENGINE_CONFIG).diagnostics
+          expect(found.map { |d| "#{d.line}: #{d.rule}" }).to eq([])
+        end
+      end
+
+      # Review round 2 of #4026: each name is probed alone. With both bound to their miss at once the guard read
+      # `a` as proven; Ruby reaches the read with `a` missing whenever `b` hits.
+      {
+        "a class test" => "a.is_a?(String) ? b.nil? : !b.nil?",
+        "a nil? test" => "a.nil? ? !b.nil? : b.nil?"
+      }.each do |label, guard|
+        it "keeps both marks past a ternary guard that reads one name under #{label} of the other" do
+          source = "def m(k)\n  a = Src.new.map[:a]\n  b = Src.new.map[:b]\n  return :o unless (#{guard})\n  " \
+                   "Rigor.dump_type(a ? :hit : :miss)\n  Rigor.dump_type(b ? :hit : :miss)\nend\n"
+          expect(findings(source)).to eq(["dump_type: :hit | :miss", "dump_type: :hit | :miss"])
+        end
+      end
+
       # No `nil`, `true` or `false` matches a clause of literals, so its body drops the mark although the clause
       # narrows a String subject by nothing; its falsey edge, which a miss takes, keeps it.
       it "drops the mark in the body of a when of literals and keeps it past the clause" do
@@ -1094,11 +1124,11 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
           .to eq(["dump_type: :hit", "dump_type: :hit | :miss"])
       end
 
-      # Review round 1 of #4026: the pass is applied once to a whole predicate and its one probe does not come back
-      # to it, so a predicate costs one more narrowing of itself however many names it marks. Run from every operand,
-      # one probe a name and each probe re-entering the pass, the cost was factorial: the ten guards below took 67 s.
-      # The counts are of `Narrowing.analyse` over the whole program, against what the engine made before the rule
-      # (79, 119 and 65): the rule may at most double them.
+      # Review rounds 1 and 2 of #4026: the pass is applied once to a whole predicate, with one probe for each name it
+      # took the mark of, and no probe comes back to the pass. A predicate over k marked names so costs at most k more
+      # narrowings of itself. Run from every operand, each probe re-entering the pass, the cost was factorial: the ten
+      # guards below took 67 s. The counts are of `Narrowing.analyse` over the whole program, against what the engine
+      # made before the rule (79, 119 and 65) and the names the program marks (8, 10 and 8).
       describe "the cost of the probe" do
         names = ->(count) { (1..count).map { |i| "v#{i}" } }
         lookups = ->(count) { names.call(count).map { |name| "  #{name} = Src.new.mixed[k]\n" }.join }
@@ -1106,13 +1136,13 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         {
           "a destructure of eight, each tested" =>
             ["def m(k)\n  #{names.call(8).join(', ')} = Src.new.str.split(\",\")\n  " \
-             "return nil unless #{names.call(8).join(' && ')}\n  [v1, v2, v3]\nend\n", 79],
+             "return nil unless #{names.call(8).join(' && ')}\n  [v1, v2, v3]\nend\n", 79, 8],
           "ten class guards in one &&" =>
-            ["def m(k)\n#{lookups.call(10)}  if #{guards.call(10).join(' && ')}\n    1\n  end\nend\n", 119],
+            ["def m(k)\n#{lookups.call(10)}  if #{guards.call(10).join(' && ')}\n    1\n  end\nend\n", 119, 10],
           "eight class guards nested to the right" =>
-            ["def m(k)\n#{lookups.call(8)}  if #{guards.call(8).join(' && (')}#{')' * 7}\n    1\n  end\nend\n", 65]
-        }.each do |label, (source, before)|
-          it "at most doubles the narrowings of #{label}" do
+            ["def m(k)\n#{lookups.call(8)}  if #{guards.call(8).join(' && (')}#{')' * 7}\n    1\n  end\nend\n", 65, 8]
+        }.each do |label, (source, before, names_marked)|
+          it "stays linear in the names of #{label}" do
             calls = 0
             allow(Rigor::Inference::Narrowing).to receive(:analyse).and_wrap_original do |original, *arguments|
               calls += 1
@@ -1121,7 +1151,7 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
             sig = "class Src\n  def mixed: () -> Hash[Symbol, Integer | String]\n  def str: () -> String\nend\n"
             analyze(source, sig: { "src.rbs" => sig }, config: OptimisticDoubtMatrix::ENGINE_CONFIG)
 
-            expect(calls).to be_between(before, 2 * before)
+            expect(calls).to be_between(before, (names_marked + 1) * before)
           end
         end
       end

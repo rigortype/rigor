@@ -534,29 +534,37 @@ module Rigor
       # mark unless the binding's miss answer fails the clause ({OptimisticOrigin.keep_narrowed_marks}).
       def case_when_scopes(subject, conditions, scope)
         edges = case_clause_edges(subject, conditions, scope)
-        OptimisticOrigin.keep_narrowed_marks(scope, edges) { |probe| miss_clause_edges(subject, conditions, probe) }
+        OptimisticOrigin.keep_narrowed_marks(scope, edges) do |probe|
+          probed = case_clause_edges(subject, conditions, probe)
+          next probed if clause_reads_subject?(subject, conditions, scope, edges.first)
+
+          [miss_refusing_body(subject, probe), probed.last]
+        end
       end
 
-      # The literals whose `===` no `nil`, `true` or `false` passes, whatever they hold: the values a miss answers.
-      MISS_REFUSING_LITERALS = [
-        Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::InterpolatedSymbolNode,
-        Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode,
-        Prism::RegularExpressionNode, Prism::InterpolatedRegularExpressionNode
-      ].freeze
-      private_constant :MISS_REFUSING_LITERALS
+      # Whether the clause says something about its subject: it narrowed it on the body edge, or each condition names
+      # a class (`when Object` narrows a String by nothing and admits `nil`, which the probe finds). A clause that says
+      # nothing (`when "a"` over a String, `when *NAMES`, `when expected`, `when "a".freeze`) says nothing about a miss
+      # either, and its body edge is left as the clause left it, as before #3773 S5: for the core `===` of the values
+      # such a clause names no `nil`, `true` or `false` enters the body, and keeping the mark there reported a `nil`
+      # on correct programs.
+      def clause_reads_subject?(subject, conditions, scope, body)
+        slot = case_subject_slot(subject, scope)
+        return true if slot.nil? || conditions.all? { |condition| lexical_class_name(condition, scope) }
 
-      # {.case_clause_edges} over `probe`, a scope that binds the subject to a miss answer. A clause of such literals
-      # only (`when "a", "b"`) narrows a String subject by nothing, so it says nothing about the miss either, yet no
-      # miss enters its body: the body edge reads the subject as `bot`, which is how the probe says so.
-      def miss_clause_edges(subject, conditions, probe)
-        body, falsey = case_clause_edges(subject, conditions, probe)
-        slot = case_subject_slot(subject, probe)
-        return [body, falsey] if slot.nil?
-        return [body, falsey] unless conditions.all? { |c| MISS_REFUSING_LITERALS.include?(unwrap_parens(c).class) }
-
-        [narrow_slot(body, slot, Type::Combinator.bot), falsey]
+        case slot.kind
+        when :local then body.local(slot.name) != slot.current
+        when :ivar then body.ivar(slot.name) != slot.current
+        else true
+        end
       end
-      private_class_method :miss_clause_edges
+      private_class_method :clause_reads_subject?
+
+      # `probe` with the clause's subject read as `bot`: how a probe says that no miss enters a body.
+      def miss_refusing_body(subject, probe)
+        narrow_slot(probe, case_subject_slot(subject, probe), Type::Combinator.bot)
+      end
+      private_class_method :miss_refusing_body
 
       def case_clause_edges(subject, conditions, scope)
         # Applied even when the subject is not a narrowable local read.

@@ -928,8 +928,9 @@ module Rigor
           id: CheckRules::RULE_EFFECT_ENVELOPE_EXCEEDED,
           summary: "A method performs an effect its declared envelope does not admit.",
           fires_when: [
-            "The project's `.rigor.yml` carries an `effects:` block and `effects.check` is on (it " \
-            "defaults to on when the block is present).",
+            "Effect collection is on — the default since v0.5.0, off only with a written " \
+            "`effects: false` — and `effects.check` is on (it defaults to on whenever " \
+            "collection is).",
             "The method's RBS carries an envelope — `%a{pure}` (the empty bound) or " \
             "`%a{rigor:v1:effect <labels>}` — written on the method, or on its class / module and " \
             "distributed to it.",
@@ -937,8 +938,8 @@ module Rigor
             "project methods it calls — include a label no member of the bound subsumes."
           ],
           does_not_fire_when: [
-            "No `effects:` block is configured, or `effects.check: false` is set — an annotation " \
-            "alone never turns the check on.",
+            "A written `effects: false` turns collection off, or `effects.check: false` is set — " \
+            "an annotation alone never turns the check on.",
             "The method only mutates what its own frame allocated and never let escape: that carries " \
             "no label at all, so no envelope, `%a{pure}` included, can be exceeded by it.",
             "The label is only suspected rather than proven — an unresolved or dynamic call taints " \
@@ -971,8 +972,9 @@ module Rigor
           id: CheckRules::RULE_EFFECT_LISKOV_WIDENED,
           summary: "An override performs or declares an effect the envelope it inherits does not admit.",
           fires_when: [
-            "The project's `.rigor.yml` carries an `effects:` block and `effects.check` is on (it " \
-            "defaults to on when the block is present).",
+            "Effect collection is on — the default since v0.5.0, off only with a written " \
+            "`effects: false` — and `effects.check` is on (it defaults to on whenever " \
+            "collection is).",
             "A method the project defines redefines a method of a SUPERCLASS, and that ancestor's " \
             "definition carries an envelope — written on it, distributed from its class, or put " \
             "there by an `effects.envelopes:` convention. The nearest enveloped ancestor wins.",
@@ -983,7 +985,7 @@ module Rigor
             "one. This half is proven-independent: two authored bounds, compared by subsumption."
           ],
           does_not_fire_when: [
-            "No `effects:` block is configured, or `effects.check: false` is set.",
+            "A written `effects: false` turns collection off, or `effects.check: false` is set.",
             "Nobody wrote an envelope on the overridden method. The check is both-sides-authored: " \
             "an override alone can never produce it.",
             "The override is purer than the bound it inherits — that is the whole point of an upper " \
@@ -1016,9 +1018,10 @@ module Rigor
           summary: "An effect declaration names a label the registry does not recognise, so it " \
                    "bounds nothing.",
           fires_when: [
-            "The project's `.rigor.yml` carries an `effects:` block and `effects.check` is on — the " \
-            "same gate as `effect.envelope-exceeded`, because opting into envelope enforcement is " \
-            "what turns on the diagnostic that says an envelope stopped enforcing.",
+            "Effect collection is on — the default, off only with a written `effects: false` — " \
+            "and `effects.check` is on: the same gate as `effect.envelope-exceeded`, because " \
+            "opting into envelope enforcement is what turns on the diagnostic that says an " \
+            "envelope stopped enforcing.",
             "A `%a{rigor:v1:effect <labels>}` envelope — in `.rbs`, or written as an rbs-inline " \
             "`# @rbs %a{…}` comment — names a token the effect registry does not know after plugin " \
             "load, which makes the WHOLE tag read as unbounded (⊤), or an `effects.tolerated:` " \
@@ -1028,7 +1031,7 @@ module Rigor
             "more dot-separated segments, or the registry's retired table names it."
           ],
           does_not_fire_when: [
-            "No `effects:` block is configured, or `effects.check: false` is set.",
+            "A written `effects: false` turns collection off, or `effects.check: false` is set.",
             "The unrecognised token is a lone far-off word (`database`): a vocabulary is open by " \
             "design, so a bare word nothing resembles is as likely to be a label this project has " \
             "not registered as it is a typo. The tag still reads ⊤ — silence here is about the " \

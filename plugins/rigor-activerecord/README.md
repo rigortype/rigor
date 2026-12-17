@@ -132,7 +132,7 @@ MPL-2.0, matching the parent Rigor project.
 
 ## Effects ([ADR-103](../../docs/adr/103-effect-labels.md) WD10)
 
-Inert unless the project has an `effects:` block. What this plugin
+Inert only when the project writes `effects: false`. What this plugin
 colours, and through which of the two channels:
 
 | Channel | Rows |

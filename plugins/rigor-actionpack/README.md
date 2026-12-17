@@ -74,7 +74,7 @@ an errors controller exercising the `unknown-helper` /
 
 ## Effects ([ADR-103](../../docs/adr/103-effect-labels.md) WD10 / WD14)
 
-Inert unless the project has an `effects:` block.
+Inert only when the project writes `effects: false`.
 
 | Call | Labels |
 | --- | --- |

@@ -174,7 +174,7 @@ per project — this one contributing signatures rather than diagnostics.
 
 ## Effects ([ADR-103](../../docs/adr/103-effect-labels.md) WD10)
 
-Inert unless the project has an `effects:` block. This plugin carries
+Inert only when the project writes `effects: false`. This plugin carries
 the **impure** half of ActiveSupport — the clock, the notification bus
 and `CurrentAttributes`.
 

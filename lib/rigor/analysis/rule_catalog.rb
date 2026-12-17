@@ -1018,10 +1018,10 @@ module Rigor
           summary: "An effect declaration names a label the registry does not recognise, so it " \
                    "bounds nothing.",
           fires_when: [
-            "Effect collection is on — the default, off only with a written `effects: false` — " \
-            "and `effects.check` is on: the same gate as `effect.envelope-exceeded`, because " \
-            "opting into envelope enforcement is what turns on the diagnostic that says an " \
-            "envelope stopped enforcing.",
+            "Effect collection is on — the default since v0.5.0, off only with a written " \
+            "`effects: false` — and `effects.check` is on: the same gate as " \
+            "`effect.envelope-exceeded`. The diagnostic that says an envelope stopped " \
+            "enforcing fires only where envelopes are enforced.",
             "A `%a{rigor:v1:effect <labels>}` envelope — in `.rbs`, or written as an rbs-inline " \
             "`# @rbs %a{…}` comment — names a token the effect registry does not know after plugin " \
             "load, which makes the WHOLE tag read as unbounded (⊤), or an `effects.tolerated:` " \

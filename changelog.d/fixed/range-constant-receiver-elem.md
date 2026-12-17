@@ -1,0 +1,1 @@
+- **[inference]** A block over a literal range too long to fold element by element now binds its parameter to the endpoints' class, so `(1..10).map { |n| n + 1 }` is an `Array[Integer]` rather than `Array[Dynamic[top]]`. ([#4047](https://github.com/rigortype/rigor/pull/4047))

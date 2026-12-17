@@ -88,7 +88,7 @@ module EngineDiagDiff
               "under #{engine_dir}:\n#{err.string}")
       end
       EngineAllocAB.assert_engine_loads(engine_dir)
-      rows(document)
+      rows(document, engine_dir)
     end
   end
 
@@ -105,12 +105,21 @@ module EngineDiagDiff
     nil
   end
 
+  # The token a `--measure` child writes in place of its own engine directory (issue #3342).
+  ENGINE_TOKEN = "<engine>".freeze
+
   # The diagnostics of a `--format json` document, as keyed rows in a total order. A `.`-rooted target makes
   # `rigor check` print `./`-prefixed paths; the prefix is dropped so the rows key like any other
-  # corpus-relative spelling (`app/foo.rb`), which is what floors and adjudication entries name.
-  def rows(document)
+  # corpus-relative spelling (`app/foo.rb`), which is what floors and adjudication entries name. Issue #3342:
+  # a stood-down plugin signature's message names its file under the engine checkout, so each `--measure`
+  # child also rewrites its own engine directory to {ENGINE_TOKEN}: the same row reads `…/base/plugins/…`
+  # on one side and `…/head/plugins/…` on the other, and would otherwise diff as removed plus added.
+  def rows(document, engine_dir = nil)
     document.fetch("diagnostics").map do |hash|
-      KEY_FIELDS.map { |field| field == "path" ? hash[field].to_s.delete_prefix("./") : hash[field] }
+      KEY_FIELDS.map do |field|
+        value = field == "path" ? hash[field].to_s.delete_prefix("./") : hash[field]
+        field == "message" && engine_dir ? value.to_s.gsub(engine_dir, ENGINE_TOKEN) : value
+      end
     end.sort_by do |path, line, column, rule, message|
       [path.to_s, line.to_i, column.to_i, rule.to_s, message.to_s]
     end

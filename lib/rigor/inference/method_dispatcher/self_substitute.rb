@@ -41,10 +41,11 @@ module Rigor
         # @param args — the call's positional argument types.
         # @param block_type — the call's block return type, nil without a block.
         #
-        # A `Dynamic` receiver keeps its gradual wrapper whenever the verdict keeps self, untyped arguments
-        # included (`gradual:`): a floored `[1, 2]` is `Dynamic[Array[Dynamic[top]]]` (ADR-135 WD6, #4016), and
-        # answering the raw `Array` there would drop WD13's gradual top, so `xs.dup` against a declared
-        # `non-empty-array[Integer]` reported a mismatch on correct code.
+        # A `Dynamic` receiver with type arguments keeps its gradual wrapper whenever the verdict keeps self,
+        # untyped arguments included (`gradual:`): a floored `[1, 2]` is `Dynamic[Array[Dynamic[top]]]` (ADR-135
+        # WD6, #4016), and answering the raw `Array` there would drop WD13's gradual top, so `xs.dup` against a
+        # declared `non-empty-array[Integer]` reported a mismatch on correct code. One with no type arguments
+        # (a floored `Dynamic[String]`) still answers nil at the guard below, an older gap tracked apart.
         def for(receiver, receiver_args, method_name, args, block_type, gradual: false)
           return nil if receiver_args.empty?
 

@@ -696,7 +696,7 @@ showed) is accepted. A non-certifying "withheld facet" carrier that would keep h
   `MethodDispatcher::SelfSubstitute` answered nil for a receiver whose arguments are all untyped, and dispatch then
   fell back to the raw `Array`, which a declared `non-empty-array[Integer]` refuted on correct code (WD13). A
   `Dynamic` receiver now answers `Dynamic[Array]` there. Before this amendment only a floored `[]` reached it.
-- No dispatch rule changes. A `Dynamic` with a proven facet (a top-level `Dynamic[Array[…]]`, whose class is a
+- No other dispatch rule changes. A `Dynamic` with a proven facet (a top-level `Dynamic[Array[…]]`, whose class is a
   binding fact) reads as before, so `a.size` after the floor is still `Integer`.
 
 **Rejected in the design consult** (Fable 5.2 high and Opus 5.5 xhigh, blind):

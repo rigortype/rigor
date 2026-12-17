@@ -1070,6 +1070,19 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       expect(dumped_types(source, sig: sig)).to eq(["Dynamic[Array]"])
     end
 
+    it "binds a self-yielding block's parameter to the class with its element gradual" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[top]]", "Dynamic[top]"])
+        def run(o)
+          xs = [1, 2]
+          o.record(xs)
+          xs.tap do |y|
+            dump_type(y)
+            dump_type(y.first)
+          end
+        end
+      RUBY
+    end
+
     it "lets a declared refinement stand, as the plain carrier does" do
       files = { "code.rb" => %(require "rigor/testing"\ninclude Rigor::Testing\n#{source}) }
       rules = analyze(files: files, sig: sig).diagnostics.map(&:qualified_rule)

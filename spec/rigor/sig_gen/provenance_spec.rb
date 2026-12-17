@@ -1190,6 +1190,17 @@ RSpec.describe "sig/ provenance (ADR-107 G3)" do
       expect(unmarked).to be_empty, -> { tighter_return_message(unmarked) }
     end
 
+    # Issue #3352 — a marker on a `tighter_return` row whose declared return is the bare `untyped` keeps the
+    # `untyped` for good: the declaration states nothing a marker could record, so the row must adopt the
+    # proposal like an unmarked one. Master has no such row; this fails one the day it appears.
+    it "carries no marker on a tighter-return over a declared `untyped` return" do
+      marked_untyped = SIG_PROVENANCE_ROWS.select do |row|
+        row.classification == SigProvenanceAuditor::TIGHTER_RETURN && row.marked? &&
+          row.declaration.untyped_return
+      end
+      expect(marked_untyped).to be_empty, -> { tighter_return_message(marked_untyped) }
+    end
+
     describe "the tighter-return failure message (#3335)" do
       def tighter_row(return_rbs)
         declaration = SigProvenanceAuditor::Declaration.new(

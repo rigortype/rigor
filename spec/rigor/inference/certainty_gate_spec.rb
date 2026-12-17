@@ -114,7 +114,7 @@ RSpec.describe Rigor::Inference::CertaintyGate do
                                  %i[optimistic_mark optimistic_ivar], %i[optimistic_mark optimistic_local]],
         # A narrowed edge rebinds a name and carries its mark on: the falsey edge of a truthiness test, and every edge
         # the binding's miss answer does not fail (#3773 slice S5).
-        "narrowing.rb" => [%i[case_when_scopes keep_narrowed_marks], %i[analyse keep_narrowed_marks],
+        "narrowing.rb" => [%i[predicate_scopes keep_narrowed_marks], %i[case_when_scopes keep_narrowed_marks],
                            %i[local_truthiness_edges carry_local_mark], %i[analyse_ivar carry_ivar_mark]],
         # The dispatcher records the mark on the call whose overload omits `nil`.
         "method_dispatcher/rbs_dispatch/return_translation.rb" => [%i[record_optimistic_nil_free optimistic_overload?]],

@@ -869,10 +869,10 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         # Flip this when #3773 S8 lands: a missing key answers `nil` here, and `r + 1` raises.
         "the missed nil of a class" => [totalled("Src.new.map[k]", "case v when String then 1 end"), []],
         "the missed nil of a literal" => [totalled("Src.new.ones[k]", "case v when 1 then 1 end"), []],
-        # A missing key makes the condition `nil`. Not reported since #3773 S5: the clause narrows `v` and keeps its
-        # mark, so the `case` that reads it binds `r` with a doubt.
+        # Flip this when #3773 S8 lands: a missing key makes the condition `nil`.
         "the missed nil under a guard" =>
-          ["def m(k)\n  v = Src.new.ones[k]\n  r = case v when 1 then 5 end\n  return :never unless r\n  r\nend\n", []]
+          ["def m(k)\n  v = Src.new.ones[k]\n  r = case v when 1 then 5 end\n  return :never unless r\n  r\nend\n",
+           [S2Programs::TRUTHY]]
       }
     end
 
@@ -1029,13 +1029,101 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         end
       end
 
-      # The rule reads the binding's recorded miss answer, not `nil`: `v` misses to `""`, which passes `if v`, so the
-      # arm keeps the doubt and the comparison inside it certifies nothing. The control is the same program over a
-      # value that cannot miss.
-      it "keeps a mark whose miss answer is unknown on both edges" do
-        program = "def m(k)\n  v = %s.to_s\n  if v\n    return :miss unless v == \"1\"\n  end\n  :hit\nend\n"
-        expect(findings(format(program, "Src.new.ones[k]"))).to eq([])
-        expect(findings(format(program, "1"))).to eq([S2Programs::TRUTHY, S2Programs::TRUTHY])
+      # A binding that recorded no miss answer cannot be probed, so a guard proves it as before S5: each program
+      # answers what the unamended engine answers. Keeping the mark there (review 1 of #4026) made `return unless v`
+      # stop proving `v`, and the re-test under it typed a `nil` no run produces. Miss agreement (#3773 S8) decides
+      # these; until then the guards a miss passes leak on such a binding, as they did.
+      unknown = {
+        "a ternary's arm" => "v = Src.new.flag ? Src.new.map[k] : Src.new.str",
+        "an if's arm" => "v = if Src.new.flag then Src.new.map[k] else Src.new.str end",
+        "an || default" => "v = Src.new.map[k] || Src.new.map[:default]",
+        "a begin body" => "v = begin; Src.new.map[k]; end",
+        "a sequence's last statement" => "v = (Src.new.note(1); Src.new.map[k])",
+        "a local a block writes" => "v = Src.new.map[k]\n  [1, 2].each { v = Src.new.map[:x] }",
+        "a copy of one" => "u = Src.new.flag ? Src.new.map[k] : Src.new.str\n  v = u",
+        "a derived value" => "v = Src.new.map[k].to_s"
+      }
+      guards = {
+        "return unless v" => "return :o unless v\n  Rigor.dump_type(v ? :hit : :miss)",
+        "return if v.nil?" => "return :o if v.nil?\n  Rigor.dump_type(v ? :hit : :miss)",
+        "return unless v.is_a?(String)" => "return :o unless v.is_a?(String)\n  Rigor.dump_type(v ? :hit : :miss)",
+        "if v" => "if v\n    Rigor.dump_type(v ? :hit : :miss)\n  end"
+      }
+      unknown.each do |binding, write|
+        guards.each do |guard, rest|
+          it "leaves the mark of #{binding} dropped past `#{guard}`" do
+            expect(findings("def m(k)\n  #{write}\n  #{rest}\nend\n")).to eq(["dump_type: :hit"])
+          end
+        end
+      end
+
+      # The correct programs review 1 found reported: a guard, then a redundant re-test, under a declared return.
+      {
+        "a ternary's arm, && re-test" => ["v = Src.new.flag ? Src.new.map[k] : Src.new.str",
+                                          "return 0 unless v\n  n = v && v.size\n  n + 1"],
+        "a ternary's arm, modifier re-test" => ["v = Src.new.flag ? Src.new.map[k] : Src.new.str",
+                                                "return 0 unless v\n  v.size if v"],
+        "a block-written local" => ["v = Src.new.map[k]\n  [1, 2].each { v = Src.new.map[:x] }",
+                                    "return 0 unless v\n  v.size if v"],
+        "a block-written local, nil? guard" =>
+          ["v = Src.new.map[k]\n  [1, 2].each { |i| v = Src.new.map[:x] if i > 1 }",
+           "return 0 if v.nil?\n  n = v.nil? ? nil : v.size\n  n + 1"],
+        "an || default" => ["v = Src.new.map[k] || Src.new.map[:default]", "return 0 unless v\n  v.size if v"],
+        "an || default, nil? guard" => ["v = Src.new.map[k] || Src.new.map[:default]",
+                                        "return 0 if v.nil?\n  n = v ? v.size : nil\n  n + 1"],
+        "a when of literals" =>
+          ["v = Src.new.map[k]", "case v\n  when \"a\", \"b\" then (v ? v.size : nil) + 1\n  else 0\n  end"],
+        "a when of literals, modifier re-test" => ["v = Src.new.map[k]",
+                                                   "case v\n  when \"a\", \"b\"\n    v.size if v\n  else\n    0\n  end"]
+      }.each do |label, (write, rest)|
+        it "reports nothing on #{label}" do
+          body = "#{write}\n  #{rest}".gsub("\n", "\n  ")
+          source = "class Decl\n  def m(k)\n    #{body}\n  end\nend\n"
+          sig = { "src.rbs" => src_sig, "decl.rbs" => "class Decl\n  def m: (Symbol) -> Integer\nend\n" }
+          found = analyze(source, sig: sig, config: OptimisticDoubtMatrix::ENGINE_CONFIG).diagnostics
+          expect(found.map { |d| "#{d.line}: #{d.rule}" }).to eq([])
+        end
+      end
+
+      # No `nil`, `true` or `false` matches a clause of literals, so its body drops the mark although the clause
+      # narrows a String subject by nothing; its falsey edge, which a miss takes, keeps it.
+      it "drops the mark in the body of a when of literals and keeps it past the clause" do
+        body = "case v\n  when \"a\", \"b\" then Rigor.dump_type(v ? :hit : :miss)\n  " \
+               "else Rigor.dump_type(v ? :hit : :miss)\n  end"
+        expect(findings("def m(k)\n  v = Src.new.map[k]\n  #{body}\nend\n"))
+          .to eq(["dump_type: :hit", "dump_type: :hit | :miss"])
+      end
+
+      # Review round 1 of #4026: the pass is applied once to a whole predicate and its one probe does not come back
+      # to it, so a predicate costs one more narrowing of itself however many names it marks. Run from every operand,
+      # one probe a name and each probe re-entering the pass, the cost was factorial: the ten guards below took 67 s.
+      # The counts are of `Narrowing.analyse` over the whole program, against what the engine made before the rule
+      # (79, 119 and 65): the rule may at most double them.
+      describe "the cost of the probe" do
+        names = ->(count) { (1..count).map { |i| "v#{i}" } }
+        lookups = ->(count) { names.call(count).map { |name| "  #{name} = Src.new.mixed[k]\n" }.join }
+        guards = ->(count) { names.call(count).map { |name| "#{name}.is_a?(String)" } }
+        {
+          "a destructure of eight, each tested" =>
+            ["def m(k)\n  #{names.call(8).join(', ')} = Src.new.str.split(\",\")\n  " \
+             "return nil unless #{names.call(8).join(' && ')}\n  [v1, v2, v3]\nend\n", 79],
+          "ten class guards in one &&" =>
+            ["def m(k)\n#{lookups.call(10)}  if #{guards.call(10).join(' && ')}\n    1\n  end\nend\n", 119],
+          "eight class guards nested to the right" =>
+            ["def m(k)\n#{lookups.call(8)}  if #{guards.call(8).join(' && (')}#{')' * 7}\n    1\n  end\nend\n", 65]
+        }.each do |label, (source, before)|
+          it "at most doubles the narrowings of #{label}" do
+            calls = 0
+            allow(Rigor::Inference::Narrowing).to receive(:analyse).and_wrap_original do |original, *arguments|
+              calls += 1
+              original.call(*arguments)
+            end
+            sig = "class Src\n  def mixed: () -> Hash[Symbol, Integer | String]\n  def str: () -> String\nend\n"
+            analyze(source, sig: { "src.rbs" => sig }, config: OptimisticDoubtMatrix::ENGINE_CONFIG)
+
+            expect(calls).to be_between(before, 2 * before)
+          end
+        end
       end
     end
   end

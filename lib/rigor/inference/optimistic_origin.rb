@@ -161,15 +161,33 @@ module Rigor
       # so its doubt stands. The mark stays dropped only where the binding's recorded miss answer fails the same
       # narrowing, which is the proof that a miss does not reach the edge (`return unless v`, `if v.is_a?(String)`).
       #
-      # The block answers the edges of the same narrowing over a probe scope, one that binds the name to the miss
-      # answer itself: the miss fails an edge exactly where the probe reads the name as `bot` there. A binding that
-      # recorded no answer ({UNKNOWN_MISS}) is not probed and keeps its mark on both edges, as does one whose
-      # narrowing says nothing about the probe. The probe runs on private side tables, since typing the predicate
-      # over the miss answer must not record into the tables the file's analysis reads.
-      def keep_narrowed_marks(scope, edges, &)
+      # The block answers the edges of the same narrowing over a probe scope, one that binds each name the narrowing
+      # took the mark of to its miss answer: the miss fails an edge exactly where the probe reads the name as `bot`
+      # there, and a narrowing that says nothing about the probe keeps the mark. One probe covers every name, since a
+      # narrowing of one name reads no other's value, so the rule costs one more narrowing of the predicate whatever
+      # it marks. The block MUST NOT come back here, or the probe of a predicate would probe each of its operands.
+      #
+      # A binding that recorded no answer ({UNKNOWN_MISS}) cannot be probed, and its mark is left as the narrowing
+      # left it: dropped, as before this rule. Keeping it instead made every guard stop proving such a binding
+      # (`v = a[k] || b[k]; return unless v`), which reported on correct programs; it waits for miss agreement
+      # (#3773 S8).
+      #
+      # The probe is a second typing of the predicate over a value the program may never hold, so it runs on private
+      # side tables and with `rigor trace` and the effect collection suspended, as the `key?`-guarded re-walk does.
+      def keep_narrowed_marks(scope, edges)
         return edges if edges.nil? || edges.all? { |edge| marks_kept?(scope, edge) }
 
-        %i[local ivar].reduce(edges) { |kept, kind| keep_marks_of(kind, scope, kept, &) }
+        lost = %i[local ivar].flat_map { |kind| probeable_marks(kind, scope, edges) }
+        return edges if lost.empty?
+
+        probed = unobserved { yield(miss_probe(scope, lost)) }
+        edges.each_with_index.map do |edge, index|
+          lost.reduce(edge) do |kept, (kind, name, mark)|
+            next kept if bound_marks(kind, kept).key?(name) || (probed && miss_fails?(kind, probed[index], name))
+
+            remark(kind, kept, name, mark)
+          end
+        end
       end
 
       # Whether `edge` holds both mark tables of `scope` untouched, so no narrowing dropped a mark on it.
@@ -177,29 +195,26 @@ module Rigor
         edge.optimistic_locals.equal?(scope.optimistic_locals) && edge.optimistic_ivars.equal?(scope.optimistic_ivars)
       end
 
-      # {.keep_narrowed_marks} for the locals (`kind` `:local`) or the instance variables (`:ivar`).
-      def keep_marks_of(kind, scope, edges)
-        bound_marks(kind, scope).each do |name, mark|
-          next if edges.all? { |edge| bound_marks(kind, edge).key?(name) }
+      # The `[kind, name, mark]` of each mark of `scope` an edge lost and whose miss answer is recorded.
+      def probeable_marks(kind, scope, edges)
+        bound_marks(kind, scope).filter_map do |name, mark|
+          next if bound_miss(mark).equal?(UNKNOWN_MISS) || edges.all? { |edge| bound_marks(kind, edge).key?(name) }
 
-          miss = bound_miss(mark)
-          probed = yield(miss_probe(kind, scope, name, miss)) unless miss.equal?(UNKNOWN_MISS)
-          edges = edges.each_with_index.map do |edge, index|
-            next edge if bound_marks(kind, edge).key?(name) || (probed && miss_fails?(kind, probed[index], name))
-
-            remark(kind, edge, name, mark)
-          end
+          [kind, name, mark]
         end
-        edges
       end
+
+      # Runs the block with nothing it types recorded by `rigor trace` or into the file's effect collection.
+      def unobserved(&) = FlowTracer.suspended { Effects::Collector.suspended(&) }
 
       def bound_marks(kind, scope) = kind == :local ? scope.optimistic_locals : scope.optimistic_ivars
 
-      # `scope` with `name` bound to its miss answer, on private side tables.
-      def miss_probe(kind, scope, name, miss)
-        isolated = scope.with_isolated_side_tables
-        type = Type::Combinator.constant_of(miss)
-        kind == :local ? isolated.with_local(name, type) : isolated.with_ivar(name, type)
+      # `scope` with each of the `lost` names bound to its miss answer, on private side tables.
+      def miss_probe(scope, lost)
+        lost.reduce(scope.with_isolated_side_tables) do |probe, (kind, name, mark)|
+          type = Type::Combinator.constant_of(bound_miss(mark))
+          kind == :local ? probe.with_local(name, type) : probe.with_ivar(name, type)
+        end
       end
 
       # Whether the probe's `edge` reads `name` as `bot`: the miss answer fails the narrowing there.

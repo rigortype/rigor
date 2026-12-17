@@ -468,8 +468,14 @@ module Rigor
       def predicate_scopes(node, scope)
         return [scope, scope] if node.nil?
 
-        result = analyse(node, scope)
-        result || [scope, scope]
+        edges = analyse(node, scope)
+        return [scope, scope] if edges.nil?
+
+        # Issue #3773 S5 — a guard narrows a binding and writes nothing, so an edge keeps the optimistic mark unless
+        # the binding's miss answer fails the guard. Applied here, to the whole predicate and not in {.analyse}: an
+        # operand's edges are read only through the predicate's, and a probe that re-entered this pass for each
+        # operand would cost a narrowing per marked name at every level.
+        OptimisticOrigin.keep_narrowed_marks(scope, edges) { |probe| analyse(node, probe) }
       end
 
       # Issue #1468 — the scope the arguments and block of a safe-navigation call `recv&.m(…)` run under. Ruby
@@ -528,8 +534,29 @@ module Rigor
       # mark unless the binding's miss answer fails the clause ({OptimisticOrigin.keep_narrowed_marks}).
       def case_when_scopes(subject, conditions, scope)
         edges = case_clause_edges(subject, conditions, scope)
-        OptimisticOrigin.keep_narrowed_marks(scope, edges) { |probe| case_clause_edges(subject, conditions, probe) }
+        OptimisticOrigin.keep_narrowed_marks(scope, edges) { |probe| miss_clause_edges(subject, conditions, probe) }
       end
+
+      # The literals whose `===` no `nil`, `true` or `false` passes, whatever they hold: the values a miss answers.
+      MISS_REFUSING_LITERALS = [
+        Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::InterpolatedSymbolNode,
+        Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode,
+        Prism::RegularExpressionNode, Prism::InterpolatedRegularExpressionNode
+      ].freeze
+      private_constant :MISS_REFUSING_LITERALS
+
+      # {.case_clause_edges} over `probe`, a scope that binds the subject to a miss answer. A clause of such literals
+      # only (`when "a", "b"`) narrows a String subject by nothing, so it says nothing about the miss either, yet no
+      # miss enters its body: the body edge reads the subject as `bot`, which is how the probe says so.
+      def miss_clause_edges(subject, conditions, probe)
+        body, falsey = case_clause_edges(subject, conditions, probe)
+        slot = case_subject_slot(subject, probe)
+        return [body, falsey] if slot.nil?
+        return [body, falsey] unless conditions.all? { |c| MISS_REFUSING_LITERALS.include?(unwrap_parens(c).class) }
+
+        [narrow_slot(body, slot, Type::Combinator.bot), falsey]
+      end
+      private_class_method :miss_clause_edges
 
       def case_clause_edges(subject, conditions, scope)
         # C1 — `case x when /re/` runs `/re/ === x`, which sets the regex match-data globals
@@ -753,9 +780,7 @@ module Rigor
         edges = analyse_shape(node, scope)
         reader = last_line_condition(node)
         edges = LastLine.predicate_scopes(reader, scope, edges) if reader
-        edges = keep_gradual_marks(node, scope, edges)
-        # Issue #3773 S5 — nor does it write the optimistic mark away: an edge keeps it unless the miss fails the guard.
-        OptimisticOrigin.keep_narrowed_marks(scope, edges) { |probe| analyse_shape(node, probe) }
+        keep_gradual_marks(node, scope, edges)
       end
 
       # Issue #2656 — a guard edge narrows a local; it does not write it. So a local a class guard marked as a gradual

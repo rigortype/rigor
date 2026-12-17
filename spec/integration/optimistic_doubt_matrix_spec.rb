@@ -1144,14 +1144,18 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         }.each do |label, (source, before, names_marked)|
           it "stays linear in the names of #{label}" do
             calls = 0
+            ceiling = (names_marked + 1) * before
+            # A factorial run is stopped at the first call over the bound, so the example fails and does not hang.
             allow(Rigor::Inference::Narrowing).to receive(:analyse).and_wrap_original do |original, *arguments|
-              calls += 1
+              throw :over_the_bound if (calls += 1) > ceiling
               original.call(*arguments)
             end
             sig = "class Src\n  def mixed: () -> Hash[Symbol, Integer | String]\n  def str: () -> String\nend\n"
-            analyze(source, sig: { "src.rbs" => sig }, config: OptimisticDoubtMatrix::ENGINE_CONFIG)
+            catch(:over_the_bound) do
+              analyze(source, sig: { "src.rbs" => sig }, config: OptimisticDoubtMatrix::ENGINE_CONFIG)
+            end
 
-            expect(calls).to be_between(before, (names_marked + 1) * before)
+            expect(calls).to be_between(before, ceiling)
           end
         end
       end

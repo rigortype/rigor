@@ -126,7 +126,7 @@ module Rigor
       # may also have removed an element, so a literal member (`nil` in `[nil, 2]`) is no more a fact than the class.
       # This channel keeps the literals it kept before #4016. That is not a proof: the census also counts
       # overwriting mutators (`replace`, `fill`, `[]=` over every index), which can remove a literal too, a gap that
-      # predates the floor and is tracked as its own issue.
+      # predates the floor (#4035).
       def callee_block_floor(type, keep_literals: true)
         widened = widen_store(type, :[]=, unknown_arguments(2)) || type
         widened = callee_set_floor(widened, keep_literals: keep_literals) || widened

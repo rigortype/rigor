@@ -45,7 +45,7 @@ module Rigor
         # untyped arguments included (`gradual:`): a floored `[1, 2]` is `Dynamic[Array[Dynamic[top]]]` (ADR-135
         # WD6, #4016), and answering the raw `Array` there would drop WD13's gradual top, so `xs.dup` against a
         # declared `non-empty-array[Integer]` reported a mismatch on correct code. One with no type arguments
-        # (a floored `Dynamic[String]`) still answers nil at the guard below, an older gap tracked apart.
+        # (a floored `Dynamic[String]`) still answers nil at the guard below, a gap older than #4016.
         def for(receiver, receiver_args, method_name, args, block_type, gradual: false)
           return nil if receiver_args.empty?
 

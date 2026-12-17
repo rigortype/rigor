@@ -1,6 +1,6 @@
 # Ivar construction-path census (#4011)
 
-Status: measured 2026-12-17 against `86c8b55ed` (the head adds the [ADR-58](../adr/58-ivar-field-typing.md) WD3
+Status: measured 2026-12-17 against `e4825fac0` (the head adds the [ADR-58](../adr/58-ivar-field-typing.md) WD3
 amendment of the same date). Feeds that amendment; records a null result for the per-construction-path axis.
 
 ## Question
@@ -18,7 +18,7 @@ declaration-sourced `nil` that correct code carries. Two things were counted:
 
 `tool/ivar_nil_census.rb` (in this PR) runs `rigor check --no-cache --no-baseline --no-stats --workers 0` in one
 process with the working directory at the corpus, and prepends a module over
-`ClassIvarIndex.contribute_read_before_write_nil!` and `credit_ctor_definite_assigns!`. Each (class, ivar) with
+`ClassIvarIndex.contribute_read_before_write_nil!` and `CtorCallCredit.credit!`. Each (class, ivar) with
 read-before-write evidence and a census entry gets one outcome, counted once per class and ivar:
 
 - `nil_added`: no constructor write was credited, so the entry gained `nil`;
@@ -31,7 +31,7 @@ whether it defines `initialize`, `initialize_copy`, and a singleton method (`def
 that calls `allocate` or `new` on the implicit or `self` receiver. Constants are named by lexical nesting and not
 resolved.
 
-The diagnostic differential is `tool/engine_diag_diff.rb --base 86c8b55ed --head <branch> --corpus-dir DIR --target
+The diagnostic differential is `tool/engine_diag_diff.rb --base e4825fac0 --head <branch> --corpus-dir DIR --target
 …` on the same targets. Each run printed the loaded engine (`…/rigor-wt/ivar-wd3-credits-init-writes/lib/rigor/cli.rb`)
 and a nonzero file count.
 
@@ -43,14 +43,14 @@ DSAR `.` (`50e3b02`) and TheAlgorithms `Ruby` `.` (`bda11bd`); and Rigor's own `
 
 | Corpus | Files | Ivar classes | Not only `initialize` | `nil_added` | `ctor_write` | `ctor_call` | Diagnostics base → head |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| CRuby `lib` | 626 | 576 | 112 | 170 | 1286 | 31 | 211 → 209 (−2, +0) |
+| CRuby `lib` | 626 | 576 | 112 | 175 | 1286 | 26 | 211 → 211 |
 | Redmine | 364 | 166 | 5 | 207 | 95 | 2 | 1852 → 1852 |
 | Mastodon `app/models` | 263 | 55 | 2 | 22 | 26 | 0 | 504 → 504 |
 | kanwei `algorithms` | 14 | 13 | 0 | 1 | 24 | 1 | 1 → 1 |
 | ADSR | 259 | 41 | 0 | 5 | 58 | 0 | 32 → 32 |
 | DSAR | 118 | 12 | 0 | 0 | 6 | 0 | 26 → 26 |
 | TheAlgorithms | 192 | 20 | 0 | 3 | 16 | 0 | 40 → 40 |
-| Rigor `lib` | 914 | 406 | 62 | 149 | 1487 | 38 | 1 → 1 |
+| Rigor `lib` | 914 | 407 | 62 | 162 | 1492 | 25 | 1 → 1 |
 
 "Not only `initialize`" is every class with a path besides `initialize`. On every corpus that path is a singleton
 factory calling `new` on itself or an `initialize_copy`: CRuby `lib` has 109 factories and 7 `initialize_copy`, Rigor
@@ -59,24 +59,26 @@ that calls `allocate` on itself**, the one Ruby path that skips `initialize`. Th
 `Gem::Commands::GenerateIndexCommand.new` (`lib/rubygems/commands/generate_index_command.rb:43`), which allocates
 and then calls `initialize` through `send`, and whose class writes no ivar in a `def`.
 
-The two removed rows are `lib/uri/ldap.rb:159` and `:164`, `def.return-type-mismatch` on `dn` and `set_dn`
-("declared String, inferred `Dynamic[top]?`"). `URI::LDAP#initialize` calls `parse_dn`, which raises or assigns
-`@dn`, so the `nil` was the read-before-write seed: `fp-silenced`. This is the uri/ldap shape the WD3 status called
-"genuinely param-sourced `Dynamic`"; the rejecting constituent was the `nil`.
+No diagnostic row changes on any corpus. The first head removed two CRuby rows, `lib/uri/ldap.rb:159` and `:164`
+(`def.return-type-mismatch` on `dn` and `set_dn`, "declared String, inferred `Dynamic[top]?`" and
+"`Dynamic[top] | String | nil`"): `URI::LDAP#initialize` reaches `@dn` through `parse_dn`, so the `nil` was the
+read-before-write seed. The reviewed head keeps them, because that `initialize` calls `super` before `parse_dn`, and
+a parent constructor is code the def table does not show.
 
 On Redmine and Mastodon the differential reports 3 and 4 `rbs.coverage.plugin-signature-stood-down` rows as both
 removed and added. Each pair differs only in the archived engine's temporary path inside the message (`…/base/plugins/…`
 against `…/head/plugins/…`), so these are the same rows, not a change.
 
 The `ctor_call` entries: CRuby `lib` has `Gem::Installer` (11 option ivars set by `process_options`),
-`Bundler::PubGrub::PartialSolution` (7, `reset!`), `URI::LDAP#@dn` with its Bundler and RubyGems vendored copies,
-`SyntaxSuggest::CodeLine` and `LexValue` (5), `ScanHistory` (2) and three singletons; Redmine
-`CvsRevisionHelper#@base` and `#@revision`; kanwei `Containers::RubySplayTreeMap#@header`; Rigor `lib` 38 across 10
-classes (`Plugin::Registry`, `Plugin::ContributionIndex`, `References::ReverseAncestry`, `Lens::Run`, …).
+`Bundler::PubGrub::PartialSolution` (7, `reset!`), `SyntaxSuggest::CodeLine` and `LexValue` (5) and three singletons
+(`Bundler::CLI::Config::Base`, `Bundler::Settings::Mirror`, `Gem::ConfigFile`); Redmine `CvsRevisionHelper#@base` and
+`#@revision`; kanwei `Containers::RubySplayTreeMap#@header`; Rigor `lib` 25 across 6 classes (`Plugin::Registry` 7,
+`Lens::Run` 5, `References::ReverseAncestry` 5, `Protection::ClosureKillOracle` 3, `BlockParameterBinder` 3,
+`Configuration` 2).
 
-The figures are of the reviewed head, which withholds the credit when construction may read the ivar first or a
-subclass in the file defines the callee. The first head credited every WD3 proof and counted 35, 2, 1 and 41, with
-the same diagnostic differential; its census also overcounted entries a class-body write or a reopening's
+The figures are of the reviewed head, which withholds the credit when construction may read the ivar first, runs
+code the def table does not follow, or may not run the def the table shows (see the next section). The first head
+credited every WD3 proof and counted 35, 2, 1 and 41, removing the two uri/ldap rows; its census also overcounted entries a class-body write or a reopening's
 `initialize` already exempted, which the tool no longer does.
 
 ## Reading
@@ -87,15 +89,18 @@ the same diagnostic differential; its census also overcounted entries a class-bo
   `nil` are `@x` reads on `self`, whose construction path the method cannot know, so tracking the receiver's
   path would buy nothing here.
 - **The gap was WD3's reach.** WD3 proved the same-class-call assignment but only `dead_transient_nil_writes` read
-  the proof. 72 entries (31 + 2 + 1 + 38) carried a read-before-write `nil` the constructor rules out. Crediting them
-  removes 2 false positives and adds no row on the corpora, Rigor's own `lib` included.
+  the proof. 54 entries (26 + 2 + 1 + 25) carry a read-before-write `nil` the constructor rules out and pass every guard.
+  Crediting them changes no diagnostic row on the corpora, Rigor's own `lib` included; the gain is the narrower
+  field type at each read.
 - **The issue's "never a new finding" premise does not hold as stated.** A seed `nil` also suppresses rows, so the
   credit re-arms `call.undefined-method` and `flow.always-truthy-condition` where a direct write in `initialize`
   already gets them (`spec/integration/ctor_call_definite_assignment_spec.rb`). None appeared on the corpora.
 - **A credited call is not a direct write in one respect**: it runs code while the ivar is still `nil`. The
   reset idiom (`def reset = (log(@count) if @count; @count = 0)`) reads the old value first, so the credit is
-  withheld there (`ctor_call_credit_spec.rb`). The direct-write gate has the same gap for an `initialize` that
-  reads an ivar before writing it, filed as [#4022](https://github.com/rigortype/rigor/issues/4022).
+  withheld there, and wherever construction runs `super`, `yield`, a reflective self call or hands `self` on, a
+  def is possible, or the file subclasses or prepends to the class (`ctor_call_credit_spec.rb`). The direct-write
+  gate has the same gaps, filed as [#4022](https://github.com/rigortype/rigor/issues/4022) and
+  [#4024](https://github.com/rigortype/rigor/issues/4024).
 
 ## Limits
 
@@ -115,6 +120,6 @@ Inside `nix develop`, from the branch checkout, one corpus at a time:
 
 ```sh
 bundle exec ruby tool/ivar_nil_census.rb --json out.json ~/repo/ruby/rigor-survey/redmine app lib
-bundle exec ruby tool/engine_diag_diff.rb --base 86c8b55ed --head HEAD \
+bundle exec ruby tool/engine_diag_diff.rb --base e4825fac0 --head HEAD \
   --corpus-dir ~/repo/ruby/rigor-survey/redmine --target app --target lib
 ```

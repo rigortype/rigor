@@ -753,13 +753,19 @@ A credited call differs from a direct write in one respect: it runs
 code while the ivar is still `nil`. The common reset method reads the
 old value first (`def reset = (log(@count) if @count; @count = 0)`),
 and its first call, from `initialize`, sees `nil`. So the credit is
-withheld when a statement of `initialize` up to the assigning one, or a
-same-class method those statements reach (the assigning callee
-included), reads the ivar before writing it. It is also withheld when a
-subclass the file declares defines such a callee, since a template-method
-hook (`def configure; end` in `Unlimited < Base`) skips the write. A
+withheld wherever construction-time code may read the ivar first, or
+may not be the code the def table shows: a statement of `initialize` up
+to the assigning one, or a same-class method those statements reach
+(the assigning callee included), that reads the ivar before writing it;
+such code that runs a `super`, a `yield` or a reflective call on the
+object, or hands `self` on; a possible `initialize` or callee (under a
+condition); and a class the file subclasses (`class X < C`,
+`Class.new(C)`) or prepends a module to, since a template-method hook
+(`def configure; end` in `Unlimited < Base`) skips the write. A
 subclass in another file is not seen; that case stays as WD3 already
-leaves it for the transient-nil elision.
+leaves it for the transient-nil elision. The direct-write gate has the
+same construction-time gaps (#4022, #4024); this amendment does not
+change it.
 
 Within those limits the credit is held to **parity with a direct
 constructor write**, the standard the 2026-10-21 amendment set (#1154).
@@ -772,12 +778,13 @@ seed `nil` is a suppressor as well as a constituent, so the aligned
 rule is parity, not "never more rows".
 
 Measured (2026-12-17, `tool/ivar_nil_census.rb` and
-`tool/engine_diag_diff.rb`): 72 census entries lose a read-before-write
-`nil` (31 in CRuby `lib`, 2 in Redmine, 1 in kanwei `algorithms`, 38 in
-Rigor's own `lib`). The differential removes the two uri/ldap
-`def.return-type-mismatch` rows WD3's status had called param-sourced,
-`fp-silenced`, and adds no row on CRuby `lib`, Redmine, Mastodon
-`app/models`, the four algorithm corpora or Rigor's own `lib`.
+`tool/engine_diag_diff.rb`): 54 census entries lose a read-before-write
+`nil` (26 in CRuby `lib`, 2 in Redmine, 1 in kanwei `algorithms`, 25 in
+Rigor's own `lib`). The differential changes no row on CRuby `lib`,
+Redmine, Mastodon `app/models`, the four algorithm corpora or Rigor's own
+`lib`. The two uri/ldap `def.return-type-mismatch` rows WD3's status had
+called param-sourced stay, since `URI::LDAP#initialize` calls `super`
+before the assigning `parse_dn`.
 
 Not done, and not planned without demand: an ancestor `initialize`
 reached through `super` or inherited, and a constructor in another file,

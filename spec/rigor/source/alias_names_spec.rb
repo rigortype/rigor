@@ -45,14 +45,20 @@ RSpec.describe Rigor::Source::AliasNames, type: :runner do
     expect(names(%(alias :a :"\\xfe"))).to be_nil
   end
 
-  it "does not abort the analysis of a file whose alias_method name has invalid bytes" do
-    source = %(class Foo\n  def x = 1\n  alias_method "\\xff", :x\nend\nFoo.new.x\n)
-    expect { analyze(source) }.not_to raise_error
+  it "keeps typing the rest of a file whose alias_method name has invalid bytes" do
+    source = %(class Foo\n  def x = 1\n  alias_method "\\xff", :x\nend\n1.no_such_method\n)
+    diagnostics = analyze(source).diagnostics
+
+    expect(diagnostics.map(&:rule)).to contain_exactly("call.undefined-method")
+    expect(diagnostics.first.message).to eq("undefined method `no_such_method' for 1")
   end
 
-  it "does not abort the analysis of a file whose class-body macro names a method with invalid bytes" do
-    source = %(class Foo\n  memoize "\\xff"\n  def x = 1\nend\nFoo.new.x\n)
-    expect { analyze(source) }.not_to raise_error
+  it "keeps typing the rest of a file whose class-body macro names a method with invalid bytes" do
+    source = %(class Foo\n  memoize "\\xff"\n  def x = 1\nend\nFoo.new.x.no_such_method\n)
+    diagnostics = analyze(source).diagnostics
+
+    expect(diagnostics.map(&:rule)).to contain_exactly("call.undefined-method")
+    expect(diagnostics.first.message).to eq("undefined method `no_such_method' for 1")
   end
 
   # `valid_encoding?` is the test, not `ascii_only?`: a name valid in its own encoding is a real Symbol.

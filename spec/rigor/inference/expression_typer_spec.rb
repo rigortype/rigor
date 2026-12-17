@@ -2307,7 +2307,12 @@ RSpec.describe Rigor::Inference::ExpressionTyper do
 
     it "declines (falls back to the nominal Array carrier) above the per-element range cap" do
       type = scope.type_of(parse_expression("(1..20).map { |i| i * 2 }"))
-      expect(type.class_name).to eq("Array")
+      expect(type.describe).to eq("Array[Integer]")
+    end
+
+    it "binds the block parameter to the endpoints' class above the cap, not Dynamic" do
+      expect(scope.type_of(parse_expression("(1..10).map { |n| n + 1 }")).describe).to eq("Array[Integer]")
+      expect(scope.type_of(parse_expression('("a".."k").map { |s| s.upcase }')).describe).to eq("Array[String]")
     end
   end
 

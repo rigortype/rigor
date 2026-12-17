@@ -119,6 +119,17 @@ head never does, with the typed and untyped call totals of each side. It is ADR-
 answering `Dynamic`" for the instance typing site, taken from the engine's own scopes. Run it with `bundle exec`, one
 heavy job at a time.
 
+## Ivar nil census
+
+`tool/ivar_nil_census.rb [--json FILE] CORPUS_DIR TARGET...` runs this checkout's engine in one process
+(`rigor check --no-cache --no-baseline --workers 0`) with a module prepended over the class-ivar pre-pass, and prints,
+for each class ivar a method reads before any write, whether the read-before-write gate added `nil`, took a
+constructor write, or took the ADR-58 WD3 credit for a same-class call from `initialize` (#4011). A Prism pass over
+the same files counts the construction paths each ivar-writing class defines (`initialize`, `initialize_copy`, a
+singleton method calling `allocate` or `new`). It measures one engine; compare two with `tool/engine_diag_diff.rb`.
+Run it with `bundle exec`, one heavy job at a time. The 2026-12-17 figures are in
+[`20261217-ivar-construction-path-census.md`](../notes/20261217-ivar-construction-path-census.md).
+
 ## Surface-write census
 
 `tool/surface_write_census.rb [--rows] [--json FILE] PROJECT_DIR...` counts the sites of a checkout that can write a

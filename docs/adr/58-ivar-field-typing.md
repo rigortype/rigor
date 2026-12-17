@@ -712,6 +712,90 @@ excepted, since only the bare spellings count. Not covered: `[].freeze.dup`
 and a nested multiple-assignment target (`(@a, @b), @c = [[], ""], {}`),
 which keep folding.
 
+### Amendment, 2026-12-17 — WD3's definite assignment is a constructor write (#4011)
+
+**Status: accepted, pending ratification.**
+
+Issue #4011 asked whether typing an ivar per construction path, after
+Wöß et al., "An Object Storage Model for the Truffle Language
+Implementation Framework" (PPPJ 2014), would lift a declaration-sourced
+`nil` or `Dynamic` that correct code carries. The census
+([`docs/notes/20261217-ivar-construction-path-census.md`](../notes/20261217-ivar-construction-path-census.md))
+answers no for the axis itself. Every class on the corpora that writes
+an ivar in a `def` builds its instances through `initialize`: none
+has a singleton method that calls `allocate` on itself, and a factory that calls `new` runs
+`initialize` before it mutates another receiver, which WD2 already
+declined to read. The reads that carry the `nil` are `@x` reads on
+`self`, whose construction path the method cannot know, so tracking the
+receiver's path would buy nothing. The per-path axis is recorded as a
+null result.
+
+The census found a gap in WD3 instead. WD3's proof that `initialize`
+definitely assigns an ivar through an unconditional same-class call was
+read only by `dead_transient_nil_writes`, which drops an opening
+`@x = nil`. The read-before-write gate took its constructor writes from
+the direct write targets of `initialize` alone, so
+`def initialize = reset` beside `def reset = @n = 0` read `0?` in a
+sibling method while `def initialize = @n = 0` read `0`.
+
+Decision: an ivar for which WD3's suffix analysis over the whole
+`initialize` body holds joins `init_writes`, as a direct write does
+(`ScopeIndexer::CtorCallCredit`, run once per file after the walk).
+WD3's limits carry over unchanged: a conditional or block-wrapped call,
+a non-`self` receiver, a `return` that may leave before the call, a
+callee that may leave the ivar unset or writes `nil`, and a callee that
+only delegates credit nothing. The credit only removes the
+read-before-write `nil`; an explicit `@x = nil` elsewhere, the
+guarded-write `nil` and the chain joins stay. A plugin-declared
+initializer is not credited this way.
+
+A credited call differs from a direct write in one respect: it runs
+code while the ivar is still `nil`. The common reset method reads the
+old value first (`def reset = (log(@count) if @count; @count = 0)`),
+and its first call, from `initialize`, sees `nil`. So the credit is
+withheld wherever construction-time code may read the ivar first, or
+may not be the code the def table shows: a statement of `initialize` up
+to the assigning one, or a same-class method those statements reach
+(the assigning callee included), that reads the ivar before writing it;
+such code that runs a `super`, a `yield` or a reflective call on the
+object, hands `self` on, or calls a method the class's own defs do not
+answer; a possible `initialize` or callee (under a condition); a reached
+name the file redefines other than by `def` (`alias_method`,
+`define_method`, `attr_*`, …); and a module, or a class the file names
+as a constant anywhere but its own header (a subclass, `Class.new(C)`,
+`C.class_eval`) or prepends a module to, since a template-method hook
+(`def configure; end` in `Unlimited < Base`) skips the write. A
+subclass in another file is not seen; that case stays as WD3 already
+leaves it for the transient-nil elision. The direct-write gate has the
+same construction-time gaps (#4022, #4024); this amendment does not
+change it.
+
+Within those limits the credit is held to **parity with a direct
+constructor write**, the standard the 2026-10-21 amendment set (#1154).
+Dropping the `nil` takes away what silenced the rows a direct write
+already gets: `call.undefined-method` on `@n.nope` and
+`flow.always-truthy-condition` on `if @n` in a sibling method now
+report through a call as they do after `@n = 0` in `initialize`. The
+issue's framing, which allowed no new finding, does not survive this: a
+seed `nil` is a suppressor as well as a constituent, so the aligned
+rule is parity, not "never more rows".
+
+Measured (2026-12-17, `tool/ivar_nil_census.rb` and
+`tool/engine_diag_diff.rb`): 26 census entries lose a read-before-write
+`nil` (8 in CRuby `lib`, 18 in Rigor's own `lib`; none in Redmine,
+Mastodon or the algorithm corpora). The differential changes no row on CRuby `lib`,
+Redmine, Mastodon `app/models`, the four algorithm corpora or Rigor's own
+`lib`. The two uri/ldap `def.return-type-mismatch` rows WD3's status had
+called param-sourced stay, since `URI::LDAP#initialize` calls `super`
+before the assigning `parse_dn`.
+
+Not done, and not planned without demand: an ancestor `initialize`
+reached through `super` or inherited, and a constructor in another file,
+need a census row that records the writing method, which the chain join
+does not carry. A singleton-side write joining the instance entry
+(`def self.reset = @n = nil` makes an instance `@n` read `1?`) is a
+separate gap, which #1958 tracks.
+
 ## Rejected / deferred alternatives
 
 - **Cross-method ivar definite assignment as the headline fix.**

@@ -22,6 +22,7 @@ require_relative "../set_mutation"
 require_relative "../string_mutation"
 require_relative "census_scope"
 require_relative "constant_ivar_value"
+require_relative "ctor_call_credit"
 require_relative "declared_ivar_types"
 require_relative "declared_param_writes"
 require_relative "empty_seed"
@@ -75,7 +76,8 @@ module Rigor
           # WD3 — per class, then per method, the ivars the method definitely assigns non-nil on every completing path,
           # consulted by `dead_transient_nil_writes` so a ctor that reassigns `@x` indirectly through an unconditional
           # same-class method call (`mask!`) credits the overwrite. Built once per program here, memoised by class.
-          method_assign_effects = build_method_assign_effects(root)
+          method_defs = collect_class_method_defs(root)
+          method_assign_effects = build_method_assign_effects(root, method_defs)
           # #2291 — an `@x = LIT` write reads the file's constant table, built on the first such write.
           accumulator[CONSTANT_IVAR_VALUES] = ConstantIvarValue.new(root, default_scope)
           walk_class_ivars(root, [], default_scope, accumulator, mutated_ivars,
@@ -85,6 +87,8 @@ module Rigor
           reflective_opaque = accumulator.delete(REFLECTIVE_OPAQUE_CLASSES)
           singleton_writes = accumulator.delete(SINGLETON_IVAR_WRITES)
           exempt_class_body_writes!(init_writes, accumulator.delete(DEFINE_METHOD_WRITES) || {})
+          # #4011 — what `initialize` definitely assigns through a same-class call is a constructor write too.
+          CtorCallCredit.credit!(init_writes, method_assign_effects, method_defs, self, root)
           merge_held_ivar_writes!(accumulator)
           record_aliased_ivar_mutations!(root, mutated_ivars)
           widen_mutated_ivar_entries!(accumulator, mutated_ivars)
@@ -1258,8 +1262,7 @@ module Rigor
         # the method body's first statement for every ivar the method writes anywhere. Same-class calls inside a method
         # are credited transitively (depth-capped, cycle-guarded) so the resulting FLAT table is correct at depth 0 for
         # the ctor lookup.
-        def build_method_assign_effects(root)
-          defs = collect_class_method_defs(root)
+        def build_method_assign_effects(root, defs = collect_class_method_defs(root))
           effects = {}
           memo = {}.compare_by_identity
           defs.each do |class_name, methods|

@@ -26,7 +26,8 @@ RSpec.describe "Range#step and Range#% overlay arms across rbs lines" do
   end
 
   it "prepends the step arms whose explicit step yields untyped" do
-    first = range_method(:step).method_types.first(4).map(&:to_s)
+    # rbs spells the class parameter `Elem` before 4.1 and `E` from 4.1 on; the overlay's is renamed to it.
+    first = range_method(:step).method_types.first(4).map { |method_type| method_type.to_s.gsub(/\bElem\b/, "E") }
     expect(first).to eq(
       [
         "() -> ::Enumerator[E, self]",

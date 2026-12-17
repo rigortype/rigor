@@ -222,7 +222,7 @@ RSpec.describe "Array#pop on non-empty-array", type: :runner do
       expect(nil_receiver_lines(source)).to be_empty
     end
 
-    it "reads `pop` as nilable in a rescue clause entered after the body emptied the array" do
+    it "withholds `pop`, never non-nil, in a rescue clause entered after the body emptied the array" do
       source = <<~RUBY
         def f
           xs = gets.to_s.chars
@@ -235,7 +235,7 @@ RSpec.describe "Array#pop on non-empty-array", type: :runner do
           end
         end
       RUBY
-      expect(dumps(source)).to eq(["String?"])
+      expect(dumps(source)).to eq(["Dynamic[top]"])
     end
 
     it "reads `pop` as nilable on an ivar a `self` call emptied" do

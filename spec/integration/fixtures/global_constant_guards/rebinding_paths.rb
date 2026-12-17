@@ -163,8 +163,9 @@ def rescue_clause
     reset_sep
     Integer("x")
   rescue ArgumentError
+    # A lost true positive (ADR-139 R2): `$sep` moved in the body, so the clause reads it as `Dynamic[top]`.
     copy = $sep
-    copy.length # FIRES-1429 call.possible-nil-receiver
+    copy.length # QUIET-1429
   end
 end
 

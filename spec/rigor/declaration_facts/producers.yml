@@ -145,11 +145,11 @@ lib/rigor/inference/census_foreign_block.rb:
     Rigor::Inference::CensusForeignBlock#collect_define_method_blocks: the barrier of the ivar census's foreign-self rule (#2490); it stops the walk for nested define_method blocks at a def, class, module or class << body, whose ivars are another body's, and decides no declaration context
     Rigor::Inference::CensusForeignBlock#reentry_blocks: 'issues #2490 and #2941, the define_method blocks and receiver-less defs a barred class_eval on self.class or the class, or a class << self body, holds; it reads the receiver spelling and the singleton expression, and derives no declaration context'
 lib/rigor/inference/clause_widening.rb:
-  computes: the local and instance variable names a begin body writes that a rescue or ensure clause reads as untyped
+  computes: the local and instance variable names a begin body, its else clause and its rescue clauses write that an ensure clause reads as untyped
   producers:
     Rigor::Inference::ClauseWidening: 'lists the nested def, class, module and singleton class nodes its searches stop at (#1231, #1839); it derives no declaration context'
-    Rigor::Inference::ClauseWidening#count_writes: 'stops a search for the local and instance variable names a begin body, its else clause, its rescue clauses or a rescue modifier''s expression write at a nested def, class, module or singleton class (#1231, #1839); it derives no declaration context'
-    Rigor::Inference::ClauseWidening#mentions: 'stops a search for the names a rescue or ensure clause mentions at a nested def, class, module or singleton class (#1231, #1839); it derives no declaration context'
+    Rigor::Inference::ClauseWidening#count_writes: 'stops a search for the local and instance variable names a begin body, its else clause or its rescue clauses write at a nested def, class, module or singleton class (#1231, #1839); it derives no declaration context'
+    Rigor::Inference::ClauseWidening#mentions: 'stops a search for the names an ensure clause mentions at a nested def, class, module or singleton class (#1231, #1839); it derives no declaration context'
 lib/rigor/inference/declaration_walk/rules.rb:
   computes: the declaration-context rules the shared walk and ScopeIndexer's hand-written walkers both ask (what a class or module header, a meta-new constant write and an eval-family block make of self and the cref), and the per-file set of declared constant names an eval receiver is resolved against; the entries below are the walk that builds that set
   producers:
@@ -327,6 +327,10 @@ lib/rigor/inference/project_patched_visibility.rb:
     Rigor::Inference::ProjectPatchedScanner::Visibility#mark_nested: 'issue #1708, reads the visibility a pre_eval: file gives each def in a class, module or class << body (a bare private / protected / public / module_function toggle, the def-argument form, private_class_method def self.x) for the pre_eval: registry only, so a private patch does not answer an explicit-receiver call; it walks no analysed file and writes no discovery table; ModuleFunctionState reads the module_function mode, not the private / protected / public default a def takes, and this asks it only whether a call is bare'
     Rigor::Inference::ProjectPatchedScanner::Visibility#read_body: 'issue #1708, reads the visibility a pre_eval: file gives each def in a class, module or class << body (a bare private / protected / public / module_function toggle, the def-argument form, private_class_method def self.x) for the pre_eval: registry only, so a private patch does not answer an explicit-receiver call; it walks no analysed file and writes no discovery table; ModuleFunctionState reads the module_function mode, not the private / protected / public default a def takes, and this asks it only whether a call is bare'
     Rigor::Inference::ProjectPatchedScanner::Visibility#unchanged_module_function_copy?: 'issue #3056, decides whether a named module_function call re-copies the instance def onto the singleton — only when the def binding changed since the last copy — for the pre_eval: registry only; it writes no discovery table and derives no declaration context'
+lib/rigor/inference/raise_sources.rb:
+  computes: the part of a class, singleton class or def node that runs where the node is written, so can raise there
+  producers:
+    Rigor::Inference::RaiseSources#header: 'answers the superclass, class << object or def receiver expression as a raise source of the enclosing begin body (#3789); it reads no body and derives no declaration context'
 lib/rigor/inference/receiver_blind_block.rb:
   computes: whether a block can see the hash an in-place transform is rewriting
   producers:

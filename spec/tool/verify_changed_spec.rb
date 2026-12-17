@@ -637,9 +637,11 @@ RSpec.describe "bin/verify-changed spec selection" do
     it "selects only the mirror spec for an engine path, where the default adds the drift set" do
       quick, = selection_for(engine_path, quick: true)
       # The mirror spec and the specs named for the modules under `statement_evaluator/`.
+      # `raise_edge_entry_spec.rb` (#3992, priced 12.57) fits: the six total 19.77 of the 20 budget.
       expect(quick).to eq(%w[spec/rigor/inference/statement_evaluator/def_arguments_and_assertions_spec.rb
                              spec/rigor/inference/statement_evaluator/pattern_bindings_spec.rb
                              spec/rigor/inference/statement_evaluator/popped_element_mark_spec.rb
+                             spec/rigor/inference/statement_evaluator/raise_edge_entry_spec.rb
                              spec/rigor/inference/statement_evaluator/unspelled_content_mutation_spec.rb
                              spec/rigor/inference/statement_evaluator_spec.rb])
       full, = selection_for(engine_path)

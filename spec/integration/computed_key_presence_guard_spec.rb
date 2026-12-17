@@ -241,6 +241,23 @@ RSpec.describe "a key? guard with a non-literal key withholds the nil-receiver r
               raise "x"
             rescue StandardError
               r = h[k]
+              # Silent since #3789: the raise sources hold `h` before and after the `delete`, so ADR-139 R2 enters the
+              # clause with `h` at `Dynamic[top]`. Ruby raises here; a true-positive loss.
+              r[:y] = 1
+            end
+          end
+        end
+
+        def deleted_in_rescue(name)
+          h = { a: { x: 1 }, b: { x: 2 } }
+          k = name.to_sym
+          if h.key?(k)
+            begin
+              raise "x"
+            rescue StandardError
+              g = h
+              g.delete(k)
+              r = h[k]
               r[:y] = 1 # fires
             end
           end

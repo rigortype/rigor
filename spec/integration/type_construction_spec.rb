@@ -518,7 +518,7 @@ RSpec.describe "Rigor type construction (integration)" do
 
   # Issue #1839 — a `begin … rescue` in an operand position, and a rescue modifier's fallback, read each name the
   # body writes as `Dynamic[top]`, as a statement-level rescue clause does. The controls read a name the body never
-  # writes; the retried `begin` pins a gap of the operand position.
+  # writes; the retried `begin` reads the retry edge's join, as at statement level.
   describe "fixtures/rescue_operand_position.rb — an operand-position rescue clause reads the body's writes" do
     let(:harness) { harness_for("rescue_operand_position") }
 
@@ -526,9 +526,7 @@ RSpec.describe "Rigor type construction (integration)" do
       reported = harness.diagnostics.reject { |d| d.severity == :info || d.rule.to_s == "call.unresolved-toplevel" }
       expected = [
         *marked_lines(harness, "# GENUINE-UNDEFINED").map { |line| [line, "call.undefined-method"] },
-        *marked_lines(harness, "# RETRY-OPERAND").flat_map do |line|
-          [[line, "call.undefined-method"], [line, "flow.always-truthy-condition"]]
-        end
+        *marked_lines(harness, "# RETRY-OPERAND").map { |line| [line, "call.possible-nil-receiver"] }
       ]
       expect(reported.map { |d| [d.line, d.rule.to_s] }).to match_array(expected)
     end
@@ -1838,7 +1836,7 @@ RSpec.describe "Rigor type construction (integration)" do
     # The number of `# QUIET-1429` lines each entry carries.
     quiet_counts = {
       "streams.rb" => 4, "locals.rb" => 3, "truthiness.rb" => 7, "invalidation.rb" => 4, "respond_to.rb" => 3,
-      "rebinding_paths.rb" => 7, "arm_values.rb" => 3
+      "rebinding_paths.rb" => 8, "arm_values.rb" => 3
     }.freeze
 
     def fixture_source(name) = File.read(File.join(__dir__, "fixtures/global_constant_guards", name))

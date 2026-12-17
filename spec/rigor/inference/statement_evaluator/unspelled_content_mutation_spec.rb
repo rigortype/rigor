@@ -268,11 +268,10 @@ RSpec.describe "content facts past a mutation the call site does not spell", typ
     RUBY
   end
 
-  # A body that only removes from a closed hash shape leaves the shape with every key optional, so a read of a key
-  # it may have deleted still answers its `nil` (`computed_key_presence_guard_spec.rb` holds the report); a body
-  # that also stores takes the unknown store.
-  it "enters a rescue clause with a hash shape's keys optional past a remover, and widened past a store" do
-    expect(dumped_types(<<~RUBY)).to eq(["{ ?a: 1, ?b: 2 }", "Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer]"])
+  # A body that removes from a closed hash shape, or also stores into it, moves the local that holds it, so the
+  # clause reads the local as `Dynamic[top]` (ADR-139 R2), not as the shape with its keys optional.
+  it "enters a rescue clause with a hash shape withheld past a remover and past a store" do
+    expect(dumped_types(<<~RUBY)).to eq(["Dynamic[top]", "Dynamic[top]"])
       def removed
         h = { a: 1, b: 2 }
         begin
@@ -296,9 +295,8 @@ RSpec.describe "content facts past a mutation the call site does not spell", typ
     RUBY
   end
 
-  # The optional-keys shape stands only where removing is all the body does with the local. A store through a
-  # literal `send`, a `yield`, a remover's own block, an argument of another call or an element read leaves no value
-  # pin to trust.
+  # A store through a literal `send`, a `yield`, a remover's own block, an argument of another call or an element read
+  # leaves no value pin to trust at the clause.
   def reached_hash_bodies
     bodies = ["h.delete(:a); h.send(:store, :a, 1)", "h.delete(:a); yield h",
               'h.select! { |_k, v| v.replace("q") || true }', "h.delete(:a); Util.fill(h)", "h[:a].delete(:x)"]
@@ -312,9 +310,7 @@ RSpec.describe "content facts past a mutation the call site does not spell", typ
   it "does not keep a hash shape at a rescue entry where the body reaches the hash another way" do
     types = dumped_types(reached_hash_bodies)
     expect(types.size).to eq(5)
-    expect(types.first(4).grep(/\A\{/)).to be_empty
-    # The remover runs on an element, so `h` keeps its key and the element loses its shape.
-    expect(types.last).to eq("{ a: Hash[Dynamic[top] | Symbol, 1 | Dynamic[top]] }")
+    expect(types).to all(eq("Dynamic[top]"))
   end
 
   it "enters a rescue clause with the fact dropped for a local the body hands to unread code" do
@@ -577,8 +573,10 @@ RSpec.describe "content facts past a mutation the call site does not spell", typ
     RUBY
   end
 
-  it "leaves no `positive-int` size in the file of shapes #3339 waits on" do
-    expect(dumped_types(shapes_waited_on)).to eq(Array.new(7, "non-negative-int"))
+  it "leaves no `positive-int` size in the file of shapes #3339 waits on, and no size at all at a rescue entry" do
+    expect(dumped_types(shapes_waited_on)).to eq(
+      [*Array.new(4, "non-negative-int"), "Dynamic[top]", *Array.new(2, "non-negative-int")]
+    )
   end
 
   describe "what stays as it was" do

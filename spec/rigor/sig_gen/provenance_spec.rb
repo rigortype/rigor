@@ -194,6 +194,7 @@ SIG_PROVENANCE_LISTING_CAP = 200
 # (`node_context.rbs` +1; the reason is at its pin, #2914).
 # 553 since #2914. sig-gen proposes a subclass narrowing of a nil-able union, so `enclosing_def` declares its
 # `Prism::DefNode | nil` and the row is generated (`node_context.rbs` -1; the pin is gone).
+# 539 since ADR-139 E2 (#3789): `PluginFacts#extend_registry` (`plugin_facts.rbs` +1; the reason is at its pin).
 SIG_PROVENANCE_RESIDUE = {
   "sig/prism_node_children.rbs" => 1,
   # +1 (#1181 bound-side slice): `effect_envelopes` is a newly-declared public reader that stays
@@ -274,7 +275,10 @@ SIG_PROVENANCE_RESIDUE = {
   # declared-divergent (`Array[untyped]` from `select`), and `path_row` / `self_path_row` /
   # `descends_from?` are unrenderable. `extend_registry` left residue the same slice — typed
   # `Effects::Registry` in and out makes it parameter-intent.
-  "sig/rigor/effects/plugin_facts.rbs" => 10,
+  # +1 (#3789, ADR-139 R2): the rescue arm of `extend_registry` reads the `registry` its body rebinds as `Dynamic[top]`,
+  # so sig-gen renders no return and the row is residue again, its declaration as it was. The cover rule #3789 leaves
+  # to a later slice (keep the widest raise source when it covers the rest) would bring it back.
+  "sig/rigor/effects/plugin_facts.rbs" => 11,
   # New file (#1181 vocabulary slice): `vocabulary_version`, `labels` and `descriptions` are
   # #1154-marked — the issue covers any ivar assigned in `initialize` from a parameter,
   # normalized or verbatim; `roots` is computed from `@known` — not a parameter — so it pins

@@ -47,8 +47,14 @@ The rules:
 - **R2. Raise edges (rescue, rescue modifier, ensure) are identity or floor.** A binding survives only when every
   reached source holds the identical object; otherwise it is `Dynamic[top]`. A name bound in only some sources is
   `Dynamic[top]` too, never unbound and never `nil`. A fact survives on the same identity test; otherwise it is
-  dropped. A mark follows its own rule in `Scope#join`, folded over the sources; #3773's launder table supersedes
-  that rule for the marks it lists when it lands. The sources are the pre-scopes of the may-raise points (WD3).
+  dropped. A constant has no binding in `Scope`, so its narrowing also survives where every source still holds the
+  guard record it was made under, because the body has then only narrowed it further. A mark follows its own
+  rule in `Scope#join`, folded over the sources; #3773's launder table supersedes that rule for the marks it lists
+  when it lands. The sources are the pre-scopes of the may-raise points (WD3).
+  One content scan supplements the identity test. A call nested in an operand applies no effect to the scope
+  ([#1257](https://github.com/rigortype/rigor/issues/1257)), so `work(fill!(xs), s)` leaves `xs` at the identical
+  `[]` at every source. A local that survives the test and whose object the body may have mutated reads its content
+  floor (`Array[Dynamic[top]]`), not its literal shape. The scan (`ClauseContentFloor`) goes away with #1257.
 - **R3. Back and exit edges are propose and check.** The existing fixpoints and overlays stay as proposers. One
   `closed?(target, sources)` over every field floors whatever the proposal does not cover. `BodyFixpoint` widens
   before its last pass, which makes that pass the check at the same pass count (#1220). Arm and join edges are
@@ -184,8 +190,8 @@ to E7 go.
 |---|---|
 | E0 | This ADR; the field-row table (EG1) and the node-class edge table (EG2), with no reader; the edge matrix pinned at today's answers (EG3) |
 | E1 | The raise-point recorder: the pre-scope of each may-raise point, operand writes (floored per WD3 until the recorder is finer than a statement), immediate block bodies |
-| E2 | Rescue and rescue modifier under R2; `ClauseWidening` and `clause_fact_scope` deleted. WD3's `work(x = "s", Integer(s))` example is a must-not-regress fixture: the clause reads `x` as `Dynamic[top]`, as master does |
-| E3 | Ensure under R2, on the raise and jump paths. `x = nil; begin; x = 1; return; ensure; x.succ; end` is a must-not-regress fixture |
+| E2 | Rescue and rescue modifier under R2 (`Scope#at_raise_edge`) at statement level, an operand position following in #4037; `clause_fact_scope` deleted, and the content half of `ClauseWidening` reduced to `ClauseContentFloor`, the supplement R2 keeps until #1257 is fixed. WD3's `work(x = "s", Integer(s))` example is a must-not-regress fixture: the clause reads `x` as `Dynamic[top]`, as master does |
+| E3 | Ensure under R2, on the raise and jump paths; deletes `#ensure_writes`, `#clause_writes` and `#widen_clause_entry`, which only this edge still reads, and `ClauseWidening` once #4037 no longer types an operand-position clause from it. `x = nil; begin; x = 1; return; ensure; x.succ; end` is a must-not-regress fixture |
 | E4 | `closed?`; `while`/`until` under R3, with pass counts measured |
 | E5 | `for`, `loop do`; the precision `loop do`'s `StopIteration` sources cost is measured (WD4) |
 | E6 | `retry`; the retry widening stays as a checked proposer |
@@ -208,7 +214,7 @@ to E7 go.
   positives of #2064 and the stale global of #1464, and added no diagnostic row on the five corpora it ran.
 - Negative: R2 is less precise inside a rescue clause than today's scan for a local the body only narrows, and past
   a `begin` it can silence a true positive (`r = nil; begin; r = fetch; rescue; warn; end; r.x`). In the prototype
-  #2493's `buf` reads `Dynamic[top]` in the clause where master reads `String`; E2 adjudicates it.
+  #2493's `buf` reads `Dynamic[top]` in the clause where master reads `String`; E2 accepts it.
 - Carry-over: state held outside `Scope` (#2798) is outside this rule. Fixpoint convergence (#1260, #2678) is not
   changed by it.
 

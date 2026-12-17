@@ -29,6 +29,7 @@ require_relative "../analysis/check_rules/published_constant_guard"
 require_relative "struct_fold_safety"
 require_relative "statement_evaluator/def_arguments_and_assertions"
 require_relative "statement_evaluator/pattern_bindings"
+require_relative "clause_content_floor"
 require_relative "closure_escape_analyzer"
 require_relative "self_preserving_block"
 require_relative "content_join"
@@ -370,7 +371,7 @@ module Rigor
       #   being at the top level. A `def` (or `class << self`) there runs under an untyped `self` instead of
       #   the top level's nil one, so its implicit-self calls answer `Dynamic` and no top-level rule fires.
       # @param widen_clauses — issue #1231: when true (and a recorder is installed), a rescue or `ensure` clause
-      #   records its per-node entry scopes under {#widen_clause_entry}'s widening. The check path sets it; every
+      #   records its per-node entry scopes with the bindings its edge withholds. The check path sets it; every
       #   other reader of the index (parameter inference, sig-gen, the scanners) keeps the clause's plain entry.
       # @param store_sites — issue #3337: an enclosing loop's table of its body's content-mutation sites
       #   ({LoopStoreSites::Pass}), or nil. {#evaluate} writes the scope it reaches such a site with.
@@ -424,7 +425,7 @@ module Rigor
       end
 
       # @api private
-      # Runs `block` with `collector` ({RaiseSources::Collector}) installed as {#begin_fact_collector}'s is.
+      # Runs `block` with `collector` ({RaiseSources::Collector}) installed as {#raise_collector}'s is.
       def self.with_raise_collector(collector, &)
         push_raise_frames([collector], &)
       end
@@ -481,6 +482,7 @@ module Rigor
         @store_sites[node] = @scope if @store_sites&.key?(node)
 
         handler = HANDLERS[node.class]
+        record_operand_raises(node) if handler.nil? || TYPED_OPERAND_NODES.include?(node.class)
         return forget_aliased_key_guards(node, forget_implicit_call_guards(node, send(handler, node))) if handler
 
         # Default: the node is treated as a pure expression. Type it through the existing expression typer (which
@@ -2888,12 +2890,11 @@ module Rigor
         # after it, or a rescue clause, may have set `$_` enters with it forgotten; a rescue clause runs after any
         # prefix of the body, and so reads it forgotten whenever the body may set it.
         entry = edge ? forget_guard_if_rebinds(LastLine.forget_if_set(scope, node), node) : scope
-        rescue_entry = ClauseWidening.content_entry(rescue_entry_scope(node, entry), node)
-        collector = begin_fact_collector(node, rescue_entry, entry)
+        rescue_entry = rescue_entry_scope(node, entry)
+        collector = raise_collector(node, entry)
         primary_type, primary_scope = eval_begin_primary_under(node, entry, edge: edge, collector: collector)
         rescue_chain = collect_rescue_chain_results(node.rescue_clause, rescue_entry,
-                                                    edge: edge, writes: rescue_writes(node, edge),
-                                                    sources: collector)
+                                                    edge: edge, retried: !edge.nil?, sources: collector)
 
         # B2.1 — retry-edge widening. When a `retry` in the rescue chain targets this `begin`, control re-enters the
         # primary body carrying every rebind made before the retry: the arm's (`rescue; tries += 1; retry; end`), and
@@ -2931,7 +2932,7 @@ module Rigor
                   widen_clause_entry(exit_scope, ensure_writes(node), clause.statements)
         return sub_eval(clause, exit_scope).last unless widened
 
-        record_operand_clause(clause.statements, widened) if record_widened
+        record_operand_clause(clause.statements, widened.forget_error_info.forget_last_status) if record_widened
 
         widened_options = record_widened ? {} : UNRECORDED
         if jumps
@@ -2945,31 +2946,15 @@ module Rigor
         without_jump_sinks { sub_eval(clause, exit_scope, next_scope_sink: nil, **plain_options) }.last
       end
 
-      # Issue #1231 — a rescue clause runs after the body raised from any point in it, and an `ensure` clause after the
-      # body, its `else` or a rescue clause raised as well as after they finished, so a clause reads each local or
-      # instance variable those wrote at a value the scope it enters with does not hold: `conn = nil; begin; conn =
-      # open_conn; Integer(s); rescue; conn.size; end` reads the connection. The engine does not track where the body
-      # raises (the precise recorder of #1397 put new false positives on correct code); it widens instead, and
-      # deliberately imprecisely. Each name that the clause's entry binds and those clauses write, outside a nested
-      # `def` or class body, and that the clause mentions or they write more than once ({ClauseWidening}),
-      # reads as `Dynamic[top]`, which reports nothing. A plain join would read `x` as `1?` in `x
-      # = 1; begin; foo; x = nil; rescue; x.succ; end`, where it cannot be nil, and a `Dynamic` that keeps the join as
-      # its facet still narrows: `x.nil?` on `Dynamic[1 | 2]` leaves a `nil` member for the next call to report. A name
-      # written inside a nested `ensure` clause, which also runs on the way out of a raise, is covered by the same
-      # floor.
+      # Issue #1231 — an `ensure` clause runs after the body, its `else` or a rescue clause raised as well as after they
+      # finished, so it reads each local or instance variable those wrote at a value the scope it enters with does not
+      # hold. Each name that the clause's entry binds and those clauses write, outside a nested `def` or class body,
+      # and that the clause mentions or they write more than once ({ClauseWidening}), reads as `Dynamic[top]`, which
+      # reports nothing. A plain join would report a value no raise carries, and a `Dynamic` that keeps the join as its
+      # facet still narrows: `x.nil?` on `Dynamic[1 | 2]` leaves a `nil` member for the next call to report. A rescue
+      # clause reads its raise sources instead ({#raised_entries}); slice E3 of ADR-139 gives this edge the same rule.
       #
-      # Issue #1839 — the widening is not for the clause's own reads only: a rescue clause's value, the scope it falls
-      # through with and a `return`, `next` or `break` it takes all come from its widened entry, on every path (an
-      # inferred return included), so `got = begin; conn = make; work; rescue; conn; end` leaves `got` untyped rather
-      # than the entry's `nil`, and a name the clause never mentions but the body writes twice joins the code after the
-      # `begin` untyped rather than at the entry's binding, which misses every write the body made before the last.
-      #
-      # The names the clauses of `node` read from: the primary body's for a rescue clause, none under a retry `edge`.
-      def rescue_writes(node, edge)
-        clause_writes([node.statements]) if node.rescue_clause && edge.nil?
-      end
-
-      # For the `ensure` clause: the writes of the body, its `else` and every rescue clause.
+      # The names the body, its `else` and every rescue clause write:
       def ensure_writes(node)
         sources = [node.statements, node.else_clause]
         current = node.rescue_clause
@@ -3005,22 +2990,21 @@ module Rigor
       end
 
       # `clause_scope` entering `clause` with the names of `writes` {ClauseWidening.widen} picks rebound to
-      # `Dynamic[top]`, or nil when none changes. An empty rescue clause is widened too: the scope it falls through
-      # with is its entry.
+      # `Dynamic[top]`, or nil when none changes.
       def widen_clause_entry(clause_scope, writes, clause) = ClauseWidening.widen(clause_scope, writes, clause)
 
       # Issue #1839 — an operand evaluator ({#thread_operand}) records only the later operands its walk takes, so the
       # index's walk hands a clause it evaluated the scope of the `begin`'s nearest recorded ancestor, which binds
       # each name the body writes as the `begin` found it: `puts(begin; conn = make; work; rescue; conn.size; end)`
-      # read `conn` as `nil`. On the check path it records the clause's `statements` under the `widened` entry, with
-      # `$!`, `$@` and `$?` unbound as the walk leaves them for a clause the evaluator did not enter; the
-      # walk fills the clause's nodes from there. The clause's later operands are recorded by its own pass. An
+      # read `conn` as `nil`. On the check path it records the clause's `statements` under the `entry` the clause
+      # has at statement level, so `$!` and a `rescue => e` reference read the exception there too; the walk fills the
+      # clause's nodes from there. The clause's later operands are recorded by its own pass. An
       # evaluator that records its nodes itself skips this: its pass over the clause records `statements` right
       # after, and the index keeps the last visit, so the `@on_enter` test is a guard no example can fail.
-      def record_operand_clause(statements, widened)
-        return unless statements && widened && @on_enter.nil? && @operand_recorder && widening_recorded?
+      def record_operand_clause(statements, entry)
+        return unless statements && @on_enter.nil? && @operand_recorder && widening_recorded?
 
-        @operand_recorder.call(statements, widened.forget_error_info.forget_last_status)
+        @operand_recorder.call(statements, entry)
       end
 
       # Whether this pass records the per-node index under a clause's widened entry: only the check path asks for that
@@ -3034,7 +3018,7 @@ module Rigor
         !(@on_enter.nil? && @operand_recorder.nil?)
       end
 
-      # `[type, scope]` of a rescue clause's `statements` entered with `widened` ({#widen_clause_entry}), the value,
+      # `[type, scope]` of a rescue clause's `statements` entered with `widened` ({#raised_entries}), the value,
       # the scope and the jumps the code after the `begin` sees. A recorder that keeps the clause's plain entry
       # ({#widening_recorded?}) records a second pass under `plain` that reaches no jump sink, so nothing records twice.
       # The widened pass then records nothing, and a clause nested inside it is evaluated once, so `d` nested clauses
@@ -3054,62 +3038,18 @@ module Rigor
       end
 
       # The scope a rescue clause of `node` enters with: it runs after any prefix of the body, so neither a `$_`
-      # (issue #1359) nor a guard's narrowing of a global or constant (issue #1429) the body may rebind holds there.
+      # (issue #1359) nor a guard's narrowing of a global or constant (issue #1429) the body may rebind holds there,
+      # nor what a local's object held before the body mutated it in an operand ({ClauseContentFloor}, issue #1257).
       def rescue_entry_scope(node, entry)
-        forget_guard_if_rebinds(LastLine.forget_if_set(entry, node.statements), node.statements)
+        body = node.statements
+        entered = forget_guard_if_rebinds(LastLine.forget_if_set(entry, body), body)
+        node.rescue_clause && body ? ClauseContentFloor.enter(entered, body) : entered
       end
 
-      # Issue #2691 — a rescue clause runs after any prefix of the `begin` body raised, so a fact the clause's
-      # entry scope holds for an indexed read (`h[:k]`) or a single-hop chain (`x.r`) survives into it only where
-      # EVERY scope the body can raise from still binds the identical type object. `sources` is that set, a
-      # {RaiseSources::Collector} (ADR-139 E1): the body's entry, the scope each node of the body's frame is entered
-      # with, each statement's post-scope and the scope the body ends with — not the fall-through exit alone:
-      # `eval_if` and kin discard a branch that terminates, so a write on `if c; @x.r = nil; raise; end` never reaches
-      # the exit scope. The frame holds the bodies of the blocks the body's calls hold (#2923), so a write inside
-      # `each do … raise … end` drops the fact too; a source inside a block abstains on a local the block declares
-      # and, when the block runs on another `self`, on an instance-variable fact ({RaiseSources}).
-      # `equal?` keeps only an untouched fact: a re-narrowed or re-joined one is a new object and drops (the
-      # conservative side).
-      #
-      # The residual is a fact the body drops and then re-establishes as the identical (interned) type object:
-      # raise points after the re-establishment keep it, which is correct, and the only unsound window would be a
-      # raise point whose recorded scope still binds the object although the fact was invalidated and not yet
-      # re-established. No producer reaches that today — a rebind or a clause widening answers `Dynamic[top]`,
-      # never the fact's type ({ClauseWidening}), and a widened slot read floors to `Dynamic` rather than
-      # reinstalling the recorded object.
-      #
-      # The filter covers rescue entries only: an `ensure` clause enters from the scope past the `begin` — the
-      # join of the fall-through exits — so it keeps a fact a terminating-branch write voided, the pre-#2691
-      # hole left open because collecting raise points for every `ensure`-only `begin` costs a frame walk.
-      def clause_fact_scope(entry_scope, sources)
-        return entry_scope if entry_scope.indexed_narrowings.empty? && entry_scope.method_chain_narrowings.empty?
-
-        indexed = entry_scope.indexed_narrowings.reduce(entry_scope) do |acc, (key, type)|
-          if sources.fact_identical?(key, type, :indexed) { |point| point.indexed_narrowings[key] }
-            acc
-          else
-            acc.without_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key)
-          end
-        end
-        indexed.method_chain_narrowings.reduce(indexed) do |acc, (key, type)|
-          if sources.fact_identical?(key, type, :chain) { |point| point.method_chain_narrowings[key] }
-            acc
-          else
-            acc.without_method_chain_narrowing(key.receiver_kind, key.receiver_name, key.method_name)
-          end
-        end
-      end
-
-      # Issue #2691 — the {RaiseSources::Collector} the evaluation of `node`'s primary body from `body_entry` fills,
-      # or nil when {#clause_fact_scope} has nothing to filter: no rescue clause, no body, or a `clause_entry`
-      # (the scope the chain enters with — `rescue_entry_scope`'s result, or the retry-widened entry under an
-      # edge) holding no indexed or method-chain fact. The frame walk is skipped unless a fact could drop, so a
-      # `begin` whose entry binds none pays nothing.
-      def begin_fact_collector(node, clause_entry, body_entry)
-        return nil unless node.rescue_clause && node.statements
-        return nil if clause_entry.indexed_narrowings.empty? && clause_entry.method_chain_narrowings.empty?
-
-        RaiseSources.collector(node.statements, body_entry)
+      # The {RaiseSources::Collector} the evaluation of `node`'s primary body from `entry` fills, or nil for a `begin`
+      # with no rescue clause or no body: nothing then raises into a clause.
+      def raise_collector(node, entry)
+        RaiseSources.collector(node.statements, entry) if node.rescue_clause && node.statements
       end
 
       # Rescue arms that never fall through contribute neither a type fragment NOR a scope to the post-begin flow —
@@ -3163,7 +3103,7 @@ module Rigor
       # its frame ({#record_raise_points}), and the scope it ends with. The else-clause is not among them: what it
       # raises is not rescued here.
       #
-      # `collector`, when given, is the {RaiseSources::Collector} {#clause_fact_scope} reads ({#begin_fact_collector}).
+      # `collector`, when given, is the {RaiseSources::Collector} {#raised_entries} folds ({#raise_collector}).
       # It records every node of the frame on entry, a block's body included ({#record_raise_source}); the retry
       # `edge` keeps its own statement post-scopes, unchanged by ADR-139 E1.
       #
@@ -3308,10 +3248,10 @@ module Rigor
       end
 
       def eval_begin_paths(node, entry, edge)
-        collector = begin_fact_collector(node, entry, entry)
+        collector = raise_collector(node, entry)
         primary_type, primary_scope = eval_begin_primary_under(node, entry, edge: edge, collector: collector)
         [primary_type, primary_scope,
-         collect_rescue_chain_results(node.rescue_clause, entry, edge: edge, sources: collector)]
+         collect_rescue_chain_results(node.rescue_clause, entry, edge: edge, retried: true, sources: collector)]
       end
 
       # B2.1 — the entry scope widened by what crosses the retry edge, or nil when nothing does. A local or ivar bound
@@ -3346,8 +3286,8 @@ module Rigor
 
       # The scope after each statement of a primary body's frame is a point the body can raise from, the next
       # statement's being the one after — into every frame on the stack: a retrying begin's edge, which carries
-      # every rebind a retry can re-enter with, and a {RaiseSources::Collector}, which {#clause_fact_scope}
-      # intersects over. Both see a rebind on a branch that then raises and so never reaches the body's exit scope
+      # every rebind a retry can re-enter with, and a {RaiseSources::Collector}, which {#raised_entries}
+      # folds. Both see a rebind on a branch that then raises and so never reaches the body's exit scope
       # (`if bad; tries += 1; raise; end`), and a write threaded into the raising call's own operands
       # (`raise Retry.new(tries += 1) if flaky?`). For the edge, a statement of a nested block or lambda body is not
       # in the frame (a block parameter can shadow the counter); the block's effect on this frame shows in the
@@ -3376,6 +3316,42 @@ module Rigor
           next unless frame.is_a?(RaiseSources::Collector)
 
           typing_state.touch(RETRY_FRAMES) if frame.record(node, at)
+        end
+      end
+
+      # The nodes whose handler types their operands rather than evaluating them, beside every node with no handler
+      # (`yield`, `super`, a flip-flop), and those whose header or parameter defaults no handler evaluates.
+      TYPED_OPERAND_NODES = Set[
+        Prism::ReturnNode, Prism::NextNode, Prism::BreakNode, Prism::InNode,
+        Prism::CallOrWriteNode, Prism::CallAndWriteNode, Prism::CallOperatorWriteNode,
+        Prism::BlockNode, Prism::ClassNode, Prism::SingletonClassNode, Prism::DefNode
+      ].freeze
+      private_constant :TYPED_OPERAND_NODES
+
+      # ADR-139 R2 — a write and a raise inside an operand no pass evaluates (`return (x = "s"; Integer(s))`,
+      # `yield(x = "s", Integer(s))`, an `in` guard) are raise sources too, so while a {RaiseSources::Collector} is
+      # installed the operands are threaded once for the scopes they move through. What they leave is discarded, as
+      # it is with no collector, and neither the per-node index nor a jump sink sees the pass.
+      def record_operand_raises(node)
+        return unless typing_state[RETRY_FRAMES]&.any?(RaiseSources::Collector)
+
+        operands = typed_operands(node)
+        return unless OperandEffects.any?(operands)
+
+        typing_state.without(JUMP_SINKS) do
+          threading = evaluator_at(scope, next_scope_sink: nil, on_enter: nil, operand_recorder: nil)
+          threads = operands.equal?(RaiseSources.header(node)) ? :thread_operand : :thread_operand_children
+          after = threading.send(threads, operands, scope, OperandWalk.new(nil), scope)
+          record_raise_source(operands, after)
+        end
+      end
+
+      # The subtree of `node` whose operands {#record_operand_raises} threads, or nil for none.
+      def typed_operands(node)
+        case node
+        when Prism::InNode then node.pattern
+        when Prism::BlockNode then node.parameters
+        else RaiseSources::BARRIER_CLASSES.include?(node.class) ? RaiseSources.header(node) : node
         end
       end
 
@@ -3539,26 +3515,23 @@ module Rigor
       # runs on the way out (`begin; retry; ensure; tries += 1; end`), or one made before a `retry` the evaluator only
       # types (`log(tries < 5 ? retry : :gave_up)`).
       #
-      # Issue #1231 — `writes` widens the scope each clause enters with ({#widen_clause_entry}) before its
-      # reference is bound, so `rescue => e` still binds `e` to the exception. It is nil under a retry edge, which
-      # already carries every scope the primary body raises from ({#widen_entry_for_retry}).
-      # `sources`, when given, is the {RaiseSources::Collector} of every scope the primary body can raise from
-      # ({#begin_fact_collector}): the rescue entry keeps only the indexed and method-chain facts every one of them
-      # still binds verbatim ({#clause_fact_scope}).
-      def collect_rescue_chain_results(rescue_node, entry_scope, edge: nil, writes: nil, sources: nil)
+      # `sources` is the {RaiseSources::Collector} of every scope the primary body can raise from ({#raise_collector}),
+      # or nil for none: each clause enters from it ({#raised_entries}) before its reference is bound, so `rescue => e`
+      # still binds `e` to the exception. `retried` says a `retry` targets the `begin`, whose entry already carries
+      # every scope the body raises from ({#widen_entry_for_retry}).
+      def collect_rescue_chain_results(rescue_node, entry_scope, edge: nil, retried: false, sources: nil)
         return [] if rescue_node.nil?
 
-        entry_scope = clause_fact_scope(entry_scope, sources) if sources
+        plain, entry_scope = raised_entries(entry_scope, sources, retried)
         on_enter = edge ? retry_scope_recorder(edge) : @on_enter
         results = []
         current = rescue_node
         while current
-          widened = widen_clause_entry(entry_scope, writes, current.statements)
-          record_operand_clause(current.statements, widened)
           rescue_scope = PatternBindings.bind_rescue_reference(current, entry_scope, self)
-          arm = if widened
-                  eval_widened_clause(current.statements, rescue_scope,
-                                      PatternBindings.bind_rescue_reference(current, widened, self), on_enter: on_enter)
+          record_operand_clause(current.statements, rescue_scope)
+          arm = if plain
+                  eval_widened_clause(current.statements, PatternBindings.bind_rescue_reference(current, plain, self),
+                                      rescue_scope, on_enter: on_enter)
                 else
                   eval_branch_or_nil(current.statements, rescue_scope, on_enter: on_enter)
                 end
@@ -3567,6 +3540,20 @@ module Rigor
           current = current.subsequent
         end
         results
+      end
+
+      # ADR-139 R2 (#3789) — `[plain, entry]` of a rescue chain entered from `entry_scope` by raising from any of
+      # `sources`. `entry` is the rule's target ({Scope#at_raise_edge}): a name the body moved, however it wrote it and
+      # whether or not the clause mentions it, reads `Dynamic[top]`. Issue #1839 — the clause's value, the scope it
+      # falls through with and a jump it takes all come from it, so `got = begin; conn = make; work; rescue; conn; end`
+      # leaves `got` untyped rather than the entry's `nil`. `plain` is the entry a recorder that keeps no withheld
+      # binding records the clauses under ({#widening_recorded?}), or nil where the two bind alike.
+      def raised_entries(entry_scope, sources, retried)
+        return [nil, entry_scope] if sources.nil?
+
+        entry = entry_scope.at_raise_edge(sources, retried: retried)
+        plain = entry_scope.at_raise_edge_facts(sources)
+        [plain == entry ? nil : plain, entry]
       end
 
       def eval_rescue(node)
@@ -4869,6 +4856,20 @@ module Rigor
         [type, LastStatus.after(node, after, scope)]
       end
 
+      # A rescue modifier's fallback that reads no state.
+      MODIFIER_LITERALS = Set[
+        Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::IntegerNode, Prism::FloatNode, Prism::StringNode,
+        Prism::SymbolNode
+      ].freeze
+      private_constant :MODIFIER_LITERALS
+
+      # ADR-139 R2 (#3789) — a statement-level modifier is threaded where `expr` has an effect and where its fallback
+      # reads anything: the fallback is entered from the scopes `expr` moves through, which only threading gives. In an
+      # operand position `ExpressionTyper#type_of_rescue_modifier` types it, from the entry alone (#4037).
+      def threaded_modifier?(node)
+        OperandEffects.any?(node) || !MODIFIER_LITERALS.include?(node.rescue_expression.class)
+      end
+
       # `expr rescue alt`. The rescue arm runs only when `expr` raised, possibly after some of its writes, so the arm
       # starts from the entry scope joined with the scope `expr` leaves, and the result joins the arm's scope with
       # the one `expr` leaves; an arm that always exits (`rescue next`) contributes no scope. Issue #1223 — `x = foo
@@ -4880,7 +4881,7 @@ module Rigor
       # and `$@` restored to what it found. `$?` is unbound past a modifier whose arm may fall through: `expr` may have
       # raised while a subprocess waited, which leaves it nil. The threaded path gets that from the join with the arm.
       def eval_rescue_modifier(node)
-        return pure_value(node) unless OperandEffects.any?(node)
+        return pure_value(node) unless threaded_modifier?(node)
 
         type, after = restoring_error_info { thread_rescue_modifier(node) }
         [type, forget_rebound_specials(after, node)]
@@ -4888,53 +4889,37 @@ module Rigor
 
       def thread_rescue_modifier(node)
         walk = OperandWalk.new(walk_recorder)
-        after_expression = thread_operand(node.expression, scope, walk, scope)
-        # The arm is threaded outside the walk: its entry nil-injects a local `expr` first binds, which is the
-        # sound join (the raise may come before the write) but reads `u` as `String?` in `Float(u = s) rescue
-        # u.strip`, where the raise almost always comes from `Float` after it. Neither the arm nor anything in it
-        # is recorded or typed from there, which keeps it where it was before #1256: an ADR-5 trade of the rare
-        # raise-before-write path for no false positive on the common one.
-        #
-        # Issue #1839 — the arm enters with each name `expr` writes that it mentions, or that `expr` writes more
-        # than once, read as `Dynamic[top]` ({#widen_clause_entry}), as a `begin`'s rescue clause does: the raise
-        # may come after any of those writes. The scope past the modifier joins that entry through the arm.
+        sources = RaiseSources.collector(node.expression, scope)
+        after_expression = with_raise_frame(sources, nil) { thread_operand(node.expression, scope, walk, scope) }
+        # ADR-139 R2 (#3789) — the arm enters as a `begin`'s rescue clause does ({#raised_entries}), from every scope
+        # `expr` moves through: a name `expr` writes reads `Dynamic[top]`, one it first binds included, so `u` in
+        # `Float(u = s) rescue u.strip` reads neither unbound nor the `nil` a raise before the write would leave.
+        sources.push(after_expression)
         fallback = node.rescue_expression
-        writes = clause_writes([node.expression])
-        record_modifier_fallback(fallback, writes, walk)
-        joined = join_with_nil_injection(scope, after_expression)
-        widened = widen_clause_entry(joined, writes, fallback)
-        arm_entry = ErrorInfo.modifier_entry(widened || joined, fallback)
+        entry = ClauseContentFloor.enter(scope, node.expression).at_raise_edge(sources)
+        record_modifier_fallback(fallback, entry, walk) unless entry.equal?(scope)
+        arm_entry = ErrorInfo.modifier_entry(entry, fallback)
         after_rescue = thread_operand(fallback, arm_entry, OperandWalk.new(nil), arm_entry)
         after = if branch_unconditionally_exits?(node.rescue_expression)
                   after_expression
                 else
                   join_with_nil_injection(after_expression, after_rescue)
                 end
-        [rescue_modifier_type(node, walk, widened && arm_entry), after]
+        [rescue_modifier_type(node, walk, arm_entry), after]
       end
 
       # Issue #1839 — the walk records nothing in the fallback, so the index's walk hands it the modifier's own entry,
-      # which binds each name `expr` writes as the modifier found it: `conn = nil; (conn = make; work) rescue
-      # conn.size` read `conn` as `nil`. The fallback is recorded under that entry with the names `writes`
-      # {ClauseWidening.widen} picks read as `Dynamic[top]`, and `$!`, `$@` and `$?` unbound as the walk leaves them,
-      # when the widening changes it and the check path asks for it ({#widening_recorded?}). A name `expr` first
-      # binds keeps the entry's reading, for the trade above.
-      def record_modifier_fallback(fallback, writes, walk)
-        return unless walk.recorder && @widen_clauses
-
-        widened = widen_clause_entry(scope, writes, fallback)
-        walk.recorder.call(fallback, widened.forget_error_info.forget_last_status) if widened
+      # which binds each name `expr` writes as the modifier found it. The fallback is recorded under `entry` instead,
+      # with `$!`, `$@` and `$?` unbound as the walk leaves them, when the check path asks for it
+      # ({#widening_recorded?}).
+      def record_modifier_fallback(fallback, entry, walk)
+        walk.recorder.call(fallback, entry.forget_error_info.forget_last_status) if walk.recorder && @widen_clauses
       end
 
-      # Issue #1839 — the value of `expr rescue alt`: the fallback is typed from `widened_entry`, its entry with each
-      # name `expr` writes read as `Dynamic[top]` ({#widen_clause_entry}), as a `begin`'s rescue clause reads it, not
-      # at the entry's binding: `got = (conn = make; work) rescue conn` leaves `got` untyped, not `nil`. Nil when the
-      # widening changes nothing, and the modifier is typed whole.
-      def rescue_modifier_type(node, walk, widened_entry)
-        return OperandWalk.type_of(scope, node, tracer, walk.types(tracer)) unless widened_entry
-
+      # The value of `expr rescue alt`: `expr`'s, or the fallback's typed from `entry`, the scope it enters with.
+      def rescue_modifier_type(node, walk, entry)
         Type::Combinator.union(OperandWalk.type_of(scope, node.expression, tracer, walk.types(tracer)),
-                               widened_entry.type_of(node.rescue_expression, tracer: tracer))
+                               entry.type_of(node.rescue_expression, tracer: tracer))
       end
 
       # `class Foo; body; end` and `module Foo; body; end`. The class body runs in a fresh scope (Ruby's class scope
@@ -5139,7 +5124,11 @@ module Rigor
         if OPERAND_CONTAINERS.include?(node.class) || OPERAND_SEQUENCES.include?(node.class)
           return thread_operand_children(node, entry, walk, typed_from)
         end
-        return entry unless HANDLERS.key?(node.class)
+
+        unless HANDLERS.key?(node.class)
+          operand.send(:record_operand_raises, node)
+          return entry
+        end
 
         # The handler types the operand from `entry`, which is the value a later operand takes.
         type, after = operand.evaluate(node)
@@ -9601,6 +9590,10 @@ module Rigor
           type = jump_value_type(node)
           state.touch(RETURN_SINK)
           sink.record(node, type, state[PROVISIONAL_RETURNS])
+        elsif widening_recorded?
+          # ADR-139 R2 — no sink takes the value, so nothing evaluates it: thread it for the index alone, so a rescue
+          # clause in it (`return begin … rescue … end`) is recorded under the entry it has as a statement.
+          thread_operand(node.arguments, scope, OperandWalk.new(walk_recorder), scope)
         end
         [Type::Combinator.bot, scope]
       end

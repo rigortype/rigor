@@ -167,6 +167,7 @@ RSpec.describe Rigor::Inference::ErrorInfo do
 
   # The evaluator binds `$!` in a clause it enters; the scope index and the expression typer read a clause or fallback
   # they reach without it with `$!` unbound, never the enclosing clause's.
+  # A value-position `begin` is typed that way until #4037 enters it from its raise sources (ADR-139 R2).
   describe "an unentered clause" do
     let(:outer) { "begin; raise ArgumentError; rescue ArgumentError\n%s\nend" }
 

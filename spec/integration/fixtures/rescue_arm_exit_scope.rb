@@ -361,9 +361,10 @@ def arm_unwritten_precise
   end
 end
 
-# A name the body writes once and the arm never mentions keeps the join
-# of the entry and that write past the `begin`.
-def arm_single_write_precise
+# A name the body writes once and the arm never mentions moves between the
+# points the body raises from, so past the `begin` it joins that write
+# with `Dynamic[top]`, never with the entry's value (ADR-139 R2).
+def arm_single_write_withheld
   x = :a
   begin
     x = :b
@@ -371,7 +372,19 @@ def arm_single_write_precise
   rescue
     nil
   end
-  assert_type(":a | :b", x)
+  assert_type(":b | Dynamic[top]", x)
+  x
+end
+
+# A name the body does not write keeps its precise type past the `begin`.
+def arm_unwritten_after
+  x = :a
+  begin
+    work
+  rescue
+    nil
+  end
+  assert_type(":a", x)
   x
 end
 
@@ -402,4 +415,4 @@ p [arm_value, arm_exit_scope, arm_return, arm_return_caller, arm_unmentioned, ar
    arm_multiple, arm_retry, arm_else, ensure_own_write, ensure_return, ensure_return_caller,
    method_rescue_caller, arm_break_in_loop, ensure_next_in_loop, arm_in_do_while, arm_next_in_block, arm_nested,
    arm_modifier, arm_block_write, arm_in_operand, arm_in_block, Stage.new.run, arm_narrowing_write,
-   arm_single_write_precise, arm_own_nil]
+   arm_single_write_withheld, arm_unwritten_after, arm_own_nil]

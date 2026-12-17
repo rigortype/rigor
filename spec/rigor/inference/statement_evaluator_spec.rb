@@ -777,13 +777,15 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
 
     it "leaves a rescue modifier's retry out of the begin's exit narrowing" do
       # A modifier's `retry` re-runs its own expression, and nothing widens across that edge, so its rescue path must
-      # keep joining the result: `attempts == 1` is not known after it.
+      # keep joining the result: `attempts == 1` is not known after it. The fallback reads `attempts`, which the
+      # expression moves, as `Dynamic[top]` (ADR-139 R2).
       source = <<~RUBY
         attempts = 0
         v = work(attempts += 1) rescue retry
         log("first try") if attempts == 1
       RUBY
-      expect(entry_bindings(source, Prism::IfNode, :attempts)).to eq([literals.call(0, 1)])
+      joined = Rigor::Type::Combinator.union(literals.call(1), Rigor::Type::Combinator.untyped)
+      expect(entry_bindings(source, Prism::IfNode, :attempts)).to eq([joined])
     end
 
     it "widens a precise collection an arm rebinds to one holding untyped elements" do

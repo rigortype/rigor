@@ -6,6 +6,7 @@
 # Issues a `stale(#N)` row may name. Each was open when its row was pinned.
 open_issues:
   601: "Aliasing optimism: mutation and escape evidence updates exactly one binding (umbrella)"
+  1240: "Slice A does not see a local written in a block parameter's default"
   1282: A lambda that rebinds a captured local is invisible after it is called
   1283: Carry global and class-variable rebinds across the retry edge
   1298: Escaping-closure content floor drops the Array member of a mixed Array | Hash seed
@@ -27,7 +28,6 @@ open_issues:
   2641: Callee census does not follow a part of the parameter handed to another method
   2642: Callee census misses Set adders through an alias
   2675: "Callee floor: a self-call captured in a callee's lambda is not followed"
-  2691: A rescue clause starts from the pre-begin narrowed scope, ignoring writes in the begin body
   2695: "Alias floor: a part floor applies the trigger's own mutator to the container"
   2700: "Alias floor: an argument kept by a call the scan does not count as keeping"
   2701: "Alias floor: a local copied from a method parameter a callee writes"
@@ -91,8 +91,9 @@ withheld_rules:
     reads as Dynamic[top] in the body (Inference::DeferredCaptureWrites).
   grown-floor: "#2555. A synthesised carrier under a remover nothing narrows takes the :grown floor."
   clause-entry-floor: >-
-    #1231, #1839. A local or instance variable the protected body writes enters a rescue or ensure clause as
-    Dynamic[top] (Inference::ClauseWidening).
+    #1231, #1839, #3789. A binding the protected body moves enters a rescue clause or a modifier's fallback as
+    Dynamic[top] (Scope#at_raise_edge), and a local or instance variable it writes an ensure clause
+    (Inference::ClauseWidening).
   untyped-attribute: >-
     A write through an attribute writer drops the reader's chain narrowing, and the reader answers its instance
     variable's census type, gradual when an unannotated parameter seeds it.

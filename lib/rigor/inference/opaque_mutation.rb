@@ -81,7 +81,7 @@ module Rigor
 
       # `scope` with every local `body` hands to code the engine cannot read, or mutates through a form the
       # straight-line widening reads only at the call ({.reached_reads}), floored: what the local can hold once any
-      # prefix of `body` has run, for the rescue clause that follows it (`ClauseWidening.content_entry`).
+      # prefix of `body` has run, for the rescue clause that follows it ({ClauseContentFloor.enter}).
       def floor_reached(body, scope)
         floor_reads(reached_reads(body, []), scope, nil)
       end

@@ -310,6 +310,7 @@
 0.79	spec/rigor/inference/statement_evaluator/def_arguments_and_assertions_spec.rb
 0.02	spec/rigor/inference/statement_evaluator/pattern_bindings_spec.rb
 0.50	spec/rigor/inference/statement_evaluator/popped_element_mark_spec.rb
+12.57	spec/rigor/inference/statement_evaluator/raise_edge_entry_spec.rb
 4.95	spec/rigor/inference/statement_evaluator/unspelled_content_mutation_spec.rb
 0.94	spec/rigor/inference/statement_evaluator_spec.rb
 0.10	spec/rigor/language_server/buffer_table_spec.rb

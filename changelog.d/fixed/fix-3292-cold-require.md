@@ -1,0 +1,1 @@
+- **[engine]** Requiring `rigor/scope/resolution_chain` without loading the rest of the engine first no longer raises `NameError`. ([#4025](https://github.com/rigortype/rigor/pull/4025))

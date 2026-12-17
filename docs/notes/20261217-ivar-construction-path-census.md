@@ -97,8 +97,9 @@ credited every WD3 proof and counted 35, 2, 1 and 41, removing the two uri/ldap 
   already gets them (`spec/integration/ctor_call_definite_assignment_spec.rb`). None appeared on the corpora.
 - **A credited call is not a direct write in one respect**: it runs code while the ivar is still `nil`. The
   reset idiom (`def reset = (log(@count) if @count; @count = 0)`) reads the old value first, so the credit is
-  withheld there, and wherever construction runs `super`, `yield`, a reflective self call or hands `self` on, a
-  def is possible, or the file subclasses or prepends to the class (`ctor_call_credit_spec.rb`). The direct-write
+  withheld there, and wherever construction runs `super`, `yield`, a reflective self call, hands `self` on or
+  calls a method the class's defs do not answer, a def is possible or redefined by other means, or the owner is a
+  module or a class the file names elsewhere or prepends to (`ctor_call_credit_spec.rb`). The direct-write
   gate has the same gaps, filed as [#4022](https://github.com/rigortype/rigor/issues/4022) and
   [#4024](https://github.com/rigortype/rigor/issues/4024).
 

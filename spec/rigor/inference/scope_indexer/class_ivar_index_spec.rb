@@ -922,7 +922,7 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ClassIvarIndex do
                "def n; @n; end\ndef m; @m; end"
 
         expect(c(body)).to eq(:@n => "0", :@m => ":m")
-        expect(c("def initialize; pick; end\ndef pick\nif c\n@x = 1\nelse\n@x = 2\nend\nend\ndef r; @x; end"))
+        expect(c("def initialize(v); pick(v); end\ndef pick(v)\nif v\n@x = 1\nelse\n@x = 2\nend\nend\ndef r; @x; end"))
           .to eq(:@x => "1 | 2")
       end
 

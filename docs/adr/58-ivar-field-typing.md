@@ -758,9 +758,12 @@ may not be the code the def table shows: a statement of `initialize` up
 to the assigning one, or a same-class method those statements reach
 (the assigning callee included), that reads the ivar before writing it;
 such code that runs a `super`, a `yield` or a reflective call on the
-object, or hands `self` on; a possible `initialize` or callee (under a
-condition); and a class the file subclasses (`class X < C`,
-`Class.new(C)`) or prepends a module to, since a template-method hook
+object, hands `self` on, or calls a method the class's own defs do not
+answer; a possible `initialize` or callee (under a condition); a reached
+name the file redefines other than by `def` (`alias_method`,
+`define_method`, `attr_*`, …); and a module, or a class the file names
+as a constant anywhere but its own header (a subclass, `Class.new(C)`,
+`C.class_eval`) or prepends a module to, since a template-method hook
 (`def configure; end` in `Unlimited < Base`) skips the write. A
 subclass in another file is not seen; that case stays as WD3 already
 leaves it for the transient-nil elision. The direct-write gate has the

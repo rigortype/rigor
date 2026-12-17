@@ -21,10 +21,14 @@ module Rigor
       #   statements call (transitively, the assigning callee included), reads the ivar before writing it
       #   (`def reset = (log(@count) if @count; @count = 0)`);
       # - such code runs object code the table does not follow: a `super`, a `yield`, a reflective call on the
-      #   object (`send`, `method`, `instance_exec`, …), or `self` handed to other code;
+      #   object (`send`, `method`, `instance_exec`, …), `self` handed to other code, or a self call the class's
+      #   own defs do not answer (an inherited or mixed-in method may call back), bar {SAFE_CALLS};
       # - such a def, or `initialize`, is a possible one (under a condition, in a loop, …; {Certainty});
-      # - the file declares a subclass of the class (`class X < C` or `Class.new(C)`), which may override a callee
-      #   without the write, or prepends a module to it.
+      # - a reached name is aliased, defined, undefined or made an attribute by other means anywhere in the file
+      #   (`alias_method`, `define_method`, `attr_reader`, …), which may replace the def the table shows;
+      # - the owner is a module, or the file names the class as a constant anywhere but its own header (a
+      #   subclass, `Class.new(C)`, `C.class_eval`, `C.send(:prepend, …)`, `D = C`), or prepends a module to it
+      #   from its body: any of these may put another def in front of a callee.
       #
       # It runs once per file after the walk, over the instance-def table `collect_class_method_defs` builds, and
       # borrows the census's own statement analysis from {ClassIvarIndex} (`indexer`). Credit-only: it never removes
@@ -35,6 +39,17 @@ module Rigor
         REFLECTIVE_CALLS = %i[send public_send __send__ method public_method instance_exec instance_eval
                               define_singleton_method].to_set.freeze
         private_constant :REFLECTIVE_CALLS
+
+        # Self calls that resolve outside the class without running its code.
+        SAFE_CALLS = %i[raise fail puts print p pp warn format sprintf printf require require_relative loop lambda
+                        proc block_given? freeze frozen? nil? is_a? kind_of? instance_of? Integer Float String Array
+                        Hash Rational Complex catch throw].to_set.freeze
+        private_constant :SAFE_CALLS
+
+        # Class-body calls whose symbol arguments name methods they alias, define, remove or turn into attributes.
+        REDEFINERS = %i[alias_method define_method attr attr_reader attr_writer attr_accessor remove_method
+                        undef_method].to_set.freeze
+        private_constant :REDEFINERS
 
         # Nodes that run object code, or hand the object on, where a def table cannot follow.
         OPAQUE_NODES = [Prism::SuperNode, Prism::ForwardingSuperNode, Prism::YieldNode, Prism::SelfNode].freeze
@@ -116,8 +131,11 @@ module Rigor
               name = pending.pop
               next unless visited.add?(name)
 
+              return { unsafe: true } if redefined?(name)
+
               def_node = own_defs[name]
-              next if def_node.nil?
+              next if def_node.nil? && SAFE_CALLS.include?(name)
+              return { unsafe: true } if def_node.nil?
 
               facts = facts_of(def_node, class_name)
               return { unsafe: true } if facts[:unsafe]
@@ -142,6 +160,10 @@ module Rigor
 
           def possible?(node)
             (@possible ||= Certainty.possible_nodes(@root)).include?(node)
+          end
+
+          def redefined?(name)
+            (@redefined ||= CtorCallCredit.redefined_names(@root)).include?(name)
           end
 
           def extended?(class_name)
@@ -184,33 +206,53 @@ module Rigor
           node.is_a?(Prism::CallNode) && (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode))
         end
 
-        # The last segments of the classes the file may extend below their own defs: a superclass of a `class X < Y`
-        # or a `Class.new(Y)`, and a receiver of a `prepend` (an implicit or `self` one names the enclosing class or
-        # module). Read by the last segment alone, a name may match an unrelated class, which only withholds a
-        # credit.
+        # The last segments of the classes the file may extend below their own defs: every module, every constant the
+        # file reads (a `class X < C` superclass, `Class.new(C)`, `C.class_eval`, `D = C`; a path counts by its last
+        # segment, its namespace not at all), and the class an implicit or `self` `prepend` in a body names. Read by
+        # the last segment alone, a name may match an unrelated class, which only withholds a credit.
         def extended_names(root, prefix = [], acc = Set.new)
           return acc unless root.is_a?(Prism::Node)
 
           case root
           when Prism::ClassNode, Prism::ModuleNode
-            acc << last_segment(root.superclass) if root.is_a?(Prism::ClassNode) && root.superclass
-            extended_names(root.body, prefix + [root.constant_path.slice], acc)
+            name = last_segment(root.constant_path)
+            acc << name if root.is_a?(Prism::ModuleNode)
+            extended_names(root.superclass, prefix, acc) if root.is_a?(Prism::ClassNode)
+            extended_names(root.body, prefix + [name], acc)
+            return acc
+          when Prism::ConstantReadNode, Prism::ConstantPathNode
+            acc << root.name.to_s
             return acc
           when Prism::CallNode
-            record_extending_call(root, prefix, acc)
+            acc << prefix.last if root.name == :prepend && prefix.last && self_call?(root)
           end
           root.compact_child_nodes.each { |child| extended_names(child, prefix, acc) }
           acc
         end
 
-        def record_extending_call(call, prefix, acc)
-          if call.name == :new && call.receiver.is_a?(Prism::ConstantReadNode) && call.receiver.name == :Class
-            first = call.arguments&.arguments&.first
-            acc << last_segment(first) if first
-          elsif call.name == :prepend
-            receiver = call.receiver
-            target = receiver.nil? || receiver.is_a?(Prism::SelfNode) ? prefix.last : last_segment(receiver)
-            acc << target if target
+        # The method names an `alias`, or a {REDEFINERS} call's symbol or string argument, names anywhere in the file.
+        def redefined_names(node, acc = Set.new)
+          return acc unless node.is_a?(Prism::Node)
+
+          case node
+          when Prism::AliasMethodNode
+            [node.new_name, node.old_name].each { |n| acc << n.unescaped.to_sym if n.respond_to?(:unescaped) }
+          when Prism::UndefNode
+            node.names.each { |n| acc << n.unescaped.to_sym if n.respond_to?(:unescaped) }
+          when Prism::CallNode
+            record_redefined(node, acc) if REDEFINERS.include?(node.name)
+          end
+          node.compact_child_nodes.each { |child| redefined_names(child, acc) }
+          acc
+        end
+
+        def record_redefined(call, acc)
+          call.arguments&.arguments&.each do |arg|
+            next unless arg.is_a?(Prism::SymbolNode) || arg.is_a?(Prism::StringNode)
+
+            name = arg.unescaped.to_sym
+            acc << name
+            acc << :"#{name}=" if %i[attr_writer attr_accessor].include?(call.name)
           end
         end
 

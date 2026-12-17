@@ -534,7 +534,7 @@ module SigProvenanceSpecHelpers
     untyped, typed = rows.partition { |row| row.declaration.untyped_return }
     parts = []
     unless untyped.empty?
-      parts << "#{provenance_failure('unmarked tighter-return over a declared `untyped`', untyped)}\n\n" \
+      parts << "#{provenance_failure('tighter-return over a declared `untyped`', untyped)}\n\n" \
                "The declared return is `untyped`, so it states nothing a marker could record: adopt sig-gen's " \
                "proposal (`rigor sig-gen --print` names it) as the declared return."
     end
@@ -1183,11 +1183,22 @@ RSpec.describe "sig/ provenance (ADR-107 G3)" do
       expect(paths).to include("sig/rigor.rbs")
     end
 
-    it "carries a recorded-gap marker on every tighter-return (ADR-14's contradiction rule)" do
+    it "carries a recorded-gap marker on every tighter-return over a stated return (ADR-14's contradiction rule)" do
       unmarked = SIG_PROVENANCE_ROWS.select do |row|
         row.classification == SigProvenanceAuditor::TIGHTER_RETURN && !row.marked?
       end
       expect(unmarked).to be_empty, -> { tighter_return_message(unmarked) }
+    end
+
+    # Issue #3352 — a marker on a `tighter_return` row whose declared return is the bare `untyped` keeps the
+    # `untyped` for good: the declaration states nothing a marker could record, so the row must adopt the
+    # proposal like an unmarked one. Master has no such row; this fails one the day it appears.
+    it "carries no marker on a tighter-return over a declared `untyped` return" do
+      marked_untyped = SIG_PROVENANCE_ROWS.select do |row|
+        row.classification == SigProvenanceAuditor::TIGHTER_RETURN && row.marked? &&
+          row.declaration.untyped_return
+      end
+      expect(marked_untyped).to be_empty, -> { tighter_return_message(marked_untyped) }
     end
 
     describe "the tighter-return failure message (#3335)" do

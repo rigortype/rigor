@@ -51,8 +51,7 @@ module Rigor
       def self?.walk: (Array[decl] nodes, String prefix, Lookup lookup, Array[String] losses, Array[String?] winners) -> void
       # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
       def self?.walk_node: (decl node, String prefix, Lookup lookup, Array[String] losses, Array[String?] winners) -> void
-      # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
-      def self?.declared_in_env: (::RBS::Environment env, decl node, String key) -> untyped
+      def self?.declared_in_env: (::RBS::Environment env, decl node, String key) -> (RBS::Environment::ConstantEntry | RBS::Environment::GlobalEntry | RBS::Environment::InterfaceEntry | RBS::Environment::TypeAliasEntry | nil)
       # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
       def self?.walk_type: (::RBS::AST::Declarations::Class | ::RBS::AST::Declarations::Module node, String prefix, Lookup lookup, Array[String] losses, Array[String?] winners) -> void
       # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
@@ -65,8 +64,7 @@ module Rigor
       def self?.record: (Array[String] losses, Array[String?] winners, String label, String? winner) -> void
       # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
       def self?.other_owner: (Lookup lookup, String key) -> String?
-      # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
-      def self?.definition_for: (::RBS::DefinitionBuilder builder, Symbol side, ::RBS::TypeName type) -> untyped
+      def self?.definition_for: (::RBS::DefinitionBuilder builder, Symbol side, ::RBS::TypeName type) -> (RBS::Definition | nil)
       # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
       def self?.describe: (Array[drop] dropped, limit: Integer) -> String
       # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.

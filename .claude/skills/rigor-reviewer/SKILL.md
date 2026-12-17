@@ -47,9 +47,9 @@ bullet under Set up, which no brief loosens.
   (`not_to include` on `affected`), not only the new fixture's file. #2136 passed two reviews and
   failed CI twice on those; `verify-changed` runs them for such an edit.
 - **Prove the specs.** Remove each part of the fix and report which examples fail. An example that
-  survives every removal is a finding. Also flag specs that only assert `not_to raise_error`,
-  `status.success?`, or a standalone single-file `require` without verifying observable behaviour
-  (diagnostics, inferred types, emitted RBS).
+  survives every removal is a finding. Outside systematic load-path/require-hygiene guards, also flag
+  specs that only assert `not_to raise_error`, `status.success?`, or a standalone single-file `require`
+  without verifying observable behaviour (e.g. diagnostics, inferred types, emitted RBS).
 - **Name the class, not one instance.** When a finding is one spelling of a wider shape (every
   `self`-changing block, every reader of one table), say so and list each instance you found, so the
   lane fixes the class in one round.

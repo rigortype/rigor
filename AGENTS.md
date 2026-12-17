@@ -122,6 +122,8 @@ before the next release.
   [`docs/internal-spec/`](docs/internal-spec/README.md) in the same change.
 - In this repository *interface* means structural typing, and *protocol* means ADR-28's path-scoped
   behavioural contract. Check [`CONTEXT.md`](CONTEXT.md) before using either term.
+- Assert observable behaviour in specs (e.g. diagnostics, inferred types, emitted RBS), not only
+  `not_to raise_error`, `status.success?`, or a standalone single-file `require` pin.
 
 ## Types and Comments
 
@@ -156,9 +158,7 @@ body happens to return — here or in upstream RBS — unless the library docume
   are binding.
 - Before planning a change under `lib/rigor/`, read [`docs/agents/code-map.md`](docs/agents/code-map.md):
   what each namespace is responsible for, which files a new rule, command, config key, plugin hook,
-  discovery table or dispatch tier edits, and which spec style to write. Assert observable behaviour
-  (diagnostics, inferred types, emitted RBS), not only `not_to raise_error` or a standalone `require`
-  pin.
+  discovery table or dispatch tier edits, and which spec style to write.
 
 ## Where the Current State Lives
 

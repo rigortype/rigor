@@ -199,6 +199,11 @@ cannot distinguish "correctly declined" from "never analysed" — both read as s
 
 The same failure inside the suite: a green example that would stay green with the fix removed.
 
+- **A spec that fails on mutation can still assert nothing of value.** Raising-only checks
+  (`not_to raise_error`), `status.success?`, and standalone single-file `*_cold_load_spec.rb`
+  `require` pins fail when the fix is removed, yet leave the stated behaviour (e.g. surviving
+  diagnostics, inferred types, emitted RBS) unverified.
+
 - **Prove a gate by mutating what it protects**, never by reading it; reading shows what the author
   intended. A mutant must live in the tree rspec loads: `spec/spec_helper.rb` puts its own `../lib`
   first, so mutating a copied `lib` and running rspec from another checkout tests the original.

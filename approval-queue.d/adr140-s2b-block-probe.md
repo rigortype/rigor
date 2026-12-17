@@ -1,4 +1,4 @@
-# A block on a call with an argument member no overload takes loses its parameter, and seven corpus sites are accepted for it
+# A block on a call with an argument member no overload takes loses its parameter, and eight corpus sites are accepted for it
 
 - **PR:** [#3994](https://github.com/rigortype/rigor/pull/3994)
 - **Issue:** [#2823](https://github.com/rigortype/rigor/issues/2823)
@@ -24,12 +24,14 @@ A second pin moved for a related reason. `box.same(other)`, with `box` a `Box[In
 
 ## Decision
 
-The sites are accepted and the limit stays at 0.2%. The seven accepted sites, all with a `nil` member that no overload takes:
+The sites are accepted and the limit stays at 0.2%. Seven of the accepted sites have a `nil` member that no overload takes:
 
 - tdiary-core, `lib/tdiary/plugin/90migrate.rb:63`: the block parameter of `File::open`, and the return type of the same call.
 - tdiary-core, `lib/tdiary/plugin/90migrate.rb:64` and `:65`: `o.puts` and `o.print`, whose receiver is that parameter.
 - dependabot-core, `bun/lib/dependabot/bun/file_fetcher.rb:56` and `npm_and_yarn/lib/dependabot/npm_and_yarn/file_fetcher.rb:59`: `Dir.chdir` with a `T.nilable(String)`. Neither block names the parameter.
 - rubocop-ast, `lib/rubocop/ast/processed_source.rb:91`: `Class.new(base)`, where one caller passes a union of parser classes and `nil`. The block takes no parameter.
+
+The eighth is a SHIFT in Rigor's own `lib/rigor/inference/expression_typer.rb` (`names.reduce(block_scope) { |acc, name| }`, `names` untyped). Since a method's own type variable no longer takes the receiver class's variable of the same name, the probe answers `Dynamic[top]` for both parameters of `reduce`'s `[A]` overload, where it answered nothing. The binder reads either answer as `Dynamic[top]`, so both block parameters type as before.
 
 `box.same(other)` is accepted too. No corpus lost a binding for that reason.
 

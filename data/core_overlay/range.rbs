@@ -54,10 +54,13 @@ end
 # classes together, and a per-step-class arm misses the cases where it does
 # not follow the step (a Float step on a Time range yields Times) or where
 # the step's class is unknown (a `Dynamic` step matches an Integer arm).
-# So only the no-argument form, which steps by 1, keeps `Elem`; an explicit
-# Numeric step yields `untyped`. A step not wholly accepted by `Numeric`
-# (a String step on a String range, a Time step) falls through to
-# upstream's arms, which yield `Elem`. These arms are prepended to upstream's (`| ...`),
+# So only the no-argument form, which steps by 1, keeps `Elem`; any explicit
+# step yields `untyped`. The `Numeric` arms alone left a step not wholly
+# accepted by `Numeric` (a `Float?` parameter) to upstream's arms, which
+# read `Elem`, so `(1..10).step(s).to_a` for a `Float?` `s` answered
+# `Array[Integer]` against a declared `Array[Float]`. The `BasicObject?`
+# arms catch every other step, which also widens a String step on a String
+# range (`("a".."aaa").step("a")`) to `untyped`. These arms are prepended to upstream's (`| ...`),
 # whose base every supported rbs release declares. `Range#%`, which first
 # appears in rbs 3.6, gets the same arms in `range_percent.rbs`, gated on
 # that line.
@@ -66,5 +69,7 @@ class Range[out Elem]
           | () { (Elem element) -> void } -> self
           | (Numeric n) -> Enumerator[untyped, self]
           | (Numeric n) { (untyped element) -> void } -> self
+          | (BasicObject? n) -> Enumerator[untyped, self]
+          | (BasicObject? n) { (untyped element) -> void } -> self
           | ...
 end

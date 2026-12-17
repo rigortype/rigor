@@ -36,3 +36,4 @@ assertions:
   '32': Enumerator[Dynamic[top], Range]
   '33': Dynamic[top]
   '34': Dynamic[top]
+  '35': Array[Dynamic[top]]

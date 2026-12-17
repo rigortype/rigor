@@ -25,15 +25,17 @@ RSpec.describe "Range#step and Range#% overlay arms across rbs lines" do
     expect(loader.instance_definition("Range")).not_to be_nil
   end
 
-  it "prepends the step arms whose explicit step yields untyped" do
+  it "prepends the step arms under which any explicit step yields untyped" do
     # rbs spells the class parameter `Elem` before 4.1 and `E` from 4.1 on; the overlay's is renamed to it.
-    first = range_method(:step).method_types.first(4).map { |method_type| method_type.to_s.gsub(/\bElem\b/, "E") }
+    first = range_method(:step).method_types.first(6).map { |method_type| method_type.to_s.gsub(/\bElem\b/, "E") }
     expect(first).to eq(
       [
         "() -> ::Enumerator[E, self]",
         "() { (E element) -> void } -> self",
         "(::Numeric n) -> ::Enumerator[untyped, self]",
-        "(::Numeric n) { (untyped element) -> void } -> self"
+        "(::Numeric n) { (untyped element) -> void } -> self",
+        "(::BasicObject? n) -> ::Enumerator[untyped, self]",
+        "(::BasicObject? n) { (untyped element) -> void } -> self"
       ]
     )
   end

@@ -87,8 +87,7 @@ assert_type("Array[String]", ("a".."k").map { |s| s.upcase })
 # `step` / `%` (core_overlay/range.rbs, range_percent.rbs): CRuby yields
 # `begin + step`, whose class need not be `Elem` (`(1..10).step(0.5)`
 # yields Floats, a Float step on a Time range yields Times), so only a
-# no-argument `step` keeps `Elem` and an explicit Numeric step yields
-# untyped.
+# no-argument `step` keeps `Elem` and any explicit step yields untyped.
 assert_type("Array[Integer]", (1..10).step.to_a)
 (1..10).step { |v| assert_type("Integer", v) }
 assert_type("Array[Dynamic[top]]", (1..10).step(2).to_a)
@@ -97,3 +96,6 @@ assert_type("Array[Dynamic[top]]", (1..10).step(0.5).to_a)
 assert_type("Enumerator[Dynamic[top], Range]", (1..10) % 3)
 ((1..10) % 0.5).each { |v| assert_type("Dynamic[top]", v) }
 (1..10).%(0.5) { |v| assert_type("Dynamic[top]", v) }
+# A step not wholly Numeric takes the `BasicObject?` catch-all, not
+# upstream's `Elem` arms.
+assert_type("Array[Dynamic[top]]", ("a".."aaa").step("a").to_a)

@@ -13,5 +13,7 @@
 class Range[out Elem]
   def %: (Numeric n) -> Enumerator[untyped, self]
        | (Numeric n) { (untyped element) -> void } -> self
+       | (BasicObject? n) -> Enumerator[untyped, self]
+       | (BasicObject? n) { (untyped element) -> void } -> self
        | ...
 end

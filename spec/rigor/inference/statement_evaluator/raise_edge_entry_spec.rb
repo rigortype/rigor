@@ -155,6 +155,17 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       expect(in_fallback("x = nil", 'x = "s"; Integer(s); x = nil', "x")).to eq(["Dynamic[top]"])
     end
 
+    # The scope `expr` ends in is a source, as a body's exit scope is. Ruby answers nil here, since nothing after the
+    # write raises: the rule over-approximates and reports nothing.
+    it "is withheld from a modifier's fallback after a write `expr` ends with" do
+      expect(dumps(<<~RUBY)).to eq(["Dynamic[top]"])
+        def m(s)
+          x = nil
+          (Integer(s); x = "s") rescue Rigor.dump_type(x)
+        end
+      RUBY
+    end
+
     # The modifier threads `expr`, but an operand only where a write node shows its effect, so the literal
     # `instance_variable_set` writes past the sources and the fallback reads the entry, as on master, until
     # #TBD-operand threads it.
@@ -439,6 +450,12 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       scope = Rigor::Scope.empty(environment: Rigor::Environment.default)
       trace.enable { Rigor::Inference::ScopeIndexer.index(program, default_scope: scope, widen_clauses: true) }
       count
+    end
+
+    # A statement-level modifier is threaded only where `expr` has an effect or the fallback reads state.
+    it "thread no statement-level modifier whose expression is pure and whose fallback is a literal" do
+      expect(evaluations("(work(%s) rescue nil)", :thread_rescue_modifier, depth: 1)).to eq(0)
+      expect(evaluations("(work(%s) rescue xs)", :thread_rescue_modifier, depth: 1)).to eq(1)
     end
 
     { "begin" => ["[begin; work(%s); rescue ArgumentError; 1; end]", :type_of_begin],

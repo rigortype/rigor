@@ -1,0 +1,17 @@
+# Rigor core overlay — supplemental core signatures.
+#
+# --- Range#% yields untyped elements ---
+#
+# `Range#%` is `step` with a required step (`range_percent_step`,
+# `range.c`), so its element is `begin + step` too, not always `Elem`:
+# `((1..10) % 0.5).first(2)` is `[1.0, 1.5]`. See `range.rbs` § Range#step
+# for why an explicit step yields `untyped`.
+#
+# rbs core declares `Range#%` from 3.6 on, and an `| ...` continuation
+# with no base raises `InvalidOverloadMethodError` for the whole class, so
+# this file loads only under rbs `>= 3.6` (`RBS_LINE_CORE_OVERLAYS`).
+class Range[out Elem]
+  def %: (Numeric n) -> Enumerator[untyped, self]
+       | (Numeric n) { (untyped element) -> void } -> self
+       | ...
+end

@@ -29,9 +29,10 @@ assertions:
   '25': Array[Integer]
   '26': Array[String]
   '27': Array[Integer]
-  '28': Array[Float]
-  '29': Enumerator[Integer, Range]
+  '28': Integer
+  '29': Array[Dynamic[top]]
   '30': Array[Dynamic[top]]
-  '31': Array[Dynamic[top]]
-  '32': Float
+  '31': Dynamic[top]
+  '32': Enumerator[Dynamic[top], Range]
   '33': Dynamic[top]
+  '34': Dynamic[top]

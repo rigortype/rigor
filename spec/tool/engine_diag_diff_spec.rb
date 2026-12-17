@@ -52,6 +52,25 @@ RSpec.describe "tool/engine_diag_diff.rb" do
                                      base_sha: "abc1234def5678", floors: [["app/", 1]])
       expect(result[:ok]).to be(true)
     end
+
+    # Issue #3342 — a stood-down plugin signature names its file under the engine checkout, so the same
+    # row reads `…/base/plugins/…` on one side and `…/head/plugins/…` on the other.
+    it "rewrites its own engine directory in messages, so the same stood-down row diffs empty" do
+      message = lambda do |engine_dir|
+        "`#{engine_dir}/plugins/rigor-foo/sig/foo.rbs` (a signature file a plugin contributes) declares " \
+          "`Foo` with no type parameters, but `#{engine_dir}/rbs/foo.rbs` already declares it with no " \
+          "type parameters."
+      end
+      diag = lambda do |engine_dir|
+        { "path" => ".rigor.yml", "line" => 1, "column" => 1,
+          "rule" => "rbs.coverage.plugin-signature-stood-down", "message" => message.call(engine_dir) }
+      end
+      base_rows = EngineDiagDiff.rows({ "diagnostics" => [diag.call("/tmp/xxx/base")] }, "/tmp/xxx/base")
+      head_rows = EngineDiagDiff.rows({ "diagnostics" => [diag.call("/tmp/xxx/head")] }, "/tmp/xxx/head")
+      expect(base_rows).to eq(head_rows)
+      expect(base_rows.first.last).to include("`<engine>/plugins/rigor-foo/sig/foo.rbs`")
+      expect(EngineDiagDiff.diff(base_rows, head_rows)).to eq(added: [], removed: [])
+    end
   end
 
   describe "a corpus with an active baseline" do

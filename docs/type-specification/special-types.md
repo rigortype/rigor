@@ -101,11 +101,11 @@ Strict dynamic modes MAY report dynamic-to-precise assignments, arguments, retur
 RBS treats `void`, `boolish`, and `top` equivalently for many type-system purposes. Rigor keeps `void` distinct internally so it can diagnose value use:
 
 ```ruby
-result = puts("hello")
-# `puts` returns void; assigning or sending methods to the value is suspicious.
+result = VoidBox.new.log("hello")
+# `VoidBox#log` is declared `(String) -> void`; assigning the value, or sending methods to it, is suspicious.
 ```
 
-(Core RBS currently declares `puts` as `-> nil` rather than `-> void`; see [#3926](https://github.com/rigortype/rigor/issues/3926).)
+(`Kernel#puts`, the value-context example in older drafts of this section, is declared `-> nil` in RBS core, so it infers `nil` and never fires this diagnostic. The rule's trigger is a method whose author wrote `-> void`.)
 
 ### Rules
 

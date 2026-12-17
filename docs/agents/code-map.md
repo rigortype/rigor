@@ -175,3 +175,9 @@ examples, `spec/rigor/inference/mutation_widening_spec.rb` 0.11 s for 87, and
 A spec file named for its `lib/` file is what `make verify-changed` selects by name when that file
 changes. A spec named for an issue is selected only when it is itself edited or names a changed
 fixture, so put a regression example in the spec of the module that owns the fix.
+
+Assert observable behaviour (diagnostics, inferred types, emitted RBS), not only `not_to raise_error`
+or `status.success?`: when a spec's comment says diagnostics survive or `sig-gen` emits a signature,
+assert those outputs directly. Do not add a standalone `*_cold_load_spec.rb` just to `require` one
+file in a subprocess; test the module's behaviour in its own `*_spec.rb` (or extend a systematic
+load-path hygiene spec when the require boundary itself is the contract).

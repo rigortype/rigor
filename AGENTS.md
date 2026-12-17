@@ -156,7 +156,9 @@ body happens to return — here or in upstream RBS — unless the library docume
   are binding.
 - Before planning a change under `lib/rigor/`, read [`docs/agents/code-map.md`](docs/agents/code-map.md):
   what each namespace is responsible for, which files a new rule, command, config key, plugin hook,
-  discovery table or dispatch tier edits, and which spec style to write.
+  discovery table or dispatch tier edits, and which spec style to write. Assert observable behaviour
+  (diagnostics, inferred types, emitted RBS), not only `not_to raise_error` or a standalone `require`
+  pin.
 
 ## Where the Current State Lives
 

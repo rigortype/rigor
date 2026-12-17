@@ -67,6 +67,19 @@ RSpec.describe Rigor::Inference::RunPoint do
     end
   end
 
+  # The walk stops at the first `:foreign`: a later sibling is not read.
+  it "visits nothing after the first foreign node" do
+    tree = node("[yield, s.strip, n.succ]")
+    visited = []
+    allow(described_class).to receive(:scan).and_wrap_original do |original, current, *rest|
+      visited << current if current
+      original.call(current, *rest)
+    end
+
+    expect(described_class.level(tree, scope)).to eq(:foreign)
+    expect(visited.grep(Prism::CallNode)).to eq([])
+  end
+
   # The subscriber seam GuardRebinding reads: a node the subscriber counts ends the scan as `:foreign` does.
   describe ".scan with a subscriber" do
     it "stops at a node the subscriber counts, and at nothing else" do

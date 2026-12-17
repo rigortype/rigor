@@ -49,13 +49,36 @@ RSpec.describe Rigor::Scope::FieldPolicy do
   # why. The expected cells are the behaviour R3 landed on; a behaviour slice that changes one amends both.
   describe "the run-point and deferred-entry columns (ADR-138 G2)" do
     let(:expected_cells) do
-      changed = %i[locals ivars globals constant_narrowings guard_records]
+      # The fields a captured local's rebind (`Scope#with_local`) drops an entry from at a deferred entry.
+      local_marks = %i[fact_store indexed_narrowings method_chain_narrowings bot_guard_classes declaration_sourced
+                       published_constant_sourced optimistic_locals local_origins construction_facts]
+      changed = %i[locals ivars globals constant_narrowings guard_records] + local_marks
       kept = (fields - changed).to_h { |field| [field, %i[keep keep]] }
-      kept.merge(
+      kept.merge(local_marks.to_h { |field| [field, %i[keep reset]] }).merge(
         locals: %i[keep restore], ivars: %i[restore restore], globals: %i[restore reset],
         constant_narrowings: %i[restore restore], guard_records: %i[reset reset]
       )
     end
+
+    let(:populated) do
+      t = Rigor::Type::Combinator
+      str = t.nominal_of("String")
+      none = t.constant_of(nil)
+      local = Rigor::Analysis::FactStore::Target.local(:v)
+      Rigor::Scope.empty(environment: Rigor::Environment.default)
+                  .with_match_frame(closure_program.statements)
+                  .with_local(:v, str)
+                  .with_fact(Rigor::Analysis::FactStore::Fact.new(bucket: :local_binding, target: local,
+                                                                  predicate: :truthy))
+                  .with_indexed_narrowing(:local, :v, :k, str).with_method_chain_narrowing(:local, :v, :first, str)
+                  .with_local_declaration_mark(:v).with_published_constant_mark(:local, :v)
+                  .with_local_origin(:v, :probe).with_optimistic_local(:v, :probe)
+                  .with_bot_guard_classes(:local, :v, ["String"]).with_construction_fact(:v, :synthesised)
+                  .with_guarded_global(:$g, str, none).with_ivar(:@io, none).with_guarded_ivar(:@io, str, none)
+                  .with_constant_narrowing("LIM", str, none).with_global(:$!, t.nominal_of("StandardError"))
+                  .with_cvar(:@@c, str).with_ivar_origin(:@io, :probe).with_optimistic_ivar(:@io, :probe)
+    end
+    let(:closure_program) { Prism.parse("v = 1\npr = -> { v; $g; @io; LIM; $! }\nv = 2\n").value }
 
     it "gives every row a policy from ADR-138's set in both columns" do
       expect(described_class::RUN_POINT_POLICIES).to eq(%i[keep restore floor reset])
@@ -76,19 +99,70 @@ RSpec.describe Rigor::Scope::FieldPolicy do
       expect(actual).to eq(expected_cells)
     end
 
-    # The rows say what `Scope#forget_guard_narrowings`, the run-point restore, does: it moves exactly the fields
-    # whose `run_point` is not `keep`.
-    it "matches the fields the run-point restore rebuilds" do
-      guarded = Rigor::Scope.empty
-                            .with_guarded_global(:$g, Rigor::Type::Combinator.nominal_of("String"),
-                                                 Rigor::Type::Combinator.constant_of(nil))
-      restored = guarded.forget_guard_narrowings
-      moved = fields.reject do |field|
-        restored.instance_variable_get(:"@#{field}").equal?(guarded.instance_variable_get(:"@#{field}"))
+    # The cells tied to what the code does, both ways. `populated` holds an entry in every field the run-point
+    # restore or a deferred entry can move, and in several the rows say are kept, so a cell that says `keep` for a
+    # field that moves fails, and so does a cell that names a move the code does not make.
+    def moved_fields(before, after)
+      fields.reject do |field|
+        mine = before.instance_variable_get(:"@#{field}")
+        other = after.instance_variable_get(:"@#{field}")
+        mine.equal?(other) || mine == other
       end
-      not_kept = described_class::ROWS.reject { |_, row| row.fetch(:run_point) == :keep }.keys
-      expect(moved - not_kept).to eq([])
-      expect(moved).to include(:globals, :guard_records)
+    end
+
+    def not_kept(column) = described_class::ROWS.reject { |_, row| row.fetch(column) == :keep }.keys
+
+    it "moves at the run-point restore exactly the fields whose run_point cell is not keep" do
+      expect(moved_fields(populated, populated.forget_guard_narrowings).sort).to eq(not_kept(:run_point).sort)
+    end
+
+    it "moves at a lambda's entry exactly the fields whose deferred_entry cell is not keep" do
+      lambda_node = closure_program.statements.body[1].value
+      entered = Rigor::Inference::MatchRebinding.block_entry(populated, lambda_node, nil)
+      expect(moved_fields(populated, entered).sort).to eq(not_kept(:deferred_entry).sort)
+    end
+
+    # The same over a typed program: every field a run-point restore or a deferred entry (a lambda, a block a call
+    # stores, or one that runs later) moves while the program types has a cell that is not `keep`.
+    # A lambda, a block a call stores, or a block that runs later.
+    def deferred_entry?(scope, block, call)
+      inference = Rigor::Inference
+      return true if block.is_a?(Prism::LambdaNode)
+      return false unless call.is_a?(Prism::CallNode)
+
+      inference::StoredBlockCall.stores_block?(call) ||
+        (block.is_a?(Prism::BlockNode) && inference::DeferredCaptureWrites.deferred?(block, call, scope))
+    end
+
+    # Types `source`, recording into `seen` the fields each deferred entry and each run-point restore moves. A Scope
+    # is frozen, so the restore is recorded by redefining the method for the call only.
+    def record_moves(source, seen)
+      allow(Rigor::Inference::MatchRebinding).to receive(:block_entry).and_wrap_original do |original, scope, *rest|
+        entered = original.call(scope, *rest)
+        seen[:deferred_entry].merge(moved_fields(scope, entered)) if deferred_entry?(scope, rest[0], rest[1])
+        entered
+      end
+      restore = Rigor::Scope.instance_method(:forget_guard_narrowings)
+      spec = self
+      Rigor::Scope.define_method(:forget_guard_narrowings) do
+        restore.bind_call(self).tap { |restored| seen[:run_point].merge(spec.moved_fields(self, restored)) }
+      end
+      Rigor::Inference::ScopeIndexer.index(Prism.parse(source).value,
+                                           default_scope: Rigor::Scope.empty(environment: Rigor::Environment.default))
+    ensure
+      Rigor::Scope.define_method(:forget_guard_narrowings, restore) if restore
+    end
+
+    # The same over a typed program: every field a run-point restore or a deferred entry moves while the program
+    # types has a cell that is not `keep`.
+    it "moves, over a typed program, only fields whose cell is not keep" do
+      seen = Hash.new { |table, column| table[column] = Set.new }
+      record_moves(File.read(File.expand_path("../../fixtures/run_point/deferred_entry_fields.rb", __dir__)), seen)
+
+      expect(seen[:run_point].to_a - not_kept(:run_point)).to eq([])
+      expect(seen[:deferred_entry].to_a - not_kept(:deferred_entry)).to eq([])
+      expect(seen[:run_point]).to include(:globals, :ivars, :constant_narrowings, :guard_records)
+      expect(seen[:deferred_entry]).to include(:locals, :declaration_sourced, :indexed_narrowings, :local_origins)
     end
   end
 

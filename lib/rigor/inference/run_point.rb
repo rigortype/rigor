@@ -10,7 +10,9 @@ module Rigor
     # ADR-138 WD1 (#3779, slice R3) — whether project code may run where a node runs. {.level} answers one of
     # {LEVELS}:
     #
-    # - `:none` — running the node runs no method: a literal, a read, a local write of such a value;
+    # - `:none` — the walk reads no method as running: a literal, a read, a local write of such a value, a definition.
+    #   Until slice R4 this also covers the classes {ControlFlowEdges::RUN_POINTS} names as running a method their
+    #   kind does not read (an xstring, a global's operator write, a multiple assignment's attribute target, …);
     # - `:core` — only Ruby core or standard-library code runs;
     # - `:foreign` — project, gem or unresolved code may run.
     #
@@ -18,13 +20,18 @@ module Rigor
     # {GuardRebinding.call_runs_foreign_code?} says so, a compound write or a `for` loop when
     # {GuardRebinding.implicit_call_may_rebind?} does, and a `yield` or `super` always is. Every other node is decided
     # by the run-point column of ADR-139's node table ({ControlFlowEdges::RUN_POINTS}), which is total over Prism's node
-    # classes (G1): an inert leaf runs nothing, a composite is the most its children run, a definition runs nothing
-    # where it is written. A node class the table does not hold answers `:foreign`.
+    # classes (G1): an inert leaf and a definition are `:none`, a composite is the most its children run. A node class
+    # the table does not hold answers `:foreign`.
     #
-    # Slice R3 moves no answer: a node answers `:foreign` exactly where {GuardRebinding.may_rebind?} counted foreign
-    # code before it. Interpolation, splats, `defined?` and the other implicit calls of WD1 item 2 still read as
-    # composites, and no operand is read for closure (WD1 item 3); both are slice R4's, which reads
-    # {CORE_VALUE_CLASSES}.
+    # Slice R3 moves no answer. {GuardRebinding.may_rebind?} is {.scan} with {GuardRebinding.rebinds?} as its
+    # subscriber, so it answers true where this walk reaches `:foreign` and also where it meets a write the subscriber
+    # counts, a write to a narrowed global at level `:none` (`$g = 1`) included; the restore runs at both. Implicit
+    # calls WD1 item 2 names are not read yet, and no operand is read for closure (WD1 item 3); both are slice R4's,
+    # which reads {CORE_VALUE_CLASSES}.
+    #
+    # The walk calls back into {GuardRebinding} for the call-level verdicts and {GuardRebinding::ScanScope}, but does
+    # not require it: `guard_rebinding.rb` requires this file, and requiring it back would be a cycle. Load
+    # `guard_rebinding.rb` (or `rigor`) to use this module.
     module RunPoint
       LEVELS = %i[none core foreign].freeze
       RANK = { none: 0, core: 1, foreign: 2 }.freeze

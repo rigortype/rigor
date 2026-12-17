@@ -111,18 +111,33 @@ module Rigor
       # is in exactly one kind, and the kinds together hold every class the edge tables hold; a class in none answers
       # `:foreign` at run time.
       #
-      # - `inert` — a leaf: no child node, and running it calls no method.
-      # - `composite` — the most its children run.
+      # - `inert` — a leaf: no child node. Its level is `:none`, so it is read as calling no method; an xstring is the
+      #   exception named below.
+      # - `composite` — the most its children run. The node's own work is read as running nothing.
       # - `call` — a spelled call, which {GuardRebinding.call_runs_foreign_code?} reads.
       # - `implicit_call` — a node that calls a method it does not spell, which
-      #   {GuardRebinding.implicit_call_may_rebind?} reads: an operator or compound write, and a `for` loop.
+      #   {GuardRebinding.implicit_call_may_rebind?} reads: a local, instance or class variable operator write, an
+      #   attribute or index compound write, and a `for` loop.
       # - `definition` — runs nothing where it is written.
       # - `foreign` — runs code the method does not show: `yield`, `super`.
       #
-      # The column holds the answers {GuardRebinding} gave before R3. Interpolation, an xstring, a splat, a
-      # double splat, a block-pass, a multiple assignment, `when`, `in`, a range, a hash key, a rescue match and
-      # `defined?` are still composites or leaves here; WD1 item 2 makes them implicit calls in slice R4. An `END`
-      # body, a class body and a `BEGIN` body are composites: the scan reads their statements where they are written.
+      # The column holds the answers {GuardRebinding} gave before R3, so some classes run a method their kind does not
+      # read. Slice R4 (WD1 item 2) reclassifies each:
+      #
+      # - an xstring (`XStringNode`, filed `inert`), which runs ``Kernel#` ``;
+      # - interpolation (`Interpolated*Node`, `EmbeddedStatementsNode`), a splat, a double splat, a block-pass, a
+      #   multiple assignment, `when`, `in`, a range, a hash key, a rescue match and `defined?`;
+      # - the operator writes of a global or a constant (`GlobalVariableOperatorWriteNode`,
+      #   `ConstantOperatorWriteNode`, `ConstantPathOperatorWriteNode`), which call their operator;
+      # - an attribute or index target of a multiple assignment (`CallTargetNode`, `IndexTargetNode`), which calls
+      #   the writer;
+      # - a `def` with a receiver (`def obj.m`), filed `definition` with every `def`, whose receiver runs where it is
+      #   written;
+      # - `expr in pattern` and `expr => pattern` (`MatchPredicateNode`, `MatchRequiredNode`), which call `===`,
+      #   `deconstruct` and `deconstruct_keys`.
+      #
+      # An `END` body, a class body and a `BEGIN` body are composites: the scan reads their statements where they are
+      # written.
       RUN_POINT_KINDS = %i[inert composite call implicit_call definition foreign].freeze
       RUN_POINTS = {
         inert: %i[

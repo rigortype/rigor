@@ -33,9 +33,10 @@ module Rigor
       }.freeze
 
       # ADR-138 G2 (#3779, slice R3): what each field does at a run point (`run_point`, the restore
-      # `Scope#forget_guard_narrowings` makes where {Inference::RunPoint} answers `:foreign`) and at the entry of a
-      # deferred body (`deferred_entry`, `MatchRebinding.block_entry` for a lambda or a block that runs later), with the
-      # reason for both:
+      # `Scope#forget_guard_narrowings` makes where `Inference::GuardRebinding.may_rebind?` answers true: where
+      # {Inference::RunPoint} reaches `:foreign`, or where its walk meets a write the subscriber counts) and at the
+      # entry of a deferred body (`deferred_entry`, `MatchRebinding.block_entry` for a lambda or a block that runs
+      # later), with the reason for both:
       #
       # - `keep` — the field is left as it is;
       # - `restore` — some of its entries take a weaker value: the union with a guard's pre-guard binding, or
@@ -71,17 +72,22 @@ module Rigor
                   "(`MatchRebinding.block_entry`)."
         },
         fact_store: {
-          class: :fact, fail_closed: :absent, run_point: :keep, deferred_entry: :keep,
-          reason: "Neither restore drops a fact itself; a fact on a local the deferred entry widens goes with the " \
-                  "binding (`Scope#with_local`)."
+          class: :fact, fail_closed: :absent, run_point: :keep, deferred_entry: :reset,
+          reason: "The run-point restore drops no fact. A deferred entry that widens a captured local " \
+                  "(`DeferredCaptureWrites.entry`) rebinds it through `Scope#with_local`, which drops the facts " \
+                  "whose target is that local."
         },
         indexed_narrowings: {
-          class: :fact, fail_closed: :absent, run_point: :keep, deferred_entry: :keep,
-          reason: "Method-chain and indexed narrowings across a run point are ADR-138's stated limit."
+          class: :fact, fail_closed: :absent, run_point: :keep, deferred_entry: :reset,
+          reason: "The run-point restore leaves them: indexed narrowings across a run point are ADR-138's stated " \
+                  "limit. A deferred entry that widens a captured local (`DeferredCaptureWrites.entry`) rebinds it " \
+                  "through `Scope#with_local`, which drops the local's entries."
         },
         method_chain_narrowings: {
-          class: :fact, fail_closed: :absent, run_point: :keep, deferred_entry: :keep,
-          reason: "Method-chain and indexed narrowings across a run point are ADR-138's stated limit."
+          class: :fact, fail_closed: :absent, run_point: :keep, deferred_entry: :reset,
+          reason: "The run-point restore leaves them: method-chain narrowings across a run point are ADR-138's " \
+                  "stated limit. A deferred entry that widens a captured local (`DeferredCaptureWrites.entry`) " \
+                  "rebinds it through `Scope#with_local`, which drops the local's entries."
         },
         constant_narrowings: {
           class: :fact, fail_closed: :absent, run_point: :restore, deferred_entry: :restore,
@@ -89,38 +95,46 @@ module Rigor
                   "pre-guard binding (#1429)."
         },
         bot_guard_classes: {
-          class: :fact, fail_closed: :absent, run_point: :keep, deferred_entry: :keep,
-          reason: "It names the classes a guard left `bot`, which the restored binding no longer reads; neither " \
-                  "restore clears it."
+          class: :fact, fail_closed: :absent, run_point: :keep, deferred_entry: :reset,
+          reason: "The run-point restore leaves the classes a guard left `bot`, which the restored binding no longer " \
+                  "reads. A deferred entry that widens a captured local (`DeferredCaptureWrites.entry`) rebinds it " \
+                  "through `Scope#with_local`, which drops the local's entry."
         },
         struct_fold_safe_locals: {
           class: :fact, fail_closed: :absent, run_point: :keep, deferred_entry: :keep,
           reason: "A per-local proof the predicate does not read."
         },
         declaration_sourced: {
-          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
-          reason: "A restore keeps the mark: it withholds findings on the seed, and a guard's restore does not " \
-                  "reseed."
+          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :reset,
+          reason: "The run-point restore keeps the mark: it withholds findings on the seed, and a restore does not " \
+                  "reseed. A deferred entry that widens a captured local (`DeferredCaptureWrites.entry`) rebinds it " \
+                  "through `Scope#with_local`, which drops the local's mark."
         },
         published_constant_sourced: {
-          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
-          reason: "A restore keeps the mark, for the same reason as `declaration_sourced`."
+          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :reset,
+          reason: "The run-point restore keeps the mark, as it keeps `declaration_sourced`. A deferred entry that " \
+                  "widens a captured local (`DeferredCaptureWrites.entry`) rebinds it through `Scope#with_local`, " \
+                  "which drops the local's mark."
         },
         repeated_or_writes: {
           class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
           reason: "A record of writes the evaluator has seen; no code at a run point retracts one."
         },
         optimistic_locals: {
-          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
-          reason: "ADR-101's mark is kept on a binding a restore leaves alone."
+          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :reset,
+          reason: "The run-point restore leaves ADR-101's mark. A deferred entry that widens a captured local " \
+                  "(`DeferredCaptureWrites.entry`) rebinds it through `Scope#with_local`, which drops the local's " \
+                  "mark."
         },
         optimistic_ivars: {
           class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
           reason: "ADR-101's mark is kept on a binding a restore leaves alone."
         },
         local_origins: {
-          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
-          reason: "Where a local's value came from; a restore changes no local's origin."
+          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :reset,
+          reason: "The run-point restore changes no local's origin. A deferred entry that widens a captured local " \
+                  "(`DeferredCaptureWrites.entry`) rebinds it through `Scope#with_local`, which drops the local's " \
+                  "origin."
         },
         ivar_origins: {
           class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
@@ -135,9 +149,11 @@ module Rigor
         # (`Scope#join_fact_sets`). Dropping the set would drop a floor, so it follows its own join, as the
         # declaration-sourced mark does.
         construction_facts: {
-          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
+          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :reset,
           reason: "ADR-135's grants and floors are asked at their own triggers (WD12), not at the run-point restore; " \
-                  "WD2's `:local` records are slice R6."
+                  "WD2's `:local` records are slice R6. A deferred entry that widens a captured local " \
+                  "(`DeferredCaptureWrites.entry`) rebinds it through `Scope#with_local`, which drops the local's " \
+                  "facts."
         },
         # Narrowing rewrites `self_type` in flow (`Scope#with_self_type`). The entry's is sound because the entry
         # dominates every source of an edge inside one body and `self` never rebinds there.

@@ -599,10 +599,15 @@ The tables the edges read, and the gates on them:
   fact, mark, frame, side table, environment) and the value it takes when an edge cannot prove it. A field without a
   row fails `spec/rigor/scope/field_policy_spec.rb`, and `FieldPolicy.check!` raises when `scope.rb` loads (EG1). [ADR-138](../adr/138-run-points-and-deferred-entry.md) G2 adds
   two columns to the same rows, each from `FieldPolicy::RUN_POINT_POLICIES` (keep, restore, floor, reset), with a
-  `reason`: `run_point`, what `Scope#forget_guard_narrowings` does to the field where the run-point predicate answers
-  `:foreign`, and `deferred_entry`, what `MatchRebinding.block_entry` does to it at the entry of a lambda or a block
+  `reason`: `run_point`, what `Scope#forget_guard_narrowings` does to the field where `GuardRebinding.may_rebind?`
+  answers true (the run-point predicate reaches `:foreign`, or the walk meets a write its subscriber counts), and `deferred_entry`, what `MatchRebinding.block_entry` does to it at the entry of a lambda or a block
   that runs later. The cells record the behaviour, they do not drive it; a slice that changes what a restore or an
-  entry does to a field amends the field's cell, which the spec pins.
+  entry does to a field amends the field's cell. The spec pins every cell and ties them to the code both ways: on a
+  scope with an entry in each field, the restore and a lambda's entry move exactly the fields whose cell is not `keep`,
+  and over a typed fixture (`spec/fixtures/run_point/deferred_entry_fields.rb`) no field with a `keep` cell moves. A
+  deferred entry that widens a captured local rebinds it through `Scope#with_local`, which drops the local's entries in
+  the fact store, the indexed and method-chain narrowings, the bot-guard classes, the declaration-sourced,
+  published-constant and optimistic marks, the origins and the construction facts, so those cells are `reset`.
 - `Inference::ControlFlowEdges` (`lib/rigor/inference/control_flow_edges.rb`) classifies every Prism node class as
   straight-line, unevaluated (`defined?`), or by the edges it owns. An unclassified class fails
   `spec/rigor/inference/control_flow_edges_spec.rb`. Its `RUN_POINTS` column (ADR-138 G1) gives the same classes, one
@@ -610,8 +615,8 @@ The tables the edges read, and the gates on them:
   class in no kind, in two, or absent from the edge tables fails the same spec, and so does an `inert` class Prism
   gives a child node.
 
-`Inference::RunPoint.level(node, scope)` (`lib/rigor/inference/run_point.rb`, ADR-138 WD1) answers `:none` (running
-`node` runs no method), `:core` (only Ruby core or standard-library code runs) or `:foreign` (project, gem or unresolved
+`Inference::RunPoint.level(node, scope)` (`lib/rigor/inference/run_point.rb`, ADR-138 WD1) answers `:none` (the walk
+reads no method as running), `:core` (only Ruby core or standard-library code runs) or `:foreign` (project, gem or unresolved
 code may run). It reads each node's kind from `ControlFlowEdges::RUN_POINTS`, and a class the column does not hold
 answers `:foreign`. An `inert` or `definition` node is `:none`; a `composite` is the highest level among its children;
 a `foreign` node (`yield`, `super`, `super(...)` forwarding) is `:foreign`. A `call` is `:foreign` when
@@ -623,10 +628,16 @@ its block, a literal block read with its parameters bound (`GuardRebinding::Scan
 `RunPoint.scan(node, scope, subscriber)` is the same walk with a subscriber that answers `rebinds?(node, scope)`
 before a node's kind is read; a node it counts ends the walk as `:foreign`. `GuardRebinding.may_rebind?` is that walk
 answering `:foreign` with `GuardRebinding` as its subscriber, which counts a write to a global or a constant and a
-write to an instance variable a class guard narrowed. Slice R3 moved no answer: interpolation, an xstring, splats, a
-block-pass, a multiple assignment, `when`, `in`, a range, a hash key, a rescue match and `defined?` are still read as
-composites or leaves, and no operand is read for closure; `RunPoint::CORE_VALUE_CLASSES`, WD1's closed list, is the
-constant slice R4 reads for that.
+write to an instance variable a class guard narrowed. It asks the subscriber before a node's kind, so a global written
+as a target (`a, $g = 1, 2`, `for $g in [1]`, `rescue => $g`) counts, and it answers true at such a write even where
+the level is `:none`. Slice R3 moved no answer, so `:none` still covers classes that run a method their kind does not
+read; slice R4 (WD1 item 2) reclassifies each, and `ControlFlowEdges::RUN_POINTS`'s comment lists them: an xstring
+(filed `inert`); interpolation, splats, a block-pass, a multiple assignment, `when`, `in`, a range, a hash key, a
+rescue match and `defined?`; the operator writes of a global or a constant (`GlobalVariableOperatorWriteNode`,
+`ConstantOperatorWriteNode`, `ConstantPathOperatorWriteNode`); an attribute or index target (`CallTargetNode`,
+`IndexTargetNode`); a `def` with a receiver, filed `definition`; and `in` and `=>` pattern tests
+(`MatchPredicateNode`, `MatchRequiredNode`). No operand is read for closure yet; `RunPoint::CORE_VALUE_CLASSES`,
+WD1's closed list, is the constant slice R4 reads for that.
 - The edge matrix (`spec/integration/edge_matrix_spec.rb`, rows in `spec/fixtures/oracle_rows/edge_matrix.yml`) runs
   every (edge, storage spelling) pair under CRuby and the engine. A wrong answer is pinned `stale(#N)`; the slice
   that fixes it repins the row.

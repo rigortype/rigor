@@ -168,7 +168,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
 
     # The modifier threads `expr`, but an operand only where a write node shows its effect, so the literal
     # `instance_variable_set` writes past the sources and the fallback reads the entry, as on master, until
-    # #TBD-operand threads it.
+    # #4037 threads it.
     it "is read at the entry in a modifier's fallback after an `instance_variable_set`" do
       expect(in_fallback("@x = nil", 'instance_variable_set(:@x, "s")', "@x")).to eq(["nil"])
     end
@@ -317,7 +317,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       expect(in_clause("xs = []", "def helper(xs) = xs.send(:push, 1)", "xs")).to eq(["[]"])
     end
 
-    # A `begin` in an operand position is typed as on master, so its clause reads the shape: #TBD-operand.
+    # A `begin` in an operand position is typed as on master, so its clause reads the shape: #4037.
     it "keeps its shape in a begin that is an operand itself" do
       expect(dumps(<<~RUBY)).to eq(["[]"])
         #{helpers}
@@ -414,7 +414,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
   end
 
   # An operand-position `begin` is typed as on master: its `$!` reads unbound, and its reference the class it names.
-  # Reading `$!` as at statement level is #TBD-operand's.
+  # Reading `$!` as at statement level is #4037's.
   describe "`$!` and the reference of a clause in an operand position" do
     it "read `$!` unbound and the reference as the class the clause names" do
       expect(dumps(<<~RUBY)).to eq(%w[ArgumentError Dynamic[top] ArgumentError])
@@ -438,7 +438,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     end
   end
 
-  # Guards: an operand-position clause is typed as on master (#TBD-operand), so nesting costs what master pays. The
+  # Guards: an operand-position clause is typed as on master (#4037), so nesting costs what master pays. The
   # typer types each clause once, and the evaluator evaluates one in a conditional's branch once per pair of levels.
   describe "the evaluations of clauses nested in operands" do
     def evaluations(form, evaluation, depth: 6)
@@ -605,7 +605,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     end
 
     # Review report 3, S-A and S-B: the holder's value was recorded although the reset was withheld, as a loop ran. The
-    # ternary keeps master's answer, which loses the reset (#1257): an operand-position fix is #TBD-operand's.
+    # ternary keeps master's answer, which loses the reset (#1257): an operand-position fix is #4037's.
     {
       "`&&` holding a `for`" => ["(t && (clear(1); (for i in [1] do i end); @x))", '["i" | Dynamic[top] | nil]'],
       "`||` holding a `while`" => ["(u || (clear(1); (while n > 0; n -= 1; end); @x))", '["i"?]'],
@@ -652,7 +652,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       RUBY
     end
 
-    # `if_while` keeps master's false positive (#1257, #TBD-operand); the other four report nothing.
+    # `if_while` keeps master's false positive (#1257, #4037); the other four report nothing.
     it "reports only master's condition on the value a loop's holder reads after a reset, on the check path" do
       expect(diagnostics(loop_holders).map { |d| [d.line, d.qualified_rule] })
         .to eq([[31, "flow.always-truthy-condition"]])
@@ -706,7 +706,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     RUBY
   end
 
-  # An operand-position modifier is typed as on master: its fallback reads the entry's `nil` (#TBD-operand).
+  # An operand-position modifier is typed as on master: its fallback reads the entry's `nil` (#4037).
   it "types a rescue modifier in an operand position from its entry" do
     expect(dumps(<<~RUBY)).to eq(["[Dynamic[Integer?]?]"])
       def m(s)
@@ -729,7 +729,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
   end
 
   # `o.r` holds the Integer when either clause runs. An operand-position clause is typed as on master, which keeps the
-  # narrowing (#TBD-operand).
+  # narrowing (#4037).
   it "keeps a narrowed attribute the body writes, in an operand position" do
     expect(dumps(<<~RUBY)).to eq(%w[String String])
       class Holder

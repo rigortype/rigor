@@ -4865,7 +4865,7 @@ module Rigor
 
       # ADR-139 R2 (#3789) — a statement-level modifier is threaded where `expr` has an effect and where its fallback
       # reads anything: the fallback is entered from the scopes `expr` moves through, which only threading gives. In an
-      # operand position `ExpressionTyper#type_of_rescue_modifier` types it, from the entry alone (#TBD-operand).
+      # operand position `ExpressionTyper#type_of_rescue_modifier` types it, from the entry alone (#4037).
       def threaded_modifier?(node)
         OperandEffects.any?(node) || !MODIFIER_LITERALS.include?(node.rescue_expression.class)
       end

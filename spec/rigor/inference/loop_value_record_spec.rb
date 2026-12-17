@@ -4,7 +4,7 @@ require "spec_helper"
 
 # Which scope a record answers: the very one it was evaluated from. `Scope#==` leaves several fields out, so it does not
 # decide that, and a scope that only holds the same state is not answered either: reading an operand-position clause
-# back by its state is #TBD-operand's (ADR-139 R2).
+# back by its state is #4037's (ADR-139 R2).
 RSpec.describe Rigor::Inference::LoopValueRecord do
   let(:node) { Prism.parse("[(s rescue 1)]").value }
   let(:type) { Rigor::Type::Combinator.constant_of(1) }

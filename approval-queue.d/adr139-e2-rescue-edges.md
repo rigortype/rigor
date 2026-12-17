@@ -40,7 +40,7 @@ until #3989 lands. Master's content scan stays as a supplement (`ClauseContentFl
 lost true positives are accepted, `rebinding_paths.rb`'s `rescue_clause` among them, as ADR-139's Consequences already
 say. This follows the ADR's order of costs: a withheld value reports nothing, and a kept one reported on correct
 programs. All of this holds at statement level: an operand-position clause keeps master's typing, after review report 5,
-and #TBD-operand takes it up.
+and #4037 takes it up.
 
 ## To undo
 

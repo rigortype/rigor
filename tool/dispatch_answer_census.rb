@@ -181,9 +181,13 @@ module DispatchAnswerCensus
       # Rows logged per entry name.
       def entries = @rows.each_with_object(Hash.new(0)) { |row, counts| counts[row[0, row.index("\t")]] += 1 }
 
+      # Rows are tab-separated and the census file joins them on newlines, so a description carrying a raw
+      # newline or tab (issue #3995: a multi-line string literal's type description, as in the marcel survey
+      # target) would split one row into two and crash `--classify`'s read-back. Escape both where the rows
+      # are built; every reader compares the escaped form on both sides, so nothing else changes.
       def record(name, node, key, value, context = nil)
         location = location(name, node, key)
-        dump = DispatchAnswerCensus.census_dump(value, @unknown)
+        dump = DispatchAnswerCensus.census_dump(value, @unknown).gsub("\n", "\\n").gsub("\t", "\\t")
         @rows << "#{name}\t#{location}\t#{dump}"
         classify_row(name, location, dump, context) if ENV.key?(Classify::ENV_KEY)
       end

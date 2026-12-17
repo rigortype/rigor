@@ -31,6 +31,29 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
     end
   end
 
+  describe "Log.record" do
+    # Issue #3995 — a description carrying a raw newline or tab (a multi-line string literal's type
+    # description, as in the marcel survey target) split one census row into two and crashed
+    # `--classify`'s read-back. The bound method's verbose description carries both raw.
+    it "escapes newlines and tabs in the description, so the row reads back as one row" do
+      log = DispatchAnswerCensus::Log
+      before = log.rows.size
+      node = Prism.parse("x = 1\n").value.statements.body.first
+      value = Rigor::Type::BoundMethod.new(receiver_type: Rigor::Type::Combinator.nominal_of("String"),
+                                           method_name: :"a\nb\tc")
+      log.path = "f.rb"
+      log.record("try_dispatch", node, nil, value)
+      row = log.rows.last
+      expect(row).to eq("try_dispatch\tf.rb:1:0\tT(Method<String#a\\nb\\tc>)")
+      lines = "#{row}\n".split("\n")
+      expect(lines).to eq([row])
+      expect(lines.first.split("\t")).to eq(["try_dispatch", "f.rb:1:0", "T(Method<String#a\\nb\\tc>)"])
+    ensure
+      log.rows.pop(log.rows.size - before)
+      log.path = "-"
+    end
+  end
+
   describe ".fixture_keys" do
     it "keys each row by configuration, label, rule and its column order, a dump by its type, any other rule by " \
        "its presence, and leaves out other files" do

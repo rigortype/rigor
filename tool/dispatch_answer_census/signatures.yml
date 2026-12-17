@@ -1,6 +1,6 @@
 # Pinned by `tool/dispatch_answer_census.rb --record-signatures` on the base engine (#3570).
 # A slice never edits this file; see tool/dispatch_answer_census/mutants.rb.
-recorded_on: 2c15cce490c79a1cc3699dc315a97b5d57305a19
+recorded_on: ce66d6a438e73f63f2e72a493687d6e1f7355dd9
 signatures:
   control:
     rows: {}
@@ -105,10 +105,16 @@ signatures:
       bleeding_edge:dsp_union_untaken:dump.type:1:
       - Dynamic[top]
       - P0
+      bleeding_edge:dsp_unmatched:dump.type:1:
+      - Dynamic[top]
+      - P0
       default:dsp_union_untaken:dump.type:1:
       - Dynamic[top]
       - P0
-    census_rows: 2
+      default:dsp_unmatched:dump.type:1:
+      - Dynamic[top]
+      - P0
+    census_rows: 4
     name_errors: 0
   F:
     rows:
@@ -763,6 +769,12 @@ signatures:
       - Dynamic[top]
       -
       bleeding_edge:dsp_union_untaken:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:dsp_unmatched:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:dsp_unmatched:dump.type:1:
       - Dynamic[top]
       -
       bleeding_edge:extend_bridge:dump.type:0:
@@ -1545,6 +1557,12 @@ signatures:
       default:dsp_union_untaken:dump.type:1:
       - Dynamic[top]
       -
+      default:dsp_unmatched:dump.type:0:
+      - ":r0"
+      -
+      default:dsp_unmatched:dump.type:1:
+      - Dynamic[top]
+      -
       default:extend_bridge:dump.type:0:
       - nil
       -
@@ -2190,7 +2208,7 @@ signatures:
       default:union_receiver_varying:dump.type:1:
       - P0
       -
-    census_rows: 1128
+    census_rows: 1136
     name_errors: 2
   rescue-probe-swallow:
     rows:

@@ -534,7 +534,7 @@ module SigProvenanceSpecHelpers
     untyped, typed = rows.partition { |row| row.declaration.untyped_return }
     parts = []
     unless untyped.empty?
-      parts << "#{provenance_failure('unmarked tighter-return over a declared `untyped`', untyped)}\n\n" \
+      parts << "#{provenance_failure('tighter-return over a declared `untyped`', untyped)}\n\n" \
                "The declared return is `untyped`, so it states nothing a marker could record: adopt sig-gen's " \
                "proposal (`rigor sig-gen --print` names it) as the declared return."
     end
@@ -1183,7 +1183,7 @@ RSpec.describe "sig/ provenance (ADR-107 G3)" do
       expect(paths).to include("sig/rigor.rbs")
     end
 
-    it "carries a recorded-gap marker on every tighter-return (ADR-14's contradiction rule)" do
+    it "carries a recorded-gap marker on every tighter-return over a stated return (ADR-14's contradiction rule)" do
       unmarked = SIG_PROVENANCE_ROWS.select do |row|
         row.classification == SigProvenanceAuditor::TIGHTER_RETURN && !row.marked?
       end

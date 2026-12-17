@@ -217,7 +217,7 @@ One pull request per slice; all are tracked in #3779.
 | R2b | WD3 for unknown-timing blocks (WD5) | the rest of #3759 | R2a |
 | R2c | Instance-variable reset on deferred entry, with its own diff | | R2a |
 | R3 | Neutral extraction of the predicate; G1; G2 | | R0 |
-| R4 | Operand closure and implicit-call desugaring for the existing subscribers | the implicit-conversion gap | R3 |
+| R4 | Operand closure and implicit-call desugaring for the existing subscribers. Also reclassifies the node classes R3's column files as running nothing although they run a method: `XStringNode` (filed `inert`), `GlobalVariableOperatorWriteNode`, `ConstantOperatorWriteNode`, `ConstantPathOperatorWriteNode`, `CallTargetNode`, `IndexTargetNode`, a `DefNode` with a receiver, `MatchPredicateNode` and `MatchRequiredNode` (review of #4030) | the implicit-conversion gap | R3 |
 | R5 | `:captured` records | #1282 | R2a |
 | R6 | `:local` content records, with WD4's seam | #3755, the local half of #3351 | R4 |
 | R7 | ivar content records | | R6 |

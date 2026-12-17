@@ -40,7 +40,26 @@ RSpec.describe Rigor::Inference::GuardRebinding do
     end
   end
 
+  # ADR-138 R3: the compound writes and the `for` loop are the `implicit_call` kind of the run-point column.
+  describe ".implicit_call_node?" do
+    it "names an operator or compound write and a for loop, and not a spelled call" do
+      ["s += 'a'", "list[0] ||= 1", "for x in list; end"].each do |source|
+        expect(described_class.implicit_call_node?(call(source))).to be(true), source
+      end
+      expect(described_class.implicit_call_node?(call("s.strip"))).to be(false)
+    end
+  end
+
   describe ".may_rebind?" do
+    # A write target is an `inert` leaf of the run-point column, so the subscriber must be asked before a node's kind
+    # is read: each of these runs only core code and still rebinds `$g`.
+    it "counts a global written as a target, where nothing foreign runs" do
+      ["a, $g = 1, 2", "for $g in [1]; end", "begin; rescue => $g; end"].each do |source|
+        expect(described_class.may_rebind?(call(source), scope)).to be(true), source
+      end
+      expect(described_class.may_rebind?(call("a, b = 1, 2"), scope)).to be(false)
+    end
+
     # A call's literal block is one of its children, so the scan reaches every node once: a chain of nested blocks
     # costs its size. Scanning the block through the call and again as a child doubled the work per level, which
     # made a live guard exponential in the nesting depth.

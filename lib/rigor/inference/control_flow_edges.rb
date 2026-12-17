@@ -106,6 +106,78 @@ module Rigor
       # Node classes whose operand never runs, so it is neither straight-line nor an edge: `defined?(x)` reads what
       # its operand would resolve to without evaluating it.
       UNEVALUATED_NODES = %i[DefinedNode].freeze
+
+      # ADR-138 G1 (#3779, slice R3): the run-point column of the same node classes, read by {RunPoint}. Each class
+      # is in exactly one kind, and the kinds together hold every class the edge tables hold; a class in none answers
+      # `:foreign` at run time.
+      #
+      # - `inert` — a leaf: no child node. Its level is `:none`, so it is read as calling no method; an xstring is the
+      #   exception named below.
+      # - `composite` — the most its children run. The node's own work is read as running nothing.
+      # - `call` — a spelled call, which {GuardRebinding.call_runs_foreign_code?} reads.
+      # - `implicit_call` — a node that calls a method it does not spell, which
+      #   {GuardRebinding.implicit_call_may_rebind?} reads: a local, instance or class variable operator write, an
+      #   attribute or index compound write, and a `for` loop.
+      # - `definition` — runs nothing where it is written.
+      # - `foreign` — runs code the method does not show: `yield`, `super`.
+      #
+      # The column holds the answers {GuardRebinding} gave before R3, so some classes run a method their kind does not
+      # read. Slice R4 (WD1 item 2) reclassifies each:
+      #
+      # - an xstring (`XStringNode`, filed `inert`), which runs ``Kernel#` ``;
+      # - interpolation (`Interpolated*Node`, `EmbeddedStatementsNode`), a splat, a double splat, a block-pass, a
+      #   multiple assignment, `when`, `in`, a range, a hash key, a rescue match and `defined?`;
+      # - the operator writes of a global or a constant (`GlobalVariableOperatorWriteNode`,
+      #   `ConstantOperatorWriteNode`, `ConstantPathOperatorWriteNode`), which call their operator;
+      # - an attribute or index target of a multiple assignment (`CallTargetNode`, `IndexTargetNode`), which calls
+      #   the writer;
+      # - a `def` with a receiver (`def obj.m`), filed `definition` with every `def`, whose receiver runs where it is
+      #   written;
+      # - `expr in pattern` and `expr => pattern` (`MatchPredicateNode`, `MatchRequiredNode`), which call `===`,
+      #   `deconstruct` and `deconstruct_keys`.
+      #
+      # An `END` body, a class body and a `BEGIN` body are composites: the scan reads their statements where they are
+      # written.
+      RUN_POINT_KINDS = %i[inert composite call implicit_call definition foreign].freeze
+      RUN_POINTS = {
+        inert: %i[
+          BackReferenceReadNode BlockLocalVariableNode BlockParameterNode ClassVariableReadNode ClassVariableTargetNode
+          ConstantReadNode ConstantTargetNode FalseNode FloatNode ForwardingArgumentsNode ForwardingParameterNode
+          GlobalVariableReadNode GlobalVariableTargetNode ImplicitRestNode InstanceVariableReadNode
+          InstanceVariableTargetNode IntegerNode ItLocalVariableReadNode ItParametersNode KeywordRestParameterNode
+          LocalVariableReadNode LocalVariableTargetNode MatchLastLineNode MissingNode NilNode NoKeywordsParameterNode
+          NumberedParametersNode NumberedReferenceReadNode RationalNode RedoNode RegularExpressionNode
+          RequiredKeywordParameterNode RequiredParameterNode RestParameterNode RetryNode SelfNode SourceEncodingNode
+          SourceFileNode SourceLineNode StringNode SymbolNode TrueNode XStringNode
+        ],
+        composite: %i[
+          AliasGlobalVariableNode AliasMethodNode AlternationPatternNode AndNode ArgumentsNode ArrayNode
+          ArrayPatternNode AssocNode AssocSplatNode BeginNode BlockArgumentNode BlockNode BlockParametersNode BreakNode
+          CallTargetNode CapturePatternNode CaseMatchNode CaseNode ClassNode ClassVariableAndWriteNode
+          ClassVariableOrWriteNode ClassVariableWriteNode ConstantAndWriteNode ConstantOperatorWriteNode
+          ConstantOrWriteNode ConstantPathAndWriteNode ConstantPathNode ConstantPathOperatorWriteNode
+          ConstantPathOrWriteNode ConstantPathTargetNode ConstantPathWriteNode ConstantWriteNode DefinedNode ElseNode
+          EmbeddedStatementsNode EmbeddedVariableNode EnsureNode FindPatternNode FlipFlopNode
+          GlobalVariableAndWriteNode GlobalVariableOperatorWriteNode GlobalVariableOrWriteNode GlobalVariableWriteNode
+          HashNode HashPatternNode IfNode ImaginaryNode ImplicitNode InNode IndexTargetNode
+          InstanceVariableAndWriteNode InstanceVariableOrWriteNode InstanceVariableWriteNode
+          InterpolatedMatchLastLineNode InterpolatedRegularExpressionNode InterpolatedStringNode
+          InterpolatedSymbolNode InterpolatedXStringNode KeywordHashNode LocalVariableAndWriteNode
+          LocalVariableOrWriteNode LocalVariableWriteNode MatchPredicateNode MatchRequiredNode MatchWriteNode
+          ModuleNode MultiTargetNode MultiWriteNode NextNode OptionalKeywordParameterNode OptionalParameterNode OrNode
+          ParametersNode ParenthesesNode PinnedExpressionNode PinnedVariableNode PostExecutionNode PreExecutionNode
+          ProgramNode RangeNode RescueModifierNode RescueNode ReturnNode ShareableConstantNode SingletonClassNode
+          SplatNode StatementsNode UndefNode UnlessNode UntilNode WhenNode WhileNode
+        ],
+        call: %i[CallNode],
+        implicit_call: %i[
+          CallAndWriteNode CallOperatorWriteNode CallOrWriteNode ClassVariableOperatorWriteNode ForNode
+          IndexAndWriteNode IndexOperatorWriteNode IndexOrWriteNode InstanceVariableOperatorWriteNode
+          LocalVariableOperatorWriteNode
+        ],
+        definition: %i[DefNode LambdaNode],
+        foreign: %i[ForwardingSuperNode SuperNode YieldNode]
+      }.transform_values(&:freeze).freeze
     end
   end
 end

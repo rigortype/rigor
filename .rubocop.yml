@@ -9,6 +9,8 @@ AllCops:
     - "spec/fixtures/typing_state_witnesses/**/*"
     # ADR-136 WD9 gate 1: adversarial programs Ruby runs as written, not style-checked.
     - "spec/fixtures/references/**/*"
+    # ADR-138 G2: a program typed as written to move Scope fields, not style-checked.
+    - "spec/fixtures/run_point/**/*"
     # ADR-141 WD6: inline-RBS comments both readers read as written (`#:` is grammar, not a style slip).
     - "spec/fixtures/inline_reader_differential/**/*"
     - "tool/**/*"

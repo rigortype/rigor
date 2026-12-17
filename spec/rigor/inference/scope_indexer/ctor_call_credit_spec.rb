@@ -6,9 +6,9 @@ require "rigor/inference/scope_indexer"
 
 # ADR-58 WD3 amendment (#4011) — `ScopeIndexer::CtorCallCredit` adds to a class's `init_writes` the ivars `initialize`
 # definitely assigns through a same-class call, unless code that runs during construction may read the ivar first,
-# runs code the def table does not show, or may be replaced by another def. The examples read the class ivar index back as descriptions;
-# what the credit adds is the missing read-before-write `nil`. The cases WD3's own suffix analysis decides are pinned
-# in `class_ivar_index_spec.rb`.
+# runs code the def table does not show, or may be replaced by another def. The examples read the class ivar index
+# back as descriptions; what the credit adds is the missing read-before-write `nil`. The cases WD3's own suffix
+# analysis decides are pinned in `class_ivar_index_spec.rb`.
 RSpec.describe Rigor::Inference::ScopeIndexer::CtorCallCredit do
   def seeds(source)
     table = Rigor::Inference::ScopeIndexer::ClassIvarIndex.build_class_ivar_index(Prism.parse(source).value,

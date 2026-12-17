@@ -781,9 +781,9 @@ seed `nil` is a suppressor as well as a constituent, so the aligned
 rule is parity, not "never more rows".
 
 Measured (2026-12-17, `tool/ivar_nil_census.rb` and
-`tool/engine_diag_diff.rb`): 54 census entries lose a read-before-write
-`nil` (26 in CRuby `lib`, 2 in Redmine, 1 in kanwei `algorithms`, 25 in
-Rigor's own `lib`). The differential changes no row on CRuby `lib`,
+`tool/engine_diag_diff.rb`): 26 census entries lose a read-before-write
+`nil` (8 in CRuby `lib`, 18 in Rigor's own `lib`; none in Redmine,
+Mastodon or the algorithm corpora). The differential changes no row on CRuby `lib`,
 Redmine, Mastodon `app/models`, the four algorithm corpora or Rigor's own
 `lib`. The two uri/ldap `def.return-type-mismatch` rows WD3's status had
 called param-sourced stay, since `URI::LDAP#initialize` calls `super`

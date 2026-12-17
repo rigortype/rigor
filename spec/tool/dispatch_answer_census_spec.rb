@@ -37,11 +37,11 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
     # `--classify`'s read-back. The bound method's verbose description carries both raw.
     it "escapes newlines and tabs in the description, so the row reads back as one row" do
       log = DispatchAnswerCensus::Log
+      before = log.rows.size
       node = Prism.parse("x = 1\n").value.statements.body.first
       value = Rigor::Type::BoundMethod.new(receiver_type: Rigor::Type::Combinator.nominal_of("String"),
                                            method_name: :"a\nb\tc")
       log.path = "f.rb"
-      before = log.rows.size
       log.record("try_dispatch", node, nil, value)
       row = log.rows.last
       expect(row).to eq("try_dispatch\tf.rb:1:0\tT(Method<String#a\\nb\\tc>)")

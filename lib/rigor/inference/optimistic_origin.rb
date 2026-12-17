@@ -161,11 +161,14 @@ module Rigor
       # so its doubt stands. The mark stays dropped only where the binding's recorded miss answer fails the same
       # narrowing, which is the proof that a miss does not reach the edge (`return unless v`, `if v.is_a?(String)`).
       #
-      # The block answers the edges of the same narrowing over a probe scope, one that binds each name the narrowing
-      # took the mark of to its miss answer: the miss fails an edge exactly where the probe reads the name as `bot`
-      # there, and a narrowing that says nothing about the probe keeps the mark. One probe covers every name, since a
-      # narrowing of one name reads no other's value, so the rule costs one more narrowing of the predicate whatever
-      # it marks. The block MUST NOT come back here, or the probe of a predicate would probe each of its operands.
+      # The block answers the edges of the same narrowing over a probe scope, one that binds a name the narrowing took
+      # the mark of to its miss answer: the miss fails an edge exactly where the probe reads the name as `bot` there,
+      # and a narrowing that says nothing about the probe keeps the mark. Each name is probed alone, the others as
+      # the program binds them: one narrowing can read another name's value (`a.is_a?(String) ? b.nil? : !b.nil?`),
+      # and a probe that bound every name to its miss at once read `a` as proven where only `a` misses. A predicate
+      # that takes the mark of k names so costs k more narrowings of itself. The block MUST NOT come back here: a
+      # probe still holds the other names' marks, so a pass run inside it would probe each of them again, and the
+      # cost would be factorial in k.
       #
       # A binding that recorded no answer ({UNKNOWN_MISS}) cannot be probed, and its mark is left as the narrowing
       # left it: dropped, as before this rule. Keeping it instead made every guard stop proving such a binding
@@ -178,14 +181,12 @@ module Rigor
         return edges if edges.nil? || edges.all? { |edge| marks_kept?(scope, edge) }
 
         lost = %i[local ivar].flat_map { |kind| probeable_marks(kind, scope, edges) }
-        return edges if lost.empty?
+        lost.reduce(edges) do |kept, (kind, name, mark)|
+          probed = unobserved { yield(miss_probe(kind, scope, name, mark)) }
+          kept.each_with_index.map do |edge, index|
+            next edge if bound_marks(kind, edge).key?(name) || (probed && miss_fails?(kind, probed[index], name))
 
-        probed = unobserved { yield(miss_probe(scope, lost)) }
-        edges.each_with_index.map do |edge, index|
-          lost.reduce(edge) do |kept, (kind, name, mark)|
-            next kept if bound_marks(kind, kept).key?(name) || (probed && miss_fails?(kind, probed[index], name))
-
-            remark(kind, kept, name, mark)
+            remark(kind, edge, name, mark)
           end
         end
       end
@@ -209,12 +210,11 @@ module Rigor
 
       def bound_marks(kind, scope) = kind == :local ? scope.optimistic_locals : scope.optimistic_ivars
 
-      # `scope` with each of the `lost` names bound to its miss answer, on private side tables.
-      def miss_probe(scope, lost)
-        lost.reduce(scope.with_isolated_side_tables) do |probe, (kind, name, mark)|
-          type = Type::Combinator.constant_of(bound_miss(mark))
-          kind == :local ? probe.with_local(name, type) : probe.with_ivar(name, type)
-        end
+      # `scope` with `name` bound to its miss answer, on private side tables.
+      def miss_probe(kind, scope, name, mark)
+        isolated = scope.with_isolated_side_tables
+        type = Type::Combinator.constant_of(bound_miss(mark))
+        kind == :local ? isolated.with_local(name, type) : isolated.with_ivar(name, type)
       end
 
       # Whether the probe's `edge` reads `name` as `bot`: the miss answer fails the narrowing there.

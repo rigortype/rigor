@@ -307,9 +307,18 @@ RSpec.describe Rigor::Inference::DefReturnTyper do
       end
     end
 
-    it "adds no nil in the body of a when of literals" do
-      source = "def m\n  x = ARGV.first\n  case x\n  when \"a\", \"b\" then x\n  else \"\"\n  end\nend\n"
-      expect(signature_return(source)).to eq("\"\" | String")
+    # Review round 2 of #4026: nor in the body of any clause that cannot narrow its subject.
+    {
+      "literals" => "when \"a\", \"b\" then x",
+      "a splatted list" => "when *VALID then x",
+      "a String local" => "when expected then x",
+      "a frozen literal" => "when \"a\".freeze then x"
+    }.each do |label, clause|
+      it "adds no nil in the body of a when of #{label}" do
+        source = "VALID = %w[a b].freeze\ndef m\n  x = ARGV.first\n  expected = ARGV.last.to_s\n  case x\n  " \
+                 "#{clause}\n  else \"\"\n  end\nend\n"
+        expect(signature_return(source)).to eq("\"\" | String")
+      end
     end
 
     # Review round 1 of #3817 (finding 2): a literal destructure marks each slot with its own element's cause.

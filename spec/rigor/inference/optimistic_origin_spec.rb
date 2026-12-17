@@ -262,10 +262,15 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
 
       expect(edges.call("String")).to eq([nil, lookup])
       expect(edges.call("NilClass")).to eq([lookup, nil])
-      # A String literal narrows a String subject by nothing, yet no miss enters its body.
+      # A clause that narrows a String subject by nothing and names no class says nothing about a miss: its body is
+      # left as the clause left it, and the edge past it keeps the mark.
       expect(edges.call('"a"')).to eq([nil, lookup])
       expect(edges.call("(1)")).to eq([nil, lookup])
-      expect(edges.call("k")).to eq([lookup, lookup])
+      expect(edges.call("k")).to eq([nil, lookup])
+      expect(edges.call('"a".freeze')).to eq([nil, lookup])
+      expect(edges.call("*k")).to eq([nil, lookup])
+      # A class that narrows it by nothing is still read, and admits `nil`.
+      expect(edges.call("Object")).to eq([lookup, nil])
     end
 
     describe "called with edges of its own" do
@@ -308,8 +313,8 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
         expect(kept.map { |edge| edge.optimistic_local(:v) }).to eq([nil, nil])
       end
 
-      # Review round 1 of #4026: one probe a predicate, not one a name.
-      it "probes once for every name that lost its mark, each bound to its own miss answer" do
+      # Review round 2 of #4026: a probe a name, the others as the program binds them.
+      it "probes each name that lost its mark alone, bound to its own miss answer" do
         both = marked.with_local(:w, string).with_optimistic_local(:w, lookup, miss: false)
         lost = [both.with_local(:v, string).with_local(:w, string)] * 2
         probes = []
@@ -318,9 +323,19 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
           [probe.with_local(:v, Rigor::Type::Combinator.bot), probe.with_local(:w, Rigor::Type::Combinator.bot)]
         end
 
-        expect(probes).to eq([%w[nil false]])
+        expect(probes).to eq([%w[nil String], %w[String false]])
         expect(kept.map { |edge| [edge.optimistic_local(:v), edge.optimistic_local(:w)] })
           .to eq([[nil, lookup], [lookup, nil]])
+      end
+
+      # One narrowing can read another name's value: `v` misses past the guard when `w` hits.
+      it "keeps a mark whose miss reaches the edge only while another name hits" do
+        both = marked.with_local(:w, string).with_optimistic_local(:w, lookup, miss: nil)
+        source = "v.is_a?(String) ? w.nil? : !w.nil?"
+        predicate = Prism.parse(source, scopes: [%i[v w]]).value.statements.body.first
+        truthy, = Rigor::Inference::Narrowing.predicate_scopes(predicate, both)
+
+        expect([truthy.optimistic_local(:v), truthy.optimistic_local(:w)]).to eq([lookup, lookup])
       end
 
       it "keeps each name's mark by its own miss through a composed predicate" do

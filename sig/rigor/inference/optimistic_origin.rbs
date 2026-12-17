@@ -6,6 +6,12 @@ module Rigor
       # sentinel; declaring it is what lets sig-gen type `Scope#optimistic_local_miss` / `#optimistic_ivar_miss`.
       def self?.bound_miss: (untyped mark) -> Object?
 
+      # authored: the pass answers the edges it is given, with marks put back, so its type is its caller's own: the
+      # `[truthy, falsey]` pair of `Narrowing.predicate_scopes`, or the `nil` of a narrowing that declined. sig-gen
+      # proposes `Array[untyped]` for the rebuilt pair, under which each caller's declared pair reads as divergent.
+      def self?.keep_narrowed_marks: (Scope scope, [Scope, Scope] edges) { (Scope probe) -> [Scope, Scope]? } -> [Scope, Scope]
+                                   | (Scope scope, nil edges) { (Scope probe) -> [Scope, Scope]? } -> nil
+
       class BoundMark < ::Data
         # sig-gen gap: #1150 — a `Data.define` member; sig-gen proposes `untyped`. The cause a mark records.
         def cause: () -> Symbol

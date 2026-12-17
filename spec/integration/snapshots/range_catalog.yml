@@ -16,7 +16,7 @@ assertions:
   '12': bool
   '13': bool
   '14': Infinity
-  '15': Enumerator[Dynamic[top], Range]
+  '15': Enumerator[Integer, Range]
   '16': "[1, 2, 3, 4, 5]"
   '17': "[1, 10]"
   '18': "[nil, nil]"

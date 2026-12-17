@@ -54,7 +54,7 @@ assert_type("Infinity", (1..).size)
 # `Enumerator` at runtime, so the overload selector picks the
 # block-less `() -> Enumerator[Elem, self]` overload.
 r = (1..3)
-assert_type("Enumerator[Dynamic[top], Range]", r.reverse_each)
+assert_type("Enumerator[Integer, Range]", r.reverse_each)
 
 # Tier A additions — `entries` and `minmax` folded through
 # RANGE_FOLD_METHODS + range_constant_unary.

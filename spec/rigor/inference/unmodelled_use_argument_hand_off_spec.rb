@@ -1036,4 +1036,44 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       RUBY
     end
   end
+
+  describe "a self-returning call on the floored carrier (#4016)" do
+    let(:sig) do
+      { "decl.rbs" => <<~RBS }
+        class Decl
+          %a{rigor:v1:return: non-empty-array[Integer]} def copied: (untyped) -> Array[Integer]
+          %a{rigor:v1:return: non-empty-array[Integer]} def tapped: (untyped) -> Array[Integer]
+        end
+      RBS
+    end
+
+    let(:source) do
+      <<~RUBY
+        class Decl
+          def copied(o)
+            xs = [1, 2]
+            o.record(xs)
+            dump_type(xs.dup)
+            xs.dup
+          end
+
+          def tapped(o)
+            xs = [1, 2]
+            o.record(xs)
+            xs.tap { nil }
+          end
+        end
+      RUBY
+    end
+
+    it "keeps the gradual top over the raw nominal" do
+      expect(dumped_types(source, sig: sig)).to eq(["Dynamic[Array]"])
+    end
+
+    it "lets a declared refinement stand, as the plain carrier does" do
+      files = { "code.rb" => %(require "rigor/testing"\ninclude Rigor::Testing\n#{source}) }
+      rules = analyze(files: files, sig: sig).diagnostics.map(&:qualified_rule)
+      expect(rules).not_to include("def.return-type-mismatch")
+    end
+  end
 end

@@ -688,9 +688,14 @@ showed) is accepted. A non-certifying "withheld facet" carrier that would keep h
 
 - WD6's element bullet: an element that holds the gradual member floors to it alone, its class members and, under
   the mutable-value floor, its literal members with it (`UnknownStoreWidening.dynamic_element`). The #2296 and
-  ADR-57 store-only channel, which shares the step, keeps its literal members, because a store cannot remove one.
-  It drops the class too. The opaque floor reaches the same step.
+  ADR-57 store-only channel, which shares the step, drops the class too and keeps the literal members it kept
+  before. That is no proof: its census also counts overwriting mutators (`replace`, `fill`), a gap that predates
+  the floor and is tracked apart. The opaque floor reaches the same step.
 - `control-flow-analysis.md` § "Fact stability and mutation" and `special-types.md` § "Dynamic[T]" say so.
+- A self-returning call on the floored carrier (`dup`, `itself`, `tap`, `freeze`) keeps the gradual top:
+  `MethodDispatcher::SelfSubstitute` answered nil for a receiver whose arguments are all untyped, and dispatch then
+  fell back to the raw `Array`, which a declared `non-empty-array[Integer]` refuted on correct code (WD13). A
+  `Dynamic` receiver now answers `Dynamic[Array]` there. Before this amendment only a floored `[]` reached it.
 - No dispatch rule changes. A `Dynamic` with a proven facet (a top-level `Dynamic[Array[…]]`, whose class is a
   binding fact) reads as before, so `a.size` after the floor is still `Integer`.
 

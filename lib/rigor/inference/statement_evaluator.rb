@@ -5643,10 +5643,11 @@ module Rigor
       # Runs for every call of every body it walks, and nearly every call reports no argument, so that case returns
       # before `reduce`: `Enumerable#inject` allocates its iteration state even over an empty array.
       #
-      # Issue #2296 — two more channels follow the bare-carrier floor, each keeping the argument's element type
-      # ({UnknownStoreWidening.callee_block_floor} / {UnknownStoreWidening.callee_set_floor}): a parameter the callee
-      # mutates inside a block (`2.times { |i| acc[i] = v }`), and a Set argument the callee grows through a Set-only
-      # adder (`s.add(x)`, `s.merge(xs)`), which the bare census leaves out because `Hash#merge` does not mutate.
+      # Issue #2296 — two more channels follow the bare-carrier floor, each keeping the argument's class with its
+      # element gradual ({UnknownStoreWidening.callee_block_floor} / {UnknownStoreWidening.callee_set_floor}): a
+      # parameter the callee mutates inside a block (`2.times { |i| acc[i] = v }`), and a Set argument the callee
+      # grows through a Set-only adder (`s.add(x)`, `s.merge(xs)`), which the bare census leaves out because
+      # `Hash#merge` does not mutate.
       #
       # Issue #2297 — a call may resolve to more than one def ({#resolve_self_callees}); each channel floors through
       # every one of them before the next channel runs, so a bare-census mutation in any of them still goes first.

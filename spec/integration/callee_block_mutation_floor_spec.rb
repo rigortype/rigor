@@ -37,7 +37,7 @@ RSpec.describe "a callee's block mutation floors the caller's argument (#2296)",
     RUBY
   end
 
-  describe "the widened argument keeps its element type" do
+  describe "the widened argument keeps its class, its element gradual" do
     {
       "an Integer#times block" => ["def poke(acc) = 2.times { |i| acc[i] = \"x\" }",
                                    "acc = [7, 9]\npoke(acc)", "Array[Dynamic[top]]"],

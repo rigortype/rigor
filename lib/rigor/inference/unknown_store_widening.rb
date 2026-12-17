@@ -112,18 +112,21 @@ module Rigor
 
       # Issue #2296 — what the caller's argument `type` can hold after a callee that mutates the parameter inside a
       # block (`def poke(acc) = 2.times { |i| acc[i] = "x" }`). Nothing at the call says what the block stores, so
-      # each carrier takes one unknown store and keeps its element type beside the gradual arm, as a block-captured
-      # binding does ({.widen}): `[7, 9]` reads `Array[Dynamic[top] | Integer]`, `{ a: 1 }`
-      # `Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer]`, `Set[1]` `Set[Dynamic[top] | Integer]`, a literal
-      # String `String`. Not {.content_floor}'s bare carrier: dropping the element type there widened
-      # `ScopeIndexer.finalize_constant_writes` to `Hash[untyped, untyped]` under sig-gen (#2295). A class-level
+      # each carrier takes one unknown store and keeps its class with the element gradual: `[7, 9]` reads
+      # `Array[Dynamic[top]]`, `{ a: 1 }` `Hash[Dynamic[top], Dynamic[top]]`, `Set[1]` `Set[Dynamic[top]]`, a literal
+      # String `String`. The element class is not kept beside the gradual arm (#4016: dispatch read it as proven);
+      # a literal member of a value-pinned union is ({.dynamic_element}). Not {.content_floor}'s bare carrier:
+      # dropping the element type there widened `ScopeIndexer.finalize_constant_writes` to `Hash[untyped, untyped]`
+      # under sig-gen (#2295), and the class-level guard below still keeps that. A class-level
       # nominal (`Hash[String, Set[String]]`) is a claim this seam may not grow, and is left alone; a value-pinned one
       # (`Hash["a" | "b", 1]`) holds a first-store answer the unknown store falsifies, and takes the gradual arm, as a
       # block's unknown-store binding does.
       #
       # `keep_literals:` is false only from {.gradual_floor}, the mutable-value floor (#4016): there the unread code
       # may also have removed an element, so a literal member (`nil` in `[nil, 2]`) is no more a fact than the class.
-      # A store cannot remove one, so this channel keeps it.
+      # This channel keeps the literals it kept before #4016. That is not a proof: the census also counts
+      # overwriting mutators (`replace`, `fill`, `[]=` over every index), which can remove a literal too, a gap that
+      # predates the floor and is tracked as its own issue.
       def callee_block_floor(type, keep_literals: true)
         widened = widen_store(type, :[]=, unknown_arguments(2)) || type
         widened = callee_set_floor(widened, keep_literals: keep_literals) || widened
@@ -143,7 +146,7 @@ module Rigor
       #
       # Every other carrier floors to what {.callee_block_floor} leaves of it, **gradual at the top**, every element
       # with it and no literal kept (#4016): a tuple reads `Dynamic[Array[Dynamic[top]]]`, a literal String
-      # `Dynamic[String]`, a `non-empty-array[Integer]` `Dynamic[Array[Integer]]`. What the floor withdraws there
+      # `Dynamic[String]`, a `non-empty-array[Integer]` `Dynamic[Array[Dynamic[top]]]`. What the floor withdraws there
       # is a value, a size or an emptiness witness, and a nominal in its place is a claim the declared side can
       # refute on correct code: `d = "asc"; puts d; d`
       # against a return declared `"asc" | "desc"` is a `String` that fits no member, and `xs = [1, 2]; log(xs); xs`

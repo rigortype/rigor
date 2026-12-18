@@ -427,7 +427,10 @@ AscDesc.new.ascdesc(:bad)
     let pendingCheck = null       // { source, generation }
     let pendingAnnotate = null    // { source, generation }
     let pendingTrace = null       // { source, verbose, generation, resolve, reject }
-    let tracePending = false      // true while enterTrace() awaits computeTrace()
+    let nextTraceToken = 1
+    let pendingTraceToken = 0     // non-zero token of the active enterTrace() awaiting computeTrace()
+    let debounceActive = false    // true while debounceTimer is scheduled
+    let needsCheck = false        // true when a check was suppressed/dropped during trace
     let lastCheckStatus = null    // { cls, text }
 
     // ── Engine-loading UI (non-blocking) ──────────────────────────────────
@@ -464,7 +467,8 @@ AscDesc.new.ascdesc(:bad)
 
     function engineFailed(message) {
       engineReady = false
-      tracePending = false
+      pendingTraceToken = 0
+      needsCheck = false
       clearPendingWork(message)
       terminateWorker()
       setStatus("error", "Engine failed")
@@ -505,7 +509,10 @@ AscDesc.new.ascdesc(:bad)
       if (pendingCheck) {
         const req = pendingCheck
         pendingCheck = null
-        if (traceActive || tracePending || req.generation !== checkGeneration) {
+        if (traceActive || pendingTraceToken !== 0 || req.generation !== checkGeneration) {
+          if (req.generation === checkGeneration && (traceActive || pendingTraceToken !== 0)) {
+            needsCheck = true
+          }
           pumpWorker()
           return
         }
@@ -516,7 +523,7 @@ AscDesc.new.ascdesc(:bad)
       if (pendingAnnotate) {
         const req = pendingAnnotate
         pendingAnnotate = null
-        if (!typesVisible || traceActive || tracePending || req.generation !== checkGeneration) {
+        if (!typesVisible || traceActive || pendingTraceToken !== 0 || req.generation !== checkGeneration) {
           pumpWorker()
           return
         }
@@ -533,8 +540,10 @@ AscDesc.new.ascdesc(:bad)
         if (msg.ok) call.resolve(msg.data)
         else call.reject(new Error(msg.error || "Trace failed"))
       } else if (call.kind === "check") {
-        if (call.generation === checkGeneration && !traceActive && !tracePending) {
-          if (msg.ok) {
+        if (call.generation === checkGeneration) {
+          if (traceActive || pendingTraceToken !== 0) {
+            needsCheck = true
+          } else if (msg.ok) {
             const data = msg.data
             const diags = data.diagnostics || []
             applyLintMarkers(diags); renderSidebar(diags)
@@ -554,7 +563,7 @@ AscDesc.new.ascdesc(:bad)
           }
         }
       } else if (call.kind === "annotate-lines") {
-        if (msg.ok && call.generation === checkGeneration && typesVisible && !traceActive && !tracePending) {
+        if (msg.ok && call.generation === checkGeneration && typesVisible && !traceActive && pendingTraceToken === 0) {
           applyAnnotations(msg.data.annotations || {})
         }
       }
@@ -854,18 +863,29 @@ AscDesc.new.ascdesc(:bad)
     }
     async function enterTrace() {
       if (!engineReady) { setStatus("checking", "Engine still loading…"); return }
-      // Suppress any queued/debounced check so it doesn't clobber trace status.
+      // Suppress any queued/debounced check so it doesn't clobber trace status,
+      // and remember to re-run it if trace exits without opening or yields nothing.
+      if (debounceActive || pendingCheck !== null) needsCheck = true
       clearTimeout(debounceTimer)
+      debounceActive = false
       pendingCheck = null
       pendingAnnotate = null
       if (typesVisible) setTypes(false)
       traceVerbose = document.getElementById("tr-detail").checked
-      tracePending = true
+      const myToken = nextTraceToken++
+      pendingTraceToken = myToken
       const ok = await computeTrace()
-      if (!tracePending) return
-      tracePending = false
-      if (!ok) return
-      if (!traceEvents.length) { setStatus("ok", "No trace events for this source"); return }
+      if (pendingTraceToken !== myToken) return
+      pendingTraceToken = 0
+      if (!ok) {
+        if (needsCheck) runCheck()
+        return
+      }
+      if (!traceEvents.length) {
+        if (needsCheck) runCheck()
+        else setStatus("ok", "No trace events for this source")
+        return
+      }
       traceActive = true
       traceBtn.classList.add("active"); traceBtn.setAttribute("aria-pressed", "true")
       document.getElementById("sidebar").dataset.view = "trace"
@@ -873,8 +893,8 @@ AscDesc.new.ascdesc(:bad)
       if (!prefersReducedMotion) tracePlay()
     }
     function exitTrace(restoreStatus = true) {
-      const hadTraceWork = tracePending || pendingTrace !== null || (inFlightCall && inFlightCall.kind === "trace")
-      tracePending = false
+      const hadTraceWork = pendingTraceToken !== 0 || pendingTrace !== null || (inFlightCall && inFlightCall.kind === "trace")
+      pendingTraceToken = 0
       traceGeneration++
       if (pendingTrace) {
         pendingTrace.resolve(null)
@@ -888,9 +908,13 @@ AscDesc.new.ascdesc(:bad)
         view.dispatch({ effects: setTraceHl.of(null) })
         document.getElementById("sidebar").dataset.view = "diagnostics"
       }
-      if (restoreStatus && hadTraceWork) {
-        if (lastCheckStatus) setStatus(lastCheckStatus.cls, lastCheckStatus.text)
-        else setStatus("ok", "Ready")
+      if (restoreStatus) {
+        if (needsCheck) {
+          runCheck()
+        } else if (hadTraceWork) {
+          if (lastCheckStatus) setStatus(lastCheckStatus.cls, lastCheckStatus.text)
+          else setStatus("ok", "Ready")
+        }
       }
     }
 
@@ -948,7 +972,7 @@ AscDesc.new.ascdesc(:bad)
           // A trace is a snapshot of the pre-edit source, so any edit exits it.
           EditorView.updateListener.of(u => {
             if (!u.docChanged) return
-            if (traceActive || tracePending || pendingTrace) exitTrace(false)
+            if (traceActive || pendingTraceToken !== 0 || pendingTrace) exitTrace(false)
             // Invalidate any in-flight or queued results for the previous source.
             checkGeneration++
             pendingCheck = null
@@ -1005,7 +1029,11 @@ AscDesc.new.ascdesc(:bad)
 
     // ── Check ─────────────────────────────────────────────────────────────
 
-    function scheduleCheck() { clearTimeout(debounceTimer); debounceTimer = setTimeout(runCheck, 500) }
+    function scheduleCheck() {
+      clearTimeout(debounceTimer)
+      debounceActive = true
+      debounceTimer = setTimeout(() => { debounceActive = false; runCheck() }, 500)
+    }
 
     // Mirror the current source into ?c=<lz-string> (debounced). Clears the
     // param when the buffer is the untouched sample, so a plain visit keeps a
@@ -1023,7 +1051,12 @@ AscDesc.new.ascdesc(:bad)
     }
 
     function runCheck() {
-      if (!engineReady || traceActive || tracePending) return
+      if (!engineReady) return
+      if (traceActive || pendingTraceToken !== 0) {
+        needsCheck = true
+        return
+      }
+      needsCheck = false
       const source = view.state.doc.toString()
       const generation = checkGeneration
       setStatus("checking", "Checking…")

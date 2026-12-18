@@ -974,16 +974,17 @@ AscDesc.new.ascdesc(:bad)
       }
     }
 
-    async function runAnnotateLines(source, generation = checkGeneration, signal = undefined) {
-      let ownController = null
-      if (!signal) {
-        cancelAnnotate()
-        ownController = new AbortController()
-        annotateAbort = ownController
-        signal = ownController.signal
+    async function runAnnotateLines(source, generation = checkGeneration, parentSignal = undefined) {
+      cancelAnnotate()
+      const ownController = new AbortController()
+      annotateAbort = ownController
+      const onParentAbort = () => ownController.abort()
+      if (parentSignal) {
+        if (parentSignal.aborted) ownController.abort()
+        else parentSignal.addEventListener("abort", onParentAbort, { once: true })
       }
       try {
-        const res  = await post("/annotate-lines", { source }, signal)
+        const res  = await post("/annotate-lines", { source }, ownController.signal)
         if (generation !== checkGeneration || !typesVisible) return
         if (!res.ok) return
         const data = await res.json()
@@ -992,7 +993,8 @@ AscDesc.new.ascdesc(:bad)
       } catch (_) {
         /* best-effort (including AbortError) */
       } finally {
-        if (ownController && annotateAbort === ownController) annotateAbort = null
+        if (parentSignal) parentSignal.removeEventListener("abort", onParentAbort)
+        if (annotateAbort === ownController) annotateAbort = null
       }
     }
 

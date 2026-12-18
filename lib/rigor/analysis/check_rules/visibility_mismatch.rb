@@ -193,14 +193,25 @@ module Rigor
           chain = Scope::ResolutionChain.for(scope, class_name.to_s, side, :methods)
           return true if chain.truncated?
 
-          kind = side == :singleton ? :singleton : :instance
           chain.entries.any? do |entry|
             next false if entry.external?
 
             entry_kind = entry.side == :singleton ? :singleton : :instance
             VISIBILITY_MISSING_HOOKS.any? { |hook| records_hook?(scope, entry.name, hook, entry_kind) }
-          end || CORE_HOOK_OWNERS.any? do |owner|
-            VISIBILITY_MISSING_HOOKS.any? { |hook| records_hook?(scope, owner, hook, kind) }
+          end || core_hook_on_chain?(scope, side)
+        end
+
+        # A failed singleton-private call on a class object dispatches down the singleton ancestry whose
+        # tail (`Class` → `Module` → `Object` → …) answers *instance* hooks, so an instance hook on a core
+        # owner silences both sides; a singleton hook (`def self.method_missing`) only ever answers the
+        # singleton side. Round-1 review (Severe): checking only `side`'s own kind kept reporting the
+        # singleton call an instance hook handles.
+        def core_hook_on_chain?(scope, side)
+          CORE_HOOK_OWNERS.any? do |owner|
+            VISIBILITY_MISSING_HOOKS.any? do |hook|
+              records_hook?(scope, owner, hook, :instance) ||
+                (side == :singleton && records_hook?(scope, owner, hook, :singleton))
+            end
           end
         end
 

@@ -1002,7 +1002,8 @@ module Rigor
         # `if /(?<x>...)/ =~ str` — Prism wraps the `=~` call in a `MatchWriteNode` listing the
         # named-capture targets. The parent `eval_match_write` has already bound each target to
         # `String | nil`; in the truthy branch (the regex matched) every named capture is
-        # guaranteed `String`, and in the falsey branch (no match) every capture is `nil`.
+        # guaranteed `String`, except one no match ever sets (inside a negative lookahead, #4053),
+        # which reads `nil`; and in the falsey branch (no match) every capture is `nil`.
         # Subtract the dead half on each edge so callers like `year.upcase` inside the truthy
         # branch no longer fire `possible-nil-receiver`.
         #
@@ -1020,15 +1021,34 @@ module Rigor
           string_t = Type::Combinator.nominal_of("String")
           nil_t = Type::Combinator.constant_of(nil)
           refinements = match_write_capture_refinements(node)
+          never_names = match_write_never_names(node)
           truthy = scope.forget_match_globals
           falsey = truthy
           node.targets.each do |target|
             next unless target.is_a?(Prism::LocalVariableTargetNode)
 
-            truthy = truthy.with_local(target.name, refinements[target.name] || string_t)
+            type = if never_names.include?(target.name)
+                     nil_t
+                   else
+                     refinements[target.name] || string_t
+                   end
+            truthy = truthy.with_local(target.name, type)
             falsey = falsey.with_local(target.name, nil_t)
           end
           [truthy, falsey]
+        end
+
+        # Issue #4053 — the names no successful match ever sets (inside a negative lookahead, #1476): their
+        # match-write locals read `nil` on the truthy edge too, where every other named capture reads `String`
+        # (or its refinement).
+        def match_write_never_names(node)
+          regex = node.call.is_a?(Prism::CallNode) ? node.call.receiver : nil
+          return Set.new unless regex.is_a?(Prism::RegularExpressionNode)
+
+          analysis = RegexGroups.analyze(regex.unescaped, extended: regex.extended?)
+          return Set.new if analysis.nil?
+
+          analysis.statuses.filter_map { |key, status| key.to_sym if key.is_a?(String) && status == :never }.to_set
         end
 
         NAMED_CAPTURE_BODY_RE = /\(\?<([A-Za-z_][A-Za-z0-9_]*)>([^()|]*)\)/

@@ -3804,6 +3804,26 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         expect(observed).to eq(nil_t)
       end
 
+      # Issue #4053 — a name no match ever sets (inside a negative lookahead, #1476) reads `nil` on the truthy
+      # edge too, where every other named capture reads `String` (or its refinement).
+      it "narrows a never-set named capture to nil inside the truthy branch" do
+        observed = first_local_seen(:n, <<~RUBY)
+          if /(?!(?<n>a))(b)/ =~ str
+            n
+          end
+        RUBY
+        expect(observed).to eq(nil_t)
+      end
+
+      it "keeps narrowing a set named capture beside a never-set one" do
+        observed = first_local_seen(:m, <<~RUBY)
+          if /(?!(?<n>a))(?<m>b)/ =~ str
+            m
+          end
+        RUBY
+        expect(observed).to eq(string_t)
+      end
+
       # `\d+` triggers the v0.1.1 recogniser, so the truthy edge carries `decimal-int-string`; rejoining with the falsey
       # `nil` edge widens back to a `decimal-int-string | nil` union (still tighter than the v0.1.0 `String | nil`).
       it "joins back to <refinement> | nil after the if" do

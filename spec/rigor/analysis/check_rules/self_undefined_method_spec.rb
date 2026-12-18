@@ -32,6 +32,17 @@ RSpec.describe Rigor::Analysis::CheckRules::SelfUndefinedMethod do
     expect(rows.first.message).to include("implicit-self call to `helper` resolves to no method on `Foo`")
   end
 
+  it "ignores a miss recorded in another file (Issue #3528)" do
+    program = Prism.parse("class Foo\n  def a = helper\nend\n").value
+    scope_index = Rigor::Inference::ScopeIndexer.index(program, default_scope: Rigor::Scope.empty)
+    call = find_call(program, :helper)
+    miss = Rigor::Analysis::SelfCallResolutionRecorder::UnresolvedSelfCall.new(
+      class_name: "Foo", method_name: :helper, node: call, path: "other.rb", line: 2, column: 11
+    )
+
+    expect(described_class.diagnostics("mem.rb", [miss], program, scope_index)).to eq([])
+  end
+
   it "is silent when a project subclass defines the method (a template-method hook)" do
     expect(rows_for("class Foo\n  def a = helper\nend\nclass Bar < Foo\n  def helper = 1\nend\n")).to be_empty
   end

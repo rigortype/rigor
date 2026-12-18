@@ -89,6 +89,38 @@ RSpec.describe "bin/lane-push" do
 
   def gate_exit(status) = File.write(File.join(work, ".verify-exit"), "#{status}\n")
 
+  # Installs a `git` shim that moves origin/master on the remote (and fetches the move into
+  # the work tree) right before the script's rebase reads it — the window #2067 names. Everything
+  # else passes through to the real git. Returns the shim dir; pass it on PATH explicitly, since
+  # lane_push runs under Bundler.with_unbundled_env, which resets the process PATH.
+  def install_mid_run_master_move(mover)
+    shim = File.join(root, "shim")
+    FileUtils.mkdir_p(shim)
+    real_git = Bundler.with_unbundled_env do
+      Open3.capture2e("sh", "-c", "command -v git", chdir: work).first.strip
+    end
+    File.write(File.join(shim, "git"), <<~SH)
+      #!/usr/bin/env bash
+      if [[ "$1" == "rebase" && ! -f "#{root}/.shim-moved" ]]; then
+        touch "#{root}/.shim-moved"
+        "#{real_git}" -C "#{mover}" commit --quiet --allow-empty -m "Master moves mid-run"
+        "#{real_git}" -C "#{mover}" push --quiet origin HEAD:refs/heads/master
+        "#{real_git}" -C "#{work}" fetch --quiet origin
+      fi
+      exec "#{real_git}" "$@"
+    SH
+    File.chmod(0o755, File.join(shim, "git"))
+    shim
+  end
+
+  def lane_push_with_shim(shim, dir: work)
+    Bundler.with_unbundled_env do
+      env = { "PATH" => "#{shim}:#{ENV.fetch('PATH')}" }
+      out, status = Open3.capture2e(env, File.join(work, "bin/lane-push"), chdir: dir)
+      [out, status.exitstatus]
+    end
+  end
+
   # A second clone that pushes `name` to master, as another PR landing would.
   def move_master(name, content)
     other = File.join(root, "master-mover")
@@ -152,6 +184,45 @@ RSpec.describe "bin/lane-push" do
     expect(printed).to eq(git(work, "rev-parse", "--short", base))
     expect(printed).not_to eq(git(work, "rev-parse", "--short", moved))
     expect(remote_ref("feature")).to eq(git(work, "rev-parse", "HEAD"))
+  end
+
+  # Issue #3128, first pin: the rebase must use the captured `$base`, not
+  # refs/remotes/origin/master, which a parallel session's fetch can move after the capture.
+  # Reverting the rebase to the ref name while keeping the message fix leaves the #2067 example
+  # green but rebases onto the moved master while the message names the old base.
+  it "rebases onto the captured base when origin/master moves between the capture and the rebase" do
+    set_up
+    base = git(work, "rev-parse", "refs/remotes/origin/master")
+
+    mover = File.join(root, "master-mover")
+    git(root, "clone", "--quiet", remote, mover)
+    configure(mover)
+
+    shim = install_mid_run_master_move(mover)
+    out, status = lane_push_with_shim(shim)
+    expect(status).to eq(0), out
+    moved = git(work, "rev-parse", "refs/remotes/origin/master")
+    expect(moved).not_to eq(base)
+
+    printed = out[%r{onto origin/master ([0-9a-f]+)}, 1]
+    expect(printed).to eq(git(work, "rev-parse", "--short", base))
+    expect(git(work, "rev-parse", "HEAD^")).to eq(base)
+    expect(remote_ref("feature")).to eq(git(work, "rev-parse", "HEAD"))
+  end
+
+  # Issue #3128, second pin: the merge-base guard after the gate must refuse a HEAD the gate
+  # moved off the rebased base. Deleting the guard leaves every example green but pushes the
+  # reset head.
+  it "pushes nothing when the gate resets HEAD to the pre-rebase commit" do
+    set_up
+    move_master("master.txt", "moved\n")
+    pre = git(work, "rev-parse", "HEAD")
+    File.write(File.join(work, ".verify-hook"), "git reset --hard --quiet #{pre}\n")
+
+    out, status = lane_push
+    expect(status).to eq(1), out
+    expect(out).to include("was not rebased onto it")
+    expect(remote_ref("feature")).to be_nil, out
   end
 
   it "pushes nothing when the gate fails, and pushes with the reason printed under --no-verify" do

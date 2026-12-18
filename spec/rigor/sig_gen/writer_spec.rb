@@ -452,6 +452,21 @@ RSpec.describe Rigor::SigGen::Writer do
     end
   end
 
+  # Issue #3127 — {#update_existing}'s own `SystemCallError` rescue is the only net on the repair-only
+  # path ({#repair_only_results} calls it with no outer rescue, while {#write_target} converts the same
+  # failure itself): removing it leaves every CLI example green. This pins it directly — a directory
+  # target fails the read a repair would start with, the chmod-free stand-in the CLI spec uses.
+  describe "an unreadable repair target" do
+    it "wraps the read failure in a WriteError" do
+      dir = File.join(tmpdir, "sig/bare.rbs")
+      FileUtils.mkdir_p(dir)
+
+      expect do
+        writer(dry_run: true).send(:update_existing, nil, Pathname(dir), [], repair_only: true)
+      end.to raise_error(Rigor::SigGen::Writer::WriteError, %r{\Acannot write .*/sig/bare\.rbs: Is a directory\z})
+    end
+  end
+
   describe "with --overwrite" do
     it "replaces user-authored RBS for tighter-return candidates" do
       write_target("class Foo\n  def n: () -> Numeric\nend\n")

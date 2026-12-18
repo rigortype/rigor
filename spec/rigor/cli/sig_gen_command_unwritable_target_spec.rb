@@ -64,6 +64,13 @@ RSpec.describe Rigor::CLI::SigGenCommand do
       expect(err).to eq("rigor sig-gen: cannot write #{target_path}: Is a directory\n")
     end
 
+    it "--check reports it on one stderr line and exits 64" do
+      status, _out, err = sig_gen("--check")
+
+      expect(status).to eq(Rigor::CLI::EXIT_USAGE)
+      expect(err).to eq("rigor sig-gen: cannot write #{target_path}: Is a directory\n")
+    end
+
     it "writes nothing into the directory" do
       sig_gen("--write")
 
@@ -78,6 +85,13 @@ RSpec.describe Rigor::CLI::SigGenCommand do
 
     it "--write reports the unwritable sig root on one stderr line and exits 64" do
       status, _out, err = sig_gen("--write")
+
+      expect(status).to eq(Rigor::CLI::EXIT_USAGE)
+      expect(err).to eq("rigor sig-gen: cannot write #{target_path}: Not a directory\n")
+    end
+
+    it "--check reports the unwritable sig root on one stderr line and exits 64" do
+      status, _out, err = sig_gen("--check")
 
       expect(status).to eq(Rigor::CLI::EXIT_USAGE)
       expect(err).to eq("rigor sig-gen: cannot write #{target_path}: Not a directory\n")

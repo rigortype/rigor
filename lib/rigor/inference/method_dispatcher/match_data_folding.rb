@@ -12,7 +12,8 @@ module Rigor
       # overloads and `values_at` read `Array[String?]`, and destructuring that binds every slot `String?`.
       # This tier answers those reads with a Tuple, one slot per group, using the rule
       # {RegexpFolding.fold_last_match_group} applies to `Regexp.last_match(N)`: `String` when `$N` is bound,
-      # `String?` when it is not (an optional or alternation-reachable group is nil on a successful match).
+      # `nil` when no match ever sets the group (inside a negative lookaround, #1476), `String?` when it is not
+      # (an optional or alternation-reachable group is nil on a successful match).
       # Index 0 is the whole match, always a `String`.
       #
       # Supported, all with compile-time constant Integer arguments:

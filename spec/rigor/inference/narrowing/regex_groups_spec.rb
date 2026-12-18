@@ -4,8 +4,9 @@ require "spec_helper"
 
 # Issue #3735 — {Rigor::Inference::Narrowing::RegexGroups}, a function of a regex source and its extended flag. CRuby is
 # the oracle throughout: {#oracle} checks that the walk counts the groups as Ruby does, names them as `Regexp#names`
-# does, that every match of the sample subjects sets each group and name the walk calls required, and that some match
-# leaves unset each one it calls optional.
+# does, that every match of the sample subjects sets each group and name the walk calls required, that no match sets
+# any it calls never (issue #1476: inside a negative lookaround), and that some match leaves unset each one it calls
+# optional.
 RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
   def analyze(source, extended: false) = described_class.analyze(source, extended: extended)
   def groups(source, extended: false) = described_class.required_indices(analyze(source, extended: extended)).to_a.sort
@@ -21,7 +22,10 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
 
     matches = subjects.filter_map { |subject| regexp.match(subject) }
     expect(matches).not_to be_empty
-    matches.each { |m| expect_required_set(source, analysis, m) }
+    matches.each do |m|
+      expect_required_set(source, analysis, m)
+      expect_never_unset(source, analysis, m)
+    end
     expect_optional_unset(source, analysis, matches)
     analysis.statuses
   end
@@ -30,6 +34,14 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
     expect(analysis.count).to eq(match.size - 1) unless analysis.count.nil?
     analysis.statuses.each do |key, status|
       expect(match[key]).not_to be_nil, "#{source}: #{key} on #{match[0].inspect}" if status == :required
+    end
+  end
+
+  # Issue #1476 — a group or name the walk calls never set must read nil on every sample match: a negative
+  # lookaround never participates, whatever surrounds it.
+  def expect_never_unset(source, analysis, match)
+    analysis.statuses.each do |key, status|
+      expect(match[key]).to be_nil, "#{source}: #{key} is set on #{match[0].inspect}" if status == :never
     end
   end
 
@@ -180,7 +192,7 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
       expect(analyze("(x)?(y)")).to have_attributes(count: 2, statuses: { 1 => :optional, 2 => :required })
       expect(oracle("(a)(?:(b)|c)", %w[ab ac])).to eq(1 => :required, 2 => :optional)
       expect(oracle("((a)|b)c", %w[ac bc])).to eq(1 => :required, 2 => :optional)
-      expect(oracle("(?!(a))b", %w[b])).to eq(1 => :optional)
+      expect(oracle("(?!(a))b", %w[b])).to eq(1 => :never)
       expect(oracle("(?=(a))a", %w[a])).to eq(1 => :required)
     end
 
@@ -207,6 +219,17 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
       expect(statuses("(?~(a)?)c")).to eq({})
     end
 
+    # Issue #1476 — a group inside a negative lookahead is never set, whatever surrounds it there: a quantifier,
+    # a nesting group, an alternation inside, or a conditional. (A group inside a negative lookbehind is not a valid
+    # pattern: Onigmo rejects the variable length, so no such group can ever be read.)
+    it "calls a group inside a negative lookaround never set" do
+      expect(oracle("(?!(a))?b", %w[b])).to eq(1 => :never)
+      expect(oracle("(?!(x(y)))z", %w[z])).to eq(1 => :never, 2 => :never)
+      expect(oracle("(?!(a)|(b))c", %w[c])).to eq(1 => :never, 2 => :never)
+      expect(oracle("(?!((?(1)(a)|(b))))c", %w[c])).to eq(1 => :never, 2 => :never, 3 => :never)
+      expect(oracle("(?!(?<n>a))b", %w[b])).to eq(1 => :never, "n" => :never)
+    end
+
     it "vouches for a name every alternation branch defines, and for no other written-twice name" do
       expect(oracle("(?:\"(?<string>.*?)\")|(?:'(?<string>.*?)')", ["'x'", '"y"']))
         .to eq(1 => :optional, 2 => :optional, "string" => :required)
@@ -214,7 +237,7 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
       expect(oracle("(?<a>x)(?<a>y)?", %w[x xy])).to eq(1 => :required, 2 => :optional, "a" => :required)
       expect(oracle("(?<a>x)?(?<a>y)?", %w[x y])).to eq(1 => :optional, 2 => :optional)
       expect(oracle("(?<a>x)?(?<b>y)", %w[y])).to eq(1 => :optional, 2 => :required, "a" => :optional, "b" => :required)
-      expect(oracle("(?<n>x)|(?!(?<n>y))z", %w[x z])).to eq(1 => :optional, 2 => :optional)
+      expect(oracle("(?<n>x)|(?!(?<n>y))z", %w[x z])).to eq(1 => :optional, 2 => :never)
     end
 
     it "keeps no optional group in a pattern with a back-reference, which fails where its group is unset" do

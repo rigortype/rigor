@@ -1,0 +1,1 @@
+- **[analysis]** `def.method-visibility-mismatch` no longer reports a private call with an explicit receiver when the project defines `method_missing` on `Object`, `Kernel` or `BasicObject`, matching Ruby's dispatch. ([#4050](https://github.com/rigortype/rigor/pull/4050))

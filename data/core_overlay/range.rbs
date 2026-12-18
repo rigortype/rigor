@@ -46,9 +46,9 @@ end
 # so the element is the sum's class, not always the range's:
 # `(1..10).step(0.5).first(2)` is `[1.0, 1.5]`, while
 # `(t0..t0 + 1).step(0.5)` on a Time range yields Times. With `Elem` bound
-# to `Integer` (a `Range[Integer]` parameter, or a literal `1..10`, #1712)
-# the upstream answer reported `call.undefined-method` for `v.nan?` on the
-# Floats correct code iterates.
+# to `Integer` (a `Range[Integer]` parameter, #1712) the upstream answer
+# reported `call.undefined-method` for `v.nan?` on the Floats correct code
+# iterates.
 #
 # Which class `begin + step` answers depends on the begin's and the step's
 # classes together, and a per-step-class arm misses the cases where it does
@@ -57,7 +57,7 @@ end
 # So only the no-argument form, which steps by 1, keeps `Elem`; any explicit
 # step yields `untyped`. The `Numeric` arms alone left a step not wholly
 # accepted by `Numeric` (a `Float?` parameter) to upstream's arms, which
-# read `Elem`, so `(1..10).step(s).to_a` for a `Float?` `s` answered
+# read `Elem`, so `r.step(s).to_a` for a `Float?` `s` answered
 # `Array[Integer]` against a declared `Array[Float]`. The `BasicObject?`
 # arms catch every other step, which also widens a String step on a String
 # range (`("a".."aaa").step("a")`) to `untyped`. These arms are prepended to upstream's (`| ...`),

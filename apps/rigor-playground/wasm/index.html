@@ -26,7 +26,7 @@
     It reuses the WD2 JSON contract verbatim: the in-VM adapter (boot.rb)
     returns the same {diagnostics, error_count, success} / {annotations}
     shapes the Rack backend does, so the rendering code matches the
-    backend page. The only difference is the transport — `callVM()`
+    backend page. The only difference is the transport — a Web Worker
     replaces `fetch("/check")`.
   -->
 
@@ -427,6 +427,8 @@ AscDesc.new.ascdesc(:bad)
     let pendingCheck = null       // { source, generation }
     let pendingAnnotate = null    // { source, generation }
     let pendingTrace = null       // { source, verbose, generation, resolve, reject }
+    let tracePending = false      // true while enterTrace() awaits computeTrace()
+    let lastCheckStatus = null    // { cls, text }
 
     // ── Engine-loading UI (non-blocking) ──────────────────────────────────
     // Mirrors the boot phase into the header status + the diagnostics-panel
@@ -438,8 +440,33 @@ AscDesc.new.ascdesc(:bad)
       if (el) el.textContent = detail || short
     }
 
+    function terminateWorker() {
+      if (worker) {
+        worker.terminate()
+        worker = null
+      }
+    }
+
+    function clearPendingWork(errorMessage) {
+      pendingCheck = null
+      pendingAnnotate = null
+      if (pendingTrace) {
+        const req = pendingTrace
+        pendingTrace = null
+        req.reject(new Error(errorMessage))
+      }
+      if (inFlightCall) {
+        const call = inFlightCall
+        inFlightCall = null
+        if (call.kind === "trace") call.reject(new Error(errorMessage))
+      }
+    }
+
     function engineFailed(message) {
       engineReady = false
+      tracePending = false
+      clearPendingWork(message)
+      terminateWorker()
       setStatus("error", "Engine failed")
       const c = document.getElementById("diagnostics")
       c.innerHTML = `
@@ -478,6 +505,10 @@ AscDesc.new.ascdesc(:bad)
       if (pendingCheck) {
         const req = pendingCheck
         pendingCheck = null
+        if (traceActive || tracePending || req.generation !== checkGeneration) {
+          pumpWorker()
+          return
+        }
         sendWorkerCall("check", { source: req.source }, req)
         return
       }
@@ -485,7 +516,7 @@ AscDesc.new.ascdesc(:bad)
       if (pendingAnnotate) {
         const req = pendingAnnotate
         pendingAnnotate = null
-        if (!typesVisible || traceActive || req.generation !== checkGeneration) {
+        if (!typesVisible || traceActive || tracePending || req.generation !== checkGeneration) {
           pumpWorker()
           return
         }
@@ -502,23 +533,28 @@ AscDesc.new.ascdesc(:bad)
         if (msg.ok) call.resolve(msg.data)
         else call.reject(new Error(msg.error || "Trace failed"))
       } else if (call.kind === "check") {
-        if (call.generation === checkGeneration) {
+        if (call.generation === checkGeneration && !traceActive && !tracePending) {
           if (msg.ok) {
             const data = msg.data
             const diags = data.diagnostics || []
             applyLintMarkers(diags); renderSidebar(diags)
             const n = data.error_count ?? 0
-            setStatus(data.success ? "ok" : "error", data.success ? "No errors" : `${n} error${n === 1 ? "" : "s"}`)
+            const cls = data.success ? "ok" : "error"
+            const text = data.success ? "No errors" : `${n} error${n === 1 ? "" : "s"}`
+            lastCheckStatus = { cls, text }
+            setStatus(cls, text)
             // Only queue annotate-lines if no newer check is already waiting.
-            if (typesVisible && !traceActive && !pendingCheck) {
+            if (typesVisible && !pendingCheck) {
               pendingAnnotate = { source: call.source, generation: call.generation }
             }
           } else {
-            setStatus("error", `Engine error: ${msg.error || "unknown error"}`)
+            const text = `Engine error: ${msg.error || "unknown error"}`
+            lastCheckStatus = { cls: "error", text }
+            setStatus("error", text)
           }
         }
       } else if (call.kind === "annotate-lines") {
-        if (msg.ok && call.generation === checkGeneration && typesVisible && !traceActive) {
+        if (msg.ok && call.generation === checkGeneration && typesVisible && !traceActive && !tracePending) {
           applyAnnotations(msg.data.annotations || {})
         }
       }
@@ -550,6 +586,7 @@ AscDesc.new.ascdesc(:bad)
             resolve()
           } else if (msg.type === "boot-error") {
             revokeWorkerUrl()
+            terminateWorker()
             settled = true
             reject(new Error(msg.message || "Failed to boot VM"))
           } else if (msg.type === "result") {
@@ -560,6 +597,7 @@ AscDesc.new.ascdesc(:bad)
           revokeWorkerUrl()
           const message = event.message || "Worker failed to load"
           if (!settled) {
+            terminateWorker()
             settled = true
             reject(new Error(message))
           } else {
@@ -816,9 +854,16 @@ AscDesc.new.ascdesc(:bad)
     }
     async function enterTrace() {
       if (!engineReady) { setStatus("checking", "Engine still loading…"); return }
+      // Suppress any queued/debounced check so it doesn't clobber trace status.
+      clearTimeout(debounceTimer)
+      pendingCheck = null
+      pendingAnnotate = null
       if (typesVisible) setTypes(false)
       traceVerbose = document.getElementById("tr-detail").checked
+      tracePending = true
       const ok = await computeTrace()
+      if (!tracePending) return
+      tracePending = false
       if (!ok) return
       if (!traceEvents.length) { setStatus("ok", "No trace events for this source"); return }
       traceActive = true
@@ -827,19 +872,26 @@ AscDesc.new.ascdesc(:bad)
       traceLastRange = null; traceIndex = 0; renderTrace()
       if (!prefersReducedMotion) tracePlay()
     }
-    function exitTrace() {
+    function exitTrace(restoreStatus = true) {
+      const hadTraceWork = tracePending || pendingTrace !== null || (inFlightCall && inFlightCall.kind === "trace")
+      tracePending = false
       traceGeneration++
       if (pendingTrace) {
         pendingTrace.resolve(null)
         pendingTrace = null
       }
-      if (!traceActive) return
-      tracePause()
-      traceActive = false
-      traceBtn.classList.remove("active"); traceBtn.setAttribute("aria-pressed", "false")
-      traceLastRange = null
-      view.dispatch({ effects: setTraceHl.of(null) })
-      document.getElementById("sidebar").dataset.view = "diagnostics"
+      if (traceActive) {
+        tracePause()
+        traceActive = false
+        traceBtn.classList.remove("active"); traceBtn.setAttribute("aria-pressed", "false")
+        traceLastRange = null
+        view.dispatch({ effects: setTraceHl.of(null) })
+        document.getElementById("sidebar").dataset.view = "diagnostics"
+      }
+      if (restoreStatus && hadTraceWork) {
+        if (lastCheckStatus) setStatus(lastCheckStatus.cls, lastCheckStatus.text)
+        else setStatus("ok", "Ready")
+      }
     }
 
     // ── Editor ─────────────────────────────────────────────────────────────
@@ -896,15 +948,11 @@ AscDesc.new.ascdesc(:bad)
           // A trace is a snapshot of the pre-edit source, so any edit exits it.
           EditorView.updateListener.of(u => {
             if (!u.docChanged) return
-            if (traceActive) exitTrace()
+            if (traceActive || tracePending || pendingTrace) exitTrace(false)
             // Invalidate any in-flight or queued results for the previous source.
             checkGeneration++
-            traceGeneration++
+            pendingCheck = null
             pendingAnnotate = null
-            if (pendingTrace) {
-              pendingTrace.resolve(null)
-              pendingTrace = null
-            }
             scheduleCheck()
             scheduleUrlSync()
           }),
@@ -975,7 +1023,7 @@ AscDesc.new.ascdesc(:bad)
     }
 
     function runCheck() {
-      if (!engineReady) return
+      if (!engineReady || traceActive || tracePending) return
       const source = view.state.doc.toString()
       const generation = checkGeneration
       setStatus("checking", "Checking…")
@@ -1038,7 +1086,7 @@ AscDesc.new.ascdesc(:bad)
       else { pendingAnnotate = null; clearAnnotations() }
     }
     // Types overlay and the trace player are mutually exclusive sidebar views.
-    typeBtn.addEventListener("click", () => { if (traceActive) exitTrace(); setTypes(!typesVisible) })
+    typeBtn.addEventListener("click", () => { exitTrace(); setTypes(!typesVisible) })
 
     // ── Trace controls ─────────────────────────────────────────────────────
     const traceBtn = document.getElementById("trace-btn")

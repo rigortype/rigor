@@ -122,9 +122,9 @@ rubygems-disabled, which otherwise leaves the RBS type universe empty),
 - **Web Worker analysis.** `index.html` runs the wasm download, VM boot, and
   every synchronous `vm.eval` (`check`, `annotate-lines`, `trace`) inside an
   inline Blob Web Worker so typing and UI input are never blocked. Requests use
-  single-slot coalescing and generation checks so rapid edits drop stale work
-  instead of building a backlog. The `index.html` stays self-contained (no extra
-  worker file to sync for WD10).
+  single-slot coalescing and generation checks so rapid edits coalesce queued
+  work and drop stale results instead of building a backlog. The `index.html`
+  stays self-contained (no extra worker file to sync for WD10).
 
 - **`type-of` hover** is omitted from this v1 page; it returns from `boot.rb`
   already and can be wired through the Worker once demand-driven hover is added.

@@ -857,11 +857,19 @@ AscDesc.new.ascdesc(:bad)
     let debounceTimer    = null
     let checkGeneration  = 0
     let checkAbort       = null
+    let annotateAbort    = null
     // Types are on by default — the overlay is the point of the playground.
     // The toolbar button's markup starts in its pressed ("Hide types") state to
     // match, and the boot check paints the first annotations.
     let typesVisible     = true
     let lastDiagnostics  = []
+
+    function cancelAnnotate() {
+      if (annotateAbort) {
+        annotateAbort.abort()
+        annotateAbort = null
+      }
+    }
 
     function cancelInFlight() {
       checkGeneration++
@@ -869,6 +877,7 @@ AscDesc.new.ascdesc(:bad)
         checkAbort.abort()
         checkAbort = null
       }
+      cancelAnnotate()
     }
 
     // ── Theme ─────────────────────────────────────────────────────────────
@@ -966,6 +975,13 @@ AscDesc.new.ascdesc(:bad)
     }
 
     async function runAnnotateLines(source, generation = checkGeneration, signal = undefined) {
+      let ownController = null
+      if (!signal) {
+        cancelAnnotate()
+        ownController = new AbortController()
+        annotateAbort = ownController
+        signal = ownController.signal
+      }
       try {
         const res  = await post("/annotate-lines", { source }, signal)
         if (generation !== checkGeneration || !typesVisible) return
@@ -973,7 +989,11 @@ AscDesc.new.ascdesc(:bad)
         const data = await res.json()
         if (generation !== checkGeneration || !typesVisible) return
         applyAnnotations(data.annotations || {})
-      } catch (_) { /* best-effort (including AbortError) */ }
+      } catch (_) {
+        /* best-effort (including AbortError) */
+      } finally {
+        if (ownController && annotateAbort === ownController) annotateAbort = null
+      }
     }
 
     function applyLintMarkers(diagnostics) {
@@ -1039,10 +1059,11 @@ AscDesc.new.ascdesc(:bad)
     typeBtn.addEventListener("click", async () => {
       typesVisible = !typesVisible
       typeBtn.setAttribute("aria-pressed", String(typesVisible))
+      cancelAnnotate()
       if (typesVisible) {
         typeBtn.innerHTML = '<i class="fa-solid fa-eye-slash" aria-hidden="true"></i><span>Hide types</span>'
         typeBtn.classList.add("active")
-        await runAnnotateLines(view.state.doc.toString())
+        if (!checkAbort) await runAnnotateLines(view.state.doc.toString())
       } else {
         typeBtn.innerHTML = '<i class="fa-solid fa-eye" aria-hidden="true"></i><span>Show types</span>'
         typeBtn.classList.remove("active")

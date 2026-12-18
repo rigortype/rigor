@@ -90,6 +90,30 @@ RSpec.describe "visibility lints over wrapped defs and attrs (#1911, #1819, #163
     expect(rules(files: files)).to eq([])
   end
 
+  # Ruby: `B1.go` prints `:handled` — the explicit-receiver singleton-private call dispatches down the
+  # singleton ancestry whose tail answers the *instance* hook, so the rule stays silent too. Round-1
+  # review (Severe): checking only the call side's own kind kept reporting this shape.
+  it "is quiet when an instance Object#method_missing handles a singleton-private call (#3302)" do
+    b_rb = <<~RUBY
+      class B1
+        class << self
+          private def k = 1
+        end
+        def self.go
+          B1.k
+        end
+      end
+      B1.go
+    RUBY
+    o_rb = <<~RUBY
+      class Object
+        def method_missing(name, *a) = name == :k ? :handled : super
+        def respond_to_missing?(n, p = false) = n == :k || super
+      end
+    RUBY
+    expect(rules(files: { "a.rb" => b_rb, "o.rb" => o_rb })).to eq([])
+  end
+
   it "reports a wrapped private override of a public def (control)" do
     expect(rules(<<~RUBY)).to eq([["code.rb", 6, "def.override-visibility-reduced"]])
       class Base

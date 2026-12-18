@@ -1003,9 +1003,10 @@ module Rigor
         # named-capture targets. The parent `eval_match_write` has already bound each target to
         # `String | nil`; in the truthy branch (the regex matched) each target reads `String` (or its
         # refinement) where every match sets it, `nil` where no match ever sets it (inside a negative
-        # lookahead, #4053, #4055), and the set-or-nil union where a match may leave it unset (optional,
-        # alternation-set); in the falsey branch (no match) every capture is `nil`. A name the walk does
-        # not status (several groups, an unread pattern) keeps the `String`-or-refinement baseline.
+        # lookahead, #4053), and the set-or-nil union where a match may leave it unset (optional,
+        # alternation-set, #4055); in the falsey branch (no match) every capture is `nil`. A name the walk
+        # does not status (several groups with an unmodelled occurrence, an unread pattern) keeps the
+        # `String`-or-refinement baseline.
         # Subtract the dead half on each edge so callers like `year.upcase` inside the truthy
         # branch no longer fire `possible-nil-receiver`.
         #
@@ -1042,7 +1043,7 @@ module Rigor
         end
 
         # The group status of each named capture in `node`'s pattern (`:required`, `:never` — inside a negative
-        # lookahead, #4053 — or `:optional`), for names the walk can status; anything else keeps the baseline.
+        # lookahead, #1476 — or `:optional`), for names the walk can status; anything else keeps the baseline.
         # Issue #4055 — a name a match may leave unset reads the set-or-nil union on the truthy edge.
         def match_write_name_status(node)
           regex = node.call.is_a?(Prism::CallNode) ? node.call.receiver : nil

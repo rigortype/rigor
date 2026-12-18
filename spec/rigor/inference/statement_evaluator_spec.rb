@@ -3844,13 +3844,14 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         expect(observed).to eq(Rigor::Type::Combinator.union(decimal_int_string_t, nil_t))
       end
 
-      it "keeps the baseline for a duplicate name the walk cannot status" do
+      # Issue #4055 — the first branch matches empty with the name unset, so the duplicate name may be unset.
+      it "narrows a duplicate never-or-optional name to String | nil" do
         observed = first_local_seen(:n, <<~RUBY)
           if /(?!(?<n>a))|(?<n>b)/ =~ str
             n
           end
         RUBY
-        expect(observed).to eq(string_t)
+        expect(observed).to eq(Rigor::Type::Combinator.union(string_t, nil_t))
       end
 
       # `\d+` triggers the v0.1.1 recogniser, so the truthy edge carries `decimal-int-string`; rejoining with the falsey

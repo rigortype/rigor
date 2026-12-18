@@ -31,6 +31,10 @@ RSpec.describe "call.self-undefined-method across run shapes" do
         # `Qux#helper` is defined in a sibling file: neither path may report the call to it.
         File.write("lib/b.rb", "class Qux\n  def go\n    helper\n  end\nend\n")
         File.write("lib/c.rb", "class Qux\n  def helper = 1\nend\n")
+        # Issue #3528 — typing `Go#go` infers `Zz#m`'s body in the sibling file and records its
+        # miss into a1.rb's accumulator. The row belongs to z9.rb; a1.rb must stay silent.
+        File.write("lib/a1.rb", "class Go\n  def go\n    Zz.new.m\n  end\nend\n")
+        File.write("lib/z9.rb", "class Zz\n  def m\n    missing_z\n  end\nend\n")
         example.run
       end
     end
@@ -47,8 +51,8 @@ RSpec.describe "call.self-undefined-method across run shapes" do
   it "reports the same rows with and without a worker pool when the rule is opted in" do
     write_config("severity_overrides:\n  call.self-undefined-method: warning\n")
 
-    expect(self_undefined_rows("--workers", "0")).to eq([["a.rb", 3, 5, "warning"]])
-    expect(self_undefined_rows("--workers", "2")).to eq([["a.rb", 3, 5, "warning"]])
+    expect(self_undefined_rows("--workers", "0")).to eq([["a.rb", 3, 5, "warning"], ["z9.rb", 3, 5, "warning"]])
+    expect(self_undefined_rows("--workers", "2")).to eq([["a.rb", 3, 5, "warning"], ["z9.rb", 3, 5, "warning"]])
   end
 
   describe "the pool worker's recorder" do

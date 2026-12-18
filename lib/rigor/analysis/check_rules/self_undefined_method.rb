@@ -53,6 +53,10 @@ module Rigor
 
           open_names = SelfClosednessScanner.new(root).open_class_names
           self_call_misses.filter_map do |miss|
+            # Issue #3528 — typing one file's body can infer another file's body and record its
+            # misses into this file's accumulator. Report only the misses recorded in the file
+            # being diagnosed.
+            next unless miss.path == path
             next if open_names.include?(miss.class_name)
 
             scope = scope_index[miss.node]

@@ -1,0 +1,1 @@
+- **[analysis]** `call.self-undefined-method` no longer reports a miss recorded in another file against the file being analysed; the row stays with the file whose body holds the call. ([#4048](https://github.com/rigortype/rigor/pull/4048))

@@ -1002,10 +1002,10 @@ module Rigor
         # `if /(?<x>...)/ =~ str` — Prism wraps the `=~` call in a `MatchWriteNode` listing the
         # named-capture targets. The parent `eval_match_write` has already bound each target to
         # `String | nil`; in the truthy branch (the regex matched) each target reads `String` (or its
-        # refinement), except one no match ever sets (inside a negative lookahead, #4053), which reads
-        # `nil`; in the falsey branch (no match) every capture is `nil`. `String` here is the baseline's
-        # over-narrowing for names a match may leave unset (optional, alternation-set, duplicate) — only
-        # unconditional participation would guarantee it.
+        # refinement) where every match sets it, `nil` where no match ever sets it (inside a negative
+        # lookahead, #4053, #4055), and the set-or-nil union where a match may leave it unset (optional,
+        # alternation-set); in the falsey branch (no match) every capture is `nil`. A name the walk does
+        # not status (several groups, an unread pattern) keeps the `String`-or-refinement baseline.
         # Subtract the dead half on each edge so callers like `year.upcase` inside the truthy
         # branch no longer fire `possible-nil-receiver`.
         #
@@ -1023,16 +1023,17 @@ module Rigor
           string_t = Type::Combinator.nominal_of("String")
           nil_t = Type::Combinator.constant_of(nil)
           refinements = match_write_capture_refinements(node)
-          never_names = match_write_never_names(node)
+          name_status = match_write_name_status(node)
           truthy = scope.forget_match_globals
           falsey = truthy
           node.targets.each do |target|
             next unless target.is_a?(Prism::LocalVariableTargetNode)
 
-            type = if never_names.include?(target.name)
-                     nil_t
-                   else
-                     refinements[target.name] || string_t
+            set_t = refinements[target.name] || string_t
+            type = case name_status[target.name]
+                   when :never then nil_t
+                   when :optional then Type::Combinator.union(set_t, nil_t)
+                   else set_t
                    end
             truthy = truthy.with_local(target.name, type)
             falsey = falsey.with_local(target.name, nil_t)
@@ -1040,17 +1041,19 @@ module Rigor
           [truthy, falsey]
         end
 
-        # Issue #4053 — the names no successful match ever sets (inside a negative lookahead, #1476): their
-        # match-write locals read `nil` on the truthy edge too, where every other named capture reads `String`
-        # (or its refinement).
-        def match_write_never_names(node)
+        # The group status of each named capture in `node`'s pattern (`:required`, `:never` — inside a negative
+        # lookahead, #4053 — or `:optional`), for names the walk can status; anything else keeps the baseline.
+        # Issue #4055 — a name a match may leave unset reads the set-or-nil union on the truthy edge.
+        def match_write_name_status(node)
           regex = node.call.is_a?(Prism::CallNode) ? node.call.receiver : nil
-          return Set.new unless regex.is_a?(Prism::RegularExpressionNode)
+          return {} unless regex.is_a?(Prism::RegularExpressionNode)
 
           analysis = RegexGroups.analyze(regex.unescaped, extended: regex.extended?)
-          return Set.new if analysis.nil?
+          return {} if analysis.nil?
 
-          analysis.statuses.filter_map { |key, status| key.to_sym if key.is_a?(String) && status == :never }.to_set
+          analysis.statuses.filter_map do |key, status|
+            [key.to_sym, status] if key.is_a?(String) && %i[required never optional].include?(status)
+          end.to_h
         end
 
         NAMED_CAPTURE_BODY_RE = /\(\?<([A-Za-z_][A-Za-z0-9_]*)>([^()|]*)\)/

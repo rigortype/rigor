@@ -349,6 +349,11 @@ module Rigor
 
         report_check_failure(stale, refused) if options.fetch(:format) == "text"
         1
+      rescue SigGen::Writer::WriteError => e
+        # Same usage error as {#dispatch_write} (#3127): a dry run reads every target it would
+        # merge, so an unwritable one fails the same way — one line on stderr and exit 64.
+        @err.puts("rigor sig-gen: #{e.message}")
+        CLI::EXIT_USAGE
       end
 
       def report_check_failure(stale, refused)

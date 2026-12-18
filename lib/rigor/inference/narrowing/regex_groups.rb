@@ -4,8 +4,9 @@ module Rigor
   module Inference
     module Narrowing
       # Issue #3735 — what a successful match of a regex source sets: for each capture group, and for each group name,
-      # whether every match sets it (`:required`), some match provably leaves it unset (`:optional`), or the engine
-      # cannot tell (absent from the statuses, read as unknown); and how many groups the pattern numbers.
+      # whether every match sets it (`:required`), no match ever sets it (`:never`: inside a negative lookaround,
+      # #1476), some match provably leaves it unset (`:optional`), or the engine cannot tell (absent from the
+      # statuses, read as unknown); and how many groups the pattern numbers.
       #
       # {.analyze} parses the source with a small recursive descent that follows Onigmo's Ruby syntax for the forms it
       # knows and gives up on the rest: a source it cannot read for certain answers nil, and every caller then keeps
@@ -16,13 +17,14 @@ module Rigor
       # mode it drops unescaped whitespace and `#` comments outside a bracket class, as Onigmo does.
       #
       # The statuses are one-directional: `:optional` is said only where the walk sees a way to match without the
-      # group, and `:required` only where every way sets it; any doubt is unknown. So:
+      # group, `:required` only where every way sets it, and `:never` only where the group sits inside a negative
+      # lookaround, which never participates in the match; any doubt is unknown. So:
       #
       # - a `?`, `*` or `{0,…}` group is optional, unless its body may match the empty string (`(a*)?` sets the group
       #   to `""`), which is unknown;
       # - a group inside an alternation is optional, unless its branch may match the empty string (`(a*)|b` takes
       #   the first branch at every position), which is unknown;
-      # - a group inside a negative lookaround never takes part and is optional; one inside an absence group
+      # - a group inside a negative lookaround is never set, whatever surrounds it; one inside an absence group
       #   (`(?~…)`) is unknown;
       # - a group inside a conditional group (`(?(1)yes|no)`) is optional: whichever branch holds it may not
       #   run. The condition itself captures nothing (#3742): a back-reference condition (`(?(1)`,
@@ -91,8 +93,16 @@ module Rigor
           analysis.statuses.filter_map { |key, status| key if key.is_a?(Integer) && status == :required }.to_set
         end
 
+        # Issue #1476 — the 1-based indices of the groups no match of `analysis` ever sets: inside a negative
+        # lookaround, which never participates in the match. Their `$N` reads `nil` on the match edge.
+        def never_indices(analysis)
+          return Set.new if analysis.nil?
+
+          analysis.statuses.filter_map { |key, status| key if key.is_a?(Integer) && status == :never }.to_set
+        end
+
         # Records into `statuses` each numbered group's status under `context`, the status the enclosing structure
-        # gives it (`:required`, `:optional` or `:unknown`).
+        # gives it (`:required`, `:optional`, `:never` or `:unknown`).
         def group_statuses(alternation, context, statuses)
           many = alternation.size > 1
           alternation.each do |sequence|
@@ -108,9 +118,10 @@ module Rigor
           end
         end
 
-        # The context the branch `sequence` of an alternation gives its groups.
+        # The context the branch `sequence` of an alternation gives its groups. A `:never` context stays: a group
+        # inside a negative lookaround is never set, whatever the alternation around it does.
         def branch_context(context, sequence)
-          return context if context == :unknown
+          return context if %i[unknown never].include?(context)
 
           nullable_sequence?(sequence) && context == :required ? :unknown : :optional
         end
@@ -122,13 +133,13 @@ module Rigor
           nullable_group?(group) ? :unknown : :optional
         end
 
-        # The context the body of a group of `kind` gets: a negative lookaround never sets its groups, an absence
-        # group is not modelled, and a conditional group's branches may not run (#3742).
+        # The context the body of a group of `kind` gets: a negative lookaround never sets its groups (#1476),
+        # an absence group is not modelled, and a conditional group's branches may not run (#3742).
         def inner_context(context, kind)
           case kind
-          when :never then :optional
+          when :never then :never
           when :absence then :unknown
-          when :conditional then context == :unknown ? :unknown : :optional
+          when :conditional then %i[unknown never].include?(context) ? context : :optional
           else context
           end
         end

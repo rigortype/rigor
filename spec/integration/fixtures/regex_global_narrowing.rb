@@ -22,6 +22,7 @@ assert_type("String?", $1) if /x(y)?/ =~ s
 # Alternation disqualifies group promotion.
 assert_type("String?", $1) if /(a)|(b)/ =~ s
 
+
 # No-match edge: every global is nil.
 assert_type("nil", $1) unless /(\d+)/ =~ s
 assert_type("nil", $~) unless /(\d+)/ =~ s
@@ -3169,5 +3170,9 @@ module RefinedGrep3198
     items.grep_v(/(a)/) { w = $1; w.upcase } # GENUINE-NIL
   end
 end
+
+# A group inside a negative lookahead never participates, so it reads nil on the match edge (#1476).
+assert_type("nil", $1) if s =~ /(?!(a))(b)/
+assert_type("String", $2) if s =~ /(?!(a))(b)/
 
 # rubocop:enable Style/PerlBackrefs

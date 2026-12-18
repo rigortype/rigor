@@ -38,7 +38,7 @@ assertions:
   '35': String?
   '36': String?
   '37': String
-  '38': String?
+  '38': nil
   '39': String
   '40': String
   '41': String?
@@ -64,3 +64,16 @@ assertions:
   '61': String
   '62': String
   '63': String
+  '64': nil
+  '65': String
+  '66': nil
+  '67': String
+  '68': nil
+  '69': String
+  '70': nil
+  '71': String
+  '72': nil
+  '73': String
+  '74': nil
+  '75': nil
+  '76': nil

@@ -320,7 +320,8 @@ module Rigor
         # `unconditional` is the Set of 1-based numbered-capture indices whose group is
         # guaranteed to participate in any successful match (no optional quantifier on the
         # group or an ancestor, no alternation in the pattern). Those `$N` are bound to
-        # `String`; every other numbered group present in the pattern stays `String | nil` on
+        # `String`; a group no match ever sets (inside a negative lookaround, #1476) is bound
+        # to `nil`. Every other numbered group present in the pattern stays `String | nil` on
         # both edges (a truthy match leaves an optional group nil at runtime), so we do not
         # narrow it on the truthy edge.
         #
@@ -330,8 +331,9 @@ module Rigor
         #
         # Issue #3735 — `analysis` is the {RegexGroups::Analysis} of the pattern, or nil when the engine did not read
         # it. When it counts the groups, the match edge binds {PATTERN_READ_GLOBAL} to that count and, for each group
-        # index and name whose status it knows, the slot {.group_slot} names to `String` (required) or `String?`
-        # (optional). A `$~[...]` read answers from them only where the count is bound
+        # index and name whose status it knows, the slot {.group_slot} names to `String` (required), `nil` (never:
+        # inside a negative lookaround, #1476) or `String?` (optional). A `$~[...]` read answers from them only where
+        # the count is bound
         # ({MethodDispatcher::MatchDataFolding}), and keeps the RBS answer elsewhere (an interpolated `when`, a `gsub`
         # block whose pattern is not a plain literal, `when /a/, /b/`, a pattern the walk does not read).
         def regex_match_predicate_scopes(scope, unconditional, analysis = nil)
@@ -354,6 +356,12 @@ module Rigor
             truthy = truthy.with_global(name, string_t)
             falsey = falsey.with_global(name, nil_t)
           end
+          # Issue #1476 — a group inside a negative lookaround never participates, so its `$N` is nil wherever
+          # the match edge binds groups (the truthy edge here; `$~[…]` slots and `match[…]` reads in
+          # {.bind_group_slots} and {RegexpFolding.group_read_type}).
+          RegexGroups.never_indices(analysis).each do |index|
+            truthy = truthy.with_global(:"$#{index}", nil_t)
+          end
           # `$+` is the LAST matched group, so it is nil on a successful match whose groups are all
           # optional (`"b" =~ /(a)?b/` matches yet leaves `$+` nil) or absent (no capture group). It
           # narrows to `String` only when some group is guaranteed to participate — the same
@@ -367,14 +375,23 @@ module Rigor
         end
 
         # Binds the group slots of `analysis` on the match edge `scope` ({.regex_match_predicate_scopes}).
+        # A group no match ever sets (inside a negative lookaround, #1476) is bound to `nil`.
         def bind_group_slots(scope, analysis)
           return scope if analysis.nil? || analysis.count.nil?
 
           string_t = Type::Combinator.nominal_of("String")
-          maybe_t = Type::Combinator.union(string_t, Type::Combinator.constant_of(nil))
+          nil_t = Type::Combinator.constant_of(nil)
+          maybe_t = Type::Combinator.union(string_t, nil_t)
           scope = scope.with_global(PATTERN_READ_GLOBAL, Type::Combinator.constant_of(analysis.count))
           analysis.statuses.reduce(scope) do |acc, (key, status)|
-            acc.with_global(group_slot(key), status == :required ? string_t : maybe_t)
+            type = if status == :required
+                     string_t
+                   elsif status == :never
+                     nil_t
+                   else
+                     maybe_t
+                   end
+            acc.with_global(group_slot(key), type)
           end
         end
 
@@ -395,10 +412,17 @@ module Rigor
         # facts both arms hold, so a status or a count survives only when each arm's pattern gives the same one.
         MATCH_GROUPS_KNOWN = :match_groups_known
 
-        # The construction fact that says every match sets the group `key` (`:required`), or that a match may leave
-        # it unset (`:optional`); `key` is a 1-based Integer index or a name.
+        # The construction fact that says every match sets the group `key` (`:required`), that no match ever sets
+        # it (`:never`, inside a negative lookaround, #1476), or that a match may leave it unset (`:optional`);
+        # `key` is a 1-based Integer index or a name.
         def capture_group_fact(key, status = :required)
-          kind = status == :required ? "group" : "optional"
+          kind = if status == :required
+                   "group"
+                 elsif status == :never
+                   "never"
+                 else
+                   "optional"
+                 end
           :"match_#{kind}:#{key.is_a?(Integer) ? key : "<#{key}>"}"
         end
 
@@ -422,9 +446,10 @@ module Rigor
           fact && Integer(fact.to_s.delete_prefix("match_count:"))
         end
 
-        # `:required`, `:optional` or nil (unknown) for the group `key` of the match the local `name` holds.
+        # `:required`, `:never` (#1476), `:optional` or nil (unknown) for the group `key` of the match the local
+        # `name` holds.
         def local_group_status(scope, name, key)
-          %i[required optional].find { |status| scope.construction_fact?(name, capture_group_fact(key, status)) }
+          %i[required never optional].find { |status| scope.construction_fact?(name, capture_group_fact(key, status)) }
         end
 
         # The pattern of `re.match(str)` (`Regexp#match`) or `str.match(re)` (`String#match` / `Symbol#match`, every

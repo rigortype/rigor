@@ -1,0 +1,1 @@
+- **[inference]** A capture group inside a negative lookahead (`/(?!(a))(b)/`) is never set on a successful match, so its reads are now `nil` instead of `String?`: `$1`, `$~[1]`, `Regexp.last_match(1)`, `match[1]`, and named reads of a name only such a group carries. ([#1476](https://github.com/rigortype/rigor/issues/1476), [#4052](https://github.com/rigortype/rigor/pull/4052))

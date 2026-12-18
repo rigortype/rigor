@@ -78,7 +78,8 @@ module Rigor
         #
         # * 0-arg  -> `MatchData` (the narrowed `$~`)
         # * `(N)`  -> `String` when capture group N is unconditional on every successful match (the same
-        #             set the `$N` globals narrow), else `String?` (an optional / alternation-reachable
+        #             set the `$N` globals narrow), `nil` when no match ever sets it (inside a negative
+        #             lookaround, #1476), else `String?` (an optional / alternation-reachable
         #             group is nil at runtime even on a successful match).
         # * `(:name)` / `("name")` -> the group's status where the match's pattern was read (issue #3735).
         # * `(0)` and other forms defer to RBS.
@@ -108,14 +109,15 @@ module Rigor
         end
 
         # `Regexp.last_match(N)` for a value-pinned positive Integer N. Track the matching `$N` global the
-        # predicate edge already narrowed: present (`String`) means the group is unconditional, absent
+        # predicate edge already narrowed: present (`String`) means the group is unconditional, `nil` (issue
+        # #1476: inside a negative lookaround) means no match ever sets it and surfaces `nil`, absent
         # means it is optional / alternation-reachable (nil at runtime on a success), so we surface
         # `String?`. A non-constant or non-positive index defers to RBS.
         #
         # Issue #3735 — a group name (`(:name)`, `("name")`) reads through the frame's group slots instead
-        # ({.frame_group_view}, {.group_read_type}): `String` for a name every match sets, `String?` for one the walk
-        # proves a match may leave unset, and the RBS answer for any other name and wherever the match's pattern was
-        # not read.
+        # ({.frame_group_view}, {.group_read_type}): `String` for a name every match sets, `nil` for one no match
+        # ever sets (#1476), `String?` for one the walk proves a match may leave unset, and the RBS answer for any
+        # other name and wherever the match's pattern was not read.
         def fold_last_match_group(arg, scope)
           return nil unless arg.is_a?(Type::Constant)
 
@@ -127,7 +129,10 @@ module Rigor
           return nil unless key.is_a?(Integer) && key.positive?
 
           group_global = scope.global(:"$#{key}")
-          group_global.is_a?(Type::Nominal) && group_global.class_name == "String" ? string_type : maybe_string_type
+          return nil_type if group_global.is_a?(Type::Constant) && group_global.value.nil?
+          return string_type if group_global.is_a?(Type::Nominal) && group_global.class_name == "String"
+
+          maybe_string_type
         end
 
         def name_key?(key) = key.is_a?(String) || key.is_a?(Symbol)
@@ -145,14 +150,15 @@ module Rigor
         def slot_status(type)
           if type == string_type then :required
           elsif type == maybe_string_type then :optional
+          elsif type.is_a?(Type::Constant) && type.value.nil? then :never
           end
         end
 
         # Issue #3735 — the type of `match[key]` on a match of `count` groups (nil when unknown) whose group statuses
-        # `status` reads (`:required`, `:optional` or nil), or nil to keep the RBS answer. Index 0 is the whole match.
-        # An index past the last group, and a negative one past the first, reads nil in Ruby (`String?`); any other
-        # negative index counts back from the last group, so it needs the count. A group or name whose status is
-        # unknown keeps the RBS answer.
+        # `status` reads (`:required`, `:never` (#1476), `:optional` or nil), or nil to keep the RBS answer. Index 0
+        # is the whole match. An index past the last group, and a negative one past the first, reads nil in Ruby
+        # (`String?`); any other negative index counts back from the last group, so it needs the count. A group or
+        # name whose status is unknown keeps the RBS answer.
         def group_read_type(count, status, key)
           if key.is_a?(Integer)
             key += count + 1 if key.negative? && count
@@ -160,15 +166,24 @@ module Rigor
             return nil if key.negative? && count.nil?
             return maybe_string_type if key.negative? || (count && key > count)
           end
-          case status.call(key)
+          group_status_type(status.call(key))
+        end
+
+        # The type of a group the walk statuses `:required` (set on every match), `:never` (set on no match,
+        # #1476), `:optional` (unset on some match), or nil (unknown: keep the RBS answer).
+        def group_status_type(status)
+          case status
           when :required then string_type
+          when :never then nil_type
           when :optional then maybe_string_type
           end
         end
 
         def string_type = Type::Combinator.nominal_of("String")
 
-        def maybe_string_type = Type::Combinator.union(string_type, Type::Combinator.constant_of(nil))
+        def nil_type = Type::Combinator.constant_of(nil)
+
+        def maybe_string_type = Type::Combinator.union(string_type, nil_type)
 
         # `Regexp.escape(str)` / `.quote(str)` — one String arg.
         def fold_escape(args)

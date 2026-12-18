@@ -104,7 +104,7 @@ end
 def lookaround
   ahead = "b".match(/(?!(a))b/)
   behind = "ab".match(/(?<=(a))b/)
-  assert_type("String?", ahead[1]) if ahead # nil
+  assert_type("nil", ahead[1]) if ahead # nil: no match ever sets a group inside a negative lookahead (#1476)
   assert_type("String", behind[1]) if behind # "a"
 end
 
@@ -245,4 +245,38 @@ def back_references(text)
   either[1].size if either # "a"
   yard = ":'x'".match(/^:(['"])?(.+?)\1?$|^(:)(.+)/)
   assert_type("String", yard[1]) if yard # "'"
+end
+
+# Issue #1476 — a group inside a negative lookahead never participates, so every read of it is `nil` on the match
+# edge (Ruby: `"xb" =~ /(?!(a))(b)/` leaves `$1` nil and sets `$2` to `"b"`). A plain group beside a named one
+# carries no number (#1471), so the numbered reads use the unnamed pattern and the named reads their own.
+def never_set_groups
+  return unless "xb" =~ /(?!(a))(b)/
+
+  assert_type("nil", $1)
+  assert_type("String", $2)
+  assert_type("nil", $~[1])
+  assert_type("String", $~[2])
+  assert_type("nil", Regexp.last_match(1))
+  assert_type("String", Regexp.last_match(2))
+  assert_type("nil", Regexp.last_match[1])
+  assert_type("String", Regexp.last_match[2])
+
+  m = "xb".match(/(?!(a))(b)/)
+  return unless m
+
+  assert_type("nil", m[1])
+  assert_type("String", m[2])
+end
+
+def never_set_names
+  return unless "xb" =~ /(?!(?<n>a))(b)/
+
+  assert_type("nil", $~[:n])
+  assert_type("nil", Regexp.last_match(:n))
+
+  m = "xb".match(/(?!(?<n>a))(b)/)
+  return unless m
+
+  assert_type("nil", m[:n])
 end

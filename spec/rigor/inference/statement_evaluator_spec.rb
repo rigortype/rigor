@@ -3760,9 +3760,10 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       expect(post.local(:b)).to be_a(Rigor::Type::Union)
     end
 
-    # `if /(?<x>...)/ =~ str` — Ruby guarantees the named capture is a `String` inside the truthy branch (the match
-    # succeeded; the capture group must have participated for the match to be truthy with a non-optional group). The
-    # else branch sees `nil`.
+    # `if /(?<x>...)/ =~ str` — the truthy branch (the match succeeded) reads the named capture as a `String`
+    # for an unconditional group; the baseline keeps that reading for groups a match may leave unset (optional,
+    # alternation-set, duplicate) although Ruby may leave them `nil`, and reads `nil` for one no match ever sets
+    # (inside a negative lookahead, #4053). The else branch sees `nil`.
     describe "narrowing through `if regex =~ str`" do
       let(:string_t) { Rigor::Type::Combinator.nominal_of("String") }
       let(:nil_t) { Rigor::Type::Combinator.constant_of(nil) }

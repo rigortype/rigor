@@ -1001,9 +1001,11 @@ module Rigor
 
         # `if /(?<x>...)/ =~ str` — Prism wraps the `=~` call in a `MatchWriteNode` listing the
         # named-capture targets. The parent `eval_match_write` has already bound each target to
-        # `String | nil`; in the truthy branch (the regex matched) every named capture is
-        # guaranteed `String`, except one no match ever sets (inside a negative lookahead, #4053),
-        # which reads `nil`; and in the falsey branch (no match) every capture is `nil`.
+        # `String | nil`; in the truthy branch (the regex matched) each target reads `String` (or its
+        # refinement), except one no match ever sets (inside a negative lookahead, #4053), which reads
+        # `nil`; in the falsey branch (no match) every capture is `nil`. `String` here is the baseline's
+        # over-narrowing for names a match may leave unset (optional, alternation-set, duplicate) — only
+        # unconditional participation would guarantee it.
         # Subtract the dead half on each edge so callers like `year.upcase` inside the truthy
         # branch no longer fire `possible-nil-receiver`.
         #

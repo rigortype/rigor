@@ -180,6 +180,11 @@ module Rigor
         VISIBILITY_MISSING_HOOKS = %i[method_missing respond_to_missing?].freeze
         private_constant :VISIBILITY_MISSING_HOOKS
 
+        # The core ancestors a project reopening can add hooks to. The chain need not reach them
+        # for Ruby to dispatch there, so they are consulted even when no entry names them (Issue #3302).
+        CORE_HOOK_OWNERS = %w[Object Kernel BasicObject].freeze
+        private_constant :CORE_HOOK_OWNERS
+
         # Issue #1984 — whether a project entry on `class_name`'s chain for `side` records a `method_missing` or
         # `respond_to_missing?` on the side that entry stands for (a singleton entry's singleton methods, a mixin's
         # instance methods), or the chain cannot be read whole. Ruby sends a private call to `method_missing`, so
@@ -188,11 +193,14 @@ module Rigor
           chain = Scope::ResolutionChain.for(scope, class_name.to_s, side, :methods)
           return true if chain.truncated?
 
+          kind = side == :singleton ? :singleton : :instance
           chain.entries.any? do |entry|
             next false if entry.external?
 
-            kind = entry.side == :singleton ? :singleton : :instance
-            VISIBILITY_MISSING_HOOKS.any? { |hook| records_hook?(scope, entry.name, hook, kind) }
+            entry_kind = entry.side == :singleton ? :singleton : :instance
+            VISIBILITY_MISSING_HOOKS.any? { |hook| records_hook?(scope, entry.name, hook, entry_kind) }
+          end || CORE_HOOK_OWNERS.any? do |owner|
+            VISIBILITY_MISSING_HOOKS.any? { |hook| records_hook?(scope, owner, hook, kind) }
           end
         end
 

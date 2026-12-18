@@ -76,6 +76,20 @@ RSpec.describe "visibility lints over wrapped defs and attrs (#1911, #1819, #163
     RUBY
   end
 
+  # Ruby: `MmA.new.mm_x` prints `:handled` — the explicit-receiver private call goes to the
+  # project-reopened `Object#method_missing`, so the rule stays silent (#3302). The hook lives in a
+  # sibling file: the row must not appear against either file.
+  it "is quiet when a project-reopened Object#method_missing handles the private call (#3302)" do
+    o_rb = <<~RUBY
+      class Object
+        def method_missing(name, *a) = name == :mm_x ? :handled : super
+        def respond_to_missing?(n, p = false) = n == :mm_x || super
+      end
+    RUBY
+    files = { "a.rb" => "class MmA\n  private def mm_x = 1\nend\n\nMmA.new.mm_x\n", "o.rb" => o_rb }
+    expect(rules(files: files)).to eq([])
+  end
+
   it "reports a wrapped private override of a public def (control)" do
     expect(rules(<<~RUBY)).to eq([["code.rb", 6, "def.override-visibility-reduced"]])
       class Base

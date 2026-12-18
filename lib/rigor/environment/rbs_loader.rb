@@ -1778,7 +1778,9 @@ module Rigor
           # included) and stdlib `psych` declares `Psych.parse` / `parse_stream`; the full overlays
           # would duplicate them (`DuplicatedMethodDefinitionError` degrades the whole class).
           "enumerator.rbs" => "< 4.3",
-          "psych.rbs" => "< 4.3"
+          "psych.rbs" => "< 4.3",
+          # Issue #1712 — `Range#%` first appears in rbs core at 3.6; the `| ...` continuation needs that base.
+          "range_percent.rbs" => ">= 3.6"
         }.freeze
         private_constant :RBS_LINE_CORE_OVERLAYS
 

@@ -77,3 +77,24 @@ assert_type("[7, 8, 9]", (1...10).last(3))
 # (`min(n)` ascending, `max(n)` descending).
 assert_type("[1, 2, 3]", (1..10).min(3))
 assert_type("[10, 9, 8]", (1..10).max(3))
+
+# `step` / `%` (core_overlay/range.rbs, range_percent.rbs): CRuby yields
+# `begin + step`, whose class need not be `Elem` (`(1..10).step(0.5)`
+# yields Floats, a Float step on a Time range yields Times), so only a
+# no-argument `step` keeps `Elem` and any explicit step yields untyped.
+# `1..ARGV.size` has no literal end, so it is `Range[Integer]`, not a
+# Constant: a Constant<Range> binds no `Elem` (issue #1712).
+ri = 1..ARGV.size
+assert_type("Array[Integer]", ri.step.to_a)
+ri.step { |v| assert_type("Integer", v) }
+assert_type("Array[Dynamic[top]]", ri.step(2).to_a)
+assert_type("Array[Dynamic[top]]", ri.step(0.5).to_a)
+ri.step(0.5) { |v| assert_type("Dynamic[top]", v) }
+assert_type("Enumerator[Dynamic[top], Range[Integer]]", ri % 3)
+(ri % 0.5).each { |v| assert_type("Dynamic[top]", v) }
+ri.%(0.5) { |v| assert_type("Dynamic[top]", v) }
+# A step not wholly Numeric takes the `BasicObject?` catch-all, not
+# upstream's `Elem` arms.
+ri.step(nil) { |v| assert_type("Dynamic[top]", v) }
+ri.%(nil) { |v| assert_type("Dynamic[top]", v) }
+assert_type("Enumerator[Dynamic[top], Range[Integer]]", ri % "a")

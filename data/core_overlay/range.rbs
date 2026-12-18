@@ -38,3 +38,38 @@ end
 class Range[out Elem]
   include RigorCoreOverlay::Ruby41Range[Elem]
 end
+
+# --- Range#step: an explicit step yields untyped elements ---
+#
+# Upstream declares `step: (?Numeric | int) -> Enumerator[Elem, self]`, but
+# CRuby's step adds the step to the begin value (`range_step`, `range.c`),
+# so the element is the sum's class, not always the range's:
+# `(1..10).step(0.5).first(2)` is `[1.0, 1.5]`, while
+# `(t0..t0 + 1).step(0.5)` on a Time range yields Times. With `Elem` bound
+# to `Integer` (a `Range[Integer]` parameter, #1712) the upstream answer
+# reported `call.undefined-method` for `v.nan?` on the Floats correct code
+# iterates.
+#
+# Which class `begin + step` answers depends on the begin's and the step's
+# classes together, and a per-step-class arm misses the cases where it does
+# not follow the step (a Float step on a Time range yields Times) or where
+# the step's class is unknown (a `Dynamic` step matches an Integer arm).
+# So only the no-argument form, which steps by 1, keeps `Elem`; any explicit
+# step yields `untyped`. The `Numeric` arms alone left a step not wholly
+# accepted by `Numeric` (a `Float?` parameter) to upstream's arms, which
+# read `Elem`, so `r.step(s).to_a` for a `Float?` `s` answered
+# `Array[Integer]` against a declared `Array[Float]`. The `BasicObject?`
+# arms catch every other step, which also widens a String step on a String
+# range (`("a".."aaa").step("a")`) to `untyped`. These arms are prepended to upstream's (`| ...`),
+# whose base every supported rbs release declares. `Range#%`, which first
+# appears in rbs 3.6, gets the same arms in `range_percent.rbs`, gated on
+# that line.
+class Range[out Elem]
+  def step: () -> Enumerator[Elem, self]
+          | () { (Elem element) -> void } -> self
+          | (Numeric n) -> Enumerator[untyped, self]
+          | (Numeric n) { (untyped element) -> void } -> self
+          | (BasicObject? n) -> Enumerator[untyped, self]
+          | (BasicObject? n) { (untyped element) -> void } -> self
+          | ...
+end

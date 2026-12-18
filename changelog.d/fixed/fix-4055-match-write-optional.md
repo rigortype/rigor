@@ -1,0 +1,2 @@
+- **[inference]** A match-write local for a name a match may leave unset (`if /(?<n>a)?/ =~ s`) now reads the set-or-nil union on the truthy edge instead of `String`. ([#4055](https://github.com/rigortype/rigor/issues/4055), [#4057](https://github.com/rigortype/rigor/pull/4057))
+  - Required names keep `String` or their refinement, never-set names keep `nil`.

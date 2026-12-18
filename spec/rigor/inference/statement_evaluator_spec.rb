@@ -3825,6 +3825,35 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         expect(observed).to eq(string_t)
       end
 
+      # Issue #4055 — a name a match may leave unset reads the set-or-nil union on the truthy edge.
+      it "narrows a may-be-unset named capture to String | nil inside the truthy branch" do
+        observed = first_local_seen(:n, <<~RUBY)
+          if /(?<n>a)?(b)/ =~ str
+            n
+          end
+        RUBY
+        expect(observed).to eq(Rigor::Type::Combinator.union(string_t, nil_t))
+      end
+
+      it "unions a refinement with nil for a may-be-unset refined capture" do
+        observed = first_local_seen(:year, <<~RUBY)
+          if /(?<year>\\d+)?/ =~ str
+            year
+          end
+        RUBY
+        expect(observed).to eq(Rigor::Type::Combinator.union(decimal_int_string_t, nil_t))
+      end
+
+      # Issue #4055 — the first branch matches empty with the name unset, so the duplicate name may be unset.
+      it "narrows a duplicate never-or-optional name to String | nil" do
+        observed = first_local_seen(:n, <<~RUBY)
+          if /(?!(?<n>a))|(?<n>b)/ =~ str
+            n
+          end
+        RUBY
+        expect(observed).to eq(Rigor::Type::Combinator.union(string_t, nil_t))
+      end
+
       # `\d+` triggers the v0.1.1 recogniser, so the truthy edge carries `decimal-int-string`; rejoining with the falsey
       # `nil` edge widens back to a `decimal-int-string | nil` union (still tighter than the v0.1.0 `String | nil`).
       it "joins back to <refinement> | nil after the if" do

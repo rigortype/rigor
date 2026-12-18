@@ -148,9 +148,20 @@ module Rigor
           by_name = groups.select(&:name).group_by(&:name)
           required = required_names(root)
           by_name.each do |name, named|
-            status = required.include?(name) ? :required : (named.size == 1 && statuses[named.first.index])
+            status = required.include?(name) ? :required : occurrence_status(named, statuses)
             statuses[name] = status if status
           end
+        end
+
+        # Issue #4055 — the status of a name no match guarantees: `:never` when every occurrence sits inside a
+        # negative lookahead (#1476), `:optional` when every occurrence either never sets or may go unset, and
+        # unknown when some occurrence is unmodelled. A single occurrence reads its own status.
+        def occurrence_status(named, statuses)
+          kinds = named.map { |group| statuses[group.index] }
+          return :never if kinds.all?(:never)
+          return :optional if kinds.all? { |kind| %i[never optional].include?(kind) }
+
+          nil
         end
 
         # The names some group of which every match of `alternation` sets.

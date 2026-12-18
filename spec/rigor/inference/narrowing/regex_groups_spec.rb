@@ -235,9 +235,10 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
         .to eq(1 => :optional, 2 => :optional, "string" => :required)
       expect(oracle("(?<n>\\d+)px|(?<n>\\d+)em", %w[3px 4em])).to eq(1 => :optional, 2 => :optional, "n" => :required)
       expect(oracle("(?<a>x)(?<a>y)?", %w[x xy])).to eq(1 => :required, 2 => :optional, "a" => :required)
-      expect(oracle("(?<a>x)?(?<a>y)?", %w[x y])).to eq(1 => :optional, 2 => :optional)
+      expect(oracle("(?<a>x)?(?<a>y)?", ["x", "y", ""])).to eq(1 => :optional, 2 => :optional, "a" => :optional)
       expect(oracle("(?<a>x)?(?<b>y)", %w[y])).to eq(1 => :optional, 2 => :required, "a" => :optional, "b" => :required)
-      expect(oracle("(?<n>x)|(?!(?<n>y))z", %w[x z])).to eq(1 => :optional, 2 => :never)
+      expect(oracle("(?<n>x)|(?!(?<n>y))z", %w[x z])).to eq(1 => :optional, 2 => :never, "n" => :optional)
+      expect(oracle("(?!(?<n>a))(?!(?<n>b))c", %w[c])).to eq(1 => :never, 2 => :never, "n" => :never)
     end
 
     it "keeps no optional group in a pattern with a back-reference, which fails where its group is unset" do

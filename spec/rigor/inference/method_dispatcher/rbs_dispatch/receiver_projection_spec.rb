@@ -41,12 +41,5 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::ReceiverProjecti
       expect(described_class.receiver_descriptor(tuple))
         .to eq(["Array", :instance, [combinator.union(combinator.constant_of(1), combinator.constant_of("s"))]])
     end
-
-    it "projects a Constant<Range> onto Range of its endpoints' class and any other Constant onto no arguments" do
-      expect(described_class.receiver_descriptor(combinator.constant_of(1..10)))
-        .to eq(["Range", :instance, [combinator.nominal_of("Integer")]])
-      expect(described_class.receiver_descriptor(combinator.constant_of(nil..nil))).to eq(["Range", :instance, []])
-      expect(described_class.receiver_descriptor(combinator.constant_of(3))).to eq(["Integer", :instance, []])
-    end
   end
 end

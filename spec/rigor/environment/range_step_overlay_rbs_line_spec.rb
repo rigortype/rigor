@@ -42,7 +42,19 @@ RSpec.describe "Range#step and Range#% overlay arms across rbs lines" do
 
   percent_line = Gem::Version.new(RBS::VERSION) >= Gem::Version.new("3.6")
 
-  it "loads the % arms where rbs core declares Range#%", if: percent_line do
+  it "prepends the % arms under which every step yields untyped", if: percent_line do
     expect(overlay_sources(range_method(:%))).to include("range_percent.rbs")
+    expect(range_method(:%).method_types.first(4).map(&:to_s)).to eq(
+      [
+        "(::Numeric n) -> ::Enumerator[untyped, self]",
+        "(::Numeric n) { (untyped element) -> void } -> self",
+        "(::BasicObject? n) -> ::Enumerator[untyped, self]",
+        "(::BasicObject? n) { (untyped element) -> void } -> self"
+      ]
+    )
+  end
+
+  it "skips range_percent.rbs where rbs core has no Range#% to continue", unless: percent_line do
+    expect(range_method(:%)).to be_nil
   end
 end

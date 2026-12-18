@@ -3,7 +3,6 @@
 require_relative "../../../type"
 require_relative "../../../reflection"
 require_relative "../interface_shape"
-require_relative "../../range_constant"
 
 module Rigor
   module Inference
@@ -39,7 +38,7 @@ module Rigor
             def receiver_descriptor(receiver)
               case receiver
               when Type::Constant
-                [receiver.value.class.name, :instance, constant_type_args(receiver)]
+                [receiver.value.class.name, :instance, []]
               when Type::Nominal
                 [receiver.class_name, :instance, receiver.type_args]
               when Type::Singleton
@@ -74,15 +73,6 @@ module Rigor
               when Type::Dynamic
                 facet_descriptor(receiver.static_facet)
               end
-            end
-
-            # A `Constant` carries a value, not a generic instantiation, so it binds no type arguments — except a
-            # `Constant<Range>`, whose element type its literal endpoints state ({RangeConstant.element_type}).
-            # Without it `Range[Elem]`'s `Elem` stayed unbound, so `(1..10).map { |n| n + 1 }` typed `n` as
-            # `Dynamic[top]` and answered `Array[Dynamic[top]]` once the range was too long for the per-element fold.
-            def constant_type_args(receiver)
-              element = RangeConstant.element_type(receiver)
-              element ? [element] : []
             end
 
             # Slice 4 phase 2d substitution map. Zips the class's declared type-parameter names against the

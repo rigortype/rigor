@@ -262,8 +262,8 @@ module Rigor
 
         private_class_method :instance_visibility_mismatch, :singleton_visibility_mismatch,
                              :private_singleton_candidate?, :private_recorded_names, :load_time_call?,
-                             :singleton_wildcard_contested?, :missing_hook_on_chain?, :records_hook?,
-                             :reached_definer_visibility, :explicit_non_self_receiver?,
+                             :singleton_wildcard_contested?, :missing_hook_on_chain?, :core_hook_on_chain?,
+                             :records_hook?, :reached_definer_visibility, :explicit_non_self_receiver?,
                              :build_visibility_mismatch_diagnostic
       end
     end

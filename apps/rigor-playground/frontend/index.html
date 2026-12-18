@@ -824,6 +824,9 @@ AscDesc.new.ascdesc(:bad)
           // it returns — so the overlay updates without a per-keystroke flicker.
           EditorView.updateListener.of(update => {
             if (!update.docChanged) return
+            // Cancel any in-flight check/annotate request for the previous source
+            // so stale responses never overwrite newer edits or waste backend slots.
+            cancelInFlight()
             scheduleCheck()
             scheduleUrlSync()
           }),
@@ -852,11 +855,21 @@ AscDesc.new.ascdesc(:bad)
     // ── State ─────────────────────────────────────────────────────────────
 
     let debounceTimer    = null
+    let checkGeneration  = 0
+    let checkAbort       = null
     // Types are on by default — the overlay is the point of the playground.
     // The toolbar button's markup starts in its pressed ("Hide types") state to
     // match, and the boot check paints the first annotations.
     let typesVisible     = true
     let lastDiagnostics  = []
+
+    function cancelInFlight() {
+      checkGeneration++
+      if (checkAbort) {
+        checkAbort.abort()
+        checkAbort = null
+      }
+    }
 
     // ── Theme ─────────────────────────────────────────────────────────────
 
@@ -920,12 +933,18 @@ AscDesc.new.ascdesc(:bad)
     }
 
     async function runCheck() {
+      cancelInFlight()
+      const generation = checkGeneration
+      const controller = new AbortController()
+      checkAbort = controller
       const source = view.state.doc.toString()
       setStatus("checking", "Checking…")
       try {
-        const checkRes  = await post("/check", { source })
+        const checkRes  = await post("/check", { source }, controller.signal)
+        if (generation !== checkGeneration) return
         if (!checkRes.ok) throw new Error(`HTTP ${checkRes.status}`)
         const checkData = await checkRes.json()
+        if (generation !== checkGeneration) return
 
         lastDiagnostics = checkData.diagnostics || []
         applyLintMarkers(lastDiagnostics)
@@ -936,19 +955,25 @@ AscDesc.new.ascdesc(:bad)
           checkData.success ? "No errors" : `${errCount} error${errCount === 1 ? "" : "s"}`
         )
 
-        if (typesVisible) await runAnnotateLines(source)
+        if (typesVisible) await runAnnotateLines(source, generation, controller.signal)
       } catch (e) {
+        if (e && e.name === "AbortError") return
+        if (generation !== checkGeneration) return
         setStatus("error", `Offline: ${e.message}`)
+      } finally {
+        if (checkAbort === controller) checkAbort = null
       }
     }
 
-    async function runAnnotateLines(source) {
+    async function runAnnotateLines(source, generation = checkGeneration, signal = undefined) {
       try {
-        const res  = await post("/annotate-lines", { source })
+        const res  = await post("/annotate-lines", { source }, signal)
+        if (generation !== checkGeneration || !typesVisible) return
         if (!res.ok) return
         const data = await res.json()
+        if (generation !== checkGeneration || !typesVisible) return
         applyAnnotations(data.annotations || {})
-      } catch (_) { /* best-effort */ }
+      } catch (_) { /* best-effort (including AbortError) */ }
     }
 
     function applyLintMarkers(diagnostics) {
@@ -1027,11 +1052,12 @@ AscDesc.new.ascdesc(:bad)
 
     // ── Utilities ─────────────────────────────────────────────────────────
 
-    function post(path, body) {
+    function post(path, body, signal) {
       return fetch(`${API}${path}`, {
         method:  "POST",
         headers: { "content-type": "application/json" },
-        body:    JSON.stringify(body)
+        body:    JSON.stringify(body),
+        signal
       })
     }
 

@@ -113,7 +113,7 @@ RSpec.describe "bin/lane-push" do
     shim
   end
 
-  def lane_push_with_shim(shim, *, dir: work)
+  def lane_push_with_shim(shim, dir: work)
     Bundler.with_unbundled_env do
       env = { "PATH" => "#{shim}:#{ENV.fetch('PATH')}" }
       out, status = Open3.capture2e(env, File.join(work, "bin/lane-push"), chdir: dir)

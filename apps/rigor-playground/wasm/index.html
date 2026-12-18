@@ -26,7 +26,7 @@
     It reuses the WD2 JSON contract verbatim: the in-VM adapter (boot.rb)
     returns the same {diagnostics, error_count, success} / {annotations}
     shapes the Rack backend does, so the rendering code matches the
-    backend page. The only difference is the transport — `callVM()`
+    backend page. The only difference is the transport — a Web Worker
     replaces `fetch("/check")`.
   -->
 
@@ -292,16 +292,19 @@
     import { tags as t }                           from "https://esm.sh/@lezer/highlight@1.1.6"
     import LZString                               from "https://esm.sh/lz-string@1.5.0"
 
-    // The ruby.wasm glue is imported lazily inside bootEngine() (dynamic import)
-    // — NOT statically — so it stays off the editor's critical path. The editor
-    // renders and is interactive before any wasm machinery is even fetched.
+    // The ruby.wasm glue is imported lazily inside the dedicated Web Worker
+    // (dynamic import) — NOT statically on the main thread — so it stays off
+    // the editor's critical path and every synchronous vm.eval runs off-thread
+    // without blocking typing or other input.
     const RUBY_WASM_WASI = "https://cdn.jsdelivr.net/npm/@ruby/wasm-wasi@2.7.1/dist/browser/+esm"
 
     // ADR-29 WD10 — the docs-site sync step injects the R2 URL into the
     // <meta name="rigor-wasm-url"> tag in production; local `rake serve` keeps
-    // the same-origin relative default.
-    const WASM_URL =
+    // the same-origin relative default. Resolve to an absolute URL here because
+    // the Worker runs from a blob: URL and cannot resolve relative paths.
+    const RAW_WASM_URL =
       document.querySelector('meta[name="rigor-wasm-url"]')?.content || "./rigor-playground.wasm"
+    const WASM_URL = new URL(RAW_WASM_URL, location.href).href
 
     const SAMPLE = `# Rigor Playground (WASM) — runs entirely in your browser.
 
@@ -328,19 +331,111 @@ end
 AscDesc.new.ascdesc(:bad)
 `
 
-    // ── ruby.wasm transport (replaces the backend's fetch calls) ───────────
+    // ── ruby.wasm Web Worker transport ─────────────────────────────────────
     //
-    // The VM is booted once. Each request sets a JSON string on a JS global
-    // (read by boot.rb via JS.global) and synchronously evaluates the adapter,
-    // which returns the same JSON the Rack backend produces.
+    // Keeps the page self-contained (a single index.html per ADR-29 WD9/WD10)
+    // while moving the wasm download, VM boot, and every synchronous vm.eval
+    // off the main thread so keystrokes are never blocked by analysis.
 
-    let vm = null
+    const WORKER_SOURCE = `
+      let vm = null
+      let lastProgress = -1
+      const mb = b => (b / 1048576).toFixed(1) + " MB"
+      const postPhase = (short, detail) => self.postMessage({ type: "phase", short, detail })
+
+      async function compileWasmWithProgress(url) {
+        const response = await fetch(url)
+        if (!response.ok) throw new Error("could not fetch " + url + " (HTTP " + response.status + ")")
+        if (!response.body || typeof ReadableStream === "undefined") {
+          return WebAssembly.compileStreaming(response)
+        }
+        const total = Number(response.headers.get("content-length")) || 0
+        const reader = response.body.getReader()
+        let loaded = 0
+        const tracked = new ReadableStream({
+          async pull(controller) {
+            const { done, value } = await reader.read()
+            if (done) { controller.close(); return }
+            loaded += value.byteLength
+            if (total) {
+              const pct = Math.min(100, Math.floor(loaded / total * 100))
+              if (pct !== lastProgress) {
+                lastProgress = pct
+                postPhase("Downloading " + pct + "%", "Downloading the engine… " + pct + "%  (" + mb(loaded) + " / " + mb(total) + ")")
+              }
+            } else {
+              const step = Math.floor(loaded / (2 * 1048576))
+              if (step !== lastProgress) {
+                lastProgress = step
+                postPhase("Downloading…", "Downloading the engine… " + mb(loaded))
+              }
+            }
+            controller.enqueue(value)
+          },
+          cancel(reason) { return reader.cancel(reason) }
+        })
+        return WebAssembly.compileStreaming(new Response(tracked, { headers: { "content-type": "application/wasm" } }))
+      }
+
+      self.onmessage = async (event) => {
+        const msg = event.data
+        if (msg.type === "boot") {
+          try {
+            postPhase("Loading…", "Downloading the engine…")
+            const [{ DefaultRubyVM }, module] = await Promise.all([
+              import(msg.rubyWasmUrl),
+              compileWasmWithProgress(msg.wasmUrl),
+            ])
+            postPhase("Booting VM…", "Booting the Ruby 4.0 VM…")
+            const result = await DefaultRubyVM(module)
+            vm = result.vm
+            postPhase("Loading engine…", "Loading the Rigor engine…")
+            // Activate the packed bundle (ruby_wasm's generated load-path setup —
+            // NOT bundler/setup, which hits a rubygems path disabled in ruby.wasm)
+            // and load the in-VM adapter.
+            vm.eval('require "/bundle/setup"; require "/playground/boot"')
+            self.postMessage({ type: "ready" })
+          } catch (e) {
+            self.postMessage({ type: "boot-error", message: e && e.message ? e.message : String(e) })
+          }
+          return
+        }
+
+        if (msg.type === "call") {
+          if (!vm) {
+            self.postMessage({ type: "result", id: msg.id, ok: false, error: "Engine not ready" })
+            return
+          }
+          try {
+            globalThis.rigorRequestJson = JSON.stringify(msg.request)
+            const json = vm.eval("Rigor::Playground::Wasm.dispatch(" + JSON.stringify(msg.kind) + ")").toString()
+            self.postMessage({ type: "result", id: msg.id, ok: true, data: JSON.parse(json) })
+          } catch (e) {
+            self.postMessage({ type: "result", id: msg.id, ok: false, error: e && e.message ? e.message : String(e) })
+          }
+        }
+      }
+    `
+
+    let worker = null
+    let workerUrl = null
+    let engineReady = false
+    let nextCallId = 1
+    let inFlightCall = null
+    let checkGeneration = 0
+    let traceGeneration = 0
+    let pendingCheck = null       // { source, generation }
+    let pendingAnnotate = null    // { source, generation }
+    let pendingTrace = null       // { source, verbose, generation, resolve, reject }
+    let nextTraceToken = 1
+    let pendingTraceToken = 0     // non-zero token of the active enterTrace() awaiting computeTrace()
+    let debounceActive = false    // true while debounceTimer is scheduled
+    let needsCheck = false        // true when a check was suppressed/dropped during trace
+    let lastCheckStatus = null    // { cls, text }
 
     // ── Engine-loading UI (non-blocking) ──────────────────────────────────
     // Mirrors the boot phase into the header status + the diagnostics-panel
     // placeholder. No overlay: the editor stays visible and editable throughout.
-
-    const mb = b => (b / 1048576).toFixed(1) + " MB"
 
     function setEnginePhase(short, detail) {
       setStatus("checking", short)
@@ -348,7 +443,34 @@ AscDesc.new.ascdesc(:bad)
       if (el) el.textContent = detail || short
     }
 
+    function terminateWorker() {
+      if (worker) {
+        worker.terminate()
+        worker = null
+      }
+    }
+
+    function clearPendingWork(errorMessage) {
+      pendingCheck = null
+      pendingAnnotate = null
+      if (pendingTrace) {
+        const req = pendingTrace
+        pendingTrace = null
+        req.reject(new Error(errorMessage))
+      }
+      if (inFlightCall) {
+        const call = inFlightCall
+        inFlightCall = null
+        if (call.kind === "trace") call.reject(new Error(errorMessage))
+      }
+    }
+
     function engineFailed(message) {
+      engineReady = false
+      pendingTraceToken = 0
+      needsCheck = false
+      clearPendingWork(message)
+      terminateWorker()
       setStatus("error", "Engine failed")
       const c = document.getElementById("diagnostics")
       c.innerHTML = `
@@ -358,65 +480,141 @@ AscDesc.new.ascdesc(:bad)
         </div>`
     }
 
-    // Stream the wasm body through a byte counter so the multi-MB download shows
-    // live progress, while still letting compileStreaming compile incrementally.
-    let lastProgress = -1
-    async function compileWasmWithProgress(url) {
-      const response = await fetch(url)
-      if (!response.ok) throw new Error(`could not fetch ${url} (HTTP ${response.status})`)
-      if (!response.body || typeof ReadableStream === "undefined") {
-        return WebAssembly.compileStreaming(response)
+    function revokeWorkerUrl() {
+      if (workerUrl) {
+        URL.revokeObjectURL(workerUrl)
+        workerUrl = null
       }
-      const total  = Number(response.headers.get("content-length")) || 0
-      const reader = response.body.getReader()
-      let loaded   = 0
-      const tracked = new ReadableStream({
-        async pull(controller) {
-          const { done, value } = await reader.read()
-          if (done) { controller.close(); return }
-          loaded += value.byteLength
-          if (total) {
-            const pct = Math.min(100, Math.floor(loaded / total * 100))
-            if (pct !== lastProgress) { lastProgress = pct; setEnginePhase(`Downloading ${pct}%`, `Downloading the engine… ${pct}%  (${mb(loaded)} / ${mb(total)})`) }
-          } else {
-            const step = Math.floor(loaded / (2 * 1048576))
-            if (step !== lastProgress) { lastProgress = step; setEnginePhase("Downloading…", `Downloading the engine… ${mb(loaded)}`) }
+    }
+
+    function sendWorkerCall(kind, request, meta) {
+      const id = nextCallId++
+      inFlightCall = { id, kind, ...meta }
+      worker.postMessage({ type: "call", id, kind, request })
+    }
+
+    // Single-slot coalescing dispatcher: at most one VM call is in flight at a
+    // time, and newer edits overwrite any queued check/annotate work so rapid
+    // typing never builds up a backlog in the Worker queue.
+    function pumpWorker() {
+      if (!engineReady || !worker || inFlightCall) return
+
+      if (pendingTrace) {
+        const req = pendingTrace
+        pendingTrace = null
+        sendWorkerCall("trace", { source: req.source, verbose: req.verbose }, req)
+        return
+      }
+
+      if (pendingCheck) {
+        const req = pendingCheck
+        pendingCheck = null
+        if (traceActive || pendingTraceToken !== 0 || req.generation !== checkGeneration) {
+          if (req.generation === checkGeneration && (traceActive || pendingTraceToken !== 0)) {
+            needsCheck = true
           }
-          controller.enqueue(value)
-        },
-        cancel(reason) { return reader.cancel(reason) }
-      })
-      return WebAssembly.compileStreaming(new Response(tracked, { headers: { "content-type": "application/wasm" } }))
+          pumpWorker()
+          return
+        }
+        sendWorkerCall("check", { source: req.source }, req)
+        return
+      }
+
+      if (pendingAnnotate) {
+        const req = pendingAnnotate
+        pendingAnnotate = null
+        if (!typesVisible || traceActive || pendingTraceToken !== 0 || req.generation !== checkGeneration) {
+          pumpWorker()
+          return
+        }
+        sendWorkerCall("annotate-lines", { source: req.source }, req)
+      }
     }
 
-    async function bootEngine() {
+    function handleWorkerResult(msg) {
+      const call = inFlightCall
+      if (!call || call.id !== msg.id) return
+      inFlightCall = null
+
+      if (call.kind === "trace") {
+        if (msg.ok) call.resolve(msg.data)
+        else call.reject(new Error(msg.error || "Trace failed"))
+      } else if (call.kind === "check") {
+        if (call.generation === checkGeneration) {
+          if (traceActive || pendingTraceToken !== 0) {
+            needsCheck = true
+          } else if (msg.ok) {
+            const data = msg.data
+            const diags = data.diagnostics || []
+            applyLintMarkers(diags); renderSidebar(diags)
+            const n = data.error_count ?? 0
+            const cls = data.success ? "ok" : "error"
+            const text = data.success ? "No errors" : `${n} error${n === 1 ? "" : "s"}`
+            lastCheckStatus = { cls, text }
+            setStatus(cls, text)
+            // Only queue annotate-lines if no newer check is already waiting.
+            if (typesVisible && !pendingCheck) {
+              pendingAnnotate = { source: call.source, generation: call.generation }
+            }
+          } else {
+            const text = `Engine error: ${msg.error || "unknown error"}`
+            lastCheckStatus = { cls: "error", text }
+            setStatus("error", text)
+          }
+        }
+      } else if (call.kind === "annotate-lines") {
+        if (msg.ok && call.generation === checkGeneration && typesVisible && !traceActive && pendingTraceToken === 0) {
+          applyAnnotations(msg.data.annotations || {})
+        }
+      }
+
+      pumpWorker()
+    }
+
+    function bootEngine() {
       setEnginePhase("Loading…", "Downloading the engine…")
-      // Fetch+compile the wasm and download the VM glue in parallel; the glue is
-      // a dynamic import so it never blocked the editor render above.
-      const [{ DefaultRubyVM }, module] = await Promise.all([
-        import(RUBY_WASM_WASI),
-        compileWasmWithProgress(WASM_URL),
-      ])
-      setEnginePhase("Booting VM…", "Booting the Ruby 4.0 VM…")
-      const result = await DefaultRubyVM(module)
-      vm = result.vm
-      setEnginePhase("Loading engine…", "Loading the Rigor engine…")
-      // Yield a macrotask so the "Loading engine…" paint lands before the
-      // synchronous, main-thread-blocking engine require below. setTimeout
-      // (not requestAnimationFrame) so it still fires in a background tab.
-      await new Promise(r => setTimeout(r, 0))
-      // Activate the packed bundle (ruby_wasm's generated load-path setup —
-      // NOT bundler/setup, which hits a rubygems path that is disabled in the
-      // ruby.wasm build) and load the in-VM adapter. boot.rb itself does the
-      // `require "rubygems"` the RBS env needs and stages a writable /work
-      // under DefaultRubyVM's in-memory root.
-      vm.eval(`require "/bundle/setup"; require "/playground/boot"`)
-    }
+      return new Promise((resolve, reject) => {
+        try {
+          workerUrl = URL.createObjectURL(new Blob([WORKER_SOURCE], { type: "text/javascript" }))
+          worker = new Worker(workerUrl, { type: "module" })
+        } catch (e) {
+          revokeWorkerUrl()
+          reject(e)
+          return
+        }
 
-    function callVM(kind, request) {
-      globalThis.rigorRequestJson = JSON.stringify(request)
-      const json = vm.eval(`Rigor::Playground::Wasm.dispatch(${JSON.stringify(kind)})`).toString()
-      return JSON.parse(json)
+        let settled = false
+        worker.onmessage = (event) => {
+          const msg = event.data
+          if (msg.type === "phase") {
+            setEnginePhase(msg.short, msg.detail)
+          } else if (msg.type === "ready") {
+            revokeWorkerUrl()
+            engineReady = true
+            settled = true
+            resolve()
+          } else if (msg.type === "boot-error") {
+            revokeWorkerUrl()
+            terminateWorker()
+            settled = true
+            reject(new Error(msg.message || "Failed to boot VM"))
+          } else if (msg.type === "result") {
+            handleWorkerResult(msg)
+          }
+        }
+        worker.onerror = (event) => {
+          revokeWorkerUrl()
+          const message = event.message || "Worker failed to load"
+          if (!settled) {
+            terminateWorker()
+            settled = true
+            reject(new Error(message))
+          } else {
+            engineFailed(message)
+          }
+        }
+        worker.postMessage({ type: "boot", rubyWasmUrl: RUBY_WASM_WASI, wasmUrl: WASM_URL })
+      })
     }
 
     // ── Type-annotation ghost text (same widget as the backend page) ───────
@@ -631,46 +829,93 @@ AscDesc.new.ascdesc(:bad)
     function tracePause() { tracePlaying = false; clearTimeout(traceTimer); updatePlayButton() }
     function traceToggle() { tracePlaying ? tracePause() : tracePlay() }
 
-    // Records the stream via the VM. The blocking `vm.eval` is deferred one
-    // frame so the "Tracing…" status paints first (mirrors runCheck).
+    // Records the stream via the Worker VM without blocking the main thread.
     function computeTrace() {
       return new Promise(resolve => {
         setStatus("checking", "Tracing…")
-        requestAnimationFrame(() => {
-          try {
-            const data = callVM("trace", { source: view.state.doc.toString(), verbose: traceVerbose })
+        const source = view.state.doc.toString()
+        const verbose = traceVerbose
+        const generation = ++traceGeneration
+        if (pendingTrace) {
+          pendingTrace.resolve(null)
+        }
+        pendingTrace = {
+          source,
+          verbose,
+          generation,
+          resolve(data) {
+            if (!data || generation !== traceGeneration) { resolve(false); return }
             traceEvents = data.events || []
             traceLocals = accumulateLocals(traceEvents)
             document.getElementById("tr-scrub").max = String(Math.max(0, traceEvents.length - 1))
             setStatus("ok", `Traced ${traceEvents.length} step${traceEvents.length === 1 ? "" : "s"}`)
-          } catch (e) {
+            resolve(true)
+          },
+          reject(e) {
+            if (generation !== traceGeneration) { resolve(false); return }
             traceEvents = []; traceLocals = []
             setStatus("error", `Trace error: ${e.message}`)
+            resolve(false)
           }
-          resolve()
-        })
+        }
+        pumpWorker()
       })
     }
     async function enterTrace() {
-      if (!vm) { setStatus("checking", "Engine still loading…"); return }
+      if (!engineReady) { setStatus("checking", "Engine still loading…"); return }
+      // Suppress any queued/debounced check so it doesn't clobber trace status,
+      // and remember to re-run it if trace exits without opening or yields nothing.
+      if (debounceActive || pendingCheck !== null) needsCheck = true
+      clearTimeout(debounceTimer)
+      debounceActive = false
+      pendingCheck = null
+      pendingAnnotate = null
       if (typesVisible) setTypes(false)
       traceVerbose = document.getElementById("tr-detail").checked
-      await computeTrace()
-      if (!traceEvents.length) { setStatus("ok", "No trace events for this source"); return }
+      const myToken = nextTraceToken++
+      pendingTraceToken = myToken
+      const ok = await computeTrace()
+      if (pendingTraceToken !== myToken) return
+      pendingTraceToken = 0
+      if (!ok) {
+        if (needsCheck) runCheck()
+        return
+      }
+      if (!traceEvents.length) {
+        if (needsCheck) runCheck()
+        else setStatus("ok", "No trace events for this source")
+        return
+      }
       traceActive = true
       traceBtn.classList.add("active"); traceBtn.setAttribute("aria-pressed", "true")
       document.getElementById("sidebar").dataset.view = "trace"
       traceLastRange = null; traceIndex = 0; renderTrace()
       if (!prefersReducedMotion) tracePlay()
     }
-    function exitTrace() {
-      if (!traceActive) return
-      tracePause()
-      traceActive = false
-      traceBtn.classList.remove("active"); traceBtn.setAttribute("aria-pressed", "false")
-      traceLastRange = null
-      view.dispatch({ effects: setTraceHl.of(null) })
-      document.getElementById("sidebar").dataset.view = "diagnostics"
+    function exitTrace(restoreStatus = true) {
+      const hadTraceWork = pendingTraceToken !== 0 || pendingTrace !== null || (inFlightCall && inFlightCall.kind === "trace")
+      pendingTraceToken = 0
+      traceGeneration++
+      if (pendingTrace) {
+        pendingTrace.resolve(null)
+        pendingTrace = null
+      }
+      if (traceActive) {
+        tracePause()
+        traceActive = false
+        traceBtn.classList.remove("active"); traceBtn.setAttribute("aria-pressed", "false")
+        traceLastRange = null
+        view.dispatch({ effects: setTraceHl.of(null) })
+        document.getElementById("sidebar").dataset.view = "diagnostics"
+      }
+      if (restoreStatus) {
+        if (needsCheck) {
+          runCheck()
+        } else if (hadTraceWork) {
+          if (lastCheckStatus) setStatus(lastCheckStatus.cls, lastCheckStatus.text)
+          else setStatus("ok", "Ready")
+        }
+      }
     }
 
     // ── Editor ─────────────────────────────────────────────────────────────
@@ -725,7 +970,16 @@ AscDesc.new.ascdesc(:bad)
           // debounced background analysis refreshes them in place once it has a
           // new result — so the overlay updates without a per-keystroke flicker.
           // A trace is a snapshot of the pre-edit source, so any edit exits it.
-          EditorView.updateListener.of(u => { if (!u.docChanged) return; if (traceActive) exitTrace(); scheduleCheck(); scheduleUrlSync() }),
+          EditorView.updateListener.of(u => {
+            if (!u.docChanged) return
+            if (traceActive || pendingTraceToken !== 0 || pendingTrace) exitTrace(false)
+            // Invalidate any in-flight or queued results for the previous source.
+            checkGeneration++
+            pendingCheck = null
+            pendingAnnotate = null
+            scheduleCheck()
+            scheduleUrlSync()
+          }),
           EditorView.theme({
             "&": { backgroundColor: "var(--bg)", color: "var(--text)", height: "100%" },
             ".cm-content": { caretColor: "var(--accent)", fontFamily: MONO, padding: "8px 0" },
@@ -775,7 +1029,11 @@ AscDesc.new.ascdesc(:bad)
 
     // ── Check ─────────────────────────────────────────────────────────────
 
-    function scheduleCheck() { clearTimeout(debounceTimer); debounceTimer = setTimeout(runCheck, 500) }
+    function scheduleCheck() {
+      clearTimeout(debounceTimer)
+      debounceActive = true
+      debounceTimer = setTimeout(() => { debounceActive = false; runCheck() }, 500)
+    }
 
     // Mirror the current source into ?c=<lz-string> (debounced). Clears the
     // param when the buffer is the untouched sample, so a plain visit keeps a
@@ -793,26 +1051,24 @@ AscDesc.new.ascdesc(:bad)
     }
 
     function runCheck() {
-      if (!vm) return
+      if (!engineReady) return
+      if (traceActive || pendingTraceToken !== 0) {
+        needsCheck = true
+        return
+      }
+      needsCheck = false
       const source = view.state.doc.toString()
+      const generation = checkGeneration
       setStatus("checking", "Checking…")
-      // Defer one frame so the status paint lands before the synchronous eval.
-      requestAnimationFrame(() => {
-        try {
-          const data = callVM("check", { source })
-          const diags = data.diagnostics || []
-          applyLintMarkers(diags); renderSidebar(diags)
-          const n = data.error_count ?? 0
-          setStatus(data.success ? "ok" : "error", data.success ? "No errors" : `${n} error${n === 1 ? "" : "s"}`)
-          if (typesVisible) runAnnotateLines(source)
-        } catch (e) {
-          setStatus("error", `Engine error: ${e.message}`)
-        }
-      })
+      pendingAnnotate = null
+      pendingCheck = { source, generation }
+      pumpWorker()
     }
 
     function runAnnotateLines(source) {
-      try { applyAnnotations(callVM("annotate-lines", { source }).annotations || {}) } catch (_) { /* best-effort */ }
+      if (!engineReady) return
+      pendingAnnotate = { source, generation: checkGeneration }
+      pumpWorker()
     }
 
     function applyLintMarkers(diagnostics) {
@@ -859,10 +1115,11 @@ AscDesc.new.ascdesc(:bad)
       typeBtn.innerHTML = on
         ? '<i class="fa-solid fa-eye-slash" aria-hidden="true"></i><span>Hide types</span>'
         : '<i class="fa-solid fa-eye" aria-hidden="true"></i><span>Show types</span>'
-      if (on) runAnnotateLines(view.state.doc.toString()); else clearAnnotations()
+      if (on) runAnnotateLines(view.state.doc.toString())
+      else { pendingAnnotate = null; clearAnnotations() }
     }
     // Types overlay and the trace player are mutually exclusive sidebar views.
-    typeBtn.addEventListener("click", () => { if (traceActive) exitTrace(); setTypes(!typesVisible) })
+    typeBtn.addEventListener("click", () => { exitTrace(); setTypes(!typesVisible) })
 
     // ── Trace controls ─────────────────────────────────────────────────────
     const traceBtn = document.getElementById("trace-btn")
@@ -881,7 +1138,10 @@ AscDesc.new.ascdesc(:bad)
     document.getElementById("tr-detail").addEventListener("change", async () => {
       if (!traceActive) return
       traceVerbose = document.getElementById("tr-detail").checked
-      tracePause(); await computeTrace(); traceLastRange = null; traceStepTo(0)
+      tracePause()
+      const ok = await computeTrace()
+      if (!ok || !traceActive) return
+      traceLastRange = null; traceStepTo(0)
     })
 
     function setStatus(cls, text) { const el = document.getElementById("status"); el.className = cls; el.textContent = text }

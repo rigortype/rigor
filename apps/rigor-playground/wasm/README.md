@@ -119,18 +119,15 @@ rubygems-disabled, which otherwise leaves the RBS type universe empty),
   Rakefile, e.g. `--dir ../../../data::/rigor-data` plus a `RIGOR_DATA_DIR`
   override (verify with `vm.eval('Dir.exist?(...)')`).
 
-- **Main-thread analysis.** `vm.eval` runs synchronously; a slow keystroke
-  blocks typing. WD9's responsiveness follow-up moves analysis to a Web Worker
-  (paired with WD8's persistent-`Runner` warm env). Until then the page surfaces
-  the engine boot non-blockingly: the CodeMirror editor renders and is editable
-  immediately (the ruby.wasm glue is a lazy dynamic import, off the editor's
-  critical path), while the wasm download (with live progress), VM boot, and
-  first analysis are reported in the diagnostics panel + a "Checking…" status —
-  no full-screen overlay gating the page.
+- **Web Worker analysis.** `index.html` runs the wasm download, VM boot, and
+  every synchronous `vm.eval` (`check`, `annotate-lines`, `trace`) inside an
+  inline Blob Web Worker so typing and UI input are never blocked. Requests use
+  single-slot coalescing and generation checks so rapid edits coalesce queued
+  work and drop stale results instead of building a backlog. The `index.html`
+  stays self-contained (no extra worker file to sync for WD10).
 
-- **`type-of` hover** is omitted from this v1 page (each hover would trigger a
-  blocking full analysis). It returns from `boot.rb` already; add it once the
-  Worker offload lands.
+- **`type-of` hover** is omitted from this v1 page; it returns from `boot.rb`
+  already and can be wired through the Worker once demand-driven hover is added.
 
 ## Deploying (ADR-29 WD10)
 

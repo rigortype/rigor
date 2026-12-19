@@ -1082,6 +1082,10 @@ module Rigor
         def match_write_capture_refinements(node)
           regex = node.call.is_a?(Prism::CallNode) ? node.call.receiver : nil
           return {} unless regex.is_a?(Prism::RegularExpressionNode)
+          # A flag the curated table ignores (casefold widens letter classes) is part of the
+          # pattern's meaning, so a flagged regex falls back to the v0.1.0 baseline (plain
+          # `String`); `Prism::RegularExpressionNode#options` carries the `Regexp#options` bits.
+          return {} unless regex.options.zero?
 
           refinements = {}
           regex.unescaped.scan(NAMED_CAPTURE_BODY_RE) do |name, body|

@@ -3969,6 +3969,18 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         expect(observed).to eq(Rigor::Type::Combinator.uppercase_string)
       end
 
+      # #4064 — a flag the table ignores (casefold widens letter classes: `/(?<t>[a-z]+)/i`
+      # matches "ABC") is part of the pattern's meaning, so a flagged regex falls back to plain
+      # `String` on the truthy edge.
+      it "narrows a named capture of a casefolded regex to String, NEVER the refinement (#4064)" do
+        observed = first_local_seen(:t, <<~RUBY)
+          if /(?<t>[a-z]+)/i =~ str
+            t
+          end
+        RUBY
+        expect(observed).to eq(string_t)
+      end
+
       it "narrows `[[:digit:]]+` named capture to non-empty-string, NEVER numeric-string (#3084)" do
         observed = first_local_seen(:digits, <<~RUBY)
           if /(?<digits>[[:digit:]]+)/ =~ str

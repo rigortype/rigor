@@ -24,7 +24,8 @@ module Rigor
     #   - `[0-7]`                  -> non-empty-string
     #   - `[a-z]`                  -> lowercase-string
     #   - `[A-Z]`                  -> uppercase-string
-    #   - `[[:digit:]]`            -> numeric-string
+    #   - `[[:digit:]]`            -> non-empty-string (#3084: Onigmo's POSIX class also matches
+    #     Unicode decimal digits, which `numeric-string`'s predicate rejects)
     #
     # #1004 — the hex/octal digit classes do NOT map to `hex-int-string` / `octal-int-string`.
     # Those refinements' predicates (`Type::Refined` PREDICATES, in `type/refined.rb`) REQUIRE the
@@ -59,7 +60,7 @@ module Rigor
                                       [/\A\[0-7\]#{QUANTIFIER_SOURCE}\z/, :non_empty_string],
                                       [/\A\[a-z\]#{QUANTIFIER_SOURCE}\z/, :lowercase_string],
                                       [/\A\[A-Z\]#{QUANTIFIER_SOURCE}\z/, :uppercase_string],
-                                      [/\A\[\[:digit:\]\]#{QUANTIFIER_SOURCE}\z/, :numeric_string]
+                                      [/\A\[\[:digit:\]\]#{QUANTIFIER_SOURCE}\z/, :non_empty_string]
                                     ])
       private_constant :RULES
 

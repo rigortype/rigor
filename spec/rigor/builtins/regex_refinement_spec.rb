@@ -83,14 +83,16 @@ RSpec.describe Rigor::Builtins::RegexRefinement do
     end
 
     context "with the POSIX `[[:digit:]]` body" do
-      it "maps `[[:digit:]]+` to numeric-string" do
+      # #3084 — Onigmo's `[[:digit:]]` matches Unicode decimal digits (full-width `１２３`),
+      # which `numeric-string`'s predicate rejects, so the row maps to `non-empty-string`.
+      it "maps `[[:digit:]]+` to non-empty-string, NEVER numeric-string (#3084)" do
         expect(described_class.for_capture_body("[[:digit:]]+"))
-          .to eq(Rigor::Type::Combinator.numeric_string)
+          .to eq(Rigor::Type::Combinator.non_empty_string)
       end
 
-      it "maps `[[:digit:]]{6}` to numeric-string" do
+      it "maps `[[:digit:]]{6}` to non-empty-string, NEVER numeric-string (#3084)" do
         expect(described_class.for_capture_body("[[:digit:]]{6}"))
-          .to eq(Rigor::Type::Combinator.numeric_string)
+          .to eq(Rigor::Type::Combinator.non_empty_string)
       end
     end
 
@@ -142,9 +144,9 @@ RSpec.describe Rigor::Builtins::RegexRefinement do
           .to eq(Rigor::Type::Combinator.decimal_int_string)
       end
 
-      it "maps `\\A[[:digit:]]+\\z` to numeric-string" do
+      it "maps `\\A[[:digit:]]+\\z` to non-empty-string, NEVER numeric-string (#3084)" do
         expect(described_class.for_whole_pattern('\A[[:digit:]]+\z'))
-          .to eq(Rigor::Type::Combinator.numeric_string)
+          .to eq(Rigor::Type::Combinator.non_empty_string)
       end
 
       it "maps `\\A\\h+\\z` and `\\A[0-9a-fA-F]+\\z` to non-empty-string, NEVER hex-int-string (#1004)" do
@@ -224,7 +226,7 @@ RSpec.describe Rigor::Builtins::RegexRefinement do
       "[0-7]+" => "17",
       "[a-z]+" => "abc",
       "[A-Z]+" => "ABC",
-      "[[:digit:]]+" => "007"
+      "[[:digit:]]+" => "１２３"
     }
 
     sample_by_body.each do |body, sample|

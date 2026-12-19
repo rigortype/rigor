@@ -641,8 +641,8 @@ RSpec.describe "ADR-129 G3: typing state outside a declared slot" do
     sent = first.unescaped.to_sym
     if accessor_macro_named?(node.receiver, sent, context)
       found(file, node, :module_accessor, sent)
-    elsif %i[current main].include?(sent) && local_storage_owner?(node.receiver)
-      found(file, node, :thread_state, "#{node.receiver.name}.#{sent}")
+    elsif %i[current main].include?(sent) && (owner = method_state_owner(node.receiver))
+      found(file, node, :thread_state, "#{owner}.#{sent}")
     elsif setter?(sent) && sent_to_module_state?(node.receiver, context)
       found(file, node, :module_accessor_write, sent.to_s.delete_suffix("="))
     else
@@ -676,7 +676,7 @@ RSpec.describe "ADR-129 G3: typing state outside a declared slot" do
     name = node.name
     receiver = node.receiver
     if local_storage_call?(node) && !file[:identity_reads].include?(node.object_id)
-      found(file, node, :thread_state, "#{receiver.name}.#{name}")
+      found(file, node, :thread_state, "#{method_state_owner(receiver)}.#{name}")
     end
     if thread_storage_names.include?(name)
       found(file, node, :thread_state, name)
@@ -731,7 +731,9 @@ RSpec.describe "ADR-129 G3: typing state outside a declared slot" do
 
   def element_readers = %i[[] fetch dig first last find detect]
 
-  def local_storage_owner?(node) = %i[Thread Fiber Ractor].any? { |name| named_constant?(node, name) }
+  # `Thread.singleton_class.current` answers what `Thread.current` answers, so the wrapped constant counts
+  # as an owner here; labels use {#method_state_owner} to name the unwrapped constant.
+  def local_storage_owner?(node) = !method_state_owner(node).nil?
 
   def constant?(node) = node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
 
@@ -968,6 +970,22 @@ RSpec.describe "ADR-129 G3: typing state outside a declared slot" do
         [2, :thread_state, "thread_variable_get"], [3, :thread_state, "Fiber[]"], [4, :thread_state, "storage"],
         [4, :thread_state, "Fiber.current"], [5, :weak_map, "WeakKeyMap"], [6, :thread_state, "thread_variable_set"],
         [7, :weak_map, "WeakMap"]
+      )
+    end
+
+    # Issue #4061 — `current` / `main` on a `singleton_class`-wrapped constant answers the same storage,
+    # so the direct and `send` spellings flag it like `method()` already did. Other messages on the wrapper
+    # (`new`) stay silent.
+    it "flags current and main through singleton_class, directly and through send" do
+      expect(rules_in(<<~RUBY)).to contain_exactly(
+        def p = Thread.singleton_class.current
+        def q = Thread.singleton_class.send(:current)
+        def r = Fiber.singleton_class.current
+        def s = Ractor.singleton_class.send(:main)
+        def t = Thread.singleton_class.new
+      RUBY
+        [1, :thread_state, "Thread.current"], [2, :thread_state, "Thread.current"],
+        [3, :thread_state, "Fiber.current"], [4, :thread_state, "Ractor.main"]
       )
     end
 

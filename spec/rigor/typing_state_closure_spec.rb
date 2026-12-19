@@ -8,7 +8,8 @@ require "prism"
 #
 # - per-thread, per-fiber and per-Ractor storage: `Thread.current`, `Fiber.current`, `Ractor.current`,
 #   `thread_variable_get` / `_set`, `Fiber[]`, `Ractor[]`, `Ractor.store_if_absent`; the reflective spellings
-#   (`Thread.send(:current)`, `Thread.method(:current).call[:k]`, `instance_method(...).bind_call`) reach the
+#   (`Thread.send(:current)`, `t.send(:thread_variable_get, ...)`, `Fiber.send(:[], ...)`,
+#   `Thread.method(:current).call[:k]`, `instance_method(...).bind_call`) reach the
 #   same state, so they are flagged at the reflective call, before a `Method` is invoked;
 # - `ObjectSpace::WeakMap` and `WeakKeyMap`;
 # - a module-level write: an instance variable written in a class or module body, at the top level, or in a singleton
@@ -644,6 +645,17 @@ RSpec.describe "ADR-129 G3: typing state outside a declared slot" do
       found(file, node, :thread_state, "#{node.receiver.name}.#{sent}")
     elsif setter?(sent) && sent_to_module_state?(node.receiver, context)
       found(file, node, :module_accessor_write, sent.to_s.delete_suffix("="))
+    else
+      check_reflective_send_thread_state(node, sent, file)
+    end
+  end
+
+  # Storage spelled through `send`: `t.send(:thread_variable_get, :k)`, `Fiber.send(:[], :k)` (#3148).
+  def check_reflective_send_thread_state(node, sent, file)
+    if thread_storage_names.include?(sent)
+      found(file, node, :thread_state, sent)
+    elsif %i[[] []=].include?(sent) && %i[Fiber Ractor].include?(method_state_owner(node.receiver))
+      found(file, node, :thread_state, "#{method_state_owner(node.receiver)}#{sent}")
     end
   end
 
@@ -652,8 +664,13 @@ RSpec.describe "ADR-129 G3: typing state outside a declared slot" do
   end
 
   # The method names that read or write per-thread / per-fiber / per-Ractor storage on any receiver, called
-  # directly or vendored into a `Method` object ({#check_reflective_method}).
-  def thread_storage_names = %i[thread_variable_get thread_variable_set thread_variable? storage store_if_absent]
+  # directly, through `send` ({#check_reflective_send}) or vendored into a `Method` object
+  # ({#check_reflective_method}). `storage=` writes what `storage` reads.
+  def thread_storage_names
+    %i[
+      thread_variable_get thread_variable_set thread_variable? storage storage= store_if_absent
+    ]
+  end
 
   def check_thread_state(node, file)
     name = node.name
@@ -951,6 +968,25 @@ RSpec.describe "ADR-129 G3: typing state outside a declared slot" do
         [2, :thread_state, "thread_variable_get"], [3, :thread_state, "Fiber[]"], [4, :thread_state, "storage"],
         [4, :thread_state, "Fiber.current"], [5, :weak_map, "WeakKeyMap"], [6, :thread_state, "thread_variable_set"],
         [7, :weak_map, "WeakMap"]
+      )
+    end
+
+    # Issue #3148 — storage spelled through `send` / `method`, and the `storage=` writer the storage-name list
+    # missed, are flagged like the direct spellings.
+    it "flags storage reads and writes spelled through send and method" do
+      expect(rules_in(<<~RUBY)).to contain_exactly(
+        def a(t) = t.send(:thread_variable_get, :k)
+        def b = Fiber.send(:[], :k)
+        def c = Ractor.send(:[]=, :k, 1)
+        def d(f) = f.send(:storage=, 1)
+        def e(f) = f.storage = 1
+        def g(f) = f.method(:storage=)
+        def h = Fiber.public_send("[]", :k)
+        def i(t) = t.__send__(:thread_variable_set, :k, 1)
+      RUBY
+        [1, :thread_state, "thread_variable_get"], [2, :thread_state, "Fiber[]"],
+        [3, :thread_state, "Ractor[]="], [4, :thread_state, "storage="], [5, :thread_state, "storage="],
+        [6, :thread_state, "storage="], [7, :thread_state, "Fiber[]"], [8, :thread_state, "thread_variable_set"]
       )
     end
 

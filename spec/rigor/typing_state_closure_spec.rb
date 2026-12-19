@@ -982,10 +982,11 @@ RSpec.describe "ADR-129 G3: typing state outside a declared slot" do
         def e(f) = f.storage = 1
         def g(f) = f.method(:storage=)
         def h = Fiber.public_send("[]", :k)
+        def i(t) = t.__send__(:thread_variable_set, :k, 1)
       RUBY
         [1, :thread_state, "thread_variable_get"], [2, :thread_state, "Fiber[]"],
         [3, :thread_state, "Ractor[]="], [4, :thread_state, "storage="], [5, :thread_state, "storage="],
-        [6, :thread_state, "storage="], [7, :thread_state, "Fiber[]"]
+        [6, :thread_state, "storage="], [7, :thread_state, "Fiber[]"], [8, :thread_state, "thread_variable_set"]
       )
     end
 

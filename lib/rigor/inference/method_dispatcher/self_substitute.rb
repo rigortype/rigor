@@ -40,35 +40,45 @@ module Rigor
 
         # @param args — the call's positional argument types.
         # @param block_type — the call's block return type, nil without a block.
-        def for(receiver, receiver_args, method_name, args, block_type)
+        #
+        # A `Dynamic` receiver with type arguments keeps its gradual wrapper whenever the verdict keeps self,
+        # untyped arguments included (`gradual:`): a floored `[1, 2]` is `Dynamic[Array[Dynamic[top]]]` (ADR-135
+        # WD6, #4016), and answering the raw `Array` there would drop WD13's gradual top, so `xs.dup` against a
+        # declared `non-empty-array[Integer]` reported a mismatch on correct code. One with no type arguments
+        # (a floored `Dynamic[String]`) still answers nil at the guard below, a gap older than #4016.
+        def for(receiver, receiver_args, method_name, args, block_type, gradual: false)
           return nil if receiver_args.empty?
 
           case receiver
           when Type::Nominal
-            nominal_self(receiver.class_name, receiver_args, method_name, args, block_type)
+            nominal_self(receiver.class_name, receiver_args, method_name, args, block_type, gradual)
           when Type::Tuple
-            projected_self("Array", receiver_args) unless MutationWidening::ARRAY_MUTATORS.include?(method_name)
+            unless MutationWidening::ARRAY_MUTATORS.include?(method_name)
+              projected_self("Array", receiver_args, gradual)
+            end
           when Type::HashShape
-            projected_self("Hash", receiver_args) unless MutationWidening::HASH_MUTATORS.include?(method_name)
+            projected_self("Hash", receiver_args, gradual) unless MutationWidening::HASH_MUTATORS.include?(method_name)
           when Type::Refined, Type::Difference
-            self.for(receiver.base, receiver_args, method_name, args, block_type)
+            self.for(receiver.base, receiver_args, method_name, args, block_type, gradual: gradual)
           when Type::Dynamic
-            inner = self.for(receiver.static_facet, receiver_args, method_name, args, block_type)
+            inner = self.for(receiver.static_facet, receiver_args, method_name, args, block_type, gradual: true)
             inner && Type::Combinator.dynamic(inner)
           end
         end
 
-        def nominal_self(class_name, receiver_args, method_name, args, block_type)
+        def nominal_self(class_name, receiver_args, method_name, args, block_type, gradual)
           return nil unless preserves_type_args?(class_name, receiver_args, method_name, args, block_type)
 
-          projected_self(class_name, receiver_args)
+          projected_self(class_name, receiver_args, gradual)
         end
 
         # Nil when every argument widens to untyped: a `Hash` of untyped keys and values says nothing the
-        # raw `Hash` does not.
-        def projected_self(class_name, receiver_args)
+        # raw `Hash` does not. Under `gradual:` it is the raw nominal instead, for the caller to wrap.
+        def projected_self(class_name, receiver_args, gradual)
           type_args = receiver_args.map { |arg| deep_widen(arg) }
-          return nil if type_args.all? { |arg| untyped?(arg) }
+          if type_args.all? { |arg| untyped?(arg) }
+            return gradual ? Type::Combinator.nominal_of(class_name) : nil
+          end
 
           Type::Combinator.nominal_of(class_name, type_args: type_args)
         end

@@ -330,4 +330,4 @@ while i < 2
 end
 # `rows << row` makes `rows` a second holder of the row, so `row` floors there (ADR-135 S3, #3558) and the rows
 # stored after it read the gradual Array.
-assert_type("Array[Dynamic[Array[Dynamic[Integer]]] | [1]]", rows)
+assert_type("Array[Dynamic[Array[Dynamic[top]]] | [1]]", rows)

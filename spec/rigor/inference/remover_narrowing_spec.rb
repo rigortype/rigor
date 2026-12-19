@@ -206,9 +206,9 @@ RSpec.describe "collection remover narrowing", type: :runner do
     it "keeps the ordinary reading under #{holder}" do
       # Issue #3340 — the block a `yield` runs may store into the literal it is handed, so its ordinary reading
       # carries one unknown store. A `super` hands it to a method the census does not follow, so the tuple takes the
-      # argument hand-off floor (ADR-135 S3), gradual at the top. Either way the remover does not narrow: the `nil`
-      # stays.
-      ordinary = holder == "a yield argument" ? "Array[Dynamic[Integer]?]" : "Dynamic[Array[Dynamic[Integer]?]]"
+      # argument hand-off floor (ADR-135 S3), gradual at the top, every element with it (#4016). Either way the remover
+      # does not narrow: the yield keeps the `nil`, and the floored copy keeps the gradual top over the bare nominal.
+      ordinary = holder == "a yield argument" ? "Array[Dynamic[top]?]" : "Dynamic[Array]"
       expect(dumped_types("#{maybe_one}#{body}")).to eq([ordinary])
     end
   end

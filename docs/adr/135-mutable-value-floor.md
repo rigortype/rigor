@@ -209,7 +209,8 @@ but a closed hash shape, for which S3 extends it.
 - An empty closed shape is an emptiness witness, and floors to the nominal as an open shape does.
 - A tuple's shape, and any size fact but the one a kept key set implies, floors to the nominal. A String floors
   by WD13.
-- An element or value fact floors to its class beside a gradual member with a `withheld` cause (from S4a).
+- An element or value fact floors to the gradual member alone, a literal member included, with a `withheld` cause
+  (from S4a). It does not keep the class as a `Dynamic` facet (amendment of 2026-12-17, #4016).
 - An emptiness witness drops.
 - A frozen container keeps its arity and keys and floors each slot whose type is itself a content carrier.
 - A proven remover-only route may keep a hash shape with every key optional. That is a transfer function on a
@@ -663,3 +664,67 @@ draft:
   stated against both denominators; and the exposure is restated as a rate under one definition, with the
   thresholds that reopen the decision.
 - The consult's reports and the measured variant are kept in `docs/notes/20261204-adr135-mut-floor-consult.md`.
+
+## Amendment 2026-12-17 — the element floor keeps no class (#4016)
+
+WD6 floored an element to "its class beside a gradual member": `[1, 2]` read `Dynamic[Array[Dynamic[Integer]]]`
+after a rowless hand-off. A direct read was silent, as the 150 lost detections in § Consequences say, but
+`Dynamic[T]`'s facet is a class the analysis proves (`docs/type-specification/special-types.md`). Dispatch and
+overload selection read it: `ReceiverProjection.receiver_descriptor` projects a `Dynamic` receiver to its facet, and
+`FacetDistribution.facet_members` reads a sealed facet member as the argument. So everything derived from the
+element certified the withdrawn class again at the default tier. That covered `a.first.succ.upcase`, `1 + a.first`,
+`map`, `each`, `then` and `tap` block parameters, `dup`, `max`, `sort` and a method returning a derived read. Two
+more forms leaked the same way: a literal member kept outside the gradual wrapper (`[nil, 2]` handed to a
+`compact!` callee, then `1.fdiv(a.first)`), and a nested tuple's value facts inside the outer element. Each is a
+finding on correct code, and each broke I5 outside the #3646 exemption, since the modelled twin (`a.map!(&:to_s)`,
+`a.compact!`) is silent. The matrix rows `floor-4016-*` pin them.
+
+**The ruling.** The maintainer ruled on 2026-12-17 that a measured but unproven element-class fact never certifies
+at the default tier. Bolz, Diekmann and Tratt's storage-strategy rates (#4010) may calibrate D-f under `strict`,
+never a default-tier exemption. The hover regression that follows (`Array[untyped]` where `Array[Dynamic[Integer]]`
+showed) is accepted. A non-certifying "withheld facet" carrier that would keep hover is not pursued now.
+
+**What changed.**
+
+- WD6's element bullet: an element that holds the gradual member floors to it alone, its class members and, under
+  the mutable-value floor, its literal members with it (`UnknownStoreWidening.dynamic_element`). The #2296 and
+  ADR-57 store-only channel, which shares the step, drops the class too and keeps the literal members it kept
+  before. That is no proof: its census also counts overwriting mutators (`replace`, `fill`), a gap that predates
+  the floor (#4035). The opaque floor reaches the same step.
+- `control-flow-analysis.md` § "Fact stability and mutation" and `special-types.md` § "Dynamic[T]" say so.
+- A self-returning call on the floored carrier (`dup`, `itself`, `tap`, `freeze`) keeps the gradual top:
+  `MethodDispatcher::SelfSubstitute` answered nil for a receiver whose arguments are all untyped, and dispatch then
+  fell back to the raw `Array`, which a declared `non-empty-array[Integer]` refuted on correct code (WD13). A
+  `Dynamic` receiver now answers `Dynamic[Array]` there. Before this amendment only a floored `[]` reached it.
+- No other dispatch rule changes. A `Dynamic` with a proven facet (a top-level `Dynamic[Array[…]]`, whose class is a
+  binding fact) reads as before, so `a.size` after the floor is still `Integer`.
+
+**Rejected in the design consult** (Fable 5.2 high and Opus 5.5 xhigh, blind):
+
+- A second field on `Type::Dynamic` holding the withheld class: unions stay two arms (`Dynamic[top] | W[Integer]`),
+  the divergence ADR-130 removed.
+- "Withheld absorbs proven" joins: they contradict `value-lattice.md` (`T | Dynamic[U]` keeps `T`) and hide true
+  positives through the proven arm.
+- Dispatching through the withheld class and re-wrapping the answer: `receiver_descriptor` has six callers, the
+  block probe among them.
+- Rule-side suppression: I8 forbids certifying through a derived value.
+
+**Not reached by this amendment.** Engine-built nominals (`Array.new(n) { … }`, `Dir.children`, `Hash.new(0)`) are
+not floored at all until S4a. A `Data` member (#2498) and an instance-variable slot (#2494) are non-local holders
+(S6). Each of these has a `stale` matrix row. A singleton-opened value's facet certifies the same way, and is #4017's.
+
+**Measured before landing** (I12; base e4825fac0, head 1071b17a3, `tool/engine_diag_diff.rb`):
+
+- No row was added or removed on `lib` (1 row), Redmine (1,852) or Mastodon (2,753). The tool reported 3 and 4
+  pairs on the two Rails targets. Each pair is the same `rbs.coverage.plugin-signature-stood-down` notice, whose
+  message carries the engine's temporary archive path. The change reaches no rule on these corpora, so it gives up
+  no detection there and removes no finding there.
+- `sig-gen --print lib`: 17,388 lines in both arms, and the same 5,128 methods skipped. The only changed lines are
+  the two helper signatures the commit itself changes (`needs_dynamic?` and `needs_dynamic_element?` gain a
+  parameter). No constant widened to `Hash[untyped, untyped]` (#2295).
+- Coverage on `lib`: precision 0.60264 → 0.60263, dynamic call share 0.48970 → 0.48972, shaped share 0.05400 in
+  both arms. Each is inside its ratchet slack, so no pin moves. Seven expressions moved from a specific `Dynamic`
+  to `Dynamic[top]`.
+- Not measured: seeded derived detections on M1's corpus (`a.first.to_s.zz_seed`). M1's instrument is on #3644's
+  branch, not on master. The corpus figures above are the real-code side of the trade. The derived-detection count
+  stays an open input to D-f, beside #4010.

@@ -1,0 +1,3 @@
+- **[inference]** A value derived from an element of a local handed to code Rigor cannot read (a callee with no signature row) no longer reports on correct code. ([#4031](https://github.com/rigortype/rigor/pull/4031))
+  - The element was kept as a gradual value of its old class (`Dynamic[Integer]`), so `a.first.succ.upcase`, `1 + a.first`, block parameters, `dup`, `max` and `sort` certified that class again.
+  - The element is now fully gradual (`Dynamic[top]`), and hover shows `Array[untyped]` there.

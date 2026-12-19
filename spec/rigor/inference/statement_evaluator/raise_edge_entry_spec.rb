@@ -298,7 +298,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     end
 
     it "reads its content floor in a fallback past a symbol block and a `yield` of the local" do
-      expect(dumps(<<~RUBY)).to eq(["Array[Dynamic[Integer]]", "Array[Dynamic[top]]"])
+      expect(dumps(<<~RUBY)).to eq(["Array[Dynamic[top]]", "Array[Dynamic[top]]"])
         #{helpers}
         def symbol_block(s)
           xs = [1]

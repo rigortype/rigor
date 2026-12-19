@@ -267,7 +267,7 @@ RSpec.describe "Array#pop on non-empty-array", type: :runner do
           dump_type(xs.pop)
         end
       RUBY
-      expect(dumps(source)).to eq(["Dynamic[String]?"])
+      expect(dumps(source)).to eq(["Dynamic[top]?"])
     end
 
     it "reads `pop` as nilable after `[xs].each(&:clear)`" do

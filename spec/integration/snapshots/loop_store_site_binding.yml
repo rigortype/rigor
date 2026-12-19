@@ -32,8 +32,8 @@ locals:
   read_only: Array[Dynamic[String] | String | nil]
   real_nil: Array[String?]
   reassigned: Array[String?]
-  row: Dynamic[Array[2 | Dynamic[Integer]]]
-  rows: Array[Dynamic[Array[Dynamic[Integer]]] | [1] | nil]
+  row: Dynamic[Array[2 | Dynamic[top]]]
+  rows: Array[Dynamic[Array[Dynamic[top]]] | [1] | nil]
   s: Dynamic[String] | String | nil
   settled: Array[Integer?]
   shadowed: Array[Dynamic[String] | String | nil]
@@ -80,4 +80,4 @@ assertions:
   '26': Array[Integer]
   '27': Array[Dynamic[top]] | Hash[String, Integer]
   '28': Array[String] | String
-  '29': Array[Dynamic[Array[Dynamic[Integer]]] | [1]]
+  '29': Array[Dynamic[Array[Dynamic[top]]] | [1]]

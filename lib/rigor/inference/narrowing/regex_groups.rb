@@ -93,6 +93,17 @@ module Rigor
           analysis.statuses.filter_map { |key, status| key if key.is_a?(Integer) && status == :required }.to_set
         end
 
+        # Whether `source` carries a back-reference escape outside a bracket class (`Parser#backreference`).
+        # A back-reference fails the match where its group is unset, so `analyze` keeps only the required
+        # statuses then; callers that fill in dropped names must not read them as may-be-unset (#4058).
+        def backreference?(source, extended: false)
+          parser = Parser.new(source, extended, named: false)
+          parser.parse
+          parser.backreference
+        rescue Unreadable
+          false
+        end
+
         # Issue #1476 — the 1-based indices of the groups no match of `analysis` ever sets: inside a negative
         # lookaround, which never participates in the match. Their `$N` reads `nil` on the match edge.
         def never_indices(analysis)

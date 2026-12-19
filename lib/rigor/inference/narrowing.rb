@@ -1058,10 +1058,16 @@ module Rigor
           statused = analysis.statuses.filter_map do |key, status|
             [key.to_sym, status] if key.is_a?(String) && %i[required never optional].include?(status)
           end.to_h
-          node.targets.each do |target|
-            next unless target.is_a?(Prism::LocalVariableTargetNode)
+          # A back-reference fails the match where its group is unset, so on the truthy edge a dropped name
+          # is set wherever the walk kept it required — filling `:optional` there would false-positive
+          # (review of #4059). Only non-back-reference patterns take the union for unstatused names; other
+          # unstatused names in a back-reference pattern keep the imprecise baseline.
+          unless RegexGroups.backreference?(regex.unescaped, extended: regex.extended?)
+            node.targets.each do |target|
+              next unless target.is_a?(Prism::LocalVariableTargetNode)
 
-            statused[target.name] ||= :optional
+              statused[target.name] ||= :optional
+            end
           end
           statused
         end

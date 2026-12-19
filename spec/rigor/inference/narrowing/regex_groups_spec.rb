@@ -257,6 +257,14 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
       expect(oracle("(a)?[\\1]", ["\u0001", "a\u0001"])).to eq(1 => :optional)
     end
 
+    # Issue #4058 — `backreference?` reports the same escapes the walk drops statuses for.
+    it "reports whether a pattern carries a back-reference escape outside a bracket class" do
+      expect(described_class.backreference?("(?<m>a)?b\\k<m>")).to be(true)
+      expect(described_class.backreference?("(a)?b\\1")).to be(true)
+      expect(described_class.backreference?("(a)?[\\1]")).to be(false)
+      expect(described_class.backreference?("(?<n>a)|(?<n>b)?")).to be(false)
+    end
+
     it "keeps only the required groups and no count past an inline option group with no body" do
       expect(analyze("(x)(?i)y|z")).to have_attributes(count: nil, statuses: {})
       expect(analyze("(x)(?i)(y)?")).to have_attributes(count: nil, statuses: { 1 => :required })

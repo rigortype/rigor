@@ -76,6 +76,173 @@ RSpec.describe "visibility lints over wrapped defs and attrs (#1911, #1819, #163
     RUBY
   end
 
+  # Ruby: `MmA.new.mm_x` prints `:handled` — the explicit-receiver private call goes to the
+  # project-reopened `Object#method_missing`, so the rule stays silent (#3302). The hook lives in a
+  # sibling file: the row must not appear against either file.
+  it "is quiet when a project-reopened Object#method_missing handles the private call (#3302)" do
+    o_rb = <<~RUBY
+      class Object
+        def method_missing(name, *a) = name == :mm_x ? :handled : super
+        def respond_to_missing?(n, p = false) = n == :mm_x || super
+      end
+    RUBY
+    files = { "a.rb" => "class MmA\n  private def mm_x = 1\nend\n\nMmA.new.mm_x\n", "o.rb" => o_rb }
+    expect(rules(files: files)).to eq([])
+  end
+
+  # Ruby: `B1.go` prints `:handled` — the explicit-receiver singleton-private call dispatches down the
+  # singleton ancestry whose tail answers the *instance* hook, so the rule stays silent too. Round-1
+  # review (Severe): checking only the call side's own kind kept reporting this shape.
+  it "is quiet when an instance Object#method_missing handles a singleton-private call (#3302)" do
+    b_rb = <<~RUBY
+      class B1
+        class << self
+          private def k = 1
+        end
+        def self.go
+          B1.k
+        end
+      end
+      B1.go
+    RUBY
+    o_rb = <<~RUBY
+      class Object
+        def method_missing(name, *a) = name == :k ? :handled : super
+        def respond_to_missing?(n, p = false) = n == :k || super
+      end
+    RUBY
+    expect(rules(files: { "a.rb" => b_rb, "o.rb" => o_rb })).to eq([])
+  end
+
+  # Ruby: `B1.k` still raises NoMethodError — a singleton hook on Kernel never answers the
+  # singleton dispatch (the reachable tail is Class/Module instance methods plus Object/BasicObject
+  # singletons) — so the mismatch row stays (review of #4050, Minor 1a).
+  it "reports a singleton-private call when only Kernel answers the singleton hook (#4050)" do
+    b_rb = <<~RUBY
+      class B1
+        class << self
+          private def k = 1
+        end
+        def self.go
+          B1.k
+        end
+      end
+      B1.go
+    RUBY
+    o_rb = <<~RUBY
+      class Kernel
+        def self.method_missing(name, *a) = :handled
+      end
+    RUBY
+    expect(rules(files: { "a.rb" => b_rb, "o.rb" => o_rb })).to eq([mismatch(6, "a.rb")])
+  end
+
+  # Ruby: `Foo.new.x` raises NoMethodError — Foo cannot descend from Object, so the project
+  # Object#method_missing never answers — so the mismatch row stays (review of #4050, Minor 1b).
+  it "reports a private call on a BasicObject subclass the Object hook cannot answer (#4050)" do
+    a_rb = <<~RUBY
+      class Foo < BasicObject
+        private def x = 1
+      end
+
+      Foo.new.x
+    RUBY
+    o_rb = <<~RUBY
+      class Object
+        def method_missing(name, *a) = :handled
+      end
+    RUBY
+    expect(rules(files: { "a.rb" => a_rb, "o.rb" => o_rb })).to eq([mismatch(5, "a.rb")])
+  end
+
+  # Ruby: `MmB.new.mm_y` still raises NoMethodError — `respond_to_missing?` alone never answers a
+  # call — so the mismatch row stays (review of #4050, round 2).
+  it "reports a private call when the core hook is respond_to_missing? alone (#4050)" do
+    a_rb = <<~RUBY
+      class MmB
+        private def mm_y = 1
+      end
+
+      MmB.new.mm_y
+    RUBY
+    o_rb = <<~RUBY
+      class Object
+        def respond_to_missing?(n, p = false) = n == :mm_y
+      end
+    RUBY
+    expect(rules(files: { "a.rb" => a_rb, "o.rb" => o_rb })).to eq([mismatch(5, "a.rb")])
+  end
+
+  # Ruby: `Fb.k` still raises NoMethodError — singleton(Fb) descends through
+  # singleton(BasicObject), never through singleton(Object) — so the mismatch row stays
+  # (review of #4050, round 2).
+  it "reports a singleton-private call on a BasicObject subclass an Object singleton hook cannot answer (#4050)" do
+    b_rb = <<~RUBY
+      class Fb < BasicObject
+        class << self
+          private def k = 1
+        end
+        def self.go
+          Fb.k
+        end
+      end
+      Fb.go
+    RUBY
+    o_rb = <<~RUBY
+      class Object
+        def self.method_missing(name, *a) = :handled
+      end
+    RUBY
+    expect(rules(files: { "b.rb" => b_rb, "o.rb" => o_rb })).to eq([mismatch(6, "b.rb")])
+  end
+
+  # Ruby: `Fb.k` prints `:obj` — the singleton ancestry passes through Class → Module → Object,
+  # so the Object instance hook answers even for a BasicObject-rooted class object (review of
+  # #4050, round 3).
+  it "is quiet when an Object instance hook answers a singleton-private call on a BasicObject subclass (#4050)" do
+    b_rb = <<~RUBY
+      class Fb < BasicObject
+        class << self
+          private def k = 1
+        end
+        def self.go
+          Fb.k
+        end
+      end
+      Fb.go
+    RUBY
+    o_rb = <<~RUBY
+      class Object
+        def method_missing(name, *a) = name == :k ? :obj : super
+      end
+    RUBY
+    expect(rules(files: { "b.rb" => b_rb, "o.rb" => o_rb })).to eq([])
+  end
+
+  # Ruby: the same silence through a reopened `module Kernel` and a reopened `class BasicObject`
+  # (#3302 acceptance criteria).
+  it "is quiet when a reopened Kernel or BasicObject instance hook handles the private call (#3302)" do
+    a_rb = <<~RUBY
+      class MmC
+        private def mm_z = 1
+      end
+
+      MmC.new.mm_z
+    RUBY
+    k_rb = <<~RUBY
+      module Kernel
+        def method_missing(name, *a) = :handled
+      end
+    RUBY
+    expect(rules(files: { "a.rb" => a_rb, "o.rb" => k_rb })).to eq([])
+    bo_rb = <<~RUBY
+      class BasicObject
+        def method_missing(name, *a) = :handled
+      end
+    RUBY
+    expect(rules(files: { "a.rb" => a_rb, "o.rb" => bo_rb })).to eq([])
+  end
+
   it "reports a wrapped private override of a public def (control)" do
     expect(rules(<<~RUBY)).to eq([["code.rb", 6, "def.override-visibility-reduced"]])
       class Base

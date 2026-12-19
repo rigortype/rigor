@@ -180,6 +180,20 @@ module Rigor
         VISIBILITY_MISSING_HOOKS = %i[method_missing respond_to_missing?].freeze
         private_constant :VISIBILITY_MISSING_HOOKS
 
+        # The core ancestors a project reopening can add hooks to. The chain need not reach them
+        # for Ruby to dispatch there, so they are consulted even when no entry names them (Issue #3302).
+        CORE_HOOK_OWNERS = %w[Object Kernel BasicObject].freeze
+        private_constant :CORE_HOOK_OWNERS
+
+        # A failed singleton-private call never dispatches to a singleton hook on Kernel: the
+        # reachable singleton-side tail is the instance methods of Class/Module plus the singleton
+        # methods of Object/BasicObject. So only Object and BasicObject answer the singleton kind.
+        SINGLETON_CORE_HOOK_OWNERS = %w[Object BasicObject].freeze
+        private_constant :SINGLETON_CORE_HOOK_OWNERS
+
+        BASIC_OBJECT_ONLY = %w[BasicObject].freeze
+        private_constant :BASIC_OBJECT_ONLY
+
         # Issue #1984 — whether a project entry on `class_name`'s chain for `side` records a `method_missing` or
         # `respond_to_missing?` on the side that entry stands for (a singleton entry's singleton methods, a mixin's
         # instance methods), or the chain cannot be read whole. Ruby sends a private call to `method_missing`, so
@@ -191,8 +205,70 @@ module Rigor
           chain.entries.any? do |entry|
             next false if entry.external?
 
-            kind = entry.side == :singleton ? :singleton : :instance
-            VISIBILITY_MISSING_HOOKS.any? { |hook| records_hook?(scope, entry.name, hook, kind) }
+            entry_kind = entry.side == :singleton ? :singleton : :instance
+            VISIBILITY_MISSING_HOOKS.any? { |hook| records_hook?(scope, entry.name, hook, entry_kind) }
+          end || core_hook_on_chain?(scope, class_name, side)
+        end
+
+        # A failed singleton-private call on a class object dispatches down the singleton ancestry whose
+        # tail (`Class` → `Module` → `Object` → …) answers *instance* hooks, so an instance hook on a core
+        # owner silences both sides; a singleton hook (`def self.method_missing`) only ever answers the
+        # singleton side. Round-1 review (Severe): checking only `side`'s own kind kept reporting the
+        # singleton call an instance hook handles.
+        # A failed call is answered only by `method_missing`; `respond_to_missing?` alone never
+        # fields it, so the off-chain consultation reads `method_missing` alone. (The on-chain
+        # trust of `respond_to_missing?`-alone predates #3302 and stays as it is.)
+        def core_hook_on_chain?(scope, class_name, side)
+          instance_owners = core_hook_instance_owners(scope, class_name, side)
+          return true if instance_owners.any? { |owner| records_hook?(scope, owner, :method_missing, :instance) }
+
+          side == :singleton &&
+            core_hook_singleton_owners(scope, class_name).any? do |owner|
+              records_hook?(scope, owner, :method_missing, :singleton)
+            end
+        end
+
+        # The core ancestors whose instance hook the receiver's dispatch can reach. On the
+        # singleton side it is every core owner whatever the receiver inherits: a class object's
+        # singleton ancestry always passes through Class → Module → Object, so even a
+        # BasicObject-rooted receiver reaches the instance hooks there. On the instance side it is
+        # every core owner for an Object descendant, BasicObject alone otherwise: a receiver that
+        # cannot descend from Object (BasicObject itself, or a class whose recorded superclass
+        # chain reaches BasicObject) never dispatches to an instance hook on Object or Kernel, so
+        # consulting those would silence a true report. Anything unproven — an undeclared
+        # superclass defaults to Object — keeps the silence: when in doubt the rule stays
+        # silent rather than risk a false positive.
+        def core_hook_instance_owners(scope, class_name, side)
+          return CORE_HOOK_OWNERS if side == :singleton
+
+          descends_from_object?(scope, class_name.to_s) ? CORE_HOOK_OWNERS : BASIC_OBJECT_ONLY
+        end
+
+        # The singleton-side tail answers dispatch through the singleton methods of Object and
+        # BasicObject — except for a BasicObject-rooted class object, whose singleton ancestry
+        # passes through singleton(BasicObject) and never through singleton(Object).
+        def core_hook_singleton_owners(scope, class_name)
+          descends_from_object?(scope, class_name.to_s) ? SINGLETON_CORE_HOOK_OWNERS : BASIC_OBJECT_ONLY
+        end
+
+        def descends_from_object?(scope, class_name)
+          name = class_name.to_s.delete_prefix("::")
+          return false if name == "BasicObject"
+
+          seen = {}
+          current = name
+          loop do
+            return true if seen[current]
+
+            seen[current] = true
+            parent = scope.superclass_of(current)
+            return true if parent.nil?
+
+            parent_name = parent.to_s.delete_prefix("::")
+            return false if parent_name == "BasicObject"
+            return true if parent_name == "Object"
+
+            current = parent_name
           end
         end
 
@@ -243,8 +319,8 @@ module Rigor
 
         private_class_method :instance_visibility_mismatch, :singleton_visibility_mismatch,
                              :private_singleton_candidate?, :private_recorded_names, :load_time_call?,
-                             :singleton_wildcard_contested?, :missing_hook_on_chain?, :records_hook?,
-                             :reached_definer_visibility, :explicit_non_self_receiver?,
+                             :singleton_wildcard_contested?, :missing_hook_on_chain?, :core_hook_on_chain?,
+                             :records_hook?, :reached_definer_visibility, :explicit_non_self_receiver?,
                              :build_visibility_mismatch_diagnostic
       end
     end

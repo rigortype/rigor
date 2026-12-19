@@ -58,6 +58,11 @@ ALLOWED_ANCESTRY_WALKERS = {
   "lib/rigor/analysis/check_rules/self_undefined_method.rb#method_defined_on_known_subclass?" =>
     "descendant walk over the inverted superclass table: any subclass defining the name withholds " \
     "`call.self-undefined-method`; order-independent",
+  "lib/rigor/analysis/check_rules/visibility_mismatch.rb#descends_from_object?" =>
+    "issue #4050 review (Minor 1b): asks whether the receiver's MRO reaches `Object` at all (a " \
+    "BasicObject chain test deciding whether a project `Object`/`Kernel` instance hook may silence " \
+    "`def.method-visibility-mismatch`), not which definer Ruby calls; an unproven ancestry keeps " \
+    "the silence, and the walk terminates on its seen set — order-independent",
   "lib/rigor/analysis/check_rules/special_global_write.rb#mixin_may_answer?" =>
     "union over every module an ancestor mixes in: any that may answer withholds a `global.*` write " \
     "diagnostic; order-independent",

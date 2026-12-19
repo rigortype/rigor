@@ -3854,6 +3854,28 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         expect(observed).to eq(Rigor::Type::Combinator.union(string_t, nil_t))
       end
 
+      # Issue #4058 — some occurrence is unmodelled, so the walk statuses nothing, but the second branch
+      # matches empty with the name unset.
+      it "narrows a name with an unmodelled occurrence to String | nil" do
+        observed = first_local_seen(:n, <<~RUBY)
+          if /(?<n>a)|(?<n>b)?/ =~ str
+            n
+          end
+        RUBY
+        expect(observed).to eq(Rigor::Type::Combinator.union(string_t, nil_t))
+      end
+
+      # A back-reference fails the match where its group is unset, so on the truthy edge the dropped name
+      # is set: no union (review of #4059 found the union false-positived there).
+      it "keeps String for a dropped name in a back-reference pattern" do
+        observed = first_local_seen(:m, <<~RUBY)
+          if /(?<m>a)?b\\k<m>/ =~ str
+            m
+          end
+        RUBY
+        expect(observed).to eq(string_t)
+      end
+
       # `\d+` triggers the v0.1.1 recogniser, so the truthy edge carries `decimal-int-string`; rejoining with the falsey
       # `nil` edge widens back to a `decimal-int-string | nil` union (still tighter than the v0.1.0 `String | nil`).
       it "joins back to <refinement> | nil after the if" do

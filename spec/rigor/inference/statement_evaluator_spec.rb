@@ -3969,13 +3969,13 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         expect(observed).to eq(Rigor::Type::Combinator.uppercase_string)
       end
 
-      it "narrows `[[:digit:]]+` named capture to numeric-string" do
+      it "narrows `[[:digit:]]+` named capture to non-empty-string, NEVER numeric-string (#3084)" do
         observed = first_local_seen(:digits, <<~RUBY)
           if /(?<digits>[[:digit:]]+)/ =~ str
             digits
           end
         RUBY
-        expect(observed).to eq(Rigor::Type::Combinator.numeric_string)
+        expect(observed).to eq(Rigor::Type::Combinator.non_empty_string)
       end
 
       it "mixes recognised and unrecognised captures in a single regex" do

@@ -114,6 +114,47 @@ RSpec.describe "visibility lints over wrapped defs and attrs (#1911, #1819, #163
     expect(rules(files: { "a.rb" => b_rb, "o.rb" => o_rb })).to eq([])
   end
 
+  # Ruby: `B1.k` still raises NoMethodError — a singleton hook on Kernel never answers the
+  # singleton dispatch (the reachable tail is Class/Module instance methods plus Object/BasicObject
+  # singletons) — so the mismatch row stays (review of #4050, Minor 1a).
+  it "reports a singleton-private call when only Kernel answers the singleton hook (#4050)" do
+    b_rb = <<~RUBY
+      class B1
+        class << self
+          private def k = 1
+        end
+        def self.go
+          B1.k
+        end
+      end
+      B1.go
+    RUBY
+    o_rb = <<~RUBY
+      class Kernel
+        def self.method_missing(name, *a) = :handled
+      end
+    RUBY
+    expect(rules(files: { "a.rb" => b_rb, "o.rb" => o_rb })).to eq([mismatch(6, "a.rb")])
+  end
+
+  # Ruby: `Foo.new.x` raises NoMethodError — Foo cannot descend from Object, so the project
+  # Object#method_missing never answers — so the mismatch row stays (review of #4050, Minor 1b).
+  it "reports a private call on a BasicObject subclass the Object hook cannot answer (#4050)" do
+    a_rb = <<~RUBY
+      class Foo < BasicObject
+        private def x = 1
+      end
+
+      Foo.new.x
+    RUBY
+    o_rb = <<~RUBY
+      class Object
+        def method_missing(name, *a) = :handled
+      end
+    RUBY
+    expect(rules(files: { "a.rb" => a_rb, "o.rb" => o_rb })).to eq([mismatch(5, "a.rb")])
+  end
+
   it "reports a wrapped private override of a public def (control)" do
     expect(rules(<<~RUBY)).to eq([["code.rb", 6, "def.override-visibility-reduced"]])
       class Base

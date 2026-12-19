@@ -5,11 +5,13 @@ require_relative "../../rbs_type_translator"
 require_relative "../../block_signature"
 require_relative "../class_keyed_block_params"
 require_relative "../interface_shape"
+require_relative "../overload_reach"
 require_relative "../splat_arity"
 require_relative "method_lookup"
 require_relative "receiver_projection"
 require_relative "resolved"
 require_relative "reach"
+require_relative "../../source_definers"
 require_relative "type_var_binding"
 
 module Rigor
@@ -17,11 +19,12 @@ module Rigor
     module MethodDispatcher
       module RbsDispatch
         # ADR-116 WD14 (#3487, slice P1) — the block-parameter probe (Phase C sub-phase 1): the positional block
-        # parameters, or the whole {BlockSignature}, that the overloads {Reach.block_reach} reached declare. Each union
-        # member and the one selected overload answer alone; several reached overloads answer only what they all
-        # declare alike. It builds its own `Resolved` ({Resolved.for_block}) after its own lookup and names none of
-        # the return path's member declines. It names {MethodLookup}, {ReceiverProjection}, {Resolved}, {Reach} and
-        # {TypeVarBinding} of the tier, never {RbsDispatch} itself.
+        # parameters, or the whole {BlockSignature}, that the overloads the call reached declare: {OverloadReach}'s
+        # walk (ADR-140), or {Reach.block_reach} for a call with a keyword hash or a splat. Each union member and the
+        # one reached overload answer alone; several reached overloads answer only what they all declare alike. It
+        # builds its own `Resolved` ({Resolved.for_block}) after its own lookup and names none of the return path's
+        # member declines. It names {MethodLookup}, {ReceiverProjection}, {Resolved}, {Reach} and {TypeVarBinding} of
+        # the tier, never {RbsDispatch} itself.
         module BlockProbe
           class << self
             # `signature` answers the whole {BlockSignature} instead of the positional list (issue #3265); a probe with
@@ -96,20 +99,51 @@ module Rigor
               declared && InterfaceShape.accepting(declared, args, block: true, call_node: context.call_node)
             end
 
-            # The block parameters of the overloads {Reach.block_reach} reached: the one overload the call selected,
-            # with its `singleton(T)` variables bound from the arguments, or what every reached overload declares
-            # alike. Nothing reached, or no sound narrower reading ({Reach::OVER_LIMIT}), is no information (`[]`).
+            # The block parameters of the overloads the call reached, a keyword hash or a splat through
+            # {Reach.block_reach} until ADR-140's S7: the one overload the call selected, with its `singleton(T)`
+            # variables bound from the arguments, or what every reached overload declares alike. Nothing reached, or no
+            # sound narrower reading ({Reach::OVER_LIMIT}), is no information (`[]`).
             def extract_block_param_types(resolved, args, signature)
+              return reached_block_params(resolved, args, signature) unless resolved.keywords_last || resolved.splats
+
               reached = Reach.block_reach(resolved, args)
               return [] if reached.equal?(Reach::UNMATCHED) || reached.equal?(Reach::OVER_LIMIT)
               return agreed_block_params(reached, resolved, signature) if reached.is_a?(Array)
 
-              type_vars = TypeVarBinding.compose_singleton_arg_type_vars(
-                reached, resolved.type_vars, args, resolved.environment,
+              block_params_of(reached, resolved, singleton_type_vars(reached, resolved, args), signature) || []
+            end
+
+            # ADR-140 WD3's block answer over {OverloadReach}'s walk: what every reached overload declares alike, each
+            # with its `singleton(T)` variables bound from the arguments that reach it, or no information (`[]`). A
+            # parameter keyed on the class argument is rebound before the overloads are compared, so the other
+            # parameters `Base.node_rule`'s overloads declare alike stay bound.
+            def reached_block_params(resolved, args, signature)
+              sole = OverloadReach.sole_without_arguments(resolved.definition) if args.empty?
+              return block_params_of(sole, resolved, resolved.type_vars, signature) || [] if sole
+
+              reached = OverloadReach.reach(resolved.definition, args, reach_call(resolved))
+              reached.block_answer do |method_type, given|
+                params = block_params_of(method_type, resolved, singleton_type_vars(method_type, resolved, given),
+                                         signature)
+                next params if signature || params.nil?
+
+                ClassKeyedBlockParams.rebind(resolved.definition, resolved.method_name, args, params)
+              end || []
+            end
+
+            def reach_call(resolved)
+              OverloadReach::Call.new(
+                resolved.environment, resolved.reach_self, resolved.instance_type, resolved.type_vars, true, false, nil,
+                SourceDefiners.reader(resolved.scope)
+              )
+            end
+
+            def singleton_type_vars(method_type, resolved, args)
+              TypeVarBinding.compose_singleton_arg_type_vars(
+                method_type, resolved.type_vars, args, resolved.environment,
                 scope: resolved.scope, call_node: resolved.call_node,
                 call_site: [resolved.class_name, resolved.method_name, resolved.kind]
               )
-              block_params_of(reached, resolved, type_vars, signature) || []
             end
 
             # The block parameters every overload in `matches` declares alike, or no information (`[]`).
@@ -130,9 +164,19 @@ module Rigor
                 block,
                 self_type: resolved.self_type,
                 instance_type: resolved.instance_type,
-                type_vars: type_vars,
+                type_vars: own_variables_shadowed(method_type, type_vars, resolved.type_vars),
                 alias_expander: resolved.environment.rbs_loader
               )
+            end
+
+            # The method's own type variables shadow the receiver class's of the same name: `[U]` on
+            # `Enumerable#each_with_object` is not `Hash`'s `U`. A name the method declares keeps a binding only
+            # when its arguments bound it (`singleton(T)` from a class argument), which replaces the receiver's
+            # entry; one still holding the receiver's entry is unbound, so its parameter reads `Dynamic[top]`.
+            def own_variables_shadowed(method_type, type_vars, receiver_vars)
+              own = method_type.respond_to?(:type_params) ? method_type.type_params.map(&:name) : []
+              captured = own.select { |name| receiver_vars.key?(name) && type_vars[name].equal?(receiver_vars[name]) }
+              captured.empty? ? type_vars : type_vars.except(*captured)
             end
 
             # `RBS::Types::Block#type` is normally an `RBS::Types::Function` carrying the block's parameter

@@ -187,6 +187,13 @@ RSpec.describe "plugin.api-surface" do
       expect(rows.fetch("unknown-class-type")).to eq(["dump.type: dump_type: Dynamic[top]"])
     end
 
+    it "keeps the other block parameters for a class argument that reaches several overloads (#2823)" do
+      rest = ["dump.type: dump_type: [Dynamic[Rigor::Plugin::_Scope], String, Rigor::Plugin::NodeContext]"]
+      expect(rows.fetch("unknown-class-rest")).to eq(rest)
+      expect(rows.fetch("class-split-type")).to eq(["dump.type: dump_type: Prism::CallNode | Prism::IfNode"])
+      expect(rows.fetch("class-split-rest")).to eq(rest)
+    end
+
     it "binds the class argument's instances where no overload names the class" do
       expect(rows.fetch("no-overload-class")).to be_empty
       expect(rows.fetch("no-overload-class-miss"))

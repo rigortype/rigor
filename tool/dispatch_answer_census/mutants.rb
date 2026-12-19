@@ -60,7 +60,7 @@ module DispatchAnswerCensus
     {
       id: "F",
       rule: "self_substitution: the probe ignores the `SelfSubstitute` verdict",
-      find: [[/^ +self_type = Type::Combinator\.nominal_of\(class_name, type_args: receiver_args\) if substitute\n/,
+      find: [[/^ +self_type = Type::Combinator\.nominal_of\(class_name, type_args: receiver_args\)\n/,
               ""]]
     },
     {
@@ -186,6 +186,49 @@ module DispatchAnswerCensus
       rule: "Slip: a moved `sum_seed_classes` loses `SUM_DEFAULT_SEED` on its seedless-overload exit",
       find: [[/return SUM_DEFAULT_SEED if fun\.required_positionals\.empty\? && fun\.optional_positionals\.empty\?/,
               "return SUM_DEFAULT_SEED_LOST if fun.required_positionals.empty? && fun.optional_positionals.empty?"]]
+    },
+    # ADR-140 (#3790).
+    {
+      id: "W-no_cut",
+      rule: "Walk: an :all arm does not end the walk",
+      find: [["break if step.verdict == :all && !bottom",
+              ""]]
+    },
+    {
+      id: "W-part_cuts",
+      rule: "Walk: a :part arm ends the walk",
+      find: [["break if step.verdict == :all && !bottom",
+              "break if %i[all part].include?(step.verdict)"]]
+    },
+    {
+      id: "W-unknown_dropped",
+      rule: "Walk: an :unknown arm is not reached",
+      find: [["next if step.verdict == :none\n",
+              "next if %i[none unknown].include?(step.verdict)\n"]]
+    },
+    {
+      id: "W-strongest_pair",
+      rule: "Walk: an arm is as strong as its strongest pair",
+      find: [["min_by { |pair| strength(pair) } || :all",
+              "max_by { |pair| strength(pair) } || :all"]]
+    },
+    {
+      id: "W-unmatched_list_ignored",
+      rule: "Walk: a list no arm takes is ignored",
+      find: [["lists.zip(walks).all? {",
+              "lists.zip(walks).any? {"]]
+    },
+    {
+      id: "W-block_first_arm",
+      rule: "Walk: the block answer is the first arm's",
+      find: [["answers.first if answers.all? { |answer| VaryingBlockSupply.agree?(answer, answers.first) }",
+              "answers.first"]]
+    },
+    {
+      id: "W-block_not_engaged",
+      rule: "Walk: a call with a block reaches blockless overloads",
+      find: [["engaging.empty? ? fitting : engaging",
+              "fitting"]]
     }
   ].freeze
 end

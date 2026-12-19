@@ -1,9 +1,10 @@
 # `node_rule`'s block binds `node` from the class argument (#2686).
 class BindingPlugin < Rigor::Plugin::Base
   def self.register(node_class)
-    node_rule(node_class) do |node, _scope, _path, _file_context, _context|
+    node_rule(node_class) do |node, scope, path, _file_context, context|
       node.predicate # surface: unknown-class
       Rigor.dump_type(node) # surface: unknown-class-type
+      Rigor.dump_type([scope, path, context]) # surface: unknown-class-rest
       nil
     end
   end
@@ -11,6 +12,14 @@ class BindingPlugin < Rigor::Plugin::Base
   def self.register_either(flag)
     node_rule(flag ? Prism::IfNode : Prism::UnlessNode) do |node, _scope, _path, _file_context, _context|
       Rigor.dump_type(node) # surface: class-union-type
+      nil
+    end
+  end
+
+  def self.register_split(flag)
+    node_rule(flag ? Prism::CallNode : Prism::IfNode) do |node, scope, path, _file_context, context|
+      Rigor.dump_type(node) # surface: class-split-type
+      Rigor.dump_type([scope, path, context]) # surface: class-split-rest
       nil
     end
   end

@@ -443,8 +443,8 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
       expect(pinned.keys).to match_array(DispatchAnswerCensus::MUTANTS.map { |mutant| mutant[:id] })
     end
 
-    it "pins twenty-seven mutants" do
-      expect(pinned.size).to eq(27)
+    it "pins thirty-four mutants" do
+      expect(pinned.size).to eq(34)
     end
 
     it "pins the control as changing nothing" do

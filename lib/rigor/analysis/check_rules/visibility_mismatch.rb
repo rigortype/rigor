@@ -219,7 +219,7 @@ module Rigor
         # fields it, so the off-chain consultation reads `method_missing` alone. (The on-chain
         # trust of `respond_to_missing?`-alone predates #3302 and stays as it is.)
         def core_hook_on_chain?(scope, class_name, side)
-          instance_owners = core_hook_instance_owners(scope, class_name)
+          instance_owners = core_hook_instance_owners(scope, class_name, side)
           return true if instance_owners.any? { |owner| records_hook?(scope, owner, :method_missing, :instance) }
 
           side == :singleton &&
@@ -228,14 +228,19 @@ module Rigor
             end
         end
 
-        # The core ancestors whose instance hook the receiver's dispatch can reach: every core
-        # owner for an Object descendant; BasicObject alone otherwise. A receiver that cannot
-        # descend from Object (BasicObject itself, or a class whose recorded superclass chain
-        # reaches BasicObject) never dispatches to an instance hook on Object or Kernel, so
+        # The core ancestors whose instance hook the receiver's dispatch can reach. On the
+        # singleton side it is every core owner whatever the receiver inherits: a class object's
+        # singleton ancestry always passes through Class → Module → Object, so even a
+        # BasicObject-rooted receiver reaches the instance hooks there. On the instance side it is
+        # every core owner for an Object descendant, BasicObject alone otherwise: a receiver that
+        # cannot descend from Object (BasicObject itself, or a class whose recorded superclass
+        # chain reaches BasicObject) never dispatches to an instance hook on Object or Kernel, so
         # consulting those would silence a true report. Anything unproven — an undeclared
         # superclass defaults to Object — keeps the silence: when in doubt the rule stays
         # silent rather than risk a false positive.
-        def core_hook_instance_owners(scope, class_name)
+        def core_hook_instance_owners(scope, class_name, side)
+          return CORE_HOOK_OWNERS if side == :singleton
+
           descends_from_object?(scope, class_name.to_s) ? CORE_HOOK_OWNERS : BASIC_OBJECT_ONLY
         end
 

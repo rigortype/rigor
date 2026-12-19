@@ -196,6 +196,53 @@ RSpec.describe "visibility lints over wrapped defs and attrs (#1911, #1819, #163
     expect(rules(files: { "b.rb" => b_rb, "o.rb" => o_rb })).to eq([mismatch(6, "b.rb")])
   end
 
+  # Ruby: `Fb.k` prints `:obj` — the singleton ancestry passes through Class → Module → Object,
+  # so the Object instance hook answers even for a BasicObject-rooted class object (review of
+  # #4050, round 3).
+  it "is quiet when an Object instance hook answers a singleton-private call on a BasicObject subclass (#4050)" do
+    b_rb = <<~RUBY
+      class Fb < BasicObject
+        class << self
+          private def k = 1
+        end
+        def self.go
+          Fb.k
+        end
+      end
+      Fb.go
+    RUBY
+    o_rb = <<~RUBY
+      class Object
+        def method_missing(name, *a) = name == :k ? :obj : super
+      end
+    RUBY
+    expect(rules(files: { "b.rb" => b_rb, "o.rb" => o_rb })).to eq([])
+  end
+
+  # Ruby: the same silence through a reopened `module Kernel` and a reopened `class BasicObject`
+  # (#3302 acceptance criteria).
+  it "is quiet when a reopened Kernel or BasicObject instance hook handles the private call (#3302)" do
+    a_rb = <<~RUBY
+      class MmC
+        private def mm_z = 1
+      end
+
+      MmC.new.mm_z
+    RUBY
+    k_rb = <<~RUBY
+      module Kernel
+        def method_missing(name, *a) = :handled
+      end
+    RUBY
+    expect(rules(files: { "a.rb" => a_rb, "o.rb" => k_rb })).to eq([])
+    bo_rb = <<~RUBY
+      class BasicObject
+        def method_missing(name, *a) = :handled
+      end
+    RUBY
+    expect(rules(files: { "a.rb" => a_rb, "o.rb" => bo_rb })).to eq([])
+  end
+
   it "reports a wrapped private override of a public def (control)" do
     expect(rules(<<~RUBY)).to eq([["code.rb", 6, "def.override-visibility-reduced"]])
       class Base

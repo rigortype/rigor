@@ -222,34 +222,36 @@ module Rigor
       # The files are read from every {#corpus_dirs} entry (#1760): running from a subdirectory or through a
       # symlinked spelling reads the same project.
       def reference_files(_paths, configuration)
-        absolute = project_ruby_files
-        Analysis::PathExpansion.reject_excluded(absolute, configuration.exclude_patterns,
-                                                base: configuration.exclude_base)
+        absolute = Analysis::PathExpansion.reject_excluded(project_files_list, configuration.exclude_patterns,
+                                                           base: configuration.exclude_base)
+        absolute.select { |file| ruby_reference?(file) }
       end
 
-      # The project's Ruby files under every corpus directory (see {#reference_files}). The walk is `**/*` without
-      # dotfile matching, as the old `**/*.{rb,rake}` was, and {Analysis::Reachability::ProjectFiles.own} applies the
-      # same vendor and submodule exclusions; a file is then Ruby by {References::Corpus.ruby_name?} or by its shebang.
-      def project_ruby_files
+      # Every project file under every corpus directory (see {#reference_files}). The walk is `**/*` without dotfile
+      # matching, as the old `**/*.{rb,rake}` was, and {Analysis::Reachability::ProjectFiles.own} applies the vendor,
+      # `tmp/` and submodule exclusions. Configured `exclude:` patterns are applied to this list before any file is
+      # opened, so an excluded file costs a path comparison and nothing more (#4068 review).
+      def project_files_list
         corpus_dirs.flat_map do |dir|
-          Analysis::Reachability::ProjectFiles.own(Dir.glob("**/*", base: dir), dir).filter_map do |rel|
-            file = File.join(dir, rel)
-            file if ruby_reference?(file, rel)
-          end
+          Analysis::Reachability::ProjectFiles.own(Dir.glob("**/*", base: dir), dir).map { |rel| File.join(dir, rel) }
         end.uniq
       end
 
-      # Ruby by name, or by a shebang read from the file's head. A file that cannot be read, or is a directory
-      # named like a source file, is not Ruby and is skipped rather than raised.
-      def ruby_reference?(file, rel)
+      # Ruby by name, or by a shebang read from the file's head, on any extension: the corpus's own test (ADR-136).
+      # A directory, FIFO or other non-regular file is skipped before it is opened, since opening a FIFO blocks.
+      # A file that cannot be read is skipped rather than raised.
+      def ruby_reference?(file)
         return false unless File.file?(file)
-        return true if References::Corpus.ruby_name?(File.basename(rel))
+        return true if References::Corpus.ruby_name?(File.basename(file))
 
         References::Corpus.ruby_shebang?(read_head(file))
       end
 
+      # The first SHEBANG_PROBE_BYTES of the file, or "" when that bound cuts the first line short: a shebang read
+      # from a cut line could match `ruby` at the cut through the regexp's `\z`, so only a complete first line counts.
       def read_head(file)
-        File.open(file, "rb") { |io| io.read(References::Corpus::SHEBANG_PROBE_BYTES) }.to_s
+        head = File.open(file, "rb") { |io| io.read(References::Corpus::SHEBANG_PROBE_BYTES) }.to_s
+        head.bytesize < References::Corpus::SHEBANG_PROBE_BYTES || head.include?("\n") ? head : ""
       rescue SystemCallError, IOError
         ""
       end

@@ -8,8 +8,9 @@ module Rigor
     # {Analysis::Reachability::ProjectFiles::VENDOR_DIRS}, the checkout's submodules and git-ignored paths, each with
     # one kind.
     #
-    # It is wider than `paths:` and than the `rigor unused` globs on purpose: red-team fixture A4 calls a method from
-    # `exe/report` and a `Rakefile`, which no `**/*.rb` glob reaches.
+    # It is wider than `paths:` on purpose: red-team fixture A4 calls a method from `exe/report` and a `Rakefile`,
+    # which a `**/*.rb` glob does not reach. `rigor unused` reads references from the same Ruby test
+    # ({.ruby_name?}, {.ruby_shebang?}), over its own walk.
     #
     # Inside a git work tree the file list is `git ls-files --cached --others --exclude-standard`, which applies
     # `.gitignore`, `.git/info/exclude` and the user's global excludes the way git does. Outside one (or without a
@@ -67,15 +68,18 @@ module Rigor
         end.sort
       end
 
-      # Does `basename` name Ruby source by its extension or by its name alone? The Ruby recogniser `rigor unused`
-      # shares with this corpus (ADR-136), so the two never disagree about which files are Ruby.
+      # Does `basename` name Ruby source by its extension or by its name alone? `rigor unused` shares this test and
+      # {.ruby_shebang?} with the corpus (ADR-136). The walks still differ: the corpus reads dotfiles and git-ignored
+      # paths, the unused walk does neither.
       def self.ruby_name?(basename)
         RUBY_EXTENSIONS.include?(File.extname(basename)) || RUBY_BASENAMES.include?(basename)
       end
 
-      # Does `head` (a file's first bytes) open with a Ruby shebang? Only its first line matters.
+      # Does `head` (a file's first bytes) open with a Ruby shebang? Only the first line is tested: the regexp runs
+      # on that line alone, so a shebang later in the file never counts. A caller that bounds its read must pass
+      # only a complete first line (see `rigor unused`'s read_head).
       def self.ruby_shebang?(head)
-        RUBY_SHEBANG.match?(head)
+        RUBY_SHEBANG.match?(head.b.lines.first.to_s)
       end
 
       # The kind of `rel`, given its bytes, or nil for a binary file. A Ruby file is Ruby whatever bytes it holds:

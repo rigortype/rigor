@@ -915,10 +915,12 @@ RSpec.describe Rigor::Analysis::Reachability do
       # A non-literal argument is no reference, but since #4067 it bounds what lies beneath the receiver and its
       # descendants, so `Sub::Q` is no longer a candidate.
       it "reads a non-literal argument as a bound over the descendants" do
-        found = dead({ "lib/a.rb" => "class Base\n  def self.x(n) = const_get(n)\nend\n" \
-                                     "class Sub < Base\n  class Q; end\nend\n",
-                       "lib/main.rb" => "Base.x(:Q)\n" })
-        expect(found).to eq(%w[Sub Unrelated Unrelated::X])
+        report = report_for({ "lib/a.rb" => "class Base\n  def self.x(n) = const_get(n)\nend\n" \
+                                            "class Sub < Base\n  class Q; end\nend\n",
+                              "lib/main.rb" => "Base.x(:Q)\n",
+                              "lib/z.rb" => "class Unrelated\n  class X; end\nend\n" })
+        expect(report.undecidable.map(&:fqn)).to eq(["Sub::Q"])
+        expect(report.candidates.map(&:fqn)).to eq(%w[Sub Unrelated Unrelated::X])
       end
     end
 

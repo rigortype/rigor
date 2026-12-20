@@ -292,7 +292,10 @@ the same way. A name with no literal part at all
 (`Exporters.const_get(format.capitalize)`) demotes everything under
 the receiver, and under its superclasses and mixins unless the call
 passes `false`; on a `self` in a method it also demotes what is under
-the subclasses and includers the method may run on. It demotes nothing
+the subclasses, includers, extenders and prependers Rigor can name
+that the method may run on. A module included through a receiver
+Rigor cannot name (`[Host].each { |c| c.include(Finder) }`) does not
+reach that class's constants this way. It demotes nothing
 at the top level: Ruby would also find a top-level `Unrelated` that
 way, from a class or a module receiver alike, and Rigor leaves those under
 candidates, since demoting every top-level class would empty the

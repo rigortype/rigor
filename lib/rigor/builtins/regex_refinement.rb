@@ -69,6 +69,28 @@ module Rigor
 
       module_function
 
+      # Whether the pattern behind a `source` string narrows at all: casefold and extended mode
+      # change what a curated shape matches (casefold widens letter classes past their refinement;
+      # extended mode unquotes whitespace), so a pattern compiled with either falls back to the
+      # un-narrowed type. Multiline and the encoding flags (`/m`, `/n`, `/e`, `/s`, `/u`) move line
+      # anchors or the string encoding only, which no curated row reads, so they keep narrowing.
+      # `options` carries the `Regexp#options` bits (which also hold `FIXEDENCODING`/`NOENCODING`;
+      # only `IGNORECASE` and `EXTENDED` bail here). Inline directives (`(?i)`, `(?i:...)`) set no
+      # options bit, so the source is scanned for an enabled `i` or `x` too, after removing
+      # escapes and character classes (a literal `(?i)` in `[(?i)]` or `\\(?i)` is not a flag).
+      # The scan reads only the flag letters between `(?` and the closing `:`/`)`, so an `i` or
+      # `x` inside a group name (`(?<digits>...)`) never matches; a disable-only `(?-i)` still
+      # bails, conservatively.
+      CASEFOLD_OR_EXTENDED = Regexp::IGNORECASE | Regexp::EXTENDED
+      private_constant :CASEFOLD_OR_EXTENDED
+
+      def ignored_flags?(options, source)
+        return true if options.anybits?(CASEFOLD_OR_EXTENDED)
+
+        stripped = source.gsub(/\\./, "").gsub(/\[(?:\\.|[^\]\\])*\]/, "")
+        stripped.match?(/\(\?[a-zA-Z-]*[ix][a-zA-Z-]*[):]/)
+      end
+
       # @param body — a regex sub-pattern, typically the inner body of a
       #   `(?<name>body)` named capture. Anchors (`\A`, `\z`, `^`, `$`) are not stripped — the
       #   recogniser table targets bodies that the regex engine treats as anchored to the

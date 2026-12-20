@@ -25,11 +25,12 @@ module Rigor
       module RegexMatch
         module_function
 
-        # A recognised `=~` regex pattern operand: the pattern `source` string and whether it was
-        # compiled in extended (`//x`) mode. Extraction from a literal `RegularExpressionNode` and from
-        # a value-pinned `Constant[Regexp]` share this carrier so the participation walk and the
-        # extended-mode bail read one shape.
-        RegexMatchPattern = Data.define(:source, :extended)
+        # A recognised `=~` regex pattern operand: the pattern `source` string, whether it was
+        # compiled in extended (`//x`) mode, and the compile-time flag bitmask (`Regexp#options`
+        # bits: casefold, multiline, extended). Extraction from a literal `RegularExpressionNode`
+        # and from a value-pinned `Constant[Regexp]` share this carrier so the participation walk
+        # and the flag bails read one shape.
+        RegexMatchPattern = Data.define(:source, :extended, :options)
         private_constant :RegexMatchPattern
 
         # Survey item (b): `/regex/ =~ str` and `str =~ /regex/` bind the regex match-data
@@ -101,8 +102,11 @@ module Rigor
           # match-global logic above. A successful `str =~ /\A\d+\z/` proves the WHOLE string
           # matched, so the string operand narrows to the imported refinement the anchored pattern
           # names. The falsey edge is untouched: a failed match proves nothing about the shape. The refinement reads
-          # the source as written, so an extended pattern, whose whitespace is not literal, gets none.
-          return [truthy, falsey] unless refine && !pattern.extended
+          # the source as written: an extended pattern, whose whitespace is not literal, gets none — and, more
+          # generally, casefold or extended mode falls back to the un-narrowed type, since the flags are part of
+          # the pattern's meaning. The `extended` member only feeds `RegexGroups.analyze` now.
+          flagged = ::Rigor::Builtins::RegexRefinement.ignored_flags?(pattern.options, pattern.source)
+          return [truthy, falsey] unless refine && !flagged
 
           truthy = apply_whole_receiver_refinement(truthy, node.receiver, arg, pattern.source, scope)
           [truthy, falsey]
@@ -236,7 +240,8 @@ module Rigor
 
           pattern = regex_operand_pattern(node.arguments.arguments.first, scope)
           return nil unless pattern.is_a?(RegexMatchPattern)
-          return nil if pattern.extended
+          # Casefold or extended mode falls back to the un-narrowed type on the truthy edge too.
+          return nil if ::Rigor::Builtins::RegexRefinement.ignored_flags?(pattern.options, pattern.source)
 
           refinement = ::Rigor::Builtins::RegexRefinement.for_whole_pattern(pattern.source)
           return nil if refinement.nil?
@@ -285,7 +290,7 @@ module Rigor
         def regex_operand_pattern(node, scope)
           case node
           when Prism::RegularExpressionNode
-            RegexMatchPattern.new(source: node.unescaped, extended: node.extended?)
+            RegexMatchPattern.new(source: node.unescaped, extended: node.extended?, options: node.options)
           when Prism::ConstantReadNode, Prism::ConstantPathNode
             regex_operand_from_constant(node, scope)
           end
@@ -307,7 +312,8 @@ module Rigor
           value = type.value
           return nil unless value.is_a?(Regexp)
 
-          RegexMatchPattern.new(source: value.source, extended: value.options.anybits?(Regexp::EXTENDED))
+          RegexMatchPattern.new(source: value.source, extended: value.options.anybits?(Regexp::EXTENDED),
+                                options: value.options)
         end
 
         # Curated set of match globals bound non-nil on every successful `=~` regardless of grouping:

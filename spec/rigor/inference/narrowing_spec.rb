@@ -1909,6 +1909,16 @@ RSpec.describe Rigor::Inference::Narrowing do
         expect(truthy.local(:s)).to eq(lowercase)
       end
 
+      it "does NOT narrow `/\\A[a-z]+\\z/i` — casefold widens the class past lowercase (#4064)" do
+        truthy, = edges('s.match?(/\A[a-z]+\z/i)')
+        expect(truthy.local(:s)).to eq(string_t)
+      end
+
+      it "does NOT narrow `/\\A(?i:[a-z]+)\\z/` — an inline directive the bitmask cannot see (#4064)" do
+        truthy, = edges('s.match?(/\\A(?i:[a-z]+)\\z/)')
+        expect(truthy.local(:s)).to eq(string_t)
+      end
+
       it "resolves an anchored `Constant[Regexp]` argument the same way" do
         bound = scope.with_local(:s, string_t)
         predicate = parse_predicate("s.match?(RE)", locals: %i[s])

@@ -1,0 +1,2 @@
+- **[cli]** `rigor unused` no longer reports a class as a candidate when only an extensionless Ruby script with a Ruby shebang, a `Rakefile` or `config.ru` names it. ([#4068](https://github.com/rigortype/rigor/issues/4068), [#4070](https://github.com/rigortype/rigor/pull/4070))
+  - References come from the same Ruby files the references corpus recognises; a shell script that names the class is still not a reference.

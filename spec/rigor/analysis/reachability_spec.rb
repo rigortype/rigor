@@ -456,6 +456,16 @@ RSpec.describe Rigor::Analysis::Reachability do
         end
       end
 
+      # `const_get` returns a constant beneath its receiver, never the receiver: with the only reference to
+      # `Exporters` sitting in an unreached method, `Exporters` stays a candidate while what it holds is demoted.
+      it "does not demote the receiver itself" do
+        report = report_for({ "lib/exporters.rb" => exporters,
+                              "lib/export.rb" => "class Export\n  def run(f) = Exporters.const_get(f)\nend\n" })
+        expect(report.undecidable.map(&:fqn)).to contain_exactly("Exporters::Csv", "Exporters::Sub",
+                                                                 "Exporters::Sub::Deep")
+        expect(report.candidates.map(&:fqn)).to eq(%w[Export Exporters Unrelated Unrelated::Dead])
+      end
+
       it "bounds nothing on Object or the top level" do
         ["Object.const_get(format)", "::Object.const_get(format)"].each do |call|
           report = computed(call)

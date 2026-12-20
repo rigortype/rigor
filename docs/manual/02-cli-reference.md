@@ -1080,7 +1080,19 @@ are omitted because they do not resolve across files.
 References are harvested from a wider file set than the analysed
 paths — `.rake` tasks, `config/`, specs and the project's own `sig/`
 all count as references — because a constant used only from a Rake
-task is not dead.
+task or a `bin/` script is not dead. The Ruby files are those the
+references corpus reads as Ruby: the extensions `.rb`, `.rake`, `.ru`,
+`.gemspec`, `.thor`, `.jbuilder`, `.builder`, `.rabl` and `.rbi`; the
+file names `Rakefile`, `Gemfile` and the other `*file` DSLs
+(`Guardfile`, `Capfile`, `Vagrantfile`, `Podfile`, …); and any other
+file, dotfiles aside, whose first line is a Ruby shebang
+(`#!/usr/bin/env ruby`), whatever its extension. A shell script that
+names the constant is not a reference.
+
+The extension and file-name kinds count by design: a class named only
+in a `.rbi`, `.builder`, `.jbuilder`, `.gemspec` or `*file` DSL is kept
+reachable. That errs toward a missed dead class (a false negative) rather
+than a wrong candidate, as the project's own `sig/` does.
 
 `--format json` emits the same data; `--limit=N` truncates the
 printed lists. `--incremental` is refused: reachability is only sound

@@ -3,6 +3,7 @@
 require "fileutils"
 require "json"
 require "stringio"
+require "timeout"
 require "tmpdir"
 
 require "rigor/cli/unused_command"
@@ -496,6 +497,112 @@ RSpec.describe Rigor::CLI::UnusedCommand do
         names = report.fetch("candidates").map { |c| c.fetch("name") }
         expect(names).to include("Loner")
         expect(names).not_to include("LegacyBase")
+      end
+    end
+  end
+
+  # #4068 — references come from the Ruby files the references corpus recognises (ADR-136), not only
+  # `**/*.{rb,rake}`: an extensionless script with a Ruby shebang, a `Rakefile` and `config.ru` all load code
+  # that names a class. A shell script naming the same word, a binary file and an unreferenced class do not.
+  describe "reference files (#4068)" do
+    def write_script_project(dir)
+      FileUtils.mkdir_p(File.join(dir, "lib"))
+      FileUtils.mkdir_p(File.join(dir, "exe"))
+      FileUtils.mkdir_p(File.join(dir, "bin"))
+      File.write(File.join(dir, ".rigor.yml"), "paths:\n  - lib\n")
+      File.write(File.join(dir, "lib/cli.rb"), "class Cli\n  def self.start = puts(\"start\")\nend\n")
+      File.write(File.join(dir, "lib/builder.rb"), "class Builder\n  def build = puts(\"build\")\nend\n")
+      File.write(File.join(dir, "lib/web.rb"), "class Web\nend\n")
+      File.write(File.join(dir, "lib/shadow.rb"), "class Shadow\n  def self.start = puts(\"start\")\nend\n")
+      File.write(File.join(dir, "lib/orphan.rb"), "class Orphan\nend\n")
+      File.write(File.join(dir, "exe/tool"), "#!/usr/bin/env ruby\nrequire_relative \"../lib/cli\"\nCli.start\n")
+      File.write(File.join(dir, "Rakefile"), "require_relative \"lib/builder\"\ntask(:default) { Builder.new.build }\n")
+      File.write(File.join(dir, "config.ru"), "require_relative \"lib/web\"\nrun Web\n")
+      File.write(File.join(dir, "bin/shadow"), "#!/bin/sh\nShadow.start\n")
+      File.write(File.join(dir, "bin/blob"), "\x00\xff\xfe\x00Orphan\x00".b)
+      backdate(dir)
+    end
+
+    it "reads a Ruby shebang script, a Rakefile and config.ru as references, and leaves a shell script out" do
+      Dir.mktmpdir do |dir|
+        write_script_project(dir)
+
+        status, report, err = run_in(dir)
+
+        expect(status).to eq(0)
+        expect(err).to be_empty
+        expect(report.fetch("declared")).to eq(5)
+        expect(report.fetch("candidates").map { |row| row.fetch("name") }).to contain_exactly("Orphan", "Shadow")
+        expect(report.fetch("test_only")).to be_empty
+        expect(report.fetch("reachable")).to eq(3)
+      end
+    end
+
+    # A FIFO is not a regular file, and opening one blocks until a writer appears: the run must skip it and finish.
+    it "skips a FIFO without opening it, so the run finishes and its candidates are unchanged" do
+      Dir.mktmpdir do |dir|
+        write_script_project(dir)
+        File.mkfifo(File.join(dir, "exe/fifo"))
+
+        status, report, = Timeout.timeout(30) { run_in(dir) }
+
+        expect(status).to eq(0)
+        expect(report.fetch("candidates").map { |row| row.fetch("name") }).to contain_exactly("Orphan", "Shadow")
+      end
+    end
+
+    # The read fails with EACCES; the class it names is therefore not referenced and stays a candidate. Root reads
+    # a mode-000 file regardless, so the example cannot run as root.
+    it "leaves a class named only by an unreadable Ruby-shebang file a candidate" do
+      skip "root reads a mode-000 file" if Process.uid.zero?
+
+      Dir.mktmpdir do |dir|
+        write_script_project(dir)
+        File.write(File.join(dir, "lib/locked.rb"), "class Locked\nend\n")
+        locked = File.join(dir, "bin/locked")
+        File.write(locked, "#!/usr/bin/env ruby\nLocked.go\n")
+        File.chmod(0o000, locked)
+
+        status, report, = run_in(dir)
+
+        expect(status).to eq(0)
+        names = report.fetch("candidates").map { |row| row.fetch("name") }
+        expect(names).to contain_exactly("Locked", "Orphan", "Shadow")
+      end
+    end
+
+    # The shebang's `ruby` sits at the read bound: a head cut there would match `ruby` through `\z`, but the full
+    # first line reads `ruby-foo`, which is not Ruby. The class it names stays a candidate.
+    it "does not read a shebang from a first line the read bound cuts short" do
+      Dir.mktmpdir do |dir|
+        write_script_project(dir)
+        File.write(File.join(dir, "lib/cut.rb"), "class Cut\nend\n")
+        File.write(File.join(dir, "bin/cut"), "#!/#{'x' * 504}/ruby-foo\nCut.go\n")
+        backdate(dir)
+
+        _, report, = run_in(dir)
+
+        expect(report.fetch("candidates").map { |row| row.fetch("name") }).to include("Cut")
+      end
+    end
+
+    # Configured `exclude:` patterns apply before a file is opened: an excluded extensionless Ruby script is never
+    # read, so the class it names stays a candidate.
+    it "never opens a file under a configured exclude pattern" do
+      Dir.mktmpdir do |dir|
+        write_script_project(dir)
+        File.write(File.join(dir, ".rigor.yml"), "paths:\n  - lib\nexclude:\n  - \"excluded/**\"\n")
+        FileUtils.mkdir_p(File.join(dir, "excluded"))
+        File.write(File.join(dir, "lib/gone.rb"), "class Gone\nend\n")
+        File.write(File.join(dir, "excluded/script"), "#!/usr/bin/env ruby\nGone.go\n")
+        backdate(dir)
+        allow(File).to receive(:open).and_call_original
+
+        status, report, = run_in(dir)
+
+        expect(status).to eq(0)
+        expect(File).not_to have_received(:open).with(a_string_including("/excluded/"), any_args)
+        expect(report.fetch("candidates").map { |row| row.fetch("name") }).to include("Gone")
       end
     end
   end

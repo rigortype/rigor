@@ -8,8 +8,9 @@ module Rigor
     # {Analysis::Reachability::ProjectFiles::VENDOR_DIRS}, the checkout's submodules and git-ignored paths, each with
     # one kind.
     #
-    # It is wider than `paths:` and than the `rigor unused` globs on purpose: red-team fixture A4 calls a method from
-    # `exe/report` and a `Rakefile`, which no `**/*.rb` glob reaches.
+    # It is wider than `paths:` on purpose: red-team fixture A4 calls a method from `exe/report` and a `Rakefile`,
+    # which a `**/*.rb` glob does not reach. `rigor unused` reads references from the same Ruby test
+    # ({.ruby_name?}, {.ruby_shebang?}), over its own walk.
     #
     # Inside a git work tree the file list is `git ls-files --cached --others --exclude-standard`, which applies
     # `.gitignore`, `.git/info/exclude` and the user's global excludes the way git does. Outside one (or without a
@@ -40,6 +41,9 @@ module Rigor
       # git's own heuristic: a NUL byte in the first 8000 bytes makes a file binary.
       BINARY_PROBE_BYTES = 8000
 
+      # Bytes of a file's head that {.ruby_shebang?} reads: the shebang is on the first line.
+      SHEBANG_PROBE_BYTES = 512
+
       # The kinds, in the order WD1 lists them.
       KINDS = %i[ruby rbs template rigor_config text].freeze
 
@@ -64,12 +68,27 @@ module Rigor
         end.sort
       end
 
+      # Does `basename` name Ruby source by its extension or by its name alone? `rigor unused` shares this test and
+      # {.ruby_shebang?} with the corpus (ADR-136). The walks still differ: the corpus reads dotfiles and git-ignored
+      # paths, the unused walk does neither.
+      def self.ruby_name?(basename)
+        RUBY_EXTENSIONS.include?(File.extname(basename)) || RUBY_BASENAMES.include?(basename)
+      end
+
+      # Does `head` (a file's first bytes) open with a Ruby shebang? Only the first line is tested: the regexp runs
+      # on that line alone, so a shebang later in the file never counts. A caller that bounds its read must pass
+      # only a complete first line (see `rigor unused`'s read_head).
+      def self.ruby_shebang?(head)
+        first_line = head.byteslice(0, (head.byteindex("\n") || head.bytesize) + 1)
+        RUBY_SHEBANG.match?(first_line.b)
+      end
+
       # The kind of `rel`, given its bytes, or nil for a binary file. A Ruby file is Ruby whatever bytes it holds:
       # a raw NUL inside a string literal loads, so the binary test applies to the other kinds only.
       def kind(rel, bytes)
         basename = File.basename(rel)
         extension = File.extname(basename)
-        return :ruby if ruby?(basename, extension, bytes)
+        return :ruby if self.class.ruby_name?(basename) || self.class.ruby_shebang?(bytes)
         return nil if binary?(bytes)
         return :rbs if extension == ".rbs"
         return :template if TEMPLATE_EXTENSIONS.include?(extension)
@@ -79,10 +98,6 @@ module Rigor
       end
 
       private
-
-      def ruby?(basename, extension, bytes)
-        RUBY_EXTENSIONS.include?(extension) || RUBY_BASENAMES.include?(basename) || RUBY_SHEBANG.match?(bytes)
-      end
 
       def binary?(bytes)
         bytes.byteslice(0, BINARY_PROBE_BYTES).to_s.include?("\x00")

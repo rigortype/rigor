@@ -17,6 +17,7 @@ require_relative "options"
 require_relative "command"
 require_relative "../project_environment"
 require_relative "../rooted_glob"
+require_relative "../references/corpus"
 
 module Rigor
   class CLI
@@ -37,7 +38,10 @@ module Rigor
       # reference project constants, but `PathExpansion::RUBY_GLOB` never reads them, which made them pure
       # artifacts on two of three corpus targets. Harvesting references from a file is far cheaper than
       # type-checking it, so the report takes the wider set.
-      REFERENCE_GLOB = "**/*.{rb,rake}"
+      #
+      # Which files are Ruby is the references corpus's call (ADR-136): its extensions, its basenames and a
+      # Ruby shebang. A class named only by `exe/tool` or a `Rakefile` is referenced, and the set is read from the
+      # same walk the glob used, so the exclusions it applied still hold (see {#reference_files}).
 
       # Templates and data files that carry class names as strings. A name here is NOT counted as a reference —
       # a YAML value is far weaker evidence than a constant node, and treating it as proof would silently hide
@@ -218,9 +222,38 @@ module Rigor
       # The files are read from every {#corpus_dirs} entry (#1760): running from a subdirectory or through a
       # symlinked spelling reads the same project.
       def reference_files(_paths, configuration)
-        absolute = project_files(REFERENCE_GLOB)
-        Analysis::PathExpansion.reject_excluded(absolute, configuration.exclude_patterns,
-                                                base: configuration.exclude_base)
+        absolute = Analysis::PathExpansion.reject_excluded(project_files_list, configuration.exclude_patterns,
+                                                           base: configuration.exclude_base)
+        absolute.select { |file| ruby_reference?(file) }
+      end
+
+      # Every project file under every corpus directory (see {#reference_files}). The walk is `**/*` without dotfile
+      # matching, as the old `**/*.{rb,rake}` was, and {Analysis::Reachability::ProjectFiles.own} applies the vendor,
+      # `tmp/` and submodule exclusions. Configured `exclude:` patterns are applied to this list before any file is
+      # opened, so an excluded file costs a path comparison and nothing more (#4068 review).
+      def project_files_list
+        corpus_dirs.flat_map do |dir|
+          Analysis::Reachability::ProjectFiles.own(Dir.glob("**/*", base: dir), dir).map { |rel| File.join(dir, rel) }
+        end.uniq
+      end
+
+      # Ruby by name, or by a shebang read from the file's head, on any extension: the corpus's own test (ADR-136).
+      # A directory, FIFO or other non-regular file is skipped before it is opened, since opening a FIFO blocks.
+      # A file that cannot be read is skipped rather than raised.
+      def ruby_reference?(file)
+        return false unless File.file?(file)
+        return true if References::Corpus.ruby_name?(File.basename(file))
+
+        References::Corpus.ruby_shebang?(read_head(file))
+      end
+
+      # The first SHEBANG_PROBE_BYTES of the file, or "" when that bound cuts the first line short: a shebang read
+      # from a cut line could match `ruby` at the cut through the regexp's `\z`, so only a complete first line counts.
+      def read_head(file)
+        head = File.open(file, "rb") { |io| io.read(References::Corpus::SHEBANG_PROBE_BYTES) }.to_s
+        head.bytesize < References::Corpus::SHEBANG_PROBE_BYTES || head.include?("\n") ? head : ""
+      rescue SystemCallError, IOError
+        ""
       end
 
       # The role is read from the file's realpath relative to the project root (#1760), so `test/helper.rb`

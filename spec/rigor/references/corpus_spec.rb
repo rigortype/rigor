@@ -46,6 +46,19 @@ RSpec.describe Rigor::References::Corpus do
       expect(corpus.kind("bin/tool", "#!/bin/sh\nruby \"x = foo\"\n")).to eq(:text)
     end
 
+    # The shebang is tested on the first line alone, without copying or splitting the rest of the file (#4068 review).
+    it "tests only the first line for a shebang, whatever its ending, bytes or encoding" do
+      expect(corpus.kind("bin/bare", "#!/usr/bin/env ruby")).to eq(:ruby)
+      expect(corpus.kind("bin/crlf", "#!/usr/bin/env ruby\r\nputs 1\r\n")).to eq(:ruby)
+      expect(corpus.kind("bin/flags", "#!/usr/bin/env -S ruby -w\n")).to eq(:ruby)
+      expect(corpus.kind("bin/long", "#!/usr/bin/env ruby#{' ' * 580}\n")).to eq(:ruby)
+      expect(corpus.kind("bin/bom", "\xEF\xBB\xBF#!/usr/bin/env ruby\n")).to eq(:text)
+      expect(corpus.kind("bin/second", "#!/bin/sh\n# ruby\n")).to eq(:text)
+      expect(corpus.kind("bin/empty", "")).to eq(:text)
+      expect(corpus.kind("bin/invalid", "#!/usr/bin/env ruby \xFF\n".dup.force_encoding(Encoding::UTF_8))).to eq(:ruby)
+      expect(corpus.kind("notes/invalid", "plain \xFF text\n".dup.force_encoding(Encoding::UTF_8))).to eq(:text)
+    end
+
     it "reads a Ruby file with a raw NUL byte as Ruby, not as binary: it loads" do
       expect([corpus.kind("lib/a.rb", "X = \"a\x00b\"\n"), corpus.kind("exe/t", "#!/usr/bin/env ruby\n\x00")])
         .to eq(%i[ruby ruby])

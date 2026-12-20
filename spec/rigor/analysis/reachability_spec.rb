@@ -514,6 +514,36 @@ RSpec.describe Rigor::Analysis::Reachability do
         expect(report.undecidable.map(&:fqn)).to eq(["Reg::Handler"])
         expect(report.candidates.map(&:fqn)).to eq(["Elsewhere"])
       end
+
+      # A `self` in a method runs on whichever subclass, includer or extender it is called on, so the bound
+      # reaches beneath each descendant too, as a literal's lookup does (#1878). `Other::Kept` is beneath no
+      # descendant and stays a candidate.
+      {
+        "a singleton method on a subclass" => ["class Base\n  def self.make(k) = const_get(k)\nend\n" \
+                                               "class Sub < Base\n  class Pdf; end\nend\n",
+                                               "Sub.make(ARGV.first)\n", "Sub::Pdf"],
+        "self.class in an instance method on a subclass" => ["class Base\n  def make(k) = self.class.const_get(k)\n" \
+                                                             "end\nclass Sub < Base\n  class Pdf; end\nend\n",
+                                                             "Sub.new.make(ARGV.first)\n", "Sub::Pdf"],
+        "self.class in a module's method on an includer" => ["module Finder\n  " \
+                                                             "def find(k) = self.class.const_get(k)\n" \
+                                                             "end\nclass Host\n  include Finder\n  class Item; end\n" \
+                                                             "end\n", "Host.new.find(ARGV.first)\n", "Host::Item"],
+        "an implicit receiver in a module's method on an extender" => ["module Finder\n  def find(k) = const_get(k)\n" \
+                                                                       "end\nclass Host\n  extend Finder\n  " \
+                                                                       "class Item; end\nend\n",
+                                                                       "Host.find(ARGV.first)\n", "Host::Item"],
+        "an interpolated head on a subclass" => ["class Base\n  def self.make(k) = const_get(\"P\#{k}\")\nend\n" \
+                                                 "class Sub < Base\n  class Pdf; end\nend\n",
+                                                 "Sub.make(ARGV.first)\n", "Sub::Pdf"]
+      }.each do |shape, (source, run, live)|
+        it "reaches beneath a descendant for #{shape}" do
+          report = report_for({ "lib/a.rb" => "#{source}module Other\n  class Kept; end\nend\n",
+                                "bin/run.rb" => run })
+          expect(report.undecidable.map(&:fqn)).to eq([live])
+          expect(report.candidates.map(&:fqn)).to eq(%w[Other Other::Kept])
+        end
+      end
     end
 
     # Issue #1761 — a literal `const_get` is looked up where Ruby looks it up: the receiver, its ancestors
@@ -882,11 +912,13 @@ RSpec.describe Rigor::Analysis::Reachability do
         expect(found).to eq(%w[Stranger Stranger::Mine Unrelated Unrelated::X])
       end
 
-      it "keeps reading a non-literal argument as before" do
+      # A non-literal argument is no reference, but since #4067 it bounds what lies beneath the receiver and its
+      # descendants, so `Sub::Q` is no longer a candidate.
+      it "reads a non-literal argument as a bound over the descendants" do
         found = dead({ "lib/a.rb" => "class Base\n  def self.x(n) = const_get(n)\nend\n" \
                                      "class Sub < Base\n  class Q; end\nend\n",
                        "lib/main.rb" => "Base.x(:Q)\n" })
-        expect(found).to eq(%w[Sub Sub::Q Unrelated Unrelated::X])
+        expect(found).to eq(%w[Sub Unrelated Unrelated::X])
       end
     end
 

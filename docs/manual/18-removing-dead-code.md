@@ -291,8 +291,10 @@ local variable first (`name = "V#{version}"; const_get(name)`) is read
 the same way. A name with no literal part at all
 (`Exporters.const_get(format.capitalize)`) demotes everything under
 the receiver, and under its superclasses and mixins unless the call
-passes `false`, but nothing at the top level: Ruby would also find a
-top-level `Unrelated` that way, and Rigor leaves those under
+passes `false`; on a `self` in a method it also demotes what is under
+the subclasses and includers the method may run on. It demotes nothing
+at the top level: Ruby would also find a top-level `Unrelated` that
+way, from a class or a module receiver alike, and Rigor leaves those under
 candidates, since demoting every top-level class would empty the
 report. The same computed name on `Object`, or a computed
 `constantize`, demotes nothing. A

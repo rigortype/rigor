@@ -137,9 +137,11 @@ top-level namespace demoted nothing on GitLab's `Migration[2.2]`, and its whole 
 family was a false candidate ([#1734](https://github.com/rigortype/rigor/issues/1734)).
 A `const_get` name with no literal head at all is bounded by the receiver alone: it demotes
 everything beneath the receiver and, unless it passes `false`, beneath its superclass chain
-and mixins ([#4067](https://github.com/rigortype/rigor/issues/4067)). On `Object`, or in a
-`constantize`, it bounds nothing, and a module receiver's fall-through to the top level is
-not followed: demoting every top-level constant would empty the report.
+and mixins; a `self` in a method also reaches beneath each descendant the method may run on
+([#4067](https://github.com/rigortype/rigor/issues/4067)). On `Object`, or in a
+`constantize`, it bounds nothing, and any receiver's fall-through to the top level (a
+module's through `Object`, a class's through `Object` among its ancestors) is not followed:
+demoting every top-level constant would empty the report.
 
 A literal `const_get` is a reference looked up in the same order. When the receiver declares
 the name, that is the answer: resolving it at the top level alone left the receiver's own

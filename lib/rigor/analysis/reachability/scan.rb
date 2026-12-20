@@ -365,8 +365,8 @@ module Rigor
           # A name with no literal head can still only be looked up where the call looks: on a receiver the walk
           # names, it bounds everything beneath that receiver (and, by default, beneath its ancestors) as an empty
           # prefix {Graph} anchors at the receiver itself (#4067). With the top level as the only anchor it bounds
-          # nothing; `Exporters.const_get(x)` reaching `::Unrelated` through `Object` is not followed, since
-          # demoting every top-level constant would empty the report.
+          # nothing, and no receiver's fall-through to `::Unrelated` through `Object` is followed, since demoting
+          # every top-level constant would empty the report.
           def dynamic_bounds(node, name, head, anchors)
             return literal_bounds(node, name, anchors) if name
             return anchors.filter_map { |anchor| bound(head, anchor) }.uniq if head

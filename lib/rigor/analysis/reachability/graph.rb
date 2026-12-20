@@ -198,9 +198,11 @@ module Rigor
 
         # The namespaces a `const_get` on `anchors` searches before the top level: the receiver, then, with the
         # default `inherit = true`, every scope its superclass chain and mixins could be (#1761) — a taint is
-        # safe to over-reach.
+        # safe to over-reach. A runtime `self` ({Scan::DynamicUse#receiver_open}) may be any descendant of the
+        # receiver, each searched with its own ancestors, as {#runtime_targets} reads a literal (#4067).
         def receiver_scopes(use, anchors)
-          return anchors unless use.inherit
+          anchors = anchors.flat_map { |anchor| [anchor, *descendants_of(anchor)] } if use.receiver_open
+          return anchors.uniq unless use.inherit
 
           anchors.flat_map { |anchor| [anchor, *plausible_ancestors(anchor)] }.uniq
         end

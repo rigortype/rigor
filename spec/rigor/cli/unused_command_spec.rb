@@ -517,7 +517,7 @@ RSpec.describe Rigor::CLI::UnusedCommand do
       File.write(File.join(dir, "exe/tool"), "#!/usr/bin/env ruby\nrequire_relative \"../lib/cli\"\nCli.start\n")
       File.write(File.join(dir, "Rakefile"), "require_relative \"lib/builder\"\ntask(:default) { Builder.new.build }\n")
       File.write(File.join(dir, "config.ru"), "require_relative \"lib/web\"\nrun Web\n")
-      File.write(File.join(dir, "bin/shadow"), "#!/bin/sh\nexec ruby -e 'Shadow.start'\n")
+      File.write(File.join(dir, "bin/shadow"), "#!/bin/sh\nShadow.start\n")
       File.write(File.join(dir, "bin/blob"), "\x00\xff\xfe\x00Orphan\x00".b)
       backdate(dir)
     end

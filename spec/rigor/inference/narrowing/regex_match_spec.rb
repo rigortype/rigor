@@ -317,6 +317,10 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
         expect(refined("s =~ /\\A[a-z]+\\z/i", string)).to eq("String")
       end
 
+      it "does NOT narrow `s =~ /\\A(?i:[a-z]+)\\z/` — an inline directive the bitmask cannot see (#4064)" do
+        expect(refined("s =~ /\\A(?i:[a-z]+)\\z/", string)).to eq("String")
+      end
+
       it "narrows the string operand on the match edge to the refinement the pattern names" do
         expect(refined("s =~ /\\A\\d+\\z/", string)).to eq("decimal-int-string")
         expect(refined("/\\A\\d+\\z/ =~ s", string)).to eq("decimal-int-string")

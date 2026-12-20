@@ -102,10 +102,9 @@ module Rigor
           # match-global logic above. A successful `str =~ /\A\d+\z/` proves the WHOLE string
           # matched, so the string operand narrows to the imported refinement the anchored pattern
           # names. The falsey edge is untouched: a failed match proves nothing about the shape. The refinement reads
-          # the source as written, so an extended pattern, whose whitespace is not literal, gets none.
-          # The refinement reads the source as written, so any compile-time flag the curated
-          # table ignores falls back to the un-narrowed type. The `extended` member only feeds
-          # `RegexGroups.analyze` now.
+          # the source as written: an extended pattern, whose whitespace is not literal, gets none — and, more
+          # generally, casefold or extended mode falls back to the un-narrowed type, since the flags are part of
+          # the pattern's meaning. The `extended` member only feeds `RegexGroups.analyze` now.
           flagged = ::Rigor::Builtins::RegexRefinement.ignored_flags?(pattern.options, pattern.source)
           return [truthy, falsey] unless refine && !flagged
 
@@ -241,8 +240,7 @@ module Rigor
 
           pattern = regex_operand_pattern(node.arguments.arguments.first, scope)
           return nil unless pattern.is_a?(RegexMatchPattern)
-          # Any compile-time flag the curated table ignores falls back to the un-narrowed type
-          # on the truthy edge too.
+          # Casefold or extended mode falls back to the un-narrowed type on the truthy edge too.
           return nil if ::Rigor::Builtins::RegexRefinement.ignored_flags?(pattern.options, pattern.source)
 
           refinement = ::Rigor::Builtins::RegexRefinement.for_whole_pattern(pattern.source)

@@ -466,6 +466,7 @@ RSpec.describe Rigor::Analysis::Reachability do
         expect(report.candidates.map(&:fqn)).to eq(%w[Export Exporters Unrelated Unrelated::Dead])
       end
 
+      # Guard: passes before and after the fix; it pins that the new bound stops at `Object`.
       it "bounds nothing on Object or the top level" do
         ["Object.const_get(format)", "::Object.const_get(format)"].each do |call|
           report = computed(call)

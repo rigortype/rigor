@@ -79,7 +79,8 @@ module Rigor
       # on that line alone, so a shebang later in the file never counts. A caller that bounds its read must pass
       # only a complete first line (see `rigor unused`'s read_head).
       def self.ruby_shebang?(head)
-        RUBY_SHEBANG.match?(head.b.lines.first.to_s)
+        first_line = head.byteslice(0, (head.byteindex("\n") || head.bytesize) + 1)
+        RUBY_SHEBANG.match?(first_line.b)
       end
 
       # The kind of `rel`, given its bytes, or nil for a binary file. A Ruby file is Ruby whatever bytes it holds:

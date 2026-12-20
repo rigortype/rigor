@@ -130,6 +130,28 @@ RSpec.describe Rigor::Builtins::RegexRefinement do
     end
   end
 
+  describe ".ignored_flags?" do
+    it "is false for an unflagged source" do
+      expect(described_class.ignored_flags?(0, "[a-z]+")).to be(false)
+    end
+
+    it "is true for any closing flag" do
+      expect(described_class.ignored_flags?(Regexp::IGNORECASE, "[a-z]+")).to be(true)
+      expect(described_class.ignored_flags?(Regexp::MULTILINE, "[a-z]+")).to be(true)
+      expect(described_class.ignored_flags?(Regexp::EXTENDED, "[a-z]+")).to be(true)
+    end
+
+    it "spots an inline directive the options bitmask cannot see" do
+      expect(described_class.ignored_flags?(0, "(?i)(?<t>[a-z]+)")).to be(true)
+      expect(described_class.ignored_flags?(0, "(?i:[a-z]+)")).to be(true)
+    end
+
+    it "does not mistake a literal `(?i)` in a class or behind a backslash for a flag" do
+      expect(described_class.ignored_flags?(0, "[(?i)]+")).to be(false)
+      expect(described_class.ignored_flags?(0, "\\(?i)[a-z]+")).to be(false)
+    end
+  end
+
   describe ".for_whole_pattern" do
     context "with fully `\\A…\\z`-anchored single-char-class sources (SOUND)" do
       it "maps `\\A\\d+\\z` and `\\A[0-9]+\\z` to decimal-int-string" do

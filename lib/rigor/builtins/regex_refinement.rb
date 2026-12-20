@@ -69,6 +69,20 @@ module Rigor
 
       module_function
 
+      # Whether the pattern behind a `source` string narrows at all: any compile-time flag the
+      # curated table ignores (`options` carries the `Regexp#options` bits — casefold, multiline,
+      # extended) is part of the pattern's meaning, so a flagged pattern falls back to the
+      # un-narrowed type. Inline directives (`(?i)`, `(?i:...)`) set no options bit, so the source
+      # is scanned for them too, after removing escapes and character classes (a literal `(?i)`
+      # in `[(?i)]` or `\\(?i)` is not a flag). Casefold is the sharp one — it widens letter
+      # classes past their refinement — but the table audits no flag, so all of them bail.
+      def ignored_flags?(options, source)
+        return true unless options.zero?
+
+        stripped = source.gsub(/\\./, "").gsub(/\[(?:\\.|[^\]\\])*\]/, "")
+        stripped.match?(/\(\?[imx]+(?:-[imx]+)?[):]/)
+      end
+
       # @param body — a regex sub-pattern, typically the inner body of a
       #   `(?<name>body)` named capture. Anchors (`\A`, `\z`, `^`, `$`) are not stripped — the
       #   recogniser table targets bodies that the regex engine treats as anchored to the

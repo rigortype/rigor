@@ -313,6 +313,10 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
     context "with an anchored pattern (#164)" do
       def refined(source, type) = short(match(source, { s: type }).first.local(:s))
 
+      it "does NOT narrow `s =~ /\\A[a-z]+\\z/i` — casefold widens the class (#4064)" do
+        expect(refined("s =~ /\\A[a-z]+\\z/i", string)).to eq("String")
+      end
+
       it "narrows the string operand on the match edge to the refinement the pattern names" do
         expect(refined("s =~ /\\A\\d+\\z/", string)).to eq("decimal-int-string")
         expect(refined("/\\A\\d+\\z/ =~ s", string)).to eq("decimal-int-string")

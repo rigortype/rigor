@@ -50,6 +50,8 @@ module Rigor
         #   Afrikaans word ("Administrasie" contains "Admin").
         # - `:leading` — `"V#{version}"` is the START of a name, not a namespace, so it can construct `V1_0`
         #   and `V2_2` as well as anything beneath them: a string-prefix match (#1734).
+        # - `:beneath` — `Exporters.const_get(format)` can reach anything beneath its receiver but not the
+        #   receiver itself: a computed name with no literal head, anchored at the receiver (#4067).
         #
         # `within` is set for a `const_get` on a known receiver — `Foo.const_get("Bar::#{k}")`, or an implicit
         # receiver, `self` or `self.class`, which is the enclosing declaration written rooted: `prefix` is then
@@ -78,6 +80,7 @@ module Rigor
             return false if prefix.nil?
             return fqn == prefix if scope == :exact
             return fqn.start_with?(prefix) if scope == :leading
+            return fqn.start_with?("#{prefix}::") if scope == :beneath
 
             fqn == prefix || fqn.start_with?("#{prefix}::")
           end
@@ -347,10 +350,7 @@ module Rigor
             return if subject.is_a?(Prism::SymbolNode) && name.nil?
 
             reason = "#{node.name} on #{SUBJECT_SHAPES.fetch(subject.class, 'a computed value')}"
-            bounds = if name then literal_bounds(node, name, anchors)
-                     elsif head then anchors.filter_map { |anchor| bound(head, anchor) }.uniq
-                     else []
-                     end
+            bounds = dynamic_bounds(node, name, head, anchors)
             bounds = [[nil, :namespace, nil]] if bounds.empty?
             record_anywhere(node, name, reason)
             bounds.each do |prefix, scope, within|
@@ -360,6 +360,18 @@ module Rigor
                                               site: site(node), path: @path, line: node.location.start_line,
                                               reason: reason)
             end
+          end
+
+          # A name with no literal head can still only be looked up where the call looks: on a receiver the walk
+          # names, it bounds everything beneath that receiver (and, by default, beneath its ancestors) as an empty
+          # prefix {Graph} anchors at the receiver itself (#4067). With the top level as the only anchor it bounds
+          # nothing; `Exporters.const_get(x)` reaching `::Unrelated` through `Object` is not followed, since
+          # demoting every top-level constant would empty the report.
+          def dynamic_bounds(node, name, head, anchors)
+            return literal_bounds(node, name, anchors) if name
+            return anchors.filter_map { |anchor| bound(head, anchor) }.uniq if head
+
+            anchors.grep(Reference).map { |receiver| ["", :beneath, receiver] }
           end
 
           # A literal name is looked up from each receiver the call can have, so it carries the receiver as
@@ -556,7 +568,8 @@ module Rigor
           end
 
           # `[exact name, literal head]` for a dynamic-resolution subject. A literal names its constant exactly;
-          # an interpolation can only bound the names its literal head starts; anything else bounds nothing.
+          # an interpolation can only bound the names its literal head starts; anything else has no head, and
+          # only a receiver can bound it.
           def dynamic_target(subject)
             case subject
             when Prism::StringNode, Prism::SymbolNode then [Scan.usable_name(subject.unescaped), nil]
@@ -566,7 +579,7 @@ module Rigor
           end
 
           # The literal head of an interpolated name, as written: `"Foo::Bar::#{k}"` gives `Foo::Bar::`. Returns
-          # nil when the interpolation starts the string, which bounds nothing.
+          # nil when the interpolation starts the string, which bounds no more than a computed name.
           def literal_head(node)
             head = node.parts.first
             return nil unless head.is_a?(Prism::StringNode)

@@ -205,12 +205,15 @@ module Rigor
           anchors.flat_map { |anchor| [anchor, *plausible_ancestors(anchor)] }.uniq
         end
 
-        # An interpolated site on a known receiver, with the receiver resolved into absolute `prefix`es.
+        # An interpolated site on a known receiver, with the receiver resolved into absolute `prefix`es. An empty
+        # prefix is a computed name with no literal head, which reaches anything beneath each scope (#4067).
         def anchored(use)
           return [use] if use.within.nil? || use.prefix.nil?
 
           anchors = use.anchors { |ref| resolve_ref(ref) }
-          receiver_scopes(use, anchors).map { |scope| use.with(prefix: "#{scope}::#{use.prefix}", within: nil) }
+          receiver_scopes(use, anchors).map do |scope|
+            use.with(prefix: use.prefix.empty? ? scope : "#{scope}::#{use.prefix}", within: nil)
+          end
         end
       end
 

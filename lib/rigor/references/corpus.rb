@@ -40,6 +40,9 @@ module Rigor
       # git's own heuristic: a NUL byte in the first 8000 bytes makes a file binary.
       BINARY_PROBE_BYTES = 8000
 
+      # Bytes of a file's head that {.ruby_shebang?} reads: the shebang is on the first line.
+      SHEBANG_PROBE_BYTES = 512
+
       # The kinds, in the order WD1 lists them.
       KINDS = %i[ruby rbs template rigor_config text].freeze
 
@@ -64,12 +67,23 @@ module Rigor
         end.sort
       end
 
+      # Does `basename` name Ruby source by its extension or by its name alone? The Ruby recogniser `rigor unused`
+      # shares with this corpus (ADR-136), so the two never disagree about which files are Ruby.
+      def self.ruby_name?(basename)
+        RUBY_EXTENSIONS.include?(File.extname(basename)) || RUBY_BASENAMES.include?(basename)
+      end
+
+      # Does `head` (a file's first bytes) open with a Ruby shebang? Only its first line matters.
+      def self.ruby_shebang?(head)
+        RUBY_SHEBANG.match?(head)
+      end
+
       # The kind of `rel`, given its bytes, or nil for a binary file. A Ruby file is Ruby whatever bytes it holds:
       # a raw NUL inside a string literal loads, so the binary test applies to the other kinds only.
       def kind(rel, bytes)
         basename = File.basename(rel)
         extension = File.extname(basename)
-        return :ruby if ruby?(basename, extension, bytes)
+        return :ruby if self.class.ruby_name?(basename) || self.class.ruby_shebang?(bytes)
         return nil if binary?(bytes)
         return :rbs if extension == ".rbs"
         return :template if TEMPLATE_EXTENSIONS.include?(extension)
@@ -79,10 +93,6 @@ module Rigor
       end
 
       private
-
-      def ruby?(basename, extension, bytes)
-        RUBY_EXTENSIONS.include?(extension) || RUBY_BASENAMES.include?(basename) || RUBY_SHEBANG.match?(bytes)
-      end
 
       def binary?(bytes)
         bytes.byteslice(0, BINARY_PROBE_BYTES).to_s.include?("\x00")

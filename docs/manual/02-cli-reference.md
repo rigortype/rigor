@@ -1078,9 +1078,12 @@ Only class and module constants are reported at all; value constants
 are omitted because they do not resolve across files.
 
 References are harvested from a wider file set than the analysed
-paths — `.rake` tasks, `config/`, specs and the project's own `sig/`
+paths — `.rake` tasks, `config/`, specs, `config.ru`, a `Rakefile`, an
+extensionless script with a Ruby shebang and the project's own `sig/`
 all count as references — because a constant used only from a Rake
-task is not dead.
+task or a `bin/` script is not dead. The Ruby files are the ones the
+references corpus reads as Ruby (its extensions, its file names and a
+Ruby shebang); a shell script that names the constant is not a reference.
 
 `--format json` emits the same data; `--limit=N` truncates the
 printed lists. `--incremental` is refused: reachability is only sound

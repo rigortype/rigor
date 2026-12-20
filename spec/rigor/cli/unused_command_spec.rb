@@ -500,6 +500,44 @@ RSpec.describe Rigor::CLI::UnusedCommand do
     end
   end
 
+  # #4068 — references come from the Ruby files the references corpus recognises (ADR-136), not only
+  # `**/*.{rb,rake}`: an extensionless script with a Ruby shebang, a `Rakefile` and `config.ru` all load code
+  # that names a class. A shell script naming the same word, a binary file and an unreferenced class do not.
+  describe "reference files (#4068)" do
+    def write_script_project(dir)
+      FileUtils.mkdir_p(File.join(dir, "lib"))
+      FileUtils.mkdir_p(File.join(dir, "exe"))
+      FileUtils.mkdir_p(File.join(dir, "bin"))
+      File.write(File.join(dir, ".rigor.yml"), "paths:\n  - lib\n")
+      File.write(File.join(dir, "lib/cli.rb"), "class Cli\n  def self.start = puts(\"start\")\nend\n")
+      File.write(File.join(dir, "lib/builder.rb"), "class Builder\n  def build = puts(\"build\")\nend\n")
+      File.write(File.join(dir, "lib/web.rb"), "class Web\nend\n")
+      File.write(File.join(dir, "lib/shadow.rb"), "class Shadow\n  def self.start = puts(\"start\")\nend\n")
+      File.write(File.join(dir, "lib/orphan.rb"), "class Orphan\nend\n")
+      File.write(File.join(dir, "exe/tool"), "#!/usr/bin/env ruby\nrequire_relative \"../lib/cli\"\nCli.start\n")
+      File.write(File.join(dir, "Rakefile"), "require_relative \"lib/builder\"\ntask(:default) { Builder.new.build }\n")
+      File.write(File.join(dir, "config.ru"), "require_relative \"lib/web\"\nrun Web\n")
+      File.write(File.join(dir, "bin/shadow"), "#!/bin/sh\nexec ruby -e 'Shadow.start'\n")
+      File.write(File.join(dir, "bin/blob"), "\x00\xff\xfe\x00Orphan\x00".b)
+      backdate(dir)
+    end
+
+    it "reads a Ruby shebang script, a Rakefile and config.ru as references, and leaves a shell script out" do
+      Dir.mktmpdir do |dir|
+        write_script_project(dir)
+
+        status, report, err = run_in(dir)
+
+        expect(status).to eq(0)
+        expect(err).to be_empty
+        expect(report.fetch("declared")).to eq(5)
+        expect(report.fetch("candidates").map { |row| row.fetch("name") }).to contain_exactly("Orphan", "Shadow")
+        expect(report.fetch("test_only")).to be_empty
+        expect(report.fetch("reachable")).to eq(3)
+      end
+    end
+  end
+
   describe "the per-file scan cache" do
     it "serves the second run without re-scanning an unchanged file, with an identical report" do
       Dir.mktmpdir do |dir|

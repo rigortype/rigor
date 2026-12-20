@@ -17,6 +17,7 @@ require_relative "options"
 require_relative "command"
 require_relative "../project_environment"
 require_relative "../rooted_glob"
+require_relative "../references/corpus"
 
 module Rigor
   class CLI
@@ -37,7 +38,10 @@ module Rigor
       # reference project constants, but `PathExpansion::RUBY_GLOB` never reads them, which made them pure
       # artifacts on two of three corpus targets. Harvesting references from a file is far cheaper than
       # type-checking it, so the report takes the wider set.
-      REFERENCE_GLOB = "**/*.{rb,rake}"
+      #
+      # Which files are Ruby is the references corpus's call (ADR-136): its extensions, its basenames and a
+      # Ruby shebang. A class named only by `exe/tool` or a `Rakefile` is referenced, and the set is read from the
+      # same walk the glob used, so the exclusions it applied still hold (see {#reference_files}).
 
       # Templates and data files that carry class names as strings. A name here is NOT counted as a reference —
       # a YAML value is far weaker evidence than a constant node, and treating it as proof would silently hide
@@ -218,9 +222,36 @@ module Rigor
       # The files are read from every {#corpus_dirs} entry (#1760): running from a subdirectory or through a
       # symlinked spelling reads the same project.
       def reference_files(_paths, configuration)
-        absolute = project_files(REFERENCE_GLOB)
+        absolute = project_ruby_files
         Analysis::PathExpansion.reject_excluded(absolute, configuration.exclude_patterns,
                                                 base: configuration.exclude_base)
+      end
+
+      # The project's Ruby files under every corpus directory (see {#reference_files}). The walk is `**/*` without
+      # dotfile matching, as the old `**/*.{rb,rake}` was, and {Analysis::Reachability::ProjectFiles.own} applies the
+      # same vendor and submodule exclusions; a file is then Ruby by {References::Corpus.ruby_name?} or by its shebang.
+      def project_ruby_files
+        corpus_dirs.flat_map do |dir|
+          Analysis::Reachability::ProjectFiles.own(Dir.glob("**/*", base: dir), dir).filter_map do |rel|
+            file = File.join(dir, rel)
+            file if ruby_reference?(file, rel)
+          end
+        end.uniq
+      end
+
+      # Ruby by name, or by a shebang read from the file's head. A file that cannot be read, or is a directory
+      # named like a source file, is not Ruby and is skipped rather than raised.
+      def ruby_reference?(file, rel)
+        return false unless File.file?(file)
+        return true if References::Corpus.ruby_name?(File.basename(rel))
+
+        References::Corpus.ruby_shebang?(read_head(file))
+      end
+
+      def read_head(file)
+        File.open(file, "rb") { |io| io.read(References::Corpus::SHEBANG_PROBE_BYTES) }.to_s
+      rescue SystemCallError, IOError
+        ""
       end
 
       # The role is read from the file's realpath relative to the project root (#1760), so `test/helper.rb`

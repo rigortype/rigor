@@ -577,7 +577,7 @@ RSpec.describe Rigor::CLI::UnusedCommand do
       Dir.mktmpdir do |dir|
         write_script_project(dir)
         File.write(File.join(dir, "lib/cut.rb"), "class Cut\nend\n")
-        File.write(File.join(dir, "bin/cut"), "#!/usr/bin/#{'x' * 497}ruby-foo\nCut.go\n")
+        File.write(File.join(dir, "bin/cut"), "#!/#{'x' * 504}/ruby-foo\nCut.go\n")
         backdate(dir)
 
         _, report, = run_in(dir)

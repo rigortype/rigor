@@ -288,7 +288,19 @@ a module through a receiver Rigor cannot name (`[Foo].each { |k|
 k.include(Consts) }`, an `include` in a `Class.new` block) is not
 followed for its own lookups of that module's constants. A name built into a
 local variable first (`name = "V#{version}"; const_get(name)`) is read
-the same way. A
+the same way. A name with no literal part at all
+(`Exporters.const_get(format.capitalize)`) demotes everything under
+the receiver, and under its superclasses and mixins unless the call
+passes `false`; on a `self` in a method it also demotes what is under
+the subclasses, includers, extenders and prependers Rigor can name
+that the method may run on. A module included through a receiver
+Rigor cannot name (`[Host].each { |c| c.include(Finder) }`) does not
+reach that class's constants this way. It demotes nothing
+at the top level: Ruby would also find a top-level `Unrelated` that
+way, from a class or a module receiver alike, and Rigor leaves those under
+candidates, since demoting every top-level class would empty the
+report. The same computed name on `Object`, or a computed
+`constantize`, demotes nothing. A
 class name appearing as a string in a `.yml`, `.json` or template file
 demotes the same way — weaker evidence than a constant reference, and
 neither proof of use nor grounds to call it dead.

@@ -413,6 +413,139 @@ RSpec.describe Rigor::Analysis::Reachability do
       end
     end
 
+    # Issue #4067 — a computed name with no literal head on a receiver the walk names can only reach what lies
+    # beneath that receiver (and its ancestors), so those constants are undecidable rather than candidates.
+    # On the top level alone it still bounds nothing.
+    describe "a computed const_get name bounds its receiver's namespace (#4067)" do
+      let(:exporters) do
+        <<~RUBY
+          module Exporters
+            class Csv; end
+            module Sub
+              class Deep; end
+            end
+          end
+          module Unrelated
+            class Dead; end
+          end
+        RUBY
+      end
+
+      def computed(call)
+        report_for({ "lib/exporters.rb" => exporters,
+                     "lib/export.rb" => "class Export\n  def run(format) = #{call}.new\nend\n",
+                     "bin/run.rb" => "Export.new.run(\"csv\")\n" })
+      end
+
+      it "demotes everything beneath a constant receiver and keeps an unrelated namespace a candidate" do
+        report = computed("Exporters.const_get(format.capitalize)")
+        expect(report.undecidable.to_h { [it.fqn, it.reason] })
+          .to eq("Exporters::Csv" => "const_get on a computed value (lib/export.rb:2)",
+                 "Exporters::Sub" => "const_get on a computed value (lib/export.rb:2)",
+                 "Exporters::Sub::Deep" => "const_get on a computed value (lib/export.rb:2)")
+        expect(report.candidates.map(&:fqn)).to eq(%w[Unrelated Unrelated::Dead])
+      end
+
+      it "reads an interpolation that starts the string and a name built in a local the same way" do
+        [%(Exporters.const_get("\#{format.capitalize}")),
+         "(name = format.capitalize; Exporters.const_get(name))"].each do |call|
+          report = computed(call)
+          expect(report.undecidable.map(&:fqn)).to contain_exactly("Exporters::Csv", "Exporters::Sub",
+                                                                   "Exporters::Sub::Deep")
+          expect(report.candidates.map(&:fqn)).to eq(%w[Unrelated Unrelated::Dead])
+        end
+      end
+
+      # `const_get` returns a constant beneath its receiver, never the receiver: with the only reference to
+      # `Exporters` sitting in an unreached method, `Exporters` stays a candidate while what it holds is demoted.
+      it "does not demote the receiver itself" do
+        report = report_for({ "lib/exporters.rb" => exporters,
+                              "lib/export.rb" => "class Export\n  def run(f) = Exporters.const_get(f)\nend\n" })
+        expect(report.undecidable.map(&:fqn)).to contain_exactly("Exporters::Csv", "Exporters::Sub",
+                                                                 "Exporters::Sub::Deep")
+        expect(report.candidates.map(&:fqn)).to eq(%w[Export Exporters Unrelated Unrelated::Dead])
+      end
+
+      # Guard: passes before and after the fix; it pins that the new bound stops at `Object`.
+      it "bounds nothing on Object or the top level" do
+        ["Object.const_get(format)", "::Object.const_get(format)"].each do |call|
+          report = computed(call)
+          expect(report.undecidable).to be_empty
+          expect(report.candidates.map(&:fqn))
+            .to eq(%w[Exporters Exporters::Csv Exporters::Sub Exporters::Sub::Deep Unrelated Unrelated::Dead])
+        end
+      end
+
+      it "searches the receiver's superclass and mixins unless the call passes false" do
+        source = <<~RUBY
+          class Base
+            class Pdf; end
+          end
+          module Mix
+            class Xml; end
+          end
+          class Kid < Base
+            include Mix
+            class Own; end
+          end
+          class Lone
+            class Kept; end
+          end
+        RUBY
+        inherit = report_for({ "lib/a.rb" => source, "bin/run.rb" => "Kid.const_get(ARGV.first)\nLone\n" })
+        expect(inherit.undecidable.map(&:fqn)).to contain_exactly("Base::Pdf", "Mix::Xml", "Kid::Own")
+        expect(inherit.candidates.map(&:fqn)).to eq(["Lone::Kept"])
+
+        own = report_for({ "lib/a.rb" => source, "bin/run.rb" => "Kid.const_get(ARGV.first, false)\nLone\n" })
+        expect(own.undecidable.map(&:fqn)).to eq(["Kid::Own"])
+        expect(own.candidates.map(&:fqn)).to eq(%w[Base::Pdf Lone::Kept Mix::Xml])
+      end
+
+      # The literal-head path already anchors an implicit receiver, `self` or `self.class` at the enclosing
+      # declaration, and a computed name follows it there.
+      it "anchors an implicit receiver at the enclosing declaration" do
+        report = report_for({ "lib/a.rb" => <<~RUBY, "bin/run.rb" => "Reg.for(ARGV.first)\n" })
+          class Reg
+            class Handler; end
+            def self.for(k) = const_get(k)
+          end
+          class Elsewhere; end
+        RUBY
+        expect(report.undecidable.map(&:fqn)).to eq(["Reg::Handler"])
+        expect(report.candidates.map(&:fqn)).to eq(["Elsewhere"])
+      end
+
+      # A `self` in a method runs on whichever subclass, includer or extender it is called on, so the bound
+      # reaches beneath each descendant too, as a literal's lookup does (#1878). `Other::Kept` is beneath no
+      # descendant and stays a candidate.
+      {
+        "a singleton method on a subclass" => ["class Base\n  def self.make(k) = const_get(k)\nend\n" \
+                                               "class Sub < Base\n  class Pdf; end\nend\n",
+                                               "Sub.make(ARGV.first)\n", "Sub::Pdf"],
+        "self.class in an instance method on a subclass" => ["class Base\n  def make(k) = self.class.const_get(k)\n" \
+                                                             "end\nclass Sub < Base\n  class Pdf; end\nend\n",
+                                                             "Sub.new.make(ARGV.first)\n", "Sub::Pdf"],
+        "self.class in a module's method on an includer" => ["module Finder\n  " \
+                                                             "def find(k) = self.class.const_get(k)\n" \
+                                                             "end\nclass Host\n  include Finder\n  class Item; end\n" \
+                                                             "end\n", "Host.new.find(ARGV.first)\n", "Host::Item"],
+        "an implicit receiver in a module's method on an extender" => ["module Finder\n  def find(k) = const_get(k)\n" \
+                                                                       "end\nclass Host\n  extend Finder\n  " \
+                                                                       "class Item; end\nend\n",
+                                                                       "Host.find(ARGV.first)\n", "Host::Item"],
+        "an interpolated head on a subclass" => ["class Base\n  def self.make(k) = const_get(\"P\#{k}\")\nend\n" \
+                                                 "class Sub < Base\n  class Pdf; end\nend\n",
+                                                 "Sub.make(ARGV.first)\n", "Sub::Pdf"]
+      }.each do |shape, (source, run, live)|
+        it "reaches beneath a descendant for #{shape}" do
+          report = report_for({ "lib/a.rb" => "#{source}module Other\n  class Kept; end\nend\n",
+                                "bin/run.rb" => run })
+          expect(report.undecidable.map(&:fqn)).to eq([live])
+          expect(report.candidates.map(&:fqn)).to eq(%w[Other Other::Kept])
+        end
+      end
+    end
+
     # Issue #1761 — a literal `const_get` is looked up where Ruby looks it up: the receiver, its ancestors
     # unless `inherit = false`, then the top level unless `inherit = false`. Resolving it at the top level
     # alone left the receiver's own constant a false candidate, and a dead same-named top-level one
@@ -779,11 +912,15 @@ RSpec.describe Rigor::Analysis::Reachability do
         expect(found).to eq(%w[Stranger Stranger::Mine Unrelated Unrelated::X])
       end
 
-      it "keeps reading a non-literal argument as before" do
-        found = dead({ "lib/a.rb" => "class Base\n  def self.x(n) = const_get(n)\nend\n" \
-                                     "class Sub < Base\n  class Q; end\nend\n",
-                       "lib/main.rb" => "Base.x(:Q)\n" })
-        expect(found).to eq(%w[Sub Sub::Q Unrelated Unrelated::X])
+      # A non-literal argument is no reference, but since #4067 it bounds what lies beneath the receiver and its
+      # descendants, so `Sub::Q` is no longer a candidate.
+      it "reads a non-literal argument as a bound over the descendants" do
+        report = report_for({ "lib/a.rb" => "class Base\n  def self.x(n) = const_get(n)\nend\n" \
+                                            "class Sub < Base\n  class Q; end\nend\n",
+                              "lib/main.rb" => "Base.x(:Q)\n",
+                              "lib/z.rb" => "class Unrelated\n  class X; end\nend\n" })
+        expect(report.undecidable.map(&:fqn)).to eq(["Sub::Q"])
+        expect(report.candidates.map(&:fqn)).to eq(%w[Sub Unrelated Unrelated::X])
       end
     end
 

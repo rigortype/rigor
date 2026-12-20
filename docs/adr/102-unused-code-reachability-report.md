@@ -135,6 +135,16 @@ and at the top level; a head that does not end in `::` is the start of a name, s
 a local variable first is read through its assignments. Reading every interpolated head as a
 top-level namespace demoted nothing on GitLab's `Migration[2.2]`, and its whole version
 family was a false candidate ([#1734](https://github.com/rigortype/rigor/issues/1734)).
+A `const_get` name with no literal head at all is bounded by the receiver alone: it demotes
+everything beneath the receiver and, unless it passes `false`, beneath its superclass chain
+and mixins; a `self` in a method also reaches beneath each subclass, includer, extender and
+prepender the walk can name the method running on
+([#4067](https://github.com/rigortype/rigor/issues/4067)). A module that a receiver the walk
+cannot name includes, extends or prepends (`[Host].each { |c| c.include(Finder) }`) taints
+nothing beyond those: an unbounded taint would empty the report. On `Object`, or in a
+`constantize`, it bounds nothing, and any receiver's fall-through to the top level (a
+module's through `Object`, a class's through `Object` among its ancestors) is not followed:
+demoting every top-level constant would empty the report.
 
 A literal `const_get` is a reference looked up in the same order. When the receiver declares
 the name, that is the answer: resolving it at the top level alone left the receiver's own

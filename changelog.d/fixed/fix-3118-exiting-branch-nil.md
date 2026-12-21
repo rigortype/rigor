@@ -1,0 +1,4 @@
+- **[inference]** After an `if`, `unless` or `case` whose other branch exits, a local only the exiting branch assigns now reads `nil`, as Ruby gives it, instead of untyped. ([#4091](https://github.com/rigortype/rigor/pull/4091))
+  - `if c then y = 1; raise else z = 2 end; y` reads `nil`, and so does the same shape with no `else` or in an `unless`.
+  - A local assigned before the branch keeps its value from before the branch.
+  - When the branch ends in a call to a project method typed as never returning, the local reads the branch's value or `nil`, since that method may still return.

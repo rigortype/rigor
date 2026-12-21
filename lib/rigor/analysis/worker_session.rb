@@ -25,6 +25,7 @@ require_relative "self_call_resolution_recorder"
 require_relative "dependency_source_inference"
 require_relative "diagnostic"
 require_relative "erb_template_detector"
+require_relative "parse_error_filter"
 require_relative "template_units"
 require_relative "runner/run_level_facts"
 
@@ -273,10 +274,11 @@ module Rigor
 
       def analyze_body(path)
         parse_result = parse_source(path)
-        unless parse_result.errors.empty?
+        parse_errors = ParseErrorFilter.errors(parse_result, @configuration.target_ruby)
+        unless parse_errors.empty?
           return [] if ErbTemplateDetector.template?(parse_result)
 
-          return parse_diagnostics(path, parse_result)
+          return parse_diagnostics(path, parse_errors)
         end
 
         root = parse_result.value
@@ -633,8 +635,8 @@ module Rigor
         )
       end
 
-      def parse_diagnostics(path, parse_result)
-        parse_result.errors.map do |error|
+      def parse_diagnostics(path, parse_errors)
+        parse_errors.map do |error|
           location = error.location
           Diagnostic.new(
             path: path,

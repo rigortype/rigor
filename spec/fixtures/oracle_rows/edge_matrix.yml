@@ -78,7 +78,7 @@ edges:
     template: "I\nbegin\nbegin\nInteger('x')\nW\nensure\nR\nend\nrescue ArgumentError\nend"
   retry:
     kind: back
-    issues: { cvar: 1283, global: 1283, slot_op: 3107, "*": 3789 }
+    issues: { cvar: 1283, global: 1283, "*": 3789 }
     template: "I\nn = 0\nbegin\nR\nW\nn += 1\nraise ArgumentError if n < 2\nrescue ArgumentError\nretry\nend"
   while:
     kind: back
@@ -208,7 +208,7 @@ rows:
   - { id: retry/cvar, state: stale(#1283), dump: "\"a\"" }
   - { id: retry/global, state: stale(#1283), dump: "\"a\"" }
   - { id: retry/slot, state: withheld(unknown-store-floor), dump: "Dynamic[top] | Integer | String" }
-  - { id: retry/slot_op, state: stale(#3107), dump: "\"a\"" }
+  - { id: retry/slot_op, state: sound, dump: "String" }
   - { id: retry/chain, state: stale(#3789), dump: "String" }
   - { id: while/local, state: sound, dump: "\"a\" | 2" }
   - { id: while/ivar, state: sound, dump: "\"a\" | 2" }

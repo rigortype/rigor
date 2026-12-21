@@ -1,0 +1,10 @@
+class Object
+  def opt_hash: () -> Hash[Symbol, Integer?]
+  def nil_hash: () -> Hash[Symbol, nil]
+end
+
+class TypedSlots
+  def self.opt_hash: () -> Hash[Symbol, Integer?]
+  def self.flaky: () -> void
+  def self.counter_guarded: () -> void
+end

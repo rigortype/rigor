@@ -30,6 +30,7 @@ require_relative "struct_fold_safety"
 require_relative "statement_evaluator/def_arguments_and_assertions"
 require_relative "statement_evaluator/pattern_bindings"
 require_relative "clause_content_floor"
+require_relative "retry_slot_widening"
 require_relative "closure_escape_analyzer"
 require_relative "self_preserving_block"
 require_relative "content_join"
@@ -3370,7 +3371,11 @@ module Rigor
       # at two points of the primary body, keeps every rebind instead of only the last one absorbed.
       def absorb_retry_rebinds(accumulator, post_scope, widening, bound_on_entry: false)
         scope_acc = absorb_retry_kind_rebinds(accumulator, post_scope, widening, :local, bound_on_entry)
-        absorb_retry_kind_rebinds(scope_acc, post_scope, widening, :ivar, bound_on_entry)
+        scope_acc = absorb_retry_kind_rebinds(scope_acc, post_scope, widening, :ivar, bound_on_entry)
+        RetrySlotWidening.absorb(scope_acc, post_scope, widening, bound_on_entry) do |key, pre, current, post|
+          retry_widened_type(current, post, :local, widening.envelope) unless
+            retry_rebind_settled?(widening, key, pre, post) || retry_binding_accepted?(current, post)
+        end
       end
 
       RETRY_KIND_TABLES = { local: :locals, ivar: :ivars }.freeze

@@ -18,3 +18,10 @@ assertions:
   '15': String
   '16': String?
   '17': String?
+  '18': String
+  '19': String?
+  '20': String?
+  '21': String?
+  '22': String?
+  '23': String?
+  '24': String?

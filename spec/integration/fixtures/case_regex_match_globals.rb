@@ -3,6 +3,8 @@ require "rigor/testing"
 include Rigor::Testing
 
 WRE = /(\w+)!/
+NRE = /(n)/
+URE = /(u)/
 
 # Issues #1372 and #3147 — a regex `when` condition or `in` pattern runs `Regexp#===`, which rebinds the frame's
 # `$~` whether it matches or not. Each method's entry match `s =~ /(\d+)/` binds `$1` to a String first.
@@ -216,4 +218,63 @@ def pinned_non_regexp(line, pair)
   end
   value = $2
   value.strip # KEEPS-NARROWING
+end
+
+# Control: a one-line pattern with an untyped pin keeps the narrowing.
+def untyped_pin(s, kind, obj)
+  if s =~ /(\d+)/
+    kind in ^obj
+    assert_type("String", $1)
+  end
+end
+
+# #1372 — a `when` condition that runs a match itself rebinds `$~` before its `===`.
+def matching_condition(s, t, u)
+  if s =~ /(\d+)/
+    case t
+    when u =~ /(z)/ then 1
+    end
+    assert_type("String?", $1)
+  end
+end
+
+def matching_call_condition(s, t, u)
+  if s =~ /(\d+)/
+    case t
+    when u.match(/(z)/) then 1
+    end
+    assert_type("String?", $1)
+  end
+end
+
+# #1372 — a pin typed as a Regexp runs the match.
+def typed_local_pin(s, t)
+  if s =~ /(\d+)/
+    r = /(a)/
+    t in ^r
+    assert_type("String?", $1)
+  end
+end
+
+def typed_ivar_pin(s, t)
+  if s =~ /(\d+)/
+    @re = /(a)/
+    t in ^(@re)
+    assert_type("String?", $1)
+  end
+end
+
+# #1372 — and so does a Regexp constant nested in an array or hash pattern.
+def constant_in_array_pattern(s, t)
+  if s =~ /(\d+)/
+    t in [NRE, *]
+    assert_type("String?", $1)
+  end
+end
+
+def constant_in_hash_pattern(s, t)
+  if s =~ /(\d+)/
+    t in {k: URE}
+    assert_type("String?", $1)
+  end
 end

@@ -813,10 +813,11 @@ module Rigor
             # (#1733). Its references take the credit a meta-new rvalue's do.
             walk_owned(superclass, nesting, fqn) if superclass
             includes = node.body ? mixin_names(node.body) : []
+            extends = node.body ? mixin_names(node.body, extends_only: true) : []
             @declarations << Declaration.new(fqn: fqn, path: @path, line: node.location.start_line,
                                              superclass: superclass && Source::ConstantPath.qualified_name(superclass),
                                              includes: includes.freeze,
-                                             extends: (node.body ? mixin_names(node.body, %i[extend]) : []).freeze)
+                                             extends: extends.freeze)
             return unless node.body
 
             # The body's nesting names the declaration itself, so a credit inherited from a meta-new rvalue
@@ -872,8 +873,9 @@ module Rigor
 
           # `include` / `prepend` / `extend` argument names written directly in the declaration body. Only the
           # top level of the body is inspected: a mixin applied inside a conditional or a nested def is not a
-          # static ancestor edge.
-          def mixin_names(body, verbs = MIXINS)
+          # static ancestor edge. `extends_only` keeps the `extend` ones alone (#4075).
+          def mixin_names(body, extends_only: false)
+            verbs = extends_only ? %i[extend] : %i[include prepend extend]
             body.child_nodes.flat_map do |stmt|
               next [] unless stmt.is_a?(Prism::CallNode) && verbs.include?(stmt.name)
               next [] if stmt.receiver

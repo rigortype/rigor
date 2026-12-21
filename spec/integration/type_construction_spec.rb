@@ -1268,6 +1268,18 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
+  # Issue #3118 — inside a loop or a retrying `begin` a later pass reads the earlier pass's binding, so the exiting
+  # arm's local is not bound to `nil` there: every repro of the loop shapes stays silent, and a `def` inside a loop is
+  # its own frame.
+  describe "fixtures/if_branch_exit_nil_loops.rb — an exiting branch inside a loop leaves its local unbound" do
+    let(:harness) { harness_for("if_branch_exit_nil_loops") }
+
+    it "reports nothing" do
+      reported = harness.diagnostics.reject { |d| d.severity == :info || d.rule.to_s == "call.unresolved-toplevel" }
+      expect(reported.map { |d| [d.line, d.rule.to_s, d.message] }).to eq([])
+    end
+  end
+
   describe "fixtures/return_barrier_receivers.rb — define_method and lambda bodies keep their `return`" do
     let(:harness) { harness_for("return_barrier_receivers") }
 

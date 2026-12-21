@@ -49,6 +49,22 @@ def declared_before(c)
   assert_type("2", z)
 end
 
+# An arm that rebinds a pre-declared local and binds a new one: only
+# the new one reads `nil`.
+def declared_before_and_new(c)
+  y = 5
+  if c
+    y = 1
+    w = 2
+    raise "e"
+  else
+    z = 2
+  end
+  assert_type("5", y)
+  assert_type("nil", w)
+  assert_type("2", z)
+end
+
 # The then-branch exits with no else.
 def then_raises_no_else(c)
   if c

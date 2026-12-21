@@ -336,6 +336,12 @@ lib/rigor/inference/receiver_blind_block.rb:
   producers:
     Rigor::Inference::ReceiverBlindBlock: grandfathered
     Rigor::Inference::ReceiverBlindBlock#node_blind?: grandfathered
+lib/rigor/inference/reentrant_branches.rb:
+  computes: the branch merges outside every loop and retrying begin of their frame
+  producers:
+    Rigor::Inference::ReentrantBranches: 'issue #3118, stops at a def, class, module or singleton-class body because its locals are another frame''s, when it finds the branches outside every loop and retrying begin whose exited local may read nil; it derives no declaration context'
+    Rigor::Inference::ReentrantBranches#contains?: 'issue #3118, stops at a def, class, module or singleton-class body because its locals are another frame''s, when it finds the branches outside every loop and retrying begin whose exited local may read nil; it derives no declaration context'
+    Rigor::Inference::ReentrantBranches#region_state: 'issue #3118, stops at a def, class, module or singleton-class body because its locals are another frame''s, when it finds the branches outside every loop and retrying begin whose exited local may read nil; it derives no declaration context'
 lib/rigor/inference/refine_census.rb:
   computes: the method names a refine body defines on its refined class, and whether those are all of them (ADR-121 WD7)
   producers:

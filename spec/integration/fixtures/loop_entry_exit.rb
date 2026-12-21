@@ -1,0 +1,301 @@
+# rubocop:disable Style/SpecialGlobalVars, Style/WhileUntilModifier, Lint/Loop, Lint/LiteralAsCondition, Lint/UselessAssignment
+require "rigor/testing"
+
+# Issues #1497 and #1458 — the edges a `while` / `until` loop is entered and left by. A post-condition loop
+# (`begin … end while`) runs its body once before the condition is tested, so its body is entered from the scope
+# before the loop as well as on the continue edge. A loop whose condition cannot be falsey (`while true`, `while
+# readline`) leaves only through a `break`, so the scope after it joins its `break`s alone. Each comment gives what
+# Ruby 4.0 answers; FIRES-<rule> marks the one report a line earns, and every other line is quiet. The file mixes
+# nothing into `main`, which would decline its implicit-self `readline` (`lastline_implicit_self.rb`).
+
+# The first pass reads `x` as 1 (Ruby: prints 1 once). After the loop Ruby has 2; the exit edge still narrows a join
+# that holds the pre-loop 1.
+def post_condition_first_pass
+  x = 1
+  begin
+    Rigor::Testing.assert_type("1", x)
+    x = 2
+  end while x.nil?
+  Rigor::Testing.assert_type("1 | 2", x)
+end
+
+# The body runs three times (Ruby: 0, 1, 2 at the top of the body, then 3 after the loop); `y` is set on the first.
+def post_condition_counter
+  i = 0
+  begin
+    Rigor::Testing.assert_type("0 | 1 | 2", i)
+    i += 1
+    y ||= 0
+  end until i > 2
+  Rigor::Testing.assert_type("Integer[3..]", i)
+end
+
+# No match has run on the first pass, so `$1` is nil there (Ruby: NoMethodError on `upcase`).
+def post_condition_match_until(line)
+  begin
+    key = $1
+    key.upcase # FIRES-call.possible-nil-receiver
+    line = line.tr("a", "b")
+  end until line !~ /(a)/
+end
+
+def post_condition_match_while(line)
+  begin
+    key = $1
+    key.upcase # FIRES-call.possible-nil-receiver
+    line = line.tr("a", "b")
+  end while line =~ /(a)/
+end
+
+# Control: a match before the loop holds on the first pass too (Ruby with "aa": "A" twice).
+def post_condition_match_guarded(line)
+  line =~ /(a)/ or return
+  begin
+    key = $1
+    key.upcase
+  end while (line = line.sub("a", "")) =~ /(a)/
+end
+
+# A body that rebinds no local is evaluated once, from the join of both entries (Ruby with "a\n": 0, then "a\n").
+def post_condition_single_pass
+  line = 0
+  begin
+    Rigor::Testing.assert_type("0 | String", line)
+  end while (line = gets)
+end
+
+# A `next` returns to the condition, which still ends the loop (Ruby: 3).
+def post_condition_next
+  i = 0
+  begin
+    i += 1
+    next if i < 3
+  end while i < 3
+  Rigor::Testing.assert_type("Integer[3..]", i)
+end
+
+# `while true` leaves through its `break` alone (Ruby: "s").
+def endless_break
+  x = nil
+  while true
+    x = "s"
+    break
+  end
+  Rigor::Testing.assert_type("\"s\"", x)
+  x.upcase
+end
+
+# The same for `until false` (Ruby: 1): the fall-through `x = "s"` never leaves the loop.
+def endless_until_break
+  x = nil
+  until false
+    x = 1
+    break if rand > 0.5
+    x = "s"
+  end
+  Rigor::Testing.assert_type("1", x)
+end
+
+# A local the body binds first keeps the loop's join, since a pass's entry does not carry what an earlier iteration
+# stored into it, and its `break` scope would miss that value. Each row is quiet, and Ruby reaches every arm of the
+# join but `nil`'s in the first (1, then 2 when the first `rand` is at most 0.5).
+def endless_break_body_first
+  while true
+    y = 1
+    break if rand > 0.5
+    z = 2
+  end
+  Rigor::Testing.assert_type("1?", y)
+  Rigor::Testing.assert_type("2?", z)
+end
+
+# `c1` and `c2` stand for calls whose answers vary by pass. Ruby: 2 when each answers false, then true.
+def back_edge_unless(c1, c2)
+  while true
+    y = 1 unless c1
+    break if c2
+    y = 2
+  end
+  Rigor::Testing.assert_type("1 | 2 | nil", y)
+  puts "two" if y == 2
+end
+
+# Ruby: false when `c1` answers true, true, then false and `c2` false, then true.
+def back_edge_flag(c1, c2)
+  while true
+    seen = true if c1
+    break if c2
+    seen = false if c1
+  end
+  Rigor::Testing.assert_type("bool?", seen)
+  puts "unseen" if seen == false
+end
+
+# Ruby: :b when `c1` answers false and `c2` false, then true.
+def back_edge_mode(c1, c2)
+  while true
+    if c1
+      mode = :a
+    end
+    break if c2
+    mode = :b
+  end
+  Rigor::Testing.assert_type(":a | :b | nil", mode)
+  puts "b" if mode == :b
+end
+
+# Ruby with "x\n\n": :body.
+def back_edge_readline
+  while (line = $stdin.readline)
+    kind = :header if line.start_with?("#")
+    break if line.strip.empty?
+    kind = :body
+  end
+  Rigor::Testing.assert_type(":body | :header | nil", kind)
+  puts "body" if kind == :body
+rescue EOFError
+  nil
+end
+
+# Ruby: 2 when `c` answers false, then true.
+def back_edge_or_write(c)
+  while true
+    first ||= 1
+    break if c
+    first = 2
+  end
+  Rigor::Testing.assert_type("1 | 2 | Dynamic[top] | nil", first)
+  puts "two" if first == 2
+end
+
+# An instance variable the body rebinds takes its `break` arms as a local does (Ruby: "s"), and keeps the join when
+# the `break` comes before the write (Ruby with `c` true: nil).
+class LoopIvar
+  def fill
+    @x = nil
+    while true
+      @x = "s"
+      break
+    end
+    Rigor::Testing.assert_type("\"s\"", @x)
+  end
+
+  def fill_late(c)
+    @x = nil
+    while true
+      break if c
+      @x = "s"
+    end
+    Rigor::Testing.assert_type("\"s\"?", @x)
+  end
+end
+
+# A name the fixpoint floors keeps its floor (Ruby: a nested Array).
+def endless_break_floor
+  a = []
+  while true
+    a = [a]
+    break if rand > 0.5
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", a)
+end
+
+# `Kernel#readline` raises `EOFError` rather than answer nil, on implicit `self`, `self.`, `$stdin` or as a local
+# write's value (Ruby with "a\nbx\n": "s", "bx", "a").
+def readline_break
+  x = nil
+  while readline
+    x = "s"
+    break
+  end
+  x.chomp
+rescue EOFError
+  nil
+end
+
+def stdin_readline_break
+  x = nil
+  while $stdin.readline
+    x = $_
+    break if x.start_with?("b")
+  end
+  x.chomp
+rescue EOFError
+  nil
+end
+
+def self_readline_break
+  x = nil
+  while self.readline
+    x = $_
+    break
+  end
+  x.chomp
+rescue EOFError
+  nil
+end
+
+def readline_write_break
+  x = nil
+  while (line = readline)
+    x = line
+    break
+  end
+  Rigor::Testing.assert_type("String", x)
+rescue EOFError
+  nil
+end
+
+# Controls: a condition that can be falsey still leaves on its natural exit (Ruby at end of input: nil), and so do an
+# `until readline`, which leaves on the first line (Ruby: nil), and a safe-navigation reader, which answers nil when
+# its receiver is.
+def gets_break
+  x = nil
+  while gets
+    x = "s"
+    break
+  end
+  Rigor::Testing.assert_type("\"s\"?", x)
+end
+
+def variable_break(cond)
+  x = nil
+  while cond
+    x = "s"
+    break
+  end
+  Rigor::Testing.assert_type("\"s\"?", x)
+end
+
+def until_readline_break
+  x = nil
+  until readline
+    x = "s"
+    break
+  end
+  Rigor::Testing.assert_type("\"s\"?", x)
+rescue EOFError
+  nil
+end
+
+def safe_navigation_readline_break
+  x = nil
+  while $stdin&.readline
+    x = "s"
+    break
+  end
+  Rigor::Testing.assert_type("\"s\"?", x)
+rescue EOFError
+  nil
+end
+
+# Control: with no `break` the loop only returns or raises, and the scope after it is left as the join rather than
+# made unreachable (Ruby never reaches the last line).
+def endless_without_break
+  x = nil
+  while true
+    x = "s"
+    return x if rand > 0.5
+  end
+  Rigor::Testing.assert_type("\"s\"?", x)
+end

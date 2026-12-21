@@ -3634,7 +3634,8 @@ module Rigor
         # Like every fixpoint pass, it enters the body on the predicate's loop-entry edge ({#loop_pass_entry}): the
         # body of `while (line = gets)` reads `line` as `String`, and the body of `while gets` reads `$_` as one
         # (issue #1359), also when the body rebinds no local and this is the only pass. A `begin … end while` body runs
-        # once before the predicate is first tested, so its pass enters from the post-predicate scope unnarrowed.
+        # once before the predicate is first tested, so its passes join that edge with the scope before the loop
+        # (issue #1497, {#post_condition_entry}).
         #
         # The pass ends with its `next` exits as well as its fall-through ({#loop_iteration}). Its `break` arms are
         # superseded by the fixpoint's converged pass ({#loop_break_arms}) except in a `begin … end while` loop, below.
@@ -3652,12 +3653,13 @@ module Rigor
           return [loop_value(node, first_values), loop_exit(node, post_pred, fast)]
         end
 
-        post_loop, values = converged_loop_scope(node, post_pred, base_scope, names, body_first, jumps)
-        # A `begin … end while` / `until` body runs once before the predicate is first tested, so that iteration's
-        # entry lies outside every fixpoint pass's predicate-narrowed one, and a `break` only it can take (`if state ==
-        # :idle` under `end while state != :idle`) is dead in every converged pass. The single pass runs from the
-        # un-narrowed post-predicate scope, so its arms stand in for that first iteration.
+        post_loop, values, arms = converged_loop_scope(node, post_pred, base_scope, names, body_first, jumps)
+        # A `begin … end while` / `until` body runs once before the predicate is first tested, and a `break` only that
+        # iteration can take (`if state == :idle` under `end while state != :idle`) is dead on the predicate's edge.
+        # Every pass joins the scope before the loop into its entry ({#post_condition_entry}); the single pass's arms
+        # are joined as well, since it alone enters with the pre-loop bindings rather than the fixpoint's assumption.
         post_loop = join_break_scopes(post_loop, first_breaks, names) if node.begin_modifier?
+        post_loop = endless_loop_exit(node, post_loop, arms, names - body_first)
         post_loop = loop_exit(node, post_pred, post_loop)
         [loop_value(node, first_values + values), post_loop]
       end
@@ -3714,12 +3716,12 @@ module Rigor
         entry.forget_guard_narrowings
       end
 
-      # {#eval_loop}'s single body pass. It enters on the predicate's loop-entry edge, as every fixpoint pass does,
-      # except a `begin … end while` body, which runs once before the predicate is tested, and a body a `redo`
-      # targets, which runs again without the predicate being tested again.
+      # {#eval_loop}'s single body pass. It enters as every fixpoint pass does ({#loop_pass_entry}): on the predicate's
+      # loop-entry edge, joined for a `begin … end while` body with the scope before the loop (issue #1497), except a
+      # body a `redo` targets outside such a loop, which runs again without the predicate being tested again.
       def single_pass(node, post_pred, jumps)
         entry =
-          if node.begin_modifier? || jumps.redoes
+          if jumps.redoes && !node.begin_modifier?
             post_pred
           else
             loop_pass_entry(node, post_pred, NO_LOOP_BINDINGS, NO_LOOP_NAMES, jumps)
@@ -3781,7 +3783,50 @@ module Rigor
         post_loop = loop_content_writeback(node.statements, post_loop, pre_body: post_pred, rebound: names,
                                                                        stores: sites.stores, site_scopes: site_scopes)
         arms, values = loop_break_arms(node, post_pred, result, body_first, jumps, break_pass)
-        [join_break_scopes(post_loop, arms, names), values]
+        [join_break_scopes(post_loop, arms, names), values, arms]
+      end
+
+      # Issue #1458 — a loop whose predicate cannot be falsey ({#never_falsey_predicate?}) leaves only through a
+      # `break` (or an exception), so the natural exit {#eval_loop} joins — the pre-loop scope and the fixpoint's seed —
+      # is unreachable, and each name the body rebinds is the union of what the `break`s that target the loop leave it
+      # with: `x = nil; while true; x = "s"; break; end` leaves `x` as `"s"`, not `"s"?`.
+      #
+      # The arms are the converged pass's ({#loop_break_arms}), whose entry overlays each pre-existing name's
+      # assumption, the loop-head binding that joins the entry with every back edge. A body-first local is not overlaid
+      # on a pass's entry ({#loop_body_exit_bindings}), so its arm misses what an earlier iteration stored (`y = 1
+      # unless c; break if d; y = 2` reaches the `break` with `2` on a later pass): the caller leaves body-first names
+      # out, and they keep the continuation's join. So does a name a `break` scope does not bind, which is defensive: a
+      # name bound before the loop stays bound, and no example tells it apart today. A name the continuation holds as
+      # `Dynamic[top]` (a capped fixpoint's floor) keeps it too, as {#join_break_scopes} keeps it. With no
+      # `break` arm reached the continuation stands: such a loop never ends normally, and the scope after it is left
+      # as it was rather than made unreachable. The single pass's arms are not joined: its entry binds each name to
+      # its seed, which the converged assumption contains.
+      def endless_loop_exit(node, post_loop, breaks, names)
+        return post_loop if breaks.empty? || !never_falsey_predicate?(node)
+
+        names.reduce(post_loop) do |acc, name|
+          current = CapturedLocals.bound_type(acc, name)
+          next acc if current.nil? || Type::Combinator.untyped?(current)
+
+          arms = breaks.map { |break_scope| CapturedLocals.bound_type(break_scope, name) || current }
+          bind_capture(acc, name, Type::Combinator.union(*arms))
+        end
+      end
+
+      # Issue #1458 — whether a loop's predicate is never falsey: a literal `while true` / `until false` / `until nil`
+      # ({#endless_loop_predicate?}), or a `while` whose predicate, bare or parenthesised, or the value a local write
+      # there stores, is a `readline` {LastLine.reads_line?} trusts, which raises `EOFError` instead of answering nil.
+      # A predicate merely typed as never falsey is not one: an `IO` reader's RBS may be wrong about it.
+      def never_falsey_predicate?(node)
+        return true if endless_loop_predicate?(node)
+        return false if node.is_a?(Prism::UntilNode)
+
+        predicate = node.predicate
+        body = predicate.body if predicate.is_a?(Prism::ParenthesesNode)
+        predicate = body.body.first if body.is_a?(Prism::StatementsNode) && body.body.size == 1
+        predicate = predicate.value if predicate.is_a?(Prism::LocalVariableWriteNode)
+        predicate.is_a?(Prism::CallNode) && predicate.name == :readline && !predicate.safe_navigation? &&
+          LastLine.reads_line?(predicate, scope)
       end
 
       # A loop's continuation: a local its body and predicate only narrowed from `Dynamic[top]` re-joins to it
@@ -4135,17 +4180,30 @@ module Rigor
 
       # The scope one fixpoint pass enters the body with: `post_pred` overlaid with the pre-existing names' running
       # assumption, then narrowed by the predicate's loop-entry edge ({#loop_body_exit_bindings} carries the why).
+      #
+      # Issue #1497 — a `begin … end while` / `until` body is entered once from the scope before the loop, unguarded,
+      # and after that on the predicate's continue edge, so its entry joins the two ({#post_condition_entry}).
       def loop_pass_entry(node, post_pred, bindings, body_first, jumps)
         overlaid = bindings.except(*body_first)
         entry = overlaid.reduce(post_pred) { |acc, (name, type)| bind_capture(acc, name, type) }
         entry = loop_content_entry(node.statements, post_pred, entry)
         truthy_scope, falsey_scope = Narrowing.predicate_scopes(node.predicate, entry)
         edge = node.is_a?(Prism::UntilNode) ? falsey_scope : truthy_scope
+        edge = post_condition_entry(node, post_pred, edge) if node.begin_modifier?
         # Issue #1359 — a `redo` re-enters the body without testing the predicate again, so a `$_` the predicate
         # narrowed does not hold there when the body may set it.
         return edge unless jumps.redoes
 
         LastLine.forget_if_set(edge, node.statements)
+      end
+
+      # Issue #1497 — a post-condition body's entry: the continue `edge` joined with the first iteration's, the scope
+      # before the loop with the same content widening a pass applies ({#loop_content_entry}). A local only the
+      # predicate writes is unbound on the first entry and nil-injected; Ruby parses a read of it in the body as a
+      # method call unless the loop's code bound it first, so the join loses nothing a read sees.
+      def post_condition_entry(node, post_pred, edge)
+        first = loop_content_entry(node.statements, post_pred, loop_entry_scope(node))
+        join_with_nil_injection(first, edge)
       end
 
       # Issue #1412 — the loop-body counterpart of {#repeating_block_entry}: `entry` with every local the body

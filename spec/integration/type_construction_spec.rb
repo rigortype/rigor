@@ -2874,6 +2874,20 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
+  # Issue #4027 — a method's own type variable shadows the receiver class's of the same name on the return path.
+  describe "fixtures/method_type_var_shadowing/ — `[T] (T) -> T` on `Box[Integer]` binds `T` from the argument" do
+    let(:harness) { harness_for("method_type_var_shadowing") }
+
+    it "binds each shadowed name from the call, and keeps the class binding everywhere else" do
+      mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
+      expect(mismatches.map { |d| [d.line, d.message] }).to be_empty
+    end
+
+    it "reports nothing on the memo an included Enumerable#each_with_object returns" do
+      expect(harness.diagnostics.select { |d| d.rule == "call.undefined-method" }).to be_empty
+    end
+  end
+
   # Issue #2828 — a `singleton(T)` parameter binds `T` from the class object the call passes, so
   # `Resolv::DNS#getresources(d, Resolv::DNS::Resource::IN::MX)` answers the typeclass's records.
   describe "fixtures/singleton_type_variable_binding/ — `[T] (singleton(T)) -> T` binds the class's instances" do

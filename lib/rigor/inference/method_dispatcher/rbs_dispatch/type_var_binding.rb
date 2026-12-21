@@ -50,9 +50,14 @@ module Rigor
             # rule reads every argument, the keyword hash included: a keyword parameter naming the block's variable
             # (`[T] (?default: T) { () -> T } -> T`) is an argument reaching it. The positional binding reads only the
             # arguments that land in positional parameters.
+            #
+            # Issue #4027 — the method's own type variables shadow the receiver class's of the same name before
+            # either position binds: `[T] (T) -> T` on a `Box[Integer]` is not `Box`'s `T`, so `plain("s")` reads
+            # `String`. A shadowed name neither position binds stays unbound and translates to `Dynamic[top]`.
             # rubocop:disable Metrics/ParameterLists
             def compose_type_vars(method_type, type_vars, args, positional, block_type, scope, call_node, call_site)
               # rubocop:enable Metrics/ParameterLists
+              type_vars = own_variables_shadowed(method_type, type_vars)
               vars = compose_block_type_vars(method_type, type_vars, block_type, args,
                                              scope: scope, call_node: call_node, call_site: call_site)
               compose_arg_type_vars(method_type, vars, positional, scope: scope, call_node: call_node,
@@ -515,6 +520,17 @@ module Rigor
               return false unless bound.is_a?(RBS::Types::ClassInstance) && environment
 
               %i[equal subclass].include?(environment.class_ordering(singleton.class_name, bound.name.to_s))
+            end
+
+            # `type_vars` less the names `method_type` declares for itself (#4027); the map itself when it holds none,
+            # which is every non-generic overload and every generic one whose names differ from the class's.
+            def own_variables_shadowed(method_type, type_vars)
+              return type_vars if type_vars.empty?
+
+              own = declared_type_param_names(method_type)
+              return type_vars unless own.any? { |name| type_vars.key?(name) }
+
+              type_vars.except(*own)
             end
 
             def declared_type_param_names(method_type)

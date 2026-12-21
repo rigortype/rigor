@@ -14,4 +14,9 @@ assertions:
   '11': Dynamic[top]
   '12': Dynamic[top]
   '13': '0'
-  '14': 0 | :x
+  '14': 5?
+  '15': 0 | 1 | nil
+  '16': String
+  '17': 0 | StandardError
+  '18': 0 | 1 | 2
+  '19': 0 | :x

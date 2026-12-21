@@ -243,6 +243,65 @@ RSpec.describe "visibility lints over wrapped defs and attrs (#1911, #1819, #163
     expect(rules(files: { "a.rb" => a_rb, "o.rb" => bo_rb })).to eq([])
   end
 
+  # Ruby: `B1.k` prints `:handled` — the singleton ancestry passes through Class, whose
+  # instance hook answers — so the rule stays silent (Issue #4065).
+  it "is quiet when a project Class instance hook handles a singleton-private call (#4065)" do
+    b_rb = <<~RUBY
+      class B1
+        class << self
+          private def k = 1
+        end
+        def self.go
+          B1.k
+        end
+      end
+      B1.go
+    RUBY
+    o_rb = <<~RUBY
+      class Class
+        def method_missing(name, *a) = name == :k ? :handled : super
+      end
+    RUBY
+    expect(rules(files: { "b.rb" => b_rb, "o.rb" => o_rb })).to eq([])
+  end
+
+  # Ruby: the same through `Module` — `B1.k` prints `:handled` (Issue #4065).
+  it "is quiet when a project Module instance hook handles a singleton-private call (#4065)" do
+    b_rb = <<~RUBY
+      class B1
+        class << self
+          private def k = 1
+        end
+        def self.go
+          B1.k
+        end
+      end
+      B1.go
+    RUBY
+    o_rb = <<~RUBY
+      class Module
+        def method_missing(name, *a) = name == :k ? :handled : super
+      end
+    RUBY
+    expect(rules(files: { "b.rb" => b_rb, "o.rb" => o_rb })).to eq([])
+  end
+
+  # Control: without any hook the same call still reports.
+  it "reports a singleton-private call with no hook anywhere (#4065)" do
+    b_rb = <<~RUBY
+      class B1
+        class << self
+          private def k = 1
+        end
+        def self.go
+          B1.k
+        end
+      end
+      B1.go
+    RUBY
+    expect(rules(files: { "b.rb" => b_rb })).to eq([mismatch(6, "b.rb")])
+  end
+
   it "reports a wrapped private override of a public def (control)" do
     expect(rules(<<~RUBY)).to eq([["code.rb", 6, "def.override-visibility-reduced"]])
       class Base

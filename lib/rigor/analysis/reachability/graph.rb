@@ -207,6 +207,51 @@ module Rigor
           anchors.flat_map { |anchor| [anchor, *plausible_ancestors(anchor)] }.uniq
         end
 
+        # A `const_get` on a receiver written through a constant alias (`E = Exporters; E.const_get(k)`) is a
+        # `const_get` on what the alias names (#4071): the site is read once per declaration the alias can name,
+        # with `within` the declaration written rooted. A leading alias segment is followed as well
+        # (`E::Sub.const_get(k)` on `Exporters::Sub`). A receiver that resolves as a whole is left alone, and so
+        # is one no alias names. An alias whose value the walk cannot resolve keeps the site as written beside
+        # the rest, so that reading is never lost.
+        def dealiased(use)
+          return [use] if use.within.nil? || use.receiver { |ref| resolve_ref(ref) }
+
+          targets = alias_targets(use.within, Set.new)
+          return [use] if targets.nil?
+
+          known = targets.compact.uniq.map do |fqn|
+            use.with(within: use.within.with(as_written: fqn, nesting: [].freeze, rooted: true))
+          end
+          targets.include?(nil) ? [use, *known] : known
+        end
+
+        # The names `ref` spells through an alias, longest aliased head first, with nil for an alias value that
+        # does not resolve; nil when no alias is involved. The head is looked up lexically as {#written_scopes}
+        # reads it, innermost scope first, and an alias of an alias is followed.
+        def alias_targets(ref, seen)
+          segments = ref.as_written.split("::")
+          segments.length.downto(1) do |count|
+            rest = segments.drop(count)
+            head = ref.with(as_written: segments.first(count).join("::"))
+            scope = written_scopes(head).find { |fqn| @aliases.key?(fqn) }
+            next if scope.nil?
+            return [nil] unless seen.add?(scope)
+
+            return @aliases.fetch(scope).flat_map do |target|
+              alias_value(target.target, seen).map { |fqn| fqn && [fqn, *rest].join("::") }
+            end
+          end
+          nil
+        end
+
+        def alias_value(target, seen)
+          resolved = resolve_ref(target)
+          written = target.as_written
+          return [resolved] if resolved == written || resolved&.end_with?("::#{written}")
+
+          alias_targets(target, seen) || [nil]
+        end
+
         # An interpolated site on a known receiver, with the receiver resolved into absolute `prefix`es. An empty
         # prefix is a computed name with no literal head, which reaches anything beneath each scope (#4067).
         def anchored(use)
@@ -255,10 +300,12 @@ module Rigor
         #   reference written in the SAME file resolves to them first, as Ruby would (#1732, see {#resolve_ref}).
         # @param ancestries — {Scan::Ancestry} edges written outside a declaration, read only by the dynamic
         #   lookup (#1946).
-        def initialize(declarations:, references:, root_fqns: [], dynamic_uses: [], shadows: [], ancestries: [],
-                       foreign: ->(_fqn) { false })
+        # @param aliases — {Scan::ConstantAlias} writes, read only to anchor a `const_get` receiver (#4071).
+        def initialize(declarations:, references:, root_fqns: [], dynamic_uses: [], # rubocop:disable Metrics/ParameterLists
+                       shadows: [], ancestries: [], aliases: [], foreign: ->(_fqn) { false })
           @declarations = declarations
           @ancestries = ancestries
+          @aliases = aliases.group_by(&:fqn)
           @root_fqns = root_fqns.to_set
           @foreign = foreign
           @by_fqn = declarations.group_by(&:fqn)
@@ -266,6 +313,7 @@ module Rigor
           @shadows.default = Set.new.freeze
           @owned = @by_fqn.keys.reject { |fqn| @foreign.call(fqn) }.to_set
           @ancestors = {}
+          dynamic_uses = dynamic_uses.flat_map { |use| dealiased(use) }
           @references = references + literal_dynamic_references(dynamic_uses)
           # `Foo.const_get("V#{k}")` bounds its reach by `Foo`, a reference like any other (#1734).
           @dynamic_uses = dynamic_uses.flat_map { |use| anchored(use) }

@@ -119,8 +119,14 @@ module Rigor
         # these only to widen a `const_get` on `self`'s reach, never for ordinary constant resolution.
         Ancestry = Data.define(:target, :ancestor, :path, :line)
 
-        Result = Data.define(:declarations, :references, :dynamic_uses, :ancestries) do
-          def initialize(ancestries: [].freeze, **) = super
+        # A constant assigned another constant, `E = Exporters` (#4071). `fqn` is the alias, exact as a
+        # declaration's is; `target` the value, a {Reference} resolved in the write's nesting. {Graph} reads these
+        # only to anchor a `const_get` whose receiver is written through the alias, never for ordinary constant
+        # resolution.
+        ConstantAlias = Data.define(:fqn, :target)
+
+        Result = Data.define(:declarations, :references, :dynamic_uses, :ancestries, :aliases) do
+          def initialize(ancestries: [].freeze, aliases: [].freeze, **) = super
         end
 
         # Roles a referring file can have (ADR-102 WD8). A reference edge carries its referrer's role so
@@ -182,7 +188,8 @@ module Rigor
           walker = Walker.new(path: path, role: role || role_for(path, root: root))
           walker.walk(parsed.value, [])
           Result.new(declarations: walker.declarations.freeze, references: walker.references.freeze,
-                     dynamic_uses: walker.dynamic_uses.freeze, ancestries: walker.ancestries.freeze)
+                     dynamic_uses: walker.dynamic_uses.freeze, ancestries: walker.ancestries.freeze,
+                     aliases: walker.aliases.freeze)
         end
 
         # The values a local variable can hold, read off its assignments in one local scope, for a
@@ -246,15 +253,53 @@ module Rigor
         META_NEW = { "Class" => :new, "Module" => :new, "Data" => :define, "Struct" => :new }.freeze
         private_constant :META_NEW
 
-        # ADR-102 WD4 — the {Walker}'s reading of dynamic constant resolution: `constantize` and `const_get`
-        # sites, the receivers a `const_get` looks its name up from, and the values its argument can hold.
-        module DynamicSites
+        # A call's `send` spellings (`K.send(:include, Mix)`, `K.public_send(:const_get, "X")`) read as the call
+        # they make, for the {DynamicSites} and {AncestrySites} readings alike.
+        module SendSpellings
           private
+
+          SENDS = %i[send public_send __send__].freeze
+          private_constant :SENDS
 
           # Names that turn a String into a constant. `constantize` / `safe_constantize` are ActiveSupport;
           # `const_get` is core and may carry an explicit receiver (`Object.const_get`, `self.class.const_get`).
           DYNAMIC_RESOLVERS = %i[constantize safe_constantize const_get].freeze
           private_constant :DYNAMIC_RESOLVERS
+
+          # A dynamic-resolution call as Ruby runs it. `Exporters.send(:const_get, "Csv")` and its `public_send` /
+          # `__send__` spellings with a literal method name are `Exporters.const_get("Csv")`, the arguments after
+          # the name being the call's (#4072). `location` is the written call's.
+          ResolverCall = Data.define(:name, :receiver, :args, :location)
+          private_constant :ResolverCall
+
+          def send_call?(node) = SENDS.include?(node.name)
+
+          # The method a `send` spelling names when its first argument is a literal symbol or string, as a
+          # String: `to_sym` raises on a literal that is not valid in its encoding (`send("\xFF")`).
+          def send_verb(args)
+            verb = args.first
+            verb.unescaped if verb.is_a?(Prism::SymbolNode) || verb.is_a?(Prism::StringNode)
+          end
+
+          # The {ResolverCall} `node` makes, or nil. A `send` whose method name is computed (`send(m, "Csv")`) or
+          # names no resolver is not one.
+          def resolver_call(node)
+            args = node.arguments&.arguments || []
+            return ResolverCall.new(node.name, node.receiver, args, node.location) if resolver?(node.name)
+            return nil unless send_call?(node)
+
+            name = send_verb(args)
+            resolver = DYNAMIC_RESOLVERS.find { |candidate| candidate.name == name }
+            resolver && ResolverCall.new(resolver, node.receiver, args.drop(1), node.location)
+          end
+
+          def resolver?(name) = DYNAMIC_RESOLVERS.include?(name)
+        end
+
+        # ADR-102 WD4 — the {Walker}'s reading of dynamic constant resolution: `constantize` and `const_get`
+        # sites, the receivers a `const_get` looks its name up from, and the values its argument can hold.
+        module DynamicSites
+          private
 
           # The anchor of a lookup that starts at the top level.
           TOP_LEVEL = ""
@@ -332,10 +377,11 @@ module Rigor
           # A local variable argument is read through its assignments in the same local scope, because the
           # name is usually built one line up: GitLab's `Migration[2.2]` is `name = "V#{...}"` followed by
           # `const_get(name, false)` (#1734).
-          def record_dynamic_use(node, nesting)
-            return unless DYNAMIC_RESOLVERS.include?(node.name)
+          def record_dynamic_use(call, nesting)
+            node = resolver_call(call)
+            return if node.nil?
 
-            subject = node.name == :const_get ? node.arguments&.arguments&.first : node.receiver
+            subject = node.name == :const_get ? node.args.first : node.receiver
             return if subject.nil?
 
             anchors = node.name == :const_get ? const_get_anchors(node, nesting) : [TOP_LEVEL]
@@ -475,7 +521,7 @@ module Rigor
               end
             return [TOP_LEVEL] if namespaces.empty?
 
-            inherit = node.arguments.arguments[1]
+            inherit = node.args[1]
             inherit.is_a?(Prism::FalseNode) ? namespaces : namespaces + [TOP_LEVEL]
           end
 
@@ -613,9 +659,6 @@ module Rigor
           MIXINS = %i[include prepend extend].freeze
           private_constant :MIXINS
 
-          SENDS = %i[send public_send __send__].freeze
-          private_constant :SENDS
-
           # Records an {Ancestry} for a mixin call the declaration's own statements do not carry (#1946). A
           # receiver-less `include` directly in a class body is already one of its `includes` when every argument
           # is a constant; a computed one (`include Mods.pick`) is an ancestor the walk cannot name. A `self`
@@ -623,7 +666,7 @@ module Rigor
           def record_mixin(node, nesting)
             modules = mixin_arguments(node)
             return if modules.nil? || modules.empty?
-            return if node.receiver.nil? && !SENDS.include?(node.name) && @body_statements.include?(node) &&
+            return if node.receiver.nil? && !send_call?(node) && @body_statements.include?(node) &&
                       modules.all? { |arg| mixin_reference(arg, nesting) }
 
             target = mixin_target(node, nesting)
@@ -640,11 +683,9 @@ module Rigor
           def mixin_arguments(node)
             args = node.arguments&.arguments || []
             return args if MIXINS.include?(node.name)
-            return nil unless SENDS.include?(node.name)
+            return nil unless send_call?(node)
 
-            verb = args.first
-            name = verb.unescaped if verb.is_a?(Prism::SymbolNode) || verb.is_a?(Prism::StringNode)
-            # Compared as strings: `to_sym` raises on a literal that is not valid in its encoding (`send("\xFF")`).
+            name = send_verb(args)
             MIXINS.any? { |mixin| mixin.name == name } ? args.drop(1) : nil
           end
 
@@ -706,10 +747,11 @@ module Rigor
 
         # Single-pass walker. Tracks `nesting` as the stack of enclosing declaration names.
         class Walker
+          include SendSpellings
           include DynamicSites
           include AncestrySites
 
-          attr_reader :declarations, :references, :dynamic_uses, :ancestries
+          attr_reader :declarations, :references, :dynamic_uses, :ancestries, :aliases
 
           def initialize(path:, role:)
             @path = path
@@ -718,6 +760,7 @@ module Rigor
             @references = []
             @dynamic_uses = []
             @ancestries = []
+            @aliases = []
             # The receiver-less statements directly in the declaration body being walked, which its own
             # `includes` already carry. See {#record_mixin}.
             @body_statements = Set.new.compare_by_identity
@@ -826,6 +869,7 @@ module Rigor
           # `class Sub < Base` superclass is (#1720). Its lexical nesting is unchanged: a block opens no cref.
           def walk_constant_write(node, nesting)
             fqn = record_meta_new(node, nesting)
+            record_alias(node, nesting) if fqn.nil?
             return walk(node.value, nesting) if fqn.nil?
 
             walk_owned(node.value, nesting, fqn)
@@ -838,6 +882,14 @@ module Rigor
             @owner = fqn
             walk(node, nesting)
             @owner = owner
+          end
+
+          # `E = Exporters` names `Exporters` under a second name (#4071); see {ConstantAlias}.
+          def record_alias(node, nesting)
+            return unless constant_path?(node.value) && Source::ConstantPath.qualified_name_or_nil(node.value)
+
+            @aliases << ConstantAlias.new(fqn: (nesting + [node.name.to_s]).join("::"),
+                                          target: receiver_reference(node.value, nesting))
           end
 
           # @return the declared FQN, or nil when the rvalue is not a meta-new form.

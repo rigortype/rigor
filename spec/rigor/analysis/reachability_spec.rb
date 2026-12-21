@@ -198,15 +198,17 @@ RSpec.describe Rigor::Analysis::Reachability do
       refs = []
       dyn = dynamic.dup
       ancestries = []
+      aliases = []
       files.each do |path, source|
         result = Rigor::Analysis::Reachability::Scan.call(path: path, source: source)
         decls.concat(result.declarations)
         refs.concat(result.references)
         dyn.concat(result.dynamic_uses)
         ancestries.concat(result.ancestries)
+        aliases.concat(result.aliases)
       end
       Rigor::Analysis::Reachability::Graph.new(declarations: decls, references: refs, dynamic_uses: dyn,
-                                               ancestries: ancestries, root_fqns: roots).report
+                                               ancestries: ancestries, aliases: aliases, root_fqns: roots).report
     end
 
     # What `CLI::UnusedCommand#template_mentions` contributes for a name found in a `.yml` / `.json` /
@@ -543,6 +545,122 @@ RSpec.describe Rigor::Analysis::Reachability do
           expect(report.undecidable.map(&:fqn)).to eq([live])
           expect(report.candidates.map(&:fqn)).to eq(%w[Other Other::Kept])
         end
+      end
+    end
+
+    # Issues #4071 and #4072 — a `const_get` receiver written through a constant alias is read at what the
+    # alias names, and a resolver called through `send` / `public_send` / `__send__` with a literal method name
+    # is read as the direct call. `Unrelated::Dead` is reached by neither and stays a candidate.
+    describe "a const_get through a constant alias or a send spelling (#4071, #4072)" do
+      let(:exporters) do
+        <<~RUBY
+          module Exporters
+            class Csv; end
+            module Sub
+              class Deep; end
+            end
+          end
+          module Unrelated
+            class Dead; end
+          end
+        RUBY
+      end
+
+      def run(call, prelude: "E = Exporters\n")
+        report_for({ "lib/exporters.rb" => "#{exporters}#{prelude}", "bin/run.rb" => "p #{call}\n" })
+      end
+
+      def expect_read(report, undecidable:, candidates:)
+        expect(report.undecidable.map(&:fqn)).to match_array(undecidable)
+        expect(report.candidates.map(&:fqn)).to eq(candidates)
+      end
+
+      it "anchors a literal, a literal-head and a computed name at the alias's value (#4071)" do
+        expect_read(run(%(E.const_get("Csv"))), undecidable: [],
+                                                candidates: %w[Exporters::Sub Exporters::Sub::Deep Unrelated
+                                                               Unrelated::Dead])
+        expect_read(run(%(E.const_get("Sub::\#{ARGV.first}"))),
+                    undecidable: %w[Exporters::Sub Exporters::Sub::Deep],
+                    candidates: %w[Exporters::Csv Unrelated Unrelated::Dead])
+        expect_read(run("E.const_get(ARGV.first)"),
+                    undecidable: %w[Exporters::Csv Exporters::Sub Exporters::Sub::Deep],
+                    candidates: %w[Unrelated Unrelated::Dead])
+      end
+
+      it "follows an aliased head, an alias of an alias and an alias written in a namespace" do
+        # Only the computed name's bound is pinned here: the written `E::Sub` receiver is itself an alias-spelled
+        # reference, which ordinary constant resolution does not follow.
+        aliased_head = run("E::Sub.const_get(ARGV.first)")
+        expect(aliased_head.undecidable.map(&:fqn)).to eq(%w[Exporters::Sub::Deep])
+        expect(aliased_head.candidates.map(&:fqn)).to include("Exporters::Csv", "Unrelated::Dead")
+        expect_read(run(%(F.const_get("Csv")), prelude: "E = Exporters\nF = E\n"),
+                    undecidable: [], candidates: %w[Exporters::Sub Exporters::Sub::Deep Unrelated Unrelated::Dead])
+        expect_read(run("App::E.const_get(ARGV.first)", prelude: "module App\n  E = ::Exporters\nend\n"),
+                    undecidable: %w[Exporters::Csv Exporters::Sub Exporters::Sub::Deep],
+                    candidates: %w[Unrelated Unrelated::Dead])
+      end
+
+      # An alias assigned two values may hold either, so the site is read at both. The alias's own value is a
+      # written reference, so both namespaces are reached and nothing is left a candidate.
+      it "reads an alias assigned two constants at each" do
+        expect_read(run("E.const_get(ARGV.first)", prelude: "E = Exporters if ARGV.empty?\nE = Unrelated\n"),
+                    undecidable: %w[Exporters::Csv Exporters::Sub Exporters::Sub::Deep Unrelated::Dead],
+                    candidates: [])
+      end
+
+      # Guard: passes before and after the fix. An alias whose value the walk cannot resolve (a gem's constant)
+      # is no anchor, so the literal is still read at the top level, as for any unknown receiver.
+      it "keeps an alias of an unresolved constant read as before" do
+        report = report_for({ "lib/exporters.rb" => "#{exporters}E = SomeGem::Exporters\nclass Csv; end\n",
+                              "bin/run.rb" => %(p E.const_get("Csv")\n) })
+        expect(report.candidates.map(&:fqn))
+          .to eq(%w[Exporters Exporters::Csv Exporters::Sub Exporters::Sub::Deep Unrelated Unrelated::Dead])
+      end
+
+      it "reads every send spelling with a literal symbol or string name as the direct call (#4072)" do
+        %w[send public_send __send__].product([":const_get", '"const_get"']).each do |verb, name|
+          expect_read(run(%(Exporters.#{verb}(#{name}, "Csv"))),
+                      undecidable: [], candidates: %w[Exporters::Sub Exporters::Sub::Deep Unrelated Unrelated::Dead])
+          expect_read(run(%(Exporters.#{verb}(#{name}, "Sub::\#{ARGV.first}"))),
+                      undecidable: %w[Exporters::Sub Exporters::Sub::Deep],
+                      candidates: %w[Exporters::Csv Unrelated Unrelated::Dead])
+          expect_read(run("Exporters.#{verb}(#{name}, ARGV.first)"),
+                      undecidable: %w[Exporters::Csv Exporters::Sub Exporters::Sub::Deep],
+                      candidates: %w[Unrelated Unrelated::Dead])
+        end
+      end
+
+      it "passes the arguments after the name through, inherit flag included" do
+        source = "class Base\n  class Pdf; end\nend\nclass Kid < Base\n  class Own; end\nend\n"
+        own = report_for({ "lib/a.rb" => source, "bin/run.rb" => "Kid.send(:const_get, ARGV.first, false)\n" })
+        expect(own.undecidable.map(&:fqn)).to eq(["Kid::Own"])
+        expect(own.candidates.map(&:fqn)).to eq(["Base::Pdf"])
+      end
+
+      it "reads constantize and safe_constantize through send" do
+        %w[constantize safe_constantize].each do |resolver|
+          expect_read(run(%("Exporters::Csv".public_send(:#{resolver}))),
+                      undecidable: [], candidates: %w[Exporters::Sub Exporters::Sub::Deep Unrelated Unrelated::Dead])
+        end
+      end
+
+      it "combines an alias receiver with a send spelling" do
+        expect_read(run(%(E.send(:const_get, "Csv"))),
+                    undecidable: [], candidates: %w[Exporters::Sub Exporters::Sub::Deep Unrelated Unrelated::Dead])
+      end
+
+      # Guard: passes before and after the fix. A computed method name may be anything, so it records nothing.
+      it "reads a computed method name as before" do
+        expect_read(run(%(Exporters.send(ARGV.first, "Csv"))),
+                    undecidable: [], candidates: %w[Exporters::Csv Exporters::Sub Exporters::Sub::Deep Unrelated
+                                                    Unrelated::Dead])
+      end
+
+      # Left out of #4072: `method(:const_get).call(…)` is a Method object called later, which this walk does
+      # not follow. Flip this when it does.
+      it "does not yet follow method(:const_get).call" do
+        pending "method(:const_get).call is not read as a const_get (#4072, left out)"
+        expect(run(%(Exporters.method(:const_get).call("Csv"))).candidates.map(&:fqn)).not_to include("Exporters::Csv")
       end
     end
 

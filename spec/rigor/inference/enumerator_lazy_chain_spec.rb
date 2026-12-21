@@ -117,7 +117,13 @@ RSpec.describe "Enumerator::Lazy chained calls", type: :runner do
         "[1, 2, 3].lazy.each_with_object([])" => "Enumerator::Lazy[[1 | 2 | 3, []], []]",
         "[1, 2, 3].lazy.to_enum" => "Enumerator::Lazy[1 | 2 | 3, Enumerator::Lazy[Integer]]",
         "[1, 2, 3].lazy.enum_for" => "Enumerator::Lazy[1 | 2 | 3, Enumerator::Lazy[Integer]]",
-        "[1, 2, 3].lazy.group_by" => "Enumerator::Lazy[1 | 2 | 3, Array[1 | 2 | 3]]"
+        # ruby/rbs#3368 (rbs 4.3): blockless `Enumerable#group_by` answers `Enumerator[E, Hash[untyped, Array[E]]]`,
+        # the Hash `each` returns, where it said `Array[E]`.
+        "[1, 2, 3].lazy.group_by" => if RbsLine.v4_3?
+                                       "Enumerator::Lazy[1 | 2 | 3, Hash[Dynamic[top], Array[1 | 2 | 3]]]"
+                                     else
+                                       "Enumerator::Lazy[1 | 2 | 3, Array[1 | 2 | 3]]"
+                                     end
       }.each do |expression, expected|
         expect(dumped_type(expression)).to eq(expected), expression
       end
@@ -133,10 +139,17 @@ RSpec.describe "Enumerator::Lazy chained calls", type: :runner do
     end
 
     it "answers Enumerator::Lazy for with_index, with a block and without" do
-      expect(dumped_type("[1, 2, 3].lazy.with_index")).to eq("Enumerator::Lazy[[1 | 2 | 3, Integer], Dynamic[top]]")
-      expect(dumped_type("[1, 2, 3].lazy.with_index(1)")).to eq("Enumerator::Lazy[[1 | 2 | 3, Integer], Dynamic[top]]")
-      expect(dumped_type("[1, 2, 3].lazy.with_index { |x, i| x * i }"))
-        .to eq("Enumerator::Lazy[1 | 2 | 3, Dynamic[top]]")
+      # ruby/rbs#3285 (rbs 4.3) declares `Enumerator::Lazy#with_index` itself (`Lazy[[E, Integer]]` blockless,
+      # `Lazy[E]` with a block), so the answer no longer goes through `Enumerator#with_index`'s `R`.
+      blockless, with_block = if RbsLine.v4_3?
+                                ["Enumerator::Lazy[[1 | 2 | 3, Integer]]", "Enumerator::Lazy[1 | 2 | 3]"]
+                              else
+                                ["Enumerator::Lazy[[1 | 2 | 3, Integer], Dynamic[top]]",
+                                 "Enumerator::Lazy[1 | 2 | 3, Dynamic[top]]"]
+                              end
+      expect(dumped_type("[1, 2, 3].lazy.with_index")).to eq(blockless)
+      expect(dumped_type("[1, 2, 3].lazy.with_index(1)")).to eq(blockless)
+      expect(dumped_type("[1, 2, 3].lazy.with_index { |x, i| x * i }")).to eq(with_block)
       expect(dumped_type("[1, 2, 3].lazy.with_index.map { |x, i| i }")).to eq("Enumerator::Lazy[Integer]")
     end
 

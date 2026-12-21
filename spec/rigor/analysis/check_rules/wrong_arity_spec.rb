@@ -122,9 +122,15 @@ RSpec.describe Rigor::Analysis::CheckRules::WrongArity do
       # and 0 args is a genuine wrong-arity firing. Pairs with the chained decline below, same zero-arg
       # count, opposite verdict.
       diags = arity_diagnostics("Struct.new()\n")
-      expect(diags.size).to eq(1)
-      expected_message = "wrong number of arguments to `new' on Struct (given 0, expected 1..Infinity)"
-      expect(diags.first.message).to eq(expected_message)
+      if RbsLine.v4_3?
+        # ruby/rbs#3364 (rbs 4.3) adds the member-less `(?keyword_init: boolish?) -> untyped` overload Ruby 3.3+
+        # accepts, so the envelope admits 0 and the bare call is correct code.
+        expect(diags).to be_empty
+      else
+        expect(diags.size).to eq(1)
+        expected_message = "wrong number of arguments to `new' on Struct (given 0, expected 1..Infinity)"
+        expect(diags.first.message).to eq(expected_message)
+      end
     end
 
     it "declines Struct.new(:a, :b).new() with zero args — the chained anonymous-subclass exclusion" do
@@ -134,7 +140,8 @@ RSpec.describe Rigor::Analysis::CheckRules::WrongArity do
       # and wrongly fire on 0 args — but the chained anonymous subclass's real `.new` accepts any arity
       # (every unset member defaults to nil). `anonymous_struct_new_call?` detects the `receiver.receiver`
       # (L1153) ConstantReadNode named `:Struct` (L1154) chained through a `.new` CallNode (L1151) and skips
-      # the check entirely.
+      # the check entirely. On rbs 4.3+ (ruby/rbs#3364) the envelope itself admits 0, so this pins the
+      # exclusion only under rbs < 4.3.
       expect(arity_diagnostics("Struct.new(:a, :b).new()\n")).to be_empty
     end
 

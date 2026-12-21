@@ -30,7 +30,9 @@ assert_type("Integer", t.hour)
 assert_type("Integer", t.min)
 assert_type("Integer", t.sec)
 assert_type("Integer", t.wday)
-assert_type("Integer", t.utc_offset)
+# `utc_offset` answers `Integer | Rational` from rbs 4.3 (ruby/rbs#3368: a sub-second offset is a Rational) and
+# `Integer` before it, so the Integer row reads `yday`, which both lines declare `Integer` (issue #4102).
+assert_type("Integer", t.yday)
 
 # Boolean predicates — RBS-declared `bool` (`false | true`).
 assert_type("bool", t.utc?)

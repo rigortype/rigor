@@ -27,8 +27,9 @@ module Rigor
           # `URI.open(url, read_timeout: 3) { |io| }` read `StringIO | Tempfile` instead of the block's value. The
           # answer is the block overload whose positional arity admits the call when only one does, or the one every
           # such overload agrees on; otherwise none (`[]`, which the return path reads as `Dynamic[top]`).
-          # `[3, 1, 2].max_by(2.0) { }` takes `(Integer n) { } -> Array[Elem]`, not `() { } -> Elem?`, and overloads of
-          # differing returns that all admit the call are not decided by position.
+          # `[3, 1, 2].max_by(2.0) { }` takes `(Integer n) { } -> Array[Elem]`, not `() { } -> Elem?` (before rbs 4.3,
+          # whose `(?nil) { }` arm admits it too, #4102), and overloads of differing returns that all admit the call
+          # are not decided by position.
           def block_call_fallback(overloads, shared)
             admitted = overloads.select { |mt| overload_has_block?(mt) && arity_admits?(mt, shared) }
             return [] if admitted.empty?

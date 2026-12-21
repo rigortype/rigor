@@ -599,16 +599,17 @@ module Rigor
       end
 
       # The folders the receiver's class selects, at most one per call: a stdlib singleton folder, or for a
-      # `MatchData` receiver the slice fold of the proven `$~` (issue #1381). Every other receiver skips them without
-      # a trial.
+      # `MatchData` receiver the slice fold of the proven `$~` (issue #1381), then the in-range slice cut where it
+      # declines (issue #4102). Every other receiver skips them without a trial.
       def dispatch_receiver_keyed_folder(context)
         receiver = context.receiver
-        folder =
-          case receiver
-          when Type::Singleton then STDLIB_SINGLETON_FOLDERS[receiver.class_name]
-          when Type::Nominal then MatchDataFolding if receiver.class_name == "MatchData"
-          end
-        folder&.try_dispatch(context)
+        case receiver
+        when Type::Singleton then STDLIB_SINGLETON_FOLDERS[receiver.class_name]&.try_dispatch(context)
+        when Type::Nominal
+          return nil unless receiver.class_name == "MatchData"
+
+          MatchDataFolding.try_dispatch(context) || MatchDataFolding.in_range_slice(context)
+        end
       end
 
       # ADR-91 WD1 — the single dispatcher-held ownership gate for the Kernel module-function surface

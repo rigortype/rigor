@@ -657,7 +657,9 @@ RSpec.describe "Ruby refinements (`refine` / `using`) and singleton defs on loca
       end
 
       # `Comparable#clamp` is the owner. Core RBS declares `Integer#quo`, `File#to_path`, `Process::Status#&` and
-      # `Pathname#taint`, but CRuby defines the first two on `Numeric` and `IO` and the last two nowhere.
+      # `Pathname#taint`, but CRuby defines the first two on `Numeric` and `IO` and the last two nowhere. rbs 4.3
+      # drops the last two (ruby/rbs#3243, APIs Ruby 4.0 removed), so their control lines report no arity there and
+      # those two rows pin the decline only under rbs < 4.3.
       it "declines where the catalogue does not prove the definer below the refinement" do
         write_class("Probe", "  def self.status = Process::Status.allocate\n  def self.path = Pathname.new(\"x\")\n",
                     "  def self.status: () -> Process::Status\n  def self.path: () -> Pathname\n")
@@ -666,7 +668,7 @@ RSpec.describe "Ruby refinements (`refine` / `using`) and singleton defs on loca
         write("lib/use.rb", "using CmpClamp\nusing NumQuo\nusing IOPath\nusing ObjOld\n#{calls}")
         write("lib/control.rb", calls)
 
-        expect(call_rows).to eq(controls(1..5))
+        expect(call_rows).to eq(controls(RbsLine.v4_3? ? 1..3 : 1..5))
       end
 
       # `GemRef` lives outside the analysed paths, and so does the `B` that `A` includes. Each refines `String#center`

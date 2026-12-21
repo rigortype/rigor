@@ -203,4 +203,43 @@ RSpec.describe Rigor::Inference::MethodDispatcher::MatchDataFolding do
       expect(described_class.try_dispatch(cc(receiver: match_data_t, method_name: :[], args: [c(1..2)]))).to be_nil
     end
   end
+
+  # Issue #4102 — rbs 4.3 (ruby/rbs#3367) types the Range and `(start, length)` slices `Array[String?]?`; Ruby answers
+  # nil only for a start past the last slot or a negative length.
+  describe ".in_range_slice" do
+    def array_of_optional_string = Rigor::Type::Combinator.nominal_of("Array", type_args: [optional_string])
+
+    def cut(source, *args, scope: proven_scope, method_name: :[])
+      described_class.in_range_slice(cc(receiver: match_data_t, method_name: method_name, args: args,
+                                        call_node: call_node(source), scope: scope))
+    end
+
+    it "drops the nil for a start every match has: 0, 1 or -1, on any MatchData" do
+      expect(cut("md[1..3]", c(1..3), scope: Rigor::Scope.empty)).to eq(array_of_optional_string)
+      expect(cut("md[0, 2]", c(0), c(2), scope: Rigor::Scope.empty)).to eq(array_of_optional_string)
+      expect(cut("md[-1..]", c(-1..), scope: Rigor::Scope.empty)).to eq(array_of_optional_string)
+      expect(cut("md[..5]", c(..5), scope: Rigor::Scope.empty)).to eq(array_of_optional_string)
+    end
+
+    it "reads the start of a range literal whose end is not a constant" do
+      range_t = Rigor::Type::Combinator.nominal_of("Range", type_args: [Rigor::Type::Combinator.nominal_of("Integer")])
+      expect(cut("md[1..i]", range_t, scope: Rigor::Scope.empty)).to eq(array_of_optional_string)
+      expect(cut("md[r]", range_t, scope: Rigor::Scope.empty)).to be_nil
+      expect(cut("md[j..i]", range_t, scope: Rigor::Scope.empty)).to be_nil
+    end
+
+    it "counts each slot up to the highest bound group on the frame's proven match" do
+      expect(cut("$~[4..6]", c(4..6))).to eq(array_of_optional_string)
+      expect(cut("$~[-4..]", c(-4..))).to eq(array_of_optional_string)
+      expect(cut("$~[5..6]", c(5..6))).to be_nil
+      expect(cut("md[2..3]", c(2..3))).to be_nil
+    end
+
+    it "keeps the RBS answer for a negative or unknown length, and for a call that is not a slice" do
+      expect(cut("md[1, -1]", c(1), c(-1), scope: Rigor::Scope.empty)).to be_nil
+      expect(cut("md[1, n]", c(1), Rigor::Type::Combinator.nominal_of("Integer"), scope: Rigor::Scope.empty)).to be_nil
+      expect(cut("md.values_at(1..2)", c(1..2), method_name: :values_at)).to be_nil
+      expect(cut("md[1.0..2]", c(1.0..2), scope: Rigor::Scope.empty)).to be_nil
+    end
+  end
 end

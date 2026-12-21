@@ -62,8 +62,10 @@ RSpec.describe "a block-return type variable that a parameter also names", type:
   end
 
   it "leaves Enumerator.produce's element untyped when the call passes an initial value" do
-    # The first element is the initial value, 1; the block's `"a"` comes after it.
-    expect(dumped_types(run('dump_type(Enumerator.produce(1) { "a" })'))).to eq(["Enumerator[Dynamic[top], bot]"])
+    # The first element is the initial value, 1; the block's `"a"` comes after it. ruby/rbs#3378 (rbs 4.3) types the
+    # enumerator's return `untyped` where it said `bot`.
+    expected = RbsLine.v4_3? ? "Enumerator[Dynamic[top], Dynamic[top]]" : "Enumerator[Dynamic[top], bot]"
+    expect(dumped_types(run('dump_type(Enumerator.produce(1) { "a" })'))).to eq([expected])
   end
 
   it "widens both sides to their class" do

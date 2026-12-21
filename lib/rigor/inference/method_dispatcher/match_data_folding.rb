@@ -38,6 +38,9 @@ module Rigor
       #
       # K is read from `$1`..`$9` only: the fold declines an index above nine rather than widen its reach.
       # `Scope#forget_match_globals` clears `$10` and above too (#1384), so a binding there is never stale.
+      #
+      # Issue #4102 — where this fold declines, the dispatcher asks {.in_range_slice}, which answers a slice of any
+      # MatchData whose start is provably in range `Array[String?]` rather than RBS's `Array[String?]?`.
       module MatchDataFolding
         MAX_GROUP_GLOBAL = 9
         private_constant :MAX_GROUP_GLOBAL
@@ -64,6 +67,59 @@ module Rigor
           return nil if indices.nil?
 
           Type::Combinator.tuple_of(*indices.map { |index| slot_type(index, scope) })
+        end
+
+        # Issue #4102 — `Array[String?]` for a Range or `(start, length)` slice of a MatchData whose start is in range,
+        # or nil to keep the RBS answer. rbs 4.3 (ruby/rbs#3367) types those overloads `Array[String?]?`: like
+        # `Array#[]`, the slice is nil when its start lies past the last slot (`m[5..6]` on a one-group match) or its
+        # length is negative. Every match has slot 0, and the frame's proven match has one slot per group up to the
+        # highest bound `$K`, so a start within that many slots of either end is never nil; without this cut,
+        # `$~[1..3].size` on a correct program reported a possible nil receiver. A start the call does not spell as
+        # an Integer keeps the RBS answer.
+        def in_range_slice(context)
+          return nil unless context.method_name == :[]
+
+          start = slice_start(context)
+          return nil if start.nil?
+
+          scope = context.scope
+          proven = scope && last_match_read?(context.call_node, scope) &&
+                   RegexpFolding.proven_match?(scope.global(:$~)) && highest_bound_group(scope)
+          slots = 1 + (proven || 0)
+          return nil unless start.between?(-slots, slots)
+
+          Type::Combinator.nominal_of(
+            "Array",
+            type_args: [Type::Combinator.union(Type::Combinator.nominal_of("String"), Type::Combinator.constant_of(nil))]
+          )
+        end
+
+        # The start of a `[range]` or `[start, length]` slice as an Integer, or nil when the call does not settle
+        # it, or for `[start, length]` does not settle a non-negative length. A beginless range starts at 0.
+        def slice_start(context)
+          case context.args.size
+          when 1 then range_start(context.args.first, context.call_node)
+          when 2
+            start, length = context.args.map { |arg| constant_value(arg) }
+            start if start.is_a?(Integer) && length.is_a?(Integer) && !length.negative?
+          end
+        end
+
+        # A constant Range's Integer begin, or the Integer literal an `a..b` with a non-constant end begins with.
+        def range_start(arg, call_node)
+          range = constant_value(arg)
+          return range_begin(range.begin) if range.is_a?(Range)
+
+          node = call_node.is_a?(Prism::CallNode) ? call_node.arguments&.arguments&.first : nil
+          return nil unless node.is_a?(Prism::RangeNode)
+
+          range_begin(node.left.is_a?(Prism::IntegerNode) ? node.left.value : node.left)
+        end
+
+        def range_begin(first)
+          return 0 if first.nil?
+
+          first if first.is_a?(Integer)
         end
 
         # Issue #3735 — the group a one-argument `[]` reads: a constant Integer index or a constant String or Symbol

@@ -16,6 +16,13 @@ class CvarGlobalRebindWriteback
   assert_type("Integer", @@n)
   puts "three" if @@n == 3
 
+  # --- A class variable counter beside a local converges apart from it. ---
+  mode = :a
+  @@cc = 0
+  [1, 2].each { |x| mode = :b; @@cc += x }
+  assert_type(":a | :b", mode)
+  assert_type("Integer", @@cc)
+
   # --- A rebind followed by an in-place append. ---
   @@rm = []
   [1, 2].each { |x| @@rm = [x.to_s]; @@rm << x }

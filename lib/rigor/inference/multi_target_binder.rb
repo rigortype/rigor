@@ -171,12 +171,23 @@ module Rigor
       #   {join_member_bindings}. That softening is only honest together with the optimistic mark
       #   it records, so a consumer that drops the marks (the class-ivar seed, issue #1110) turns it
       #   off; the `Array[T]` bet is unaffected, matching what `@x = xs.first` records.
+      #
+      # A class-variable or global target carries no mark, so it is always bound unsoftened, by a second walk
+      # that only a multi-write naming one pays for (issue #3122).
       def bind_marked(target_node, rhs_type, optimistic: false, scope: nil, soften_slots: true)
+        result = walk(target_node, rhs_type, optimistic, scope, soften_slots)
+        return result if result.non_locals.empty? || !soften_slots
+
+        result.with(non_locals: walk(target_node, rhs_type, optimistic, scope, false).non_locals)
+      end
+
+      def walk(target_node, rhs_type, optimistic, scope, soften_slots)
         bindings = {}
         marked = []
         visit(target_node, rhs_type, optimistic, bindings, marked, [scope, soften_slots])
         split_result(bindings, marked)
       end
+      private_class_method :walk
 
       # The per-slot types of a positional pattern (`in [i, s]`, `in [*pre, m, *post]`), sharing
       # every carrier rule {.bind_marked} applies to a multi-write target except two statement-only

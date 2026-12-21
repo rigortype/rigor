@@ -3496,10 +3496,12 @@ RSpec.describe "Rigor type construction (integration)" do
       end
     end
 
-    # The rebind write-back, the escaping-block drop and a multi-assign took a local and an instance
-    # variable only: a class variable or a global a block rebound kept its pre-call binding (issue #3122).
-    describe "fixtures/block_rebind_cvar_global_writeback/ — a class variable or global a block rebinds" do
-      let(:harness) { harness_for("block_rebind_cvar_global_writeback") }
+    # The rebind write-back and the escaping-block drop took a local and an instance variable only, so a
+    # class variable a block rebound kept its pre-call binding (issue #3122); and a multi-assign bound no
+    # class-variable or global target (issue #3987).
+    describe "fixtures/block_rebind_cvar_writeback/ — a class variable a block rebinds, and a multi-assign " \
+             "class-variable or global target" do
+      let(:harness) { harness_for("block_rebind_cvar_writeback") }
 
       it "produces no assert_type mismatches" do
         mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }

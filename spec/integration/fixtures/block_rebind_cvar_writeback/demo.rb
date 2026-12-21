@@ -3,8 +3,8 @@ include Rigor::Testing
 
 # The ADR-56 rebind write-back and the escaping-block drop took a local
 # and an instance variable only, so a class variable a block rebinds kept
-# its pre-call binding after the call, and a multi-assign bound no class
-# variable or global target at all (issue #3122). Every comparison below
+# its pre-call binding after the call (issue #3122), and a multi-assign
+# bound no class variable or global target at all (issue #3987). Every comparison below
 # is TRUE at runtime unless it is marked, and nothing but the marked
 # lines may report. A global a block rebinds is not written back yet
 # (issues #3789, #3794), so no read of one follows a block here.
@@ -79,6 +79,79 @@ class CvarGlobalRebindWriteback
     @@dm = 0
     [1, 2].each { |x| @@dm += x }
     puts "three" if @@dm == 3
+  end
+end
+
+# A multi-assign class-variable or global target carries no optimistic
+# mark, so its slot keeps the `nil` a local's softening would strip: each
+# guard below can fail at runtime and must not fold.
+class CvarGlobalMultiAssignNil
+  def cvar_pair(c)
+    @@c1, @@c2 = (c ? [1, 2] : nil)
+    return :none unless @@c2
+
+    :ok
+  end
+
+  def global_pair(c)
+    $cgm_g1, $cgm_g2 = (c ? [1, 2] : nil)
+    return :none unless $cgm_g2
+
+    :ok
+  end
+
+  def cvar_compared(c)
+    @@d1, @@d2 = (c ? [:ok, 2] : nil)
+    return :bad if @@d1 != :ok
+
+    :ok
+  end
+
+  def nil_bearing_slot(c)
+    m = c ? 5 : nil
+    @@s1, $cgm_s2 = [1, m]
+    assert_type("5?", $cgm_s2)
+    puts "nil" unless $cgm_s2
+  end
+
+  def nested_target(c)
+    ($cgm_n1, @@n2), x = (c ? [[1, 2], 3] : nil)
+    puts "nil" unless @@n2
+    x
+  end
+
+  def rescue_modifier(s)
+    @@q1, @@q2 = Integer(s), :ok rescue nil
+    puts "failed" unless @@q2
+  end
+
+  def in_block(c)
+    @@b1 = 0
+    $cgm_b2 = 0
+    [1].each { @@b1, $cgm_b2 = (c ? [1, 2] : nil) }
+    assert_type("0 | 1 | nil", @@b1)
+    puts "nil" unless @@b1
+  end
+
+  # Control: a nominal right-hand side binds each slot to its element.
+  def nominal(line)
+    @@e1, @@e2 = "#{line}".split("=", 2)
+    assert_type("String", @@e2)
+    puts "none" if @@e2.nil?
+  end
+
+  # `rescue => $g` and `for $g in …` already bind their target.
+  def rescue_and_for
+    $cgm_r = 0
+    begin
+      raise "x"
+    rescue => $cgm_r
+    end
+    assert_type("0 | StandardError", $cgm_r)
+    @@f = 0
+    for @@f in [1, 2]
+    end
+    assert_type("0 | 1 | 2", @@f)
   end
 end
 

@@ -1,0 +1,10 @@
+---
+locals: {}
+assertions:
+  '1': Dynamic[top] | Integer
+  '2': Dynamic[top] | Integer | String
+  '3': Dynamic[top] | Integer | nil
+  '4': 0 | :new
+  '5': Dynamic[top] | Integer | Symbol
+  '6': Integer
+  '7': '0'

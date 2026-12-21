@@ -1323,6 +1323,27 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
+  # Issues #1497 and #1458 — a post-condition loop's body is entered from the scope before the loop too, and a loop
+  # whose condition cannot be falsey leaves through its `break`s alone.
+  describe "fixtures/loop_entry_exit.rb — the edges a loop is entered and left by" do
+    let(:harness) { harness_for("loop_entry_exit") }
+
+    it "types the first pass of a post-condition loop and the scope after an endless loop as Ruby runs them" do
+      mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
+      expect(mismatches.map { |d| "#{d.line}: #{d.message}" }).to be_empty
+    end
+
+    # The exact `[line, rule]` set keeps the quiet half from passing because the rule stopped firing at all.
+    it "reports only the marked first-pass reads" do
+      fired = harness.source.lines.each_with_index.filter_map do |line, i|
+        rule = line[/# FIRES-(\S+)/, 1]
+        [i + 1, rule] if rule
+      end
+      expect(fired.size).to eq(2)
+      expect(harness.diagnostics.map { |d| [d.line, d.rule.to_s] }).to eq(fired)
+    end
+  end
+
   # Issues #1216 and #2031 — a `for` loop answers its collection, and a loop a `break` ends answers its value.
   describe "fixtures/loop_value.rb — a loop's value" do
     let(:harness) { harness_for("loop_value") }

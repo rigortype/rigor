@@ -39,20 +39,22 @@ def branches
   end
 end
 
-# `self.` reaches the same private `Kernel#gets` (Ruby: "a\n"). An implicit-self `readline` does not narrow yet (Ruby:
-# "b\n", then `EOFError`): it never returns nil, so its loop leaves through `break` or `EOFError`, and the scope after
-# the loop, which still joins the body's entry, would read the narrowed line where Ruby never reaches.
+# `self.` reaches the same private `Kernel#gets` (Ruby: "a\n"), and the same `Kernel#readline` (Ruby: "b\n", then
+# `EOFError`). Issue #1458 — `readline` never returns nil, so its loop leaves only through `break` or `EOFError`, and
+# the scope after it joins its `break`s alone.
 def self_receiver
   Rigor::Testing.assert_type("String", $_) if self.gets
-  Rigor::Testing.assert_type("Dynamic[top]", $_) while self.readline
+  Rigor::Testing.assert_type("String", $_) while self.readline
 rescue EOFError
   nil
 end
 
-# A `while readline` loop left by `break` stays quiet after it (Ruby with "a\nbx\n": "bx\n").
+# A `while readline` loop left by `break` stays quiet after it (Ruby with "a\nbx\n": "bx\n"), and its body reads
+# the line.
 def quiet_readline_break
   x = nil
   while readline
+    Rigor::Testing.assert_type("String", $_)
     x = $_
     break if x.start_with?("b")
   end

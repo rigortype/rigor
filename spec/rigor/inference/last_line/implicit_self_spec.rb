@@ -63,9 +63,10 @@ RSpec.describe Rigor::Inference::LastLine::ImplicitSelf do
   end
 
   # `Kernel#gets` sets `$_` to the line whatever `$stdin` holds (Ruby: the line).
-  it "narrows `gets` after the file binds `$stdin`, and never an implicit-self `readline`" do
+  # Issue #1458 — an implicit-self `readline` is `Kernel`'s as `gets` is.
+  it "narrows `gets` after the file binds `$stdin`, and an implicit-self `readline`" do
     expect(reads_line?("$stdin = Object.new\ngets")).to be(true)
-    expect(reads_line?("readline")).to be(false)
+    expect(reads_line?("readline")).to be(true)
   end
 
   # A dirty class stays dirty in a reopening, a subclass and an includer (Ruby with `RubyReader`: nil on each).

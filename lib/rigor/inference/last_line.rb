@@ -96,7 +96,7 @@ module Rigor
         receiver = call_node.receiver
         case receiver
         when nil, Prism::SelfNode
-          name == :gets && ImplicitSelf.reader?(call_node, scope)
+          ImplicitSelf.reader?(call_node, scope)
         when Prism::GlobalVariableReadNode then reader_global?(receiver.name, name, scope)
         else reader_receiver?(scope.type_of(receiver), name, scope)
         end

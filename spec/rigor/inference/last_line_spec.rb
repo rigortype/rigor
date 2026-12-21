@@ -40,15 +40,15 @@ RSpec.describe Rigor::Inference::LastLine do
 
     # Issue #1415 (ADR-117 WD5) — an implicit-self or `self.` `gets` is `Kernel`'s, or a reopened `IO`'s, unless the
     # file shows a `self` whose reader may be Ruby's ({Rigor::Inference::LastLine::ImplicitSelf}). A scope no file
-    # index built carries no such evidence, and declines. An implicit-self `readline` never narrows yet: it never
-    # returns nil, and the scope after its loop still joins the body's entry.
-    it "names an implicit-self or `self.` `gets` on the file's evidence about `self`, and no `readline`" do
+    # index built carries no such evidence, and declines. Issue #1458 — an implicit-self or `self.` `readline` is
+    # named on the same evidence.
+    it "names an implicit-self or `self.` `gets` or `readline` on the file's evidence about `self`" do
       ["gets", "self.gets"].each do |source|
         expect(described_class.reads_line?(last_statement(source), scope)).to be(false), source
         expect(reads_line?(source)).to be(true), source
       end
       ["readline", "self.readline"].each do |source|
-        expect(reads_line?(source, :readline)).to be(false), source
+        expect(reads_line?(source, :readline)).to be(true), source
       end
       ["def top = gets", "class IO; def first = gets; end", "[1].each { gets }"].each do |source|
         expect(reads_line?(source)).to be(true), source

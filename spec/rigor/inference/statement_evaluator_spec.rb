@@ -4536,8 +4536,9 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
     end
 
     # The single body pass enters on the predicate's loop-entry edge as the fixpoint passes do, so a body that
-    # rebinds no local reads the narrowing too; a `begin … end while` body runs once before the predicate.
-    it "enters the single body pass of a loop on the predicate's edge, but not a `begin … end while` body" do
+    # rebinds no local reads the narrowing too; a `begin … end while` body runs once before the predicate, so it joins
+    # the edge with the scope before the loop, where the first loop left `line` nil (issue #1497).
+    it "enters the single body pass of a loop on the predicate's edge, joined with the pre-loop scope after `begin`" do
       program = parse_program(<<~RUBY)
         while (line = STDIN.gets)
           line

@@ -8,7 +8,7 @@ assertions:
   '5': String
   '6': nil
   '7': String
-  '8': Dynamic[top]
+  '8': String
   '9': String
   '10': String
   '11': String
@@ -20,7 +20,7 @@ assertions:
   '17': String
   '18': String
   '19': String
-  '20': Dynamic[top]
+  '20': String
   '21': Dynamic[top]
   '22': Dynamic[top]
   '23': Dynamic[top]
@@ -62,3 +62,4 @@ assertions:
   '59': Dynamic[top]
   '60': Dynamic[top]
   '61': Dynamic[top]
+  '62': Dynamic[top]

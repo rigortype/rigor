@@ -2424,8 +2424,6 @@ module Rigor
         # raise) and there is no else, the post-scope is the falsey edge of the predicate (subsequent statements observe
         # the predicate-was-false world). The then-body is the *skipped* path, so the bare narrowing (no body
         # assignments) is the correct continuation.
-        return [Type::Combinator.union(then_type, else_type), nil_inject_exited(falsey_scope, then_scope, node.statements)] \
-          if branch_terminates?(node.statements, then_type) && node.subsequent.nil?
         # Symmetric case: the else / elsif-chain (`node.subsequent`) unconditionally exits, so the only surviving path
         # is the then-branch that RAN. The continuation must therefore carry `then_scope` — the predicate-truthy
         # narrowing PLUS the then-body's assignments — not the bare `truthy_scope`. Returning `truthy_scope` drops every
@@ -2433,8 +2431,9 @@ module Rigor
         # `elsif … else raise` of `if a then x=… elsif b then x=… else raise end` would return with `x` unbound, and the
         # outer if's join would then read `x` as `… | nil` and fire a false `possible-nil-receiver` (liquid v5.x sweep,
         # Event 3).
-        return [Type::Combinator.union(then_type, else_type), nil_inject_exited(then_scope, else_scope, node.subsequent)] \
-          if branch_terminates?(node.subsequent, else_type) && node.statements
+        exit_scope = exiting_arm_scope(node.statements, node.subsequent,
+                                       [then_type, then_scope], [else_type, else_scope], falsey_scope)
+        return [Type::Combinator.union(then_type, else_type), exit_scope] if exit_scope
 
         if_join(node.statements, node.subsequent, [then_type, then_scope], [else_type, else_scope], post_pred)
       end
@@ -2460,15 +2459,26 @@ module Rigor
         else_type, else_scope = eval_branch_or_nil(node.else_clause, truthy_scope)
         # Slice 7 phase 14 — same early-return narrowing as `if`: when the body unconditionally exits and there is no
         # else, the post-scope is the truthy edge (the body is the skipped path, so the bare narrowing is correct).
-        return [Type::Combinator.union(then_type, else_type), nil_inject_exited(truthy_scope, then_scope, node.statements)] \
-          if branch_terminates?(node.statements, then_type) && node.else_clause.nil?
         # Symmetric to the `if` else-exits fix: when the else-clause exits, the surviving path is the unless-body that
         # RAN, so the continuation carries `then_scope` (the predicate-falsey narrowing PLUS the body's assignments),
         # not the bare `falsey_scope` — otherwise body-bound locals are dropped and an enclosing merge nil-injects them.
-        return [Type::Combinator.union(then_type, else_type), nil_inject_exited(then_scope, else_scope, node.else_clause)] \
-          if branch_terminates?(node.else_clause, else_type) && node.statements
+        exit_scope = exiting_arm_scope(node.statements, node.else_clause,
+                                       [then_type, then_scope], [else_type, else_scope], truthy_scope)
+        return [Type::Combinator.union(then_type, else_type), exit_scope] if exit_scope
 
         if_join(node.statements, node.else_clause, [then_type, then_scope], [else_type, else_scope], post_pred)
+      end
+
+      # The continuation scope of an `if` / `unless` one side of which terminates by {#branch_terminates?}, or nil when
+      # neither arm applies. A then-side that terminates with no else continues on the predicate's other edge
+      # (`skip_scope`); an else-side that terminates beside a then-branch continues on the then-branch's exit scope.
+      # Each binds the locals only the terminating side declares ({#nil_inject_exited}, issue #3118).
+      def exiting_arm_scope(then_node, else_node, (then_type, then_scope), (else_type, else_scope), skip_scope)
+        if branch_terminates?(then_node, then_type) && else_node.nil?
+          nil_inject_exited(skip_scope, then_scope, then_node)
+        elsif branch_terminates?(else_node, else_type) && then_node
+          nil_inject_exited(then_scope, else_scope, else_node)
+        end
       end
 
       # The `[type, post_scope]` an `if` / `unless` with both branches evaluated ends with, once the arms above found no
@@ -2481,7 +2491,9 @@ module Rigor
       # Otherwise both exit scopes join with nil-injection.
       def if_join(then_node, else_node, (then_type, then_scope), (else_type, else_scope), post_pred)
         type = Type::Combinator.union(then_type, else_type)
-        return [type, nil_inject_exited(else_scope, then_scope, then_node)] if else_node && branch_certainly_exits?(then_node)
+        if else_node && branch_certainly_exits?(then_node)
+          return [type, nil_inject_exited(else_scope, then_scope, then_node)]
+        end
 
         [type, UntypedRejoin.apply(join_with_nil_injection(then_scope, else_scope), post_pred, [then_node, else_node])]
       end
@@ -2588,7 +2600,9 @@ module Rigor
         live = []
         exited = []
         results.each_with_index do |(type, branch_scope), i|
-          branch_terminates?(nodes[i], type) ? exited << [branch_scope, case_clause_body(nodes[i])] : live << branch_scope
+          next live << branch_scope unless branch_terminates?(nodes[i], type)
+
+          exited << [branch_scope, case_clause_body(nodes[i])]
         end
         return UntypedRejoin.apply(reduce_scopes_with_nil_injection(exited.map(&:first)), entry, nodes) if live.empty?
 

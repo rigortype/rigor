@@ -1,3 +1,0 @@
-- **[unused]** `rigor unused` now follows a constant reference written through a constant alias, and no longer lets a declaration found only through an `extend`ed module replace the constant Ruby reads. ([#4078](https://github.com/rigortype/rigor/pull/4078))
-  - `E = Exporters; p E::Csv` and `module M; E = ::Exporters; end; p M::E::Csv` now keep `Exporters::Csv` reachable, and `M` with it; an unreferenced sibling stays a candidate.
-  - In `class Host; extend Mix; def self.r = Foo; end`, a top-level `Foo` is now reachable beside `Mix::Foo`, and a `const_get` through a top-level alias of the same name is read at the alias's value.

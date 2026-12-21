@@ -1,4 +1,0 @@
-- **[unused]** `rigor unused` now lists a constant reached by `Exporters.const_get(name)` with a computed name under **Cannot decide** instead of under candidates. ([#4069](https://github.com/rigortype/rigor/pull/4069))
-  - Everything beneath the receiver is demoted, and beneath its superclasses and mixins unless the call passes `false`; the receiver itself is not.
-  - On a `self` in a method, what is beneath the subclasses, includers, extenders and prependers the method may run on is demoted too, for a computed name and for an interpolated one such as `const_get("P#{k}")`.
-  - A computed name on `Object`, or a computed `constantize`, still demotes nothing, and a top-level constant any receiver reaches through `Object` stays a candidate.

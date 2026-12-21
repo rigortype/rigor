@@ -1,1 +1,0 @@
-- **[sig-gen]** `rigor sig-gen --check` reports an unwritable target on one stderr line and exits 64, instead of escaping as a raw backtrace. ([#4049](https://github.com/rigortype/rigor/pull/4049))

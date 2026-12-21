@@ -1,1 +1,0 @@
-- **[inference]** A match-write local for a name the walk leaves unstatused (`if /(?<n>a)|(?<n>b)?/ =~ str`) now reads the set-or-nil union on the truthy edge instead of `String`. ([#4058](https://github.com/rigortype/rigor/issues/4058), [#4059](https://github.com/rigortype/rigor/pull/4059))

@@ -1,4 +1,0 @@
-- **[inference]** A class variable a block rebinds now keeps the block's write after the call, so `@@n = 0; [1, 2].each { |x| @@n += x }; @@n == 3` no longer reports an always-falsey condition. ([#4088](https://github.com/rigortype/rigor/pull/4088))
-  - The pre-call value stays in the joined type, because the block may not run: `@@z = 0; [].each { @@z = "s" }` reads `"s" | 0`.
-  - A block that may run later, such as an uncalled lambda, makes the class variable unknown after the call, as it already does for an instance variable.
-  - A class-variable or global target of a multiple assignment (`@@a, $b = "1", 1`) is now bound to its value instead of keeping its previous type, `nil` included when the right-hand side may be `nil`.

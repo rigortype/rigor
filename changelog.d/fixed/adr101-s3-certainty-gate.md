@@ -1,4 +1,0 @@
-- **[inference]** A `case` / `when` with an `else` over a lookup that can miss (`h[k]`, `xs.first`) now keeps the arm a missing key takes in its type, where an argument-position `case v when nil then a else b end` dropped the `when nil` arm. ([#3988](https://github.com/rigortype/rigor/pull/3988))
-  - Only the arms a found value or a missing one can take are typed, so `case v when nil then "unset" when true then "on" else nil end` is a `String` for a `Hash[Symbol, true]` read.
-  - A `case` with no `else` whose clauses cover the declared type (`case v when String then 1 end`) is unchanged and does not include the `nil` a missing key answers.
-  - A `case` that tests a class of the project or a gem before the arm a missing key takes is unchanged too, and reports nothing for the missed lookup.

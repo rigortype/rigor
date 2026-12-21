@@ -1,5 +1,0 @@
-- **[inference]** A `begin … end while` body is now typed on its first pass from the scope before the loop, and a `while true` or `while readline` loop is now left through its `break`s alone. ([#4084](https://github.com/rigortype/rigor/pull/4084))
-  - `x = 1; begin; x; x = 2; end while x.nil?` reads `x` as `1` in the body, not `bot`, and `key = $1; key.upcase` under `end until line !~ /(a)/` now reports the first pass's possible `nil` (#1497).
-  - `x = nil; while true; x = "s"; break; end; x` reads `"s"`, not `"s"?`, and `while readline` / `while $stdin.readline` loops that set a local before `break` no longer report `call.possible-nil-receiver` on it afterwards (#1458).
-  - An implicit-self or `self.` `readline` condition now narrows `$_` to `String`, as `gets` does.
-  - A condition that can be falsey (`while gets`, `while x`) still joins the loop's natural exit.

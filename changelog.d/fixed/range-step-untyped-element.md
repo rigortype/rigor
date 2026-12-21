@@ -1,2 +1,0 @@
-- **[inference]** `Range#step` and `Range#%` with an explicit step now yield untyped elements rather than the range's element type, so `step(0.5) { |v| v.nan? }` on a `Range[Integer]` no longer reports an undefined method on `Integer`. ([#4047](https://github.com/rigortype/rigor/pull/4047))
-  - Ruby yields `begin + step`, whose class depends on the step too; a no-argument `step` still yields the element type.

@@ -49,26 +49,3 @@ module Enumerable[unchecked out Elem]
             | [T] (_NotFound[T] ifnone) -> ::Enumerator[Elem, Elem | T]
             | ...
 end
-
-# --- Enumerable#minmax_by without a block ---
-#
-# CRuby answers a blockless `minmax_by` with an `Enumerator` (`[1, 2].minmax_by.peek`
-# is `1`), but upstream rbs declares the blockless overload with the block-taking
-# answer:
-#
-#   def minmax_by: () -> [ E?, E? ]
-#                | () { (E arg0) -> (Comparable | ::Array[untyped]) } -> [ E?, E? ]
-#
-# so `r = [1, 2].minmax_by; r.peek` reported `call.undefined-method` on correct code.
-# (`min_by` / `max_by` already declare their blockless arm as `::Enumerator[E, E?]`, so
-# only `minmax_by` needs the correction.) The overload below is prepended to upstream's
-# through `| ...` (rbs unshifts a continuation's overloads, so it is tried first); a call
-# with a block skips it and keeps upstream's answer, which the `minmax_by` folds read.
-#
-# The continuation's base is in rbs core on every supported release, so the file loads
-# unconditionally. Once an upstream release answers an `Enumerator` here, gate this file
-# off that release through `RbsLoader::RBS_LINE_CORE_OVERLAYS`, as `hash_rbs3.rbs` is.
-module Enumerable[unchecked out Elem]
-  def minmax_by: () -> ::Enumerator[Elem, [Elem?, Elem?]]
-               | ...
-end

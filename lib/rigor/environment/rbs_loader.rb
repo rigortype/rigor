@@ -1780,7 +1780,11 @@ module Rigor
           "enumerator.rbs" => "< 4.3",
           "psych.rbs" => "< 4.3",
           # Issue #1712 — `Range#%` first appears in rbs core at 3.6; the `| ...` continuation needs that base.
-          "range_percent.rbs" => ">= 3.6"
+          "range_percent.rbs" => ">= 3.6",
+          # Issue #3244 - upstream rbs declares the blockless `minmax_by` with the block-taking
+          # answer (`() -> [ E?, E? ]`); 4.4.0.pre.1 answers an `Enumerator` (ruby/rbs#3360), so
+          # the overlay's second copy must not load there.
+          "enumerable_minmax_by.rbs" => "< 4.4"
         }.freeze
         private_constant :RBS_LINE_CORE_OVERLAYS
 

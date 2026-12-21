@@ -96,16 +96,98 @@ def endless_until_break
   Rigor::Testing.assert_type("1", x)
 end
 
-# A body-first local a `break` comes before keeps what an earlier iteration stored (Ruby: 1, then 2 when the first
-# `rand` is at most 0.5, nil otherwise).
+# A local the body binds first keeps the loop's join, since a pass's entry does not carry what an earlier iteration
+# stored into it, and its `break` scope would miss that value. Each row is quiet, and Ruby reaches every arm of the
+# join but `nil`'s in the first (1, then 2 when the first `rand` is at most 0.5).
 def endless_break_body_first
   while true
     y = 1
     break if rand > 0.5
     z = 2
   end
-  Rigor::Testing.assert_type("1", y)
+  Rigor::Testing.assert_type("1?", y)
   Rigor::Testing.assert_type("2?", z)
+end
+
+# `c1` and `c2` stand for calls whose answers vary by pass. Ruby: 2 when each answers false, then true.
+def back_edge_unless(c1, c2)
+  while true
+    y = 1 unless c1
+    break if c2
+    y = 2
+  end
+  Rigor::Testing.assert_type("1 | 2 | nil", y)
+  puts "two" if y == 2
+end
+
+# Ruby: false when `c1` answers true, true, then false and `c2` false, then true.
+def back_edge_flag(c1, c2)
+  while true
+    seen = true if c1
+    break if c2
+    seen = false if c1
+  end
+  Rigor::Testing.assert_type("bool?", seen)
+  puts "unseen" if seen == false
+end
+
+# Ruby: :b when `c1` answers false and `c2` false, then true.
+def back_edge_mode(c1, c2)
+  while true
+    if c1
+      mode = :a
+    end
+    break if c2
+    mode = :b
+  end
+  Rigor::Testing.assert_type(":a | :b | nil", mode)
+  puts "b" if mode == :b
+end
+
+# Ruby with "x\n\n": :body.
+def back_edge_readline
+  while (line = $stdin.readline)
+    kind = :header if line.start_with?("#")
+    break if line.strip.empty?
+    kind = :body
+  end
+  Rigor::Testing.assert_type(":body | :header | nil", kind)
+  puts "body" if kind == :body
+rescue EOFError
+  nil
+end
+
+# Ruby: 2 when `c` answers false, then true.
+def back_edge_or_write(c)
+  while true
+    first ||= 1
+    break if c
+    first = 2
+  end
+  Rigor::Testing.assert_type("1 | 2 | Dynamic[top] | nil", first)
+  puts "two" if first == 2
+end
+
+# An instance variable the body rebinds takes its `break` arms as a local does (Ruby: "s"), and keeps the join when
+# the `break` comes before the write (Ruby with `c` true: nil).
+class LoopIvar
+  def fill
+    @x = nil
+    while true
+      @x = "s"
+      break
+    end
+    Rigor::Testing.assert_type("\"s\"", @x)
+  end
+
+  def fill_late(c)
+    @x = nil
+    while true
+      break if c
+      @x = "s"
+    end
+    Rigor::Testing.assert_type("\"s\"?", @x)
+  end
 end
 
 # A name the fixpoint floors keeps its floor (Ruby: a nested Array).

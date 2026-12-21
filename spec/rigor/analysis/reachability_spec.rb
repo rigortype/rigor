@@ -722,8 +722,10 @@ RSpec.describe Rigor::Analysis::Reachability do
         end
       end
 
-      # `Kid.ancestors` is `[Kid, Mix, Base]`, so `Mix::E` is found before the alias `Base::E`.
-      it "stops at the first ancestor that holds the name" do
+      # Ruby finds `Mix::E` before the alias `Base::E` (`Kid.ancestors` is `[Kid, Mix, Base]`), but the walk does
+      # not order ancestors as Ruby does, so every ancestor holding the name is read: `Mix::E::Csv` and, through
+      # the alias, `Exporters::Csv`.
+      it "reads every ancestor that holds the name" do
         report = inherited(<<~RUBY)
           class Base
             E = Exporters
@@ -738,8 +740,43 @@ RSpec.describe Rigor::Analysis::Reachability do
             def self.r = E.const_get("Csv")
           end
         RUBY
-        expect(report.candidates.map(&:fqn)).to include("Exporters::Csv")
-        expect(report.candidates.map(&:fqn)).not_to include("Mix::E::Csv")
+        expect(report.candidates.map(&:fqn)).not_to include("Exporters::Csv", "Mix::E::Csv")
+      end
+
+      # Ruby searches the latest `include` first (`B1` here), while the walk lists them as written, so both
+      # aliases are read.
+      it "reads an alias every included module holds" do
+        ["  include A1\n  include B1\n", "  include A1, B1\n"].each do |includes|
+          report = report_for({ "lib/exporters.rb" => "#{exporters}module A1\n  E = Unrelated\nend\n" \
+                                                      "module B1\n  E = Exporters\nend\nclass Host\n#{includes}  " \
+                                                      "def self.r = E.const_get(\"Csv\")\nend\n",
+                                "bin/run.rb" => "Host.r\n" })
+          expect(report.candidates.map(&:fqn)).not_to include("Exporters::Csv")
+        end
+      end
+
+      # A rooted receiver is looked up at the top level alone, never through the enclosing class's ancestors.
+      it "reads a rooted receiver at the top level even where an ancestor holds the name" do
+        report = inherited(<<~RUBY, outer: "E = Exporters\n")
+          class Base
+            E = Unrelated
+          end
+          class Kid < Base
+            def self.r = ::E.const_get("Csv")
+          end
+        RUBY
+        expect(report.candidates.map(&:fqn)).not_to include("Exporters::Csv")
+      end
+
+      # `Base::E::Sub` is declared though `Base::E` is not, so the ancestor holds the whole receiver and the alias
+      # of its head is not read.
+      it "lets an ancestor's declaration of the whole receiver win over a top-level alias of its head" do
+        report = report_for({ "lib/exporters.rb" => "#{exporters}E = Exporters\nclass Base; end\n" \
+                                                    "class Base::E::Sub\n  class Deep; end\nend\n" \
+                                                    "class Kid < Base\n  def self.r = E::Sub.const_get(\"Deep\")\nend\n",
+                              "bin/run.rb" => "Kid.r\n" })
+        expect(report.candidates.map(&:fqn)).to include("Exporters::Sub::Deep")
+        expect(report.candidates.map(&:fqn)).not_to include("Base::E::Sub::Deep")
       end
 
       # A class the referring file declares outside the analysed paths shadows an alias of the same name, as it

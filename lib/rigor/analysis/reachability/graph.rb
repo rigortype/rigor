@@ -233,49 +233,52 @@ module Rigor
           local = @shadows[ref.path]
           segments.length.downto(1) do |count|
             rest = segments.drop(count)
-            scope = nearest_alias(ref.with(as_written: segments.first(count).join("::")), rest, local)
-            next if scope.nil?
-            return [nil] unless seen.add?(scope)
+            scopes = nearest_alias(ref.with(as_written: segments.first(count).join("::")), rest, local)
+            next if scopes.nil?
 
-            return @aliases.fetch(scope).flat_map do |write|
-              alias_value(write.target, seen).map { |fqn| fqn && [fqn, *rest].join("::") }
+            return scopes.flat_map do |scope|
+              next [nil] if scope.nil? || !seen.add?(scope)
+
+              @aliases.fetch(scope).flat_map do |write|
+                alias_value(write.target, seen).map { |fqn| fqn && [fqn, *rest].join("::") }
+              end
             end
           end
           nil
         end
 
-        # The alias `head` names, looked up as Ruby looks a constant up: each enclosing scope innermost first
+        # The aliases `head` names, looked up as Ruby looks a constant up: each enclosing scope innermost first
         # ({#written_scopes}), then the innermost scope's ancestors, then the top level. A declaration met first
         # (of `head`, or of the whole written path under that scope) is the answer instead, and nil is returned.
+        # A nil among the aliases is a declaration read beside them ({#ancestor_holders}).
         def nearest_alias(head, rest, local)
           scopes = written_scopes(head)
           scopes.each_with_index do |scope, index|
             if index == scopes.length - 1
-              found = ancestor_holder(head, rest, local)
-              return found.first if found
+              holders = ancestor_holders(head, rest, local)
+              # Only declarations: the receiver is read as written.
+              return holders.compact.empty? ? nil : holders unless holders.empty?
             end
             return nil if declared?(scope, nil, local) || declared_under?(scope, rest, local)
-            return scope if @aliases.key?(scope)
-          end
-          nil
-        end
-
-        def declared_under?(scope, rest, local)
-          rest.any? && declared?([scope, *rest].join("::"), nil, local)
-        end
-
-        # The innermost scope's ancestors, in lookup order, stopping at the first that holds `head`: `[alias]`
-        # when that is an alias (`class Base; E = Exporters; end` for `E` in `class Kid < Base`), `[nil]` when it
-        # is a declaration, and nil when none holds it.
-        def ancestor_holder(head, rest, local)
-          return nil if head.rooted || head.nesting.empty?
-
-          ancestor_scopes(head.nesting.join("::")).each do |ancestor|
-            scope = "#{ancestor}::#{head.as_written}"
-            return [nil] if declared?(scope, nil, local) || declared_under?(scope, rest, local)
             return [scope] if @aliases.key?(scope)
           end
           nil
+        end
+
+        def declared_under?(scope, rest, local) = rest.any? && declared?([scope, *rest].join("::"), nil, local)
+
+        # Every ancestor of the innermost scope that holds `head`: its alias, or nil for a declaration. The walk
+        # lists `include`s in written order where Ruby searches the latest first, and cannot tell which ancestor
+        # Ruby meets first, so every holder is read: a dead constant kept reachable is the cheaper mistake.
+        def ancestor_holders(head, rest, local)
+          return [] if head.rooted || head.nesting.empty?
+
+          ancestor_scopes(head.nesting.join("::")).filter_map do |ancestor|
+            scope = "#{ancestor}::#{head.as_written}"
+            if declared?(scope, nil, local) || declared_under?(scope, rest, local) then [nil]
+            elsif @aliases.key?(scope) then [scope]
+            end
+          end.flatten(1).uniq
         end
 
         # What an alias's value names: an alias it is written through, else the declaration it resolves to as a

@@ -55,6 +55,8 @@ RSpec.describe Rigor::Environment::AnalyzerGemLines do
         result.value.accept(1, 2, 3)
         result.value.location.slice(1)
         Prism.parse(1)
+        [result, result.value].sample.no_such_union_method_4110
+        result.freeze(1)
         result.value.location.start_line.no_such_integer_method_4110
       RUBY
     end
@@ -113,6 +115,9 @@ RSpec.describe Rigor::Environment::AnalyzerGemLines do
         ["call.wrong-arity", "wrong number of arguments to `slice' on Prism::Location (given 1, expected 0)"],
         ["call.argument-type-mismatch",
          "argument type mismatch at parameter `source' of `parse' on Prism: expected String, got 1"],
+        ["call.undefined-method",
+         "undefined method `no_such_union_method_4110' for Prism::ParseResult | Prism::ProgramNode"],
+        ["call.wrong-arity", "wrong number of arguments to `freeze' on Prism::ParseResult (given 1, expected 0)"],
         control
       )
     end

@@ -17,8 +17,8 @@ RSpec.describe "a Kernel#loop block joins each pass into the next (#2925)", type
     "`Kernel.loop`" => "Kernel.loop do",
     "`self.loop`" => "self.loop do"
   }.each do |shape, opener|
-    closer = opener.end_with?("{") ? "}" : "end"
     it "reads a later pass's write at the top of #{shape}" do
+      closer = opener.end_with?("{") ? "}" : "end"
       source = <<~RUBY
         def f(s)
           x = "a" + s

@@ -153,7 +153,9 @@ module Rigor
               returns = candidates.map do |method_type|
                 # An overload that takes the keyword hash as its keywords binds no positional parameter to it.
                 positional = KeywordArguments.positional(method_type, args, resolved.keywords_last)
-                full_type_vars = TypeVarBinding.compose_type_vars(method_type, resolved.type_vars, args, positional,
+                receiver_vars = TypeVarBinding.receiver_variables_shadowed(resolved.definition, method_type,
+                                                                           resolved.type_vars)
+                full_type_vars = TypeVarBinding.compose_type_vars(method_type, receiver_vars, args, positional,
                                                                   block_type, resolved.scope, resolved.call_node,
                                                                   call_site)
                 returned = RbsTypeTranslator.translate(

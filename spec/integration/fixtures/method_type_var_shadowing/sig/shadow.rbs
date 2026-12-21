@@ -7,6 +7,24 @@ end
 
 class ShadowPair[T, U]
   def mix: [T] (T) -> [T, U]
+  def both: [T, U] (T, U) -> [T, U]
+end
+
+# An included module's parameter instantiated with a class parameter spelled like the method's own: RBS builds
+# `only_class` on `ShadowCx` as `[T] (T) -> T`, where the return was the module's `X`.
+module ShadowMx[X]
+  def only_class: [T] (T) -> X
+end
+
+class ShadowCx[T]
+  include ShadowMx[T]
+end
+
+# `Enumerable[U]` on a class whose own parameter is `U`: `each_with_object` is built as
+# `[U] (U) -> Enumerator[[U, U], U]`.
+class ShadowUColl[U]
+  include Enumerable[U]
+  def each: () { (U) -> void } -> self
 end
 
 # Shaped like gem_rbs_collection's `ActiveSupport::HashWithIndifferentAccess[T, U] < Hash[T, U]`
@@ -29,4 +47,6 @@ class ShadowFactory
   def self.hash: () -> ShadowHash[Symbol, Integer]
   def self.pairs: () -> ShadowPairs[Symbol, Integer]
   def self.int_box: () -> ShadowIntBox
+  def self.cx: () -> ShadowCx[Integer]
+  def self.ucoll: () -> ShadowUColl[Integer]
 end

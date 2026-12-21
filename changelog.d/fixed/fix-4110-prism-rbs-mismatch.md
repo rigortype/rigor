@@ -1,0 +1,2 @@
+- **[environment]** A project whose `Gemfile.lock` locks `prism` or `rbs` on another major version than the copy Rigor runs on no longer gets `call.undefined-method` on correct calls into that gem's API. ([#4114](https://github.com/rigortype/rigor/pull/4114))
+  - Rigor's own copy of that gem's RBS is no longer loaded for such a project; the gem's receivers read `Dynamic[top]`, as for any locked gem without RBS. Leaving out `prism` also leaves out `rbs`, whose signatures name prism's types.

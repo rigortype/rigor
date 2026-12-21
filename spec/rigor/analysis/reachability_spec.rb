@@ -1002,14 +1002,36 @@ RSpec.describe Rigor::Analysis::Reachability do
           expect(report.candidates.map(&:fqn)).to include("Foo::A", "Unrelated::Dead")
         end
 
-        # An alias's owner found only through `extend` is still its owner when nothing else is: the extend-only
-        # reading is the answer when the lookup has no other.
+        # A `class << self` body's lookup searches the extended `Mix`, so `App` there is `Mix::App` and the alias
+        # is `Mix::App::E`. The walk reads that body in `Host`'s nesting, where `Mix::App` is found only through
+        # `extend`; with no other reading, the extend-only one is the answer.
         it "answers the extend-only reading when the lookup finds nothing else" do
           bin = report_for({ "lib/exporters.rb" => "#{exporters}module Mix\n  module App; end\nend\n" \
-                                                   "class Host\n  extend Mix\n  App::E = Exporters\nend\n",
+                                                   "class Host\n  extend Mix\n  class << self\n    " \
+                                                   "App::E = Exporters\n  end\nend\n",
                              "bin/run.rb" => %(Host\np Mix::App::E.const_get("Csv")\n) })
           expect(bin.candidates.map(&:fqn)).not_to include("Exporters::Csv")
           expect(bin.candidates.map(&:fqn)).to include("Exporters::Sub", "Unrelated::Dead")
+        end
+
+        # `A` in `Host` is the top-level `A`, and `Mix::A` beside it, through `extend`. The alias `Mix::A::B` is
+        # read beside the declaration `A::B`, so both `A::B::Csv` and `Exporters::Csv` are reached.
+        it "reads a qualified head's declaration beside an extend-only alias" do
+          report = report_for({ "lib/a.rb" => "module Exporters\n  class Csv; end\nend\nmodule A\n  class B\n    " \
+                                              "class Csv; end\n  end\nend\nmodule Mix\n  module A\n    " \
+                                              "B = ::Exporters\n  end\nend\nclass Host\n  extend Mix\n  " \
+                                              "def self.r = A::B::Csv\nend\n",
+                                "bin/run.rb" => "Host.r\n" })
+          expect(report.candidates.map(&:fqn)).to eq(%w[Mix::A])
+        end
+
+        it "reads a qualified head's alias beside an extend-only declaration" do
+          report = report_for({ "lib/a.rb" => "module Exporters\n  class Csv; end\nend\nmodule A\n  " \
+                                              "B = ::Exporters\nend\nmodule Mix\n  module A\n    class B\n      " \
+                                              "class Csv; end\n    end\n  end\nend\nclass Host\n  extend Mix\n  " \
+                                              "def self.r = A::B::Csv\nend\n",
+                                "bin/run.rb" => "Host.r\n" })
+          expect(report.candidates.map(&:fqn)).not_to include("Exporters::Csv", "Mix::A::B::Csv")
         end
 
         it "reads an alias's value at each reading" do

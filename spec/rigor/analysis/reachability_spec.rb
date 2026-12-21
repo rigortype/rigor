@@ -910,6 +910,19 @@ RSpec.describe Rigor::Analysis::Reachability do
           expect(report.candidates.map(&:fqn)).not_to include("E::Csv")
           expect(report.candidates.map(&:fqn)).to include("Exporters::Csv", "Unrelated::Dead")
         end
+        # A class the referring file declares outside the analysed paths is what its alias names (#1732), so
+        # `E::Csv` reads that stub, not the owned `Exporters` it would peel to.
+        it "resolves an alias's value against the referring file's own declarations" do
+          lib = Rigor::Analysis::Reachability::Scan.call(path: "lib/exporters.rb", source: exporters)
+          bin = Rigor::Analysis::Reachability::Scan.call(
+            path: "bin/run.rb", source: "module Exporters\n  class Stub; end\nend\nE = Exporters::Stub\np E::Csv\n"
+          )
+          report = Rigor::Analysis::Reachability::Graph.new(
+            declarations: lib.declarations, references: lib.references + bin.references,
+            aliases: lib.aliases + bin.aliases, shadows: bin.declarations
+          ).report
+          expect(report.candidates.map(&:fqn)).to include("Exporters", "Unrelated::Dead")
+        end
       end
 
       # Issue #4075 — Ruby's constant lookup never searches a module `extend`ed onto the cref, though a

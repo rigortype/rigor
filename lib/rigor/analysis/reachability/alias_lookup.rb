@@ -143,7 +143,8 @@ module Rigor
           return written unless aliased
 
           written = written.select { |fqn| alias_owner?(fqn) } unless aliased.include?(nil)
-          (written + aliased.compact.filter_map { |fqn| resolve(fqn, [].freeze, rooted: true) }).uniq
+          local = @shadows[ref.path]
+          (written + aliased.compact.filter_map { |fqn| resolve(fqn, [].freeze, rooted: true, local: local) }).uniq
         end
 
         def alias_owner?(fqn) = @aliases.each_key.any? { |name| name.start_with?("#{fqn}::") }

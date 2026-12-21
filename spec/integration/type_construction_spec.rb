@@ -3496,6 +3496,25 @@ RSpec.describe "Rigor type construction (integration)" do
       end
     end
 
+    # The rebind write-back and the escaping-block drop took a local and an instance variable only, so a
+    # class variable a block rebound kept its pre-call binding (issue #3122); and a multi-assign bound no
+    # class-variable or global target (issue #3987).
+    describe "fixtures/block_rebind_cvar_writeback/ — a class variable a block rebinds, and a multi-assign " \
+             "class-variable or global target" do
+      let(:harness) { harness_for("block_rebind_cvar_writeback") }
+
+      it "produces no assert_type mismatches" do
+        mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
+        expect(mismatches).to be_empty
+      end
+
+      it "reports nothing but the genuine fold" do
+        reported = harness.diagnostics.reject { |d| d.severity == :info || d.rule.to_s == "call.unresolved-toplevel" }
+        expect(reported.map { |d| [d.line, d.rule.to_s] })
+          .to eq(marked_lines(harness, "# GENUINE-FALSEY").map { |line| [line, "flow.always-truthy-condition"] })
+      end
+    end
+
     # The content seams leave out a `def` body the block defines, which runs only when called; the block may
     # call it, and its in-place mutation of an instance variable, class variable or global then runs during the
     # block (issue #3163).

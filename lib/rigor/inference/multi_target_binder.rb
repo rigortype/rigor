@@ -73,8 +73,8 @@ module Rigor
     #   same observable semantics (binding a fresh local in the block-entry scope).
     # - `Prism::MultiTargetNode` — recurses with the slot's type as the new right-hand side.
     # - `Prism::SplatNode` (used for `rest`) — its `expression` MUST be a
-    #   `Prism::LocalVariableTargetNode`, a `Prism::RequiredParameterNode`, a
-    #   `Prism::InstanceVariableTargetNode` or a `Prism::IndexTargetNode` to be observable; an
+    #   `Prism::LocalVariableTargetNode`, a `Prism::RequiredParameterNode`, an instance, class or
+    #   global variable target, or a `Prism::IndexTargetNode` to be observable; an
     #   anonymous `*` splat or any other target is skipped.
     # - `Prism::InstanceVariableTargetNode` (issue #1110), as a fixed slot, a rest
     #   (`*@rest`), or inside a nested target. It decomposes by the same carrier rules as a
@@ -90,14 +90,21 @@ module Rigor
     #   Its slot is softened as a local's is; `eval_multi_write` documents why that stays honest
     #   without the mark.
     #
-    # Other target kinds (`ClassVariableTargetNode`, `GlobalVariableTargetNode`,
-    # `ConstantTargetNode`, `CallTargetNode`, `ConstantPathTargetNode`, `ImplicitRestNode`, ...)
-    # MUST be silently skipped: they have no observable contribution to the scope the
-    # StatementEvaluator threads.
+    # - `Prism::ClassVariableTargetNode` and `Prism::GlobalVariableTargetNode` (issue #3122), in
+    #   the same three positions. Each decomposes by the same carrier rules as a local and is
+    #   reported apart, in {Result#non_locals}, keyed by its sigilled name. Neither carries an
+    #   optimistic mark: the scope keeps none for either kind, as it keeps none for `@@x = xs.first`.
+    #   So neither is softened either ({.bind_marked}): the softening is honest only beside a mark.
+    #   Skipping them left the binding the scope held before the write, so `@@a, $b = "1", 1` kept
+    #   a previous `@@a = 0` and `@@a == "1"` folded always-falsey.
+    #
+    # Other target kinds (`ConstantTargetNode`, `CallTargetNode`, `ConstantPathTargetNode`,
+    # `ImplicitRestNode`, ...) MUST be silently skipped: they have no observable contribution to
+    # the scope the StatementEvaluator threads.
     #
     # See docs/internal-spec/inference-engine.md for the binding contract and
     # docs/adr/4-type-inference-engine.md for the slice rationale.
-    module MultiTargetBinder
+    module MultiTargetBinder # rubocop:disable Metrics/ModuleLength
       NO_BINDINGS = {}.freeze
       NO_NAMES = [].freeze
       private_constant :NO_BINDINGS, :NO_NAMES
@@ -107,14 +114,21 @@ module Rigor
       # `ivars` / `optimistic_ivars` are the same pair for instance-variable targets.
       # `index_targets` maps each `Prism::IndexTargetNode` to the value it stores; {#apply_to}
       # binds nothing for it.
-      Result = Data.define(:types, :optimistic, :ivars, :optimistic_ivars, :index_targets) do
-        def initialize(types:, optimistic:, ivars: NO_BINDINGS, optimistic_ivars: NO_NAMES, index_targets: NO_BINDINGS)
+      # `non_locals` maps each class-variable and global target's sigilled name to its type.
+      Result = Data.define(:types, :optimistic, :ivars, :optimistic_ivars, :index_targets, :non_locals) do
+        def initialize(types:, optimistic:, ivars: NO_BINDINGS, optimistic_ivars: NO_NAMES, index_targets: NO_BINDINGS,
+                       non_locals: NO_BINDINGS)
           super
         end
 
-        # Binds every name into `scope` with its mark ({MultiTargetBinder.apply_bindings}).
+        # Binds every name into `scope` with its mark ({MultiTargetBinder.apply_bindings}), then every class
+        # variable and global through its own kind's binding.
         def apply_to(scope, miss: nil, cause: OptimisticOrigin::IMPLICITLY_RETURNS_NIL)
-          MultiTargetBinder.apply_bindings(scope, types, optimistic, ivars:, optimistic_ivars:, miss:, cause:)
+          bound = MultiTargetBinder.apply_bindings(scope, types, optimistic, ivars:, optimistic_ivars:, miss:, cause:)
+          non_locals.each do |name, type|
+            bound = name.start_with?("$") ? bound.with_global(name, type) : bound.with_cvar(name, type)
+          end
+          bound
         end
       end
 
@@ -158,12 +172,23 @@ module Rigor
       #   {join_member_bindings}. That softening is only honest together with the optimistic mark
       #   it records, so a consumer that drops the marks (the class-ivar seed, issue #1110) turns it
       #   off; the `Array[T]` bet is unaffected, matching what `@x = xs.first` records.
+      #
+      # A class-variable or global target carries no mark, so it is always bound unsoftened, by a second walk
+      # that only a multi-write naming one pays for (issue #3122).
       def bind_marked(target_node, rhs_type, optimistic: false, scope: nil, soften_slots: true)
+        result = walk(target_node, rhs_type, optimistic, scope, soften_slots)
+        return result if result.non_locals.empty? || !soften_slots
+
+        result.with(non_locals: walk(target_node, rhs_type, optimistic, scope, false).non_locals)
+      end
+
+      def walk(target_node, rhs_type, optimistic, scope, soften_slots)
         bindings = {}
         marked = []
         visit(target_node, rhs_type, optimistic, bindings, marked, [scope, soften_slots])
         split_result(bindings, marked)
       end
+      private_class_method :walk
 
       # The per-slot types of a positional pattern (`in [i, s]`, `in [*pre, m, *post]`), sharing
       # every carrier rule {.bind_marked} applies to a multi-write target except two statement-only
@@ -227,16 +252,20 @@ module Rigor
           return Result.new(types: bindings, optimistic: marked.freeze) if bindings.each_key.all? { |k| local_key?(k) }
 
           grouped = bindings.group_by { |key, _| key_kind(key) }.transform_values(&:to_h)
-          ivar_marked, local_marked = marked.partition { |name| key_kind(name) == :ivar }
+          ivar_marked = marked.select { |name| key_kind(name) == :ivar }
+          local_marked = marked.select { |name| key_kind(name) == :local }
           Result.new(types: grouped.fetch(:local, {}), optimistic: local_marked.freeze,
                      ivars: grouped.fetch(:ivar, NO_BINDINGS), optimistic_ivars: ivar_marked.freeze,
-                     index_targets: grouped.fetch(:index, NO_BINDINGS))
+                     index_targets: grouped.fetch(:index, NO_BINDINGS),
+                     non_locals: grouped.fetch(:non_local, NO_BINDINGS))
         end
 
-        def local_key?(key) = key.is_a?(Symbol) && !key.start_with?("@")
+        def local_key?(key) = key.is_a?(Symbol) && !key.start_with?("@", "$")
 
+        # A class variable (`@@x`) and a global (`$x`) are reported together, apart from an ivar (`@x`).
         def key_kind(key)
           return :index unless key.is_a?(Symbol)
+          return :non_local if key.start_with?("@@", "$")
 
           key.start_with?("@") ? :ivar : :local
         end
@@ -445,7 +474,8 @@ module Rigor
         # a target that contributes nothing to the scope.
         def binding_key(target)
           case target
-          when Prism::LocalVariableTargetNode, Prism::RequiredParameterNode, Prism::InstanceVariableTargetNode
+          when Prism::LocalVariableTargetNode, Prism::RequiredParameterNode, Prism::InstanceVariableTargetNode,
+               Prism::ClassVariableTargetNode, Prism::GlobalVariableTargetNode
             target.name
           when Prism::IndexTargetNode then target
           end

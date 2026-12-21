@@ -1,0 +1,22 @@
+---
+locals: {}
+assertions:
+  '1': Integer
+  '2': ":a | :b"
+  '3': Integer
+  '4': Array["1" | "2" | 1 | 2 | Dynamic[top]]
+  '5': '"s" | 0'
+  '6': 0 | :s
+  '7': '"1" | 0'
+  '8': '"a"'
+  '9': ":b"
+  '10': Dynamic[top]
+  '11': Dynamic[top]
+  '12': Dynamic[top]
+  '13': '0'
+  '14': 5?
+  '15': 0 | 1 | nil
+  '16': String
+  '17': 0 | StandardError
+  '18': 0 | 1 | 2
+  '19': 0 | :x

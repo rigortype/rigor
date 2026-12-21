@@ -118,6 +118,18 @@ RSpec.describe Rigor::Inference::MultiTargetBinder do
     end
   end
 
+  # Issue #3122 — a class-variable or global target binds its slot through its own kind, apart from the locals.
+  describe ".bind_marked with class-variable and global targets" do
+    it "reports them in non_locals, nested and as a rest, and applies them through their own kind" do
+      node = parse_multi_write("@@a, ($b, c), *$r = [1, [2, 3], 4]")
+      result = described_class.bind_marked(node, tuple(constant(1), tuple(constant(2), constant(3)), constant(4)))
+      expect(result.types).to eq(c: constant(3))
+      expect(result.non_locals).to eq(:@@a => constant(1), :$b => constant(2), :$r => tuple(constant(4)))
+      bound = result.apply_to(Rigor::Scope.empty)
+      expect([bound.cvar(:@@a), bound.global(:$b), bound.local(:c)]).to eq([constant(1), constant(2), constant(3)])
+    end
+  end
+
   # Issue #1093. Every decline below is paired with a neighbour that still decomposes, so a construction
   # error that widens everything to `Dynamic[top]` cannot pass the declines on its own.
   describe ".bind with more back slots than the Tuple has elements" do

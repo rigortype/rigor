@@ -11,7 +11,7 @@ assertions:
   '8': Array[Dynamic[top]]
   '9': Hash[Dynamic[top], Dynamic[top]]
   '10': Array[Dynamic[top]] | [0]
-  '11': Dynamic[Array[Dynamic[top]]]
+  '11': Array[Dynamic[top]] | Dynamic[Array[Dynamic[top]]]
   '12': Hash[Dynamic[top], Dynamic[top]]
   '13': Array[Dynamic[top]]
   '14': Array[Dynamic[top]]

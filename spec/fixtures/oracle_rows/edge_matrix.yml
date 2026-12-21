@@ -102,19 +102,19 @@ edges:
     template: "I\ni = 0\nloop do\nR\nW\ni += 1\nbreak if i > 1\nend"
   each_reentry:
     kind: back
-    issues: { cvar: 3122, "*": 3789 }
+    issues: { "*": 3789 }
     template: "I\n[1, 2].each do\nR\nW\nend"
   times_reentry:
     kind: back
-    issues: { cvar: 3122, "*": 3789 }
+    issues: { "*": 3789 }
     template: "I\n2.times do\nR\nW\nend"
   each_exit:
     kind: exit
-    issues: { cvar: 3122, chain: 2923, global: 3794 }
+    issues: { chain: 2923, global: 3794 }
     template: "I\n[1, 2].each do\nW\nend\nR"
   each_exit_break:
     kind: exit
-    issues: { cvar: 3122, chain: 2923, global: 3794 }
+    issues: { chain: 2923, global: 3794 }
     template: "I\n[1, 2].each do\nif t\nW\nbreak\nend\nend\nR"
   while_exit_break:
     kind: exit
@@ -253,7 +253,7 @@ rows:
   - { id: each_reentry/local, state: sound, dump: "\"a\" | 2" }
   - { id: each_reentry/ivar, state: sound, dump: "\"a\" | 2" }
   - { id: each_reentry/ivar_set, state: sound, dump: "\"a\" | 2" }
-  - { id: each_reentry/cvar, state: stale(#3122), dump: "\"a\"" }
+  - { id: each_reentry/cvar, state: sound, dump: "\"a\" | 2" }
   - { id: each_reentry/global, state: stale(#3789), dump: "\"a\"" }
   - { id: each_reentry/slot, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
   - { id: each_reentry/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
@@ -261,7 +261,7 @@ rows:
   - { id: times_reentry/local, state: sound, dump: "\"a\" | 2" }
   - { id: times_reentry/ivar, state: sound, dump: "\"a\" | 2" }
   - { id: times_reentry/ivar_set, state: sound, dump: "\"a\" | 2" }
-  - { id: times_reentry/cvar, state: stale(#3122), dump: "\"a\"" }
+  - { id: times_reentry/cvar, state: sound, dump: "\"a\" | 2" }
   - { id: times_reentry/global, state: stale(#3789), dump: "\"a\"" }
   - { id: times_reentry/slot, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
   - { id: times_reentry/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
@@ -269,7 +269,7 @@ rows:
   - { id: each_exit/local, state: sound, dump: "\"a\" | 2" }
   - { id: each_exit/ivar, state: sound, dump: "\"a\" | 2" }
   - { id: each_exit/ivar_set, state: sound, dump: "\"a\" | 2" }
-  - { id: each_exit/cvar, state: stale(#3122), dump: "\"a\"" }
+  - { id: each_exit/cvar, state: sound, dump: "\"a\" | 2" }
   - { id: each_exit/global, state: stale(#3794), dump: "\"a\"" }
   - { id: each_exit/slot, state: withheld(unknown-store-floor), dump: "2 | Dynamic[top] | String" }
   - { id: each_exit/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
@@ -277,7 +277,7 @@ rows:
   - { id: each_exit_break/local, state: sound, dump: "\"a\" | 2" }
   - { id: each_exit_break/ivar, state: sound, dump: "\"a\" | 2" }
   - { id: each_exit_break/ivar_set, state: sound, dump: "\"a\" | 2" }
-  - { id: each_exit_break/cvar, state: stale(#3122), dump: "\"a\"" }
+  - { id: each_exit_break/cvar, state: sound, dump: "\"a\" | 2" }
   - { id: each_exit_break/global, state: stale(#3794), dump: "\"a\"" }
   - { id: each_exit_break/slot, state: withheld(unknown-store-floor), dump: "2 | Dynamic[top] | String" }
   - { id: each_exit_break/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }

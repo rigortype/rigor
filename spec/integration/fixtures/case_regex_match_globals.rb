@@ -149,3 +149,13 @@ def untyped_local_arm(s, t, pat)
 end
 
 def pattern_for(pat) = pat
+
+# #1372 — a `when` test that rebinds the subject still runs its `===` first, with whatever it evaluated to.
+def rebound_subject(s, t, pat)
+  if s =~ /(\d+)/
+    case t
+    when (t = pat) then 1
+    end
+    assert_type("String?", $1)
+  end
+end

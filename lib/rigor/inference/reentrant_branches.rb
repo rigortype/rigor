@@ -38,8 +38,7 @@ module Rigor
 
       # Whether `node`, an if / unless / case, sits outside every loop, retrying `begin` and `redo` block of its frame.
       def straight?(node)
-        location = node.location
-        straight_offsets(location.send(:source)).include?(offset_key(location.start_offset, location.end_offset))
+        straight_offsets(node.location.send(:source)).include?(offset_key(node.start_offset, node.end_offset))
       end
 
       # Fills the memo from `root`, the tree {ScopeIndexer.index} already holds, so {.straight?} never re-parses a
@@ -78,7 +77,7 @@ module Rigor
           node = nodes.pop
           looping = region_state(node, flags.pop, retries, redoes)
           if !looping && BRANCH_NODES.include?(node.class)
-            (found ||= Set.new) << offset_key(node.location.start_offset, node.location.end_offset)
+            (found ||= Set.new) << offset_key(node.start_offset, node.end_offset)
           end
           node.rigor_each_child do |child|
             nodes << child

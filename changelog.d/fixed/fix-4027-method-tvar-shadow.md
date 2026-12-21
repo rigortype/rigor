@@ -1,0 +1,3 @@
+- **[inference]** A method type variable named like one of its receiver class's type parameters is now bound from the call, so `[T] (T) -> T` on a `Box[Integer]` returns the argument's type instead of `Integer`. ([#4077](https://github.com/rigortype/rigor/pull/4077))
+  - `each_with_object({})` on a generic `Hash` subclass whose parameter is named `U`, shaped like `ActiveSupport::HashWithIndifferentAccess[T, U]`, now returns the memo, so a call such as `.keys` on the result is no longer reported as undefined.
+  - A method variable no argument binds reads as untyped rather than as the class's argument. A method without its own variable of that name still reads the class's binding.

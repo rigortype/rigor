@@ -924,6 +924,14 @@ RSpec.describe Rigor::Analysis::Reachability do
           end
         end
 
+        it "prefers a declaration of the whole receiver to an alias of its qualified head" do
+          report = report_for({ "lib/exporters.rb" => "#{exporters}module A\n  B = Exporters\nend\n" \
+                                                      "class A::B::Sub\n  class Deep; end\nend\n",
+                                "bin/run.rb" => %(p A::B::Sub.const_get("Deep")\n) })
+          expect(report.candidates.map(&:fqn)).to include("Exporters::Sub::Deep")
+          expect(report.candidates.map(&:fqn)).not_to include("A::B::Sub::Deep")
+        end
+
         # A class the referring file declares outside the analysed paths is what its alias names (#1732), so
         # `E::Csv` reads that stub, not the owned `Exporters` it would peel to.
         it "resolves an alias's value against the referring file's own declarations" do

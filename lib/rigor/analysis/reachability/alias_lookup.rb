@@ -74,16 +74,14 @@ module Rigor
 
         # The aliases a multi-segment `head` (`A::B`) names. Ruby resolves `A` first, by the whole lookup, and
         # reads `B` from what it names, so the alias is looked up under each declaration `A` resolves to as a
-        # whole. A resolution holding a declaration of `B` (or of the whole written path), or holding nothing,
-        # is read beside the aliases as nil. A head whose first segment names no declaration names no alias.
+        # whole (a single segment never resolves by peeling). A resolution holding no alias there, or holding a
+        # declaration of the whole written path under it, is read beside the aliases as nil. A head whose first
+        # segment names no declaration names no alias.
         def qualified_alias(head, rest, local)
           first, *tail = head.as_written.split("::")
-          owners = resolutions(head.with(as_written: first)).select do |fqn|
-            fqn == first || fqn.end_with?("::#{first}")
-          end
-          holders = owners.map do |owner|
+          holders = resolutions(head.with(as_written: first)).map do |owner|
             scope = [owner, *tail].join("::")
-            scope if @aliases.key?(scope) && !declared?(scope, nil, local) && !declared_under?(scope, rest, local)
+            scope if @aliases.key?(scope) && !declared_under?(scope, rest, local)
           end
           only_declarations(holders)
         end

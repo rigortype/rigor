@@ -27,7 +27,7 @@ module Rigor
     # authored: the return is the `signature_paths:` argument's type (authored intent) or the default [Pathname]; sig-gen types the `||` fallback untyped.
     def self.project_signature_roots: (Array[String | _ToPath]? signature_paths, ?root: String) -> Array[String | _ToPath]
 
-    def initialize: (?class_registry: ClassRegistry, ?rbs_loader: RbsLoader?, ?plugin_registry: untyped?, ?dependency_source_index: untyped?, ?rbs_extended_reporter: untyped?, ?boundary_cross_reporter: untyped?, ?source_rbs_synthesis_reporter: untyped?, ?synthetic_method_index: untyped?, ?project_patched_methods: untyped?) -> void
+    def initialize: (?class_registry: ClassRegistry, ?rbs_loader: RbsLoader?, ?plugin_registry: untyped?, ?dependency_source_index: untyped?, ?rbs_extended_reporter: untyped?, ?boundary_cross_reporter: untyped?, ?source_rbs_synthesis_reporter: untyped?, ?synthetic_method_index: untyped?, ?project_patched_methods: untyped?, ?analyzer_gem_mismatches: Array[String]) -> void
     def rbs_extended_reporter: () -> untyped?
     def boundary_cross_reporter: () -> untyped?
     def source_rbs_synthesis_reporter: () -> untyped?
@@ -43,6 +43,7 @@ module Rigor
     def prepare_for_typing!: () -> Environment
     def reflection: () -> untyped?
     def missing_rbs_gem_owner: (String | Symbol root_constant_name) -> String?
+    def analyzer_gem_line_mismatch?: (String | Symbol gem_name) -> bool
 
     class ClassRegistry
       def self.default: () -> ClassRegistry

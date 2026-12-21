@@ -125,7 +125,7 @@ module Rigor
       @missing_rbs_bundle_path = missing_rbs_bundle_path
       @rbs_collection_root = rbs_collection_root
       # Issue #4110 — the analyzer gems ({AnalyzerGemLines}) the project locks on another major than Rigor runs.
-      @analyzer_gem_mismatches = analyzer_gem_mismatches.map { |name| -name.to_s }.freeze
+      @analyzer_gem_mismatches = analyzer_gem_mismatches.freeze
       @missing_rbs_gem_constants_holder = HktRegistryHolder.new
       @name_scope = build_name_scope
       freeze

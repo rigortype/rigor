@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "method_key"
 require_relative "../source/constant_path"
@@ -50,7 +51,7 @@ module Rigor
       # where a reader starts.
       def build_index(path)
         result = Prism.parse_file(path.to_s)
-        return NO_LINES unless result.success?
+        return NO_LINES unless Analysis::ParseErrorFilter.clean?(result)
 
         {}.tap { |index| walk(result.value, [], singleton: false, index: index) }
       rescue StandardError

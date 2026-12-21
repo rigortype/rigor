@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "../source/block_parameter"
 require_relative "../analysis/path_expansion"
@@ -1071,7 +1072,7 @@ module Rigor
       def analyse_file(path, environment)
         source = File.read(path)
         parse_result = Prism.parse(source, filepath: path, version: @configuration.target_ruby)
-        return [] if parse_result.errors.any?
+        return [] unless Analysis::ParseErrorFilter.clean?(parse_result, @configuration.target_ruby)
 
         scope_index = index_file(parse_result.value, file_base_scope(environment).with_source_path(path))
 

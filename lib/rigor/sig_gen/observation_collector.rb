@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "../analysis/path_expansion"
 require_relative "../environment"
@@ -106,7 +107,7 @@ module Rigor
       def collect_from_file(path, environment, discovered_classes, observations)
         source = File.read(path)
         parse_result = Prism.parse(source, filepath: path, version: @configuration.target_ruby)
-        return if parse_result.errors.any?
+        return unless Analysis::ParseErrorFilter.clean?(parse_result, @configuration.target_ruby)
 
         base_scope = Scope.empty(environment: environment)
         base_scope = base_scope.with_discovery(base_scope.discovery.with(discovered_classes: discovered_classes))
@@ -132,7 +133,7 @@ module Rigor
       def harvest_classes_from(path, accumulator)
         source = File.read(path)
         parse_result = Prism.parse(source, filepath: path, version: @configuration.target_ruby)
-        return if parse_result.errors.any?
+        return unless Analysis::ParseErrorFilter.clean?(parse_result, @configuration.target_ruby)
 
         walk_class_decls(parse_result.value, [], accumulator)
       rescue StandardError

@@ -5,6 +5,7 @@ require "prism"
 require_relative "../scope"
 require_relative "../type"
 require_relative "scope_indexer"
+require_relative "../analysis/parse_error_filter"
 
 module Rigor
   module Inference
@@ -135,7 +136,7 @@ module Rigor
       def file_constants(path, scope_builder:, target_ruby: nil, buffer: nil)
         physical = buffer ? buffer.resolve(path) : path
         parse_result = Prism.parse(File.read(physical), filepath: path, version: target_ruby)
-        return EMPTY unless parse_result.errors.empty?
+        return EMPTY unless Analysis::ParseErrorFilter.clean?(parse_result, target_ruby)
 
         root = parse_result.value
         ScopeIndexer::ConstantTables.build_in_source_constants(

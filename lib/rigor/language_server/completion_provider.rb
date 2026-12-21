@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "uri"
 require_relative "buffer_resolution"
@@ -63,7 +64,7 @@ module Rigor
         # The buffer as it stands is read through the position-index cache; a sentinel splice is not the buffer.
         buffer = entry if bytes_to_parse.equal?(entry.bytes)
         parse_result = parse(path, bytes_to_parse, buffer)
-        return nil unless parse_result.errors.empty?
+        return nil unless clean_parse?(parse_result)
 
         # Rigor's NodeLocator uses 1-based line / column; LSP uses 0-based.
         node = locate_node(source: bytes_to_parse, root: parse_result.value,
@@ -114,7 +115,7 @@ module Rigor
       def parse_attempt_bytes(original_bytes, line, character)
         # Cheap probe: try original first. Most editor sessions call completion in mid-keystroke where parse
         # fails, but some land on a clean buffer (e.g. the trigger fires right after the user picked an item).
-        if Prism.parse(original_bytes).errors.empty?
+        if Analysis::ParseErrorFilter.clean?(Prism.parse(original_bytes))
           [original_bytes, [line, character]]
         else
           patch_with_sentinel(original_bytes, line, character)

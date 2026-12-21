@@ -46,8 +46,9 @@ module Rigor
         path, entry = buffer_for(uri)
         return refuse(:buffer_unsynced, uri) if entry.nil?
 
+        return refuse(:syntax_error, uri) unless parses_cleanly?(path, entry)
+
         parse_result = @project_context.parse_for(path, entry)
-        return refuse(:syntax_error, uri) unless parse_result.errors.empty?
 
         line_index = LineIndex.new(entry.bytes)
         offset = line_index.offset(line, character)

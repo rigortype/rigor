@@ -113,7 +113,9 @@ module Rigor
           # dispatcher tier between plugins and dependency-source inference so project-side patches resolve
           # cross-file.
           existing_pre_eval = @configuration.pre_eval.select { |path| File.file?(path) }
-          pre_eval_outcome = Inference::ProjectPatchedScanner.scan(existing_pre_eval, buffer: @buffer)
+          pre_eval_outcome = Inference::ProjectPatchedScanner.scan(
+            existing_pre_eval, buffer: @buffer, target_ruby: @configuration.target_ruby
+          )
           project_patched_methods = pre_eval_outcome.registry
           pre_eval_diagnostics_from_scanner = pre_eval_outcome.diagnostics
           Result.new(

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "../source/node_children"
 
@@ -70,7 +71,7 @@ module Rigor
       # `nil` when the file does not parse (see the class comment for why that voids the answer).
       def require_sites(file, ruby_version, known)
         result = Prism.parse(File.read(file), filepath: file, version: ruby_version)
-        return nil if result.errors.any?
+        return nil unless Analysis::ParseErrorFilter.clean?(result, ruby_version)
 
         sites = []
         walk_require_sites(result.value) do |node, guarded|

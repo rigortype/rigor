@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "shape_walk/rbs_inline"
 require_relative "shape_walk/tables"
@@ -66,7 +67,7 @@ module Rigor
         options = ruby_version ? { version: ruby_version } : {}
         result = Prism.parse(@source, **options)
         @super_claims = []
-        @unparsed = result.failure?
+        @unparsed = !Analysis::ParseErrorFilter.clean?(result, ruby_version)
         return if @unparsed
 
         @rbs_comments = RbsInline.declaration_offsets(@source, result.comments)

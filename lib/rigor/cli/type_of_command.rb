@@ -2,6 +2,7 @@
 
 require "optionparser"
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "../analysis/buffer_binding"
 require_relative "../configuration"
@@ -129,7 +130,7 @@ module Rigor
 
         source = File.read(physical)
         parse_result = Prism.parse(source, filepath: file, version: configuration.target_ruby)
-        return 1 if parse_errors?(parse_result, file)
+        return 1 if parse_errors?(parse_result, file, configuration.target_ruby)
 
         # Built with no tracer attached — it would otherwise double-record fallback events with the per-node
         # `type_of` calls below. `with_source_path(file)` (like `annotate` and `trace` already do) matters
@@ -238,10 +239,11 @@ module Rigor
         false
       end
 
-      def parse_errors?(result, file)
-        return false if result.errors.empty?
+      def parse_errors?(parse_result, file, target_ruby)
+        errors = Analysis::ParseErrorFilter.errors(parse_result, target_ruby)
+        return false if errors.empty?
 
-        result.errors.each { |error| @err.puts("#{file}:#{error.location.start_line}: #{error.message}") }
+        errors.each { |error| @err.puts("#{file}:#{error.location.start_line}: #{error.message}") }
         true
       end
 

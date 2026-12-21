@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../../analysis/parse_error_filter"
 
 module Rigor
   module Inference
@@ -236,7 +237,7 @@ module Rigor
           return nil if oversized?(text)
 
           result = Prism.parse(text)
-          return (interpolated ? nil : false) unless result.errors.empty?
+          return (interpolated ? nil : false) unless Analysis::ParseErrorFilter.clean?(result)
 
           MatchRebinding.program_may_match?(result.value, scope)
         rescue SystemStackError, StandardError

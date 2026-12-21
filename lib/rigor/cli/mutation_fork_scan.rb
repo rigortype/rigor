@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "../inference/fork_map"
 
@@ -55,7 +56,8 @@ module Rigor
       def scan_path(path, scanner, configuration)
         source = File.read(path)
         parse_result = Prism.parse(source, filepath: path, version: configuration.target_ruby)
-        return ParseError.new(count: parse_result.errors.size) if parse_result.errors.any?
+        parse_errors = Analysis::ParseErrorFilter.errors(parse_result, configuration.target_ruby)
+        return ParseError.new(count: parse_errors.size) if parse_errors.any?
 
         scanner.scan_file(path, source: source)
       end

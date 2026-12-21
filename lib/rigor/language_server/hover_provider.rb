@@ -37,7 +37,7 @@ module Rigor
         path, entry = buffer_for(uri)
         return nil if entry.nil?
 
-        return nil unless @project_context.parse_for(path, entry).errors.empty?
+        return nil unless parses_cleanly?(path, entry)
 
         # Rigor's NodeLocator uses 1-based line / byte column; LSP uses 0-based line / UTF-16 column. Translate at the
         # boundary.

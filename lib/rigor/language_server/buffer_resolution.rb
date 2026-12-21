@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "uri"
+require_relative "../analysis/parse_error_filter"
 
 module Rigor
   module LanguageServer
@@ -27,6 +28,18 @@ module Rigor
         return nil if entry.nil?
 
         [path, entry]
+      end
+
+      # Whether the open buffer parses with no error the project's `target_ruby` raises: the gate a provider
+      # asks before it reads the buffer. {Analysis::ParseErrorFilter} drops the errors prism reports on code that
+      # Ruby runs, so a buffer `rigor check` analyses is one a provider answers on (#4113).
+      def parses_cleanly?(path, entry)
+        clean_parse?(@project_context.parse_for(path, entry))
+      end
+
+      # {#parses_cleanly?} for a parse the provider made itself, with the project's `target_ruby`.
+      def clean_parse?(parse_result)
+        Analysis::ParseErrorFilter.clean?(parse_result, @project_context.configuration.target_ruby)
       end
     end
   end

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "../configuration"
 require_relative "../environment"
@@ -76,8 +77,9 @@ module Rigor
       def scan_into(path, scanner, accumulator, configuration)
         source = File.read(path)
         parse_result = Prism.parse(source, filepath: path, version: configuration.target_ruby)
-        if parse_result.errors.any?
-          accumulator.record_parse_error(path, parse_result.errors)
+        parse_errors = Analysis::ParseErrorFilter.errors(parse_result, configuration.target_ruby)
+        if parse_errors.any?
+          accumulator.record_parse_error(path, parse_errors)
           return
         end
 

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "../scope"
 require_relative "../inference/scope_indexer"
@@ -156,7 +157,7 @@ module Rigor
       end
 
       def mutations
-        return [] unless @parse.success?
+        return [] unless Analysis::ParseErrorFilter.clean?(@parse)
 
         index_literal_anchors(@parse.value)
         out = []

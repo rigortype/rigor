@@ -153,7 +153,9 @@ module Rigor
               returns = candidates.map do |method_type|
                 # An overload that takes the keyword hash as its keywords binds no positional parameter to it.
                 positional = KeywordArguments.positional(method_type, args, resolved.keywords_last)
-                full_type_vars = overload_type_vars(method_type, resolved, args, positional, block_type, call_site)
+                full_type_vars = TypeVarBinding.compose_type_vars(resolved.definition, method_type, resolved.type_vars,
+                                                                  args, positional, block_type, resolved.scope,
+                                                                  resolved.call_node, call_site)
                 returned = RbsTypeTranslator.translate(
                   method_type.type.return_type,
                   self_type: resolved.self_type,
@@ -173,15 +175,6 @@ module Rigor
               return distinct.first if distinct.size == 1
 
               Type::Combinator.dynamic(Type::Combinator.union(*distinct))
-            end
-
-            # The type variables `method_type`'s return translates under: the receiver's, less the names the overload
-            # shadows (#4027), then the block-return and argument bindings.
-            def overload_type_vars(method_type, resolved, args, positional, block_type, call_site)
-              receiver_vars = TypeVarBinding.receiver_variables_shadowed(resolved.definition, method_type,
-                                                                         resolved.type_vars)
-              TypeVarBinding.compose_type_vars(method_type, receiver_vars, args, positional, block_type,
-                                               resolved.scope, resolved.call_node, call_site)
             end
 
             # Record the `void → top` recovery when the selected overload declares `-> void` and both `scope` and

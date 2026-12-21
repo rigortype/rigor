@@ -552,14 +552,17 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch do
         end
       end
 
-      it "lets a class-level type variable of the same name win over the argument binding" do
-        # `RigorSpecCrate[T]#relabel: [T] (T) -> T` — the receiver already binds `T` to Integer, so the
-        # String argument must NOT displace it.
+      # Issue #4027 reversed this pin. A class-level binding still outranks an argument for a name the overload does
+      # not declare, but a name the overload declares for itself is its own variable, and #303's argument binding
+      # binds it whatever the receiver binds the class's variable of that name to.
+      it "binds a method-level type variable that shadows a class-level one from the argument (#303, #4027)" do
+        # `RigorSpecCrate[T]#relabel: [T] (T) -> T` — the receiver binds the class's `T` to Integer, and the
+        # overload's own `T` takes the String argument.
         crate = Rigor::Type::Combinator.nominal_of(
           "RigorSpecCrate", type_args: [Rigor::Type::Combinator.nominal_of(Integer)]
         )
         type = bind(crate, :relabel, [Rigor::Type::Combinator.constant_of("x")])
-        expect(type).to eq(Rigor::Type::Combinator.nominal_of(Integer))
+        expect(type).to eq(Rigor::Type::Combinator.constant_of("x"))
       end
 
       it "declines with no scope threaded (the ancestor-fallback dispatch path)" do

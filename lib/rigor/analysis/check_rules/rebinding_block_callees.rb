@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../../source/block_parameter"
 require_relative "../dependency_recorder"
 require_relative "../../inference/scope_indexer"
 
@@ -345,8 +346,7 @@ module Rigor
         def def_may_rebind?(def_node)
           return false if def_node.body.nil?
 
-          block = def_node.parameters&.block
-          escapes?(def_node.body, nil, block&.name)
+          escapes?(def_node.body, nil, Source::BlockParameter.name_of(def_node.parameters))
         end
 
         # `block_name` is the def's named `&` parameter, or nil.

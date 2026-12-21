@@ -58,6 +58,16 @@ RSpec.describe Rigor::Cache::RbsDescriptor do
   # KEY carries the partition. The run-result key does not need it — it digests the whole configuration —
   # and its boot-slimming probe cannot rebuild a plugin-derived slot, so the shared `config_entries` stay
   # byte-identical between the two loaders.
+  describe "the prism row" do
+    it "names the prism the analyzer loaded, and moves the env-cache key with it" do
+      expect(described_class.prism_version).to eq(Prism::VERSION)
+      allow(described_class).to receive(:prism_version).and_return("1.9.0", "2.3.0")
+
+      expect(described_class.build(loader).gems.map(&:locked)).to include("1.9.0")
+      expect(described_class.build(loader).gems.map(&:locked)).to include("2.3.0")
+    end
+  end
+
   describe "the deferred partition" do
     it "changes the env-cache key and leaves the run key's shared slots alone" do
       Dir.mktmpdir do |dir|

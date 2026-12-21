@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../../source/block_parameter"
 require_relative "../../source/node_children"
 require_relative "../../typing_state"
 
@@ -169,8 +170,7 @@ module Rigor
 
         # True when the method declares a bare `&` parameter, which only an anonymous `&` argument can read.
         def anonymous_block_parameter?
-          parameters = @parameters
-          block = parameters.is_a?(Prism::ParametersNode) ? parameters.block : nil
+          block = Source::BlockParameter.of(@parameters)
           !block.nil? && block.name.nil?
         end
 
@@ -203,9 +203,7 @@ module Rigor
 
         # The method's own `&block` parameter's name, or nil.
         def block_parameter_name
-          parameters = @parameters
-          block = parameters.is_a?(Prism::ParametersNode) ? parameters.block : nil
-          block&.name
+          Source::BlockParameter.name_of(@parameters)
         end
 
         # `node` is a body or one of its descendants; a method with an empty body passes nil.

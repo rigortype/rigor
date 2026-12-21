@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../../source/prism_node_classes"
 require_relative "../../source/reflective_call"
 
 module Rigor
@@ -97,7 +98,10 @@ module Rigor
           Prism::ImplicitRestNode => "`,` in `|a,|`: no identifier byte",
           Prism::ItParametersNode => "spells nothing; `it` reads are `ItLocalVariableReadNode`",
           Prism::NumberedParametersNode => "spells nothing; `_1` reads are local reads",
-          Prism::MissingNode => "only in a tree with errors, whose matches are all `mention.unparsed`"
+          # Prism 1.x only ({Source::PrismNodeClasses}); 2.x's `ErrorRecoveryNode` has a child, so needs no decision.
+          **Source::PrismNodeClasses.loaded(%i[MissingNode]).to_h do |name|
+            [Prism.const_get(name), "only in a tree with errors, whose matches are all `mention.unparsed`"]
+          end
         }.freeze
 
         # WD6 name-implicit closure: node kind => the names it calls without spelling them. `:enclosing_def` is the
@@ -167,20 +171,21 @@ module Rigor
           BreakNode CallAndWriteNode CallOrWriteNode CallTargetNode CapturePatternNode CaseNode
           ClassVariableAndWriteNode ClassVariableOrWriteNode ClassVariableReadNode ClassVariableTargetNode
           ClassVariableWriteNode ConstantPathNode ConstantPathTargetNode ConstantReadNode ConstantTargetNode ElseNode
-          EnsureNode FalseNode FlipFlopNode FloatNode ForwardingArgumentsNode ForwardingParameterNode
+          EnsureNode ErrorRecoveryNode FalseNode FlipFlopNode FloatNode ForwardingArgumentsNode ForwardingParameterNode
           GlobalVariableAndWriteNode GlobalVariableOrWriteNode GlobalVariableReadNode GlobalVariableTargetNode
           GlobalVariableWriteNode HashNode IfNode ImaginaryNode ImplicitNode ImplicitRestNode InNode
           InstanceVariableAndWriteNode InstanceVariableOrWriteNode InstanceVariableReadNode InstanceVariableTargetNode
           InstanceVariableWriteNode IntegerNode ItLocalVariableReadNode ItParametersNode KeywordHashNode
           KeywordRestParameterNode LambdaNode LocalVariableAndWriteNode LocalVariableOrWriteNode LocalVariableReadNode
-          LocalVariableTargetNode LocalVariableWriteNode MissingNode NextNode NilNode NoKeywordsParameterNode
-          NumberedParametersNode NumberedReferenceReadNode OptionalKeywordParameterNode OptionalParameterNode OrNode
+          LocalVariableTargetNode LocalVariableWriteNode MissingNode NextNode NilNode NoBlockParameterNode
+          NoKeywordsParameterNode NumberedParametersNode NumberedReferenceReadNode OptionalKeywordParameterNode
+          OptionalParameterNode OrNode
           ParametersNode ParenthesesNode PinnedExpressionNode PinnedVariableNode PostExecutionNode PreExecutionNode
           ProgramNode RationalNode RedoNode RegularExpressionNode RequiredKeywordParameterNode RequiredParameterNode
           RestParameterNode RetryNode ReturnNode SelfNode ShareableConstantNode SingletonClassNode SourceEncodingNode
           SourceFileNode SourceLineNode StatementsNode StringNode SymbolNode TrueNode UnlessNode UntilNode WhileNode
           YieldNode
-        ].map { |name| Prism.const_get(name) }.freeze
+        ].then { |names| Source::PrismNodeClasses.loaded(names) }.map { |name| Prism.const_get(name) }.freeze
 
         # Receiver constant => calls on it that compile a String argument as Ruby (WD5's code consumers beyond the
         # string evaluators ADR-132 lists).

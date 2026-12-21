@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require "prism"
+
+require_relative "../source/prism_node_classes"
+
 module Rigor
   module Inference
     # ADR-139 gate EG2 (#3789): every Prism node class is straight-line, unevaluated, or names the control-flow edges it
@@ -24,6 +28,10 @@ module Rigor
     # `RaiseSources` reads the table (ADR-139 E1): its frame walk stops at a `frame`-only or `deferred`-only class.
     module ControlFlowEdges
       KINDS = %i[raise back exit arm join jump deferred frame].freeze
+
+      # The tables below list the node classes of both Prism majors and keep those the loaded Prism defines
+      # ({Source::PrismNodeClasses}).
+      def self.defined_in_prism(names) = Source::PrismNodeClasses.loaded(names)
 
       # Node class name => the edges a node of that class owns.
       NODE_EDGES = {
@@ -84,7 +92,7 @@ module Rigor
       STRAIGHT_NODES = %i[
         AliasGlobalVariableNode AliasMethodNode AlternationPatternNode ArgumentsNode ArrayNode ArrayPatternNode
         AssocNode AssocSplatNode BackReferenceReadNode BlockArgumentNode BlockLocalVariableNode BlockParameterNode
-        BlockParametersNode CallTargetNode CapturePatternNode ClassVariableOperatorWriteNode
+        BlockParametersNode CallTargetNode CapturePatternNode ClassVariableOperatorWriteNode ErrorRecoveryNode
         ClassVariableReadNode ClassVariableTargetNode ClassVariableWriteNode ConstantOperatorWriteNode ConstantPathNode
         ConstantPathOperatorWriteNode ConstantPathTargetNode ConstantPathWriteNode ConstantReadNode ConstantTargetNode
         ConstantWriteNode ElseNode EmbeddedStatementsNode EmbeddedVariableNode FalseNode FindPatternNode
@@ -96,12 +104,12 @@ module Rigor
         InterpolatedXStringNode ItLocalVariableReadNode ItParametersNode KeywordHashNode KeywordRestParameterNode
         LocalVariableOperatorWriteNode LocalVariableReadNode LocalVariableTargetNode LocalVariableWriteNode
         MatchLastLineNode MatchRequiredNode MatchWriteNode MissingNode MultiTargetNode MultiWriteNode NilNode
-        NoKeywordsParameterNode NumberedParametersNode NumberedReferenceReadNode ParametersNode ParenthesesNode
-        PinnedExpressionNode PinnedVariableNode RangeNode
+        NoBlockParameterNode NoKeywordsParameterNode NumberedParametersNode NumberedReferenceReadNode ParametersNode
+        ParenthesesNode PinnedExpressionNode PinnedVariableNode RangeNode
         RationalNode RegularExpressionNode RequiredKeywordParameterNode RequiredParameterNode RestParameterNode SelfNode
         ShareableConstantNode SourceEncodingNode SourceFileNode SourceLineNode SplatNode StatementsNode StringNode
         SuperNode SymbolNode TrueNode UndefNode WhenNode XStringNode YieldNode
-      ].freeze
+      ].then { |names| defined_in_prism(names) }
 
       # Node classes whose operand never runs, so it is neither straight-line nor an edge: `defined?(x)` reads what
       # its operand would resolve to without evaluating it.
@@ -145,10 +153,10 @@ module Rigor
           ConstantReadNode ConstantTargetNode FalseNode FloatNode ForwardingArgumentsNode ForwardingParameterNode
           GlobalVariableReadNode GlobalVariableTargetNode ImplicitRestNode InstanceVariableReadNode
           InstanceVariableTargetNode IntegerNode ItLocalVariableReadNode ItParametersNode KeywordRestParameterNode
-          LocalVariableReadNode LocalVariableTargetNode MatchLastLineNode MissingNode NilNode NoKeywordsParameterNode
-          NumberedParametersNode NumberedReferenceReadNode RationalNode RedoNode RegularExpressionNode
-          RequiredKeywordParameterNode RequiredParameterNode RestParameterNode RetryNode SelfNode SourceEncodingNode
-          SourceFileNode SourceLineNode StringNode SymbolNode TrueNode XStringNode
+          LocalVariableReadNode LocalVariableTargetNode MatchLastLineNode MissingNode NilNode NoBlockParameterNode
+          NoKeywordsParameterNode NumberedParametersNode NumberedReferenceReadNode RationalNode RedoNode
+          RegularExpressionNode RequiredKeywordParameterNode RequiredParameterNode RestParameterNode RetryNode SelfNode
+          SourceEncodingNode SourceFileNode SourceLineNode StringNode SymbolNode TrueNode XStringNode
         ],
         composite: %i[
           AliasGlobalVariableNode AliasMethodNode AlternationPatternNode AndNode ArgumentsNode ArrayNode
@@ -157,7 +165,7 @@ module Rigor
           ClassVariableOrWriteNode ClassVariableWriteNode ConstantAndWriteNode ConstantOperatorWriteNode
           ConstantOrWriteNode ConstantPathAndWriteNode ConstantPathNode ConstantPathOperatorWriteNode
           ConstantPathOrWriteNode ConstantPathTargetNode ConstantPathWriteNode ConstantWriteNode DefinedNode ElseNode
-          EmbeddedStatementsNode EmbeddedVariableNode EnsureNode FindPatternNode FlipFlopNode
+          EmbeddedStatementsNode EmbeddedVariableNode EnsureNode ErrorRecoveryNode FindPatternNode FlipFlopNode
           GlobalVariableAndWriteNode GlobalVariableOperatorWriteNode GlobalVariableOrWriteNode GlobalVariableWriteNode
           HashNode HashPatternNode IfNode ImaginaryNode ImplicitNode InNode IndexTargetNode
           InstanceVariableAndWriteNode InstanceVariableOrWriteNode InstanceVariableWriteNode
@@ -177,7 +185,7 @@ module Rigor
         ],
         definition: %i[DefNode LambdaNode],
         foreign: %i[ForwardingSuperNode SuperNode YieldNode]
-      }.transform_values(&:freeze).freeze
+      }.transform_values { |names| defined_in_prism(names) }.freeze
     end
   end
 end

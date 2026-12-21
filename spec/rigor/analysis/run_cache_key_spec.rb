@@ -128,6 +128,13 @@ RSpec.describe Rigor::Analysis::RunCacheKey do
       expect(key).not_to eq(key)
     end
 
+    # Prism parses every file and decides which vendored supplements load (`RbsLoader::PRISM_LINE_VENDORED_DIRS`).
+    it "the `prism` gem's version" do
+      allow(Rigor::Cache::RbsDescriptor).to receive(:prism_version).and_return("1.9.0", "2.3.0")
+
+      expect(key).not_to eq(key)
+    end
+
     it "a configuration key other than `target_ruby:`" do
       expect(key(configuration: Rigor::Configuration.new({ "disable" => ["call.undefined-method"] }))).not_to eq(base)
       expect(key(configuration: Rigor::Configuration.new({ "libraries" => ["set"] }))).not_to eq(base)

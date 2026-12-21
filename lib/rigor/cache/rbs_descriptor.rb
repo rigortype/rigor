@@ -43,7 +43,7 @@ module Rigor
         # the expensive way to reach that conclusion.
         engine = EngineSource.key_config_entries
         Descriptor.new(
-          gems: [rbs_gem_entry],
+          gems: engine_gem_entries,
           files: file_entries(loader),
           configs: config_entries(loader) + env_only_config_entries(loader) + engine
         )
@@ -59,7 +59,7 @@ module Rigor
       # contributes the identical engine-source row itself, from the same
       # `EngineSource.key_config_entries`).
       def self.build_run(loader)
-        RunDescriptor.new(loader: loader, gems: [rbs_gem_entry], configs: config_entries(loader))
+        RunDescriptor.new(loader: loader, gems: engine_gem_entries, configs: config_entries(loader))
       end
 
       # The `gems` + `configs` slots the run cache key reads. Cheap — no RBS env load, no file digesting
@@ -183,6 +183,26 @@ module Rigor
       def self.rbs_gem_entry
         Descriptor::GemEntry.new(name: "rbs", requirement: ">= 0", locked: ::RBS::VERSION.to_s)
       end
+
+      # The `prism` gem the analyzer runs on: it parses every file, ships the `prism` library's RBS, and decides
+      # which `data/vendored_gem_sigs/` supplements load (`RbsLoader::PRISM_LINE_VENDORED_DIRS`), so a switch
+      # between its release lines must re-key the env and run caches as an `rbs` switch does. Read from the
+      # activated gem spec, so the ADR-87 WD4 boot-slimming probe builds it without loading the parser; the spec is
+      # the gem `require "prism"` loads, so it names the `Prism::VERSION` the loader gates on.
+      def self.prism_gem_entry
+        Descriptor::GemEntry.new(name: "prism", requirement: ">= 0", locked: prism_version)
+      end
+
+      def self.prism_version
+        spec = Gem.loaded_specs["prism"]
+        return spec.version.to_s if spec
+
+        require "prism"
+        ::Prism::VERSION.to_s
+      end
+
+      # The `gems` slot the env, run and boot-probe keys share.
+      def self.engine_gem_entries = [rbs_gem_entry, prism_gem_entry]
 
       # @param comparator — `:digest` (default) for the env-cache KEY descriptor ({.build}), where the
       #   value must be deterministic; `:stat` (ADR-87 WD1) for the validation-only run-dependency descriptor

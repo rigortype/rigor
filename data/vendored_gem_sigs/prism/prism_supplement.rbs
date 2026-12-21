@@ -28,6 +28,12 @@
 # raises `NoSuperclassFoundError` and the whole class silently
 # degrades to `Dynamic[top]`.
 #
+# Loaded ONLY on the prism 1.x line
+# (`RbsLoader::PRISM_LINE_VENDORED_DIRS`): prism 2.0 ships complete
+# RBS that declares surfaces 1. (`mark_newlines!`) and 2. itself, and
+# removed `attach_comments!`, so loading this file there would raise
+# `RBS::DuplicatedMethodDefinitionError` for both classes.
+#
 module Prism
   class ParseResult < Result
     # Walk the parse result's tree, attaching every comment to

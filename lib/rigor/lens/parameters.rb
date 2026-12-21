@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../source/block_parameter"
 require_relative "slot"
 
 module Rigor
@@ -13,7 +14,7 @@ module Rigor
       UNDECLARED = "inferred_return_untyped"
 
       # [params (nil for an argument-forwarding list), block or nil, "(…)" head]. A definition takes a block when
-      # it declares `&blk` or `yields` (its body yields).
+      # it declares `&blk` or `&` (not Ruby 4.1's `&nil`) or `yields` (its body yields).
       def read(node, yields: false)
         block = yields ? undeclared_block : nil
         return [[], block, "()"] if node.nil?
@@ -21,7 +22,7 @@ module Rigor
 
         entries = entries(node)
         params = entries.map { |kind, name| { "name" => name&.to_s, "kind" => kind, "type" => undeclared } }
-        block = undeclared_block if node.block
+        block = undeclared_block if Source::BlockParameter.of(node)
         [params, block, "(#{entries.map { |kind, name| spell(kind, name) }.join(', ')})"]
       end
 

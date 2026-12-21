@@ -2,6 +2,8 @@
 
 require "prism"
 
+require_relative "../source/block_parameter"
+require_relative "../source/prism_node_classes"
 require_relative "../type"
 require_relative "../reflection"
 require_relative "../ast"
@@ -260,7 +262,8 @@ module Rigor
         Prism::RangeNode => :type_of_range,
         Prism::RegularExpressionNode => :type_of_regexp,
         Prism::InterpolatedRegularExpressionNode => :type_of_regexp
-      }.freeze
+        # Merged below: Prism 2.x's `&nil` (Ruby 4.1), a non-value position as `**nil` is.
+      }.merge(Source::PrismNodeClasses.table(%i[NoBlockParameterNode], :type_of_non_value)).freeze
       private_constant :PRISM_DISPATCH
 
       # Sentinel distinguishing "the key is not a value-pinned literal" from the legitimate literal hash
@@ -2758,12 +2761,12 @@ module Rigor
         cache = class_graph_buckets[:yields]
         if cache.key?(def_node)
           return MemoAudit.check("class graph yields", cache[def_node], def_node.name) do
-            yield_reachable?(def_node.body, def_node.parameters&.block&.name)
+            yield_reachable?(def_node.body, Source::BlockParameter.name_of(def_node.parameters))
           end
         end
 
         cache[def_node] = MemoAudit.key_audit("class graph yields") do
-          yield_reachable?(def_node.body, def_node.parameters&.block&.name)
+          yield_reachable?(def_node.body, Source::BlockParameter.name_of(def_node.parameters))
         end
       end
 
@@ -3401,8 +3404,7 @@ module Rigor
       end
 
       def own_block_passed?(def_node, block)
-        params = def_node.parameters
-        own = params.block if params.is_a?(Prism::ParametersNode)
+        own = Source::BlockParameter.of(def_node.parameters)
         return false if own.nil?
 
         expression = block.expression
@@ -3920,7 +3922,8 @@ module Rigor
         bind_keyword_params(params, kw_shape, locals)
         rest_name = keyword_rest_name(params)
         locals[rest_name.to_sym] = keyword_rest_type(params, kw_shape) if rest_name
-        locals[params.block.name.to_sym] = dynamic_top if params.block&.name
+        block_name = Source::BlockParameter.name_of(params)
+        locals[block_name.to_sym] = dynamic_top if block_name
         locals
       end
 

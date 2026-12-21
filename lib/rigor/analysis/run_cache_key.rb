@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
 require "digest"
-# ADR-87 WD4 — the `rbs` gem's version feeds the cache key's `gems` slot (`RbsDescriptor.rbs_gem_entry`).
-# Load only its version constant (not the full RBS parser / env) so the boot-slimming probe can build the key
-# without paying for — or `$LOADED_FEATURES`-touching — the RBS machinery. Falls back to the full gem only if
+# ADR-87 WD4 — the `rbs` and `prism` gems' versions feed the cache key's `gems` slot
+# (`RbsDescriptor.engine_gem_entries`). Load only rbs's version constant (not the full RBS parser / env), and read
+# prism's from its activated gem spec, so the boot-slimming probe can build the key without paying for — or
+# `$LOADED_FEATURES`-touching — the RBS machinery or the parser. Falls back to the full gem only if
 # this build of `rbs` has no standalone version file.
 begin
   require "rbs/version"
@@ -97,7 +98,7 @@ module Rigor
       #   slot already makes, and never a wrong hit.
       def descriptor(configuration:, files:, explain:, rbs_config_entries:, template_units_digest: nil)
         Cache::Descriptor.new(
-          gems: [Cache::RbsDescriptor.rbs_gem_entry],
+          gems: Cache::RbsDescriptor.engine_gem_entries,
           dependencies: dependency_source_entries(configuration),
           configs: rbs_config_entries + engine_source_entries + lockfile_entries(configuration) +
                    collection_setup_hint_entries(configuration) + template_unit_entries(template_units_digest) +

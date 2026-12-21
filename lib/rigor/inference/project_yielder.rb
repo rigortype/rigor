@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../source/block_parameter"
 require_relative "../type"
 require_relative "block_run_count"
 
@@ -68,9 +69,8 @@ module Rigor
       end
 
       def repeats?(def_node)
-        block_param = def_node.parameters&.block
         counter = { sites: 0, repeats: false }
-        walk(def_node.body, block_param&.name, false, counter)
+        walk(def_node.body, Source::BlockParameter.name_of(def_node.parameters), false, counter)
         counter[:repeats] || counter[:sites] >= 2
       end
 

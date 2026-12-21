@@ -1763,6 +1763,17 @@ module Rigor
         }.freeze
         private_constant :LIBRARY_SUPPLEMENT_VENDORED_DIRS
 
+        # `data/vendored_gem_sigs/` directories that fill a hole only one `prism` release line has, keyed by
+        # directory basename to the `prism` version requirement they load under. Prism 2.0 ships complete RBS
+        # (its CHANGELOG, "Prism now ships accurate and complete RBS and RBI definitions"): it declares
+        # `ParseResult#mark_newlines!` and the `StringQuery` singleton predicates itself and removed
+        # `ParseResult#attach_comments!`, so the 1.x supplement would duplicate members and degrade the whole
+        # class (`DuplicatedMethodDefinitionError`). The `prism` library RBS resolves is the gem the analyzer
+        # itself runs on, so `Prism::VERSION` decides; the env-cache key carries it
+        # ({Cache::RbsDescriptor.prism_gem_entry}). A String, not a `Gem::Requirement`, for `Ractor.shareable?`.
+        PRISM_LINE_VENDORED_DIRS = { "prism" => "< 2.0" }.freeze
+        private_constant :PRISM_LINE_VENDORED_DIRS
+
         # Keyed by `data/core_overlay/` file basename. Files not listed here re-open Ruby-core classes (or
         # add self-contained declarations) and stay unconditional.
         LIBRARY_SUPPLEMENT_CORE_OVERLAYS = {
@@ -1867,6 +1878,7 @@ module Rigor
           return false unless path.directory?
           return false unless supplement_dependency_loaded?(LIBRARY_SUPPLEMENT_VENDORED_DIRS, path,
                                                             loaded_library_names)
+          return false unless prism_line_matches?(path)
 
           basename = path.basename.to_s
           !RequiredFeatures.gated_dir?(basename) || gated_dirs.include?(basename)
@@ -1879,6 +1891,13 @@ module Rigor
         def supplement_dependency_loaded?(supplements, path, loaded_library_names)
           library = supplements[path.basename.to_s]
           library.nil? || loaded_library_names.include?(library)
+        end
+
+        # @param path — a `data/vendored_gem_sigs/<gem>/` entry.
+        # @return true when `path` is not tied to a `prism` release line, or the running `prism` is on its line.
+        def prism_line_matches?(path)
+          requirement = PRISM_LINE_VENDORED_DIRS[path.basename.to_s]
+          requirement.nil? || Gem::Requirement.new(requirement).satisfied_by?(Gem::Version.new(::Prism::VERSION))
         end
 
         # @param path — a `data/core_overlay/` file.

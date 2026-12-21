@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../source/block_parameter"
 require_relative "../type"
 require_relative "block_auto_splat"
 require_relative "block_signature"
@@ -310,10 +311,10 @@ module Rigor
       end
 
       def bind_block_param(params_node, bindings)
-        block = params_node.block
-        return unless block.respond_to?(:name) && block&.name
+        name = Source::BlockParameter.name_of(params_node)
+        return unless name
 
-        bindings[block.name] = Type::Combinator.nominal_of(Proc)
+        bindings[name] = Type::Combinator.nominal_of(Proc)
       end
 
       # Required parameters in a block list can be either a plain `RequiredParameterNode` (named) or a

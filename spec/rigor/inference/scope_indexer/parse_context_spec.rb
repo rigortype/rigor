@@ -59,11 +59,18 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ParseContext do
       end
     end
 
-    it "reads the line-1 comment for the byte-order-mark row, since Prism reports one encoding for both parses" do
+    # Prism 2.2.0 reports the comment's encoding behind the mark too (its CHANGELOG: `Result#encoding` "now
+    # return[s] binary for a binary source that contains UTF-8 characters"), so from there the row is a second
+    # witness rather than the only one; it stays for the 1.x line and 2.0-2.1.
+    it "reads the line-1 comment for the byte-order-mark row, since Prism before 2.2 reports one encoding for both" do
       before = "\xEF\xBB\xBF# vim: set fileencoding=utf-8 :\nX = 1\n"
       after = "\xEF\xBB\xBF# vim: set fileencoding=binary :\nX = 1\n"
 
-      expect(Prism.parse(before.b).encoding).to eq(Prism.parse(after.b).encoding)
+      if Gem::Version.new(Prism::VERSION) < Gem::Version.new("2.2")
+        expect(Prism.parse(before.b).encoding).to eq(Prism.parse(after.b).encoding)
+      else
+        expect(Prism.parse(before.b).encoding).not_to eq(Prism.parse(after.b).encoding)
+      end
       expect(Prism.parse(after.b).magic_comments).to be_empty
     end
 

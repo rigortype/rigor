@@ -106,7 +106,20 @@ RSpec.describe "bundled RBS definition builds" do
       definition = builder.build_instance(RBS::TypeName.parse("::Prism::ParseResult"))
 
       expect(definition.ancestors.ancestors.map { |a| a.name.to_s }).to include("::Prism::Result")
-      expect(definition.methods[:attach_comments!]).not_to be_nil
+      expect(definition.methods[:mark_newlines!]).not_to be_nil
+      # Prism 2.0 removed `attach_comments!` (comments attach during parsing) and ships the rest of the
+      # supplement in its own RBS, so the supplement loads on the 1.x line only.
+      if Gem::Version.new(Prism::VERSION) < Gem::Version.new("2.0")
+        expect(definition.methods[:attach_comments!]).not_to be_nil
+      else
+        expect(definition.methods[:attach_comments!]).to be_nil
+      end
+    end
+
+    it "resolves Prism::StringQuery's singleton predicates on either Prism line" do
+      definition = builder.build_singleton(RBS::TypeName.parse("::Prism::StringQuery"))
+
+      expect(definition.methods.keys).to include(:local?, :constant?, :method_name?)
     end
 
     it "resolves StringScanner#[] with the named-capture (Symbol) overload" do

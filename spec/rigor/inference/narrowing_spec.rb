@@ -2081,6 +2081,14 @@ RSpec.describe Rigor::Inference::Narrowing do
       expect(when_falsey_scope("case x\nwhen re then 1\nend", bound).global(:$1)).to be_nil
     end
 
+    # The statement walk evaluates such a condition and forgets through the call itself; this pins the narrowing's
+    # own answer, which a caller that does not evaluate the condition reads.
+    it "forgets it past a condition that runs a match itself" do
+      bound = scope.with_global(:$1, string_t)
+      expect(when_falsey_scope("case x\nwhen re =~ /(z)/ then 1\nend", bound).global(:$1)).to be_nil
+      expect(when_falsey_scope("case x\nwhen re.match(/(z)/) then 1\nend", bound).global(:$1)).to be_nil
+    end
+
     it "keeps it past a condition the analyzer cannot type" do
       bound = scope.with_global(:$1, string_t)
       expect(when_falsey_scope("case x\nwhen re then 1\nend", bound).global(:$1)).to eq(string_t)

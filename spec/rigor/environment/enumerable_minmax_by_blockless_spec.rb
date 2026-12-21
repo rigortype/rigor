@@ -9,7 +9,7 @@
 # prepends the `Enumerator` arm.
 #
 # This file lives under `spec/rigor/environment` because that is what CI's "RBS
-# compatibility (RBS 3.x)" job runs. `minmax_by` is in rbs core on every supported
+# compatibility (RBS 3.x and 4.x)" job runs. `minmax_by` is in rbs core on every supported
 # release, so the overlay loads unconditionally.
 require "spec_helper"
 

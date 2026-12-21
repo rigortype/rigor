@@ -21,6 +21,12 @@ module Rigor
       # Gem name → the top-level constant its API lives under.
       NAMESPACES = { "prism" => "Prism", "rbs" => "RBS" }.freeze
 
+      # Gem name → `[Prism, ::Prism, Prism::, ::Prism::]`, the spellings {.gem_for} compares against.
+      NAMESPACE_SPELLINGS = NAMESPACES.transform_values do |namespace|
+        [namespace, "::#{namespace}", "#{namespace}::", "::#{namespace}::"].map(&:freeze).freeze
+      end.freeze
+      private_constant :NAMESPACE_SPELLINGS
+
       # Gem name → the version of the gem this process runs on. Both gems are loaded by the time an environment is
       # built (the parser and the RBS loader), so the constants are read, not `Gem.loaded_specs`, which a non-main
       # Ractor may not touch.
@@ -48,10 +54,11 @@ module Rigor
       end
 
       # The gem whose namespace `class_name` (`Prism`, `Prism::ParseResult`, `::RBS::Buffer`) lies in, or nil.
+      # Asked for every checked call, so it allocates nothing.
       def self.gem_for(class_name)
-        bare = class_name.to_s.delete_prefix("::")
-        NAMESPACES.each do |gem_name, namespace|
-          return gem_name if bare == namespace || bare.start_with?("#{namespace}::")
+        name = class_name.to_s
+        NAMESPACE_SPELLINGS.each do |gem_name, (bare, rooted, prefix, rooted_prefix)|
+          return gem_name if name == bare || name == rooted || name.start_with?(prefix, rooted_prefix)
         end
         nil
       end

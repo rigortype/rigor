@@ -83,11 +83,11 @@ module Rigor
         spans
       end
 
-      # The constant `rescue => X` references of a def's own rescue clauses: its body is a `BeginNode` with no
-      # `begin` keyword (an explicit `begin`, the endless `def m = begin … end` among them, is not the def's own).
+      # The constant `rescue => X` references of a def's own rescue clauses, which make its body a `BeginNode`. An
+      # explicit `begin`, the endless `def m = begin … end` among them, is a statement of the body, not the body.
       def def_rescue_const_targets(def_node)
         body = def_node.body
-        return [] unless body.is_a?(Prism::BeginNode) && body.begin_keyword_loc.nil?
+        return [] unless body.is_a?(Prism::BeginNode)
 
         targets = []
         clause = body.rescue_clause

@@ -1,0 +1,3 @@
+- **[packaging]** Rigor now runs on `prism` 2.x as well as 1.x, and is tested with `prism` 2.3. ([#4108](https://github.com/rigortype/rigor/pull/4108))
+  - With `target_ruby: "4.1"`, Ruby 4.1's `&nil` parameter is read as declaring no block parameter, and `rigor sig-gen` gives such a method no block.
+  - On `prism` 2.x Rigor reads Prism's own RBS for `Prism::ParseResult` and `Prism::StringQuery` in place of its bundled supplement, and switching between `prism` lines invalidates the analysis caches.

@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require_relative "scan"
+require_relative "alias_lookup"
+require_relative "constant_lookup"
 
 module Rigor
   module Analysis
@@ -213,126 +215,6 @@ module Rigor
           anchors.flat_map { |anchor| [anchor, *plausible_ancestors(anchor)] }.uniq
         end
 
-        # A `const_get` on a receiver written through a constant alias (`E = Exporters; E.const_get(k)`) is a
-        # `const_get` on what the alias names (#4071): the site is read once per declaration the alias can name,
-        # with `within` the declaration written rooted. A leading alias segment is followed as well
-        # (`E::Sub.const_get(k)` on `Exporters::Sub`). A receiver no alias names, or one a declaration nearer in
-        # the lookup names ({#nearest_alias}), is left alone. An alias whose value the walk cannot resolve keeps
-        # the site as written beside the rest, so that reading is never lost.
-        def dealiased(use)
-          return [use] if use.within.nil? || @aliases.empty?
-
-          targets = alias_targets(use.within, Set.new)
-          return [use] if targets.nil?
-
-          known = targets.compact.uniq.map do |fqn|
-            use.with(within: use.within.with(as_written: fqn, nesting: [].freeze, rooted: true))
-          end
-          targets.include?(nil) ? [use, *known] : known
-        end
-
-        # The names `ref` spells through an alias, longest aliased head first, with nil for an alias value that
-        # does not resolve; nil when no alias is involved. An alias of an alias is followed; a cycle is a value
-        # that does not resolve.
-        def alias_targets(ref, seen)
-          segments = ref.as_written.split("::")
-          local = @shadows[ref.path]
-          segments.length.downto(1) do |count|
-            rest = segments.drop(count)
-            scopes = nearest_alias(ref.with(as_written: segments.first(count).join("::")), rest, local)
-            next if scopes.nil?
-
-            return scopes.flat_map do |scope|
-              next [nil] if scope.nil? || !seen.add?(scope)
-
-              @aliases.fetch(scope).flat_map do |write|
-                alias_value(write.target, seen).map { |fqn| fqn && [fqn, *rest].join("::") }
-              end
-            end
-          end
-          nil
-        end
-
-        # The aliases `head` names, looked up as Ruby looks a constant up: each enclosing scope innermost first
-        # ({#written_scopes}), then the innermost scope's ancestors, then the top level. A declaration met first
-        # (of `head`, or of the whole written path under that scope) is the answer instead, and nil is returned.
-        # A nil among the aliases is a declaration read beside them ({#ancestor_holders}).
-        #
-        # A holder reached only through `extend` (#4075) is never the answer on its own: Ruby's lookup does not
-        # search it, but a `class << self` body does, so it is read beside the top level's answer.
-        def nearest_alias(head, rest, local)
-          scopes = written_scopes(head)
-          scopes.each_with_index do |scope, index|
-            if index == scopes.length - 1
-              held, beside = ancestor_holders(head, rest, local)
-              # Only declarations: the receiver is read as written.
-              return only_declarations(held + beside) unless held.empty?
-              return only_declarations(top_holder(scope, rest, local) + beside) unless beside.empty?
-            end
-            return nil if declared?(scope, nil, local) || declared_under?(scope, rest, local)
-            return [scope] if @aliases.key?(scope)
-          end
-          nil
-        end
-
-        def only_declarations(holders) = holders.compact.empty? ? nil : holders.uniq
-
-        # What the top level holds for `scope`: nil for a declaration, its alias, or nothing.
-        def top_holder(scope, rest, local)
-          if declared?(scope, nil, local) || declared_under?(scope, rest, local) then [nil]
-          elsif @aliases.key?(scope) then [scope]
-          else []
-          end
-        end
-
-        def declared_under?(scope, rest, local) = rest.any? && declared?([scope, *rest].join("::"), nil, local)
-
-        # Every ancestor of the innermost scope that holds `head`: its alias, or nil for a declaration. The walk
-        # lists `include`s in written order where Ruby searches the latest first, and cannot tell which ancestor
-        # Ruby meets first, so every holder is read: a dead constant kept reachable is the cheaper mistake.
-        # Returned as `[held, beside]`, `beside` the holders reached only through `extend` (#4075).
-        def ancestor_holders(head, rest, local)
-          return [[], []] if head.rooted || head.nesting.empty?
-
-          owner = head.nesting.join("::")
-          held = []
-          beside = []
-          ancestor_scopes(owner).each do |ancestor|
-            scope = "#{ancestor}::#{head.as_written}"
-            holder = if declared?(scope, nil, local) || declared_under?(scope, rest, local) then [nil]
-                     elsif @aliases.key?(scope) then [scope]
-                     end
-            (extended_only?(owner, ancestor) ? beside : held).concat(holder) if holder
-          end
-          [held.uniq, beside.uniq]
-        end
-
-        # What an alias's value names: an alias it is written through, else the declaration it resolves to as a
-        # whole, else nil. A value resolved only by peeling (`Exporters::Missing` read as `Exporters`) is unknown.
-        def alias_value(target, seen)
-          aliased = alias_targets(target, seen)
-          return aliased if aliased
-
-          written = target.as_written
-          whole = resolutions(target).select { |resolved| resolved == written || resolved.end_with?("::#{written}") }
-          whole.empty? ? [nil] : whole
-        end
-
-        # {Scan::ConstantAlias} rows by the alias's fully-qualified name. A row written under an owner
-        # (`App::E = Exporters`) is keyed under the owner's whole resolution, and dropped when it has none.
-        def alias_index(writes)
-          writes.each_with_object({}) do |write, out|
-            fqn = write.owner ? owned_alias(write) : write.fqn
-            (out[fqn] ||= []) << write if fqn
-          end
-        end
-
-        def owned_alias(write)
-          owner = resolve_ref(write.owner)
-          written = write.owner.as_written
-          "#{owner}::#{write.fqn}" if owner == written || owner&.end_with?("::#{written}")
-        end
-
         # An interpolated site on a known receiver, with the receiver resolved into absolute `prefix`es. An empty
         # prefix is a computed name with no literal head, which reaches anything beneath each scope (#4067).
         def anchored(use)
@@ -357,6 +239,8 @@ module Rigor
       # `spec/rigor/analysis/reachability/graph_spec.rb` pins them to the same answers on shared fixtures.
       class Graph
         include DynamicLookup
+        include AliasLookup
+        include ConstantLookup
 
         Candidate = Data.define(:fqn, :path, :line)
 
@@ -568,70 +452,13 @@ module Rigor
           end
         end
 
-        # Every declaration a written reference can name (#4074): through a constant alias of its head when one
-        # is nearer in the lookup than any declaration ({DynamicLookup#alias_targets}, the table a `const_get`
-        # receiver is read through), and otherwise as written, with each reading of {#resolutions}. An alias
-        # whose value does not resolve keeps the as-written reading beside the rest. Otherwise only the
-        # as-written readings that hold an alias are kept: `M::E::Csv` peeled to `M` reads `M`, where `M::E`
-        # is written.
-        def reference_targets(ref) = (@reference_targets ||= {}.compare_by_identity)[ref] ||= read_targets(ref)
-
-        def read_targets(ref)
-          aliased = aliased_reference?(ref) ? alias_targets(ref, Set.new) : nil
-          written = resolutions(ref)
-          return written unless aliased
-
-          written = written.select { |fqn| alias_owner?(fqn) } unless aliased.include?(nil)
-          (written + aliased.compact.filter_map { |fqn| resolve(fqn, [].freeze, rooted: true) }).uniq
-        end
-
-        def alias_owner?(fqn) = @aliases.each_key.any? { |name| name.start_with?("#{fqn}::") }
-
-        # Whether a segment of `ref` is the last segment of some alias, which {DynamicLookup#alias_targets}
+        # Whether a segment of `ref` is the last segment of some alias, which {AliasLookup#alias_targets}
         # needs before it can name one. Most references name none, and skip the lookup.
         def aliased_reference?(ref)
           return false if @aliases.empty?
 
           @alias_names ||= @aliases.keys.to_set { |fqn| fqn.split("::").last }
           ref.as_written.split("::").any? { |segment| @alias_names.include?(segment) }
-        end
-
-        # A declaration-header reference never names the declaration it belongs to: `module Api; class User <
-        # User; end; end` reads `User` before `Api::User` exists, so Ruby answers `::User`. Every other reference
-        # resolves as written, and one that lands on its own declaration is dropped as a self-reference.
-        #
-        # A class its own file declares outside `paths:` shadows a same-named owned one, as Ruby's lookup does:
-        # `LegacyThing` inside a migration's local `class LegacyThing < ActiveRecord::Base` stub names the stub,
-        # not the app's model. The answer is then not an owned node and the reference is dropped. Only the
-        # referring file's own declarations count: a spec support file's stub is loaded with the specs, never
-        # with production, so letting it shadow other files could hide a production reference (#1732).
-        #
-        # A declaration found only through an `extend`ed module (#4075) is not Ruby's answer, so the lookup goes
-        # on past it; it is collected into `extras` and answered only when nothing else is.
-        def resolve_ref(ref, extras = nil)
-          local = @shadows[ref.path]
-          found = []
-          target = resolve(ref.as_written, ref.nesting, rooted: ref.rooted, local: local, extras: found)
-          if target && target == ref.from && header?(ref)
-            found.clear
-            target = resolve(ref.as_written, ref.nesting, rooted: ref.rooted, exclude: target, local: local,
-                                                                                extras: found)
-          end
-          extras&.concat(found)
-          target || found.first
-        end
-
-        # Every declaration `ref` resolves to: {#resolve_ref}'s answer and the `extend`-only declarations read
-        # beside it, so a `class << self` body's lookup, which does search them, is not lost (#4075).
-        def resolutions(ref)
-          extras = []
-          [resolve_ref(ref, extras), *extras].compact.uniq
-        end
-
-        # Only a header reference is credited to something other than the scope it is written in (see
-        # {Scan::Reference}).
-        def header?(ref)
-          ref.from != (ref.nesting.empty? ? nil : ref.nesting.join("::"))
         end
 
         # Mark-and-sweep, not reference counting: an edge only propagates if its SOURCE is itself reachable, so
@@ -663,95 +490,6 @@ module Rigor
             site = @by_fqn.fetch(fqn).first
             Candidate.new(fqn: fqn, path: site.path, line: site.line)
           end.freeze
-        end
-
-        # Ruby's constant lookup at name granularity: `Module.nesting` innermost first, then the ancestors of
-        # the innermost cresting scope (#354), then the bare name. When `rooted: true`, lexical nesting and
-        # ancestors are skipped, answering the top-level declaration directly (#625).
-        # `exclude` names a declaration the answer must not be (see {#resolve_ref}). A declaration an ancestor
-        # reached only through `extend` holds is skipped, and collected into `extras` (#4075).
-        def resolve(as_written, nesting, rooted: false, exclude: nil, local: nil, extras: nil)
-          if rooted
-            return as_written if declared?(as_written, exclude, local)
-
-            idx = as_written.rindex("::")
-            return idx ? resolve(as_written[0, idx], nesting, rooted: true, exclude: exclude, local: local) : nil
-          end
-
-          walker = nesting.dup
-          until walker.empty?
-            candidate = (walker + [as_written]).join("::")
-            return candidate if declared?(candidate, exclude, local)
-
-            walker.pop
-          end
-
-          unless nesting.empty?
-            owner = nesting.join("::")
-            ancestor_scopes(owner).each do |ancestor|
-              candidate = "#{ancestor}::#{as_written}"
-              next unless declared?(candidate, exclude, local)
-              return candidate unless extended_only?(owner, ancestor)
-
-              extras&.<<(candidate)
-            end
-          end
-
-          return as_written if declared?(as_written, exclude, local)
-
-          # `Scope::DiscoveryIndex::EMPTY` names a constant INSIDE a class, and reading it is a use of that
-          # class — but the leaf is not itself a declaration, so the reference would resolve to nothing and
-          # `Scope::DiscoveryIndex` would be reported as unused despite being read all over the engine (it was,
-          # on the first run of this report against Rigor's own `lib`). Peel the trailing segment and retry:
-          # a reference to a member is a reference to its owner.
-          idx = as_written.rindex("::")
-          idx ? resolve(as_written[0, idx], nesting, exclude: exclude, local: local, extras: extras) : nil
-        end
-
-        def declared?(fqn, exclude, local)
-          fqn != exclude && (@by_fqn.key?(fqn) || local&.include?(fqn))
-        end
-
-        # Breadth-first over superclass + included modules, mixins first, terminating on a cycle. As-written
-        # ancestor names resolve against the subclass's own nesting; a name naming no declaration is dropped.
-        def ancestor_scopes(fqn) = @ancestors[fqn] ||= ancestor_walk(fqn, extends: true)
-
-        # Whether `ancestor` is one of `fqn`'s {#ancestor_scopes} only through an `extend` (#4075): Ruby's
-        # constant lookup searches the ancestors of the cref, and an extended module is an ancestor of its
-        # singleton class only.
-        def extended_only?(fqn, ancestor)
-          !(@lookup_ancestors[fqn] ||= ancestor_walk(fqn, extends: false).to_set).include?(ancestor)
-        end
-
-        def ancestor_walk(fqn, extends:)
-          seen = Set[fqn]
-          queue = [fqn]
-          out = []
-          until queue.empty?
-            current = queue.shift
-            @by_fqn.fetch(current, []).each do |decl|
-              mixins = extends ? decl.includes : decl.includes - decl.extends
-              (mixins + [decl.superclass]).compact.each do |raw|
-                resolved = resolve_ancestor(current, raw)
-                next if resolved.nil? || seen.include?(resolved)
-
-                seen << resolved
-                out << resolved
-                queue << resolved
-              end
-            end
-          end
-          out.freeze
-        end
-
-        def resolve_ancestor(subclass_fqn, raw)
-          segments = subclass_fqn.split("::")
-          (segments.length - 1).downto(0) do |i|
-            candidate = (segments[0, i] + [raw]).join("::")
-            # `class Api::User < User` cannot inherit from itself; the name was read before it existed.
-            return candidate if candidate != subclass_fqn && @by_fqn.key?(candidate)
-          end
-          nil
         end
       end
     end

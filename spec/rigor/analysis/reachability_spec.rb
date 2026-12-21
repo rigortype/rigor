@@ -900,7 +900,8 @@ RSpec.describe Rigor::Analysis::Reachability do
           expect(report.candidates.map(&:fqn)).not_to include("App::E::Csv")
         end
 
-        # `App::E` names a gem's constant, so the walk keeps the reading it had before: the top-level `E::Csv`.
+        # Passes on the base too: it pins that an alias of a gem constant keeps the reading the walk had
+        # before, the top-level `E::Csv`.
         it "keeps the as-written reading beside an alias whose value does not resolve" do
           report = report_for({ "lib/exporters.rb" => "#{exporters}class E\n  class Csv; end\nend\n" \
                                                       "module App\n  E = SomeGem::Exporters\n  " \
@@ -920,6 +921,10 @@ RSpec.describe Rigor::Analysis::Reachability do
                        "bin/run.rb" => "Host.r\n" })
         end
 
+        let(:foos) do
+          "class Foo\n  class A; end\n  class B; end\nend\nmodule Mix\n  class Foo\n    class A; end\n  end\nend\n"
+        end
+
         it "keeps the top-level alias beside an extended module's declaration of the name" do
           report = extended(%(  def self.r = E.const_get("Csv")\n),
                             outer: "E = Exporters\nmodule Mix\n  class E; end\nend\n")
@@ -932,10 +937,6 @@ RSpec.describe Rigor::Analysis::Reachability do
                             outer: "class E\n  class Csv; end\nend\nmodule Mix\n  E = Exporters\nend\n")
           expect(report.candidates.map(&:fqn)).not_to include("E::Csv", "Exporters::Csv")
           expect(report.candidates.map(&:fqn)).to include("Exporters::Sub", "Unrelated::Dead")
-        end
-
-        let(:foos) do
-          "class Foo\n  class A; end\n  class B; end\nend\nmodule Mix\n  class Foo\n    class A; end\n  end\nend\n"
         end
 
         it "resolves a written reference at the top level and keeps the extended module's beside it" do

@@ -2,3 +2,4 @@
   - `if c then y = 1; raise else z = 2 end; y` reads `nil`, and so does the same shape with no `else` or in an `unless`.
   - A local assigned before the branch keeps its value from before the branch.
   - When the branch ends in a call to a project method typed as never returning, the local reads the branch's value or `nil`, since that method may still return.
+  - Inside a `while`, `until` or `for` loop, or a `begin` that can `retry`, the local stays untyped, because a later pass reads the value an earlier pass assigned.

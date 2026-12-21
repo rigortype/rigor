@@ -138,6 +138,14 @@ RSpec.describe "a Kernel#loop block joins each pass into the next (#2925)", type
     expect(diagnostics.map(&:qualified_rule)).not_to include("assert.type-mismatch")
   end
 
+  it "keeps a `loop` only a `pre_eval:` patch defines on a one-pass reading" do
+    code = "require \"rigor/testing\"\ninclude Rigor::Testing\ndef f(s)\n  x = \"a\" + s\n  loop do\n    " \
+           "assert_type(\"String\", x)\n    x = 2\n  end\nend\n"
+    files = { "lib/code.rb" => code, "patches/loop.rb" => "module Kernel\n  def loop = yield\nend\n" }
+    result = analyze(files: files, config: { "paths" => ["lib"], "pre_eval" => ["patches/loop.rb"] })
+    expect(result.diagnostics.map(&:qualified_rule)).not_to include("assert.type-mismatch")
+  end
+
   it "still reaches Kernel#loop when the project reopens Kernel for another method" do
     source = <<~RUBY
       module Kernel

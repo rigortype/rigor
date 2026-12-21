@@ -271,6 +271,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
   SCOPE_SINGLETON = %w[empty(key:environment,key:source_path)].freeze
 
   ENVIRONMENT_INSTANCE = %w[
+    analyzer_gem_line_mismatch?(req:gem_name)
     attach_reporters!(keyreq:rbs_extended_reporter,keyreq:boundary_cross_reporter)
     boundary_cross_reporter()
     class_known?(req:name)

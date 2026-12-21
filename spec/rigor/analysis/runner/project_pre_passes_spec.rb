@@ -80,7 +80,7 @@ RSpec.describe Rigor::Analysis::Runner::ProjectPrePasses do
 
         Dir.chdir(dir) { pre_passes.run(expansion: { files: [] }) }
 
-        expect(Rigor::Inference::ProjectPatchedScanner).to have_received(:scan).with([existing], buffer: nil)
+        expect(Rigor::Inference::ProjectPatchedScanner).to have_received(:scan).with([existing], buffer: nil, target_ruby: configuration.target_ruby)
       end
     end
 

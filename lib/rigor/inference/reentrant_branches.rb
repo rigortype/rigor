@@ -23,6 +23,8 @@ module Rigor
       BRANCH_NODES = Set[Prism::IfNode, Prism::UnlessNode, Prism::CaseNode, Prism::CaseMatchNode].freeze
       FRAME_NODES = Set[Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
       LOOP_NODES = Set[Prism::WhileNode, Prism::UntilNode, Prism::ForNode].freeze
+      BLOCK_NODES = Set[Prism::BlockNode, Prism::LambdaNode].freeze
+      NONE = Set[].freeze
       # ADR-129 WD1 — a run-scoped Memo keyed on the `Prism::Source` every node's location shares; the set is a pure
       # function of the source's text.
       STRAIGHT = TypingState.memo(
@@ -30,7 +32,7 @@ module Rigor
         run_scoped: true, audit: "reentrant branches straight",
         reason: "a WeakKeyMap keyed on the Prism::Source; the offset set is a pure function of the source's text"
       )
-      private_constant :BRANCH_NODES, :FRAME_NODES, :LOOP_NODES, :STRAIGHT
+      private_constant :BRANCH_NODES, :FRAME_NODES, :LOOP_NODES, :BLOCK_NODES, :NONE, :STRAIGHT
 
       module_function
 
@@ -38,6 +40,18 @@ module Rigor
       def straight?(node)
         location = node.location
         straight_offsets(location.send(:source)).include?(offset_key(location.start_offset, location.end_offset))
+      end
+
+      # Fills the memo from `root`, the tree {ScopeIndexer.index} already holds, so {.straight?} never re-parses a
+      # file the indexer walked. The set is the one {.scan} computes from the same text.
+      def prime(root)
+        return if MemoAudit.enabled? && MemoAudit.suspended?
+
+        source = root.location.send(:source)
+        table = TypingState.current.weak_key_map(STRAIGHT)
+        return unless table[source].nil?
+
+        table[source] = MemoAudit.key_audit("reentrant branches straight") { scan_root(root, source.source) }
       end
 
       def straight_offsets(source)
@@ -50,27 +64,35 @@ module Rigor
         MemoAudit.check("reentrant branches straight", stored, source.source.bytesize) { scan(source) }
       end
 
-      def scan(source)
-        found = Set.new
-        stack = [[Prism.parse(source.source).value, false]]
-        until stack.empty?
-          node, looping = stack.pop
-          looping = region_state(node, looping)
+      def scan(source) = scan_root(Prism.parse(source.source).value, source.source)
+
+      # The offsets of every branch node outside a region. A text with no `retry` (or no `redo`) skips the subtree
+      # search for one.
+      def scan_root(root, text)
+        retries = text.include?("retry")
+        redoes = text.include?("redo")
+        found = nil
+        nodes = [root]
+        flags = [false]
+        until nodes.empty?
+          node = nodes.pop
+          looping = region_state(node, flags.pop, retries, redoes)
           if !looping && BRANCH_NODES.include?(node.class)
-            found << offset_key(node.location.start_offset, node.location.end_offset)
+            (found ||= Set.new) << offset_key(node.location.start_offset, node.location.end_offset)
           end
-          node.rigor_each_child { |child| stack << [child, looping] }
+          node.rigor_each_child do |child|
+            nodes << child
+            flags << looping
+          end
         end
-        found.freeze
+        found ? found.freeze : NONE
       end
 
-      def region_state(node, looping)
+      def region_state(node, looping, retries, redoes)
         return false if FRAME_NODES.include?(node.class)
         return true if LOOP_NODES.include?(node.class)
-        return true if node.is_a?(Prism::BeginNode) && contains?(node.rescue_clause, Prism::RetryNode)
-        if (node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)) && contains?(node.body, Prism::RedoNode)
-          return true
-        end
+        return true if retries && node.is_a?(Prism::BeginNode) && contains?(node.rescue_clause, Prism::RetryNode)
+        return true if redoes && BLOCK_NODES.include?(node.class) && contains?(node.body, Prism::RedoNode)
 
         looping
       end

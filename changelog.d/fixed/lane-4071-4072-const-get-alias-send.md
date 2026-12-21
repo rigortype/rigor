@@ -1,0 +1,4 @@
+- **[unused]** `rigor unused` now follows a `const_get` whose receiver is written through a constant alias or that is called through `send`. ([#4073](https://github.com/rigortype/rigor/pull/4073))
+  - `E = Exporters; E.const_get(name)` is read at `Exporters`, for a literal name, a name with a literal head and a computed name alike.
+  - `Exporters.send(:const_get, name)`, and the `public_send` and `__send__` spellings with a literal method name, read as `Exporters.const_get(name)`, and the same holds for `constantize` and `safe_constantize`.
+  - `Exporters.method(:const_get).call(name)` and a computed method name are still not followed.

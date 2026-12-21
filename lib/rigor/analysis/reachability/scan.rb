@@ -4,6 +4,8 @@ require "prism"
 
 require_relative "../../source/constant_path"
 require_relative "../../source/node_children"
+require_relative "send_spellings"
+require_relative "alias_sites"
 
 module Rigor
   module Analysis
@@ -119,8 +121,17 @@ module Rigor
         # these only to widen a `const_get` on `self`'s reach, never for ordinary constant resolution.
         Ancestry = Data.define(:target, :ancestor, :path, :line)
 
-        Result = Data.define(:declarations, :references, :dynamic_uses, :ancestries) do
-          def initialize(ancestries: [].freeze, **) = super
+        # A constant assigned another constant, `E = Exporters` (#4071). `fqn` is the alias, exact as a
+        # declaration's is, unless `owner` is set: `App::E = Exporters` writes `E` under whatever `App` resolves
+        # to, so `fqn` is then the last segment and `owner` the written `App`, a {Reference} {Graph} resolves.
+        # `target` is the value, a {Reference} resolved in the write's nesting. {Graph} reads these only to anchor
+        # a `const_get` whose receiver is written through the alias, never for ordinary constant resolution.
+        ConstantAlias = Data.define(:fqn, :target, :owner) do
+          def initialize(owner: nil, **) = super
+        end
+
+        Result = Data.define(:declarations, :references, :dynamic_uses, :ancestries, :aliases) do
+          def initialize(ancestries: [].freeze, aliases: [].freeze, **) = super
         end
 
         # Roles a referring file can have (ADR-102 WD8). A reference edge carries its referrer's role so
@@ -182,7 +193,8 @@ module Rigor
           walker = Walker.new(path: path, role: role || role_for(path, root: root))
           walker.walk(parsed.value, [])
           Result.new(declarations: walker.declarations.freeze, references: walker.references.freeze,
-                     dynamic_uses: walker.dynamic_uses.freeze, ancestries: walker.ancestries.freeze)
+                     dynamic_uses: walker.dynamic_uses.freeze, ancestries: walker.ancestries.freeze,
+                     aliases: walker.aliases.freeze)
         end
 
         # The values a local variable can hold, read off its assignments in one local scope, for a
@@ -250,11 +262,6 @@ module Rigor
         # sites, the receivers a `const_get` looks its name up from, and the values its argument can hold.
         module DynamicSites
           private
-
-          # Names that turn a String into a constant. `constantize` / `safe_constantize` are ActiveSupport;
-          # `const_get` is core and may carry an explicit receiver (`Object.const_get`, `self.class.const_get`).
-          DYNAMIC_RESOLVERS = %i[constantize safe_constantize const_get].freeze
-          private_constant :DYNAMIC_RESOLVERS
 
           # The anchor of a lookup that starts at the top level.
           TOP_LEVEL = ""
@@ -332,10 +339,11 @@ module Rigor
           # A local variable argument is read through its assignments in the same local scope, because the
           # name is usually built one line up: GitLab's `Migration[2.2]` is `name = "V#{...}"` followed by
           # `const_get(name, false)` (#1734).
-          def record_dynamic_use(node, nesting)
-            return unless DYNAMIC_RESOLVERS.include?(node.name)
+          def record_dynamic_use(call, nesting)
+            node = resolver_call(call)
+            return if node.nil?
 
-            subject = node.name == :const_get ? node.arguments&.arguments&.first : node.receiver
+            subject = node.name == :const_get ? node.args.first : node.receiver
             return if subject.nil?
 
             anchors = node.name == :const_get ? const_get_anchors(node, nesting) : [TOP_LEVEL]
@@ -475,7 +483,7 @@ module Rigor
               end
             return [TOP_LEVEL] if namespaces.empty?
 
-            inherit = node.arguments.arguments[1]
+            inherit = node.args[1]
             inherit.is_a?(Prism::FalseNode) ? namespaces : namespaces + [TOP_LEVEL]
           end
 
@@ -613,9 +621,6 @@ module Rigor
           MIXINS = %i[include prepend extend].freeze
           private_constant :MIXINS
 
-          SENDS = %i[send public_send __send__].freeze
-          private_constant :SENDS
-
           # Records an {Ancestry} for a mixin call the declaration's own statements do not carry (#1946). A
           # receiver-less `include` directly in a class body is already one of its `includes` when every argument
           # is a constant; a computed one (`include Mods.pick`) is an ancestor the walk cannot name. A `self`
@@ -623,7 +628,7 @@ module Rigor
           def record_mixin(node, nesting)
             modules = mixin_arguments(node)
             return if modules.nil? || modules.empty?
-            return if node.receiver.nil? && !SENDS.include?(node.name) && @body_statements.include?(node) &&
+            return if node.receiver.nil? && !send_call?(node) && @body_statements.include?(node) &&
                       modules.all? { |arg| mixin_reference(arg, nesting) }
 
             target = mixin_target(node, nesting)
@@ -640,11 +645,9 @@ module Rigor
           def mixin_arguments(node)
             args = node.arguments&.arguments || []
             return args if MIXINS.include?(node.name)
-            return nil unless SENDS.include?(node.name)
+            return nil unless send_call?(node)
 
-            verb = args.first
-            name = verb.unescaped if verb.is_a?(Prism::SymbolNode) || verb.is_a?(Prism::StringNode)
-            # Compared as strings: `to_sym` raises on a literal that is not valid in its encoding (`send("\xFF")`).
+            name = send_verb(args)
             MIXINS.any? { |mixin| mixin.name == name } ? args.drop(1) : nil
           end
 
@@ -706,10 +709,12 @@ module Rigor
 
         # Single-pass walker. Tracks `nesting` as the stack of enclosing declaration names.
         class Walker
+          include SendSpellings
+          include AliasSites
           include DynamicSites
           include AncestrySites
 
-          attr_reader :declarations, :references, :dynamic_uses, :ancestries
+          attr_reader :declarations, :references, :dynamic_uses, :ancestries, :aliases
 
           def initialize(path:, role:)
             @path = path
@@ -718,6 +723,7 @@ module Rigor
             @references = []
             @dynamic_uses = []
             @ancestries = []
+            @aliases = []
             # The receiver-less statements directly in the declaration body being walked, which its own
             # `includes` already carry. See {#record_mixin}.
             @body_statements = Set.new.compare_by_identity
@@ -771,6 +777,9 @@ module Rigor
             when Prism::ConstantWriteNode
               walk_constant_write(node, nesting)
               return
+            when Prism::ConstantOrWriteNode, Prism::ConstantPathWriteNode, Prism::ConstantPathOrWriteNode,
+                 Prism::MultiWriteNode
+              record_alias(node, nesting)
             when Prism::CallNode
               record_call(node, nesting)
             when Prism::ProgramNode, Prism::DefNode, Prism::SingletonClassNode
@@ -826,6 +835,7 @@ module Rigor
           # `class Sub < Base` superclass is (#1720). Its lexical nesting is unchanged: a block opens no cref.
           def walk_constant_write(node, nesting)
             fqn = record_meta_new(node, nesting)
+            record_alias(node, nesting) if fqn.nil?
             return walk(node.value, nesting) if fqn.nil?
 
             walk_owned(node.value, nesting, fqn)

@@ -137,7 +137,7 @@ module ReflectiveSpellingMatrix # rubocop:disable Metrics/ModuleLength -- a gene
         own_send: [%i[constant], OWN_SEND]
       }
     },
-    "rigor/analysis/reachability/scan.rb#SENDS" => {
+    "rigor/analysis/reachability/send_spellings.rb#SENDS" => {
       digest: "47ff80e7a0e6",
       exceptions: {
         send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],

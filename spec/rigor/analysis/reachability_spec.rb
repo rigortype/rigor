@@ -608,8 +608,8 @@ RSpec.describe Rigor::Analysis::Reachability do
                     candidates: [])
       end
 
-      # Guard: passes before and after the fix. An alias whose value the walk cannot resolve (a gem's constant)
-      # is no anchor, so the literal is still read at the top level, as for any unknown receiver.
+      # Passes on the base too: it pins that an alias whose value the walk cannot resolve (a gem's constant) is
+      # no anchor, so the literal is still read at the top level, as for any unknown receiver.
       it "keeps an alias of an unresolved constant read as before" do
         report = report_for({ "lib/exporters.rb" => "#{exporters}E = SomeGem::Exporters\nclass Csv; end\n",
                               "bin/run.rb" => %(p E.const_get("Csv")\n) })

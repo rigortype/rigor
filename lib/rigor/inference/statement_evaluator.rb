@@ -9879,7 +9879,7 @@ module Rigor
 
       # Issue #3118 — binds the locals only the exited arm declares ({ExitedArmLocals.bind}).
       def bind_exited(continuation, exited_scope, arm, branch)
-        ExitedArmLocals.bind(continuation, exited_scope, branch) { branch_certainly_exits?(arm) }
+        ExitedArmLocals.bind(continuation, exited_scope, arm, branch) { branch_certainly_exits?(arm) }
       end
 
       # Generalises {#join_with_nil_injection} to N branches (case/when, begin/rescue chain). The reduce order does not

@@ -1274,9 +1274,11 @@ RSpec.describe "Rigor type construction (integration)" do
   describe "fixtures/if_branch_exit_nil_loops.rb — an exiting branch inside a loop leaves its local unbound" do
     let(:harness) { harness_for("if_branch_exit_nil_loops") }
 
-    it "reports nothing" do
+    it "reports nothing but the marked dead branches the block rows set up" do
       reported = harness.diagnostics.reject { |d| d.severity == :info || d.rule.to_s == "call.unresolved-toplevel" }
-      expect(reported.map { |d| [d.line, d.rule.to_s, d.message] }).to eq([])
+      expected = marked_lines(harness, "# DEAD-BRANCH").map { |line| [line, "flow.unreachable-branch"] } +
+                 marked_lines(harness, "# FOLDED-CONDITION").map { |line| [line, "flow.always-truthy-condition"] }
+      expect(reported.map { |d| [d.line, d.rule.to_s] }).to match_array(expected)
     end
   end
 

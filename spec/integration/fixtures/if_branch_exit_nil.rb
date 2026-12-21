@@ -168,3 +168,21 @@ def bot_helper_case(c)
   assert_type("1?", y)
   assert_type("2", z)
 end
+
+# A `retry` inside a `def` nested in a rescue clause belongs to that
+# def's frame, so the outer `begin` cannot retry and `y` reads `nil`.
+def retry_in_nested_def(c)
+  begin
+    if c
+      y = 1
+      return
+    end
+    assert_type("nil", y)
+  rescue ArgumentError
+    def nested_retry
+      yield
+    rescue ArgumentError
+      retry
+    end
+  end
+end

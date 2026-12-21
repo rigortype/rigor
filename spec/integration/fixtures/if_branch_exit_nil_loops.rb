@@ -214,3 +214,104 @@ until defined?(LoopDefined)
     end
   end
 end
+
+# Issue #3118 — inside a block, a name whose write resolves to the
+# enclosing frame keeps its value across the block's calls, as across a
+# loop's passes. Each frame local below is declared but left unbound
+# before the block, and an exiting arm inside the block binds it: a
+# later call reads the earlier call's value.
+def block_frame_if_false(items)
+  if false
+    last = "z" # DEAD-BRANCH
+  end
+  items.map do |it|
+    if it == 1
+      last = "s"
+      next
+    end
+    last.upcase
+  end
+end
+
+def block_frame_modifier_false(items)
+  last = "z" if false # DEAD-BRANCH
+  items.map do |it|
+    if it == 1
+      last = "s"
+      next
+    end
+    last.upcase
+  end
+end
+
+FOLDED = false
+def block_frame_folded(items)
+  if FOLDED # FOLDED-CONDITION
+    last = "z"
+  end
+  items.map do |it|
+    if it == 1
+      last = "s"
+      next
+    end
+    last.upcase
+  end
+end
+
+def block_frame_defined(items)
+  defined?(last = 1)
+  items.map do |it|
+    if it == 1
+      last = "s"
+      next
+    end
+    last.upcase
+  end
+end
+
+def block_frame_unless_nil(items)
+  unless nil
+    nil
+  else # DEAD-BRANCH
+    last = "z"
+  end
+  items.map do |it|
+    if it == 1
+      last = "s"
+      next
+    end
+    last.upcase
+  end
+end
+
+def block_frame_retry(items)
+  tries = 0
+  begin
+    tries += 1
+    if tries == 1
+      last = "z"
+      raise "again"
+    end
+  rescue RuntimeError
+    retry
+  end
+  items.map do |it|
+    if it == 1
+      last = "s"
+      next
+    end
+    last.upcase
+  end
+end
+
+# Control: a name the block itself binds first is fresh on each call,
+# so it reads `nil` after the exiting arm.
+def block_local_control(items)
+  items.map do |it|
+    if it == 1
+      own = "s"
+      next
+    end
+    assert_type("nil", own)
+  end
+end

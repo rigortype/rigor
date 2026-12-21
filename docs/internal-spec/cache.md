@@ -2580,7 +2580,8 @@ digested once per process rather than once per producer:
 ```ruby
 Rigor::Cache::RbsDescriptor.build(loader)
 # => Descriptor with:
-#    gems    = [{ name: "rbs", requirement: ">= 0", locked: ::RBS::VERSION }]
+#    gems    = [{ name: "rbs",   requirement: ">= 0", locked: ::RBS::VERSION },
+#               { name: "prism", requirement: ">= 0", locked: <activated prism version> }]
 #    files   = [...]   # :digest entries for every .rbs under signature_paths
 #                      # + the vendored gem sigs + the core overlay
 #    configs = [{ key: "rbs.libraries",  value_hash: SHA256(sorted-libraries) },
@@ -2611,7 +2612,12 @@ byte-identical files re-keys too. The run-result key needs no row of its own: it
 `Configuration#to_h`, which carries `core_root`, and its dependency descriptor validates the same file rows.
 
 Sharing the builder means a single signature change or rbs gem
-bump invalidates every RBS-derived cached producer in lockstep.
+bump invalidates every RBS-derived cached producer in lockstep. The
+`prism` row does the same for a `prism` bump: the gem parses every file,
+ships the `prism` library's RBS, and decides which vendored supplements
+load (`RbsLoader::PRISM_LINE_VENDORED_DIRS`). It is read from the
+activated gem spec, so the boot-slimming probe builds it without loading
+the parser.
 
 ### `RbsDescriptor.build_run(loader) -> RunDescriptor`
 
@@ -2629,8 +2635,8 @@ vendored RBS tree at all. When it is read — only on a MISS, by
 the run's dependency descriptor — it uses the `:stat` comparator
 rather than `:digest`, since a validated descriptor may carry
 machine-local stat data (`.build`'s cache-KEY `files` stay
-`:digest`). `RbsDescriptor.rbs_gem_entry` is public for the same
-reason: the ADR-87 WD4 probe reconstructs the identical `gems` +
+`:digest`). `RbsDescriptor.engine_gem_entries` (the `rbs` and `prism`
+rows) is public for the same reason: the ADR-87 WD4 probe reconstructs the identical `gems` +
 `rbs.libraries` key slots without holding a loader. Both sides take the
 library list from `Environment::BaseLibraries.resolve`, which includes the
 `rbs_collection.lock.yaml` stdlib entries

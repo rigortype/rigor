@@ -97,7 +97,7 @@ module Rigor
       #   slot already makes, and never a wrong hit.
       def descriptor(configuration:, files:, explain:, rbs_config_entries:, template_units_digest: nil)
         Cache::Descriptor.new(
-          gems: [Cache::RbsDescriptor.rbs_gem_entry],
+          gems: Cache::RbsDescriptor.engine_gem_entries,
           dependencies: dependency_source_entries(configuration),
           configs: rbs_config_entries + engine_source_entries + lockfile_entries(configuration) +
                    collection_setup_hint_entries(configuration) + template_unit_entries(template_units_digest) +

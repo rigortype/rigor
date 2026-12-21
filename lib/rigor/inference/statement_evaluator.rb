@@ -3795,8 +3795,9 @@ module Rigor
       # assumption, the loop-head binding that joins the entry with every back edge. A body-first local is not overlaid
       # on a pass's entry ({#loop_body_exit_bindings}), so its arm misses what an earlier iteration stored (`y = 1
       # unless c; break if d; y = 2` reaches the `break` with `2` on a later pass): the caller leaves body-first names
-      # out, and they keep the continuation's join. So does a name a `break` scope does not bind, and a name the
-      # continuation holds as `Dynamic[top]` (a capped fixpoint's floor), as {#join_break_scopes} keeps it. With no
+      # out, and they keep the continuation's join. So does a name a `break` scope does not bind, which is defensive: a
+      # name bound before the loop stays bound, and no example tells it apart today. A name the continuation holds as
+      # `Dynamic[top]` (a capped fixpoint's floor) keeps it too, as {#join_break_scopes} keeps it. With no
       # `break` arm reached the continuation stands: such a loop never ends normally, and the scope after it is left
       # as it was rather than made unreachable. The single pass's arms are not joined: its entry binds each name to
       # its seed, which the converged assumption contains.

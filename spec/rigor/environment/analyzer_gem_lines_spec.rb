@@ -136,7 +136,8 @@ RSpec.describe Rigor::Environment::AnalyzerGemLines do
       files = {
         "c.rb" => "class MyVisitor < Prism::Visitor\n  def visit_call_node(node) = super\nend\n" \
                   "MyVisitor.new.no_such_visitor_method_4110\n",
-        "sig/my_visitor.rbs" => "class MyVisitor < Prism::Visitor\n  def visit_call_node: (Prism::CallNode) -> void\nend\n"
+        "sig/my_visitor.rbs" => "class MyVisitor < Prism::Visitor\n  " \
+                                "def visit_call_node: (Prism::CallNode) -> void\nend\n"
       }
 
       expect(diagnostics(files, { "prism" => other })).to eq(

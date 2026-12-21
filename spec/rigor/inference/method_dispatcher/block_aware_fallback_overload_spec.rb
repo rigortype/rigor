@@ -127,9 +127,10 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
       top.size
     RUBY
     expect(result.diagnostics.map(&:qualified_rule)).not_to include("call.possible-nil-receiver")
-    # Known limit (#4102): ruby/rbs#3367 (rbs 4.3) widens the blockless arms to `(?nil)`, so `(?nil) { } -> E?` admits
-    # one positional too, the two admitted block overloads disagree, and the fallback answers none. Ruby converts
-    # 2.0 with `to_int`, so `Array[1 | 2 | 3]` is still the runtime answer; `Dynamic[top]` reports nothing wrong.
+    # Known limit: ruby/rbs#3367 (rbs 4.3) widens the blockless arms to `(?nil)`, so `(?nil) { } -> E?` admits one
+    # positional too, the two admitted block overloads disagree, and the fallback answers none. Ruby converts 2.0
+    # with `to_int`, so `Array[1 | 2 | 3]` is still the runtime answer; `Dynamic[top]` reports nothing wrong.
+    # flip this when #4112 is fixed.
     expected = RbsLine.v4_3? ? "Dynamic[top]" : "Array[1 | 2 | 3]"
     expect(result.diagnostics.filter_map { |d| d.message[/dump_type: (.*)/, 1] }).to eq([expected])
   end

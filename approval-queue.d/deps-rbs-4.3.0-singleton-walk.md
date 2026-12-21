@@ -26,7 +26,8 @@ should mirror the eager line, or whether the missing types should be declared.
 
 ## Decision
 
-Mirror the eager builder. A program that builds on rbs 4.2 builds the same on 4.3, and nothing new degrades correct
+Mirror the eager builder. This revises #3955's choice for the lazy line, which walked the singleton members; it does
+not follow it. A program that builds on rbs 4.2 builds the same on 4.3, and nothing new degrades correct
 code (ADR-5). The error also keeps the name as the type spells it (`::Nope::Entry`), as the eager raise did.
 `Part`/`Input` stay undeclared, as they were on rbs 4.2.
 

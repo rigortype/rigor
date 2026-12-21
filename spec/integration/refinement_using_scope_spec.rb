@@ -627,7 +627,7 @@ RSpec.describe "Ruby refinements (`refine` / `using`) and singleton defs on loca
           module NumQuo; refine(Numeric) { def quo(a, b, c) = a }; end
           module CmpClamp; refine(Comparable) { def clamp(a, b, c) = a }; end
           module IOPath; refine(IO) { def to_path(a, b, c) = 1 }; end
-          module ObjOld; refine(Object) { def &(a, b) = :ref; def taint(a, b) = :ref }; end
+          module ObjOld; refine(Object) { def &(a, b) = :ref; def taint(a, b) = :ref; def safe_level(a, b) = :ref }; end
         RUBY
       end
 
@@ -656,19 +656,19 @@ RSpec.describe "Ruby refinements (`refine` / `using`) and singleton defs on loca
         )
       end
 
-      # `Comparable#clamp` is the owner. Core RBS declares `Integer#quo`, `File#to_path`, `Process::Status#&` and
-      # `Pathname#taint`, but CRuby defines the first two on `Numeric` and `IO` and the last two nowhere. rbs 4.3
-      # drops the last two (ruby/rbs#3243, APIs Ruby 4.0 removed), so their control lines report no arity there and
-      # those two rows pin the decline only under rbs < 4.3.
+      # `Comparable#clamp` is the owner. Core RBS declares `Integer#quo`, `File#to_path`, `Process::Status#&`,
+      # `Pathname#taint` and `Thread#safe_level`, but CRuby defines the first two on `Numeric` and `IO` and the rest
+      # nowhere. rbs 4.3 drops `&` and `taint` (ruby/rbs#3243, APIs Ruby 4.0 removed), so their control lines report
+      # no arity there; `safe_level`, which rbs 4.3 still declares, keeps a declared-but-undefined row on both lines.
       it "declines where the catalogue does not prove the definer below the refinement" do
         write_class("Probe", "  def self.status = Process::Status.allocate\n  def self.path = Pathname.new(\"x\")\n",
                     "  def self.status: () -> Process::Status\n  def self.path: () -> Pathname\n")
         calls = "\"a\".clamp(1, 2, 3)\n1.quo(1, 2, 3)\nFile.new(__FILE__).to_path(1, 2, 3)\n" \
-                "Probe.status.&(1, 2)\nProbe.path.taint(1, 2)\n"
+                "Probe.status.&(1, 2)\nProbe.path.taint(1, 2)\nThread.current.safe_level(1, 2)\n"
         write("lib/use.rb", "using CmpClamp\nusing NumQuo\nusing IOPath\nusing ObjOld\n#{calls}")
         write("lib/control.rb", calls)
 
-        expect(call_rows).to eq(controls(RbsLine.v4_3? ? 1..3 : 1..5))
+        expect(call_rows).to eq(controls(RbsLine.v4_3? ? [1, 2, 3, 6] : 1..6))
       end
 
       # `GemRef` lives outside the analysed paths, and so does the `B` that `A` includes. Each refines `String#center`

@@ -114,4 +114,33 @@ module ShadowedRegexp
     assert_type("[String, String, String]", ::Regexp.last_match[1..3])
   end
 end
+# Issue #4102 — rbs 4.3 adds `nil` to the range and `(start, length)` slices; Ruby answers it only for a start past the
+# last slot or a negative length. A slice the engine cannot place keeps rbs 4.2's `Array[String?]`, so none of these
+# correct reads is a possible nil receiver, on either rbs line.
+def slices_in_range(s)
+  m = "#{s}".match(/(\d+)-(\d+)-(\d+)/)
+  return unless m
+
+  a = m[2..3]
+  b = m[2..]
+  c = m[2, 2]
+  d = m[1..3]
+  e = /(a)(b)/.match("#{s}")[2..]
+  [a.size, b.size, c.size, d.size, e.size]
+end
+
+def optional_trailing_groups(s)
+  return unless s =~ /(a)(b)?(c)?/
+
+  tail = $~[3..]
+  tail.size
+end
+
+# A start past the four slots of a counted match is nil in Ruby, and rbs 4.3 says so.
+def past_the_slots(s)
+  return unless s =~ /(a)(b)?(c)?/
+
+  tail = $~[-5..]
+  tail.size # GENUINE-NIL-RBS-4.3
+end
 # rubocop:enable Style/SpecialGlobalVars

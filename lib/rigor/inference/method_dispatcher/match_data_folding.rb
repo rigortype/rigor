@@ -40,10 +40,14 @@ module Rigor
       # `Scope#forget_match_globals` clears `$10` and above too (#1384), so a binding there is never stale.
       #
       # Issue #4102 — where this fold declines, the dispatcher asks {.in_range_slice}, which answers a slice of any
-      # MatchData whose start is provably in range `Array[String?]` rather than RBS's `Array[String?]?`.
+      # MatchData `Array[String?]` rather than rbs 4.3's `Array[String?]?` unless the call provably reads past it.
       module MatchDataFolding
         MAX_GROUP_GLOBAL = 9
         private_constant :MAX_GROUP_GLOBAL
+
+        # Issue #4102 — {.slice_start}'s answer for a call {.in_range_slice} leaves to the RBS tier.
+        NOT_A_SLICE = Object.new.freeze
+        private_constant :NOT_A_SLICE
 
         module_function
 
@@ -69,24 +73,21 @@ module Rigor
           Type::Combinator.tuple_of(*indices.map { |index| slot_type(index, scope) })
         end
 
-        # Issue #4102 — `Array[String?]` for a Range or `(start, length)` slice of a MatchData whose start is in range,
-        # or nil to keep the RBS answer. rbs 4.3 (ruby/rbs#3367) types those overloads `Array[String?]?`: like
-        # `Array#[]`, the slice is nil when its start lies past the last slot (`m[5..6]` on a one-group match) or its
-        # length is negative. Every match has slot 0, and the frame's proven match has one slot per group up to the
-        # highest bound `$K`, so a start within that many slots of either end is never nil; without this cut,
-        # `$~[1..3].size` on a correct program reported a possible nil receiver. A start the call does not spell as
-        # an Integer keeps the RBS answer.
+        # Issue #4102 — `Array[String?]` for a Range or `(start, length)` slice of a MatchData, or nil to keep the RBS
+        # answer. rbs 4.3 (ruby/rbs#3367) types those overloads `Array[String?]?`: like `Array#[]`, the slice is nil
+        # only when its start lies past the last slot (`m[5..6]` on a one-group match) or its length is negative.
+        # The nil is kept only where the call provably reaches it: a constant negative length, or a constant start
+        # outside the slots of a match whose group count the engine read ({.group_view}: the frame's proven match, or
+        # a local bound to `s.match(re)`). Everywhere else the slice reads as rbs 4.2 typed it, since a start the
+        # engine cannot place is far more often in range than not, and the nil reported `m[2..].each` on correct code.
         def in_range_slice(context)
           return nil unless context.method_name == :[]
 
           start = slice_start(context)
-          return nil if start.nil?
+          return nil if start.equal?(NOT_A_SLICE)
 
-          scope = context.scope
-          proven = scope && last_match_read?(context.call_node, scope) &&
-                   RegexpFolding.proven_match?(scope.global(:$~)) && highest_bound_group(scope)
-          slots = 1 + (proven || 0)
-          return nil unless start.between?(-slots, slots)
+          count = slot_count(context)
+          return nil if count && start.is_a?(Integer) && !start.between?(-count, count)
 
           Type::Combinator.nominal_of(
             "Array",
@@ -94,32 +95,39 @@ module Rigor
           )
         end
 
-        # The start of a `[range]` or `[start, length]` slice as an Integer, or nil when the call does not settle
-        # it, or for `[start, length]` does not settle a non-negative length. A beginless range starts at 0.
+        # The match's slot count (its groups plus the whole match) when the engine read the pattern, else nil.
+        def slot_count(context)
+          scope = context.scope
+          return nil if scope.nil?
+
+          view = group_view(context.call_node, scope)
+          view && view[0] && (view[0] + 1)
+        end
+
+        # The start of a slice as the call spells it (a constant, or nil when it is not one), or {NOT_A_SLICE} for a
+        # call that keeps the RBS answer: a constant negative length, which Ruby always answers nil, or a call that is
+        # not a Range or `(start, length)` slice (`m[i]`, a single group read with its own RBS answer).
         def slice_start(context)
           case context.args.size
           when 1 then range_start(context.args.first, context.call_node)
           when 2
             start, length = context.args.map { |arg| constant_value(arg) }
-            start if start.is_a?(Integer) && length.is_a?(Integer) && !length.negative?
+            length.is_a?(Integer) && length.negative? ? NOT_A_SLICE : start
+          else NOT_A_SLICE
           end
         end
 
-        # A constant Range's Integer begin, or the Integer literal an `a..b` with a non-constant end begins with.
+        # A Range argument's begin: the constant Range's, or an `a..b` literal's Integer left operand; nil when the
+        # Range's begin is not a constant, and {NOT_A_SLICE} when the argument is not a Range.
         def range_start(arg, call_node)
           range = constant_value(arg)
-          return range_begin(range.begin) if range.is_a?(Range)
+          return range.begin if range.is_a?(Range)
 
           node = call_node.is_a?(Prism::CallNode) ? call_node.arguments&.arguments&.first : nil
-          return nil unless node.is_a?(Prism::RangeNode)
+          return node.left.value if node.is_a?(Prism::RangeNode) && node.left.is_a?(Prism::IntegerNode)
+          return nil if node.is_a?(Prism::RangeNode) || (arg.is_a?(Type::Nominal) && arg.class_name == "Range")
 
-          range_begin(node.left.is_a?(Prism::IntegerNode) ? node.left.value : node.left)
-        end
-
-        def range_begin(first)
-          return 0 if first.nil?
-
-          first if first.is_a?(Integer)
+          NOT_A_SLICE
         end
 
         # Issue #3735 — the group a one-argument `[]` reads: a constant Integer index or a constant String or Symbol

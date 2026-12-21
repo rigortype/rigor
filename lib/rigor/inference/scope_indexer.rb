@@ -40,6 +40,7 @@ require_relative "mutation_widening"
 require_relative "narrowing"
 require_relative "operand_effects"
 require_relative "statement_evaluator"
+require_relative "reentrant_branches"
 require_relative "struct_fold_safety"
 require_relative "unknown_store_widening"
 require_relative "declaration_walk/traversal"
@@ -199,6 +200,7 @@ module Rigor
         # synthesizes) could name a class differently from the project tables it is looked up in.
         declared_types, discovered_classes =
           DeclarationArtifacts.build_declaration_artifacts(root, default_scope.header_anchors)
+        ReentrantBranches.prime(root)
         # Merge the indexer's findings on top of whatever the base scope already carries so callers that seed cross-file
         # class knowledge (e.g. the ADR-14 `SigGen::ObservationCollector` pre-walking project `lib/` before scanning
         # `spec/`) keep their seeds alongside the per-file declarations the indexer itself discovers. Indexer-found

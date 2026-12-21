@@ -179,6 +179,11 @@ lib/rigor/inference/direct_ivar_writes.rb:
   producers:
     Rigor::Inference::DirectIvarWrites: NON_RUNNING_NODES lists a def and a class, module or singleton class body only as code that does not run on the callee's self; it derives no declaration context
     Rigor::Inference::DirectIvarWrites#collect: stops the write search at a def, class, module or singleton class body (#2039); the callee it reads comes from Scope#user_def_for and the resolution chain, and it derives no declaration context
+lib/rigor/inference/exited_arm_locals.rb:
+  computes: the locals an exiting branch declares that read nil after the merge
+  producers:
+    Rigor::Inference::ExitedArmLocals: 'issue #3118, stops at a block, lambda, def, class, module or singleton-class body because its locals are another scope''s, when it collects the names an exiting branch writes at depth 0; it derives no declaration context'
+    Rigor::Inference::ExitedArmLocals#own_names: 'issue #3118, stops at a block, lambda, def, class, module or singleton-class body because its locals are another scope''s, when it collects the names an exiting branch writes at depth 0; it derives no declaration context'
 lib/rigor/inference/expression_typer.rb:
   computes: the type a class or module expression evaluates to, and the barrier around a re-typed callee body
   producers:
@@ -336,6 +341,12 @@ lib/rigor/inference/receiver_blind_block.rb:
   producers:
     Rigor::Inference::ReceiverBlindBlock: grandfathered
     Rigor::Inference::ReceiverBlindBlock#node_blind?: grandfathered
+lib/rigor/inference/reentrant_branches.rb:
+  computes: the branch merges outside every loop and retrying begin of their frame
+  producers:
+    Rigor::Inference::ReentrantBranches: 'issue #3118, stops at a def, class, module or singleton-class body because its locals are another frame''s, when it finds the branches outside every loop and retrying begin whose exited local may read nil; it derives no declaration context'
+    Rigor::Inference::ReentrantBranches#contains?: 'issue #3118, stops at a def, class, module or singleton-class body because its locals are another frame''s, when it finds the branches outside every loop and retrying begin whose exited local may read nil; it derives no declaration context'
+    Rigor::Inference::ReentrantBranches#region_state: 'issue #3118, stops at a def, class, module or singleton-class body because its locals are another frame''s, when it finds the branches outside every loop and retrying begin whose exited local may read nil; it derives no declaration context'
 lib/rigor/inference/refine_census.rb:
   computes: the method names a refine body defines on its refined class, and whether those are all of them (ADR-121 WD7)
   producers:

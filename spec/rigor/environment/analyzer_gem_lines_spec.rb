@@ -53,6 +53,8 @@ RSpec.describe Rigor::Environment::AnalyzerGemLines do
         result.value.location.leading_comments
         result.no_such_prism_method_4110
         result.value.accept(1, 2, 3)
+        result.value.location.slice(1)
+        Prism.parse(1)
         result.value.location.start_line.no_such_integer_method_4110
       RUBY
     end
@@ -102,12 +104,15 @@ RSpec.describe Rigor::Environment::AnalyzerGemLines do
 
     # Guard: on one release line Rigor's own prism RBS still judges the calls, so the examples above pass because
     # of the mismatch and not because prism receivers are never checked.
-    it "still reports a missing method and a wrong arity on a prism receiver on the same major" do
+    it "still reports a missing method, a wrong arity and an argument type on a prism receiver on the same major" do
       rules = diagnostics({ "a.rb" => prism_calls }, { "prism" => running })
 
       expect(rules).to include(
         ["call.undefined-method", "undefined method `no_such_prism_method_4110' for Prism::ParseResult"],
         ["call.wrong-arity", "wrong number of arguments to `accept' on Prism::ProgramNode (given 3, expected 1)"],
+        ["call.wrong-arity", "wrong number of arguments to `slice' on Prism::Location (given 1, expected 0)"],
+        ["call.argument-type-mismatch",
+         "argument type mismatch at parameter `source' of `parse' on Prism: expected String, got 1"],
         control
       )
     end
@@ -141,7 +146,7 @@ RSpec.describe Rigor::Environment::AnalyzerGemLines do
 
     it "loads a bundled gem's sig/ that names prism types without a warning" do
       files = { "d.rb" => "require \"ast4110\"\nAst4110.new.tree.no_such_prism_method_4110\nAst4110.new.nope_4110\n" }
-      bundle = { "ast4110-1.0.0" => "class Ast4110\n  def tree: () -> Prism::ParseResult\nend\n" }
+      bundle = { "ast4110-1.0.0" => "class Ast4110 < Prism::Visitor\n  def tree: () -> Prism::ParseResult\nend\n" }
 
       expect(diagnostics(files, { "prism" => other, "ast4110" => "1.0.0" }, bundle: bundle)).to eq(
         [["call.undefined-method", "undefined method `nope_4110' for Ast4110"]]

@@ -7396,14 +7396,12 @@ module Rigor
       # answers `loop` on the receiver instead: `class Job; def loop = yield; end` runs its block once, and the joined
       # entry would read a later run's write that never happens. A top-level `def loop` is a private `Object` method
       # ahead of `Kernel` in every receiver-less call's ancestry, so it declines too. A receiver whose owner this cannot
-      # resolve ({ProjectMethodOwnership.targets} nil) keeps the `Kernel#loop` reading: the join only widens.
+      # resolve ({ProjectMethodOwnership.targets} nil) keeps the `Kernel#loop` reading its spelling names.
       def kernel_loop_block?(call_node)
         return false unless BlockCallTiming.kernel_loop?(call_node)
         return false if scope.top_level_def_for(:loop)
 
-        targets = ProjectMethodOwnership.targets(block_call_receiver_type(call_node))
-        return true if targets.nil?
-
+        targets = ProjectMethodOwnership.targets(block_call_receiver_type(call_node)) || []
         targets.none? { |class_name, kind| ProjectMethodOwnership.defines?(class_name, :loop, kind, scope) }
       end
 

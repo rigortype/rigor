@@ -588,11 +588,8 @@ RSpec.describe Rigor::Analysis::Reachability do
       end
 
       it "follows an aliased head, an alias of an alias and an alias written in a namespace" do
-        # Only the computed name's bound is pinned here: the written `E::Sub` receiver is itself an alias-spelled
-        # reference, which ordinary constant resolution does not follow.
-        aliased_head = run("E::Sub.const_get(ARGV.first)")
-        expect(aliased_head.undecidable.map(&:fqn)).to eq(%w[Exporters::Sub::Deep])
-        expect(aliased_head.candidates.map(&:fqn)).to include("Exporters::Csv", "Unrelated::Dead")
+        expect_read(run("E::Sub.const_get(ARGV.first)"), undecidable: %w[Exporters::Sub::Deep],
+                                                         candidates: %w[Exporters::Csv Unrelated Unrelated::Dead])
         expect_read(run(%(F.const_get("Csv")), prelude: "E = Exporters\nF = E\n"),
                     undecidable: [], candidates: %w[Exporters::Sub Exporters::Sub::Deep Unrelated Unrelated::Dead])
         expect_read(run("App::E.const_get(ARGV.first)", prelude: "module App\n  E = ::Exporters\nend\n"),
@@ -860,6 +857,110 @@ RSpec.describe Rigor::Analysis::Reachability do
       it "does not yet follow method(:const_get).call" do
         pending "method(:const_get).call is not read as a const_get (#4072, left out)"
         expect(run(%(Exporters.method(:const_get).call("Csv"))).candidates.map(&:fqn)).not_to include("Exporters::Csv")
+      end
+
+      # Issue #4074 — an ordinary written reference is read through the same alias table and lookup as a
+      # `const_get` receiver: `E::Csv` names `Exporters::Csv`, and the unreferenced siblings stay candidates.
+      describe "a written reference through a constant alias (#4074)" do
+        it "reads a reference whose head is an alias at the alias's value" do
+          expect_read(run("E::Csv"), undecidable: [],
+                                     candidates: %w[Exporters::Sub Exporters::Sub::Deep Unrelated Unrelated::Dead])
+        end
+
+        # `M::E::Csv` reads `M` as well as what `M::E` names.
+        it "reads a nested alias and keeps the namespace it is written in" do
+          expect_read(run("M::E::Csv", prelude: "module M\n  E = ::Exporters\nend\n"),
+                      undecidable: [], candidates: %w[Exporters::Sub Exporters::Sub::Deep Unrelated Unrelated::Dead])
+        end
+
+        # Guard: passes before and after the fix. The alias's value is itself a written reference, so a bare
+        # `p E` keeps `Exporters` reached through the alias write, and names none of its members.
+        it "counts a bare reference to the alias as a use of what it names" do
+          expect_read(run("E"), undecidable: [],
+                                candidates: %w[Exporters::Csv Exporters::Sub Exporters::Sub::Deep Unrelated
+                                               Unrelated::Dead])
+        end
+
+        # Ruby reads `App::E`, the alias, before the top-level class `E`.
+        it "prefers a nearer alias to a farther declaration of the same name" do
+          report = report_for({ "lib/exporters.rb" => "#{exporters}class E\n  class Csv; end\nend\n" \
+                                                      "module App\n  E = Exporters\n  def self.r = E::Csv\nend\n",
+                                "bin/run.rb" => "App.r\n" })
+          expect(report.candidates.map(&:fqn)).to include("E", "E::Csv", "Unrelated::Dead")
+          expect(report.candidates.map(&:fqn)).not_to include("Exporters::Csv")
+        end
+
+        # Guard: passes before and after the fix. A nearer declaration is still the answer.
+        it "prefers a nearer declaration to a farther alias" do
+          report = report_for({ "lib/exporters.rb" => "#{exporters}E = Exporters\n" \
+                                                      "module App\n  class E\n    class Csv; end\n  end\n  " \
+                                                      "def self.r = E::Csv\nend\n",
+                                "bin/run.rb" => "App.r\n" })
+          expect(report.candidates.map(&:fqn)).to include("Exporters::Csv")
+          expect(report.candidates.map(&:fqn)).not_to include("App::E::Csv")
+        end
+
+        # `App::E` names a gem's constant, so the walk keeps the reading it had before: the top-level `E::Csv`.
+        it "keeps the as-written reading beside an alias whose value does not resolve" do
+          report = report_for({ "lib/exporters.rb" => "#{exporters}class E\n  class Csv; end\nend\n" \
+                                                      "module App\n  E = SomeGem::Exporters\n  " \
+                                                      "def self.r = E::Csv\nend\n",
+                                "bin/run.rb" => "App.r\n" })
+          expect(report.candidates.map(&:fqn)).not_to include("E::Csv")
+          expect(report.candidates.map(&:fqn)).to include("Exporters::Csv", "Unrelated::Dead")
+        end
+      end
+
+      # Issue #4075 — Ruby's constant lookup never searches a module `extend`ed onto the cref, though a
+      # `class << self` body's does. A declaration reached only through `extend` is read beside the lookup's
+      # other answer, never in place of it, so neither reading leaves a used constant a candidate.
+      describe "a declaration reached only through extend (#4075)" do
+        def extended(body, outer:)
+          report_for({ "lib/exporters.rb" => "#{exporters}#{outer}class Host\n  extend Mix\n#{body}end\n",
+                       "bin/run.rb" => "Host.r\n" })
+        end
+
+        it "keeps the top-level alias beside an extended module's declaration of the name" do
+          report = extended(%(  def self.r = E.const_get("Csv")\n),
+                            outer: "E = Exporters\nmodule Mix\n  class E; end\nend\n")
+          expect(report.candidates.map(&:fqn)).to eq(%w[Exporters::Sub Exporters::Sub::Deep Unrelated Unrelated::Dead])
+        end
+
+        # The reverse shape: an extended module's alias is read beside the top-level declaration Ruby finds.
+        it "keeps the top-level declaration beside an extended module's alias of the name" do
+          report = extended(%(  def self.r = E.const_get("Csv")\n),
+                            outer: "class E\n  class Csv; end\nend\nmodule Mix\n  E = Exporters\nend\n")
+          expect(report.candidates.map(&:fqn)).not_to include("E::Csv", "Exporters::Csv")
+          expect(report.candidates.map(&:fqn)).to include("Exporters::Sub", "Unrelated::Dead")
+        end
+
+        let(:foos) do
+          "class Foo\n  class A; end\n  class B; end\nend\nmodule Mix\n  class Foo\n    class A; end\n  end\nend\n"
+        end
+
+        it "resolves a written reference at the top level and keeps the extended module's beside it" do
+          report = extended("  def self.r = Foo\n", outer: foos)
+          expect(report.candidates.map(&:fqn)).not_to include("Foo", "Mix::Foo")
+          expect(report.candidates.map(&:fqn)).to include("Foo::A", "Mix::Foo::A", "Unrelated::Dead")
+        end
+
+        it "reads a literal const_get at each receiver" do
+          report = extended(%(  def self.r = Foo.const_get("A")\n), outer: foos)
+          expect(report.candidates.map(&:fqn)).not_to include("Foo::A", "Mix::Foo::A")
+          expect(report.candidates.map(&:fqn)).to include("Foo::B", "Unrelated::Dead")
+        end
+
+        it "anchors a computed const_get at each receiver" do
+          report = extended("  def self.r = Foo.const_get(ARGV.first)\n", outer: foos)
+          expect(report.undecidable.map(&:fqn)).to contain_exactly("Foo::A", "Foo::B", "Mix::Foo::A")
+          expect(report.candidates.map(&:fqn)).to include("Unrelated::Dead")
+        end
+
+        it "reads an alias's value at each reading" do
+          report = extended(%(  F = Foo\n  def self.r = F.const_get("A")\n), outer: foos)
+          expect(report.candidates.map(&:fqn)).not_to include("Foo::A", "Mix::Foo::A")
+          expect(report.candidates.map(&:fqn)).to include("Foo::B", "Unrelated::Dead")
+        end
       end
     end
 

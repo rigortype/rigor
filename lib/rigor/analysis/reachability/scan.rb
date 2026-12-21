@@ -25,8 +25,12 @@ module Rigor
       # declaration set is known.
       module Scan
         # A class / module declaration, or a constant assigned one of the meta-new forms. `nesting` is the
-        # enclosing declaration path at the declaration site, so `fqn` is exact.
-        Declaration = Data.define(:fqn, :path, :line, :superclass, :includes)
+        # enclosing declaration path at the declaration site, so `fqn` is exact. `includes` holds every module the
+        # body's own statements `include`, `prepend` or `extend`, in written order; `extends` is the part written
+        # with `extend`, which Ruby's constant lookup never searches (#4075).
+        Declaration = Data.define(:fqn, :path, :line, :superclass, :includes, :extends) do
+          def initialize(extends: [].freeze, **) = super
+        end
 
         # One constant reference. `from` is the fully-qualified name of the innermost enclosing declaration, or
         # nil for a reference written at file level — that is what makes the graph a reachability graph rather
@@ -811,7 +815,8 @@ module Rigor
             includes = node.body ? mixin_names(node.body) : []
             @declarations << Declaration.new(fqn: fqn, path: @path, line: node.location.start_line,
                                              superclass: superclass && Source::ConstantPath.qualified_name(superclass),
-                                             includes: includes.freeze)
+                                             includes: includes.freeze,
+                                             extends: (node.body ? mixin_names(node.body, %i[extend]) : []).freeze)
             return unless node.body
 
             # The body's nesting names the declaration itself, so a credit inherited from a meta-new rvalue
@@ -868,9 +873,9 @@ module Rigor
           # `include` / `prepend` / `extend` argument names written directly in the declaration body. Only the
           # top level of the body is inspected: a mixin applied inside a conditional or a nested def is not a
           # static ancestor edge.
-          def mixin_names(body)
+          def mixin_names(body, verbs = MIXINS)
             body.child_nodes.flat_map do |stmt|
-              next [] unless stmt.is_a?(Prism::CallNode) && %i[include prepend extend].include?(stmt.name)
+              next [] unless stmt.is_a?(Prism::CallNode) && verbs.include?(stmt.name)
               next [] if stmt.receiver
 
               (stmt.arguments&.arguments || []).filter_map { |arg| Source::ConstantPath.qualified_name_or_nil(arg) }

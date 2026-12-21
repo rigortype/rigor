@@ -48,10 +48,16 @@ module Rigor
         # the cheaper mistake than listing a live one. A receiver that does not resolve is the top level; with
         # `inherit = false` a resolved receiver that does not declare the name is nothing (Ruby raises
         # `NameError` there).
+        #
+        # A receiver read beside a declaration found only through `extend` (#4075) is looked up at each reading.
         def literal_targets(use, name)
-          receiver = use.receiver { |ref| resolve_ref(ref) }
-          return [nil] if receiver.nil?
+          receivers = resolutions(use.within).select { |resolved| use.whole?(resolved) }
+          return [nil] if receivers.empty?
 
+          receivers.flat_map { |receiver| literal_targets_at(use, receiver, name) }.uniq
+        end
+
+        def literal_targets_at(use, receiver, name)
           local = @shadows[use.path]
           runtime = use.receiver_open ? runtime_targets(receiver, name, use.inherit, local) : []
           own = declared_member(receiver, name, local)
@@ -251,13 +257,17 @@ module Rigor
         # ({#written_scopes}), then the innermost scope's ancestors, then the top level. A declaration met first
         # (of `head`, or of the whole written path under that scope) is the answer instead, and nil is returned.
         # A nil among the aliases is a declaration read beside them ({#ancestor_holders}).
+        #
+        # A holder reached only through `extend` (#4075) is never the answer on its own: Ruby's lookup does not
+        # search it, but a `class << self` body does, so it is read beside the top level's answer.
         def nearest_alias(head, rest, local)
           scopes = written_scopes(head)
           scopes.each_with_index do |scope, index|
             if index == scopes.length - 1
-              holders = ancestor_holders(head, rest, local)
+              held, beside = ancestor_holders(head, rest, local)
               # Only declarations: the receiver is read as written.
-              return holders.compact.empty? ? nil : holders unless holders.empty?
+              return only_declarations(held + beside) unless held.empty?
+              return only_declarations(top_holder(scope, rest, local) + beside) unless beside.empty?
             end
             return nil if declared?(scope, nil, local) || declared_under?(scope, rest, local)
             return [scope] if @aliases.key?(scope)
@@ -265,20 +275,36 @@ module Rigor
           nil
         end
 
+        def only_declarations(holders) = holders.compact.empty? ? nil : holders.uniq
+
+        # What the top level holds for `scope`: nil for a declaration, its alias, or nothing.
+        def top_holder(scope, rest, local)
+          if declared?(scope, nil, local) || declared_under?(scope, rest, local) then [nil]
+          elsif @aliases.key?(scope) then [scope]
+          else []
+          end
+        end
+
         def declared_under?(scope, rest, local) = rest.any? && declared?([scope, *rest].join("::"), nil, local)
 
         # Every ancestor of the innermost scope that holds `head`: its alias, or nil for a declaration. The walk
         # lists `include`s in written order where Ruby searches the latest first, and cannot tell which ancestor
         # Ruby meets first, so every holder is read: a dead constant kept reachable is the cheaper mistake.
+        # Returned as `[held, beside]`, `beside` the holders reached only through `extend` (#4075).
         def ancestor_holders(head, rest, local)
-          return [] if head.rooted || head.nesting.empty?
+          return [[], []] if head.rooted || head.nesting.empty?
 
-          ancestor_scopes(head.nesting.join("::")).filter_map do |ancestor|
+          owner = head.nesting.join("::")
+          held = []
+          beside = []
+          ancestor_scopes(owner).each do |ancestor|
             scope = "#{ancestor}::#{head.as_written}"
-            if declared?(scope, nil, local) || declared_under?(scope, rest, local) then [nil]
-            elsif @aliases.key?(scope) then [scope]
-            end
-          end.flatten(1).uniq
+            holder = if declared?(scope, nil, local) || declared_under?(scope, rest, local) then [nil]
+                     elsif @aliases.key?(scope) then [scope]
+                     end
+            (extended_only?(owner, ancestor) ? beside : held).concat(holder) if holder
+          end
+          [held.uniq, beside.uniq]
         end
 
         # What an alias's value names: an alias it is written through, else the declaration it resolves to as a
@@ -287,9 +313,9 @@ module Rigor
           aliased = alias_targets(target, seen)
           return aliased if aliased
 
-          resolved = resolve_ref(target)
           written = target.as_written
-          resolved == written || resolved&.end_with?("::#{written}") ? [resolved] : [nil]
+          whole = resolutions(target).select { |resolved| resolved == written || resolved.end_with?("::#{written}") }
+          whole.empty? ? [nil] : whole
         end
 
         # {Scan::ConstantAlias} rows by the alias's fully-qualified name. A row written under an owner
@@ -312,7 +338,8 @@ module Rigor
         def anchored(use)
           return [use] if use.within.nil? || use.prefix.nil?
 
-          anchors = use.anchors { |ref| resolve_ref(ref) }
+          readings = resolutions(use.within)
+          anchors = readings.empty? ? use.anchors { nil } : readings.flat_map { |resolved| use.anchors { resolved } }
           receiver_scopes(use, anchors).map do |scope|
             use.with(prefix: use.prefix.empty? ? scope : "#{scope}::#{use.prefix}", within: nil)
           end
@@ -367,6 +394,7 @@ module Rigor
           @shadows.default = Set.new.freeze
           @owned = @by_fqn.keys.reject { |fqn| @foreign.call(fqn) }.to_set
           @ancestors = {}
+          @lookup_ancestors = {}
           @aliases = alias_index(aliases)
           dynamic_uses = dynamic_uses.flat_map { |use| dealiased(use) }
           @references = references + literal_dynamic_references(dynamic_uses)
@@ -524,23 +552,48 @@ module Rigor
           @references.each do |ref|
             next unless yield(ref)
 
-            target = resolve_ref(ref)
-            set << target if target && @owned.include?(target)
+            reference_targets(ref).each { |target| set << target if @owned.include?(target) }
           end
           set
         end
 
         # `[from_fqn_or_nil, to_fqn, role]` for every reference that resolves to an owned declaration.
         def resolved_edges
-          @resolved_edges ||= @references.filter_map do |ref|
-            target = resolve_ref(ref)
-            next unless target && @owned.include?(target)
-
+          @resolved_edges ||= @references.flat_map do |ref|
             from = source(ref)
-            next if from == target # a declaration referencing itself is not evidence of use
-
-            [from, target, ref.role]
+            reference_targets(ref).filter_map do |target|
+              # A declaration referencing itself is not evidence of use.
+              [from, target, ref.role] if @owned.include?(target) && from != target
+            end
           end
+        end
+
+        # Every declaration a written reference can name (#4074): through a constant alias of its head when one
+        # is nearer in the lookup than any declaration ({DynamicLookup#alias_targets}, the table a `const_get`
+        # receiver is read through), and otherwise as written, with each reading of {#resolutions}. An alias
+        # whose value does not resolve keeps the as-written reading beside the rest. Otherwise only the
+        # as-written readings that hold an alias are kept: `M::E::Csv` peeled to `M` reads `M`, where `M::E`
+        # is written.
+        def reference_targets(ref) = (@reference_targets ||= {}.compare_by_identity)[ref] ||= read_targets(ref)
+
+        def read_targets(ref)
+          aliased = aliased_reference?(ref) ? alias_targets(ref, Set.new) : nil
+          written = resolutions(ref)
+          return written unless aliased
+
+          written = written.select { |fqn| alias_owner?(fqn) } unless aliased.include?(nil)
+          (written + aliased.compact.filter_map { |fqn| resolve(fqn, [].freeze, rooted: true) }).uniq
+        end
+
+        def alias_owner?(fqn) = @aliases.each_key.any? { |name| name.start_with?("#{fqn}::") }
+
+        # Whether a segment of `ref` is the last segment of some alias, which {DynamicLookup#alias_targets}
+        # needs before it can name one. Most references name none, and skip the lookup.
+        def aliased_reference?(ref)
+          return false if @aliases.empty?
+
+          @alias_names ||= @aliases.keys.to_set { |fqn| fqn.split("::").last }
+          ref.as_written.split("::").any? { |segment| @alias_names.include?(segment) }
         end
 
         # A declaration-header reference never names the declaration it belongs to: `module Api; class User <
@@ -552,12 +605,27 @@ module Rigor
         # not the app's model. The answer is then not an owned node and the reference is dropped. Only the
         # referring file's own declarations count: a spec support file's stub is loaded with the specs, never
         # with production, so letting it shadow other files could hide a production reference (#1732).
-        def resolve_ref(ref)
+        #
+        # A declaration found only through an `extend`ed module (#4075) is not Ruby's answer, so the lookup goes
+        # on past it; it is collected into `extras` and answered only when nothing else is.
+        def resolve_ref(ref, extras = nil)
           local = @shadows[ref.path]
-          target = resolve(ref.as_written, ref.nesting, rooted: ref.rooted, local: local)
-          return target unless target && target == ref.from && header?(ref)
+          found = []
+          target = resolve(ref.as_written, ref.nesting, rooted: ref.rooted, local: local, extras: found)
+          if target && target == ref.from && header?(ref)
+            found.clear
+            target = resolve(ref.as_written, ref.nesting, rooted: ref.rooted, exclude: target, local: local,
+                                                                                extras: found)
+          end
+          extras&.concat(found)
+          target || found.first
+        end
 
-          resolve(ref.as_written, ref.nesting, rooted: ref.rooted, exclude: target, local: local)
+        # Every declaration `ref` resolves to: {#resolve_ref}'s answer and the `extend`-only declarations read
+        # beside it, so a `class << self` body's lookup, which does search them, is not lost (#4075).
+        def resolutions(ref)
+          extras = []
+          [resolve_ref(ref, extras), *extras].compact.uniq
         end
 
         # Only a header reference is credited to something other than the scope it is written in (see
@@ -600,8 +668,9 @@ module Rigor
         # Ruby's constant lookup at name granularity: `Module.nesting` innermost first, then the ancestors of
         # the innermost cresting scope (#354), then the bare name. When `rooted: true`, lexical nesting and
         # ancestors are skipped, answering the top-level declaration directly (#625).
-        # `exclude` names a declaration the answer must not be (see {#resolve_ref}).
-        def resolve(as_written, nesting, rooted: false, exclude: nil, local: nil)
+        # `exclude` names a declaration the answer must not be (see {#resolve_ref}). A declaration an ancestor
+        # reached only through `extend` holds is skipped, and collected into `extras` (#4075).
+        def resolve(as_written, nesting, rooted: false, exclude: nil, local: nil, extras: nil)
           if rooted
             return as_written if declared?(as_written, exclude, local)
 
@@ -618,9 +687,13 @@ module Rigor
           end
 
           unless nesting.empty?
-            ancestor_scopes(nesting.join("::")).each do |ancestor|
+            owner = nesting.join("::")
+            ancestor_scopes(owner).each do |ancestor|
               candidate = "#{ancestor}::#{as_written}"
-              return candidate if declared?(candidate, exclude, local)
+              next unless declared?(candidate, exclude, local)
+              return candidate unless extended_only?(owner, ancestor)
+
+              extras&.<<(candidate)
             end
           end
 
@@ -632,7 +705,7 @@ module Rigor
           # on the first run of this report against Rigor's own `lib`). Peel the trailing segment and retry:
           # a reference to a member is a reference to its owner.
           idx = as_written.rindex("::")
-          idx ? resolve(as_written[0, idx], nesting, exclude: exclude, local: local) : nil
+          idx ? resolve(as_written[0, idx], nesting, exclude: exclude, local: local, extras: extras) : nil
         end
 
         def declared?(fqn, exclude, local)
@@ -641,26 +714,34 @@ module Rigor
 
         # Breadth-first over superclass + included modules, mixins first, terminating on a cycle. As-written
         # ancestor names resolve against the subclass's own nesting; a name naming no declaration is dropped.
-        def ancestor_scopes(fqn)
-          @ancestors[fqn] ||= begin
-            seen = Set[fqn]
-            queue = [fqn]
-            out = []
-            until queue.empty?
-              current = queue.shift
-              @by_fqn.fetch(current, []).each do |decl|
-                (decl.includes + [decl.superclass]).compact.each do |raw|
-                  resolved = resolve_ancestor(current, raw)
-                  next if resolved.nil? || seen.include?(resolved)
+        def ancestor_scopes(fqn) = @ancestors[fqn] ||= ancestor_walk(fqn, extends: true)
 
-                  seen << resolved
-                  out << resolved
-                  queue << resolved
-                end
+        # Whether `ancestor` is one of `fqn`'s {#ancestor_scopes} only through an `extend` (#4075): Ruby's
+        # constant lookup searches the ancestors of the cref, and an extended module is an ancestor of its
+        # singleton class only.
+        def extended_only?(fqn, ancestor)
+          !(@lookup_ancestors[fqn] ||= ancestor_walk(fqn, extends: false).to_set).include?(ancestor)
+        end
+
+        def ancestor_walk(fqn, extends:)
+          seen = Set[fqn]
+          queue = [fqn]
+          out = []
+          until queue.empty?
+            current = queue.shift
+            @by_fqn.fetch(current, []).each do |decl|
+              mixins = extends ? decl.includes : decl.includes - decl.extends
+              (mixins + [decl.superclass]).compact.each do |raw|
+                resolved = resolve_ancestor(current, raw)
+                next if resolved.nil? || seen.include?(resolved)
+
+                seen << resolved
+                out << resolved
+                queue << resolved
               end
             end
-            out.freeze
           end
+          out.freeze
         end
 
         def resolve_ancestor(subclass_fqn, raw)

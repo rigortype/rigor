@@ -203,4 +203,77 @@ RSpec.describe Rigor::Inference::MethodDispatcher::MatchDataFolding do
       expect(described_class.try_dispatch(cc(receiver: match_data_t, method_name: :[], args: [c(1..2)]))).to be_nil
     end
   end
+
+  # Issue #4102 — rbs 4.3 (ruby/rbs#3367) types the Range and `(start, length)` slices `Array[String?]?`; Ruby answers
+  # nil only for a start past the last slot or a negative length.
+  describe ".in_range_slice" do
+    def array_of_optional_string = Rigor::Type::Combinator.nominal_of("Array", type_args: [optional_string])
+    def int_t = Rigor::Type::Combinator.nominal_of("Integer")
+    def range_t = Rigor::Type::Combinator.nominal_of("Range", type_args: [int_t])
+    def read_slot = Rigor::Inference::Narrowing::RegexMatch::PATTERN_READ_GLOBAL
+
+    def cut(source, *args, scope: Rigor::Scope.empty, method_name: :[])
+      described_class.in_range_slice(cc(receiver: match_data_t, method_name: method_name, args: args,
+                                        call_node: call_node(source), scope: scope))
+    end
+
+    # `m = s.match(/(\d+)-(\d+)-(\d+)/)`: three groups, so four slots.
+    def local_scope(count = 3)
+      facts = Rigor::Inference::Narrowing::RegexMatch
+      [facts::MATCH_GROUPS_KNOWN, facts.group_count_fact(count)]
+        .reduce(Rigor::Scope.empty.with_local(:m, match_data_t)) { |acc, fact| acc.with_construction_fact(:m, fact) }
+    end
+
+    it "keeps rbs 4.2's Array[String?] for a slice of a match whose group count is unknown, whatever its start" do
+      expect(cut("md[1..3]", c(1..3))).to eq(array_of_optional_string)
+      expect(cut("md[2, 2]", c(2), c(2))).to eq(array_of_optional_string)
+      expect(cut("md[-2..]", c(-2..))).to eq(array_of_optional_string)
+      expect(cut("md[7..]", c(7..))).to eq(array_of_optional_string)
+      expect(cut("md[..i]", range_t)).to eq(array_of_optional_string)
+      expect(cut("md[r]", range_t)).to eq(array_of_optional_string)
+      expect(cut("md[1, n]", c(1), int_t)).to eq(array_of_optional_string)
+      expect(cut("/(a)(b)/.match(s)[2..]", c(2..))).to eq(array_of_optional_string)
+      expect(cut("md[j..i]", Rigor::Type::Combinator.untyped)).to eq(array_of_optional_string)
+      expect(cut("m[..i]", range_t, scope: nil)).to eq(array_of_optional_string)
+    end
+
+    it "keeps the RBS nil only for a start past the slots of a local whose groups the match write counted" do
+      expect(cut("m[2..3]", c(2..3), scope: local_scope)).to eq(array_of_optional_string)
+      expect(cut("m[2..]", c(2..), scope: local_scope)).to eq(array_of_optional_string)
+      expect(cut("m[1..3]", c(1..3), scope: local_scope)).to eq(array_of_optional_string)
+      expect(cut("m[2, 2]", c(2), c(2), scope: local_scope)).to eq(array_of_optional_string)
+      expect(cut("m[4..]", c(4..), scope: local_scope)).to eq(array_of_optional_string)
+      expect(cut("m[-4..]", c(-4..), scope: local_scope)).to eq(array_of_optional_string)
+      expect(cut("m[5..]", c(5..), scope: local_scope)).to be_nil
+      expect(cut("m[-5..]", c(-5..), scope: local_scope)).to be_nil
+      expect(cut("m[5..i]", range_t, scope: local_scope)).to be_nil
+      expect(cut("m[5, 1]", c(5), c(1), scope: local_scope)).to be_nil
+      expect(cut("m[..i]", range_t, scope: local_scope)).to eq(array_of_optional_string)
+      expect(cut("m[1.0..2]", c(1.0..2), scope: local_scope)).to eq(array_of_optional_string)
+      expect(cut("m[r]", c(1..2), scope: local_scope)).to eq(array_of_optional_string)
+      expect(cut("m[r]", c(5..6), scope: local_scope)).to be_nil
+      uncounted = Rigor::Scope.empty.with_local(:m, match_data_t)
+                              .with_construction_fact(:m, Rigor::Inference::Narrowing::RegexMatch::MATCH_GROUPS_KNOWN)
+      expect(cut("m[9..]", c(9..), scope: uncounted)).to eq(array_of_optional_string)
+    end
+
+    # The frame match of `s =~ /(a)(b)?(c)?/`: three groups counted, only `$1` bound to String.
+    it "counts the frame's groups, optional trailing ones included, on a proven match only" do
+      counted = proven_scope({ :$1 => string_t, read_slot => c(3) })
+      expect(cut("$~[3..]", c(3..), scope: counted)).to eq(array_of_optional_string)
+      expect(cut("$~[-4..]", c(-4..), scope: counted)).to eq(array_of_optional_string)
+      expect(cut("$~[-5..]", c(-5..), scope: counted)).to be_nil
+      expect(cut("$~[5..6]", c(5..6), scope: counted)).to be_nil
+      unproven = Rigor::Scope.empty.with_global(read_slot, c(3))
+      expect(cut("$~[5..6]", c(5..6), scope: unproven)).to eq(array_of_optional_string)
+    end
+
+    it "keeps the RBS answer for a negative length and for a call that is not a slice" do
+      expect(cut("md[1, -1]", c(1), c(-1))).to be_nil
+      expect(cut("md[i]", int_t)).to be_nil
+      expect(cut("md[1]", c(1))).to be_nil
+      expect(cut("md[1, 2, 3]", c(1), c(2), c(3))).to be_nil
+      expect(cut("md.values_at(1..2)", c(1..2), method_name: :values_at)).to be_nil
+    end
+  end
 end

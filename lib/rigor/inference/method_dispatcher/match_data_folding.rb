@@ -38,9 +38,16 @@ module Rigor
       #
       # K is read from `$1`..`$9` only: the fold declines an index above nine rather than widen its reach.
       # `Scope#forget_match_globals` clears `$10` and above too (#1384), so a binding there is never stale.
+      #
+      # Issue #4102 — where this fold declines, the dispatcher asks {.in_range_slice}, which answers a slice of any
+      # MatchData `Array[String?]` rather than rbs 4.3's `Array[String?]?` unless the call provably reads past it.
       module MatchDataFolding
         MAX_GROUP_GLOBAL = 9
         private_constant :MAX_GROUP_GLOBAL
+
+        # Issue #4102 — {.slice_start}'s answer for a call {.in_range_slice} leaves to the RBS tier.
+        NOT_A_SLICE = Object.new.freeze
+        private_constant :NOT_A_SLICE
 
         module_function
 
@@ -64,6 +71,63 @@ module Rigor
           return nil if indices.nil?
 
           Type::Combinator.tuple_of(*indices.map { |index| slot_type(index, scope) })
+        end
+
+        # Issue #4102 — `Array[String?]` for a Range or `(start, length)` slice of a MatchData, or nil to keep the RBS
+        # answer. rbs 4.3 (ruby/rbs#3367) types those overloads `Array[String?]?`: like `Array#[]`, the slice is nil
+        # only when its start lies past the last slot (`m[5..6]` on a one-group match) or its length is negative.
+        # The nil is kept only where the call provably reaches it: a constant negative length, or a constant start
+        # outside the slots of a match whose group count the engine read ({.group_view}: the frame's proven match, or
+        # a local bound to `s.match(re)`). Everywhere else the slice reads as rbs 4.2 typed it, since a start the
+        # engine cannot place is far more often in range than not, and the nil reported `m[2..].each` on correct code.
+        def in_range_slice(context)
+          return nil unless context.method_name == :[]
+
+          start = slice_start(context)
+          return nil if start.equal?(NOT_A_SLICE)
+
+          count = slot_count(context)
+          return nil if count && start.is_a?(Integer) && !start.between?(-count, count)
+
+          Type::Combinator.nominal_of(
+            "Array",
+            type_args: [Type::Combinator.union(Type::Combinator.nominal_of("String"), Type::Combinator.constant_of(nil))]
+          )
+        end
+
+        # The match's slot count (its groups plus the whole match) when the engine read the pattern, else nil.
+        def slot_count(context)
+          scope = context.scope
+          return nil if scope.nil?
+
+          view = group_view(context.call_node, scope)
+          view && view[0] && (view[0] + 1)
+        end
+
+        # The start of a slice as the call spells it (a constant, or nil when it is not one), or {NOT_A_SLICE} for a
+        # call that keeps the RBS answer: a constant negative length, which Ruby always answers nil, or a call that is
+        # not a Range or `(start, length)` slice (`m[i]`, a single group read with its own RBS answer).
+        def slice_start(context)
+          case context.args.size
+          when 1 then range_start(context.args.first, context.call_node)
+          when 2
+            start, length = context.args.map { |arg| constant_value(arg) }
+            length.is_a?(Integer) && length.negative? ? NOT_A_SLICE : start
+          else NOT_A_SLICE
+          end
+        end
+
+        # A Range argument's begin: the constant Range's, or an `a..b` literal's Integer left operand; nil when the
+        # Range's begin is not a constant, and {NOT_A_SLICE} when the argument is not a Range.
+        def range_start(arg, call_node)
+          range = constant_value(arg)
+          return range.begin if range.is_a?(Range)
+
+          node = call_node.is_a?(Prism::CallNode) ? call_node.arguments&.arguments&.first : nil
+          return node.left.value if node.is_a?(Prism::RangeNode) && node.left.is_a?(Prism::IntegerNode)
+          return nil if node.is_a?(Prism::RangeNode) || (arg.is_a?(Type::Nominal) && arg.class_name == "Range")
+
+          NOT_A_SLICE
         end
 
         # Issue #3735 — the group a one-argument `[]` reads: a constant Integer index or a constant String or Symbol

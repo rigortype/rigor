@@ -1,0 +1,5 @@
+- **[rbs]** Rigor runs correctly under rbs 4.3, which the gemspec already admits. ([#4109](https://github.com/rigortype/rigor/pull/4109))
+  - A dangling type name that only a `def self.x:` signature mentions no longer fails its class's definition build, as on rbs 4.2.
+  - A project whose `sig/` and inline RBS declare the same member no longer loses its whole environment to the plugin-less fallback.
+  - A `MatchData` range or `(start, length)` slice reads `Array[String?]` as on rbs 4.2. It keeps rbs 4.3's possible nil only for a negative length or a start past the slots of a match whose groups Rigor counted.
+  - `rigor sig-gen` again skips a name a wildcard `@rbs use` may re-bind in a partial run.

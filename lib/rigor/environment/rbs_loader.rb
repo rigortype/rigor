@@ -1113,21 +1113,26 @@ module Rigor
 
         # Issue #3954 — the first referenced name no declaration in `env` provides, walking `entry`'s
         # declarations in builder order (super/self-type arguments, then members), as
-        # `[absolute_name, location]`, or nil when every reference resolves. The side filter mirrors
-        # {.collect_member_references}: the instance walk skips `:singleton` members and `initialize`;
-        # the singleton walk takes the singleton side (`:singleton` / `:singleton_instance` members).
-        # Feeds the post-build check in {#build_instance_definition} / {#build_singleton_definition}
-        # on the lazy-builder lines.
-        def first_unresolved_reference(env, entry, singleton:)
+        # `[type_name, location]` (the name as the type spells it), or nil when every reference resolves.
+        # The member filter mirrors {.collect_member_references}: `:singleton` members and `initialize`
+        # are skipped.
+        #
+        # Issue #4102 — one walk serves both sides, because it is the one the eager (≤ 4.2) builder ran for
+        # both: `build_singleton` raised on the instance side's dangling member type too (the
+        # class-level `validate_type_params`), and never on a `def self.x:`'s. A singleton-only dangling
+        # name builds on 4.2 and is still tolerated here, so a correct program calling `Factory.make` is not
+        # degraded to `Dynamic` by a name only the singleton side mentions. Feeds the post-build check in
+        # {#build_instance_definition} / {#build_singleton_definition} on the lazy-builder lines.
+        def first_unresolved_reference(env, entry)
           checked = {}
           entry_declarations(entry).each do |decl|
-            found = first_unresolved_in_declaration(env, decl, checked, singleton)
+            found = first_unresolved_in_declaration(env, decl, checked)
             return found if found
           end
           nil
         end
 
-        def first_unresolved_in_declaration(env, decl, checked, singleton)
+        def first_unresolved_in_declaration(env, decl, checked)
           if decl.respond_to?(:super_class)
             decl.super_class&.args&.each do |arg|
               found = first_unresolved_in_type(env, arg, checked)
@@ -1142,18 +1147,13 @@ module Rigor
               end
             end
           end
-          first_unresolved_in_members(env, decl.members, checked, singleton)
+          first_unresolved_in_members(env, decl.members, checked)
         end
 
-        def first_unresolved_in_members(env, members, checked, singleton)
+        def first_unresolved_in_members(env, members, checked)
           members.each do |member|
-            kind = member.respond_to?(:kind) ? member.kind : nil
-            if singleton
-              next unless %i[singleton singleton_instance].include?(kind)
-            else
-              next if kind == :singleton
-              next if member.is_a?(::RBS::AST::Members::MethodDefinition) && member.name == :initialize
-            end
+            next if member.respond_to?(:kind) && member.kind == :singleton
+            next if member.is_a?(::RBS::AST::Members::MethodDefinition) && member.name == :initialize
 
             found = first_unresolved_in_member(env, member, checked)
             return found if found
@@ -1188,8 +1188,11 @@ module Rigor
           case type
           when ::RBS::Types::ClassInstance, ::RBS::Types::Interface, ::RBS::Types::Alias
             name = type.name
-            name = name.absolute! unless name.absolute?
-            return [name, type.location] unless declared_reference?(env, name, checked)
+            # Issue #4102 — the name as written after rbs's own resolution, not re-spelled: the eager
+            # builder's raise reported it so (`::Nope::Entry` for an `@rbs use` import, `Nope` for a bare
+            # unresolved name), and the diagnostic's text follows the error's.
+            return [name, type.location] unless declared_reference?(env, name.absolute? ? name : name.absolute!,
+                                                                    checked)
           end
           return unless type.respond_to?(:each_type)
 
@@ -1507,6 +1510,10 @@ module Rigor
         def strip_members!(decls, keys, imports = nil, prefix = [], written = [])
           Array(decls).each do |decl|
             next unless declaration_with_members?(decl)
+            # Issue #4102 — rbs 4.3's parser hands a declaration with no members a FROZEN empty array, which
+            # `reject!` raises on even when it would remove nothing; the raise took the whole environment build
+            # down to the plugin-less fallback for any project whose `sig/` met an inline-RBS file.
+            next if decl.members.empty?
 
             inner = declared_class_path(decl, prefix)
             nesting = written + [decl.name.to_s]
@@ -3811,7 +3818,7 @@ module Rigor
 
         definition = builder.build_instance(rbs_name)
         # Issue #3954 — post-build walk for the lazy-builder lines; see {#reject_unresolved_definition}.
-        reject_unresolved_definition(class_name, rbs_name, definition, singleton: false)
+        reject_unresolved_definition(class_name, rbs_name, definition)
       rescue ::RBS::BaseError => e
         store_definition_build_detail(class_name, e)
         warn_about_definition_build_failure(class_name, e)
@@ -3837,7 +3844,7 @@ module Rigor
         end
         definition = builder.build_singleton(rbs_name)
         # Issue #3954 — the singleton twin of {#build_instance_definition}'s post-build walk.
-        reject_unresolved_definition(class_name, rbs_name, definition, singleton: true)
+        reject_unresolved_definition(class_name, rbs_name, definition)
       rescue ::RBS::BaseError => e
         store_definition_build_detail(class_name, e)
         warn_about_definition_build_failure(class_name, e)
@@ -3847,21 +3854,22 @@ module Rigor
       # Issue #3954 — rbs 4.3's builder resolves method types lazily and tolerates a name no declaration
       # provides instead of raising `NoTypeFoundError` at build, so the #997 detail recording the eager raise
       # fed now runs off {.first_unresolved_reference}'s walk. Gated to the lazy line on purpose: on the eager
-      # lines the builder's own raise already covers the positions it validates, and the singleton side is one
-      # it never validated -- validating it there would degrade classes the eager lines have always kept (the
-      # sig/ provenance corpus drifted on exactly that). A hit degrades the definition exactly like that
-      # raise: the detail is stored, the warning fires, and the built definition is discarded for nil.
+      # lines the builder's own raise already covers the positions it validates. Both sides run the same
+      # instance-side walk, as the eager builder did (#4102): a singleton-only reference is one it never
+      # validated, and validating it would degrade classes the eager lines have always kept (the sig/
+      # provenance corpus drifted on exactly that). A hit degrades the definition exactly like that raise:
+      # the detail is stored, the warning fires, and the built definition is discarded for nil.
       def lazy_builder_line?
         self.class.lazy_builder_line?
       end
 
-      def reject_unresolved_definition(class_name, rbs_name, definition, singleton:)
+      def reject_unresolved_definition(class_name, rbs_name, definition)
         return definition unless lazy_builder_line?
 
-        missing = self.class.first_unresolved_reference(env, env.class_decls[rbs_name], singleton: singleton)
+        missing = self.class.first_unresolved_reference(env, env.class_decls[rbs_name])
         return definition unless missing
 
-        error = ::RBS::NoTypeFoundError.new(type_name: missing[0].relative!, location: missing[1])
+        error = ::RBS::NoTypeFoundError.new(type_name: missing[0], location: missing[1])
         store_definition_build_detail(class_name, error)
         warn_about_definition_build_failure(class_name, error)
         nil

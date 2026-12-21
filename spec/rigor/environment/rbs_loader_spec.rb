@@ -1517,10 +1517,9 @@ RSpec.describe Rigor::Environment::RbsLoader do
           # line the sweep is the check under review, so the comparison cannot catch a position BOTH
           # walks miss (say a future member kind neither covers); the generic-live example below keeps
           # one real-builder oracle honest, since 4.3 still validates generic classes eagerly.
-          [false, true].each do |singleton|
-            found = described_class.send(:first_unresolved_reference, env, entry, singleton: singleton)
-            missing << found[0].relative!.to_s if found
-          end
+          # Both sides run this one walk (#4102), as the eager builder's two builds did.
+          found = described_class.send(:first_unresolved_reference, env, entry)
+          missing << found[0].relative!.to_s if found
         else
           builder = RBS::DefinitionBuilder.new(env: env)
           %i[build_instance build_singleton].each do |build|
@@ -1683,18 +1682,10 @@ RSpec.describe Rigor::Environment::RbsLoader do
     it "reports nothing for the positions the builder does not validate" do
       result = detect_both(unvalidated_positions)
 
-      if Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.3")
-        # RBS 4.3's builder no longer validates member types of non-generic classes eagerly (super/mixin
-        # arguments and generic classes still are), so Rigor's post-build check defines the validated set
-        # there -- and it covers the singleton side, which the 4.2 builder never validated (`validate_type_params`
-        # is instance-only). The post-check sweep therefore reports `RigorGoneSingleton` while the static stub
-        # pass still skips the singleton side; every other position here stays unreported on both detectors.
-        expect(result[:static]).to be_empty
-        expect(result[:builder]).to eq(["RigorGoneSingleton"])
-      else
-        expect(result[:static]).to eq(result[:builder])
-        expect(result[:static]).to be_empty
-      end
+      # Issue #4102 — on the lazy (4.3+) line the sweep is Rigor's post-build check, which mirrors the eager
+      # builder and leaves the singleton side unvalidated, so `RigorGoneSingleton` is unreported on both lines.
+      expect(result[:static]).to eq(result[:builder])
+      expect(result[:static]).to be_empty
     end
   end
 
@@ -3145,6 +3136,32 @@ RSpec.describe Rigor::Environment::RbsLoader do
       end
 
       expect { build_loader.send(:env) }.to raise_error(KeyError, "unrelated")
+    end
+  end
+
+  # Issue #4102 — rbs 4.3 (ruby/rbs#3200) parses an empty member list as a shared frozen Array. The stand-down pass
+  # must leave such a declaration alone rather than `reject!` on it, which raised and took the whole environment
+  # build down to the plugin-less fallback. Frozen by hand, so the example pins the same shape on every rbs line.
+  describe ".strip_members!" do
+    it "skips a declaration whose member list is a frozen empty Array, and still strips its nested members" do
+      require "rigor/environment/member_consistency/imports"
+      _buffer, _directives, decls = RBS::Parser.parse_signature(<<~RBS)
+        class Empty
+        end
+        module NS
+          class Empty
+          end
+          class E
+            def f: () -> Integer
+            def g: () -> Integer
+          end
+        end
+      RBS
+      [decls.first, decls.last.members.first].each { |decl| decl.members.freeze }
+
+      described_class.send(:strip_members!, decls, Set[["NS::E", :f, :instance]])
+
+      expect(decls.last.members.last.members.map(&:name)).to eq([:g])
     end
   end
 end

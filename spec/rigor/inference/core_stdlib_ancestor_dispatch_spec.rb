@@ -68,8 +68,10 @@ RSpec.describe "a source subclass of a core/stdlib class resolves inherited call
     end
 
     it "reaches a declaration written further up the ancestor's OWN RBS ancestry" do
-      # `StandardError` declares neither; `Exception` does, and it precedes `::Object` in the MRO.
-      expect(dumps(<<~RUBY)).to eq(["String", "Array[String]?"])
+      # `StandardError` declares neither; `Exception` does, and it precedes `::Object` in the MRO. ruby/rbs#3151
+      # (rbs 4.3) marks `Exception#backtrace` `%a{implicitly-returns-nil}`, whose `nil` Rigor reads past.
+      backtrace = RbsLine.v4_3? ? "Array[String]" : "Array[String]?"
+      expect(dumps(<<~RUBY)).to eq(["String", backtrace])
         class MyError < StandardError
           def probe
             dump_type(message)

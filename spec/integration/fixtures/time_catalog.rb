@@ -30,7 +30,10 @@ assert_type("Integer", t.hour)
 assert_type("Integer", t.min)
 assert_type("Integer", t.sec)
 assert_type("Integer", t.wday)
-assert_type("Integer", t.utc_offset)
+assert_type("Integer", t.yday)
+# `utc_offset` answers `Integer | Rational` from rbs 4.3 (ruby/rbs#3368: a sub-second offset is a Rational) and
+# `Integer` before it, so type_construction_spec reads this line's type per rbs line (issue #4102).
+dump_type(t.utc_offset) # UTC-OFFSET
 
 # Boolean predicates — RBS-declared `bool` (`false | true`).
 assert_type("bool", t.utc?)

@@ -91,10 +91,16 @@ module Rigor
       def build(clauses, table)
         map = ::RBS::Environment::UseMap.new(table: table)
         clauses.each_with_index do |clause, index|
+          # In a partial run the table holds none of a wildcard's children, so the wildcard binds nothing here. rbs
+          # up to 4.2 raised `KeyError` for it; 4.3 imports nothing without raising (ruby/rbs#3324), so the clause
+          # is recorded as skipped before the map is asked (#4102).
+          if @unsure && clause.is_a?(::RBS::AST::Directives::Use::WildcardClause)
+            @skipped_wildcard_at = index
+            next
+          end
           begin
             map.build_map(clause)
           rescue ::KeyError
-            @skipped_wildcard_at = index if @unsure && clause.is_a?(::RBS::AST::Directives::Use::WildcardClause)
             next
           end
           @written_at[single_head(clause)] = index if clause.is_a?(::RBS::AST::Directives::Use::SingleClause)

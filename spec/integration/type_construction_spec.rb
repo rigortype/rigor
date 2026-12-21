@@ -1676,9 +1676,12 @@ RSpec.describe "Rigor type construction (integration)" do
 
     # The repro destructures the slice and calls a method on every slot; only the optional group's slot, read
     # through the Tuple into a local, is flagged.
+    # Issue #4102 — rbs 4.3 adds the nil a slice past the last slot answers; the fixture's one such read reports there.
     it "reports a nil receiver only on the optional group's slot" do
       nil_receivers = harness.diagnostics.select { |d| d.rule == "call.possible-nil-receiver" }
-      expect(nil_receivers.map(&:line)).to eq(marked_lines(harness, "# GENUINE-NIL"))
+      expected = marked_lines(harness, "# GENUINE-NIL")
+      expected -= marked_lines(harness, "# GENUINE-NIL-RBS-4.3") unless RbsLine.v4_3?
+      expect(nil_receivers.map(&:line)).to eq(expected)
     end
 
     # A slice after a later match with fewer groups must not fold to the earlier match's length, or the size checks
@@ -2805,6 +2808,13 @@ RSpec.describe "Rigor type construction (integration)" do
     it "self-asserts the Time reader surface plus blocklisted in-place mutators" do
       mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
       expect(mismatches).to be_empty
+    end
+
+    # Issue #4102 — ruby/rbs#3368 widens `Time#utc_offset` to `Integer | Rational` in rbs 4.3.
+    it "reads utc_offset as the installed rbs line declares it" do
+      lines = marked_lines(harness, "# UTC-OFFSET")
+      dumps = harness.diagnostics.select { |d| d.rule == "dump.type" && lines.include?(d.line) }
+      expect(dumps.map(&:message)).to eq(["dump_type: #{RbsLine.v4_3? ? 'Integer | Rational' : 'Integer'}"])
     end
   end
 

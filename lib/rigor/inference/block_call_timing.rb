@@ -77,6 +77,25 @@ module Rigor
         call_node.name == :loop && kernel_spelled_receiver?(call_node.receiver)
       end
 
+      # Issue #2925 — whether `call_node` reaches `Kernel#loop`: it is spelled to ({.kernel_loop?}), the project defines
+      # no `loop` of its own, and no project signature declares one on the receiver the block yields (asked only for
+      # such a spelling). Such a call runs its block at once, until the block breaks or raises, so `StatementEvaluator`
+      # runs its passes through the ADR-56 write-back fixpoint, and each pass enters at what an earlier one left. The
+      # continuation is not joined: a rescued `StopIteration` can end the loop between two writes of one pass.
+      #
+      # `class Job; def loop = yield; end` runs its block once, so a joined entry would read a later run's write that
+      # never happens. Any project definition of the name declines ({.project_defines_anywhere?}: a top-level `def`, one
+      # on any class or module, `Object` / `Kernel` / `BasicObject` included, or a `pre_eval:` patch), and so does a
+      # refinement of it. A project that reopens `Kernel` for another method still reaches `Kernel#loop`: the
+      # signature owner is read as declared, and a root owner never declines.
+      def reaches_kernel_loop?(call_node, scope)
+        return false unless kernel_loop?(call_node)
+        return false if project_defines_anywhere?(:loop, scope)
+        return false if scope.project_method_name?(:loop)
+
+        (receiver_targets(yield) || []).none? { |class_name, kind| project_declared_loop?(class_name, kind, scope) }
+      end
+
       # Issue #3340 — `:loop` for a call {.kernel_loop?} accepts, else nil: the class
       # `StatementEvaluator#repeating_block_entry` gives a call its escape analysis leaves `:unknown` although it
       # runs its block until the block breaks or raises. Its body enters with the captures it mutates in place
@@ -241,6 +260,16 @@ module Rigor
             rescue_clause = rescue_clause.subsequent
           end
           true
+        end
+
+        # A `loop` signature on `class_name` whose declaring owner is a project class or module other than a root.
+        def project_declared_loop?(class_name, kind, scope)
+          reader = kind == :singleton ? :singleton_method_definition : :instance_method_definition
+          definition = Rigor::Reflection.public_send(reader, class_name, :loop, scope: scope)
+          owner = definition.respond_to?(:defined_in) ? definition.defined_in.to_s.delete_prefix("::") : nil
+          return false if owner.nil? || PATCHABLE_ROOTS.include?(owner) || SINGLETON_ROOTS.include?(owner)
+
+          scope.known_user_class?(owner)
         end
 
         def project_redefines_root?(method_name, scope)

@@ -230,10 +230,10 @@ RSpec.describe "content facts past a mutation the call site does not spell", typ
     RUBY
   end
 
-  # Unchanged, and a known limit: a `Kernel#loop` body reads a capture it rebinds at its call-site binding on every
-  # pass, where a later pass holds the rebound value. Pinned so the content entry does not move it by accident.
-  it "leaves a capture a `Kernel#loop` body rebinds at its call-site binding" do
-    expect(dumped_types(<<~RUBY)).to eq(%w[nil])
+  # Issue #2925 — a `Kernel#loop` body reads a capture it rebinds at the join of its call-site binding and what a
+  # pass stores, as an `each` body does, so a later pass's popped element is read.
+  it "joins a capture a `Kernel#loop` body rebinds into the next pass's entry" do
+    expect(dumped_types(<<~RUBY)).to eq(%w[String?])
       def rebound
         xs = gets.to_s.chars
         seen = nil

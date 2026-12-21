@@ -36,7 +36,6 @@ open_issues:
   2806: A literal instance_variable_set before a raising call is not seen by the rescue clause
   2913: Constant[Set] is not widened by closure, &:sym, method(...), instance_eval or def-mutated-global escapes
   2923: Rescue/ensure raise-point set does not cover ensure entries or block-body raises
-  2925: "loop do … end has no back-edge: a write in the block is not joined into the next iteration"
   3106: ensure reads the body's normal-exit slot narrowing, missing the raise path
   3109: An in-place mutation of a narrowed slot's value keeps the stale slot narrowing
   3124: Shrinking or reordering mutators in a block are not ADR-56 content mutators

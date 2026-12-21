@@ -28,7 +28,7 @@
 # Not rows: a closure body that runs later (ADR-138's deferred entry, pinned by run_point_matrix.yml), and state held
 # outside `Scope` (#2798).
 harness: edge-matrix
-covers: [1227, 2064, 2691, 2493, 2806, 2923, 3106, 3117, 3118, 1283, 3107, 2928, 2369, 1464, 2244, 2925, 1439, 1375,
+covers: [1227, 2064, 2691, 2493, 2806, 2923, 3106, 3117, 3118, 1283, 3107, 2928, 2369, 1464, 2244, 1439, 1375,
   3343, 3704, 3778, 1497, 1458, 3122, 1372, 3147, 1501]
 filed: [3794]
 storages:
@@ -98,7 +98,7 @@ edges:
     template: "I\nfor _i in [1, 2]\nR\nW\nend"
   loop_do:
     kind: back
-    issues: { "*": 2925 }
+    issues: { "*": 3789 }
     template: "I\ni = 0\nloop do\nR\nW\ni += 1\nbreak if i > 1\nend"
   each_reentry:
     kind: back
@@ -242,14 +242,14 @@ rows:
   - { id: for/slot, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
   - { id: for/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
   - { id: for/chain, state: stale(#3343), dump: "String" }
-  - { id: loop_do/local, state: stale(#2925), dump: "\"a\"" }
-  - { id: loop_do/ivar, state: stale(#2925), dump: "\"a\"" }
-  - { id: loop_do/ivar_set, state: stale(#2925), dump: "\"a\"" }
-  - { id: loop_do/cvar, state: stale(#2925), dump: "\"a\"" }
-  - { id: loop_do/global, state: stale(#2925), dump: "\"a\"" }
+  - { id: loop_do/local, state: sound, dump: "\"a\" | 2" }
+  - { id: loop_do/ivar, state: sound, dump: "\"a\" | 2" }
+  - { id: loop_do/ivar_set, state: sound, dump: "\"a\" | 2" }
+  - { id: loop_do/cvar, state: sound, dump: "\"a\" | 2" }
+  - { id: loop_do/global, state: stale(#3789), dump: "\"a\"" }
   - { id: loop_do/slot, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
   - { id: loop_do/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
-  - { id: loop_do/chain, state: stale(#2925), dump: "String" }
+  - { id: loop_do/chain, state: stale(#3789), dump: "String" }
   - { id: each_reentry/local, state: sound, dump: "\"a\" | 2" }
   - { id: each_reentry/ivar, state: sound, dump: "\"a\" | 2" }
   - { id: each_reentry/ivar_set, state: sound, dump: "\"a\" | 2" }

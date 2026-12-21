@@ -7513,9 +7513,9 @@ module Rigor
       # the first iteration's answer on every pass and the fixpoint would close over it (ADR-56 WD2.13, second
       # residue).
       def write_back_block_captures(call_node, post_scope)
-        block = call_node.block
-        return post_scope unless block.is_a?(Prism::BlockNode)
-        return post_scope unless classify_closure_escape(call_node) == :non_escaping
+        kernel_loop = BlockCallTiming.reaches_kernel_loop?(call_node, scope) { block_call_receiver_type(call_node) }
+        return post_scope unless (block = call_node.block).is_a?(Prism::BlockNode)
+        return post_scope unless kernel_loop || classify_closure_escape(call_node) == :non_escaping
 
         names = CapturedLocals.writes(block, scope, outliving: true, foreign_self: foreign_self_block?(call_node))
         return post_scope if names.empty?
@@ -7523,7 +7523,7 @@ module Rigor
         break_pass = block_break_pass(block)
         marks = {}
         result = with_capture_exit_marks(marks) { converge_captures_by_kind(call_node, block, names, break_pass) }
-        result = join_block_break_bindings(call_node, block, result, break_pass)
+        result = kernel_loop ? {} : join_block_break_bindings(call_node, block, result, break_pass) # #2925: floor kept
         result.reduce(post_scope) { |acc, (name, type)| bind_capture(acc, name, type, optimistic: marks[name]) }
       end
 

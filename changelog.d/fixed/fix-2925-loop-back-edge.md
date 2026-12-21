@@ -1,0 +1,4 @@
+- **[inference]** A write inside a `loop do … end` block is now read by the block's next pass, so `x = "a" + s; loop do use(x); x = 2 end` types `x` at `use(x)` as `2 | String`, not `String`. ([#4098](https://github.com/rigortype/rigor/pull/4098))
+  - `loop { … }`, `self.loop` and `Kernel.loop` are read the same way, as `each` and `times` blocks already were, for locals, instance variables and class variables.
+  - After the loop such a variable stays untyped, as before, because a `StopIteration` can end `loop` between two writes of one pass.
+  - Any project definition of a method named `loop`, on any class or module, keeps every `loop` call on the old reading, and so does a refinement of `loop` or a signature declaring it on the receiver.

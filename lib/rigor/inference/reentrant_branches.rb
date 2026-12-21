@@ -17,8 +17,9 @@ module Rigor
     # block or lambda body does not, since it captures the enclosing frame's locals, and one holding a `redo` re-runs
     # with its own locals kept, so it counts as a region.
     #
-    # The answer is lexical, read from a re-parse of the node's source keyed by offsets. A node the re-parse does not
-    # place answers false, which keeps the caller from binding `nil`.
+    # The answer is lexical: {.prime} records, per source the scope indexer walks, the offsets of every branch outside
+    # such a region. A node it did not record, or one from a source it never saw, answers false, which keeps the caller
+    # from binding `nil`.
     module ReentrantBranches
       BRANCH_NODES = Set[Prism::IfNode, Prism::UnlessNode, Prism::CaseNode, Prism::CaseMatchNode].freeze
       FRAME_NODES = Set[Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
@@ -42,9 +43,10 @@ module Rigor
       end
 
       # Fills the memo from `root`, the tree {ScopeIndexer.index} already holds, so {.straight?} never re-parses a
-      # file the indexer walked. The set is the one {.scan} computes from the same text.
+      # file the indexer walked. The set is the one {.scan} computes from the same text. Only a whole file's tree
+      # qualifies: a sub-tree may sit inside a loop its walk cannot see.
       def prime(root)
-        return if MemoAudit.enabled? && MemoAudit.suspended?
+        return unless root.is_a?(Prism::ProgramNode)
 
         source = root.location.send(:source)
         table = TypingState.current.weak_key_map(STRAIGHT)
@@ -53,12 +55,14 @@ module Rigor
         table[source] = MemoAudit.key_audit("reentrant branches straight") { scan_root(root, source.source) }
       end
 
+      # The memo's set for `source`, or {NONE} for a source {.prime} never saw (a parse no indexer walked, such as a
+      # callee body read from another file), which then binds nothing rather than re-parsing the file.
       def straight_offsets(source)
-        return scan(source) if MemoAudit.enabled? && MemoAudit.suspended?
-
         table = TypingState.current.weak_key_map(STRAIGHT)
         stored = table[source]
-        return table[source] = MemoAudit.key_audit("reentrant branches straight") { scan(source) } if stored.nil?
+        return NONE if stored.nil?
+        # An audit recomputation reads no stored entry: it rescans the primed text.
+        return scan(source) if MemoAudit.enabled? && MemoAudit.suspended?
 
         MemoAudit.check("reentrant branches straight", stored, source.source.bytesize) { scan(source) }
       end

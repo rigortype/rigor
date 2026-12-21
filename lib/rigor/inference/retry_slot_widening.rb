@@ -17,10 +17,13 @@ module Rigor
     # A scope that holds no narrowing for the slot never sends it back to the receiver's declared element type, which
     # can add a `nil` no pass reads (`Hash[Symbol, Integer?]` after `h[:k] ||= 0`). A `retry` scope holds none
     # whenever the raise sources feeding the rescue clause disagree on the slot (`Scope#at_raise_edge` keeps only a
-    # fact every source holds); when no retrying arm names a local receiver, the clause cannot have moved the slot,
-    # and the raise scopes, absorbed on the same edge, carry its state. Otherwise (a body or clause write that drops
-    # the narrowing, a rebound receiver, an instance-variable receiver a call in the clause may write) the slot joins
-    # `Dynamic[top]`, which reports nothing.
+    # fact every source holds); when no retrying arm names a local receiver, the scope is skipped and the slot's state
+    # is left to the raise scopes absorbed on the same edge. Those are the statement post-scopes of the body's frame:
+    # they carry a statement-level write, but not yet one inside an operand the evaluator only types (`return
+    # (h[:k] = :bad; flaky)`, an attribute operator write), which the rescue entry's raise sources do see, so such a
+    # slot keeps the entry's narrowing (#4097). Otherwise (a body or clause write that drops the narrowing, a rebound
+    # receiver, an instance-variable receiver a call in the clause may write) the slot joins `Dynamic[top]`, which
+    # reports nothing.
     module RetrySlotWidening
       # The gradual member a retried slot joins when a scope on the edge holds no narrowing for it.
       UNKNOWN_SLOT = DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR)

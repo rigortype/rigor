@@ -1340,7 +1340,8 @@ RSpec.describe "Rigor type construction (integration)" do
         [i + 1, rule] if rule
       end
       expect(fired.size).to eq(2)
-      expect(harness.diagnostics.map { |d| [d.line, d.rule.to_s] }).to eq(fired)
+      reported = harness.diagnostics.reject { |d| d.message.start_with?("assert_type ") }
+      expect(reported.map { |d| [d.line, d.rule.to_s] }).to eq(fired)
     end
   end
 

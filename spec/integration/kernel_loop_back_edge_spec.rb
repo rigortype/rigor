@@ -118,4 +118,47 @@ RSpec.describe "a Kernel#loop block joins each pass into the next (#2925)", type
     RUBY
     expect(diagnostics(source)).to eq([])
   end
+
+  {
+    "`class Object`" => "class Object\n  def loop = yield\nend\n",
+    "`module Kernel`" => "module Kernel\n  def loop = yield\nend\n",
+    "a `Kernel` refinement" => "module OnceLoop\n  refine Kernel do\n    def loop = yield\n  end\nend\nusing OnceLoop\n"
+  }.each do |root, patch|
+    it "keeps a `loop` defined on #{root} on a one-pass reading" do
+      source = "#{patch}def f(s)\n  x = \"a\" + s\n  loop do\n    assert_type(\"String\", x)\n    x = 2\n  end\nend\n"
+      expect(diagnostics(source)).to eq([])
+    end
+  end
+
+  it "still reaches Kernel#loop when the project reopens Kernel for another method" do
+    source = <<~RUBY
+      module Kernel
+        def helper = 1
+      end
+      def f(s)
+        x = "a" + s
+        loop do
+          assert_type("2 | String", x)
+          x = 2
+        end
+      end
+    RUBY
+    expect(diagnostics(source)).to eq([])
+  end
+
+  # Review of #4098 — `loop` rescues a `StopIteration` and returns normally, so `e.next` between two writes can end it
+  # with the first one stored. The continuation keeps the escaping floor rather than a join of the pass exits.
+  {
+    "a local" => ["state", ""],
+    "an instance variable" => ["@state", ""],
+    "a local in a method" => ["state", "def drain(e)\n"]
+  }.each do |kind, (name, opener)|
+    it "reads #{kind} silent after a loop a StopIteration can end mid-pass" do
+      closer = opener.empty? ? "" : "end\n"
+      source = "#{opener}e = [1].each\n#{name} = :init\nloop do\n  #{name} = :reading\n  e.next\n  " \
+               "#{name} = :read\nend\nputs \"x\" if #{name} == :reading\nputs \"y\" if #{name} == :init\n" \
+               "assert_type(\"Dynamic[top]\", #{name})\n#{closer}"
+      expect(diagnostics(source)).to eq([])
+    end
+  end
 end

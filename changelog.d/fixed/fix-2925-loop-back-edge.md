@@ -1,4 +1,4 @@
 - **[inference]** A write inside a `loop do … end` block is now read by the block's next pass, so `x = "a" + s; loop do use(x); x = 2 end` types `x` at `use(x)` as `2 | String`, not `String`. ([#4098](https://github.com/rigortype/rigor/pull/4098))
   - `loop { … }`, `self.loop` and `Kernel.loop` are read the same way, as `each` and `times` blocks already were, for locals, instance variables and class variables.
-  - A method named `loop` that the project defines, at the top level or on the receiver's class, is unchanged and still runs its block once.
-  - Inlay hints inside a `loop` block are no longer all withheld. They follow the rules for any other block.
+  - After the loop such a variable stays untyped, as before, because a `StopIteration` can end `loop` between two writes of one pass.
+  - A method named `loop` that the project defines, refines or declares is unchanged and still runs its block once.

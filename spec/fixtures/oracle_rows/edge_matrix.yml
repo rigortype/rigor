@@ -28,7 +28,7 @@
 # Not rows: a closure body that runs later (ADR-138's deferred entry, pinned by run_point_matrix.yml), and state held
 # outside `Scope` (#2798).
 harness: edge-matrix
-covers: [1227, 2064, 2691, 2493, 2806, 2923, 3106, 3117, 3118, 1283, 3107, 2928, 2369, 1464, 2244, 2925, 1439, 1375,
+covers: [1227, 2064, 2691, 2493, 2806, 2923, 3106, 3117, 3118, 1283, 3107, 2928, 2369, 1464, 2244, 1439, 1375,
   3343, 3704, 3778, 1497, 1458, 3122, 1372, 3147, 1501]
 filed: [3794]
 storages:

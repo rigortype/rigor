@@ -7374,11 +7374,7 @@ module Rigor
         type
       end
 
-      # Issue #2925 — a `Kernel#loop` call ({BlockCallTiming.reaches_kernel_loop?}) takes the ADR-56 write-back.
       def classify_closure_escape(call_node)
-        reached = BlockCallTiming.reaches_kernel_loop?(call_node, scope) { block_call_receiver_type(call_node) }
-        return :non_escaping if reached
-
         receiver_type = call_node.receiver ? explicit_receiver_type(call_node) : nil
         ClosureEscapeAnalyzer.classify(
           receiver_type: receiver_type,
@@ -7496,7 +7492,9 @@ module Rigor
       def write_back_block_captures(call_node, post_scope)
         block = call_node.block
         return post_scope unless block.is_a?(Prism::BlockNode)
-        return post_scope unless classify_closure_escape(call_node) == :non_escaping
+
+        kernel_loop = BlockCallTiming.reaches_kernel_loop?(call_node, scope) { block_call_receiver_type(call_node) }
+        return post_scope unless kernel_loop || classify_closure_escape(call_node) == :non_escaping
 
         names = CapturedLocals.writes(block, scope, outliving: true, foreign_self: foreign_self_block?(call_node))
         return post_scope if names.empty?
@@ -7504,6 +7502,9 @@ module Rigor
         break_pass = block_break_pass(block)
         marks = {}
         result = with_capture_exit_marks(marks) { converge_captures_by_kind(call_node, block, names, break_pass) }
+        # Issue #2925 — a `Kernel#loop` continuation keeps the escaping floor: a `StopIteration` may end it mid-pass.
+        return post_scope if kernel_loop
+
         result = join_block_break_bindings(call_node, block, result, break_pass)
         result.reduce(post_scope) { |acc, (name, type)| bind_capture(acc, name, type, optimistic: marks[name]) }
       end

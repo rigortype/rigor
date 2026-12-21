@@ -1070,8 +1070,14 @@ module Rigor
           nil_t = Type::Combinator.constant_of(nil)
           refinements = match_write_capture_refinements(node)
           name_status = match_write_name_status(node)
-          truthy = scope.forget_match_globals
-          falsey = truthy
+          # Issue #1482 — the wrapped `=~` is a match predicate too, so its edges bind the match
+          # globals (`$~`, `$1`, ...) and the whole-receiver refinement under the same participation
+          # rules; the named locals below overlay them. A `!~` never parses as a `MatchWriteNode`,
+          # so the public `=~` entry point is the right one.
+          forgotten = scope.forget_match_globals
+          edges = RegexMatch.analyse_regex_match_predicate(node.call, scope) || [forgotten, forgotten]
+          truthy = edges.first
+          falsey = edges.last
           node.targets.each do |target|
             next unless target.is_a?(Prism::LocalVariableTargetNode)
 

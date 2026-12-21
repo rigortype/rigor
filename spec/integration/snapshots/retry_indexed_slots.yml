@@ -10,4 +10,5 @@ assertions:
   '7': '0'
   '8': 0 | Integer
   '9': 0 | Dynamic[top] | Integer
-  '10': 0 | Integer
+  '10': 0 | Dynamic[top]
+  '11': 0 | Integer

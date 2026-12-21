@@ -141,10 +141,25 @@ def typed_rescue_write
     x = h[:k]
     assert_type("0 | Dynamic[top] | Integer", x)
     x.succ
-    warn "first" if x == 0
     flaky
   rescue StandardError
     h[:k] = 7
+    retry
+  end
+end
+
+# 0, nil, nil: the clause clears the slot, which drops its narrowing on a receiver whose type the write does not
+# move, so the slot joins `Dynamic[top]` and `x == 0` does not fold.
+def cleared_in_rescue
+  h = nil_hash
+  h[:k] ||= 0
+  begin
+    x = h[:k]
+    assert_type("0 | Dynamic[top]", x)
+    warn "first" if x == 0
+    flaky
+  rescue StandardError
+    h[:k] = nil
     retry
   end
 end

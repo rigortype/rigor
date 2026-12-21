@@ -109,6 +109,18 @@ This containment is the `rigor check` path. The language server does not contain
 threads keep their pre-existing behaviour, and containing it per document is tracked in
 [#2932](https://github.com/rigortype/rigor/issues/2932).
 
+### A parse error the target Ruby does not raise
+
+A file Prism cannot parse is reported as one `error` row per Prism error (no rule id, unsuppressible) and is not
+analysed. An error the configured `target_ruby` does not raise would make Rigor skip a file the runtime runs (ADR-5);
+the one such error known is prism 2.x's "dynamic constant assignment" for a constant `||=`, `&&=` or
+operator-write in a method body (`def config; CONFIG ||= load; end`), which prism reports for every `version:`
+([ruby/prism#4143](https://github.com/ruby/prism/pull/4143)) while CRuby 4.0 runs it
+([#4113](https://github.com/rigortype/rigor/issues/4113)). For a `target_ruby` older than 4.1 the `rigor check`
+path (`Analysis::ParseErrorFilter`, sequential and under `--workers`) MUST drop that error when a constant compound-write
+node spans exactly its location, and analyses the file. A plain constant write in a method body (`def a; X = 1; end`)
+is an error on every Ruby and is still reported, as is the compound form for `target_ruby` 4.1 or `latest`.
+
 ## `Dynamic[T]` display rules
 
 `Dynamic[T]` provenance is rendered by the diagnostic prefix family rather than by branch:

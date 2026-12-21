@@ -94,6 +94,7 @@ module Rigor
     #   the same three positions. Each decomposes by the same carrier rules as a local and is
     #   reported apart, in {Result#non_locals}, keyed by its sigilled name. Neither carries an
     #   optimistic mark: the scope keeps none for either kind, as it keeps none for `@@x = xs.first`.
+    #   So neither is softened either ({.bind_marked}): the softening is honest only beside a mark.
     #   Skipping them left the binding the scope held before the write, so `@@a, $b = "1", 1` kept
     #   a previous `@@a = 0` and `@@a == "1"` folded always-falsey.
     #

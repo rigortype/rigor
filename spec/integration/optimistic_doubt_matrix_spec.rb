@@ -1124,67 +1124,129 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
           .to eq(["dump_type: :hit", "dump_type: :hit | :miss"])
       end
 
-      # Review rounds 3 and 4 of #4026 (S1 and S2): three-valued per-condition miss verdict for `case`/`when` and `===`
-      # predicates. A clause or `===` that matches `nil` or is unknown drops the mark on the non-match edge, and a
-      # literal `when` (including Integer literals over an Integer subject) drops the mark in its body while keeping
-      # it on the non-match edge.
-      {
-        "when nil, \"\"" => ["v = Src.new.map[k]", "case v\n  when nil, \"\" then 0\n  else (v.size if v)\n  end + 1"],
-        "when ->(x) { x.nil? }" =>
-          ["v = Src.new.map[k]", "case v\n  when ->(x) { x.nil? } then 0\n  else (v.size if v)\n  end + 1"],
-        "when Blank (custom self.===)" =>
-          ["v = Src.new.map[k]", "case v\n  when Blank then 0\n  else (v.size if v)\n  end + 1"],
-        "when SubBlank (inherited self.===)" =>
-          ["v = Src.new.map[k]", "case v\n  when SubBlank then 0\n  else (v.size if v)\n  end + 1"],
-        "when ExtBlank (foreign def ExtBlank.===)" =>
-          ["v = Src.new.map[k]", "case v\n  when ExtBlank then 0\n  else (v.size if v)\n  end + 1"],
-        "when RbsBlank (RBS self.===)" =>
-          ["v = Src.new.map[k]", "case v\n  when RbsBlank then 0\n  else (v.size if v)\n  end + 1"],
-        "Blank === v predicate" => ["v = Src.new.map[k]", "return 0 if Blank === v\n  (v.size if v) + 1"],
-        "lambda constant === v predicate" => ["v = Src.new.map[k]", "return 0 if BLANK === v\n  (v.size if v) + 1"],
-        "Set constant === v predicate" => ["v = Src.new.map[k]", "return 0 if SET === v\n  (v.size if v) + 1"],
-        "|| with lambda === v predicate" =>
-          ["v = Src.new.mixed[k]", "return 0 if v.is_a?(Integer) || (->(x) { x.nil? }) === v\n  (v.size if v) + 1"],
-        "when 0, 1 over Integer" =>
-          ["v = Src.new.ones[k]", "case v\n  when 0, 1 then (v if v)\n  else 2\n  end + 1"],
-        "when 3 over Integer" =>
-          ["v = Src.new.ones[k]", "case v\n  when 3 then (v if v)\n  else 2\n  end + 1"],
-        "when 1..3 over Integer" =>
-          ["v = Src.new.ones[k]", "case v\n  when 1..3 then (v if v)\n  else 2\n  end + 1"]
-      }.each do |label, (write, rest)|
-        it "reports no nil error on #{label}" do
-          body = "#{write}\n  #{rest}".gsub("\n", "\n  ")
-          source = <<~RUBY
-            class Blank
-              def self.===(x) = x.nil?
-            end
+      # Review rounds 3, 4 and 5 of #4026 (S1 and S2): three-valued per-condition miss verdict for `case`/`when` and
+      # `===` predicates. Each example binds the nullable expression to `x` before using it (and declares every custom
+      # `===` class in RBS without `def self.===`) so reverting `CaseMissVerdict` makes every example fail with
+      # `call.possible-nil-receiver`.
+      describe "three-valued case/when and === miss verdicts" do
+        let(:custom_eq_defs) do
+          <<~RUBY
+            class Blank; def self.===(x) = x.nil?; end
             class SubBlank < Blank; end
             class ExtBlank; end
             def ExtBlank.===(x) = x.nil?
+            class RbsParent; def self.===(x) = x.nil?; end
+            module RbsBase; def ===(x) = x.nil?; end
+            class RbsAM; def self.match_nil?(x) = x.nil?; singleton_class.alias_method(:===, :match_nil?); end
             BLANK = ->(x) { x.nil? }
             SET = Set[nil]
-            class Decl
-              def m(k)
-                #{body}
-              end
-            end
           RUBY
-          sig = {
-            "src.rbs" => "#{src_sig}class RbsBlank\n  def self.===: (untyped) -> bool\nend\n",
-            "decl.rbs" => "class Decl\n  def m: (Symbol) -> Integer\nend\n"
-          }
-          found = analyze(source, sig: sig, config: OptimisticDoubtMatrix::ENGINE_CONFIG).diagnostics
-          nil_or_return = found.select { |d| %w[call.possible-nil-receiver def.return-type-mismatch].include?(d.rule) }
-          expect(nil_or_return.map { |d| "#{d.line}: #{d.rule}" }).to eq([])
+        end
+
+        let(:custom_eq_rbs) do
+          <<~RBS
+            class ExtraSrc
+              def ints: () -> Hash[Symbol, Integer]
+              def int_or_sym: () -> Hash[Symbol, Integer | Symbol]
+            end
+            class Blank
+            end
+            class SubBlank < Blank
+            end
+            class ExtBlank
+            end
+            class RbsParent
+            end
+            class RbsChild < RbsParent
+            end
+            module RbsBase
+            end
+            module RbsMid
+              include RbsBase
+            end
+            class RbsExt
+              extend RbsMid
+            end
+            class RbsAM
+            end
+            class RbsSdm
+            end
+            class RbsBlank
+              def self.===: (untyped) -> bool
+            end
+          RBS
+        end
+
+        {
+          "when nil, \"\"" =>
+            ["v = Src.new.map[k]", "x = case v\n  when nil, \"\" then 0\n  else (v.size if v)\n  end\n  x + 1"],
+          "when ->(x) { x.nil? }" =>
+            ["v = Src.new.map[k]", "x = case v\n  when ->(x) { x.nil? } then 0\n  else (v.size if v)\n  end\n  x + 1"],
+          "when Blank (custom self.===)" =>
+            ["v = Src.new.map[k]", "x = case v\n  when Blank then 0\n  else (v.size if v)\n  end\n  x + 1"],
+          "when SubBlank (inherited self.===)" =>
+            ["v = Src.new.map[k]", "x = case v\n  when SubBlank then 0\n  else (v.size if v)\n  end\n  x + 1"],
+          "when ExtBlank (foreign def ExtBlank.===)" =>
+            ["v = Src.new.map[k]", "x = case v\n  when ExtBlank then 0\n  else (v.size if v)\n  end\n  x + 1"],
+          "when RbsBlank (RBS self.===)" =>
+            ["v = Src.new.map[k]", "x = case v\n  when RbsBlank then 0\n  else (v.size if v)\n  end\n  x + 1"],
+          "when RbsChild (RBS superclass reopened in Ruby)" =>
+            ["v = Src.new.map[k]", "x = case v\n  when RbsChild then 0\n  else (v.size if v)\n  end\n  x + 1"],
+          "when RbsExt (RBS transitive extend reopened in Ruby)" =>
+            ["v = Src.new.map[k]", "x = case v\n  when RbsExt then 0\n  else (v.size if v)\n  end\n  x + 1"],
+          "when RbsAM (singleton_class.alias_method)" =>
+            ["v = Src.new.map[k]", "x = case v\n  when RbsAM then 0\n  else (v.size if v)\n  end\n  x + 1"],
+          "when RbsSdm (cross-file singleton_class.define_method)" =>
+            ["v = Src.new.map[k]", "x = case v\n  when RbsSdm then 0\n  else (v.size if v)\n  end\n  x + 1",
+             "RbsSdm.singleton_class.define_method(:===) { |x| x.nil? }\n"],
+          "Blank === v predicate" =>
+            ["v = Src.new.map[k]", "return 0 if Blank === v\n  x = (v.size if v)\n  x + 1"],
+          "RbsChild === v predicate" =>
+            ["v = ExtraSrc.new.ints[k]", "return 0 if RbsChild === v\n  x = (v if v)\n  x + 1"],
+          "lambda constant === v predicate" =>
+            ["v = ExtraSrc.new.int_or_sym[k]",
+             "return 0 if v.is_a?(Integer) || BLANK === v\n  x = (v.size if v)\n  x + 1"],
+          "Set constant === v predicate" =>
+            ["v = ExtraSrc.new.int_or_sym[k]",
+             "return 0 if v.is_a?(Integer) || SET === v\n  x = (v.size if v)\n  x + 1"],
+          "|| with lambda === v predicate" =>
+            ["v = ExtraSrc.new.int_or_sym[k]",
+             "return 0 if v.is_a?(Integer) || (->(x) { x.nil? }) === v\n  x = (v.size if v)\n  x + 1"],
+          "when 0, 1 over Integer" =>
+            ["v = ExtraSrc.new.ints[k]", "x = case v\n  when 0, 1 then (v if v)\n  else 2\n  end\n  x + 1"],
+          "when 3 over Integer" =>
+            ["v = ExtraSrc.new.ints[k]", "x = case v\n  when 3 then (v if v)\n  else 2\n  end\n  x + 1"]
+        }.each do |label, (write, rest, extra_defs)|
+          it "reports no nil or return error on #{label}" do
+            body = "#{write}\n  #{rest}".gsub("\n", "\n  ")
+            source = "class Decl\n  def m(k)\n    #{body}\n  end\nend\n"
+            sig = {
+              "src.rbs" => src_sig,
+              "extra.rbs" => custom_eq_rbs,
+              "decl.rbs" => "class Decl\n  def m: (Symbol) -> Integer\nend\n"
+            }
+            found = analyze(files: { "defs.rb" => "#{custom_eq_defs}#{extra_defs}", "decl.rb" => source },
+                            sig: sig, config: OptimisticDoubtMatrix::ENGINE_CONFIG).diagnostics
+            unexpected = found.reject { |d| d.rule == "flow.always-truthy-condition" }
+            expect(unexpected.map { |d| "#{d.line}: #{d.rule}" }).to eq([])
+          end
         end
       end
 
-      it "keeps the mark past when 0, 1 and inside when Object" do
+      it "keeps the mark past when 0, 1 and when 1..3 and inside when Object" do
         source = <<~RUBY
           def m_int(k)
             v = Src.new.ones[k]
             case v
             when 0, 1 then 0
+            else Rigor.dump_type(v ? :hit : :miss)
+            end
+          end
+
+          def m_range(k)
+            v = Src.new.ones[k]
+            case v
+            when 1..3 then 0
             else Rigor.dump_type(v ? :hit : :miss)
             end
           end
@@ -1197,7 +1259,7 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
             end
           end
         RUBY
-        expect(findings(source)).to eq(["dump_type: :hit | :miss", "dump_type: :hit | :miss"])
+        expect(findings(source)).to eq(Array.new(3, "dump_type: :hit | :miss"))
       end
 
       # Review rounds 1 and 2 of #4026: the pass is applied once to a whole predicate, with one probe for each name it

@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../error_info"
 require_relative "../external_ancestor_resolution"
+require_relative "../../reflection"
 require_relative "../../type"
 
 module Rigor
@@ -19,12 +20,13 @@ module Rigor
       #   The match edge keeps the mark and the non-match edge drops it (even when combined with another condition, as
       #   in `when nil, ""`).
       # - `:no_match`: core `===` is known to refuse `miss` (non-singleton core literals, core literal ranges, and
-      #   known non-module classes using `Module#===` that do not include `miss`'s class). The match edge drops the mark
-      #   and the non-match edge keeps it.
+      #   RBS-known non-module classes using `Module#===` that do not include `miss`'s class). The match edge drops
+      #   the mark and the non-match edge keeps it.
       # - `:unknown`: the condition cannot be decided statically (variables, calls, lambdas, splats, value constants
-      #   such as `Set` or `Proc` constants, modules that could be mixed into `NilClass`/`TrueClass`/`FalseClass`, or
-      #   any class/module with a custom `self.===`). Both edges drop the mark (matching pre-S5 behaviour) so a custom
-      #   or dynamic `===` that admits `nil` does not report false `possible-nil-receiver` diagnostics.
+      #   such as `Set` or `Proc` constants, Ruby-only classes without RBS, modules that could be mixed into
+      #   `NilClass`/`TrueClass`/`FalseClass`, or any class/module with a custom `self.===` in source or RBS). Both
+      #   edges drop the mark (matching pre-S5 behaviour) so a custom or dynamic `===` that admits `nil` does not
+      #   report false `possible-nil-receiver` diagnostics.
       module CaseMissVerdict
         SINGLETON_LITERALS = {
           Prism::NilNode => nil,
@@ -45,8 +47,9 @@ module Rigor
         ].freeze
         CONSTANT_NODES = Set[Prism::ConstantReadNode, Prism::ConstantPathNode].freeze
         DEFAULT_CASE_EQ_OWNERS = Set["Module", "Kernel", "Object", "BasicObject"].freeze
+        RBS_ROOT_ANCESTORS = Set["Class", "Module", "Kernel", "Object", "BasicObject", "PP::ObjectMixin"].freeze
         private_constant :SINGLETON_LITERALS, :REFUSING_LITERALS, :REFUSING_RANGE_BOUNDS,
-                         :CONSTANT_NODES, :DEFAULT_CASE_EQ_OWNERS
+                         :CONSTANT_NODES, :DEFAULT_CASE_EQ_OWNERS, :RBS_ROOT_ANCESTORS
 
         module_function
 
@@ -155,31 +158,78 @@ module Rigor
         end
 
         def custom_case_equality?(class_name, scope)
+          return true if ruby_singleton_case_equality?(class_name, scope)
+
+          rbs_ancestors_case_equality_overridden?(class_name, scope)
+        end
+
+        def ruby_singleton_case_equality?(class_name, scope)
           return true if ErrorInfo.own_case_equality?(class_name, scope)
           return true if scope.discovered_method_through_ancestors?(class_name, :===, :singleton)
 
-          chain_case_equality_overridden?(class_name, scope)
+          chain_case_equality_overridden?(class_name, :singleton, scope)
         end
 
-        # Walks the singleton resolution chain (class, superclasses, extended modules, external ancestors) for
-        # foreign singleton definers (`def C.===`), open singleton names, unnamed mixins, or RBS `===` overrides.
-        def chain_case_equality_overridden?(class_name, scope)
-          chain = Scope::ResolutionChain.for(scope, class_name.to_s, :singleton, :methods)
+        def ruby_instance_case_equality?(class_name, scope)
+          return true if scope.discovered_method_through_ancestors?(class_name, :===, :instance)
+          return true unless scope.user_def_through_ancestors(class_name, :===).first.nil?
+
+          chain_case_equality_overridden?(class_name, :instance, scope)
+        end
+
+        # Walks RBS-declared singleton ancestors (superclasses and transitively `extend`ed/`include`d modules) so
+        # Ruby-defined `===` on an RBS-declared ancestor is seen even when the Ruby source does not repeat the edge.
+        def rbs_ancestors_case_equality_overridden?(class_name, scope)
+          defn = Reflection.singleton_definition(class_name, environment: scope.environment)
+          return false unless defn&.ancestors
+
+          defn.ancestors.ancestors.any? { |ancestor| rbs_ancestor_overrides_eq?(ancestor, class_name.to_s, scope) }
+        rescue StandardError
+          false
+        end
+
+        def rbs_ancestor_overrides_eq?(ancestor, self_name, scope)
+          return false unless ancestor.respond_to?(:name)
+
+          anc_name = ancestor.name.to_s.delete_prefix("::")
+          return false if anc_name == self_name || anc_name.start_with?("RigorCoreOverlay::")
+
+          side = ancestor.is_a?(::RBS::Definition::Ancestor::Singleton) ? :singleton : :instance
+          if RBS_ROOT_ANCESTORS.include?(anc_name)
+            return scope.discovered_method_through_ancestors?(anc_name, :===, side)
+          end
+
+          if side == :singleton
+            ruby_singleton_case_equality?(anc_name, scope)
+          else
+            ruby_instance_case_equality?(anc_name, scope)
+          end
+        end
+
+        # Walks the Ruby resolution chain (`:singleton` or `:instance`) for singleton/instance `===` envelopes
+        # (`def C.===`, `singleton_class.alias_method(:===, ...)`, `C.singleton_class.define_method(:===)`), open names,
+        # unnamed mixins, or RBS `===` overrides.
+        def chain_case_equality_overridden?(class_name, kind, scope)
+          chain = Scope::ResolutionChain.for(scope, class_name.to_s, kind, :methods)
           return true if chain.unnamed_mixin?
 
-          key = [Scope::DiscoveryIndex::ENVELOPE_OBJECT_SINGLETON_KIND, :===]
-          open_mark = Scope::DiscoveryIndex::ENVELOPE_OPEN_SINGLETON_NAMES_MARK
           !chain.search(scope) do |entry|
             names = entry.external? ? entry.candidates : [entry.name]
-            next true if entry.side == :singleton && names.any? { |n| envelope_defines_eq?(scope, n, key, open_mark) }
+            next true if names.any? { |n| envelope_defines_eq?(scope, n, entry.side) }
 
             names.any? { |n| rbs_case_equality_on?(n, entry.side, scope) }
           end.nil?
         end
 
-        def envelope_defines_eq?(scope, name, key, open_mark)
+        def envelope_defines_eq?(scope, name, side)
           bucket = scope.parameter_envelopes_of(name)
-          bucket.key?(key) || bucket.key?(open_mark)
+          if side == :singleton
+            bucket.key?(%i[singleton ===]) ||
+              bucket.key?([Scope::DiscoveryIndex::ENVELOPE_OBJECT_SINGLETON_KIND, :===]) ||
+              bucket.key?(Scope::DiscoveryIndex::ENVELOPE_OPEN_SINGLETON_NAMES_MARK)
+          else
+            bucket.key?(%i[instance ===]) || bucket.key?(Scope::DiscoveryIndex::ENVELOPE_OPEN_NAMES_MARK)
+          end
         rescue StandardError
           false
         end
@@ -198,8 +248,10 @@ module Rigor
         end
 
         private_class_method :read_slot, :unwrap_parens, :refusing_literal?, :class_verdict,
-                             :custom_case_equality?, :chain_case_equality_overridden?, :envelope_defines_eq?,
-                             :rbs_case_equality_on?, :refuse_slot
+                             :custom_case_equality?, :ruby_singleton_case_equality?, :ruby_instance_case_equality?,
+                             :rbs_ancestors_case_equality_overridden?, :rbs_ancestor_overrides_eq?,
+                             :chain_case_equality_overridden?, :envelope_defines_eq?, :rbs_case_equality_on?,
+                             :refuse_slot
       end
     end
   end

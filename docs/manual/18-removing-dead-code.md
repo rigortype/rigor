@@ -300,9 +300,10 @@ at the top level: Ruby would also find a top-level `Unrelated` that
 way, from a class or a module receiver alike, and Rigor leaves those under
 candidates, since demoting every top-level class would empty the
 report. The same computed name on `Object`, or a computed
-`constantize`, demotes nothing. A receiver written through a constant
-alias (`E = Exporters; E.const_get(name)`) is read as the constant the
-alias names, and `Exporters.send(:const_get, name)` (or `public_send`,
+`constantize`, demotes nothing. A constant or receiver written
+through a constant alias (`E = Exporters`, then `E::Csv` or
+`E.const_get(name)`) is read as the constant the alias names,
+and `Exporters.send(:const_get, name)` (or `public_send`,
 `__send__`, with the method name as a literal symbol or string) as
 `Exporters.const_get(name)`; `Exporters.method(:const_get).call(name)`
 is not followed. A

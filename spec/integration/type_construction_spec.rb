@@ -1469,6 +1469,14 @@ RSpec.describe "Rigor type construction (integration)" do
       mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
       expect(mismatches).to be_empty
     end
+
+    # A condition whose type excludes Regexp (a String-returning call, a Range, a lambda, a pinned String) or that
+    # the analyzer cannot type keeps the narrowing, so a copy of `$2` past the `case` is not reported.
+    it "reports nothing on a read past a `case` none of whose conditions is known to be a Regexp" do
+      reads = marked_lines(harness, "# KEEPS-NARROWING")
+      expect(reads.size).to eq(3)
+      expect(harness.diagnostics.select { |d| reads.include?(d.line) }).to be_empty
+    end
   end
 
   describe "fixtures/regex_global_narrowing.rb — C1 regex match-data global narrowing" do

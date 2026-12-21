@@ -128,34 +128,92 @@ def inside_in_arm(s, t)
   end
 end
 
-# #1372 — an arm that may be a Regexp (a method call, an untyped local) may run `===`, so the read past the `case`
-# fails open toward `String?`.
-def call_arm(s, t, pat)
+# #1372 — an arm whose type is a Regexp (a method returning one) runs `===`, so the read past the `case` fails open.
+def typed_call_arm(s, t)
   if s =~ /(\d+)/
     case t
-    when pattern_for(pat) then 1
+    when word_pattern then 1
     end
     assert_type("String?", $1)
   end
 end
 
+def word_pattern = /(\w+)!/
+
+# Control: an arm the analyzer cannot type (an untyped local or call) keeps the narrowing: under ADR-5 a missed `nil`
+# outranks a report on correct code, which most such arms are.
 def untyped_local_arm(s, t, pat)
   if s =~ /(\d+)/
     case t
     when pat then 1
     end
+    assert_type("String", $1)
+  end
+end
+
+# #1372 — a `when` test that rebinds the subject still runs its `===` first, with whatever it evaluated to.
+def rebound_subject(s, t)
+  if s =~ /(\d+)/
+    case t
+    when (t = WRE) then 1
+    end
     assert_type("String?", $1)
   end
 end
 
-def pattern_for(pat) = pat
-
-# #1372 — a `when` test that rebinds the subject still runs its `===` first, with whatever it evaluated to.
-def rebound_subject(s, t, pat)
+# #1372 — the body of an `in` pattern that nests a regex reads the globals forgotten.
+def nested_in_body(s, t)
   if s =~ /(\d+)/
     case t
-    when (t = pat) then 1
+    in [/(q)/, *] then assert_type("String?", $1)
     end
-    assert_type("String?", $1)
   end
+end
+
+# Controls: a condition whose type excludes Regexp runs no match, so the reads past each `case` keep the narrowing
+# and report nothing.
+def default_key = "name"
+
+class Kind
+  def name = "k"
+end
+
+def parse(line)
+  return unless line =~ /^(\w+):\s*(.*)$/
+
+  case $1
+  when default_key then :default
+  when "id" then :id
+  end
+  value = $2
+  value.strip # KEEPS-NARROWING
+end
+
+def typed_conditions(line, lit, sym, kind)
+  return unless line =~ /^(\w+):\s*(.*)$/
+
+  lit = String(lit)
+  sym = sym.to_s.to_sym
+  case line
+  when lit, sym then 1
+  when kind.to_s, [1, 2], 1.0, self then 2
+  when Kind.new.name then 3
+  when (1..) then 4
+  when ->(v) { v.size > 1 } then 5
+  when 1..line.size then 6
+  end
+  value = $2
+  value.strip # KEEPS-NARROWING
+end
+
+def pinned_non_regexp(line, pair)
+  return unless line =~ /^(\w+):\s*(.*)$/
+
+  s = String(pair)
+  case pair
+  in [Integer, ^s] then 1
+  else 2
+  end
+  value = $2
+  value.strip # KEEPS-NARROWING
 end

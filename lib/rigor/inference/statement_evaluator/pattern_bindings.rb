@@ -490,12 +490,13 @@ module Rigor
           [scope.type_of(node, tracer: tracer), match_pattern_regex_globals(node, bound)]
         end
 
-        # Issue #1372 — the scope past `expr in pattern` / `expr => pattern` when the pattern holds a value that may be
-        # a Regexp, whose `===` rebinds `$~` whether it matched: the match globals forgotten, except past `expr =>
-        # /re/`, which raises unless the regex literal matched and so leaves its match edge.
+        # Issue #1372 — the scope past `expr in pattern` / `expr => pattern` when the pattern holds a value known to be
+        # a Regexp ({MatchRebinding::Operands.known_regexp_pattern?}), whose `===` rebinds `$~` whether it matched: the
+        # match globals forgotten, except past `expr => /re/`, which raises unless the regex literal matched and so
+        # leaves its match edge.
         def match_pattern_regex_globals(node, scope)
           pattern = node.pattern
-          return scope unless MatchRebinding::Operands.pattern_matches?(pattern, scope)
+          return scope unless MatchRebinding::Operands.known_regexp_pattern?(pattern, scope)
           if node.is_a?(Prism::MatchRequiredNode) && pattern.is_a?(Prism::RegularExpressionNode)
             return Narrowing.apply_when_regex_globals([pattern], scope)
           end

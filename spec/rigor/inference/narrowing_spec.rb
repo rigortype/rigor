@@ -2076,9 +2076,14 @@ RSpec.describe Rigor::Inference::Narrowing do
       expect(falsey.global(:$~)).to be_nil
     end
 
-    it "forgets it past a condition that may be a Regexp" do
-      bound = scope.with_global(:$1, string_t)
+    it "forgets it past a condition whose type is a Regexp" do
+      bound = scope.with_global(:$1, string_t).with_local(:re, Rigor::Type::Combinator.nominal_of("Regexp"))
       expect(when_falsey_scope("case x\nwhen re then 1\nend", bound).global(:$1)).to be_nil
+    end
+
+    it "keeps it past a condition the analyzer cannot type" do
+      bound = scope.with_global(:$1, string_t)
+      expect(when_falsey_scope("case x\nwhen re then 1\nend", bound).global(:$1)).to eq(string_t)
     end
 
     it "keeps it past a clause none of whose conditions can match" do

@@ -565,25 +565,24 @@ module Rigor
         [apply_when_regex_globals(conditions, scope), forget_when_regex_globals(conditions, scope)]
       end
 
-      # Issues #3147, #1372 — `scope`, the state a `when` clause's conditions are tested from, as the path where every
-      # one of them failed leaves it: with the match globals forgotten when a condition is a Regexp or may be or run one
-      # ({.when_regex_condition_kind}), since its `===` ran and rebound `$~`. A failed regex literal leaves the globals
-      # `nil`, but they are forgotten rather than bound to `nil`, so the read fails open toward `String | nil` and never
-      # claims a certain `nil` a `===` the walk misreads would make wrong. `scope` itself when every condition is
-      # neutral (`when Integer`, `when "lit"`).
+      # Issues #3147, #1372 — `scope` as the path where every condition of a `when` clause failed leaves it: the match
+      # globals forgotten when a condition is known to be a Regexp ({MatchRebinding::Operands.known_regexp_operand?})
+      # or may run a match ({MatchRebinding.may_match?}), since its `===` rebound `$~`. Forgotten rather than bound to
+      # the failed match's `nil`, and kept past a condition the analyzer cannot type, so correct code is not reported.
       def forget_when_regex_globals(conditions, scope)
         return scope unless scope.match_globals_bound?
-        return scope if conditions.all? { |condition| when_regex_condition_kind(condition, scope) == :neutral }
+        return scope unless conditions.any? do |condition|
+          MatchRebinding::Operands.known_regexp_operand?(condition, scope) || MatchRebinding.may_match?(condition, scope)
+        end
 
         scope.forget_match_globals
       end
 
-      # Issue #1372 — `[body_scope, falsey_scope]` for an `in` clause whose pattern is not a bare class pattern: both
-      # `scope` itself unless the pattern holds a value that may be a Regexp ({MatchRebinding::Operands.pattern_matches?}),
-      # whose `===` rebinds `$~` on either outcome. Then the next clause forgets the match globals, and so does the
-      # body, unless the pattern is a bare regex literal, whose body reads its match edge as `when /re/` does.
+      # Issue #1372 — `[body_scope, falsey_scope]` for an `in` clause that is not a bare class pattern: `scope` for both
+      # unless the pattern holds a value known to be a Regexp ({MatchRebinding::Operands.known_regexp_pattern?}). Then
+      # both forget the match globals, except the body of a bare regex literal, which reads its match edge.
       def in_pattern_regex_scopes(pattern, scope)
-        return [scope, scope] unless MatchRebinding::Operands.pattern_matches?(pattern, scope)
+        return [scope, scope] unless MatchRebinding::Operands.known_regexp_pattern?(pattern, scope)
 
         forgotten = scope.forget_match_globals
         body = pattern.is_a?(Prism::RegularExpressionNode) ? apply_when_regex_globals([pattern], scope) : forgotten

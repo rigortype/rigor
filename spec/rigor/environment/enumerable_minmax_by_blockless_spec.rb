@@ -5,12 +5,13 @@
 # CRuby returns an `Enumerator` for a blockless `minmax_by` (`[1, 2].minmax_by.peek`
 # is `1`), but upstream rbs declares the blockless overload with the block-taking
 # answer (`() -> [ E?, E? ]`), so `r = [1, 2].minmax_by; r.peek` reported
-# `call.undefined-method` on correct code. `data/core_overlay/enumerable.rbs`
-# prepends the `Enumerator` arm.
+# `call.undefined-method` on correct code. `data/core_overlay/enumerable_minmax_by.rbs`
+# prepends the `Enumerator` arm on rbs < 4.4 (upstream fixed the arm in 4.4.0.pre.1);
+# on 4.4+ upstream's own arm answers.
 #
 # This file lives under `spec/rigor/environment` because that is what CI's "RBS
 # compatibility (RBS 3.x and 4.x)" job runs. `minmax_by` is in rbs core on every supported
-# release, so the overlay loads unconditionally.
+# release, so the continuation's base is always present.
 require "spec_helper"
 
 RSpec.describe "Enumerable#minmax_by blockless overload" do

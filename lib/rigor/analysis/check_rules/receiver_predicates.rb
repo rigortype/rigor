@@ -358,8 +358,8 @@ module Rigor
         # Issue #4110 — `class_name` lies in the namespace of `prism` or `rbs` (`Environment::AnalyzerGemLines`), and
         # the project's lockfile puts that gem on another major than the copy whose RBS Rigor loaded. The loaded RBS
         # describes the analyzer's release line, so neither its method table nor its signatures are the project's:
-        # `call.undefined-method` declines, and {#trustworthy_signature} answers nil even for a method the class
-        # declares itself, so arity and argument types go unchecked too.
+        # the class is an unbounded surface, and {#trustworthy_signature} answers nil for a signature it declares, so
+        # `call.undefined-method`, arity and argument types go unchecked on it.
         def analyzer_gem_line_mismatch?(class_name, scope)
           environment = scope.environment
           return false unless environment.respond_to?(:analyzer_gem_line_mismatch?)
@@ -517,9 +517,10 @@ module Rigor
           method_def = lookup_method(receiver_type, class_name, call_node.name, scope)
           return nil if method_def.nil? || method_def == true
           return nil if unauthoritative_inherited_signature?(class_name, method_def, scope)
-          return nil if analyzer_gem_line_mismatch?(class_name, scope)
-          # Issue #4110 — a signature a mismatched-namespace ancestor declares (`Prism::Visitor#visit_call_node` on a
-          # project `Counter < Prism::Visitor`) is the analyzer's release line too.
+          # Issue #4110 — a signature a class in a mismatched namespace declares describes the analyzer's release line,
+          # whether the receiver is that class (`Prism::Location#slice`) or a project subclass of it
+          # (`Prism::Visitor#visit_call_node` on `Counter < Prism::Visitor`). A name such a receiver only inherits from
+          # outside the namespace (`Object#freeze`) is {#unauthoritative_inherited_signature?}'s.
           return nil if method_def.respond_to?(:defined_in) && analyzer_gem_line_mismatch?(method_def.defined_in, scope)
 
           method_def

@@ -15,7 +15,7 @@ def counted_slot
   h = {}
   h[:k] ||= 0
   begin
-    assert_type("Dynamic[top] | Integer", h[:k])
+    assert_type("Integer", h[:k])
     warn "first" if h[:k] == 0
     h[:k] += 1
     flaky
@@ -112,5 +112,58 @@ def untouched_slot
     flaky
   rescue StandardError
     retry
+  end
+end
+
+# A receiver declared `Hash[Symbol, Integer?]`: no pass reads `nil` at the top of the body, so a local copy of the
+# slot reports no possible-nil receiver. The rescue clause enters with no narrowing for a slot the body writes (the
+# raise sources disagree on it), and the slot must not fall back to the declared `Integer?`.
+# 0, 1, 2
+def typed_body_write
+  h = opt_hash
+  h[:k] ||= 0
+  begin
+    x = h[:k]
+    assert_type("0 | Integer", x)
+    x.succ
+    h[:k] += 1
+    flaky
+  rescue StandardError
+    retry
+  end
+end
+
+# 0, 7, 7
+def typed_rescue_write
+  h = opt_hash
+  h[:k] ||= 0
+  begin
+    x = h[:k]
+    assert_type("0 | Dynamic[top] | Integer", x)
+    x.succ
+    warn "first" if x == 0
+    flaky
+  rescue StandardError
+    h[:k] = 7
+    retry
+  end
+end
+
+class TypedSlots
+  # 0, 1, 2, then the clause stops retrying.
+  def self.counter_guarded
+    h = opt_hash
+    h[:k] ||= 0
+    tries = 0
+    begin
+      x = h[:k]
+      assert_type("0 | Integer", x)
+      x.succ
+      h[:k] += 1
+      flaky
+    rescue StandardError
+      tries += 1
+      retry if tries < 3
+    end
   end
 end

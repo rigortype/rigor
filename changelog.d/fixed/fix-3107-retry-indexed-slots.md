@@ -1,2 +1,2 @@
 - **[inference]** A `retry` no longer re-enters its `begin` body with the first pass's indexed-slot narrowing, which made `h[:k] == 0` after `h[:k] ||= 0` always truthy in a body that increments `h[:k]`. ([#4093](https://github.com/rigortype/rigor/pull/4093))
-  - The slot now reads the join of its narrowing on every retry path, and its receiver's element type where a path holds none.
+  - The slot now reads the join of its narrowing on every retry path; a path whose narrowing the engine cannot follow adds an untyped member, which reports nothing, rather than the receiver's declared element type.

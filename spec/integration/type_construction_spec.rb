@@ -484,17 +484,24 @@ RSpec.describe "Rigor type construction (integration)" do
   end
 
   # Issue #3107 — `retry` re-enters the body with an indexed-slot narrowing joined with the slot's state on every
-  # retry path, or with the narrowing dropped where a path holds none. The `# GUARD` rows read the same before the fix.
-  describe "fixtures/retry_indexed_slots.rb — `retry` carries indexed-slot narrowings" do
+  # retry path. A path that holds no narrowing for the slot contributes the raise scopes' state, or `Dynamic[top]`
+  # where a retrying arm may have moved it, never the receiver's declared element type. The `# GUARD` rows read the
+  # same before the fix. The first example pins each branch through `assert_type`; the second pins the join and the
+  # `Dynamic[top]` member through a report a wrong one makes (`x == 0` folding, a declared `Integer?` copy). The
+  # raise-scope branch is pinned by the first alone: without it the slot reads `Dynamic[top] | Integer`, which
+  # reports nothing.
+  describe "fixtures/retry_indexed_slots — `retry` carries indexed-slot narrowings" do
     let(:harness) { harness_for("retry_indexed_slots") }
 
     it "reads each slot at the join of its retry paths, with no assert_type mismatch" do
       expect(harness.errors).to be_empty
     end
 
-    it "folds no condition on a slot a retry path moved" do
-      flow = harness.diagnostics.select { |d| d.rule.to_s.start_with?("flow.") }
-      expect(flow).to be_empty
+    it "folds no condition on a slot a retry path moved, and reports no nil receiver no pass reads" do
+      reported = harness.diagnostics.select do |d|
+        d.rule.to_s.start_with?("flow.") || d.rule.to_s == "call.possible-nil-receiver"
+      end
+      expect(reported).to be_empty
     end
   end
 

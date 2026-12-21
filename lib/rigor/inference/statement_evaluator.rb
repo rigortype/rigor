@@ -3371,15 +3371,22 @@ module Rigor
       def absorb_retry_rebinds(accumulator, post_scope, widening, bound_on_entry: false)
         scope_acc = absorb_retry_kind_rebinds(accumulator, post_scope, widening, :local, bound_on_entry)
         scope_acc = absorb_retry_kind_rebinds(scope_acc, post_scope, widening, :ivar, bound_on_entry)
-        absorb_retry_indexed_rebinds(scope_acc, post_scope, widening)
+        absorb_retry_indexed_rebinds(scope_acc, post_scope, widening, bound_on_entry)
       end
 
       # Issue #3107 — an indexed-slot narrowing (`h[:k]`, `a[0]`) the entry holds re-enters the body joined with the
       # slot's narrowing on every scope of the edge, as a local's binding does: `h[:k] ||= 0` before a body that runs
-      # `h[:k] += 1` re-enters with `Integer`. A scope that holds no narrowing for the slot (a `[]=` or mutator dropped
-      # it, or the receiver was rebound) drops it from the entry, so the slot reads its receiver's element type. A
-      # narrowing only the edge holds is not carried: the entry then reads the element type, which covers it.
-      def absorb_retry_indexed_rebinds(scope_acc, post_scope, widening)
+      # `h[:k] += 1` re-enters with `Integer`. A narrowing only the edge holds is not carried: the entry then reads the
+      # receiver's element type, which covers it.
+      #
+      # A scope that holds no narrowing for the slot never sends it back to the receiver's declared element type, which
+      # can add a `nil` no pass reads (`Hash[Symbol, Integer?]` after `h[:k] ||= 0`). A `retry` scope holds none
+      # whenever the raise sources feeding the rescue clause disagree on the slot (`Scope#at_raise_edge` keeps only a
+      # fact every source holds); when no retrying arm mentions a local receiver, the clause cannot have moved the slot,
+      # and the raise scopes, absorbed on the same edge, carry its state. Otherwise (a body or clause write that drops
+      # the narrowing, a rebound receiver, an instance-variable receiver a call in the clause may write) the slot joins
+      # `Dynamic[top]`, which reports nothing.
+      def absorb_retry_indexed_rebinds(scope_acc, post_scope, widening, from_raise)
         entry_table = widening.entry.indexed_narrowings
         return scope_acc if entry_table.empty?
 
@@ -3390,8 +3397,9 @@ module Rigor
 
           post = post_table[key]
           if post.nil?
-            scope_acc = scope_acc.without_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key)
-            next
+            next unless from_raise || retry_arms_may_move_slot?(widening.edge, key)
+
+            post = UNKNOWN_RETRIED_SLOT
           end
           next if retry_rebind_settled?(widening, key, pre, post) || retry_binding_accepted?(current, post)
 
@@ -3400,6 +3408,31 @@ module Rigor
         end
         scope_acc
       end
+
+      # The gradual member a retried slot joins when a scope on the edge holds no narrowing for it.
+      UNKNOWN_RETRIED_SLOT = DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR)
+      private_constant :UNKNOWN_RETRIED_SLOT
+
+      # Whether a retrying arm of `edge` may have moved the slot `key`: its receiver is an instance variable (a call in
+      # the arm may write it), or a local some node of an arm names.
+      def retry_arms_may_move_slot?(edge, key)
+        return true unless key.receiver_kind == :local
+
+        edge.retrying_arms.any? { |arm| names_local?(arm, key.receiver_name) }
+      end
+
+      def names_local?(node, name)
+        return true if LOCAL_NAMING_NODES.include?(node.class) && node.name == name
+
+        node.rigor_each_child { |child| return true if names_local?(child, name) }
+        false
+      end
+
+      LOCAL_NAMING_NODES = [
+        Prism::LocalVariableReadNode, Prism::LocalVariableWriteNode, Prism::LocalVariableTargetNode,
+        Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode
+      ].to_set.freeze
+      private_constant :LOCAL_NAMING_NODES
 
       RETRY_KIND_TABLES = { local: :locals, ivar: :ivars }.freeze
       private_constant :RETRY_KIND_TABLES

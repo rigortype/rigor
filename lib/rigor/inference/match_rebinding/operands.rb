@@ -80,6 +80,23 @@ module Rigor
           regexp_type?(node_type(node, scope), scope)
         end
 
+        # Issue #1372 — true when an `in` / `=>` pattern holds a value known to be a Regexp ({.known_regexp_operand?}):
+        # a regex literal, or a constant or pinned value whose type is one. Unlike {.pattern_matches?}, an untyped pin
+        # or constant does not count, so past one the walk keeps the match globals rather than report correct code.
+        def known_regexp_pattern?(node, scope)
+          case node
+          when nil then false
+          when Prism::PinnedVariableNode then known_regexp_operand?(node.variable, scope)
+          when Prism::PinnedExpressionNode then known_regexp_operand?(node.expression, scope)
+          when Prism::IfNode, Prism::UnlessNode then known_regexp_pattern?(node.statements, scope)
+          when *REGEX_LITERALS, *CONSTANT_NODES then known_regexp_operand?(node, scope)
+          else
+            found = false
+            node.rigor_each_child { |child| found ||= known_regexp_pattern?(child, scope) }
+            found
+          end
+        end
+
         # `*args` passes each element; an anonymous `*` forwards elements nothing is known about.
         def splat_known_regexp?(expression, scope)
           return false if expression.nil?

@@ -524,16 +524,13 @@ module Rigor
       # {.regexp_case_equality_type} says; a `nil`, `true` or `false` literal narrows as its
       # class does ({.when_condition_class}).
       def case_when_scopes(subject, conditions, scope)
-        # C1 — `case x when /re/` runs `/re/ === x`, which sets the regex match-data globals
-        # exactly as a successful `=~` does. Narrow `$~`/`$&`/`$1..$N` on the clause body (the
-        # match edge); the falsey scope keeps the entry globals because a later clause may match
-        # a different regex. Applied even when the subject is not a narrowable local read.
-        body_scope = apply_when_regex_globals(conditions, scope)
+        # Applied even when the subject is not a narrowable local read.
+        body_scope, tested = when_regex_globals_scopes(conditions, scope)
 
         # Issue #1429 — a global or constant subject (`case $stdout when StringIO`) narrows as a local does, and so
         # does an instance variable (#1446).
         slot = case_subject_slot(subject, scope)
-        return [body_scope, scope] if slot.nil?
+        return [body_scope, tested] if slot.nil?
 
         truthy_type, falsey_type = case_when_types(scope, slot.current, conditions)
         classes = conditions.map do |condition|
@@ -548,9 +545,51 @@ module Rigor
           static &&= case_when_types(scope, static, conditions).first
           body_scope = mark_gradual_narrowing(body_scope, slot, truthy_type, marked: marked, narrowed_static: static)
         end
-        falsey_scope = narrow_guarded_slot(scope, slot, falsey_type)
-        falsey_scope = falsey_scope.with_gradual_narrowing_mark(slot.name) if marked
-        [body_scope, falsey_scope]
+        [body_scope, case_when_falsey_scope(tested, slot, falsey_type, marked)]
+      end
+
+      # The scope past a `when` clause none of whose conditions matched: `tested` with the subject narrowed to
+      # `falsey_type`, keeping a marked subject's mark.
+      def case_when_falsey_scope(tested, slot, falsey_type, marked)
+        falsey_scope = narrow_guarded_slot(tested, slot, falsey_type)
+        marked ? falsey_scope.with_gradual_narrowing_mark(slot.name) : falsey_scope
+      end
+      private_class_method :case_when_falsey_scope
+
+      # `[body_scope, falsey_scope]` for the match globals of a `when` clause. C1 — `case x when /re/` runs
+      # `/re/ === x`, which sets the regex match-data globals exactly as a successful `=~` does, so the body binds
+      # `$~`/`$&`/`$1..$N` as the match edge does ({.apply_when_regex_globals}). Issues #3147, #1372 — the next
+      # clause, the `else` and the code after the `case` are reached only once every condition's `===` ran and
+      # failed, so they forget what an earlier match bound ({.forget_when_regex_globals}).
+      def when_regex_globals_scopes(conditions, scope)
+        [apply_when_regex_globals(conditions, scope), forget_when_regex_globals(conditions, scope)]
+      end
+
+      # Issues #3147, #1372 — `scope` as the path where every condition of a `when` clause failed leaves it: the match
+      # globals forgotten when a condition is known to be a Regexp ({MatchRebinding::Operands.known_regexp_operand?})
+      # or may run a match ({MatchRebinding.may_match?}), since its `===` rebound `$~`. Forgotten rather than bound to
+      # the failed match's `nil`, and kept past a condition the analyzer cannot type, so correct code is not reported.
+      def forget_when_regex_globals(conditions, scope)
+        return scope unless scope.match_globals_bound?
+        return scope unless conditions.any? { |condition| known_regexp_condition?(condition, scope) }
+
+        scope.forget_match_globals
+      end
+
+      def known_regexp_condition?(condition, scope)
+        MatchRebinding::Operands.known_regexp_operand?(condition, scope) || MatchRebinding.may_match?(condition, scope)
+      end
+      private_class_method :known_regexp_condition?
+
+      # Issue #1372 — `[body_scope, falsey_scope]` for an `in` clause that is not a bare class pattern: `scope` for both
+      # unless the pattern holds a value known to be a Regexp ({MatchRebinding::Operands.known_regexp_pattern?}). Then
+      # both forget the match globals, except the body of a bare regex literal, which reads its match edge.
+      def in_pattern_regex_scopes(pattern, scope)
+        return [scope, scope] unless MatchRebinding::Operands.known_regexp_pattern?(pattern, scope)
+
+        forgotten = scope.forget_match_globals
+        body = pattern.is_a?(Prism::RegularExpressionNode) ? apply_when_regex_globals([pattern], scope) : forgotten
+        [body, forgotten]
       end
 
       # Issue #3445 — whether a `case`/`when` with no `else` has no "nothing matched" path: its subject reads `Bot` in
@@ -606,7 +645,7 @@ module Rigor
         return case_when_scopes(subject, clause.conditions, scope) if clause.is_a?(Prism::WhenNode)
 
         class_node = bare_class_pattern_node(clause.pattern)
-        class_node ? case_when_scopes(subject, [class_node], scope) : [scope, scope]
+        class_node ? case_when_scopes(subject, [class_node], scope) : in_pattern_regex_scopes(clause.pattern, scope)
       end
 
       # ADR-47 WD3a — the class-constant node of a `in C` / `in C => x` pattern (the only `in` shapes whose match is

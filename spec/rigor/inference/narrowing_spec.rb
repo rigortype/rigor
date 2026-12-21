@@ -2060,6 +2060,45 @@ RSpec.describe Rigor::Inference::Narrowing do
       expect(body.global(:$&)).to eq(Rigor::Type::Combinator.union(string_t, constant_nil))
     end
 
+    def when_falsey_scope(case_source, base)
+      program = parse_program(case_source, locals: %i[x re])
+      case_node = program.statements.body.first
+      _body, falsey = described_class.case_when_scopes(case_node.predicate, case_node.conditions.first.conditions, base)
+      falsey
+    end
+
+    # Issue #3147 — the next clause is reached only after the clause's regex `===` ran and failed, so it forgets the
+    # entry narrowing rather than claiming the failed match's `nil`.
+    it "forgets an earlier match's narrowing on the edge past a regex clause" do
+      bound = scope.with_global(:$1, string_t).with_global(:$~, matchdata_t)
+      falsey = when_falsey_scope("case x\nwhen /(b)/ then 1\nend", bound)
+      expect(falsey.global(:$1)).to be_nil
+      expect(falsey.global(:$~)).to be_nil
+    end
+
+    it "forgets it past a condition whose type is a Regexp" do
+      bound = scope.with_global(:$1, string_t).with_local(:re, Rigor::Type::Combinator.nominal_of("Regexp"))
+      expect(when_falsey_scope("case x\nwhen re then 1\nend", bound).global(:$1)).to be_nil
+    end
+
+    # The statement walk evaluates such a condition and forgets through the call itself; this pins the narrowing's
+    # own answer, which a caller that does not evaluate the condition reads.
+    it "forgets it past a condition that runs a match itself" do
+      bound = scope.with_global(:$1, string_t)
+      expect(when_falsey_scope("case x\nwhen re =~ /(z)/ then 1\nend", bound).global(:$1)).to be_nil
+      expect(when_falsey_scope("case x\nwhen re.match(/(z)/) then 1\nend", bound).global(:$1)).to be_nil
+    end
+
+    it "keeps it past a condition the analyzer cannot type" do
+      bound = scope.with_global(:$1, string_t)
+      expect(when_falsey_scope("case x\nwhen re then 1\nend", bound).global(:$1)).to eq(string_t)
+    end
+
+    it "keeps it past a clause none of whose conditions can match" do
+      bound = scope.with_global(:$1, string_t)
+      expect(when_falsey_scope("case x\nwhen Integer, \"lit\" then 1\nend", bound).global(:$1)).to eq(string_t)
+    end
+
     it "keeps $~ matched when every condition of the clause matches" do
       body = when_body_scope("case x\nwhen /(a)/, /\#{x}/ then 1\nend")
       expect(body.global(:$~)).to eq(matchdata_t)

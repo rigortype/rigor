@@ -130,6 +130,14 @@ RSpec.describe "a Kernel#loop block joins each pass into the next (#2925)", type
     end
   end
 
+  it "keeps a `loop` only a project signature declares on a one-pass reading" do
+    sig = { "job.rbs" => "class Job\n  def loop: () { () -> void } -> void\n  def f: (String) -> void\nend\n" }
+    source = "class Job\n  def f(s)\n    x = \"a\" + s\n    loop do\n      assert_type(\"String\", x)\n      " \
+             "x = 2\n    end\n  end\nend\n"
+    diagnostics = analyze("require \"rigor/testing\"\ninclude Rigor::Testing\n#{source}", sig: sig).diagnostics
+    expect(diagnostics.map(&:qualified_rule)).not_to include("assert.type-mismatch")
+  end
+
   it "still reaches Kernel#loop when the project reopens Kernel for another method" do
     source = <<~RUBY
       module Kernel

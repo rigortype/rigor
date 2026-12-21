@@ -115,7 +115,7 @@ module Rigor
           until queue.empty?
             current = queue.shift
             @by_fqn.fetch(current, []).each do |decl|
-              mixins = extends ? decl.includes : decl.includes - decl.extends
+              mixins = extends ? decl.includes : lookup_mixins(decl)
               (mixins + [decl.superclass]).compact.each do |raw|
                 resolved = resolve_ancestor(current, raw)
                 next if resolved.nil? || seen.include?(resolved)
@@ -127,6 +127,15 @@ module Rigor
             end
           end
           out.freeze
+        end
+
+        # `decl`'s mixins without its `extend`s, one occurrence each: a module both `include`d and `extend`ed
+        # stays an ancestor (#4075).
+        def lookup_mixins(decl)
+          decl.extends.each_with_object(decl.includes.dup) do |name, mixins|
+            index = mixins.index(name)
+            mixins.delete_at(index) if index
+          end
         end
 
         def resolve_ancestor(subclass_fqn, raw)

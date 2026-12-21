@@ -911,6 +911,19 @@ RSpec.describe Rigor::Analysis::Reachability do
           expect(report.candidates.map(&:fqn)).to include("Exporters::Csv", "Unrelated::Dead")
         end
 
+        # Ruby resolves `A` first, to the nearer `App::A`, and reads `B` from it: `App::Base::B`. The top-level
+        # `A::B` alias is not what `A::B` names, so the reading as written is kept (review of #4078).
+        it "resolves an aliased head's first segment before the alias under it" do
+          prelude = "module A\n  B = Exporters\nend\nmodule App\n  class Base\n    class B; end\n  end\n  " \
+                    "class A < Base; end\n"
+          [%(def self.r = A::B\n), %(def self.r = A::B.const_get("Csv")\n)].each do |body|
+            report = report_for({ "lib/exporters.rb" => "#{exporters}#{prelude}  #{body}end\n",
+                                  "bin/run.rb" => "App.r\n" })
+            expect(report.candidates.map(&:fqn)).not_to include("App::A", "App::Base")
+            expect(report.candidates.map(&:fqn)).to include("Unrelated::Dead")
+          end
+        end
+
         # A class the referring file declares outside the analysed paths is what its alias names (#1732), so
         # `E::Csv` reads that stub, not the owned `Exporters` it would peel to.
         it "resolves an alias's value against the referring file's own declarations" do
@@ -969,6 +982,25 @@ RSpec.describe Rigor::Analysis::Reachability do
           report = extended("  def self.r = Foo.const_get(ARGV.first)\n", outer: foos)
           expect(report.undecidable.map(&:fqn)).to contain_exactly("Foo::A", "Foo::B", "Mix::Foo::A")
           expect(report.candidates.map(&:fqn)).to include("Unrelated::Dead")
+        end
+
+        # A module both included and extended is an ancestor through the `include` (review of #4078).
+        it "keeps a module both included and extended as an ancestor" do
+          report = report_for({ "lib/exporters.rb" => "#{exporters}#{foos}class Host\n  include Mix\n  extend Mix\n  " \
+                                                      "def self.r = Foo::A\nend\n",
+                                "bin/run.rb" => "Host.r\n" })
+          expect(report.candidates.map(&:fqn)).not_to include("Mix::Foo::A")
+          expect(report.candidates.map(&:fqn)).to include("Foo::A", "Unrelated::Dead")
+        end
+
+        # An alias's owner found only through `extend` is still its owner when nothing else is: the extend-only
+        # reading is the answer when the lookup has no other.
+        it "answers the extend-only reading when the lookup finds nothing else" do
+          bin = report_for({ "lib/exporters.rb" => "#{exporters}module Mix\n  module App; end\nend\n" \
+                                                   "class Host\n  extend Mix\n  App::E = Exporters\nend\n",
+                             "bin/run.rb" => %(Host\np Mix::App::E.const_get("Csv")\n) })
+          expect(bin.candidates.map(&:fqn)).not_to include("Exporters::Csv")
+          expect(bin.candidates.map(&:fqn)).to include("Exporters::Sub", "Unrelated::Dead")
         end
 
         it "reads an alias's value at each reading" do

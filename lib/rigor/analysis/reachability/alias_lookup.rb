@@ -35,7 +35,8 @@ module Rigor
           local = @shadows[ref.path]
           segments.length.downto(1) do |count|
             rest = segments.drop(count)
-            scopes = nearest_alias(ref.with(as_written: segments.first(count).join("::")), rest, local)
+            head = ref.with(as_written: segments.first(count).join("::"))
+            scopes = count == 1 ? nearest_alias(head, rest, local) : qualified_alias(head, rest, local)
             next if scopes.nil?
 
             return scopes.flat_map do |scope|
@@ -69,6 +70,22 @@ module Rigor
             return [scope] if @aliases.key?(scope)
           end
           nil
+        end
+
+        # The aliases a multi-segment `head` (`A::B`) names. Ruby resolves `A` first, by the whole lookup, and
+        # reads `B` from what it names, so the alias is looked up under each declaration `A` resolves to as a
+        # whole. A resolution holding a declaration of `B` (or of the whole written path), or holding nothing,
+        # is read beside the aliases as nil. A head whose first segment names no declaration names no alias.
+        def qualified_alias(head, rest, local)
+          first, *tail = head.as_written.split("::")
+          owners = resolutions(head.with(as_written: first)).select do |fqn|
+            fqn == first || fqn.end_with?("::#{first}")
+          end
+          holders = owners.map do |owner|
+            scope = [owner, *tail].join("::")
+            scope if @aliases.key?(scope) && !declared?(scope, nil, local) && !declared_under?(scope, rest, local)
+          end
+          only_declarations(holders)
         end
 
         def only_declarations(holders) = holders.compact.empty? ? nil : holders.uniq

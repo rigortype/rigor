@@ -3819,6 +3819,21 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         expect(one).to eq([string_t, nil_t])
       end
 
+      # The `||` fallback: with a regex on both sides (`/(?<a>x)/ =~ /(?<b>y)/`) the wrapped
+      # call resolves no pattern, so the predicate declines and the edges keep the globals
+      # forgotten (absent, as before #1482 — not nil-bound). CRuby raises TypeError here, so
+      # declining is sound (review of #4105).
+      it "keeps forgotten globals when the wrapped call resolves no pattern (#1482)" do
+        tilde = globals_seen(:$~, <<~RUBY, Prism::GlobalVariableReadNode)
+          if /(?<a>x)/ =~ /(?<b>y)/
+            $~
+          else
+            $~
+          end
+        RUBY
+        expect(tilde).to eq([nil, nil])
+      end
+
       it "keeps the named refinement and types a $1 copy as String (#1482)" do
         observed = first_local_seen(:num, <<~RUBY)
           if /(?<num>\\d+)/ =~ str

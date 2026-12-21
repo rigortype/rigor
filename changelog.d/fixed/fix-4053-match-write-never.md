@@ -1,1 +1,0 @@
-- **[inference]** A named capture carried only by a group inside a negative lookahead (`if /(?!(?<n>a))(b)/ =~ s`) now binds its local to `nil` on the truthy edge instead of `String`, since no match ever sets it. ([#4053](https://github.com/rigortype/rigor/issues/4053), [#4054](https://github.com/rigortype/rigor/pull/4054))

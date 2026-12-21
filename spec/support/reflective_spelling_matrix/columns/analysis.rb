@@ -91,7 +91,7 @@ module ReflectiveSpellingMatrix
   end
 
   # The ancestry edges and declared includes the reachability scan records for a mixin call in `C`'s body.
-  column "rigor/analysis/reachability/scan.rb#SENDS",
+  column "rigor/analysis/reachability/send_spellings.rb#SENDS",
          target: :include, args: "M",
          program: "module M; end\nclass K; end\n" \
                   "class C\n%<prelude>s  o = Object.new\n  %<call>s\nend\n" do |source, _node|

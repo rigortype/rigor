@@ -62,6 +62,12 @@ def captured_by_an_ancestor_substitution
   ShadowFactory.cx.only_class(String.new).bit_length
 end
 
+def arms_classified_one_by_one
+  assert_type("Dynamic[top]", ShadowFactory.cx.ov("k", 5))
+  assert_type("5 | 6", ShadowFactory.cx.ov(:k, 5, 6))
+  assert_type("Integer", ShadowFactory.cx.ov(1.5))
+end
+
 # A guard: RBS's definition builder substitutes `Integer` for the superclass's `T` and leaves the method's
 # own `[T]` alone, so the receiver carries no `T` binding to shadow and this reads `String` without #4027.
 def inherited_through_a_generic_superclass

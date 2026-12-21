@@ -11,5 +11,8 @@ assertions:
   '8': Enumerator[[[Symbol, Dynamic[top]], Dynamic[top]], Dynamic[top]]
   '9': Enumerator[[Dynamic[top], Dynamic[top]], Dynamic[top]]
   '10': Dynamic[top]
-  '11': String
-  '12': Integer
+  '11': Dynamic[top]
+  '12': 5 | 6
+  '13': Integer
+  '14': String
+  '15': Integer

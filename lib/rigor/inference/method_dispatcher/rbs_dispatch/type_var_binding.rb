@@ -560,6 +560,8 @@ module Rigor
               return nil unless member.respond_to?(:overloads)
 
               siblings = defs.select { |d| d.member.equal?(member) }
+              # Defensive: RBS builds one def per overload of a member, and no input found breaks that; when one does,
+              # the arm cannot be matched, so the name reads as captured rather than raising on a missing overload.
               return nil unless siblings.size == member.overloads.size
 
               member.overloads[siblings.index { |d| d.equal?(type_def) }].method_type

@@ -14,6 +14,11 @@ end
 # `only_class` on `ShadowCx` as `[T] (T) -> T`, where the return was the module's `X`.
 module ShadowMx[X]
   def only_class: [T] (T) -> X
+  # Each arm is classified against its own declared arm: the first was captured, the second is its own `T`, and
+  # the third declares no variable and reads the class's binding.
+  def ov: [T] (String, T) -> X
+        | [T] (Symbol, T, T) -> T
+        | (Float) -> X
 end
 
 class ShadowCx[T]

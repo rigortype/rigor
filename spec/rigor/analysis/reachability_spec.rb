@@ -924,6 +924,7 @@ RSpec.describe Rigor::Analysis::Reachability do
           end
         end
 
+        # Passes on the base too: it pins that a declaration of the whole written path under the alias wins.
         it "prefers a declaration of the whole receiver to an alias of its qualified head" do
           report = report_for({ "lib/exporters.rb" => "#{exporters}module A\n  B = Exporters\nend\n" \
                                                       "class A::B::Sub\n  class Deep; end\nend\n",

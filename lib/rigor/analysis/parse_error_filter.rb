@@ -25,7 +25,7 @@ module Rigor
 
       module_function
 
-      # @return [Array<Prism::ParseError>] the parse result's errors that `target_ruby` raises.
+      # The parse result's errors that `target_ruby` raises.
       def errors(parse_result, target_ruby)
         errors = parse_result.errors
         return errors if errors.empty? || !accepts_compound_const_write?(target_ruby)

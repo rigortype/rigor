@@ -128,7 +128,6 @@ module Rigor
           @hints = []
           @singleton_class_depth = 0
           @loop_depth = 0
-          @kernel_loop_depth = 0
           @after_for = false
         end
 
@@ -160,21 +159,7 @@ module Rigor
 
         def visit_call(node, bound)
           parameter_name_hints(node) if @kinds.include?("parameterNames")
-          return visit_children(node, bound) unless kernel_loop?(node)
-
-          @kernel_loop_depth += 1
-          begin
-            visit_children(node, bound)
-          ensure
-            @kernel_loop_depth -= 1
-          end
-        end
-
-        # `loop do … end` on the implicit receiver: Kernel#loop, whose block the engine types without a back edge
-        # (#2925), so a local the body rebinds can be typed as its value before the loop on every pass. No type hint at
-        # all is placed inside one.
-        def kernel_loop?(node)
-          node.name == :loop && node.receiver.nil? && node.block.is_a?(Prism::BlockNode)
+          visit_children(node, bound)
         end
 
         # A `for` loop's rebinds reach no fixpoint in the engine (#3343): a local its body writes, and one assigned from
@@ -274,7 +259,7 @@ module Rigor
 
         # `x = value` → `x: T`, where `T` is what hover shows on `x`.
         def type_hint(location, node)
-          return if @kernel_loop_depth.positive? || !within?(end_position(location))
+          return unless within?(end_position(location))
 
           label = describe(type_of(node))
           add(location, ": #{label}", KIND_TYPE, padding_left: false) if label
@@ -282,8 +267,6 @@ module Rigor
 
         # `|item|` → `item: T`: the parameter's binding at block entry, as a read of it there types.
         def block_parameter_hints(params)
-          return if @kernel_loop_depth.positive?
-
           [*params.requireds, *params.optionals, *params.posts].each do |param|
             next unless param.respond_to?(:name) && param.name
             next unless param.is_a?(Prism::RequiredParameterNode) || param.is_a?(Prism::OptionalParameterNode)

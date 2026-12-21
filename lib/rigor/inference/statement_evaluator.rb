@@ -7374,7 +7374,13 @@ module Rigor
         type
       end
 
+      # Issue #2925 — a call that reaches `Kernel#loop` ({#kernel_loop_block?}) runs its block at once, until it breaks
+      # or raises, and keeps no reference to it, so it classifies `:non_escaping` like a catalogued iterator. The
+      # ADR-56 write-back then joins what one run leaves into the entry of the next, as it does for `each` / `times`;
+      # `:unknown` floored the continuation and left every pass on the pre-loop binding.
       def classify_closure_escape(call_node)
+        return :non_escaping if kernel_loop_block?(call_node)
+
         receiver_type = call_node.receiver ? explicit_receiver_type(call_node) : nil
         ClosureEscapeAnalyzer.classify(
           receiver_type: receiver_type,
@@ -7384,6 +7390,21 @@ module Rigor
         )
       rescue StandardError
         :unknown
+      end
+
+      # Whether `call_node` is spelled to reach `Kernel#loop` ({BlockCallTiming.kernel_loop?}) and no project method
+      # answers `loop` on the receiver instead: `class Job; def loop = yield; end` runs its block once, and the joined
+      # entry would read a later run's write that never happens. A top-level `def loop` is a private `Object` method
+      # ahead of `Kernel` in every receiver-less call's ancestry, so it declines too. A receiver whose owner this cannot
+      # resolve ({ProjectMethodOwnership.targets} nil) keeps the `Kernel#loop` reading: the join only widens.
+      def kernel_loop_block?(call_node)
+        return false unless BlockCallTiming.kernel_loop?(call_node)
+        return false if scope.top_level_def_for(:loop)
+
+        targets = ProjectMethodOwnership.targets(block_call_receiver_type(call_node))
+        return true if targets.nil?
+
+        targets.none? { |class_name, kind| ProjectMethodOwnership.defines?(class_name, :loop, kind, scope) }
       end
 
       # Sub-phase 3c. Replace the outer-local types that the block body can rebind with `Dynamic[Top]`. The conservative

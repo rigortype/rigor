@@ -18,12 +18,13 @@ module Rigor
       #
       # - `ParseResult#encoding`, the encoding the parser settled on. It follows an honoured encoding comment in any
       #   spelling, the Vim one (`# vim: set fileencoding=…`) included, which `magic_comments` does not list.
-      # - For a source that starts with a byte-order mark, the source through the end of line 2. A Prism quirk makes
-      #   this necessary: behind the mark `ParseResult#encoding` is UTF-8 whatever an encoding comment says, while
-      #   the string literals still take the comment's encoding, so the encoding above does not tell two such files
-      #   apart. An encoding comment is honoured only on line 1 with nothing but whitespace ahead of it, or on line 2
-      #   under a shebang, and in spellings `magic_comments` does not list (`# foo coding: binary bar`); the bytes of
-      #   the two lines hold the text, the line and what precedes it, where the comments' text alone does not.
+      # - For a source that starts with a byte-order mark, the source through the end of line 2. A quirk of Prism
+      #   before 2.2.0 makes this necessary: behind the mark `ParseResult#encoding` is UTF-8 whatever an encoding
+      #   comment says, while the string literals still take the comment's encoding, so the encoding above does not
+      #   tell two such files apart. An encoding comment is honoured only on line 1 with nothing but whitespace ahead
+      #   of it, or on line 2 under a shebang, and in spellings `magic_comments` does not list
+      #   (`# foo coding: binary bar`); the bytes of the two lines hold the text, the line and what precedes it, where
+      #   the comments' text alone does not.
       # - The source up to the end of the last listed magic comment ({.listed?}). A prefix rather than the
       #   `[key, value]` pairs because whether a comment is honoured depends on what precedes it
       #   (`frozen_string_literal` only before the first token, `shareable_constant_value` only alone on its line and

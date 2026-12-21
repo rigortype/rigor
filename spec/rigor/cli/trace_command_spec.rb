@@ -63,11 +63,12 @@ RSpec.describe Rigor::CLI::TraceCommand do
   end
 
   # Prism's columns are byte columns, so the text the renderer slices must keep every byte in place: a multi-byte
-  # invalid run (`\xE3\x81`, a truncated character) is scrubbed to one `?` per byte, not one `?` per run.
+  # invalid run (`\xE3\x81`, a truncated character) is scrubbed to one `?` per byte, not one `?` per run. The run is
+  # in a binary-encoded literal, which every Prism accepts; Prism 2.2 rejects it in a UTF-8 regexp, as Onigmo does.
   it "highlights the right range after a multi-byte invalid run earlier on the line" do
     Dir.mktmpdir do |dir|
       path = File.join(dir, "demo.rb")
-      File.binwrite(path, "r = /caf\xE3\x81/; yy = 1 + 2\n")
+      File.binwrite(path, "# encoding: binary\nr = \"caf\xE3\x81\"; yy = 1 + 2\n")
 
       status, out, err = run_cli("trace", path)
 

@@ -182,7 +182,7 @@ module Rigor
 
         lost = %i[local ivar].flat_map { |kind| probeable_marks(kind, scope, edges) }
         lost.reduce(edges) do |kept, (kind, name, mark)|
-          probed = unobserved { yield(miss_probe(kind, scope, name, mark)) }
+          probed = unobserved { yield(miss_probe(kind, scope, name, mark), kind, name) }
           kept.each_with_index.map do |edge, index|
             next edge if bound_marks(kind, edge).key?(name) || (probed && miss_fails?(kind, probed[index], name))
 

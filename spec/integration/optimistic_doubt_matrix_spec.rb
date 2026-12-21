@@ -1115,13 +1115,89 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         end
       end
 
-      # No `nil`, `true` or `false` matches a clause of literals, so its body drops the mark although the clause
-      # narrows a String subject by nothing; its falsey edge, which a miss takes, keeps it.
+      # No `nil`, `true` or `false` matches a clause of literals, so its body drops the mark; its falsey edge, which a
+      # miss takes, keeps it.
       it "drops the mark in the body of a when of literals and keeps it past the clause" do
         body = "case v\n  when \"a\", \"b\" then Rigor.dump_type(v ? :hit : :miss)\n  " \
                "else Rigor.dump_type(v ? :hit : :miss)\n  end"
         expect(findings("def m(k)\n  v = Src.new.map[k]\n  #{body}\nend\n"))
           .to eq(["dump_type: :hit", "dump_type: :hit | :miss"])
+      end
+
+      # Review rounds 3 and 4 of #4026 (S1 and S2): three-valued per-condition miss verdict for `case`/`when` and `===`
+      # predicates. A clause or `===` that matches `nil` or is unknown drops the mark on the non-match edge, and a
+      # literal `when` (including Integer literals over an Integer subject) drops the mark in its body while keeping
+      # it on the non-match edge.
+      {
+        "when nil, \"\"" => ["v = Src.new.map[k]", "case v\n  when nil, \"\" then 0\n  else (v.size if v)\n  end + 1"],
+        "when ->(x) { x.nil? }" =>
+          ["v = Src.new.map[k]", "case v\n  when ->(x) { x.nil? } then 0\n  else (v.size if v)\n  end + 1"],
+        "when Blank (custom self.===)" =>
+          ["v = Src.new.map[k]", "case v\n  when Blank then 0\n  else (v.size if v)\n  end + 1"],
+        "when SubBlank (inherited self.===)" =>
+          ["v = Src.new.map[k]", "case v\n  when SubBlank then 0\n  else (v.size if v)\n  end + 1"],
+        "when ExtBlank (foreign def ExtBlank.===)" =>
+          ["v = Src.new.map[k]", "case v\n  when ExtBlank then 0\n  else (v.size if v)\n  end + 1"],
+        "when RbsBlank (RBS self.===)" =>
+          ["v = Src.new.map[k]", "case v\n  when RbsBlank then 0\n  else (v.size if v)\n  end + 1"],
+        "Blank === v predicate" => ["v = Src.new.map[k]", "return 0 if Blank === v\n  (v.size if v) + 1"],
+        "lambda constant === v predicate" => ["v = Src.new.map[k]", "return 0 if BLANK === v\n  (v.size if v) + 1"],
+        "Set constant === v predicate" => ["v = Src.new.map[k]", "return 0 if SET === v\n  (v.size if v) + 1"],
+        "|| with lambda === v predicate" =>
+          ["v = Src.new.mixed[k]", "return 0 if v.is_a?(Integer) || (->(x) { x.nil? }) === v\n  (v.size if v) + 1"],
+        "when 0, 1 over Integer" =>
+          ["v = Src.new.ones[k]", "case v\n  when 0, 1 then (v if v)\n  else 2\n  end + 1"],
+        "when 3 over Integer" =>
+          ["v = Src.new.ones[k]", "case v\n  when 3 then (v if v)\n  else 2\n  end + 1"],
+        "when 1..3 over Integer" =>
+          ["v = Src.new.ones[k]", "case v\n  when 1..3 then (v if v)\n  else 2\n  end + 1"]
+      }.each do |label, (write, rest)|
+        it "reports no nil error on #{label}" do
+          body = "#{write}\n  #{rest}".gsub("\n", "\n  ")
+          source = <<~RUBY
+            class Blank
+              def self.===(x) = x.nil?
+            end
+            class SubBlank < Blank; end
+            class ExtBlank; end
+            def ExtBlank.===(x) = x.nil?
+            BLANK = ->(x) { x.nil? }
+            SET = Set[nil]
+            class Decl
+              def m(k)
+                #{body}
+              end
+            end
+          RUBY
+          sig = {
+            "src.rbs" => "#{src_sig}class RbsBlank\n  def self.===: (untyped) -> bool\nend\n",
+            "decl.rbs" => "class Decl\n  def m: (Symbol) -> Integer\nend\n"
+          }
+          found = analyze(source, sig: sig, config: OptimisticDoubtMatrix::ENGINE_CONFIG).diagnostics
+          nil_or_return = found.select { |d| %w[call.possible-nil-receiver def.return-type-mismatch].include?(d.rule) }
+          expect(nil_or_return.map { |d| "#{d.line}: #{d.rule}" }).to eq([])
+        end
+      end
+
+      it "keeps the mark past when 0, 1 and inside when Object" do
+        source = <<~RUBY
+          def m_int(k)
+            v = Src.new.ones[k]
+            case v
+            when 0, 1 then 0
+            else Rigor.dump_type(v ? :hit : :miss)
+            end
+          end
+
+          def m_obj(k)
+            v = Src.new.map[k]
+            case v
+            when Object then Rigor.dump_type(v ? :hit : :miss)
+            else 0
+            end
+          end
+        RUBY
+        expect(findings(source)).to eq(["dump_type: :hit | :miss", "dump_type: :hit | :miss"])
       end
 
       # Review rounds 1 and 2 of #4026: the pass is applied once to a whole predicate, with one probe for each name it

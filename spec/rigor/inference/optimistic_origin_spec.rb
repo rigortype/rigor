@@ -252,25 +252,29 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
       expect(marks_of("v.is_a?(String)", scope.with_local(:v, string))).to eq([nil, nil])
     end
 
-    it "keeps the mark on the clause of a when that nil takes, and drops it where nil matches no condition" do
+    it "keeps the mark on the edge a when's three-valued miss verdict admits, and drops it on an unknown condition" do
       subject_node = Prism.parse("v", scopes: [[:v]]).value.statements.body.first
-      edges = lambda do |condition|
-        conditions = [Prism.parse(condition).value.statements.body.first]
+      edges = lambda do |*conds|
+        conditions = conds.map { |condition| Prism.parse(condition).value.statements.body.first }
         Rigor::Inference::Narrowing.case_when_scopes(subject_node, conditions, marked)
                                    .map { |edge| edge.optimistic_local(:v) }
       end
 
       expect(edges.call("String")).to eq([nil, lookup])
       expect(edges.call("NilClass")).to eq([lookup, nil])
-      # A clause that narrows a String subject by nothing and names no class says nothing about a miss: its body is
-      # left as the clause left it, and the edge past it keeps the mark.
+      expect(edges.call("Object")).to eq([lookup, nil])
+      expect(edges.call("nil", '""')).to eq([lookup, nil])
       expect(edges.call('"a"')).to eq([nil, lookup])
       expect(edges.call("(1)")).to eq([nil, lookup])
-      expect(edges.call("k")).to eq([nil, lookup])
-      expect(edges.call('"a".freeze')).to eq([nil, lookup])
-      expect(edges.call("*k")).to eq([nil, lookup])
-      # A class that narrows it by nothing is still read, and admits `nil`.
-      expect(edges.call("Object")).to eq([lookup, nil])
+      expect(edges.call("0", "1")).to eq([nil, lookup])
+      expect(edges.call("(1..3)")).to eq([nil, lookup])
+      # Unknown conditions (`k`, `"a".freeze`, `*k`, lambdas, non-class constants) may admit `nil` at runtime, so
+      # both edges drop the mark (matching pre-S5 behaviour).
+      expect(edges.call("k")).to eq([nil, nil])
+      expect(edges.call('"a".freeze')).to eq([nil, nil])
+      expect(edges.call("*k")).to eq([nil, nil])
+      expect(edges.call("->(x) { x.nil? }")).to eq([nil, nil])
+      expect(edges.call("String", "k")).to eq([nil, nil])
     end
 
     describe "called with edges of its own" do

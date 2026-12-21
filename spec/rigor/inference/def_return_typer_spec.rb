@@ -321,6 +321,28 @@ RSpec.describe Rigor::Inference::DefReturnTyper do
       end
     end
 
+    # Review rounds 3 and 4 of #4026 (S1 and S2): no spurious `nil` past `when nil, ""`, custom `===`, or in the body
+    # of `when 0, 1`.
+    it "adds no nil past when nil, \"\" or custom ===, nor in the body of when 0, 1" do
+      when_nil = "def m\n  x = ARGV.first\n  case x\n  when nil, \"\" then \"none\"\n  else x\n  end\nend\n"
+      expect(signature_return(when_nil)).to eq("\"none\" | String")
+
+      when_int = "def m\n  x = ARGV.map(&:size).first\n  case x\n  when 0, 1 then x\n  else 2\n  end\nend\n"
+      expect(signature_return(when_int)).to eq("0 | 1 | 2")
+
+      custom_eq = <<~RUBY
+        class Blank
+          def self.===(v) = v.nil?
+        end
+        def m
+          x = ARGV.first
+          return "none" if Blank === x
+          x
+        end
+      RUBY
+      expect(signature_return(custom_eq)).to eq("\"none\" | String")
+    end
+
     # Review round 1 of #3817 (finding 2): a literal destructure marks each slot with its own element's cause.
     it "keeps a lookup slot's nil and adds none to a derived slot of the same literal destructure" do
       expect(signature_return("def m\n  a, b = ARGV.first, ARGV.first.to_s\n  a\nend\n")).to eq("String?")

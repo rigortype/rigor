@@ -38,11 +38,25 @@ RSpec.describe Rigor::Source::BlockParameter do
       expect(Rigor::Inference::BlockRunCount.may_repeat?(without, scope)).to be(true)
     end
 
-    it "lets a match-rebinding frame read the def as it reads one with no block parameter" do
+    # The `yield` runs the caller's block, which may rebind the match globals, so a self call after it falls back
+    # whatever the block parameter is; `$_` has no such reader. A body that only calls a helper with `s` hands on
+    # no block, and `&nil` names none to forward.
+    it "lets a match-rebinding frame read `&nil` as no block to forward" do
       frame = ->(node) { Rigor::Inference::MatchRebinding::Frame.new(node.body, node.parameters) }
+      helper = def_node("def m(s, &nil)\n  helper(s)\nend\n", version: "4.1")
 
-      expect(frame.call(no_block).self_call_fallback?(scope)).to eq(frame.call(without).self_call_fallback?(scope))
-      expect(frame.call(no_block).last_line_fallback?(scope)).to eq(frame.call(without).last_line_fallback?(scope))
+      expect([frame.call(no_block).self_call_fallback?(scope), frame.call(no_block).last_line_fallback?(scope)])
+        .to eq([true, false])
+      expect([frame.call(helper).self_call_fallback?(scope), frame.call(helper).last_line_fallback?(scope)])
+        .to eq([false, false])
+    end
+
+    it "lets the effects scanner summarise the def instead of failing it soft" do
+      root = Prism.parse("class W\n  def m(a, &nil)\n    @a = a\n  end\nend\n", version: "4.1").value
+      summary = Rigor::Effects::Scanner.scan(root: root, path: "w.rb", calls: {}.compare_by_identity).summaries["W#m"]
+
+      expect(summary.causes).not_to include("collector-error")
+      expect(summary.exhaustive?).to be(true)
     end
   end
 end

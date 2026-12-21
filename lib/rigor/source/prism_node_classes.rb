@@ -18,6 +18,9 @@ module Rigor
       def loaded(names)
         names.select { |name| !MAJOR_ONLY.include?(name) || Prism.const_defined?(name, false) }.freeze
       end
+
+      # A dispatch table `{ node class => value }` over the {.loaded} subset of `names`, frozen.
+      def table(names, value) = loaded(names).to_h { |name| [Prism.const_get(name), value] }.freeze
     end
   end
 end

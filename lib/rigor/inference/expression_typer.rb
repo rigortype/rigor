@@ -261,10 +261,9 @@ module Rigor
         Prism::LambdaNode => :type_of_lambda,
         Prism::RangeNode => :type_of_range,
         Prism::RegularExpressionNode => :type_of_regexp,
-        Prism::InterpolatedRegularExpressionNode => :type_of_regexp,
-        # Prism 2.x's `&nil` (Ruby 4.1), a non-value position as `**nil` is.
-        **Source::PrismNodeClasses.loaded(%i[NoBlockParameterNode]).to_h { [Prism.const_get(it), :type_of_non_value] }
-      }.freeze
+        Prism::InterpolatedRegularExpressionNode => :type_of_regexp
+        # Merged below: Prism 2.x's `&nil` (Ruby 4.1), a non-value position as `**nil` is.
+      }.merge(Source::PrismNodeClasses.table(%i[NoBlockParameterNode], :type_of_non_value)).freeze
       private_constant :PRISM_DISPATCH
 
       # Sentinel distinguishing "the key is not a value-pinned literal" from the legitimate literal hash

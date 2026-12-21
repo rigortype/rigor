@@ -304,6 +304,29 @@ RSpec.describe Rigor::SigGen::Generator, :neutral_cwd do
       expect(candidates.filter_map(&:rbs)).to contain_exactly("def bar: () -> 1", "def baz: (untyped) -> String")
     end
 
+    # A caller's block reaches a yielding callee's return through the callee's `yield`; `&nil` does not stop the
+    # scan for it. (Ruby itself raises ArgumentError for a block handed to a `&nil` method; the reading here is the
+    # one for a def without a block parameter, which never reports.)
+    it "carries a block's value through a yielding `&nil` def as through one without a block parameter" do
+      skip "prism 1.x does not parse `&nil`" unless Prism.const_defined?(:NoBlockParameterNode, false)
+
+      path = write_fixture("lib/wrap.rb", <<~RUBY)
+        class Loader
+          def wrap(&nil)
+            yield
+          end
+
+          def via = wrap { [1] }
+        end
+      RUBY
+      configuration = Rigor::Configuration.new(
+        Rigor::Configuration::DEFAULTS.merge("paths" => [path], "target_ruby" => "4.1")
+      )
+      candidates = described_class.new(configuration: configuration, paths: [path]).run
+
+      expect(candidates.find { |candidate| candidate.method_name == :via }&.rbs).to eq("def via: () -> [1]")
+    end
+
     it "renders `...` forwarding, anonymous splats, trailing positionals and `**nil`" do
       path = write_fixture("lib/shapes.rb", <<~'RUBY')
         class Shapes

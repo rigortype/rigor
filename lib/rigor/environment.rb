@@ -14,6 +14,7 @@ require_relative "environment/constant_type_cache_holder"
 require_relative "environment/missing_gem_constant_index"
 require_relative "environment/bundle_sig_discovery"
 require_relative "environment/lockfile_resolver"
+require_relative "environment/analyzer_gem_lines"
 require_relative "environment/installed_gem_set"
 require_relative "environment/rbs_collection_discovery"
 require_relative "library_probe"
@@ -359,6 +360,9 @@ module Rigor
                                                              rbs_collection_auto_detect: rbs_collection_auto_detect,
                                                              root: root) +
                             feature_tokens(required_features, source_files, libraries)).uniq
+        # Issue #4110 — less the analyzer-gem libraries (`prism`, `rbs`) the lockfile locks on another major
+        # ({AnalyzerGemLines}): their RBS is the analyzer's copy, not the project's.
+        merged_libraries -= AnalyzerGemLines.mismatched(locked)
         # Issue #2441 — plus the project's own path gems ({ProjectPathGems}), whose collection copy would
         # double-declare the project's `sig/`.
         project_gems = ProjectPathGems.names(locked, paths: paths, root: root, exclude_patterns: exclude_patterns,

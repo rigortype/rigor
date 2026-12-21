@@ -91,7 +91,7 @@ module Rigor
       def reaches_kernel_loop?(call_node, scope)
         return false unless kernel_loop?(call_node)
         return false if project_defines_anywhere?(:loop, scope)
-        return false if scope.discovered_refinements.any? { |_class_name, methods| methods.key?(:loop) }
+        return false if scope.project_method_name?(:loop)
 
         (receiver_targets(yield) || []).none? { |class_name, kind| project_declared_loop?(class_name, kind, scope) }
       end

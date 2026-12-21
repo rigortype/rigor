@@ -483,6 +483,21 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
+  # Issue #3107 — `retry` re-enters the body with an indexed-slot narrowing joined with the slot's state on every
+  # retry path, or with the narrowing dropped where a path holds none. The `# GUARD` rows read the same before the fix.
+  describe "fixtures/retry_indexed_slots.rb — `retry` carries indexed-slot narrowings" do
+    let(:harness) { harness_for("retry_indexed_slots") }
+
+    it "reads each slot at the join of its retry paths, with no assert_type mismatch" do
+      expect(harness.errors).to be_empty
+    end
+
+    it "folds no condition on a slot a retry path moved" do
+      flow = harness.diagnostics.select { |d| d.rule.to_s.start_with?("flow.") }
+      expect(flow).to be_empty
+    end
+  end
+
   # Issue #1231 — a rescue arm and an ensure clause read each name the `begin` body writes as `Dynamic[top]`, not at
   # the `begin`'s entry binding alone; issue #1457's `return` out of a body with `ensure` is covered by the same rule.
   # The controls read a local the body never writes, and still report.

@@ -3370,7 +3370,35 @@ module Rigor
       # at two points of the primary body, keeps every rebind instead of only the last one absorbed.
       def absorb_retry_rebinds(accumulator, post_scope, widening, bound_on_entry: false)
         scope_acc = absorb_retry_kind_rebinds(accumulator, post_scope, widening, :local, bound_on_entry)
-        absorb_retry_kind_rebinds(scope_acc, post_scope, widening, :ivar, bound_on_entry)
+        scope_acc = absorb_retry_kind_rebinds(scope_acc, post_scope, widening, :ivar, bound_on_entry)
+        absorb_retry_indexed_rebinds(scope_acc, post_scope, widening)
+      end
+
+      # Issue #3107 — an indexed-slot narrowing (`h[:k]`, `a[0]`) the entry holds re-enters the body joined with the
+      # slot's narrowing on every scope of the edge, as a local's binding does: `h[:k] ||= 0` before a body that runs
+      # `h[:k] += 1` re-enters with `Integer`. A scope that holds no narrowing for the slot (a `[]=` or mutator dropped
+      # it, or the receiver was rebound) drops it from the entry, so the slot reads its receiver's element type. A
+      # narrowing only the edge holds is not carried: the entry then reads the element type, which covers it.
+      def absorb_retry_indexed_rebinds(scope_acc, post_scope, widening)
+        entry_table = widening.entry.indexed_narrowings
+        return scope_acc if entry_table.empty?
+
+        post_table = post_scope.indexed_narrowings
+        entry_table.each do |key, pre|
+          current = scope_acc.indexed_narrowings[key]
+          next if current.nil?
+
+          post = post_table[key]
+          if post.nil?
+            scope_acc = scope_acc.without_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key)
+            next
+          end
+          next if retry_rebind_settled?(widening, key, pre, post) || retry_binding_accepted?(current, post)
+
+          scope_acc = scope_acc.with_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key,
+                                                       retry_widened_type(current, post, :local, widening.envelope))
+        end
+        scope_acc
       end
 
       RETRY_KIND_TABLES = { local: :locals, ivar: :ivars }.freeze

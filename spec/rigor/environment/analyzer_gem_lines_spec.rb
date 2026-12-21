@@ -135,23 +135,111 @@ RSpec.describe Rigor::Environment::AnalyzerGemLines do
     it "builds a project Prism::Visitor subclass declared in sig/" do
       files = {
         "c.rb" => "class MyVisitor < Prism::Visitor\n  def visit_call_node(node) = super\nend\n" \
-                  "MyVisitor.new.no_such_visitor_method_4110\n",
+                  "MyVisitor.new.visit_call_node\n",
         "sig/my_visitor.rbs" => "class MyVisitor < Prism::Visitor\n  " \
                                 "def visit_call_node: (Prism::CallNode) -> void\nend\n"
       }
 
       expect(diagnostics(files, { "prism" => other })).to eq(
-        [["call.undefined-method", "undefined method `no_such_visitor_method_4110' for MyVisitor"]]
+        [["call.wrong-arity", "wrong number of arguments to `visit_call_node' on MyVisitor (given 0, expected 1)"]]
       )
     end
 
     it "loads a bundled gem's sig/ that names prism types without a warning" do
-      files = { "d.rb" => "require \"ast4110\"\nAst4110.new.tree.no_such_prism_method_4110\nAst4110.new.nope_4110\n" }
+      files = { "d.rb" => "require \"ast4110\"\nAst4110.new.tree.no_such_prism_method_4110\nAst4110.new.tree(1)\n" }
       bundle = { "ast4110-1.0.0" => "class Ast4110 < Prism::Visitor\n  def tree: () -> Prism::ParseResult\nend\n" }
 
       expect(diagnostics(files, { "prism" => other, "ast4110" => "1.0.0" }, bundle: bundle)).to eq(
-        [["call.undefined-method", "undefined method `nope_4110' for Ast4110"]]
+        [["call.wrong-arity", "wrong number of arguments to `tree' on Ast4110 (given 1, expected 0)"]]
       )
+    end
+
+    describe "a project class with an ancestor in the prism namespace" do
+      let(:files) do
+        {
+          "v.rb" => <<~RUBY,
+            require "prism"
+            class Counter < Prism::Visitor
+              def own(x) = x
+              def walk(node)
+                visit_error_recovery_node(node)
+                self.visit_error_recovery_node(node)
+              end
+            end
+            Counter.new.visit_error_recovery_node(nil)
+            Counter.new.visit_call_node(1, 2)
+            Counter.new.own
+            class Lowerer < Prism::Compiler
+              def lower = visit_no_block_parameter_node(nil)
+            end
+            Lowerer.new.visit_no_block_parameter_node(nil)
+            class Builder
+              include Prism::DSL
+            end
+            Builder.new.error_recovery_node(1)
+            class Bare < Prism::Visitor
+              def go = visit_missing_node(nil)
+            end
+            Bare.new.visit_missing_node(nil)
+          RUBY
+          "sig/v.rbs" => <<~RBS
+            class Counter < Prism::Visitor
+              def own: (Integer) -> Integer
+              def walk: (untyped) -> untyped
+            end
+            class Lowerer < Prism::Compiler
+              def lower: () -> untyped
+            end
+            class Builder
+              include Prism::DSL
+            end
+          RBS
+        }
+      end
+      # The project's own declared method keeps its arity check.
+      let(:own_arity) { ["call.wrong-arity", "wrong number of arguments to `own' on Counter (given 0, expected 1)"] }
+
+      it "reports only the class's own method when the project is on a later major" do
+        expect(diagnostics(files, { "prism" => other })).to eq([own_arity])
+      end
+
+      it "reports only the class's own method when the project is on an earlier major" do
+        allow(described_class).to receive(:running_versions).and_return("prism" => other, "rbs" => RBS::VERSION)
+
+        expect(diagnostics(files, { "prism" => running })).to eq([own_arity])
+      end
+
+      # Guard: on one release line the ancestor's RBS still judges the inherited names and signatures.
+      it "reports the inherited names and the inherited signature on the same major" do
+        expect(diagnostics(files, { "prism" => running })).to include(
+          ["call.undefined-method", "undefined method `visit_error_recovery_node' for Counter"],
+          ["call.wrong-arity", "wrong number of arguments to `visit_call_node' on Counter (given 2, expected 1)"],
+          ["call.undefined-method", "undefined method `error_recovery_node' for Builder"],
+          own_arity
+        )
+      end
+    end
+
+    describe "per-gem isolation" do
+      let(:source) do
+        <<~RUBY
+          require "prism"
+          require "rbs"
+          Prism.parse("x").no_such_prism_method_4110
+          RBS::Buffer.new(name: "x", content: "").no_such_rbs_method_4110
+        RUBY
+      end
+      let(:prism_typo) { ["call.undefined-method", "undefined method `no_such_prism_method_4110' for Prism::ParseResult"] }
+      let(:rbs_typo) { ["call.undefined-method", "undefined method `no_such_rbs_method_4110' for RBS::Buffer"] }
+      let(:rbs_other) { "#{Integer(RBS::VERSION[/\A\d+/]) + 1}.0.0" }
+
+      it "still reports an RBS:: typo when only prism is on another major" do
+        expect(diagnostics({ "e.rb" => source }, { "prism" => other })).to eq([rbs_typo])
+      end
+
+      it "still reports a Prism:: typo when only rbs is on another major" do
+        expect(diagnostics({ "e.rb" => source }, { "rbs" => rbs_other })).to eq([prism_typo])
+      end
     end
   end
 end

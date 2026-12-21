@@ -287,6 +287,62 @@ RSpec.describe Rigor::Inference::DefReturnTyper do
       expect(signature_return("def m\n  x = ARGV.first\n  x\nend\n")).to eq("String?")
     end
 
+    # #3773 S5, review round 1 of #4026: a guard a miss fails proves the binding, so the signature adds no `nil`;
+    # that holds for a binding whose miss answer is unknown too, which a guard proves as before S5. A guard a miss
+    # passes keeps the lookup's `nil`, which Ruby does return there.
+    {
+      "a truthiness guard" => ["x = ARGV.first\n  return \"\" unless x", "\"\" | String"],
+      "a guard a miss passes" => ["x = ARGV.first\n  return \"\" if x == \"a\"", "\"\" | String | nil"],
+      "a block-written lookup, then a truthiness guard" =>
+        ["x = ARGV.first\n  [1, 2].each { x = ARGV.last }\n  return \"\" unless x", "\"\" | String"],
+      "a block-written lookup, then a nil? guard" =>
+        ["x = ARGV.first\n  [1, 2].each { x = ARGV.last }\n  return \"\" if x.nil?", "\"\" | String"],
+      "an || of two lookups" => ["x = ARGV.first || ARGV.last\n  return \"\" unless x", "\"\" | String"],
+      "a ternary of two lookups" => ["x = c ? ARGV.first : ARGV.last\n  return \"\" unless x", "\"\" | String"],
+      "a conditional block write, then a nil? guard" =>
+        ["x = ARGV.first\n  ARGV.each { |s| x = ARGV.last if s.empty? }\n  return \"\" if x.nil?", "\"\" | String"]
+    }.each do |label, (body, expected)|
+      it "types #{label} as #{expected}" do
+        expect(signature_return("def m(c)\n  #{body}\n  x\nend\n")).to eq(expected)
+      end
+    end
+
+    # Review round 2 of #4026: nor in the body of any clause that cannot narrow its subject.
+    {
+      "literals" => "when \"a\", \"b\" then x",
+      "a splatted list" => "when *VALID then x",
+      "a String local" => "when expected then x",
+      "a frozen literal" => "when \"a\".freeze then x"
+    }.each do |label, clause|
+      it "adds no nil in the body of a when of #{label}" do
+        source = "VALID = %w[a b].freeze\ndef m\n  x = ARGV.first\n  expected = ARGV.last.to_s\n  case x\n  " \
+                 "#{clause}\n  else \"\"\n  end\nend\n"
+        expect(signature_return(source)).to eq("\"\" | String")
+      end
+    end
+
+    # Review rounds 3 and 4 of #4026 (S1 and S2): no spurious `nil` past `when nil, ""`, custom `===`, or in the body
+    # of `when 0, 1`.
+    it "adds no nil past when nil, \"\" or custom ===, nor in the body of when 0, 1" do
+      when_nil = "def m\n  x = ARGV.first\n  case x\n  when nil, \"\" then \"none\"\n  else x\n  end\nend\n"
+      expect(signature_return(when_nil)).to eq("\"none\" | String")
+
+      when_int = "def m\n  x = ARGV.map(&:size).first\n  case x\n  when 0, 1 then x\n  else 2\n  end\nend\n"
+      expect(signature_return(when_int)).to eq("0 | 1 | 2")
+
+      custom_eq = <<~RUBY
+        class Blank
+          def self.===(v) = v.nil?
+        end
+        def m
+          x = ARGV.first
+          return "none" if Blank === x
+          x
+        end
+      RUBY
+      expect(signature_return(custom_eq)).to eq("\"none\" | String")
+    end
+
     # Review round 1 of #3817 (finding 2): a literal destructure marks each slot with its own element's cause.
     it "keeps a lookup slot's nil and adds none to a derived slot of the same literal destructure" do
       expect(signature_return("def m\n  a, b = ARGV.first, ARGV.first.to_s\n  a\nend\n")).to eq("String?")

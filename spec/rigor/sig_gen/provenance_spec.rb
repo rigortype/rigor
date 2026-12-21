@@ -326,7 +326,12 @@ SIG_PROVENANCE_RESIDUE = {
   # sig-gen renders no return for the memo, guard and fixpoint body (`sig.skipped.untyped-return`).
   # `ExpressionTyper#return_type_for` leaves `unrenderable` for `parameter_intent`: its body is one call of the
   # declared method, so sig-gen renders it. The unrenderable row moved from the public face to the method behind it.
-  "sig/rigor/inference.rbs" => 68,
+  # -1 (#3773 S5). `Narrowing.case_when_scopes` leaves `declared_divergent` (sig-gen inferred
+  # `[untyped, Scope] | [untyped, untyped]` from the clause body's undeclared helpers): its body now ends in
+  # `OptimisticOrigin.keep_narrowed_marks`, which is declared, `# authored:`, as answering the pair it is given, so
+  # sig-gen renders the declared `[Scope, Scope]`. `Narrowing.predicate_scopes` ends in the same call and stays earned;
+  # without the declaration it was a new `declared_divergent` row (`Array[untyped] | [Scope, Scope]`).
+  "sig/rigor/inference.rbs" => 67,
   "sig/rigor/inference/builtins/method_catalog.rbs" => 1,
   "sig/rigor/inference/void_origin.rbs" => 5,
   "sig/rigor/plugin.rbs" => 3,

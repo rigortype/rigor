@@ -3659,7 +3659,7 @@ module Rigor
         # Every pass joins the scope before the loop into its entry ({#post_condition_entry}); the single pass's arms
         # are joined as well, since it alone enters with the pre-loop bindings rather than the fixpoint's assumption.
         post_loop = join_break_scopes(post_loop, first_breaks, names) if node.begin_modifier?
-        post_loop = endless_loop_exit(node, post_loop, arms + first_breaks, names)
+        post_loop = endless_loop_exit(node, post_loop, arms, names - body_first)
         post_loop = loop_exit(node, post_pred, post_loop)
         [loop_value(node, first_values + values), post_loop]
       end
@@ -3789,12 +3789,17 @@ module Rigor
       # Issue #1458 — a loop whose predicate cannot be falsey ({#never_falsey_predicate?}) leaves only through a
       # `break` (or an exception), so the natural exit {#eval_loop} joins — the pre-loop scope and the fixpoint's seed —
       # is unreachable, and each name the body rebinds is the union of what the `break`s that target the loop leave it
-      # with: `x = nil; while true; x = "s"; break; end` leaves `x` as `"s"`, not `"s"?`. A name a `break` scope does
-      # not bind keeps its continuation binding: a body-first local is not overlaid on a pass's entry, so one a `break`
-      # comes before (`y = 1; break if c; z = 2`) holds `nil` or what an earlier iteration stored. A name the
-      # continuation holds as `Dynamic[top]` (a capped fixpoint's floor) keeps it, as {#join_break_scopes} keeps it.
-      # With no `break` arm reached the continuation stands: such a loop never ends normally, and the scope after it is
-      # left as it was rather than made unreachable.
+      # with: `x = nil; while true; x = "s"; break; end` leaves `x` as `"s"`, not `"s"?`.
+      #
+      # The arms are the converged pass's ({#loop_break_arms}), whose entry overlays each pre-existing name's
+      # assumption, the loop-head binding that joins the entry with every back edge. A body-first local is not overlaid
+      # on a pass's entry ({#loop_body_exit_bindings}), so its arm misses what an earlier iteration stored (`y = 1
+      # unless c; break if d; y = 2` reaches the `break` with `2` on a later pass): the caller leaves body-first names
+      # out, and they keep the continuation's join. So does a name a `break` scope does not bind, and a name the
+      # continuation holds as `Dynamic[top]` (a capped fixpoint's floor), as {#join_break_scopes} keeps it. With no
+      # `break` arm reached the continuation stands: such a loop never ends normally, and the scope after it is left
+      # as it was rather than made unreachable. The single pass's arms are not joined: its entry binds each name to
+      # its seed, which the converged assumption contains.
       def endless_loop_exit(node, post_loop, breaks, names)
         return post_loop if breaks.empty? || !never_falsey_predicate?(node)
 

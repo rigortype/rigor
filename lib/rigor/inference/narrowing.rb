@@ -1061,8 +1061,9 @@ module Rigor
         # `String` to the matching imported refinement (e.g. `decimal-int-string` for `\d+`).
         # Bodies outside the table fall back to the v0.1.0 baseline (plain `String`).
         #
-        # The match rebinds `$~` and the other match globals on both edges, and this rule binds none of them (#1482),
-        # so each edge forgets what an earlier match bound. The statement evaluator's walk already forgets them in the
+        # The match rebinds `$~` and the other match globals on both edges, and this rule layers
+        # the plain `=~` edges underneath its named locals (#1482), so each edge forgets what an
+        # earlier match bound. The statement evaluator's walk already forgets them in the
         # scope the match leaves; the per-node scope walk of a conditional it did not enter narrows from the scope
         # before the match, where the falsey edge of an earlier `=~` had bound `$1` to `nil` (#1495).
         def analyse_match_write(node, scope)
@@ -1070,8 +1071,14 @@ module Rigor
           nil_t = Type::Combinator.constant_of(nil)
           refinements = match_write_capture_refinements(node)
           name_status = match_write_name_status(node)
-          truthy = scope.forget_match_globals
-          falsey = truthy
+          # Issue #1482 — the wrapped `=~` is a match predicate too, so its edges bind the match
+          # globals (`$~`, `$1`, ...) and the whole-receiver refinement under the same participation
+          # rules; the named locals below overlay them. A `!~` never parses as a `MatchWriteNode`,
+          # so the public `=~` entry point is the right one.
+          forgotten = scope.forget_match_globals
+          edges = RegexMatch.analyse_regex_match_predicate(node.call, scope) || [forgotten, forgotten]
+          truthy = edges.first
+          falsey = edges.last
           node.targets.each do |target|
             next unless target.is_a?(Prism::LocalVariableTargetNode)
 

@@ -3783,6 +3783,73 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         events.first
       end
 
+      # Issue #1482 — the wrapped `=~` is a match predicate too: the truthy edge binds the match
+      # globals (`$~` to `MatchData`, `$1` to `String`) and keeps the named locals' refinements,
+      # the falsey edge nils the globals, and a copy of `$1` reads `String` (no possible-nil report).
+      def globals_seen(name, source, node_class)
+        events = []
+        on_enter = lambda do |node, sc|
+          next unless node.is_a?(node_class)
+
+          events << sc.global(name)
+        end
+        Rigor::Inference::StatementEvaluator.new(
+          scope: default_env_scope, on_enter: on_enter
+        ).evaluate(parse_program(source))
+        events
+      end
+
+      it "binds $~ and $1 on the truthy edge and nils them on the falsey edge (#1482)" do
+        match_data_t = Rigor::Type::Combinator.nominal_of("MatchData")
+        tilde = globals_seen(:$~, <<~RUBY, Prism::GlobalVariableReadNode)
+          if /(?<num>\\d+)/ =~ str
+            $~
+          else
+            $~
+          end
+        RUBY
+        one = globals_seen(:$1, <<~RUBY, Prism::NumberedReferenceReadNode)
+          if /(?<num>\\d+)/ =~ str
+            $1
+          else
+            $1
+          end
+        RUBY
+        expect(tilde).to eq([match_data_t, nil_t])
+        expect(one).to eq([string_t, nil_t])
+      end
+
+      # The `||` fallback: with a regex on both sides (`/(?<a>x)/ =~ /(?<b>y)/`) the wrapped
+      # call resolves no pattern, so the predicate declines and the edges keep the globals
+      # forgotten (absent, as before #1482 — not nil-bound). CRuby raises TypeError here, so
+      # declining is sound (review of #4105).
+      it "keeps forgotten globals when the wrapped call resolves no pattern (#1482)" do
+        tilde = globals_seen(:$~, <<~RUBY, Prism::GlobalVariableReadNode)
+          if /(?<a>x)/ =~ /(?<b>y)/
+            $~
+          else
+            $~
+          end
+        RUBY
+        expect(tilde).to eq([nil, nil])
+      end
+
+      it "keeps the named refinement and types a $1 copy as String (#1482)" do
+        observed = first_local_seen(:num, <<~RUBY)
+          if /(?<num>\\d+)/ =~ str
+            num
+          end
+        RUBY
+        expect(observed).to eq(decimal_int_string_t)
+        copied = first_local_seen(:c, <<~RUBY)
+          if /(?<num>\\d+)/ =~ str
+            c = $1
+            c
+          end
+        RUBY
+        expect(copied).to eq(string_t)
+      end
+
       # When the named-capture body is outside the v0.1.1 recogniser table (e.g. `.+`), the truthy branch still narrows
       # to plain `String` per the v0.1.0 baseline.
       it "narrows the capture to String inside the truthy branch (recogniser fallback)" do

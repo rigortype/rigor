@@ -571,12 +571,15 @@ module Rigor
       # the failed match's `nil`, and kept past a condition the analyzer cannot type, so correct code is not reported.
       def forget_when_regex_globals(conditions, scope)
         return scope unless scope.match_globals_bound?
-        return scope unless conditions.any? do |condition|
-          MatchRebinding::Operands.known_regexp_operand?(condition, scope) || MatchRebinding.may_match?(condition, scope)
-        end
+        return scope unless conditions.any? { |condition| known_regexp_condition?(condition, scope) }
 
         scope.forget_match_globals
       end
+
+      def known_regexp_condition?(condition, scope)
+        MatchRebinding::Operands.known_regexp_operand?(condition, scope) || MatchRebinding.may_match?(condition, scope)
+      end
+      private_class_method :known_regexp_condition?
 
       # Issue #1372 — `[body_scope, falsey_scope]` for an `in` clause that is not a bare class pattern: `scope` for both
       # unless the pattern holds a value known to be a Regexp ({MatchRebinding::Operands.known_regexp_pattern?}). Then

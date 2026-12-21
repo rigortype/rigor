@@ -1,0 +1,25 @@
+# Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
+# `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
+#
+# --- Enumerable#minmax_by without a block ---
+#
+# CRuby answers a blockless `minmax_by` with an `Enumerator` (`[1, 2].minmax_by.peek`
+# is `1`), but upstream rbs declares the blockless overload with the block-taking
+# answer:
+#
+#   def minmax_by: () -> [ E?, E? ]
+#                | () { (E arg0) -> (Comparable | ::Array[untyped]) } -> [ E?, E? ]
+#
+# so `r = [1, 2].minmax_by; r.peek` reported `call.undefined-method` on correct code.
+# (`min_by` / `max_by` already declare their blockless arm as `::Enumerator[E, E?]`, so
+# only `minmax_by` needs the correction.) The overload below is prepended to upstream's
+# through `| ...` (rbs unshifts a continuation's overloads, so it is tried first); a call
+# with a block skips it and keeps upstream's answer, which the `minmax_by` folds read.
+#
+# Upstream fixed the blockless arm in 4.4.0.pre.1 (ruby/rbs#3360), so this file loads only
+# under rbs < 4.4 (`RbsLoader::RBS_LINE_CORE_OVERLAYS`); the continuation's base is in rbs
+# core on every supported release, and a later line's own declaration stands in for it.
+module Enumerable[unchecked out Elem]
+  def minmax_by: () -> ::Enumerator[Elem, [Elem?, Elem?]]
+               | ...
+end

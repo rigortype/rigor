@@ -1,0 +1,3 @@
+- **[inference]** A `case` clause whose regex `when` condition or `in` pattern failed no longer leaves the next clause, the `else` or the code after the `case` with an earlier match's `$1` narrowing. ([#4079](https://github.com/rigortype/rigor/pull/4079))
+  - Each regex `===` rebinds `$~` whether it matches, so those paths read `$1` as `String | nil`; so do the paths past `expr in pattern` with a regex in the pattern, and past a `when` condition that may be a Regexp (a constant, a call or an untyped local).
+  - A matching arm keeps its own groups, a bare regex `in` arm now binds them as `when /re/` does, and past `expr => /re/` the literal's groups read `String`.

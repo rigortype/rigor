@@ -3,7 +3,7 @@
 require "rigor/analysis/runner"
 
 # Issue #4110 — a project whose lockfile locks `prism` (or `rbs`) on another major than the copy Rigor runs on is not
-# judged against Rigor's own copy of that gem's RBS.
+# judged against Rigor's own copy of that gem's RBS: receivers in the gem's namespace are left unchecked.
 RSpec.describe Rigor::Environment::AnalyzerGemLines do
   def locked(name, version)
     { name => Rigor::Environment::LockfileResolver::LockedGem.new(name: name, version: version, platform: "ruby") }
@@ -12,87 +12,140 @@ RSpec.describe Rigor::Environment::AnalyzerGemLines do
   describe ".mismatched" do
     let(:running) { { "prism" => "1.9.0", "rbs" => "4.3.0" } }
 
-    it "drops prism, and rbs whose signatures name prism's types, when the project locks prism on a later major" do
-      expect(described_class.mismatched(locked("prism", "2.0.0"), running: running)).to eq(%w[prism rbs])
+    it "lists prism when the project locks it on a later major" do
+      expect(described_class.mismatched(locked("prism", "2.0.0"), running: running)).to eq(%w[prism])
     end
 
-    it "drops them when the project locks prism on an earlier major than the running one" do
+    it "lists prism when the project locks it on an earlier major than the running one" do
       expect(described_class.mismatched(locked("prism", "1.9.0"), running: running.merge("prism" => "2.3.0")))
-        .to eq(%w[prism rbs])
+        .to eq(%w[prism])
     end
 
-    it "drops rbs alone when only rbs is on another major" do
+    it "lists rbs when only rbs is on another major" do
       expect(described_class.mismatched(locked("rbs", "3.9.5"), running: running)).to eq(%w[rbs])
     end
 
-    it "keeps a gem the project locks on the same major, and one it does not lock" do
+    it "lists neither a gem locked on the same major nor one the lockfile does not lock" do
       lock = locked("prism", "1.4.0").merge(locked("json", "2.7.0"))
 
       expect(described_class.mismatched(lock, running: running)).to eq([])
     end
   end
 
-  describe "a run over a project locking prism on another major" do
-    let(:source) do
+  describe ".gem_for" do
+    it "names the gem whose namespace holds the class, and nothing outside it" do
+      expect(%w[Prism ::Prism::ParseResult RBS::Buffer PrismX Gem::Specification].map { described_class.gem_for(it) })
+        .to eq(["prism", "prism", "rbs", nil, nil])
+    end
+  end
+
+  describe "a run over a project locking prism" do
+    # Every example derives its versions from the prism this process runs on, so they hold on any prism line:
+    # `other` is a major the running copy is not on.
+    let(:running) { Prism::VERSION }
+    let(:other) { "#{Integer(running[/\A\d+/]) + 1}.0.0" }
+    let(:prism_calls) do
       <<~RUBY
         require "prism"
-        result = Prism.parse("x = 1")
+        result = Prism.parse("x = 1 # c")
         result.continuable?
         result.attach_comments!
         result.value.location.leading_comments
+        result.no_such_prism_method_4110
+        result.value.accept(1, 2, 3)
+        result.value.location.start_line.no_such_integer_method_4110
       RUBY
     end
+    let(:control) { ["call.undefined-method", "undefined method `no_such_integer_method_4110' for Integer"] }
 
-    def lockfile(prism_version)
-      <<~LOCK
-        GEM
-          remote: https://rubygems.org/
-          specs:
-            prism (#{prism_version})
-
-        PLATFORMS
-          ruby
-
-        DEPENDENCIES
-          prism
-
-        BUNDLED WITH
-           2.5.3
-      LOCK
+    def lockfile(gems)
+      specs = gems.map { |name, version| "    #{name} (#{version})\n" }.join
+      deps = gems.keys.map { |name| "  #{name}\n" }.join
+      "GEM\n  remote: https://rubygems.org/\n  specs:\n#{specs}\nPLATFORMS\n  ruby\n\nDEPENDENCIES\n#{deps}\n" \
+        "BUNDLED WITH\n   2.5.3\n"
     end
 
-    def undefined_methods(prism_version)
+    # The `[rule, message]` pairs of a run over `files` with `gems` locked. `bundle:` maps a gem directory under
+    # the bundle's `ruby/4.0.0/gems/` to the `.rbs` text its `sig/` holds.
+    def diagnostics(files, gems, bundle: {})
       Dir.mktmpdir("rigor-4110-") do |dir|
-        File.write(File.join(dir, "Gemfile.lock"), lockfile(prism_version))
-        File.write(File.join(dir, "a.rb"), source)
+        File.write(File.join(dir, "Gemfile.lock"), lockfile(gems))
+        files.each do |path, text|
+          FileUtils.mkdir_p(File.dirname(File.join(dir, path)))
+          File.write(File.join(dir, path), text)
+        end
+        bundle.each do |gem_dir, rbs|
+          sig = File.join(dir, "vendor", "bundle", "ruby", "4.0.0", "gems", gem_dir, "sig")
+          FileUtils.mkdir_p(sig)
+          File.write(File.join(sig, "#{gem_dir}.rbs"), rbs)
+        end
         Dir.chdir(dir) do
           configuration = Rigor::Configuration.new(
-            "paths" => ["a.rb"], "bundler" => { "lockfile" => "Gemfile.lock", "auto_detect" => true }
+            "paths" => files.keys.select { it.end_with?(".rb") },
+            "bundler" => { "lockfile" => "Gemfile.lock", "auto_detect" => true }
           )
           result = guarded_run(Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil))
-          result.diagnostics.select { |d| d.rule == "call.undefined-method" }.map(&:message)
+          result.diagnostics.reject { |d| d.rule == "rbs.coverage.missing-gem" }.map { [it.rule, it.message] }
         end
       end
     end
 
-    it "reports no prism 2.x method as undefined while Rigor runs on prism 1.x" do
-      allow(described_class).to receive(:running_versions).and_return("prism" => "1.9.0", "rbs" => "4.3.0")
-
-      expect(undefined_methods("2.0.0")).to eq([])
+    it "reports nothing on a prism receiver when the project is on a later major than Rigor" do
+      expect(diagnostics({ "a.rb" => prism_calls }, { "prism" => other })).to eq([control])
     end
 
-    it "reports no prism 1.x method as undefined while Rigor runs on prism 2.x" do
-      allow(described_class).to receive(:running_versions).and_return("prism" => "2.3.0", "rbs" => "4.3.0")
+    it "reports nothing on a prism receiver when the project is on an earlier major than Rigor" do
+      allow(described_class).to receive(:running_versions).and_return("prism" => other, "rbs" => RBS::VERSION)
 
-      expect(undefined_methods("1.9.0")).to eq([])
+      expect(diagnostics({ "a.rb" => prism_calls }, { "prism" => running })).to eq([control])
     end
 
     # Guard: on one release line Rigor's own prism RBS still judges the calls, so the examples above pass because
     # of the mismatch and not because prism receivers are never checked.
-    it "still reports a method the running prism lacks when the project is on the same major" do
-      allow(described_class).to receive(:running_versions).and_return("prism" => "1.9.0", "rbs" => "4.3.0")
+    it "still reports a missing method and a wrong arity on a prism receiver on the same major" do
+      rules = diagnostics({ "a.rb" => prism_calls }, { "prism" => running })
 
-      expect(undefined_methods("1.9.0")).to eq(["undefined method `continuable?' for Prism::ParseResult"])
+      expect(rules).to include(
+        ["call.undefined-method", "undefined method `no_such_prism_method_4110' for Prism::ParseResult"],
+        ["call.wrong-arity", "wrong number of arguments to `accept' on Prism::ProgramNode (given 3, expected 1)"],
+        control
+      )
+    end
+
+    it "leaves Gem, Bundler and Kernel#gem checked against the rbs gem's shims" do
+      source = <<~RUBY
+        require "rubygems"
+        require "bundler"
+        Gem::Specification.find_by_name("rake").dependencies
+        Bundler.default_lockfile
+        gem "minitest"
+        1.no_such_integer_method_4110
+      RUBY
+
+      expect(diagnostics({ "b.rb" => source }, { "prism" => other })).to eq(
+        [["call.undefined-method", "undefined method `no_such_integer_method_4110' for 1"]]
+      )
+    end
+
+    it "builds a project Prism::Visitor subclass declared in sig/" do
+      files = {
+        "c.rb" => "class MyVisitor < Prism::Visitor\n  def visit_call_node(node) = super\nend\n" \
+                  "MyVisitor.new.no_such_visitor_method_4110\n",
+        "sig/my_visitor.rbs" => "class MyVisitor < Prism::Visitor\n  def visit_call_node: (Prism::CallNode) -> void\nend\n"
+      }
+
+      expect(diagnostics(files, { "prism" => other })).to eq(
+        [["call.undefined-method", "undefined method `no_such_visitor_method_4110' for MyVisitor"]]
+      )
+    end
+
+    it "loads a bundled gem's sig/ that names prism types without a warning" do
+      files = { "d.rb" => "require \"ast4110\"\nAst4110.new.tree.no_such_prism_method_4110\nAst4110.new.nope_4110\n" }
+      bundle = { "ast4110-1.0.0" => "class Ast4110\n  def tree: () -> Prism::ParseResult\nend\n" }
+
+      expect(diagnostics(files, { "prism" => other, "ast4110" => "1.0.0" }, bundle: bundle)).to eq(
+        [["call.undefined-method", "undefined method `nope_4110' for Ast4110"]]
+      )
     end
   end
 end

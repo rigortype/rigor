@@ -7,6 +7,7 @@ require_relative "../../type"
 require_relative "../../inference/object_mixins"
 require_relative "../../inference/definer_resolution"
 require_relative "rbs_receiver_surface"
+require_relative "../../environment/analyzer_gem_lines"
 
 module Rigor
   module Analysis
@@ -343,13 +344,28 @@ module Rigor
         # open receiver ({CORE_OVERLAY_OPEN_RECEIVERS}), or a
         # Rigor-synthesized stub type (see `RbsLoader#synthesized_type_names`),
         # or a project-only reopen of a Ruby library class whose own RBS
-        # did not load ({#ruby_library_reopen?}).
+        # did not load ({#ruby_library_reopen?}), or a class in the namespace
+        # of an analyzer gem the project locks on another major
+        # ({#analyzer_gem_line_mismatch?}).
         def unbounded_receiver_surface?(class_name, scope)
           bare_name = class_name.to_s.sub(/\A::/, "")
           open_receiver?(class_name, scope) || synthesized_stub_receiver?(class_name, scope) ||
             CORE_OVERLAY_OPEN_RECEIVERS.include?(bare_name) ||
             (GEM_OVERLAY_OPEN_RECEIVERS.include?(bare_name) && gem_overlay_loaded?(scope)) ||
-            ruby_library_reopen?(class_name, scope)
+            ruby_library_reopen?(class_name, scope) || analyzer_gem_line_mismatch?(class_name, scope)
+        end
+
+        # Issue #4110 — `class_name` lies in the namespace of `prism` or `rbs` (`Environment::AnalyzerGemLines`), and
+        # the project's lockfile puts that gem on another major than the copy whose RBS Rigor loaded. The loaded RBS
+        # describes the analyzer's release line, so neither its method table nor its signatures are the project's:
+        # `call.undefined-method` declines, and {#trustworthy_signature} answers nil even for a method the class
+        # declares itself, so arity and argument types go unchecked too.
+        def analyzer_gem_line_mismatch?(class_name, scope)
+          environment = scope.environment
+          return false unless environment.respond_to?(:analyzer_gem_line_mismatch?)
+
+          gem_name = Environment::AnalyzerGemLines.gem_for(class_name)
+          !gem_name.nil? && environment.analyzer_gem_line_mismatch?(gem_name)
         end
 
         # Issue #2174 — `class Matrix` reopened with one `#:`-annotated method, and no `matrix` signatures
@@ -483,6 +499,7 @@ module Rigor
           method_def = lookup_method(receiver_type, class_name, call_node.name, scope)
           return nil if method_def.nil? || method_def == true
           return nil if unauthoritative_inherited_signature?(class_name, method_def, scope)
+          return nil if analyzer_gem_line_mismatch?(class_name, scope)
 
           method_def
         end

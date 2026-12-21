@@ -2,21 +2,28 @@
 
 module Rigor
   class Environment
-    # Issue #4110 — the default libraries whose RBS comes from a gem Rigor itself runs on, and the check that drops
-    # one when the project's lockfile locks that gem on a different release line.
+    # Issue #4110 — the gems whose RBS Rigor loads from the copy it runs on, and the check that tells when the
+    # project's lockfile puts one of them on another release line.
     #
-    # `prism` and `rbs` load through {DEFAULT_LIBRARIES}, so their signatures are the ones shipped with the copy of
-    # each gem the ANALYZER runs on, and the project's bundle copy is skipped ({BundleSigDiscovery::SKIPPED_GEMS_BY_DEFAULT})
+    # `prism` and `rbs` load through {DEFAULT_LIBRARIES}. Their signatures are the ones shipped with the copy of each
+    # gem the ANALYZER runs on, and the project's bundle copy is skipped ({BundleSigDiscovery::SKIPPED_GEMS_BY_DEFAULT})
     # so the two never double-declare. That is right while both copies are on one release line. Across a major the
     # API differs (prism 2.x adds `ParseResult#continuable?` and drops `ParseResult#attach_comments!`), and judging
-    # the project's calls against the analyzer's RBS reports `call.undefined-method` on correct code. So when the
-    # lockfile locks one of these gems on another major, the library is not loaded: the gem is then an RBS-less
-    # locked gem, its constants resolve through the missing-gem path, and calls on its receivers read
-    # `Dynamic[top]` (ADR-5). The project's own copy of the RBS is not loaded in its place.
+    # the project's calls against the analyzer's RBS reports `call.undefined-method` on correct code.
+    #
+    # The libraries stay loaded: other signatures name their types (the `rbs` gem's own `sig/`, a project
+    # `Prism::Visitor` subclass, a bundled gem's `sig/`), and the `rbs` library carries the `Gem` / `Bundler` shims.
+    # Instead, a receiver in the mismatched gem's own namespace ({NAMESPACES}) is an unbounded surface for the check
+    # rules (`Analysis::CheckRules::ReceiverPredicates#analyzer_gem_line_mismatch?`): a method its loaded RBS does
+    # not declare is not reported, and no signature on it decides arity or argument types (ADR-5). Return types
+    # still follow the analyzer's release line.
     module AnalyzerGemLines
-      # Library name → the version of the gem this process runs on. Both gems are loaded by the time an
-      # environment is built (the parser and the RBS loader), so the constants are read, not `Gem.loaded_specs`,
-      # which a non-main Ractor may not touch.
+      # Gem name → the top-level constant its API lives under.
+      NAMESPACES = { "prism" => "Prism", "rbs" => "RBS" }.freeze
+
+      # Gem name → the version of the gem this process runs on. Both gems are loaded by the time an environment is
+      # built (the parser and the RBS loader), so the constants are read, not `Gem.loaded_specs`, which a non-main
+      # Ractor may not touch.
       def self.running_versions
         {
           "prism" => defined?(::Prism::VERSION) ? ::Prism::VERSION : nil,
@@ -24,18 +31,13 @@ module Rigor
         }
       end
 
-      # Library → the default libraries whose signatures name its types. The `rbs` gem's `sig/` writes
-      # `Prism::Location` and friends without declaring `prism` in its manifest, so without `prism` every such
-      # class fails its definition build and warns. Dropping `prism` drops these with it.
-      DEPENDENTS = { "prism" => %w[rbs].freeze }.freeze
-
-      # The library names among `prism` / `rbs` whose locked version in `locked_gems` (a
-      # {LockfileResolver.locked_gems} map) has a different major than `running` reports, plus their
-      # {DEPENDENTS}. A gem the lockfile does not lock, or whose version either side cannot parse, is kept.
+      # The gem names among `prism` / `rbs` whose locked version in `locked_gems` (a {LockfileResolver.locked_gems}
+      # map) has a different major than `running` reports. A gem the lockfile does not lock, or whose version either
+      # side cannot parse, is not listed.
       def self.mismatched(locked_gems, running: running_versions)
         return [] if locked_gems.nil? || locked_gems.empty?
 
-        names = running.filter_map do |name, version|
+        running.filter_map do |name, version|
           locked = locked_gems[name]
           next unless locked && version
 
@@ -43,7 +45,15 @@ module Rigor
           running_major = major(version)
           name if locked_major && running_major && locked_major != running_major
         end
-        names.flat_map { |name| [name, *DEPENDENTS.fetch(name, [])] }.uniq
+      end
+
+      # The gem whose namespace `class_name` (`Prism`, `Prism::ParseResult`, `::RBS::Buffer`) lies in, or nil.
+      def self.gem_for(class_name)
+        bare = class_name.to_s.delete_prefix("::")
+        NAMESPACES.each do |gem_name, namespace|
+          return gem_name if bare == namespace || bare.start_with?("#{namespace}::")
+        end
+        nil
       end
 
       def self.major(version)

@@ -248,10 +248,7 @@ module Rigor
       # stdlib entries (issue #2946), uniq — into `loader.libraries`, plus the
       # `Environment::RequiredFeatures` tokens the run's source activates (issue #1700). Those are left out
       # here: reading every source file would cost the boot-slimming probe the time it exists to save, and a
-      # project that requires a gated feature then only misses this probe, never hits a wrong slot. The same holds for
-      # a project whose lockfile puts `prism` or `rbs` on another major than the running copy (issue #4110,
-      # {Environment::AnalyzerGemLines}): the loader drops those libraries, and this probe, which parses no lockfile,
-      # keeps them.
+      # project that requires a gated feature then only misses this probe, never hits a wrong slot.
       def libraries_config_entries(configuration)
         merged = Environment::BaseLibraries.resolve(
           configuration.libraries,

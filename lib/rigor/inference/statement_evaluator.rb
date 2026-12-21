@@ -7330,9 +7330,10 @@ module Rigor
       # An instance variable the body rebinds is dropped the same way: the block shares the caller's `self`, so a
       # callback that runs later writes the very ivar the continuation reads (`@clicked = false; button.on_click {
       # @clicked = true }` left `if @clicked` folding always-falsey). One still on its ADR-58 declaration seed is
-      # left alone ({CapturedLocals.writes}): that seed already holds whatever the callback stores.
+      # left alone ({CapturedLocals.writes}): that seed already holds whatever the callback stores. A class variable
+      # the body rebinds is dropped too, whatever `self` the block runs on: Ruby resolves it lexically (issue #3122).
       def drop_captured_narrowing(block_node, base_scope, foreign_self: false)
-        names = CapturedLocals.writes(block_node, base_scope, ivars: true, foreign_self: foreign_self)
+        names = CapturedLocals.writes(block_node, base_scope, outliving: true, foreign_self: foreign_self)
         return base_scope if names.empty?
 
         names.reduce(base_scope) { |acc, name| bind_capture(acc, name, Type::Combinator.untyped) }
@@ -7373,7 +7374,7 @@ module Rigor
         block = call_node.block
         return unless repeated_block_return_candidate?(call_node, block)
 
-        names = CapturedLocals.writes(block, scope, ivars: true, foreign_self: foreign_self_block?(call_node))
+        names = CapturedLocals.writes(block, scope, outliving: true, foreign_self: foreign_self_block?(call_node))
         return if names.empty?
 
         bindings = names.to_h do |name|
@@ -7411,10 +7412,10 @@ module Rigor
       # — `[].each { … }` — stays sound), value-pinned widened on the final permitted iteration, and floored to
       # `Dynamic[top]` on non-convergence (matching `drop_captured_narrowing`).
       #
-      # The instance variables the body rebinds (`CapturedLocals.writes` with `ivars: true`) outlive the call the same
-      # way — `@n = 0; [1, 2].each { @n += 1 }` left `@n == 0` folding always-truthy — so they join the name set,
-      # seeded from their pre-call binding. See {#converge_captures_by_kind} for how a block that rebinds both kinds is
-      # answered.
+      # The instance and class variables the body rebinds (`CapturedLocals.writes` with `outliving: true`) outlive the
+      # call the same way — `@n = 0; [1, 2].each { @n += 1 }` left `@n == 0` folding always-truthy, and `@@n` did the
+      # same until issue #3122 — so they join the name set, seeded from their pre-call binding. See
+      # {#converge_captures_by_kind} for how a block that rebinds both a local and a non-local is answered.
       #
       # Fast path: a block writing no outer local and no rebindable ivar leaves `post_scope` byte-identical (the
       # overwhelming majority of blocks), so this costs one `CapturedLocals.writes` walk and nothing else.
@@ -7429,7 +7430,7 @@ module Rigor
         return post_scope unless block.is_a?(Prism::BlockNode)
         return post_scope unless classify_closure_escape(call_node) == :non_escaping
 
-        names = CapturedLocals.writes(block, scope, ivars: true, foreign_self: foreign_self_block?(call_node))
+        names = CapturedLocals.writes(block, scope, outliving: true, foreign_self: foreign_self_block?(call_node))
         return post_scope if names.empty?
 
         break_pass = block_break_pass(block)
@@ -7467,6 +7468,8 @@ module Rigor
       # `mode = :b` turned `mode`'s converged `:a | :b` into `Symbol` — and a local counter beside `@mode = :b` did the
       # same to `@mode` — and `take(mode)` against `(:a | :b) -> void` fired on code each kind's own fixpoint accepts.
       #
+      # The instance and class variables count as one kind here, the non-locals.
+      #
       # So each kind converges on its own first, with the other at its pre-call binding; for a block that rebinds one
       # kind that is the only fixpoint, and for the locals it is exactly the one a block rebinding no ivar has always
       # had. A name converged that way is wrong when it reads the other kind (`last = @n; @n += 1`, `@last = count`),
@@ -7480,7 +7483,7 @@ module Rigor
       # `break_pass` ({#block_break_pass}) rides along so every pass — a fixpoint's or a check's — leaves its `break`
       # scopes for {#join_block_break_bindings}.
       def converge_captures_by_kind(call_node, block, names, break_pass)
-        kinds = names.partition { |name| !CapturedLocals.ivar_name?(name) }
+        kinds = names.partition { |name| CapturedLocals.local_name?(name) }
         return converge_block_captures(call_node, block, names, break_pass) if kinds.any?(&:empty?)
 
         settled = kinds.map { |kind| converge_block_captures(call_node, block, kind, break_pass) }.reduce(:merge)
@@ -8977,7 +8980,7 @@ module Rigor
       def unproven_rebind_bindings(call_node, block, classification)
         return NO_CAPTURE_BINDINGS if classification == :loop || (call_node.receiver && classification == :non_escaping)
 
-        names = CapturedLocals.writes(block, scope, ivars: true, foreign_self: foreign_self_block?(call_node))
+        names = CapturedLocals.writes(block, scope, outliving: true, foreign_self: foreign_self_block?(call_node))
         return NO_CAPTURE_BINDINGS if names.empty?
 
         untyped = Type::Combinator.untyped

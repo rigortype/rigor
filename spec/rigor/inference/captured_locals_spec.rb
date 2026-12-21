@@ -31,6 +31,17 @@ RSpec.describe Rigor::Inference::CapturedLocals do
       expect(written(source, :a, :b)).to eq(%i[a b])
     end
 
+    # Issue #3122 — `outliving: true` takes every write form of a class variable the call site binds, as it takes
+    # an ivar's; a global and an attribute setter stay `non_locals:`-only.
+    it "collects a rebound class variable under outliving: true, and a global only under non_locals: true" do
+      scope = Rigor::Scope.empty.with_ivar(:@i, Rigor::Type::HashShape.new)
+                          .with_cvar(:@@c, Rigor::Type::HashShape.new).with_global(:$g, Rigor::Type::HashShape.new)
+      block = block_of("[1].each { |k| @i = k; @@c += k; (@@c, $g = k, k); self.i = k; @@unbound = k }\n")
+      expect(described_class.writes(block, scope, outliving: true)).to eq(%i[@i @@c])
+      expect(described_class.writes(block, scope, non_locals: true)).to eq(%i[@i @@c $g])
+      expect(described_class.writes(block, scope)).to be_empty
+    end
+
     it "excludes a name the block's own parameter shadows" do
       expect(written("a = 1\n[1].each { |a| a = 2 }\n", :a)).to be_empty
     end

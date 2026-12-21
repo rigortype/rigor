@@ -29,8 +29,8 @@ module Rigor
     # write inside a nested `def` or class body ({.outer_local?}) are excluded; a write to any of them is
     # not a captured rebind of an outer variable.
     #
-    # All three also ask for the instance variables the body rebinds (`ivars: true`). The per-element fold asks
-    # for every other binding that outlives an iteration as well (`non_locals: true`): the class variables and
+    # All three also ask for the instance variables and class variables the body rebinds (`outliving: true`). The
+    # per-element fold asks for every other binding that outlives an iteration as well (`non_locals: true`): the
     # globals the body rebinds, and the instance variable behind an attribute setter it calls on `self`. Names
     # keep their sigil, so a map over every kind never collides, and {.bound_type} / {.bind} reach each name
     # through its own kind of binding.
@@ -104,12 +104,15 @@ module Rigor
       module_function
 
       # @param base_scope — the call-site scope the block closes over.
-      # @param ivars — also collect the instance variables the body rebinds. An ivar is not captured — the
-      #   block shares the caller's `self` — but it outlives an iteration, and the call, exactly as a captured
-      #   local does. It counts on the same terms as a local (every write form, any depth, bound in
-      #   `base_scope`), except that one still on its class-wide binding does not: ADR-58's declaration seed is
-      #   the union of every write in the class, this body's included, so nothing the body stores can move it,
-      #   and rebinding it would only drop the declaration mark that keeps its nil from being diagnostic fuel.
+      # @param outliving — also collect the instance variables and class variables the body rebinds. Neither is
+      #   captured — the block shares the caller's `self`, and a class variable resolves lexically — but each
+      #   outlives an iteration, and the call, exactly as a captured local does. Each counts on the same terms as a
+      #   local (every write form, any depth, bound in `base_scope`), except that an ivar still on its class-wide
+      #   binding does not: ADR-58's declaration seed is the union of every write in the class, this body's
+      #   included, so nothing the body stores can move it, and rebinding it would only drop the declaration mark
+      #   that keeps its nil from being diagnostic fuel. Issue #3122 — a class variable counted only under
+      #   `non_locals:`, so `@@n = 0; [1, 2].each { |x| @@n += x }` left `@@n` on `0` after the call. A global still
+      #   does not count here (issues #3789, #3794).
       #   Issue #1402 — an instance variable written in a nested block that runs on an object provably not `self`
       #   (`Other.class_eval { @x = 1 }`, {InterveningIvarReset.foreign_self_block?}, its receiver typed in
       #   `base_scope`) is that object's, and does not count; one on a receiver that may be `self` does. A class
@@ -119,19 +122,19 @@ module Rigor
       # @param foreign_self — the block itself runs on an object provably not `self`
       #   ({InterveningIvarReset.foreign_self_block?} of its call): no instance variable it writes is the caller's.
       #   Its locals, class variables and globals still count.
-      # @param non_locals — the per-element fold's superset of `ivars`: the class variables and globals the body
-      #   rebinds count too, on the same terms, and so does an attribute setter called on `self` (`self.w = v`)
+      # @param non_locals — the per-element fold's superset of `outliving`: the globals the body rebinds count too,
+      #   on the same terms, and so does an attribute setter called on `self` (`self.w = v`)
       #   as a rebind of the instance variable it is named after, `@w`: the `attr_writer` / `attr_accessor`
       #   convention stores there, and no write node shows it. A hand-written setter storing elsewhere is not
       #   seen.
       # @return the captured names the body writes, each once, in first-write order.
-      def writes(block_node, base_scope, ivars: false, non_locals: false, foreign_self: false)
+      def writes(block_node, base_scope, outliving: false, non_locals: false, foreign_self: false)
         body = block_node.body
         return NO_NAMES if body.nil?
 
         introduced = nil
         names = nil
-        outliving = non_locals || ivars
+        outliving ||= non_locals
         Source::NodeWalker.each_with_ancestors(body) do |descendant, ancestors|
           if LOCAL_WRITE_NODES.include?(descendant.class)
             name = captured_local_write(descendant, ancestors, base_scope) do
@@ -193,14 +196,16 @@ module Rigor
         yield.include?(name) ? nil : name
       end
 
-      # The non-local `node` rebinds under `non_locals:` — or, without it, the instance variable only. A literal-name
-      # `instance_variable_set` on `self` ({ReflectiveIvarWrite.literal_name}) is a write of that ivar under either.
+      # The non-local `node` rebinds under `non_locals:` — or, without it, the instance or class variable a write node
+      # names: no global and no attribute setter. A literal-name `instance_variable_set` on `self`
+      # ({ReflectiveIvarWrite.literal_name}) is a write of that ivar under either.
       def outliving_write_name(node, non_locals)
         reflective = ReflectiveIvarWrite.literal_name(node)
         return reflective if reflective
+        return non_local_write_name(node) if non_locals
+        return nil unless NON_LOCAL_WRITE_NODES.include?(node.class)
 
-        name = non_local_write_name(node)
-        non_locals || (name && ivar_name?(name) && NON_LOCAL_WRITE_NODES.include?(node.class)) ? name : nil
+        variable_kind(node.name) == :global ? nil : node.name
       end
 
       # The instance, class or global variable `node` rebinds, or nil when it rebinds none of them.
@@ -325,7 +330,7 @@ module Rigor
         body_mutation_sites(body, base_scope, non_locals) { introduced ||= introduced_locals(block_node) }
       end
 
-      # Issue #1412 — false when `node` certainly holds nothing {.writes} (with `ivars: true`) or
+      # Issue #1412 — false when `node` certainly holds nothing {.writes} (with `outliving: true`) or
       # {.content_mutations} could collect against `base_scope`: no write to a local it binds, no instance, class or
       # global variable write, no mutator or index store, and no self-call passing a local. It over-approximates
       # (a write a block parameter shadows still answers true) and allocates nothing, so a caller can skip both

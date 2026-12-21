@@ -2424,7 +2424,7 @@ module Rigor
         # raise) and there is no else, the post-scope is the falsey edge of the predicate (subsequent statements observe
         # the predicate-was-false world). The then-body is the *skipped* path, so the bare narrowing (no body
         # assignments) is the correct continuation.
-        return [Type::Combinator.union(then_type, else_type), falsey_scope] \
+        return [Type::Combinator.union(then_type, else_type), nil_inject_exited(falsey_scope, then_scope, node.statements)] \
           if branch_terminates?(node.statements, then_type) && node.subsequent.nil?
         # Symmetric case: the else / elsif-chain (`node.subsequent`) unconditionally exits, so the only surviving path
         # is the then-branch that RAN. The continuation must therefore carry `then_scope` — the predicate-truthy
@@ -2433,7 +2433,7 @@ module Rigor
         # `elsif … else raise` of `if a then x=… elsif b then x=… else raise end` would return with `x` unbound, and the
         # outer if's join would then read `x` as `… | nil` and fire a false `possible-nil-receiver` (liquid v5.x sweep,
         # Event 3).
-        return [Type::Combinator.union(then_type, else_type), then_scope] \
+        return [Type::Combinator.union(then_type, else_type), nil_inject_exited(then_scope, else_scope, node.subsequent)] \
           if branch_terminates?(node.subsequent, else_type) && node.statements
 
         if_join(node.statements, node.subsequent, [then_type, then_scope], [else_type, else_scope], post_pred)
@@ -2460,12 +2460,12 @@ module Rigor
         else_type, else_scope = eval_branch_or_nil(node.else_clause, truthy_scope)
         # Slice 7 phase 14 — same early-return narrowing as `if`: when the body unconditionally exits and there is no
         # else, the post-scope is the truthy edge (the body is the skipped path, so the bare narrowing is correct).
-        return [Type::Combinator.union(then_type, else_type), truthy_scope] \
+        return [Type::Combinator.union(then_type, else_type), nil_inject_exited(truthy_scope, then_scope, node.statements)] \
           if branch_terminates?(node.statements, then_type) && node.else_clause.nil?
         # Symmetric to the `if` else-exits fix: when the else-clause exits, the surviving path is the unless-body that
         # RAN, so the continuation carries `then_scope` (the predicate-falsey narrowing PLUS the body's assignments),
         # not the bare `falsey_scope` — otherwise body-bound locals are dropped and an enclosing merge nil-injects them.
-        return [Type::Combinator.union(then_type, else_type), then_scope] \
+        return [Type::Combinator.union(then_type, else_type), nil_inject_exited(then_scope, else_scope, node.else_clause)] \
           if branch_terminates?(node.else_clause, else_type) && node.statements
 
         if_join(node.statements, node.else_clause, [then_type, then_scope], [else_type, else_scope], post_pred)
@@ -2481,7 +2481,7 @@ module Rigor
       # Otherwise both exit scopes join with nil-injection.
       def if_join(then_node, else_node, (then_type, then_scope), (else_type, else_scope), post_pred)
         type = Type::Combinator.union(then_type, else_type)
-        return [type, else_scope] if else_node && branch_certainly_exits?(then_node)
+        return [type, nil_inject_exited(else_scope, then_scope, then_node)] if else_node && branch_certainly_exits?(then_node)
 
         [type, UntypedRejoin.apply(join_with_nil_injection(then_scope, else_scope), post_pred, [then_node, else_node])]
       end
@@ -2586,12 +2586,17 @@ module Rigor
       # #1840), read against the post-predicate `entry`.
       def join_case_branch_scopes(results, nodes, entry)
         live = []
+        exited = []
         results.each_with_index do |(type, branch_scope), i|
-          live << branch_scope unless branch_terminates?(nodes[i], type)
+          branch_terminates?(nodes[i], type) ? exited << [branch_scope, case_clause_body(nodes[i])] : live << branch_scope
         end
+        return UntypedRejoin.apply(reduce_scopes_with_nil_injection(exited.map(&:first)), entry, nodes) if live.empty?
 
-        live = results.map(&:last) if live.empty?
-        UntypedRejoin.apply(reduce_scopes_with_nil_injection(live), entry, nodes)
+        # Issue #3118 — a local only an exited branch binds is still declared on the live paths, so it reads `nil`.
+        joined = exited.reduce(reduce_scopes_with_nil_injection(live)) do |acc, (gone, body)|
+          nil_inject_exited(acc, gone, body)
+        end
+        UntypedRejoin.apply(joined, entry, nodes)
       end
 
       def eval_case_when_branches(subject_type, subject, conditions, entry_scope)
@@ -9882,6 +9887,29 @@ module Rigor
         aug_a = b_only.reduce(scope_a) { |acc, name| acc.with_local(name, nil_const) }
         aug_b = a_only.reduce(scope_b) { |acc, name| acc.with_local(name, nil_const) }
         aug_a.join(aug_b)
+      end
+
+      # Issue #3118 — the continuation of a branch merge whose other arm exits: `continuation` is the surviving
+      # path's scope, `exited_scope` and `exited_node` the exiting arm's. A local only the exiting arm binds is still
+      # declared on the surviving path (Ruby's parser hoists it) and reads `nil` there; every name the continuation
+      # already binds keeps its binding. Without this the name is unbound and reads `Dynamic[top]`. The arm counts as
+      # exiting by {#branch_terminates?}, which a `bot`-typed project helper also passes though it may return
+      # (issue #3110), so unless {#branch_certainly_exits?} the name keeps the arm's binding beside `nil`.
+      def nil_inject_exited(continuation, exited_scope, exited_node)
+        names = exited_scope.locals.keys - continuation.locals.keys
+        return continuation if names.empty?
+
+        nil_const = Type::Combinator.constant_of(nil)
+        certain = branch_certainly_exits?(exited_node)
+        names.reduce(continuation) do |acc, name|
+          acc.with_local(name, certain ? nil_const : Type::Combinator.union(exited_scope.local(name), nil_const))
+        end
+      end
+
+      # The body {#branch_certainly_exits?} reads for a `case` clause: a `when` / `in` clause's statements, or the
+      # `else` node itself.
+      def case_clause_body(clause)
+        clause.is_a?(Prism::WhenNode) || clause.is_a?(Prism::InNode) ? clause.statements : clause
       end
 
       # Generalises {#join_with_nil_injection} to N branches (case/when, begin/rescue chain). The reduce order does not

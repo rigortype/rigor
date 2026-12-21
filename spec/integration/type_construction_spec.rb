@@ -1257,6 +1257,17 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
+  # Issue #3118 — a local only an exiting arm binds reads `nil` after the merge (Ruby hoists its declaration onto the
+  # surviving path); a `bot` helper arm keeps its binding beside `nil`. Every row is an `assert_type`.
+  describe "fixtures/if_branch_exit_nil.rb — a local only an exiting branch binds reads nil after it" do
+    let(:harness) { harness_for("if_branch_exit_nil") }
+
+    it "reports nothing" do
+      reported = harness.diagnostics.reject { |d| d.severity == :info || d.rule.to_s == "call.unresolved-toplevel" }
+      expect(reported.map { |d| [d.line, d.rule.to_s, d.message] }).to eq([])
+    end
+  end
+
   describe "fixtures/return_barrier_receivers.rb — define_method and lambda bodies keep their `return`" do
     let(:harness) { harness_for("return_barrier_receivers") }
 

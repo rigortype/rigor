@@ -55,4 +55,32 @@ RSpec.describe "a def with `&nil` under `rigor check`", type: :runner do
       B.run { undefined_thing }
     RUBY
   end
+
+  # A recursive call that hands a proc on with `&o` re-enters the def. The re-entry check asks whether that block
+  # is the def's own; `&nil` names none, so it is not, and the re-entry answers `Dynamic[top]` beside the base
+  # case's `1` (Ruby: 1). A reader that took `&nil` for a block parameter raised there, which the call rung
+  # swallows into the same `Dynamic[top]`, so the internal raise is what this example also watches.
+  it "types a recursion that hands another proc on from a `&nil` def without an internal raise" do
+    raised = []
+    trace = TracePoint.new(:raise) do |point|
+      raised << point.raised_exception.message if point.raised_exception.message.include?("NoBlockParameterNode")
+    end
+    source = <<~RUBY
+      require "rigor/testing"
+      include Rigor::Testing
+
+      def coin = [true, false].sample
+
+      class R
+        def f(x, o, &nil) = coin ? x : f(x, o, &o)
+      end
+
+      Rigor.dump_type(R.new.f(1, nil))
+    RUBY
+
+    found = trace.enable { messages(source) }
+
+    expect(found).to include("dump_type: 1 | Dynamic[top]")
+    expect(raised).to eq([])
+  end
 end

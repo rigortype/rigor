@@ -3,3 +3,5 @@
   - A local assigned before the branch keeps its value from before the branch.
   - When the branch ends in a call to a project method typed as never returning, the local reads the branch's value or `nil`, since that method may still return.
   - Inside a `while`, `until` or `for` loop, or a `begin` that can `retry`, the local stays untyped, because a later pass reads the value an earlier pass assigned.
+  - Inside a block, a local of the enclosing method also stays untyped, since it keeps its value across the block's calls. A local the block itself assigns first reads `nil`.
+  - The rule applies within one file: a method body read from another file's parse keeps the local untyped.

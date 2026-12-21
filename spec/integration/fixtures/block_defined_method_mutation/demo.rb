@@ -154,9 +154,10 @@ class BlockDefinedMethodMutation
     puts "one" if @sb.last == 1
   end
 
-  # Guard, not a fix: a class variable the block first binds is not
-  # written back to the continuation, so it never read `[0]` there. The
-  # global row at the end of the file is the same.
+  # The call site binds a class variable to its class-wide seed, so the
+  # block's rebind is written back beside it (issue #3122) and the read
+  # joins the floored `[0]` with the seed. The global row at the end of
+  # the file has no call-site binding and is not written back.
   def cvar_seeded_in_block
     [1].each do
       @@sb = [0]
@@ -165,7 +166,7 @@ class BlockDefinedMethodMutation
       end
       cvar_seeded_helper
     end
-    assert_type("Dynamic[Array[Dynamic[top]]]", @@sb)
+    assert_type("Array[Dynamic[top]] | Dynamic[Array[Dynamic[top]]]", @@sb)
     puts "one" if @@sb.last == 1
   end
 

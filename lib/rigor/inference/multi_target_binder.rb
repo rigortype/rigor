@@ -103,7 +103,7 @@ module Rigor
     #
     # See docs/internal-spec/inference-engine.md for the binding contract and
     # docs/adr/4-type-inference-engine.md for the slice rationale.
-    module MultiTargetBinder
+    module MultiTargetBinder # rubocop:disable Metrics/ModuleLength
       NO_BINDINGS = {}.freeze
       NO_NAMES = [].freeze
       private_constant :NO_BINDINGS, :NO_NAMES

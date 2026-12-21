@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../../source/prism_node_classes"
 require_relative "../../source/reflective_call"
 
 module Rigor
@@ -97,12 +98,10 @@ module Rigor
           Prism::ImplicitRestNode => "`,` in `|a,|`: no identifier byte",
           Prism::ItParametersNode => "spells nothing; `it` reads are `ItLocalVariableReadNode`",
           Prism::NumberedParametersNode => "spells nothing; `_1` reads are local reads",
-          # Prism 1.x only (see PRISM_MAJOR_ONLY_NODES); 2.x's `ErrorRecoveryNode` has a child, so needs no decision.
-          **(if Prism.const_defined?(:MissingNode, false)
-               { Prism.const_get(:MissingNode) => "only in a tree with errors, whose matches are `mention.unparsed`" }
-             else
-               {}
-             end)
+          # Prism 1.x only ({Source::PrismNodeClasses}); 2.x's `ErrorRecoveryNode` has a child, so needs no decision.
+          **Source::PrismNodeClasses.loaded(%i[MissingNode]).to_h do |name|
+            [Prism.const_get(name), "only in a tree with errors, whose matches are all `mention.unparsed`"]
+          end
         }.freeze
 
         # WD6 name-implicit closure: node kind => the names it calls without spelling them. `:enclosing_def` is the
@@ -165,10 +164,6 @@ module Rigor
           }
         )
 
-        # Node kinds only one Prism major defines: `MissingNode` is 1.x's; 2.0 replaced it with `ErrorRecoveryNode` and
-        # added `NoBlockParameterNode` (`&nil`). A table lists each, and keeps those the loaded Prism defines.
-        PRISM_MAJOR_ONLY_NODES = %i[MissingNode ErrorRecoveryNode NoBlockParameterNode].freeze
-
         # Every other node kind, declared to call nothing it does not spell.
         NO_IMPLICIT_CALL = %i[
           AliasGlobalVariableNode AlternationPatternNode AndNode ArgumentsNode ArrayNode AssocNode
@@ -190,11 +185,7 @@ module Rigor
           RestParameterNode RetryNode ReturnNode SelfNode ShareableConstantNode SingletonClassNode SourceEncodingNode
           SourceFileNode SourceLineNode StatementsNode StringNode SymbolNode TrueNode UnlessNode UntilNode WhileNode
           YieldNode
-        ].filter_map do |name|
-          next if PRISM_MAJOR_ONLY_NODES.include?(name) && !Prism.const_defined?(name, false)
-
-          Prism.const_get(name)
-        end.freeze
+        ].then { |names| Source::PrismNodeClasses.loaded(names) }.map { |name| Prism.const_get(name) }.freeze
 
         # Receiver constant => calls on it that compile a String argument as Ruby (WD5's code consumers beyond the
         # string evaluators ADR-132 lists).

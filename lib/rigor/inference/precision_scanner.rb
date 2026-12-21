@@ -76,6 +76,7 @@ module Rigor
         Prism::OptionalKeywordParameterNode
         Prism::ForwardingParameterNode
         Prism::NoKeywordsParameterNode
+        Prism::NoBlockParameterNode
         Prism::ImplicitRestNode
         Prism::AssocNode
         Prism::AssocSplatNode

@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../source/block_parameter"
 require_relative "../reflection"
 require_relative "../type"
 require_relative "../rbs_extended"
@@ -283,10 +284,10 @@ module Rigor
       end
 
       def append_block_slot(slots, params_node)
-        block = params_node.block
-        return unless block.respond_to?(:name) && block&.name
+        name = Source::BlockParameter.name_of(params_node)
+        return unless name
 
-        slots << ParamSlot.new(:block, block.name, nil)
+        slots << ParamSlot.new(:block, name, nil)
       end
 
       def default_types_for(slots)

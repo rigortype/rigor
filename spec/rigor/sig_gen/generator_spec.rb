@@ -285,6 +285,25 @@ RSpec.describe Rigor::SigGen::Generator, :neutral_cwd do
       expect(candidates.map(&:skip_reason)).not_to include(:complex_shape)
     end
 
+    # Ruby 4.1's `&nil` says the method takes no block, so the signature carries none. Only Prism 2.x parses it.
+    it "renders `&nil` with no block" do
+      skip "prism 1.x does not parse `&nil`" unless Prism.const_defined?(:NoBlockParameterNode, false)
+
+      path = write_fixture("lib/no_block.rb", <<~'RUBY')
+        class NoBlock
+          def bar(&nil) = 1
+          def baz(a, &nil) = "<#{a}>"
+        end
+      RUBY
+      configuration = Rigor::Configuration.new(
+        Rigor::Configuration::DEFAULTS.merge("paths" => [path], "target_ruby" => "4.1")
+      )
+
+      candidates = described_class.new(configuration: configuration, paths: [path]).run
+
+      expect(candidates.filter_map(&:rbs)).to contain_exactly("def bar: () -> 1", "def baz: (untyped) -> String")
+    end
+
     it "renders `...` forwarding, anonymous splats, trailing positionals and `**nil`" do
       path = write_fixture("lib/shapes.rb", <<~'RUBY')
         class Shapes

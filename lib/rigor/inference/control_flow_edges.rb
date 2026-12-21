@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require "prism"
+
+require_relative "../source/prism_node_classes"
+
 module Rigor
   module Inference
     # ADR-139 gate EG2 (#3789): every Prism node class is straight-line, unevaluated, or names the control-flow edges it
@@ -25,16 +29,9 @@ module Rigor
     module ControlFlowEdges
       KINDS = %i[raise back exit arm join jump deferred frame].freeze
 
-      # Node classes only one Prism major defines. Prism 2.0 replaced 1.x's `MissingNode` with `ErrorRecoveryNode`,
-      # which wraps the unexpected node of a syntax-invalid tree, and added `NoBlockParameterNode` for Ruby 4.1's
-      # `&nil` parameter. The tables below list each and keep those the loaded Prism defines, so they stay total over
-      # both majors the gemspec admits.
-      PRISM_MAJOR_ONLY_NODES = %i[MissingNode ErrorRecoveryNode NoBlockParameterNode].freeze
-
-      # `names` without the {PRISM_MAJOR_ONLY_NODES} the loaded Prism does not define.
-      def self.defined_in_prism(names)
-        names.select { |name| !PRISM_MAJOR_ONLY_NODES.include?(name) || Prism.const_defined?(name, false) }.freeze
-      end
+      # The tables below list the node classes of both Prism majors and keep those the loaded Prism defines
+      # ({Source::PrismNodeClasses}).
+      def self.defined_in_prism(names) = Source::PrismNodeClasses.loaded(names)
 
       # Node class name => the edges a node of that class owns.
       NODE_EDGES = {

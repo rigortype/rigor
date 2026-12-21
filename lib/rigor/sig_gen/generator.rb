@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../source/block_parameter"
 require_relative "../analysis/path_expansion"
 require_relative "../configuration"
 require_relative "../environment"
@@ -1659,7 +1660,7 @@ module Rigor
 
         params.requireds.empty? && params.optionals.empty? &&
           params.rest.nil? && params.keywords.empty? &&
-          params.keyword_rest.nil? && params.block.nil?
+          params.keyword_rest.nil? && Source::BlockParameter.of(params).nil?
       end
 
       def non_trivial_initialize?(def_node, kind)
@@ -1743,7 +1744,7 @@ module Rigor
       # forwards a block too and gets the same suffix. Returns "" when the method takes no block.
       def block_signature_suffix(params)
         return "" unless params.is_a?(Prism::ParametersNode)
-        return "" unless params.block || params.keyword_rest.is_a?(Prism::ForwardingParameterNode)
+        return "" unless Source::BlockParameter.of(params) || params.keyword_rest.is_a?(Prism::ForwardingParameterNode)
 
         " ?{ (*untyped) -> untyped }"
       end

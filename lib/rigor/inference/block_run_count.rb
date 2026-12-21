@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../source/block_parameter"
 require_relative "block_call_timing"
 require_relative "closure_escape_analyzer"
 require_relative "../memo_audit"
@@ -53,12 +54,12 @@ module Rigor
         memo = ProjectMethodOwnership.memo(scope)[:block_runs]
         if memo.key?(def_node)
           return MemoAudit.check("block runs", memo[def_node], def_node) do
-            runs(def_node.body, def_node.parameters&.block&.name)[1] >= MANY
+            runs(def_node.body, Source::BlockParameter.name_of(def_node.parameters))[1] >= MANY
           end
         end
 
         memo[def_node] = MemoAudit.key_audit("block runs") do
-          runs(def_node.body, def_node.parameters&.block&.name)[1] >= MANY
+          runs(def_node.body, Source::BlockParameter.name_of(def_node.parameters))[1] >= MANY
         end
       end
 

@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../source/block_parameter"
 require_relative "../source/constant_path"
 require_relative "../source/node_children"
 require_relative "ancestry_recorder"
@@ -341,9 +342,7 @@ module Rigor
       end
 
       def block_parameter_name(parameters)
-        return nil unless parameters.is_a?(Prism::ParametersNode)
-
-        parameters.block&.name&.to_s
+        Source::BlockParameter.name_of(parameters)&.to_s
       end
     end
   end

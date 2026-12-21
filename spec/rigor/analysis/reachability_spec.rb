@@ -617,6 +617,118 @@ RSpec.describe Rigor::Analysis::Reachability do
           .to eq(%w[Exporters Exporters::Csv Exporters::Sub Exporters::Sub::Deep Unrelated Unrelated::Dead])
       end
 
+      # Review of #4073 — every write form that gives a constant another constant's value is an alias.
+      {
+        "a constant path write" => ["module App; end\nApp::E = Exporters\n", "App::E"],
+        "a self:: write in a module body" => ["module App\n  self::E = Exporters\nend\n", "App::E"],
+        "an ||= write" => ["E ||= Exporters\n", "E"],
+        "the outer name of a chained write" => ["E = F = Exporters\n", "E"],
+        "the inner name of a chained write" => ["E = F = Exporters\n", "F"],
+        "a positional multiple assignment" => ["E, F = Exporters, Unrelated\n", "E"],
+        "a rooted path write in a module body" => ["module App\n  ::E = Exporters\nend\n", "E"]
+      }.each do |shape, (prelude, receiver)|
+        it "reads #{shape} as an alias" do
+          report = run(%(#{receiver}.const_get("Csv")), prelude: prelude)
+          expect(report.candidates.map(&:fqn)).to include("Exporters::Sub")
+          expect(report.candidates.map(&:fqn)).not_to include("Exporters::Csv")
+          expect(report.undecidable).to be_empty
+        end
+      end
+
+      it "pairs each name of a multiple assignment with its own value" do
+        report = run(%(F.const_get("Dead")), prelude: "E, F = Exporters, Unrelated\n")
+        expect(report.candidates.map(&:fqn)).to eq(%w[Exporters::Csv Exporters::Sub Exporters::Sub::Deep])
+      end
+
+      # A splat on either side, or a different number of names and values, pairs nothing.
+      it "records no alias from a multiple assignment it cannot pair" do
+        [["E, F = Exporters, Unrelated, Exporters\n", "E"], ["E, F, *G = Exporters, Unrelated\n", "E"],
+         ["E, F = *[], Exporters\n", "F"]].each do |prelude, receiver|
+          report = run(%(#{receiver}.const_get("Csv")), prelude: prelude)
+          expect(report.candidates.map(&:fqn)).to include("Exporters::Csv")
+        end
+      end
+
+      # `App::Missing` resolves only by peeling to `App`, so the alias is not `App::E`.
+      it "drops an alias written under an owner that does not resolve as a whole" do
+        report = run(%(App::E.const_get("Csv")), prelude: "module App; end\nApp::Missing::E = Exporters\n")
+        expect(report.candidates.map(&:fqn)).to include("Exporters::Csv")
+      end
+
+      def nested(body, bin, outer: "")
+        report_for({ "lib/exporters.rb" => "#{exporters}#{outer}module App\n#{body}end\n", "bin/run.rb" => bin })
+      end
+
+      it "finds an alias written in the enclosing namespace" do
+        report = nested(%(  E = Exporters\n  def self.r = E.const_get("Csv")\n), "App.r\n")
+        expect(report.candidates.map(&:fqn)).to eq(%w[Exporters::Sub Exporters::Sub::Deep Unrelated Unrelated::Dead])
+      end
+
+      # Ruby's lookup takes the nearer constant: `App::E`, the alias, before the top-level class `E`.
+      it "prefers a nearer alias to a farther declaration of the same name" do
+        literal = nested(%(  E = Exporters\n  def self.r = E.const_get("Csv")\n), "App.r\nE\n", outer: "class E; end\n")
+        expect(literal.candidates.map(&:fqn)).to eq(%w[Exporters::Sub Exporters::Sub::Deep Unrelated Unrelated::Dead])
+
+        computed = nested("  E = Exporters\n  def self.r = E.const_get(ARGV.first)\n", "App.r\nE\n",
+                          outer: "class E; end\n")
+        expect(computed.undecidable.map(&:fqn)).to contain_exactly("Exporters::Csv", "Exporters::Sub",
+                                                                   "Exporters::Sub::Deep")
+      end
+
+      it "reads an alias's value through a nearer alias before a farther declaration" do
+        report = nested(%(  E = Exporters\n  F = E\n  def self.r = F.const_get("Csv")\n), "App.r\nE\n",
+                        outer: "class E; end\n")
+        expect(report.candidates.map(&:fqn)).to eq(%w[Exporters::Sub Exporters::Sub::Deep Unrelated Unrelated::Dead])
+      end
+
+      it "prefers a nearer declaration of the whole receiver to an alias of its head" do
+        report = report_for({ "lib/exporters.rb" => "#{exporters}E = Exporters\n" \
+                                                    "module App\n  def self.r = E::Sub.const_get(\"Deep\")\nend\n" \
+                                                    "class App::E::Sub\n  class Deep; end\nend\n",
+                              "bin/run.rb" => "App.r\n" })
+        expect(report.candidates.map(&:fqn)).to include("Exporters::Sub::Deep")
+        expect(report.candidates.map(&:fqn)).not_to include("App::E::Sub::Deep")
+      end
+
+      it "prefers a nearer declaration to a farther alias" do
+        report = nested(%(  class E\n    class Csv; end\n  end\n  def self.r = E.const_get("Csv")\n), "App.r\n",
+                        outer: "E = Exporters\n")
+        expect(report.candidates.map(&:fqn)).to include("Exporters::Csv")
+        expect(report.candidates.map(&:fqn)).not_to include("App::E::Csv")
+      end
+
+      it "prefers a declaration an ancestor holds to a top-level alias" do
+        report = report_for({ "lib/exporters.rb" => "#{exporters}E = Exporters\n" \
+                                                    "class Base\n  class E\n    class Csv; end\n  end\nend\n" \
+                                                    "class Kid < Base\n  def self.r = E.const_get(\"Csv\")\nend\n",
+                              "bin/run.rb" => "Kid.r\n" })
+        expect(report.candidates.map(&:fqn)).to include("Exporters::Csv")
+        expect(report.candidates.map(&:fqn)).not_to include("Base::E::Csv")
+      end
+
+      it "resolves an alias's value in the nesting it is written in" do
+        report = run(%(Exporters::S.const_get("Deep")), prelude: "module Exporters\n  S = Sub\nend\n")
+        expect(report.candidates.map(&:fqn)).to eq(%w[Exporters::Csv Unrelated Unrelated::Dead])
+      end
+
+      it "reads an alias cycle as an unresolved value" do
+        report = run(%(F.const_get("Csv")), prelude: "E = F unless defined?(E)\nF = E\n")
+        expect(report.candidates.map(&:fqn)).to include("Exporters::Csv")
+      end
+
+      # `Exporters::Missing` resolves only by peeling to `Exporters`, so it names no declaration the walk knows.
+      it "does not read an alias of an undeclared member as its owner" do
+        report = run(%(E.const_get("Csv")), prelude: "E = Exporters::Missing\n")
+        expect(report.candidates.map(&:fqn)).to include("Exporters::Csv")
+      end
+
+      # The alias names `Exporters`, so the top-level `Csv` is not what Ruby finds.
+      it "drops the as-written reading when every value resolves" do
+        report = run(%(E.const_get("Csv")), prelude: "E = Exporters\nclass Csv; end\n")
+        expect(report.candidates.map(&:fqn)).to include("Csv")
+        expect(report.candidates.map(&:fqn)).not_to include("Exporters::Csv")
+      end
+
       it "reads every send spelling with a literal symbol or string name as the direct call (#4072)" do
         %w[send public_send __send__].product([":const_get", '"const_get"']).each do |verb, name|
           expect_read(run(%(Exporters.#{verb}(#{name}, "Csv"))),

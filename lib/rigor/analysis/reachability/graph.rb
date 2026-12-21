@@ -210,11 +210,11 @@ module Rigor
         # A `const_get` on a receiver written through a constant alias (`E = Exporters; E.const_get(k)`) is a
         # `const_get` on what the alias names (#4071): the site is read once per declaration the alias can name,
         # with `within` the declaration written rooted. A leading alias segment is followed as well
-        # (`E::Sub.const_get(k)` on `Exporters::Sub`). A receiver that resolves as a whole is left alone, and so
-        # is one no alias names. An alias whose value the walk cannot resolve keeps the site as written beside
-        # the rest, so that reading is never lost.
+        # (`E::Sub.const_get(k)` on `Exporters::Sub`). A receiver no alias names, or one a declaration nearer in
+        # the lookup names ({#nearest_alias}), is left alone. An alias whose value the walk cannot resolve keeps
+        # the site as written beside the rest, so that reading is never lost.
         def dealiased(use)
-          return [use] if use.within.nil? || use.receiver { |ref| resolve_ref(ref) }
+          return [use] if use.within.nil? || @aliases.empty?
 
           targets = alias_targets(use.within, Set.new)
           return [use] if targets.nil?
@@ -226,30 +226,73 @@ module Rigor
         end
 
         # The names `ref` spells through an alias, longest aliased head first, with nil for an alias value that
-        # does not resolve; nil when no alias is involved. The head is looked up lexically as {#written_scopes}
-        # reads it, innermost scope first, and an alias of an alias is followed.
+        # does not resolve; nil when no alias is involved. An alias of an alias is followed; a cycle is a value
+        # that does not resolve.
         def alias_targets(ref, seen)
           segments = ref.as_written.split("::")
+          local = @shadows[ref.path]
           segments.length.downto(1) do |count|
             rest = segments.drop(count)
-            head = ref.with(as_written: segments.first(count).join("::"))
-            scope = written_scopes(head).find { |fqn| @aliases.key?(fqn) }
+            scope = nearest_alias(ref.with(as_written: segments.first(count).join("::")), rest, local)
             next if scope.nil?
             return [nil] unless seen.add?(scope)
 
-            return @aliases.fetch(scope).flat_map do |target|
-              alias_value(target.target, seen).map { |fqn| fqn && [fqn, *rest].join("::") }
+            return @aliases.fetch(scope).flat_map do |write|
+              alias_value(write.target, seen).map { |fqn| fqn && [fqn, *rest].join("::") }
             end
           end
           nil
         end
 
+        # The alias `head` names, looked up as Ruby looks a constant up: each enclosing scope innermost first
+        # ({#written_scopes}), then the innermost scope's ancestors, then the top level. A declaration met first
+        # (of `head`, or of the whole written path under that scope) is the answer instead, and nil is returned.
+        def nearest_alias(head, rest, local)
+          scopes = written_scopes(head)
+          scopes.each_with_index do |scope, index|
+            return nil if index == scopes.length - 1 && inherited?(head, local)
+            return nil if declared?(scope, nil, local) || declared_under?(scope, rest, local)
+            return scope if @aliases.key?(scope)
+          end
+          nil
+        end
+
+        def declared_under?(scope, rest, local)
+          rest.any? && declared?([scope, *rest].join("::"), nil, local)
+        end
+
+        def inherited?(head, local)
+          return false if head.rooted || head.nesting.empty?
+
+          ancestor_scopes(head.nesting.join("::")).any? do |scope|
+            declared?("#{scope}::#{head.as_written}", nil, local)
+          end
+        end
+
+        # What an alias's value names: an alias it is written through, else the declaration it resolves to as a
+        # whole, else nil. A value resolved only by peeling (`Exporters::Missing` read as `Exporters`) is unknown.
         def alias_value(target, seen)
+          aliased = alias_targets(target, seen)
+          return aliased if aliased
+
           resolved = resolve_ref(target)
           written = target.as_written
-          return [resolved] if resolved == written || resolved&.end_with?("::#{written}")
+          resolved == written || resolved&.end_with?("::#{written}") ? [resolved] : [nil]
+        end
 
-          alias_targets(target, seen) || [nil]
+        # {Scan::ConstantAlias} rows by the alias's fully-qualified name. A row written under an owner
+        # (`App::E = Exporters`) is keyed under the owner's whole resolution, and dropped when it has none.
+        def alias_index(writes)
+          writes.each_with_object({}) do |write, out|
+            fqn = write.owner ? owned_alias(write) : write.fqn
+            (out[fqn] ||= []) << write if fqn
+          end
+        end
+
+        def owned_alias(write)
+          owner = resolve_ref(write.owner)
+          written = write.owner.as_written
+          "#{owner}::#{write.fqn}" if owner == written || owner&.end_with?("::#{written}")
         end
 
         # An interpolated site on a known receiver, with the receiver resolved into absolute `prefix`es. An empty
@@ -305,7 +348,6 @@ module Rigor
                        shadows: [], ancestries: [], aliases: [], foreign: ->(_fqn) { false })
           @declarations = declarations
           @ancestries = ancestries
-          @aliases = aliases.group_by(&:fqn)
           @root_fqns = root_fqns.to_set
           @foreign = foreign
           @by_fqn = declarations.group_by(&:fqn)
@@ -313,6 +355,7 @@ module Rigor
           @shadows.default = Set.new.freeze
           @owned = @by_fqn.keys.reject { |fqn| @foreign.call(fqn) }.to_set
           @ancestors = {}
+          @aliases = alias_index(aliases)
           dynamic_uses = dynamic_uses.flat_map { |use| dealiased(use) }
           @references = references + literal_dynamic_references(dynamic_uses)
           # `Foo.const_get("V#{k}")` bounds its reach by `Foo`, a reference like any other (#1734).

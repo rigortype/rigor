@@ -5,6 +5,7 @@ require "prism"
 require_relative "../../source/constant_path"
 require_relative "../../source/node_children"
 require_relative "send_spellings"
+require_relative "alias_sites"
 
 module Rigor
   module Analysis
@@ -121,10 +122,13 @@ module Rigor
         Ancestry = Data.define(:target, :ancestor, :path, :line)
 
         # A constant assigned another constant, `E = Exporters` (#4071). `fqn` is the alias, exact as a
-        # declaration's is; `target` the value, a {Reference} resolved in the write's nesting. {Graph} reads these
-        # only to anchor a `const_get` whose receiver is written through the alias, never for ordinary constant
-        # resolution.
-        ConstantAlias = Data.define(:fqn, :target)
+        # declaration's is, unless `owner` is set: `App::E = Exporters` writes `E` under whatever `App` resolves
+        # to, so `fqn` is then the last segment and `owner` the written `App`, a {Reference} {Graph} resolves.
+        # `target` is the value, a {Reference} resolved in the write's nesting. {Graph} reads these only to anchor
+        # a `const_get` whose receiver is written through the alias, never for ordinary constant resolution.
+        ConstantAlias = Data.define(:fqn, :target, :owner) do
+          def initialize(owner: nil, **) = super
+        end
 
         Result = Data.define(:declarations, :references, :dynamic_uses, :ancestries, :aliases) do
           def initialize(ancestries: [].freeze, aliases: [].freeze, **) = super
@@ -706,6 +710,7 @@ module Rigor
         # Single-pass walker. Tracks `nesting` as the stack of enclosing declaration names.
         class Walker
           include SendSpellings
+          include AliasSites
           include DynamicSites
           include AncestrySites
 
@@ -772,6 +777,9 @@ module Rigor
             when Prism::ConstantWriteNode
               walk_constant_write(node, nesting)
               return
+            when Prism::ConstantOrWriteNode, Prism::ConstantPathWriteNode, Prism::ConstantPathOrWriteNode,
+                 Prism::MultiWriteNode
+              record_alias(node, nesting)
             when Prism::CallNode
               record_call(node, nesting)
             when Prism::ProgramNode, Prism::DefNode, Prism::SingletonClassNode
@@ -840,14 +848,6 @@ module Rigor
             @owner = fqn
             walk(node, nesting)
             @owner = owner
-          end
-
-          # `E = Exporters` names `Exporters` under a second name (#4071); see {ConstantAlias}.
-          def record_alias(node, nesting)
-            return unless constant_path?(node.value) && Source::ConstantPath.qualified_name_or_nil(node.value)
-
-            @aliases << ConstantAlias.new(fqn: (nesting + [node.name.to_s]).join("::"),
-                                          target: receiver_reference(node.value, nesting))
           end
 
           # @return the declared FQN, or nil when the rvalue is not a meta-new form.

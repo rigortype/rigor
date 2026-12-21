@@ -36,6 +36,7 @@ module Rigor
         SOURCE_FILES = [
           File.expand_path("scan.rb", __dir__),
           File.expand_path("send_spellings.rb", __dir__),
+          File.expand_path("alias_sites.rb", __dir__),
           File.expand_path(__FILE__)
         ].freeze
         Ractor.make_shareable(SOURCE_FILES)

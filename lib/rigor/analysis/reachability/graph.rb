@@ -250,7 +250,10 @@ module Rigor
         def nearest_alias(head, rest, local)
           scopes = written_scopes(head)
           scopes.each_with_index do |scope, index|
-            return nil if index == scopes.length - 1 && inherited?(head, local)
+            if index == scopes.length - 1
+              found = ancestor_holder(head, rest, local)
+              return found.first if found
+            end
             return nil if declared?(scope, nil, local) || declared_under?(scope, rest, local)
             return scope if @aliases.key?(scope)
           end
@@ -261,12 +264,18 @@ module Rigor
           rest.any? && declared?([scope, *rest].join("::"), nil, local)
         end
 
-        def inherited?(head, local)
-          return false if head.rooted || head.nesting.empty?
+        # The innermost scope's ancestors, in lookup order, stopping at the first that holds `head`: `[alias]`
+        # when that is an alias (`class Base; E = Exporters; end` for `E` in `class Kid < Base`), `[nil]` when it
+        # is a declaration, and nil when none holds it.
+        def ancestor_holder(head, rest, local)
+          return nil if head.rooted || head.nesting.empty?
 
-          ancestor_scopes(head.nesting.join("::")).any? do |scope|
-            declared?("#{scope}::#{head.as_written}", nil, local)
+          ancestor_scopes(head.nesting.join("::")).each do |ancestor|
+            scope = "#{ancestor}::#{head.as_written}"
+            return [nil] if declared?(scope, nil, local) || declared_under?(scope, rest, local)
+            return [scope] if @aliases.key?(scope)
           end
+          nil
         end
 
         # What an alias's value names: an alias it is written through, else the declaration it resolves to as a

@@ -625,7 +625,8 @@ RSpec.describe Rigor::Analysis::Reachability do
         "the outer name of a chained write" => ["E = F = Exporters\n", "E"],
         "the inner name of a chained write" => ["E = F = Exporters\n", "F"],
         "a positional multiple assignment" => ["E, F = Exporters, Unrelated\n", "E"],
-        "a rooted path write in a module body" => ["module App\n  ::E = Exporters\nend\n", "E"]
+        "a rooted path write in a module body" => ["module App\n  ::E = Exporters\nend\n", "E"],
+        "a constant path ||= write" => ["module App; end\nApp::E ||= Exporters\n", "App::E"]
       }.each do |shape, (prelude, receiver)|
         it "reads #{shape} as an alias" do
           report = run(%(#{receiver}.const_get("Csv")), prelude: prelude)
@@ -704,6 +705,55 @@ RSpec.describe Rigor::Analysis::Reachability do
                               "bin/run.rb" => "Kid.r\n" })
         expect(report.candidates.map(&:fqn)).to include("Exporters::Csv")
         expect(report.candidates.map(&:fqn)).not_to include("Base::E::Csv")
+      end
+
+      def inherited(source, outer: "")
+        report_for({ "lib/exporters.rb" => "#{exporters}#{outer}#{source}", "bin/run.rb" => "Kid.r\nE\n" })
+      end
+
+      # Ruby's lookup searches the innermost scope's ancestors before the top level, so an alias one of them
+      # holds is found there.
+      it "follows an alias a superclass or an included module holds" do
+        [["class Base\n  E = Exporters\nend\nclass Kid < Base\n", "class E; end\n"],
+         ["module Mix\n  E = Exporters\nend\nclass Kid\n  include Mix\n", "class E; end\n"],
+         ["class Base; end\nBase::E = Exporters\nclass Kid < Base\n", "class E; end\n"]].each do |head, outer|
+          literal = inherited(%(#{head}  def self.r = E.const_get("Csv")\nend\n), outer: outer)
+          expect(literal.candidates.map(&:fqn)).to eq(%w[Exporters::Sub Exporters::Sub::Deep Unrelated Unrelated::Dead])
+        end
+      end
+
+      # `Kid.ancestors` is `[Kid, Mix, Base]`, so `Mix::E` is found before the alias `Base::E`.
+      it "stops at the first ancestor that holds the name" do
+        report = inherited(<<~RUBY)
+          class Base
+            E = Exporters
+          end
+          module Mix
+            class E
+              class Csv; end
+            end
+          end
+          class Kid < Base
+            include Mix
+            def self.r = E.const_get("Csv")
+          end
+        RUBY
+        expect(report.candidates.map(&:fqn)).to include("Exporters::Csv")
+        expect(report.candidates.map(&:fqn)).not_to include("Mix::E::Csv")
+      end
+
+      # A class the referring file declares outside the analysed paths shadows an alias of the same name, as it
+      # shadows any reference written in that file (#1732).
+      it "lets a same-file shadow win over an alias" do
+        lib = Rigor::Analysis::Reachability::Scan.call(path: "lib/exporters.rb", source: "#{exporters}E = Exporters\n")
+        bin = Rigor::Analysis::Reachability::Scan.call(path: "bin/run.rb",
+                                                       source: %(class E; end\np E.const_get("Csv")\n))
+        report = Rigor::Analysis::Reachability::Graph.new(
+          declarations: lib.declarations, references: lib.references + bin.references,
+          dynamic_uses: lib.dynamic_uses + bin.dynamic_uses, aliases: lib.aliases + bin.aliases,
+          shadows: bin.declarations
+        ).report
+        expect(report.candidates.map(&:fqn)).to include("Exporters::Csv")
       end
 
       it "resolves an alias's value in the nesting it is written in" do

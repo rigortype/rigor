@@ -8,7 +8,8 @@ include Rigor::Testing
 
 class ShadowBox; end
 class ShadowPair; end
-class ShadowHash; end
+class ShadowHash < Hash; end
+class ShadowPairs; end
 class ShadowIntBox < ShadowBox; end
 class ShadowFactory; end
 
@@ -29,12 +30,20 @@ def shadowed_beside_a_class_variable
   assert_type("[String, Symbol]", ShadowFactory.pair.mix(String.new))
 end
 
-def included_enumerable_memo
-  doubled = ShadowFactory.hash.each_with_object({}) { |(k, v), memo| memo[k] = v * 2 }
-  assert_type("Hash[Dynamic[top], Dynamic[top]]", doubled)
-  doubled.keys
+# The block leaves the memo unwritten, so the call's type is the dispatch's own answer rather than the
+# statement evaluator's memo join (#2411), which reads a block that writes the memo whatever the dispatch says.
+def memo_of_each_with_object
+  collected = ShadowFactory.hash.each_with_object({}) { |pair, _memo| pair.first.to_s }
+  assert_type("{}", collected)
+  collected.keys
+
+  listed = ShadowFactory.pairs.each_with_object({}) { |pair, _memo| pair.first.to_s }
+  assert_type("{}", listed)
+  listed.keys
 end
 
+# A guard: RBS's definition builder substitutes `Integer` for the superclass's `T` and leaves the method's
+# own `[T]` alone, so the receiver carries no `T` binding to shadow and this reads `String` without #4027.
 def inherited_through_a_generic_superclass
   assert_type("String", ShadowFactory.int_box.plain(String.new) { |_v| nil })
   assert_type("Integer", ShadowFactory.int_box.get)

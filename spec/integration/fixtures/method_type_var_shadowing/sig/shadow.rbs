@@ -11,7 +11,11 @@ end
 
 # Shaped like gem_rbs_collection's `ActiveSupport::HashWithIndifferentAccess[T, U] < Hash[T, U]`
 # against `Enumerable#each_with_object: [U] (U) { (Elem, U) -> untyped } -> U`.
-class ShadowHash[T, U]
+class ShadowHash[T, U] < Hash[T, U]
+end
+
+# The same method reached through an `include Enumerable` of a class's own.
+class ShadowPairs[T, U]
   include Enumerable[[T, U]]
   def each: () { ([T, U]) -> void } -> self
 end
@@ -23,5 +27,6 @@ class ShadowFactory
   def self.box: () -> ShadowBox[Integer]
   def self.pair: () -> ShadowPair[Integer, Symbol]
   def self.hash: () -> ShadowHash[Symbol, Integer]
+  def self.pairs: () -> ShadowPairs[Symbol, Integer]
   def self.int_box: () -> ShadowIntBox
 end

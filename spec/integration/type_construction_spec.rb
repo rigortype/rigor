@@ -1459,6 +1459,18 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
+  # Issues #3147 and #1372 — a regex `when` condition or `in` pattern rebinds `$~` whether it matches, so the next
+  # clause, the `else` and the code after the `case` (or after `expr in /re/`) read `$1` as `String?`, while a matching
+  # arm, a `=> /re/` that did not raise, and a `case` with no possible Regexp keep `String`.
+  describe "fixtures/case_regex_match_globals.rb — match globals past a regex clause" do
+    let(:harness) { harness_for("case_regex_match_globals") }
+
+    it "types `$1` past each failed regex clause as `String?` and keeps it inside a matching arm" do
+      mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
+      expect(mismatches).to be_empty
+    end
+  end
+
   describe "fixtures/regex_global_narrowing.rb — C1 regex match-data global narrowing" do
     let(:harness) { harness_for("regex_global_narrowing") }
 

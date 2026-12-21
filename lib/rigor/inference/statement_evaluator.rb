@@ -2681,7 +2681,8 @@ module Rigor
         body_entry = reduce_scopes_with_nil_injection(test_exits)
         if rebound
           body_entry, after = [body_entry, after].map { |s| forget_called_global_subject(subject, s) }
-          return [Narrowing.apply_when_regex_globals(conditions, body_entry), after, true]
+          return [Narrowing.apply_when_regex_globals(conditions, body_entry),
+                  Narrowing.forget_when_regex_globals(conditions, after), true]
         end
 
         [Narrowing.case_when_scopes(subject, conditions, body_entry).first,

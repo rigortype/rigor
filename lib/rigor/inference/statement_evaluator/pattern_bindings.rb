@@ -487,7 +487,20 @@ module Rigor
         def eval_match_pattern(node, scope, tracer, evaluator)
           subject_type, post_value = evaluator.sub_eval(node.value, scope)
           bound = apply_in_pattern_bindings(subject_type, node.value, node.pattern, post_value, evaluator)
-          [scope.type_of(node, tracer: tracer), bound]
+          [scope.type_of(node, tracer: tracer), match_pattern_regex_globals(node, bound)]
+        end
+
+        # Issue #1372 — the scope past `expr in pattern` / `expr => pattern` when the pattern holds a value that may be
+        # a Regexp, whose `===` rebinds `$~` whether it matched: the match globals forgotten, except past `expr =>
+        # /re/`, which raises unless the regex literal matched and so leaves its match edge.
+        def match_pattern_regex_globals(node, scope)
+          pattern = node.pattern
+          return scope unless MatchRebinding::Operands.pattern_matches?(pattern, scope)
+          if node.is_a?(Prism::MatchRequiredNode) && pattern.is_a?(Prism::RegularExpressionNode)
+            return Narrowing.apply_when_regex_globals([pattern], scope)
+          end
+
+          scope.forget_match_globals
         end
 
         # --------------------------------------------------------------- named-capture regex binding (`MatchWriteNode`)

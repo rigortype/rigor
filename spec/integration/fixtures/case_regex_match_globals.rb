@@ -1,0 +1,151 @@
+# rubocop:disable Style/PerlBackrefs
+require "rigor/testing"
+include Rigor::Testing
+
+WRE = /(\w+)!/
+
+# Issues #1372 and #3147 — a regex `when` condition or `in` pattern runs `Regexp#===`, which rebinds the frame's
+# `$~` whether it matches or not. Each method's entry match `s =~ /(\d+)/` binds `$1` to a String first.
+
+# #3147 — the clause after a failed regex clause starts from that clause's no-match edge: with `x = "lit"`, Ruby
+# reads `$1` as nil in the second clause.
+def after_failed_clause(s, x)
+  if s =~ /(\d+)/
+    case x
+    when /(b)/ then 1
+    when "lit", /(a)/ then assert_type("String?", $1)
+    end
+  end
+end
+
+# #3147 — a plain literal clause after a regex clause.
+def literal_after_failed_clause(s, x)
+  if s =~ /(\d+)/
+    case x
+    when /(b)/ then 1
+    when "lit" then assert_type("String?", $1)
+    end
+  end
+end
+
+# Control: in the first clause, a literal that hits before the regex is tried leaves the entry `$1`.
+def literal_first(s, x)
+  if s =~ /(\d+)/
+    case x
+    when "lit", /(a)/ then assert_type("String", $1)
+    end
+  end
+end
+
+# #1372 — past a `case` whose regex arm failed, Ruby reads `$1` as nil.
+def after_case(s, t)
+  if s =~ /(\d+)/
+    case t
+    when /(\w+)!/ then 1
+    end
+    assert_type("String?", $1)
+  end
+end
+
+# Control: inside the matching arm `$1` reads the arm's own group.
+def inside_arm(s, t)
+  if s =~ /(\d+)/
+    case t
+    when /(\w+)!/ then assert_type("String", $1)
+    end
+  end
+end
+
+# #1372 — a one-line `in` with a regex pattern runs the match too.
+def one_line_in(s, t)
+  if s =~ /(\d+)/
+    t in /(\w+)!/
+    assert_type("String?", $1)
+  end
+end
+
+# #1372 — a rightward `=>` with a regex pattern raises unless it matched, so past it `$1` is the pattern's group.
+def rightward(s, t)
+  if s =~ /(\d+)/
+    t => /(\w+)!/
+    assert_type("String", $1)
+  end
+end
+
+# #1372 — a regex nested in a rightward pattern runs too, and past it the group read fails open.
+def rightward_nested(s, t)
+  if s =~ /(\d+)/
+    t => [/(\w+)!/, *]
+    assert_type("String?", $1)
+  end
+end
+
+# Control: a `case` without a regex arm leaves the entry `$1`.
+def no_regex_arm(s, t)
+  if s =~ /(\d+)/
+    case t
+    when Integer then 1
+    end
+    assert_type("String", $1)
+  end
+end
+
+# #1372 — a Regexp constant arm runs the match: the `else` reads nil in Ruby.
+def constant_arm(s, t)
+  if s =~ /(\d+)/
+    case t
+    when WRE then 1
+    else assert_type("String?", $1)
+    end
+  end
+end
+
+# Control: a non-regex `in` pattern leaves the entry `$1`.
+def class_pattern(s, t)
+  if s =~ /(\d+)/
+    case t
+    in String then assert_type("String", $1)
+    end
+  end
+end
+
+# #1372 — an `in` clause after a failed regex `in` clause.
+def in_after_failed(s, t)
+  if s =~ /(\d+)/
+    case t
+    in /(\w+)!/ then 1
+    in _ then assert_type("String?", $1)
+    end
+  end
+end
+
+# Control: inside a bare regex `in` arm `$1` reads the pattern's group, as a `when` arm does.
+def inside_in_arm(s, t)
+  if s =~ /(\d+)/
+    case t
+    in /(\w+)!/ then assert_type("String", $1)
+    end
+  end
+end
+
+# #1372 — an arm that may be a Regexp (a method call, an untyped local) may run `===`, so the read past the `case`
+# fails open toward `String?`.
+def call_arm(s, t, pat)
+  if s =~ /(\d+)/
+    case t
+    when pattern_for(pat) then 1
+    end
+    assert_type("String?", $1)
+  end
+end
+
+def untyped_local_arm(s, t, pat)
+  if s =~ /(\d+)/
+    case t
+    when pat then 1
+    end
+    assert_type("String?", $1)
+  end
+end
+
+def pattern_for(pat) = pat

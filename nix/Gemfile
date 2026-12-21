@@ -20,5 +20,5 @@
 source "https://rubygems.org"
 
 gem "language_server-protocol", ">= 3.17", "< 4.0"
-gem "prism", ">= 1.0", "< 2.0"
+gem "prism", ">= 1.0", "< 3.0"
 gem "rbs", ">= 3.0", "< 5.0"

@@ -14,9 +14,9 @@ module Rigor
     # The libraries stay loaded: other signatures name their types (the `rbs` gem's own `sig/`, a project
     # `Prism::Visitor` subclass, a bundled gem's `sig/`), and the `rbs` library carries the `Gem` / `Bundler` shims.
     # Instead, a receiver in the mismatched gem's own namespace ({NAMESPACES}) is an unbounded surface for the check
-    # rules (`Analysis::CheckRules::ReceiverPredicates#analyzer_gem_line_mismatch?`): a method its loaded RBS does
-    # not declare is not reported, and no signature on it decides arity or argument types (ADR-5). Return types
-    # still follow the analyzer's release line.
+    # rules (`Analysis::CheckRules::ReceiverPredicates#analyzer_gem_line_mismatch?`), a project class with an RBS
+    # ancestor there declines `call.undefined-method` (`#analyzer_gem_line_ancestor?`), and no signature declared in
+    # the namespace decides arity or argument types (ADR-5). Return types still follow the analyzer's release line.
     module AnalyzerGemLines
       # Gem name → the top-level constant its API lives under.
       NAMESPACES = { "prism" => "Prism", "rbs" => "RBS" }.freeze

@@ -77,6 +77,24 @@ module Rigor
         call_node.name == :loop && kernel_spelled_receiver?(call_node.receiver)
       end
 
+      # Issue #2925 — whether `call_node` reaches `Kernel#loop`: it is spelled to ({.kernel_loop?}) and no project
+      # method answers `loop` on the receiver the block yields (asked only for such a spelling). Such a call runs its
+      # block at once, until the block breaks or raises, and keeps no reference to it, so `StatementEvaluator`
+      # classifies it `:non_escaping` and the ADR-56 write-back joins what one run leaves into the entry of the next,
+      # as for `each` / `times`.
+      #
+      # `class Job; def loop = yield; end` runs its block once, so a joined entry would read a later run's write that
+      # never happens. A top-level `def loop` is a private `Object` method ahead of `Kernel` in every receiver-less
+      # call's ancestry, so it declines too. A receiver whose owners {ProjectMethodOwnership.targets} cannot resolve
+      # keeps the `Kernel#loop` reading its spelling names.
+      def reaches_kernel_loop?(call_node, scope)
+        return false unless kernel_loop?(call_node)
+        return false if scope.top_level_def_for(:loop)
+
+        targets = ProjectMethodOwnership.targets(yield) || []
+        targets.none? { |class_name, kind| ProjectMethodOwnership.defines?(class_name, :loop, kind, scope) }
+      end
+
       # Issue #3340 — `:loop` for a call {.kernel_loop?} accepts, else nil: the class
       # `StatementEvaluator#repeating_block_entry` gives a call its escape analysis leaves `:unknown` although it
       # runs its block until the block breaks or raises. Its body enters with the captures it mutates in place

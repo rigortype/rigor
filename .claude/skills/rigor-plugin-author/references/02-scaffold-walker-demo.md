@@ -56,7 +56,7 @@ Gem::Specification.new do |spec|
   spec.files = Dir.glob(%w[README.md lib/**/*.rb])
   spec.require_paths = ["lib"]
 
-  spec.add_dependency "prism", ">= 1.0", "< 2.0"
+  spec.add_dependency "prism", ">= 1.0", "< 3.0"
   spec.add_dependency "rigortype", "~> <x.y>" # the Rigor minor you build against
 end
 ```

@@ -5,7 +5,7 @@ description: >-
 advertise: true
 aliases: reviewer-opus
 acceptanceRole: read-only
-model: claude-bridge/claude-opus-5-5
+model: claude-bridge/claude-opus-5-6
 thinking: high
 systemPromptMode: replace
 inheritProjectContext: true

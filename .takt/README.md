@@ -50,6 +50,9 @@ takt workflow doctor rigor-ready-for-agent
 ```
 
 Provider and model per persona are bound in `.takt/runtime.yaml`.
+`claude-opus-5-6` is newer than some Claude Agent SDK releases takt can bundle: 0.3.300 does not name it,
+0.3.355 does. The model also requires 30-day data retention, so it is refused for an organization under
+zero data retention.
 
 ### Muse Code lanes (personal runtime file, takt fork only)
 
@@ -61,7 +64,7 @@ the fork, keep a complete file of your own, for example `~/.takt/rigor-muse.yaml
 version: 1
 provider:
   profiles:
-    opus-api: { provider: claude-sdk, model: claude-opus-5-5 }
+    opus-api: { provider: claude-sdk, model: claude-opus-5-6 }
     muse-lane: { provider: muse, model: muse-ember-1.1 }
     muse-reviewer: { provider: muse, model: muse-wonder-1.0, permission_mode: readonly }
   defaults: { profile: muse-lane }

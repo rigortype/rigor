@@ -41,8 +41,8 @@ brief that contradicts this skill wins for that lane.
   trailer from the brief on every fix commit, the fragment included, and the fragment ends with
   `thank you @handle!` (`docs/agents/contribution-flow.md` § "Branches and pull requests").
 - **Gate.** `make verify-quick </dev/null` between edits. The pre-push gate is `bin/lane-push`, which
-  runs `verify-changed` on the rebased tree and pushes nothing when it fails: run it in the foreground,
-  and do not run `make verify-changed` separately first. Never `make verify`, `make check` or the whole
+  runs `verify-changed` on the rebased tree and pushes nothing when it fails: run it in the foreground
+  with a 10-minute timeout, and do not run `make verify-changed` separately first. Never `make verify`, `make check` or the whole
   suite. A change to dispatch, scope resolution or the discovery tables also runs
   `spec/rigor/scope/ancestry_walker_detection_spec.rb` and
   `spec/rigor/declaration_facts/producers_spec.rb`.
@@ -91,7 +91,8 @@ brief that contradicts this skill wins for that lane.
 - **A gate fails** and the failure is yours: fix it and re-run. When it predates your branch and has an
   issue, `bin/lane-push --no-verify=<reason>` is the one bypass; quote the reason in the report. The flag
   skips the whole gate, so on every push run `bin/lane-push` without it first, and use it only when the
-  known failure is the only one the gate reports.
+  known failure is the only one the gate reports. When it predates your branch and has no issue, stop
+  and report it with the evidence that it fails on `origin/master`.
 - **A check cannot run** (no network, a survey copy missing, a tool absent): say which, and what you ran
   instead; never report it as passed.
 - **The brief and the code disagree**, or a fix would need more than the issue asks: stop and report
@@ -116,5 +117,6 @@ Filed or for the coordinator to route: <one line each, with the issue tracking i
 Open: <anything the coordinator must decide>
 ```
 
-Done when the Draft PR is open with its fragment pushed, `verify-changed` passed on its head, and the
-report above is sent.
+Done when the report above is sent and either the Draft PR is open, with its fragment pushed if one is
+due and `verify-changed` passed on its head (or the bypass reason quoted), or you stopped, with
+`PR: none` and the reason under Outcome.

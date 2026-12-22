@@ -14,6 +14,7 @@ class Writer
 end
 
 def write_it(x) = x[:k] = 1
+def write_and_ask(x) = (x[:k] = 1) && rand < 2
 def write_kw(k:) = k[:k] = 1
 def run_it(l) = l.call
 def bump_x = @x[:k] += 1
@@ -309,6 +310,14 @@ class Cache
   end
 
   def read_in_the_branch_the_call_guards
+    @h = {}
+    @h[:k] ||= 0
+    if write_and_ask(@h)
+      assert_type("Dynamic[top]", @h[:k])
+    end
+  end
+
+  def read_in_the_branch_an_operand_guards
     @h = {}
     @h[:k] ||= 0
     if rand < write_it(@h)

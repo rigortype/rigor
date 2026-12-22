@@ -56,7 +56,8 @@ module Rigor
       def after_call(node, scope, evaluator, before)
         return scope if scope.indexed_narrowings.empty?
 
-        visit(node, scope, Walk.new(evaluator, before, 0), NO_EXEMPT)
+        # The operands too: a condition's `a < write(h)` floors before the branches read the slot.
+        sweep(node, scope, Walk.new(evaluator, before, 0), false, NO_EXEMPT)
       end
 
       # `scope` after the statement `node`, with each narrowing floored that a call or write anywhere in it may have

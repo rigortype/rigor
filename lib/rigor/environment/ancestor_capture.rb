@@ -99,12 +99,19 @@ module Rigor
       def ancestor_args(class_name, owner)
         definition = @loader.instance_definition(class_name)
         ancestors = definition.ancestors.ancestors
-        indirect = ancestors.flat_map do |ancestor|
-          # A module's self types give methods to its own definition only, never to one that includes it.
-          indirect_ancestors(ancestor, self_types: ancestor.name == definition.type_name)
+        found = argument_lists(ancestors, owner)
+        if found.empty?
+          indirect = ancestors.flat_map do |ancestor|
+            # A module's self types give methods to its own definition only, never to one that includes it.
+            indirect_ancestors(ancestor, self_types: ancestor.name == definition.type_name)
+          end
+          found = argument_lists(indirect, owner)
         end
-        found = [*ancestors, *indirect].filter_map { |ancestor| ancestor.args if ancestor.name == owner }.uniq
         found.size == 1 ? found.first : nil
+      end
+
+      def argument_lists(ancestors, owner)
+        ancestors.filter_map { |ancestor| ancestor.args if ancestor.name == owner }.uniq
       end
 
       # What `ancestor` reaches through the interfaces it includes, and with `self_types:` through its self types

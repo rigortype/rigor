@@ -154,6 +154,15 @@ RSpec.describe Rigor::Environment::AncestorCapture do
         alias picked pick
       end
 
+      # A module parameter spelled as the first fresh name would be.
+      module CaptureNamed[U_own]
+        def named: [U] (U) -> [U_own, U]
+      end
+
+      class CaptureNamedHost[U]
+        include CaptureNamed[U]
+      end
+
       module CaptureTwo[A, B]
         def two: [U] (U) -> [A, B, U]
         def half: [U, W] (A, U, W) -> W
@@ -279,6 +288,10 @@ RSpec.describe Rigor::Environment::AncestorCapture do
 
   it "picks a fresh name the class's arguments do not use, so the substitution cannot capture it" do
     expect(instance("CaptureCrowded", :two)).to eq(["[U_own_] (U_own_) -> [ U, U_own, U_own_ ]"])
+  end
+
+  it "picks a fresh name the module's parameters do not use" do
+    expect(instance("CaptureNamedHost", :named)).to eq(["[U_own_] (U_own_) -> [ U, U_own_ ]"])
   end
 
   it "renames a method variable the class's arguments mention beside a captured one" do

@@ -1,2 +1,3 @@
-- **[inference]** `=~` and `!~` no longer discard the `$~` binding when their operands show they cannot rebind it, so `$1` after `own =~ "q"` or `none =~ /z/` stays a String. ([#4142](https://github.com/rigortype/rigor/pull/4142))
+- **[inference]** `=~` and `!~` no longer discard the `$~` binding when their operands show they cannot rebind it, so a `$1` that cannot be nil stays a String after `own =~ "q"` or `none =~ /z/`. ([#4142](https://github.com/rigortype/rigor/pull/4142))
   - A Ruby-written `=~` or `!~`, a `nil` receiver, and other receivers that cannot be a `Regexp` keep it. A String or Symbol receiver keeps it only when the argument cannot be a `Regexp` either.
+  - A match global that may be `nil`, as after a failed match, is now forgotten past any `===`, `=~`, `!~` or `when`, so a condition on it is not called always falsey.

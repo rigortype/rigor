@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require "rigor/source/project_parse"
 
 require_relative "controller_scan"
 require_relative "erb_compiler"
@@ -240,7 +241,7 @@ module Rigor
 
               text = ErbCompiler.scrub(text)
               source, line_map, transform = ErbCompiler.compile(text)
-              result = Prism.parse(source)
+              result = Source::ProjectParse.parse(source)
               compiled[path] = [text, source, line_map, transform, result.errors.empty?]
               next unless result.errors.empty?
 
@@ -397,7 +398,7 @@ module Rigor
             contents = read(path)
             return nil if contents.nil?
 
-            result = Prism.parse(contents)
+            result = Source::ProjectParse.parse(contents)
             result.errors.empty? ? result.value : nil
           end
         end

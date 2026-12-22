@@ -3,6 +3,7 @@
 require "prism"
 require_relative "../rooted_glob"
 require_relative "../analysis/parse_error_filter"
+require_relative "../source/project_parse"
 
 module Rigor
   class Environment
@@ -163,9 +164,12 @@ module Rigor
       # Root names of the file's top-level declarations. Only direct children of the program are read — the
       # root constant of a gem's namespace is declared at file top level by construction (`module Faraday`,
       # `class Money::Error < …` roots at `Money`), so no recursion into bodies is needed.
-      def top_level_root_constants(path)
-        result = Prism.parse(File.read(path))
-        return [] unless Analysis::ParseErrorFilter.clean?(result)
+      #
+      # `version` is the Ruby the file is written for: the project's target for a gem of its bundle, nil (Prism's
+      # default) for the running Ruby's own library, which {RubyLibraryRoots} reads.
+      def top_level_root_constants(path, version: Source::ProjectParse.target_ruby)
+        result = Prism.parse(File.read(path), version: version)
+        return [] unless Analysis::ParseErrorFilter.clean?(result, version || RUBY_VERSION)
 
         result.value.statements.body.filter_map do |node|
           case node

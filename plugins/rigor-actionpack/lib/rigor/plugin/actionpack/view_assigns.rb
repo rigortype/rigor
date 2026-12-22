@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require "rigor/source/project_parse"
 
 require_relative "controller_scan"
 
@@ -122,7 +123,7 @@ module Rigor
 
           def harvest(path, by_template)
             contents = @io_boundary.read_file(path)
-            result = Prism.parse(contents)
+            result = Source::ProjectParse.parse(contents)
             return unless result.errors.empty?
 
             ControllerScan.each_controller(result.value, []) do |node, namespace|

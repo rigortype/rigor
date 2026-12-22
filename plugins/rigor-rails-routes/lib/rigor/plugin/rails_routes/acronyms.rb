@@ -4,6 +4,7 @@ require "prism"
 
 require "rigor/source/literals"
 require "rigor/source/node_children"
+require "rigor/source/project_parse"
 
 module Rigor
   module Plugin
@@ -30,7 +31,7 @@ module Rigor
         def discover(contents)
           return [] if contents.nil? || contents.empty?
 
-          result = Prism.parse(contents)
+          result = Source::ProjectParse.parse(contents)
           return [] unless result.success?
 
           found = []

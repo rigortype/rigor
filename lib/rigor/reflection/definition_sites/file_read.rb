@@ -6,6 +6,7 @@ require "prism"
 require_relative "../../source/node_children"
 require_relative "../../inference/declaration_walk"
 require_relative "../../inference/scope_indexer"
+require_relative "../../source/project_parse"
 
 module Rigor
   module Reflection
@@ -109,7 +110,7 @@ module Rigor
         def initialize(path, digest, bytes)
           @path = path
           @digest = digest
-          @parsed = Prism.parse(bytes, filepath: path)
+          @parsed = Source::ProjectParse.parse(bytes, filepath: path)
           @context = Inference::ScopeIndexer::ParseContext.of(@parsed)
           @defs_by_id = {}
           @defs_by_range = {}

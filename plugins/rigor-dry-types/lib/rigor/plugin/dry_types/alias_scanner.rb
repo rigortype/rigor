@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require "rigor/source/project_parse"
 
 module Rigor
   module Plugin
@@ -78,7 +79,7 @@ module Rigor
 
         def scan_file(path, io_boundary)
           source = io_boundary.read_file(path)
-          parse_result = Prism.parse(source, filepath: path)
+          parse_result = Source::ProjectParse.parse(source, filepath: path)
           return [] unless parse_result.errors.empty?
 
           collect_alias_modules(parse_result.value, []).map do |module_info|

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rigor/plugin"
+require "rigor/source/project_parse"
 
 require_relative "rspec/scope_walker"
 require_relative "rspec/analyzer"
@@ -161,7 +162,7 @@ module Rigor
 
       def build_let_scope_index(path)
         source = io_boundary.read_file(path)
-        parse_result = Prism.parse(source)
+        parse_result = Source::ProjectParse.parse(source)
         return nil unless parse_result.errors.empty?
 
         LetScopeIndex.build(parse_result.value)

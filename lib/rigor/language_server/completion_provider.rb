@@ -21,6 +21,7 @@ require_relative "../type/refined"
 require_relative "../type/difference"
 require_relative "../type/tuple"
 require_relative "../type/hash_shape"
+require_relative "../source/project_parse"
 
 module Rigor
   module LanguageServer
@@ -115,7 +116,7 @@ module Rigor
       def parse_attempt_bytes(original_bytes, line, character)
         # Cheap probe: try original first. Most editor sessions call completion in mid-keystroke where parse
         # fails, but some land on a clean buffer (e.g. the trigger fires right after the user picked an item).
-        if Analysis::ParseErrorFilter.clean?(Prism.parse(original_bytes))
+        if Analysis::ParseErrorFilter.clean?(Source::ProjectParse.parse(original_bytes))
           [original_bytes, [line, character]]
         else
           patch_with_sentinel(original_bytes, line, character)

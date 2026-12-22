@@ -1,0 +1,25 @@
+class Rigor::CLI::CheckCommand < Rigor::CLI::Command
+  # What `parse_check_options` builds: every key but the last is present, and the parser only replaces values.
+  type options = {
+    config: String?, format: String, explain: bool, cache_stats: bool, clear_cache: bool, no_cache: bool,
+    stats: bool, workers: Integer?, tmp_file: String?, instead_of: String?, baseline: String | :unset | false,
+    baseline_strict: bool, fail_on: Symbol, treat_all_as_inline_rbs: bool, verify_incremental: bool,
+    verify_incremental_edits: Integer, incremental: bool, ci_detect: bool,
+    bleeding_edge: Array[String] | :unset | bool, no_tolerated_effects: bool, coverage: bool,
+    ?repeated_editor_flags: Array[String]
+  }
+
+  def fail_on_violation?: (Array[Rigor::Analysis::Diagnostic] diagnostics, options options) -> bool
+  def valid_fail_on_option?: (options options) -> bool
+  def run_cache_hit_eligible?: (Rigor::Configuration configuration, options options, untyped buffer) -> bool
+  def incremental_run_hit_eligible?: (Rigor::Configuration configuration, options options, untyped buffer) -> bool
+  def finalize_cache_hit: (Rigor::Analysis::Result raw_result, Rigor::Configuration configuration, options options, untyped config_warnings) -> (0 | 1)
+  def write_incremental_result: (Array[Rigor::Analysis::Diagnostic] diagnostics, Rigor::Configuration configuration, options options) -> (0 | 1)
+  def baseline_strict_violation?: (Array[Rigor::Analysis::Diagnostic] raw_diagnostics, Rigor::Configuration configuration, options options) -> bool
+  def load_check_configuration: (options options) -> Rigor::Configuration
+  def apply_bleeding_edge_override: (Rigor::Configuration configuration, options options) -> Rigor::Configuration
+  def apply_baseline_filter: (Rigor::Analysis::Result result, Rigor::Configuration configuration, options options) -> Rigor::Analysis::Result
+  def run_incremental_check: (Rigor::Configuration configuration, options options, String cache_root, ?untyped buffer) -> (0 | 1)?
+  def dispatch_special_check_mode: (Rigor::Configuration configuration, options options, String cache_root, untyped buffer) -> (0 | 1 | 64)?
+  def finalize_incremental_hit: (untyped hit, Rigor::Configuration configuration, options options) -> (0 | 1)
+end

@@ -72,7 +72,10 @@ module Rigor
       end
 
       def execute(file:, options:)
-        configuration = Configuration.load(options.fetch(:config))
+        with_configuration(options.fetch(:config)) { |configuration| trace_file(file, options, configuration) }
+      end
+
+      def trace_file(file, options, configuration)
         source = File.read(file, encoding: Encoding::UTF_8)
         # Prism parses the ORIGINAL bytes, so a `# -*- coding: -*-` file is read in its own encoding. Only the text the
         # renderer sees is scrubbed: the colouriser and line splitter raise on a byte invalid in UTF-8 (a comment,

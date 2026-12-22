@@ -12,6 +12,13 @@ module Rigor
     module PrismNodeClasses
       MAJOR_ONLY = %i[MissingNode ErrorRecoveryNode NoBlockParameterNode].freeze
 
+      # What `ConstantPathNode#full_name` raises for a path it cannot spell: a dynamic base (`expr::Bar`), and a path a
+      # syntax error left incomplete (`Foo::::Bar`), whose error class Prism 2.0 renamed with the node class.
+      CONSTANT_PATH_ERRORS = %i[
+        DynamicPartsInConstantPathError MissingNodesInConstantPathError ErrorRecoveryNodesInConstantPathError
+      ].select { |name| Prism::ConstantPathNode.const_defined?(name, false) }
+       .map { |name| Prism::ConstantPathNode.const_get(name, false) }.freeze
+
       module_function
 
       # `names` (node class names) without the {MAJOR_ONLY} ones the loaded Prism does not define, frozen.

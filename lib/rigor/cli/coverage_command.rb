@@ -65,7 +65,18 @@ module Rigor
         return include_dynamic_misuse_error if options[:include_dynamic] && !options[:with_tests]
         return run_mutation_protection(options) if options[:mutation]
 
-        configuration = Configuration.load(options.fetch(:config))
+        with_configuration(options.fetch(:config)) { |configuration| run_precision(options, configuration) }
+      end
+
+      # The parser this command parses with, built without parsing anything (the catalogue reads it, ADR-126 WD3).
+      def option_parser(options = {})
+        OptionParser.new { |opts| define_options(opts, options) }
+      end
+
+      private
+
+      # The precision report, or with `--protection` the type-protection one.
+      def run_precision(options, configuration)
         paths = resolve_paths(configuration)
         return CLI::EXIT_USAGE if paths.nil?
         return no_ruby_files_error(configuration) if paths.empty?
@@ -76,13 +87,6 @@ module Rigor
         CoverageRenderer.new(out: @out).render(report, format: options.fetch(:format))
         determine_exit(report, options)
       end
-
-      # The parser this command parses with, built without parsing anything (the catalogue reads it, ADR-126 WD3).
-      def option_parser(options = {})
-        OptionParser.new { |opts| define_options(opts, options) }
-      end
-
-      private
 
       # Like `rigor check`, fall back to the configured `paths:` when no path is given. The mutation mode keeps its own
       # git-changed-files default and returns before this.

@@ -19,6 +19,7 @@ require_relative "../type/refined"
 require_relative "../type/difference"
 require_relative "../type/tuple"
 require_relative "../type/hash_shape"
+require_relative "../source/project_parse"
 
 module Rigor
   module LanguageServer
@@ -78,7 +79,8 @@ module Rigor
       private
 
       def parse_attempt_bytes(original_bytes, line, character)
-        return [original_bytes, [line, character]] if Analysis::ParseErrorFilter.clean?(Prism.parse(original_bytes))
+        parsed = Source::ProjectParse.parse(original_bytes)
+        return [original_bytes, [line, character]] if Analysis::ParseErrorFilter.clean?(parsed)
 
         patch_with_arg_sentinel(original_bytes, line, character)
       end

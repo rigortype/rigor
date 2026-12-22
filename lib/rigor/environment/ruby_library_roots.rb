@@ -92,7 +92,7 @@ module Rigor
 
         RootedGlob.glob(RUBY_LIB_DIR, "*.rb").each do |path|
           segment = File.basename(path, ".rb")
-          MissingGemConstantIndex.top_level_root_constants(path).each { |root| roots[root] << segment }
+          MissingGemConstantIndex.top_level_root_constants(path, version: nil).each { |root| roots[root] << segment }
         end
       end
 
@@ -105,7 +105,7 @@ module Rigor
 
           segment = gem_name.split("-").first
           MissingGemConstantIndex.entry_files(File.join(RUBY_GEMS_DIR, basename), gem_name).each do |path|
-            MissingGemConstantIndex.top_level_root_constants(path).each { |root| roots[root] << segment }
+            MissingGemConstantIndex.top_level_root_constants(path, version: nil).each { |root| roots[root] << segment }
           end
         end
       end

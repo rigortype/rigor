@@ -32,6 +32,11 @@ module Rigor
       NO_LINES = {}.freeze
       private_constant :NO_LINES
 
+      # @param target_ruby — the Ruby version Prism parses for (the project's `target_ruby`); nil for Prism's default.
+      def initialize(target_ruby: nil)
+        @target_ruby = target_ruby
+      end
+
       # @param key — an effect unit key — `Tracer::Loud#emit`, `Net::HTTP.get`.
       # @param path — the file the key was traced to.
       # @return the `def`'s line, or nil when this file does not spell that key with a
@@ -50,8 +55,8 @@ module Rigor
       # First `def` wins: a file that reopens the same method twice has two lines and only one of them is
       # where a reader starts.
       def build_index(path)
-        result = Prism.parse_file(path.to_s)
-        return NO_LINES unless Analysis::ParseErrorFilter.clean?(result)
+        result = Prism.parse_file(path.to_s, version: @target_ruby)
+        return NO_LINES unless Analysis::ParseErrorFilter.clean?(result, @target_ruby)
 
         {}.tap { |index| walk(result.value, [], singleton: false, index: index) }
       rescue StandardError

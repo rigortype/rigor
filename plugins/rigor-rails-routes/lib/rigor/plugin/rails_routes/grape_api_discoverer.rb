@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rigor/source/node_children"
+require "rigor/source/project_parse"
 
 require "prism"
 
@@ -91,7 +92,7 @@ module Rigor
         end
 
         def collect_from_contents(contents, declarations, superclasses)
-          root = Prism.parse(contents).value
+          root = Source::ProjectParse.parse(contents).value
           walk(root, [], declarations, superclasses)
         end
 

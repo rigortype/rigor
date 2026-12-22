@@ -187,12 +187,7 @@ module Rigor
         #   this scan's — it simply contributes nothing rather than half a file).
         # `role`, when given, is the referring file's role, decided by the caller instead of from `path` (#1760).
         def self.call(path:, source:, target_ruby: nil, root: nil, role: nil)
-          parsed = if target_ruby
-                     Prism.parse(source, filepath: path,
-                                         version: target_ruby)
-                   else
-                     Prism.parse(source, filepath: path)
-                   end
+          parsed = Prism.parse(source, filepath: path, version: target_ruby)
           return nil unless ParseErrorFilter.clean?(parsed, target_ruby)
 
           walker = Walker.new(path: path, role: role || role_for(path, root: root))

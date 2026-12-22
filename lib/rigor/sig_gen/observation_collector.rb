@@ -14,6 +14,7 @@ require_relative "../source/literals"
 require_relative "../source/node_children"
 require_relative "../inference/scope_indexer"
 require_relative "../rooted_glob"
+require_relative "../source/project_parse"
 
 module Rigor
   module SigGen
@@ -55,6 +56,10 @@ module Rigor
       def collect
         return {} if @paths.empty?
 
+        Source::ProjectParse.with_target(@configuration.target_ruby) { collect_observations }
+      end
+
+      def collect_observations
         resolved = resolve_paths(@paths)
         environment = build_environment(resolved)
         discovered_classes = preindex_source_classes
@@ -72,6 +77,7 @@ module Rigor
         # a later run (the generator's, under its own interface-dispatch install) starts from none of them.
         RunScopedSlots.release
       end
+      private :collect_observations
 
       # Whether `arg` names something {#collect} reads: a directory, or a `.rb` file. The CLI's
       # `observation` report splits roots on this, so "observed" means what the collector does (#1398).

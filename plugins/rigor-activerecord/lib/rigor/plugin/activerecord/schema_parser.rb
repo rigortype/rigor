@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rigor/source/node_children"
+require "rigor/source/project_parse"
 
 require "prism"
 
@@ -54,7 +55,7 @@ module Rigor
 
         # @param source — contents of `db/schema.rb`
         def self.parse(source)
-          tree = Prism.parse(source).value
+          tree = Source::ProjectParse.parse(source).value
           new.parse(tree)
         end
 

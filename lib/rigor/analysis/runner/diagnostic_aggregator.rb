@@ -5,6 +5,7 @@ require_relative "../crash_signature"
 require_relative "../diagnostic"
 require_relative "../run_cache_key"
 require_relative "../severity_stamp"
+require_relative "../../source/project_parse"
 
 module Rigor
   module Analysis
@@ -150,7 +151,7 @@ module Rigor
         def pre_eval_comments(path)
           return [].freeze unless File.file?(path) && !path.end_with?(".rbs", ".yml", ".yaml")
 
-          Prism.parse_file(path).comments
+          Source::ProjectParse.parse_file(path).comments
         rescue StandardError
           [].freeze
         end

@@ -96,7 +96,8 @@ module Rigor
 
         # A path is a value use as a whole; its parent is a prefix, walked only when it is not a constant (`x::L`).
         def visit_path(node, tables, seen, owner)
-          mark(written_path(node), tables, seen)
+          written = written_path(node)
+          mark(written, tables, seen) if written
           parent = node.parent
           visit(parent, tables, seen, owner) unless parent.nil? || CONSTANTS.any? { |kind| parent.is_a?(kind) }
         end
@@ -162,10 +163,11 @@ module Rigor
           node.name == :new && CONSTANTS.any? { |kind| node.receiver.is_a?(kind) }
         end
 
+        # The whole path, the last name of one whose base is dynamic or missing (`x::L`, `Foo::::L`), or nil when the
+        # syntax error took the last name (`Foo::.run`).
         def written_path(node)
           node.full_name
-        rescue Prism::ConstantPathNode::DynamicPartsInConstantPathError,
-               Prism::ConstantPathNode::MissingNodesInConstantPathError
+        rescue *Source::PrismNodeClasses::CONSTANT_PATH_ERRORS
           node.name
         end
 

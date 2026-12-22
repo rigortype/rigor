@@ -17,6 +17,7 @@ require_relative "path_expansion"
 require_relative "require_relative_closure"
 require_relative "run_disclosure_credit"
 require_relative "../plugin"
+require_relative "../source/project_parse"
 require_relative "../plugin/source_rbs_synthesis_reporter"
 require_relative "../rbs_extended/reporter"
 require_relative "../rbs_extended/conformance_checker"
@@ -563,7 +564,7 @@ module Rigor
         # freshness path for this run; the `auto` default resolves strict in CI (#190), stat-first elsewhere.
         Cache::FileDigest.with_run(strict: @configuration.cache_validation_strict?) do
           Inference::DefNodeResolver.with_run do
-            run_analysis(paths)
+            Source::ProjectParse.with_target(@configuration.target_ruby) { run_analysis(paths) }
           ensure
             # Issue #3160 — the memo keys an unchanged file's def on the node the resolver minted for its handle.
             @resolved_def_nodes = Inference::DefNodeResolver.resolved_nodes
@@ -993,7 +994,7 @@ module Rigor
         @probe_guard_constants = {}
         Cache::FileDigest.with_run(strict: @configuration.cache_validation_strict?) do
           Inference::DefNodeResolver.with_run do
-            evaluate_return_types_setup(paths, specs)
+            Source::ProjectParse.with_target(@configuration.target_ruby) { evaluate_return_types_setup(paths, specs) }
           ensure
             @resolved_def_nodes = Inference::DefNodeResolver.resolved_nodes
           end
@@ -1827,9 +1828,12 @@ module Rigor
       #   already populated for subsequent dispatch use.
       def prepare_project_scan(paths: @configuration.paths)
         expansion = expand_paths(paths)
-        result = @pre_passes.run(expansion: expansion)
-        apply_pre_passes_result(result)
-        @pre_passes.build_project_scan(result)
+        Source::ProjectParse.with_target(@configuration.target_ruby) do
+          result = @pre_passes.run(expansion: expansion)
+          apply_pre_passes_result(result)
+          # Inside the target too: it has the plugins compile the template units, which parses project source.
+          @pre_passes.build_project_scan(result)
+        end
       end
 
       # Internal: drives every project-wide pre-pass through the
@@ -2197,15 +2201,16 @@ module Rigor
       # raises `ArgumentError` for versions it does not recognise. Run a one-time smoke parse here so a
       # misconfigured target_ruby surfaces as a single project-level diagnostic instead of crashing the
       # whole run on the first file — and name the supported floor + where to read the right value, so the
-      # fix is obvious without a guess-and-retry loop.
-      def validate_target_ruby
-        Prism.parse("nil", version: @configuration.target_ruby)
+      # fix is obvious without a guess-and-retry loop. A command that parses outside a run asks it too
+      # (`CLI::Command#with_configuration`).
+      def self.target_ruby_diagnostic(configuration)
+        Prism.parse("nil", version: configuration.target_ruby)
         nil
       rescue ArgumentError => e
-        floor = self.class.prism_supported_floor
+        floor = prism_supported_floor
         Diagnostic.new(
-          path: @configuration.config_display_path, line: 1, column: 1,
-          message: "target_ruby #{@configuration.target_ruby.inspect} is not supported by this Rigor build " \
+          path: configuration.config_display_path, line: 1, column: 1,
+          message: "target_ruby #{configuration.target_ruby.inspect} is not supported by this Rigor build " \
                    "(Prism accepts #{floor} and newer). Set target_ruby to your project's Ruby version " \
                    "(>= #{floor}) — read it from Gemfile.lock's `RUBY VERSION` or .ruby-version. " \
                    "(Prism: #{e.message})",
@@ -2214,6 +2219,8 @@ module Rigor
           source_family: :builtin
         )
       end
+
+      def validate_target_ruby = self.class.target_ruby_diagnostic(@configuration)
 
       private
 

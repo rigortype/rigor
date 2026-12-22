@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require "rigor/source/project_parse"
 
 module Rigor
   module Plugin
@@ -114,7 +115,7 @@ module Rigor
 
         # The glob's rows record which files match; this read's row carries an edit.
         def parse(file_path)
-          Prism.parse(@io.read_file(file_path))
+          Source::ProjectParse.parse(@io.read_file(file_path))
         end
 
         def walk_tree(node, current_module, &)

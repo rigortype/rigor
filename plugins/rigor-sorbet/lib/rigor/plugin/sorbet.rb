@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require "rigor/source/project_parse"
 require "rigor/plugin"
 
 require_relative "sorbet/method_signature"
@@ -370,7 +371,7 @@ module Rigor
       def struct_prop_type(source, nesting, class_name, scope)
         @struct_prop_types ||= {}
         @struct_prop_types[[source, nesting, class_name, scope.nil?]] ||= begin
-          node = Prism.parse(source).value.statements&.body&.first
+          node = Source::ProjectParse.parse(source).value.statements&.body&.first
           resolve = ->(name) { resolve_struct_constant(name, nesting, class_name, scope) }
           TypeTranslator.translate(node, resolve)
         end
@@ -610,7 +611,7 @@ module Rigor
         sigil_by_path[path] = level
         return if SigilDetector.ignored?(level)
 
-        result = Prism.parse(contents)
+        result = Source::ProjectParse.parse(contents)
         return unless result.errors.empty?
 
         # `enforce_sigil` follow-up — when on (default), files at `:false` (or sigil-less, which Sorbet

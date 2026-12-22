@@ -34,9 +34,11 @@ module Rigor
         return CLI::EXIT_USAGE if paths.nil?
         return usage_error if paths.empty?
 
-        report = scan_paths(paths, options)
-        TypeScanRenderer.new(out: @out).render(report, format: options.fetch(:format))
-        determine_exit(report, options)
+        with_configuration(options.fetch(:config)) do |configuration|
+          report = scan_files(paths, options, configuration)
+          TypeScanRenderer.new(out: @out).render(report, format: options.fetch(:format))
+          determine_exit(report, options)
+        end
       end
 
       # The parser this command parses with, built without parsing anything: the catalogue reads the
@@ -75,8 +77,7 @@ module Rigor
         CLI::EXIT_USAGE
       end
 
-      def scan_paths(paths, options)
-        configuration = Configuration.load(options.fetch(:config))
+      def scan_files(paths, options, configuration)
         # Same seed set as `rigor coverage` and `coverage --protection` (#502). Without it a cross-file class
         # constant reads `Dynamic` and is counted as an unrecognised node, so the scan reports the engine as
         # blinder than it is — on Mastodon that alone was most of a 14.7% unrecognised rate.

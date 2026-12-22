@@ -57,7 +57,8 @@ module Rigor
       #   file ({Effects::DefinitionLines}), which is why a fresh report — no rows — still parses nothing
       #   and the whole-project parse ADR-104 removed from this command stays removed.
       # @param lines — seam for the specs; the default parses on demand.
-      def initialize(out:, path:, sources: nil, lines: Effects::DefinitionLines.new)
+      def initialize(out:, path:, sources: nil, target_ruby: nil,
+                     lines: Effects::DefinitionLines.new(target_ruby: target_ruby))
         @out = out
         @path = path
         @sources = sources || {}

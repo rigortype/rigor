@@ -19,7 +19,8 @@ module Rigor
     # marker is therefore carried OUT OF BAND by {.rooted?}, which a caller performing Ruby's lexical constant
     # lookup MUST consult — `::Foo` names the top-level `Foo` and never a lexically nearer shadow
     # ([#614](https://github.com/rigortype/rigor/issues/614)). A node that is neither a `ConstantReadNode`
-    # nor a `ConstantPathNode` yields `nil` under both policies.
+    # nor a `ConstantPathNode` yields `nil` under both policies. So does a path whose last name a syntax error took
+    # (`class ::`, `Foo::.run`): it names nothing (issue #4123).
     #
     # A `class` / `module` HEADER is a constant path too, and it has to consult the same marker — which is why
     # {.declaration_prefix} and {.pushed_nesting} live here rather than in each of the two dozen walks that
@@ -33,7 +34,7 @@ module Rigor
       def qualified_name(node)
         case node
         when Prism::ConstantReadNode then node.name.to_s
-        when Prism::ConstantPathNode then render(node)
+        when Prism::ConstantPathNode then render(node) if node.name
         end
       end
 
@@ -54,6 +55,8 @@ module Rigor
         when Prism::ConstantReadNode
           node.name.to_s
         when Prism::ConstantPathNode
+          return nil if node.name.nil?
+
           parent = node.parent
           return node.name.to_s if parent.nil?
 

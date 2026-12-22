@@ -9,6 +9,7 @@ require_relative "../source/node_children"
 require_relative "synthetic_method"
 require_relative "synthetic_method_index"
 require_relative "synthetic_method_scanner/project_members"
+require_relative "../source/project_parse"
 
 module Rigor
   module Inference
@@ -286,7 +287,7 @@ module Rigor
 
       def parse_sources(sources)
         sources.to_h do |path, source|
-          [path, source.nil? ? nil : Prism.parse(source, filepath: path).value]
+          [path, source.nil? ? nil : Source::ProjectParse.parse(source, filepath: path).value]
         rescue StandardError
           [path, nil]
         end

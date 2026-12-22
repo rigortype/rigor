@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require "rigor/source/project_parse"
 require "stringio"
 require_relative "builtin_reader/scope_index"
 require_relative "builtin_reader/data_like"
@@ -94,7 +95,7 @@ module Rigor
             source = File.read(source_file_path)
             return nil if source.empty?
 
-            source, prism = StrayCommentBytes.scrub(source, ::Prism.parse(source))
+            source, prism = StrayCommentBytes.scrub(source, ::Rigor::Source::ProjectParse.parse(source))
             comments = prism.comments
             texts = comments.map { |comment| comment.location.slice }
             return nil if texts.any?(DISABLED_MAGIC_COMMENT)

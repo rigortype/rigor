@@ -2,6 +2,7 @@
 
 require "prism"
 require_relative "parse_error_filter"
+require_relative "../source/project_parse"
 
 module Rigor
   module Analysis
@@ -53,7 +54,7 @@ module Rigor
       # Up to {MAX_DROPS} edits, each `source` less one statement of a class / module body, in source order. A drop that
       # leaves text that does not parse is never returned: the next candidate takes its place.
       def drops(source)
-        result = Prism.parse(source)
+        result = Source::ProjectParse.parse(source)
         return [] unless ParseErrorFilter.clean?(result)
 
         picked = []
@@ -71,7 +72,7 @@ module Rigor
         location = node.location
         from, to = whole_lines(source, location.start_offset, [location.end_offset, heredoc_end(node)].max)
         dropped = source.byteslice(0, from) + source.byteslice(to..)
-        return nil unless ParseErrorFilter.clean?(Prism.parse(dropped))
+        return nil unless ParseErrorFilter.clean?(Source::ProjectParse.parse(dropped))
 
         Edit.new(label: "dropping the statement at line #{location.start_line} of", source: dropped)
       end
@@ -123,7 +124,7 @@ module Rigor
       # `source`'s `class` / `module` declarations, nested, with their bodies dropped; "" when it does not parse or
       # declares nothing.
       def skeleton(source)
-        result = Prism.parse(source)
+        result = Source::ProjectParse.parse(source)
         return "" unless ParseErrorFilter.clean?(result)
 
         lines = declarations(result.value.statements, 0)

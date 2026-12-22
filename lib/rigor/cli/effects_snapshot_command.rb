@@ -131,7 +131,7 @@ module Rigor
         )
         return explain(diff, options) if @verb == "explain"
 
-        EffectsDiffRenderer.new(out: @out, path: path, sources: @sources)
+        EffectsDiffRenderer.new(out: @out, path: path, sources: @sources, target_ruby: configuration.target_ruby)
                            .render(diff, format: options.fetch(:format))
         @verb == "check" && diff.drift? ? 1 : 0
       end

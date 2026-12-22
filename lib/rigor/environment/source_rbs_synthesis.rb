@@ -2,6 +2,7 @@
 
 require "digest"
 require_relative "../cache/value_digest"
+require_relative "../cache/plugin_key_entries"
 
 module Rigor
   class Environment
@@ -107,7 +108,7 @@ module Rigor
       # so a config change or a content change invalidates the entry, and with the engine's source identity
       # (issue #1009): a plugin's manifest version does not move when a checkout edits its synthesizer, and
       # a stale string here also keeps the `rbs.virtual_rbs` env key warm, so the new build's rules would
-      # read the old build's RBS.
+      # read the old build's RBS. The parser and its target Ruby are keyed too (issue #4123).
       def cache_descriptor(plugin, path)
         Cache::Descriptor.new(
           files: [Cache::Descriptor::FileEntry.new(
@@ -116,7 +117,7 @@ module Rigor
             value: input_digest(path)
           )],
           plugins: [plugin.plugin_entry],
-          configs: Cache::EngineSource.key_config_entries
+          configs: Cache::PluginKeyEntries.config_entries
         )
       rescue Cache::EngineSource::Unavailable
         # An engine that cannot be identified must not be keyed by its inputs alone (issue #1009): nil runs the

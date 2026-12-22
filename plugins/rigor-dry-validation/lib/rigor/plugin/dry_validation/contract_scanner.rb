@@ -2,6 +2,7 @@
 
 require "prism"
 require "rigor/source/literals"
+require "rigor/source/project_parse"
 
 module Rigor
   module Plugin
@@ -35,7 +36,7 @@ module Rigor
 
         def scan_file(path, io_boundary)
           source = io_boundary.read_file(path)
-          parse_result = Prism.parse(source, filepath: path)
+          parse_result = Source::ProjectParse.parse(source, filepath: path)
           return [] unless parse_result.errors.empty?
 
           collect_contracts(parse_result.value, [])
@@ -70,7 +71,7 @@ module Rigor
 
         def scan_file_schema_blocks(path, io_boundary, type_aliases)
           source = io_boundary.read_file(path)
-          parse_result = Prism.parse(source, filepath: path)
+          parse_result = Source::ProjectParse.parse(source, filepath: path)
           return {} unless parse_result.errors.empty?
 
           collect_params_blocks(parse_result.value, [], type_aliases)

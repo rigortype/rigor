@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rigor/source/node_children"
+require "rigor/source/project_parse"
 
 require "prism"
 require "rigor/source/literals"
@@ -57,7 +58,7 @@ module Rigor
         #   draw partial from `config/routes/name.rb`. Returns file contents
         #   or nil when the file is absent.
         def parse(contents, file_reader: nil, custom_helpers: [], grape_prefixes: [], acronyms: [])
-          parse_result = Prism.parse(contents)
+          parse_result = Source::ProjectParse.parse(contents)
           unless parse_result.errors.empty?
             return HelperTable.new([], custom_helpers: custom_helpers, grape_prefixes: grape_prefixes)
           end
@@ -1185,7 +1186,7 @@ module Rigor
           sub_contents = context.file_reader.call("#{name}.rb")
           return unless sub_contents
 
-          sub_result = Prism.parse(sub_contents)
+          sub_result = Source::ProjectParse.parse(sub_contents)
           return if sub_result.errors.any?
 
           interpret(sub_result.value, context)

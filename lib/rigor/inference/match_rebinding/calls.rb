@@ -2,6 +2,7 @@
 
 require "prism"
 require_relative "../../analysis/parse_error_filter"
+require_relative "../../source/project_parse"
 
 module Rigor
   module Inference
@@ -236,7 +237,7 @@ module Rigor
                  end
           return nil if oversized?(text)
 
-          result = Prism.parse(text)
+          result = Source::ProjectParse.parse(text)
           return (interpolated ? nil : false) unless Analysis::ParseErrorFilter.clean?(result)
 
           MatchRebinding.program_may_match?(result.value, scope)

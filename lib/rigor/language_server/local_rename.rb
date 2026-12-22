@@ -47,8 +47,7 @@ module Rigor
       def initialize(source, version: nil)
         @source = source.b
         @version = version
-        @options = version ? { version: version } : {}
-        @parse_result = Prism.parse(@source, **@options)
+        @parse_result = Prism.parse(@source, version: @version)
       end
 
       # What a rename at byte `offset` would rename.
@@ -196,7 +195,7 @@ module Rigor
         text = new_name.b.force_encoding(Encoding::UTF_8)
         return false unless text.valid_encoding? && !RESERVED_NEW_NAMES.include?(text)
 
-        result = Prism.parse("#{text} = nil", **@options)
+        result = Prism.parse("#{text} = nil", version: @version)
         statements = result.value.statements.body
         result.errors.empty? && statements.size == 1 && statements.first.is_a?(Prism::LocalVariableWriteNode) &&
           statements.first.name == text.to_sym
@@ -273,7 +272,7 @@ module Rigor
       def clean?(result) = Analysis::ParseErrorFilter.clean?(result, @version)
 
       def isomorphic?(binding, new_name, text)
-        reparsed = Prism.parse(text, **@options)
+        reparsed = Prism.parse(text, version: @version)
         return false unless clean?(reparsed)
 
         Isomorphism.new(binding, new_name.dup.force_encoding(Encoding::UTF_8).to_sym).same?(root, reparsed.value)

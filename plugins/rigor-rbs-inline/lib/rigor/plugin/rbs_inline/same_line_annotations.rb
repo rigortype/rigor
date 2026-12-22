@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "rigor/source/project_parse"
 require "strscan"
 
 module Rigor
@@ -126,7 +127,7 @@ module Rigor
           indent = " " * location.start_column
           padding = "\n" * (location.start_line - 1)
           source = "#{padding}#{indent}#{comment_text.gsub("\n") { "\n#{indent}#" }}\n"
-          results = ::RBS::Inline::AnnotationParser.parse(::Prism.parse(source).comments)
+          results = ::RBS::Inline::AnnotationParser.parse(::Rigor::Source::ProjectParse.parse(source).comments)
           return nil unless results.size == 1
 
           annotations = results.first.annotations

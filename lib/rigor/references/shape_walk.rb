@@ -64,8 +64,7 @@ module Rigor
       private
 
       def parse(ruby_version)
-        options = ruby_version ? { version: ruby_version } : {}
-        result = Prism.parse(@source, **options)
+        result = Prism.parse(@source, version: ruby_version)
         @super_claims = []
         @unparsed = !Analysis::ParseErrorFilter.clean?(result, ruby_version)
         return if @unparsed

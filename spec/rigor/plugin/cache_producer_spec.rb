@@ -385,6 +385,22 @@ RSpec.describe Rigor::Plugin::Base, # rubocop:disable RSpec/SpecFilePathFormat
       expect(calls).to eq(2)
     end
 
+    # Issue #4123 — a producer that parses project source answers for the parser and its target too.
+    it "recomputes under another target_ruby or another Prism, and still hits under the same ones (#4123)" do
+      calls = 0
+      klass = Class.new(described_class) { manifest(id: "alpha", version: "0.1.0") }
+      klass.producer(:answer) { |_params| calls += 1 }
+      session = lambda do |target|
+        Rigor::Source::ProjectParse.with_target(target) do
+          klass.new(services: services_with_fresh_store).cache_for(:answer, params: {}).call
+        end
+      end
+
+      expect([session.call("3.3"), session.call("3.3"), session.call("3.4")]).to eq([1, 1, 2])
+      stub_const("Prism::VERSION", "0.0.1")
+      expect(session.call("3.3")).to eq(3)
+    end
+
     # ADR-45 WD1 (#577) — the producer-cache half of the absence dependency: a block that probed for a file,
     # found none, and took its fallback has its answer invalidated once the file appears, while an unchanged
     # tree still serves the entry.

@@ -107,8 +107,7 @@ module Rigor
       # The parse, sites and scope index of a corpus Ruby file, built once per ledger.
       def file(rel)
         @files[rel] ||= begin
-          options = @context.ruby_version ? { version: @context.ruby_version } : {}
-          tree = Prism.parse(@context.bytes_of.call(rel), **options).value
+          tree = Prism.parse(@context.bytes_of.call(rel), version: @context.ruby_version).value
           [tree, FileSites.new(tree), nil]
         end
       end

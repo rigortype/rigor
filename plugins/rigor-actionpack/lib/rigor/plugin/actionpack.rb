@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rigor/plugin"
+require "rigor/source/project_parse"
 
 require_relative "actionpack/analyzer"
 require_relative "actionpack/effects"
@@ -275,7 +276,7 @@ module Rigor
       # the index never globbed. Same four values the cache carries.
       def compile_now(text)
         compiled, line_map, transform = ErbCompiler.compile(text)
-        [compiled, line_map, transform, Prism.parse(compiled).errors.empty?]
+        [compiled, line_map, transform, Source::ProjectParse.parse(compiled).errors.empty?]
       end
       private :compile_now
 

@@ -115,8 +115,8 @@ RSpec.describe Rigor::Analysis::EditReplay do
                                           "class A\n  def a = 1\n  def b = 2\n  def c = 3\nend\n"])
 
       # Make the remainder that lost `def b` fail to parse, as one with a heredoc body left behind would.
-      allow(Prism).to receive(:parse).and_wrap_original do |original, text, *rest|
-        original.call(text.include?("def a") && !text.include?("def b") ? "def (" : text, *rest)
+      allow(Prism).to receive(:parse).and_wrap_original do |original, text, **options|
+        original.call(text.include?("def a") && !text.include?("def b") ? "def (" : text, **options)
       end
 
       expect(drop_sources(source)).to eq(["class A\n  def b = 2\n  def c = 3\n  def d = 4\nend\n",

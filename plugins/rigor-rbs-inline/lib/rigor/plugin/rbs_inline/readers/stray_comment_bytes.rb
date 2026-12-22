@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "rigor/source/project_parse"
+
 module Rigor
   module Plugin
     class RbsInline < Base
@@ -36,7 +38,7 @@ module Rigor
               bytes[location.start_offset, location.length] = location.slice.scrub { |run| "?" * run.bytesize }.b
             end
             repaired = bytes.force_encoding(source.encoding)
-            [repaired, ::Prism.parse(repaired)]
+            [repaired, ::Rigor::Source::ProjectParse.parse(repaired)]
           end
         end
       end

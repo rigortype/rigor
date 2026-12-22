@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rigor/source/node_children"
+require "rigor/source/project_parse"
 
 require "prism"
 
@@ -62,7 +63,7 @@ module Rigor
         end
 
         def extract_from_contents(contents)
-          parse_result = Prism.parse(contents)
+          parse_result = Source::ProjectParse.parse(contents)
           return [] unless parse_result.errors.empty?
 
           walker = ModuleBodyWalker.new

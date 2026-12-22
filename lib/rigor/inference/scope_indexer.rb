@@ -3929,7 +3929,7 @@ module Rigor
       # the file declares, so it re-parses the file rather than keep a table every file would pay for.
       def declared_before?(node, name)
         source = node.location.send(:source).source
-        declaration_before?(Prism.parse(source).value, EMPTY_PREFIX, name, node.location.start_offset)
+        declaration_before?(Source::ProjectParse.parse(source).value, EMPTY_PREFIX, name, node.location.start_offset)
       end
 
       def declaration_before?(node, prefix, name, limit)
@@ -5927,7 +5927,7 @@ module Rigor
         paths.each do |path|
           physical = buffer ? buffer.resolve(path) : path
           source = File.read(physical)
-          root = Prism.parse(source, filepath: path).value
+          root = Source::ProjectParse.parse(source, filepath: path).value
           file_classes = {}
           ClassDeclarations.collect_class_decls(root, [], file_classes)
           accumulator.merge!(file_classes) # all or nothing: an overflow above contributes none of this file (#2455)
@@ -5961,7 +5961,7 @@ module Rigor
         acc = new_def_index_accumulator
         paths.each do |path|
           physical = buffer ? buffer.resolve(path) : path
-          parsed = Prism.parse(File.read(physical), filepath: path)
+          parsed = Source::ProjectParse.parse(File.read(physical), filepath: path)
           fold_file_index(acc, build_file_index(path, parsed)) # all or nothing per file (#2455)
         rescue StandardError, SystemStackError => e
           raise if uncontainable_overflow?(e)
@@ -5996,7 +5996,7 @@ module Rigor
         paths.each do |path|
           physical = buffer ? buffer.resolve(path) : path
           source = File.read(physical)
-          parsed = Prism.parse(source, filepath: path)
+          parsed = Source::ProjectParse.parse(source, filepath: path)
           file_index = build_file_index(path, parsed)
           fold_file_index(acc, file_index)
           code_fingerprints[path] = code_fingerprint(source, parsed.comments)
@@ -6106,7 +6106,7 @@ module Rigor
         acc = new_def_index_accumulator
         paths.each do |path|
           physical = buffer ? buffer.resolve(path) : path
-          parsed = Prism.parse(File.read(physical), filepath: path)
+          parsed = Source::ProjectParse.parse(File.read(physical), filepath: path)
           root = parsed.value
           # All or nothing per file, as the incremental loop below: both tables are built in isolation and folded only
           # once the whole file walked, so a file that overflows the stack contributes none of either (#2455).
@@ -6206,7 +6206,7 @@ module Rigor
             fold_file_index(acc, bundle_to_file_index(cached, path))
           else
             source = File.read(physical)
-            parsed = Prism.parse(source, filepath: path)
+            parsed = Source::ProjectParse.parse(source, filepath: path)
             root = parsed.value
             file_index = build_file_index(path, parsed, uncertain: walked)
             file_classes = {}.tap { |collected| ClassDeclarations.collect_class_decls(root, [], collected) }
@@ -7345,3 +7345,4 @@ end
 
 # Last, so that the typing-state slot it declares keeps its place after the ones the module body above declares.
 require_relative "scope_indexer/node_propagation"
+require_relative "../source/project_parse"

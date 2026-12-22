@@ -1,0 +1,6 @@
+class Rigor::CLI::TraceCommand < Rigor::CLI::Command
+  type options = { format: String, delay: Float?, verbose: bool, line: Integer?, config: String? }
+
+  def execute: (file: String, options: options) -> (0 | 1)
+  def trace_file: (String file, options options, Rigor::Configuration configuration) -> (0 | 1)
+end

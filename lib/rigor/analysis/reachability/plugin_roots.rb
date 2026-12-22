@@ -6,6 +6,7 @@ require_relative "../../plugin/services"
 require_relative "../../plugin/trust_policy"
 require_relative "../../reflection"
 require_relative "../../type/combinator"
+require_relative "../../source/project_parse"
 
 module Rigor
   module Analysis
@@ -101,7 +102,7 @@ module Rigor
                                          requirer: plugin_requirer)
           return Contribution.empty if registry.nil? || registry.empty?
 
-          run_prepare(registry)
+          Source::ProjectParse.with_target(configuration.target_ruby) { run_prepare(registry) }
           harvest(services.fact_store)
         rescue StandardError, ScriptError
           Contribution.empty

@@ -451,7 +451,6 @@ module Rigor
       def self?.reads?: (untyped node, Symbol kind, Symbol name, Integer nesting) -> bool
       def self?.borrowed?: (untyped node, Scope scope, Walk walk) -> bool
       def self?.pure?: (untyped node, Scope scope, Walk walk) -> bool
-      def self?.borrowing_kernel_call?: (untyped node, Scope scope) -> bool
     end
 
     module IndexedNarrowing

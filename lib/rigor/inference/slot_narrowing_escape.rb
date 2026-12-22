@@ -3,7 +3,6 @@
 require "prism"
 
 require_relative "../type"
-require_relative "../effects/catalog"
 require_relative "../effects/object_effects"
 require_relative "../source/reflective_call"
 require_relative "alias_mutation_floor"
@@ -12,6 +11,7 @@ require_relative "indexed_narrowing"
 require_relative "intervening_ivar_reset"
 require_relative "mutation_widening"
 require_relative "receiver_alias"
+require_relative "slot_narrowing_escape/kernel_calls"
 require_relative "unmodelled_use"
 
 module Rigor
@@ -269,7 +269,7 @@ module Rigor
       # (`each_with_object(h) { |_, acc| acc[:k] = 1 }`), and a callee the census floors writes it.
       def borrowed?(node, scope, walk)
         return false if node.instance_of?(Prism::CallNode) && node.block.instance_of?(Prism::BlockNode)
-        return true if borrowing_kernel_call?(node, scope)
+        return true if KernelCalls.borrowing?(node, scope)
         return false unless node.instance_of?(Prism::CallNode)
         return false if writer_given?(node) || walk.evaluator.hand_off_census_owned?(node, walk.before)
 
@@ -279,8 +279,8 @@ module Rigor
       # Whether `node` is proven to write no object it was not handed.
       def pure?(node, scope, walk)
         return false unless node.instance_of?(Prism::CallNode)
-        return true if UnmodelledUse.probe?(node) || borrowing_kernel_call?(node, scope)
-        return true if conversion_call?(node, scope)
+        return true if UnmodelledUse.probe?(node) || KernelCalls.borrowing?(node, scope)
+        return true if KernelCalls.conversion?(node, scope)
         return false if writer_given?(node)
 
         receiver = node.receiver
@@ -291,38 +291,6 @@ module Rigor
 
         loader = walk.before.environment.rbs_loader
         !loader.nil? && UnmodelledUse.core_reader?(walk.before.type_of(receiver), selector, scope, loader)
-      end
-
-      # A `Kernel` call the effect catalogue (ADR-103) says touches nothing but the output streams, which the project
-      # does not redefine: `puts`, `p`, `warn`, `format`. It reads what it is handed and keeps none of it.
-      def borrowing_kernel_call?(node, scope)
-        return false unless node.instance_of?(Prism::CallNode)
-
-        receiver = node.receiver
-        return false unless receiver.nil? || receiver.instance_of?(Prism::SelfNode)
-
-        entry = Effects::Catalog.default.lookup("Kernel", node.name.to_s, posture: false)
-        return false if entry.nil? || entry.labels.top?
-        return false unless entry.labels.to_a.all? { |label| label.start_with?("io.output") }
-
-        own = scope.self_type
-        class_name = own.respond_to?(:class_name) ? own.class_name : "Object"
-        !UnmodelledUse.project_definer?(scope, class_name, node.name)
-      end
-
-      # A call of one of `Kernel`'s conversion functions (`Integer(y)`, `Array(y)`, `URI(y)`), the methods it names
-      # like a class, which the project does not redefine. It converts its argument and runs no method of `self`, so
-      # it writes nothing it was not handed. Not a borrow: `Hash(h)` answers `h` itself.
-      def conversion_call?(node, scope)
-        return false unless node.block.nil? && (node.receiver.nil? || node.receiver.instance_of?(Prism::SelfNode))
-        return false unless /\A[A-Z]/.match?(node.name)
-
-        loader = scope.environment.rbs_loader
-        return false if loader.nil? || loader.instance_method(class_name: "Kernel", method_name: node.name).nil?
-
-        own = scope.self_type
-        class_name = own.respond_to?(:class_name) ? own.class_name : "Object"
-        !UnmodelledUse.project_definer?(scope, class_name, node.name)
       end
 
       # Whether something other than a local of the frame holds the receiver's object by the time `node` runs.

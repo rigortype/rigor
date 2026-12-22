@@ -7,7 +7,7 @@ require "spec_helper"
 require "fileutils"
 require "tmpdir"
 
-RSpec.describe "a module with a singleton self type" do # rubocop:disable RSpec/DescribeClass
+RSpec.describe "a module with a singleton self type" do
   # `Module::SingletonSelf` is new in rbs 4.3; an older rbs cannot parse the signature at all.
   before { skip "requires rbs 4.3+" unless RBS::AST::Declarations::Module.const_defined?(:SingletonSelf) }
 

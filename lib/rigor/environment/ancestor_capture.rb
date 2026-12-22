@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rbs"
+require_relative "../typing_state"
 
 module Rigor
   class Environment
@@ -19,6 +20,10 @@ module Rigor
     # substitution only adds occurrences. That also sees a name an intermediate ancestor left behind: RBS does not
     # substitute a method's own names in a later step, so `Mid[A]`'s `A` stays in `Leaf[X] < Mid[X]`'s copy.
     class AncestorCapture
+      TypingState.memo_field(self, :@repaired,
+                             reason: "keyed on the class name and the built method object; the value is a function " \
+                                     "of those and the loader's environment, which does not change")
+
       def initialize(loader, env, ancestor_builder)
         @loader = loader
         @env = env

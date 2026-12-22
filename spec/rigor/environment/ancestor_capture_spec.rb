@@ -16,7 +16,6 @@ RSpec.describe Rigor::Environment::AncestorCapture do
     <<~RBS
       module CapturePick[A]
         def pick: [U] (A) -> [A, U]
-        def low: [U, V > Array[A]] (U) -> V
         def high: [U, V < Array[A]] (U) -> V
         def bounded: [U, V < Numeric] (U, V) -> [A, U, V]
         def taken: [U, U_own] (A, U_own) -> [A, U, U_own]
@@ -146,8 +145,10 @@ RSpec.describe Rigor::Environment::AncestorCapture do
       end
 
       # The self types reach `_CapturePick` twice, once through the other self type.
-      module CaptureStore[X]
-        include _CapturePick[Array[X]]
+      # RBS 3.x leaves these modules' parameters unsubstituted, so they are spelled as the method's variable: the
+      # repair then has a capture to undo on either line.
+      module CaptureStore[U]
+        include _CapturePick[Array[U]]
       end
 
       module CaptureNarrow[U] : _CapturePick[U], CaptureStore[U]
@@ -168,8 +169,8 @@ RSpec.describe Rigor::Environment::AncestorCapture do
         def itag: [U] (U) -> [A, U]
       end
 
-      module CaptureUses[A]
-        include _CaptureTag[Array[A]]
+      module CaptureUses[U]
+        include _CaptureTag[Array[U]]
         alias marked itag
       end
 
@@ -198,7 +199,7 @@ RSpec.describe Rigor::Environment::AncestorCapture do
       end
 
       # A self type of a self type.
-      module CaptureInner[X] : _CapturePick[Array[X]]
+      module CaptureInner[U] : _CapturePick[Array[U]]
         alias got pick
       end
 
@@ -210,8 +211,8 @@ RSpec.describe Rigor::Environment::AncestorCapture do
         def carried: [U] (U) -> [A, U]
       end
 
-      class CaptureCarrier[X]
-        include CaptureCarried[Array[X]]
+      class CaptureCarrier[U]
+        include CaptureCarried[Array[U]]
         alias q carried
       end
 
@@ -352,7 +353,11 @@ RSpec.describe Rigor::Environment::AncestorCapture do
       marked: { "CaptureOne" => "::Array[U]", "CaptureBoth" => "untyped" },
       chosen: { "CaptureGood" => "U | nil", "CaptureSure" => "untyped" }
     }.each do |method_name, hosts|
-      expect(hosts.keys.map { |n| loader.instance_definition(n).methods[method_name] }.uniq(&:object_id).size).to eq(1)
+      # Only the lazy builder line shares one object between the two, which is what the memo key has to survive.
+      if Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.3")
+        shared = hosts.keys.map { |n| loader.instance_definition(n).methods[method_name] }
+        expect(shared.uniq(&:object_id).size).to eq(1)
+      end
       asked = hosts.keys.to_h { |n| [n, instance(n, method_name).first[/-> \[ (.+), U_own \]/, 1]] }
       reversed = hosts.keys.reverse.to_h do |n|
         [n, types(other.instance_method(class_name: n, method_name: method_name)).first[/-> \[ (.+), U_own \]/, 1]]
@@ -381,6 +386,8 @@ RSpec.describe Rigor::Environment::AncestorCapture do
 
   # The loader cannot yet load a signature set that declares one, so the walk is asked directly.
   it "skips a singleton self type, which passes no arguments" do
+    skip "requires rbs 4.3+" unless RBS::AST::Declarations::Module.const_defined?(:SingletonSelf)
+
     env = RBS::Environment.new
     buffer, directives, decls = RBS::Parser.parse_signature(RBS::Buffer.new(name: "s.rbs", content: <<~RBS))
       class Object < BasicObject
@@ -406,7 +413,19 @@ RSpec.describe Rigor::Environment::AncestorCapture do
   end
 
   it "counts a capture that only a lower bound holds" do
-    expect(instance("CaptureHost", :low)).to eq(["[U_own, V > ::Array[U]] (U_own) -> V"])
+    skip "requires rbs 4.x, which parses a lower bound" unless RBS::AST::TypeParam.method_defined?(:lower_bound_type)
+
+    File.write(File.join(dir, "lower.rbs"), <<~RBS)
+      module CaptureLow[A]
+        def low: [U, V > Array[A]] (U) -> V
+      end
+
+      class CaptureLowHost[U]
+        include CaptureLow[U]
+      end
+    RBS
+
+    expect(instance("CaptureLowHost", :low)).to eq(["[U_own, V > ::Array[U]] (U_own) -> V"])
   end
 
   it "picks a fresh name the class's arguments do not use, so the substitution cannot capture it" do

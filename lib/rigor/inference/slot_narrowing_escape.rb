@@ -6,6 +6,7 @@ require_relative "../type"
 require_relative "../effects/catalog"
 require_relative "../effects/object_effects"
 require_relative "alias_mutation_floor"
+require_relative "indexed_narrowing"
 require_relative "intervening_ivar_reset"
 require_relative "mutation_widening"
 require_relative "receiver_alias"
@@ -50,7 +51,8 @@ module Rigor
       module_function
 
       # `scope` after `node`, a call the evaluator ran, with the narrowings it may have made stale floored ({.floor}).
-      # `before` is the scope the call was entered with.
+      # `before` is the scope the call was entered with. A store or mutator the call spells on the receiver is
+      # {IndexedNarrowing.invalidate_after_call}'s.
       def after_call(node, scope, evaluator, before)
         return scope if scope.indexed_narrowings.empty?
 

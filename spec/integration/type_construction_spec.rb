@@ -205,7 +205,7 @@ RSpec.describe "Rigor type construction (integration)" do
 
     it "still folds the slot after puts and size" do
       flow = harness.diagnostics.select { |d| d.rule.to_s.start_with?("flow.") }
-      expect(flow.map { |d| [d.line, d.rule.to_s] }).to eq([[7, "flow.always-truthy-condition"]])
+      expect(flow.map { |d| [d.line, d.rule.to_s] }).to eq([[11, "flow.always-truthy-condition"]])
     end
   end
 

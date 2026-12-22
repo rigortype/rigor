@@ -3,6 +3,7 @@
 require_relative "../../../type"
 require_relative "../../range_constant"
 require_relative "../../slot_landing"
+require_relative "../type_var_shadowing"
 
 module Rigor
   module Inference
@@ -52,11 +53,11 @@ module Rigor
             # arguments that land in positional parameters.
             #
             # `type_vars` is the receiver's map; the names `method_type` declares for itself are read first
-            # ({#receiver_variables_shadowed}, #4027).
+            # ({TypeVarShadowing.shadow}, #4027).
             # rubocop:disable Metrics/ParameterLists
             def compose_type_vars(method_type, type_vars, args, positional, block_type, scope, call_node, call_site)
               # rubocop:enable Metrics/ParameterLists
-              type_vars = receiver_variables_shadowed(method_type, type_vars)
+              type_vars = TypeVarShadowing.shadow(method_type, type_vars)
               vars = compose_block_type_vars(method_type, type_vars, block_type, args,
                                              scope: scope, call_node: call_node, call_site: call_site)
               compose_arg_type_vars(method_type, vars, positional, scope: scope, call_node: call_node,
@@ -519,21 +520,6 @@ module Rigor
               return false unless bound.is_a?(RBS::Types::ClassInstance) && environment
 
               %i[equal subclass].include?(environment.class_ordering(singleton.class_name, bound.name.to_s))
-            end
-
-            # Issue #4027 — the receiver's `type_vars` as the return path reads them for `method_type`: a name the
-            # overload declares for itself shadows the class's, so it leaves the map, the block and argument positions
-            # bind it (`[T] (T) -> T` on a `Box[Integer]` reads `String` for `plain("s")`), and a name neither binds
-            # translates to `Dynamic[top]`. Every declared name is the method's own here: a class parameter that RBS
-            # substituted in under one of them is renamed apart at lookup ({Environment::AncestorCapture}, #4081).
-            #
-            # A sibling of the block path's rule on #3994 (`own_variables_shadowed`), not the same function: that one
-            # drops the names whose binding is still the receiver's own entry.
-            def receiver_variables_shadowed(method_type, type_vars)
-              return type_vars if type_vars.empty?
-
-              colliding = declared_type_param_names(method_type).select { |name| type_vars.key?(name) }
-              colliding.empty? ? type_vars : type_vars.except(*colliding)
             end
 
             def declared_type_param_names(method_type)

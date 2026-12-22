@@ -6,6 +6,7 @@ require_relative "../../block_signature"
 require_relative "../class_keyed_block_params"
 require_relative "../interface_shape"
 require_relative "../splat_arity"
+require_relative "../type_var_shadowing"
 require_relative "method_lookup"
 require_relative "receiver_projection"
 require_relative "resolved"
@@ -105,7 +106,7 @@ module Rigor
               return agreed_block_params(reached, resolved, signature) if reached.is_a?(Array)
 
               type_vars = TypeVarBinding.compose_singleton_arg_type_vars(
-                reached, resolved.type_vars, args, resolved.environment,
+                reached, shadowed_type_vars(reached, resolved), args, resolved.environment,
                 scope: resolved.scope, call_node: resolved.call_node,
                 call_site: [resolved.class_name, resolved.method_name, resolved.kind]
               )
@@ -115,9 +116,15 @@ module Rigor
             # The block parameters every overload in `matches` declares alike, or no information (`[]`).
             def agreed_block_params(matches, resolved, signature)
               answers = matches.uniq.map do |method_type|
-                block_params_of(method_type, resolved, resolved.type_vars, signature)
+                block_params_of(method_type, resolved, shadowed_type_vars(method_type, resolved), signature)
               end
               answers.first && answers.all? { |a| VaryingBlockSupply.agree?(a, answers.first) } ? answers.first : []
+            end
+
+            # The receiver's map as `method_type`'s block is read: the return path's rule, so the block of
+            # `[T] (String) { (T) -> void }` on a `Box[Integer]` yields no `Integer` (#4080).
+            def shadowed_type_vars(method_type, resolved)
+              TypeVarShadowing.shadow(method_type, resolved.type_vars)
             end
 
             def block_params_of(method_type, resolved, type_vars, signature)

@@ -34,3 +34,12 @@ assertions:
   '31': Integer
   '32': String
   '33': Integer
+  '34': '"s"'
+  '35': ":sym"
+  '36': Array[Dynamic[top]]
+  '37': Array[Dynamic[top]]
+  '38': Symbol
+  '39': Float | String
+  '40': Float | Symbol
+  '41': Dynamic[top]
+  '42': Dynamic[top]

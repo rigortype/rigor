@@ -107,10 +107,10 @@ module Rigor
           end
         end
 
-        # Whether an overload of `method_types` that declares no keywords takes `count` arguments and may read the last,
-        # the keyword hash, as a positional `Hash`: the block answers for the RBS parameter at that position (the
-        # `(String)` of `(a: Symbol) | (String)` cannot take one, the `(Hash[Symbol, String])` of
-        # `(a: Integer) | (Hash[Symbol, String])` can, and its members then select per value), and an untyped `(?)`
+        # Whether an overload of `method_types` that declares no keywords takes `count` arguments and may read the
+        # last, the keyword hash, as a positional `Hash`: the block answers for that position's RBS parameter and its
+        # overload (the `(String)` of `(a: Symbol) | (String)` cannot take one, the `(Hash[Symbol, String])` of `(a:
+        # Integer) | (Hash[Symbol, String])` can, and its members then select per value), and an untyped `(?)`
         # parameter list may take anything. A nil `count` (a splat hides how many arguments precede the hash, and
         # `ph(*[], a: v)` passes `{ a: v }` to a one-parameter `(Hash)`) asks about every positional parameter.
         def positional_hash_reader?(method_types, count, &)
@@ -118,10 +118,10 @@ module Rigor
             fun = method_type.type
             next false if declares?(fun)
             next true unless fun.respond_to?(:required_positionals)
-            next positional_params(fun).any?(&) if count.nil?
+            next positional_params(fun).any? { |param| yield(param, method_type) } if count.nil?
 
             param = positional_param_at(fun, count, count - 1)
-            !param.nil? && yield(param)
+            !param.nil? && yield(param, method_type)
           end
         end
 

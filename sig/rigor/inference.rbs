@@ -317,6 +317,9 @@ module Rigor
           def splats: () -> Array[Integer]?
         end
       end
+      module TypeVarShadowing
+        def self?.shadow: (RBS::MethodType method_type, Hash[Symbol, Type::t] type_vars) -> Hash[Symbol, Type::t]
+      end
       module ReduceFolding
         def self?.try_dispatch: (CallContext context) -> Type::t?
       end

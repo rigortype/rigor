@@ -90,7 +90,8 @@ module Rigor
       def ancestor_args(class_name, kind, owner)
         return nil if kind == :interface
 
-        definition = kind == :singleton ? @loader.singleton_definition(class_name) : @loader.instance_definition(class_name)
+        reader = kind == :singleton ? :singleton_definition : :instance_definition
+        definition = @loader.public_send(reader, class_name)
         return nil if definition.nil?
 
         found = definition.ancestors.ancestors.filter_map do |ancestor|

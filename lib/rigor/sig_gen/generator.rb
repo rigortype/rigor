@@ -181,7 +181,9 @@ module Rigor
         map.transform_values { |entries| entries.map { |entry| ObservedCall.from(entry) } }
       end
 
-      def run
+      def run = Source::ProjectParse.with_target(@configuration.target_ruby) { generate }
+
+      def generate
         resolved = resolve_paths(@paths)
         @resolved_paths = resolved
         # Issue #3035 — the scanned files Ruby loads only through a platform-conditional require; their
@@ -211,6 +213,7 @@ module Rigor
       ensure
         RunScopedSlots.release
       end
+      private :generate
 
       private
 

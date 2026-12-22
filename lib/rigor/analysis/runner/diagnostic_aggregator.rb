@@ -150,7 +150,7 @@ module Rigor
         def pre_eval_comments(path)
           return [].freeze unless File.file?(path) && !path.end_with?(".rbs", ".yml", ".yaml")
 
-          Prism.parse_file(path).comments
+          Source::ProjectParse.parse_file(path).comments
         rescue StandardError
           [].freeze
         end

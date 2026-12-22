@@ -100,7 +100,10 @@ module Rigor
       end
 
       def execute(file, options)
-        configuration = Configuration.load(options.fetch(:config))
+        with_configuration(options.fetch(:config)) { |configuration| annotate_file(file, options, configuration) }
+      end
+
+      def annotate_file(file, options, configuration)
         # Force UTF-8 (with BOM tolerance) regardless of `Encoding.default_external`. Under a minimal locale the default
         # is US-ASCII; reading multi-byte source under that tag makes the post-parse `String#sub` / `String#lines` calls
         # in `#annotate` raise `invalid byte sequence in US-ASCII`. Ruby source is UTF-8 by convention (the parser's own
@@ -186,7 +189,7 @@ module Rigor
 
       def render(annotated, color:, bat: nil)
         return annotated unless color
-        return annotated unless Analysis::ParseErrorFilter.clean?(Prism.parse(annotated))
+        return annotated unless Analysis::ParseErrorFilter.clean?(Source::ProjectParse.parse(annotated))
 
         rendered = render_with_bat(annotated, forced: bat) unless bat == false
         rendered || PrismColorizer.colorize(annotated)

@@ -146,7 +146,7 @@ module Rigor
       end
 
       def self.build_refinement_query(path, memo)
-        query = InEffectRefinements.new(Prism.parse(File.read(path)).value)
+        query = InEffectRefinements.new(Source::ProjectParse.parse(File.read(path)).value)
         query.refine_def_nestings.each { |node, nesting| record_nesting(memo, node, nesting) } if memo
         query
       rescue StandardError
@@ -167,7 +167,7 @@ module Rigor
       private_class_method :locate
 
       def self.build_file_index(path)
-        root = Prism.parse(File.read(path)).value
+        root = Source::ProjectParse.parse(File.read(path)).value
         by_id = {}
         by_name = {}
         collect_def_nodes(root, by_id, by_name)

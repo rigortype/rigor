@@ -6,6 +6,7 @@ require_relative "../analysis/parse_error_filter"
 require_relative "../scope"
 require_relative "../inference/scope_indexer"
 require_relative "../source/node_children"
+require_relative "../source/project_parse"
 
 module Rigor
   # ADR-63 Tier 2 — the productized subset of the dev-only mutation-testing harness (`tool/mutation/`, ADR-62).
@@ -152,7 +153,7 @@ module Rigor
       def initialize(source, operators: OPERATORS)
         @source = source
         @operators = operators
-        @parse = Prism.parse(source)
+        @parse = Source::ProjectParse.parse(source)
         @anchor_for = {} # literal node -> its enclosing call's receiver node (or nil)
       end
 

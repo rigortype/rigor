@@ -11,6 +11,7 @@ require_relative "optimistic_return"
 require_relative "../analysis/diagnostic"
 require_relative "../analysis/run_disclosure_credit"
 require_relative "../cache/engine_source"
+require_relative "../cache/plugin_key_entries"
 # `producer generation_cap:` defaults to (and validates against) `Cache::Store::UNBOUNDED_GENERATIONS`, and a
 # plugin class body can be evaluated before anything else pulled the cache layer in.
 require_relative "../cache/store"
@@ -1259,9 +1260,10 @@ module Rigor
       # Issue #1009 — the engine's source identity rides in the auto-built half. The manifest version is the
       # plugin author's promise, and a checkout editing a bundled plugin (or the engine API a producer computes
       # through) keeps it, so without the identity the next session served the previous build's value into a
-      # run the run-result key had correctly re-analysed.
+      # run the run-result key had correctly re-analysed. The Prism and `target_ruby` a producer parses with are in it
+      # for the same reason ({Cache::PluginKeyEntries}, issue #4123).
       def compose_key_descriptor(extra)
-        auto_built = Cache::Descriptor.new(plugins: [plugin_entry], configs: Cache::EngineSource.key_config_entries)
+        auto_built = Cache::Descriptor.new(plugins: [plugin_entry], configs: Cache::PluginKeyEntries.config_entries)
         return auto_built if extra.nil?
 
         Cache::Descriptor.compose(auto_built, extra)

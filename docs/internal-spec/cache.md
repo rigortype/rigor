@@ -455,6 +455,17 @@ sufficient. With the row in the synthesizer key, an engine edit
 re-synthesizes every annotated file; when the output is unchanged the
 `rbs.virtual_rbs` row is too, so `rbs.environment` still hits.
 
+The parser belongs in those two keys for the same reason
+([#4123](https://github.com/rigortype/rigor/issues/4123)). A synthesizer
+and a producer parse project source with the loaded Prism for the
+configured `target_ruby`, and neither value is an input file or part of
+the `PluginEntry`. `PluginKeyEntries.config_entries` therefore adds a
+`project-parse` `ConfigEntry`, the SHA-256 of
+`Source::ProjectParse.cache_identity` (`<Prism::VERSION>:<target_ruby>`),
+beside the `engine-source` row, on a version-pinned tree as well. The
+`rigor unused` scan cache names both in its header, with
+`Rigor::VERSION`.
+
 **The same shape in the `rbs.*` producers
 ([#1014](https://github.com/rigortype/rigor/issues/1014)).** All five
 `rbs.*` producers key through `RbsCacheProducer#fetch` on the one

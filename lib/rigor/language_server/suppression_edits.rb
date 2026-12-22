@@ -29,8 +29,7 @@ module Rigor
       def initialize(source, version: nil)
         @source = source.b
         @version = version
-        options = version ? { version: version } : {}
-        @result = Prism.parse_lex(source, **options)
+        @result = Prism.parse_lex(source, version: version)
         @line_starts = compute_line_starts
         @line_index = LineIndex.new(@source)
         # A client that keeps a UTF-8 BOM holds it as U+FEFF at the start of its text, and the BOM must stay first.

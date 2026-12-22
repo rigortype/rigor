@@ -385,7 +385,10 @@ module Rigor
         replayed = 0
         declined = 0
         sample.each do |path|
-          Analysis::EditReplay.edits(File.read(path)).each do |edit|
+          edits = Source::ProjectParse.with_target(configuration.target_ruby) do
+            Analysis::EditReplay.edits(File.read(path))
+          end
+          edits.each do |edit|
             incremental, full = replay_edit(session, configuration, paths, path, edit)
             next declined += 1 if incremental.nil?
 

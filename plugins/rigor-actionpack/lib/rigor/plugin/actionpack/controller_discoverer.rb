@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rigor/source/node_children"
+require "rigor/source/project_parse"
 
 require "prism"
 
@@ -65,7 +66,7 @@ module Rigor
 
         def harvest(path, entries)
           contents = @io_boundary.read_file(path)
-          parse_result = Prism.parse(contents)
+          parse_result = Source::ProjectParse.parse(contents)
           return unless parse_result.errors.empty?
 
           walk_declarations(parse_result.value, namespace: []) do |declaration_node, enclosing|

@@ -2,6 +2,7 @@
 
 require "rigor/source/node_children"
 require "rigor/source/symbol_name"
+require "rigor/source/project_parse"
 
 require "prism"
 
@@ -69,7 +70,7 @@ module Rigor
             contents = read_safely(path)
             next if contents.nil?
 
-            walk(Prism.parse(contents).value, []) do |entry_fields|
+            walk(Source::ProjectParse.parse(contents).value, []) do |entry_fields|
               candidates << SerializerIndex::Entry.new(file_path: path, **entry_fields)
             end
           end

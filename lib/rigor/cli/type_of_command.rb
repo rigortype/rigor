@@ -94,7 +94,12 @@ module Rigor
       # cost of using this command in anger. The environment is now built once for the whole request and each
       # file is parsed and scope-indexed once, however many positions land in it.
       def execute(targets:, options:, buffer: nil)
-        configuration = Configuration.load(options.fetch(:config))
+        with_configuration(options.fetch(:config)) do |configuration|
+          resolve_all(targets, options, buffer, configuration)
+        end
+      end
+
+      def resolve_all(targets, options, buffer, configuration)
         environment = project_environment(targets.map(&:file).uniq, configuration, buffer)
         base_scope = TypeOfProjectScope.build(environment: environment, configuration: configuration, buffer: buffer)
 

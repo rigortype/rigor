@@ -2,6 +2,7 @@
 
 require "prism"
 require_relative "../analysis/parse_error_filter"
+require_relative "../source/project_parse"
 
 module Rigor
   class CLI
@@ -42,7 +43,7 @@ module Rigor
         # Sources read under a POSIX locale arrive tagged US-ASCII even when they carry UTF-8 bytes; retag so the token
         # regexes below do not raise on multibyte comments.
         source = source.dup.force_encoding(Encoding::UTF_8) unless source.encoding == Encoding::UTF_8
-        result = Prism.parse_lex(source)
+        result = Source::ProjectParse.parse_lex(source)
         return source unless Analysis::ParseErrorFilter.clean?(result)
 
         render(source, result.value.last)

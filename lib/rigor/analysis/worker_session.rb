@@ -8,6 +8,7 @@ require_relative "../scope"
 require_relative "../cache/store"
 require_relative "shadow_harness"
 require_relative "../plugin"
+require_relative "../source/project_parse"
 require_relative "../rbs_extended/reporter"
 require_relative "../reflection"
 require_relative "../type/combinator"
@@ -86,7 +87,7 @@ module Rigor
       #   session with no plugin contributions.
       # @param explain — when true, `#analyze` additionally emits one `:info` `fallback` diagnostic
       #   per directly-unrecognised node, mirroring {Rigor::Analysis::Runner#explain_diagnostics}.
-      def initialize(configuration:, cache_store: nil, # rubocop:disable Metrics/MethodLength,Metrics/ParameterLists
+      def initialize(configuration:, cache_store: nil, # rubocop:disable Metrics/ParameterLists
                      plugin_blueprints: [], explain: false, buffer: nil,
                      synthetic_method_index: nil, project_patched_methods: nil,
                      project_scope_seed: {}, source_files: [], record_dependencies: false,
@@ -143,19 +144,26 @@ module Rigor
           cache_store: cache_store,
           trust_policy: build_trust_policy
         )
+        # Issue #4123 — a worker in a Ractor of its own inherits no parse target, so the session installs it here and
+        # in {#analyze}.
+        Source::ProjectParse.with_target(configuration.target_ruby) { load_project(plugin_blueprints) }
+      end
+
+      # The plugins, the environment built from them, and what their `#prepare` reported.
+      def load_project(plugin_blueprints)
         @plugin_registry = Plugin::Registry.materialize(
           blueprints: plugin_blueprints, services: @services
         )
         @environment = Environment.for_project(
-          libraries: configuration.libraries,
-          signature_paths: configuration.signature_paths,
-          cache_store: cache_store,
+          libraries: @configuration.libraries,
+          signature_paths: @configuration.signature_paths,
+          cache_store: @cache_store,
           plugin_registry: @plugin_registry,
           dependency_source_index: @dependency_source_index,
           rbs_extended_reporter: @rbs_extended_reporter,
           boundary_cross_reporter: @boundary_cross_reporter,
           source_rbs_synthesis_reporter: @source_rbs_synthesis_reporter,
-          **ProjectEnvironment.dependency_discovery_options(configuration),
+          **ProjectEnvironment.dependency_discovery_options(@configuration),
           synthetic_method_index: @synthetic_method_index,
           project_patched_methods: @project_patched_methods,
           source_files: @source_files,
@@ -163,6 +171,7 @@ module Rigor
         )
         @prepare_diagnostics = run_plugin_prepare.freeze
       end
+      private :load_project
 
       # Equivalent of {Rigor::Analysis::Runner#analyze_file} + `plugin_emitted_diagnostics` +
       # `explain_diagnostics`. Returns a flat list of diagnostics for the file. Severity profile re-stamping
@@ -171,7 +180,7 @@ module Rigor
       # worker captures the file's cross-file reads for {#drain_dependencies}; the recorder's own disabled
       # fast path makes the unwrapped case free.
       def analyze(path)
-        diagnostics = analyze_attributed(path)
+        diagnostics = Source::ProjectParse.with_target(@configuration.target_ruby) { analyze_attributed(path) }
         return diagnostics unless Inference::MemoAudit.enabled?
 
         # ADR-129 WD5 (#2785) — the audit's mismatches this file raised, as `Runner#analyze_file` reports them.

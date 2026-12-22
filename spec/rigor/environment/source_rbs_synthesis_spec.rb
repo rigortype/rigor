@@ -76,4 +76,21 @@ RSpec.describe Rigor::Environment::SourceRbsSynthesis do
   it "reads a raising synthesizer as no contribution, which is what the loader reads too" do
     expect(digest(synthesizer("a") { raise ArgumentError, "boom" })).to eq(none)
   end
+
+  # Issue #4123 — a synthesizer parses the file for the configured target with the loaded Prism.
+  it "synthesizes again under another target_ruby or another Prism" do
+    store = Rigor::Cache::Store.new(root: File.join(File.dirname(path), "cache"))
+    entry = Rigor::Cache::Descriptor::PluginEntry.new(id: "a", version: "1", config_hash: nil)
+    plugin = Struct.new(:manifest, :plugin_entry).new(Struct.new(:id).new("a"), entry)
+    calls = 0
+    callable = ->(_path) { "class A\n  # #{calls += 1}\nend\n" }
+    output = lambda do |target|
+      Rigor::Source::ProjectParse.with_target(target) { described_class.output_for(plugin, callable, path, store) }
+      calls
+    end
+
+    expect([output.call("3.3"), output.call("3.3"), output.call("3.4")]).to eq([1, 1, 2])
+    stub_const("Prism::VERSION", "0.0.1")
+    expect(output.call("3.3")).to eq(3)
+  end
 end

@@ -17,6 +17,7 @@ require_relative "path_expansion"
 require_relative "require_relative_closure"
 require_relative "run_disclosure_credit"
 require_relative "../plugin"
+require_relative "../source/project_parse"
 require_relative "../plugin/source_rbs_synthesis_reporter"
 require_relative "../rbs_extended/reporter"
 require_relative "../rbs_extended/conformance_checker"
@@ -563,7 +564,7 @@ module Rigor
         # freshness path for this run; the `auto` default resolves strict in CI (#190), stat-first elsewhere.
         Cache::FileDigest.with_run(strict: @configuration.cache_validation_strict?) do
           Inference::DefNodeResolver.with_run do
-            run_analysis(paths)
+            Source::ProjectParse.with_target(@configuration.target_ruby) { run_analysis(paths) }
           ensure
             # Issue #3160 — the memo keys an unchanged file's def on the node the resolver minted for its handle.
             @resolved_def_nodes = Inference::DefNodeResolver.resolved_nodes
@@ -993,7 +994,7 @@ module Rigor
         @probe_guard_constants = {}
         Cache::FileDigest.with_run(strict: @configuration.cache_validation_strict?) do
           Inference::DefNodeResolver.with_run do
-            evaluate_return_types_setup(paths, specs)
+            Source::ProjectParse.with_target(@configuration.target_ruby) { evaluate_return_types_setup(paths, specs) }
           ensure
             @resolved_def_nodes = Inference::DefNodeResolver.resolved_nodes
           end
@@ -1827,7 +1828,7 @@ module Rigor
       #   already populated for subsequent dispatch use.
       def prepare_project_scan(paths: @configuration.paths)
         expansion = expand_paths(paths)
-        result = @pre_passes.run(expansion: expansion)
+        result = Source::ProjectParse.with_target(@configuration.target_ruby) { @pre_passes.run(expansion: expansion) }
         apply_pre_passes_result(result)
         @pre_passes.build_project_scan(result)
       end

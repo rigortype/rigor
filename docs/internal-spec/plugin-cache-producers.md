@@ -211,6 +211,10 @@ inputs and records the read dependencies separately:
   SHA-256 of the canonicalised plugin config — sorted keys,
   recursive Symbol → String — so two instances with different
   `config:` land in different slices), composed with the
+  `engine-source` row (see [`cache.md`](cache.md)), with a
+  `project-parse` row for the Prism version and `target_ruby`
+  the plugin's own parses read
+  ([#4123](https://github.com/rigortype/rigor/issues/4123)), with the
   optional `descriptor:` identity extras, plus the user's
   **`params:`** hash (mixed through `Descriptor#cache_key_for`).
 - **Dependency descriptor** (recorded after the block runs, then

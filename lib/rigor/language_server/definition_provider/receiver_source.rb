@@ -92,7 +92,8 @@ module Rigor
             next true if text.nil?
             next false unless text.include?(name.to_s)
 
-            Source::NodeWalker.each(Prism.parse(text).value) { |node| return true if widening?(node, spelled) }
+            tree = Source::ProjectParse.parse(text).value
+            Source::NodeWalker.each(tree) { |node| return true if widening?(node, spelled) }
             false
           end
         end

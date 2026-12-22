@@ -286,7 +286,7 @@ module Rigor
 
       def parse_sources(sources)
         sources.to_h do |path, source|
-          [path, source.nil? ? nil : Prism.parse(source, filepath: path).value]
+          [path, source.nil? ? nil : Source::ProjectParse.parse(source, filepath: path).value]
         rescue StandardError
           [path, nil]
         end

@@ -16,6 +16,7 @@ require_relative "../cache/file_digest"
 require_relative "position_index_cache"
 require_relative "corpus_cache"
 require_relative "world_epoch"
+require_relative "../source/project_parse"
 
 module Rigor
   module LanguageServer
@@ -61,7 +62,7 @@ module Rigor
     # are not visible until a watched-file change triggers `invalidate!`. The common editor flow (save → file
     # watch fires → publish) refreshes automatically; the rare in-flight edit to a substrate-DSL file is the
     # documented edge case.
-    class ProjectContext
+    class ProjectContext # rubocop:disable Metrics/ClassLength
       # ADR-134 I8 — every field {#reset_world} clears, mapped to the {WorldToken} member that moves when the field is
       # rebuilt, or to nil for a field no position request reads (the save round's incremental session). The
       # feature and signature-name scans feed the environment's build and are cleared with it, as is the cache store
@@ -188,8 +189,10 @@ module Rigor
         spelled = Protection::DiscoverySeed.respell_for_buffer(configured, buffer, real_paths: discovery_real_paths)
         held = discovery_bundles
         # Issue #3712 — a file whose re-walk defects contributes nothing instead of failing the publish.
-        fold, _defect = Protection::DiscoverySeed.fold_contained(paths: spelled, bundles: held, buffer: buffer,
-                                                                 constant_sources: true)
+        fold, = targeting_ruby do
+          Protection::DiscoverySeed.fold_contained(paths: spelled, bundles: held, buffer: buffer,
+                                                   constant_sources: true)
+        end
         # Skipped when the world was reset meanwhile, or another fold adopted first.
         @world.replace(:discovery_bundles, epoch, held) { fold.adopted(configured, spelled, held) }
         fold
@@ -281,8 +284,10 @@ module Rigor
         return nil unless discovery_real_paths.include?(Analysis::BufferBinding.real_path(path))
 
         # Issue #3712 — as {#discovery_fold_for}: a defective file contributes nothing.
-        Protection::DiscoverySeed.tables_contained(paths: discovery_paths, bundles: discovery_bundles,
-                                                   buffer: nil).first
+        targeting_ruby do
+          Protection::DiscoverySeed.tables_contained(paths: discovery_paths, bundles: discovery_bundles,
+                                                     buffer: nil).first
+        end
       end
 
       # Builds what {#discovery_seed_for} reads once per generation, so a fork batch's children inherit it instead
@@ -440,7 +445,9 @@ module Rigor
         # Issue #1700 — the features are the configured paths' files overlaid with the open buffers; {#note_buffers}
         # rebuilds the environment when an edit or a save changes the set.
         features = required_features
-        environment = ProjectEnvironment.for_scan(@configuration, project_scan, cache_store, features)
+        environment = targeting_ruby do
+          ProjectEnvironment.for_scan(@configuration, project_scan, cache_store, features)
+        end
         [environment, features, [environment, records].freeze]
       end
 
@@ -508,8 +515,12 @@ module Rigor
       end
 
       def discovery_bundles
-        @world.member(:discovery_bundles) { Protection::DiscoverySeed.bundles(paths: discovery_paths) }
+        targeting_ruby { @world.member(:discovery_bundles) { Protection::DiscoverySeed.bundles(paths: discovery_paths) } }
       end
+
+      # Issue #4123 — runs the block with the configured `target_ruby` as the version discovery parses with. These
+      # builds also run on a publish's own thread, outside {Server#dispatch}'s target.
+      def targeting_ruby(&) = Source::ProjectParse.with_target(@configuration.target_ruby, &)
 
       def disk_feature_files
         @world.member(:disk_feature_files) { keyed { Environment::RequiredFeatures.feature_files(@configuration) } }

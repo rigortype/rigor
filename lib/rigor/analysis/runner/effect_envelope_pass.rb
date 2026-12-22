@@ -352,7 +352,7 @@ module Rigor
           return [].freeze unless path.end_with?(RUBY_EXTENSION)
 
           source = @sources[path]
-          result = source ? Prism.parse(source) : Prism.parse_file(path)
+          result = source ? Source::ProjectParse.parse(source) : Source::ProjectParse.parse_file(path)
           result.comments
         rescue StandardError
           [].freeze

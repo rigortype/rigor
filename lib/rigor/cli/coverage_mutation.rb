@@ -148,11 +148,15 @@ module Rigor
         end
 
         note_sampling(options)
+        with_configuration(options.fetch(:config)) { measure_mutation(target_files, options, it) }
+      end
+
+      def measure_mutation(target_files, options, configuration)
         # `--with-tests` deliberately does NOT take the fork path below: {Protection::TestSuiteOracle} shells
         # out to the project's test runner, and concurrent suite invocations would race over one working tree.
-        return run_fused_protection(target_files, options) if options[:with_tests]
+        return run_fused_protection(target_files, options, configuration) if options[:with_tests]
 
-        report = scan_mutation_protection(target_files, options)
+        report = scan_mutation_protection(target_files, options, configuration)
         warn_harness_errors(report)
         MutationProtectionRenderer.new(out: @out).render(report, format: options.fetch(:format))
         determine_protection_exit(report, options)
@@ -172,8 +176,7 @@ module Rigor
       # ADR-70 — the fused static∪dynamic deep dive. The type pass is the ADR-63 Tier 2 warm loop; each type-survivor is
       # then run against the project's test suite (the runner hook). The suite MUST pass on clean code first, or "a
       # mutant survived" is meaningless — abort with a clear message if not.
-      def run_fused_protection(paths, options)
-        configuration = Configuration.load(options.fetch(:config))
+      def run_fused_protection(paths, options, configuration)
         warn_workers_ignored_under_tests(options)
         test_oracle = Protection::TestSuiteOracle.new(command: options.fetch(:test_command))
         return suite_not_green_error(options) unless test_oracle.green?
@@ -249,8 +252,7 @@ module Rigor
       # and never reach a worker at all; only the rest are forked over, and their fresh results are written
       # back. The cache read + write both happen on the parent, so the workers stay the pure-read, store-free
       # processes {MutationForkScan} documents.
-      def scan_mutation_protection(paths, options)
-        configuration = Configuration.load(options.fetch(:config))
+      def scan_mutation_protection(paths, options, configuration)
         context = LanguageServer::ProjectContext.new(configuration: configuration)
         workers = CheckRunnerFactory.resolve_workers(options, configuration)
         seed = mutation_discovery_seed(paths, configuration, context.environment, workers)

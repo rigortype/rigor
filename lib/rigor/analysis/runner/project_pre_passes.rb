@@ -276,9 +276,11 @@ module Rigor
         # config and the engine — the key its `Cache::Store` entry already rests on — so `#prepare` has
         # nothing to add to it, and skipping it keeps that read off every plugin's prepare-time scans.
         def prepared_registry(prepare: true)
-          registry = load_plugins
-          plugin_prepare_diagnostics(registry) if prepare && !registry.empty?
-          registry
+          Source::ProjectParse.with_target(@configuration.target_ruby) do
+            registry = load_plugins
+            plugin_prepare_diagnostics(registry) if prepare && !registry.empty?
+            registry
+          end
         end
 
         # Issue #1541 — what a pooled run's workers would have produced from `#prepare`, for the coordinator's

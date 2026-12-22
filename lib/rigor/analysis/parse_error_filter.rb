@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../source/project_parse"
 
 module Rigor
   module Analysis
@@ -37,11 +38,14 @@ module Rigor
       module_function
 
       # The parse result's errors that the target Ruby raises. `target_ruby` is the `version:` the source was
-      # parsed with; nil, for a parse that passed none, reads as the running Ruby, which is the syntax prism 2.x
-      # parses by default (`version: "nearest"`).
+      # parsed with. nil reads as the version {Source::ProjectParse} gave the parse, and outside an analysis as the
+      # running Ruby, which is the syntax prism 2.x parses by default (`version: "nearest"`).
       def errors(parse_result, target_ruby = nil)
         errors = parse_result.errors
-        return errors if errors.empty? || !accepts_runtime_const_writes?(target_ruby || RUBY_VERSION)
+        return errors if errors.empty?
+
+        target_ruby ||= Source::ProjectParse.target_ruby || RUBY_VERSION
+        return errors unless accepts_runtime_const_writes?(target_ruby)
         return errors if errors.none? { |error| error.type == FILTERED_TYPE }
 
         root = parse_result.value

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require "rigor/source/project_parse"
 
 require_relative "resource_collector"
 require_relative "resource_index"
@@ -23,7 +24,7 @@ module Rigor
             contents = read_safely(path)
             next if contents.nil?
 
-            parsed = Prism.parse(contents)
+            parsed = Source::ProjectParse.parse(contents)
             next unless parsed.success?
 
             collector = ResourceCollector.new.collect(parsed.value)

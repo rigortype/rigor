@@ -68,7 +68,7 @@ module Rigor
         return [] if source.nil?
 
         base = File.dirname(File.absolute_path(path))
-        literal_features(Prism.parse(source).value).map do |feature|
+        literal_features(Source::ProjectParse.parse(source).value).map do |feature|
           File.expand_path(feature.end_with?(".rb") ? feature : "#{feature}.rb", base)
         end
       rescue StandardError

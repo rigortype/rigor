@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rigor/source/node_children"
+require "rigor/source/project_parse"
 
 require "prism"
 require "rigor/source/literals"
@@ -47,7 +48,7 @@ module Rigor
             contents = read_safely(path)
             next if contents.nil?
 
-            tree = Prism.parse(contents).value
+            tree = Source::ProjectParse.parse(contents).value
             walk(tree, []) do |class_name, attachments|
               rows << { class_name: class_name, attachments: attachments } unless attachments.empty?
             end

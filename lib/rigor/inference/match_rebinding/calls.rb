@@ -243,7 +243,7 @@ module Rigor
                  end
           return nil if oversized?(text)
 
-          result = Prism.parse(text)
+          result = Source::ProjectParse.parse(text)
           return (interpolated ? nil : false) unless Analysis::ParseErrorFilter.clean?(result)
 
           MatchRebinding.program_may_match?(result.value, scope)

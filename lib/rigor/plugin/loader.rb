@@ -3,6 +3,7 @@
 require_relative "blueprint"
 require_relative "registry"
 require_relative "load_error"
+require_relative "../source/project_parse"
 
 module Rigor
   module Plugin
@@ -58,7 +59,8 @@ module Rigor
       end
 
       def self.load(configuration:, services:, requirer: ->(name) { require name }, feature_resolver: FEATURE_RESOLVER)
-        new(services: services, requirer: requirer, feature_resolver: feature_resolver).load(configuration.plugins)
+        loader = new(services: services, requirer: requirer, feature_resolver: feature_resolver)
+        Source::ProjectParse.with_target(configuration.target_ruby) { loader.load(configuration.plugins) }
       end
 
       # #194 slice 2 (ADR-93 WD5) — the absolute path of the engine's OWN bundled copy of a plugin gem

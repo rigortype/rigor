@@ -22,6 +22,15 @@ module Rigor
 
       private
 
+      # Loads the configuration at `path` and runs the block with it, with its `target_ruby` as the version every parse
+      # of project source reads ({Source::ProjectParse}). For a command that reads sources outside
+      # {Analysis::Runner}, which installs the target for its own run.
+      def with_configuration(path)
+        require_relative "../source/project_parse"
+        configuration = Configuration.load(path)
+        Source::ProjectParse.with_target(configuration.target_ruby) { yield configuration }
+      end
+
       # Expands `args` (a mix of files and directories) into a unique list of `.rb` paths, recursing into directories.
       # Returns nil — after writing `<command_name>: not a file or directory: <arg>` to `@err` — on the first arg that
       # is neither. Shared by the path-walking commands (`type-scan`, `coverage`).

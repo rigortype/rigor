@@ -9,6 +9,7 @@ require_relative "inlay_hint_provider"
 require_relative "inlay_hint_refresh"
 require_relative "uri"
 require_relative "../analysis/rule_catalog"
+require_relative "../source/project_parse"
 
 module Rigor
   module LanguageServer
@@ -136,9 +137,13 @@ module Rigor
       #   - { error: { code:, message: } } for state / shape errors.
       def dispatch(method, params = nil)
         return state_violation_response(method) unless method_allowed_in_state?(method)
-        return route(method, params) unless TYPED_REQUESTS.include?(method)
 
-        RequestScope.run(@project_context&.configuration) { route(method, params) }
+        # Issue #4123 — a handler's parse of project source reads the project's `target_ruby`.
+        Source::ProjectParse.with_target(@project_context&.configuration&.target_ruby) do
+          next route(method, params) unless TYPED_REQUESTS.include?(method)
+
+          RequestScope.run(@project_context&.configuration) { route(method, params) }
+        end
       rescue InvalidParams => e
         # Issue #3521: a request answers InvalidParams and the session goes on; the loop drops the answer to a
         # notification, so the log line is all a malformed notification leaves.

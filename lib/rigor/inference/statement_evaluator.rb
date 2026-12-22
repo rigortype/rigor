@@ -970,10 +970,10 @@ module Rigor
         Analysis::DependencyRecorder.active? || !scope.constant_narrowings.empty? || MemoAudit.suspended?
       end
 
-      # The name a constant node is written with, or nil when part of it is not a constant (`foo::Bar`).
+      # The name a constant node is written with, or nil when part of it is not a constant (`foo::Bar`) or is missing.
       def constant_name(node)
         node.full_name if constant_node?(node)
-      rescue Prism::ConstantPathNode::DynamicPartsInConstantPathError, Prism::ConstantPathNode::MissingNodesInConstantPathError
+      rescue *Source::PrismNodeClasses::CONSTANT_PATH_ERRORS
         nil
       end
 

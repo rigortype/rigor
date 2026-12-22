@@ -78,7 +78,8 @@ module Rigor
       private
 
       def parse_attempt_bytes(original_bytes, line, character)
-        return [original_bytes, [line, character]] if Analysis::ParseErrorFilter.clean?(Prism.parse(original_bytes))
+        parsed = Source::ProjectParse.parse(original_bytes)
+        return [original_bytes, [line, character]] if Analysis::ParseErrorFilter.clean?(parsed)
 
         patch_with_arg_sentinel(original_bytes, line, character)
       end

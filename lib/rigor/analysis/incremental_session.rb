@@ -15,6 +15,7 @@ require_relative "../effects/file_collection"
 require_relative "../effects/identity"
 require_relative "../effects/propagator"
 require_relative "../inference/scope_indexer"
+require_relative "../source/project_parse"
 
 module Rigor
   module Analysis
@@ -261,7 +262,9 @@ module Rigor
 
       # Full baseline analysis with recording. Returns the run's diagnostics; populates the in-process cache
       # + dependency state.
-      def baseline
+      def baseline = targeting_ruby { run_baseline }
+
+      def run_baseline
         @slot_carried_from = nil # ADR-45 WD2 — see {#load_snapshot}
         runner = build_runner(record_dependencies: true)
         diagnostics = run_runner(runner).diagnostics
@@ -291,11 +294,25 @@ module Rigor
         @run_level_rows = runner.run_level_rows
         diagnostics
       end
+      private :run_baseline
+
+      # Issue #4123 — runs the block with the project's `target_ruby` as the version the session's own parses read: the
+      # gate scan, the source-RBS synthesizers and the re-parse behind a handle, which run outside any {Runner#run}.
+      def targeting_ruby(&) = Source::ProjectParse.with_target(@configuration.target_ruby, &)
+      private :targeting_ruby
+
+      # The digest run and the target Ruby of one whole {#run_incremental} or {#run_buffer_recheck}.
+      def with_session_run(&)
+        Cache::FileDigest.with_run(strict: @configuration.cache_validation_strict?) { targeting_ruby(&) }
+      end
+      private :with_session_run
 
       # Re-check after on-disk edits, including files added or removed since the last run (the structural
       # tier). Re-analyzes only the affected closure and serves the rest from cache; refreshes the cache +
       # dependency state so a subsequent #recheck sees the new world.
-      def recheck
+      def recheck = targeting_ruby { run_recheck }
+
+      def run_recheck
         previous = @analyzed
         current = current_files
         added = current - previous
@@ -323,6 +340,7 @@ module Rigor
         recheck_result(merged, [changed, added, removed], affected: affected, reused: reused.to_set, runner: runner,
                                                           stale_readers: @stale_plugin_readers)
       end
+      private :run_recheck
 
       # {#recheck}'s narrowed run. Issue #2020 — a stale run-scoped key whose chosen refresher registered nothing (a
       # parse error, a plugin that raised, an edit that took the notice out of its text) is decided by its other
@@ -364,7 +382,7 @@ module Rigor
       # exist only in the editor; persisting them would make the next `rigor check --incremental` believe the
       # on-disk file was already analysed in a state it was never in.
       def run_buffer_recheck(snapshot:, fingerprint:)
-        Cache::FileDigest.with_run(strict: @configuration.cache_validation_strict?) do
+        with_session_run do
           restored = fingerprint && snapshot.load(fingerprint: fingerprint)
           break nil unless restored
 
@@ -711,7 +729,7 @@ module Rigor
       # {Recheck}, or nil when the recheck declined as option B does (the plugin fact surface moved, an unverified
       # source-RBS gate, a re-baseline), where the answer would be a full analysis and there is nothing to compare.
       def replay_edit(buffer)
-        adopt_plugin_fact_fingerprint if @plugin_fact_reusable.nil?
+        targeting_ruby { adopt_plugin_fact_fingerprint } if @plugin_fact_reusable.nil?
         replay = IncrementalSession.new(
           configuration: @configuration, paths: @paths, environment: @environment, cache_store: @cache_store,
           plugin_requirer: @plugin_requirer, buffer: buffer, explain: @explain
@@ -746,7 +764,7 @@ module Rigor
         # `cache.validation: digest` (and `RIGOR_STRICT_VALIDATION`, which the env-only path already sees) and
         # shares one digest memo across change detection and the baseline/absorb re-pack. The inner
         # `Runner#run` nests its own `with_run` for the analysis descriptors; nesting is safe (each restores).
-        Cache::FileDigest.with_run(strict: @configuration.cache_validation_strict?) do
+        with_session_run do
           restored = load_snapshot(snapshot, fingerprint)
           # ADR-88 WD1 — the plugin fact-surface fingerprint gates snapshot reuse the same way the global
           # fingerprint gates the load: a plugin sig/catalog edit outside `signature_paths:` (a Sorbet `.rbi`)

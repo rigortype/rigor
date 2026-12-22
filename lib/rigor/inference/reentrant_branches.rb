@@ -67,7 +67,7 @@ module Rigor
         MemoAudit.check("reentrant branches straight", stored, source.source.bytesize) { scan(source) }
       end
 
-      def scan(source) = scan_root(Prism.parse(source.source).value, source.source)
+      def scan(source) = scan_root(Source::ProjectParse.parse(source.source).value, source.source)
 
       # The offsets of every branch node outside a region. A text with no `retry` (or no `redo`) skips the subtree
       # search for one.

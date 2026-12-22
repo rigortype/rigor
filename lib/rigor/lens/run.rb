@@ -13,6 +13,7 @@ require_relative "../cache/incremental_snapshot"
 require_relative "../cache/store"
 require_relative "../sig_gen/alias_index"
 require_relative "../sig_gen/type_elaborator"
+require_relative "../source/project_parse"
 
 module Rigor
   module Lens
@@ -42,7 +43,11 @@ module Rigor
         @plugins = []
       end
 
-      def call
+      def call = Source::ProjectParse.with_target(@configuration.target_ruby) { analyse_targets }
+
+      private
+
+      def analyse_targets
         session = build_session
         project = session.project_files.to_h { |path| [File.expand_path(path), path] }
         resolved = mark_duplicates(@arguments.map { |argument| resolve(argument, project) })
@@ -52,8 +57,6 @@ module Rigor
         targets = resolved.map { |entry| target(entry, diagnostics, session) }
         Outcome.new(targets: targets, member_rows: members(targets, session), plugins: @plugins, warm: warm)
       end
-
-      private
 
       def build_session
         cache_root = @configuration.cache_path

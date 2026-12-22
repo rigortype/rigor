@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require "rigor/source/project_parse"
 
 require_relative "serializer_collector"
 require_relative "serializer_index"
@@ -25,7 +26,7 @@ module Rigor
             contents = read_safely(path)
             next if contents.nil?
 
-            parsed = Prism.parse(contents)
+            parsed = Source::ProjectParse.parse(contents)
             next unless parsed.success?
 
             collector = SerializerCollector.new.collect(parsed.value)

@@ -219,7 +219,7 @@ module Rigor
       # and the harness reported a hole it had never measured.
       def classify(source, path, mut, baseline)
         mutant_source = mut.apply(source)
-        return :invalid unless Analysis::ParseErrorFilter.clean?(Prism.parse(mutant_source))
+        return :invalid unless Analysis::ParseErrorFilter.clean?(Source::ProjectParse.parse(mutant_source))
 
         @oracle.killed?(mutant_source: mutant_source, path: path, baseline: baseline) ? :killed : :survived
       rescue StandardError

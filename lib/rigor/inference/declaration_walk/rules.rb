@@ -395,7 +395,7 @@ module Rigor
 
         def scan_declared_names(source)
           names = Set.new
-          collect_declared_constant_names(Prism.parse(source.source).value, [], names)
+          collect_declared_constant_names(Source::ProjectParse.parse(source.source).value, [], names)
           names.freeze
         end
 

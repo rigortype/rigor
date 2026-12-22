@@ -101,7 +101,7 @@ module Rigor
                                          requirer: plugin_requirer)
           return Contribution.empty if registry.nil? || registry.empty?
 
-          run_prepare(registry)
+          Source::ProjectParse.with_target(configuration.target_ruby) { run_prepare(registry) }
           harvest(services.fact_store)
         rescue StandardError, ScriptError
           Contribution.empty

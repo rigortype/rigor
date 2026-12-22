@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rigor/source/node_children"
+require "rigor/source/project_parse"
 
 require "prism"
 require "rigor/source/literals"
@@ -60,7 +61,7 @@ module Rigor
             contents = read_safely(path)
             next if contents.nil?
 
-            tree = Prism.parse(contents).value
+            tree = Source::ProjectParse.parse(contents).value
             walk_for_mailers(tree, []) do |class_name, def_nodes, includes, view_exempt|
               class_visits << [class_name, path, def_nodes, includes, view_exempt]
             end

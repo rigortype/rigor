@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "rigor/source/project_parse"
 require "strscan"
 
 module Rigor
@@ -78,7 +79,7 @@ module Rigor
             source = File.read(source_file_path)
             return nil if source.empty?
 
-            result = ::Prism.parse(source)
+            result = ::Rigor::Source::ProjectParse.parse(source)
             source, result = scrub_stray_comment_bytes(source, result)
             _, result = neutralize_rdoc_directives(source, result)
             return nil if !@require_magic_comment && !annotated?(result)
@@ -502,7 +503,7 @@ module Rigor
 
             # Back to front, so each insertion leaves the earlier offsets valid.
             rewritten = offsets.sort.reverse.inject(source.dup) { |acc, offset| acc.insert(offset + 1, " ") }
-            [rewritten, ::Prism.parse(rewritten)]
+            [rewritten, ::Rigor::Source::ProjectParse.parse(rewritten)]
           end
         end
       end

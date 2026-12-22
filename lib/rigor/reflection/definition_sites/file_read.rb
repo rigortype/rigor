@@ -109,7 +109,7 @@ module Rigor
         def initialize(path, digest, bytes)
           @path = path
           @digest = digest
-          @parsed = Prism.parse(bytes, filepath: path)
+          @parsed = Source::ProjectParse.parse(bytes, filepath: path)
           @context = Inference::ScopeIndexer::ParseContext.of(@parsed)
           @defs_by_id = {}
           @defs_by_range = {}

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "rigor/source/project_parse"
 require_relative "extrbs_comments/payload"
 require_relative "extrbs_comments/name_scope"
 require_relative "extrbs_comments/method_type_text"
@@ -146,7 +147,7 @@ module Rigor
           indent = " " * location.start_column
           padding = "\n" * (location.start_line - 1)
           source = "#{padding}#{lines.map { |line| "#{indent}#{line}" }.join("\n")}\n"
-          results = ::RBS::Inline::AnnotationParser.parse(::Prism.parse(source).comments)
+          results = ::RBS::Inline::AnnotationParser.parse(::Rigor::Source::ProjectParse.parse(source).comments)
           results.first&.annotations&.first
         rescue ::StandardError
           # The gem's parser raises on some shapes (`@rbs self: …`). Such a line reads as no form at all, and is

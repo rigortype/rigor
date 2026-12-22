@@ -137,7 +137,7 @@ module Rigor
         end
 
         def harvest_file(path, harvest, budget)
-          parse_result = Prism.parse_file(path)
+          parse_result = Source::ProjectParse.parse_file(path)
           return unless ParseErrorFilter.clean?(parse_result)
 
           harvest.root = parse_result.value

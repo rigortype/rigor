@@ -70,8 +70,7 @@ module Rigor
         writes = CorpusCensus.prefilter?(bytes.b)
         return NOTHING unless mixes || writes
 
-        options = ruby_version ? { version: ruby_version } : {}
-        result = Prism.parse(bytes, **options)
+        result = Prism.parse(bytes, version: ruby_version)
         # A file that does not parse cannot be read for its mixin calls or its writes: it may hold any of them.
         unless Analysis::ParseErrorFilter.clean?(result, ruby_version)
           return Found.new(opened: [].freeze, anywhere: mixes ? [0].freeze : [].freeze,

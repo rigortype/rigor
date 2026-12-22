@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rigor/source/node_children"
+require "rigor/source/project_parse"
 
 require "prism"
 
@@ -49,7 +50,7 @@ module Rigor
             contents = read_safely(path)
             next if contents.nil?
 
-            tree = Prism.parse(contents).value
+            tree = Source::ProjectParse.parse(contents).value
             walk_for_channels(tree, []) do |class_name, body|
               entries << build_entry(class_name, path, body)
             end

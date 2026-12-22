@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rigor/source/node_children"
+require "rigor/source/project_parse"
 
 require "prism"
 
@@ -50,7 +51,7 @@ module Rigor
             contents = read_safely(path)
             next if contents.nil?
 
-            parsed = Prism.parse(contents)
+            parsed = Source::ProjectParse.parse(contents)
             next unless parsed.success?
 
             walk(parsed.value, names)

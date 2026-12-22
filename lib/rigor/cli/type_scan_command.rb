@@ -76,7 +76,10 @@ module Rigor
       end
 
       def scan_paths(paths, options)
-        configuration = Configuration.load(options.fetch(:config))
+        with_configuration(options.fetch(:config)) { |configuration| scan_files(paths, options, configuration) }
+      end
+
+      def scan_files(paths, options, configuration)
         # Same seed set as `rigor coverage` and `coverage --protection` (#502). Without it a cross-file class
         # constant reads `Dynamic` and is counted as an unrecognised node, so the scan reports the engine as
         # blinder than it is — on Mastodon that alone was most of a 14.7% unrecognised rate.

@@ -12,6 +12,11 @@ class NestedDiag
   def code: () -> String
 end
 
+class NestedMap[K, V] < Hash[K, V]
+end
+
+type nested_map[T] = Hash[Symbol, T]
+
 type nested_list[T] = Array[T] | _ToAry[T]
 
 class Nested
@@ -31,6 +36,17 @@ class Nested
   def box_value: [T] (NestedBox[T], T) -> T
   def sink: [T] (NestedSink[T]) -> T
   def block_list: [T] (Array[T]) { () -> Array[T] } -> Array[T]
+  def build: [T] (Array[T]) { (Array[T]) -> void } -> Array[T]
+  def yields: [T] (Array[T]) { (T) -> void } -> Array[T]
+  def optional_block: [T] (T) ?{ () -> T } -> T
+  def map_of: [K, V] (Hash[K, V]) -> NestedMap[K, V]
+  def alias_of: [T] (Array[T]) -> nested_map[T]
+  def rows_of: [T] (Array[T]) -> Array[Array[T]]
+  def set_of: [T] (Array[T]) -> Set[T]
+  def split: [T] (Array[T]) -> [Array[T], T?]
+  def last_opt: [T] (?Array[T]) -> Array[T]
+  def slot: [T] ([T, Integer]) -> Array[T]
+  def lists: () -> Array[Array[String]]
   def each_like: [T] (_Each[T]) -> Array[T]
 
   def int_box: () -> NestedBox[Integer]

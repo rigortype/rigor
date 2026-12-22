@@ -2,13 +2,18 @@
 locals:
   converted: Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer | String]
   declared: Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer | String]
-  filled: Array[Array[Dynamic[top] | String]]
+  filled: Array[Dynamic[top] | ["x"] | ["y"]]
   grown: Array[Dynamic[top] | Integer]
   joined: Array[NestedDiag]
-  merged: Hash[Dynamic[top] | Symbol, Array[Dynamic[top]] | Dynamic[top] | nil]
+  map: NestedMap[Dynamic[top] | Symbol, Dynamic[top] | Integer]
+  merged: Hash[Dynamic[top] | Symbol, Dynamic[top] | [] | nil]
   "n": Nested
-  nested: Array[Array[Dynamic[top]]]
+  nested: Array[Dynamic[top] | []]
   opts: Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer | String]
+  people: 'Array[Dynamic[top] | { name: String, id: nil, tags: [] }]'
+  rows: Array[Array[Dynamic[top] | Integer]]
+  shapes: 'Array[Dynamic[top] | { a: nil }]'
+  slot: Array[Dynamic[top] | []]
 assertions:
   '1': Array[Integer]
   '2': Array[Integer]
@@ -16,8 +21,8 @@ assertions:
   '4': Array[String]
   '5': Array[Integer]
   '6': Array[Integer]
-  '7': Array[[Symbol, Integer]]
-  '8': Array[[Symbol, Integer]]
+  '7': Array[Dynamic[top] | [Symbol, Integer]]
+  '8': Array[Dynamic[top] | [Symbol, Integer]]
   '9': String
   '10': Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer]
   '11': Array[String]
@@ -41,3 +46,12 @@ assertions:
   '29': Array[NestedDiag]
   '30': Array[Integer | String]
   '31': Array[Dynamic[top]]
+  '32': Array[Integer]
+  '33': '1'
+  '34': Set[Integer]
+  '35': "[Array[Integer], Integer?]"
+  '36': Array[Integer]
+  '37': NestedMap[Dynamic[top] | Symbol, Dynamic[top] | Integer]
+  '38': Hash[Symbol, Dynamic[top] | Integer]
+  '39': Array[Array[Dynamic[top] | Integer]]
+  '40': Array[Array[String] | Dynamic[top]]

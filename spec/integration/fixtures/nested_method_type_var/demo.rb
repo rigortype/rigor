@@ -13,8 +13,8 @@ assert_type("Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer]", n.hash({ a: 1
 assert_type("Array[String]", n.list(n.strs))
 assert_type("Array[Integer]", n.each_of([1, 2]))
 assert_type("Array[Integer]", n.list(n.ints))
-assert_type("Array[[Symbol, Integer]]", n.each_of(n.syms))
-assert_type("Array[[Symbol, Integer]]", n.each_of({ a: 1 }))
+assert_type("Array[Dynamic[top] | [Symbol, Integer]]", n.each_of(n.syms))
+assert_type("Array[Dynamic[top] | [Symbol, Integer]]", n.each_of({ a: 1 }))
 assert_type("String", n.deep({ a: ["x"] }))
 assert_type("Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer]", n.pairs([[:a, 1], [:b, 2]]))
 assert_type("Array[String]", n.maybe(n.maybe_strs))
@@ -79,3 +79,32 @@ grown.last.upcase
 # --- a variable the block's return type names too ---
 assert_type("Array[Dynamic[top]]", n.block_list([1]) { ["x"] })
 n.block_list([1]) { ["x"] }.last.upcase
+n.build([1]) { |a| a << "x" }.last.upcase
+assert_type("Array[Integer]", n.yields([1]) { |v| v })
+assert_type("1", n.optional_block(1))
+
+# --- a precise answer only where a store re-grows it ---
+assert_type("Set[Integer]", n.set_of([1]))
+assert_type("[Array[Integer], Integer?]", n.split([1]))
+assert_type("Array[Integer]", n.last_opt([1]))
+assert_type("NestedMap[Dynamic[top] | Symbol, Dynamic[top] | Integer]", n.map_of({ a: 1 }))
+assert_type("Hash[Symbol, Dynamic[top] | Integer]", n.alias_of([1]))
+assert_type("Array[Array[Dynamic[top] | Integer]]", n.rows_of([1]))
+assert_type("Array[Array[String] | Dynamic[top]]", n.list(n.lists))
+map = n.map_of({ a: 1 })
+map[:b] = "x"
+map[:b].upcase
+rows = n.rows_of([1])
+rows.first << "x"
+rows.first.last.upcase
+people = n.strs.map { |name| { name: name, id: nil, tags: [] } } + n.strs.map { |name| { name: name, id: nil, tags: [] } }
+people.first[:id] = 1
+people.first[:id].succ
+people.first[:tags] << "x"
+people.first[:tags].first.upcase
+slot = n.slot([[], 1])
+slot.first << 1
+slot.first.first.succ
+shapes = n.list([{ a: nil }])
+shapes.first[:a] = 1
+shapes.first[:a].succ

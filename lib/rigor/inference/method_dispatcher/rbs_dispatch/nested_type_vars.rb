@@ -58,23 +58,23 @@ module Rigor
             end
 
             def read(type, arg)
-              match(type, arg, false, false, 0)
+              match(type, arg, false, 0)
               @readings.except(*@declined)
             end
 
             private
 
-            def match(type, arg, exact, literal, depth)
+            def match(type, arg, exact, depth)
               return if named_in(type).empty?
               return decline(type) if depth > DEPTH_LIMIT
 
               case type
-              when ::RBS::Types::Variable then record(type, arg, exact, literal)
-              when ::RBS::Types::Alias then match_alias(type, arg, exact, literal, depth)
-              when ::RBS::Types::Optional then match_arms([type.type, NIL_ARM], type, arg, exact, literal, depth)
-              when ::RBS::Types::Union then match_arms(type.types, type, arg, exact, literal, depth)
+              when ::RBS::Types::Variable then record(type, arg, exact)
+              when ::RBS::Types::Alias then match_alias(type, arg, exact, depth)
+              when ::RBS::Types::Optional then match_arms([type.type, NIL_ARM], type, arg, exact, depth)
+              when ::RBS::Types::Union then match_arms(type.types, type, arg, exact, depth)
               when ::RBS::Types::ClassInstance, ::RBS::Types::Tuple
-                each_member(arg) { |member| match_member(type, member, exact, literal, depth) }
+                each_member(arg) { |member| match_member(type, member, exact, depth) }
               else decline(type)
               end
             end
@@ -86,56 +86,33 @@ module Rigor
             end
 
             # The element is widened off its value-pinned members: what a container holds is stated by its class, and
-            # the container the method answers may be given other values (`x = f([1]); x << 2`). An element read off a
-            # `literal` also loses the shape of a collection inside it ({#erase}).
-            def record(type, arg, exact, literal)
+            # the container the method answers may be given other values (`x = f([1]); x << 2`).
+            def record(type, arg, exact)
               return decline(type) unless evidence?(arg)
 
-              bound = literal ? erase(arg) : Type::Combinator.widen_value_pinned(arg)
-              (@readings[type.name] ||= []) << Reading.new(type: bound, exact: exact)
+              (@readings[type.name] ||= []) << Reading.new(type: Type::Combinator.widen_value_pinned(arg), exact: exact)
             end
-
-            # `f([[], []])` returns the inner arrays themselves, and a store through one (`x.first << 1`) reaches no
-            # binding the engine widens. So an inner literal is read as its class, with a `Dynamic[top]` arm for what a
-            # later store may add.
-            def erase(type)
-              case type
-              when Type::Union then Type::Combinator.union(*type.members.map { |member| erase(member) })
-              when Type::Tuple then gradual("Array", [type.elements])
-              when Type::HashShape then gradual("Hash", [key_types(type), type.pairs.values])
-              else Type::Combinator.widen_value_pinned(type)
-              end
-            end
-
-            def gradual(class_name, args)
-              args = args.map do |types|
-                Type::Combinator.union(*types.map { |type| erase(type) }, Type::Combinator.untyped)
-              end
-              Type::Combinator.nominal_of(class_name, type_args: args)
-            end
-
-            def key_types(shape) = shape.pairs.keys.map { |key| Type::Combinator.constant_of(key) }
 
             # `Dynamic[top]` is "we could not tell", `bot` an element no value was seen for, and `top` names no class.
             def evidence?(arg)
               !Type::Combinator.untyped?(arg) && !arg.is_a?(Type::Bot) && !arg.is_a?(Type::Top)
             end
 
-            def match_alias(type, arg, exact, literal, depth)
+            def match_alias(type, arg, exact, depth)
               expanded = @environment&.rbs_loader&.expand_type_alias(type)
-              expanded ? match(expanded, arg, exact, literal, depth + 1) : decline(type)
+              expanded ? match(expanded, arg, exact, depth + 1) : decline(type)
             end
 
             # A union parameter is read through its one arm that is not an interface: `array[T]` is
             # `Array[T] | _ToAry[T]`, and an Array answers through the first. With two such arms (`T | Array[T]`) the
             # argument does not say which it took. The `nil` of a parameter that admits it is no evidence of `T`.
-            def match_arms(arms, type, arg, exact, literal, depth)
+            def match_arms(arms, type, arg, exact, depth)
               naming = arms.reject { |arm| arm.is_a?(::RBS::Types::Interface) || named_in(arm).empty? }
               return decline(type) unless naming.size == 1 && named_in(naming.first) == named_in(type)
 
               nilable = arms.any?(::RBS::Types::Bases::Nil)
               each_member(arg) do |member|
-                match(naming.first, member, exact, literal, depth + 1) unless nilable && nil_type?(member)
+                match(naming.first, member, exact, depth + 1) unless nilable && nil_type?(member)
               end
             end
 
@@ -146,51 +123,49 @@ module Rigor
                 (type.is_a?(Type::Nominal) && type.class_name.delete_prefix("::") == "NilClass")
             end
 
-            def match_member(type, arg, exact, literal, depth)
-              return match_tuple(type, arg, exact, literal, depth) if type.is_a?(::RBS::Types::Tuple)
+            def match_member(type, arg, exact, depth)
+              return match_tuple(type, arg, exact, depth) if type.is_a?(::RBS::Types::Tuple)
 
               target = type.name.to_s.delete_prefix("::")
-              actuals, literal = type_args_as(target, arg)
+              actuals = type_args_as(target, arg)
               params = @environment&.rbs_loader&.class_declaration_type_params(target) || []
               return decline(type) unless actuals && actuals.size == type.args.size && params.size == actuals.size
 
               type.args.each_with_index do |formal, index|
-                match_type_arg(formal, actuals[index], params[index], exact, literal, depth)
+                match_type_arg(formal, actuals[index], params[index], exact, depth)
               end
             end
 
             # `unchecked out` is how core spells a mutable container read covariantly (`Array`, `Hash`, `Set`).
-            def match_type_arg(formal, actual, param, exact, literal, depth)
+            def match_type_arg(formal, actual, param, exact, depth)
               case param.variance
-              when :covariant then match(formal, actual, exact, literal, depth + 1)
-              when :invariant then match(formal, actual, true, literal, depth + 1)
+              when :covariant then match(formal, actual, exact, depth + 1)
+              when :invariant then match(formal, actual, true, depth + 1)
               else decline(formal)
               end
             end
 
-            def match_tuple(type, arg, exact, literal, depth)
+            def match_tuple(type, arg, exact, depth)
               return decline(type) unless arg.is_a?(Type::Tuple) && arg.elements.size == type.types.size
 
-              type.types.zip(arg.elements) { |formal, actual| match(formal, actual, exact, literal, depth + 1) }
+              type.types.zip(arg.elements) { |formal, actual| match(formal, actual, exact, depth + 1) }
             end
 
-            # The type arguments `arg` carries as a `target` and whether they were read off a literal, or nil when it
-            # is not one or states none.
+            # The type arguments `arg` carries as a `target`, or nil when it is not one or states none.
             def type_args_as(target, arg)
-              class_name, args, literal = applied_class(arg)
+              class_name, args = applied_class(arg)
               return nil if class_name.nil?
-              return [args, literal] if class_name == target
+              return args if class_name == target
 
-              args = args.map { |type_arg| literal ? erase(type_arg) : Type::Combinator.widen_value_pinned(type_arg) }
-              lists = ancestor_type_args(target, class_name, args)
-              lists && [lists, false]
+              args = args.map { |type_arg| Type::Combinator.widen_value_pinned(type_arg) }
+              ancestor_type_args(target, class_name, args)
             end
 
             def applied_class(arg)
               case arg
-              when Type::Nominal then [arg.class_name.delete_prefix("::"), arg.type_args, false]
+              when Type::Nominal then [arg.class_name.delete_prefix("::"), arg.type_args]
               when Type::Tuple
-                arg.elements.empty? ? nil : ["Array", [Type::Combinator.union(*arg.elements)], true]
+                arg.elements.empty? ? nil : ["Array", [Type::Combinator.union(*arg.elements)]]
               when Type::HashShape then hash_class(arg)
               when Type::Refined, Type::Difference then applied_class(arg.base)
               end
@@ -200,7 +175,8 @@ module Rigor
             def hash_class(shape)
               return nil if shape.pairs.empty? || shape.open?
 
-              ["Hash", [Type::Combinator.union(*key_types(shape)), Type::Combinator.union(*shape.pairs.values)], true]
+              keys = shape.pairs.keys.map { |key| Type::Combinator.constant_of(key) }
+              ["Hash", [Type::Combinator.union(*keys), Type::Combinator.union(*shape.pairs.values)]]
             end
 
             # `Array[Integer]` as an `Enumerable` is `[Integer]`, and `Hash[Symbol, Integer]` as one is

@@ -75,11 +75,4 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::NestedTypeVars d
     expect(read(*nest.call(8))).to eq(T: [integer])
     expect(read(*nest.call(9))).to be_empty
   end
-
-  it "erases a collection inside a literal, and keeps a declared element's tuple" do
-    pair = comb.tuple_of(integer, string)
-    expect(read("::Array[T]", comb.tuple_of(comb.tuple_of))).to eq(T: [array_of(comb.untyped)])
-    expect(read("::Array[T]", comb.tuple_of(pair))).to eq(T: [array_of(comb.union(integer, string, comb.untyped))])
-    expect(read("::Array[T]", array_of(pair))).to eq(T: [pair])
-  end
 end

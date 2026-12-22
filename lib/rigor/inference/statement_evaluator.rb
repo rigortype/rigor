@@ -3693,9 +3693,7 @@ module Rigor
         # Every pass joins the scope before the loop into its entry ({#post_condition_entry}); the single pass's arms
         # are joined as well, since it alone enters with the pre-loop bindings rather than the fixpoint's assumption.
         post_loop = join_break_scopes(post_loop, first_breaks, names) if node.begin_modifier?
-        if never_falsey_predicate?(node)
-          post_loop = EndlessLoopExit.apply(node.statements, post_loop, arms, names - body_first, body_first)
-        end
+        post_loop = endless_loop_exit(node, post_loop, arms, names, body_first)
         post_loop = loop_exit(node, post_pred, post_loop)
         [loop_value(node, first_values + values), post_loop]
       end
@@ -3814,6 +3812,13 @@ module Rigor
                                                                        stores: sites.stores, site_scopes: site_scopes)
         arms, values = loop_break_arms(node, post_pred, result, body_first, jumps, break_pass)
         [join_break_scopes(post_loop, arms, names), values, arms]
+      end
+
+      # Issues #1458 and #4090 — {EndlessLoopExit.apply} for a loop whose predicate cannot be falsey.
+      def endless_loop_exit(node, post_loop, breaks, names, body_first)
+        return post_loop unless never_falsey_predicate?(node)
+
+        EndlessLoopExit.apply(node.statements, post_loop, breaks, names - body_first, body_first)
       end
 
       # Issue #1458 — whether a loop's predicate is never falsey: a literal `while true` / `until false` / `until nil`

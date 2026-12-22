@@ -19,7 +19,7 @@ a changelog entry. It is the conditional detail pointed to by `AGENTS.md`.
 - **Small, uncontroversial docs** — a typo, a one-line fix, a `docs/CURRENT_WORK.md` update — commit
   straight to `master` (a skill takes this path only for a typo-class fix; see
   [`skill-authoring.md`](skill-authoring.md) § "The `waza` review"); CI skips a push whose every file is
-  `.md` or another path the Ruby suite never reads (the list is in the `changes` job of `ci.yml`), so a
+  `.md` or another path the Ruby suite never reads (the list is `paths-ignore` in `ci.yml`), so a
   PR here buys nothing but a redundant run.
   **Anything larger** — a multi-point revision, a new document, a reorganization — is a change worth
   reviewing like any other: branch + PR. Touching even one file the suite reads (anything outside `.md` and

@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
-# Guard for the `changes` job in `.github/workflows/ci.yml`: a pull request that changes only the paths
-# `skip_re` matches skips the code suite (RSpec, self-check, lint, the RBS matrix) and runs this `spec/docs/`
-# directory alone. That is safe only while the Ruby suite and the linters never read those paths, so a tracked
-# file they would read must not land in the skipped set. The check runs the workflow's own `skip_re` assignments
-# (everything from the first `skip_re=` to `non_code=`, so a `skip_re+=` line counts too) through bash over
-# `git ls-files -z`, so the list it guards cannot drift from the one CI uses and every tracked path reaches the
-# guard as its exact byte name — plain `git ls-files` quotes non-ASCII paths, and a quoted name matches none of
-# the anchors (#3060). It also checks that the `push` trigger's `paths-ignore` skips nothing the PR-side list
+# Guard for the `changes` job in `.github/workflows/ci.yml`: a pull request that changes only the paths `skip_re`
+# matches skips the code suite (RSpec, self-check, lint, the RBS matrix) and runs this `spec/docs/` directory, plus
+# `make script-check` when a script changed. That is safe only while the Ruby suite and the linters never read those
+# paths, so a tracked file they would read must not land in the skipped set. The check runs the workflow's own
+# `skip_re` assignments (everything from the first `skip_re=` to `non_code=`, so a `skip_re+=` line counts too)
+# through bash over `git ls-files -z`, so the list it guards cannot drift from the one CI uses and every tracked path
+# reaches the guard as its exact byte name — plain `git ls-files` quotes non-ASCII paths, and a quoted name matches
+# none of the anchors (#3060). It also checks that the `push` trigger's `paths-ignore` skips nothing the PR-side list
 # would run.
 #
 # The read check is an exclusion list, not a directory list: every tracked path counts as read unless it is a
@@ -52,7 +52,15 @@ CI_NO_CODE_UNREAD = [
   # a workflow added there fails this guard until it is exempted here on purpose. ci.yml is absent on purpose:
   # this spec and the link check read it, and changing it must run the suite.
   %r{\A\.github/workflows/(?:vscode-extension|playground-wasm|container|oss-sweep)\.yml\z},
-  %r{\A\.github/workflows/(?:ruby-next|engine-warm|engine-wall|release-gate|gem-rbs-collection-nightly)\.yml\z}
+  %r{\A\.github/workflows/(?:ruby-next|engine-warm|engine-wall|release-gate|gem-rbs-collection-nightly)\.yml\z},
+  # Agent harness configuration: only the harnesses read it.
+  %r{\A\.(?:takt|pi|devin)/},
+  %r{\Aagents/pi-harness/package\.json\z},
+  # `spec/docs/` reads the flake, and ci.yml's Nix package job runs on its own `nix` output.
+  /\Aflake\.(?:nix|lock)\z/,
+  # Bash scripts. Only the specs of binpacker.yml's `scripts` profile execute or read them, and the docs-check job runs
+  # those when a script changed (checked below). Named one by one, because `console` and `setup` there are Ruby.
+  %r{\Abin/(?:ci-required|doctor-submodules|land-pr|lane-push|muse-lane|rigor-claim|rigor-worktree|verify-changed)\z}
 ].freeze
 
 RSpec.describe "CI no-code path list (ci.yml `skip_re`)" do
@@ -89,6 +97,11 @@ RSpec.describe "CI no-code path list (ci.yml `skip_re`)" do
 
   def skipped_paths
     @skipped_paths ||= skipped_by_block(skip_re_block, repo_files)
+  end
+
+  # The skipped shell scripts, which some specs execute.
+  def skipped_scripts
+    skipped_paths.select { |path| path.start_with?("bin/") || path.end_with?(".sh") }
   end
 
   # What the guard reports: skipped paths the suite, a linter or the packaged gem would read. Markdown is
@@ -165,6 +178,43 @@ RSpec.describe "CI no-code path list (ci.yml `skip_re`)" do
       These Ruby files match `skip_re` in .github/workflows/ci.yml, so a change to them runs no lint or self-check:
       #{ruby_files.map { |path| "  #{path}" }.join("\n")}
     MESSAGE
+  end
+
+  it "runs, through `make script-check`, every spec that executes or reads a skipped script" do
+    config = YAML.load_file(File.join(CI_NO_CODE_REPO_ROOT, "binpacker.yml"))
+    profile = config.dig("profiles", "scripts")
+    covered = Dir.glob(profile.fetch("test_pattern"), base: CI_NO_CODE_REPO_ROOT)
+    expect(profile.fetch("test_exclude")).to eq([])
+    # Any mention of a script's file name outside a comment line counts, however the path to it is spelled: a spec
+    # can read a script (`spec_costs_spec.rb` does) as well as run it.
+    names = Regexp.union(skipped_scripts.map { |path| File.basename(path) })
+    mention = /^(?!\s*#).*(?<![\w-])#{names}(?![\w-])/
+    using = repo_files.grep(%r{\Aspec/(?!docs/).*_spec\.rb\z}).select do |spec|
+      File.read(File.join(CI_NO_CODE_REPO_ROOT, spec)).match?(mention)
+    end
+
+    expect(using).to include("spec/tool/land_pr_spec.rb", "spec/tool/land_when_green_spec.rb",
+                             "spec/tool/spec_costs_spec.rb")
+    expect(using - covered).to be_empty, <<~MESSAGE
+      These specs run or read a script that `skip_re` in .github/workflows/ci.yml skips, but binpacker.yml's `scripts` profile
+      does not run them, so a pull request changing only that script would not test it:
+      #{(using - covered).map { |path| "  #{path}" }.join("\n")}
+    MESSAGE
+  end
+
+  # Every link from a changed script to its specs: a broken one leaves the step skipped and the job green.
+  it "runs the script specs for every skipped script" do
+    workflow = File.read(CI_NO_CODE_WORKFLOW)
+    jobs = YAML.load(workflow).fetch("jobs")
+    script_re = workflow[/if grep -qE '([^']+)' <<<"\$changed"; then\n\s*echo "scripts=true" >> "\$GITHUB_OUTPUT"$/, 1]
+
+    expect(skipped_scripts).to include(File.join("bin", "land-pr"))
+    expect(skipped_scripts.grep_v(Regexp.new(script_re))).to be_empty
+    expect(jobs.dig("changes", "outputs", "scripts")).to eq("${{ steps.detect.outputs.scripts }}")
+    step = jobs.dig("docs-check", "steps").find { |s| s["run"] == "make script-check" }
+    expect(step["if"]).to eq("needs.changes.outputs.scripts == 'true'")
+    makefile = File.read(File.join(CI_NO_CODE_REPO_ROOT, "Makefile"))
+    expect(makefile).to match(%r{^script-check:\n\tbundle exec binpacker run --profile scripts </dev/null$})
   end
 
   it "decides on skip_re alone: one `non_code=` that is exactly `grep -vE \"$skip_re\"`" do

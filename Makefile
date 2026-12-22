@@ -1,4 +1,4 @@
-.PHONY: setup install init-git-config init-submodules pull-submodules doctor-submodules test test-binpacker test-ractor-pool lint check check-plugins check-incremental check-mutation-cache docs-check verify verify-changed verify-quick verify-parallel check-json extract-builtin-catalogs catalog-diff steep-install steep-check steep cache-clean
+.PHONY: setup install init-git-config init-submodules pull-submodules doctor-submodules test test-binpacker test-ractor-pool lint check check-plugins check-incremental check-mutation-cache docs-check script-check verify verify-changed verify-quick verify-parallel check-json extract-builtin-catalogs catalog-diff steep-install steep-check steep cache-clean
 
 REFERENCE_SUBMODULES := \
 	references/rbs \
@@ -165,6 +165,11 @@ check-mutation-cache:
 # target is the named gate for a focused docs-only run.
 docs-check:
 	bundle exec rspec spec/docs/
+
+# The specs that execute or read the repository's shell scripts (binpacker.yml's `scripts` profile). The default suite runs
+# them too; CI's docs-check job runs this target for a pull request that changes scripts but nothing else the suite reads.
+script-check:
+	bundle exec binpacker run --profile scripts </dev/null
 
 check-json:
 	bundle exec exe/rigor check --format=json lib

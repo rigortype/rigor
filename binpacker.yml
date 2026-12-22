@@ -48,3 +48,16 @@ profiles:
     scheduler:
       algorithm: lpt
       steal_enabled: true
+
+  # The specs that execute or read `bin/`'s bash scripts and the harness's `.sh` files, which `make script-check` runs. The
+  # default profile covers them as well. `spec/docs/ci_no_code_paths_spec.rb` fails when a spec uses a script CI's
+  # no-code list skips and is missing here.
+  scripts:
+    test_runner: rspec
+    workers: auto
+    timing_file: tmp/binpacker-scripts.timings
+    test_pattern: spec/tool/{land_pr,land_when_green,lane_push,muse_lane,rigor_claim,rigor_worktree_reference_clone,spec_costs,takt_enqueue,verify_changed}_spec.rb
+    test_exclude: []
+    scheduler:
+      algorithm: lpt
+      steal_enabled: true

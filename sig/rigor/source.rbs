@@ -37,5 +37,13 @@ module Rigor
                                    | (untyped root) -> Enumerator[untyped, nil]
       def self?.walk_with_ancestors: (untyped node, Array[untyped] ancestors) { (untyped, Array[untyped]) -> void } -> void
     end
+
+    module ProjectParse
+      def self?.parse: (String source, ?version: String?, **untyped) -> ::Prism::ParseResult
+      def self?.parse_file: (String path, ?version: String?, **untyped) -> ::Prism::ParseResult
+      def self?.parse_lex: (String source, ?version: String?, **untyped) -> ::Prism::ParseLexResult
+      def self?.supported?: (String? version) -> bool
+      def self?.cache_identity: () -> String
+    end
   end
 end

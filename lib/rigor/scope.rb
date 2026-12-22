@@ -1352,6 +1352,13 @@ module Rigor
     MATCH_DATA_GLOBAL_NAME = /\A\$(?:~(?:\[.*\]|\(\))?|&|`|'|\+|[1-9]\d*)\z/m
     private_constant :MATCH_DATA_GLOBAL_NAME
 
+    # Issue #1477 — true when `name` is a match-data global: what a guard narrows without a record (the
+    # `record: false` form of {#with_guarded_global}), since the match machinery forgets a narrowed binding itself
+    # ({#forget_match_globals}) and a stale record would outlive it.
+    def match_data_global?(name)
+      MATCH_DATA_GLOBAL_NAME.match?(name.to_s)
+    end
+
     def forget_match_globals
       return self unless match_globals_bound?
 

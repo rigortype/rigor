@@ -1761,6 +1761,49 @@ RSpec.describe Rigor::Inference::Narrowing do
     end
   end
 
+  describe ".predicate_scopes — #1477 guards on numbered and back-reference reads" do
+    def string_t = Rigor::Type::Combinator.nominal_of("String")
+
+    def reader_scope = Rigor::Scope.empty(environment: Rigor::Environment.default)
+
+    def edges(source, entry = reader_scope, locals: %i[s])
+      described_class.predicate_scopes(parse_predicate(source, locals: locals), entry)
+    end
+
+    it "narrows `$1` to String on the truthy edge and nil on the falsey edge" do
+      truthy, falsey = edges("$1")
+      expect(truthy.global(:$1)).to eq(string_t)
+      expect(falsey.global(:$1)).to eq(constant_nil)
+    end
+
+    it "narrows the back-references the same way" do
+      { "$&" => :$&, "$`" => :$`, "$'" => :$', "$+" => :$+ }.each do |source, name|
+        truthy, falsey = edges(source)
+        expect(truthy.global(name)).to eq(string_t), source
+        expect(falsey.global(name)).to eq(constant_nil), source
+      end
+    end
+
+    it "narrows `$10`, which the numbered forget rule also covers" do
+      truthy, falsey = edges("$10")
+      expect(truthy.global(:$10)).to eq(string_t)
+      expect(falsey.global(:$10)).to eq(constant_nil)
+    end
+
+    it "leaves no guard record: the match machinery forgets the binding itself" do
+      truthy, = edges("$1")
+      expect(truthy.guard_narrowed?).to be(false)
+    end
+
+    it "forgets the narrowing where a later call may match, and keeps it otherwise" do
+      truthy, = edges("$1 && s.sub(/x/, '')", reader_scope.with_local(:s, string_t))
+      expect(truthy.global(:$1)).to be_nil
+
+      truthy, = edges("$1 && s.strip", reader_scope.with_local(:s, string_t))
+      expect(truthy.global(:$1)).to eq(string_t)
+    end
+  end
+
   describe ".predicate_scopes — #172 constant-operand regex match" do
     # `x` is a String: `NilClass#=~` and an untyped subject leave the no-match edge unbound (#1494).
     def string_t = Rigor::Type::Combinator.nominal_of("String")

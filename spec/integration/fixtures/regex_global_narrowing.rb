@@ -3175,4 +3175,38 @@ end
 assert_type("nil", $1) if s =~ /(?!(a))(b)/
 assert_type("String", $2) if s =~ /(?!(a))(b)/
 
+# Issue #1477 — a guard on `$1` or a back-reference narrows it with no match predicate. The copies below stay
+# quiet; the `sub` rebinds `$1`, so that copy still reports.
+def guard_narrowed_copy
+  s = "abc123"
+  s.match(/(\d+)/)
+  if $1
+    assert_type("String", $1)
+    c = $1
+    c.upcase # GUARD-1477
+  end
+  if $&
+    assert_type("String", $&)
+    d = $&
+    d.upcase # GUARD-1477
+  end
+end
+
+def guard_narrowed_unless(str)
+  str.match(/x/)
+  return unless $1
+  c = $1
+  c.upcase # GUARD-1477
+end
+
+def guard_rematched
+  s = "abc123"
+  s.match(/(\d+)/)
+  if $1
+    s.sub(/x/, "")
+    c = $1
+    c.upcase # GENUINE-NIL
+  end
+end
+
 # rubocop:enable Style/PerlBackrefs

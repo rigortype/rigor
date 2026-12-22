@@ -1,0 +1,2 @@
+- **[inference]** A guard on `$1` or a back-reference now narrows it to `String`, so a copy read inside the guard is no longer reported as a possible nil receiver. ([#4170](https://github.com/rigortype/rigor/pull/4170))
+  - A match inside the guard still rebinds the global, so that copy stays nilable. Thank you @zonuexe!

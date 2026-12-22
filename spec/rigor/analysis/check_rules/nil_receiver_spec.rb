@@ -203,4 +203,53 @@ RSpec.describe Rigor::Analysis::CheckRules::NilReceiver do
 
     expect(names.map { |m| described_class.respond_to?(m) }).to eq([false] * 5)
   end
+
+  # Issue #1477 — a guard on `$1` or a back-reference narrows it, so a copy reads `String` and no
+  # `possible-nil-receiver` fires on correct code; a match inside the guard rebinds it, so that copy reports.
+  describe "a match-data global narrowed by a guard" do
+    it "is silent for a `$1` copy read inside `if $1`" do
+      expect(fired(<<~RUBY)).to eq([])
+        s = "abc123"
+        s.match(/(\\d+)/)
+        if $1
+          c = $1
+          c.upcase
+        end
+      RUBY
+    end
+
+    it "is silent for a `$&` copy read inside `if $&`" do
+      expect(fired(<<~RUBY)).to eq([])
+        if $&
+          c = $&
+          c.upcase
+        end
+      RUBY
+    end
+
+    it "is silent for a `$1` copy read after `return unless $1`" do
+      expect(fired(<<~RUBY)).to eq([])
+        def m(s)
+          s.match(/x/)
+          return unless $1
+          c = $1
+          c.upcase
+        end
+      RUBY
+    end
+
+    it "still reports after a match inside the guard rebinds `$1`" do
+      expect(fired(<<~RUBY).map(&:first)).to eq([7])
+        def m
+          s = "abc123"
+          s.match(/(\\d+)/)
+          if $1
+            s.sub(/x/, "")
+            c = $1
+            c.upcase
+          end
+        end
+      RUBY
+    end
+  end
 end

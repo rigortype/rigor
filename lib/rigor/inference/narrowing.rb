@@ -845,7 +845,8 @@ module Rigor
         when Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode then analyse_ivar(node, scope)
         when Prism::ClassVariableWriteNode, Prism::GlobalVariableWriteNode
           analyse_cvar_or_global_write(node, scope)
-        when Prism::GlobalVariableReadNode, Prism::ConstantReadNode, Prism::ConstantPathNode
+        when Prism::GlobalVariableReadNode, Prism::ConstantReadNode, Prism::ConstantPathNode,
+             Prism::NumberedReferenceReadNode, Prism::BackReferenceReadNode
           analyse_slot_read(node, scope)
         when Prism::CallNode then analyse_call(write_receiver_as_read(node) || node, scope, miss_target)
         when Prism::AndNode, Prism::OrNode, Prism::IfNode, Prism::UnlessNode
@@ -981,6 +982,9 @@ module Rigor
           when Prism::LocalVariableReadNode then variable_slot(:local, node.name, scope.local(node.name), kinds)
           when Prism::InstanceVariableReadNode then variable_slot(:ivar, node.name, scope.ivar(node.name), kinds)
           when Prism::GlobalVariableReadNode then global_slot(node, scope, kinds)
+          when Prism::NumberedReferenceReadNode
+            reference_slot(:"$#{node.number}", node, scope, kinds)
+          when Prism::BackReferenceReadNode then reference_slot(node.name.to_sym, node, scope, kinds)
           when Prism::ConstantReadNode, Prism::ConstantPathNode then constant_slot(node, scope, kinds)
           end
         end
@@ -995,6 +999,14 @@ module Rigor
           return nil unless kinds.include?(:global)
 
           ReceiverSlot.new(kind: :global, name: node.name, current: scope.global(node.name) || scope.type_of(node))
+        end
+
+        # Issue #1477 — the {ReceiverSlot} a numbered (`$1`) or back-reference (`$&`) read narrows on: the match
+        # global it names, read as the scope binds it or as it reads unbound, as a `GlobalVariableReadNode` is.
+        def reference_slot(name, node, scope, kinds)
+          return nil unless kinds.include?(:global)
+
+          ReceiverSlot.new(kind: :global, name: name, current: scope.global(name) || scope.type_of(node))
         end
 
         def constant_slot(node, scope, kinds)
@@ -1042,7 +1054,7 @@ module Rigor
         def narrow_global_slot(scope, slot, type)
           return scope if type == slot.current
 
-          record = !UNRECORDED_GUARD_GLOBALS.include?(slot.name)
+          record = !UNRECORDED_GUARD_GLOBALS.include?(slot.name) && !scope.match_data_global?(slot.name)
           scope.with_guarded_global(slot.name, type, slot.current, record: record)
         end
 
@@ -3019,6 +3031,13 @@ module Rigor
           edge_scope = InterveningIvarReset.after_operand(node, edge_scope)
           if edge_scope.guard_narrowed? && GuardRebinding.may_rebind?(node, edge_scope)
             edge_scope = edge_scope.forget_guard_narrowings
+          end
+          # Issue #1477 — a match the operand may run rebinds the match globals, so a guard's narrowing of
+          # one (`$1 && s.sub(/x/, "")`) is forgotten the way `$_`'s is, before the operand's own edges narrow
+          # it again. The guard leaves no record ({#narrow_global_slot}), so {#forget_guard_narrowings} above
+          # cannot see it.
+          if edge_scope.match_globals_bound? && MatchRebinding.may_match?(node, edge_scope)
+            edge_scope = edge_scope.forget_match_globals
           end
           analyse(node, edge_scope, miss_target) || [edge_scope, edge_scope]
         end

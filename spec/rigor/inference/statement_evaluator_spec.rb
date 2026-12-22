@@ -4090,6 +4090,83 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
     end
   end
 
+  # Issue #1477 — a guard on `$1` / `$2` / ... or on a back-reference (`$&`, `` $` ``, `$'`, `$+`) narrows it
+  # without a guard record, as `$~` is: the match machinery forgets the binding itself. A copy of the reference
+  # reads the narrowed type; a match inside the guard rebinds it, so that copy stays nilable.
+  describe "guards on numbered and back-reference reads (#1477)" do
+    let(:string_t) { Rigor::Type::Combinator.nominal_of("String") }
+    let(:nil_t) { Rigor::Type::Combinator.constant_of(nil) }
+    let(:string_or_nil) { Rigor::Type::Combinator.union(string_t, nil_t) }
+    let(:default_env_scope) { Rigor::Scope.empty(environment: Rigor::Environment.default) }
+
+    def first_local_seen(name, source)
+      events = []
+      on_enter = lambda do |node, sc|
+        next unless node.is_a?(Prism::LocalVariableReadNode) && node.name == name
+
+        events << sc.local(name)
+      end
+      Rigor::Inference::StatementEvaluator.new(
+        scope: default_env_scope, on_enter: on_enter
+      ).evaluate(Prism.parse(source).value)
+      events.first
+    end
+
+    it "types a `$1` copy as String inside `if $1`" do
+      expect(first_local_seen(:c, <<~RUBY)).to eq(string_t)
+        s = "abc123"
+        s.match(/(\\d+)/)
+        if $1
+          c = $1
+          c
+        end
+      RUBY
+    end
+
+    it "types a `$&` copy as String inside `if $&`" do
+      expect(first_local_seen(:c, <<~RUBY)).to eq(string_t)
+        if $&
+          c = $&
+          c
+        end
+      RUBY
+    end
+
+    it "types a `$1` copy as String after `return unless $1`" do
+      expect(first_local_seen(:c, <<~RUBY)).to eq(string_t)
+        def m(s)
+          s.match(/x/)
+          return unless $1
+          c = $1
+          c
+        end
+      RUBY
+    end
+
+    it "types `$1` as nil in the else branch" do
+      expect(first_local_seen(:c, <<~RUBY)).to eq(nil_t)
+        if $1
+          nil
+        else
+          c = $1
+          c
+        end
+      RUBY
+    end
+
+    it "forgets the narrowing where a later match rebinds `$1`" do
+      expect(first_local_seen(:c, <<~RUBY)).to eq(string_or_nil)
+        s = "abc123"
+        s.match(/(\\d+)/)
+        if $1
+          s.sub(/x/, "")
+          c = $1
+          c
+        end
+      RUBY
+    end
+  end
+
   # Survey item (b) — `=~` with a regex literal binds the match-data globals (`$~`, `$&`, `$\``, `$'`, `$+`, `$1..$N`)
   # on each predicate edge so subsequent reads inside an `unless ... raise` guard see the tightened type.
   describe "regex `=~` predicate narrowing (numbered globals)" do

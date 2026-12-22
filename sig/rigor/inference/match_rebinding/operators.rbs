@@ -1,0 +1,35 @@
+module Rigor
+  module Inference
+    module MatchRebinding
+      # The match globals past a `===`, `=~`, `!~` or `when` (issues #4085, #4130).
+      module Operators
+        NAMES: Set[Symbol]
+        STRING_CLASSES: Array[String]
+        CONTAINERS: Set[Class]
+        OTHER_CODE: Set[Class]
+        NONE: Integer
+        BY_NAME: Integer
+        UNPROVEN: Integer
+        NO_MATCH: Integer
+
+        def self?.past: (Prism::Node node, Rigor::Scope before, [Rigor::Type::t, Rigor::Scope] result) -> [Rigor::Type::t, Rigor::Scope]
+
+        def self?.withheld: () -> Rigor::Type::Dynamic
+
+        def self?.match_names: (Rigor::Scope scope) -> Array[Symbol]
+
+        def self?.held_by: (Prism::Node node, Rigor::Scope scope) -> Integer
+
+        def self?.when_holds: (Prism::WhenNode node, Rigor::Scope scope) -> Integer
+
+        def self?.call_holds: (Prism::CallNode node, Rigor::Scope scope) -> Integer
+
+        def self?.no_match?: (Prism::CallNode node, Rigor::Scope scope) -> bool
+
+        def self?.inert?: (Rigor::Type::t? type, Rigor::Scope scope) { () -> boolish } -> boolish
+
+        def self?.inert_class?: (String class_name, Rigor::Scope scope) { () -> boolish } -> boolish
+      end
+    end
+  end
+end

@@ -108,3 +108,22 @@ slot.first.first.succ
 shapes = n.list([{ a: nil }])
 shapes.first[:a] = 1
 shapes.first[:a].succ
+
+# --- a carrier whose members a store may change, and a union of shapes ---
+Row = Data.define(:opts, :pos)
+data = n.strs.map { |_| Row.new(opts: { id: nil }, pos: [0]) } + n.strs.map { |_| Row.new(opts: { id: nil }, pos: [0]) }
+assert_type("Array[Dynamic[top] | Row(opts: { id: nil }, pos: [0])]", data)
+data.each { |row| row.opts[:id] = 1 }
+data.last.opts[:id].succ
+data.first.pos << "x"
+data.first.pos.last.upcase
+variants = n.list([{ a: nil }, { b: nil }])
+variants.first[:a] = 1
+variants.first[:a].succ
+assert_type("Array[Dynamic[top] | Integer] | Hash[Symbol, Dynamic[top] | Integer]", n.either_way([1]))
+assert_type("Array[Array[Dynamic[top] | Integer] | Dynamic[top] | Integer]", n.mixed([1]))
+
+# --- a block given the variable in its `self`, and a block the call does not pass ---
+n.instance([1]) { self << "x" }.last.upcase
+assert_type("Array[Array[\"x\"]]", n.groups(1, "x"))
+assert_type("Array[Array[Dynamic[top]]]", n.groups(1, "x") { |group| group << 1 })

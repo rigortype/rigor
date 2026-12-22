@@ -37,6 +37,10 @@ class Nested
   def sink: [T] (NestedSink[T]) -> T
   def block_list: [T] (Array[T]) { () -> Array[T] } -> Array[T]
   def build: [T] (Array[T]) { (Array[T]) -> void } -> Array[T]
+  def instance: [T] (Array[T]) { () [self: Array[T]] -> void } -> Array[T]
+  def groups: [T] (Integer, T) ?{ (Array[T]) -> void } -> Array[Array[T]]
+  def either_way: [T] (Array[T]) -> (Array[T] | Hash[Symbol, T])
+  def mixed: [T] (Array[T]) -> Array[T | Array[T]]
   def yields: [T] (Array[T]) { (T) -> void } -> Array[T]
   def optional_block: [T] (T) ?{ () -> T } -> T
   def map_of: [K, V] (Hash[K, V]) -> NestedMap[K, V]

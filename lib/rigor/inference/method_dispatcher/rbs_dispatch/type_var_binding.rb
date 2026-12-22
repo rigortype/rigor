@@ -322,7 +322,7 @@ module Rigor
                 bindings[name] = bindings.key?(name) ? Type::Combinator.union(bindings[name], bound) : bound
               end
               bindings = with_nested_readings(bindings, nested, fun.return_type) if nested
-              wholly_read(without_block_shared(bindings, method_type), fun, unread, nested)
+              wholly_read(without_block_shared(bindings, method_type, call_node), fun, unread, nested)
             end
 
             # The binding of a parameter that names one variable as its whole type: a bare `T` or `Range[A]`
@@ -357,14 +357,14 @@ module Rigor
                 fun.trailing_positionals.any? { |param| nested_names?(param.type, declared) }
             end
 
-            # The bindings less those the block names inside a larger type, whether or not the call passes one:
-            # `[T] (Array[T]) { () -> Array[T] } -> Array[T]` may answer what the block gave, and a block given an
-            # `Array[T]` may store into it. A block returning the bare variable binds it before this position runs.
-            def without_block_shared(bindings, method_type)
+            # The bindings less those the block the call passes names inside a larger type: `[T] (Array[T]) { () ->
+            # Array[T] } -> Array[T]` may answer what the block gave, and a block given an `Array[T]`, as a parameter or
+            # as its `self`, may store into it. A block returning the bare variable binds it before this position runs.
+            def without_block_shared(bindings, method_type, call_node)
               block = bindings && method_type.block
-              return bindings if block.nil?
+              return bindings if block.nil? || (call_node.is_a?(Prism::CallNode) && call_node.block.nil?)
 
-              types = block.type.each_param.map(&:type) << block.type.return_type
+              types = [*block.type.each_param.map(&:type), block.type.return_type, block.self_type].compact
               bindings.reject do |name, _bound|
                 types.any? { |type| !type.is_a?(RBS::Types::Variable) && mentions_variable?(type, name) }
               end
@@ -390,19 +390,21 @@ module Rigor
                 solved = NestedTypeVars.solve(readings)
                 next joined.delete(name) if solved.nil?
 
-                closed = !holds_container?(solved) && regrown_everywhere?(return_type, name)
+                closed = holds_nothing?(solved) && regrown_everywhere?(return_type, name)
                 joined[name] = closed ? solved : Type::Combinator.union(solved, Type::Combinator.untyped)
               end
               joined
             end
 
-            # Whether `type` is or holds a container: a tuple, a shape, or a class with type arguments.
-            def holds_container?(type)
+            # Whether `type` states nothing about a value reached through it: a class without type arguments, a literal,
+            # a number range or a class object. Every other carrier may hold a type a store contradicts (a tuple, a
+            # shape, an applied class, a `Data` instance's members), so a carrier this does not name keeps the arm.
+            def holds_nothing?(type)
               case type
-              when Type::Union then type.members.any? { |member| holds_container?(member) }
-              when Type::Tuple, Type::HashShape then true
-              when Type::Nominal then type.type_args.any?
-              when Type::Refined, Type::Difference then holds_container?(type.base)
+              when Type::Union then type.members.all? { |member| holds_nothing?(member) }
+              when Type::Nominal then type.type_args.empty?
+              when Type::Refined, Type::Difference then holds_nothing?(type.base)
+              when Type::Constant, Type::IntegerRange, Type::FloatRange, Type::Singleton then true
               else false
               end
             end

@@ -62,7 +62,7 @@ PLATFORMS
 
 DEPENDENCIES
   language_server-protocol (>= 3.17, < 4.0)
-  prism (>= 1.0, < 2.0)
+  prism (>= 1.0, < 3.0)
   rbs (>= 3.0, < 5.0)
   sorbet
   tapioca
@@ -98,4 +98,4 @@ RUBY VERSION
   ruby 4.0.5
 
 BUNDLED WITH
-  4.0.10
+  4.0.20

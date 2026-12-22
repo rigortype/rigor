@@ -99,13 +99,14 @@ RSpec.describe Rigor::Inference::ScopeIndexer::SingletonClassSources do
       expect(names("class A < B.extend(M); end\n")).to eq([])
     end
 
-    # Prism recovers `class foo` as a header whose path is a call: it names no constant, so nothing below it is
-    # filed under a name the header could not spell.
+    # Prism recovers `class foo` as a header whose path is a call, which 2.x wraps in an `ErrorRecoveryNode`: it
+    # names no constant, so nothing below it is filed under a name the header could not spell.
     it "is not walked when it names no constant" do
       root = Prism.parse("class foo; class << X; end; end\n").value
       sources = {}
 
-      expect(root.statements.body.first.constant_path).to be_a(Prism::CallNode)
+      path = root.statements.body.first.constant_path
+      expect(path.is_a?(Prism::CallNode) ? path : path.unexpected).to be_a(Prism::CallNode)
       described_class.record_singleton_class_sources(sources, "a.rb", root)
       expect(sources).to eq({})
     end

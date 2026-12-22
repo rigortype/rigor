@@ -113,7 +113,7 @@ threads keep their pre-existing behaviour, and containing it per document is tra
 
 A file Prism cannot parse is reported as one `error` row per Prism error (no rule id, unsuppressible) and is not
 analysed. An error the configured `target_ruby` does not raise would make Rigor skip a file the runtime runs (ADR-5).
-prism 2.x reports one such error, "dynamic constant assignment", for every `version:`
+prism 2.x reports one such error that Rigor drops, "dynamic constant assignment", for every `version:`
 ([ruby/prism#4143](https://github.com/ruby/prism/pull/4143)) on two shapes CRuby 4.0 runs
 ([#4113](https://github.com/rigortype/rigor/issues/4113)):
 
@@ -124,11 +124,32 @@ prism 2.x reports one such error, "dynamic constant assignment", for every `vers
 For a `target_ruby` older than 4.1, `Analysis::ParseErrorFilter` MUST drop that error when one of those nodes spans
 exactly its location, and every reader that asks whether a source parsed MUST ask through it: `rigor check`
 (sequential and under `--workers`) and its pre-passes (`pre_eval:` included), the CLI probes and scans (`type-of`,
-`trace`, `annotate`, `type-scan`, `coverage`, `sig-gen`) and the language server's providers. A reader that parses
-without `version:` reads the error against the running Ruby, the syntax prism 2.x parses by default. A plain
+`trace`, `annotate`, `type-scan`, `coverage`, `sig-gen`) and the language server's providers. A reader that names
+no target reads the error against the one `Source::ProjectParse` parsed with, and outside an analysis against the
+running Ruby. A plain
 constant write in a method body (`def a; X = 1; end`), and a `rescue => X` of a `begin` or a block inside a def or of
 a def nested in another def, are errors to CRuby 4.0 as well and are still reported, as is every shape for
 `target_ruby` 4.1 or `latest`.
+
+CRuby 3.4 and 4.0 parse with prism 1.x by default. On some code that this parser and `ruby --parser=parse.y` read
+differently, prism 2.x answers as parse.y does, for every `version:`. Apart from the two shapes above, Rigor keeps the
+running prism's answer. The forms below are the examples found so far, not a complete list.
+
+On prism 2.x these are false syntax errors, since the default parser runs them:
+
+- a command call without parentheses (`foo "a"`) where parse.y takes no command call: as an assigned value before `or`,
+  `and` or `in` (`x = foo "a" or raise "b"`, `x += foo "a" or 1`, `x = foo "a" in Integer`), or as the body of an
+  endless def before a `do` block, `and`, `or` or `in` (`def z = wrap "a" do |x| x end`, `def m = foo "a" and 1`,
+  `def m = foo "a" in b`);
+- `not` without parentheses as a value (`x = not a`, `return not a`, `foo(not a)`);
+- a constant write in the exception list or the reference expression of a def's own `rescue` clause
+  (`def m; foo; rescue E, X = 1; end`).
+
+Parentheses avoid the first two groups (`x = foo("a") or raise "b"`, `x = (not a)`). The third needs the write moved
+out of the clause.
+
+On prism 2.x this is a missed error, since the default parser rejects it: a regexp character class that opens with an
+unescaped `]` (`/[]]/`, `/[]a]/`).
 
 ## `Dynamic[T]` display rules
 

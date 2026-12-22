@@ -187,8 +187,8 @@ module OptimisticDoubtForms
     ],
     piece: %w[
       AlternationPattern AssocSplat BlockLocalVariable BlockParameter CallTarget ClassVariableTarget ConstantPathTarget
-      ConstantTarget EmbeddedVariable ForwardingArguments ForwardingParameter GlobalVariableTarget Implicit
-      IndexTarget InstanceVariableTarget KeywordRestParameter Missing NoKeywordsParameter
+      ConstantTarget EmbeddedVariable ErrorRecovery ForwardingArguments ForwardingParameter GlobalVariableTarget
+      Implicit IndexTarget InstanceVariableTarget KeywordRestParameter Missing NoBlockParameter NoKeywordsParameter
       PinnedExpression PinnedVariable Program RestParameter
       ShareableConstant
     ],

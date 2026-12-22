@@ -25,7 +25,7 @@ module Rigor
       # The rest of the block's parameters keep the overload's binding; every overload declares them alike.
       #
       # A per-class overload set generated from Prism's node classes was the alternative. It was declined: the
-      # gemspec admits `prism >= 1.0, < 2.0`, and a generated set names classes later minors added, which an older
+      # gemspec admits `prism >= 1.0, < 3.0`, and a generated set names classes later minors added, which an older
       # Prism's RBS does not declare, so loading Rigor's own `sig/` would fail there.
       #
       # Only the declaration Rigor owns is read, by the method's RBS owner, so a project's own `node_rule` is not.

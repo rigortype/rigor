@@ -160,6 +160,8 @@ RSpec.describe Rigor::Environment::AnalyzerGemLines do
     end
 
     describe "a project class with an ancestor in the prism namespace" do
+      # The error node the running prism lacks: 2.0 replaced `MissingNode` by `ErrorRecoveryNode`.
+      let(:absent) { Integer(running[/\A\d+/]) >= 2 ? "missing_node" : "error_recovery_node" }
       let(:files) do
         {
           "v.rb" => <<~RUBY,
@@ -167,11 +169,11 @@ RSpec.describe Rigor::Environment::AnalyzerGemLines do
             class Counter < Prism::Visitor
               def own(x) = x
               def walk(node)
-                visit_error_recovery_node(node)
-                self.visit_error_recovery_node(node)
+                visit_#{absent}(node)
+                self.visit_#{absent}(node)
               end
             end
-            Counter.new.visit_error_recovery_node(nil)
+            Counter.new.visit_#{absent}(nil)
             Counter.new.visit_call_node(1, 2)
             Counter.new.own
             class Lowerer < Prism::Compiler
@@ -181,7 +183,7 @@ RSpec.describe Rigor::Environment::AnalyzerGemLines do
             class Builder
               include Prism::DSL
             end
-            Builder.new.error_recovery_node(1)
+            Builder.new.#{absent}(1)
             class Bare < Prism::Visitor
               def go = visit_missing_node(nil)
             end
@@ -217,9 +219,9 @@ RSpec.describe Rigor::Environment::AnalyzerGemLines do
       # Guard: on one release line the ancestor's RBS still judges the inherited names and signatures.
       it "reports the inherited names and the inherited signature on the same major" do
         expect(diagnostics(files, { "prism" => running })).to include(
-          ["call.undefined-method", "undefined method `visit_error_recovery_node' for Counter"],
+          ["call.undefined-method", "undefined method `visit_#{absent}' for Counter"],
           ["call.wrong-arity", "wrong number of arguments to `visit_call_node' on Counter (given 2, expected 1)"],
-          ["call.undefined-method", "undefined method `error_recovery_node' for Builder"],
+          ["call.undefined-method", "undefined method `#{absent}' for Builder"],
           own_arity
         )
       end

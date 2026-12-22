@@ -720,6 +720,94 @@ jobs:
       - name: Run RBS environment compatibility specs
         run: BUNDLE_GEMFILE=Gemfile.rbs-compat bundle exec rspec spec/rigor/environment
 
+  # The gemspec admits `prism >= 1.0, < 3.0` and the lock carries 2.x, so
+  # nothing else in CI loads prism 1.x. The two majors differ in their node
+  # classes (`MissingNode` against `ErrorRecoveryNode`, `NoBlockParameterNode`),
+  # their bundled RBS and their parse of a few literals, and the engine reads
+  # each through `Source::PrismNodeClasses`, `Source::BlockParameter` and
+  # `RbsLoader::PRISM_LINE_VENDORED_DIRS`. This job runs the specs that pin
+  # those reads, and the self-check, on prism 1.x, from a focused bundle as
+  # `rbs-compat` does (it never rewrites the repo's Gemfile.lock).
+  prism-compat:
+    name: Prism compatibility (Prism 1.x)
+    needs: changes
+    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1.349.0
+        with:
+          ruby-version: "4.0"
+
+      # `rbs` is held at the version Gemfile.lock carries, so the job varies
+      # prism alone: the self-check's RBS answers move with the rbs line.
+      - name: Install Prism compatibility bundle
+        run: |
+          RBS_LOCKED=$(sed -n 's/^    rbs (\([0-9.]*\))$/\1/p' Gemfile.lock)
+          test -n "$RBS_LOCKED"
+          cat > Gemfile.prism-compat <<GEMFILE
+          source "https://rubygems.org"
+          ruby ">= 4.0.0", "< 4.1"
+          gem "rigortype", path: "."
+          gem "rspec", ">= 3.13", "< 4.0"
+          gem "prism", "~> 1.9"
+          gem "rbs", "$RBS_LOCKED"
+          GEMFILE
+          BUNDLE_GEMFILE=Gemfile.prism-compat bundle install --jobs 4 --retry 3
+
+      - name: Assert selected Prism version
+        run: |
+          BUNDLE_GEMFILE=Gemfile.prism-compat bundle exec ruby -e '
+            require "prism"
+            abort "expected Prism 1.x, got #{Prism::VERSION}" unless Prism::VERSION.start_with?("1.")
+            puts "Prism #{Prism::VERSION}"
+          '
+
+      - name: Run Prism compatibility specs
+        run: |
+          BUNDLE_GEMFILE=Gemfile.prism-compat bundle exec rspec \
+            spec/rigor/inference/control_flow_edges_spec.rb \
+            spec/rigor/inference/run_point_spec.rb \
+            spec/rigor/references/shape_walk/tables_spec.rb \
+            spec/rigor/source \
+            spec/rigor/environment/bundled_rbs_definition_build_spec.rb \
+            spec/rigor/cache/rbs_descriptor_spec.rb \
+            spec/rigor/analysis/run_cache_key_spec.rb \
+            spec/rigor/cli/prism_colorizer_spec.rb \
+            spec/rigor/cli/trace_command_spec.rb \
+            spec/rigor/language_server/suppression_edits_spec.rb \
+            spec/rigor/inference/scope_indexer/parse_context_spec.rb \
+            spec/rigor/sig_gen/generator_spec.rb \
+            spec/rigor/environment/analyzer_gem_lines_spec.rb \
+            spec/rigor/analysis/parse_error_filter_spec.rb \
+            spec/rigor/reflection/local_binding_spec.rb \
+            spec/rigor/inference/scope_indexer/alias_def_nodes_spec.rb \
+            spec/rigor/inference/scope_indexer/declaration_artifacts_spec.rb \
+            spec/rigor/inference/scope_indexer/singleton_class_sources_spec.rb \
+            spec/integration/optimistic_doubt_matrix_spec.rb \
+            spec/integration/incomplete_constant_path_spec.rb \
+            spec/integration/deeply_nested_file_contained_spec.rb < /dev/null
+
+      # Gemfile.lock carries prism 2.x, and a project locked on another prism
+      # major than the running one has its `Prism` receivers left unchecked
+      # (#4110). Naming this job's own lock keeps them checked.
+      - name: Run the self-check on Prism 1.x
+        run: |
+          cat > .rigor.prism-compat.yml <<CONFIG
+          includes:
+            - .rigor.dist.yml
+          bundler:
+            lockfile: Gemfile.prism-compat.lock
+          CONFIG
+          BUNDLE_GEMFILE=Gemfile.prism-compat bundle exec exe/rigor check --config .rigor.prism-compat.yml \
+            --no-cache --fail-on=warning lib < /dev/null
+
   # ── 3. RuboCop ───────────────────────────────────────────────────
   lint:
     name: Lint
@@ -1418,7 +1506,7 @@ jobs:
   # merge queue always runs in full.
   required:
     name: CI required
-    needs: [changes, timing-cache, test, shard-coverage, excluded-specs, rbs-compat, lint, docs-check, self-check, self-check-diff, self-check-bleeding-edge, acceptance-gates, acceptance-memo-audit, acceptance-ratchets, arity-differential, nix-package]
+    needs: [changes, timing-cache, test, shard-coverage, excluded-specs, rbs-compat, prism-compat, lint, docs-check, self-check, self-check-diff, self-check-bleeding-edge, acceptance-gates, acceptance-memo-audit, acceptance-ratchets, arity-differential, nix-package]
     runs-on: ubuntu-latest
     if: always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     steps:
@@ -1432,6 +1520,7 @@ jobs:
           SHARD_COVERAGE_RESULT: ${{ needs.shard-coverage.result }}
           EXCLUDED_SPECS_RESULT: ${{ needs.excluded-specs.result }}
           RBS_COMPAT_RESULT: ${{ needs.rbs-compat.result }}
+          PRISM_COMPAT_RESULT: ${{ needs.prism-compat.result }}
           LINT_RESULT: ${{ needs.lint.result }}
           DOCS_CHECK_RESULT: ${{ needs.docs-check.result }}
           SELF_CHECK_RESULT: ${{ needs.self-check.result }}
@@ -1461,7 +1550,7 @@ jobs:
           # PR, Docs check on a code PR, Nix package when no package input
           # changed) is acceptable;
           # only an outright failure or cancellation blocks the merge.
-          for job_result in "$TIMING_CACHE_RESULT" "$TEST_RESULT" "$SHARD_COVERAGE_RESULT" "$EXCLUDED_SPECS_RESULT" "$RBS_COMPAT_RESULT" "$LINT_RESULT" "$DOCS_CHECK_RESULT" "$SELF_CHECK_RESULT" "$SELF_CHECK_DIFF_RESULT" "$SELF_CHECK_BLEEDING_EDGE_RESULT" "$ACCEPTANCE_GATES_RESULT" "$ACCEPTANCE_MEMO_AUDIT_RESULT" "$ACCEPTANCE_RATCHETS_RESULT" "$ARITY_DIFFERENTIAL_RESULT" "$NIX_PACKAGE_RESULT"; do
+          for job_result in "$TIMING_CACHE_RESULT" "$TEST_RESULT" "$SHARD_COVERAGE_RESULT" "$EXCLUDED_SPECS_RESULT" "$RBS_COMPAT_RESULT" "$PRISM_COMPAT_RESULT" "$LINT_RESULT" "$DOCS_CHECK_RESULT" "$SELF_CHECK_RESULT" "$SELF_CHECK_DIFF_RESULT" "$SELF_CHECK_BLEEDING_EDGE_RESULT" "$ACCEPTANCE_GATES_RESULT" "$ACCEPTANCE_MEMO_AUDIT_RESULT" "$ACCEPTANCE_RATCHETS_RESULT" "$ARITY_DIFFERENTIAL_RESULT" "$NIX_PACKAGE_RESULT"; do
             if [[ "$job_result" != "success" && "$job_result" != "skipped" ]]; then
               echo "A required job did not succeed (result: $job_result)"
               failed=1

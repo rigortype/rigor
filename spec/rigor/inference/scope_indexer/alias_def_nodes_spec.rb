@@ -150,12 +150,13 @@ RSpec.describe Rigor::Inference::ScopeIndexer::AliasDefNodes do
         .to eq("C::K::S" => { b: :a }, "C::T" => { c: :d })
     end
 
-    # Prism recovers `class foo` as a header whose path is a call: it names no constant, so nothing below it is
-    # filed under a name the header could not spell.
+    # Prism recovers `class foo` as a header whose path is a call, which 2.x wraps in an `ErrorRecoveryNode`: it
+    # names no constant, so nothing below it is filed under a name the header could not spell.
     it "is not walked when it names no constant" do
       root = parse("class foo; alias b a; end\n")
 
-      expect(root.statements.body.first.constant_path).to be_a(Prism::CallNode)
+      path = root.statements.body.first.constant_path
+      expect(path.is_a?(Prism::CallNode) ? path : path.unexpected).to be_a(Prism::CallNode)
       expect(described_class.send(:collect_class_alias_map, root, [], {})).to eq({})
     end
 

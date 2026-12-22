@@ -1,0 +1,7 @@
+- **[packaging]** Rigor now runs on `prism` 2.x as well as 1.x, and is tested with `prism` 2.3. ([#4108](https://github.com/rigortype/rigor/pull/4108), [#4122](https://github.com/rigortype/rigor/pull/4122))
+  - With `target_ruby: "4.1"`, Ruby 4.1's `&nil` parameter is read as declaring no block parameter, and `rigor sig-gen` gives such a method no block.
+  - On `prism` 2.x Rigor reads Prism's own RBS for `Prism::ParseResult` and `Prism::StringQuery` in place of its bundled supplement, and switching between `prism` lines invalidates the analysis caches.
+  - On `prism` 2.x, some code that Ruby 3.4 and 4.0 run but `ruby --parser=parse.y` rejects is reported as a syntax error, and its file is not analysed.
+  - The forms found so far include `x = foo "a" or raise "b"`, `x = foo "a" in Integer`, `x = not a`, `return not a`, `foo(not a)`, `def z = wrap "a" do |x| … end`, `def m = foo "a" and 1`, `def m = foo "a" in b`, and a constant write in a method's `rescue` exception list (`rescue E, X = 1`).
+  - Parentheses avoid all but the last (`x = foo("a") or raise "b"`, `x = (not a)`); for the last, move the write out of the `rescue` clause. A bundle that keeps `prism` 1.x accepts them all as before.
+  - In the other direction, a regexp character class that opens with `]`, such as `/[]]/`, is no longer reported, though Ruby 3.4 and 4.0 reject it.

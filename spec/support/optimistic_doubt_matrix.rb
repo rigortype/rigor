@@ -2,6 +2,7 @@
 
 require "prism"
 require "tmpdir"
+require "rigor/source/prism_node_classes"
 require_relative "optimistic_doubt_forms"
 require_relative "ruby_run"
 
@@ -148,8 +149,11 @@ module OptimisticDoubtMatrix
   def carrier(name) = CARRIERS.find { |carrier| carrier.name == name } || raise(KeyError, name.to_s)
   def memo = (@memo ||= {})
 
+  # A class only one Prism major defines is listed for both and dropped here on the other; any other unknown name
+  # raises in {.node_class}.
   def uncovered_classes
-    UNCOVERED.flat_map { |_, names| names.is_a?(Hash) ? names.keys : names }.map { |short| node_class(short) }
+    names = UNCOVERED.flat_map { |_, listed| listed.is_a?(Hash) ? listed.keys : listed }
+    Rigor::Source::PrismNodeClasses.loaded(names.map { |short| :"#{short}Node" }).map { |name| Prism.const_get(name) }
   end
 
   def node_class(short) = Prism.const_get(:"#{short}Node")

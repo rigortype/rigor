@@ -160,7 +160,7 @@ RSpec.describe Rigor::Environment::AnalyzerGemLines do
     end
 
     describe "a project class with an ancestor in the prism namespace" do
-      # The error-node reader the running prism's major does not have: 2.0 replaced `MissingNode` by `ErrorRecoveryNode`.
+      # The error node the running prism lacks: 2.0 replaced `MissingNode` by `ErrorRecoveryNode`.
       let(:absent) { Integer(running[/\A\d+/]) >= 2 ? "missing_node" : "error_recovery_node" }
       let(:files) do
         {

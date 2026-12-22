@@ -785,10 +785,27 @@ jobs:
             spec/rigor/inference/scope_indexer/parse_context_spec.rb \
             spec/rigor/sig_gen/generator_spec.rb \
             spec/rigor/environment/analyzer_gem_lines_spec.rb \
-            spec/rigor/analysis/parse_error_filter_spec.rb < /dev/null
+            spec/rigor/analysis/parse_error_filter_spec.rb \
+            spec/rigor/reflection/local_binding_spec.rb \
+            spec/rigor/inference/scope_indexer/alias_def_nodes_spec.rb \
+            spec/rigor/inference/scope_indexer/declaration_artifacts_spec.rb \
+            spec/rigor/inference/scope_indexer/singleton_class_sources_spec.rb \
+            spec/integration/optimistic_doubt_matrix_spec.rb \
+            spec/integration/deeply_nested_file_contained_spec.rb < /dev/null
 
+      # Gemfile.lock carries prism 2.x, and a project locked on another prism
+      # major than the running one has its `Prism` receivers left unchecked
+      # (#4110). Naming this job's own lock keeps them checked.
       - name: Run the self-check on Prism 1.x
-        run: BUNDLE_GEMFILE=Gemfile.prism-compat bundle exec exe/rigor check --no-cache --fail-on=warning lib < /dev/null
+        run: |
+          cat > .rigor.prism-compat.yml <<CONFIG
+          includes:
+            - .rigor.dist.yml
+          bundler:
+            lockfile: Gemfile.prism-compat.lock
+          CONFIG
+          BUNDLE_GEMFILE=Gemfile.prism-compat bundle exec exe/rigor check --config .rigor.prism-compat.yml \
+            --no-cache --fail-on=warning lib < /dev/null
 
   # ── 3. RuboCop ───────────────────────────────────────────────────
   lint:

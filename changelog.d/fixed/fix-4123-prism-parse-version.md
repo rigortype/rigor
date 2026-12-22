@@ -1,0 +1,4 @@
+- **[discovery]** Cross-file discovery, the language server, and the bundled plugins now parse project files for the configured `target_ruby`, as the per-file analysis does. ([#4136](https://github.com/rigortype/rigor/pull/4136))
+  - They parsed for the newest Ruby the parser knows, so with `target_ruby: "3.3"` a method whose block calls a method named `it` could get another return type, and correct calls on it were reported as `call.undefined-method`.
+  - A plugin's cached catalog and synthesized RBS are no longer reused after `target_ruby` changes; they are recomputed once after this upgrade.
+  - A call on an incomplete constant path (`Foo::.run`) reports only its syntax error, not an internal analyzer error as well.

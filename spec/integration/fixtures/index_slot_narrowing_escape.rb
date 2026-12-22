@@ -14,11 +14,20 @@ class Writer
 end
 
 def write_it(x) = x[:k] = 1
+
+# A `Hash` nominal, which no literal-shape floor rewrites: only the slot narrowing's own floor changes its reads.
+def open_hash
+  h = {}
+  h[rand.to_s] = 1
+  h
+end
 def write_and_ask(x) = (x[:k] = 1) && rand < 2
 def write_kw(k:) = k[:k] = 1
 def run_it(l) = l.call
 def bump_x = @x[:k] += 1
+def bump_h = @h[:k] += 1
 def take_all(*, **) = nil
+def one = 1
 
 def alias_made_after_the_narrowing
   h = {}
@@ -84,35 +93,49 @@ def yielded_from_an_array
 end
 
 def passed_to_a_project_method
-  h = {}
+  h = open_hash
   h[:k] ||= 0
   write_it(h)
   assert_type("Dynamic[top]", h[:k])
 end
 
 def passed_to_a_singleton_method
-  h = {}
+  h = open_hash
   h[:k] ||= 0
   Writer.write(h)
   assert_type("Dynamic[top]", h[:k])
 end
 
 def passed_to_an_instance_method
-  h = {}
+  h = open_hash
   h[:k] ||= 0
   Writer.new.run(h)
   assert_type("Dynamic[top]", h[:k])
 end
 
-def passed_as_a_keyword
+def passed_to_an_untyped_receiver(writer = Writer.new)
   h = {}
+  h[:k] ||= 0
+  writer.run(h)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def self_call_on_an_ivar_receiver
+  @h = {}
+  @h[:k] ||= 0
+  bump_h
+  assert_type("Dynamic[top]", @h[:k])
+end
+
+def passed_as_a_keyword
+  h = open_hash
   h[:k] ||= 0
   write_kw(k: h)
   assert_type("Dynamic[top]", h[:k])
 end
 
 def passed_through_send
-  h = {}
+  h = open_hash
   h[:k] ||= 0
   send(:write_it, h)
   assert_type("Dynamic[top]", h[:k])
@@ -120,7 +143,7 @@ end
 
 def passed_to_a_lambda
   write = ->(x) { x[:k] = 1 }
-  h = {}
+  h = open_hash
   h[:k] ||= 0
   write.call(h)
   assert_type("Dynamic[top]", h[:k])
@@ -165,7 +188,7 @@ def handed_on_in_a_condition
 end
 
 def handed_on_in_a_loop
-  h = {}
+  h = open_hash
   h[:k] ||= 0
   i = 0
   while i < 2
@@ -235,6 +258,14 @@ def read_by_core_methods
   assert_type("0", h[:k])
 end
 
+def computed_value_on_a_held_receiver
+  h = {}
+  @x = h
+  h[:k] ||= 0
+  h[:k] += one
+  assert_type("1", h[:k])
+end
+
 def read_through_an_alias
   h = {}
   h[:k] ||= 0
@@ -274,17 +305,17 @@ class Cache
   def with_block = yield
 
   def self_call
-    @h = {}
+    @h = open_hash
     @h[:k] ||= 0
     bump
     assert_type("Dynamic[top] | Integer", @h[:k])
   end
 
   def yielding
-    @h = {}
+    @h = open_hash
     @h[:k] ||= 0
     with_block { @h[:k] += 1 }
-    assert_type("Dynamic[top]", @h[:k])
+    assert_type("Dynamic[top] | Integer", @h[:k])
   end
 
   def aliased
@@ -296,14 +327,14 @@ class Cache
   end
 
   def passed
-    @h = {}
+    @h = open_hash
     @h[:k] ||= 0
     write_it(@h)
     assert_type("Dynamic[top] | Integer", @h[:k])
   end
 
   def looped
-    @h = {}
+    @h = open_hash
     @h[:k] ||= 0
     2.times { bump }
     assert_type("Dynamic[top] | Integer", @h[:k])
@@ -313,7 +344,7 @@ class Cache
     @h = {}
     @h[:k] ||= 0
     if write_and_ask(@h)
-      assert_type("Dynamic[top]", @h[:k])
+      assert_type("Dynamic[top] | Integer", @h[:k])
     end
   end
 
@@ -334,10 +365,11 @@ class Cache
     assert_type("0", @h[:k])
   end
 
-  def computed_default
+  def tapped
     @h = {}
-    @h[:k] ||= bump_free
-    assert_type("1", @h[:k])
+    @h[:k] ||= 0
+    @h.tap { |x| x[:k] = 1 }
+    assert_type("Dynamic[top]", @h[:k])
   end
 
   def bump_free = 1

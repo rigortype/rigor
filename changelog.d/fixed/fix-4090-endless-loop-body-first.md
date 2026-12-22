@@ -1,1 +1,2 @@
-- A local first assigned inside a `while true`, `until false` or `readline` loop is no longer read as possibly `nil` after it when every `break` binds it. `while true; y = 1; break; end; y + 1` reported `call.possible-nil-receiver`. ([#4090](https://github.com/rigortype/rigor/issues/4090))
+- **[inference]** A local first assigned inside a `while true`, `until false` or `readline` loop is no longer reported as possibly `nil` after it when every `break` binds it. ([#4090](https://github.com/rigortype/rigor/issues/4090))
+  - `while true; y = 1; break; end; y + 1` reported `call.possible-nil-receiver`.

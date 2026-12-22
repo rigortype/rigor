@@ -2,8 +2,8 @@
 name: rigor-ffi-plugin-author
 description: >-
   Assess and, when necessary, author a Rigor sub-plugin for an FFI-binding gem. Use when FFI wrappers
-  remain `Dynamic` beyond core `rigor-ffi`; not for bundled FFI plugin edits, which use
-  `rigor-plugin-author`.
+  remain `Dynamic` beyond core `rigor-ffi`; not for edits to a bundled FFI plugin,
+  which are ordinary edit work.
 license: MPL-2.0
 metadata:
   internal: true
@@ -34,17 +34,16 @@ already one of the four bundled consumers (`rigor-rbnacl`,
 Do NOT trigger for:
 
 - **Edits to an existing bundled `rigor-rbnacl` / `rigor-ethon` /
-  `rigor-ffi-rzmq` / `rigor-sassc`** — use the general
-  [`rigor-plugin-author`](../rigor-plugin-author/SKILL.md) SKILL or
-  treat as ordinary edit work.
+  `rigor-ffi-rzmq` / `rigor-sassc`** — these are ordinary edit work;
+  modify the plugin in place.
 - **Core `rigor-ffi` engine changes** (the `BindingRecognizer`
   extension point, the typedef-nominal heuristic, the `ffx.unsupported-*`
   diagnostic family) — those are core development under
   `lib/rigor/`, not plugin authoring.
 - **Hand-written C extensions** (`rb_define_method` in `ext/*.c`) — no
   Ruby-side static handle; out of scope per ADR-30 WD8.
-- **Fiddle-based bindings** — separate `rigor-fiddle` SKILL / plugin
-  family (sibling, not in scope here).
+- **Fiddle-based bindings** — out of scope; no Rigor skill or plugin
+  covers them yet.
 
 ## Phase 1 — Coverage assessment (decide if a plugin is even needed)
 
@@ -181,7 +180,11 @@ If Phase 1 row 1 said "needs plugin — custom DSL", register a
 `attach_function` facts:
 
 ```ruby
+require "rigor"
+require "rigor-ffi" # defines `ffi_binding_recognizer`
+
 class Rigor::Plugin::Acme < Rigor::Plugin::Base
+  # manifest and `Rigor::Plugin.register` as in the general scaffold
   ffi_binding_recognizer :acme_function do |node, module_name|
     # node: Prism::CallNode for `acme_function :foo, :c_foo, [:int]`
     # module_name: the enclosing module's name, or nil

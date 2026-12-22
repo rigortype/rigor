@@ -78,7 +78,7 @@ Regexp.methods   - Class.methods         # Regexp class methods
 ```
 
 Run this inside `nix develop --command bundle exec ruby -e '…'` so the environment
-matches the project's Ruby 4.0.5.
+matches the project's Ruby (`.ruby-version`).
 
 ### 1-b. Cross-reference against the existing implementation
 
@@ -101,6 +101,10 @@ For **stdlib module functions**, look for a dedicated `*_folding.rb` sibling reg
 For **block-based methods**, inspect:
 
 - `lib/rigor/inference/method_dispatcher/block_folding.rb`
+
+A scalar method absent from the hand-written sets may still fold through the per-class catalogs
+(`catalog_allows?` in `constant_folding.rb`), and a two-argument method on a literal receiver folds only that way.
+Extending a catalog is [`rigor-builtin-import`](../rigor-builtin-import/SKILL.md)'s work.
 
 ### 1-c. Probe before trusting a coverage doc
 
@@ -135,7 +139,7 @@ Use the four-symbol legend:
 | ✅ | Already implemented — `ConstantFolding`, `ShapeDispatch`, `BlockFolding`, or another tier. |
 | 🔷 | Another tier is sufficient — e.g. `LiteralStringFolding` for `<<`/`concat`, RBS for a wide but correct return. |
 | 🔲 | Gap — a `Constant[T]` / `Tuple` / `Refined` result is achievable and would increase precision. |
-| 🚫 | Out of scope — mutating methods, Enumerator-returning stubs, platform-dependent, or non-deterministic. |
+| 🚫 | Out of scope — boolean-returning folds (§ 1-c), mutating methods, Enumerator-returning stubs, platform-dependent, or non-deterministic. |
 
 ### 1-e. Produce the coverage document
 
@@ -170,7 +174,7 @@ doc records the *exclusion rationale* so the question is never re-litigated.
 > **Intermediate reports as parallelisation artifacts.** The coverage doc is not mandatory for
 > simple single-method additions, but it is invaluable when the scope spans 20+ methods or
 > involves multiple implementation tiers. A complete coverage doc lets two agents work
-> independently: one handles Tier A (UNARY/BINARY set additions), another handles Tier B (new
+> independently: one handles Tier A (UNARY/BINARY set additions), another handles Tier D (new
 > module-function folding). Producing the doc as a first commit before any implementation is the
 > recommended approach.
 
@@ -195,8 +199,8 @@ it by simply calling the method on the unwrapped Ruby value.
 
 - The method is defined directly on the receiver's Ruby class (not inherited from `Object`).
 - The method is non-mutating (no `!`-suffix, no in-place change).
-- The return value is a scalar Ruby type (`String`, `Integer`, `Float`, `TrueClass`, `FalseClass`,
-  `NilClass`) so it wraps cleanly in `Constant[T]`.
+- The return value is a `String`, `Integer`, `Float` or `Symbol`, so it wraps cleanly in
+  `Constant[T]`. Add no new fold that returns a boolean, or `nil` for an out-of-range index (§ 1-c).
 - The method cannot raise on well-typed inputs (or if it can raise, it will raise at inference
   time and return nil from `invoke_unary` / `invoke_binary` — that is acceptable for static
   errors like division-by-zero on literal `0`).
@@ -232,8 +236,8 @@ safely — if a Float receiver calls them, `invoke_binary` rescues the `NoMethod
 
 1. Add a `method_name: :handler_method_name` entry to `TUPLE_HANDLERS` or `HASH_SHAPE_HANDLERS`
    in `shape_dispatch.rb`.
-2. Add the private handler method that receives `(receiver_type, args)` and returns the precise
-   type or `nil`.
+2. Add the private handler method that receives `(receiver, method_name, args)` and returns the
+   precise type or `nil`.
 
 **Example — `Tuple#last`** (Tier B):
 ```ruby
@@ -243,16 +247,17 @@ TUPLE_HANDLERS = {
 }.freeze
 
 def tuple_last(tuple, _method_name, args)
-  return nil if args.size > 1
-  tuple.elements.last  # Constant[T] element type
+  return tuple_last_n(tuple, args) unless args.empty? # `last(n)` returns an Array: build a Tuple
+  return Type::Combinator.constant_of(nil) if tuple.elements.empty?
+
+  tuple.elements.last # the element's own type
 end
 ```
 
 > **Handler signature**: every handler receives `(receiver, method_name, args)` — three positional
 > parameters. The dispatch call is `send(handler, receiver, method_name, args)` (see
-> `dispatch_tuple` / `dispatch_hash_shape`). A handler written as `def h(tuple, args)` silently
-> receives `method_name` in `args` and `args` is bound to `nil`, causing mysterious nil-related
-> bugs. Use `_method_name` if you do not need it.
+> `dispatch_tuple` / `dispatch_hash_shape`). A handler written as `def h(tuple, args)` raises
+> `ArgumentError` when it is dispatched. Use `_method_name` if you do not need it.
 
 ### Tier C — ExpressionTyper / BlockFolding
 
@@ -316,7 +321,7 @@ end
 The test harness selects the RBS environment based on fixture layout:
 
 - **Flat `spec/integration/fixtures/<name>.rb`** → `Environment.default` (RBS core only; no
-  stdlib libraries). Shellwords, Math, CGI, URI, Digest, etc. are **not** in RBS core and will
+  stdlib libraries). Shellwords, CGI, URI, Digest, etc. are **not** in RBS core and will
   not be found.
 - **Directory `spec/integration/fixtures/<name>/demo.rb`** → `Environment.for_project` (loads
   `DEFAULT_LIBRARIES`, which includes `shellwords`, `uri`, `json`, `digest`, and others).
@@ -325,7 +330,7 @@ The test harness selects the RBS environment based on fixture layout:
 Using a flat fixture causes all type lookups to return `Dynamic[top]`, making every test pass
 vacuously.
 
-`DEFAULT_LIBRARIES` includes (as of Ruby 4.0.5):
+`DEFAULT_LIBRARIES` is defined in `lib/rigor/environment/default_libraries.rb`; it includes
 `shellwords`, `benchmark`, `base64`, `did_you_mean`, `pathname`, `json`, `yaml`, `fileutils`,
 `uri`, `digest`, `securerandom`, `logger`, `tempfile`, `tmpdir`, `open-uri`, …
 

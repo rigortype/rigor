@@ -16,7 +16,7 @@
 
       forAllSystems = nixpkgs.lib.genAttrs systems;
 
-      # Ruby 4.0.5 — shared by the dev shell and the packaged
+      # Ruby — shared by the dev shell and the packaged
       # `rigor` executable. Bump via the rigor-ruby-version-bump
       # skill (flake.nix is Step 1).
       mkRuby = pkgs:

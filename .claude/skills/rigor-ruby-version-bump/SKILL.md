@@ -10,7 +10,7 @@ metadata:
 
 # Bump the Ruby Version
 
-Use this skill when the project's Ruby version needs to move (e.g. `4.0.4` → `4.0.5`). The version is recorded in **several independent places**, and the first job is to understand that those places fall into **two categories** — conflating them is the mistake this skill exists to prevent.
+Use this skill when the project's Ruby version needs to move (e.g. `X.Y.3` → `X.Y.4`). The version is recorded in **several independent places**, and the first job is to understand that those places fall into **two categories** — conflating them is the mistake this skill exists to prevent.
 
 Land the whole change as **one commit** so the markers never diverge in history.
 
@@ -38,7 +38,7 @@ Bumping every marker to the exact patch couples the **development Ruby** to the 
 
 The scope depends on which digit moves:
 
-- **Patch** (`4.0.4` → `4.0.5`): **development markers only** — Steps 1–3. The supported-range markers already admit the new patch; leave them untouched.
+- **Patch** (`X.Y.3` → `X.Y.4`): **development markers only** — Steps 1–3. The supported-range markers already admit the new patch; leave them untouched.
 - **Minor** (`4.0` → `4.1`): Steps 1–3 **plus** Step 6 — a minor bump is also where the supported-range markers move (gemspec ceiling, `Gemfile` range, `Gemfile.lock` floor, `ci.yml` matrix). The `references/ruby` submodule tracks branch `ruby_4_0` (see `.gitmodules`) — a minor bump may need that branch repointed.
 - **Major**: treat as a project decision, not a mechanical bump — confirm intent before proceeding.
 
@@ -48,7 +48,7 @@ Edit the `mkRuby` call:
 
 ```nix
 ruby = (pkgs.mkRuby {
-  version = pkgs.mkRubyVersion "4" "0" "5" "";   # ← new version digits
+  version = pkgs.mkRubyVersion "X" "Y" "Z" "";   # ← new version digits
   hash = "sha256-...";                            # ← must be re-derived
   cargoHash = "sha256-...";                       # ← re-verify (see below)
 }).override { docSupport = false; };
@@ -66,7 +66,7 @@ ruby = (pkgs.mkRuby {
    ```
 3. Nix prints a `hash mismatch` with a `got:` line — copy that value into `hash`:
    ```
-   error: hash mismatch in fixed-output derivation '...ruby-4.0.5.tar.gz.drv':
+   error: hash mismatch in fixed-output derivation '...ruby-X.Y.Z.tar.gz.drv':
             specified: sha256-AAAA...
                got:    sha256-fWFJB5pj+K4dMmyfplxgGbotwxVerns5FZgXkRyIlY4=
    ```
@@ -77,7 +77,7 @@ Confirm the build:
 
 ```sh
 nix develop --command ruby -v
-# => ruby 4.0.5 (...) +PRISM [...]
+# => ruby X.Y.Z (...) +PRISM [...]
 ```
 
 ## Step 2 — `.ruby-version` and `.tool-versions`
@@ -87,13 +87,13 @@ Two single-line version files. Set each to the full `x.y.z` version.
 `.ruby-version` is read by rbenv / chruby / asdf and by `ruby/setup-ruby` in CI:
 
 ```
-4.0.5
+X.Y.Z
 ```
 
 `.tool-versions` is the asdf / mise version file — a peer of `.ruby-version` recording the same development-Ruby patch, prefixed with the tool name:
 
 ```
-ruby 4.0.5
+ruby X.Y.Z
 ```
 
 ## Step 3 — `AGENTS.md` — the Flake Ruby version
@@ -119,7 +119,7 @@ A Ruby change can move the release gate's allocation number with no engine chang
 One commit covering every marker that moved. Subject (plain imperative, no prefix):
 
 ```
-Bump development Ruby to 4.0.5
+Bump development Ruby to X.Y.Z
 ```
 
 Body — note what changed and why the supported-range markers were left alone, e.g.:

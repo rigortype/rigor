@@ -54,8 +54,9 @@ One judgment call the resolver makes for you, worth confirming:
   old one, a transitive constraint is capping it (rspec pins `diff-lcs <
   2.0`). That is correct — leave it. Pulling a major that the gemspec
   ranges forbid would require a **gemspec range change**, which is a
-  deliberate decision outside this skill (edit the gemspec via
-  `bundle add`, verify the new major, land it on its own).
+  deliberate decision outside this skill (edit the range in
+  `rigortype.gemspec`, verify the new major, land it on its own;
+  `bundle add` writes to the `Gemfile`, not the gemspec).
 
 Commit subject: `Update bundled gems to their latest in-range versions`.
 Body: list the bumps, note no range change, note any major deliberately
@@ -154,7 +155,7 @@ The gems already compiled into `vendor/bundle` are linked against the
 
 ```
 json-2.20.0/lib/json/ext/parser.bundle:
-  linked to incompatible /nix/store/<old>-ruby-4.0.5/lib/libruby-4.0.5.dylib (LoadError)
+  linked to incompatible /nix/store/<old>-ruby-X.Y.Z/lib/libruby-X.Y.Z.dylib (LoadError)
 ```
 
 Rebuild the native extensions against the new Ruby before verifying:
@@ -174,11 +175,11 @@ incompatible `libruby`.
 
 The rebuild dependency makes the order matter when both layers move:
 
-1. Layer 1: `bundle update`; if the Nix package lock moved with it,
-   regenerate `nix/` too (same commit); review, commit.
+1. Layer 1: `bundle update`, then regenerate `nix/` (a no-op when nothing
+   it resolves moved; same commit); review, commit.
 2. Layer 2: `nix flake update`, commit.
-3. **After** the Flake update, `rm -rf vendor/bundle && bundle install`
-   (rebuild native ext against the freshly-rebuilt Ruby).
+3. **After** the Flake update, `rm -rf vendor/bundle && nix develop
+   --command bundle install` (rebuild native ext against the freshly-rebuilt Ruby).
 4. `make verify` — must run *after* step 3, or the stale extensions fail it.
 
 ## Verify
@@ -241,8 +242,8 @@ APPROVE cannot exist on a one-developer repository, so it is not the trigger).
 ## Stays untouched (out of scope here)
 
 - **The gemspec version ranges** — a constraint change (admitting a new
-  major) is a deliberate decision, done via `bundle add` and verified on
-  its own, not folded into a lockfile refresh.
+  major) is a deliberate decision, made in `rigortype.gemspec` and verified
+  on its own, not folded into a lockfile refresh.
 - **The Ruby version** — `rigor-ruby-version-bump`.
 - **`references/` submodules** — `rigor-add-reference`.
 - **The in-flake `git` / `waza` pins** — explicit overrides, bumped
@@ -260,7 +261,8 @@ APPROVE cannot exist on a one-developer repository, so it is not the trigger).
   the marshal patch re-audited.
 - `nix flake update`; only `flake.lock` moved; Ruby / git / waza in-flake
   pins untouched.
-- `rm -rf vendor/bundle && bundle install` **after** the Flake update.
+- `rm -rf vendor/bundle && nix develop --command bundle install` **after**
+  the Flake update.
 - `make verify` green under the new toolchain; `git diff --check` clean;
   `nix build .#rigor` still builds when `nix/` moved.
 - Perf-gate allocations before and after the update are in the PR body.

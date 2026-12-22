@@ -39,7 +39,9 @@ repo (talks, comparisons, READMEs).
 | `docs/design/*.md` | Design plans that preceded ADRs. | Pre-decision context, roadmaps. |
 | `docs/handbook/`, `docs/manual/` | User-facing claims. | What Rigor *promises publicly* — the bar a new claim must clear. |
 | `docs/notes/deep-research/` | **External** LLM deep-research reports stored for reference. | Community/competitor landscape only — never a first-party claim (register rules in [its README](../../../docs/notes/deep-research/README.md)). |
-| `references/` submodules | Vendored upstream source (read-only). | Verifying a claim about *another* tool's code. |
+| `docs/type-specification/`, `docs/internal-spec/` | The binding specs: current normative behaviour. | What Rigor does *now*; they bind where an ADR or a note differs. |
+| `references/` submodules | Upstream `ruby` and `rbs` only, at pinned revisions (read-only). | Verifying a claim about Ruby or RBS itself. |
+| the separate `rigor-references` checkout | Other tools' source (Steep, Sorbet, TypeProf, …) as `<language>/<name>`, unpinned; it is outside this repository (`AGENTS.md` § "Repository Layout"). | Verifying a claim about *another* tool's code; cite the commit you read. Without the checkout, report the claim as unverified, never as absence. |
 | `git log -S"term"` | When a claim or feature landed. | Dating evidence; finding the landing commit. |
 
 ## Source taxonomy — classify every hit
@@ -84,7 +86,8 @@ carry downstream — do not collapse the three into one list.
    with `rg` over the template's location list — a subagent round-trip adds
    minutes of latency that a focused inline sweep doesn't need.
 4. **Verify before citing.** For every quote that will appear in your
-   report, re-read the raw bytes: `grep -n "<fragment>" <file> | cat -v`.
+   report, re-read the line itself: `grep -nF "<fragment>" <file>`. (`cat -v` shows hidden
+   characters, but it garbles every non-ASCII one, em-dashes and Japanese included.)
    Subagent echoes can silently mangle proper nouns; a citation you did not
    verify against the file is a liability, not evidence.
 5. **Report per the output contract** below.

@@ -90,13 +90,13 @@ Triage the output with the adversarial review's findings:
   kept in `references/` is the progressive disclosure this guide asks for. The adversarial reviewer
   may promote an item to severe. See [ADR-81](../adr/81-skill-set-optimization.md) for the standing
   calibration.
-- Re-running `waza check` or the judge after a fix round is part of that round's delta review, not a separate round, and
-  never opens one by itself.
+- Re-running `waza check` or the judge after a fix round is part of that round's delta review, not a
+  separate round, and never opens one by itself.
 
 Post the commit scored, the judge and its model, the scores, and what you adopted or rejected, with
 reasons, as a PR comment. If `waza check` cannot run, or neither judge can, say so in the PR and leave
-it Draft. A session where they run clears it by running the review and posting the comment; the review is never
-skipped silently.
+it Draft. A session where they run clears it by running the review and posting the comment; the review
+is never skipped silently.
 
 Never run `waza dev --auto`: it injects boilerplate that is often false. The hand-written `name:` and
 `description:` pair is the binding surface.

@@ -102,6 +102,10 @@ For **block-based methods**, inspect:
 
 - `lib/rigor/inference/method_dispatcher/block_folding.rb`
 
+A scalar method absent from the hand-written sets may still fold through the per-class catalogs
+(`catalog_allows?` in `constant_folding.rb`), and a two-argument scalar method folds only that way.
+Extending a catalog is [`rigor-builtin-import`](../rigor-builtin-import/SKILL.md)'s work.
+
 ### 1-c. Probe before trusting a coverage doc
 
 The `docs/notes/20260522-*-coverage.md` tables over-report 🔲: later catalog imports and
@@ -135,7 +139,7 @@ Use the four-symbol legend:
 | ✅ | Already implemented — `ConstantFolding`, `ShapeDispatch`, `BlockFolding`, or another tier. |
 | 🔷 | Another tier is sufficient — e.g. `LiteralStringFolding` for `<<`/`concat`, RBS for a wide but correct return. |
 | 🔲 | Gap — a `Constant[T]` / `Tuple` / `Refined` result is achievable and would increase precision. |
-| 🚫 | Out of scope — mutating methods, Enumerator-returning stubs, platform-dependent, or non-deterministic. |
+| 🚫 | Out of scope — boolean-returning folds (§ 1-c), mutating methods, Enumerator-returning stubs, platform-dependent, or non-deterministic. |
 
 ### 1-e. Produce the coverage document
 
@@ -195,8 +199,8 @@ it by simply calling the method on the unwrapped Ruby value.
 
 - The method is defined directly on the receiver's Ruby class (not inherited from `Object`).
 - The method is non-mutating (no `!`-suffix, no in-place change).
-- The return value is a scalar Ruby type (`String`, `Integer`, `Float`, `TrueClass`, `FalseClass`,
-  `NilClass`) so it wraps cleanly in `Constant[T]`.
+- The return value is a `String`, `Integer`, `Float` or `Symbol`, so it wraps cleanly in
+  `Constant[T]`. Add no new fold that returns a boolean, or `nil` for an out-of-range index (§ 1-c).
 - The method cannot raise on well-typed inputs (or if it can raise, it will raise at inference
   time and return nil from `invoke_unary` / `invoke_binary` — that is acceptable for static
   errors like division-by-zero on literal `0`).
@@ -243,8 +247,10 @@ TUPLE_HANDLERS = {
 }.freeze
 
 def tuple_last(tuple, _method_name, args)
-  return nil if args.size > 1
-  tuple.elements.last  # Constant[T] element type
+  return tuple_last_n(tuple, args) unless args.empty? # `last(n)` returns an Array: build a Tuple
+  return Type::Combinator.constant_of(nil) if tuple.elements.empty?
+
+  tuple.elements.last # the element's own type
 end
 ```
 
@@ -315,7 +321,7 @@ end
 The test harness selects the RBS environment based on fixture layout:
 
 - **Flat `spec/integration/fixtures/<name>.rb`** → `Environment.default` (RBS core only; no
-  stdlib libraries). Shellwords, Math, CGI, URI, Digest, etc. are **not** in RBS core and will
+  stdlib libraries). Shellwords, CGI, URI, Digest, etc. are **not** in RBS core and will
   not be found.
 - **Directory `spec/integration/fixtures/<name>/demo.rb`** → `Environment.for_project` (loads
   `DEFAULT_LIBRARIES`, which includes `shellwords`, `uri`, `json`, `digest`, and others).

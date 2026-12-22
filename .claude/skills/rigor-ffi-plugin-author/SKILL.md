@@ -42,8 +42,8 @@ Do NOT trigger for:
   `lib/rigor/`, not plugin authoring.
 - **Hand-written C extensions** (`rb_define_method` in `ext/*.c`) — no
   Ruby-side static handle; out of scope per ADR-30 WD8.
-- **Fiddle-based bindings** — separate `rigor-fiddle` SKILL / plugin
-  family (sibling, not in scope here).
+- **Fiddle-based bindings** — out of scope; no Rigor skill or plugin
+  covers them yet.
 
 ## Phase 1 — Coverage assessment (decide if a plugin is even needed)
 
@@ -180,7 +180,11 @@ If Phase 1 row 1 said "needs plugin — custom DSL", register a
 `attach_function` facts:
 
 ```ruby
+require "rigor"
+require "rigor-ffi" # defines `ffi_binding_recognizer`
+
 class Rigor::Plugin::Acme < Rigor::Plugin::Base
+  # manifest and `Rigor::Plugin.register` as in the general scaffold
   ffi_binding_recognizer :acme_function do |node, module_name|
     # node: Prism::CallNode for `acme_function :foo, :c_foo, [:int]`
     # module_name: the enclosing module's name, or nil

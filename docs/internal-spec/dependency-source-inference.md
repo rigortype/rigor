@@ -1,38 +1,10 @@
 # Opt-in Dependency-Source Inference
 
-Status: **Stable (shipped in v0.1.4).** Slices 1, 2a, 2b-i,
-2b-ii, 3, 4, and 5 of
-[ADR-10](../adr/10-dependency-source-inference.md) all landed
-and shipped (the v0.1.3 envelope cut as v0.1.4); ADR-10's
-implementation envelope is complete. This document fixes the
-analyzer contract for the delivered surface and names the open
-follow-ups still tracked on ADR-10 § "Open questions" (notably
-per-call return-type precision from gem source).
-
-The binding design surface is
-[ADR-10](../adr/10-dependency-source-inference.md); the
-release-by-release planning surface is GitHub Issues / Milestones
-(see [`docs/agents/issue-tracker.md`](../agents/issue-tracker.md)). When this spec
-disagrees with ADR-10, the ADR binds and this document is out of
-date.
+Status: **Stable (shipped in v0.1.4, with slice 5 extensions).** The binding design is [ADR-10](../adr/10-dependency-source-inference.md); when this spec disagrees with ADR-10, the ADR binds.
 
 ## Scope
 
-Rigor's default inference boundary is RBS. Methods on a class
-that has no signature (RBS / RBS::Inline / generated stub /
-plugin contract) resolve to `Dynamic[top]` — the engine does not
-walk third-party source. ADR-10 carves out a deliberate
-exception: gems the user **opts into** via
-`.rigor.yml`'s `dependencies.source_inference:` may have their
-Ruby implementation walked by the same engine that walks
-`paths:`. Inferences crossing the gem boundary are wrapped in
-`Dynamic[T]` so the proof is treated as third-party rather than
-authored.
-
-The opt-in is per gem and orthogonal to `paths:` (the user's
-own source) and `signature_paths:` / `libraries:` (the RBS
-boundary). Gems not listed under `dependencies:` keep the
-existing default.
+Rigor's default inference boundary is RBS: methods on a class without a signature (RBS / RBS::Inline / generated stub / plugin contract) resolve to `Dynamic[top]`. Gems opted into via `.rigor.yml`'s `dependencies.source_inference:` have their Ruby source walked by the engine, with inferences crossing the gem boundary wrapped in `Dynamic[T]`. The opt-in is per gem and orthogonal to `paths:` and `signature_paths:` / `libraries:`.
 
 ## Configuration
 
@@ -52,59 +24,35 @@ dependencies:
       mode: disabled
 ```
 
-The shape is parsed by
-[`Rigor::Configuration::Dependencies`](../../lib/rigor/configuration/dependencies.rb).
-The JSON schema row at
-[`schemas/rigor-config.schema.json`](../../schemas/rigor-config.schema.json)
-mirrors the parser.
+Parsed by [`Rigor::Configuration::Dependencies`](../../lib/rigor/configuration/dependencies.rb) and mirrored in [`schemas/rigor-config.schema.json`](../../schemas/rigor-config.schema.json).
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `gem` | non-empty String | yes | — | Bundle-resolvable gem name. |
-| `mode` | enum | no | `when_missing` | One of `disabled`, `when_missing`, `full`. |
-| `roots` | Array&lt;String&gt; | no | `["lib"]` | Per-gem subdirectories the walker MAY visit. |
-| `dependencies.budget_per_gem` | Integer | no | `5000` | Per-gem catalog cap (method-definition count). Range `1250 .. 20000` (0.25× – 4× of the default per ADR-10 § "Budget interaction"). When the walker hits the cap for a gem, harvesting stops and the runner emits a `dynamic.dependency-source.budget-exceeded` warning. |
+| `gem` | non-empty `String` | yes | — | Bundle-resolvable gem name. |
+| `mode` | enum | no | `when_missing` | `disabled`, `when_missing`, or `full`. |
+| `roots` | `Array<String>` | no | `["lib"]` | Per-gem subdirectories the walker MAY visit. |
+| `dependencies.budget_per_gem` | `Integer` | no | `5000` | Per-gem method-definition cap (`1250..20000`). Hitting the cap stops harvesting and emits `dynamic.dependency-source.budget-exceeded`. |
+| `dependencies.budget_overrun_strategy` | enum | no | `:walker_cap` | `:walker_cap` (α) or `dependency_silence` (β). |
 
 ### Modes
 
 | Mode | Behaviour |
 | --- | --- |
-| `disabled` | Listed for documentation / future-toggle convenience. The {Builder} skips the entry before resolution; the gem contributes nothing. |
-| `when_missing` | Walk gem source only when no signature contract is available for the receiver class / method pair. RBS / RBS::Inline / generated stubs / plugin contracts always win. **Recommended default.** |
-| `full` | Always walk gem source even if RBS is also present. Reserved for cases where the user has decided gem source is more accurate than its bundled RBS; carries acknowledged churn risk per ADR-10 § "Decision". |
-
-The dispatcher tier in v0.1.3 implements both `when_missing` and
-`full` identically — both flow through the same
-`MethodDispatcher::DependencySource.try_dispatch` site. Mode-distinguishing behaviour at
-the dispatcher (e.g. `full` overriding RBS, RBS-conflict
-diagnostics) is queued for a follow-up slice; the configuration
-surface is fixed now so consumers can express the eventual
-distinction without `.rigor.yml` rewrites later.
+| `disabled` | Skipped by `Builder` before resolution; contributes nothing and emits no missing-gem diagnostic. |
+| `when_missing` | Walk gem source only when no signature contract exists for `(class_name, method_name)`. RBS / RBS::Inline / stubs / plugins always win. **Recommended default.** |
+| `full` | Always walk gem source even when RBS is present. RBS still wins on dispatch, and overlaps emit `dynamic.dependency-source.boundary-cross`. |
 
 ### Hard exclusions
 
 Even when listed, the walker MUST skip:
 
-- **C extensions and other non-Ruby sources.** Walker only loads
-  `.rb` files; nothing else can reach the catalog.
-- **Top-level `spec/` / `test/` / `bin/` roots.** Filtered before
-  any filesystem walk runs by
-  `DependencySourceInference::Walker::HARD_EXCLUDED_ROOTS`.
-  Nested `spec/` / `test/` directories deeper inside `lib/` are
-  NOT filtered (a few gems legitimately ship `lib/.../spec/`).
-- **Files outside the gem's listed `roots:`.** The default is
-  `lib/` only; the user MAY widen this per entry, but the
-  walker never reads outside the listed roots.
-
-The exclusions are baked into the loader; the user cannot
-override them via configuration.
+- **C extensions and non-Ruby files:** only `.rb` files are loaded.
+- **Top-level `spec/` / `test/` / `bin/` roots:** filtered before walking by `DependencySourceInference::Walker::HARD_EXCLUDED_ROOTS` (nested `spec/`/`test/` under `lib/` are kept).
+- **Files outside `roots:`:** default `["lib"]`; never overridden upward by config.
 
 ## Public-API drift surface
 
-Every namespace below is locked by
-[`spec/rigor/public_api_drift_spec.rb`](../../spec/rigor/public_api_drift_spec.rb).
-Signature changes update the matching
-`PublicApiDriftSnapshots::*` constant in the same commit.
+Locked by [`spec/rigor/public_api_drift_spec.rb`](../../spec/rigor/public_api_drift_spec.rb); signature changes must update `PublicApiDriftSnapshots::*` in the same commit.
 
 | Surface | Module | Slice |
 | --- | --- | --- |
@@ -128,199 +76,69 @@ Signature changes update the matching
 | `Rigor::Cache::Descriptor#dependencies` slot | Cache | Slice 3 |
 | `Rigor::Analysis::DependencySourceInference::Index#cache_descriptor` | Analysis | Slice 3 |
 
-## Resolution and indexing (slice 2a)
+## Resolution and indexing
 
-`Analysis::Runner#run` builds a per-run
-`DependencySourceInference::Index` once at run start, after
-plugin loading and before per-file iteration:
+`Analysis::Runner#run` builds a per-run `DependencySourceInference::Index` once at run start (after plugin loading, before per-file iteration):
 
 ```text
-Configuration::Dependencies      ─┐
-                                   │
-Builder.build(dependencies)        ▼
-                                  resolves entries via GemResolver
-                                  walks resolved gems via Walker (slice 2b-i)
-                                  returns frozen Index
+Configuration::Dependencies -> Builder.build(dependencies)
+                                 ├─ GemResolver.resolve(entry)
+                                 ├─ Walker.walk(resolved, budget:)
+                                 └─ returns frozen Index
 ```
 
-`GemResolver.resolve(entry)` consults `Gem.loaded_specs[name]`
-first and falls back to `Gem::Specification.find_by_name(name)`.
+`GemResolver.resolve(entry)` checks `Gem.loaded_specs[name]` first, then `Gem::Specification.find_by_name(name)`:
 
 | Outcome | Meaning |
 | --- | --- |
-| `Resolved(gem_name:, version:, gem_dir:, mode:, roots:)` | RubyGems located the spec; `version` is the spec version as a String so it round-trips into cache descriptors. |
-| `Unresolvable(gem_name:, reason: :not_in_bundle)` | Spec absent. The runner surfaces a `dynamic.dependency-source.gem-not-found` `:warning` diagnostic and the gem contributes nothing for the run. |
+| `Resolved(gem_name:, version:, gem_dir:, mode:, roots:)` | Spec located; `version` is a `String` for cache-descriptor round-tripping. |
+| `Unresolvable(gem_name:, reason: :not_in_bundle)` | Spec absent. Runner emits `dynamic.dependency-source.gem-not-found` (`:warning`); gem contributes nothing. |
 
-`Builder.build` partitions the entries: `Resolved` rows feed the
-walker, `Unresolvable` rows surface as the diagnostic above.
-Entries with `mode: :disabled` are skipped before resolution
-(no missing-gem diagnostic for a deliberately-listed-and-off
-gem).
+`Builder.build` skips `mode: :disabled` entries before resolution, walks `Resolved` entries, and surfaces `Unresolvable` entries.
 
-`Index` exposes:
+`Index` readers (`Index::EMPTY` is the frozen empty singleton):
 
-- `#resolved_gems` — Array of `Resolved`.
-- `#unresolvable` — Array of `Unresolvable`.
-- `#method_catalog` — flat
-  `Hash{[class_name, method_name] => :instance | :singleton}`
-  populated by the walker (slice 2b-i).
-- `#contribution_for(class_name:, method_name:)` — returns the
-  recorded kind or `nil`.
-- `#refinements` — the gems' `refine` bodies (issue #1672; see
-  "Refine bodies" below), frozen
-  `Hash{refined_class => Hash{method_name => Array<refining_module>}}`.
-- `#bound_constant?(segment)` — does a walked gem write a constant
-  whose last segment is `segment` without declaring a class or module
-  by it (issue #1814; `Walker::Outcome#bound`, unioned across the
-  gems; see "Refine bodies" below).
-- `#empty?` — true when no resolved gems were registered.
-- `#cache_descriptor` — frozen
-  [`Cache::Descriptor`](cache.md) with one `DependencyEntry`
-  per resolved gem (slice 3; see "Cache slice" below).
+- `#resolved_gems` / `#unresolvable` — `Array`s of `Resolved` / `Unresolvable`.
+- `#method_catalog` — frozen `Hash{[class_name, method_name] => :instance | :singleton}`.
+- `#contribution_for(class_name:, method_name:)` — recorded kind or `nil`.
+- `#refinements` — frozen `Hash{refined_class => Hash{method_name => Array<refining_module>}}` (#1672).
+- `#bound_constant?(segment)` — `true` if a walked gem binds a constant matching `segment` (or its last segment under an unspellable owner) without declaring a class/module (#1814).
+- `#mode_for(class_name)` / `#full_mode?(class_name)` — chains `class_to_gem` → `gem_modes`.
+- `#budget_exceeded` — frozen `Array<String>` of gem names that hit `budget_per_gem`.
+- `#empty?` — `true` when no resolved gems were registered.
+- `#cache_descriptor` — frozen [`Cache::Descriptor`](cache.md) with one `DependencyEntry` per resolved gem.
 
-`Index::EMPTY` is the singleton frozen empty index used when no
-gem opted in.
+## Walker
 
-## Walker (slice 2b-i)
-
-`DependencySourceInference::Walker.walk(gem_dir:, roots:)`
-parses every `*.rb` file under each accepted root and returns a
-flat catalog mapping `(class_name, method_name)` to the method
-kind. The walker is decoupled from `Inference::Scope` because
-gem-source inference runs without a scope context.
+`DependencySourceInference::Walker.walk(gem_dir:, roots:, budget:)` parses `*.rb` files under accepted roots without an `Inference::Scope`.
 
 Recognition rules:
 
-- `class Foo` / `module Bar` push `Foo` / `Bar` onto the
-  qualified-name prefix and recurse into the body.
-- `class << self` (only — `class << expr` for any other `expr`
-  is treated as opaque) pushes a singleton-scope flag.
-- `def foo` records `(Class, :foo, :instance)` (or
-  `:singleton` under the singleton-scope flag).
-- `def self.foo` records `(Class, :foo, :singleton)` regardless
-  of the surrounding flag.
-- Per-class first-write wins. Methods of identical name on the
-  same class with different kinds (rare; private API mostly)
-  carry the kind that wins the per-class first walk.
-- `refine X do … end` is a refine body, not part of the
-  enclosing module (see "Refine bodies" below).
-- The constants a file writes, and the classes and modules it
-  declares, are collected for `Outcome#bound` (see "Refine bodies"
-  below).
+- `class Foo` / `module Bar` push onto the qualified-name prefix and recurse.
+- `class << self` (only; `class << expr` is opaque) pushes the singleton-scope flag.
+- `def foo` records `(Class, :foo, :instance)` (or `:singleton` under `class << self`).
+- `def self.foo` records `(Class, :foo, :singleton)` regardless of surrounding flag.
+- Per-class first-write wins when identical names appear with different kinds.
+- `refine X do ... end` is walked as a refine body, not part of the enclosing module.
+- Constant writes without class/module declarations are collected for `Outcome#bound` / `#bound_segments`.
 
-### Refine bodies (issue #1672)
+Per-file errors (files Prism cannot parse, `Prism.parse_file` exceptions, files outside `roots:`) silently degrade to no contribution from that file so third-party code never pollutes user diagnostics.
 
-The walker recognises the refine-call shape the project walk
-does (`Inference::ScopeIndexer.module_refine_target`): an
-implicit- or `self`-receiver `refine` with one constant argument
-and a literal block, where `self` is not known to be a class.
-`Class` undefines `Module#refine`, so a `refine` directly in a
-`class` or `class << …` body, or in a `Class.new` /
-`Struct.new` / `Data.define` block, is the class's own method
-and walks as any other call (issue #1689). A refine body's
-instance `def`s MUST NOT enter the catalog: they are not
-methods of the refining module, and of the refined class only
-after `using`; a `class` / `module` declared in the body is
-still walked under the lexical prefix.
+### Refine bodies (#1672, #1814)
 
-The table itself is not built from the walker's descent (issue
-#1814): `Walker.walk` reads each file through
-`Inference::ScopeIndexer.refinement_table`, the refinement table
-of the project walk's census (`build_methods_and_def_nodes`), and
-unions the per-file tables as the project fold does. A computed
-target records its names under the wildcard class, a body whose
-names are incomplete a names-wildcard row, a `refine` inside a
-method or a `:refine` literal a targets-wildcard row for the module
-it runs on (ADR-121 WD7), exactly as in a project file. A `refine`
-with no enclosing module is therefore recorded under the module
-name `""`, which no `using` names, as the project walk records it.
-`walker_walk_census_parity_spec.rb` holds the two walks to one
-table for the same source. A gem whose source holds a `:refine`
-literal the census cannot attribute (`rspec-support`'s
-`Module.private_method_defined?(:refine)`) leaves the `"*"` module
-row a project file with that line would, which makes every module
-opaque (#1829).
+- **Recognition:** matches `Inference::ScopeIndexer.module_refine_target` (implicit- or `self`-receiver `refine` with one constant arg and a literal block, where `self` is not known to be a class). Inside `class`, `class << ...`, `Class.new`, `Struct.new`, or `Data.define`, `refine` walks as an ordinary call (#1689). Instance `def`s inside a `refine` body MUST NOT enter `#method_catalog`; nested `class`/`module` declarations still walk under the lexical prefix.
+- **Table construction:** `Walker.walk` delegates each file to `Inference::ScopeIndexer.refinement_table` and unions per-file tables (parity pinned by `walker_walk_census_parity_spec.rb`). Computed targets record under the wildcard class, incomplete bodies record names-wildcard rows, `refine` inside a method or a `:refine` literal records a targets-wildcard row (ADR-121 WD7), and top-level `refine` records under `""`. A `:refine` literal the census cannot attribute leaves `"*"` (making every module opaque, #1829).
+- **Constant-bound targets (#1814):** `Walker` collects constant writes (assignments, operator/multiple assignments, rooted path writes) that do not declare a class or module (per `DeclarationWalk::Rules.meta_new_rvalue`).
+  - `Outcome#bound` holds lexically resolved names under enclosing `class`/`module` headers (including all compact-header readings); `#bound_segments` holds the last segment for unspellable owners (non-rooted path writes, `self::K =` in a block, writes under `class << ...`, literal `const_set` not creating a class).
+  - `Index#bound_constant?` unions both across walked gems. At read time, `InEffectRefinements.class_wildcard_key?` (ADR-121 WD7) treats a class-unknown key as wildcard when any segment is bound by the project census or any prefix (dropping leading `Object::`) is bound by a walked gem. Matching by bound name rather than last segment prevents gem constants like `RBS::BuiltinNames`'s `String` from widening unrelated project spellings like `Ext::String`.
+- **Integration & bounds:** `Builder` unions gem tables into `Index#refinements`, which the runner unions into `discovered_refinements`. Files skipped after hitting `budget_per_gem` contribute no rows or bound constants. Per ADR-121 WD3, gem refine bodies are not inferred: refined calls into them type as `Dynamic[top]`.
 
-A refine target a constant write binds (`K = String; refine(K)`,
-in this gem, another opted-in gem or the project) names whatever
-value the write holds, which the walker cannot resolve. The rows
-stay as the census records them (`K` and `M::K`); the walk's pass
-over each file also collects the names its constant writes bind
-(an assignment, an operator write, a multiple assignment, a rooted
-path write) without declaring a class or module (`Point =
-Struct.new(:x)` declares one, through the project walk's own
-`DeclarationWalk::Rules.meta_new_rvalue` reading). A bare write binds its name under the
-lexical nesting of the `class` / `module` headers around it
-(`Shared::Target` for `module Shared; Target = String; end`), which
-a block does not change, under every name a nested compact header
-can denote (`module W; module Shared::Inner` opens `W::Shared::Inner`
-or `Shared::Inner`). `Walker::Outcome#bound` holds those names,
-`#bound_segments` the last segment of a write whose owner the walk
-cannot spell (a path write that is not rooted, since `Wrap::K = …`
-may bind under an included module's `Wrap` and `self::K = …` in a
-block under the block's `self`; a write under `class << …`; a
-`const_set` with a literal name, unless its value creates a class),
-and `Index#bound_constant?(name)` unions both across the walked gems:
-true for a name a gem binds, or for a name whose last segment a gem
-binds under an owner it could not spell. The reader decides the key
-at read time (`InEffectRefinements.class_wildcard_key?`, ADR-121
-WD7): a key no class or RBS knows as a whole is class-unknown when
-any segment of it is a constant the project's census binds, or when
-any prefix of it (a leading `Object::` dropped) is a name a walked
-gem binds, so `module Shared;
-Target = String; end` in one gem beside `refine(Shared::Target)` in
-the project or in another gem, and a prefix alias (`Enc =
-::Encoding; refine(Enc::Converter)`), decline the body's names on
-every receiver instead of keeping a row no receiver matches (#1815
-item 5). Matching a gem's write by the name it binds, not by its
-last segment, keeps a gem constant that merely shares a core class's
-name (`RBS::BuiltinNames` writes `String`, `Array`, …) from moving
-the sibling spelling (`Ext::String`) a project `refine String`
-inside `module Ext` also records. The gem's own module stays opaque
-(#1811), so under a `using` of it the span declines either way;
-the rows reach a project module's `using` and a `using` that names
-no module.
+## Dispatcher tier
 
-`Builder` unions every gem's table into `Index#refinements`, and
-the runner unions that into the project's
-`discovered_refinements` seed (the table issue #1120's
-`call.undefined-method` refinement check reads). A project file
-that `using`s a gem's refining module therefore resolves the
-gem's refined calls in that lexical region and still reports
-them elsewhere. The index is rebuilt by the pre-passes every
-run takes, so a file re-analysed on a warm run is seeded the
-same table a cold run seeds. An unchanged file's cached result
-is keyed on the gem's name, version and mode (see "Cache slice";
-the run-result key and the incremental snapshot's fingerprint
-carry that row since issue #1814), as the catalog's contributions
-are, so editing a gem's refine body without a version bump is not
-seen until that file is re-analysed. The catalog stops at the
-per-gem budget, and a file the walk does not reach because the
-budget tripped contributes no row and no bound constant. Per ADR-121
-WD3 the
-gem's refine bodies are not inferred: a refined call into one
-types as `Dynamic[top]` (today through the unresolved-method
-fallback; the refined dispatch arm, #1664, keeps that answer).
-
-Per-file errors silently degrade to "no contribution from this
-file":
-
-- Files Prism cannot parse.
-- Files that raise during `Prism.parse_file`.
-- Files outside the gem's listed `roots:`.
-
-Gem source we cannot walk MUST NOT pollute the user-facing
-diagnostic stream — the user did not author the file and cannot
-fix it.
-
-## Dispatcher tier (slice 2b-ii)
-
-`Inference::MethodDispatcher.dispatch` consults the index after
-RBS dispatch fails and before the user-class fallback:
+`Inference::MethodDispatcher.dispatch` consults `DependencySource.try_dispatch` strictly below RBS and plugin contracts, and above `UserClassFallback`:
 
 ```text
-constant-folding tier
-shape / kernel / iterator / block-folding precision tiers
+constant-folding / shape / kernel / iterator / block-folding tiers
 RbsDispatch.try_dispatch                              ── RBS / RBS::Inline / stub / plugin
                                                          ↓ (no contract)
 DependencySource.try_dispatch                         ── ADR-10 (this tier)
@@ -330,268 +148,52 @@ UserClassFallback.try_dispatch                        ── Kernel / Module int
 call.undefined-method                                 ── final
 ```
 
-`DependencySource.try_dispatch` returns `Type::Combinator.untyped` (i.e.
-`Dynamic[top]`) when the receiver carries a `Type::Nominal` /
-`Type::Singleton` whose class name + method name match a catalog
-entry. The tier sits **strictly below plugins**: plugin
-contracts still win on conflict per ADR-10 WD6 (plugins are
-authored contracts; gem-source inference is opportunistic).
+- **Receiver veto:** plugins declare `manifest(owns_receivers: ["ActiveRecord::Base"])` to claim sole ownership of a class and its subclasses (`Environment#class_ordering`); owned receivers decline before consulting the gem catalog.
+- **Return type:** returns `Dynamic[top]` (`Type::Combinator.untyped`) when a `Type::Nominal` / `Type::Singleton` receiver's `(class_name, method_name)` matches the catalog.
+- **`mode: :full` overlap:** when RBS resolves to a non-`Dynamic[top]` carrier and a `mode: :full` gem catalog also contains `(class_name, method_name)`, RBS wins on dispatch and the dispatcher records an advisory `dynamic.dependency-source.boundary-cross` event on `Environment#boundary_cross_reporter`.
 
-Slice 2b-ii deliberately stops at `Dynamic[top]`. Per-method
-return-type precision (i.e. `Dynamic[T]` with a non-`top` static
-facet) is queued for a later slice and does not yet surface
-through the `DependencySource.try_dispatch` envelope. The current
-visible payoff is the absence of `call.undefined-method` on
-opt-in-gem method calls whose receivers Rigor can recognise by
-`Nominal[T]` (typically because the user authored an RBS
-skeleton or because RBS resolved the constructor call).
+## Budget enforcement
 
-## Budget enforcement (slice 4)
+Each opt-in gem gets an independent `budget_per_gem` pool (unit: harvested method definitions; default `5000`, range `1250..20000`).
 
-Per ADR-10 § "Budget interaction", each opt-in gem gets a
-**separate budget pool** so a poorly-bounded gem cannot
-starve the user's own analysis.
+- **Walker cap (α semantics, default `:walker_cap`):** on reaching `budget`, `Walker.walk` stops harvesting the current file and skips remaining files/roots, returning `Outcome.new(catalog: ..., truncated: true)`. Harvested methods resolve to `Dynamic[top]`; unharvested methods fall through to `UserClassFallback`.
+- **Dependency silence (β semantics, `budget_overrun_strategy: dependency_silence`):** on catalog miss, if `Index#class_to_gem` maps the receiver class to a budget-exceeded gem, the dispatcher returns `Dynamic[top]` instead of falling through.
+- **Diagnostic emission:** `Runner` consumes `Index#budget_exceeded` once per run via `#dependency_source_budget_diagnostics`, emitting one `dynamic.dependency-source.budget-exceeded` `:warning` per exceeded gem.
 
-The unit is **method-definition count** harvested into the
-catalog. Default `5000` covers every realistic opt-in target
-(Rack ≈ 1500, Faraday ≈ 500, Sidekiq ≈ 800) while still
-surfacing a diagnostic for ActiveSupport-class libraries
-(~10 000+ methods) where the user should ship RBS or de-list
-the gem instead. The configured value is bounded by the
-`MIN_BUDGET_PER_GEM` (`1250`, 0.25× the default) and
-`MAX_BUDGET_PER_GEM` (`20000`, 4×) constants.
+## Cache slice
 
-### Walker-side cap (semantics α)
-
-When `Walker.walk(gem_dir:, roots:, budget:)` reaches `budget`
-catalog entries for a single gem, it stops harvesting:
-
-- The current file's remaining `def` nodes are NOT recorded.
-- Subsequent files (and roots) for the same gem are NOT
-  visited.
-- The Walker returns `Outcome.new(catalog: ..., truncated: true)`
-  to signal the cap was hit.
-
-The accumulated catalog stays valid; it just doesn't cover
-the gem completely. For methods that **were** harvested
-before the cap, the dispatcher tier behaves exactly as it
-does for any other catalog hit (returns `Dynamic[top]`). For
-methods that **weren't** harvested — i.e. those past the cap
-— the dispatcher falls through to the existing user-class
-fallback path: usually a `call.undefined-method` if the
-receiver class is RBS-known but the method is not.
-
-This is the **(α) semantics** from ADR-10 WD4: the budget
-caps the harvest, not the dispatch. The richer (β) semantics
-("any call on a budget-exceeded gem's class returns
-`Dynamic[top]` regardless of catalog hit") would require a
-class-to-gem reverse index on the {Index} and a dispatcher
-branch consulting it; that follow-up is queued for a later
-slice if the (α) experience surfaces a concrete need.
-
-### Diagnostic emission
-
-`Index#budget_exceeded` is the frozen Array of gem names that
-tripped the cap during {Builder.build}. The runner consumes
-this list once per run via
-`#dependency_source_budget_diagnostics` and emits one
-`dynamic.dependency-source.budget-exceeded` `:warning` per
-listed gem. The diagnostic message names the gem, the
-configured cap, and points the user at the three remediations
-(ship RBS, reduce `mode:` from `full` to `when_missing`,
-de-list).
-
-The dedupe is per-gem, not per-call-site. A budget-exceeded
-gem with hundreds of unrecorded methods produces exactly one
-warning; the user does not have to suppress dozens of
-identical messages.
-
-## Cache slice (slice 3)
-
-[`Rigor::Cache::Descriptor`](cache.md) gains a top-level
-`dependencies:` slot carrying `DependencyEntry` rows:
-
-```ruby
-Rigor::Cache::Descriptor::DependencyEntry.new(
-  gem_name: "rack",
-  gem_version: "3.0.0",
-  mode: :when_missing
-)
-```
+[`Rigor::Cache::Descriptor`](cache.md) (`SCHEMA_VERSION` 2) carries a `dependencies:` slot of `DependencyEntry` rows:
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `gem_name` | String | Bundle-resolvable name as declared in the entry. |
-| `gem_version` | String | The `Resolved.version` for the run (a `Gem::Version` rendered to String). |
-| `mode` | `:disabled` / `:when_missing` / `:full` | Mirrors {Configuration::Dependencies::VALID_MODES}. |
+| `gem_name` | `String` | Declared gem name. |
+| `gem_version` | `String` | `Resolved.version` as `String`. |
+| `mode` | `:disabled` / `:when_missing` / `:full` | Mirrors `Configuration::Dependencies::VALID_MODES`. |
 
-Composition (`Cache::Descriptor.compose`) groups by `gem_name`
-and raises `Conflict` when two contributors disagree on
-`gem_version` or `mode`. In a valid deployment Bundler installs
-one version per gem and the parser produces one entry per gem,
-so the conflict path is exceptional.
-
-`Index#cache_descriptor` lifts every `Resolved` row into a
-`DependencyEntry` and returns a frozen `Cache::Descriptor`
-populated with the `dependencies:` slot. Cache producers that
-observe ADR-10 inference outputs compose this descriptor with
-their own (`RbsDescriptor`, plugin descriptors, file digests)
-through `Cache::Descriptor.compose` so a `bundle update` on a
-listed gem invalidates exactly that gem's slice while leaving
-the rest of the cache hot.
-
-`Unresolvable` entries contribute nothing — they have no version
-to key on, and the runner already surfaces them as
-`dynamic.dependency-source.gem-not-found` diagnostics.
-Resolved-but-disabled entries are filtered upstream by the
-{Builder} and never reach the index.
-
-`Cache::Descriptor::SCHEMA_VERSION` was bumped to 2 with this
-slice because adding a top-level slot to the canonical-hash
-shape is an incompatible change per the constant's documented
-contract; the bump triggers `Cache::Store#ensure_schema_version!`
-to wipe the cache root on first run after upgrade so stale-shape
-entries don't linger as orphans.
-
-The slice 3 envelope lands the **primitive** for per-gem-version
-invalidation. Cache producers that route ADR-10 inferences
-through `Store#fetch_or_compute` are queued for slice 4
-alongside the per-gem budget machinery.
-
-Issue #1814 wires it into the two identities a warm run is gated
-on. The gem half of the refinement table, the method catalogue and
-the constants a gem binds reach every file's checks and no analysed
-file records them, so `GemResolver.dependency_entries(dependencies)`
-lifts each non-disabled entry that resolves into its `DependencyEntry`
-without walking the gem, and `Analysis::RunCacheKey.descriptor` carries
-the rows in its `dependencies:` slot while `IncrementalSnapshot.fingerprint`
-hashes them as a `dependency-source` part. A `bundle update` was
-already covered by the lockfile digest; these rows cover a project with
-no lockfile, or a gem installed beside the bundle. A project that lists
-no gem adds no row, so its key and fingerprint are what they were. An
-edit to a gem's files that leaves its version alone is still not seen.
+- `Cache::Descriptor.compose` groups by `gem_name` and raises `Conflict` if contributors disagree on `gem_version` or `mode`.
+- `Index#cache_descriptor` lifts `Resolved` entries into `DependencyEntry` rows (`Unresolvable` and `disabled` entries are excluded).
+- `GemResolver.dependency_entries(dependencies)` lifts non-disabled resolved entries without walking the gem; `Analysis::RunCacheKey.descriptor` carries them in `dependencies:` and `IncrementalSnapshot.fingerprint` hashes them as a `dependency-source` part (#1814). Editing a gem's files without changing its version is not detected by the cache.
 
 ## Diagnostic family
 
-Every diagnostic emitted on the dependency-source path uses the
-`dynamic.dependency-source.*` prefix per
-[`docs/type-specification/diagnostic-policy.md`](../type-specification/diagnostic-policy.md)
-§ "Diagnostic identifier taxonomy".
+Every rule uses the `dynamic.dependency-source.*` prefix ([`diagnostic-policy.md`](../type-specification/diagnostic-policy.md)):
 
-| Rule | Severity (authored) | Status | Meaning |
+| Rule | Severity | Status | Meaning |
 | --- | --- | --- | --- |
-| `dynamic.dependency-source.gem-not-found` | `:warning` | Live (slice 2a) | Listed gem was not resolvable through RubyGems. Run continues; gem contributes nothing. |
-| `dynamic.dependency-source.budget-exceeded` | `:warning` | Live (slice 4) | Per-gem budget tripped. Walker stopped harvesting at `dependencies.budget_per_gem` method definitions; remaining sites resolve through the existing RBS-or-`Dynamic[top]` boundary. Emitted at most once per gem per run. Recommendation: ship RBS, reduce mode from `full` to `when_missing`, or delist the gem. |
-| `dynamic.dependency-source.boundary-cross` | `:info` | Live (slice 5c) | RBS and a `mode: :full` opt-in gem's source catalog both have an opinion about the same `(class_name, method_name)`. RBS wins on dispatch; the diagnostic is purely advisory so the user can audit drift between the RBS contract and the gem's source. Deduped per `(class_name, method_name, gem_name)`. |
-| `dynamic.dependency-source.config-conflict` | `:warning` | Live (slice 5d) | `.rigor.yml` `includes:` chain produced two `dependencies.source_inference[]` entries for the same gem with disagreeing `mode:`. The later (downstream-include) entry wins; `roots:` are unioned silently. One diagnostic per conflicting `(gem, prior-mode, new-mode)` triple.
-
-The taxonomy row in
-[`docs/type-specification/diagnostic-policy.md`](../type-specification/diagnostic-policy.md)
-already covers the `dynamic.dependency-source.*` family — no
-spec amendment is required as new rules in the family ship.
+| `dynamic.dependency-source.gem-not-found` | `:warning` | Live | Listed gem not resolvable via RubyGems; gem contributes nothing. |
+| `dynamic.dependency-source.budget-exceeded` | `:warning` | Live | Per-gem `budget_per_gem` tripped; emitted at most once per gem per run. |
+| `dynamic.dependency-source.boundary-cross` | `:info` | Live | RBS (non-`Dynamic[top]`) and a `mode: :full` gem catalog both define `(class_name, method_name)`. RBS wins; deduped per `(class_name, method_name, gem_name)`. |
+| `dynamic.dependency-source.config-conflict` | `:warning` | Live | `.rigor.yml` `includes:` chain produced conflicting `mode:` entries for the same gem; later entry wins, `roots:` unioned, deduped per `(gem, prior-mode, new-mode)`. |
 
 ## Boundary contracts
 
-### With ADR-2 (trusted-gem trust model)
+- **ADR-2 (read-only trust):** `source_inference` is read-only. Rigor parses `.rb` files under `roots:` and never loads or executes gem code; network access stays disabled.
+- **ADR-5 (Robustness Principle):** gem-inferred returns are wrapped in `Dynamic[T]` so accidental narrow inferences never leak as authored contracts; RBS erasure ([`rbs-erasure.md`](../type-specification/rbs-erasure.md)) exports `Dynamic[T]` as `untyped`.
+- **ADR-9 (plugins):** plugins sit strictly above the dependency-source tier and can veto gem-source inference per receiver hierarchy via `manifest(owns_receivers:)`.
 
-Listing a gem under `source_inference` is a **read-only** trust
-grant. Rigor parses the gem's Ruby files and runs them through
-the analyzer; it does NOT load or execute their code.
-ADR-2 § "Plugin Trust and I/O Policy"'s "plugins must not
-execute application code" rule applies verbatim. Network access
-stays disabled; file reads stay scoped to the gem's `roots:`.
+## Deferred follow-ups
 
-### With ADR-5 (Robustness Principle)
+Tracked on [ADR-10](../adr/10-dependency-source-inference.md) § "Open questions":
 
-[`docs/type-specification/robustness-principle.md`](../type-specification/robustness-principle.md)
-asks Rigor-authored types to be strict on returns. Gem-source
-inference produces narrow returns by accident — the inferred
-return reflects the implementation today, not the contract the
-gem author would have committed to.
-
-The tension is resolved by **never publishing the narrow
-inferred type as if it were authored**. Gem-inferred returns
-are wrapped in `Dynamic[T]`. The wrapper preserves
-gradual-consistency semantics across typed boundaries while
-blocking silent reliance on accidental narrow inferences. RBS
-erasure ([`docs/type-specification/rbs-erasure.md`](../type-specification/rbs-erasure.md))
-exports `Dynamic[T]` as `untyped`; the static facet `T` does
-not leak into authored signatures.
-
-### With ADR-9 (cross-plugin API)
-
-Plugin authors cannot today veto gem-source inference for
-receivers they own. ADR-10 § "Open questions" identifies this
-as a likely follow-up — `Plugin::Base#owns_receiver?` or a
-`manifest` field — but defers the design until at least one
-plugin needs it. The dispatcher tier ordering makes the absence
-benign for now: plugins are consulted before the
-dependency-source tier, so a plugin that happens to own a
-receiver class still wins on conflict.
-
-## Stability
-
-The surfaces named in "Public-API drift surface" above are
-stable as of v0.1.3 unreleased on `master` and locked by the
-drift spec. ADR-10's five-slice implementation envelope is
-complete; further work is tracked under "Open questions"
-below.
-
-## Open questions
-
-Tracked on [ADR-10](../adr/10-dependency-source-inference.md)
-§ "Open questions" — revisited as concrete needs surface:
-
-- ✅ **Per-receiver plugin veto** — landed (slice 5a).
-  Plugins declare
-  `manifest(owns_receivers: ["ActiveRecord::Base"])` to claim
-  sole ownership of a receiver class (and its subclasses, via
-  `Environment#class_ordering`). The
-  dependency-source-inference tier consults the registry
-  before consulting its own catalog: receivers owned by a
-  registered plugin decline so plugin contributions stay
-  authoritative.
-- ✅ **`mode: full` distinct dispatch** — landed (slice 5c
-  prerequisite). The `Index` now exposes `mode_for(class_name)`
-  / `full_mode?(class_name)` by chaining `class_to_gem` →
-  `gem_modes`. After RBS dispatch resolves a call, the
-  dispatcher consults the index for `(class_name,
-  method_name)` and records a `dynamic.dependency-source.boundary-cross`
-  event on `Environment#boundary_cross_reporter` whenever the
-  receiver class belongs to a `mode: :full` gem AND the gem's
-  source catalog contains the same method. RBS still wins on
-  the dispatch result — the diagnostic is purely advisory.
-- **Cache size cap (`dependencies.cache_size`)** — per ADR-10
-  WD5 the cache slice is per-(gem, version, mode); a global
-  size cap is deferred until the cache backend shows growth
-  issues during dogfooding.
-- **Configurable dispatcher tier ordering** — for users who
-  want plugin output to yield to gem source in narrow cases.
-  Default: no, but revisit after the first concrete user
-  request.
-- ✅ **Richer (β) budget semantics** — landed (slice 5b).
-  `dependencies.budget_overrun_strategy: dependency_silence`
-  opts into the (β) semantics: the Walker still caps at
-  `budget_per_gem`, but the dispatcher additionally consults
-  `Index#class_to_gem` (a per-class reverse-lookup table) on
-  catalog miss; if the receiver class belongs to a
-  budget-exceeded gem, the call resolves to `Dynamic[top]`
-  rather than falling through to the user-class fallback.
-  Default stays `:walker_cap` (α) for backward compatibility.
-- ✅ **`dynamic.dependency-source.boundary-cross` diagnostic** —
-  landed. Surfaces RBS-and-gem-source overlap on a method
-  defined in a `mode: :full` opt-in gem. The dispatcher
-  records the crossing via
-  `Environment#boundary_cross_reporter` whenever RBS
-  resolves to a non-`Dynamic[top]` carrier AND the gem-source
-  catalog has the same `(class_name, method_name)` AND the
-  owning gem is `mode: :full`. RBS still wins on dispatch;
-  the `:info` diagnostic is purely advisory and deduped per
-  `(class_name, method_name, gem_name)` so a method called
-  from many files yields one diagnostic. Severity profile
-  re-stamps the rule per project taste.
-- **`dynamic.dependency-source.config-conflict` diagnostic** —
-  surfaces `.rigor.yml` parse / merge disagreement (two
-  incompatible entries for the same gem across `includes:`).
-  Lands alongside the configuration loader's `includes:`
-  audit work.
+- **Cache size cap (`dependencies.cache_size`):** deferred until cache growth warrants a global cap.
+- **Configurable dispatcher tier ordering:** allowing gem source to override plugin output in narrow cases; deferred until requested.

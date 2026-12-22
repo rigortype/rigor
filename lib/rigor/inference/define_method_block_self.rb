@@ -59,6 +59,68 @@ module Rigor
       def instance_type_for(class_name, environment)
         environment&.nominal_for_name(class_name) || Type::Nominal.new(class_name)
       end
+
+      # Issue #2169 — the body of a literal callable argument of a lexical-self `define_method`, which
+      # installs the same instance method a literal block does: a `-> { }` or `&-> { }` lambda, or a
+      # `lambda { }` / `proc { }` call with a block. The census and the block-self narrowing count
+      # exactly these, through this matcher and {#callable_body_container}. A non-literal callable
+      # (`handler`, `instance_method(:x)`, a bare `proc` with no block, `&blk`) is not readable, and
+      # neither is a literal on any other receiver. Where both a block and a callable are given the
+      # block wins, as the evaluator enters it.
+      def callable_body(call_node)
+        argument = callable_body_argument(call_node)
+        return nil if argument.nil?
+
+        case argument
+        when Prism::LambdaNode then argument.body
+        when Prism::BlockArgumentNode then argument.expression.body
+        else argument.block.body
+        end
+      end
+
+      # The node entry builders shaped like {#build_block_entry_scope} read for the body {#callable_body}
+      # returns: the lambda itself, or the `lambda { }` / `proc { }` call carrying the block.
+      def callable_body_container(call_node)
+        argument = callable_body_argument(call_node)
+        return nil if argument.nil?
+
+        argument.is_a?(Prism::BlockArgumentNode) ? argument.expression : argument
+      end
+
+      # True for an argument node holding a readable method body: a lambda literal (bare or block-passed),
+      # or a `lambda { }` / `proc { }` call with a block on the implicit or `self` receiver.
+      def callable_body_argument?(node)
+        case node
+        when Prism::LambdaNode then !node.body.nil?
+        when Prism::BlockArgumentNode
+          expression = node.expression
+          expression.is_a?(Prism::LambdaNode) && !expression.body.nil?
+        when Prism::CallNode
+          %i[lambda proc].include?(node.name) &&
+            (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)) &&
+            node.block.is_a?(Prism::BlockNode) && !node.block.body.nil?
+        else false
+        end
+      end
+
+      class << self
+        private
+
+        # The readable callable argument of a lexical-self `define_method` call with no literal block,
+        # or nil. Shared by {#callable_body} and {#callable_body_container} so the two cannot drift.
+        def callable_body_argument(call_node)
+          return nil unless define_method_on_lexical_self?(call_node)
+          return nil if call_node.block.is_a?(Prism::BlockNode)
+
+          block_pass = call_node.block
+          return block_pass if block_pass.is_a?(Prism::BlockArgumentNode) && callable_body_argument?(block_pass)
+
+          arguments = call_node.arguments&.arguments
+          return nil if arguments.nil?
+
+          arguments.find { |argument| callable_body_argument?(argument) }
+        end
+      end
     end
   end
 end

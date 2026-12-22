@@ -1,0 +1,2 @@
+- **[inference]** A literal callable `define_method` argument (`-> { }`, `&-> { }`, `lambda { }`, `proc { }`) now counts toward the class's ivar census, so a sibling method reading an ivar only it writes is no longer reported as a possible nil receiver. ([#4173](https://github.com/rigortype/rigor/pull/4173))
+  - Thank you @zonuexe!

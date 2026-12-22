@@ -705,8 +705,11 @@ module Rigor
         # the instance, so its `@x = …` writes are the instance's ivars exactly as a `def m` body's are —
         # `DefineMethodBlockSelf` narrows the block's `self` the same way when it is evaluated. Without this
         # arm an ivar `initialize` sets to `nil` and a `define_method` block sets to a String read as `nil`
-        # in every sibling `def`. The block is typed under the instance `self`, as a def body is. Only the
-        # literal-block form counts: a `define_method(:m, callable)` or `&callable` argument is not walked.
+        # in every sibling `def`. The block is typed under the instance `self`, as a def body is.
+        # Issue #2169 — a literal callable argument (`-> { }`, `&-> { }`, `lambda { }`, `proc { }`) installs
+        # the same instance method, so its body walks here as the block's does, through
+        # {DefineMethodBlockSelf.callable_body}. The census counts exactly the bodies the block-self
+        # narrowing matches; a non-literal callable stays out.
         # `owner` is empty in a `class << self` body (the call defines a class method there) and in an
         # anonymous factory body, and the block contributes nothing there. A `define_method` inside a `def`
         # body is already reached by that body's walk ({.gather_ivar_writes} enters blocks).
@@ -721,13 +724,21 @@ module Rigor
           class_name = owner.join("::")
           return unless method_body_block_call?(node, class_name, default_scope)
 
-          block = node.block
-          return unless block.body
+          body = method_body_block_body(node)
+          return if body.nil?
 
           body_scope = CensusScope.census_body_scope(default_scope, owner, Type::Combinator.nominal_of(class_name))
-          gather_ivar_writes(block.body, body_scope, class_name, accumulator, EMPTY_GUARDED_IVARS, mutated_ivars)
+          gather_ivar_writes(body, body_scope, class_name, accumulator, EMPTY_GUARDED_IVARS, mutated_ivars)
           written = (accumulator[DEFINE_METHOD_WRITES] ||= {})[class_name] ||= Set.new
-          define_method_written_ivars(block.body, written)
+          define_method_written_ivars(body, written)
+        end
+
+        # The instance-method body of a `define_method` block call: the literal block's body, or the body
+        # of a literal callable argument (#2169).
+        def method_body_block_body(node)
+          return node.block.body if node.block.is_a?(Prism::BlockNode)
+
+          DefineMethodBlockSelf.callable_body(node)
         end
 
         # Issue #2488 — the explicit-receiver arm of {.walk_class_ivars}: `E.attr_writer :w` (or through `send`) records
@@ -931,15 +942,22 @@ module Rigor
         end
 
         # The arguments of a `define_method` block call, walked by {.collect_class_body_ivar_writes} in place of the
-        # call's children so the block body stays out of the class-body init writes.
+        # call's children so the block body stays out of the class-body init writes. A literal callable
+        # argument stays out the same way: its body is an instance-method body, not class-body code (#2169).
         def collect_define_method_argument_writes(node, class_name, init_writes)
-          node.arguments&.arguments&.each { |arg| collect_class_body_ivar_writes(arg, class_name, init_writes) }
+          node.arguments&.arguments&.each do |arg|
+            next if DefineMethodBlockSelf.callable_body_argument?(arg)
+
+            collect_class_body_ivar_writes(arg, class_name, init_writes)
+          end
         end
 
         # A `define_method` call with a literal block on the implicit or `self` receiver: the block is an instance
-        # method body of the class the walk is in (#1768).
+        # method body of the class the walk is in (#1768). Issue #2169 — a literal callable argument
+        # (`-> { }`, `&-> { }`, `lambda { }`, `proc { }`) installs the same method, so it takes the same arm.
         def define_method_block_call?(node)
-          DefineMethodBlockSelf.define_method_on_lexical_self?(node) && node.block.is_a?(Prism::BlockNode)
+          DefineMethodBlockSelf.define_method_on_lexical_self?(node) &&
+            (node.block.is_a?(Prism::BlockNode) || !DefineMethodBlockSelf.callable_body(node).nil?)
         end
 
         # A call with a literal block on the implicit or `self` receiver whose block is an instance method body of
@@ -2048,7 +2066,8 @@ module Rigor
                              :class_matches_constraint?, :collect_class_body_ivar_writes,
                              :join_self_extended_body_writes, :join_self_extended_bodies!,
                              :collect_define_method_argument_writes, :define_method_block_call?,
-                             :method_body_block_call?, :detect_read_before_write, :detect_multi_write_target_writes,
+                             :method_body_block_call?, :method_body_block_body, :detect_read_before_write,
+                             :detect_multi_write_target_writes,
                              :each_census_child, :gather_ivar_writes, :record_reflective_ivar_write,
                              :make_reflective_classes_gradual!, :record_ivar_mutator_call, :ivar_census_mutator?,
                              :mutation_target, :walk_conditional_ivar_writes, :then_body_guarded_ivars,

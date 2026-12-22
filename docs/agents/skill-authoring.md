@@ -29,38 +29,44 @@ When a skill has multiple branches, route to the relevant reference instead of l
 
 A change to a skill ships only after a `waza` review, in addition to the adversarial review in
 [`contribution-flow.md`](contribution-flow.md) § "Landing a pull request". The agent reviewer reads the
-change against the repository; `waza` reads the skill as the routing and instruction surface an agent
-follows. Any change to a skill therefore takes a PR; only a typo-class fix (spelling, a broken link
-target) may go straight to `master`, after a local `waza check`. Deleting a skill needs no `waza` run.
+change against the repository; the `waza` review reads the skill as the routing and instruction surface
+an agent follows. It has two parts: `waza check`, which is mechanical and always runs, and a **quality
+judgment**, which `waza quality` or a Claude subagent gives (§ "The judge"). Any change to a skill
+therefore takes a PR; only a typo-class fix (spelling, a broken link target) may go straight to
+`master`, after a local `waza check`. Deleting a skill needs no `waza` run.
 
 Which commands run depends on what changed, in either skill tree:
 
 | Changed | Run |
 | --- | --- |
-| `SKILL.md` | `waza check <skill-path>` and `waza quality <skill-path> --model <judge>` |
-| only `references/`, `scripts/`, or `evals/` | `waza check <skill-path>`. `waza quality` reads only `SKILL.md`, so it would score text the PR did not touch; the adversarial review carries the content. |
+| `SKILL.md` | `waza check <skill-path>` and the quality judgment |
+| only `references/`, `scripts/`, or `evals/` | `waza check <skill-path>`. The quality judgment reads only `SKILL.md`, so it would score text the PR did not touch; the adversarial review carries the content. |
 
-A mechanical sweep across many skills runs `waza check` on each and `waza quality` on one
+A mechanical sweep across many skills runs `waza check` on each and the quality judgment on one
 representative skill, named in the PR comment. A sweep is mechanical only when it changes no
 `description:` and no instruction wording — paths, links, formatting. A sweep that rewrites
-descriptions or instructions runs `waza quality` on every changed `SKILL.md`.
+descriptions or instructions runs the quality judgment on every changed `SKILL.md`.
 
-`waza quality` needs a GitHub Copilot login and the Flake's waza at 0.38.7 or later; waza 0.31.0
-returns `parsing judge response: no JSON found` for every judge. Pick the strongest judge `waza models`
-lists that answers. If a named judge fails on the Copilot side (`model.call_failure` under `--debug`),
-fall back to `--model auto`; record which judge ran. The judge is non-deterministic and scores the same text
-differently run to run, so read its feedback, not its number.
+### The judge
 
-When the Flake's `waza` fails on the Copilot side for every judge tried, `auto` included, a fresh Claude
-subagent on the current Opus or Fable stands in as the judge. The error text does not tell that apart
-from a `waza` that is too old: `--debug` must show `model.call_failure`, and the newest log under
-`~/.copilot/logs/` names the cause (`quota_exceeded`, for example). A failed login counts too. The
-stand-in must not have written or reviewed the change, nor inherit the context of an agent that did. It
-reads each `SKILL.md` that `waza quality` would have scored, as an agent would meet it, and scores the
-same five dimensions from 1 to 5 with specific feedback: clarity, completeness, trigger precision,
-scope coverage, and anti-patterns. The same judge may re-score after a fix round. The PR comment says
-that it is a stand-in, names the model, and quotes the Copilot-side cause; its scores are not comparable
-with `waza`'s. The stand-in never replaces `waza check`, which needs no Copilot.
+Either judge satisfies the rule, and neither has to fail before the other is used. Both score clarity,
+completeness, trigger precision, scope coverage, and anti-patterns from 1 to 5 with specific feedback.
+A judge is non-deterministic and scores the same text differently run to run, and the two judges' scores
+are not comparable, so read the feedback, not the number.
+
+- **A Claude subagent**, on the current Opus or Fable. It is fresh: it has not written or reviewed the
+  change and does not inherit the context of an agent that did. It reads each `SKILL.md` alone, as an
+  agent would meet it, without the diff or the PR. Its brief names the five dimensions, says that the
+  publication profile does not apply (the triage rule below), and asks it to separate real defects, each
+  with the line and the scenario in which it misleads, from preferences. The same judge may re-score
+  after a fix round.
+- **`waza quality <skill-path> --model <judge>`**, which needs a GitHub Copilot login with quota left and
+  the Flake's waza at 0.38.7 or later. Pick the strongest judge `waza models` lists that answers, and
+  fall back to `--model auto`. `parsing judge response: no JSON found` for every judge means a `waza`
+  that is too old (0.31.0) or a failure on the Copilot side; `model.call_failure` under `--debug` shows
+  the second, and the newest log under `~/.copilot/logs/` names its cause.
+
+### Triage
 
 Triage the output with the adversarial review's findings:
 
@@ -78,20 +84,18 @@ Triage the output with the adversarial review's findings:
   a missing target there is a defect. In `skills/`, a `SKILL.md` or its `references/` may not link
   into the repository at all, for the reason at the top of this file, whether or not `waza` flags
   it.
-- `waza quality` output, or its stand-in's, is advisory and never severe on its own. Adopt an item only when it identifies
+- The judge's output is advisory and never severe on its own. Adopt an item only when it identifies
   a real defect independent of the agentskills.io publication profile; Rigor's comprehensive workflows
   do not need to be reshaped for its token budget or labels, and a low completeness score for detail
   kept in `references/` is the progressive disclosure this guide asks for. The adversarial reviewer
   may promote an item to severe. See [ADR-81](../adr/81-skill-set-optimization.md) for the standing
   calibration.
-- Re-running `waza` after a fix round is part of that round's delta review, not a separate round, and
+- Re-running `waza check` or the judge after a fix round is part of that round's delta review, not a separate round, and
   never opens one by itself.
 
-Post the commit scored, the judge, the scores, and what you adopted or rejected, with reasons, as a
-PR comment. If `waza check`
-cannot run, `waza quality` fails for any other reason, or the stand-in cannot run, say so in the PR and
-leave it Draft.
-A session where they run clears it by running the review and posting the comment; the review is never
+Post the commit scored, the judge and its model, the scores, and what you adopted or rejected, with
+reasons, as a PR comment. If `waza check` cannot run, or neither judge can, say so in the PR and leave
+it Draft. A session where they run clears it by running the review and posting the comment; the review is never
 skipped silently.
 
 Never run `waza dev --auto`: it injects boilerplate that is often false. The hand-written `name:` and

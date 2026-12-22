@@ -1055,10 +1055,16 @@ module Rigor
           end
           if decl.respond_to?(:self_types)
             decl.self_types&.each do |self_type|
-              self_type.args.each { |arg| collect_type_references(env, arg, missing, checked) }
+              self_type_args(self_type).each { |arg| collect_type_references(env, arg, missing, checked) }
             end
           end
           collect_member_references(env, decl.members, missing, checked)
+        end
+
+        # The type arguments of a module's self type. A `singleton(X)` one has no `args` reader at all, and its
+        # class exists only on newer rbs lines, so it is told apart by shape (#4141).
+        def self_type_args(self_type)
+          self_type.respond_to?(:args) ? self_type.args : []
         end
 
         # Member-level references. `initialize` and the singleton side are skipped because
@@ -1142,7 +1148,7 @@ module Rigor
           end
           if decl.respond_to?(:self_types)
             decl.self_types&.each do |self_type|
-              self_type.args.each do |arg|
+              self_type_args(self_type).each do |arg|
                 found = first_unresolved_in_type(env, arg, checked)
                 return found if found
               end

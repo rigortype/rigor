@@ -3098,7 +3098,7 @@ module Rigor
         definition = instance_definition(class_name)
         return nil unless definition
 
-        ancestor_capture.repair(definition.methods[method_name.to_sym], class_name, method_name.to_sym, :instance)
+        ancestor_capture.repair(definition.methods[method_name.to_sym], class_name)
       end
 
       # @return every instance-method name on `class_name` — own, inherited, and
@@ -3291,7 +3291,7 @@ module Rigor
         definition = singleton_definition(class_name)
         return nil unless definition
 
-        ancestor_capture.repair(definition.methods[method_name.to_sym], class_name, method_name.to_sym, :singleton)
+        definition.methods[method_name.to_sym]
       end
 
       # Slice 4 phase 2d. Returns the class's declared type-parameter names as Symbols (e.g., `[:Elem]` for
@@ -3817,7 +3817,7 @@ module Rigor
       end
 
       def ancestor_capture
-        @state[:ancestor_capture] ||= AncestorCapture.new(self, env)
+        @state[:ancestor_capture] ||= AncestorCapture.new(self, env, builder.ancestor_builder)
       end
 
       def builder

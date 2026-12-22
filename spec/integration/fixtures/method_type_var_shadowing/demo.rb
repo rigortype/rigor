@@ -22,6 +22,10 @@ class ShadowLeaf < ShadowMid; end
 class ShadowIntLeaf < ShadowMid; end
 class ShadowSubColl < ShadowUColl; end
 class ShadowRenamed < Array; end
+class ShadowAliased < Hash; end
+class ShadowAliasedSub < ShadowAliased; end
+module ShadowSelfTyped; end
+class ShadowLazy; end
 
 def bound_from_the_argument
   box = ShadowFactory.box
@@ -119,6 +123,30 @@ def renamed_parameter_captures_nothing
   assert_type("Enumerator[[Integer, String], String]", enum)
   grouped = ShadowFactory.renamed.group_by { |value| value.to_s }
   assert_type("Hash[decimal-int-string, Array[Integer]]", grouped)
+end
+
+def captured_behind_an_alias
+  grouped = ShadowFactory.aliased.grouped { |pair| pair.first.to_s }
+  assert_type("Hash[String, Array[[Symbol, Integer]]]", grouped)
+  grouped.each_value { |pairs| pairs.each { |key, value| [key.to_proc, value.bit_length] } }
+
+  again = ShadowFactory.aliased.again { |pair| pair.first.to_s }
+  assert_type("Hash[String, Array[[Symbol, Integer]]]", again)
+
+  inherited = ShadowFactory.aliased_sub.again { |pair| pair.first.to_s }
+  assert_type("Hash[String, Array[[Symbol, Integer]]]", inherited)
+
+  # A module's self type is none of its ancestors, so the element reads `untyped` and the block still binds the key.
+  self_typed = ShadowFactory.self_typed.grouped { |value| value.to_s }
+  self_typed.each_value { |values| values.each(&:bit_length) }
+end
+
+def module_receiver_keeps_the_block_return
+  assert_type("Array[decimal-int-string]", ShadowFactory.self_typed.map { |value| value.to_s })
+end
+
+def singleton_alias_is_left_as_built
+  assert_type("ShadowLazy[\"a\"]", ShadowLazy.build { "a".dup })
 end
 
 def arms_classified_one_by_one

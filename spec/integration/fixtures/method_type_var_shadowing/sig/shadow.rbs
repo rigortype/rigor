@@ -72,7 +72,28 @@ end
 class ShadowRenamed[Q] < Array[Q]
 end
 
+# `alias` declares the name where it stands, and keeps the original's member.
+class ShadowAliased[E, U] < Hash[E, U]
+  alias grouped group_by
+  alias again grouped
+end
+
+class ShadowAliasedSub[E, U] < ShadowAliased[E, U]
+end
+
+module ShadowSelfTyped[U] : Enumerable[U]
+  alias grouped group_by
+end
+
+class ShadowLazy[T]
+  def initialize: () { () -> T } -> void
+  alias self.build self.new
+end
+
 class ShadowFactory
+  def self.aliased: () -> ShadowAliased[Symbol, Integer]
+  def self.aliased_sub: () -> ShadowAliasedSub[Symbol, Integer]
+  def self.self_typed: () -> ShadowSelfTyped[Integer]
   def self.ulist: () -> ShadowUList[Integer]
   def self.acoll: () -> ShadowAColl[Integer]
   def self.leaf: () -> ShadowLeaf[Integer]

@@ -24,8 +24,13 @@ assertions:
   '21': Hash[decimal-int-string, Array[Integer]]
   '22': Enumerator[[Integer, String], String]
   '23': Hash[decimal-int-string, Array[Integer]]
-  '24': Integer
-  '25': 5 | 6
-  '26': Integer
-  '27': String
-  '28': Integer
+  '24': Hash[String, Array[[Symbol, Integer]]]
+  '25': Hash[String, Array[[Symbol, Integer]]]
+  '26': Hash[String, Array[[Symbol, Integer]]]
+  '27': Array[decimal-int-string]
+  '28': ShadowLazy["a"]
+  '29': Integer
+  '30': 5 | 6
+  '31': Integer
+  '32': String
+  '33': Integer

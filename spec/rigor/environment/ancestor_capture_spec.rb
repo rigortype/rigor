@@ -16,12 +16,14 @@ RSpec.describe Rigor::Environment::AncestorCapture do
     <<~RBS
       module CapturePick[A]
         def pick: [U] (A) -> [A, U]
+        def low: [U, V > Array[A]] (U) -> V
         def bounded: [U, V < Numeric] (U, V) -> [A, U, V]
         def taken: [U, U_own] (A, U_own) -> [A, U, U_own]
       end
 
       class CaptureHost[U]
         include CapturePick[U]
+        attr_reader reader: U
       end
 
       class CapturePlain[Q]
@@ -66,7 +68,52 @@ RSpec.describe Rigor::Environment::AncestorCapture do
       end
 
       class CaptureCtor[T]
-        def initialize: [T] (T) -> void
+        def initialize: (T) -> void
+        alias self.build self.new
+      end
+
+      class CaptureAliased[U]
+        include CapturePick[U]
+        alias picked pick
+        alias again picked
+        attr_reader reader: U
+      end
+
+      class CaptureAliasedSub[U] < CaptureAliased[U]
+      end
+
+      module CaptureSelfTyped[U] : CapturePick[U]
+        alias picked pick
+      end
+
+      module CaptureTwo[A, B]
+        def two: [U] (U) -> [A, B, U]
+        def half: [U, W] (A, U, W) -> W
+      end
+
+      class CaptureCrowded[U, U_own]
+        include CaptureTwo[U, U_own]
+      end
+
+      class CaptureSecond[U, W]
+        include CaptureTwo[U, W]
+      end
+
+      module CaptureMore[A]
+        def more: [U] (U, A) -> U
+                | ...
+      end
+
+      class CaptureDoubledRoot
+        def more: () -> void
+      end
+
+      class CaptureDoubledBase[U] < CaptureDoubledRoot
+        include CaptureMore[U]
+      end
+
+      class CaptureDoubled[U] < CaptureDoubledBase[U]
+        include CaptureMore[U]
       end
     RBS
   end
@@ -100,25 +147,115 @@ RSpec.describe Rigor::Environment::AncestorCapture do
     expect(instance("CaptureReopenedHost", :reopened)).to eq(["[U_own] (U) -> [ U, U_own ]"])
   end
 
-  it "reads the captured name as untyped through an interface mixin, which is no class ancestor" do
-    expect(instance("CaptureInterfaceHost", :pick)).to eq(["(untyped) -> [ untyped, untyped ]"])
+  it "reads an interface mixin's arguments through the module that includes it" do
+    expect(instance("CaptureInterfaceHost", :pick)).to eq(["[U_own] (U) -> [ U, U_own ]"])
   end
 
-  it "reads the captured name as untyped where the module is an ancestor with two argument lists" do
-    expect(instance("CaptureTwice", :pick)).to eq(["(untyped) -> [ untyped, untyped ]"])
+  it "reads the parameter as untyped where the module is an ancestor with two argument lists" do
+    expect(instance("CaptureTwice", :pick)).to eq(["[U_own] (untyped) -> [ untyped, U_own ]"])
   end
 
-  it "reads the captured name as untyped on an interface's member" do
-    expect(types(loader.interface_method("_CaptureSubPick", :pick))).to eq(["(untyped) -> [ untyped, untyped ]"])
+  it "reads the parameter as untyped on an interface's member" do
+    expect(types(loader.interface_method("_CaptureSubPick", :pick))).to eq(["[U_own] (untyped) -> [ untyped, U_own ]"])
   end
 
-  it "leaves `.new`, whose collision the builder renames itself" do
-    built = loader.singleton_definition("CaptureCtor").methods[:new]
+  it "leaves a singleton method as built, an alias of `.new` included" do
+    built = loader.singleton_definition("CaptureCtor").methods[:build]
 
-    expect(loader.singleton_method(class_name: "CaptureCtor", method_name: :new)).to equal(built)
+    expect(loader.singleton_method(class_name: "CaptureCtor", method_name: :build)).to equal(built)
+  end
+
+  it "reads a member without type parameters of its own as built" do
+    built = loader.instance_definition("CaptureHost").methods[:reader]
+
+    expect(loader.instance_method(class_name: "CaptureHost", method_name: :reader)).to equal(built)
+  end
+
+  it "rebuilds an alias with the parameters of the module the original is written in" do
+    expect(instance("CaptureAliased", :picked)).to eq(["[U_own] (U) -> [ U, U_own ]"])
+    expect(instance("CaptureAliased", :again)).to eq(["[U_own] (U) -> [ U, U_own ]"])
+    expect(instance("CaptureAliasedSub", :again)).to eq(["[U_own] (U) -> [ U, U_own ]"])
+  end
+
+  it "reads a module's self type, an alias of its method included" do
+    expect(instance("CaptureSelfTyped", :picked)).to eq(["[U_own] (U) -> [ U, U_own ]"])
+  end
+
+  it "counts a capture that only a lower bound holds" do
+    expect(instance("CaptureHost", :low)).to eq(["[U_own, V > ::Array[U]] (U_own) -> V"])
+  end
+
+  it "picks a fresh name the class's arguments do not use, so the substitution cannot capture it" do
+    expect(instance("CaptureCrowded", :two)).to eq(["[U_own_] (U_own_) -> [ U, U_own, U_own_ ]"])
+  end
+
+  it "renames a method variable the class's arguments mention beside a captured one" do
+    expect(instance("CaptureSecond", :half)).to eq(["[U_own, W_own] (U, U_own, W_own) -> W_own"])
+  end
+
+  it "reads each run of a `...` member mixed in twice from its own declared arm" do
+    expect(instance("CaptureDoubled", :more))
+      .to eq(["[U_own] (U_own, U) -> U_own", "[U_own] (U_own, U) -> U_own", "() -> void"])
   end
 
   it "answers nil for a method the class does not declare" do
     expect(loader.instance_method(class_name: "CaptureHost", method_name: :nothing_here)).to be_nil
+  end
+
+  # The loader's answer for a method type must be the one RBS builds when the method's variables are spelled like
+  # nothing else, which no substitution can capture. Each shape is written twice from one template, `%<x>s` and
+  # `%<y>s` standing for the method's variables, and the two answers must agree up to the variables' names.
+  describe "against hand-renamed declarations" do
+    let(:names) { %w[A B U U_own] }
+    let(:pairs) { names.permutation(2).to_a }
+
+    # Every parameter spelling of a two-level hierarchy, against every spelling of the method's two variables.
+    let(:shapes) do
+      pairs.product(pairs, pairs).each_with_index.map do |((p, q), (r, s), (x, y)), i|
+        { x: x, y: y, source: <<~RBS, class_names: ["Mid#{i}", "Leaf#{i}", "Swap#{i}"], method_names: %i[many other] }
+          module Many#{i}[K, V]
+            def many: [%<x>s, %<y>s < Array[K]] (%<x>s, %<y>s, V) -> [K, V, %<x>s, %<y>s]
+          end
+          class Mid#{i}[#{p}, #{q}]
+            include Many#{i}[#{p}, #{q}]
+            alias other many
+          end
+          class Leaf#{i}[#{r}, #{s}] < Mid#{i}[#{r}, #{s}]
+          end
+          class Swap#{i}[#{r}, #{s}] < Mid#{i}[#{s}, Array[#{r}]]
+          end
+        RBS
+      end
+    end
+
+    def loader_for(name, sources)
+      path = File.join(dir, name)
+      Dir.mkdir(path)
+      File.write(File.join(path, "shapes.rbs"), sources.join)
+      Rigor::Environment::RbsLoader.new(signature_paths: [path])
+    end
+
+    # The method's variables renamed by their place, so only which slot holds which is compared.
+    def canonical(method_type)
+      fresh = method_type.type_params.each_index.map { |index| :"Canon#{index}" }
+      renames = RBS::Substitution.build(method_type.type_param_names, RBS::Types::Variable.build(fresh))
+      params = RBS::AST::TypeParam.rename(method_type.type_params, new_names: fresh)
+      block = method_type.block&.sub(renames)
+      RBS::MethodType.new(type_params: params, type: method_type.type.sub(renames), block: block, location: nil).to_s
+    end
+
+    def answers(loader, shape)
+      shape[:class_names].product(shape[:method_names]).map do |class_name, method_name|
+        loader.instance_method(class_name: class_name, method_name: method_name).method_types.map { |t| canonical(t) }
+      end
+    end
+
+    it "answers each shape as the hand-renamed declaration does" do
+      written = loader_for("written", shapes.map { |shape| format(shape[:source], x: shape[:x], y: shape[:y]) })
+      renamed = loader_for("renamed", shapes.map { |shape| format(shape[:source], x: "Own0", y: "Own1") })
+      differing = shapes.reject { |shape| answers(written, shape) == answers(renamed, shape) }
+
+      expect(differing.first(3).map { |shape| [shape[:x], shape[:y], answers(written, shape)] }).to be_empty
+    end
   end
 end

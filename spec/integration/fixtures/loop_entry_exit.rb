@@ -96,17 +96,66 @@ def endless_until_break
   Rigor::Testing.assert_type("1", x)
 end
 
-# A local the body binds first keeps the loop's join, since a pass's entry does not carry what an earlier iteration
-# stored into it, and its `break` scope would miss that value. Each row is quiet, and Ruby reaches every arm of the
-# join but `nil`'s in the first (1, then 2 when the first `rand` is at most 0.5).
+# Issue #4090 — a local the body binds first is bound past the loop when every `break` binds it. It keeps the loop's
+# values, since a pass's entry does not carry what an earlier iteration stored and its `break` scope would miss them,
+# and loses `nil`. Ruby reaches `z` as `nil` in the first row below when the first `rand` is above 0.5.
 def endless_break_body_first
   while true
     y = 1
     break if rand > 0.5
     z = 2
   end
-  Rigor::Testing.assert_type("1?", y)
+  Rigor::Testing.assert_type("1", y)
+  y + 1
   Rigor::Testing.assert_type("2?", z)
+end
+
+# Ruby: 3. The `break` is reached only on a later pass.
+def endless_break_body_first_counter
+  until false
+    n ||= 0
+    n += 1
+    break if n > 2
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", n)
+  n + 1
+end
+
+# The retry idiom (Ruby: the value `c` answers).
+def endless_break_body_first_retry(c)
+  while true
+    begin
+      conn = c.fetch(0).to_s
+      break
+    rescue IndexError
+      next
+    end
+  end
+  conn.upcase
+end
+
+# Ruby: nil when `c` answers true. The `break` is reached with `y` unbound.
+def endless_break_before_write(c)
+  while true
+    break if c
+    y = 1
+    break
+  end
+  Rigor::Testing.assert_type("1?", y)
+  y + 1 # FIRES-call.possible-nil-receiver
+end
+
+# Ruby: nil when `c.call` raises, since the `break` in `ensure` swallows the exception before the write.
+def endless_break_in_ensure(c)
+  while true
+    begin
+      c.call
+      y = 1
+    ensure
+      break
+    end
+  end
+  Rigor::Testing.assert_type("1?", y)
 end
 
 # `c1` and `c2` stand for calls whose answers vary by pass. Ruby: 2 when each answers false, then true.
@@ -164,7 +213,7 @@ def back_edge_or_write(c)
     break if c
     first = 2
   end
-  Rigor::Testing.assert_type("1 | 2 | Dynamic[top] | nil", first)
+  Rigor::Testing.assert_type("1 | 2 | Dynamic[top]", first)
   puts "two" if first == 2
 end
 

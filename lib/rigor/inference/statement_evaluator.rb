@@ -20,6 +20,7 @@ require_relative "toplevel_def_census"
 require_relative "callee_write_census"
 require_relative "captured_locals"
 require_relative "dynamic_origin"
+require_relative "endless_loop_exit"
 require_relative "error_info"
 require_relative "jump_targets"
 require_relative "loop_jumps"
@@ -3692,7 +3693,9 @@ module Rigor
         # Every pass joins the scope before the loop into its entry ({#post_condition_entry}); the single pass's arms
         # are joined as well, since it alone enters with the pre-loop bindings rather than the fixpoint's assumption.
         post_loop = join_break_scopes(post_loop, first_breaks, names) if node.begin_modifier?
-        post_loop = endless_loop_exit(node, post_loop, arms, names - body_first)
+        if never_falsey_predicate?(node)
+          post_loop = EndlessLoopExit.apply(node.statements, post_loop, arms, names - body_first, body_first)
+        end
         post_loop = loop_exit(node, post_pred, post_loop)
         [loop_value(node, first_values + values), post_loop]
       end
@@ -3811,33 +3814,6 @@ module Rigor
                                                                        stores: sites.stores, site_scopes: site_scopes)
         arms, values = loop_break_arms(node, post_pred, result, body_first, jumps, break_pass)
         [join_break_scopes(post_loop, arms, names), values, arms]
-      end
-
-      # Issue #1458 — a loop whose predicate cannot be falsey ({#never_falsey_predicate?}) leaves only through a
-      # `break` (or an exception), so the natural exit {#eval_loop} joins — the pre-loop scope and the fixpoint's seed —
-      # is unreachable, and each name the body rebinds is the union of what the `break`s that target the loop leave it
-      # with: `x = nil; while true; x = "s"; break; end` leaves `x` as `"s"`, not `"s"?`.
-      #
-      # The arms are the converged pass's ({#loop_break_arms}), whose entry overlays each pre-existing name's
-      # assumption, the loop-head binding that joins the entry with every back edge. A body-first local is not overlaid
-      # on a pass's entry ({#loop_body_exit_bindings}), so its arm misses what an earlier iteration stored (`y = 1
-      # unless c; break if d; y = 2` reaches the `break` with `2` on a later pass): the caller leaves body-first names
-      # out, and they keep the continuation's join. So does a name a `break` scope does not bind, which is defensive: a
-      # name bound before the loop stays bound, and no example tells it apart today. A name the continuation holds as
-      # `Dynamic[top]` (a capped fixpoint's floor) keeps it too, as {#join_break_scopes} keeps it. With no
-      # `break` arm reached the continuation stands: such a loop never ends normally, and the scope after it is left
-      # as it was rather than made unreachable. The single pass's arms are not joined: its entry binds each name to
-      # its seed, which the converged assumption contains.
-      def endless_loop_exit(node, post_loop, breaks, names)
-        return post_loop if breaks.empty? || !never_falsey_predicate?(node)
-
-        names.reduce(post_loop) do |acc, name|
-          current = CapturedLocals.bound_type(acc, name)
-          next acc if current.nil? || Type::Combinator.untyped?(current)
-
-          arms = breaks.map { |break_scope| CapturedLocals.bound_type(break_scope, name) || current }
-          bind_capture(acc, name, Type::Combinator.union(*arms))
-        end
       end
 
       # Issue #1458 — whether a loop's predicate is never falsey: a literal `while true` / `until false` / `until nil`

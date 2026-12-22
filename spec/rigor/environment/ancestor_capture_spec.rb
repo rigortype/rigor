@@ -56,6 +56,15 @@ RSpec.describe Rigor::Environment::AncestorCapture do
         include CaptureViaInterface[U]
       end
 
+      class CaptureBase[X]
+        include CapturePick[Integer]
+      end
+
+      # `CapturePick` is an ancestor twice, with two argument lists.
+      class CaptureTwice[U] < CaptureBase[U]
+        include CapturePick[U]
+      end
+
       class CaptureCtor[T]
         def initialize: [T] (T) -> void
       end
@@ -93,6 +102,10 @@ RSpec.describe Rigor::Environment::AncestorCapture do
 
   it "reads the captured name as untyped through an interface mixin, which is no class ancestor" do
     expect(instance("CaptureInterfaceHost", :pick)).to eq(["(untyped) -> [ untyped, untyped ]"])
+  end
+
+  it "reads the captured name as untyped where the module is an ancestor with two argument lists" do
+    expect(instance("CaptureTwice", :pick)).to eq(["(untyped) -> [ untyped, untyped ]"])
   end
 
   it "reads the captured name as untyped on an interface's member" do

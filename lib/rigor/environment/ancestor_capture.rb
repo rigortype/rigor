@@ -69,7 +69,7 @@ module Rigor
         return nil if captured.empty?
 
         args = ancestor_args(class_name, kind, type_def.defined_in)
-        params = args && declaring_param_names(type_def.defined_in, type_def.member)
+        params = args && owner_param_names(type_def.defined_in)
         params && params.size == args.size ? resubstitute(declared, params, args, captured) : erase(built, captured)
       end
 
@@ -111,17 +111,11 @@ module Rigor
         rename(declared, renames).sub(::RBS::Substitution.build(params, args))
       end
 
-      # The type parameter names `member` is written in, or nil when `owner` is not a class or module. A
-      # reopening may spell them differently (`Enumerable[E]` / `Enumerable[Elem]`) and the ancestor arguments are
-      # positional. Where the builder aligned a reopening's member to the first declaration's names, `member` is its
-      # aligned copy, which no declaration holds, and the first declaration's names are the ones it reads.
-      def declaring_param_names(owner, member)
-        entry = @env.class_decls[owner]
-        return nil if entry.nil?
-
-        decls = entry.respond_to?(:each_decl) ? entry.each_decl : entry.decls.map(&:decl)
-        decl = decls.find { |d| d.members.any? { |m| m.equal?(member) } }
-        (decl || entry).type_params.map(&:name)
+      # `owner`'s type parameter names, or nil when it is not a class or module. The builder aligns a reopening that
+      # spells them differently (`Enumerable[E]` / `Enumerable[Elem]`) to the first declaration's names, the member
+      # it keeps included, so these are the names the declared overload reads.
+      def owner_param_names(owner)
+        @env.class_decls[owner]&.type_params&.map(&:name)
       end
 
       def rename(method_type, renames)

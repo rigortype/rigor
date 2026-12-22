@@ -545,6 +545,7 @@ members:
     reads:
     - lib/rigor/inference/expression_typer.rb
     - lib/rigor/inference/refined_dispatch/constructed_class.rb
+    - lib/rigor/inference/source_definers.rb
     - lib/rigor/inference/void_tail_summary.rb
     copies:
     - lib/rigor/analysis/runner.rb

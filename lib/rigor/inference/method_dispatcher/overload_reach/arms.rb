@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rbs"
+require_relative "../param_overlap/bounds"
 require_relative "../singleton_type_params"
 
 module Rigor
@@ -21,6 +22,8 @@ module Rigor
 
           # `admitted` is {CallShape.admitted}'s list of `[type_def, shape]` pairs.
           def merged(admitted, overrides)
+            return admitted.map { |type_def, shape| Arm.new([type_def.type].freeze, shape) } if admitted.size < 2
+
             groups = admitted.group_by do |type_def, _|
               [type_def.member.__id__, type_def.type.block.nil?, parameters_key(type_def.type, overrides)]
             end
@@ -71,7 +74,7 @@ module Rigor
             found = []
             while found.size < mentioned.size
               param = type_params.find { |candidate| candidate.name == mentioned[found.size] }
-              found << [param.upper_bound_type, param.lower_bound_type].map do |bound|
+              found << [ParamOverlap::Bounds.upper(param), ParamOverlap::Bounds.lower(param)].map do |bound|
                 bound && numbered(bound, type_params, mentioned)
               end
             end

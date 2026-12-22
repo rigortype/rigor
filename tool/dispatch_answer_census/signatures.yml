@@ -1,6 +1,6 @@
 # Pinned by `tool/dispatch_answer_census.rb --record-signatures` on the base engine (#3570).
 # A slice never edits this file; see tool/dispatch_answer_census/mutants.rb.
-recorded_on: 5350eb2b18e036df1a919b5dbaa1cd58f7afd4c5
+recorded_on: ce66d6a438e73f63f2e72a493687d6e1f7355dd9
 signatures:
   control:
     rows: {}
@@ -8,6 +8,9 @@ signatures:
     name_errors: 0
   A:
     rows:
+      bleeding_edge:dsp_union:dump.type:0:
+      - ":r0 | :r1"
+      - Dynamic[top]
       bleeding_edge:optional_block_union:dump.type:0:
       - ":r0 | :r1"
       - Dynamic[top]
@@ -23,6 +26,9 @@ signatures:
       bleeding_edge:provenance_vsb:dump.type:0:
       - top
       - Dynamic[top]
+      default:dsp_union:dump.type:0:
+      - ":r0 | :r1"
+      - Dynamic[top]
       default:optional_block_union:dump.type:0:
       - ":r0 | :r1"
       - Dynamic[top]
@@ -35,7 +41,7 @@ signatures:
       default:provenance_vsb:dump.type:0:
       - top
       - Dynamic[top]
-    census_rows: 10
+    census_rows: 12
     name_errors: 0
   B:
     rows:
@@ -80,15 +86,15 @@ signatures:
     name_errors: 0
   D:
     rows:
-      bleeding_edge:facet_sealed:dump.type:1:
+      bleeding_edge:gra_splat:dump.type:1:
       - Dynamic[top]
-      - P0
+      - P2
       bleeding_edge:pos_splat:dump.type:1:
       - Dynamic[top]
       - P0
-      default:facet_sealed:dump.type:1:
+      default:gra_splat:dump.type:1:
       - Dynamic[top]
-      - P0
+      - P2
       default:pos_splat:dump.type:1:
       - Dynamic[top]
       - P0
@@ -96,29 +102,29 @@ signatures:
     name_errors: 0
   E:
     rows:
-      bleeding_edge:pos_sym:dump.type:1:
+      bleeding_edge:dsp_union_untaken:dump.type:1:
       - Dynamic[top]
       - P0
-      bleeding_edge:pos_union_untaken:dump.type:1:
+      bleeding_edge:dsp_unmatched:dump.type:1:
       - Dynamic[top]
       - P0
-      default:pos_sym:dump.type:1:
+      default:dsp_union_untaken:dump.type:1:
       - Dynamic[top]
       - P0
-      default:pos_union_untaken:dump.type:1:
+      default:dsp_unmatched:dump.type:1:
       - Dynamic[top]
       - P0
     census_rows: 4
     name_errors: 0
   F:
     rows:
-      bleeding_edge:selector_self_other:dump.type:1:
+      bleeding_edge:dsp_self_other:dump.type:1:
       - P1
       - P0
       bleeding_edge:self_generic:dump.type:1:
       - Box[Integer]
       - Box
-      default:selector_self_other:dump.type:1:
+      default:dsp_self_other:dump.type:1:
       - P1
       - P0
       default:self_generic:dump.type:1:
@@ -150,8 +156,14 @@ signatures:
       bleeding_edge:facet_sealed:dump.type:1:
       - Dynamic[top]
       - P0
+      bleeding_edge:facet_unsealed:dump.type:1:
+      - Dynamic[top]
+      - P0
       bleeding_edge:gra_any:dump.type:0:
       - Dynamic[:r0 | :r1]
+      - ":r0"
+      bleeding_edge:gra_splat:dump.type:0:
+      - Dynamic[:r0 | :r1 | :r2]
       - ":r0"
       bleeding_edge:kw_any:dump.type:0:
       - Dynamic[:r0 | :r1]
@@ -183,8 +195,14 @@ signatures:
       default:facet_sealed:dump.type:1:
       - Dynamic[top]
       - P0
+      default:facet_unsealed:dump.type:1:
+      - Dynamic[top]
+      - P0
       default:gra_any:dump.type:0:
       - Dynamic[:r0 | :r1]
+      - ":r0"
+      default:gra_splat:dump.type:0:
+      - Dynamic[:r0 | :r1 | :r2]
       - ":r0"
       default:kw_any:dump.type:0:
       - Dynamic[:r0 | :r1]
@@ -210,17 +228,23 @@ signatures:
       default:pos_splat:dump.type:0:
       - Dynamic[:r0 | :r1]
       - ":r0"
-    census_rows: 32
+    census_rows: 36
     name_errors: 0
   I:
     rows:
-      bleeding_edge:pos_splat:dump.type:1:
+      bleeding_edge:gra_splat:dump.type:0:
+      - Dynamic[:r0 | :r1 | :r2]
+      - ":r2"
+      bleeding_edge:gra_splat:dump.type:1:
       - Dynamic[top]
-      - P0
-      default:pos_splat:dump.type:1:
+      - P2
+      default:gra_splat:dump.type:0:
+      - Dynamic[:r0 | :r1 | :r2]
+      - ":r2"
+      default:gra_splat:dump.type:1:
       - Dynamic[top]
-      - P0
-    census_rows: 2
+      - P2
+    census_rows: 4
     name_errors: 0
   J:
     rows:
@@ -230,11 +254,20 @@ signatures:
       bleeding_edge:core_block:dump.type:0:
       - SubIO
       - Enumerator[String, SubIO]
+      bleeding_edge:dsp_self_other:dump.type:0:
+      - ":r1"
+      - ":r0"
+      bleeding_edge:dsp_union_untaken:dump.type:0:
+      - Dynamic[top]
+      - ":r0"
       bleeding_edge:facet_sealed:dump.type:0:
       - Dynamic[:r0 | :r1]
       - ":r0"
       bleeding_edge:gra_any:dump.type:0:
       - Dynamic[:r0 | :r1]
+      - ":r0"
+      bleeding_edge:gra_splat:dump.type:0:
+      - Dynamic[:r0 | :r1 | :r2]
       - ":r0"
       bleeding_edge:kw_any:dump.type:0:
       - Dynamic[:r0 | :r1]
@@ -293,11 +326,20 @@ signatures:
       default:core_block:dump.type:0:
       - SubIO
       - Enumerator[String, SubIO]
+      default:dsp_self_other:dump.type:0:
+      - ":r1"
+      - ":r0"
+      default:dsp_union_untaken:dump.type:0:
+      - Dynamic[top]
+      - ":r0"
       default:facet_sealed:dump.type:0:
       - Dynamic[:r0 | :r1]
       - ":r0"
       default:gra_any:dump.type:0:
       - Dynamic[:r0 | :r1]
+      - ":r0"
+      default:gra_splat:dump.type:0:
+      - Dynamic[:r0 | :r1 | :r2]
       - ":r0"
       default:kw_any:dump.type:0:
       - Dynamic[:r0 | :r1]
@@ -350,7 +392,7 @@ signatures:
       default:sup_numeric:dump.type:0:
       - Dynamic[top]
       - ":r0 | :r1"
-    census_rows: 42
+    census_rows: 48
     name_errors: 0
   K:
     rows:
@@ -558,10 +600,10 @@ signatures:
     name_errors: 0
   F1-selector-self:
     rows:
-      bleeding_edge:selector_self_other:dump.type:1:
+      bleeding_edge:dsp_self_other:dump.type:1:
       - P1
       - P0
-      default:selector_self_other:dump.type:1:
+      default:dsp_self_other:dump.type:1:
       - P1
       - P0
     census_rows: 2
@@ -693,6 +735,48 @@ signatures:
       bleeding_edge:def_declaration_object_surface:dump.type:0:
       - MyRuleOverride
       -
+      bleeding_edge:dsp_literal:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:dsp_literal:dump.type:1:
+      - P0
+      -
+      bleeding_edge:dsp_one_overload:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:dsp_one_overload:dump.type:1:
+      - P0
+      -
+      bleeding_edge:dsp_over_limit:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:dsp_over_limit:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:dsp_self_other:dump.type:0:
+      - ":r1"
+      -
+      bleeding_edge:dsp_self_other:dump.type:1:
+      - P1
+      -
+      bleeding_edge:dsp_union:dump.type:0:
+      - ":r0 | :r1"
+      -
+      bleeding_edge:dsp_union:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:dsp_union_untaken:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:dsp_union_untaken:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:dsp_unmatched:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:dsp_unmatched:dump.type:1:
+      - Dynamic[top]
+      -
       bleeding_edge:extend_bridge:dump.type:0:
       - nil
       -
@@ -715,7 +799,7 @@ signatures:
       - ":r0"
       -
       bleeding_edge:facet_unsealed:dump.type:1:
-      - P0
+      - Dynamic[top]
       -
       bleeding_edge:fall_through_kn:dump.type:0:
       - ":r0"
@@ -790,7 +874,13 @@ signatures:
       - Dynamic[:r0 | :r1]
       -
       bleeding_edge:gra_any:dump.type:1:
-      - P0
+      - Dynamic[top]
+      -
+      bleeding_edge:gra_splat:dump.type:0:
+      - Dynamic[:r0 | :r1 | :r2]
+      -
+      bleeding_edge:gra_splat:dump.type:1:
+      - Dynamic[top]
       -
       bleeding_edge:identity_spaceship:dump.type:0:
       - Integer?
@@ -910,7 +1000,7 @@ signatures:
       - Dynamic[top]
       -
       bleeding_edge:num_over_limit:dump.type:1:
-      - Dynamic[top]
+      - P0
       -
       bleeding_edge:numbered:dump.type:0:
       - ":r0"
@@ -955,7 +1045,7 @@ signatures:
       - Dynamic[:r0 | :r1]
       -
       bleeding_edge:pos_any:dump.type:1:
-      - P0
+      - Dynamic[top]
       -
       bleeding_edge:pos_int:dump.type:0:
       - ":r0"
@@ -1111,7 +1201,7 @@ signatures:
       - ":r1"
       -
       bleeding_edge:selector_self_other:dump.type:1:
-      - P1
+      - Dynamic[top]
       -
       bleeding_edge:selector_self_same:dump.type:0:
       - ":r0"
@@ -1431,6 +1521,48 @@ signatures:
       default:def_declaration_object_surface:dump.type:0:
       - MyRuleOverride
       -
+      default:dsp_literal:dump.type:0:
+      - ":r0"
+      -
+      default:dsp_literal:dump.type:1:
+      - P0
+      -
+      default:dsp_one_overload:dump.type:0:
+      - ":r0"
+      -
+      default:dsp_one_overload:dump.type:1:
+      - P0
+      -
+      default:dsp_over_limit:dump.type:0:
+      - Dynamic[top]
+      -
+      default:dsp_over_limit:dump.type:1:
+      - Dynamic[top]
+      -
+      default:dsp_self_other:dump.type:0:
+      - ":r1"
+      -
+      default:dsp_self_other:dump.type:1:
+      - P1
+      -
+      default:dsp_union:dump.type:0:
+      - ":r0 | :r1"
+      -
+      default:dsp_union:dump.type:1:
+      - Dynamic[top]
+      -
+      default:dsp_union_untaken:dump.type:0:
+      - Dynamic[top]
+      -
+      default:dsp_union_untaken:dump.type:1:
+      - Dynamic[top]
+      -
+      default:dsp_unmatched:dump.type:0:
+      - ":r0"
+      -
+      default:dsp_unmatched:dump.type:1:
+      - Dynamic[top]
+      -
       default:extend_bridge:dump.type:0:
       - nil
       -
@@ -1453,7 +1585,7 @@ signatures:
       - ":r0"
       -
       default:facet_unsealed:dump.type:1:
-      - P0
+      - Dynamic[top]
       -
       default:fall_through_kn:dump.type:0:
       - ":r0"
@@ -1528,7 +1660,13 @@ signatures:
       - Dynamic[:r0 | :r1]
       -
       default:gra_any:dump.type:1:
-      - P0
+      - Dynamic[top]
+      -
+      default:gra_splat:dump.type:0:
+      - Dynamic[:r0 | :r1 | :r2]
+      -
+      default:gra_splat:dump.type:1:
+      - Dynamic[top]
       -
       default:identity_spaceship:dump.type:0:
       - Integer?
@@ -1648,7 +1786,7 @@ signatures:
       - Dynamic[top]
       -
       default:num_over_limit:dump.type:1:
-      - Dynamic[top]
+      - P0
       -
       default:numbered:dump.type:0:
       - ":r0"
@@ -1693,7 +1831,7 @@ signatures:
       - Dynamic[:r0 | :r1]
       -
       default:pos_any:dump.type:1:
-      - P0
+      - Dynamic[top]
       -
       default:pos_int:dump.type:0:
       - ":r0"
@@ -1846,7 +1984,7 @@ signatures:
       - ":r1"
       -
       default:selector_self_other:dump.type:1:
-      - P1
+      - Dynamic[top]
       -
       default:selector_self_same:dump.type:0:
       - ":r0"
@@ -2070,7 +2208,7 @@ signatures:
       default:union_receiver_varying:dump.type:1:
       - P0
       -
-    census_rows: 1070
+    census_rows: 1136
     name_errors: 2
   rescue-probe-swallow:
     rows:
@@ -2156,3 +2294,139 @@ signatures:
       - Dynamic[top]
     census_rows: 2
     name_errors: 2
+  W-no_cut:
+    rows:
+      bleeding_edge:num_over_limit:dump.type:1:
+      - P0
+      - Dynamic[top]
+      bleeding_edge:selector_self_same:dump.type:1:
+      - P0
+      - Dynamic[top]
+      default:num_over_limit:dump.type:1:
+      - P0
+      - Dynamic[top]
+      default:selector_self_same:dump.type:1:
+      - P0
+      - Dynamic[top]
+    census_rows: 4
+    name_errors: 0
+  W-part_cuts:
+    rows:
+      bleeding_edge:sup_numeric:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:sup_numeric:dump.type:1:
+      - Dynamic[top]
+      - P0
+    census_rows: 2
+    name_errors: 0
+  W-unknown_dropped:
+    rows:
+      bleeding_edge:selector_self_other:dump.type:1:
+      - Dynamic[top]
+      - P1
+      default:selector_self_other:dump.type:1:
+      - Dynamic[top]
+      - P1
+    census_rows: 4
+    name_errors: 0
+  W-strongest_pair:
+    rows:
+      bleeding_edge:gra_any:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:gra_any:dump.type:1:
+      - Dynamic[top]
+      - P0
+    census_rows: 2
+    name_errors: 0
+  W-unmatched_list_ignored:
+    rows:
+      bleeding_edge:pos_union_untaken:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:pos_union_untaken:dump.type:1:
+      - Dynamic[top]
+      - P0
+    census_rows: 2
+    name_errors: 0
+  W-block_first_arm:
+    rows:
+      bleeding_edge:facet_sealed:dump.type:1:
+      - Dynamic[top]
+      - P0
+      bleeding_edge:facet_unsealed:dump.type:1:
+      - Dynamic[top]
+      - P0
+      bleeding_edge:gra_any:dump.type:1:
+      - Dynamic[top]
+      - P0
+      bleeding_edge:optional_block_union:dump.type:1:
+      - Dynamic[top]
+      - P0
+      bleeding_edge:pos_any:dump.type:1:
+      - Dynamic[top]
+      - P0
+      bleeding_edge:pos_union:dump.type:1:
+      - Dynamic[top]
+      - P0
+      bleeding_edge:selector_self_other:dump.type:1:
+      - Dynamic[top]
+      - P0
+      bleeding_edge:sup_numeric:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:facet_sealed:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:facet_unsealed:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:gra_any:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:optional_block_union:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:pos_any:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:pos_union:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:selector_self_other:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:sup_numeric:dump.type:1:
+      - Dynamic[top]
+      - P0
+    census_rows: 16
+    name_errors: 0
+  W-block_not_engaged:
+    rows:
+      bleeding_edge:blk_given:dump.type:1:
+      - P1
+      - Dynamic[top]
+      bleeding_edge:sum_block:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      bleeding_edge:sum_enum_no_seed:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      bleeding_edge:sum_enum_unranked:dump.type:0:
+      - String
+      - Dynamic[top]
+      default:blk_given:dump.type:1:
+      - P1
+      - Dynamic[top]
+      default:sum_block:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      default:sum_enum_no_seed:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      default:sum_enum_unranked:dump.type:0:
+      - String
+      - Dynamic[top]
+    census_rows: 24
+    name_errors: 0

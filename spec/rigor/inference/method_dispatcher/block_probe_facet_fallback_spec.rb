@@ -6,7 +6,9 @@ require "spec_helper"
 # member by member through `FacetDistribution.select`. Where that falls back to the arguments as given (the overloads
 # are not provable, or a member matches no overload), the bare `Dynamic` gradually matches every arm, so the strict
 # pass took the first overload and the block bound to its parameters: `visit(n) { |v| v.even? }` reported `even?`
-# undefined on `String` for an `Integer` `n`. The probe now binds only what every gradual match agrees on.
+# undefined on `String` for an `Integer` `n`. The probe now binds only what every gradual match agrees on. A call with
+# no keyword hash and no splat reads the overloads through `OverloadReach` instead (ADR-140, #2823), which drops the
+# facet's `nil` and proves more overloads, so it falls back in fewer calls.
 RSpec.describe "Block parameters of a faceted argument's fallback (#1750)", type: :runner do
   let(:sig) do
     { "visitor.rbs" => <<~RBS }
@@ -15,6 +17,10 @@ RSpec.describe "Block parameters of a faceted argument's fallback (#1750)", type
                  | (Integer x) { (Integer) -> void } -> void
         def loose: ((String | :x) x) { (String) -> void } -> void
                  | (Integer x) { (Integer) -> void } -> void
+        def listed: (Array[String] x) { (String) -> void } -> void
+                  | (Array[Integer] x) { (Integer) -> void } -> void
+        def ints_or_nil: (Integer x) -> Array[Integer]
+                       | (String x) -> nil
         def number: (Integer x) { (Integer) -> void } -> void
                   | (Float x) { (Float) -> void } -> void
         def same: ((String | :x) x) { (Integer) -> void } -> void
@@ -55,9 +61,17 @@ RSpec.describe "Block parameters of a faceted argument's fallback (#1750)", type
     RUBY
   end
 
+  it "binds the overload a member selects where the walk proves the union parameter refuses it" do
+    expect(dumped_types(<<~RUBY)).to eq(%w[Integer])
+      w.loose(w.int_or_nil(w.untyped_value)) { |v| dump_type(v) }
+    RUBY
+  end
+
+  # Type arguments never exclude an overload, so `Array[Integer]` is not proven to miss `(Array[String])`; a keyword
+  # call still reads the selection, which proves nothing about `(String | :x)`.
   it "binds nothing where the overloads are not provable and disagree" do
     expect(dumped_types(<<~RUBY)).to eq(["Dynamic[top]", "Dynamic[top]"])
-      w.loose(w.int_or_nil(w.untyped_value)) { |v| dump_type(v) }
+      w.listed(w.ints_or_nil(w.untyped_value)) { |v| dump_type(v) }
       w.keyed(w.int_or_nil(w.untyped_value), mode: :a) { |v| dump_type(v) }
     RUBY
   end
@@ -101,7 +115,9 @@ RSpec.describe "Block parameters of a faceted argument's fallback (#1750)", type
 
   it "reports nothing on correct code the first arm's block parameters used to mistype" do
     expect(errors(<<~RUBY)).to eq([])
+      w.visit(w.int_or_nil(w.untyped_value)) { |v| v.even? }
       w.loose(w.int_or_nil(w.untyped_value)) { |v| v.even? }
+      w.listed(w.ints_or_nil(w.untyped_value)) { |v| v.even? }
       w.keyed(w.int_or_nil(w.untyped_value), mode: :a) { |v| v.even? }
       w.visit(w.int_or_sym(w.untyped_value)) { |v| v.even? }
     RUBY

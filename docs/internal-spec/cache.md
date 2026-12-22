@@ -1795,8 +1795,8 @@ other file it serves, and a run-scoped memo is hit from other files directly. AD
   (`class graph user def`, `class graph typing def`, `class graph singleton def`) and the fold grant computed
   through them (`class graph self pure`), `project method defines`,
   `ancestry non-escaping`, `overridable method gate`, `user class fallback defines name`, the two `RbsDispatch`
-  ancestor memos (`core stdlib ancestor dispatch`, `mixin ancestor dispatch`) and the void-tail summary
-  (`void tail origin`, `void tail walk`). `spec/integration/carry_audit_spec.rb` reaches a hit of each under the
+  ancestor memos (`core stdlib ancestor dispatch`, `mixin ancestor dispatch`), ADR-140's reader of the project's
+  source (`source definers`) and the void-tail summary (`void tail origin`, `void tail walk`). `spec/integration/carry_audit_spec.rb` reaches a hit of each under the
   carry audit.
 - Three memos carry by hand, storing the edges with the entry or deriving them from it, and filing them at
   every hit: `singleton hook verdict`, `resolution chain relevance` and `recorded ancestor constant scopes`.

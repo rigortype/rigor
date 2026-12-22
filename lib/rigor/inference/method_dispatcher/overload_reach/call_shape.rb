@@ -38,6 +38,25 @@ module Rigor
             engaging.empty? ? fitting : engaging
           end
 
+          # The one overload that declares a block and takes no arguments, for a call with a block and no arguments.
+          # Nil when none or several do. The walk proves such an overload `:all`: it has no pair to read. A `(?)`
+          # parameter list cannot declare a block.
+          def sole_engaging(defs)
+            sole = nil
+            defs.each do |type_def|
+              method_type = type_def.type
+              next unless method_type.block
+
+              fun = method_type.type
+              next unless fun.required_positionals.empty? && fun.trailing_positionals.empty? &&
+                          fun.required_keywords.empty?
+              return nil if sole
+
+              sole = method_type
+            end
+            sole
+          end
+
           # The {Shape} of one overload, or nil when it cannot take the call.
           def shape(fun, args, call)
             return UNREAD unless fun.respond_to?(:required_positionals)

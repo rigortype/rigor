@@ -12,8 +12,9 @@ module Rigor
       module RbsDispatch
         # ADR-116 WD14 (#3487, slice S1; moved out of `rbs_dispatch.rb` by P1) — the overloads each path of the tier
         # reaches for a call, apart from what the path then makes of them. {.return_reach} is the return path's
-        # selection and {.block_reach} the block-parameter probe's; each answers the matching arms and leaves the policy
-        # (join, agreement, provenance) to its caller.
+        # selection and {.block_reach} the block-parameter probe's for a call with a keyword hash or a splat; each
+        # answers the matching arms and leaves the policy (join, agreement, provenance) to its caller. The probe reads
+        # every other call through {OverloadReach} (ADR-140), which asks no selector.
         # They are the only code in the tier that asks a selector (`OverloadSelector.select*` and `.contested_matches`,
         # `KeywordArguments.distributions`, `ArgumentDistribution.lists`, `FacetDistribution.select`), beside the two
         # `InterfaceShape.accepting` sites that pick an interface member's overloads before `Resolved` is built
@@ -75,20 +76,18 @@ module Rigor
           # (`[[arg_types, answer], …]`): the call without it, with it as a positional `Hash`, or both.
           Readings = Data.define(:lists)
 
-          # Every difference between the two paths. `return` and `probe` say what each path does; `kind` and its field
-          # say why the difference stands: `:drift` with its `issue`, `:design` with its `reason`, `:unclassified` with
-          # its open `question`. A row no parity fixture row reads names why in `unobserved`.
+          # Every difference between the two paths, {OverloadReach}'s walk included on the probe's side. `return` and
+          # `probe` say what each path does; `kind` and its field say why the difference stands: `:drift` with its
+          # `issue`, `:design` with its `reason`, `:unclassified` with its open `question`. A row no parity fixture row
+          # reads names why in `unobserved`.
           RULES = {
-            imprecise_argument: {
-              kind: :drift, issue: 2823, return: "joins every gradual match (#521)",
-              probe: "positional: the first gradual match; keyword: what the matches agree on"
-            },
             union_or_supertype_argument: {
               kind: :design,
-              reason: "#3531: the probe binds only what the overloads every list genuinely reaches agree on",
+              reason: "#3531, ADR-140 WD3: the probe binds only what the overloads every list reaches agree on",
               return: "distributes per value (#2379), a member no overload takes on the first-overload fallback; " \
                       "not under a keyword hash (#1869 item 3)",
-              probe: "distributes per value; a member no overload takes binds nothing"
+              probe: "distributes per value; a member no overload takes binds nothing; past the cap the arguments " \
+                     "are read whole"
             },
             no_overload_takes_call: {
               kind: :design, reason: "#3531: no fallback names the overload a block is yielded from",
@@ -103,8 +102,9 @@ module Rigor
               return: "selection as given on `NOT_DISTRIBUTED`", probe: "terminal"
             },
             faceted_argument: {
-              kind: :design, reason: "#1350, #1750, #1782: the probe binds only what genuine matches agree on",
-              return: "member-wise, joined", probe: "genuine matches, every gradual match as the fallback"
+              kind: :design, reason: "#1350, #1750, #1782: the probe binds only what the reached overloads agree on",
+              return: "member-wise, joined",
+              probe: "member-wise through the walk; keyword: genuine matches, every gradual match as the fallback"
             },
             splat: {
               kind: :design, reason: "#1801: both paths hand the splat positions to the selector",
@@ -125,7 +125,8 @@ module Rigor
             },
             self_substitution: {
               kind: :design, reason: "#1130: a block may add values the receiver's type arguments do not cover",
-              return: "the verdict with the call's block, plus widening", probe: "the verdict with no block"
+              return: "the verdict with the call's block, plus widening",
+              probe: "the verdict with no block; the walk reads the return path's (`Resolved#reach_self`)"
             },
             return_override: {
               kind: :design, reason: "an override states the return, not the block", return: "answers the override",
@@ -153,7 +154,8 @@ module Rigor
                           "declares a block with parameters for the probe to bind (design record Ev17, Q5)"
             },
             class_keyed_block_params: {
-              kind: :drift, issue: 2823, return: "-", probe: "`ClassKeyedBlockParams.rebind` applied"
+              kind: :design, reason: "#2686: RBS cannot spell a block parameter keyed on the class argument",
+              return: "-", probe: "`ClassKeyedBlockParams.rebind` applied"
             }
           }.each_value(&:freeze).freeze
 
@@ -171,8 +173,8 @@ module Rigor
               positional_reach(resolved, args, block_required, resolved.keywords_last)
             end
 
-            # The block-parameter probe's reach for `args`. The probe runs only for a block, so every selection
-            # requires one.
+            # The block-parameter probe's reach for `args`, the arguments of a call with a keyword hash or a splat
+            # (ADR-140 S7 moves these to the walk). The probe runs only for a block, so every selection requires one.
             def block_reach(resolved, args)
               lists = double_splat_lists(resolved, args, true)
               return double_splat_block_reach(resolved, lists) if lists

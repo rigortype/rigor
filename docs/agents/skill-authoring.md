@@ -51,6 +51,14 @@ lists that answers. If a named judge fails on the Copilot side (`model.call_fail
 fall back to `--model auto`; record which judge ran. The judge is non-deterministic and scores the same text
 differently run to run, so read its feedback, not its number.
 
+When `waza quality` cannot run for a reason on the Copilot side (quota, login, every judge failing), a
+Claude subagent on the current Opus or Fable stands in as the judge. It must not have written or
+reviewed the change. It reads each changed `SKILL.md` alone, as an agent would meet it, and scores the
+same five dimensions from 1 to 5 with specific feedback: clarity, completeness, trigger precision,
+scope coverage, and anti-patterns. The PR comment says that it is a stand-in, names the model, and
+quotes the `waza quality` failure; its scores are not comparable with `waza`'s. The stand-in never
+replaces `waza check`, which needs no Copilot.
+
 Triage the output with the adversarial review's findings:
 
 - Only two sections of `waza check` bind: "Spec Compliance" and "Links". A failure there is a
@@ -77,10 +85,10 @@ Triage the output with the adversarial review's findings:
   never opens one by itself.
 
 Post the commit scored, the judge, the scores, and what you adopted or rejected, with reasons, as a
-PR comment. If `waza`
-cannot run — not installed, too old, no Copilot login, every judge fails — say so in the PR and leave
-it Draft. A session where `waza` runs clears it by running the review and posting the comment; the
-review is never skipped silently.
+PR comment. If `waza check`
+cannot run, or neither `waza quality` nor its stand-in can, say so in the PR and leave it Draft.
+A session where they run clears it by running the review and posting the comment; the review is never
+skipped silently.
 
 Never run `waza dev --auto`: it injects boilerplate that is often false. The hand-written `name:` and
 `description:` pair is the binding surface.

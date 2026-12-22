@@ -6,6 +6,7 @@ require_relative "../configuration_error"
 require_relative "../type"
 require_relative "../inference/rbs_type_translator"
 require_relative "../builtins/imported_refinements"
+require_relative "ancestor_capture"
 require_relative "rbs_hierarchy"
 require_relative "rbs_descendants"
 require_relative "receiver_surface"
@@ -3097,7 +3098,7 @@ module Rigor
         definition = instance_definition(class_name)
         return nil unless definition
 
-        definition.methods[method_name.to_sym]
+        ancestor_capture.repair(definition.methods[method_name.to_sym], class_name)
       end
 
       # @return every instance-method name on `class_name` — own, inherited, and
@@ -3124,6 +3125,11 @@ module Rigor
         builder.build_interface(rbs_name)
       rescue ::RBS::BaseError
         nil
+      end
+
+      # An interface member of {#interface_definition}, with a captured type variable undone ({AncestorCapture}).
+      def interface_method(interface_name, method_name)
+        ancestor_capture.repair_interface(interface_definition(interface_name)&.methods&.[](method_name.to_sym))
       end
 
       # @return every method name required by the RBS interface `interface_name`, or nil
@@ -3808,6 +3814,10 @@ module Rigor
           table[name] = definition if definition
         end
         table
+      end
+
+      def ancestor_capture
+        @state[:ancestor_capture] ||= AncestorCapture.new(self, env, builder.ancestor_builder)
       end
 
       def builder

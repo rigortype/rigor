@@ -46,7 +46,60 @@ end
 class ShadowIntBox < ShadowBox[Integer]
 end
 
+class ShadowUList[U] < Array[U]
+end
+
+# `inject` declares `[A]`.
+class ShadowAColl[A]
+  include Enumerable[A]
+  def each: () { (A) -> void } -> self
+end
+
+class ShadowMid[A]
+  include Enumerable[A]
+  def each: () { (A) -> void } -> self
+end
+
+class ShadowLeaf[X] < ShadowMid[X]
+end
+
+class ShadowIntLeaf < ShadowMid[Integer]
+end
+
+class ShadowSubColl[U] < ShadowUColl[U]
+end
+
+class ShadowRenamed[Q] < Array[Q]
+end
+
+# `alias` declares the name where it stands, and keeps the original's member.
+class ShadowAliased[E, U] < Hash[E, U]
+  alias grouped group_by
+  alias again grouped
+end
+
+class ShadowAliasedSub[E, U] < ShadowAliased[E, U]
+end
+
+module ShadowSelfTyped[U] : Enumerable[U]
+  alias grouped group_by
+end
+
+class ShadowLazy[T]
+  def initialize: () { () -> T } -> void
+  alias self.build self.new
+end
+
 class ShadowFactory
+  def self.aliased: () -> ShadowAliased[Symbol, Integer]
+  def self.aliased_sub: () -> ShadowAliasedSub[Symbol, Integer]
+  def self.self_typed: () -> ShadowSelfTyped[Integer]
+  def self.ulist: () -> ShadowUList[Integer]
+  def self.acoll: () -> ShadowAColl[Integer]
+  def self.leaf: () -> ShadowLeaf[Integer]
+  def self.int_leaf: () -> ShadowIntLeaf
+  def self.sub_coll: () -> ShadowSubColl[Integer]
+  def self.renamed: () -> ShadowRenamed[Integer]
   def self.box: () -> ShadowBox[Integer]
   def self.pair: () -> ShadowPair[Integer, Symbol]
   def self.hash: () -> ShadowHash[Symbol, Integer]

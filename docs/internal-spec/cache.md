@@ -2548,6 +2548,21 @@ what stops a stale blob from reporting the moved position
 indefinitely — the LRU size cap (ADR-54 WD3) evicts by size, not by
 staleness, so a blob under the cap does not age out on its own.
 
+**Comments MUST carry their text.** `RBS::AST::Comment` defines its
+own `marshal_dump` / `marshal_load` (issue #4118) which carry
+`[string, location]` and restore both ivars. Up to rbs 4.2 a
+comment stores its text in `@string`, so a plain ivar dump kept it;
+rbs 4.3 stores `@string = nil` and slices `#string` out of the
+location's buffer content on demand, and a cached location's
+buffer has no content, so every comment in a warm environment read
+`""`. The language server's hover and signature-help documentation
+read those comments, so without the carry they vanished on any
+project with a warm cache. The dump calls `#string`, which
+materialises the text on rbs 4.3 and reads the stored ivar on
+earlier lines. Comments are the only AST field rbs 4.3 newly derives
+from a location. A pre-change blob still loads, with every comment
+empty, so `Store::FORMAT_VERSION` is bumped to 5.
+
 The patch lives in
 `lib/rigor/cache/rbs_environment_marshal_patch.rb` and is
 required by the producer; it is loaded once per process when

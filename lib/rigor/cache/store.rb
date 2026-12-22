@@ -47,7 +47,13 @@ module Rigor
       # — Marshal encodes an ivar dump and a `marshal_dump` payload differently, and only the latter reaches
       # `marshal_load` — which is exactly the problem: without a bump it would keep reporting the row at
       # `1:1` forever, and `--verify-incremental` would keep failing on that project.
-      FORMAT_VERSION = 4
+      #
+      # v5 (issue #4118): `RBS::AST::Comment` now carries its own `marshal_dump` / `marshal_load`, which keep
+      # the comment's text. rbs 4.3 derives `Comment#string` from the location's buffer content, which the
+      # cache drops, so every comment in a cached env read `""` and the language server lost its hover and
+      # signature-help documentation. A pre-change blob loads (an ivar dump never reaches `marshal_load`)
+      # with every comment still empty, and nothing evicts it by staleness.
+      FORMAT_VERSION = 5
 
       # Payload ABI version. Store values are mostly Marshal blobs of Rigor/RBS objects, so a Rigor release
       # upgrade is an ABI boundary even when the byte layout and descriptor schema are unchanged. Folding the

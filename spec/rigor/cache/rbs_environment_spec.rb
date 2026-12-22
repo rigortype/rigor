@@ -60,6 +60,18 @@ RSpec.describe Rigor::Cache::RbsEnvironment do
       expect(Rigor::Environment::RbsLoader).to have_received(:build_env_for).once
     end
 
+    # Issue #4118 — rbs 4.3 slices `Comment#string` out of the location's buffer, which the cache drops, so a
+    # warm env read every comment as `""` and the language server lost its hover and signature-help docs. A
+    # fresh `Store` over the same root makes the second fetch read the blob back off disk.
+    it "keeps a core method's RBS comment text through a cache hit" do
+      described_class.fetch(loader: loader, store: store)
+      warm = described_class.fetch(loader: loader, store: Rigor::Cache::Store.new(root: cache_root))
+
+      center = RBS::DefinitionBuilder.new(env: warm).build_instance(RBS::TypeName.parse("::String")).methods[:center]
+
+      expect(center.comments.map(&:string).join).to include("center(size, pad_string = ' ')")
+    end
+
     # Issue #610 — this producer is the build every cached run takes, and 0.3.8 called `build_env_for`
     # without the deferred (plugin-contributed) list, so the arity stand-down ran only under `--no-cache`.
     # Every input the loader's own `build_env` passes has to be passed from here too.

@@ -91,6 +91,12 @@ module Rigor
                        owner_node: nil, via: expression.name, public_only: PUBLIC_READERS.include?(expression.name))
       end
 
+      # Whether `node` takes a method object by name: `r.method(:m)`, `public_method`, `singleton_method`.
+      def method_handle?(node) = bound_reader?(node)
+
+      # The name a {.method_handle?} node spells as a literal, or nil when no literal fixes it.
+      def handle_name(node) = literal_name(reader_name_node(node))
+
       # The name `node` calls, without allocating: a `CallNode`'s own name, or the literal target its reflective
       # spelling names, or nil when no literal fixes it; for a `BlockArgumentNode`, the `&:m` or `&r.method(:m)`
       # name. Nil for any other node.

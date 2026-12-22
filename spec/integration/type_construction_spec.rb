@@ -203,9 +203,9 @@ RSpec.describe "Rigor type construction (integration)" do
   describe "fixtures/index_slot_narrowing_escape_control.rb — a call that leaves the object alone keeps the fact" do
     let(:harness) { harness_for("index_slot_narrowing_escape_control") }
 
-    it "still folds the slot after puts and size" do
-      flow = harness.diagnostics.select { |d| d.rule.to_s.start_with?("flow.") }
-      expect(flow.map { |d| [d.line, d.rule.to_s] }).to eq([[11, "flow.always-truthy-condition"]])
+    it "still folds the slot after puts and size, and keeps it past a conversion function" do
+      reported = harness.diagnostics.reject { |d| d.severity == :info || d.rule.to_s == "call.unresolved-toplevel" }
+      expect(reported.map { |d| [d.line, d.rule.to_s] }).to eq([[11, "flow.always-truthy-condition"]])
     end
   end
 

@@ -5,6 +5,7 @@ require "prism"
 require_relative "../type"
 require_relative "../effects/catalog"
 require_relative "../effects/object_effects"
+require_relative "../source/reflective_call"
 require_relative "alias_mutation_floor"
 require_relative "dynamic_origin"
 require_relative "indexed_narrowing"
@@ -49,14 +50,14 @@ module Rigor
       LITERAL_KEYS = [Symbol, String, Integer].freeze
       NO_SUBJECTS = [].freeze
       NO_EXEMPT = [].freeze
-      SEND_NAMES = Set[:send, :public_send, :__send__].freeze
-      METHOD_OBJECT_NAMES = Set[:method, :public_method].freeze
-      # The iterators that take the method to run as a Symbol argument (`inject(:merge!)`).
-      OPERATOR_TAKERS = Set[:inject, :reduce].freeze
-      # The blockless calls a core receiver may answer with itself (`h.to_h`, `s.to_s`).
-      SELF_ANSWERING = Set[:to_h, :to_hash, :to_a, :to_ary, :to_s, :to_str, :itself, :freeze].freeze
-      private_constant :WRITE_NODES, :STORE_NODES, :LITERAL_KEYS, :NO_SUBJECTS, :NO_EXEMPT, :SEND_NAMES,
-                       :METHOD_OBJECT_NAMES, :OPERATOR_TAKERS, :SELF_ANSWERING
+      # The iterators that take the method to run as a Symbol argument (`inject(:merge!)`): the object-effects
+      # table's memo-first block takers.
+      OPERATOR_TAKERS = Effects::ObjectEffects.selector_set(:memo_first)
+      # The calls whose result may be their receiver (`h.to_h`, `s.to_s`), from the same table. Asked of a call with no
+      # argument and no block.
+      SELF_ANSWERING = Effects::ObjectEffects.projection(:receiver_results).fetch(:always)
+      private_constant :WRITE_NODES, :STORE_NODES, :LITERAL_KEYS, :NO_SUBJECTS, :NO_EXEMPT,
+                       :OPERATOR_TAKERS, :SELF_ANSWERING
 
       module_function
 
@@ -168,21 +169,28 @@ module Rigor
       # literal-key store.
       def receiver_call_stales?(node, kind, name, scope)
         type = kind == :local ? scope.local(name) : scope.ivar(name)
+        return false if untracked_slot_read?(node, type)
         return true if node.block.instance_of?(Prism::BlockNode) && hands_self_to_block?(type, node)
         return true if writes_by_name?(node)
 
         UnmodelledUse.unmodelled_receiver_call?(type, UnmodelledUse.sent_selector(node), scope)
       end
 
+      # `h[key]` on a receiver nothing is known of. Reading the slot is what the narrowing is about, so the read
+      # does not end it, as it would for any other call on an object of unknown class.
+      def untracked_slot_read?(node, type)
+        node.name == :[] && node.block.nil? && !type.nil? && !IndexedNarrowing.fully_tracked_receiver_type?(type)
+      end
+
       # A call on the receiver that may run a mutator it does not spell: `h.send(:store, …)`, a `send` of a name that
       # is not a literal, or a method object of a mutator (`h.method(:store)`).
       def writes_by_name?(node)
-        if SEND_NAMES.include?(node.name)
-          selector = UnmodelledUse.sent_selector(node)
-          selector == node.name || mutator_name?(selector)
-        else
-          METHOD_OBJECT_NAMES.include?(node.name) && writer_reference?(node.arguments&.arguments&.first)
-        end
+        sent = Source::ReflectiveCall.invocation(node)
+        return sent.method_name.nil? || mutator_name?(sent.method_name) if sent
+        return false unless Source::ReflectiveCall.method_handle?(node)
+
+        name = Source::ReflectiveCall.handle_name(node)
+        !name.nil? && mutator_name?(name)
       end
 
       def mutator_name?(selector) = MutationWidening::SHAPE_MUTATORS.include?(selector)
@@ -216,7 +224,7 @@ module Rigor
       def writer_reference?(node)
         case node
         when Prism::SymbolNode then mutator_name?(node.unescaped.to_sym)
-        when Prism::CallNode then METHOD_OBJECT_NAMES.include?(node.name)
+        when Prism::CallNode then Source::ReflectiveCall.method_handle?(node)
         else false
         end
       end
@@ -272,6 +280,7 @@ module Rigor
       def pure?(node, scope, walk)
         return false unless node.instance_of?(Prism::CallNode)
         return true if UnmodelledUse.probe?(node) || borrowing_kernel_call?(node, scope)
+        return true if conversion_call?(node, scope)
         return false if writer_given?(node)
 
         receiver = node.receiver
@@ -295,6 +304,21 @@ module Rigor
         entry = Effects::Catalog.default.lookup("Kernel", node.name.to_s, posture: false)
         return false if entry.nil? || entry.labels.top?
         return false unless entry.labels.to_a.all? { |label| label.start_with?("io.output") }
+
+        own = scope.self_type
+        class_name = own.respond_to?(:class_name) ? own.class_name : "Object"
+        !UnmodelledUse.project_definer?(scope, class_name, node.name)
+      end
+
+      # A call of one of `Kernel`'s conversion functions (`Integer(y)`, `Array(y)`, `URI(y)`), the methods it names
+      # like a class, which the project does not redefine. It converts its argument and runs no method of `self`, so
+      # it writes nothing it was not handed. Not a borrow: `Hash(h)` answers `h` itself.
+      def conversion_call?(node, scope)
+        return false unless node.block.nil? && (node.receiver.nil? || node.receiver.instance_of?(Prism::SelfNode))
+        return false unless /\A[A-Z]/.match?(node.name)
+
+        loader = scope.environment.rbs_loader
+        return false if loader.nil? || loader.instance_method(class_name: "Kernel", method_name: node.name).nil?
 
         own = scope.self_type
         class_name = own.respond_to?(:class_name) ? own.class_name : "Object"

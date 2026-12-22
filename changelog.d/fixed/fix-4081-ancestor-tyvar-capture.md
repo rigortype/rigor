@@ -1,0 +1,3 @@
+- **[inference]** A generic method inherited from a module or superclass no longer confuses its own type variable with a class type parameter of the same name. ([#4129](https://github.com/rigortype/rigor/pull/4129))
+  - `group_by` on a `class H[T, U] < Hash[T, U]`, such as `ActiveSupport::HashWithIndifferentAccess`, typed the grouped values by the block's return and reported `undefined method` on correct code.
+  - `each_with_object` and other methods on such a receiver now read the class's type argument again, where they answered `Dynamic[top]`.

@@ -118,7 +118,10 @@ RSpec.describe Rigor::Reflection::LocalBinding do
     end
 
     it "answers the first of two capture names in a regexp with no escape" do
-      expect(declaration_of("/(?<a>.)|(?<a>x)/ =~ s; ⟨a")).to eq(["a", 4])
+      root, source = parse("/(?<a>.)|(?<a>x)/ =~ s; a")
+      declared = described_class.at(root, source.bytesize).declaration
+
+      expect([declared.start_offset, declared.end_offset, declared.approximate]).to eq([4, 5, false])
     end
 
     it "marks a capture approximate when the regexp's text does not spell its name" do

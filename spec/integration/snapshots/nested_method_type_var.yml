@@ -1,0 +1,35 @@
+---
+locals:
+  joined: Array[NestedDiag]
+  "n": Nested
+assertions:
+  '1': Array[Integer]
+  '2': Array[Integer]
+  '3': Hash[Symbol, Integer]
+  '4': Array[String]
+  '5': Array[Integer]
+  '6': Array[Integer]
+  '7': Array[[Symbol, Integer]]
+  '8': Array[[Symbol, Integer]]
+  '9': String
+  '10': Hash[Symbol, Integer]
+  '11': Array[String]
+  '12': Array[String]
+  '13': Array[Integer | String]
+  '14': Array[Integer | Symbol]
+  '15': Integer
+  '16': Integer
+  '17': Dynamic[top]
+  '18': Integer
+  '19': Dynamic[top]
+  '20': Dynamic[top]
+  '21': Array[Dynamic[top]]
+  '22': Array[Dynamic[top]]
+  '23': Array[Dynamic[top]]
+  '24': Array[Dynamic[top]]
+  '25': Array[Dynamic[top]]
+  '26': Array[Dynamic[top]]
+  '27': Hash[Dynamic[top], Integer]
+  '28': Array[Dynamic[top]]
+  '29': Array[NestedDiag]
+  '30': Array[Integer | String]

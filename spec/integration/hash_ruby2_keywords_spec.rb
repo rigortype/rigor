@@ -35,14 +35,11 @@ RSpec.describe "Hash.ruby2_keywords_hash? / ruby2_keywords_hash", type: :runner 
     RUBY
   end
 
-  # The predicate is bool. The copy is a Hash. Before rbs 4.3 its key and value stay `Dynamic[top]`: the generic
-  # solve over a method's own type variables (`[K, V] (Hash[K, V]) -> Hash[K, V]`) does not bind them from the
-  # argument's type here, so the answer is sound but not the argument's exact Hash type. Pinned as it stands, not as
-  # the goal. ruby/rbs#3218 (rbs 4.3) declares `[H < Hash[untyped, untyped]] (H hash) -> H`, which answers the
-  # argument's own type.
+  # The predicate is bool. The copy is the argument's own Hash type on every rbs line. Before rbs 4.3 the overlay's
+  # `[K, V] (Hash[K, V]) -> Hash[K, V]` binds both from the argument (#1795), and `Hash.new(0)` states no key.
+  # ruby/rbs#3218 (rbs 4.3) declares `[H < Hash[untyped, untyped]] (H hash) -> H`.
   it "answers bool for the predicate and a Hash for the copy" do
-    copy = RbsLine.v4_3? ? "Hash[Dynamic[top], Integer]" : "Hash[Dynamic[top], Dynamic[top]]"
-    expect(summary(<<~RUBY)).to eq(["bool", copy])
+    expect(summary(<<~RUBY)).to eq(["bool", "Hash[Dynamic[top], Integer]"])
       g = Hash.new(0)
       dump_type(Hash.ruby2_keywords_hash?(g))
       dump_type(Hash.ruby2_keywords_hash(g))

@@ -348,9 +348,13 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch do
         expect(type).to equal(Rigor::Type::Combinator.untyped)
       end
 
-      it "does not walk into a container position (`Array[T] arg` stays unbound)" do
+      it "binds a variable nested in a container position from the argument's element, widened (#1795)" do
         arg = Rigor::Type::Combinator.nominal_of(Array, type_args: [Rigor::Type::Combinator.constant_of("x")])
-        expect(bind(box, :boxed, [arg])).to equal(Rigor::Type::Combinator.untyped)
+        expect(bind(box, :boxed, [arg])).to eq(Rigor::Type::Combinator.nominal_of(String))
+      end
+
+      it "leaves a nested variable unbound for an `Array` that states no element" do
+        expect(bind(box, :boxed, [Rigor::Type::Combinator.nominal_of(Array)])).to equal(Rigor::Type::Combinator.untyped)
       end
 
       # Issue #834 — the one container position the envelope admits. `Comparable#clamp: [A] (Range[A]) ->

@@ -4,6 +4,7 @@ require_relative "../../../type"
 require_relative "../../range_constant"
 require_relative "../../slot_landing"
 require_relative "../type_var_shadowing"
+require_relative "nested_type_vars"
 
 module Rigor
   module Inference
@@ -12,7 +13,8 @@ module Rigor
         # ADR-116 WD14 (#3487, slice M2) — how the RBS tier binds a selected overload's method-level type variables
         # beyond the receiver's: from the block's return type and from the arguments ({.compose_type_vars}, issue #303),
         # and from a `singleton(T)` argument on the block-parameter path ({.compose_singleton_arg_type_vars}, #2828).
-        # {.value_classes} is the closed-class reading {EnumerableSum} shares. It names nothing of {RbsDispatch}.
+        # {.value_classes} is the closed-class reading {EnumerableSum} shares. Of {RbsDispatch} it names
+        # {NestedTypeVars} alone, which reads a variable nested inside a parameter's type (#1795).
         # rubocop:disable-next Metrics/ModuleLength
         module TypeVarBinding
           # Shared empty returns for the argument-position type-variable binding (issue #303). The
@@ -276,10 +278,10 @@ module Rigor
             # Envelope, deliberately the narrowest sound shape:
             #
             # * only a positional parameter (required, optional or trailing) whose declared type is EXACTLY
-            #   `RBS::Types::Variable`, bound to the argument Ruby lands in it ({#each_landed}, #3532), plus the one
-            #   container shape issue #834 admits (see {#range_element_binding}) and the class-object shape issue
-            #   #2828 admits ({#singleton_param_binding}) — no general container walk, so `(Array[T]) -> T` still
-            #   degrades;
+            #   `RBS::Types::Variable`, bound to the argument Ruby lands in it ({#each_landed}, #3532), plus the
+            #   `Range[A]` shape issue #834 admits (see {#range_element_binding}), the class-object shape issue #2828
+            #   admits ({#singleton_param_binding}), and a variable nested in any other generic application, which
+            #   {NestedTypeVars} reads off the argument's own type arguments (#1795);
             # * only names the SELECTED overload declares in its own `type_params` (a class-level variable
             #   keeps its receiver-derived binding);
             # * an existing key wins, so the receiver and the block return type both outrank an argument;
@@ -306,20 +308,60 @@ module Rigor
 
               bindings = nil
               unread = nil
+              nested = nested_readings(fun, args, declared, type_vars, environment, call_node)
               each_landed(fun, args, call_node) do |param, arg|
-                name, bound = param_binding(param, arg, declared, type_vars)
-                if name.nil?
-                  name, bound = singleton_param_binding(method_type, param, arg, declared, type_vars,
-                                                        environment)
-                  name = nil if name && class_factory_argument?(call_node)
-                end
+                next if nested&.key?(param)
+
+                name, bound = whole_param_binding(method_type, param, arg, declared, type_vars, environment, call_node)
                 next (unread ||= []) << param if name.nil?
 
                 bound = Type::Combinator.widen_value_pinned(bound) if upper_bounded?(method_type, name)
                 bindings ||= {}
                 bindings[name] = bindings.key?(name) ? Type::Combinator.union(bindings[name], bound) : bound
               end
-              wholly_read(bindings, fun, unread)
+              bindings = with_nested_readings(bindings, nested) if nested
+              wholly_read(bindings, fun, unread, nested)
+            end
+
+            # The binding of a parameter that names one variable as its whole type: a bare `T` or `Range[A]`
+            # ({#param_binding}), or a `singleton(T)` that received no factory-built class.
+            def whole_param_binding(method_type, param, arg, declared, type_vars, environment, call_node)
+              binding = param_binding(param, arg, declared, type_vars)
+              return binding unless binding.first.nil?
+
+              binding = singleton_param_binding(method_type, param, arg, declared, type_vars, environment)
+              binding.first && class_factory_argument?(call_node) ? NO_BINDING : binding
+            end
+
+            # What each argument landing in a parameter that nests a declared name says of it, keyed by the parameter,
+            # or nil when no parameter does.
+            def nested_readings(fun, args, declared, type_vars, environment, call_node)
+              nested = nil
+              each_landed(fun, args, call_node) do |param, arg|
+                next unless nested_names?(param.type, declared)
+
+                nested ||= {}.compare_by_identity
+                nested[param] = NestedTypeVars.read(param.type, arg, declared - type_vars.keys, environment)
+              end
+              nested
+            end
+
+            # Whether a declared name occurs inside `type` in a shape only {NestedTypeVars} reads.
+            def nested_names?(type, declared)
+              declared.any? { |name| mentions_variable?(type, name) && !read_shape?(type, name) }
+            end
+
+            # The bare bindings joined with what the nested positions say of the same names. A name the readings
+            # conflict on is dropped, and degrades as an unbound one does.
+            def with_nested_readings(bindings, nested)
+              joined = bindings ? bindings.dup : {}
+              nested.values.flat_map(&:keys).uniq.each do |name|
+                readings = nested.values.flat_map { |read| read.fetch(name, []) }
+                readings += [NestedTypeVars::Reading.new(type: joined[name], exact: false)] if joined.key?(name)
+                solved = NestedTypeVars.solve(readings)
+                solved ? joined[name] = solved : joined.delete(name)
+              end
+              joined
             end
 
             # The bindings whose variable every parameter naming it was read for (#3532, review round 1). A variable
@@ -329,8 +371,8 @@ module Rigor
             # overload names it
             #
             # * in a rest positional, a keyword or a keyword rest ({#named_outside_positionals?});
-            # * in a positional of a shape the binder does not read ({#read_shape?}): inside a container
-            #   (`[T] (Array[T], T)`);
+            # * nested in a positional ({#nested_names?}) that no argument lands in, or whose argument does not state
+            #   it: `[T] (Array[T], T)` called with an untyped first argument (`nested`, the names read per parameter);
             # * in a positional an argument landed in and bound nothing from (`unread`): a `Dynamic[top]` argument,
             #   a `Range` that names no element, a class object the bound does not admit, a class built by a
             #   factory call ({#class_factory_argument?}), and on the block-parameter path, which reads
@@ -338,18 +380,20 @@ module Rigor
             #
             # A positional no argument lands in (an unfilled optional) of a shape the binder reads does not drop the
             # variable: `[T] (T, ?T) -> T` called with one argument binds it.
-            def wholly_read(bindings, fun, unread)
+            def wholly_read(bindings, fun, unread, nested = nil)
               return EMPTY_TYPE_VARS if bindings.nil?
 
-              bindings.delete_if { |name, _bound| partly_read?(fun, name, unread) }
+              bindings.delete_if { |name, _bound| partly_read?(fun, name, unread, nested) }
             end
 
-            def partly_read?(fun, name, unread)
+            def partly_read?(fun, name, unread, nested)
               return true if named_outside_positionals?(fun, name)
               return true if unread&.any? { |param| names_variable?(param.type, name) }
 
               [fun.required_positionals, fun.optional_positionals, fun.trailing_positionals].any? do |params|
-                params.any? { |param| names_variable?(param.type, name) && !read_shape?(param.type, name) }
+                params.any? do |param|
+                  names_variable?(param.type, name) && !read_shape?(param.type, name) && !nested&.dig(param, name)
+                end
               end
             end
 
@@ -547,8 +591,8 @@ module Rigor
             # (self | A)` otherwise leaves `A` unbound and `i.clamp(1..9)` answers `Dynamic[top] | Integer`,
             # even though the argument names the element outright. It stays Range-only because the
             # justification does not generalise: a Range is immutable and its element type is fixed at
-            # construction, whereas an `Array[T]` argument's carrier may have been widened long before the
-            # call reached here.
+            # construction, so the endpoints of a literal name it, which no other container's literal does.
+            # Every other container goes through {NestedTypeVars}, which reads type arguments and no value.
             def range_element_binding(param, arg, declared, type_vars)
               declared_type = param.type
               return NO_BINDING unless declared_type.is_a?(RBS::Types::ClassInstance)

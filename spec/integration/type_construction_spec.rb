@@ -3057,6 +3057,21 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
+  # Issue #1795 — `[T] (Array[T]) -> Array[T]` binds `T` from the argument's element.
+  describe "fixtures/nested_method_type_var/ — a method type variable nested in a generic parameter" do
+    let(:harness) { harness_for("nested_method_type_var") }
+
+    it "binds what the argument states, and nothing on a conflict or without evidence" do
+      mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
+      expect(mismatches.map { |d| [d.line, d.message] }).to be_empty
+    end
+
+    it "reports only the call no element answers" do
+      undefined = harness.diagnostics.select { |d| d.rule == "call.undefined-method" }
+      expect(undefined.map(&:line)).to eq(marked_lines(harness, "# GENUINE-UNDEFINED"))
+    end
+  end
+
   # Issue #4027 — a method's own type variable shadows the receiver class's of the same name on the return path.
   describe "fixtures/method_type_var_shadowing/ — `[T] (T) -> T` on `Box[Integer]` binds `T` from the argument" do
     let(:harness) { harness_for("method_type_var_shadowing") }

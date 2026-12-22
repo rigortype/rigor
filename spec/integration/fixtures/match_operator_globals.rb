@@ -498,7 +498,7 @@ def installs_match_in_a_defined_method(s)
   define_singleton_method(:match_in_a_defined_method) do |k|
     k =~ "q"
     n = $1
-    n.upcase
+    n.upcase # FORGETS-NARROWING
   end
   match_in_a_defined_method(nil)
 end
@@ -576,5 +576,25 @@ def still_reported(s)
   [s =~ /(q)/]
   n = $1
   n.upcase # FORGETS-NARROWING
+end
+# A later match that may run forgets a `Dynamic[top]` binding too.
+def match_after_neutral(line, opt)
+  return unless line =~ /^(\w+)/
+
+  name = $1
+  case opt
+  when Integer then puts name
+  end
+  line =~ /(:\d+)?$/
+  v = $1
+  v.length # FORGETS-NARROWING
+end
+
+# `yield` is typed, not evaluated as a statement of its own.
+def operator_under_yield(s)
+  return unless s =~ /(\d+)/
+
+  yield(1 === s)
+  assert_type("Dynamic[top]", $1)
 end
 # rubocop:enable Style/PerlBackrefs

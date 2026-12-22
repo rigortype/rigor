@@ -891,15 +891,17 @@ RSpec.describe Rigor::Inference::MatchRebinding do
       end
     end
 
-    it "keeps a binding that was already untyped, past any operator" do
+    it "keeps an untyped binding past a judged operator, and leaves the walk's answer past any other" do
       dynamic = typed.with_global(:$1, untyped)
-      ["str =~ /z/", "re === str", "n === str"].each do |source|
-        expect(read(source, before: dynamic, after: typed)).to eq(untyped), source
+      expect(read("n === str", before: dynamic, after: typed)).to eq(untyped)
+      ["str =~ /z/", "re === str", "obj =~ n"].each do |source|
+        expect(read(source, before: dynamic, after: typed)).to be_nil, source
       end
     end
 
     it "reads a global as untyped past a `when` in a value position, unless a condition is a Regexp" do
       expect(read("[case key; when obj then 1; end]")).to eq(untyped)
+      expect(read("[case key; when obj then 1; end]", after: typed)).to be_nil
       expect(read("[case key; when re then 1; end]")).to eq(string)
     end
 

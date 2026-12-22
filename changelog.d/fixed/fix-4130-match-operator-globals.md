@@ -1,3 +1,3 @@
 - **[inference]** `=~` and `!~` judged to run no match now leave the match globals untyped instead of `String?`, so `$1` after `own =~ "q"` or `none =~ /z/` is not reported as a possible nil receiver. ([#4142](https://github.com/rigortype/rigor/pull/4142))
-  - The same holds for `===` and `when`, wherever the call sits. Nothing is narrowed there: `$1` reads untyped on both edges, so a wrong judgement cannot report correct code.
+  - The same holds for `===` and `when`, wherever the call sits. Nothing is narrowed there: `$1` reads untyped on both edges. An untyped value still narrows, so a copy of `$~` taken after `$~.nil?` can be reported as possibly nil.
   - A String or Symbol receiver is judged by its argument too, so `str =~ /re/` and `case str when /re/` read as before.

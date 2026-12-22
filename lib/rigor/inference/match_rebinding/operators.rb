@@ -13,12 +13,12 @@ module Rigor
       # The match globals past a `===`, `=~`, `!~` or `when` (issues #4085, #4130). Each is its receiver's method, so
       # where the receiver's flow type says no match runs, the name alone should not forget `$~`, `$1`… A flow type
       # can be wrong, and a narrowing kept wrongly reports correct code, so nothing is kept: every match global reads
-      # `Dynamic[top]`, on both edges, and a wrong judgement only loses a report. An operator not judged so forgets by
-      # name ({Calls}), and `str =~ /re/` and `case str when /re/` read as they did.
+      # `Dynamic[top]`, on both edges. An operator not judged so forgets by name ({Calls}). `Dynamic[top]` still
+      # narrows like any other type, so code that nil-tests `$~` and then uses it unguarded is reported.
       #
       # {.past} is asked after every node the statement evaluator evaluates, so it sees an operator wherever it sits:
-      # an array, an interpolation, an argument, a `rescue` modifier. Where a statement also forgets, `Dynamic[top]`
-      # wins whichever runs last: it reports nothing either way.
+      # an array, an interpolation, an argument, a `rescue` modifier. Where a statement both forgets and holds an
+      # operator judged to run no match, `Dynamic[top]` wins whichever runs last.
       module Operators
         NAMES = Set[:===, :=~, :!~].freeze
         # A String or Symbol `=~`, and the `!~` that runs it, matches its argument.
@@ -45,18 +45,18 @@ module Rigor
 
         # `result`, the `[type, scope]` of evaluating `node` from the scope `before`, with the match globals read as
         # `Dynamic[top]`: every one bound before or after where `node` holds an operator judged to run no match, and
-        # else those `before` already read so, past any operator, as a `define_method` body enters with them.
+        # every one still bound after where it holds a `===` or `when` that nothing forgets on though not judged. An
+        # operator that may run a match forgets as its own rule says, a `Dynamic` binding with the rest.
         def past(node, before, result)
           type, after = result
           return result unless before.match_globals_bound? || after.match_globals_bound?
           return result if CONTAINERS.include?(node.class)
 
           held = held_by(node, before)
-          return result if held == NONE
+          return result if held < UNPROVEN
 
-          names = match_names(before)
-          names = names.select { |name| before.global(name).is_a?(Type::Dynamic) } unless held == NO_MATCH
-          names |= match_names(after) unless held == BY_NAME
+          names = match_names(after)
+          names |= match_names(before) if held == NO_MATCH
           [type, names.reduce(after) { |acc, name| acc.with_global(name, withheld) }]
         end
 

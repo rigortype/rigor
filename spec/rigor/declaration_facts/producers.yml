@@ -258,6 +258,11 @@ lib/rigor/inference/match_rebinding/frame.rb:
   computes: the frame a match global binds in, for the regex match globals
   producers:
     Rigor::Inference::MatchRebinding::Frame#binds_local?: grandfathered
+lib/rigor/inference/match_rebinding/operators.rb:
+  computes: what a node holds of `===`, `=~`, `!~` and `when`, not a declaration fact
+  producers:
+    Rigor::Inference::MatchRebinding::Operators: its sets name the node classes the walk stops at, not declarations
+    Rigor::Inference::MatchRebinding::Operators#held_by: walks an evaluated node for match operators, stopping at other frames
 lib/rigor/inference/method_dispatcher/member_shape_projection.rb:
   computes: whether a Data or Struct member reader is redefined in the class body
   producers:

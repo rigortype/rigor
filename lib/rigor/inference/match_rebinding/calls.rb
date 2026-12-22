@@ -8,8 +8,7 @@ module Rigor
     module MatchRebinding
       # Whether a call a statement runs rebinds the `$~` of the frame it is made in by the method it calls, on any
       # receiver (issue #1365). Two readings, split by what the analyzer did before, so that no position newly keeps
-      # a narrowing Ruby rebinds (but for a `===` receiver whose flow type is stale, #1380) and none newly forgets
-      # one it keeps on a guess:
+      # a narrowing Ruby rebinds and none newly forgets one it keeps on a guess:
       #
       # - a call the statement-level name table forgot on ({MATCH_CAPABLE_METHODS}, and for an implicit-self call
       #   {SelfCalls.named_match?}) still forgets unless its syntax proves it cannot match ({.forgets_by_name?}):
@@ -70,19 +69,15 @@ module Rigor
         # True when a call {.base_named?} names may still rebind `$~`: every such call does unless its syntax proves
         # it cannot. `match?` never matches; `grep` / `grep_v` without a block do not rebind the caller's `$~`; a
         # lookup, `start_with?`, `byteindex`, `byterindex` or pattern predicate whose arguments are all non-Regexp
-        # literals ({Operands.keep_literal?}), and `[]=` whose index is, run no match; nor does `===`, `=~` or `!~`
-        # whose operands prove it ({Operators.keep?}, issues #4085 and #4130; `=~` and `!~` only outside a `rebinding`
-        # argument list). Any other argument counts as it did,
-        # whatever its flow type (#1380), and so do `match`, `sub`, `gsub`, `scan`, `~`, an eval and a `send`.
-        def forgets_by_name?(call_node, scope, rebinding = nil)
+        # literals ({Operands.keep_literal?}), and `[]=` whose index is, run no match; nor does `===` on such a
+        # literal or on a constant naming a class or module. Any other argument counts as it did, whatever its flow
+        # type (#1380), and so do `=~`, `!~`, `match`, `sub`, `gsub`, `scan`, `~`, an eval and a `send`.
+        def forgets_by_name?(call_node, scope)
           name = call_node.name
           arguments = call_node.arguments&.arguments || EMPTY
-          # Among a call's arguments `=~` and `!~` forget by name whatever their operands ({ALWAYS_MATCHING}).
-          if Operators::NAMES.include?(name) && (rebinding.nil? || name == :===)
-            return !Operators.keep?(call_node, scope, rebinding)
-          end
           return true if ALWAYS_MATCHING.include?(name) || name == :~
           return false if name == :match?
+          return !keep_receiver?(call_node.receiver, scope) if name == :===
           return !call_node.block.nil? && !keep_arguments?(arguments) if BLOCK_FORM_LOOKUPS.include?(name)
 
           lookup_forgets?(name, arguments, scope)
@@ -108,7 +103,7 @@ module Rigor
         def statement_rebinds?(call_node, scope)
           receiver = call_node.receiver
           implicit = receiver.nil? || receiver.is_a?(Prism::SelfNode)
-          if base_named?(call_node, implicit: implicit) || call_node.name == :!~
+          if base_named?(call_node, implicit: implicit)
             return true if forgets_by_name?(call_node, scope)
           elsif rebinds?(call_node, scope)
             return true
@@ -271,6 +266,11 @@ module Rigor
           arguments.all? { |argument| Operands.keep_literal?(argument) }
         end
         private_class_method :keep_arguments?
+
+        def keep_receiver?(receiver, scope)
+          !receiver.nil? && (Operands.keep_literal?(receiver) || Operands.class_constant?(receiver, scope))
+        end
+        private_class_method :keep_receiver?
 
         def known_arguments?(arguments, scope)
           arguments.any? { |argument| Operands.known_regexp_operand?(argument, scope) }

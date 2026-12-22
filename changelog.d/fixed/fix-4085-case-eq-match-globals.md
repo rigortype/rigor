@@ -1,2 +1,2 @@
-- **[inference]** An explicit `===` whose receiver cannot be a Regexp no longer forgets `$~` and `$1`, so a copy of `$1` after `lit === kind` is not reported as a possible nil receiver. ([#4124](https://github.com/rigortype/rigor/pull/4124))
-  - The receiver's inferred type decides, unless a surrounding loop or the arguments the call stands in write it; an untyped, `Object` or module-typed receiver, a `Regexp` subclass, a `Proc` and a `Method` still forget, as does a `===` written inside a block.
+- **[inference]** An explicit `===` judged to run no match now leaves `$~` and `$1` untyped instead of `String?`, so a copy of `$1` after `lit === kind` is not reported as a possible nil receiver. ([#4124](https://github.com/rigortype/rigor/pull/4124))
+  - The receiver's inferred type decides; an untyped or `Object` receiver and a Regexp still forget, as does a `===` written inside a block.

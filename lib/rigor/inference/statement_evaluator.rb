@@ -490,13 +490,14 @@ module Rigor
 
         handler = HANDLERS[node.class]
         record_operand_raises(node) if handler.nil? || TYPED_OPERAND_NODES.include?(node.class)
-        return forget_aliased_key_guards(node, forget_implicit_call_guards(node, send(handler, node))) if handler
+        result = forget_aliased_key_guards(node, forget_implicit_call_guards(node, send(handler, node))) if handler
+        return MatchRebinding::Operators.past(node, @scope, result) if handler
 
         # Default: the node is treated as a pure expression. Type it through the existing expression typer (which
         # observes the current scope's locals) and leave the scope unchanged, but for the match globals a call in it
         # may rebind (`super(line.sub(re, ""))`, issue #1365).
         after = reset_ivars_past_unknown_code(node, forget_rebound_specials(@scope, node))
-        [@scope.type_of(node, tracer: @tracer), after]
+        MatchRebinding::Operators.past(node, @scope, [@scope.type_of(node, tracer: @tracer), after])
       end
 
       # Issue #1402 — `after`, past a statement `yield` or `super`, with each narrowed instance variable widened over
@@ -5294,7 +5295,7 @@ module Rigor
       # Issue #1429 — and a guard's narrowing of a global or constant restored when the call may run code that rebinds
       # it ({GuardRebinding.call_may_rebind?}).
       def rebind_statement_specials(node, post_scope)
-        post_scope = MatchRebinding::Operators.past(node, post_scope, rebinds_match_globals?(node, post_scope))
+        post_scope = post_scope.forget_match_globals if rebinds_match_globals?(node, post_scope)
         post_scope = post_scope.forget_last_line if rebinds_last_line?(node, post_scope)
         if post_scope.guard_narrowed? && GuardRebinding.call_may_rebind?(node, operand_scope)
           # Issue #1596 — a self-call proven to write only some instance variables restores only theirs.

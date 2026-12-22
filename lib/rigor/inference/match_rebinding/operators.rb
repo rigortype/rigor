@@ -4,213 +4,127 @@ require "prism"
 
 require_relative "../../source/node_children"
 require_relative "../../type"
-require_relative "../project_method_ownership"
-require_relative "frame"
+require_relative "../dynamic_origin"
 require_relative "operands"
 
 module Rigor
   module Inference
     module MatchRebinding
-      # Whether `a === b`, `a =~ b` or `a !~ b` provably leaves the caller's `$~` alone (issues #4085, #4130). Each
-      # is its receiver's method, so the receiver's flow type decides, and a String or Symbol `=~` (and the `!~` that
-      # runs it) matches its argument, so there the argument must pass too. Stricter than "not known to be a Regexp"
-      # ({Operands.known_regexp_operand?}): an untyped operand, `Dynamic[top]` and `Object` prove nothing.
+      # The match globals past a `===`, `=~`, `!~` or `when` (issues #4085, #4130). Each is its receiver's method, so
+      # where the receiver's flow type says no match runs, the name alone should not forget `$~`, `$1`… A flow type
+      # can be wrong, and a narrowing kept wrongly reports correct code, so nothing is kept: every match global reads
+      # `Dynamic[top]`, on both edges, and a wrong judgement only loses a report. An operator not judged so forgets by
+      # name ({Calls}), and `str =~ /re/` and `case str when /re/` read as they did.
       #
-      # The proof covers only the match globals that cannot be nil. A wrong keep of a `$1` bound to `nil` would report
-      # correct code as always falsey, so past a statement holding one of these calls ({.past}) and past a
-      # `when`, {.forget_nilable} forgets those whatever the operands are.
+      # {.past} is asked after every node the statement evaluator evaluates, so it sees an operator wherever it sits:
+      # an array, an interpolation, an argument, a `rescue` modifier. Where a statement also forgets, `Dynamic[top]`
+      # wins whichever runs last: it reports nothing either way.
       module Operators
         NAMES = Set[:===, :=~, :!~].freeze
-        # The operators a String or Symbol receiver runs a match for, and the literals that are one.
-        MATCHES = Set[:=~, :!~].freeze
-        STRING_LITERALS = Set[Prism::StringNode, Prism::SymbolNode].freeze
+        # A String or Symbol `=~`, and the `!~` that runs it, matches its argument.
         STRING_CLASSES = %w[String Symbol].freeze
-        # Classes whose `===` calls a Proc or a Method, which may run a match in the caller's frame: a lambda written
-        # there, or `/re/.method(:===)`.
-        CALLABLE_CLASSES = %w[Proc Method].freeze
-        # The operands trusted among code that may change them.
-        BARE_OPERANDS = Set[
-          Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode,
-          Prism::ClassVariableReadNode, Prism::ConstantReadNode, Prism::ConstantPathNode
+        # A node whose statements and predicates are each evaluated by themselves.
+        CONTAINERS = Set[
+          Prism::ProgramNode, Prism::StatementsNode, Prism::IfNode, Prism::UnlessNode, Prism::ElseNode,
+          Prism::CaseNode, Prism::CaseMatchNode, Prism::WhenNode, Prism::InNode, Prism::BeginNode, Prism::RescueNode,
+          Prism::EnsureNode, Prism::WhileNode, Prism::UntilNode, Prism::ForNode
         ].freeze
-        private_constant :MATCHES, :STRING_LITERALS, :STRING_CLASSES, :CALLABLE_CLASSES, :BARE_OPERANDS
+        # Code whose match the block scan and the frame rules answer for, or that runs in a frame of its own.
+        OTHER_CODE = Set[
+          Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode,
+          Prism::SingletonClassNode
+        ].freeze
+        private_constant :NAMES, :STRING_CLASSES, :CONTAINERS, :OTHER_CODE
+
+        # What a node holds, in rising order: no operator; one not judged to run no match, which forgets or not by
+        # name; a `===` or `when` that nothing forgets on although it is not judged; one judged to run no match.
+        NONE, BY_NAME, UNPROVEN, NO_MATCH = (0..3).to_a
+        private_constant :NONE, :BY_NAME, :UNPROVEN, :NO_MATCH
 
         module_function
 
-        # `scope` past the statement `node`: every match global forgotten when it `rebinds` them, and else, when it
-        # holds a call of one of {NAMES}, those that may be nil.
-        def past(node, scope, rebinds)
-          return scope.forget_match_globals if rebinds
+        # `result`, the `[type, scope]` of evaluating `node` from the scope `before`, with the match globals read as
+        # `Dynamic[top]`: every one bound before or after where `node` holds an operator judged to run no match, and
+        # else those `before` already read so, past any operator, as a `define_method` body enters with them.
+        def past(node, before, result)
+          type, after = result
+          return result unless before.match_globals_bound? || after.match_globals_bound?
+          return result if CONTAINERS.include?(node.class)
 
-          scope.match_globals_bound? && named_in?(node) ? forget_nilable(scope) : scope
+          held = held_by(node, before)
+          return result if held == NONE
+
+          names = match_names(before)
+          names = names.select { |name| before.global(name).is_a?(Type::Dynamic) } unless held == NO_MATCH
+          names |= match_names(after) unless held == BY_NAME
+          [type, names.reduce(after) { |acc, name| acc.with_global(name, withheld) }]
         end
 
-        # `scope` with each match global whose type may be nil forgotten, and each other one as it was.
-        def forget_nilable(scope)
-          return scope unless scope.match_globals_bound?
+        # What a narrowing not known to survive reads as.
+        def withheld = DynamicOrigin.untyped(DynamicOrigin::INFERRED_RETURN_UNTYPED)
 
-          forgotten = scope.forget_match_globals
-          scope.globals.reduce(forgotten) do |acc, (name, type)|
-            next acc if forgotten.globals.key?(name) || !Narrowing.narrow_nil(type).is_a?(Type::Bot)
+        def match_names(scope) = scope.globals.keys - scope.forget_match_globals.globals.keys
 
-            acc.with_global(name, type)
+        def held_by(node, scope)
+          held = case node
+                 when Prism::CallNode then NAMES.include?(node.name) ? call_holds(node, scope) : NONE
+                 when Prism::WhenNode then when_holds(node, scope)
+                 else NONE
+                 end
+          node.rigor_each_child do |child|
+            held = [held, held_by(child, scope)].max unless OTHER_CODE.include?(child.class)
+          end
+          held
+        end
+
+        def when_holds(node, scope)
+          node.conditions.any? { |condition| Operands.known_regexp_operand?(condition, scope) } ? BY_NAME : UNPROVEN
+        end
+
+        def call_holds(node, scope)
+          return NO_MATCH if no_match?(node, scope)
+          return BY_NAME unless node.name == :=== && !Operands.known_regexp_operand?(node.receiver, scope)
+
+          UNPROVEN
+        end
+
+        # True when the receiver's flow type, and for a String or Symbol `=~` / `!~` its argument's, says the call
+        # runs no match in this frame. An untyped operand, `Dynamic[top]` and `Object` say nothing.
+        def no_match?(node, scope)
+          return false if node.receiver.nil?
+
+          inert?(Operands.node_type(node.receiver, scope), scope) do
+            arguments = node.arguments&.arguments
+            node.name == :=== ||
+              (arguments&.size == 1 && inert?(Operands.node_type(arguments.first, scope), scope) { true })
           end
         end
 
-        # True when `node` is, or holds, a call of one of {NAMES}.
-        def named_in?(node)
-          return true if node.is_a?(Prism::CallNode) && NAMES.include?(node.name)
-
-          found = false
-          node.rigor_each_child { |child| found ||= named_in?(child) }
-          found
-        end
-
-        # True when `call_node`, a call of one of {NAMES}, keeps the caller's match globals. `rebinding` is the
-        # argument list the call is one of, when it stands among an implicit-self call's arguments.
-        def keep?(call_node, scope, rebinding)
-          receiver = call_node.receiver
-          return false if receiver.nil?
-
-          operator = call_node.name
-          string_receiver = -> { keep_argument?(call_node, scope, rebinding) } if MATCHES.include?(operator)
-          keep_operand?(receiver, call_node, scope, rebinding, operator, string_receiver)
-        end
-
-        # The one argument of a String or Symbol `=~`. The receiver runs before it, so unless the receiver is bare or
-        # a literal, it counts among what may change the argument.
-        def keep_argument?(call_node, scope, rebinding)
-          arguments = call_node.arguments&.arguments
-          return false unless arguments&.size == 1
-
-          receiver = call_node.receiver
-          rebinding ||= receiver unless BARE_OPERANDS.include?(receiver.class) || Operands.keep_literal?(receiver)
-          keep_operand?(arguments.first, call_node, scope, rebinding, :argument, nil)
-        end
-
-        # True when `node`, an operand of `call_node`, is a literal, or writes no variable, has a flow type that proves
-        # it ({.never_rebinding?}) and still holds where the call runs ({.rebound?}). An operand that writes is typed
-        # as before the write (`(v = /x/; v) =~ s`). Among `rebinding` code only a bare
-        # variable or constant is trusted: it may change what `a[0]` or `a.last` reads without writing `a`.
-        # `operator` is the call's name for its receiver and `:argument` for the argument of a String's `=~`;
-        # `string_receiver` answers for a String or Symbol receiver of `=~` and `!~`.
-        def keep_operand?(node, call_node, scope, rebinding, operator, string_receiver)
-          if Operands.keep_literal?(node)
-            return string_receiver.nil? || !STRING_LITERALS.include?(node.class) || string_receiver.call
-          end
-          return false if rebinding && !BARE_OPERANDS.include?(node.class)
-          return false unless Frame.written_names(node).empty?
-
-          never_rebinding?(Operands.node_type(node, scope), scope, operator, string_receiver) &&
-            !rebound?(node, call_node, scope, rebinding)
-        end
-
-        # True when no value of `type` can rebind the caller's `$~` in that role: a value or shape that is not a
-        # Regexp, a class object, or an instance of a class {.never_rebinding_class?} accepts. A union needs every
-        # member. An argument is sent `arg =~ string` unless it is a Regexp or a String, which raises.
-        def never_rebinding?(type, scope, operator, string_receiver)
+        # True when no value of `type` is a Regexp. The block answers for a String or Symbol.
+        def inert?(type, scope, &)
           case type
-          when Type::Constant then never_rebinding_value?(type.value, string_receiver)
-          when Type::Singleton, Type::Tuple, Type::HashShape, Type::IntegerRange, Type::FloatRange then true
-          when Type::Nominal then never_rebinding_class?(type.class_name, scope, operator, string_receiver)
-          when Type::DataInstance, Type::StructInstance then never_rebinding_struct?(type.class_name, scope, operator)
-          when Type::Union
-            type.members.all? { |member| never_rebinding?(member, scope, operator, string_receiver) }
-          when Type::Difference, Type::Refined then never_rebinding?(type.base, scope, operator, string_receiver)
+          when Type::Constant
+            !type.value.is_a?(Regexp) && (!(type.value.is_a?(String) || type.value.is_a?(Symbol)) || yield)
+          when Type::Singleton, Type::Tuple, Type::HashShape, Type::IntegerRange, Type::FloatRange,
+               Type::DataInstance, Type::StructInstance then true
+          when Type::Nominal then inert_class?(type.class_name, scope, &)
+          when Type::Union then type.members.all? { |member| inert?(member, scope, &) }
+          when Type::Difference, Type::Refined then inert?(type.base, scope, &)
           else false
           end
         end
 
-        def never_rebinding_value?(value, string_receiver)
-          return false if value.is_a?(Regexp)
-          return true if string_receiver.nil? || !(value.is_a?(String) || value.is_a?(Symbol))
-
-          string_receiver.call
-        end
-
-        # A `Struct` or `Data` instance is never a Regexp, takes Object's `===`, and has no `=~`, unless its class has
-        # one of its own, which must then be written in Ruby. An anonymous one has no name to have written any under.
-        def never_rebinding_struct?(class_name, scope, operator)
-          return true if operator == :argument
-          return false if scope.nil?
-
-          names = operator == :!~ ? %i[=~ !~] : [operator]
-          names.all? { |name| !scope.discovered_method?(class_name, name, :instance) } ||
-            names.any? { |name| ruby_method?(class_name, name, scope) }
-        end
-
-        # True when the environment knows a class (not a module, which a Regexp subclass may include) and orders it
-        # apart from Regexp, Proc and Method, or, for a class it does not know, the project writes the operator in
-        # Ruby ({.ruby_method?}). Any other unknown class proves nothing, and as an argument none does, since it may
-        # be a Regexp subclass, which `String#=~` matches without calling its `=~`. A `!~` the project defines answers
-        # for itself, and keeps only if written in Ruby (`alias !~ match` runs in this frame); Kernel's runs the
-        # receiver's `=~`.
-        def never_rebinding_class?(class_name, scope, operator, string_receiver)
-          environment = scope&.environment
-          return false if environment.nil?
-          if operator == :!~ && ProjectMethodOwnership.defines?(class_name, :!~, :instance, scope)
-            return ruby_method?(class_name, :!~, scope)
-          end
-
-          method = operator == :!~ ? :=~ : operator
-          case environment.class_ordering(class_name, "Regexp")
-          when :disjoint then never_rebinding_disjoint?(class_name, scope, method, string_receiver)
-          when :unknown then method != :argument && ruby_method?(class_name, method, scope)
-          else false
-          end
-        end
-
-        # `String` and `Symbol` themselves run the match their argument asks for. A subclass keeps only with an `=~`
-        # written in Ruby, since one it aliases to a C method (`alias =~ match`) is not seen.
-        def never_rebinding_disjoint?(class_name, scope, method, string_receiver)
+        def inert_class?(class_name, scope)
           environment = scope.environment
-          return false unless class_of?(class_name, "BasicObject", environment)
-          return false if CALLABLE_CLASSES.any? { |name| class_of?(class_name, name, environment) }
-          return true if string_receiver.nil?
-          return true if STRING_CLASSES.none? { |name| class_of?(class_name, name, environment) }
+          return false unless %i[disjoint unknown].include?(environment.class_ordering(class_name, "Regexp"))
 
-          ruby_method?(class_name, method, scope) || (STRING_CLASSES.include?(class_name) && string_receiver.call)
+          STRING_CLASSES.none? do |name|
+            Operands::REGEXP_CLASS_ORDERINGS.include?(environment.class_ordering(class_name, name))
+          end || yield
         end
 
-        def class_of?(class_name, ancestor, environment)
-          Operands::REGEXP_CLASS_ORDERINGS.include?(environment.class_ordering(class_name, ancestor))
-        end
-
-        # A project `def ===` or `def =~` matches in a frame of its own. One written on Object or Kernel does not
-        # count: a Regexp's own overrides it.
-        def ruby_method?(class_name, name, scope)
-          node, owner = scope.user_def_through_ancestors(class_name, name)
-          return false if node.nil? || Operands::REGEXP_ANCESTORS.include?(owner)
-
-          # A class that redefines an inherited one without a `def` (`alias =~ match`) runs that instead.
-          owner == class_name || !scope.discovered_method?(class_name, name, :instance)
-        end
-
-        # True when a variable `node` reads may hold another value than `scope` types: `rebinding`, the arguments the
-        # call is one of or the receiver that runs first, writes it, or a loop around the call does
-        # ({Frame#loop_rebinds?}). Where no body stamped a frame the loops are unknown, so it may.
-        def rebound?(node, call_node, scope, rebinding)
-          names = variable_names(node, Set.new)
-          return false if names.empty?
-          return true if rebinding && names.intersect?(Frame.written_names(rebinding))
-
-          frame = scope&.match_frame
-          frame.nil? || frame.loop_rebinds?(call_node, names)
-        end
-
-        def variable_names(node, names)
-          case node
-          when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode,
-               Prism::ClassVariableReadNode
-            names << node.name
-          end
-          node.rigor_each_child { |child| variable_names(child, names) }
-          names
-        end
-
-        private_class_method :named_in?, :keep_argument?, :keep_operand?, :never_rebinding?, :never_rebinding_value?,
-                             :never_rebinding_struct?, :never_rebinding_class?, :never_rebinding_disjoint?,
-                             :class_of?, :ruby_method?, :rebound?, :variable_names
+        private_class_method :withheld, :match_names, :held_by, :when_holds, :call_holds, :no_match?, :inert?,
+                             :inert_class?
       end
     end
   end

@@ -26,13 +26,13 @@ def fill(list)
   "zz"
 end
 
-# Issue #4130 — `=~` and `!~` leave the caller's `$~` alone where the receiver, and for a String or Symbol the argument,
-# cannot rebind it, so `$1`, bound by the entry match, stays a String.
+# Issue #4130 — a `=~` or `!~` judged to run no match leaves every match global `Dynamic[top]`: `$1`, bound by the
+# entry match, is neither narrowed nor flagged.
 def own_match(s, kind)
   if s =~ /(\d+)/
     own = OwnMatch.new
     own =~ "q"
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -40,7 +40,7 @@ def own_match_not(s, kind)
   if s =~ /(\d+)/
     own = OwnMatch.new
     own !~ "q"
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -48,14 +48,14 @@ def own_not_only(s, kind)
   if s =~ /(\d+)/
     own = OwnNot.new
     own !~ "q"
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
 def own_new_direct(s, kind)
   if s =~ /(\d+)/
     OwnMatch.new =~ "q"
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -63,7 +63,7 @@ def nil_local(s, kind)
   if s =~ /(\d+)/
     none = nil
     none =~ /z/
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -71,21 +71,21 @@ def nil_local_not(s, kind)
   if s =~ /(\d+)/
     none = nil
     none !~ /z/
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
 def nil_literal(s, kind)
   if s =~ /(\d+)/
     nil =~ /z/
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
 def nil_literal_not(s, kind)
   if s =~ /(\d+)/
     nil !~ /z/
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -93,14 +93,14 @@ def string_nil_arg(s, kind)
   if s =~ /(\d+)/
     lit = "abc"
     lit =~ nil
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
 def literal_nil_arg(s, kind)
   if s =~ /(\d+)/
     "abc" =~ nil
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -108,7 +108,7 @@ def string_subclass_own(s, kind)
   if s =~ /(\d+)/
     str = MyStr.new("abc")
     str =~ /(z)/
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -116,7 +116,7 @@ def string_subclass_own_not(s, kind)
   if s =~ /(\d+)/
     str = MyStr.new("abc")
     str !~ /(z)/
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -124,7 +124,7 @@ def nil_or_own(s, kind)
   if s =~ /(\d+)/
     own = kind ? OwnMatch.new : nil
     own =~ "q"
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -132,7 +132,7 @@ def assigned(s, kind)
   if s =~ /(\d+)/
     own = OwnMatch.new
     _ = own =~ "q"
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -140,11 +140,11 @@ def condition(s, kind)
   if s =~ /(\d+)/
     own = OwnMatch.new
     nil if own =~ "q"
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
-# Controls: each of these may rebind `$~`.
+# Each of these may rebind `$~`: it forgets (`String?`) where the operands show so, and reads `Dynamic[top]` else.
 def string_regexp(s, kind)
   if s =~ /(\d+)/
     lit = "zz"
@@ -257,7 +257,7 @@ def string_subclass_plain(s, kind)
   if s =~ /(\d+)/
     str = PlainStr.new("zz")
     str =~ /(q)/
-    assert_type("String?", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -265,7 +265,7 @@ def string_subclass_plain_not(s, kind)
   if s =~ /(\d+)/
     str = PlainStr.new("zz")
     str !~ /(q)/
-    assert_type("String?", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -277,7 +277,7 @@ def loop_receiver(s, kind)
       own = /(q)/
     end
     nil
-    assert_type("String?", $1)
+    assert_type("Dynamic[top] | String", $1)
   end
 end
 
@@ -290,7 +290,7 @@ def loop_argument(s, kind)
       pat = /(q)/
     end
     nil
-    assert_type("String?", $1)
+    assert_type("Dynamic[top] | String", $1)
   end
 end
 
@@ -298,7 +298,7 @@ def written_in_arguments(s, kind)
   if s =~ /(\d+)/
     pat = nil
     take(pat = /(q)/, "zz" =~ pat)
-    assert_type("String?", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -306,7 +306,7 @@ def written_by_receiver(s, kind)
   if s =~ /(\d+)/
     pat = nil
     (pat = /(q)/; "zz") =~ pat
-    assert_type("String?", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -314,7 +314,7 @@ def element_in_arguments(s, kind)
   if s =~ /(\d+)/
     list = [nil]
     take(list[0] = /(q)/, "zz" =~ list[0])
-    assert_type("String?", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -322,7 +322,7 @@ def element_after_fill(s, kind)
   if s =~ /(\d+)/
     list = [nil]
     fill(list) =~ list[0]
-    assert_type("String?", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -446,14 +446,135 @@ def never_group(s)
   end
 end
 
-# Past a call that does keep, a `nil` is forgotten and reads as `String?`; a String stays one.
+# Past a call judged to run no match, a `nil` reads as `Dynamic[top]` too.
 def forgotten_nil(s)
   s = "#{s}"
   unless s =~ /(\d+)/
     own = OwnMatch.new
     own =~ "q"
-    assert_type("String?", $1)
+    assert_type("Dynamic[top]", $1)
     puts $~ ? "stale" : "none"
   end
+end
+
+# Issue #4130 — shapes on which a wrongly kept binding reported correct code. Ruby runs each without an error, and
+# nothing is reported.
+
+class Sometimes
+  def ===(other) = other
+end
+
+def stale_receiver_global(s)
+  s = "#{s}"
+  pat = "q"
+  [1, 2].each do
+    if s =~ /(\d+)/
+      pat === s
+      marked = $~ ? :m : :none
+      puts marked
+      case $1
+      when String then puts "string"
+      end
+      puts $~[2].upcase if $~ && $~[2]
+    end
+    pat = /(\d)(\w)/
+  end
+end
+
+def installs_case_eq_in_a_defined_method(s)
+  return unless s =~ /(\d+)/
+
+  define_singleton_method(:case_eq_in_a_defined_method) do |k|
+    String === k
+    n = $1
+    n.upcase
+  end
+  case_eq_in_a_defined_method(s)
+end
+
+def installs_match_in_a_defined_method(s)
+  return unless s =~ /(\d+)/
+
+  define_singleton_method(:match_in_a_defined_method) do |k|
+    k =~ "q"
+    n = $1
+    n.upcase
+  end
+  match_in_a_defined_method(nil)
+end
+
+def array_literal(s)
+  s = "#{s}"
+  unless s =~ /(\d+)/
+    v = /(\w)/
+    [v === s]
+    puts "reached" if $1
+  end
+end
+
+def interpolation(s)
+  s = "#{s}"
+  unless s =~ /(\d+)/
+    v = /(\w)/
+    "#{v === s}"
+    puts "reached" if $1
+  end
+end
+
+def multiple_assignment(s)
+  s = "#{s}"
+  unless s =~ /(\d+)/
+    v = /(\w)/
+    _a, _b = v === s, 1
+    puts "reached" if $1
+  end
+end
+
+def rescue_modifier(s)
+  s = "#{s}"
+  unless s =~ /(\d+)/
+    v = /(\w)/
+    (v === s) rescue nil
+    puts "reached" if $1
+  end
+end
+
+def hash_and_range(s)
+  s = "#{s}"
+  unless s =~ /(\d+)/
+    v = /(\w)/
+    { a: (v === s) }
+    ((v === s)..nil)
+    puts "reached" if $1
+  end
+end
+
+def negated(s)
+  s = "#{s}"
+  unless s =~ /(\d+)/
+    v = /(\w)/
+    !(v === s)
+    puts "reached" if $1
+  end
+end
+
+# A match that certainly runs forgets, and one judged to run none leaves `Dynamic[top]`, whichever runs last.
+def both_in_one_statement(s)
+  s = "#{s}"
+  return unless s =~ /(\d+)/
+
+  [s =~ /(q)/, Sometimes.new === s]
+  n = $1
+  n.upcase
+end
+
+# Control: an ordinary match still leaves `$1` possibly nil.
+def still_reported(s)
+  s = "#{s}"
+  return unless s =~ /(\d+)/
+
+  [s =~ /(q)/]
+  n = $1
+  n.upcase # FORGETS-NARROWING
 end
 # rubocop:enable Style/PerlBackrefs

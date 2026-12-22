@@ -474,7 +474,6 @@ RSpec.describe Rigor::Inference::MatchRebinding do
            .with_local(:dyn_re, combinator.dynamic(combinator.nominal_of("Regexp")))
            .with_local(:res, combinator.nominal_of("Array", type_args: [combinator.nominal_of("Regexp")]))
            .with_local(:strs, combinator.tuple_of(combinator.constant_of("a"), combinator.constant_of("b")))
-           .with_match_frame(nil)
     end
 
     # Each source declares the locals first, so they parse as reads of the bindings `typed` gives them.
@@ -510,7 +509,7 @@ RSpec.describe Rigor::Inference::MatchRebinding do
         expect(forgets_by_name?("s.slice(n)")).to be(true)
       end
 
-      it "keeps `match?`, `grep` without a block, and `===` on a literal or a non-Regexp constant" do
+      it "keeps `match?`, `grep` without a block, and `===` on a literal or a class" do
         expect(forgets_by_name?("s.match?(re)")).to be(false)
         expect(forgets_by_name?("lines.grep(re)")).to be(false)
         expect(forgets_by_name?("String === s")).to be(false)
@@ -518,237 +517,9 @@ RSpec.describe Rigor::Inference::MatchRebinding do
         expect(forgets_by_name?("lines.grep(re) { |l| l }")).to be(true)
         expect(forgets_by_name?("lines.grep('a') { |l| l }")).to be(false)
         expect(forgets_by_name?("re === s")).to be(true)
-        # `KEYS` is a tuple of Strings, whose `===` is `Array#===` (issue #4085).
-        expect(forgets_by_name?("KEYS === s")).to be(false)
+        expect(forgets_by_name?("KEYS === s")).to be(true)
         expect(forgets_by_name?("Some::Unknown === s")).to be(true)
         expect(forgets_by_name?("self === s")).to be(true)
-      end
-
-      # Issue #4085 — the receiver's flow type, which must prove it: an untyped one, `Object` and a union with
-      # Regexp do not.
-      it "keeps `===` on a receiver whose type cannot be a Regexp" do
-        ["str === s", "n === s", "strs === s"].each { |source| expect(forgets_by_name?(source)).to be(false), source }
-        ["maybe === s", "obj === s", "key === s", "dyn_re === s", "Some::Unknown.new === s"]
-          .each { |source| expect(forgets_by_name?(source)).to be(true), source }
-        expect(forgets_by_name?("res === s")).to be(false)
-      end
-
-      it "keeps `===` on a refinement, a hash shape or a range carrier whose values are no Regexp" do
-        [combinator.non_empty_string, combinator.hash_shape_of(a: combinator.constant_of(1)),
-         combinator.integer_range(1, 3), combinator.float_range(1.0, 2.0),
-         combinator.refined(combinator.nominal_of("String"), :lowercase)].each do |type|
-          carried = typed.with_local(:obj, type)
-          expect(described_class.forgets_by_name?(call("obj === s"), carried)).to be(false), type.describe(:short)
-        end
-      end
-
-      # A class no signature declares: its own Ruby `===` proves it, and one on Object does not, since a class that
-      # inherits Regexp's `===` is not reached by it.
-      it "reads a source class's `===` only where it is not Object's" do
-        answer = lambda do |source|
-          root = Prism.parse(source).value
-          node = root.statements.body.last
-          indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
-          described_class.forgets_by_name?(node, indexed[node])
-        end
-        use = "o = Unsigned.new; o === 'q'"
-        expect(answer.call("class Unsigned; def ===(x) = true; end; #{use}")).to be(false)
-        expect(answer.call("class Object; def ===(x) = true; end; class Unsigned < Object; end; #{use}")).to be(true)
-      end
-
-      # A module says nothing about the class of its instances, which may be a Regexp subclass including it.
-      it "does not keep `===` on a receiver typed as a module" do
-        [combinator.nominal_of("Comparable"),
-         combinator.nominal_of("Enumerable", type_args: [combinator.untyped])].each do |type|
-          carried = typed.with_local(:obj, type)
-          expect(described_class.forgets_by_name?(call("obj === s"), carried)).to be(true), type.describe(:short)
-        end
-      end
-
-      it "keeps `===` on a Struct or Data instance unless its class has a `===` not written as a method" do
-        answer = lambda do |source|
-          root = Prism.parse("#{source}; o = Member.new(1); o === 'q'").value
-          indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
-          node = root.statements.body.last
-          described_class.forgets_by_name?(node, indexed[node])
-        end
-        expect(answer.call("class Member < Struct.new(:a); end")).to be(false)
-        expect(answer.call("class Member < Data.define(:a); end")).to be(false)
-        expect(answer.call("Member = Struct.new(:a)")).to be(false)
-        expect(answer.call("class Member < Struct.new(:a); def ===(x) = true; end")).to be(false)
-        expect(answer.call("class Member < Struct.new(:a); alias === inspect; end")).to be(true)
-      end
-
-      # Where no body stamped a frame, the loops around the call are unknown.
-      it "does not keep `===` on a variable receiver with no stamped frame" do
-        unframed = scope.with_local(:str, combinator.nominal_of("String"))
-        expect(described_class.forgets_by_name?(call("str === s"), unframed)).to be(true)
-      end
-
-      it "keeps `===` on an anonymous Struct instance, which no name could have written a `===` under" do
-        anonymous = typed.with_local(:obj, combinator.struct_instance_of(members: {}))
-        expect(described_class.forgets_by_name?(call("obj === s"), anonymous)).to be(false)
-      end
-
-      it "does not keep `===` on a global or class variable a loop around it writes" do
-        { "$pat" => :with_global, "@@pat" => :with_cvar }.each do |name, binder|
-          root = Prism.parse("while c\n  #{name} === 'q'\n  #{name} = x\nend").value
-          node = root.statements.body.first.statements.body.first
-          carried = scope.public_send(binder, name.to_sym, combinator.nominal_of("String")).with_match_frame(root)
-          expect(described_class.forgets_by_name?(node, carried)).to be(true), name
-          unlooped = carried.with_match_frame(nil)
-          expect(described_class.forgets_by_name?(node, unlooped)).to be(false), name
-        end
-      end
-
-      it "does not keep `===` on a Proc or a Method, which may match in this frame" do
-        %w[Proc Method].each do |class_name|
-          callable = typed.with_local(:obj, combinator.nominal_of(class_name))
-          expect(described_class.forgets_by_name?(call("obj === s"), callable)).to be(true), class_name
-        end
-      end
-
-      # Issue #4130 — `=~` and `!~` read the receiver as `===` does, and for a String or Symbol the argument too.
-      it "keeps `=~` and `!~` on operands that cannot rebind `$~`" do
-        ["nil =~ /z/", "nil !~ /z/", "n =~ /z/", "strs =~ /z/", "str =~ nil", "str =~ n", "str =~ str", "'a' =~ 'b'",
-         ":a =~ n", "'a' !~ strs", "String =~ key"]
-          .each { |source| expect(forgets_by_name?(source)).to be(false), source }
-      end
-
-      it "does not keep `=~` or `!~` where the receiver or a String's argument may be a Regexp" do
-        ["re =~ str", "key =~ str", "obj =~ str", "str =~ re", "str !~ re", "str =~ key", "str =~ obj", "str =~ maybe",
-         "str =~ dyn_re", "str =~ /z/", "'a' =~ /z/", ":a =~ key", "str =~ Some::Unknown.new", "str.=~(*strs)",
-         "str.=~",
-         "Some::Unknown.new =~ n", "maybe =~ n"]
-          .each { |source| expect(forgets_by_name?(source)).to be(true), source }
-      end
-
-      it "reads a Symbol-valued receiver by its argument" do
-        symbol = typed.with_local(:obj, combinator.constant_of(:a))
-        expect(described_class.forgets_by_name?(call("obj =~ re"), symbol)).to be(true)
-        expect(described_class.forgets_by_name?(call("obj =~ n"), symbol)).to be(false)
-      end
-
-      it "does not keep `=~` or `!~` on a receiver typed as a module" do
-        carried = typed.with_local(:obj, combinator.nominal_of("Comparable"))
-        ["obj =~ n", "obj !~ n"].each do |source|
-          expect(described_class.forgets_by_name?(call(source), carried)).to be(true), source
-        end
-      end
-
-      it "reads a source class's `=~` and `!~` by whether it writes them in Ruby" do
-        answer = lambda do |source, operator = "=~"|
-          root = Prism.parse("#{source}; o = Member.new(1); o #{operator} 'q'").value
-          indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
-          node = root.statements.body.last
-          described_class.forgets_by_name?(node, indexed[node])
-        end
-        expect(answer.call("class Member; def =~(x) = 1; end")).to be(false)
-        expect(answer.call("class Member; def =~(x) = 1; end", "!~")).to be(false)
-        expect(answer.call("class Member; def !~(x) = 1; end", "!~")).to be(false)
-        expect(answer.call("class Member; def !~(x) = 1; end")).to be(true)
-        expect(answer.call("class Member < String; end")).to be(true)
-        expect(answer.call("class Member < Struct.new(:a); end")).to be(false)
-        expect(answer.call("class Member < Struct.new(:a); def =~(x) = 1; end", "!~")).to be(false)
-        expect(answer.call("class Member < Struct.new(:a); alias =~ inspect; end", "!~")).to be(true)
-        expect(answer.call("class Member < Struct.new(:a); alias !~ inspect; end", "!~")).to be(true)
-      end
-
-      # A project class the environment does not know may be a Regexp subclass, which `String#=~` matches without
-      # calling its Ruby `=~`; a `Struct` cannot be one.
-      it "judges a source class as the argument of a String's `=~`" do
-        answer = lambda do |source|
-          root = Prism.parse("#{source}; o = Member.new(1); 'q' =~ o").value
-          indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
-          node = root.statements.body.last
-          described_class.forgets_by_name?(node, indexed[node])
-        end
-        expect(answer.call("class Member; def =~(x) = 1; end")).to be(true)
-        expect(answer.call("class Member < Struct.new(:a); alias =~ inspect; end")).to be(false)
-      end
-
-      # `argument` is how the walk names that role, not a method it looks up.
-      it "reads no method of the class for the argument's role" do
-        answer = lambda do |source|
-          root = Prism.parse("#{source}; o = Member.new(1); 'q' =~ o").value
-          indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
-          node = root.statements.body.last
-          described_class.forgets_by_name?(node, indexed[node])
-        end
-        expect(answer.call("class Member; def argument = 1; end")).to be(true)
-        expect(answer.call("class Member < Struct.new(:a); alias argument inspect; end")).to be(false)
-      end
-
-      it "keeps a String subclass whose `=~` the project writes, whatever it matches" do
-        root = Prism.parse("class Member < String; def =~(x) = 1; end; o = Member.new('a'); o =~ /z/").value
-        indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
-        node = root.statements.body.last
-        expect(described_class.forgets_by_name?(node, indexed[node])).to be(false)
-      end
-
-      it "keeps a `String` whose `=~` the project reopens" do
-        root = Prism.parse("class String; def =~(x) = 1; end; o = [Object.new].join; o =~ /z/").value
-        indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
-        node = root.statements.body.last
-        expect(described_class.forgets_by_name?(node, indexed[node])).to be(false)
-      end
-
-      # `alias =~ match` runs `match` in the caller's frame, and no `def` shows it.
-      it "does not keep a String subclass, or a `!~`, that the project aliases" do
-        answer = lambda do |source, operator|
-          root = Prism.parse("#{source}; o = Member.new('a'); o #{operator} 'q'").value
-          indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
-          node = root.statements.body.last
-          described_class.forgets_by_name?(node, indexed[node])
-        end
-        expect(answer.call("class Member < String; alias =~ match; end", "=~")).to be(true)
-        expect(answer.call("class Member; def =~(x) = 1; alias !~ inspect; end", "!~")).to be(true)
-        expect(answer.call("class Base < String; def =~(x) = 1; end; class Member < Base; alias =~ match; end", "=~"))
-          .to be(true)
-      end
-
-      # A subclass the environment knows is ordered apart from Regexp, so only its own `def` speaks for it.
-      it "does not judge a known String subclass by its argument" do
-        Dir.mktmpdir do |dir|
-          File.write(File.join(dir, "member.rbs"), "class Member < String\nend\n")
-          known = Rigor::Scope.empty(environment: Rigor::Environment.for_project(signature_paths: [dir]))
-                              .with_match_frame(nil)
-                              .with_local(:obj, combinator.nominal_of("Member"))
-                              .with_local(:n, combinator.constant_of(nil))
-          expect(described_class.forgets_by_name?(call("obj =~ n"), known)).to be(true)
-        end
-      end
-
-      it "forgets a `nil` match global past a call nested in a statement" do
-        bound = typed.with_global(:$1, combinator.constant_of(nil))
-                     .with_global(:$&, combinator.nominal_of("String"))
-        node = Prism.parse("n = nil; x = !(n === n)").value.statements.body.last
-        after = Rigor::Inference::MatchRebinding::Operators.past(node, bound, false)
-        expect([after.global(:$1), after.global(:$&)]).to eq([nil, combinator.nominal_of("String")])
-      end
-
-      it "reads `=~` among a call's arguments by name" do
-        args = Prism.parse("n = nil; log(n =~ n)").value.statements.body.last.arguments
-        expect(described_class.forgets_by_name?(args.arguments.first, typed, args)).to be(true)
-        expect(described_class.forgets_by_name?(args.arguments.first, typed)).to be(false)
-      end
-
-      it "does not keep an operand that writes a variable" do
-        ["(n = /x/; n) =~ str", "(n = /x/; n) === str", "str =~ (n = /x/; n)", "str.tap { n = /x/ } =~ n"]
-          .each { |source| expect(forgets_by_name?(source)).to be(true), source }
-      end
-
-      it "reads a Symbol-typed receiver by its argument, and a String's `=~` only with one argument" do
-        symbol = typed.with_local(:obj, combinator.nominal_of("Symbol"))
-        expect(described_class.forgets_by_name?(call("obj =~ re"), symbol)).to be(true)
-        expect(forgets_by_name?("str.=~(n, n)")).to be(true)
-      end
-
-      # The receiver runs before the argument, so one that is not bare may change what the argument reads.
-      it "trusts a String's argument behind a receiver that runs code only when the argument is bare" do
-        expect(forgets_by_name?("str.to_s =~ n")).to be(false)
-        expect(forgets_by_name?("str.to_s =~ strs[0]")).to be(true)
-        expect(forgets_by_name?("(n = 1; str) =~ n")).to be(true)
       end
 
       it "keeps an implicit-self `start_with?` or `[]=` only on literals, and never an eval or a `send`" do
@@ -1081,6 +852,55 @@ RSpec.describe Rigor::Inference::MatchRebinding do
         call = last_statement(source)
         expect(described_class.block_entry(narrowed, call.block, call)).to equal(narrowed), source
       end
+    end
+  end
+
+  # Issues #4085, #4130 — the one reading of `===`, `=~` and `!~` that the statement evaluator asks after every node.
+  # `typed` is the Calls examples' scope; these need only a few of its bindings.
+  describe "Operators.past" do
+    let(:combinator) { Rigor::Type::Combinator }
+    let(:untyped) { combinator.untyped }
+    let(:typed) do
+      scope.with_local(:re, combinator.constant_of(/(q)/)).with_local(:str, combinator.nominal_of("String"))
+           .with_local(:n, combinator.constant_of(nil)).with_local(:obj, combinator.nominal_of("Object"))
+           .with_local(:key, combinator.untyped).with_match_frame(nil)
+    end
+    let(:string) { combinator.nominal_of("String") }
+    let(:bound) { typed.with_global(:$1, string) }
+
+    # `$1` after `node`, evaluated from `before` with `after` as the walk left it.
+    def read(source, before: bound, after: before)
+      node = Prism.parse("re = str = n = obj = key = nil; #{source}").value.statements.body.last
+      Rigor::Inference::MatchRebinding::Operators.past(node, before, [string, after]).last.global(:$1)
+    end
+
+    it "reads a global as untyped past an operator judged to run no match, forgotten or not" do
+      ["n =~ /z/", "n !~ /z/", "n === re", "str =~ n", "String === key", "[n === str]", "!(n === str)",
+       "\"\#{n === str}\""]
+        .each do |source|
+          expect(read(source)).to eq(untyped), source
+          expect(read(source, after: typed)).to eq(untyped), source
+        end
+    end
+
+    it "leaves the walk's answer past an operator that may run a match" do
+      ["str =~ /z/", "str =~ re", "re =~ str", "re === str", "obj =~ n", "str.=~(n, n)", "str.=~", "str.length",
+       "[1].each { n === str }"].each do |source|
+        expect(read(source)).to eq(string), source
+        expect(read(source, after: typed)).to be_nil, source
+      end
+    end
+
+    it "keeps a binding that was already untyped, past any operator" do
+      dynamic = typed.with_global(:$1, untyped)
+      ["str =~ /z/", "re === str", "n === str"].each do |source|
+        expect(read(source, before: dynamic, after: typed)).to eq(untyped), source
+      end
+    end
+
+    it "reads a global as untyped past a `===` no rule forgets on" do
+      expect(read("[obj === str]")).to eq(untyped)
+      expect(read("[obj === str]", after: typed)).to be_nil
     end
   end
 end

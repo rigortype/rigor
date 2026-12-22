@@ -47,7 +47,7 @@ module Rigor
         # How a class relates to `Regexp` when every instance of it is one.
         REGEXP_CLASS_ORDERINGS = Set[:subclass, :equal].freeze
         private_constant :REGEX_LITERALS, :NON_REGEXP_LITERALS, :KEEP_LITERALS, :CONSTANT_NODES, :PINNED_NODES,
-                         :REGEXP_CONSTRUCTORS
+                         :REGEXP_CONSTRUCTORS, :REGEXP_ANCESTORS
 
         module_function
 
@@ -60,6 +60,11 @@ module Rigor
           return false unless node.is_a?(Prism::RangeNode)
 
           [node.left, node.right].all? { |bound| bound.nil? || KEEP_LITERALS.include?(bound.class) }
+        end
+
+        # True when `node` is a constant naming a class or module (`String === s`), whose `===` is `Module#===`.
+        def class_constant?(node, scope)
+          CONSTANT_NODES.include?(node.class) && node_type(node, scope).is_a?(Type::Singleton)
         end
 
         # True when a statement's operand is known to be a Regexp: a regex literal, a splat whose elements are known

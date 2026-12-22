@@ -1573,7 +1573,7 @@ RSpec.describe "Rigor type construction (integration)" do
   describe "fixtures/case_eq_regex_match_globals.rb — match globals past an explicit `===`" do
     let(:harness) { harness_for("case_eq_regex_match_globals") }
 
-    it "keeps `$1` past a receiver that cannot be a Regexp and forgets it past one that may be" do
+    it "reads `$1` as untyped past a receiver that cannot be a Regexp and forgets it past one that may be" do
       mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
       expect(mismatches).to be_empty
     end
@@ -1584,11 +1584,11 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
-  # Issue #4130 — `=~` and `!~` read by their operands rather than by name.
+  # Issues #4085, #4130 — a `===`, `=~` or `!~` judged to run no match leaves the match globals `Dynamic[top]`.
   describe "fixtures/match_operator_globals.rb — match globals past `=~` and `!~`" do
     let(:harness) { harness_for("match_operator_globals") }
 
-    it "keeps `$1` past operands that cannot rebind it and forgets it past those that may" do
+    it "reads `$1` as untyped past operands that run no match, and forgets it past those that may" do
       mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
       expect(mismatches).to be_empty
     end

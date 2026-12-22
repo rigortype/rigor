@@ -13,6 +13,7 @@ require_relative "proven_overload"
 require_relative "singleton_type_params"
 require_relative "receiver_affinity"
 require_relative "splat_arity"
+require_relative "type_var_shadowing"
 
 module Rigor
   module Inference
@@ -180,6 +181,16 @@ module Rigor
           no_match_fallback(overloads, shared, block_fallback)
         end
 
+        # Issue #4080 — `shared` as `method_type`'s parameters are read: a type variable the overload declares for
+        # itself shadows the receiver's variable of that name, so the receiver's binding leaves the map and the
+        # parameter accepts what it would under any other name ({TypeVarShadowing.shadow}, the return path's rule
+        # too). `shared` itself when no name collides.
+        def shadowing(method_type, shared)
+          type_vars = shared[:type_vars]
+          own = TypeVarShadowing.shadow(method_type, type_vars)
+          own.equal?(type_vars) ? shared : shared.merge(type_vars: own)
+        end
+
         def overload_has_block?(method_type)
           method_type.respond_to?(:block) && method_type.block
         end
@@ -333,8 +344,9 @@ module Rigor
 
               fun = method_type.type
               # Issue #2428 — a tuple keyword's `maybe` for an unread Array is no evidence here; pass 2 decides.
+              read = OverloadSelector.shadowing(method_type, shared)
               ok = Acceptance.refusing_unread_arrays do
-                KeywordArguments.accepted_by?(fun, shared, false) { |*kv| accepts_param?(*kv, shared, false, true) }
+                KeywordArguments.accepted_by?(fun, read, false) { |*kv| accepts_param?(*kv, read, false, true) }
               end
               next false unless ok
 
@@ -403,6 +415,7 @@ module Rigor
           # `:yes` (the strict pass with a `yes` at every pair, #1800's proof; see `KeywordArguments.prefer_takers`).
           def matches?(method_type, shared, strict: false)
             fun = method_type.type
+            shared = OverloadSelector.shadowing(method_type, shared)
             ok = KeywordArguments.accepted_by?(fun, shared, strict) { |*kv| accepts_param?(*kv, shared, strict, true) }
             return false unless ok
 

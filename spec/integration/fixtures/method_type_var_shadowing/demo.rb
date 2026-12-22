@@ -161,3 +161,33 @@ def inherited_through_a_generic_superclass
   assert_type("String", ShadowFactory.int_box.plain(String.new) { |_v| nil })
   assert_type("Integer", ShadowFactory.int_box.get)
 end
+
+def selection_reads_the_overloads_own_variable
+  box = ShadowSelFactory.box
+  assert_type("\"s\"", box.picked("s"))
+  assert_type(":sym", box.multi("s", :sym))
+  assert_type("Array[Dynamic[top]]", box.key(a: "s"))
+  assert_type("Array[Dynamic[top]]", box.aliased("x", k: "s"))
+  assert_type("Symbol", box.contested(ShadowSelFactory.num, 1))
+  assert_type("Float | String", box.distributed(a: ShadowSelFactory.flag ? 1 : "s"))
+  assert_type("Float | Symbol", box.wider(ShadowSelFactory.num, "s"))
+end
+
+def a_shadowed_block_parameter_is_not_the_receivers
+  box = ShadowSelFactory.box
+  box.yields("s") { |value| assert_type("Dynamic[top]", value) }
+  box.picks("s") { |value| assert_type("Dynamic[top]", value) }
+end
+
+def a_block_call_no_overload_takes_does_not_join_the_two_variables
+  result = ShadowSelFactory.box.run(Pathname.new("x")) { "str" }
+  assert_type("Dynamic[top]", result)
+  result.upcase
+end
+
+def reached_overloads_disagree_on_a_shadowed_block_parameter
+  ShadowSelFactory.box.either(ShadowSelFactory.flag ? :k : 5) do |value|
+    assert_type("Dynamic[top]", value)
+    value.upcase
+  end
+end

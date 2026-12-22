@@ -53,6 +53,7 @@ module Rigor
             arg_types = shared[:arg_types]
             return false unless fun.respond_to?(:required_positionals) && arity_compatible?(fun, arg_types.size)
 
+            shared = OverloadSelector.shadowing(method_type, shared)
             params = positional_params_for(fun, arg_types.size)
             index = -1
             params.any? do |param|
@@ -91,6 +92,7 @@ module Rigor
           # a `Numeric` reaches `(Float)`.
           def overlaps?(method_type, shared)
             fun = method_type.type
+            shared = OverloadSelector.shadowing(method_type, shared)
             ok = KeywordArguments.accepted_by?(fun, shared, true) { |*kv| accepts_param?(*kv, shared, true, true) }
             return false unless ok
 

@@ -5,6 +5,7 @@ require_relative "../../rbs_type_translator"
 require_relative "../argument_distribution"
 require_relative "../argument_nodes"
 require_relative "../overload_selector"
+require_relative "../type_var_shadowing"
 
 module Rigor
   module Inference
@@ -443,10 +444,11 @@ module Rigor
               hash = Type::Combinator.nominal_of("Hash")
               count = resolved.splats ? nil : args.size
               selector_self = resolved.selector_self
-              KeywordArguments.distributions(args, true, resolved.definition.method_types, count) do |param|
+              KeywordArguments.distributions(args, true, resolved.definition.method_types, count) do |param, overload|
                 param_type = RbsTypeTranslator.translate(
                   param.type, self_type: selector_self, instance_type: resolved.instance_type,
-                              type_vars: resolved.type_vars, alias_expander: resolved.environment.rbs_loader
+                              type_vars: TypeVarShadowing.shadow(overload, resolved.type_vars),
+                              alias_expander: resolved.environment.rbs_loader
                 )
                 !param_type.accepts(hash, mode: :gradual).no?
               end

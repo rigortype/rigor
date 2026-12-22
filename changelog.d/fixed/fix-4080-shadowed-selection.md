@@ -1,0 +1,3 @@
+- **[inference]** A method's own type variable named like its class's now takes the argument when Rigor picks an overload. ([#4153](https://github.com/rigortype/rigor/pull/4153))
+  - With `def sel: [T] (T) -> T | (untyped) -> Symbol` in a `class Box[T]`, `sel("s")` on a `Box[Integer]` answered `Symbol`; it now answers `"s"`.
+  - A block parameter typed with such a variable no longer reads the class's type argument.

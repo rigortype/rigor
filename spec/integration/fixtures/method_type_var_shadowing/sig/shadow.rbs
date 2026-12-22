@@ -108,3 +108,31 @@ class ShadowFactory
   def self.cx: () -> ShadowCx[Integer]
   def self.ucoll: () -> ShadowUColl[Integer]
 end
+
+# Issue #4080 — overload selection shadows the same way. Each call below passes what the receiver's binding
+# refuses and the overload's own variable takes.
+class ShadowSel[T]
+  def picked: [T] (T) -> T | (untyped) -> Symbol
+  def multi: (Integer) -> T | [T] (String, T) -> T
+  def key: (a: Integer) -> Float | [T] (a: T) -> Array[T]
+  # The strict pass matches no `::string` argument, so the alias pass selects, ahead of the gradual one.
+  def aliased: (untyped, k: untyped) -> Float | [T] (::string, k: T) -> Array[T]
+  # A `Numeric` is wider than the receiver's `Integer`, not than the overload's own `T`: nothing contests the choice.
+  def contested: [T] (T, Integer) -> Symbol | (Float, Integer) -> Float
+  # The second overload overlaps the call only when its `T` is its own.
+  def wider: (Integer, String) -> Symbol | [T] (Float, T) -> Float
+  # A keyword hash one overload may take positionally, per union member.
+  def distributed: (a: Integer) -> Float | [T] (T) -> String
+  def yields: [T] (String) { (T) -> void } -> void | (Symbol) -> void
+  def picks: [T] (T) { (T) -> void } -> void | (String) { (Float) -> void } -> void
+  # Neither overload takes a Pathname, and their returns agree in spelling only.
+  def run: (Symbol) { () -> void } -> T | [T] (String) { () -> T } -> T
+  # Both overloads take the call, and their blocks yield different types.
+  def either: (Symbol) { (Integer) -> void } -> void | [T] (T) { (T) -> void } -> void
+end
+
+class ShadowSelFactory
+  def self.box: () -> ShadowSel[Integer]
+  def self.num: () -> Numeric
+  def self.flag: () -> bool
+end

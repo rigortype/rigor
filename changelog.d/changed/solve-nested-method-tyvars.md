@@ -1,0 +1,3 @@
+- **[inference]** A method-level RBS type variable nested in a generic parameter, as in `[T] (Array[T]) -> Array[T]`, is now bound from the argument instead of answering `Dynamic[top]`. ([#4157](https://github.com/rigortype/rigor/pull/4157))
+  - `Array#+` and `Array#|` over two typed arrays therefore keep a precise element type.
+  - An argument that states no element, or two that conflict on an invariant parameter, still leaves the variable `Dynamic[top]`.

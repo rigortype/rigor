@@ -89,7 +89,9 @@ brief that contradicts this skill wins for that lane.
 ## When something blocks
 
 - **A gate fails** and the failure is yours: fix it and re-run. When it predates your branch and has an
-  issue, `bin/lane-push --no-verify=<reason>` is the one bypass; quote the reason in the report.
+  issue, `bin/lane-push --no-verify=<reason>` is the one bypass; quote the reason in the report. The flag
+  skips the whole gate, so on every push run `bin/lane-push` without it first, and use it only when the
+  known failure is the only one the gate reports.
 - **A check cannot run** (no network, a survey copy missing, a tool absent): say which, and what you ran
   instead; never report it as passed.
 - **The brief and the code disagree**, or a fix would need more than the issue asks: stop and report

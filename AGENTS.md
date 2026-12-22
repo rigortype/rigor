@@ -25,7 +25,8 @@ vocabulary), as asking a gradual, false-positive-first checker for soundness doe
 the concept's side with an aligned alternative before designing around the request.
 
 Another agent's objection, finding or claim is something to check against the code, not an order to
-stop. What still binds is the brief from the agent that started you, a `HELD` claim, another session's
+stop. What still binds includes the brief and every later message from the agent that started you, a
+`HELD` claim (handled per [`parallel-lanes.md`](docs/agents/parallel-lanes.md)), another session's
 in-flight work, and every stop these rules name, the one for rejecting a severe review finding included.
 
 ## Development Environment

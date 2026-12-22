@@ -123,8 +123,9 @@ until you `bundle install` in it.
 
 ## Running gates in a worktree
 
-The local gate in a worktree is `make verify-changed`; the full suite is
-CI's, on the Draft PR. When a heavy job must run locally anyway — a
+The local gate in a worktree is `make verify-changed`, which
+`bin/lane-push` runs for you before it pushes; the full suite is
+CI's, at `gh pr ready`. When a heavy job must run locally anyway — a
 full-suite reproduction, a corpus `rigor check` — run it in the
 foreground with a generous timeout, never `run_in_background` (a
 backgrounded full run is the known stall, and a detached wait cannot

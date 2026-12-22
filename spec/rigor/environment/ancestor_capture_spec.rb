@@ -7,14 +7,11 @@ require "tmpdir"
 # apart, or read as `untyped` where it cannot be. The end-to-end rows are in
 # `spec/integration/fixtures/method_type_var_shadowing/`.
 RSpec.describe Rigor::Environment::AncestorCapture do
-  around do |example|
-    Dir.mktmpdir do |dir|
-      File.write(File.join(dir, "capture.rbs"), rbs)
-      @loader = Rigor::Environment::RbsLoader.new(signature_paths: [dir])
-      example.run
-    end
+  let(:dir) { Dir.mktmpdir }
+  let(:loader) do
+    File.write(File.join(dir, "capture.rbs"), rbs)
+    Rigor::Environment::RbsLoader.new(signature_paths: [dir])
   end
-
   let(:rbs) do
     <<~RBS
       module CapturePick[A]
@@ -65,9 +62,11 @@ RSpec.describe Rigor::Environment::AncestorCapture do
     RBS
   end
 
+  after { FileUtils.remove_entry(dir) }
+
   def types(definition_method) = definition_method.method_types.map(&:to_s)
 
-  def instance(class_name, name) = types(@loader.instance_method(class_name: class_name, method_name: name))
+  def instance(class_name, name) = types(loader.instance_method(class_name: class_name, method_name: name))
 
   it "renames the method's variable and keeps the class's argument" do
     expect(instance("CaptureHost", :pick)).to eq(["[U_own] (U) -> [ U, U_own ]"])
@@ -83,9 +82,9 @@ RSpec.describe Rigor::Environment::AncestorCapture do
   end
 
   it "answers the built method itself when nothing was captured" do
-    built = @loader.instance_definition("CapturePlain").methods[:pick]
+    built = loader.instance_definition("CapturePlain").methods[:pick]
 
-    expect(@loader.instance_method(class_name: "CapturePlain", method_name: :pick)).to equal(built)
+    expect(loader.instance_method(class_name: "CapturePlain", method_name: :pick)).to equal(built)
   end
 
   it "substitutes the parameters a reopening declaration spells" do
@@ -97,16 +96,16 @@ RSpec.describe Rigor::Environment::AncestorCapture do
   end
 
   it "reads the captured name as untyped on an interface's member" do
-    expect(types(@loader.interface_method("_CaptureSubPick", :pick))).to eq(["(untyped) -> [ untyped, untyped ]"])
+    expect(types(loader.interface_method("_CaptureSubPick", :pick))).to eq(["(untyped) -> [ untyped, untyped ]"])
   end
 
   it "leaves `.new`, whose collision the builder renames itself" do
-    built = @loader.singleton_definition("CaptureCtor").methods[:new]
+    built = loader.singleton_definition("CaptureCtor").methods[:new]
 
-    expect(@loader.singleton_method(class_name: "CaptureCtor", method_name: :new)).to equal(built)
+    expect(loader.singleton_method(class_name: "CaptureCtor", method_name: :new)).to equal(built)
   end
 
   it "answers nil for a method the class does not declare" do
-    expect(@loader.instance_method(class_name: "CaptureHost", method_name: :nothing_here)).to be_nil
+    expect(loader.instance_method(class_name: "CaptureHost", method_name: :nothing_here)).to be_nil
   end
 end

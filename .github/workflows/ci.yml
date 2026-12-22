@@ -262,8 +262,9 @@ jobs:
           fi
           echo "Changed files:"
           printf '%s\n' "$changed"
-          # Paths the Ruby suite never reads (checked 2026-11-10: no spec,
-          # Makefile target or `lib/` code opens them; `spec/docs/`, which
+          # Paths no job skipped here needs (checked 2026-12-22: no spec,
+          # Makefile target or `lib/` code opens them, apart from the
+          # scripts' specs named below; `spec/docs/`, which
           # the docs-check job still runs, checks the links and the one
           # `editors/vscode/src/runtime.ts` value they carry):
           #   - `.md` and `.sh`;
@@ -280,17 +281,16 @@ jobs:
           #   - `flake.nix` and `flake.lock`: `spec/docs/` reads them, and the
           #     Nix package job runs on the `nix` output, not on this one;
           #   - the bash scripts in `bin/`, by name (`console` and `setup` are
-          #     Ruby). Only the specs `make script-check` runs execute them,
+          #     Ruby). Only the specs `make script-check` runs use them,
           #     and docs-check runs that target when a script changed (the
           #     `scripts` output below);
           #   - the workflows other than this file, each with its own
           #     trigger. `ci.yml` is deliberately absent, as is any new
           #     workflow, so both run the suite until listed here.
           # The `push` trigger's `paths-ignore` above is a subset of this
-          # list. A push it ignores runs no job at all, so it leaves out what
-          # docs-check or the Nix job still covers (`bin/`, the flake), the
-          # harness configuration, and the workflows, which it cannot exclude
-          # `ci.yml` from.
+          # list. A push it ignores runs no job at all, `.sh` files included,
+          # so it leaves out `bin/`, the flake, the harness configuration,
+          # and the workflows, which it cannot exclude `ci.yml` from.
           # When a spec starts reading one of these, drop it from both.
           skip_re='\.(md|sh)$|^editors/|^data/oss-sweep/|^tool/(steep|sorbet)/|^Dockerfile(\.dockerignore)?$'
           skip_re="$skip_re|^apps/rigor-playground/(frontend/[^/]*\.html$|frontend/_(headers|redirects)$|wasm/.*\.(html|mjs|json)$|fly\.toml$|Dockerfile$)"
@@ -302,7 +302,7 @@ jobs:
             echo "Files the Ruby suite reads changed — running the full suite."
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Only files the Ruby suite never reads changed — skipping the code suite."
+            echo "Only no-code files (the list above) changed — skipping the code suite."
             echo "code=false" >> "$GITHUB_OUTPUT"
           fi
           # Read by docs-check, which runs only when `code` is false.
@@ -769,7 +769,7 @@ jobs:
   # having checked nothing. It runs exactly when the suite does not, so a
   # code PR does not pay for `spec/docs/` twice. `make docs-check` is
   # seconds; the Ruby setup is most of the job. A PR that changes a shell
-  # script also runs the specs that execute those scripts.
+  # script also runs the specs that execute or read those scripts.
   docs-check:
     name: Docs check
     needs: changes

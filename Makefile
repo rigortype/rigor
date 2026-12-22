@@ -166,7 +166,7 @@ check-mutation-cache:
 docs-check:
 	bundle exec rspec spec/docs/
 
-# The specs that execute the repository's shell scripts (binpacker.yml's `scripts` profile). The default suite runs
+# The specs that execute or read the repository's shell scripts (binpacker.yml's `scripts` profile). The default suite runs
 # them too; CI's docs-check job runs this target for a pull request that changes scripts but nothing else the suite reads.
 script-check:
 	bundle exec binpacker run --profile scripts </dev/null

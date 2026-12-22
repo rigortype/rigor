@@ -82,9 +82,9 @@ Local runs are targeted; the full gate is CI on the pull request.
   deliberate, is [`measurement.md`](docs/agents/measurement.md) § "Specs and gates that pass without
   checking".
 - A push straight to `master` that changes only Markdown or other paths the Ruby suite never reads
-  (the list is in `ci.yml`'s `changes` job: `.sh`, `editors/`, the playground's frontend, …) skips
-  CI: run `make docs-check` first. Such a PR runs it in CI. `make verify-sequential` is for
-  investigating parallel-only flakes.
+  (`ci.yml`'s `paths-ignore`: `.sh`, `editors/`, the playground's frontend, …) skips CI: run
+  `make docs-check` first, and `make script-check` for a script. A no-code PR (the longer list in the
+  `changes` job) runs them in CI. `make verify-sequential` is for investigating parallel-only flakes.
 
 Keep `make check` and `make check-plugins` clean; CI runs each as its own gate. Fix the cause — an
 engine regression, a missing blocklist entry, or a plugin-contract misuse — instead of weakening a

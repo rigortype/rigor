@@ -58,7 +58,7 @@ CI_NO_CODE_UNREAD = [
   %r{\Aagents/pi-harness/package\.json\z},
   # `spec/docs/` reads the flake, and ci.yml's Nix package job runs on its own `nix` output.
   /\Aflake\.(?:nix|lock)\z/,
-  # Bash scripts. Only the specs of binpacker.yml's `scripts` profile execute them, and the docs-check job runs
+  # Bash scripts. Only the specs of binpacker.yml's `scripts` profile execute or read them, and the docs-check job runs
   # those when a script changed (checked below). Named one by one, because `console` and `setup` there are Ruby.
   %r{\Abin/(?:ci-required|doctor-submodules|land-pr|lane-push|muse-lane|rigor-claim|rigor-worktree|verify-changed)\z}
 ].freeze
@@ -180,33 +180,40 @@ RSpec.describe "CI no-code path list (ci.yml `skip_re`)" do
     MESSAGE
   end
 
-  it "runs, through `make script-check`, every spec that executes a skipped script" do
+  it "runs, through `make script-check`, every spec that executes or reads a skipped script" do
     config = YAML.load_file(File.join(CI_NO_CODE_REPO_ROOT, "binpacker.yml"))
     pattern = config.dig("profiles", "scripts", "test_pattern")
     covered = Dir.glob(pattern, base: CI_NO_CODE_REPO_ROOT)
-    # A spec names the script it runs by its path from the spec: `File.expand_path("../../<path>", __dir__)`.
-    # (No script is spelled `bin/<name>` in this file: `bin/verify-changed` picks a script's specs by that text.)
-    executing = repo_files.grep(%r{\Aspec/(?!docs/).*_spec\.rb\z}).select do |spec|
-      source = File.read(File.join(CI_NO_CODE_REPO_ROOT, spec))
-      source.scan(%r{"(?:\.\./)+([\w./-]+)"}).flatten.intersect?(skipped_scripts)
+    # Any mention of a script's file name outside a comment line counts, however the path to it is spelled: a spec
+    # can read a script (`spec_costs_spec.rb` does) as well as run it.
+    names = Regexp.union(skipped_scripts.map { |path| File.basename(path) })
+    mention = /^(?!\s*#).*(?<![\w-])#{names}(?![\w-])/
+    using = repo_files.grep(%r{\Aspec/(?!docs/).*_spec\.rb\z}).select do |spec|
+      File.read(File.join(CI_NO_CODE_REPO_ROOT, spec)).match?(mention)
     end
 
-    expect(executing).to include("spec/tool/land_pr_spec.rb", "spec/tool/land_when_green_spec.rb")
-    expect(executing - covered).to be_empty, <<~MESSAGE
-      These specs run a script that `skip_re` in .github/workflows/ci.yml skips, but binpacker.yml's `scripts` profile
+    expect(using).to include("spec/tool/land_pr_spec.rb", "spec/tool/land_when_green_spec.rb",
+                             "spec/tool/spec_costs_spec.rb")
+    expect(using - covered).to be_empty, <<~MESSAGE
+      These specs run or read a script that `skip_re` in .github/workflows/ci.yml skips, but binpacker.yml's `scripts` profile
       does not run them, so a pull request changing only that script would not test it:
-      #{(executing - covered).map { |path| "  #{path}" }.join("\n")}
+      #{(using - covered).map { |path| "  #{path}" }.join("\n")}
     MESSAGE
   end
 
+  # Every link from a changed script to its specs: a broken one leaves the step skipped and the job green.
   it "runs the script specs for every skipped script" do
     workflow = File.read(CI_NO_CODE_WORKFLOW)
+    jobs = YAML.load(workflow).fetch("jobs")
     script_re = workflow[/if grep -qE '([^']+)' <<<"\$changed"; then\n\s*echo "scripts=true"/, 1]
 
     expect(skipped_scripts).to include(File.join("bin", "land-pr"))
     expect(skipped_scripts.grep_v(Regexp.new(script_re))).to be_empty
-    step = YAML.load(workflow).dig("jobs", "docs-check", "steps").find { |s| s["run"] == "make script-check" }
+    expect(jobs.dig("changes", "outputs", "scripts")).to eq("${{ steps.detect.outputs.scripts }}")
+    step = jobs.dig("docs-check", "steps").find { |s| s["run"] == "make script-check" }
     expect(step["if"]).to eq("needs.changes.outputs.scripts == 'true'")
+    makefile = File.read(File.join(CI_NO_CODE_REPO_ROOT, "Makefile"))
+    expect(makefile).to match(%r{^script-check:\n\tbundle exec binpacker run --profile scripts </dev/null$})
   end
 
   it "decides on skip_re alone: one `non_code=` that is exactly `grep -vE \"$skip_re\"`" do

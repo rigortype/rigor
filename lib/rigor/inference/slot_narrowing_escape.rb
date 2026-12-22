@@ -262,7 +262,7 @@ module Rigor
         return false if node.instance_of?(Prism::CallNode) && node.block.instance_of?(Prism::BlockNode)
         return true if borrowing_kernel_call?(node, scope)
         return false unless node.instance_of?(Prism::CallNode)
-        return false if walk.evaluator.hand_off_census_owned?(node, walk.before)
+        return false if writer_given?(node) || walk.evaluator.hand_off_census_owned?(node, walk.before)
 
         !UnmodelledUse.escaping_hand_off?(node, walk.evaluator, walk.before, walk.nesting)
       end

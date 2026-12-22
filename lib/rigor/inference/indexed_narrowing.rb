@@ -208,11 +208,10 @@ module Rigor
       # A mutator whose receiver is the element a `(receiver, key)` narrowing records — `h[k] << x`,
       # `h[k][:x] = v`, or `(h[k] ||= []) << x`, whose value is that element — changes the object the
       # narrowing holds, so the narrowing is widened as the mutator widens that value, or floored to `Dynamic[top]` when
-      # the widening declines. Dropping it would read the slot back as the receiver's declared value type, and a second
-      # mutator on the slot (`h[k] << 1; h[k] << 2`) reported a nil receiver on a slot the `||=` had filled.
-      # Without it `groups[:a] ||= []; groups[:a] << 1` kept reading `groups[:a]` as `[]` and folded
-      # `groups[:a].size == 0`; issue #1223's threading of a receiver's write made the parenthesised spelling
-      # record the same narrowing.
+      # the widening declines. Without the widening `groups[:a] ||= []; groups[:a] << 1` kept reading `groups[:a]` as
+      # `[]` and folded `groups[:a].size == 0`; issue #1223's threading of a receiver's write made the parenthesised
+      # spelling record the same narrowing. Dropping instead of flooring would read the slot back as the receiver's
+      # declared value type, and a second mutator on it (`h[k] << 1; h[k] << 2`) reported a nil receiver.
       def widen_mutated_slot(call_node, current_scope)
         address = element_address(call_node.receiver)
         return current_scope if address.nil?

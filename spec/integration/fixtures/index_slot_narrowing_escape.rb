@@ -641,6 +641,62 @@ def linked_after_the_closure_is_made
   assert_type("Dynamic[top]", h[:k])
 end
 
+def injected_into_the_receiver_by_symbol
+  h = {}
+  h[:k] ||= 0
+  [{ k: 4 }].inject(h, :merge!)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def reduced_into_the_receiver_by_block_argument
+  h = {}
+  h[:k] ||= 0
+  [{ k: 4 }].reduce(h, &:merge!)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def reduce_given_a_writer_symbol
+  h = {}
+  h[:k] ||= 0
+  [h, { k: 1 }].reduce(:merge!)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def called_through_a_public_method_object
+  h = {}
+  h[:k] ||= 0
+  h.public_method(:store).call(:k, 1)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def multi_assigned_through_an_alias
+  h = {}
+  h[:k] ||= 0
+  g = h
+  g[:k], _z = 1, 2
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def looped_into_a_slot_of_an_alias
+  h = {}
+  h[:k] ||= 0
+  g = h
+  for g[:k] in [1] do end
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def rescued_into_a_slot_of_an_alias
+  h = {}
+  h[:k] ||= 0
+  g = h
+  begin
+    raise "x"
+  rescue => g[:k]
+    nil
+  end
+  assert_type("Dynamic[top]", h[:k])
+end
+
 class Cache
   def bump = @h[:k] += 1
   def with_block = yield

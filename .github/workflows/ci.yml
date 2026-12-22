@@ -5,7 +5,7 @@ on:
     branches: [master]
     # A push that touches only files the Ruby suite never reads (Markdown,
     # shell scripts, the VS Code extension, the playground frontend and the
-    # like; the list is in the `changes` job) does not change analysable
+    # like; the list below) does not change analysable
     # code, so skip the full suite for it. Mixed commits still run — paths-ignore only skips when EVERY
     # changed file matches. Applied to `push` only: `pull_request` stays unfiltered at
     # the trigger level, because a paths-filtered required check hangs
@@ -264,7 +264,8 @@ jobs:
           printf '%s\n' "$changed"
           # Paths no job skipped here needs (checked 2026-12-22: no spec,
           # Makefile target or `lib/` code opens them, apart from the
-          # scripts' specs named below; `spec/docs/`, which
+          # scripts' specs named below and three specs that read Markdown,
+          # a known gap (#3050); `spec/docs/`, which
           # the docs-check job still runs, checks the links and the one
           # `editors/vscode/src/runtime.ts` value they carry):
           #   - `.md` and `.sh`;
@@ -291,7 +292,8 @@ jobs:
           # list. A push it ignores runs no job at all, `.sh` files included,
           # so it leaves out `bin/`, the flake, the harness configuration,
           # and the workflows, which it cannot exclude `ci.yml` from.
-          # When a spec starts reading one of these, drop it from both.
+          # When a spec starts reading one of these, drop it from both; for a
+          # script, add the spec to binpacker.yml's `scripts` profile.
           skip_re='\.(md|sh)$|^editors/|^data/oss-sweep/|^tool/(steep|sorbet)/|^Dockerfile(\.dockerignore)?$'
           skip_re="$skip_re|^apps/rigor-playground/(frontend/[^/]*\.html$|frontend/_(headers|redirects)$|wasm/.*\.(html|mjs|json)$|fly\.toml$|Dockerfile$)"
           skip_re="$skip_re|^\.github/workflows/(vscode-extension|playground-wasm|container|oss-sweep|ruby-next|engine-warm|engine-wall|release-gate|gem-rbs-collection-nightly)\.yml$"

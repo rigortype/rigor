@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
-# Guard for the `changes` job in `.github/workflows/ci.yml`: a pull request that changes only the paths
-# `skip_re` matches skips the code suite (RSpec, self-check, lint, the RBS matrix) and runs this `spec/docs/`
-# directory alone. That is safe only while the Ruby suite and the linters never read those paths, so a tracked
-# file they would read must not land in the skipped set. The check runs the workflow's own `skip_re` assignments
-# (everything from the first `skip_re=` to `non_code=`, so a `skip_re+=` line counts too) through bash over
-# `git ls-files -z`, so the list it guards cannot drift from the one CI uses and every tracked path reaches the
-# guard as its exact byte name — plain `git ls-files` quotes non-ASCII paths, and a quoted name matches none of
-# the anchors (#3060). It also checks that the `push` trigger's `paths-ignore` skips nothing the PR-side list
+# Guard for the `changes` job in `.github/workflows/ci.yml`: a pull request that changes only the paths `skip_re`
+# matches skips the code suite (RSpec, self-check, lint, the RBS matrix) and runs this `spec/docs/` directory, plus
+# `make script-check` when a script changed. That is safe only while the Ruby suite and the linters never read those
+# paths, so a tracked file they would read must not land in the skipped set. The check runs the workflow's own
+# `skip_re` assignments (everything from the first `skip_re=` to `non_code=`, so a `skip_re+=` line counts too)
+# through bash over `git ls-files -z`, so the list it guards cannot drift from the one CI uses and every tracked path
+# reaches the guard as its exact byte name — plain `git ls-files` quotes non-ASCII paths, and a quoted name matches
+# none of the anchors (#3060). It also checks that the `push` trigger's `paths-ignore` skips nothing the PR-side list
 # would run.
 #
 # The read check is an exclusion list, not a directory list: every tracked path counts as read unless it is a
@@ -182,8 +182,9 @@ RSpec.describe "CI no-code path list (ci.yml `skip_re`)" do
 
   it "runs, through `make script-check`, every spec that executes or reads a skipped script" do
     config = YAML.load_file(File.join(CI_NO_CODE_REPO_ROOT, "binpacker.yml"))
-    pattern = config.dig("profiles", "scripts", "test_pattern")
-    covered = Dir.glob(pattern, base: CI_NO_CODE_REPO_ROOT)
+    profile = config.dig("profiles", "scripts")
+    covered = Dir.glob(profile.fetch("test_pattern"), base: CI_NO_CODE_REPO_ROOT)
+    expect(profile.fetch("test_exclude")).to eq([])
     # Any mention of a script's file name outside a comment line counts, however the path to it is spelled: a spec
     # can read a script (`spec_costs_spec.rb` does) as well as run it.
     names = Regexp.union(skipped_scripts.map { |path| File.basename(path) })
@@ -205,7 +206,7 @@ RSpec.describe "CI no-code path list (ci.yml `skip_re`)" do
   it "runs the script specs for every skipped script" do
     workflow = File.read(CI_NO_CODE_WORKFLOW)
     jobs = YAML.load(workflow).fetch("jobs")
-    script_re = workflow[/if grep -qE '([^']+)' <<<"\$changed"; then\n\s*echo "scripts=true"/, 1]
+    script_re = workflow[/if grep -qE '([^']+)' <<<"\$changed"; then\n\s*echo "scripts=true" >> "\$GITHUB_OUTPUT"$/, 1]
 
     expect(skipped_scripts).to include(File.join("bin", "land-pr"))
     expect(skipped_scripts.grep_v(Regexp.new(script_re))).to be_empty

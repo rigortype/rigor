@@ -532,6 +532,28 @@ RSpec.describe Rigor::Inference::MatchRebinding do
         expect(forgets_by_name?("res === s")).to be(false)
       end
 
+      it "keeps `===` on a refinement, a hash shape or a range carrier whose values are no Regexp" do
+        [combinator.non_empty_string, combinator.hash_shape_of(a: combinator.constant_of(1)),
+         combinator.integer_range(1, 3)].each do |type|
+          carried = typed.with_local(:obj, type)
+          expect(described_class.forgets_by_name?(call("obj === s"), carried)).to be(false), type.describe(:short)
+        end
+      end
+
+      # A class no signature declares: its own Ruby `===` proves it, and one on Object does not, since a class that
+      # inherits Regexp's `===` is not reached by it.
+      it "reads a source class's `===` only where it is not Object's" do
+        answer = lambda do |source|
+          root = Prism.parse(source).value
+          node = root.statements.body.last
+          indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope)
+          described_class.forgets_by_name?(node, indexed[node])
+        end
+        use = "o = Unsigned.new; o === 'q'"
+        expect(answer.call("class Unsigned; def ===(x) = true; end; #{use}")).to be(false)
+        expect(answer.call("class Object; def ===(x) = true; end; class Unsigned; end; #{use}")).to be(true)
+      end
+
       it "does not keep `===` on a Proc or a Method, which may match in this frame" do
         %w[Proc Method].each do |class_name|
           callable = typed.with_local(:obj, combinator.nominal_of(class_name))

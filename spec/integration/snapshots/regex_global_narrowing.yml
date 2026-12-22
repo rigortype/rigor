@@ -412,3 +412,5 @@ assertions:
   '404': Dynamic[top]
   '405': nil
   '406': String
+  '407': String
+  '408': String

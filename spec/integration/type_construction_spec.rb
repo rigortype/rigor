@@ -1707,6 +1707,14 @@ RSpec.describe "Rigor type construction (integration)" do
 
     # Issue #1955 — a String that does not match a `when /re/` arm reaches the next clause, so a `when String` after
     # it is not reported as unreachable.
+    # Issue #1477 — a guard on `$1` or a back-reference narrows it with no match predicate; a `sub` inside the
+    # guard rebinds it, so that copy is the `# GENUINE-NIL` control the example above reads.
+    it "reports nothing on a match-global copy narrowed by a guard" do
+      reads = marked_lines(harness, "# GUARD-1477")
+      expect(reads.size).to eq(3)
+      expect(harness.diagnostics.select { |d| reads.include?(d.line) }).to be_empty
+    end
+
     it "reports no unreachable `when String` after a regexp arm" do
       clauses = marked_lines(harness, "# REACHABLE-1955")
       expect(clauses.size).to eq(2)

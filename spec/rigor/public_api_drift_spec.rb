@@ -144,6 +144,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     local_origin(req:name)
     local_origins()
     locals()
+    match_data_global?(req:name)
     match_frame()
     match_globals_bound?()
     match_rebinding_closure?()

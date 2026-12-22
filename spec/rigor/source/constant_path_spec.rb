@@ -37,6 +37,13 @@ RSpec.describe Rigor::Source::ConstantPath do
     end
   end
 
+  # Issue #4123 — `class ::` and `Foo::.run`.
+  it "names nothing for a path whose last name a syntax error took, under both policies" do
+    paths = [node("class ::\nend").constant_path, node("Foo::.run").receiver]
+    expect(paths.map { |path| [described_class.qualified_name(path), described_class.qualified_name_or_nil(path)] })
+      .to all(eq([nil, nil]))
+  end
+
   describe ".render (lenient, ConstantPathNode only)" do
     it "renders a dotted path" do
       expect(described_class.render(node("Foo::Bar"))).to eq("Foo::Bar")

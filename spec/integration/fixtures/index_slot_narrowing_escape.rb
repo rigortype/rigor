@@ -189,6 +189,25 @@ def aliased_in_a_retrying_body
   assert_type("Dynamic[top]", h[:k])
 end
 
+class Hash
+  def poke! = (self[:k] = 1)
+end
+
+def called_on_the_receiver_itself
+  h = {}
+  h[:k] ||= 0
+  h.poke!
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def read_in_the_branch_the_call_guards
+  h = {}
+  h[:k] ||= 0
+  if write_it(h)
+    assert_type("Dynamic[top]", h[:k])
+  end
+end
+
 def printed
   h = {}
   h[:k] ||= 0

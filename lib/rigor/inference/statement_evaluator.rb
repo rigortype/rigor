@@ -3961,7 +3961,7 @@ module Rigor
         names = entry.ivars.keys + entry.cvars.keys + entry.globals.keys +
                 LoopRebinds.local_writes(statements, entry).first +
                 CapturedLocals.loop_content_mutations(statements, entry).keys
-        untyped = Type::Combinator.untyped
+        untyped = DynamicOrigin.untyped(DynamicOrigin::ANALYZER_BUDGET_CUTOFF)
         widened = names.uniq.reduce(entry) { |acc, name| bind_capture(acc, name, untyped) }
         widened.forget_match_globals.forget_last_line.forget_last_status
       end

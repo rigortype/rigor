@@ -119,4 +119,4 @@ Open: <anything the coordinator must decide>
 
 Done when the report above is sent and either the Draft PR is open, with its fragment pushed if one is
 due and `verify-changed` passed on its head (or the bypass reason quoted), or you stopped, with
-`PR: none` and the reason under Outcome.
+the reason under Outcome and `PR: none` if you had not opened one.

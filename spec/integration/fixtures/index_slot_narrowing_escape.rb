@@ -550,6 +550,18 @@ def passed_by_shorthand_keyword
   assert_type("Dynamic[top]", k[:k])
 end
 
+def passed_to_super_by_shorthand
+  k = open_hash
+  k[:k] ||= 0
+  super(k:)
+  assert_type("Dynamic[top]", k[:k])
+end
+
+class Keeper
+  def keep(k:) = (@kept = k)
+end
+KEEPER = Keeper.new
+
 def passed_to_super_and_yield
   h = open_hash
   h[:k] ||= 0
@@ -757,6 +769,13 @@ class Cache
     assert_type("1", @h[:k])
   end
 
+
+  def passed_by_keyword_to_an_object
+    @h = open_hash
+    @h[:k] ||= 0
+    KEEPER.keep(k: @h)
+    assert_type("Dynamic[top]", @h[:k])
+  end
 
   def bump_free = 1
 end

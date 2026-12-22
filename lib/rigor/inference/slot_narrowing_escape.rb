@@ -218,13 +218,12 @@ module Rigor
         end
       end
 
-      # Whether the object-effects table does not rule out that the block of `node`, a call on the receiver, is
-      # given the receiver itself (`h.tap { |x| x[:k] += 1 }`, `h.instance_exec { self[:k] = 1 }`): no row, or a row
-      # that yields `self` or rebinds it.
+      # Whether the object-effects table says the block of `node`, a call on the receiver, is given the receiver itself
+      # (`h.tap { |x| x[:k] += 1 }`, `h.instance_exec { self[:k] = 1 }`): a row that yields `self` or rebinds it.
       def hands_self_to_block?(type, node)
         class_name = UnmodelledUse.carrier_class(type)
         row = class_name && Effects::ObjectEffects::TABLE.row(class_name, node.name)
-        row.nil? || row.values("yields").include?("self") || row.values("rebinds_self").include?(true)
+        !row.nil? && (row.values("yields").include?("self") || row.values("rebinds_self").include?(true))
       end
 
       # Whether `node` hands the variable's object itself to code that may keep or write it.

@@ -2089,14 +2089,16 @@ RSpec.describe Rigor::Inference::Narrowing do
       expect(when_falsey_scope("case x\nwhen re.match(/(z)/) then 1\nend", bound).global(:$1)).to be_nil
     end
 
-    it "keeps it past a condition the analyzer cannot type" do
+    # Issue #4085 — nothing is kept narrowed past a `===` that names no regex literal.
+    it "reads it as untyped past a condition the analyzer cannot type" do
       bound = scope.with_global(:$1, string_t)
-      expect(when_falsey_scope("case x\nwhen re then 1\nend", bound).global(:$1)).to eq(string_t)
+      expect(when_falsey_scope("case x\nwhen re then 1\nend", bound).global(:$1)).to eq(Rigor::Type::Combinator.untyped)
     end
 
-    it "keeps it past a clause none of whose conditions can match" do
+    it "reads it as untyped past a clause none of whose conditions can match" do
       bound = scope.with_global(:$1, string_t)
-      expect(when_falsey_scope("case x\nwhen Integer, \"lit\" then 1\nend", bound).global(:$1)).to eq(string_t)
+      falsey = when_falsey_scope("case x\nwhen Integer, \"lit\" then 1\nend", bound)
+      expect(falsey.global(:$1)).to eq(Rigor::Type::Combinator.untyped)
     end
 
     it "keeps $~ matched when every condition of the clause matches" do

@@ -14,10 +14,6 @@ module Rigor
     # ({StatementEvaluator#never_falsey_predicate?}). It leaves only through a `break` (or an exception), so what its
     # `break` scopes hold decides what reads after it.
     module EndlessLoopExit
-      # The loops whose body a `break` under it targets.
-      LOOP_NODES = Set[Prism::WhileNode, Prism::UntilNode, Prism::ForNode].freeze
-      private_constant :LOOP_NODES
-
       module_function
 
       # `continuation` past a loop that leaves through `breaks`, the `break` scopes of the pass from the converged
@@ -63,21 +59,24 @@ module Rigor
 
       # A `break` with no scope in `broke` leaves the loop with bindings no arm shows: one folded dead or typed without
       # being evaluated, and one in a `for` collection or a `class <<` operand, which the loop does not list as its own.
-      # Only a `break` under a nested loop's body, a block or a lambda certainly targets something else (Ruby rejects one
-      # directly in a `def` or class body), so every other one must have a scope.
+      # Only a `break` under a nested loop's body, a block or a lambda certainly targets something else (Ruby rejects
+      # one directly in a `def` or class body), so every other one must have a scope.
       def silent_break?(node, broke)
         return false if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
         return true if node.is_a?(Prism::BreakNode) && !broke.key?(node)
 
-        inner = node.statements if LOOP_NODES.include?(node.class)
+        inner = case node
+                when Prism::WhileNode, Prism::UntilNode, Prism::ForNode then node.statements
+                end
         node.rigor_each_child { |child| return true if !child.equal?(inner) && silent_break?(child, broke) }
         false
       end
 
       def drop_nil(continuation, breaks, name)
-        return continuation unless breaks.all? { |scope| never_nil?(scope.local(name)) }
+        current = continuation.local(name)
+        return continuation unless current && breaks.all? { |scope| never_nil?(scope.local(name)) }
 
-        continuation.with_local(name, Narrowing.narrow_non_nil(continuation.local(name)))
+        continuation.with_local(name, Narrowing.narrow_non_nil(current))
       end
 
       def never_nil?(type)

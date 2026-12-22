@@ -262,13 +262,8 @@ Worked collapse (a real shape this repo produces):
   into `RbsDispatch::MethodLookup.lookup_method` and resolves against the ancestor's RBS ...
 
 # ✓ release-style, after the rewrite
-- **[engine]** RBS-complete ancestor resolution: `rigor check` now resolves a
-  Ruby subclass's inherited method calls against an allow-listed RBS-only
-  ancestor, so a typo'd or renamed contract call such as `manifest.bogus` on a
-  plugin fires `call.undefined-method` ([ADR-43](docs/adr/43-rbs-complete-ancestor-resolution.md)).
-  - The allow-list is the false-positive boundary: a non-allow-listed ancestor
-    (e.g. `ActionController::Base`) keeps the `Dynamic[Top]` fallback, so a
-    controller calling a method an incomplete gem RBS omits is never flagged.
+- **[engine]** RBS-complete ancestor resolution: `rigor check` now resolves a Ruby subclass's inherited method calls against an allow-listed RBS-only ancestor, so a typo'd or renamed contract call such as `manifest.bogus` on a plugin fires `call.undefined-method` ([ADR-43](docs/adr/43-rbs-complete-ancestor-resolution.md)).
+  - The allow-list is the false-positive boundary: a non-allow-listed ancestor (e.g. `ActionController::Base`) keeps the `Dynamic[Top]` fallback, so a controller calling a method an incomplete gem RBS omits is never flagged.
 ```
 
 (ADR-43 predates public development and landed by direct commit, so it has no

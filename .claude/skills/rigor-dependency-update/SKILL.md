@@ -47,7 +47,7 @@ nix develop --command bundle update
 **gemspec's existing ranges** allow. This is a lockfile refresh only —
 `git diff Gemfile.lock` should show version bumps and nothing structural.
 
-Two judgment calls the resolver makes for you, worth confirming:
+One judgment call the resolver makes for you, worth confirming:
 
 - **A held-back major is not a blocker to chase.** If `bundle outdated`
   lists a new major (e.g. `diff-lcs 2.0`) but `bundle update` keeps the
@@ -133,7 +133,7 @@ and rewrites **only `flake.lock`**. `flake.nix` is untouched.
 for a reason and each has its own change path, so a dev-environment
 refresh must not move them:
 
-- **Ruby** (`mkRuby`, currently `4.0.5`) — bump via
+- **Ruby** (`mkRuby`) — bump via
   `rigor-ruby-version-bump`, not here.
 - **git** (the `2.54.0` `overrideAttrs`) — an explicit override; bump
   individually with a fresh source hash if needed.

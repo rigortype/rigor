@@ -10,7 +10,7 @@ Mirror one of the existing specs under [`spec/integration/plugins/`](../../../..
 require "spec_helper"
 
 # Adjust the lib path to match Phase 0's placement: plugins/ vs examples/.
-PLUGIN_LIB = File.expand_path("../../plugins/rigor-<id>/lib", __dir__)
+PLUGIN_LIB = File.expand_path("../../../plugins/rigor-<id>/lib", __dir__)
 $LOAD_PATH.unshift(PLUGIN_LIB) unless $LOAD_PATH.include?(PLUGIN_LIB)
 require "rigor-<id>"
 

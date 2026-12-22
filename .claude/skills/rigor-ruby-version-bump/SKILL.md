@@ -98,7 +98,7 @@ ruby 4.0.5
 
 ## Step 3 — `AGENTS.md` — the Flake Ruby version
 
-Under "Development Environment", update the version in "The Flake owns Ruby 4.0.5 and the vendored `vendor/bundle`". AGENTS.md states no supported range; that lives in the gemspec (Step 6).
+Under "Development Environment", update the version in "The Flake owns Ruby X.Y.Z and the vendored `vendor/bundle`". AGENTS.md states no supported range; that lives in the gemspec (Step 6).
 
 Then `grep -rn` the old version across `docs/` and update **live** docs (`docs/CURRENT_WORK.md`). Leave **dated records** — `docs/adr/*`, `docs/notes/*`, and existing `CHANGELOG.md` entries — untouched: they record a point-in-time fact, not the current target.
 

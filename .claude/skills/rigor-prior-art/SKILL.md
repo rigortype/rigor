@@ -30,7 +30,7 @@ repo (talks, comparisons, READMEs).
 
 | Location | What lives there | When to look |
 | --- | --- | --- |
-| `docs/adr/README.md` | Canonical ADR index: title + a short status (`Accepted (WD1–WD4 landed; WD5 deferred)`). Index only — no detail, by [ADR-97](../../../docs/adr/97-adr-index-budgets.md). | **First stop**, to shortlist 2–5 ADRs and to see which are live. Never a source for *what* was decided. |
+| `docs/adr/README.md` | Canonical ADR index: title + the decision status and its date (`Accepted, 2026-07-17; partially superseded by ADR-133`), never progress. Index only — no detail, by [ADR-97](../../../docs/adr/97-adr-index-budgets.md). | **First stop**, to shortlist 2–5 ADRs and to see which are live. Never a source for *what* was decided. |
 | `AGENTS.md` ADR premises | A capped premise set (≤12) — topic and link, no status ([ADR-97](../../../docs/adr/97-adr-index-budgets.md)). | Which few ADRs bind every task. Never a source. |
 | `docs/notes/README.md` | Categorized note index: library surveys / coverage audits / regression sweeps / teeth / outside-research reviews / perf / meta. | Shortlisting notes by category. |
 | `docs/adr/*.md` | Full decisions: criteria, rejected alternatives, gate results. | The "why" behind a behaviour; what was *rejected* and why. |
@@ -109,9 +109,10 @@ carry downstream — do not collapse the three into one list.
   the densest per-feature comparative evidence, and an archived changelog
   drops out of casual view (`docs/CHANGELOG-*.md`). A sweep that skips
   them misses decisive material.
-- **ADR supersedes note.** An ADR's status line is updated in place; the
-  note that spawned it is frozen. For "what is true now" prefer the ADR
-  status; for "what was measured then" cite the note.
+- **ADR supersedes note.** An ADR's status says whether the decision stands
+  or was superseded; the note that spawned it is frozen. For what was decided,
+  prefer the ADR; for what has landed, check the code and the issues its
+  `Tracked in:` line names; for "what was measured then" cite the note.
 - **rigor ≠ rigor-rs.** The Rust port makes opposite design choices
   (vendored RBS, single binary). External material conflates them.
 - **"Evaluated" ≠ "mentioned".** A tool appearing in a comparison table

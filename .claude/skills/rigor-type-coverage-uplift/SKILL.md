@@ -78,7 +78,7 @@ Regexp.methods   - Class.methods         # Regexp class methods
 ```
 
 Run this inside `nix develop --command bundle exec ruby -e '…'` so the environment
-matches the project's Ruby 4.0.5.
+matches the project's Ruby (`.ruby-version`).
 
 ### 1-b. Cross-reference against the existing implementation
 
@@ -232,8 +232,8 @@ safely — if a Float receiver calls them, `invoke_binary` rescues the `NoMethod
 
 1. Add a `method_name: :handler_method_name` entry to `TUPLE_HANDLERS` or `HASH_SHAPE_HANDLERS`
    in `shape_dispatch.rb`.
-2. Add the private handler method that receives `(receiver_type, args)` and returns the precise
-   type or `nil`.
+2. Add the private handler method that receives `(receiver, method_name, args)` and returns the
+   precise type or `nil`.
 
 **Example — `Tuple#last`** (Tier B):
 ```ruby
@@ -250,9 +250,8 @@ end
 
 > **Handler signature**: every handler receives `(receiver, method_name, args)` — three positional
 > parameters. The dispatch call is `send(handler, receiver, method_name, args)` (see
-> `dispatch_tuple` / `dispatch_hash_shape`). A handler written as `def h(tuple, args)` silently
-> receives `method_name` in `args` and `args` is bound to `nil`, causing mysterious nil-related
-> bugs. Use `_method_name` if you do not need it.
+> `dispatch_tuple` / `dispatch_hash_shape`). A handler written as `def h(tuple, args)` raises
+> `ArgumentError` when it is dispatched. Use `_method_name` if you do not need it.
 
 ### Tier C — ExpressionTyper / BlockFolding
 
@@ -325,7 +324,7 @@ The test harness selects the RBS environment based on fixture layout:
 Using a flat fixture causes all type lookups to return `Dynamic[top]`, making every test pass
 vacuously.
 
-`DEFAULT_LIBRARIES` includes (as of Ruby 4.0.5):
+`DEFAULT_LIBRARIES` is defined in `lib/rigor/environment/default_libraries.rb`; it includes
 `shellwords`, `benchmark`, `base64`, `did_you_mean`, `pathname`, `json`, `yaml`, `fileutils`,
 `uri`, `digest`, `securerandom`, `logger`, `tempfile`, `tmpdir`, `open-uri`, …
 

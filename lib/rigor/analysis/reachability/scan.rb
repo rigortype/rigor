@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../parse_error_filter"
 
 require_relative "../../source/constant_path"
 require_relative "../../source/node_children"
@@ -192,7 +193,7 @@ module Rigor
                    else
                      Prism.parse(source, filepath: path)
                    end
-          return nil unless parsed.success?
+          return nil unless ParseErrorFilter.clean?(parsed, target_ruby)
 
           walker = Walker.new(path: path, role: role || role_for(path, root: root))
           walker.walk(parsed.value, [])

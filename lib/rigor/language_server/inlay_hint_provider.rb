@@ -70,7 +70,7 @@ module Rigor
         kinds = InlayHintProvider.enabled_kinds(settings)
         return [] if kinds.empty?
 
-        return [] unless @project_context.parse_for(path, entry).errors.empty?
+        return [] unless parses_cleanly?(path, entry)
 
         @project_context.with_scope_index(path, entry) do |position|
           # The nodes come from the parse the index was built over, which is the one that keys it.

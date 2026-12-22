@@ -2,6 +2,7 @@
 
 require "English"
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "../cache/file_digest"
 require_relative "../protection/closure_kill_oracle"
@@ -217,8 +218,9 @@ module Rigor
       def scan_fused_one(path, scanner, accumulator, test_oracle, configuration)
         source = File.read(path)
         parse_result = Prism.parse(source, filepath: path, version: configuration.target_ruby)
-        if parse_result.errors.any?
-          accumulator.record_parse_error(path, parse_result.errors)
+        parse_errors = Analysis::ParseErrorFilter.errors(parse_result, configuration.target_ruby)
+        if parse_errors.any?
+          accumulator.record_parse_error(path, parse_errors)
           return
         end
 

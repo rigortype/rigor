@@ -6,6 +6,7 @@ require_relative "scope_indexer"
 require_relative "project_seed_tables"
 require_relative "fork_map"
 require_relative "../source/node_walker"
+require_relative "../analysis/parse_error_filter"
 
 module Rigor
   module Inference
@@ -171,7 +172,7 @@ module Rigor
       def parse_all
         @files.filter_map do |path|
           result = Prism.parse(File.read(path), filepath: path, version: @target_ruby)
-          [path, result.value] if result.errors.empty?
+          [path, result.value] if Analysis::ParseErrorFilter.clean?(result, @target_ruby)
         rescue Errno::ENOENT, Errno::EISDIR, Errno::EACCES
           nil
         end

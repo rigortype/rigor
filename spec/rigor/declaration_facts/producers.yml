@@ -78,6 +78,10 @@ lib/rigor/analysis/incremental_session.rb:
   computes: which constants a changed file rewrote the singleton side of, to choose the readers an --incremental recheck re-checks (#1906)
   producers:
     Rigor::Analysis::IncrementalSession#singleton_rewritten_constants: reads the seed bundle the indexer already wrote (its singleton-source names, singleton envelope keys and unpositioned :extend side) only to pick the negative class keys of the recheck closure; it records no declaration fact and derives no context
+lib/rigor/analysis/parse_error_filter.rb:
+  computes: which prism 2.x "dynamic constant assignment" errors the target Ruby does not raise, so a reader treats the source as parsed (#4113)
+  producers:
+    Rigor::Analysis::ParseErrorFilter#accepted_const_write_spans: 'issue #4113, tracks only whether a node sits inside a def, which a class << self body resets as CRuby does, to tell a def-level rescue => CONST CRuby runs from a nested def''s that it rejects; it records no declaration fact and derives no declaration context'
 lib/rigor/analysis/reachability/scan.rb:
   computes: every constant declaration and reference with the lexical nesting in force there (ADR-102)
   producers:

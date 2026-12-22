@@ -109,6 +109,27 @@ This containment is the `rigor check` path. The language server does not contain
 threads keep their pre-existing behaviour, and containing it per document is tracked in
 [#2932](https://github.com/rigortype/rigor/issues/2932).
 
+### A parse error the target Ruby does not raise
+
+A file Prism cannot parse is reported as one `error` row per Prism error (no rule id, unsuppressible) and is not
+analysed. An error the configured `target_ruby` does not raise would make Rigor skip a file the runtime runs (ADR-5).
+prism 2.x reports one such error, "dynamic constant assignment", for every `version:`
+([ruby/prism#4143](https://github.com/ruby/prism/pull/4143)) on two shapes CRuby 4.0 runs
+([#4113](https://github.com/rigortype/rigor/issues/4113)):
+
+- a constant `||=`, `&&=` or operator-write in a method body (`def config; CONFIG ||= load; end`);
+- a constant reference (`X`, `A::X`, `self::X`, `::X`) of a def's own `rescue => X` clause
+  (`def run; work; rescue => LAST_ERROR; end`), in a def not nested in another def.
+
+For a `target_ruby` older than 4.1, `Analysis::ParseErrorFilter` MUST drop that error when one of those nodes spans
+exactly its location, and every reader that asks whether a source parsed MUST ask through it: `rigor check`
+(sequential and under `--workers`) and its pre-passes (`pre_eval:` included), the CLI probes and scans (`type-of`,
+`trace`, `annotate`, `type-scan`, `coverage`, `sig-gen`) and the language server's providers. A reader that parses
+without `version:` reads the error against the running Ruby, the syntax prism 2.x parses by default. A plain
+constant write in a method body (`def a; X = 1; end`), and a `rescue => X` of a `begin` or a block inside a def or of
+a def nested in another def, are errors to CRuby 4.0 as well and are still reported, as is every shape for
+`target_ruby` 4.1 or `latest`.
+
 ## `Dynamic[T]` display rules
 
 `Dynamic[T]` provenance is rendered by the diagnostic prefix family rather than by branch:

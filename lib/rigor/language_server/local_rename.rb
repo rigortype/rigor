@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "../reflection/local_binding"
 require_relative "local_rename/tree"
@@ -45,6 +46,7 @@ module Rigor
       # @param version — the Ruby version Prism parses for; nil for Prism's default.
       def initialize(source, version: nil)
         @source = source.b
+        @version = version
         @options = version ? { version: version } : {}
         @parse_result = Prism.parse(@source, **@options)
       end
@@ -93,7 +95,7 @@ module Rigor
 
       # `[binding, occurrence]` for the local under `offset`, a {Refusal} for a target that is never renamed, or nil.
       def resolve(offset)
-        return refuse("local.unparsed", "the buffer has a syntax error") unless @parse_result.errors.empty?
+        return refuse("local.unparsed", "the buffer has a syntax error") unless clean?(@parse_result)
 
         binding = LocalBinding.at(root, offset)
         return method_target(offset) if binding.nil?
@@ -268,9 +270,11 @@ module Rigor
         text << @source.byteslice(cursor..)
       end
 
+      def clean?(result) = Analysis::ParseErrorFilter.clean?(result, @version)
+
       def isomorphic?(binding, new_name, text)
         reparsed = Prism.parse(text, **@options)
-        return false unless reparsed.errors.empty?
+        return false unless clean?(reparsed)
 
         Isomorphism.new(binding, new_name.dup.force_encoding(Encoding::UTF_8).to_sym).same?(root, reparsed.value)
       end

@@ -3,6 +3,7 @@
 require "English"
 require "json"
 require "optionparser"
+require_relative "../analysis/parse_error_filter"
 require "prism"
 
 require_relative "../configuration"
@@ -111,7 +112,7 @@ module Rigor
         # Scrubbing is byte-for-byte (`?` per bad byte), so Prism's positions still address it.
         parse_result = Prism.parse(source, filepath: file, version: configuration.target_ruby)
         source = source.scrub { |bytes| "?" * bytes.bytesize } unless source.valid_encoding?
-        return 1 if parse_errors?(parse_result, file)
+        return 1 if parse_errors?(parse_result, file, configuration.target_ruby)
 
         # `converged_loop_recording` re-records fixpoint-tracked loop bodies from their converged (post-writeback)
         # bindings, so a loop-body line annotates the joined widened type (`Integer`) rather than a stale
@@ -149,10 +150,11 @@ module Rigor
         )
       end
 
-      def parse_errors?(parse_result, file)
-        return false if parse_result.success?
+      def parse_errors?(parse_result, file, target_ruby)
+        errors = Analysis::ParseErrorFilter.errors(parse_result, target_ruby)
+        return false if errors.empty?
 
-        parse_result.errors.each do |error|
+        errors.each do |error|
           @err.puts("#{file}:#{error.location.start_line}: #{error.message}")
         end
         true
@@ -184,7 +186,7 @@ module Rigor
 
       def render(annotated, color:, bat: nil)
         return annotated unless color
-        return annotated unless Prism.parse(annotated).success?
+        return annotated unless Analysis::ParseErrorFilter.clean?(Prism.parse(annotated))
 
         rendered = render_with_bat(annotated, forced: bat) unless bat == false
         rendered || PrismColorizer.colorize(annotated)

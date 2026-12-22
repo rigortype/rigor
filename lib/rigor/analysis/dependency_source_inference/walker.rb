@@ -7,6 +7,7 @@ require_relative "../../source/constant_path"
 require_relative "../../source/node_children"
 require_relative "../../inference/scope_indexer"
 require_relative "../../rooted_glob"
+require_relative "../parse_error_filter"
 
 module Rigor
   module Analysis
@@ -137,7 +138,7 @@ module Rigor
 
         def harvest_file(path, harvest, budget)
           parse_result = Prism.parse_file(path)
-          return unless parse_result.errors.empty?
+          return unless ParseErrorFilter.clean?(parse_result)
 
           harvest.root = parse_result.value
           harvest.in_effect = nil

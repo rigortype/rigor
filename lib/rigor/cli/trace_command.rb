@@ -3,6 +3,7 @@
 require "json"
 require "optionparser"
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "../configuration"
 require_relative "options"
@@ -77,9 +78,10 @@ module Rigor
         # renderer sees is scrubbed: the colouriser and line splitter raise on a byte invalid in UTF-8 (a comment,
         # `__END__` data, a non-UTF-8 file).
         # Scrubbing is byte-for-byte (`?` per bad byte), so Prism's positions still address it.
-        parse_result = Prism.parse(source, filepath: file, version: configuration.target_ruby)
+        target_ruby = configuration.target_ruby
+        parse_result = Prism.parse(source, filepath: file, version: target_ruby)
         source = source.scrub { |bytes| "?" * bytes.bytesize } unless source.valid_encoding?
-        return 1 if parse_errors?(parse_result, file)
+        return 1 if parse_errors?(parse_result, file, target_ruby)
 
         events = record_events(parse_result.value, file, configuration)
         frames = filter(events, options)
@@ -135,10 +137,11 @@ module Rigor
         false
       end
 
-      def parse_errors?(result, file)
-        return false if result.errors.empty?
+      def parse_errors?(parse_result, file, target_ruby)
+        errors = Analysis::ParseErrorFilter.errors(parse_result, target_ruby)
+        return false if errors.empty?
 
-        result.errors.each { |error| @err.puts("#{file}:#{error.location.start_line}: #{error.message}") }
+        errors.each { |error| @err.puts("#{file}:#{error.location.start_line}: #{error.message}") }
         true
       end
     end

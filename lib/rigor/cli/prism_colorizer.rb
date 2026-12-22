@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 module Rigor
   class CLI
@@ -41,10 +42,10 @@ module Rigor
         # Sources read under a POSIX locale arrive tagged US-ASCII even when they carry UTF-8 bytes; retag so the token
         # regexes below do not raise on multibyte comments.
         source = source.dup.force_encoding(Encoding::UTF_8) unless source.encoding == Encoding::UTF_8
-        result = Prism.lex(source)
-        return source unless result.errors.empty?
+        result = Prism.parse_lex(source)
+        return source unless Analysis::ParseErrorFilter.clean?(result)
 
-        render(source, result.value)
+        render(source, result.value.last)
       end
 
       # Prism token offsets are BYTE offsets — slice with byteslice, or any multibyte character earlier in the source

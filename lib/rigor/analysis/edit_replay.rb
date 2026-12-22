@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "parse_error_filter"
 
 module Rigor
   module Analysis
@@ -53,7 +54,7 @@ module Rigor
       # leaves text that does not parse is never returned: the next candidate takes its place.
       def drops(source)
         result = Prism.parse(source)
-        return [] unless result.success?
+        return [] unless ParseErrorFilter.clean?(result)
 
         picked = []
         preferred(drop_candidates(result.value.statements.body)).each do |node|
@@ -70,7 +71,7 @@ module Rigor
         location = node.location
         from, to = whole_lines(source, location.start_offset, [location.end_offset, heredoc_end(node)].max)
         dropped = source.byteslice(0, from) + source.byteslice(to..)
-        return nil unless Prism.parse(dropped).success?
+        return nil unless ParseErrorFilter.clean?(Prism.parse(dropped))
 
         Edit.new(label: "dropping the statement at line #{location.start_line} of", source: dropped)
       end
@@ -123,7 +124,7 @@ module Rigor
       # declares nothing.
       def skeleton(source)
         result = Prism.parse(source)
-        return "" unless result.success?
+        return "" unless ParseErrorFilter.clean?(result)
 
         lines = declarations(result.value.statements, 0)
         lines.empty? ? "" : "#{lines.join("\n")}\n"

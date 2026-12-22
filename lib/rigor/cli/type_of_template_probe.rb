@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "../analysis/template_unit_paths"
 require_relative "../analysis/template_unit_positions"
@@ -89,7 +90,9 @@ module Rigor
         units, entry = unit_probe
         parse_result = Prism.parse(entry.source, filepath: file, version: context[:configuration].target_ruby,
                                                  scopes: units.parse_scopes(file))
-        return 1 if compiled_parse_errors?(parse_result, file, entry)
+        return 1 if compiled_parse_errors?(
+          Analysis::ParseErrorFilter.errors(parse_result, context[:configuration].target_ruby), file, entry
+        )
 
         scope = units.seed(context[:base_scope].with_source_path(file), file)
         scope_index = Inference::ScopeIndexer.index(parse_result.value, default_scope: scope)
@@ -175,10 +178,10 @@ module Rigor
 
       # A compiled source that does not parse is the plugin's output, not the user's text; its errors are
       # reported at the template lines they map to, as `rigor check` reports every other finding in a unit.
-      def compiled_parse_errors?(result, file, entry)
-        return false if result.errors.empty?
+      def compiled_parse_errors?(errors, file, entry)
+        return false if errors.empty?
 
-        result.errors.each do |error|
+        errors.each do |error|
           @err.puts("#{file}:#{entry.template_line(error.location.start_line)}: " \
                     "compiled template does not parse: #{error.message}")
         end

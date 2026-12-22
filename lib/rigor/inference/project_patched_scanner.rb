@@ -8,6 +8,7 @@ require_relative "project_patched_definedness_guard"
 require_relative "project_patched_visibility"
 require_relative "project_patched_mixins"
 require_relative "../analysis/dependency_source_inference/return_type_heuristic"
+require_relative "../analysis/parse_error_filter"
 require_relative "../source/alias_names"
 require_relative "../source/constant_path"
 require_relative "../source/node_children"
@@ -87,11 +88,11 @@ module Rigor
       #   scanner reads the buffer's physical bytes if a pre-eval entry matches the logical path, so
       #   users editing a monkey-patch file see the in-flight version in their analysis.
       # @return the populated registry plus any per-file warnings.
-      def scan(paths, buffer: nil)
+      def scan(paths, buffer: nil, target_ruby: nil)
         collected = []
         diagnostics = []
         census = Set.new
-        paths.each { |path| scan_file(path, collected, diagnostics, buffer, census) }
+        paths.each { |path| scan_file(path, collected, diagnostics, buffer, census, target_ruby) }
         pending_mixins, collected = collected.partition { |item| item.is_a?(Mixins::Pending) }
         overrides = {}
         singleton_copies = Set.new
@@ -234,16 +235,17 @@ module Rigor
       end
       private_class_method :alias_entry
 
-      def scan_file(path, entries, diagnostics, buffer = nil, census = Set.new)
+      def scan_file(path, entries, diagnostics, buffer = nil, census = Set.new, target_ruby = nil)
         physical = buffer ? buffer.resolve(path) : path
         parse_result =
           if physical == path
-            Prism.parse_file(path)
+            Prism.parse_file(path, version: target_ruby)
           else
-            Prism.parse(File.read(physical), filepath: path)
+            Prism.parse(File.read(physical), filepath: path, version: target_ruby)
           end
-        unless parse_result.errors.empty?
-          diagnostics << parse_error_diagnostic(path, parse_result.errors)
+        parse_errors = Analysis::ParseErrorFilter.errors(parse_result, target_ruby)
+        unless parse_errors.empty?
+          diagnostics << parse_error_diagnostic(path, parse_errors)
           return
         end
 

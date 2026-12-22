@@ -2,6 +2,7 @@
 
 require "prism"
 require_relative "../rooted_glob"
+require_relative "../analysis/parse_error_filter"
 
 module Rigor
   class Environment
@@ -164,7 +165,7 @@ module Rigor
       # `class Money::Error < …` roots at `Money`), so no recursion into bodies is needed.
       def top_level_root_constants(path)
         result = Prism.parse(File.read(path))
-        return [] unless result.errors.empty?
+        return [] unless Analysis::ParseErrorFilter.clean?(result)
 
         result.value.statements.body.filter_map do |node|
           case node

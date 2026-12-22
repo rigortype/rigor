@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../../analysis/parse_error_filter"
 
 require_relative "../../source/reflective_call"
 
@@ -55,7 +56,7 @@ module Rigor
         # (`parsed` false).
         def self.read(bytes, version = "latest")
           result = Prism.parse(bytes, version: version)
-          return new.read(result.value) if result.errors.empty?
+          return new.read(result.value) if Analysis::ParseErrorFilter.clean?(result, version)
 
           Facts.new(decls: [], mixins: [], wild: 0, hooks: [], instances: [], parsed: false)
         end

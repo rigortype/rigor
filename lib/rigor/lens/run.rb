@@ -8,6 +8,7 @@ require_relative "members"
 require_relative "plugins"
 require_relative "slot"
 require_relative "../analysis/incremental_session"
+require_relative "../analysis/parse_error_filter"
 require_relative "../cache/incremental_snapshot"
 require_relative "../cache/store"
 require_relative "../sig_gen/alias_index"
@@ -245,7 +246,8 @@ module Rigor
       end
 
       def parse_errors?(absolute)
-        Prism.parse_file(absolute, version: @configuration.target_ruby).errors.any?
+        target_ruby = @configuration.target_ruby
+        !Analysis::ParseErrorFilter.clean?(Prism.parse_file(absolute, version: target_ruby), target_ruby)
       end
 
       def inputs(session, session_path)

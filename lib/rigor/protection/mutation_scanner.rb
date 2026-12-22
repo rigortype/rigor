@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "analysis_guard"
 require_relative "measurement_integrity"
@@ -218,7 +219,7 @@ module Rigor
       # and the harness reported a hole it had never measured.
       def classify(source, path, mut, baseline)
         mutant_source = mut.apply(source)
-        return :invalid unless Prism.parse(mutant_source).success?
+        return :invalid unless Analysis::ParseErrorFilter.clean?(Prism.parse(mutant_source))
 
         @oracle.killed?(mutant_source: mutant_source, path: path, baseline: baseline) ? :killed : :survived
       rescue StandardError

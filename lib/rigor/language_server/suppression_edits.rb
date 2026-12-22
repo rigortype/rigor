@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "../analysis/check_rules"
 require_relative "line_index"
@@ -27,6 +28,7 @@ module Rigor
       # @param version — the Ruby version Prism parses for (the project's `target_ruby`); nil for Prism's default.
       def initialize(source, version: nil)
         @source = source.b
+        @version = version
         options = version ? { version: version } : {}
         @result = Prism.parse_lex(source, **options)
         @line_starts = compute_line_starts
@@ -66,7 +68,7 @@ module Rigor
       private
 
       def usable?(rule)
-        @result.errors.empty? && rule.is_a?(String) && rule.match?(/\A[\w.-]+\z/)
+        Analysis::ParseErrorFilter.clean?(@result, @version) && rule.is_a?(String) && rule.match?(/\A[\w.-]+\z/)
       end
 
       def after_end_marker?(line)

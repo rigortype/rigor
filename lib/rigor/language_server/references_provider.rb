@@ -55,7 +55,7 @@ module Rigor
       def provide(uri:, line:, character:, include_declaration: false, notify: ->(_method, _params) {})
         path, entry = buffer_for(uri)
         return refuse(:buffer_unsynced, uri, notify) if entry.nil?
-        return refuse(:syntax_error, uri, notify) unless @project_context.parse_for(path, entry).errors.empty?
+        return refuse(:syntax_error, uri, notify) unless parses_cleanly?(path, entry)
 
         request = Request.new(self, path, entry, uri)
         return refuse(:outside_project, uri, notify) if request.rel.nil?

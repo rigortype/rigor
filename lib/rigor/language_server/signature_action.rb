@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "text_insertion"
 require_relative "uri"
@@ -52,7 +53,7 @@ module Rigor
         return [] unless on_disk?(path, entry.bytes)
 
         parse_result = Prism.parse(entry.bytes, filepath: path, version: configuration.target_ruby)
-        return [] unless parse_result.errors.empty?
+        return [] unless Analysis::ParseErrorFilter.clean?(parse_result, configuration.target_ruby)
 
         defs = touched_defs(parse_result, range)
         return [] if defs.empty?

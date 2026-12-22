@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "uri"
 require_relative "buffer_resolution"
@@ -61,7 +62,7 @@ module Rigor
                        else
                          Prism.parse(bytes, filepath: path, version: @project_context.configuration.target_ruby)
                        end
-        return nil unless parse_result.errors.empty?
+        return nil unless clean_parse?(parse_result)
 
         cursor_offset = byte_offset_for(bytes, locate_at[0], locate_at[1])
         return nil if cursor_offset.nil?
@@ -77,7 +78,7 @@ module Rigor
       private
 
       def parse_attempt_bytes(original_bytes, line, character)
-        return [original_bytes, [line, character]] if Prism.parse(original_bytes).errors.empty?
+        return [original_bytes, [line, character]] if Analysis::ParseErrorFilter.clean?(Prism.parse(original_bytes))
 
         patch_with_arg_sentinel(original_bytes, line, character)
       end

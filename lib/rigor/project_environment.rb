@@ -109,7 +109,7 @@ module Rigor
       return nil if configuration.pre_eval.empty?
 
       existing = configuration.pre_eval.select { |path| File.file?(path) }
-      Inference::ProjectPatchedScanner.scan(existing, buffer: buffer).registry
+      Inference::ProjectPatchedScanner.scan(existing, buffer: buffer, target_ruby: configuration.target_ruby).registry
     rescue StandardError
       nil
     end

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../analysis/parse_error_filter"
 
 require_relative "../source/constant_path"
 require_relative "../source/reflective_call"
@@ -72,7 +73,7 @@ module Rigor
         options = ruby_version ? { version: ruby_version } : {}
         result = Prism.parse(bytes, **options)
         # A file that does not parse cannot be read for its mixin calls or its writes: it may hold any of them.
-        if result.failure?
+        unless Analysis::ParseErrorFilter.clean?(result, ruby_version)
           return Found.new(opened: [].freeze, anywhere: mixes ? [0].freeze : [].freeze,
                            census: writes ? UNPARSED_CENSUS : CorpusCensus::NOTHING)
         end

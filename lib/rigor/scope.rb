@@ -1358,17 +1358,6 @@ module Rigor
       rebuild(globals: @globals.reject { |name, _| MATCH_DATA_GLOBAL_NAME.match?(name.name) }.freeze)
     end
 
-    # Issue #4130 — {#forget_match_globals} for the bindings that may be nil alone, past a call read as keeping the
-    # match globals by its operands' types: keeping a `nil` wrongly reports correct code as always falsey.
-    def forget_nilable_match_globals
-      return self unless match_globals_bound?
-
-      kept = @globals.reject do |name, type|
-        MATCH_DATA_GLOBAL_NAME.match?(name.name) && !Inference::Narrowing.narrow_nil(type).is_a?(Type::Bot)
-      end
-      kept.size == @globals.size ? self : rebuild(globals: kept.freeze)
-    end
-
     # Issue #1361 — this scope with every bound match-data global rebound to `Dynamic[top]`, and an unbound one left
     # unbound: the view a `define_method` / `define_singleton_method` body enters with
     # ({Inference::FreshFrameBlocks.entry}). The body reads the defining frame's slot whenever the method is called,

@@ -713,10 +713,18 @@ RSpec.describe Rigor::Inference::MatchRebinding do
           File.write(File.join(dir, "member.rbs"), "class Member < String\nend\n")
           known = Rigor::Scope.empty(environment: Rigor::Environment.for_project(signature_paths: [dir]))
                               .with_match_frame(nil)
-                              .with_local(:o, combinator.nominal_of("Member"))
+                              .with_local(:obj, combinator.nominal_of("Member"))
                               .with_local(:n, combinator.constant_of(nil))
-          expect(described_class.forgets_by_name?(call("o =~ n"), known)).to be(true)
+          expect(described_class.forgets_by_name?(call("obj =~ n"), known)).to be(true)
         end
+      end
+
+      it "forgets a `nil` match global past a call nested in a statement" do
+        bound = typed.with_global(:$1, combinator.constant_of(nil))
+                     .with_global(:$&, combinator.nominal_of("String"))
+        node = Prism.parse("n = nil; x = !(n === n)").value.statements.body.last
+        after = Rigor::Inference::MatchRebinding::Operators.past_statement(node, bound, false)
+        expect([after.global(:$1), after.global(:$&)]).to eq([nil, combinator.nominal_of("String")])
       end
 
       it "reads `=~` among a call's arguments by name" do

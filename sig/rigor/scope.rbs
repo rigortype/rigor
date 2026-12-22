@@ -323,8 +323,6 @@ module Rigor
     def gradual_narrowing?: (String | Symbol name) -> bool
     def gradual_narrowing_names: () -> Array[Symbol]
     def forget_match_globals: () -> Scope
-
-    def forget_nilable_match_globals: () -> Scope
     def untyped_match_globals: () -> Scope
     def match_globals_bound?: () -> bool
     def with_match_frame: (untyped body, ?untyped parameters) -> Scope

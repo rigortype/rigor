@@ -575,7 +575,7 @@ module Rigor
       # failed, so they forget what an earlier match bound ({.forget_when_regex_globals}). Issue #4130 — each `===` may
       # run a match the analyzer does not see, so no `nil` an earlier match bound survives one.
       def when_regex_globals_scopes(conditions, scope)
-        scope = scope.forget_nilable_match_globals
+        scope = MatchRebinding::Operators.forget_nilable(scope)
         [apply_when_regex_globals(conditions, scope), forget_when_regex_globals(conditions, scope)]
       end
 

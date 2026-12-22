@@ -17,8 +17,8 @@ module Rigor
       # ({Operands.known_regexp_operand?}): an untyped operand, `Dynamic[top]` and `Object` prove nothing.
       #
       # The proof covers only the match globals that cannot be nil. A wrong keep of a `$1` bound to `nil` would report
-      # correct code as always falsey, so past any of these calls ({.named_in?}) and past a `when`,
-      # `Scope#forget_nilable_match_globals` forgets those whatever the operands are.
+      # correct code as always falsey, so past a statement holding one of these calls ({.past_statement}) and past a
+      # `when`, {.forget_nilable} forgets those whatever the operands are.
       module Operators
         NAMES = Set[:===, :=~, :!~].freeze
         # The operators a String or Symbol receiver runs a match for, and the literals that are one.
@@ -36,6 +36,26 @@ module Rigor
         private_constant :MATCHES, :STRING_LITERALS, :STRING_CLASSES, :CALLABLE_CLASSES, :BARE_OPERANDS
 
         module_function
+
+        # `scope` past the statement `node`: every match global forgotten when it `rebinds` them, and else, when it
+        # holds a call of one of {NAMES}, those that may be nil.
+        def past_statement(node, scope, rebinds)
+          return scope.forget_match_globals if rebinds
+
+          scope.match_globals_bound? && named_in?(node) ? forget_nilable(scope) : scope
+        end
+
+        # `scope` with each match global whose type may be nil forgotten, and each other one as it was.
+        def forget_nilable(scope)
+          return scope unless scope.match_globals_bound?
+
+          forgotten = scope.forget_match_globals
+          scope.globals.reduce(forgotten) do |acc, (name, type)|
+            next acc if forgotten.globals.key?(name) || !Narrowing.narrow_nil(type).is_a?(Type::Bot)
+
+            acc.with_global(name, type)
+          end
+        end
 
         # True when `node` is, or holds, a call of one of {NAMES}.
         def named_in?(node)
@@ -188,7 +208,7 @@ module Rigor
           names
         end
 
-        private_class_method :keep_argument?, :keep_operand?, :never_rebinding?, :never_rebinding_value?,
+        private_class_method :named_in?, :keep_argument?, :keep_operand?, :never_rebinding?, :never_rebinding_value?,
                              :never_rebinding_struct?, :never_rebinding_class?, :never_rebinding_disjoint?,
                              :class_of?, :ruby_method?, :rebound?, :variable_names
       end

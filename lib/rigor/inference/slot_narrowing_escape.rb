@@ -46,7 +46,14 @@ module Rigor
       LITERAL_KEYS = [Symbol, String, Integer].freeze
       NO_SUBJECTS = [].freeze
       NO_EXEMPT = [].freeze
-      private_constant :WRITE_NODES, :STORE_NODES, :LITERAL_KEYS, :NO_SUBJECTS, :NO_EXEMPT
+      SEND_NAMES = Set[:send, :public_send, :__send__].freeze
+      METHOD_OBJECT_NAMES = Set[:method, :public_method].freeze
+      # The iterators that take the method to run as a Symbol argument (`inject(:merge!)`).
+      OPERATOR_TAKERS = Set[:inject, :reduce].freeze
+      # The blockless calls a core receiver may answer with itself (`h.to_h`, `s.to_s`).
+      SELF_ANSWERING = Set[:to_h, :to_hash, :to_a, :to_ary, :to_s, :to_str, :itself, :freeze].freeze
+      private_constant :WRITE_NODES, :STORE_NODES, :LITERAL_KEYS, :NO_SUBJECTS, :NO_EXEMPT, :SEND_NAMES,
+                       :METHOD_OBJECT_NAMES, :OPERATOR_TAKERS, :SELF_ANSWERING
 
       module_function
 
@@ -107,13 +114,19 @@ module Rigor
         hand_off = UnmodelledUse.hand_off_node?(node)
         return scope unless hand_off || WRITE_NODES.include?(node.class)
 
+        # One answer a receiver: a local's name and an instance variable's never collide.
+        verdicts = {}
         scope.indexed_narrowings.each do |key, type|
           next unless LITERAL_KEYS.include?(key.key.class) && !floored?(type)
           next if block_given? && !yield(key)
           next if exempt.include?([key.receiver_kind, key.receiver_name, key.key])
-          next unless hand_off ? call_stales?(node, key, scope, walk) : write_stales?(node, key, scope, walk)
 
-          scope = scope.with_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key, floor)
+          kind = key.receiver_kind
+          name = key.receiver_name
+          stale = verdicts.fetch(name) do
+            verdicts[name] = hand_off ? call_stales?(node, kind, name, scope, walk) : write_stales?(node, kind, name, walk)
+          end
+          scope = scope.with_indexed_narrowing(kind, name, key.key, floor) if stale
         end
         scope
       end
@@ -124,14 +137,13 @@ module Rigor
 
       def floored?(type) = type == floor
 
-      # Whether the call, `super` or `yield` `node` may write a slot of the receiver `key` narrows.
-      def call_stales?(node, key, scope, walk)
-        kind = key.receiver_kind
-        name = key.receiver_name
+      # Whether the call, `super` or `yield` `node` may write a slot of the variable's object.
+      def call_stales?(node, kind, name, scope, walk)
         return true if handed?(node, kind, name, walk) && !borrowed?(node, scope, walk)
 
         on = node.instance_of?(Prism::CallNode) ? node.receiver : nil
         return receiver_call_stales?(node, kind, name, scope) if reads?(on, kind, name, walk.nesting)
+        return true if on && written_through?(node, kind, name, scope, walk)
 
         return false if pure?(node, scope, walk)
 
@@ -140,11 +152,10 @@ module Rigor
       end
 
       # A compound write or target on another receiver (`g[:k] += 1`, `@x[:k] ||= 1`, `arr[0][:k], x = v`).
-      def write_stales?(node, key, _scope, walk)
-        kind = key.receiver_kind
-        name = key.receiver_name
+      def write_stales?(node, kind, name, walk)
         on = node.receiver
         return false if on.nil? || reads?(on, kind, name, walk.nesting)
+        return true if evaluates_to?(on, kind, name, walk.nesting)
 
         (kind == :ivar && InterveningIvarReset.self_call?(node)) || held?(node, kind, name, walk) ||
           through_alias?(node, on, kind, name, walk)
@@ -156,8 +167,56 @@ module Rigor
         type = kind == :local ? scope.local(name) : scope.ivar(name)
         return true if type.nil?
         return true if node.block.instance_of?(Prism::BlockNode) && hands_self_to_block?(type, node)
+        return true if writes_by_name?(node)
 
         UnmodelledUse.unmodelled_receiver_call?(type, UnmodelledUse.sent_selector(node), scope)
+      end
+
+      # A call on the receiver that may run a mutator it does not spell: `h.send(:store, …)`, a `send` of a name that
+      # is not a literal, or a method object of a mutator (`h.method(:store)`).
+      def writes_by_name?(node)
+        if SEND_NAMES.include?(node.name)
+          selector = UnmodelledUse.sent_selector(node)
+          selector == node.name || mutator_name?(selector)
+        else
+          METHOD_OBJECT_NAMES.include?(node.name) && writer_reference?(node.arguments&.arguments&.first)
+        end
+      end
+
+      def mutator_name?(selector) = selector == :[]= || MutationWidening::SHAPE_MUTATORS.include?(selector)
+
+      # Whether `node` writes through a receiver expression that may evaluate to the variable's object:
+      # `(c ? h : {})[:k] = 1`, `(h || {}).store(:k, 2)`, `h.to_h[:k] = 1`.
+      def written_through?(node, kind, name, scope, walk)
+        return false unless node.instance_of?(Prism::CallNode) && evaluates_to?(node.receiver, kind, name, walk.nesting)
+
+        mutator_name?(UnmodelledUse.sent_selector(node)) || receiver_call_stales?(node, kind, name, scope)
+      end
+
+      def evaluates_to?(node, kind, name, nesting)
+        while node.instance_of?(Prism::CallNode) && SELF_ANSWERING.include?(node.name) && node.arguments.nil? &&
+              node.block.nil? && node.receiver
+          node = node.receiver
+        end
+        ReceiverAlias.mutated_reads(node).any? { |read| reads?(read, kind, name, nesting) }
+      end
+
+      # Whether a core iterator is told what to run on the objects it yields, and that may write one: `&:clear`,
+      # `&method(:poke)`, `inject(:merge!)`.
+      def writer_given?(node)
+        block = node.block
+        return writer_reference?(block.expression) if block.instance_of?(Prism::BlockArgumentNode)
+
+        OPERATOR_TAKERS.include?(node.name) && writer_reference?(node.arguments&.arguments&.last)
+      end
+
+      # A Symbol naming a mutator, or a method object, whose method nothing here reads.
+      def writer_reference?(node)
+        case node
+        when Prism::SymbolNode then mutator_name?(node.unescaped.to_sym)
+        when Prism::CallNode then METHOD_OBJECT_NAMES.include?(node.name)
+        else false
+        end
       end
 
       # Whether the object-effects table does not rule out that the block of `node`, a call on the receiver, is
@@ -217,6 +276,7 @@ module Rigor
       def pure?(node, scope, walk)
         return false unless node.instance_of?(Prism::CallNode)
         return true if UnmodelledUse.probe?(node) || borrowing_kernel_call?(node, scope)
+        return false if writer_given?(node)
 
         receiver = node.receiver
         return false if receiver.nil? || receiver.instance_of?(Prism::SelfNode)

@@ -14,6 +14,7 @@ class Writer
 end
 
 def write_it(x) = x[:k] = 1
+def write_nothing(x) = x
 
 # A `Hash` nominal, which no literal-shape floor rewrites: only the slot narrowing's own floor changes its reads.
 def open_hash
@@ -300,6 +301,166 @@ def another_slot_written
   assert_type("0", h[:k])
 end
 
+# A mutator on the element keeps a floored slot floored, and floors a slot whose widening declines. Dropping the
+# narrowing instead read the slot back as the receiver's declared value type.
+def array_mutator_after_a_hand_off
+  h = open_hash
+  h[:k] ||= []
+  write_nothing(h)
+  h[:k] << 1
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def second_array_mutator
+  h = open_hash
+  h[:k] ||= []
+  h[:k] << 1
+  h[:k] << 2
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def string_mutator_after_a_hand_off
+  h = open_hash
+  h[:k] ||= "a"
+  write_nothing(h)
+  h[:k] << "b"
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def nested_hash_store_after_a_hand_off
+  h = open_hash
+  h[:k] ||= {}
+  write_nothing(h)
+  h[:k][:x] = 1
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def mutator_on_a_slot_of_a_held_receiver
+  h = open_hash
+  h[:k] ||= []
+  keep = { all: h }
+  h[:k] << 1
+  assert_type("Dynamic[top]", h[:k])
+  keep
+end
+
+def mutator_on_a_slot_of_an_appended_receiver(out = [])
+  h = open_hash
+  h[:k] ||= []
+  out << h
+  h[:k] << 1
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def sent_by_public_send
+  h = {}
+  h[:k] ||= 0
+  h.public_send(:store, :k, 1)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def sent_by_send
+  h = {}
+  h[:k] ||= 0
+  h.send(:[]=, :k, 1)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def sent_under_a_computed_name(name = :store)
+  h = {}
+  h[:k] ||= 0
+  h.send(name, :k, 1)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def called_through_a_method_object
+  h = {}
+  h[:k] ||= 0
+  h.method(:store).call(:k, 1)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def written_through_a_ternary(flag = true)
+  h = {}
+  h[:k] ||= 0
+  (flag ? h : {})[:k] = 1
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def written_through_an_or
+  h = {}
+  h[:k] ||= 0
+  (h || {}).store(:k, 1)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def written_through_to_h
+  h = {}
+  h[:k] ||= 0
+  h.to_h[:k] = 1
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def compound_write_through_an_or
+  h = {}
+  h[:k] ||= 0
+  (h || {})[:k] += 1
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def each_given_a_writer_symbol
+  h = {}
+  h[:k] ||= 0
+  [h].each(&:clear)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def inject_given_a_writer_symbol
+  h = {}
+  h[:k] ||= 0
+  [h, { k: 1 }].inject(:merge!)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def each_given_a_method_object
+  h = {}
+  h[:k] ||= 0
+  [h].each(&method(:write_it))
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def each_given_a_method_object_of_the_receiver
+  h = {}
+  h[:k] ||= 0
+  [:k].each(&h.method(:delete))
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def read_through_an_expression_or_a_reader_symbol
+  h = {}
+  h[:k] ||= 0
+  (h || {}).size
+  h.to_h.key?(:k)
+  [h].map(&:size)
+  h.method(:fetch)
+  assert_type("0", h[:k])
+end
+
+# The raise edge of the clause sees the slot both before and after the floor, and keeps the floor.
+def floored_on_one_raise_path(text = "1")
+  h = open_hash
+  h[:k] ||= 0
+  g = h
+  begin
+    Integer(text)
+    g[:k] += 1
+    Integer(text)
+  rescue ArgumentError
+    assert_type("Dynamic[top]", h[:k])
+  end
+  assert_type("Dynamic[top]", h[:k])
+end
+
 class Cache
   def bump = @h[:k] += 1
   def with_block = yield
@@ -369,6 +530,42 @@ class Cache
     @h = {}
     @h[:k] ||= 0
     @h.tap { |x| x[:k] = 1 }
+    assert_type("Dynamic[top]", @h[:k])
+  end
+
+  def pushed_with_a_self_call_argument
+    @h = open_hash
+    @h[:k] ||= []
+    @h[:k].push(helper_that_empties)
+    assert_type("Dynamic[top]", @h[:k])
+  end
+
+  def helper_that_empties
+    @h.clear
+    1
+  end
+
+  def second_mutator_on_an_ivar
+    @h = open_hash
+    @h[:k] ||= []
+    @h[:k] << 1
+    @h[:k] << 2
+    assert_type("Dynamic[top]", @h[:k])
+  end
+
+  def string_mutator_on_an_ivar
+    @h = open_hash
+    @h[:k] ||= "a"
+    write_nothing(@h)
+    @h[:k] << "b"
+    assert_type("Dynamic[top]", @h[:k])
+  end
+
+  def nested_hash_store_on_an_ivar
+    @h = open_hash
+    @h[:k] ||= {}
+    write_nothing(@h)
+    @h[:k][:x] = 1
     assert_type("Dynamic[top]", @h[:k])
   end
 

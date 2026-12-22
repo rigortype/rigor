@@ -91,7 +91,6 @@ module Rigor
         # A `Struct` or `Data` instance takes Object's `===` unless its class has one of its own, which must then be
         # written in Ruby. An anonymous one has no name to have written any under.
         def never_rebinding_struct?(class_name, scope)
-          return true if class_name.nil?
           return false if scope.nil?
 
           !scope.discovered_method?(class_name, :===, :instance) || ruby_case_equality?(class_name, scope)

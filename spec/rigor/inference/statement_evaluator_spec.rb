@@ -4622,6 +4622,13 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       expect(reads.last).to eq(Rigor::Type::Combinator.union(string_t, nil_t))
     end
 
+    # The bounded edge of a `redo` loop inside another collects no `redo` scope, so it forgets `$_` itself.
+    it "enters a nested body a `redo` targets without a `$_` narrowing the body may have replaced" do
+      source = "while ok\n  while $stdin.gets\n    $_\n    gets\n    redo if ok\n  end\n  redo if ok\nend\n"
+      reads, = last_line_reads(source)
+      expect(reads).to all(be_nil)
+    end
+
     # Issue #4089 — the single pass enters on the predicate's edge joined with what each `redo` carries.
     it "enters the single pass of a body a `redo` targets with what the `redo` carries" do
       reads_of = lambda do |source|

@@ -387,6 +387,27 @@ def redo_nested_global
   puts "two" if $redo_n == 2
 end
 
+# Nor does the bounded edge leave a global a called method writes at its entry value. Ruby: puts "five".
+def redo_nested_write! = $redo_w = 5
+
+def redo_nested_call
+  $redo_w = 0
+  i = 0
+  while i < 1
+    j = 0
+    while j < 1
+      puts "five" if $redo_w == 5
+      if $redo_w == 0
+        redo_nested_write!
+        redo
+      end
+      j += 1
+    end
+    i += 1
+    redo if i < 0
+  end
+end
+
 # A positive control: nothing the `redo` carries makes `x` 5.
 def redo_control
   x = 0

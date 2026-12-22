@@ -22,6 +22,14 @@ end
 class InheritedEq < BaseEq
 end
 
+class MatchStruct < Struct.new(:a)
+end
+
+class MatchData1 < Data.define(:a)
+end
+
+def take(*, **) = nil
+
 # Issue #4085 — an explicit `===` whose receiver cannot be a Regexp leaves the caller's `$~` alone, so `$1`, bound by
 # the entry match, stays a String.
 def string_local(s, kind)
@@ -229,6 +237,186 @@ def rebound_by_argument(s, kind)
   if s =~ /(\d+)/
     re = /(z)/
     re === (re = "q")
+    assert_type("String?", $1)
+  end
+end
+
+def struct_instance(s, kind)
+  if s =~ /(\d+)/
+    MatchStruct.new(1) === kind
+    assert_type("String", $1)
+  end
+end
+
+def data_instance(s, kind)
+  if s =~ /(\d+)/
+    MatchData1.new(1) === kind
+    assert_type("String", $1)
+  end
+end
+
+def loop_that_does_not_write(s, kind)
+  if s =~ /(\d+)/
+    pat = "a"
+    for _ in [1, 2]
+      pat === "q"
+    end
+    assert_type("String", $1)
+  end
+end
+
+def literal_in_arguments(s, kind)
+  if s =~ /(\d+)/
+    lit = "abc"
+    take(other = /(z)/, lit === kind, other)
+    assert_type("String", $1)
+  end
+end
+
+# Each of these reads a flow type that need not be the one the `===` runs with: a loop writes the receiver for its next
+# pass, or the arguments the call stands in write it.
+def for_loop(s, kind)
+  if s =~ /(\d+)/
+    pat = "a"
+    count = 0
+    for _ in [1, 2]
+      pat === "q"
+      pat = /(z)/
+      count += 1
+    end
+    assert_type("String?", $1)
+  end
+end
+
+def while_loop(s, kind)
+  if s =~ /(\d+)/
+    pat = "a"
+    count = 0
+    while count < 2
+      pat === "q"
+      pat = /(z)/
+      count += 1
+    end
+    assert_type("String?", $1)
+  end
+end
+
+def until_loop(s, kind)
+  if s =~ /(\d+)/
+    pat = "a"
+    count = 0
+    until count > 1
+      pat === "q"
+      pat = /(z)/
+      count += 1
+    end
+    assert_type("String?", $1)
+  end
+end
+
+def loop_condition(s, kind)
+  if s =~ /(\d+)/
+    pat = "a"
+    count = 0
+    while pat === "q" || (count += 1) < 3
+      pat = /(z)/
+    end
+    assert_type("String?", $1)
+  end
+end
+
+def loop_next(s, kind)
+  if s =~ /(\d+)/
+    pat = "a"
+    count = 0
+    while count < 3
+      count += 1
+      pat === "q"
+      if count == 1
+        pat = /(z)/
+        next
+      end
+    end
+    assert_type("String?", $1)
+  end
+end
+
+def loop_nil_first(s, kind)
+  if s =~ /(\d+)/
+    pat = nil
+    for _ in [1, 2]
+      pat === "q"
+      pat = /(z)/
+    end
+    assert_type("String?", $1)
+  end
+end
+
+def loop_modifier(s, kind)
+  if s =~ /(\d+)/
+    pat = "a"
+    count = 0
+    begin
+      pat === "q"
+      pat = /(z)/
+      count += 1
+    end while count < 2
+    assert_type("String?", $1)
+  end
+end
+
+def loop_block_write(s, kind)
+  if s =~ /(\d+)/
+    pat = "a"
+    for _ in [1, 2]
+      pat === "q"
+      [1].each { pat = /(z)/ }
+    end
+    assert_type("String?", $1)
+  end
+end
+
+def loop_instance_variable(s, kind)
+  if s =~ /(\d+)/
+    @pat = "a"
+    count = 0
+    for _ in [1, 2]
+      @pat === "q"
+      @pat = /(z)/
+      count += 1
+    end
+    assert_type("String?", $1)
+  end
+end
+
+def written_in_arguments(s, kind)
+  if s =~ /(\d+)/
+    lit = "a"
+    take(lit = /(z)/, lit === "q")
+    assert_type("String?", $1)
+  end
+end
+
+def written_in_nested_arguments(s, kind)
+  if s =~ /(\d+)/
+    lit = "a"
+    take(lit = /(z)/, [Integer(lit === "q" ? "1" : "2")])
+    assert_type("String?", $1)
+  end
+end
+
+def written_in_keywords(s, kind)
+  if s =~ /(\d+)/
+    lit = "a"
+    take(x: (lit = /(z)/), y: lit === "q")
+    assert_type("String?", $1)
+  end
+end
+
+def written_in_interpolation(s, kind)
+  if s =~ /(\d+)/
+    lit = "a"
+    take(lit = /(z)/, "#{lit === 'q'}")
     assert_type("String?", $1)
   end
 end

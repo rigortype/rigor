@@ -160,21 +160,22 @@ module Rigor
       # one (`inject(:=~)`), which the implicit-self call may run from C; a `yield`; or any other construct the
       # block scan counts, an unresolved constant read as a possible Regexp. An implicit-self call used to forget
       # whatever it called, and this keeps it forgetting wherever it forgot then but on that proof; a call in an
-      # argument that is known to match forgets by itself too ({.operands_may_rebind?}).
-      def operand_may_match?(node, scope = nil)
+      # argument that is known to match forgets by itself too ({.operands_may_rebind?}). `arguments` is the whole
+      # argument list, whose writes a `===` receiver's flow type does not yet show (issue #4085).
+      def operand_may_match?(node, scope = nil, arguments = node)
         return false unless node.is_a?(Prism::Node)
 
         case node
         when Prism::BlockNode, Prism::LambdaNode then return false
         when Prism::CallNode
-          return true if Calls.base_named?(node, implicit: true) && Calls.forgets_by_name?(node, scope)
+          return true if Calls.base_named?(node, implicit: true) && Calls.forgets_by_name?(node, scope, arguments)
         when Prism::YieldNode then return true
         else
           return true if SelfCalls.method_name_literal?(node) || matching_node?(node, scope, broad: true)
         end
         return false if OWN_FRAME_NODES.include?(node.class)
 
-        FreshFrameBlocks.any_frame_child?(node, scope) { |child| operand_may_match?(child, scope) }
+        FreshFrameBlocks.any_frame_child?(node, scope) { |child| operand_may_match?(child, scope, arguments) }
       end
 
       # True when `node`, a frame's body or parameters, hands its match globals to code the analyzer does not trace,

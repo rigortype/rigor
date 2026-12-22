@@ -80,6 +80,7 @@ module Rigor
           when Type::Constant then !type.value.is_a?(Regexp)
           when Type::Singleton, Type::Tuple, Type::HashShape, Type::IntegerRange, Type::FloatRange then true
           when Type::Nominal then never_rebinding_class?(type.class_name, scope)
+          when Type::DataInstance, Type::StructInstance then never_rebinding_struct?(type.class_name, scope)
           when Type::Union then type.members.all? { |member| never_rebinding_type?(member, scope) }
           when Type::Difference, Type::Refined then never_rebinding_type?(type.base, scope)
           else false
@@ -87,15 +88,27 @@ module Rigor
         end
         private_class_method :never_rebinding_type?
 
-        # True when the environment orders the class apart from Regexp, Proc and Method, or, for a class it does not
-        # know, the project writes its `===` in Ruby ({.ruby_case_equality?}). Any other unknown class proves nothing.
+        # A `Struct` or `Data` instance takes Object's `===` unless its class has one of its own, which must then be
+        # written in Ruby. An anonymous one has no name to have written any under.
+        def never_rebinding_struct?(class_name, scope)
+          return true if class_name.nil?
+          return false if scope.nil?
+
+          !scope.discovered_method?(class_name, :===, :instance) || ruby_case_equality?(class_name, scope)
+        end
+        private_class_method :never_rebinding_struct?
+
+        # True when the environment knows a class (not a module, which a Regexp subclass may include) and orders it
+        # apart from Regexp, Proc and Method, or, for a class it does not know, the project writes its `===` in Ruby
+        # ({.ruby_case_equality?}). Any other unknown class proves nothing.
         def never_rebinding_class?(class_name, scope)
           environment = scope&.environment
           return false if environment.nil?
 
           case environment.class_ordering(class_name, "Regexp")
           when :disjoint
-            CALLABLE_CLASSES.none? do |name|
+            REGEXP_CLASS_ORDERINGS.include?(environment.class_ordering(class_name, "BasicObject")) &&
+              CALLABLE_CLASSES.none? do |name|
               REGEXP_CLASS_ORDERINGS.include?(environment.class_ordering(class_name, name))
             end
           when :unknown then ruby_case_equality?(class_name, scope)

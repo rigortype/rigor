@@ -474,6 +474,7 @@ RSpec.describe Rigor::Inference::MatchRebinding do
            .with_local(:dyn_re, combinator.dynamic(combinator.nominal_of("Regexp")))
            .with_local(:res, combinator.nominal_of("Array", type_args: [combinator.nominal_of("Regexp")]))
            .with_local(:strs, combinator.tuple_of(combinator.constant_of("a"), combinator.constant_of("b")))
+           .with_match_frame(nil)
     end
 
     # Each source declares the locals first, so they parse as reads of the bindings `typed` gives them.
@@ -534,7 +535,8 @@ RSpec.describe Rigor::Inference::MatchRebinding do
 
       it "keeps `===` on a refinement, a hash shape or a range carrier whose values are no Regexp" do
         [combinator.non_empty_string, combinator.hash_shape_of(a: combinator.constant_of(1)),
-         combinator.integer_range(1, 3)].each do |type|
+         combinator.integer_range(1, 3), combinator.float_range(1.0, 2.0),
+         combinator.refined(combinator.nominal_of("String"), :lowercase)].each do |type|
           carried = typed.with_local(:obj, type)
           expect(described_class.forgets_by_name?(call("obj === s"), carried)).to be(false), type.describe(:short)
         end
@@ -546,12 +548,41 @@ RSpec.describe Rigor::Inference::MatchRebinding do
         answer = lambda do |source|
           root = Prism.parse(source).value
           node = root.statements.body.last
-          indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope)
+          indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
           described_class.forgets_by_name?(node, indexed[node])
         end
         use = "o = Unsigned.new; o === 'q'"
         expect(answer.call("class Unsigned; def ===(x) = true; end; #{use}")).to be(false)
         expect(answer.call("class Object; def ===(x) = true; end; class Unsigned < Object; end; #{use}")).to be(true)
+      end
+
+      # A module says nothing about the class of its instances, which may be a Regexp subclass including it.
+      it "does not keep `===` on a receiver typed as a module" do
+        [combinator.nominal_of("Comparable"),
+         combinator.nominal_of("Enumerable", type_args: [combinator.untyped])].each do |type|
+          carried = typed.with_local(:obj, type)
+          expect(described_class.forgets_by_name?(call("obj === s"), carried)).to be(true), type.describe(:short)
+        end
+      end
+
+      it "keeps `===` on a Struct or Data instance unless its class has a `===` not written as a method" do
+        answer = lambda do |source|
+          root = Prism.parse("#{source}; o = Member.new(1); o === 'q'").value
+          indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
+          node = root.statements.body.last
+          described_class.forgets_by_name?(node, indexed[node])
+        end
+        expect(answer.call("class Member < Struct.new(:a); end")).to be(false)
+        expect(answer.call("class Member < Data.define(:a); end")).to be(false)
+        expect(answer.call("Member = Struct.new(:a)")).to be(false)
+        expect(answer.call("class Member < Struct.new(:a); def ===(x) = true; end")).to be(false)
+        expect(answer.call("class Member < Struct.new(:a); alias === inspect; end")).to be(true)
+      end
+
+      # Where no body stamped a frame, the loops around the call are unknown.
+      it "does not keep `===` on a variable receiver with no stamped frame" do
+        unframed = scope.with_local(:str, combinator.nominal_of("String"))
+        expect(described_class.forgets_by_name?(call("str === s"), unframed)).to be(true)
       end
 
       it "does not keep `===` on a Proc or a Method, which may match in this frame" do

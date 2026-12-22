@@ -1,9 +1,9 @@
 # Rigor production plugins
 
-Thirty-five entries targeting real Ruby gems, frameworks, and DSLs.
+Forty-two entries targeting real Ruby gems, frameworks, and DSLs.
 Each keeps a self-contained layout (`lib/` + README + demo +
 integration spec), and the set **ships bundled inside the single
-`rigortype` gem** (v0.1.11) — you do not add them to your
+`rigortype` gem** (v0.5.1) — you do not add them to your
 project's `Gemfile`; you activate the ones you want through
 `.rigor.yml`'s `plugins:` list. Bundled plugins are **not**
 separately installable gems: the per-plugin gemspecs were dropped
@@ -160,7 +160,7 @@ subset; they cross-reference through ADR-9 facts.
 
 ## ADR-16 macro expansion substrate consumers
 
-Three plugins exercise the macro substrate
+Five plugins exercise the macro substrate
 ([ADR-16](../docs/adr/16-macro-expansion.md)) end-to-end —
 their plugin bodies are purely declarative
 `Plugin::Macro::*` manifest entries with no walker code:

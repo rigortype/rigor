@@ -30,7 +30,7 @@ putting `rigor` on your `PATH`, see [Installing Rigor](01-installation.md).
 > https://raw.githubusercontent.com/rigortype/rigor/refs/heads/master/docs/install.md
 > ```
 >
-> See [Installing Rigor § Ask your coding agent](01-installation.md#ask-your-coding-agent-recommended)
+> See [Installing Rigor § Try it first](01-installation.md#try-it-first)
 > for details.
 
 Check which Ruby your app selects (`.ruby-version`, `.tool-versions`,

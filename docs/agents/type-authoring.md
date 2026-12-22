@@ -173,6 +173,5 @@ The pattern to copy is the alba maintainer's Steep ratchet
   raises in alba is elsewhere: `resource_name` calls `self.class.name.end_with?`, and `self.class` is
   declared `Class`, whose core `name` is `-> String` plus that annotation, so `Alba.serialize(obj) {
   root_key!; … }` raises `NoMethodError` and neither Steep nor Rigor reports it. `RbsDispatch` reads past
-  the annotation on purpose ([inference-engine.md](../internal-spec/inference-engine.md), "nil-free for a
-  lookup that can miss"). Guard such a call in code and check the producing call sites; do not rely on the
+  the annotation on purpose ([inference-engine.md](../internal-spec/inference-engine.md) § "Optimistic Nil-Free Lookup & `OptimisticOrigin`"). Guard such a call in code and check the producing call sites; do not rely on the
   type.

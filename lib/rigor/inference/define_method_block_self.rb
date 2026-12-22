@@ -90,8 +90,12 @@ module Rigor
       end
 
       # The node entry builders shaped like {#build_block_entry_scope} read for the body {#callable_body}
-      # returns: the lambda itself, or the `lambda { }` / `proc { }` call carrying the block.
+      # returns: the lambda itself, or the `lambda { }` / `proc { }` call carrying the block. Paired with
+      # {#callable_body}, so it keeps the same lexical-receiver match; the explicit-receiver walk uses
+      # {#callable_body_in} instead and never asks for a container.
       def callable_body_container(call_node)
+        return nil unless define_method_on_lexical_self?(call_node)
+
         argument = callable_body_argument(call_node)
         return nil if argument.nil?
 

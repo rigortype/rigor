@@ -123,7 +123,9 @@ RSpec.describe "the ADR-58 ivar census counts define_method block writes" do
         "a lambda argument" => %(Box.define_method(:set, -> { @x = "a" })),
         "a block-pass lambda" => %(Box.define_method(:set, &-> { @x = "a" })),
         "a lambda call" => %(Box.define_method(:set, lambda { @x = "a" })),
-        "a proc argument" => %(Box.define_method(:set, proc { @x = "a" }))
+        "a Kernel.lambda argument" => %(Box.define_method(:set, Kernel.lambda { @x = "a" })),
+        "a proc argument" => %(Box.define_method(:set, proc { @x = "a" })),
+        "a Kernel.proc argument" => %(Box.define_method(:set, Kernel.proc { @x = "a" }))
       }.each do |shape, body|
         it "joins the write in #{shape}" do
           expect(census("#{box('')}#{body}\n")).to eq(%("a"?))

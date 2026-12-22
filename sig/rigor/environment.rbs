@@ -96,6 +96,20 @@ module Rigor
       def global_type: (String | Symbol name) -> Type::t?
       def each_known_class_name: () { (String name) -> void } -> void
                               | () -> ::Enumerator[String, void]
+      def self.definition_build_detail_order: (untyped) -> [untyped, untyped, untyped, untyped]
+      def self.planned_env_attempt: (untyped, untyped, untyped, untyped, ?untyped, ?untyped, ?untyped, ?gated_plan: untyped, ?vendored_excluded: untyped) -> [untyped, untyped, untyped]
+      def self.bundled_env: (untyped, untyped, untyped, untyped, untyped) -> [RBS::Environment, untyped]
+      def self.library_loader: (untyped) -> [RBS::EnvironmentLoader, untyped]
+      def self.gated_failures: (untyped, untyped, untyped) -> [untyped, untyped]
+      def self.resolve_quarantining_virtual_collisions: (untyped, untyped, ?project_files: untyped) -> [untyped, untyped]
+      def self.generic_arity_conflict: (untyped, untyped) -> ([untyped, untyped, untyped, untyped] | nil)
+      def self.parse_signature_file: (untyped) -> ([RBS::Buffer, Array[RBS::AST::Directives::ResolveTypeNames | RBS::AST::Directives::Use], Array[RBS::AST::Declarations::Class | RBS::AST::Declarations::ClassAlias | RBS::AST::Declarations::Constant | RBS::AST::Declarations::Global | RBS::AST::Declarations::Interface | RBS::AST::Declarations::Module | RBS::AST::Declarations::ModuleAlias | RBS::AST::Declarations::TypeAlias]] | nil)
+      def self.first_unresolved_in_type: (untyped, untyped, untyped) -> ([RBS::TypeName, RBS::Location[:name, :args] | nil] | nil)
+      def self.signature_member_index: (untyped, untyped) -> ([untyped, untyped] | [{}, untyped])
+      def self.member_method_keys: (untyped) -> ([[Symbol, :instance | :singleton], [Symbol, :instance | :singleton]] | [[Symbol, :instance | :singleton]] | [])
+      def self.member_keys: (untyped, ?untyped) -> ([[Symbol, :class_instance_variable]] | [[Symbol, :extend]] | [[Symbol, :include]] | [[Symbol, :instance | :singleton], [Symbol, :instance | :singleton]] | [[Symbol, :instance | :singleton]] | [[Symbol, :instance_variable]] | [[Symbol, :prepend]] | [])
+      def self.core_overlay_sig_paths: () -> ([Pathname] | [])
+      def constant_declaration: (untyped) -> ([untyped, untyped] | nil)
     end
 
     class RbsHierarchy

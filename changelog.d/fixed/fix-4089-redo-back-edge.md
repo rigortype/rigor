@@ -1,0 +1,1 @@
+- **[inference]** A `redo` in a `while`, `until` or `for` body is now a loop back edge, so a value set before it no longer reads as the loop's entry value and `flow.always-truthy-condition` no longer fires on such code. ([#4134](https://github.com/rigortype/rigor/pull/4134))

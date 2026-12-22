@@ -1392,6 +1392,27 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
+  # Issue #4089 — a `redo` is a loop back edge: the body is entered with what each `redo` carries.
+  describe "fixtures/loop_redo.rb — the back edge a `redo` takes" do
+    let(:harness) { harness_for("loop_redo") }
+
+    it "types a loop a `redo` repeats as Ruby runs it" do
+      mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
+      expect(mismatches.map { |d| "#{d.line}: #{d.message}" }).to be_empty
+    end
+
+    # The exact `[line, rule]` set keeps the quiet half from passing because the rule stopped firing at all.
+    it "reports only the marked control" do
+      fired = harness.source.lines.each_with_index.filter_map do |line, i|
+        rule = line[/# FIRES-(\S+)/, 1]
+        [i + 1, rule] if rule
+      end
+      expect(fired.size).to eq(1)
+      reported = harness.diagnostics.reject { |d| d.message.start_with?("assert_type ") }
+      expect(reported.map { |d| [d.line, d.rule.to_s] }).to eq(fired)
+    end
+  end
+
   # Issues #1216 and #2031 — a `for` loop answers its collection, and a loop a `break` ends answers its value.
   describe "fixtures/loop_value.rb — a loop's value" do
     let(:harness) { harness_for("loop_value") }

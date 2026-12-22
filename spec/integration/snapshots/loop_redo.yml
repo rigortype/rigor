@@ -1,0 +1,33 @@
+---
+locals: {}
+assertions:
+  '1': 0 | 5
+  '2': 0 | 1 | 5
+  '3': 0 | 5
+  '4': '5'
+  '5': 0 | 5
+  '6': 0 | 5
+  '7': 0 | 5
+  '8': 0 | 5
+  '9': Integer
+  '10': 0 | 5
+  '11': '1'
+  '12': 1 | 2
+  '13': 0 | 5
+  '14': 0 | Integer
+  '15': 0 | Dynamic[top]
+  '16': 1 | Dynamic[top] | nil
+  '17': 1 | Dynamic[top] | nil
+  '18': 1 | 2
+  '19': '"b" | Dynamic[top]'
+  '20': 0 | Dynamic[top]
+  '21': 0 | Dynamic[top]
+  '22': Dynamic[top]
+  '23': Dynamic[top]
+  '24': Dynamic[top]
+  '25': Dynamic[top]
+  '26': String?
+  '27': 0 | 5
+  '28': 0 | 5
+  '29': Dynamic[top]
+  '30': Dynamic[top]

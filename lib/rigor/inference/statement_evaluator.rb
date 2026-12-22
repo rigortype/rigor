@@ -22,6 +22,8 @@ require_relative "captured_locals"
 require_relative "dynamic_origin"
 require_relative "error_info"
 require_relative "jump_targets"
+require_relative "loop_jumps"
+require_relative "loop_rebinds"
 require_relative "last_status"
 require_relative "../analysis/check_rules/declaration_sourced_guard"
 require_relative "../analysis/check_rules/inferred_param_guard"
@@ -171,6 +173,7 @@ module Rigor
         Prism::ReturnNode => :eval_return,
         Prism::NextNode => :eval_next,
         Prism::BreakNode => :eval_break,
+        Prism::RedoNode => :eval_redo,
         Prism::MatchWriteNode => :eval_match_write,
         Prism::MatchPredicateNode => :eval_match_pattern,
         Prism::MatchRequiredNode => :eval_match_pattern,
@@ -275,19 +278,20 @@ module Rigor
       )
       private_constant :NEXT_SINK
 
-      # Thread-local sink (an Array of `[BreakNode, Scope]`) collecting the scope at each `break` reached while
-      # evaluating a loop body, so `eval_loop` / `eval_for` can join a `break`-path binding (`flag = true; break`) into
-      # the loop continuation that the fall-through would otherwise drop. Stacks like the return sink: a nested loop
-      # installs its own sink, restored on exit, so an inner loop's break does not leak to the outer one. A `break`
-      # inside a block / nested loop targets that inner construct, not the lexical loop — filtered out by the loop's
-      # {JumpTargets} set ({#loop_jumps}). See docs/notes/20260615-loop-break-binding-propagation-design.md.
+      # Thread-local sink (an Array of `[BreakNode | RedoNode, Scope]`) collecting the scope at each `break` and `redo`
+      # reached while evaluating a loop body, so `eval_loop` / `eval_for` can join a `break`-path binding
+      # (`flag = true; break`) into the loop continuation that the fall-through would otherwise drop. Stacks like the
+      # return sink: a nested loop installs its own sink, restored on exit, so an inner loop's break does not leak to
+      # the outer one. A `break` inside a block / nested loop targets that inner construct, not the lexical loop —
+      # filtered out by the loop's {JumpTargets} set ({LoopJumps}). See
+      # docs/notes/20260615-loop-break-binding-propagation-design.md.
       #
       # ADR-129 WD3 — a construct reads the sink's size before it runs and again after, to find the jumps it recorded
       # itself ({#restoring_error_info}, {#ensure_jump_marks}), so a read of the contents is delta-internal.
       BREAK_SINK = TypingState.frame(
         :break_sink,
         contents: :resource, read_exemption: :delta_internal,
-        reason: "installed per loop body; each `break` records into it, and an enclosing `ensure` rewrites them",
+        reason: "installed per loop body; each `break` or `redo` records, and an enclosing `ensure` rewrites them",
         witness: "spec/fixtures/typing_state_witnesses/jump_sinks.rb"
       )
       private_constant :BREAK_SINK
@@ -2992,12 +2996,12 @@ module Rigor
 
       def clause_writes(sources) = ClauseWidening.writes(sources)
 
-      CLAUSE_JUMP_NODES = Set[Prism::ReturnNode, Prism::NextNode, Prism::BreakNode].freeze
+      CLAUSE_JUMP_NODES = Set[Prism::ReturnNode, Prism::NextNode, Prism::BreakNode, Prism::RedoNode].freeze
       private_constant :CLAUSE_JUMP_NODES
 
-      # Whether a `return`, `next` or `break` reached here is collected: a pass {#without_jump_sinks} runs collects
-      # none, so an `ensure` clause inside it, nested at any depth, is evaluated once rather than once per pass of
-      # every enclosing clause holding a jump.
+      # Whether a `return`, `next`, `break` or `redo` reached here is collected: a pass {#without_jump_sinks} runs
+      # collects none, so an `ensure` clause inside it, nested at any depth, is evaluated once rather than once per pass
+      # of every enclosing clause holding a jump.
       def jump_sinks_installed?
         return true unless @next_scope_sink.nil?
 
@@ -3005,7 +3009,7 @@ module Rigor
         JUMP_SINKS.any? { |slot| state[slot] }
       end
 
-      # Whether `node` holds a `return`, `next` or `break` outside a nested `def`.
+      # Whether `node` holds a `return`, `next`, `break` or `redo` outside a nested `def`.
       def clause_jumps?(node)
         return false if node.nil? || node.is_a?(Prism::DefNode)
         return true if CLAUSE_JUMP_NODES.include?(node.class)
@@ -3194,7 +3198,7 @@ module Rigor
 
       # The sinks a caller's construct installs and a callee's body must not record into: a `next`, `break` or raise
       # point in the callee belongs to the callee's own constructs, never to the caller's block, loop or retrying body.
-      CALLER_SINKS = [NEXT_SINK, BREAK_SINK, BREAK_VALUE_SINK, RETRY_FRAMES].freeze
+      CALLER_SINKS = [NEXT_SINK, BREAK_SINK, BREAK_VALUE_SINK, RETRY_FRAMES, LoopJumps::IN_REDO_LOOP].freeze
       private_constant :CALLER_SINKS
 
       # The retry edge of `node`, or nil when no `retry` in its rescue chain targets it. Allocation-free for a `begin`
@@ -3618,7 +3622,7 @@ module Rigor
       # Issue #1889 — {#eval_for} with a literal-name `instance_variable_set` in the body joining its value into the
       # ivar's binding rather than replacing it ({ReflectiveIvarWrite.in_repeating_body}): a `for` body has no rebind
       # fixpoint. A `while` / `until` body needs no such join since issue #1930: its fixpoint widens the ivar
-      # ({#loop_body_ivar_writes}).
+      # ({LoopRebinds.ivar_writes}).
       def eval_repeating_for(node) = ReflectiveIvarWrite.in_repeating_body { eval_for(node) }
 
       # A conditional's evaluation, recorded when it evaluated a loop ({LoopValueRecord.conditional}): the typer
@@ -3657,8 +3661,8 @@ module Rigor
         # The historical single body pass joined with the pre-loop scope. This continues to carry everything the
         # fixpoint does NOT track: receiver-mutation widening of non-rebound locals (`buf.push(i)` widens `buf`'s
         # Tuple), body-introduced locals' nil-injection, a rebind of an instance variable the fixpoint does not track
-        # ({#loop_body_ivar_writes}), and the loop value itself. The fixpoint then OVERLAYS only the rebound bindings it
-        # corrects.
+        # ({LoopRebinds.ivar_writes}), and the loop value itself. The fixpoint then OVERLAYS only the rebound bindings
+        # it corrects.
         #
         # Like every fixpoint pass, it enters the body on the predicate's loop-entry edge ({#loop_pass_entry}): the
         # body of `while (line = gets)` reads `line` as `String`, and the body of `while gets` reads `$_` as one
@@ -3668,11 +3672,11 @@ module Rigor
         #
         # The pass ends with its `next` exits as well as its fall-through ({#loop_iteration}). Its `break` arms are
         # superseded by the fixpoint's converged pass ({#loop_break_arms}) except in a `begin … end while` loop, below.
-        jumps = loop_jumps(node.statements)
+        jumps = LoopJumps.of(node.statements)
         body_scope, first_breaks, first_values = single_pass(node, post_pred, jumps)
         base_scope = join_with_nil_injection(post_pred, body_scope)
 
-        names, body_first = loop_rebound_names(node.statements, post_pred)
+        names, body_first = LoopRebinds.names(node.statements, post_pred)
 
         # Fast path: a loop whose body rebinds no local skips the rebind fixpoint, but still needs the slice-C content
         # writeback (a loop may content-mutate a collection without rebinding any local — `acc << x`), so apply it to
@@ -3746,15 +3750,9 @@ module Rigor
       end
 
       # {#eval_loop}'s single body pass. It enters as every fixpoint pass does ({#loop_pass_entry}): on the predicate's
-      # loop-entry edge, joined for a `begin … end while` body with the scope before the loop (issue #1497), except a
-      # body a `redo` targets outside such a loop, which runs again without the predicate being tested again.
+      # loop-entry edge, joined for a `begin … end while` body with the scope before the loop (issue #1497).
       def single_pass(node, post_pred, jumps)
-        entry =
-          if jumps.redoes && !node.begin_modifier?
-            post_pred
-          else
-            loop_pass_entry(node, post_pred, NO_LOOP_BINDINGS, NO_LOOP_NAMES, jumps)
-          end
+        entry = loop_pass_entry(node, post_pred, NO_LOOP_BINDINGS, NO_LOOP_NAMES)
         loop_iteration(node.statements, entry, jumps)
       end
 
@@ -3895,19 +3893,6 @@ module Rigor
         found
       end
 
-      # The jumps that target a loop body ({JumpTargets}): its `next`s and its `break`s, each an identity-keyed Hash
-      # used as a membership set, or nil when the body has none, and whether a `redo` does (issue #1359: the body then
-      # runs again without the predicate being tested, {#single_pass}). The sinks also collect jumps that belong to a
-      # construct evaluated under the loop's collection without installing its own (a `->` body), and the consumers
-      # filter against these sets.
-      LoopJumps = Data.define(:nexts, :breaks, :redoes)
-      private_constant :LoopJumps
-
-      NO_LOOP_JUMPS = LoopJumps.new(nexts: nil, breaks: nil, redoes: false)
-      # In {JumpTargets.kinds}' bit order: `next` 0b001, `break` 0b010, `redo` 0b100.
-      LOOP_JUMP_CLASSES = [Prism::NextNode, Prism::BreakNode, Prism::RedoNode].freeze
-      private_constant :NO_LOOP_JUMPS, :LOOP_JUMP_CLASSES
-
       NO_BREAK_ARMS = [].freeze
       private_constant :NO_BREAK_ARMS
 
@@ -3915,23 +3900,6 @@ module Rigor
       NO_LOOP_BINDINGS = {}.freeze
       NO_LOOP_NAMES = [].freeze
       private_constant :NO_LOOP_BINDINGS, :NO_LOOP_NAMES
-
-      # The instance-variable write forms {#loop_body_ivar_writes} counts.
-      IVAR_WRITE_NODES = Set[
-        Prism::InstanceVariableWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableOrWriteNode,
-        Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableTargetNode
-      ].freeze
-      private_constant :IVAR_WRITE_NODES
-
-      # A body with no targeting jump pays two allocation-free scans.
-      def loop_jumps(statements)
-        kinds = JumpTargets.kinds(statements, LOOP_JUMP_CLASSES)
-        return NO_LOOP_JUMPS if kinds.zero?
-
-        nexts = JumpTargets.of(statements, Prism::NextNode) if kinds.anybits?(0b001)
-        breaks = JumpTargets.of(statements, Prism::BreakNode) if kinds.anybits?(0b010)
-        LoopJumps.new(nexts: nexts, breaks: breaks, redoes: kinds.anybits?(0b100))
-      end
 
       # Installs a fresh thread-local break sink around `yield` (a loop-body evaluation), returning `[collected,
       # yield_result]`. Stacks: the previous sink is restored on exit so a nested loop's breaks do not leak to the
@@ -3961,15 +3929,54 @@ module Rigor
       # jump. `recorded: false` evaluates without recording into the per-node scope index. `store_sites` is the
       # table the pass leaves its store sites' scopes in: an enclosing loop's by default, none when unrecorded.
       def loop_iteration(statements, entry, jumps, recorded: true, store_sites: @store_sites)
-        next_sink = jumps.nexts && []
         recording = recorded ? { store_sites: store_sites } : UNRECORDED
+        return loop_pass(statements, entry, jumps, recording) unless jumps.redoes
+
+        if typing_state[LoopJumps::IN_REDO_LOOP]
+          return loop_pass(statements, redo_widened_entry(statements, entry), jumps, recording)
+        end
+
+        TypingState.current.with(LoopJumps::IN_REDO_LOOP, true) do
+          loop_pass(statements, redo_back_edge(statements, entry, jumps), jumps, recording)
+        end
+      end
+
+      # Issue #4089 — {LoopJumps.redo_entry} of a loop body from `entry`, over unrecorded passes. A `redo` scope drops
+      # its guard records as the other back edges do ({#forget_guard_if_rebinds}): a record on the entry would keep a
+      # later call from forgetting the global.
+      def redo_back_edge(statements, entry, jumps)
+        names, body_first = LoopRebinds.names(statements, entry)
+        LoopJumps.redo_entry(entry, names - body_first) do |from|
+          redos = []
+          loop_pass(statements, from, jumps, UNRECORDED, redos)
+          redos.map { |redo_scope| forget_guard_if_rebinds(redo_scope, statements) }
+        end
+      end
+
+      # The bound of {#redo_back_edge} for a `redo` loop inside another: iterating at every level multiplies the passes,
+      # so no `redo` scope is collected. Such loops are rare, so the bound is blunt and asks nothing of the body about
+      # what it calls: every bound instance variable, class variable and global, and every local the body writes or
+      # mutates, enters as `Dynamic[top]`, and `$~`, `$_` and `$?` are forgotten.
+      def redo_widened_entry(statements, entry)
+        names = entry.ivars.keys + entry.cvars.keys + entry.globals.keys +
+                LoopRebinds.local_writes(statements, entry).first +
+                CapturedLocals.loop_content_mutations(statements, entry).keys
+        untyped = DynamicOrigin.untyped(DynamicOrigin::ANALYZER_BUDGET_CUTOFF)
+        widened = names.uniq.reduce(entry) { |acc, name| bind_capture(acc, name, untyped) }
+        widened.forget_match_globals.forget_last_line.forget_last_status
+      end
+
+      # One walk of a loop body ({#loop_iteration}), which appends the scope at each `redo` to `redos` when given.
+      def loop_pass(statements, entry, jumps, recording, redos = nil)
+        next_sink = jumps.nexts && []
         evaluate = -> { sub_eval(statements, entry, next_scope_sink: next_sink, **recording).last }
-        if jumps.breaks
+        if jumps.breaks || jumps.redoes
           break_sink, (fall_through, value_sink) = collect_break_scopes do
             StatementEvaluator.with_break_value_sink(&evaluate)
           end
-          breaks = targeted_scopes(break_sink, jumps.breaks)
-          values = targeted_scopes(value_sink, jumps.breaks)
+          redos&.concat(targeted_scopes(break_sink, jumps.redoes))
+          breaks = jumps.breaks ? targeted_scopes(break_sink, jumps.breaks) : NO_BREAK_ARMS
+          values = jumps.breaks ? targeted_scopes(value_sink, jumps.breaks) : NO_BREAK_ARMS
         else
           fall_through = evaluate.call
           breaks = values = NO_BREAK_ARMS
@@ -4005,7 +4012,7 @@ module Rigor
         return [NO_BREAK_ARMS, NO_BREAK_ARMS] if break_pass.nil?
         return break_pass.values_at(:arms, :values) if break_pass[:entry] == converged.except(*body_first)
 
-        entry = loop_pass_entry(node, post_pred, converged, body_first, jumps)
+        entry = loop_pass_entry(node, post_pred, converged, body_first)
         loop_iteration(node.statements, entry, jumps, recorded: false).drop(1)
       end
 
@@ -4122,54 +4129,6 @@ module Rigor
         )
       end
 
-      # Names of locals the loop body can rebind, partitioned into those already bound in `base_scope` (their pre-loop
-      # binding seeds the fixpoint) and those FIRST assigned inside the body (no pre-state, so they seed with `nil` for
-      # 0-iteration soundness). A loop body introduces no new binding scope — every write leaks to the surrounding scope
-      # — so unlike a block there is no introduced-name filter; every local-write form under the body node counts.
-      def loop_body_local_writes(statements, base_scope)
-        pre_existing = []
-        body_first = []
-        Source::NodeWalker.each(statements) do |descendant|
-          next unless CapturedLocals::LOCAL_WRITE_NODES.any? { |klass| descendant.is_a?(klass) }
-
-          name = descendant.name
-          if base_scope.locals.key?(name)
-            pre_existing << name
-          else
-            body_first << name
-          end
-        end
-        [pre_existing.uniq, body_first.uniq - pre_existing.uniq]
-      end
-
-      # Every name {#eval_loop}'s rebind fixpoint tracks, and the body-first locals among them: the locals the body
-      # rebinds ({#loop_body_local_writes}) and the instance variables ({#loop_body_ivar_writes}).
-      def loop_rebound_names(statements, base_scope)
-        rebound, body_first = loop_body_local_writes(statements, base_scope)
-        [rebound + loop_body_ivar_writes(statements, base_scope) + body_first, body_first]
-      end
-
-      # Issue #1930 — the instance variables the loop body can rebind, which the rebind fixpoint widens as it widens a
-      # local: a write node (`@n = i + 1`, any depth, a nested block's included) or a literal-name
-      # `instance_variable_set` on `self` ({ReflectiveIvarWrite.literal_name}). Only an ivar `base_scope` binds off its
-      # ADR-58 declaration seed counts ({CapturedLocals.rebindable_ivar?}), as for a block's write-back: one the method
-      # has not bound reads `Dynamic[top]` before the loop, and the join drops it after; one on its declaration seed
-      # already holds the union of every write in the class. A call that writes the ivar inside the callee
-      # (`self.bump`) is not a write here; the intervening-call reset handles it.
-      def loop_body_ivar_writes(statements, base_scope)
-        return NO_LOOP_NAMES if base_scope.ivars.empty?
-
-        names = nil
-        Source::NodeWalker.each(statements) do |descendant|
-          name = ReflectiveIvarWrite.literal_name(descendant) ||
-                 (descendant.name if IVAR_WRITE_NODES.include?(descendant.class))
-          next if name.nil? || names&.include?(name) || !CapturedLocals.rebindable_ivar?(base_scope, name)
-
-          (names ||= []) << name
-        end
-        names || NO_LOOP_NAMES
-      end
-
       # Evaluates the loop body once with each fixpoint-tracked local bound to the supplied running assumption and
       # returns the per-name exit binding. Used as the {BodyFixpoint} body-evaluator for `eval_loop`.
       #
@@ -4196,7 +4155,7 @@ module Rigor
       # assumption in. The display path's re-record pass is given none, so both paths type a store from the same pass.
       def loop_body_exit_bindings(node, post_pred, bindings, names, body_first, jumps, break_pass = nil, # rubocop:disable Metrics/ParameterLists
                                   site_pass = nil)
-        entry = loop_pass_entry(node, post_pred, bindings, body_first, jumps)
+        entry = loop_pass_entry(node, post_pred, bindings, body_first)
         site_pass&.start(bindings)
         exit_scope, breaks, values = loop_iteration(node.statements, entry, jumps, store_sites: site_pass&.scopes)
         if break_pass
@@ -4212,18 +4171,13 @@ module Rigor
       #
       # Issue #1497 — a `begin … end while` / `until` body is entered once from the scope before the loop, unguarded,
       # and after that on the predicate's continue edge, so its entry joins the two ({#post_condition_entry}).
-      def loop_pass_entry(node, post_pred, bindings, body_first, jumps)
+      def loop_pass_entry(node, post_pred, bindings, body_first)
         overlaid = bindings.except(*body_first)
         entry = overlaid.reduce(post_pred) { |acc, (name, type)| bind_capture(acc, name, type) }
         entry = loop_content_entry(node.statements, post_pred, entry)
         truthy_scope, falsey_scope = Narrowing.predicate_scopes(node.predicate, entry)
         edge = node.is_a?(Prism::UntilNode) ? falsey_scope : truthy_scope
-        edge = post_condition_entry(node, post_pred, edge) if node.begin_modifier?
-        # Issue #1359 — a `redo` re-enters the body without testing the predicate again, so a `$_` the predicate
-        # narrowed does not hold there when the body may set it.
-        return edge unless jumps.redoes
-
-        LastLine.forget_if_set(edge, node.statements)
+        node.begin_modifier? ? post_condition_entry(node, post_pred, edge) : edge
       end
 
       # Issue #1497 — a post-condition body's entry: the continue `edge` joined with the first iteration's, the scope
@@ -4287,11 +4241,11 @@ module Rigor
         # The body pass ends with its `next` exits as well as its fall-through, and its `break` arms are recovered into
         # the continuation (the `for` sibling of `eval_loop`'s break join; `for` has no fixpoint, so the single pass is
         # the only continuation and the only source of `break` arms).
-        jumps = loop_jumps(node.statements)
+        jumps = LoopJumps.of(node.statements)
         body_scope, breaks, values = loop_iteration(node.statements, body_entry, jumps)
         values += later_for_pass_values(node.statements, body_entry, body_scope, jumps)
         continuation = join_with_nil_injection(post_coll, body_scope)
-        pre_existing, body_first = loop_body_local_writes(node.statements, post_coll)
+        pre_existing, body_first = LoopRebinds.local_writes(node.statements, post_coll)
         continuation = for_exit(node, post_coll, join_break_scopes(continuation, breaks, pre_existing + body_first))
         continuation = widen_for_elements(node, continuation)
         [for_value(node, coll_type, continuation, values), continuation]
@@ -4318,7 +4272,7 @@ module Rigor
       def later_for_pass_values(statements, body_entry, body_scope, jumps)
         return NO_BREAK_ARMS unless jumps.breaks || later_pass_returns?(statements)
 
-        names, body_first = loop_rebound_names(statements, body_entry)
+        names, body_first = LoopRebinds.names(statements, body_entry)
         bindings = (names - body_first).filter_map do |name|
           joined = [body_entry, body_scope].filter_map { |s| CapturedLocals.bound_type(s, name) }
           [name, Type::Combinator.widen_value_pinned(Type::Combinator.union(*joined))] unless joined.empty?
@@ -9717,6 +9671,18 @@ module Rigor
       def jump_scope(node)
         args = node.arguments&.arguments || []
         args.reduce(scope) { |acc, arg| sub_eval(arg, acc, **UNRECORDED).last }
+      end
+
+      # A `redo` runs the targeted body again, from the scope here ({#loop_iteration}). It shares the `break` sink, so
+      # an `ensure` carries it as it carries a `break`, and each loop picks its own jumps out by node.
+      def eval_redo(node)
+        state = typing_state
+        sink = state[BREAK_SINK]
+        if sink
+          state.touch(BREAK_SINK)
+          sink << [node, scope]
+        end
+        [Type::Combinator.bot, scope]
       end
 
       # A `break` transfers control to the loop exit (its flow value is `Bot`, like `return`). It records the scope it

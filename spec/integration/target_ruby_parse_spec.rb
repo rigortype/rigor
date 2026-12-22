@@ -4,9 +4,11 @@ require "spec_helper"
 require "fileutils"
 require "stringio"
 require "tmpdir"
+require "rigor/analysis/edit_replay"
 require "rigor/analysis/reachability/plugin_roots"
 require "rigor/effects/definition_lines"
 require "rigor/language_server"
+require "rigor/lens/run"
 
 FACTORYBOT_TARGET_LIB = File.expand_path("../../plugins/rigor-factorybot/lib", __dir__)
 $LOAD_PATH.unshift(FACTORYBOT_TARGET_LIB) unless $LOAD_PATH.include?(FACTORYBOT_TARGET_LIB)
@@ -196,6 +198,34 @@ RSpec.describe "parses for the configured target_ruby" do
       guarded_session_analyze(session, "lib/use.rb")
       expect(seen).to eq([*both, [:analyze, "3.3"]])
     end
+  end
+
+  it "reads the target when `--verify-incremental` derives its edits" do
+    project
+    write(".rigor.yml" => "target_ruby: '3.3'\npaths: [lib]\ncache: { path: .cache }\n")
+    seen = []
+    allow(Rigor::Analysis::EditReplay).to receive(:edits).and_wrap_original do |edits, source|
+      seen << Rigor::Source::ProjectParse.target_ruby
+      edits.call(source)
+    end
+    Rigor::CLI.start(%w[check --verify-incremental --verify-incremental-edits=1], out: StringIO.new, err: StringIO.new)
+    expect(seen).to eq(["3.3"])
+  end
+
+  it "reads the target through a whole `rigor lens` run" do
+    project
+    run = Rigor::Lens::Run.new(configuration: configuration("3.3"), root: Dir.pwd, arguments: [], workers: 0)
+    allow(run).to receive(:analyse_targets) { Rigor::Source::ProjectParse.target_ruby }
+    expect(run.call).to eq("3.3")
+  end
+
+  it "names the line of an effect drift in a file of the target's syntax" do
+    write(".rigor.yml" => "target_ruby: '3.3'\npaths: [lib]\ncache: { path: .cache }\n",
+          "lib/fill.rb" => "class Fill\n  #{old_syntax}\n  def log = 1\nend\n")
+    Rigor::CLI.start(%w[effects update], out: StringIO.new, err: StringIO.new)
+    File.write("lib/fill.rb", "class Fill\n  #{old_syntax}\n  def log = puts(1)\nend\n")
+    Rigor::CLI.start(%w[effects diff], out: out = StringIO.new, err: StringIO.new)
+    expect(out.string).to include("lib/fill.rb:3")
   end
 
   it "reads the target when sig-gen observes calls" do

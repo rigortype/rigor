@@ -1,0 +1,1 @@
+- **[environment]** A signature that gives a module a singleton self type (`module M : singleton(X)`) no longer aborts the run with a `NoMethodError`. ([#4146](https://github.com/rigortype/rigor/pull/4146))

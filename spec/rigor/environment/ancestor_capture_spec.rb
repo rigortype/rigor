@@ -17,6 +17,7 @@ RSpec.describe Rigor::Environment::AncestorCapture do
       module CapturePick[A]
         def pick: [U] (A) -> [A, U]
         def low: [U, V > Array[A]] (U) -> V
+        def high: [U, V < Array[A]] (U) -> V
         def bounded: [U, V < Numeric] (U, V) -> [A, U, V]
         def taken: [U, U_own] (A, U_own) -> [A, U, U_own]
       end
@@ -70,6 +71,13 @@ RSpec.describe Rigor::Environment::AncestorCapture do
       class CaptureCtor[T]
         def initialize: (T) -> void
         alias self.build self.new
+      end
+
+      # An overload added on top of an accessor, which has no overloads of its own.
+      class CaptureAccessor[U]
+        attr_reader reader: U
+        def reader: [W] (W) -> W
+                  | ...
       end
 
       class CaptureAliased[U]
@@ -171,6 +179,10 @@ RSpec.describe Rigor::Environment::AncestorCapture do
     expect(loader.instance_method(class_name: "CaptureHost", method_name: :reader)).to equal(built)
   end
 
+  it "reads an accessor beside a generic overload of it" do
+    expect(instance("CaptureAccessor", :reader)).to eq(["[W] (W) -> W", "() -> U"])
+  end
+
   it "rebuilds an alias with the parameters of the module the original is written in" do
     expect(instance("CaptureAliased", :picked)).to eq(["[U_own] (U) -> [ U, U_own ]"])
     expect(instance("CaptureAliased", :again)).to eq(["[U_own] (U) -> [ U, U_own ]"])
@@ -179,6 +191,10 @@ RSpec.describe Rigor::Environment::AncestorCapture do
 
   it "reads a module's self type, an alias of its method included" do
     expect(instance("CaptureSelfTyped", :picked)).to eq(["[U_own] (U) -> [ U, U_own ]"])
+  end
+
+  it "counts a capture that only an upper bound holds" do
+    expect(instance("CaptureHost", :high)).to eq(["[U_own, V < ::Array[U]] (U_own) -> V"])
   end
 
   it "counts a capture that only a lower bound holds" do

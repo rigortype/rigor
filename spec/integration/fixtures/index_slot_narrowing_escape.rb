@@ -200,14 +200,6 @@ def called_on_the_receiver_itself
   assert_type("Dynamic[top]", h[:k])
 end
 
-def read_in_the_branch_the_call_guards
-  h = {}
-  h[:k] ||= 0
-  if write_it(h)
-    assert_type("Dynamic[top]", h[:k])
-  end
-end
-
 def printed
   h = {}
   h[:k] ||= 0
@@ -314,6 +306,14 @@ class Cache
     @h[:k] ||= 0
     2.times { bump }
     assert_type("Dynamic[top] | Integer", @h[:k])
+  end
+
+  def read_in_the_branch_the_call_guards
+    @h = {}
+    @h[:k] ||= 0
+    if rand < write_it(@h)
+      assert_type("Dynamic[top]", @h[:k])
+    end
   end
 
   def read_only

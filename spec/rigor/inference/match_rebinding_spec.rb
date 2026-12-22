@@ -898,6 +898,17 @@ RSpec.describe Rigor::Inference::MatchRebinding do
       end
     end
 
+    it "reads a global as untyped past a `when` in a value position, unless a condition is a Regexp" do
+      expect(read("[case key; when obj then 1; end]")).to eq(untyped)
+      expect(read("[case key; when re then 1; end]")).to eq(string)
+    end
+
+    it "judges a Symbol-typed receiver of `=~` by its argument" do
+      symbol = bound.with_local(:obj, combinator.nominal_of("Symbol"))
+      expect(read("obj =~ re", before: symbol, after: typed)).to be_nil
+      expect(read("obj =~ n", before: symbol, after: typed)).to eq(untyped)
+    end
+
     it "reads a global as untyped past a `===` no rule forgets on" do
       expect(read("[obj === str]")).to eq(untyped)
       expect(read("[obj === str]", after: typed)).to be_nil

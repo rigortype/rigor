@@ -342,4 +342,118 @@ def copied_after_match(s)
   n = $1
   n.upcase # FORGETS-NARROWING
 end
+# Issue #4130 — the no-match edge. Each `$1` is bound to `nil` by the failed match and then bound again by a match
+# Rigor does not see. Ruby prints "reached" from every method, so calling the condition always falsey would accuse
+# correct code.
+
+class AliasSub < String
+  alias =~ match
+end
+
+class AliasNot < String
+  def =~(_other) = nil
+  alias !~ match
+end
+
+def operand_writes_match(s)
+  s = "#{s}"
+  v = nil
+  unless s =~ /(\d+)/
+    (v = /(\w)/; v) =~ s
+    puts "reached" if $1
+  end
+end
+
+def operand_writes_case_eq(s)
+  s = "#{s}"
+  v = nil
+  unless s =~ /(\d+)/
+    (v = /(\w)/; v) === s
+    puts "reached" if $1
+  end
+end
+
+def operand_writes_when(s)
+  s = "#{s}"
+  v = nil
+  unless s =~ /(\d+)/
+    case s
+    when (v = /(\w)/; v)
+      puts "reached" if $1
+    end
+  end
+end
+
+def operand_writes_in_arguments(s)
+  s = "#{s}"
+  v = nil
+  unless s =~ /(\d+)/
+    take((v = /(\w)/; v) === s)
+    puts "reached" if $1
+  end
+end
+
+def aliased_match(s)
+  s = "#{s}"
+  unless s =~ /(\d+)/
+    AliasSub.new(s) =~ '(\w)'
+    puts "reached" if $1
+  end
+end
+
+def aliased_not_match(s)
+  s = "#{s}"
+  unless s =~ /(\d+)/
+    AliasNot.new(s) !~ /(\w)/
+    puts "reached" if $1
+  end
+end
+
+def stale_local(s)
+  s = "#{s}"
+  pat = nil
+  [1, 2].each do
+    unless s =~ /(\d+)/
+      pat === s
+      puts "reached" if $1
+    end
+    pat = /(\w)/
+  end
+end
+
+def stale_local_match(s)
+  s = "#{s}"
+  pat = "q"
+  [1, 2].each do
+    unless s =~ /(\d+)/
+      begin
+        s =~ pat
+      rescue TypeError
+        nil
+      end
+      puts "reached" if $1
+    end
+    pat = /(\w)/
+  end
+end
+
+# `$2` sits in a negative lookahead, so it is nil on the match edge too.
+def never_group(s)
+  s = "#{s}"
+  if s =~ /(\w)(?!(\d))/
+    (v = /(a)(b)/; v) =~ s
+    puts "reached" if $2
+  end
+end
+
+# Past a call that does keep, a `nil` is forgotten and reads as `String?`; a String stays one.
+def forgotten_nil(s)
+  s = "#{s}"
+  unless s =~ /(\d+)/
+    own = OwnMatch.new
+    own =~ "q"
+    assert_type("String?", $1)
+    puts $~ ? "stale" : "none"
+  end
+end
 # rubocop:enable Style/PerlBackrefs

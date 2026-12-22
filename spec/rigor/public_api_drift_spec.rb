@@ -113,6 +113,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     forget_last_line()
     forget_last_status()
     forget_match_globals()
+    forget_nilable_match_globals()
     global(req:name)
     globals()
     gradual_narrowing?(req:name)

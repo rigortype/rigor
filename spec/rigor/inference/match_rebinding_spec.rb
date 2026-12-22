@@ -693,6 +693,43 @@ RSpec.describe Rigor::Inference::MatchRebinding do
         expect(described_class.forgets_by_name?(node, indexed[node])).to be(false)
       end
 
+      # `alias =~ match` runs `match` in the caller's frame, and no `def` shows it.
+      it "does not keep a String subclass, or a `!~`, that the project aliases" do
+        answer = lambda do |source, operator|
+          root = Prism.parse("#{source}; o = Member.new('a'); o #{operator} 'q'").value
+          indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
+          node = root.statements.body.last
+          described_class.forgets_by_name?(node, indexed[node])
+        end
+        expect(answer.call("class Member < String; alias =~ match; end", "=~")).to be(true)
+        expect(answer.call("class Member; def =~(x) = 1; alias !~ inspect; end", "!~")).to be(true)
+        expect(answer.call("class Base < String; def =~(x) = 1; end; class Member < Base; alias =~ match; end", "=~"))
+          .to be(true)
+      end
+
+      # A subclass the environment knows is ordered apart from Regexp, so only its own `def` speaks for it.
+      it "does not judge a known String subclass by its argument" do
+        Dir.mktmpdir do |dir|
+          File.write(File.join(dir, "member.rbs"), "class Member < String\nend\n")
+          known = Rigor::Scope.empty(environment: Rigor::Environment.for_project(signature_paths: [dir]))
+                              .with_match_frame(nil)
+                              .with_local(:o, combinator.nominal_of("Member"))
+                              .with_local(:n, combinator.constant_of(nil))
+          expect(described_class.forgets_by_name?(call("o =~ n"), known)).to be(true)
+        end
+      end
+
+      it "reads `=~` among a call's arguments by name" do
+        args = Prism.parse("n = nil; log(n =~ n)").value.statements.body.last.arguments
+        expect(described_class.forgets_by_name?(args.arguments.first, typed, args)).to be(true)
+        expect(described_class.forgets_by_name?(args.arguments.first, typed)).to be(false)
+      end
+
+      it "does not keep an operand that writes a variable" do
+        ["(n = /x/; n) =~ str", "(n = /x/; n) === str", "str =~ (n = /x/; n)", "str.tap { n = /x/ } =~ n"]
+          .each { |source| expect(forgets_by_name?(source)).to be(true), source }
+      end
+
       it "reads a Symbol-typed receiver by its argument, and a String's `=~` only with one argument" do
         symbol = typed.with_local(:obj, combinator.nominal_of("Symbol"))
         expect(described_class.forgets_by_name?(call("obj =~ re"), symbol)).to be(true)

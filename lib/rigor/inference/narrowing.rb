@@ -572,8 +572,10 @@ module Rigor
       # `/re/ === x`, which sets the regex match-data globals exactly as a successful `=~` does, so the body binds
       # `$~`/`$&`/`$1..$N` as the match edge does ({.apply_when_regex_globals}). Issues #3147, #1372 — the next
       # clause, the `else` and the code after the `case` are reached only once every condition's `===` ran and
-      # failed, so they forget what an earlier match bound ({.forget_when_regex_globals}).
+      # failed, so they forget what an earlier match bound ({.forget_when_regex_globals}). Issue #4130 — each `===` may
+      # run a match the analyzer does not see, so no `nil` an earlier match bound survives one.
       def when_regex_globals_scopes(conditions, scope)
+        scope = scope.forget_nilable_match_globals
         [apply_when_regex_globals(conditions, scope), forget_when_regex_globals(conditions, scope)]
       end
 

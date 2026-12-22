@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../../source/node_children"
 require_relative "../../type"
+require_relative "../project_method_ownership"
 require_relative "frame"
 require_relative "operands"
 
@@ -14,6 +15,10 @@ module Rigor
       # is its receiver's method, so the receiver's flow type decides, and a String or Symbol `=~` (and the `!~` that
       # runs it) matches its argument, so there the argument must pass too. Stricter than "not known to be a Regexp"
       # ({Operands.known_regexp_operand?}): an untyped operand, `Dynamic[top]` and `Object` prove nothing.
+      #
+      # The proof covers only the match globals that cannot be nil. A wrong keep of a `$1` bound to `nil` would report
+      # correct code as always falsey, so past any of these calls ({.named_in?}) and past a `when`,
+      # `Scope#forget_nilable_match_globals` forgets those whatever the operands are.
       module Operators
         NAMES = Set[:===, :=~, :!~].freeze
         # The operators a String or Symbol receiver runs a match for, and the literals that are one.
@@ -31,6 +36,15 @@ module Rigor
         private_constant :MATCHES, :STRING_LITERALS, :STRING_CLASSES, :CALLABLE_CLASSES, :BARE_OPERANDS
 
         module_function
+
+        # True when `node` is, or holds, a call of one of {NAMES}.
+        def named_in?(node)
+          return true if node.is_a?(Prism::CallNode) && NAMES.include?(node.name)
+
+          found = false
+          node.rigor_each_child { |child| found ||= named_in?(child) }
+          found
+        end
 
         # True when `call_node`, a call of one of {NAMES}, keeps the caller's match globals. `rebinding` is the
         # argument list the call is one of, when it stands among an implicit-self call's arguments.
@@ -54,8 +68,9 @@ module Rigor
           keep_operand?(arguments.first, call_node, scope, rebinding, :argument, nil)
         end
 
-        # True when `node`, an operand of `call_node`, is a literal or has a flow type that proves it
-        # ({.never_rebinding?}) and still holds where the call runs ({.rebound?}). Among `rebinding` code only a bare
+        # True when `node`, an operand of `call_node`, is a literal, or writes no variable, has a flow type that proves
+        # it ({.never_rebinding?}) and still holds where the call runs ({.rebound?}). An operand that writes is typed
+        # as before the write (`(v = /x/; v) =~ s`). Among `rebinding` code only a bare
         # variable or constant is trusted: it may change what `a[0]` or `a.last` reads without writing `a`.
         # `operator` is the call's name for its receiver and `:argument` for the argument of a String's `=~`;
         # `string_receiver` answers for a String or Symbol receiver of `=~` and `!~`.
@@ -64,6 +79,7 @@ module Rigor
             return string_receiver.nil? || !STRING_LITERALS.include?(node.class) || string_receiver.call
           end
           return false if rebinding && !BARE_OPERANDS.include?(node.class)
+          return false unless Frame.written_names(node).empty?
 
           never_rebinding?(Operands.node_type(node, scope), scope, operator, string_receiver) &&
             !rebound?(node, call_node, scope, rebinding)
@@ -106,12 +122,15 @@ module Rigor
         # True when the environment knows a class (not a module, which a Regexp subclass may include) and orders it
         # apart from Regexp, Proc and Method, or, for a class it does not know, the project writes the operator in
         # Ruby ({.ruby_method?}). Any other unknown class proves nothing, and as an argument none does, since it may
-        # be a Regexp subclass, which `String#=~` matches without calling its `=~`. A `!~` the project writes answers
-        # for itself; one it does not is Kernel's, which runs the receiver's `=~`.
+        # be a Regexp subclass, which `String#=~` matches without calling its `=~`. A `!~` the project defines answers
+        # for itself, and keeps only if written in Ruby (`alias !~ match` runs in this frame); Kernel's runs the
+        # receiver's `=~`.
         def never_rebinding_class?(class_name, scope, operator, string_receiver)
           environment = scope&.environment
           return false if environment.nil?
-          return true if operator == :!~ && ruby_method?(class_name, :!~, scope)
+          if operator == :!~ && ProjectMethodOwnership.defines?(class_name, :!~, :instance, scope)
+            return ruby_method?(class_name, :!~, scope)
+          end
 
           method = operator == :!~ ? :=~ : operator
           case environment.class_ordering(class_name, "Regexp")
@@ -121,7 +140,8 @@ module Rigor
           end
         end
 
-        # A String or Symbol class that writes no `=~` of its own runs the match its argument asks for.
+        # `String` and `Symbol` themselves run the match their argument asks for. A subclass keeps only with an `=~`
+        # written in Ruby, since one it aliases to a C method (`alias =~ match`) is not seen.
         def never_rebinding_disjoint?(class_name, scope, method, string_receiver)
           environment = scope.environment
           return false unless class_of?(class_name, "BasicObject", environment)
@@ -129,7 +149,7 @@ module Rigor
           return true if string_receiver.nil?
           return true if STRING_CLASSES.none? { |name| class_of?(class_name, name, environment) }
 
-          ruby_method?(class_name, method, scope) || string_receiver.call
+          ruby_method?(class_name, method, scope) || (STRING_CLASSES.include?(class_name) && string_receiver.call)
         end
 
         def class_of?(class_name, ancestor, environment)
@@ -140,7 +160,10 @@ module Rigor
         # count: a Regexp's own overrides it.
         def ruby_method?(class_name, name, scope)
           node, owner = scope.user_def_through_ancestors(class_name, name)
-          !node.nil? && !Operands::REGEXP_ANCESTORS.include?(owner)
+          return false if node.nil? || Operands::REGEXP_ANCESTORS.include?(owner)
+
+          # A class that redefines an inherited one without a `def` (`alias =~ match`) runs that instead.
+          owner == class_name || !scope.discovered_method?(class_name, name, :instance)
         end
 
         # True when a variable `node` reads may hold another value than `scope` types: `rebinding`, the arguments the
@@ -158,7 +181,7 @@ module Rigor
         def variable_names(node, names)
           case node
           when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode,
-               Prism::ClassVariableReadNode, Prism::LocalVariableWriteNode, Prism::InstanceVariableWriteNode
+               Prism::ClassVariableReadNode
             names << node.name
           end
           node.rigor_each_child { |child| variable_names(child, names) }

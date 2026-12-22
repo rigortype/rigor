@@ -1593,6 +1593,11 @@ RSpec.describe "Rigor type construction (integration)" do
       expect(mismatches).to be_empty
     end
 
+    it "calls no condition decided on the edge that bound a `nil`" do
+      decided = harness.diagnostics.select { |d| d.rule.start_with?("flow.always", "flow.unreachable") }
+      expect(decided).to be_empty
+    end
+
     it "reports the copied `$1` only past the String matching a Regexp" do
       reported = harness.diagnostics.select { |d| d.rule == "call.possible-nil-receiver" }.map(&:line)
       expect(reported).to eq(marked_lines(harness, "# FORGETS-NARROWING"))

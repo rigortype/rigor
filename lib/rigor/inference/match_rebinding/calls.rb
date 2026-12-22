@@ -71,12 +71,16 @@ module Rigor
         # it cannot. `match?` never matches; `grep` / `grep_v` without a block do not rebind the caller's `$~`; a
         # lookup, `start_with?`, `byteindex`, `byterindex` or pattern predicate whose arguments are all non-Regexp
         # literals ({Operands.keep_literal?}), and `[]=` whose index is, run no match; nor does `===`, `=~` or `!~`
-        # whose operands prove it ({Operators.keep?}, issues #4085 and #4130). Any other argument counts as it did,
+        # whose operands prove it ({Operators.keep?}, issues #4085 and #4130; `=~` and `!~` only outside a `rebinding`
+        # argument list). Any other argument counts as it did,
         # whatever its flow type (#1380), and so do `match`, `sub`, `gsub`, `scan`, `~`, an eval and a `send`.
         def forgets_by_name?(call_node, scope, rebinding = nil)
           name = call_node.name
           arguments = call_node.arguments&.arguments || EMPTY
-          return !Operators.keep?(call_node, scope, rebinding) if Operators::NAMES.include?(name)
+          # Among a call's arguments `=~` and `!~` forget by name whatever their operands ({ALWAYS_MATCHING}).
+          if Operators::NAMES.include?(name) && (rebinding.nil? || name == :===)
+            return !Operators.keep?(call_node, scope, rebinding)
+          end
           return true if ALWAYS_MATCHING.include?(name) || name == :~
           return false if name == :match?
           return !call_node.block.nil? && !keep_arguments?(arguments) if BLOCK_FORM_LOOKUPS.include?(name)

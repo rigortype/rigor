@@ -5294,7 +5294,7 @@ module Rigor
       # Issue #1429 — and a guard's narrowing of a global or constant restored when the call may run code that rebinds
       # it ({GuardRebinding.call_may_rebind?}).
       def rebind_statement_specials(node, post_scope)
-        post_scope = post_scope.forget_match_globals if rebinds_match_globals?(node, post_scope)
+        post_scope = past_statement_match_globals(node, post_scope)
         post_scope = post_scope.forget_last_line if rebinds_last_line?(node, post_scope)
         if post_scope.guard_narrowed? && GuardRebinding.call_may_rebind?(node, operand_scope)
           # Issue #1596 — a self-call proven to write only some instance variables restores only theirs.
@@ -5307,6 +5307,15 @@ module Rigor
         end
         post_scope = forget_reached_globals(node, post_scope)
         forget_rescued_status(LastStatus.after(node, post_scope, scope), node)
+      end
+
+      # The match-global half of {#rebind_statement_specials}. Issue #4130 — a `===`, `=~` or `!~` that keeps them
+      # by its operands still forgets those bound to a type that may be nil.
+      def past_statement_match_globals(node, post_scope)
+        return post_scope.forget_match_globals if rebinds_match_globals?(node, post_scope)
+        return post_scope unless post_scope.match_globals_bound? && MatchRebinding::Operators.named_in?(node)
+
+        post_scope.forget_nilable_match_globals
       end
 
       def guard_narrowed_global?(scope, name)

@@ -51,6 +51,17 @@ lists that answers. If a named judge fails on the Copilot side (`model.call_fail
 fall back to `--model auto`; record which judge ran. The judge is non-deterministic and scores the same text
 differently run to run, so read its feedback, not its number.
 
+When the Flake's `waza` fails on the Copilot side for every judge tried, `auto` included, a fresh Claude
+subagent on the current Opus or Fable stands in as the judge. The error text does not tell that apart
+from a `waza` that is too old: `--debug` must show `model.call_failure`, and the newest log under
+`~/.copilot/logs/` names the cause (`quota_exceeded`, for example). A failed login counts too. The
+stand-in must not have written or reviewed the change, nor inherit the context of an agent that did. It
+reads each `SKILL.md` that `waza quality` would have scored, as an agent would meet it, and scores the
+same five dimensions from 1 to 5 with specific feedback: clarity, completeness, trigger precision,
+scope coverage, and anti-patterns. The same judge may re-score after a fix round. The PR comment says
+that it is a stand-in, names the model, and quotes the Copilot-side cause; its scores are not comparable
+with `waza`'s. The stand-in never replaces `waza check`, which needs no Copilot.
+
 Triage the output with the adversarial review's findings:
 
 - Only two sections of `waza check` bind: "Spec Compliance" and "Links". A failure there is a
@@ -67,7 +78,7 @@ Triage the output with the adversarial review's findings:
   a missing target there is a defect. In `skills/`, a `SKILL.md` or its `references/` may not link
   into the repository at all, for the reason at the top of this file, whether or not `waza` flags
   it.
-- `waza quality` output is advisory and never severe on its own. Adopt an item only when it identifies
+- `waza quality` output, or its stand-in's, is advisory and never severe on its own. Adopt an item only when it identifies
   a real defect independent of the agentskills.io publication profile; Rigor's comprehensive workflows
   do not need to be reshaped for its token budget or labels, and a low completeness score for detail
   kept in `references/` is the progressive disclosure this guide asks for. The adversarial reviewer
@@ -77,10 +88,11 @@ Triage the output with the adversarial review's findings:
   never opens one by itself.
 
 Post the commit scored, the judge, the scores, and what you adopted or rejected, with reasons, as a
-PR comment. If `waza`
-cannot run — not installed, too old, no Copilot login, every judge fails — say so in the PR and leave
-it Draft. A session where `waza` runs clears it by running the review and posting the comment; the
-review is never skipped silently.
+PR comment. If `waza check`
+cannot run, `waza quality` fails for any other reason, or the stand-in cannot run, say so in the PR and
+leave it Draft.
+A session where they run clears it by running the review and posting the comment; the review is never
+skipped silently.
 
 Never run `waza dev --auto`: it injects boilerplate that is often false. The hand-written `name:` and
 `description:` pair is the binding surface.

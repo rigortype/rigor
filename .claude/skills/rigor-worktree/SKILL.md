@@ -72,10 +72,9 @@ Verify a reference-reading gate actually **executed** (not `pending` /
   `stash`/`pop` can pop another session's WIP into your tree. Take
   baselines with `git checkout <sha> -- <path>` … `git checkout HEAD --
   <path>`, and **commit before any baseline swap**.
-- **Never `git submodule deinit` / `git submodule update --init` that
-  removes a registration** — it deregisters the submodule for the *main
-  clone*. Adding a checkout in a worktree is fine; removing a
-  registration is never fine. Repair:
+- **Never `git submodule deinit`**, or anything else that removes a
+  submodule's registration — it deregisters the submodule for the *main
+  clone*. Adding a checkout in a worktree is fine, and is the repair:
   `git submodule update --init --filter=blob:none references/<name>`.
 
 **Push PR branches with `nix develop --command bin/lane-push` (except
@@ -91,10 +90,10 @@ created from `master` can carry `branch.<name>.merge = refs/heads/master`
 upstream config and lands the branch's commits on **remote `master`**
 directly, bypassing the PR flow. For manual pushes, push as
 `git push origin <branch>:refs/heads/<branch>` (which also makes the
-`->` mapping visible in the output — read it). If it ever happens,
-restore with
-`git push --force-with-lease=refs/heads/master:<pushed-sha> origin <prev-sha>:refs/heads/master`
-before anyone fetches.
+`->` mapping visible in the output — read it). If it ever happens, stop
+and report it at once with both SHAs. Rewriting `master` is the user's
+call; the restore is
+`git push --force-with-lease=refs/heads/master:<pushed-sha> origin <prev-sha>:refs/heads/master`.
 
 ## `--with-tools`
 
@@ -110,8 +109,8 @@ from the cached gems (offline, about a minute):
 
 ## When the branch changes `Gemfile.lock`
 
-Run `bundle install` in the worktree. It re-resolves against the cloned
-bundle and diverges only the blocks it changes — the main clone and
+Run `nix develop --command bundle install` in the worktree. It
+re-resolves against the cloned bundle and diverges only the blocks it changes — the main clone and
 sibling worktrees are untouched. This is the whole point of cloning
 rather than symlinking.
 
@@ -119,12 +118,13 @@ rather than symlinking.
 
 The clone is pinned to the main clone's `vendor/bundle` at creation time.
 If `master` later bumps a gem, an existing worktree keeps the old gems
-until you `bundle install` in it.
+until you run `nix develop --command bundle install` in it.
 
 ## Running gates in a worktree
 
-The local gate in a worktree is `make verify-changed`; the full suite is
-CI's, on the Draft PR. When a heavy job must run locally anyway — a
+The local gate in a worktree is `make verify-changed`, which
+`bin/lane-push` runs for you before it pushes; the full suite is
+CI's, at `gh pr ready`. When a heavy job must run locally anyway — a
 full-suite reproduction, a corpus `rigor check` — run it in the
 foreground with a generous timeout, never `run_in_background` (a
 backgrounded full run is the known stall, and a detached wait cannot
@@ -136,9 +136,14 @@ parallel, heavy verification serial.
 ## Removing a worktree
 
 ```sh
-git worktree remove <path>      # --force if the tree is dirty
+git -C <path> status --short    # commit or hand off anything it lists
+git worktree remove <path>
 git worktree prune
 ```
+
+git refuses to remove a tree whose `references/` is populated, even a
+clean one. Add `--force` for that, or to discard what `status` listed on
+purpose; it skips git's own dirty check, so look first.
 
 The CoW clone's disk is reclaimed with the directory.
 
@@ -152,4 +157,5 @@ The CoW clone's disk is reclaimed with the directory.
 - In the worktree: no `git stash`, no submodule deregistration, commit
   before baseline swaps.
 - Gates foreground; one heavy job at a time.
-- `bundle install` in the worktree if the branch moved `Gemfile.lock`.
+- `nix develop --command bundle install` in the worktree if the branch
+  moved `Gemfile.lock`.

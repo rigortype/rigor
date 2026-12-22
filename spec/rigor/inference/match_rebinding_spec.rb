@@ -679,8 +679,15 @@ RSpec.describe Rigor::Inference::MatchRebinding do
         expect(answer.call("class Member < Struct.new(:a); alias argument inspect; end")).to be(false)
       end
 
-      it "keeps a String whose `=~` the project writes, whatever it matches" do
-        root = Prism.parse("class String; def =~(x) = 1; end; o = 1.to_s; o =~ /z/").value
+      it "keeps a String subclass whose `=~` the project writes, whatever it matches" do
+        root = Prism.parse("class Member < String; def =~(x) = 1; end; o = Member.new('a'); o =~ /z/").value
+        indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
+        node = root.statements.body.last
+        expect(described_class.forgets_by_name?(node, indexed[node])).to be(false)
+      end
+
+      it "keeps a `String` whose `=~` the project reopens" do
+        root = Prism.parse("class String; def =~(x) = 1; end; o = [Object.new].join; o =~ /z/").value
         indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
         node = root.statements.body.last
         expect(described_class.forgets_by_name?(node, indexed[node])).to be(false)

@@ -3,7 +3,6 @@
 require_relative "../../../type"
 require_relative "../../range_constant"
 require_relative "../../slot_landing"
-require_relative "../../dynamic_origin"
 
 module Rigor
   module Inference
@@ -53,13 +52,11 @@ module Rigor
             # arguments that land in positional parameters.
             #
             # `type_vars` is the receiver's map; the names `method_type` declares for itself are read first
-            # ({#receiver_variables_shadowed}, #4027). `method_definition` is the `RBS::Definition::Method` it is
-            # an overload of.
+            # ({#receiver_variables_shadowed}, #4027).
             # rubocop:disable Metrics/ParameterLists
-            def compose_type_vars(method_definition, method_type, type_vars, args, positional, block_type, scope,
-                                  call_node, call_site)
+            def compose_type_vars(method_type, type_vars, args, positional, block_type, scope, call_node, call_site)
               # rubocop:enable Metrics/ParameterLists
-              type_vars = receiver_variables_shadowed(method_definition, method_type, type_vars)
+              type_vars = receiver_variables_shadowed(method_type, type_vars)
               vars = compose_block_type_vars(method_type, type_vars, block_type, args,
                                              scope: scope, call_node: call_node, call_site: call_site)
               compose_arg_type_vars(method_type, vars, positional, scope: scope, call_node: call_node,
@@ -524,63 +521,19 @@ module Rigor
               %i[equal subclass].include?(environment.class_ordering(singleton.class_name, bound.name.to_s))
             end
 
-            # Issue #4027 — the receiver's `type_vars` as the return path reads them for `method_type`, an overload of
-            # `method_definition`, when the overload declares a type variable spelled like one of the receiver class's.
-            # A name the overload really declares for itself shadows the class's: it leaves the map, so the block and
-            # argument positions bind it (`[T] (T) -> T` on a `Box[Integer]` reads `String` for `plain("s")`), and a
-            # name neither binds translates to `Dynamic[top]`. RBS's definition builder substitutes an ancestor's type
-            # arguments into an inherited overload without renaming its variables, so the name can also stand for the
-            # class's parameter: `Enumerable#each_with_object: [U] (U) -> Enumerator[[Elem, U], U]` on `class H[T, U]
-            # < Hash[T, U]` is built as `[U] (U) -> Enumerator[[[T, U], U], U]`. A name the built overload holds more
-            # often than the declared one ({#declared_overload}) was captured, and so is a name whose declaration
-            # cannot be found; it maps to `Dynamic[top]`, which keeps the argument from binding it and reads neither
-            # the class's nor the argument's type into a slot that may be the other's.
+            # Issue #4027 — the receiver's `type_vars` as the return path reads them for `method_type`: a name the
+            # overload declares for itself shadows the class's, so it leaves the map, the block and argument positions
+            # bind it (`[T] (T) -> T` on a `Box[Integer]` reads `String` for `plain("s")`), and a name neither binds
+            # translates to `Dynamic[top]`. Every declared name is the method's own here: a class parameter that RBS
+            # substituted in under one of them is renamed apart at lookup ({Environment::AncestorCapture}, #4081).
             #
             # A sibling of the block path's rule on #3994 (`own_variables_shadowed`), not the same function: that one
             # drops the names whose binding is still the receiver's own entry.
-            def receiver_variables_shadowed(method_definition, method_type, type_vars)
+            def receiver_variables_shadowed(method_type, type_vars)
               return type_vars if type_vars.empty?
 
               colliding = declared_type_param_names(method_type).select { |name| type_vars.key?(name) }
-              return type_vars if colliding.empty?
-
-              declared = declared_overload(method_definition, method_type)
-              colliding.each_with_object(type_vars.dup) do |name, vars|
-                if declared && variable_count(declared, name) == variable_count(method_type, name)
-                  vars.delete(name)
-                else
-                  vars[name] = DynamicOrigin.untyped(DynamicOrigin::INFERRED_RETURN_UNTYPED)
-                end
-              end
-            end
-
-            # The overload as its member declares it, before RBS substituted an ancestor's type arguments into it
-            # (`Method#sub` rewrites each `TypeDef#type` and keeps its `member`), or nil when it cannot be found.
-            def declared_overload(method_definition, method_type)
-              defs = method_definition.respond_to?(:defs) ? method_definition.defs : nil
-              return nil if defs.nil?
-
-              type_def = defs.find { |d| d.type.equal?(method_type) } || defs.find { |d| d.type == method_type }
-              member = type_def&.member
-              return nil unless member.respond_to?(:overloads)
-
-              siblings = defs.select { |d| d.member.equal?(member) }
-              # Defensive: RBS builds one def per overload of a member, and no input found breaks that; when one does,
-              # the arm cannot be matched, so the name reads as captured rather than raising on a missing overload.
-              return nil unless siblings.size == member.overloads.size
-
-              member.overloads[siblings.index { |d| d.equal?(type_def) }].method_type
-            end
-
-            def variable_count(method_type, name)
-              method_type.each_type.sum { |type| variable_count_in(type, name) }
-            end
-
-            def variable_count_in(type, name)
-              own = type.is_a?(RBS::Types::Variable) && type.name == name ? 1 : 0
-              return own unless type.respond_to?(:each_type)
-
-              type.each_type.sum(own) { |child| variable_count_in(child, name) }
+              colliding.empty? ? type_vars : type_vars.except(*colliding)
             end
 
             def declared_type_param_names(method_type)

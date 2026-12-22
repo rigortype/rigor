@@ -105,7 +105,7 @@ module Rigor
 
             # The interface's declaration of `method_name`, or nil when it declares none.
             def interface_method(environment, name, method_name)
-              environment.rbs_loader.interface_definition(name)&.methods&.[](method_name.to_sym)
+              environment.rbs_loader.interface_method(name, method_name)
             end
 
             # The interface's own type parameters bound to the value's type arguments, as {.build_type_vars} binds a

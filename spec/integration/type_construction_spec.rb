@@ -2997,8 +2997,9 @@ RSpec.describe "Rigor type construction (integration)" do
       expect(mismatches.map { |d| [d.line, d.message] }).to be_empty
     end
 
-    it "reports nothing on the memo an included Enumerable#each_with_object returns" do
-      expect(harness.diagnostics.select { |d| d.rule == "call.undefined-method" }).to be_empty
+    it "reports nothing where RBS captured a class parameter under a method's own, and still fires on the control" do
+      undefined = harness.diagnostics.select { |d| d.rule == "call.undefined-method" }
+      expect(undefined.map(&:line)).to eq(marked_lines(harness, "# GENUINE-UNDEFINED"))
     end
   end
 

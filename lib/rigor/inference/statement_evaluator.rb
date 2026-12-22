@@ -3942,7 +3942,7 @@ module Rigor
       # Issue #4089 — {LoopJumps.redo_entry} of a loop body from `entry`, over unrecorded passes.
       def redo_back_edge(statements, entry, jumps)
         names, body_first = loop_rebound_names(statements, entry)
-        LoopJumps.redo_entry(entry, names - body_first, body_first) do |from|
+        LoopJumps.redo_entry(entry, names - body_first) do |from|
           redos = []
           loop_pass(statements, from, jumps, UNRECORDED, redos)
           redos

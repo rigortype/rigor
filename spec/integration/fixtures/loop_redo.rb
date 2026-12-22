@@ -250,6 +250,37 @@ def redo_global
   end
 end
 
+# A `for` body has no rebind fixpoint of its own, so the `redo` edge alone must cover a counter it repeats. Ruby
+# counts as far as `c` asks.
+def redo_counts_in_for(c)
+  x = 0
+  for _i in [1]
+    x += 1
+    redo if c.call
+  end
+  Rigor::Testing.assert_type("0 | Integer", x)
+  puts "nine" if x == 9
+end
+
+# The `redo` in the `ensure` swallows the exception and repeats a body that stopped before `x = 0`. Ruby: puts
+# "five" on the repeated pass when the first `c.call` raises.
+def redo_after_a_partial_body(c)
+  x = 0
+  i = 0
+  while i < 1
+    puts "five" if x == 5
+    Rigor::Testing.assert_type("0 | Dynamic[top]", x)
+    begin
+      x = 5
+      c.call
+      x = 0
+    ensure
+      redo if c.call
+    end
+    i += 1
+  end
+end
+
 # A positive control: nothing the `redo` carries makes `x` 5.
 def redo_control
   x = 0

@@ -40,17 +40,12 @@ module Rigor
       #
       # The block evaluates the body once from a scope and returns the scopes at its `redo`s. `names` are the
       # pre-bound locals and instance variables the body writes, iterated as the loop's own rebinds are
-      # ({BodyFixpoint}). A local the body binds first is unbound on the first entry, where Ruby reads `nil`, so one a
-      # `redo` carries reads `Dynamic[top]` rather than either alone.
-      def self.redo_entry(entry, names, body_first, &)
+      # ({BodyFixpoint}). A local the body binds first is unbound at entry and the join leaves it so, which reads
+      # `Dynamic[top]`: Ruby has `nil` there on the first pass and the `redo` path's value on a repeated one.
+      def self.redo_entry(entry, names, &)
         scopes, bindings = redo_fixpoint(entry, names, &)
         joined = scopes.reduce(entry) { |acc, scope| acc.join(scope) }
-        widened = bindings.reduce(joined) { |acc, (name, type)| CapturedLocals.bind(acc, name, type) }
-        body_first.reduce(widened) do |acc, name|
-          next acc unless scopes.any? { |scope| scope.local(name) }
-
-          acc.with_local(name, Type::Combinator.untyped)
-        end
+        bindings.reduce(joined) { |acc, (name, type)| CapturedLocals.bind(acc, name, type) }
       end
 
       # `[scopes, bindings]`: the `redo` scopes of the last pass, and each name's converged entry binding.

@@ -10,9 +10,32 @@ require "rbconfig"
 require "rigor/mcp/skill_catalog"
 require "rigor/mcp"
 require "rigor/cli"
+require "rigor/cache/store"
+require "rigor/cache/incremental_snapshot"
 
 RSpec.describe Rigor::MCP::Server do
   subject(:server) { described_class.new(err: StringIO.new) }
+
+  # The tool calls run from the repository root against its own `lib/`, so `.rigor.dist.yml`'s `.rigor/cache` would
+  # land in the checkout, and a later spec in the same CI worker read it back (issue #4118: the language server's
+  # read-only store found a warm env there). Every cache root under the cwd's `.rigor/` goes to a tmpdir instead.
+  let(:spec_cache_dir) { Dir.mktmpdir("rigor-mcp-server-spec-cache-") }
+
+  after { FileUtils.rm_rf(spec_cache_dir) }
+
+  before do
+    project_cache = File.expand_path(".rigor")
+    redirect = lambda do |root|
+      full = File.expand_path(root.to_s)
+      full == project_cache || full.start_with?("#{project_cache}/") ? File.join(spec_cache_dir, "cache") : root
+    end
+    allow(Rigor::Cache::Store).to receive(:new).and_wrap_original do |original, root:, **rest|
+      original.call(root: redirect.call(root), **rest)
+    end
+    allow(Rigor::Cache::IncrementalSnapshot).to receive(:new).and_wrap_original do |original, root:, **rest|
+      original.call(root: redirect.call(root), **rest)
+    end
+  end
 
   # Convenience: send a request and round-trip through JSON so all hash accesses use string keys (mirrors the wire
   # format).
@@ -418,6 +441,12 @@ RSpec.describe Rigor::MCP::Server do
       parsed = JSON.parse(result.dig("content", 0, "text"))
       expect(parsed).to have_key("diagnostics")
       expect(parsed["diagnostics"]).to be_an(Array)
+    end
+
+    it "writes its cache under the spec's tmpdir, not the checkout's .rigor/cache" do
+      tool_call("rigor_check", { "paths" => ["lib/rigor/version.rb"] })
+
+      expect(Dir.glob(File.join(spec_cache_dir, "cache", "rbs.environment", "**", "*.entry"))).not_to be_empty
     end
   end
 

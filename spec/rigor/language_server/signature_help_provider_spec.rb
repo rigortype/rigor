@@ -2,16 +2,23 @@
 
 require "rigor/language_server"
 require "rigor/configuration"
+require "fileutils"
+require "tmpdir"
 
 RSpec.describe Rigor::LanguageServer::SignatureHelpProvider do
-  let(:buffer_table)  { Rigor::LanguageServer::BufferTable.new }
-  let(:configuration) { Rigor::Configuration.new("paths" => []) }
+  let(:buffer_table) { Rigor::LanguageServer::BufferTable.new }
+  # The cache root is a private tmpdir, never the cwd's `.rigor/cache` (issue #4118): a blob another run left there
+  # decided whether the documentation examples saw any RBS comments.
+  let(:cache_dir) { Dir.mktmpdir("rigor-signature-help-spec-") }
+  let(:configuration) { Rigor::Configuration.new("paths" => [], "cache" => { "path" => cache_dir }) }
   let(:project_context) { Rigor::LanguageServer::ProjectContext.new(configuration: configuration) }
   let(:provider) do
     described_class.new(buffer_table: buffer_table, project_context: project_context)
   end
 
   let(:uri) { "file:///tmp/sig.rb" }
+
+  after { FileUtils.rm_rf(cache_dir) }
 
   describe "#provide" do
     # Issue #2795 — `s = "あ😀"; ` is 15 bytes and 11 UTF-16 code units (`あ` 3 bytes and 1 unit, `😀` 4 and 2).

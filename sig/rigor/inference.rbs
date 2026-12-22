@@ -192,6 +192,11 @@ module Rigor
       # `DefArgumentsAndAssertions` has no declaration: sig-gen renders a return for only one of its entries
       # (`apply_rspec_matcher_narrowing`), and typing its `current_scope` as `Scope` turns on a self-check error on
       # `narrow.fetch(:local)` (#3315).
+      def self.with_return_sink: () ?{ (*untyped) -> untyped } -> [untyped, untyped]
+      def self.with_next_sink: () ?{ (*untyped) -> untyped } -> [untyped, Array[untyped]]
+      def self.with_break_value_sink: () ?{ (*untyped) -> untyped } -> [untyped, Array[untyped]]
+      def evaluate_invocation: (untyped) -> [Rigor::Type::t, Rigor::Scope, Rigor::Scope]
+      def method_missing_callees: (untyped, untyped, untyped, untyped) -> ([[Prism::DefNode, untyped, :floor_all]] | [])
     end
 
     module MethodDispatcher
@@ -251,6 +256,7 @@ module Rigor
       end
       module DiscoveredMethod
         def self?.try_dispatch: (CallContext context) -> (Type::Dynamic | nil)
+        def self?.discovered_method_lookup: (untyped) -> ([String | nil, :instance] | [String | nil, :singleton] | [nil, nil])
       end
       module FileFolding
         def self?.try_dispatch: (CallContext context) -> (Type::Constant | Type::Tuple | nil)

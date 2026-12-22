@@ -1,0 +1,25 @@
+# Tuple and record returns, as `rigor sig-gen --print` renders them.
+module Rigor::Environment::SourceRbsSynthesis
+  def self?.contribution: (untyped) -> (["error", nil] | ["raw", untyped] | ["rbs", String] | nil)
+end
+
+module Rigor::Inference::ObjectMixins
+  def self?.answer_on_chain: (untyped, untyped, untyped, untyped) -> ([:opaque, untyped] | [:private_rbs | :rbs, untyped, RBS::Definition::Method] | [:singleton_function, untyped] | [:source, untyped] | [:truncated, untyped] | nil)
+  def self?.answer_for_entry: (untyped, untyped, untyped) -> ([:opaque, untyped] | [:private_rbs | :rbs, untyped, RBS::Definition::Method] | [:singleton_function, untyped] | [:source, untyped] | nil)
+end
+
+module Rigor::Inference::ProjectMethodOwnership
+  def self.class_target: (untyped, untyped) -> ([[untyped, untyped]] | nil)
+end
+
+module Rigor::Inference::SlotDemand
+  def self?.of_block: (untyped, strict: untyped) -> ([0, 0, false, 0, :none] | [untyped, untyped, false | true, untyped, :declared | :forbidden | :none])
+  def self?.of_numbered: (untyped) -> [untyped, 0, false, 0, :none]
+  def self?.of_it: () -> [1, 0, false, 0, :none]
+  def self?.of_rbs: (untyped) -> ([untyped, untyped, false | true, untyped, :declared | :none] | nil)
+end
+
+module Rigor::Inference::VersionGuard
+  def self?.read_constant: (untyped, ?untyped) -> ([:engine | :string, String] | [:string, untyped] | nil)
+  def self?.read_gem_version: (untyped, ?untyped) -> ([:gem_version, Gem::Version] | nil)
+end

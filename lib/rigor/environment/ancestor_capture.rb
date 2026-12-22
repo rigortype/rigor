@@ -23,15 +23,17 @@ module Rigor
         @loader = loader
         @env = env
         @ancestor_builder = ancestor_builder
-        @repaired = {}.compare_by_identity
+        @repaired = {}
       end
 
       # `definition_method` (an `RBS::Definition::Method`, or nil) as `class_name`'s instance side reads it, memoised
-      # per method object.
+      # per class and method object: RBS hands one method object to several classes, and the arguments are read from
+      # the ancestors of the class that asks.
       def repair(definition_method, class_name)
         return definition_method if definition_method.nil?
 
-        @repaired[definition_method] ||= rebuild(definition_method, class_name)
+        repaired = (@repaired[class_name] ||= {}.compare_by_identity)
+        repaired[definition_method] ||= rebuild(definition_method, class_name)
       end
 
       # As {#repair}, for an interface member: it has no class ancestors to read arguments from. Unmemoised, since
@@ -93,44 +95,39 @@ module Rigor
         member.overloads[index % member.overloads.size].method_type
       end
 
-      # The type arguments `class_name` passes `owner`, in the class's own variables, or nil when `owner` is not
-      # reached or is reached with two different argument lists. A class or module ancestor answers for itself; an
-      # interface mixed into one, or a module's self type, is read through it.
+      # The type arguments `class_name` passes `owner`, in the class's own variables, or nil when they cannot be told:
+      # `owner` is not reached, or is reached with two different argument lists. The ancestors and everything they
+      # reach through interfaces and self types are asked together. RBS does not give all of those their methods,
+      # but an `alias` can carry one from a self type into a class, so a list that differs anywhere declines.
       def ancestor_args(class_name, owner)
-        definition = @loader.instance_definition(class_name)
-        ancestors = definition.ancestors.ancestors
-        found = argument_lists(ancestors, owner)
-        if found.empty?
-          indirect = ancestors.flat_map do |ancestor|
-            # A module's self types give methods to its own definition only, never to one that includes it.
-            indirect_ancestors(ancestor, self_types: ancestor.name == definition.type_name)
-          end
-          found = argument_lists(indirect, owner)
-        end
+        ancestors = @loader.instance_definition(class_name).ancestors.ancestors
+        seen = Set.new
+        indirect = ancestors.flat_map { |ancestor| indirect_ancestors(ancestor, seen) }
+        found = [*ancestors, *indirect].filter_map { |ancestor| ancestor.args if ancestor.name == owner }.uniq
         found.size == 1 ? found.first : nil
       end
 
-      def argument_lists(ancestors, owner)
-        ancestors.filter_map { |ancestor| ancestor.args if ancestor.name == owner }.uniq
-      end
+      # What `ancestor` reaches through its self types and the interfaces it includes, their whole chains followed
+      # the same way, in the arguments `ancestor` is read with. A singleton self type passes no arguments and is
+      # skipped. `seen` holds what was already followed. A cycle of self types never gets here: RBS refuses it, both
+      # in the class's definition and in `instance_ancestors`.
+      def indirect_ancestors(ancestor, seen)
+        return [] unless seen.add?([ancestor.name, ancestor.args])
 
-      # What `ancestor` reaches through the interfaces it includes, and with `self_types:` through its self types
-      # and the interfaces their own ancestors include, in the arguments `ancestor` is read with. A singleton self
-      # type passes no arguments and is skipped.
-      def indirect_ancestors(ancestor, self_types:)
         one = @ancestor_builder.one_instance_ancestors(ancestor.name)
-        own = self_types ? one.self_types.to_a.grep(::RBS::Definition::Ancestor::Instance) : []
-        mixed = [*own, *one.included_interfaces]
+        mixed = [*one.self_types.to_a.grep(::RBS::Definition::Ancestor::Instance), *one.included_interfaces]
         return mixed if mixed.empty?
 
         substitution = ::RBS::Substitution.build(owner_param_names(ancestor.name), ancestor.args)
-        mixed.flat_map do |mixin|
-          args = mixin.args.map { |arg| arg.sub(substitution) }
-          next interface_chain(mixin.name, args) if mixin.name.interface?
+        mixed.flat_map { |mixin| followed(mixin, substitution, seen) }
+      end
 
-          chain = @ancestor_builder.instance_ancestors(mixin.name).apply(args, env: @env, location: nil)
-          chain + chain.flat_map { |link| indirect_ancestors(link, self_types: false) }
-        end
+      def followed(mixin, substitution, seen)
+        args = mixin.args.map { |arg| arg.sub(substitution) }
+        return interface_chain(mixin.name, args) if mixin.name.interface?
+
+        chain = @ancestor_builder.instance_ancestors(mixin.name).apply(args, env: @env, location: nil)
+        chain + chain.flat_map { |link| indirect_ancestors(link, seen) }
       end
 
       def interface_chain(name, args)

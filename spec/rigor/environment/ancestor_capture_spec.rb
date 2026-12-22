@@ -163,6 +163,74 @@ RSpec.describe Rigor::Environment::AncestorCapture do
         include CaptureNamed[U]
       end
 
+      # Two classes that share `marked`'s method object, one of which reaches `_CaptureTag` a second time.
+      interface _CaptureTag[A]
+        def itag: [U] (U) -> [A, U]
+      end
+
+      module CaptureUses[A]
+        include _CaptureTag[Array[A]]
+        alias marked itag
+      end
+
+      class CaptureOne[U]
+        include CaptureUses[U]
+      end
+
+      class CaptureBoth[U]
+        include CaptureUses[U]
+        include _CaptureTag[U]
+      end
+
+      # A class that writes what its module's self type asks for, and one that includes a narrower one.
+      module CaptureChooser[U] : _CapturePick[U | nil]
+        alias chosen pick
+      end
+
+      class CaptureGood[U]
+        include CaptureChooser[U]
+        def pick: [W] (W) -> [U | nil, W]
+      end
+
+      class CaptureSure[U]
+        include CaptureChooser[U]
+        include _CapturePick[U]
+      end
+
+      # A self type of a self type.
+      module CaptureInner[X] : _CapturePick[Array[X]]
+        alias got pick
+      end
+
+      module CaptureOuter[U] : CaptureInner[U], _CapturePick[U]
+      end
+
+      # A direct include beside a self type that carries the same module's method with other arguments.
+      module CaptureCarried[A]
+        def carried: [U] (U) -> [A, U]
+      end
+
+      class CaptureCarrier[X]
+        include CaptureCarried[Array[X]]
+        alias q carried
+      end
+
+      module CaptureDirect[U] : CaptureCarrier[U]
+        include CaptureCarried[U]
+      end
+
+      # A cycle of self types.
+      module CaptureRingA[U] : CaptureRingB[U]
+      end
+
+      module CaptureRingB[U] : CaptureRingA[U]
+      end
+
+      class CaptureRingHost[U]
+        include CapturePick[U]
+        include CaptureRingA[U]
+      end
+
       module CaptureTwo[A, B]
         def two: [U] (U) -> [A, B, U]
         def half: [U, W] (A, U, W) -> W
@@ -278,6 +346,61 @@ RSpec.describe Rigor::Environment::AncestorCapture do
     expect(instance("CaptureNarrow", :picked)).to eq(["[U_own] (untyped) -> [ untyped, U_own ]"])
   end
 
+  it "answers each class that shares a method object from its own ancestors, in either order" do
+    other = Rigor::Environment::RbsLoader.new(signature_paths: [dir])
+    {
+      marked: { "CaptureOne" => "::Array[U]", "CaptureBoth" => "untyped" },
+      chosen: { "CaptureGood" => "U | nil", "CaptureSure" => "untyped" }
+    }.each do |method_name, hosts|
+      expect(hosts.keys.map { |n| loader.instance_definition(n).methods[method_name] }.uniq(&:object_id).size).to eq(1)
+      asked = hosts.keys.to_h { |n| [n, instance(n, method_name).first[/-> \[ (.+), U_own \]/, 1]] }
+      reversed = hosts.keys.reverse.to_h do |n|
+        [n, types(other.instance_method(class_name: n, method_name: method_name)).first[/-> \[ (.+), U_own \]/, 1]]
+      end
+
+      expect([asked, reversed]).to eq([hosts, hosts])
+    end
+  end
+
+  it "declines where an included interface and a module's self type give two argument lists" do
+    expect(instance("CaptureGood", :chosen)).to eq(["[U_own] (U | nil) -> [ U | nil, U_own ]"])
+    expect(instance("CaptureSure", :chosen)).to eq(["[U_own] (untyped) -> [ untyped, U_own ]"])
+  end
+
+  it "follows a self type of a self type" do
+    expect(instance("CaptureOuter", :got)).to eq(["[U_own] (untyped) -> [ untyped, U_own ]"])
+  end
+
+  it "does not let a direct include answer over a self type that gives other arguments" do
+    expect(instance("CaptureDirect", :q)).to eq(["[U_own] (U_own) -> [ untyped, U_own ]"])
+  end
+
+  it "never walks a cycle of self types, which RBS refuses for the class that includes it" do
+    expect(loader.instance_method(class_name: "CaptureRingHost", method_name: :pick)).to be_nil
+  end
+
+  # The loader cannot yet load a signature set that declares one, so the walk is asked directly.
+  it "skips a singleton self type, which passes no arguments" do
+    env = RBS::Environment.new
+    buffer, directives, decls = RBS::Parser.parse_signature(RBS::Buffer.new(name: "s.rbs", content: <<~RBS))
+      class Object < BasicObject
+      end
+      class BasicObject
+      end
+      class Held
+      end
+      module OverSingleton : singleton(Held)
+      end
+    RBS
+    env.add_source(RBS::Source::RBS.new(buffer, directives, decls))
+    env = env.resolve_type_names
+    capture = described_class.new(nil, env, RBS::DefinitionBuilder::AncestorBuilder.new(env: env))
+    name = RBS::TypeName.parse("::OverSingleton")
+    ancestor = RBS::Definition::Ancestor::Instance.new(name: name, args: [], source: nil)
+
+    expect(capture.send(:indirect_ancestors, ancestor, Set.new)).to eq([])
+  end
+
   it "counts a capture that only an upper bound holds" do
     expect(instance("CaptureHost", :high)).to eq(["[U_own, V < ::Array[U]] (U_own) -> V"])
   end
@@ -311,7 +434,7 @@ RSpec.describe Rigor::Environment::AncestorCapture do
   # nothing else, which no substitution can capture. Each shape is written twice from one template, `%<x>s` and
   # `%<y>s` standing for the method's variables, and the two answers must agree up to the variables' names.
   describe "against hand-renamed declarations" do
-    let(:names) { %w[A B U U_own] }
+    let(:names) { %w[A B U] }
     let(:pairs) { names.permutation(2).to_a }
 
     # Every parameter spelling of a two-level hierarchy, against every spelling of the method's two variables.

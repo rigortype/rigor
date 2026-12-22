@@ -101,7 +101,7 @@ module Rigor
 
       # The slot `node` stores into after its operands run, added to `exempt`.
       def exempting(node, exempt)
-        store = STORE_NODES.include?(node.class) || (node.instance_of?(Prism::CallNode) && node.name == :[]=)
+        store = STORE_NODES.include?(node.class)
         return exempt unless store
 
         receiver = IndexedNarrowing.stable_receiver(node.receiver)
@@ -154,7 +154,7 @@ module Rigor
       # A compound write or target on another receiver (`g[:k] += 1`, `@x[:k] ||= 1`, `arr[0][:k], x = v`).
       def write_stales?(node, kind, name, walk)
         on = node.receiver
-        return false if on.nil? || reads?(on, kind, name, walk.nesting)
+        return false if reads?(on, kind, name, walk.nesting)
         return true if evaluates_to?(on, kind, name, walk.nesting)
 
         (kind == :ivar && InterveningIvarReset.self_call?(node)) || held?(node, kind, name, walk) ||
@@ -165,7 +165,6 @@ module Rigor
       # literal-key store.
       def receiver_call_stales?(node, kind, name, scope)
         type = kind == :local ? scope.local(name) : scope.ivar(name)
-        return true if type.nil?
         return true if node.block.instance_of?(Prism::BlockNode) && hands_self_to_block?(type, node)
         return true if writes_by_name?(node)
 
@@ -183,7 +182,7 @@ module Rigor
         end
       end
 
-      def mutator_name?(selector) = selector == :[]= || MutationWidening::SHAPE_MUTATORS.include?(selector)
+      def mutator_name?(selector) = MutationWidening::SHAPE_MUTATORS.include?(selector)
 
       # Whether `node` writes through a receiver expression that may evaluate to the variable's object:
       # `(c ? h : {})[:k] = 1`, `(h || {}).store(:k, 2)`, `h.to_h[:k] = 1`.
@@ -231,10 +230,6 @@ module Rigor
       # Whether `node` hands the variable's object itself to code that may keep or write it.
       def handed?(node, kind, name, walk)
         arguments = node.arguments&.arguments
-        block = node.block if node.instance_of?(Prism::CallNode) || node.instance_of?(Prism::SuperNode)
-        return true if block.instance_of?(Prism::BlockArgumentNode) && reads?(block.expression, kind, name,
-                                                                              walk.nesting)
-
         arguments ? arguments.any? { |argument| hands?(argument, kind, name, walk.nesting) } : false
       end
 
@@ -279,7 +274,7 @@ module Rigor
         return false if writer_given?(node)
 
         receiver = node.receiver
-        return false if receiver.nil? || receiver.instance_of?(Prism::SelfNode)
+        return false if receiver.nil?
 
         selector = UnmodelledUse.sent_selector(node)
         return false if MutationWidening::SHAPE_MUTATORS.include?(selector)
@@ -307,8 +302,6 @@ module Rigor
 
       # Whether something other than a local of the frame holds the receiver's object by the time `node` runs.
       def held?(node, kind, name, walk)
-        return false unless kind == :local
-
         facts = AliasMutationFloor.facts_for(walk.before)
         return false if facts.nil?
 
@@ -333,7 +326,7 @@ module Rigor
         return AliasMutationFloor.held_names(facts) || NO_SUBJECTS if kind == :ivar
 
         group = AliasMutationFloor.reach({ name => 0 }, facts.links, offset(facts, node))
-        group.filter_map { |local, depth| local if depth.zero? && local != name }
+        group.keys - [name]
       end
 
       def offset(facts, node)

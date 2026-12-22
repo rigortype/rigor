@@ -461,6 +461,172 @@ def floored_on_one_raise_path(text = "1")
   assert_type("Dynamic[top]", h[:k])
 end
 
+# Each example below turns on one clause of the floor.
+
+def one_of(_x) = 1
+
+def recorded_by_the_statement_that_calls
+  h = {}
+  keep = [h]
+  h[:k] ||= one
+  assert_type("1", h[:k])
+  keep
+end
+
+def recorded_again_inside_a_branch(flag = true)
+  h = open_hash
+  h[:k] ||= 0
+  if flag
+    write_nothing(h)
+    h.delete(:k)
+    h[:k] ||= 7
+  else
+    write_nothing(h)
+    h.delete(:k)
+    h[:k] ||= 7
+  end
+  assert_type("7 | Dynamic[top]", h[:k])
+end
+
+def block_parameter_of_the_same_name
+  h = {}
+  h[:k] ||= 0
+  [[]].each { |h| write_nothing(h) }
+  assert_type("0", h[:k])
+end
+
+def defined_but_not_run
+  h = {}
+  h[:k] ||= 0
+  def self.go(h) = write_it(h)
+  assert_type("0", h[:k])
+end
+
+def guarded_presence_is_not_a_value(name = :k)
+  h = open_hash
+  keep = [h]
+  return unless h.key?(name)
+
+  one
+  assert_type("Dynamic[top] | Integer", h[name])
+  keep
+end
+
+def instance_evaluated
+  h = open_hash
+  h[:k] ||= 0
+  h.instance_eval { store(:k, 1) }
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def instance_executed
+  h = open_hash
+  h[:k] ||= 0
+  h.instance_exec { store(:k, 1) }
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def tapped_through_an_expression
+  h = open_hash
+  h[:k] ||= 0
+  h.itself.tap { |x| x[:k] = 1 }
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def write_kw_named(k:) = k[:k] = 1
+
+def passed_by_keyword
+  h = open_hash
+  h[:k] ||= 0
+  write_kw_named(k: h)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def passed_by_shorthand_keyword
+  k = open_hash
+  k[:k] ||= 0
+  write_kw_named(k:)
+  assert_type("Dynamic[top]", k[:k])
+end
+
+def passed_to_super_and_yield
+  h = open_hash
+  h[:k] ||= 0
+  super(h)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def passed_to_yield
+  h = open_hash
+  h[:k] ||= 0
+  yield h
+  assert_type("Dynamic[top]", h[:k])
+end
+
+class Writer
+  def warn(x) = x[:k] = 1
+end
+
+def warned_by_a_project_object(io = Writer.new)
+  h = open_hash
+  h[:k] ||= 0
+  io.warn(h)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def sent_without_a_receiver
+  h = open_hash
+  h[:k] ||= 0
+  send(:write_it, h)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+class Loud
+  def puts(x) = x[:k] = 1
+
+  def printed_by_the_projects_puts
+    h = open_hash
+    h[:k] ||= 0
+    puts h
+    assert_type("Dynamic[top]", h[:k])
+  end
+end
+
+def block_parameter_written_beside_an_alias(list = [])
+  other = list
+  h = {}
+  h[:k] ||= 0
+  [[1]].each { |h| h[0] += 1 }
+  assert_type("0", h[:k])
+  other
+end
+
+def probed_while_held
+  h = {}
+  keep = [h]
+  h[:k] ||= 0
+  dump_type(h)
+  assert_type("0", h[:k])
+  keep
+end
+
+def stored_by_a_kernel_writer
+  h = open_hash
+  h[:k] ||= 0
+  instance_variable_set(:@kept, h)
+  assert_type("Dynamic[top]", h[:k])
+end
+
+def linked_after_the_closure_is_made
+  h = open_hash
+  h[:k] ||= 0
+  g = nil
+  writer = -> { g[:k] += 1 }
+  g = h
+  writer.call
+  assert_type("Dynamic[top]", h[:k])
+end
+
 class Cache
   def bump = @h[:k] += 1
   def with_block = yield
@@ -568,6 +734,27 @@ class Cache
     @h[:k][:x] = 1
     assert_type("Dynamic[top]", @h[:k])
   end
+
+  def counter = 0
+
+  def counter=(_value)
+    @h[:k] = 1
+  end
+
+  def written_by_a_compound_call_on_self
+    @h = open_hash
+    @h[:k] ||= 0
+    self.counter += 1
+    assert_type("Dynamic[top]", @h[:k])
+  end
+
+  def rebound_by_a_kernel_writer
+    @h = {}
+    @h[:k] ||= 0
+    instance_variable_set(:@h, { k: 1 })
+    assert_type("1", @h[:k])
+  end
+
 
   def bump_free = 1
 end

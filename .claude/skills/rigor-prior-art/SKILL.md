@@ -39,7 +39,7 @@ repo (talks, comparisons, READMEs).
 | `docs/design/*.md` | Design plans that preceded ADRs. | Pre-decision context, roadmaps. |
 | `docs/handbook/`, `docs/manual/` | User-facing claims. | What Rigor *promises publicly* — the bar a new claim must clear. |
 | `docs/notes/deep-research/` | **External** LLM deep-research reports stored for reference. | Community/competitor landscape only — never a first-party claim (register rules in [its README](../../../docs/notes/deep-research/README.md)). |
-| `docs/type-specification/`, `docs/internal-spec/` | The binding specs: current normative behaviour. | What Rigor does *now*; they bind where an ADR or a note differs. |
+| `docs/type-specification/`, `docs/internal-spec/` | The binding specs: normative behaviour, with work not shipped yet marked inline. | What Rigor must do; they bind where an ADR or a note differs. Check the inline marks before citing a section as shipped. |
 | `references/` submodules | Upstream `ruby` and `rbs` only, at pinned revisions (read-only). | Verifying a claim about Ruby or RBS itself. |
 | the separate `rigor-references` checkout | Other tools' source (Steep, Sorbet, TypeProf, …) as `<language>/<name>`, unpinned; it is outside this repository (`AGENTS.md` § "Repository Layout"). | Verifying a claim about *another* tool's code; cite the commit you read. Without the checkout, report the claim as unverified, never as absence. |
 | `git log -S"term"` | When a claim or feature landed. | Dating evidence; finding the landing commit. |

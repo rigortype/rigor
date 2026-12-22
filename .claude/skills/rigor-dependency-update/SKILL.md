@@ -178,8 +178,9 @@ The rebuild dependency makes the order matter when both layers move:
 1. Layer 1: `bundle update`, then regenerate `nix/` (a no-op when nothing
    it resolves moved; same commit); review, commit.
 2. Layer 2: `nix flake update`, commit.
-3. **After** the Flake update, `rm -rf vendor/bundle && nix develop
-   --command bundle install` (rebuild native ext against the freshly-rebuilt Ruby).
+3. **After** the Flake update, rebuild the native extensions against the
+   freshly-rebuilt Ruby:
+   `rm -rf vendor/bundle && nix develop --command bundle install`.
 4. `make verify` — must run *after* step 3, or the stale extensions fail it.
 
 ## Verify

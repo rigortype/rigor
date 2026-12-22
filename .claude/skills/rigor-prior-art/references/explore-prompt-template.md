@@ -45,5 +45,5 @@ report with file:line on every claim.
 ```
 
 After the subagent returns: verify every quote you intend to surface against
-the raw file bytes (`grep -n "<fragment>" <file> | cat -v`) before citing it
+the file (`grep -nF "<fragment>" <file>`) before citing it
 — echoed output can silently mangle proper nouns.

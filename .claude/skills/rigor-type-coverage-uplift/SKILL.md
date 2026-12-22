@@ -103,7 +103,7 @@ For **block-based methods**, inspect:
 - `lib/rigor/inference/method_dispatcher/block_folding.rb`
 
 A scalar method absent from the hand-written sets may still fold through the per-class catalogs
-(`catalog_allows?` in `constant_folding.rb`), and a two-argument scalar method folds only that way.
+(`catalog_allows?` in `constant_folding.rb`), and a two-argument method on a literal receiver folds only that way.
 Extending a catalog is [`rigor-builtin-import`](../rigor-builtin-import/SKILL.md)'s work.
 
 ### 1-c. Probe before trusting a coverage doc
@@ -174,7 +174,7 @@ doc records the *exclusion rationale* so the question is never re-litigated.
 > **Intermediate reports as parallelisation artifacts.** The coverage doc is not mandatory for
 > simple single-method additions, but it is invaluable when the scope spans 20+ methods or
 > involves multiple implementation tiers. A complete coverage doc lets two agents work
-> independently: one handles Tier A (UNARY/BINARY set additions), another handles Tier B (new
+> independently: one handles Tier A (UNARY/BINARY set additions), another handles Tier D (new
 > module-function folding). Producing the doc as a first commit before any implementation is the
 > recommended approach.
 

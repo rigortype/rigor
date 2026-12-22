@@ -783,7 +783,9 @@ jobs:
             spec/rigor/cli/trace_command_spec.rb \
             spec/rigor/language_server/suppression_edits_spec.rb \
             spec/rigor/inference/scope_indexer/parse_context_spec.rb \
-            spec/rigor/sig_gen/generator_spec.rb < /dev/null
+            spec/rigor/sig_gen/generator_spec.rb \
+            spec/rigor/environment/analyzer_gem_lines_spec.rb \
+            spec/rigor/analysis/parse_error_filter_spec.rb < /dev/null
 
       - name: Run the self-check on Prism 1.x
         run: BUNDLE_GEMFILE=Gemfile.prism-compat bundle exec exe/rigor check --no-cache --fail-on=warning lib < /dev/null

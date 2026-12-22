@@ -1828,9 +1828,12 @@ module Rigor
       #   already populated for subsequent dispatch use.
       def prepare_project_scan(paths: @configuration.paths)
         expansion = expand_paths(paths)
-        result = Source::ProjectParse.with_target(@configuration.target_ruby) { @pre_passes.run(expansion: expansion) }
-        apply_pre_passes_result(result)
-        @pre_passes.build_project_scan(result)
+        Source::ProjectParse.with_target(@configuration.target_ruby) do
+          result = @pre_passes.run(expansion: expansion)
+          apply_pre_passes_result(result)
+          # Inside the target too: it has the plugins compile the template units, which parses project source.
+          @pre_passes.build_project_scan(result)
+        end
       end
 
       # Internal: drives every project-wide pre-pass through the
@@ -2198,15 +2201,16 @@ module Rigor
       # raises `ArgumentError` for versions it does not recognise. Run a one-time smoke parse here so a
       # misconfigured target_ruby surfaces as a single project-level diagnostic instead of crashing the
       # whole run on the first file — and name the supported floor + where to read the right value, so the
-      # fix is obvious without a guess-and-retry loop.
-      def validate_target_ruby
-        Prism.parse("nil", version: @configuration.target_ruby)
+      # fix is obvious without a guess-and-retry loop. A command that parses outside a run asks it too
+      # (`CLI::Command#with_configuration`).
+      def self.target_ruby_diagnostic(configuration)
+        Prism.parse("nil", version: configuration.target_ruby)
         nil
       rescue ArgumentError => e
-        floor = self.class.prism_supported_floor
+        floor = prism_supported_floor
         Diagnostic.new(
-          path: @configuration.config_display_path, line: 1, column: 1,
-          message: "target_ruby #{@configuration.target_ruby.inspect} is not supported by this Rigor build " \
+          path: configuration.config_display_path, line: 1, column: 1,
+          message: "target_ruby #{configuration.target_ruby.inspect} is not supported by this Rigor build " \
                    "(Prism accepts #{floor} and newer). Set target_ruby to your project's Ruby version " \
                    "(>= #{floor}) — read it from Gemfile.lock's `RUBY VERSION` or .ruby-version. " \
                    "(Prism: #{e.message})",
@@ -2215,6 +2219,8 @@ module Rigor
           source_family: :builtin
         )
       end
+
+      def validate_target_ruby = self.class.target_ruby_diagnostic(@configuration)
 
       private
 

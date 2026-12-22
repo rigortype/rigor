@@ -971,6 +971,7 @@ module Rigor
       end
 
       # The name a constant node is written with, or nil when part of it is not a constant (`foo::Bar`) or is missing.
+      # The rescue is defensive: no program is known to bring such a path here (issue #4123).
       def constant_name(node)
         node.full_name if constant_node?(node)
       rescue *Source::PrismNodeClasses::CONSTANT_PATH_ERRORS

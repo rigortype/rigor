@@ -34,9 +34,11 @@ module Rigor
         return CLI::EXIT_USAGE if paths.nil?
         return usage_error if paths.empty?
 
-        report = scan_paths(paths, options)
-        TypeScanRenderer.new(out: @out).render(report, format: options.fetch(:format))
-        determine_exit(report, options)
+        with_configuration(options.fetch(:config)) do |configuration|
+          report = scan_files(paths, options, configuration)
+          TypeScanRenderer.new(out: @out).render(report, format: options.fetch(:format))
+          determine_exit(report, options)
+        end
       end
 
       # The parser this command parses with, built without parsing anything: the catalogue reads the
@@ -73,10 +75,6 @@ module Rigor
         @err.puts("type-scan: at least one path is required")
         @err.puts(USAGE)
         CLI::EXIT_USAGE
-      end
-
-      def scan_paths(paths, options)
-        with_configuration(options.fetch(:config)) { |configuration| scan_files(paths, options, configuration) }
       end
 
       def scan_files(paths, options, configuration)

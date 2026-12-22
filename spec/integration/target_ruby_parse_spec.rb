@@ -148,9 +148,13 @@ RSpec.describe "parses for the configured target_ruby" do
     let(:plugin) do
       log = seen
       Class.new(Rigor::Plugin::Base) do
-        manifest(id: "target-probe", version: "0.1.0")
+        manifest(id: "target-probe", version: "0.1.0", template_globs: ["views/*.erb"])
         define_method(:init) { |_services| log << [:init, Rigor::Source::ProjectParse.target_ruby] }
         define_method(:prepare) { |_services| log << [:prepare, Rigor::Source::ProjectParse.target_ruby] }
+        define_method(:template_units_for_file) do |**|
+          log << [:template, Rigor::Source::ProjectParse.target_ruby]
+          []
+        end
       end
     end
     let(:requirer) { ->(_name) { Rigor::Plugin.register(plugin) } }
@@ -167,9 +171,10 @@ RSpec.describe "parses for the configured target_ruby" do
 
     def runner = Rigor::Analysis::Runner.new(configuration: settings, cache_store: nil, plugin_requirer: requirer)
 
-    it "reads the target in a project scan" do
+    it "reads the target in a project scan, its template units included" do
+      write("views/card.erb" => "<%= 1 %>")
       runner.prepare_project_scan
-      expect(seen).to eq(both)
+      expect(seen).to eq([*both, [:template, "3.3"]])
     end
 
     it "reads the target in a return probe" do
@@ -198,6 +203,65 @@ RSpec.describe "parses for the configured target_ruby" do
       guarded_session_analyze(session, "lib/use.rb")
       expect(seen).to eq([*both, [:analyze, "3.3"]])
     end
+  end
+
+  # An incremental session asks its plugins for source RBS and for their facts after its {Runner#run} has returned.
+  describe "a plugin an incremental session asks outside its runs" do
+    let(:seen) { [] }
+    let(:session) do
+      log = seen
+      plugin = Class.new(Rigor::Plugin::Base) do
+        manifest(id: "session-probe", version: "0.1.0", source_rbs_synthesizer: lambda { |_path|
+          log << [:synthesizer, Rigor::Source::ProjectParse.target_ruby]
+          nil
+        })
+        define_method(:incremental_state_fingerprint) do
+          log << [:fingerprint, Rigor::Source::ProjectParse.target_ruby]
+          "same"
+        end
+      end
+      stub_const("SessionProbe", plugin)
+      Rigor::Analysis::IncrementalSession.new(
+        configuration: configuration("3.3", plugins: ["session-probe"]), cache_store: nil,
+        plugin_requirer: ->(_name) { Rigor::Plugin.register(plugin) }
+      )
+    end
+
+    before do
+      Rigor::Plugin.unregister!
+      project
+    end
+
+    after { Rigor::Plugin.unregister! }
+
+    it "reads the target when a baseline stamps its files' source RBS" do
+      guarded_baseline(session)
+      expect(seen.uniq).to eq([[:synthesizer, "3.3"]])
+    end
+
+    it "reads the target in the plugin facts of an incremental run" do
+      snapshot = Rigor::Cache::IncrementalSnapshot.new(root: ".cache")
+      guarded_run_incremental(session, snapshot: snapshot, fingerprint: "same")
+      expect(seen.uniq).to contain_exactly([:synthesizer, "3.3"], [:fingerprint, "3.3"])
+    end
+
+    it "reads the target in the plugin facts an edit replay needs first" do
+      guarded_baseline(session)
+      session.replay_edit(Rigor::Analysis::BufferBinding.new(logical_path: "lib/use.rb", physical_path: "lib/shop.rb"))
+      expect(seen.uniq).to contain_exactly([:synthesizer, "3.3"], [:fingerprint, "3.3"])
+    end
+  end
+
+  # `target_ruby` below the versions Prism supports: every command here parsed it itself and raised.
+  it "reports an unsupported target as `rigor check`'s configuration error, not a crash" do
+    project
+    write(".rigor.yml" => "target_ruby: '2.7'\npaths: [lib]\ncache: { path: .cache }\n")
+    results = [%w[annotate lib/use.rb], %w[trace lib/use.rb], %w[type-of lib/use.rb:1:1], %w[type-scan lib/use.rb],
+               %w[coverage lib], %w[coverage --protection lib]].map do |args|
+      status = Rigor::CLI.start(args, out: out = StringIO.new, err: err = StringIO.new)
+      [status, out.string, err.string]
+    end
+    expect(results).to all(match([1, "", a_string_including('target_ruby "2.7" is not supported by this Rigor build')]))
   end
 
   it "reads the target when `--verify-incremental` derives its edits" do
@@ -252,6 +316,17 @@ RSpec.describe "parses for the configured target_ruby" do
       [index.top_level_root_constants("gem.rb"), index.top_level_root_constants("gem.rb", version: nil)]
     end
     expect(roots.map(&:to_a)).to eq([["Fill"], []])
+  end
+
+  # `&&` leading a line is Ruby 4.0 syntax: the running Ruby's own files keep their constants under an older target.
+  it "reads the running Ruby's library and bundled gems for the running Ruby" do
+    write("ruby/own.rb" => "OWN = true\n  && true\n", "gems/csv-3.3.0/lib/csv.rb" => "CSV = true\n  && true\n")
+    library = Rigor::Environment::RubyLibraryRoots
+    stub_const("#{library}::RUBY_LIB_DIR", File.expand_path("ruby"))
+    stub_const("#{library}::RUBY_GEMS_DIR", File.expand_path("gems"))
+    stub_const("#{library}::STDLIB_ROOT", nil)
+    roots = Rigor::Source::ProjectParse.with_target("3.3") { library.build }
+    expect(roots).to eq("OWN" => Set["own"], "CSV" => Set["csv"])
   end
 
   describe "a plugin's discoverer" do

@@ -22,7 +22,7 @@ define *behaviour*.
   type (a `Refined` carrier, an `RBS::Extended` refinement, narrowing); a **Ruby refinement** is
   the language feature `Module#refine` / `using` / `Proc#refined`. Qualify which one you mean.
 - **budget** — the spec's configurable `budgets:` table is **not wired** (#123 tracks it); operative
-  cutoffs today are three hard-coded guards plus ADR-10's `budget_per_gem`. Do not describe budget
+  cutoffs today are four hard-coded guards plus ADR-10's `budget_per_gem`. Do not describe budget
   behaviour as configurable.
 
 ## Core vocabulary
@@ -44,7 +44,7 @@ define *behaviour*.
   `"*"` standing for a class it cannot name, names it cannot spell, or a module it cannot name: a
   *names-wildcard* (`{X => {"*" => [M]}}`), a *class-unknown* row (`{"*" => {name => [M]}}`) or a
   *targets-wildcard* (`{"*" => {"*" => [M]}}`). [ADR-121](docs/adr/121-ruby-refinement-typing.md) WD7;
-  the rules are `docs/internal-spec/inference-engine.md` § "Ruby refinements".
+  the rules are `docs/internal-spec/inference-engine.md` § "Ruby Refinements (`Module#refine` / `using`) and Local Singleton Defs".
 - **opaque refining module** — a module in an in-effect list whose refinements Rigor cannot all read:
   one the project does not declare (a gem's, one required from outside the analysed paths) unless it is
   core or stdlib, or one a targets-wildcard lists. Under it the call checks that judge a receiver's
@@ -147,7 +147,7 @@ define *behaviour*.
   different sense: Rigor's own tree at a release tag, which `make bench-perf` measures (ADR-50 WD4).
 - **teeth** — a check's ability to actually fail (measured by mutation, ADR-62); its dual is the
   **false-positive discipline**: "the program works" outranks worst-case static reading.
-- **evaluation line** — the `0.2.x`/`0.3.x` releases: gather feedback, complete the feature set,
+- **evaluation line** — the `0.x` (`0.2.0+`) releases: gather feedback, complete the feature set,
   freeze the contract at v1.0.0 (ADR-50).
 - **effect label** — a dot-path side-effect classification (`io.db.read`, `nondeterministic.time`,
   `rails.activejob.enqueue`) checked by segment-aware prefix subsumption; the *second dimension*

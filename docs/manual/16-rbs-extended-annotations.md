@@ -41,7 +41,7 @@ and drops own-line ones with a
 notice, whereas the `rbs-inline` gem's `--output` drops same-line method types
 ([ADR-111](../adr/111-inline-refinement-carrier.md)). Unparseable method types
 after a same-line annotation leave the method untyped and report
-[`plugin.rbs-inline.source-rbs-annotation-not-honoured`](plugins/rigor-rbs-inline.md#same-line-annotations).
+[`plugin.rbs-inline.source-rbs-annotation-not-honoured`](plugins/rigor-rbs-inline.md#annotation-failure-shapes).
 
 Rigor ingests inline annotations by default (using `rbs` 4.1+'s built-in parser,
 or the `rbs-inline` gem on older `rbs`;

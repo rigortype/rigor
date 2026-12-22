@@ -1,6 +1,6 @@
 # Compatibility and the public surface
 
-Status: **Trial (v0.2.0 evaluation line; the enumerated surface below is committed as a minor-non-break discipline — a rehearsal of the v1.0.0 freeze).**
+Status: **Trial (`0.x` evaluation line; the enumerated surface below is committed as a minor-non-break discipline — a rehearsal of the v1.0.0 freeze).**
 
 This is the human-readable companion to [ADR-50](adr/50-release-engineering-and-stability-strategy.md)
 (release engineering and stability strategy) — the document the
@@ -21,10 +21,10 @@ Rigor follows a **trial-then-freeze** path (ADR-50 § Decision 1):
 | Line | What stability means here |
 | --- | --- |
 | **`0.1.x` — preview** | The surface was still *extending*, and a breaking change to it was allowed within the line. This document **enumerated** the surface so the freeze has a target; it did not yet bind. (E.g. [ADR-60](adr/60-pre-freeze-plugin-contract-consolidation.md) intentionally took the last-window plugin-contract BC breaks in this line.) |
-| **`v0.2.0` — evaluation trial (current)** | The first version that **pledges minor-non-break on the enumerated surface** as an operating discipline — a rehearsal of the v1.0.0 contract, run while the inference engine still evolves. The surface is enumerated and committed-to-as-a-trial, not frozen. |
+| **`v0.2.0+` (`0.x`) — evaluation trial (current)** | The evaluation line that **pledges minor-non-break on the enumerated surface** as an operating discipline — a rehearsal of the v1.0.0 contract, run while the inference engine still evolves. The surface is enumerated and committed-to-as-a-trial, not frozen. |
 | **`v1.0.0` — hard freeze** | The enumerated surface below becomes **binding** under the compatibility policy. A change that invalidates a conforming user's configuration, plugin, or suppression is a breaking change and is major-version-only from here. |
 
-So today (the `v0.2.0` cut) this is a **committed trial**: the
+So today (the `0.x` evaluation line) this is a **committed trial**: the
 enumerated surface below is the discipline Rigor pledges to keep
 minor-non-break, and v1.0.0 will freeze it. Pin a specific Rigor version
 while the engine still evolves through the trial.
@@ -57,7 +57,7 @@ Two principles draw the line between what binds and what stays free
    off-by-default behind the `bleeding_edge:` opt-in until a major turns
    it on (ADR-50 § WD2/WD3). The opt-in mechanism is wired
    (`bleeding_edge:` config + the `rigor show-bleedingedge` inspector);
-   the overlay it draws from is empty today, so nothing is gated yet.
+   the first queued discipline in the overlay is `reject-unparseable-signatures`.
 
 ## The enumerated public surface
 

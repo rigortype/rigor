@@ -104,11 +104,7 @@ language, so you can write it — and run the whole setup conversation
 https://raw.githubusercontent.com/rigortype/rigor/refs/heads/master/docs/install.md
 ```
 
-Ready-made prompts — 日本語, 简体中文, 繁體中文, 한국어, Español,
-Português (Brasil), Português, Français, Deutsch, Italiano, Tiếng Việt, ภาษาไทย,
-Bahasa Indonesia, Polski, Українська, Русский, Română, Türkçe,
-العربية, فارسی — are in
-the [installation guide](https://rigor.typedduck.fail/manual/01-installation/#set-up-in-your-language).
+See the [installation guide](https://rigor.typedduck.fail/manual/01-installation/) for agent-assisted and manual setup options.
 
 **Manual install** — Rigor is a tool, not a library: it stays **out of your project's `Gemfile`**, and its version is pinned beside the project. Which pin depends on the Ruby your project selects:
 
@@ -212,9 +208,8 @@ and [user manual](https://rigor.typedduck.fail/manual/) are
 the reference companions.
 
 **Stuck on Rigor — or just curious how it works? Ask your agent in
-plain language.** The whole skill surface collapses to two an agent (and
-you) need to remember: **`rigor-next-steps`** ("what should we do
-next?") and **`rigor-ask`** ("answer this about Rigor"). Rigor is niche
+plain language.** The core skill surface centres on **`rigor-next-steps`** ("what should we do
+next?"), **`rigor-ask`** ("answer this about Rigor"), and **`rigor-type-oracle`** (answering type questions from live analysis). Rigor is niche
 and fast-moving, so a model's *remembered* answer is often stale —
 `rigor-ask` **investigates instead**: it reads Rigor's own handbook and
 manual (bundled in the gem, served **offline** by `rigor docs`, always

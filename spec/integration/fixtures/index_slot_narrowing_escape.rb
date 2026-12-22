@@ -468,9 +468,10 @@ def one_of(_x) = 1
 def recorded_by_the_statement_that_calls
   h = {}
   keep = [h]
-  h[:k] ||= one
-  assert_type("1", h[:k])
-  keep
+  h[:j] ||= 0
+  pair = [h[:k] ||= 1, one]
+  assert_type("1 | Dynamic[top] | Integer", h[:k])
+  [keep, pair]
 end
 
 def recorded_again_inside_a_branch(flag = true)
@@ -522,30 +523,30 @@ end
 def instance_executed
   h = open_hash
   h[:k] ||= 0
-  h.instance_exec { store(:k, 1) }
+  h.instance_exec { self }
   assert_type("Dynamic[top]", h[:k])
 end
 
 def tapped_through_an_expression
   h = open_hash
   h[:k] ||= 0
-  h.itself.tap { |x| x[:k] = 1 }
+  h.itself.tap { nil }
   assert_type("Dynamic[top]", h[:k])
 end
 
-def write_kw_named(k:) = k[:k] = 1
+def keep_kw(k:) = (@kept = k)
 
 def passed_by_keyword
   h = open_hash
   h[:k] ||= 0
-  write_kw_named(k: h)
+  keep_kw(k: h)
   assert_type("Dynamic[top]", h[:k])
 end
 
 def passed_by_shorthand_keyword
   k = open_hash
   k[:k] ||= 0
-  write_kw_named(k:)
+  keep_kw(k:)
   assert_type("Dynamic[top]", k[:k])
 end
 
@@ -582,12 +583,13 @@ def sent_without_a_receiver
 end
 
 class Loud
-  def puts(x) = x[:k] = 1
+  def puts(x) = x
 
   def printed_by_the_projects_puts
-    h = open_hash
+    h = {}
+    g = h
     h[:k] ||= 0
-    puts h
+    puts g
     assert_type("Dynamic[top]", h[:k])
   end
 end

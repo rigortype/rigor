@@ -292,7 +292,7 @@ module Rigor
         return false unless receiver.nil? || receiver.instance_of?(Prism::SelfNode)
 
         entry = Effects::Catalog.default.lookup("Kernel", node.name.to_s, posture: false)
-        return false if entry.nil? || entry.mutates_receiver?
+        return false if entry.nil?
         return false unless !entry.labels.top? && entry.labels.to_a.all? { |label| label.start_with?("io.output") }
 
         own = scope.self_type

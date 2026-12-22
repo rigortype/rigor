@@ -1,39 +1,17 @@
-# Plugin Trust and I/O Policy (slice 2)
+# Plugin Trust and I/O Policy
 
-Status: **v0.1.0 slice 2 normative.** Pins the trust model and the
-analyzer-side I/O surface plugins are expected to flow through. The
-binding design surface is [ADR-2 § "Plugin Trust and I/O Policy"](../adr/2-extension-api.md);
-when this document disagrees with the ADR, the ADR binds.
+Status: **Normative.** Pins the trust model and analyzer-side I/O surface for plugins. The binding design surface is [ADR-2 § "Plugin Trust and I/O Policy"](../adr/2-extension-api.md); when this document disagrees with the ADR, the ADR binds.
 
-## Why this exists
+## Trust Model
 
-ADR-2 fixes the slice-2 contract around three points:
-
-1. Plugins are *trusted Ruby gems* selected by the user, their
-   Gemfile, or `.rigor.yml`. Slice 1's loader already enforces this
-   trust boundary by requiring plugin gems to be listed in
-   configuration; slice 2 adds the **declarative** policy plugins
-   are expected to operate under.
-2. **Network access is disabled by default** during analysis for
-   determinism.
-3. **File reads are scoped** to the project, the project's RBS
-   signatures, the active Gemfile.lock, and each trusted gem's
-   `Gem::Specification#full_gem_path`. Reads outside that scope
-   require explicit configuration and a cache-dependency
-   descriptor.
-
-ADR-2 explicitly chooses **documentation over forced isolation**:
-plugins that bypass the boundary with raw `File.read` or
-`Net::HTTP` are out of scope for slice 2. The contract is that
-when a plugin uses the analyzer-side {Rigor::Plugin::IoBoundary},
-its reads are validated, its network calls are denied, and its
-inputs feed cache invalidation through the
-{Rigor::Cache::Descriptor} pipeline.
+- **Trusted gems:** Plugins are trusted Ruby gems selected by the user, their `Gemfile`, or `.rigor.yml` (`plugins:`).
+- **Network disabled by default:** Network access is `:disabled` during analysis for determinism unless explicitly configured as `:allowlist`.
+- **Scoped file reads:** Reads through `Rigor::Plugin::IoBoundary` are scoped to the project root, `signature_paths`, active `Gemfile.lock` / trusted gem `full_gem_path`s, and `plugins_io.allowed_paths`.
+- **Documentation over forced isolation:** Plugins that bypass `IoBoundary` with raw `File.read` or `Net::HTTP` are out of scope. Using `IoBoundary` validates reads, enforces network policy, and feeds cache invalidation via `Rigor::Cache::Descriptor`.
 
 ## Public namespaces (drift-pinned)
 
-Both classes below are pinned by
-[`spec/rigor/public_api_drift_spec.rb`](../../spec/rigor/public_api_drift_spec.rb).
+Pinned by [`spec/rigor/public_api_drift_spec.rb`](../../spec/rigor/public_api_drift_spec.rb).
 
 ### `Rigor::Plugin::TrustPolicy`
 
@@ -41,108 +19,63 @@ Frozen value object describing the per-run trust scope.
 
 | Field | Purpose |
 | --- | --- |
-| `trusted_gems` | Sorted, deduplicated list of gem names the user has authorised. Derived from the gem-name half of every `.rigor.yml` `plugins:` entry. |
-| `allowed_read_roots` | Sorted absolute paths plugins may read from through the {IoBoundary}. Default contents: project root (CWD), every `signature_paths` entry, each trusted gem's `Gem::Specification#full_gem_path`, and any extra paths the user lists under `plugins_io.allowed_paths`. |
-| `network_policy` | `:disabled` (default) or `:allowlist` (v0.1.2). The two values `Configuration` accepts. |
-| `allowed_url_hosts` | Sorted, deduplicated, lower-cased list of hostnames plugins may fetch from when `network_policy` is `:allowlist`. Empty (and ignored) under `:disabled`. |
+| `trusted_gems` | Sorted, deduplicated list of authorised gem names (derived from the gem-name half of every `.rigor.yml` `plugins:` entry). |
+| `allowed_read_roots` | Sorted absolute paths plugins may read through `IoBoundary`: project root (CWD), `signature_paths`, each trusted gem's `Gem::Specification#full_gem_path`, and `plugins_io.allowed_paths`. |
+| `network_policy` | `:disabled` (default) or `:allowlist`. |
+| `allowed_url_hosts` | Sorted, deduplicated, lower-cased hostnames permitted when `network_policy` is `:allowlist` (empty and ignored under `:disabled`). |
 
-Predicates: `#allow_read?(path)` (absolute-path containment under
-any allowed root), `#network_allowed?` (`true` only when the policy
-is `:allowlist`), `#allow_url?(url)` (HTTPS + parsed host in
-`allowed_url_hosts`), `#gem_trusted?(name)`. `#to_h` returns a
-serialisable Hash for diagnostics and cache descriptors.
+**Predicates:** `#allow_read?(path)` (absolute-path containment under any allowed root), `#network_allowed?` (`true` only for `:allowlist`), `#allow_url?(url)` (HTTPS + parsed host in `allowed_url_hosts`), `#gem_trusted?(name)`, and `#to_h` (serialisable Hash for diagnostics and cache descriptors).
 
 ### `Rigor::Plugin::IoBoundary`
 
-Per-plugin helper service constructed by
-{Rigor::Plugin::Services#io_boundary_for}. Holds a frozen
-`TrustPolicy` and a per-instance accumulator of read entries.
+Per-plugin helper service constructed by `Rigor::Plugin::Services#io_boundary_for`. Holds a frozen `TrustPolicy` and a per-instance accumulator of read entries.
 
 | Method | Purpose |
 | --- | --- |
-| `#read_file(path)` | Validates the absolute path against the policy, reads the bytes, and adds a `:stat` (ADR-87 WD1) {Cache::Descriptor::FileEntry} to the boundary's accumulated entries. Raises {Rigor::Plugin::AccessDeniedError} (`reason: :read_outside_scope`) on a denied path. When the read fails because the path does not exist (`Errno::ENOENT`, or `Errno::ENOTDIR` for a parent component that is a regular file) it records an **absence row** (`FileEntry.absent`, ADR-45 WD1 / #577) and re-raises, so every cache built on the boundary's descriptor invalidates once the path appears; any other read failure (`EISDIR`, a permission error) records nothing and propagates. |
-| `#file?(path)` / `#directory?(path)` | The **existence probe** (ADR-45 WD1b / #613). Returns exactly what `File.file?` / `File.directory?` returns — for every path, in scope or out, and never raising — and records the answer as an `:exists` {Cache::Descriptor::FileEntry}: `FileEntry.present` when the probe found what it asked for, `FileEntry.absent` when nothing exists at the path, and **nothing** when something exists there but is not what was asked for (a directory where a file was wanted, the same bound `#read_file` pins for `EISDIR`). Recording — not the answer — is what the policy gates: an out-of-scope path contributes no row, exactly as an out-of-scope read contributes none. Plugin code MUST prefer these over `File.file?` / `File.directory?` on a project path: a bare `File` probe records nothing, so a result shaped by the miss is served again after the file appears. |
-| `#list_directory(path)` | The **directory-listing fingerprint** (ADR-45 WD1c / #629). Returns the absolute paths directly under `path` (`[]` when it is not a directory), for every path in scope or out and never raising, and records ONE {Cache::Descriptor::GlobEntry} over `path/*` — the whole listing, so any file added to or removed from the directory, and any content edit under it, reads stale. It is the row for a caller that asks "which of these N candidate files exists here?": rigor-actionpack's template lookup tries nine extensions per view root per `render`, so per-path `#file?` rows would scale with (renders × extensions × roots) while one listing row per consulted `app/views/<controller>` directory covers strictly more names for a warm-run validation count equal to the number of directories consulted. As with `#file?`, the policy gates RECORDING and not the answer. Re-listing a directory REPLACES its row (the last reader's view of the directory is the one the run was shaped on), unlike the first-row-wins `||=` the file rows use. |
-| `#list_directory_kinds(path)` | The **kind-aware listing** ([#1959](https://github.com/rigortype/rigor/issues/1959)). Returns a Hash from each absolute path directly under `path` (dot entries excluded, `{}` when it is not a directory) to its `File.lstat` kind — `:file`, `:directory`, `:symlink` (not followed) or `:other`, and `:absent` for an entry that vanished between the listing and its `lstat` — and records ONE `:kinds` {Cache::Descriptor::GlobEntry} over `path/*`: it reads stale when an entry appears, disappears, or keeps its name and changes kind, and NOT when an entry's bytes or stat tuple move or anything below a subdirectory changes. It is the row for a walk that decides per entry whether to descend, as rigor-ffi's catalog walk skips `vendor/` and does not follow a symlinked directory: a file replaced by a directory of the same name changes what that walk reads while the names stay put, which neither `#list_directory`'s `:stat` row (it leaves directories out) nor a `#glob` `:names` row sees. The policy gates recording, not the answer, and re-listing replaces the row. |
-| `#glob(root, pattern)` | The **glob membership fingerprint** ([#1652](https://github.com/rigortype/rigor/issues/1652)). Returns the absolute paths (files and directories) matching a `Dir.glob` `pattern` under `root`, `**` included, for every root in scope or out, and records ONE `:names` {Cache::Descriptor::GlobEntry} over `root` and `pattern`: it reads stale when a match appears or disappears, in a subdirectory created after the read too, and NOT when a match's bytes or stat tuple move, so a `touch`, a checkout or a restored CI cache leaves it fresh (the #979 reasoning). A caller whose answer depends on a match's content MUST `#read_file` each match it reads; that `:stat` row carries the edit. Unlike `#list_directory`, whose `:stat` listing row also covers edits under the directory, a `#glob` row never does. A `..` segment in `pattern`, and any brace or backslash (with which `Dir.glob` can spell `..`, as in `{..,x}` or `.\./`), raises {Rigor::Plugin::AccessDeniedError} (`reason: :read_outside_scope`), since the policy is checked against `root` alone. `root` is a path, not part of the pattern ([#1959](https://github.com/rigortype/rigor/issues/1959)): its glob metacharacters are escaped before it is joined to `pattern`, and the row re-globs the same way, so a root spelled with glob metacharacters (`fx[1]`, a directory named `{..,zz}`) neither matches a sibling nor walks outside itself. A leading `/` in `pattern` is read under `root` (`/lib/*.rb` is `root/lib/*.rb`), as the join always read it. `#list_directory` lists its `path` the same way. The policy gates recording, not the answer, and re-globbing the same `(root, pattern)` replaces its row. |
-| `#open_url(url)` | Under `:disabled` raises {Rigor::Plugin::AccessDeniedError} (`reason: :network_disabled`). Under `:allowlist` (v0.1.2) performs a GET over HTTPS when the parsed host is in `allowed_url_hosts`, enforcing a request timeout (10 s) and a response-body size cap (10 MB); raises `AccessDeniedError` with `reason:` one of `:invalid_url_scheme`, `:host_not_allowed`, `:http_error`, `:request_timeout`, `:body_too_large` on failure. |
-| `#cache_descriptor` | Returns a fresh frozen {Cache::Descriptor} with the boundary's accumulated `FileEntry`, `GlobEntry` (`#list_directory`, `#list_directory_kinds`, `#glob`) and `ConfigEntry` (`#open_url`) rows. Subsequent reads expand the underlying record table; each call returns a new descriptor reflecting the read history at that moment. |
-| `#replay(descriptor)` | Records the `files`, `configs` and `globs` rows of `descriptor` as though the boundary had observed them, reading no file and consulting no policy ([#1558](https://github.com/rigortype/rigor/issues/1558)). `Plugin::Base#cache_for` calls it with a served producer entry's stored dependency descriptor, which a fresh hit has just validated, so the producer's inputs reach the run-result descriptor and the entry of any producer computed around it although no block ran (see [`plugin-cache-producers.md`](plugin-cache-producers.md) § `cache_for`). It merges by the ordering below; a replayed row never displaces one already held except a content row over an existence row. |
+| `#read_file(path)` | Validates absolute path against policy, reads bytes, and records a `:stat` (ADR-87 WD1) `Cache::Descriptor::FileEntry`. Raises `AccessDeniedError` (`reason: :read_outside_scope`) if denied. On `Errno::ENOENT` or `Errno::ENOTDIR` (parent component is a regular file), records `FileEntry.absent` (ADR-45 WD1 / #577) and re-raises. Other errors (`EISDIR`, permission errors) record nothing and propagate. |
+| `#file?(path)` / `#directory?(path)` | Existence probe (ADR-45 WD1b / #613). Mirrors `File.file?` / `File.directory?` for any path without raising. Records an `:exists` `FileEntry`: `FileEntry.present` on match, `FileEntry.absent` when nothing exists, and **nothing** if an entry of the wrong kind exists. Policy gates **recording**, not the return value. Prefer over bare `File.file?` / `File.directory?`. |
+| `#list_directory(path)` | Directory-listing fingerprint (ADR-45 WD1c / #629). Returns absolute paths directly under `path` (`[]` if not a directory) without raising, and records one `GlobEntry` over `path/*` (stale on any file addition, removal, or content edit under `path`). Policy gates recording, not the return value. Re-listing replaces the row. |
+| `#list_directory_kinds(path)` | Kind-aware listing (#1959). Returns a Hash from each absolute path directly under `path` (excluding dots; `{}` if not a directory) to its `File.lstat` kind (`:file`, `:directory`, `:symlink` not followed, `:other`, or `:absent` if vanished before `lstat`). Records one `:kinds` `GlobEntry` over `path/*` (stale on entry appearance, disappearance, or kind change; ignores byte/stat changes and subdirectories). Policy gates recording; re-listing replaces the row. |
+| `#glob(root, pattern)` | Glob membership fingerprint (#1652). Returns matching absolute paths (files and directories) under `root` (`**` included) and records one `:names` `GlobEntry` over `(root, pattern)` (stale on match appearance/disappearance, including new subdirectories; ignores byte/stat changes, #979). Policy gates recording; re-globbing the same `(root, pattern)` replaces the row. |
+| `#open_url(url)` | Under `:disabled`, raises `AccessDeniedError` (`reason: :network_disabled`). Under `:allowlist`, performs an HTTPS GET if host is in `allowed_url_hosts` (10 s timeout, 10 MB body cap); raises `AccessDeniedError` with `reason:` `:invalid_url_scheme`, `:host_not_allowed`, `:http_error`, `:request_timeout`, or `:body_too_large` on failure. |
+| `#cache_descriptor` | Returns a fresh frozen `Cache::Descriptor` with accumulated `FileEntry`, `GlobEntry`, and `ConfigEntry` rows at that moment. |
+| `#replay(descriptor)` | Records `files`, `configs`, and `globs` rows from `descriptor` without reading files or consulting policy (#1558), used by `Plugin::Base#cache_for` on cache hits. |
 
-Per-path reads are deduplicated by absolute path; re-reading a
-file with changed content updates the entry's digest in place. A
-successful read replaces an earlier absence row for the same path
-(the file appeared and its bytes were consumed); an absence row
-never replaces an earlier content row (two outcomes for one path in
-one run mean the file moved under the analysis, and the content row
-is the one whose validation covers both content and existence). The
-same ordering ranks the probe rows: a content row replaces any
-existence row, and between two existence rows for one path the
-first recorded stands — whichever it is, it describes the world the
-earlier decision was shaped on and reads stale the moment the world
-stops matching it, so a mid-run mutation costs a recompute rather
-than a wrong hit.
+#### `#glob` path safety
+- A `..` segment, brace, or backslash in `pattern` raises `AccessDeniedError` (`reason: :read_outside_scope`), because policy is checked against `root` alone.
+- `root` is treated as a path, not a pattern (#1959): glob metacharacters in `root` (e.g. `fx[1]`, `{..,zz}`) are escaped before joining to `pattern`.
+- A leading `/` in `pattern` is read under `root` (`/lib/*.rb` → `root/lib/*.rb`), matching `#list_directory`.
+- Callers whose output depends on a matched file's content MUST `#read_file` each match (to record its `:stat` row).
 
-`#replay` follows the same ordering, with one difference: a
-replayed content row replaces an existence row, but never a content
-row the boundary already holds, and a replayed glob row never
-replaces a held row for the same `(root, pattern, mode)` slot. A
-hit's rows validated against the current filesystem moments before,
-so the two rows agree on the bytes; the held one carries the newer
-stat tuple, which keeps the next warm run on the ADR-87 stat fast
-path. Every table is keyed by path, glob slot or URL key, so
-replaying a descriptor twice adds nothing.
+#### Entry deduplication and `#replay` precedence
+- **Per-path reads:** Deduplicated by absolute path; re-reading updates the digest in place. A content row replaces an earlier absence or existence row; an absence row never replaces a content row. Between two existence rows for one path, the first recorded stands.
+- **Listings:** Re-listing (`#list_directory`, `#list_directory_kinds`) or re-globbing (`#glob`) replaces the previous row for that slot.
+- **`#replay(descriptor)`:** A replayed content row replaces an existence row, never an already-held content row; a replayed glob row never replaces a held row for the same `(root, pattern, mode)` slot. Replaying a descriptor twice is a no-op.
 
-### What a plugin may read ([ADR-134](../adr/134-read-ledger.md) WD6)
-
-A plugin reads the project only through `Scope`, `Reflection`, the fact
-store, the IO boundary, and the declared `watch:` globs of its producers.
-Any other read, an environment variable included, makes it opaque: no row
-records the read, so no reuse decision revalidates what the plugin answered
-from it. The boundary is not a sandbox, and the engine does not detect such a
-read. A plugin that keeps an index of its own revalidates it through the IO
-boundary's rows, not through a fingerprint it computes itself.
-
-A file, probe or listing row (`#read_file`, `#file?` / `#directory?`,
-`#list_directory`, `#list_directory_kinds`, `#glob`) is credited to whatever
-the engine computed while the read was made; an `#open_url` row is not, as it
-reaches no per-file attribution. Beside the boundary's own tables and the
-per-file attribution (`IoBoundary.attributing`), such a row is filed into every ADR-84 capture window
-open at the read, so a cached answer of the engine's carries the plugin reads
-of its computation and a hit hands them to the file it serves
-([#3200](https://github.com/rigortype/rigor/issues/3200); see
-[`cache.md`](cache.md) § `plugin_reads`). A value a plugin memoises in its own
-state is outside this: it reaches a later reader with no read and no row.
+#### What a plugin may read ([ADR-134](../adr/134-read-ledger.md) WD6)
+- A plugin reads the project only through `Scope`, `Reflection`, the fact store, `IoBoundary`, and declared `watch:` globs of its producers. Any other read (including environment variables) records no row and makes the plugin opaque to reuse validation; plugin-maintained indexes must revalidate through `IoBoundary` rows.
+- File, probe, and listing rows (`#read_file`, `#file?`, `#directory?`, `#list_directory`, `#list_directory_kinds`, `#glob`) are credited to whatever the engine computes during the read (`IoBoundary.attributing`) and filed into open ADR-84 capture windows (#3200; see [`cache.md`](cache.md) § `plugin_reads`). `#open_url` rows reach no per-file attribution. Values memoised in plugin instance state bypass this attribution.
 
 ### `Rigor::Plugin::AccessDeniedError`
 
-Public exception for boundary violations. Reasons:
-
-- `:read_outside_scope` — `read_file` called with a path outside
-  every allowed read root.
-- `:network_disabled` — `open_url` called while
-  `network_policy == :disabled`.
-- `:invalid_url_scheme` / `:host_not_allowed` / `:http_error` /
-  `:request_timeout` / `:body_too_large` — `open_url` failures under
-  the `:allowlist` policy (v0.1.2).
-
-Carries the offending `resource` (path or URL).
+Public exception for boundary violations, carrying the offending `resource` (path or URL) and `reason`:
+- `:read_outside_scope` — `#read_file` outside `allowed_read_roots`, or `#glob` with unsafe `pattern`.
+- `:network_disabled` — `#open_url` while `network_policy == :disabled`.
+- `:invalid_url_scheme`, `:host_not_allowed`, `:http_error`, `:request_timeout`, `:body_too_large` — `#open_url` failures under `:allowlist`.
 
 ### `Rigor::Plugin::Services` (trust + fact-store additions)
 
-Slice 2 added the trust surfaces; v0.1.1 (ADR-9) added `fact_store`:
-
 | Method | Purpose |
 | --- | --- |
-| `#trust_policy` | The {TrustPolicy} for the run. Constructed by `Analysis::Runner` from the project's `.rigor.yml`. |
-| `#io_boundary_for(plugin_id)` | Returns a fresh per-plugin {IoBoundary}. The contribution merger (slice 3) constructs one per plugin per run and feeds the resulting cache descriptor through the same pipeline as built-in producers. |
-| `#fact_store` | The per-run cross-plugin {Rigor::Plugin::FactStore} (ADR-9 / v0.1.1). Producers publish via `#prepare(services)`; consumers read in `#diagnostics_for_file` / `dynamic_return` blocks. |
+| `#trust_policy` | Frozen `TrustPolicy` for the run. |
+| `#io_boundary_for(plugin_id)` | Fresh per-plugin `IoBoundary` whose descriptor feeds the cache pipeline. |
+| `#fact_store` | Per-run cross-plugin `Rigor::Plugin::FactStore` (ADR-9). |
 
 ## `.rigor.yml` `plugins_io` section
 
 ```yaml
 plugins_io:
-  network: disabled              # :disabled (default) or :allowlist (v0.1.2)
+  network: disabled              # :disabled (default) or :allowlist
   allowed_url_hosts:             # required hostnames when network: allowlist
     - example.com
   allowed_paths:                 # extra read roots beyond project + sig + trusted gems
@@ -150,66 +83,17 @@ plugins_io:
     - db/schema.rb
 ```
 
-`Configuration#plugins_io_network` returns the parsed Symbol;
-`Configuration#plugins_io_allowed_paths` returns a frozen
-`Array<String>` of the user-supplied extras (relative paths are
-expanded to absolute by the runner when building the policy).
+`Configuration#plugins_io_network` returns the Symbol; `Configuration#plugins_io_allowed_paths` returns a frozen `Array<String>` (expanded to absolute paths when building the policy); `Configuration#plugins_io_allowed_url_hosts` returns the configured hosts.
 
 ## Analyzer wiring
 
-`Rigor::Plugin::TrustPolicy.for_configuration` is the single
-derivation of the per-run policy. `rigor check`'s
-`Analysis::Runner`, pooled `Analysis::WorkerSession`s and `rigor
-unused`'s `Analysis::Reachability::PluginRoots` all build their
-`Plugin::Services` through it, so every plugin container enforces
-the same scope (#2586):
+`Rigor::Plugin::TrustPolicy.for_configuration` is the single derivation used by `Analysis::Runner`, pooled `Analysis::WorkerSession`s, and `Analysis::Reachability::PluginRoots` (#2586):
 
-1. `trusted_gems` ← gem-name half of every `Configuration#plugins`
-   entry.
-2. `allowed_read_roots`:
-   - `Dir.pwd` (project root).
-   - Every `Configuration#signature_paths` entry, expanded.
-   - For each trusted gem: `Gem.loaded_specs[gem_name]&.full_gem_path`,
-     when the gem is loadable (failures are silent — the gem may
-     be project-local with no installed spec).
-   - Every `Configuration#plugins_io_allowed_paths` entry,
-     expanded.
-3. `network_policy` ← `Configuration#plugins_io_network`
-   (`:disabled` default, or `:allowlist` with
-   `Configuration#plugins_io_allowed_url_hosts`, v0.1.2).
+1. `trusted_gems` ← gem-name half of every `Configuration#plugins` entry.
+2. `allowed_read_roots` ← `Dir.pwd`, expanded `Configuration#signature_paths`, `Gem.loaded_specs[gem_name]&.full_gem_path` for each loadable trusted gem (silent if absent/project-local), and expanded `Configuration#plugins_io_allowed_paths`.
+3. `network_policy` ← `Configuration#plugins_io_network` with `Configuration#plugins_io_allowed_url_hosts`.
 
-The policy lands on `Plugin::Services` and from there on every
-plugin's `Services#io_boundary_for` call. Plugins that do not use
-the boundary still receive the policy through `services.trust_policy`
-for documentation.
+## Scope boundaries and cache integration
 
-## What slice 2 deliberately does NOT do
-
-- **Force isolation.** ADR-2 explicitly accepts the trade-off:
-  plugins that bypass the boundary are out of scope; slice 2's job
-  is to provide the declarative policy + the documented edges.
-  Stronger isolation (Ruby::Box, process boundary) is a future
-  option, not a slice-2 commitment.
-- **Resolve symlinks via `realpath`.** `File.expand_path` is the
-  only normalisation step. Adversarial plugins are out of scope.
-
-- **Wire the boundary's cache descriptor into `Cache::Store`.**
-  That was slice 6's job — plugin-side cache producers ride
-  `Store#fetch_or_validate(serialize:, deserialize:)` (ADR-60 WD3
-  record-and-validate) with `PluginEntry` rows in the descriptor schema
-  ([plugin-cache-producers.md](plugin-cache-producers.md)). Slice 2 only
-  built the descriptor.
-
-v0.1.2 lifted the network gate: `network_policy` now also accepts
-`:allowlist`, which permits HTTPS GETs to hosts in
-`allowed_url_hosts` through `IoBoundary#open_url`, with a request
-timeout and a response-size cap. The default stays `:disabled`.
-
-The descriptor a boundary accumulates is no longer unconsumed:
-`Analysis::Runner#run_dependency_descriptor` folds every plugin
-boundary's `#cache_descriptor` files into the run's dependency
-descriptor, so a file a plugin read through the boundary participates
-in run-result cache invalidation like any analyzed file or `sig` file.
-Since #1558 that includes the files behind every producer value the
-plugin was served from its own cache, which `cache_for` replays into
-the boundary.
+- **No forced isolation or `realpath`:** Adversarial plugins bypassing `IoBoundary` are out of scope; path normalisation uses `File.expand_path` only (no symlink resolution via `realpath`).
+- **Run-result cache:** `Analysis::Runner#run_dependency_descriptor` folds every plugin boundary's `#cache_descriptor` files into the run's dependency descriptor, including files behind served producer entries replayed by `cache_for` (#1558; see [`plugin-cache-producers.md`](plugin-cache-producers.md)).

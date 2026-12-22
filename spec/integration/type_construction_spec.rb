@@ -189,6 +189,26 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
+  describe "fixtures/index_slot_narrowing_escape.rb — a slot narrowing ends when other code may write the object" do
+    let(:harness) { harness_for("index_slot_narrowing_escape") }
+
+    # Every slot read is an `assert_type`: a narrowing that outlived a write reads `0`, one dropped by a call that
+    # leaves the object alone reads gradual.
+    it "reports nothing" do
+      reported = harness.diagnostics.reject { |d| d.severity == :info || d.rule.to_s == "call.unresolved-toplevel" }
+      expect(reported.map { |d| [d.line, d.rule.to_s, d.message] }).to eq([])
+    end
+  end
+
+  describe "fixtures/index_slot_narrowing_escape_control.rb — a call that leaves the object alone keeps the fact" do
+    let(:harness) { harness_for("index_slot_narrowing_escape_control") }
+
+    it "still folds the slot after puts and size" do
+      flow = harness.diagnostics.select { |d| d.rule.to_s.start_with?("flow.") }
+      expect(flow.map { |d| [d.line, d.rule.to_s] }).to eq([[7, "flow.always-truthy-condition"]])
+    end
+  end
+
   describe "fixtures/multi_write_index_target_widening.rb — a multi-assign `h[k], x = …` widens like `h[k] = v`" do
     let(:harness) { harness_for("multi_write_index_target_widening") }
 

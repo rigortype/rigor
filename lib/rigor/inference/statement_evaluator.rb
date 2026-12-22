@@ -54,6 +54,7 @@ require_relative "clause_widening"
 require_relative "element_read_widening"
 require_relative "hash_lookup_mutation"
 require_relative "indexed_narrowing"
+require_relative "slot_narrowing_escape"
 require_relative "key_presence_guard"
 require_relative "index_write_widening"
 require_relative "method_dispatcher"
@@ -1410,6 +1411,7 @@ module Rigor
           result_type, current = sub_eval(stmt, current)
           # ADR-135 S3 (#3541, #3578, #3558) — the unmodelled uses the statement holds where no post-call effect runs.
           current = UnmodelledUse.after_statement(stmt, current, self, entered)
+          current = SlotNarrowingEscape.after_statement(stmt, current, self, entered)
           record_raise_points(raising, stmt, current) if raising
         end
         [result_type, current]
@@ -2159,6 +2161,14 @@ module Rigor
 
         typer = ExpressionTyper.new(scope: read_scope, tracer: tracer)
         typer.implicit_index_read_type(node, receiver, index_types) || Type::Combinator.untyped
+      end
+
+      # The `receiver[key]` narrowings `call_node` leaves true: its own store or mutator drops them
+      # ({IndexedNarrowing}), and a callee, an alias or another holder that may write the object floors them
+      # (issue #4094, {SlotNarrowingEscape}).
+      def invalidate_slot_narrowings(call_node, current_scope)
+        written = IndexedNarrowing.invalidate_after_call(call_node: call_node, current_scope: current_scope)
+        SlotNarrowingEscape.after_call(call_node, written, self, scope)
       end
 
       # Both mutator-receiver widenings, against one typing of the call's arguments: the bindings the
@@ -5262,7 +5272,7 @@ module Rigor
         # Indexed-collection narrowing — drop any `receiver[key] ||= default` narrowing the analyzer recorded earlier
         # when an intervening `[]=` writes the same slot or any other mutator runs against the receiver. Always-safe
         # (only forgets; never invents).
-        post_scope = IndexedNarrowing.invalidate_after_call(call_node: node, current_scope: post_scope)
+        post_scope = invalidate_slot_narrowings(node, post_scope)
         # Single-hop method-chain narrowing — drop every `(receiver, *)` chain narrowing rooted at the call's outer
         # stable receiver (any-call-against-the-root invalidation rule, B2 from the slice's design notes). Calls whose
         # outer receiver is itself a chain node (e.g. `x.last << y`) do NOT drop narrowings keyed on `x` — only direct

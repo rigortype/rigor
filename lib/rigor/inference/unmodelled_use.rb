@@ -177,6 +177,12 @@ module Rigor
         scope
       end
 
+      # Whether `node` hands arguments to other code: a call, a `super` or a `yield`.
+      def hand_off_node?(node) = HAND_OFFS.include?(node.class)
+
+      # Whether the evaluator runs the statement lists of `node` statement by statement.
+      def flow_node?(node) = FLOW_NODES.include?(node.class)
+
       # `a.zz += 1`, `a.zz ||= 1` and `a.zz &&= 1` call `zz` and `zz=` on the local, and a multiple-assignment target
       # `a.zz, b = 1, 2` calls `zz=`.
       def attribute_write_floor(node, scope, nesting)

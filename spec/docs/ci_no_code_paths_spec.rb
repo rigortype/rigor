@@ -52,7 +52,15 @@ CI_NO_CODE_UNREAD = [
   # a workflow added there fails this guard until it is exempted here on purpose. ci.yml is absent on purpose:
   # this spec and the link check read it, and changing it must run the suite.
   %r{\A\.github/workflows/(?:vscode-extension|playground-wasm|container|oss-sweep)\.yml\z},
-  %r{\A\.github/workflows/(?:ruby-next|engine-warm|engine-wall|release-gate|gem-rbs-collection-nightly)\.yml\z}
+  %r{\A\.github/workflows/(?:ruby-next|engine-warm|engine-wall|release-gate|gem-rbs-collection-nightly)\.yml\z},
+  # Agent harness configuration: only the harnesses read it.
+  %r{\A\.(?:takt|pi|devin)/},
+  %r{\Aagents/pi-harness/package\.json\z},
+  # `spec/docs/` reads the flake, and ci.yml's Nix package job runs on its own `nix` output.
+  /\Aflake\.(?:nix|lock)\z/,
+  # Bash scripts. Only the specs of binpacker.yml's `scripts` profile execute them, and the docs-check job runs
+  # those when a script changed (checked below). Named one by one, because `console` and `setup` there are Ruby.
+  %r{\Abin/(?:ci-required|doctor-submodules|land-pr|lane-push|muse-lane|rigor-claim|rigor-worktree|verify-changed)\z}
 ].freeze
 
 RSpec.describe "CI no-code path list (ci.yml `skip_re`)" do
@@ -89,6 +97,11 @@ RSpec.describe "CI no-code path list (ci.yml `skip_re`)" do
 
   def skipped_paths
     @skipped_paths ||= skipped_by_block(skip_re_block, repo_files)
+  end
+
+  # The skipped shell scripts, which some specs execute.
+  def skipped_scripts
+    skipped_paths.select { |path| path.start_with?("bin/") || path.end_with?(".sh") }
   end
 
   # What the guard reports: skipped paths the suite, a linter or the packaged gem would read. Markdown is
@@ -165,6 +178,35 @@ RSpec.describe "CI no-code path list (ci.yml `skip_re`)" do
       These Ruby files match `skip_re` in .github/workflows/ci.yml, so a change to them runs no lint or self-check:
       #{ruby_files.map { |path| "  #{path}" }.join("\n")}
     MESSAGE
+  end
+
+  it "runs, through `make script-check`, every spec that executes a skipped script" do
+    config = YAML.load_file(File.join(CI_NO_CODE_REPO_ROOT, "binpacker.yml"))
+    pattern = config.dig("profiles", "scripts", "test_pattern")
+    covered = Dir.glob(pattern, base: CI_NO_CODE_REPO_ROOT)
+    # A spec names the script it runs by its path from the spec: `File.expand_path("../../<path>", __dir__)`.
+    # (No script is spelled `bin/<name>` in this file: `bin/verify-changed` picks a script's specs by that text.)
+    executing = repo_files.grep(%r{\Aspec/(?!docs/).*_spec\.rb\z}).select do |spec|
+      source = File.read(File.join(CI_NO_CODE_REPO_ROOT, spec))
+      source.scan(%r{"(?:\.\./)+([\w./-]+)"}).flatten.intersect?(skipped_scripts)
+    end
+
+    expect(executing).to include("spec/tool/land_pr_spec.rb", "spec/tool/land_when_green_spec.rb")
+    expect(executing - covered).to be_empty, <<~MESSAGE
+      These specs run a script that `skip_re` in .github/workflows/ci.yml skips, but binpacker.yml's `scripts` profile
+      does not run them, so a pull request changing only that script would not test it:
+      #{(executing - covered).map { |path| "  #{path}" }.join("\n")}
+    MESSAGE
+  end
+
+  it "runs the script specs for every skipped script" do
+    workflow = File.read(CI_NO_CODE_WORKFLOW)
+    script_re = workflow[/if grep -qE '([^']+)' <<<"\$changed"; then\n\s*echo "scripts=true"/, 1]
+
+    expect(skipped_scripts).to include(File.join("bin", "land-pr"))
+    expect(skipped_scripts.grep_v(Regexp.new(script_re))).to be_empty
+    step = YAML.load(workflow).dig("jobs", "docs-check", "steps").find { |s| s["run"] == "make script-check" }
+    expect(step["if"]).to eq("needs.changes.outputs.scripts == 'true'")
   end
 
   it "decides on skip_re alone: one `non_code=` that is exactly `grep -vE \"$skip_re\"`" do

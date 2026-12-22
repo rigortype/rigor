@@ -96,6 +96,7 @@ jobs:
     outputs:
       code: ${{ steps.detect.outputs.code }}
       nix: ${{ steps.detect.outputs.nix }}
+      scripts: ${{ steps.detect.outputs.scripts }}
       reused: ${{ steps.detect.outputs.reused }}
       tree: ${{ steps.tree.outputs.tree }}
       # 'false' on a pull_request run for a draft PR: the light gate. Only
@@ -274,15 +275,28 @@ jobs:
           #   - `data/oss-sweep/`, which only `oss-sweep.yml` reads;
           #   - the root `Dockerfile`, which `container.yml` builds;
           #   - `tool/steep/` and `tool/sorbet/`, bundles no CI job runs;
+          #   - the agent harness configuration: `.takt/`, `.pi/`, `.devin/`
+          #     and the Pi harness's manifest;
+          #   - `flake.nix` and `flake.lock`: `spec/docs/` reads them, and the
+          #     Nix package job runs on the `nix` output, not on this one;
+          #   - the bash scripts in `bin/`, by name (`console` and `setup` are
+          #     Ruby). Only the specs `make script-check` runs execute them,
+          #     and docs-check runs that target when a script changed (the
+          #     `scripts` output below);
           #   - the workflows other than this file, each with its own
           #     trigger. `ci.yml` is deliberately absent, as is any new
           #     workflow, so both run the suite until listed here.
-          # The `push` trigger's `paths-ignore` above mirrors this list
-          # minus the workflows, which it cannot exclude `ci.yml` from.
+          # The `push` trigger's `paths-ignore` above is a subset of this
+          # list. A push it ignores runs no job at all, so it leaves out what
+          # docs-check or the Nix job still covers (`bin/`, the flake), the
+          # harness configuration, and the workflows, which it cannot exclude
+          # `ci.yml` from.
           # When a spec starts reading one of these, drop it from both.
           skip_re='\.(md|sh)$|^editors/|^data/oss-sweep/|^tool/(steep|sorbet)/|^Dockerfile(\.dockerignore)?$'
           skip_re="$skip_re|^apps/rigor-playground/(frontend/[^/]*\.html$|frontend/_(headers|redirects)$|wasm/.*\.(html|mjs|json)$|fly\.toml$|Dockerfile$)"
           skip_re="$skip_re|^\.github/workflows/(vscode-extension|playground-wasm|container|oss-sweep|ruby-next|engine-warm|engine-wall|release-gate|gem-rbs-collection-nightly)\.yml$"
+          skip_re="$skip_re|^\.(takt|pi|devin)/|^agents/pi-harness/package\.json$|^flake\.(nix|lock)$"
+          skip_re="$skip_re|^bin/(ci-required|doctor-submodules|land-pr|lane-push|muse-lane|rigor-claim|rigor-worktree|verify-changed)$"
           non_code=$(printf '%s\n' "$changed" | grep -vE "$skip_re" || true)
           if [ -n "$non_code" ]; then
             echo "Files the Ruby suite reads changed — running the full suite."
@@ -290,6 +304,10 @@ jobs:
           else
             echo "Only files the Ruby suite never reads changed — skipping the code suite."
             echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+          # Read by docs-check, which runs only when `code` is false.
+          if grep -qE '^bin/|\.sh$' <<<"$changed"; then
+            echo "scripts=true" >> "$GITHUB_OUTPUT"
           fi
           if grep -qE "$nix_inputs" <<<"$changed"; then
             echo "Nix package inputs changed — building the package."
@@ -750,7 +768,8 @@ jobs:
   # normally runs. Without this job such a PR reported "CI required" green
   # having checked nothing. It runs exactly when the suite does not, so a
   # code PR does not pay for `spec/docs/` twice. `make docs-check` is
-  # seconds; the Ruby setup is most of the job.
+  # seconds; the Ruby setup is most of the job. A PR that changes a shell
+  # script also runs the specs that execute those scripts.
   docs-check:
     name: Docs check
     needs: changes
@@ -771,6 +790,10 @@ jobs:
 
       - name: Run docs check
         run: make docs-check
+
+      - name: Run the shell scripts' specs
+        if: needs.changes.outputs.scripts == 'true'
+        run: make script-check
 
   # ── 4. Rigor self-check (warm + cold) ───────────────────────────
   # Two matrix variants run in parallel:

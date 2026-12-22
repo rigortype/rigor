@@ -103,8 +103,7 @@ module Rigor
 
       # The slot `node` stores into after its operands run, added to `exempt`.
       def exempting(node, exempt)
-        store = STORE_NODES.include?(node.class)
-        return exempt unless store
+        return exempt unless STORE_NODES.include?(node.class)
 
         receiver = IndexedNarrowing.stable_receiver(node.receiver)
         first = node.arguments&.arguments&.first
@@ -126,7 +125,8 @@ module Rigor
           kind = key.receiver_kind
           name = key.receiver_name
           stale = verdicts.fetch(name) do
-            verdicts[name] = hand_off ? call_stales?(node, kind, name, scope, walk) : write_stales?(node, kind, name, walk)
+            verdicts[name] =
+              hand_off ? call_stales?(node, kind, name, scope, walk) : write_stales?(node, kind, name, walk)
           end
           scope = scope.with_indexed_narrowing(kind, name, key.key, floor) if stale
         end
@@ -149,7 +149,7 @@ module Rigor
 
         return false if pure?(node, scope, walk)
 
-        (kind == :ivar && InterveningIvarReset.candidate?(node)) || held?(node, kind, name, walk) ||
+        (kind == :ivar && InterveningIvarReset.candidate?(node)) || held?(node, name, walk) ||
           through_alias?(node, on, kind, name, walk)
       end
 
@@ -159,7 +159,7 @@ module Rigor
         return false if reads?(on, kind, name, walk.nesting)
         return true if evaluates_to?(on, kind, name, walk.nesting)
 
-        (kind == :ivar && InterveningIvarReset.self_call?(node)) || held?(node, kind, name, walk) ||
+        (kind == :ivar && InterveningIvarReset.self_call?(node)) || held?(node, name, walk) ||
           through_alias?(node, on, kind, name, walk)
       end
 
@@ -230,8 +230,7 @@ module Rigor
 
       # Whether `node` hands the variable's object itself to code that may keep or write it.
       def handed?(node, kind, name, walk)
-        arguments = node.arguments&.arguments
-        arguments ? arguments.any? { |argument| hands?(argument, kind, name, walk.nesting) } : false
+        !!node.arguments&.arguments&.any? { |argument| hands?(argument, kind, name, walk.nesting) }
       end
 
       def hands?(argument, kind, name, nesting)
@@ -293,8 +292,8 @@ module Rigor
         return false unless receiver.nil? || receiver.instance_of?(Prism::SelfNode)
 
         entry = Effects::Catalog.default.lookup("Kernel", node.name.to_s, posture: false)
-        return false if entry.nil?
-        return false unless !entry.labels.top? && entry.labels.to_a.all? { |label| label.start_with?("io.output") }
+        return false if entry.nil? || entry.labels.top?
+        return false unless entry.labels.to_a.all? { |label| label.start_with?("io.output") }
 
         own = scope.self_type
         class_name = own.respond_to?(:class_name) ? own.class_name : "Object"
@@ -302,11 +301,9 @@ module Rigor
       end
 
       # Whether something other than a local of the frame holds the receiver's object by the time `node` runs.
-      def held?(node, kind, name, walk)
+      def held?(node, name, walk)
         facts = AliasMutationFloor.facts_for(walk.before)
-        return false if facts.nil?
-
-        AliasMutationFloor.held_by?(facts, name, offset(facts, node))
+        !facts.nil? && AliasMutationFloor.held_by?(facts, name, offset(facts, node))
       end
 
       # Whether `node` writes (on `receiver`, or an argument of it) through a local that holds the same object.

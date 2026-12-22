@@ -50,9 +50,9 @@ takt workflow doctor rigor-ready-for-agent
 ```
 
 Provider and model per persona are bound in `.takt/runtime.yaml`.
-`claude-opus-5-6` is newer than some Claude Agent SDK releases takt can bundle: 0.3.300 does not name it,
-0.3.355 does. The model also requires 30-day data retention, so it is refused for an organization under
-zero data retention.
+`claude-opus-5-6` is newer than some Claude Agent SDK releases takt installs: 0.3.300 does not name
+it, 0.3.355 does. On an older one, update takt, then run `takt install claude-sdk`. The model also
+requires 30-day data retention, so it is refused for an organization under zero data retention.
 
 ### Muse Code lanes (personal runtime file, takt fork only)
 

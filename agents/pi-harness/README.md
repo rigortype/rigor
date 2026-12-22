@@ -63,9 +63,9 @@ Defaults (first match from `pi --list-models`; override with `MODEL=`):
 
 | Role | Preferred id | Fallback patterns |
 | --- | --- | --- |
-| architect / orchestrator | `devin/swe-2` | `claude-bridge/claude-opus-5-6`, `xai/grok-4.7` (deep RCA), `xai/grok-4.6`, `grok*` |
+| architect / orchestrator | `devin/swe-2` | `claude-bridge/claude-opus-5-6`, `claude-bridge/claude-opus-5-5`, `xai/grok-4.7` (deep RCA), `xai/grok-4.6`, `grok*` |
 | lane | `devin/swe-2-flash` | `opencode-go/deepseek-v4.1-flash`, `opencode-go/*deepseek*flash*`, `opencode/*deepseek*flash*`, `*deepseek*flash*` |
-| reviewer | co-primary Grok **4.6**:xhigh + `devin/swe-2:high`; +Opus if complex; Fable reserved | `xai/grok-4.6`, `devin/swe-2`, `claude-bridge/claude-opus-5-6`, `claude-bridge/claude-fable-5-2` (RCA: `xai/grok-4.7`) |
+| reviewer | co-primary Grok **4.6**:xhigh + `devin/swe-2:high`; +Opus if complex; Fable reserved | `xai/grok-4.6`, `devin/swe-2`, `claude-bridge/claude-opus-5-6`, `claude-bridge/claude-opus-5-5`, `claude-bridge/claude-fable-5-2` (RCA: `xai/grok-4.7`) |
 | docs | `antigravity/gemini-3.8-flash` | `opencode/gemini*flash*`, `google/gemini*flash*` |
 
 If no provider is configured, the script **exits with `pi auth` / `/login`
@@ -78,6 +78,8 @@ Auth cheatsheet: Claude **only** via `pi-claude-bridge` (subscription), `XAI_API
 `claude-bridge/claude-opus-5-6` needs Pi 1.11.0 or later: `pi-claude-bridge` takes its model list from
 Pi's own catalog, and 1.10.0 does not list it. On an older Pi, `run-role.sh` falls back to
 `claude-opus-5-5`, but an explicit `MODEL=` and the `rigor-reviewer-opus` agent do not.
+With `pi-claude-bridge` 0.13.3, Opus 5.6 gets a 200K context window and Opus 5.5 gets 1M, so pin
+`MODEL=claude-bridge/claude-opus-5-5` for a review that needs the larger window.
 
 ## v1 path (architect → lane)
 

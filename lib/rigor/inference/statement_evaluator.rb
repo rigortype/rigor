@@ -20,6 +20,7 @@ require_relative "toplevel_def_census"
 require_relative "callee_write_census"
 require_relative "captured_locals"
 require_relative "dynamic_origin"
+require_relative "endless_loop_exit"
 require_relative "error_info"
 require_relative "jump_targets"
 require_relative "loop_jumps"
@@ -3694,7 +3695,7 @@ module Rigor
         # Every pass joins the scope before the loop into its entry ({#post_condition_entry}); the single pass's arms
         # are joined as well, since it alone enters with the pre-loop bindings rather than the fixpoint's assumption.
         post_loop = join_break_scopes(post_loop, first_breaks, names) if node.begin_modifier?
-        post_loop = endless_loop_exit(node, post_loop, arms, names - body_first)
+        post_loop = endless_loop_exit(node, post_loop, arms, names, body_first)
         post_loop = loop_exit(node, post_pred, post_loop)
         [loop_value(node, first_values + values), post_loop]
       end
@@ -3811,35 +3812,16 @@ module Rigor
         site_scopes = LoopStoreSites.argument_scopes(sites, site_pass, post_loop, result)
         post_loop = loop_content_writeback(node.statements, post_loop, pre_body: post_pred, rebound: names,
                                                                        stores: sites.stores, site_scopes: site_scopes)
-        arms, values = loop_break_arms(node, post_pred, result, body_first, jumps, break_pass)
-        [join_break_scopes(post_loop, arms, names), values, arms]
+        arms, values, broke = loop_break_arms(node, post_pred, result, body_first, jumps, break_pass)
+        [join_break_scopes(post_loop, arms, names), values, [arms, broke]]
       end
 
-      # Issue #1458 — a loop whose predicate cannot be falsey ({#never_falsey_predicate?}) leaves only through a
-      # `break` (or an exception), so the natural exit {#eval_loop} joins — the pre-loop scope and the fixpoint's seed —
-      # is unreachable, and each name the body rebinds is the union of what the `break`s that target the loop leave it
-      # with: `x = nil; while true; x = "s"; break; end` leaves `x` as `"s"`, not `"s"?`.
-      #
-      # The arms are the converged pass's ({#loop_break_arms}), whose entry overlays each pre-existing name's
-      # assumption, the loop-head binding that joins the entry with every back edge. A body-first local is not overlaid
-      # on a pass's entry ({#loop_body_exit_bindings}), so its arm misses what an earlier iteration stored (`y = 1
-      # unless c; break if d; y = 2` reaches the `break` with `2` on a later pass): the caller leaves body-first names
-      # out, and they keep the continuation's join. So does a name a `break` scope does not bind, which is defensive: a
-      # name bound before the loop stays bound, and no example tells it apart today. A name the continuation holds as
-      # `Dynamic[top]` (a capped fixpoint's floor) keeps it too, as {#join_break_scopes} keeps it. With no
-      # `break` arm reached the continuation stands: such a loop never ends normally, and the scope after it is left
-      # as it was rather than made unreachable. The single pass's arms are not joined: its entry binds each name to
-      # its seed, which the converged assumption contains.
-      def endless_loop_exit(node, post_loop, breaks, names)
-        return post_loop if breaks.empty? || !never_falsey_predicate?(node)
+      # Issues #1458 and #4090 — {EndlessLoopExit.apply} for a loop whose predicate cannot be falsey.
+      def endless_loop_exit(node, post_loop, arms_and_broke, names, body_first)
+        return post_loop unless never_falsey_predicate?(node)
 
-        names.reduce(post_loop) do |acc, name|
-          current = CapturedLocals.bound_type(acc, name)
-          next acc if current.nil? || Type::Combinator.untyped?(current)
-
-          arms = breaks.map { |break_scope| CapturedLocals.bound_type(break_scope, name) || current }
-          bind_capture(acc, name, Type::Combinator.union(*arms))
-        end
+        breaks, broke = arms_and_broke
+        EndlessLoopExit.apply(node.statements, post_loop, breaks, broke, names - body_first, body_first)
       end
 
       # Issue #1458 — whether a loop's predicate is never falsey: a literal `while true` / `until false` / `until nil`
@@ -3977,18 +3959,17 @@ module Rigor
             StatementEvaluator.with_break_value_sink(&evaluate)
           end
           redos&.concat(targeted_scopes(break_sink, jumps.redoes))
-          breaks = jumps.breaks ? targeted_scopes(break_sink, jumps.breaks) : NO_BREAK_ARMS
-          values = jumps.breaks ? targeted_scopes(value_sink, jumps.breaks) : NO_BREAK_ARMS
+          breaks, values, broke = loop_break_jumps(break_sink, value_sink, jumps.breaks)
         else
           fall_through = evaluate.call
           breaks = values = NO_BREAK_ARMS
         end
-        return [fall_through, breaks, values] if next_sink.nil?
+        return [fall_through, breaks, values, broke] if next_sink.nil?
 
         exit_scope = targeted_scopes(next_sink, jumps.nexts).reduce(fall_through) do |acc, next_scope|
           join_with_nil_injection(acc, next_scope)
         end
-        [exit_scope, breaks, values]
+        [exit_scope, breaks, values, broke]
       end
 
       # The `break` scopes the continuation joins. A `break` leaves the loop, so its binding starts no further iteration
@@ -4009,10 +3990,11 @@ module Rigor
       # inferred return type, as one any other pass reaches does. That only widens the return, toward values a capped
       # fixpoint's own passes never evaluated.
       #
-      # Returns `[arms, values]`, `values` being what the same pass's `break`s carry ({#loop_value}).
+      # Returns `[arms, values, broke]`, `values` being what the same pass's `break`s carry ({#loop_value}) and
+      # `broke` keyed by the jump nodes that left a scope there ({EndlessLoopExit.apply}).
       def loop_break_arms(node, post_pred, converged, body_first, jumps, break_pass)
         return [NO_BREAK_ARMS, NO_BREAK_ARMS] if break_pass.nil?
-        return break_pass.values_at(:arms, :values) if break_pass[:entry] == converged.except(*body_first)
+        return break_pass.values_at(:arms, :values, :broke) if break_pass[:entry] == converged.except(*body_first)
 
         entry = loop_pass_entry(node, post_pred, converged, body_first)
         loop_iteration(node.statements, entry, jumps, recorded: false).drop(1)
@@ -4159,11 +4141,13 @@ module Rigor
                                   site_pass = nil)
         entry = loop_pass_entry(node, post_pred, bindings, body_first)
         site_pass&.start(bindings)
-        exit_scope, breaks, values = loop_iteration(node.statements, entry, jumps, store_sites: site_pass&.scopes)
+        sites = site_pass&.scopes
+        exit_scope, breaks, values, broke = loop_iteration(node.statements, entry, jumps, store_sites: sites)
         if break_pass
           break_pass[:entry] = bindings.except(*body_first)
           break_pass[:arms] = breaks
           break_pass[:values] = values
+          break_pass[:broke] = broke
         end
         names.to_h { |name| [name, CapturedLocals.bound_type(exit_scope, name)] }
       end
@@ -9105,6 +9089,15 @@ module Rigor
       # construct lands in the same sink and is dropped by identity.
       def join_jump_scopes(base, sink, targets)
         targeted_scopes(sink, targets).reduce(base) { |acc, jump_scope| acc.join(jump_scope) }
+      end
+
+      # `[breaks, values, broke]` for a loop whose own `break`s are `targets` (nil for none): the scopes and the values
+      # they left in the sinks, and the ones that left a scope, keyed by node ({EndlessLoopExit.apply}).
+      def loop_break_jumps(break_sink, value_sink, targets)
+        return [NO_BREAK_ARMS, NO_BREAK_ARMS, nil] unless targets
+
+        [targeted_scopes(break_sink, targets), targeted_scopes(value_sink, targets),
+         break_sink.to_h.slice(*targets.keys)]
       end
 
       # The scopes a sink collected at the jumps in `targets`.

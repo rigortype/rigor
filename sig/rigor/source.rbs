@@ -25,15 +25,6 @@ module Rigor
       def self?.declaration_prefix: (Array[untyped] outer_prefix, untyped constant_path) -> (Array[untyped] | [String] | nil)
     end
 
-    module ProjectParse
-      def self?.parse: (String source, ?version: String?, **untyped) -> ::Prism::ParseResult
-      def self?.parse_file: (String path, ?version: String?, **untyped) -> ::Prism::ParseResult
-      def self?.parse_lex: (String source, ?version: String?, **untyped) -> ::Prism::ParseLexResult
-      def self?.target_ruby: () -> String?
-      def self?.with_target: [T] (String? version) { () -> T } -> T
-      def self?.cache_identity: () -> String
-    end
-
     module SymbolName
       def self?.of: (String? text) -> Symbol?
     end

@@ -13,6 +13,7 @@ require_relative "../template_units"
 require_relative "../template_unit_collector"
 require_relative "../../project_environment"
 require_relative "scan_environment"
+require_relative "../../source/project_parse"
 
 module Rigor
   module Analysis

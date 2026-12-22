@@ -4,6 +4,8 @@ require "spec_helper"
 require "fileutils"
 require "stringio"
 require "tmpdir"
+require "rigor/analysis/reachability/plugin_roots"
+require "rigor/effects/definition_lines"
 require "rigor/language_server"
 
 FACTORYBOT_TARGET_LIB = File.expand_path("../../plugins/rigor-factorybot/lib", __dir__)
@@ -44,7 +46,8 @@ RSpec.describe "parses for the configured target_ruby" do
   [0, 2].each do |workers|
     it "discovers across files under #{workers} workers" do
       project
-      result = Rigor::Analysis::Runner.new(configuration: configuration("3.3"), workers: workers, cache_store: nil).run
+      runner = Rigor::Analysis::Runner.new(configuration: configuration("3.3"), workers: workers, cache_store: nil)
+      result = guarded_run(runner)
       expect(undefined(result.diagnostics)).to match(only_missing)
     end
   end
@@ -54,15 +57,15 @@ RSpec.describe "parses for the configured target_ruby" do
 
     write("lib/shop.rb" => "class Shop\n  def pick(x, &nil) = x\n  def close = 1\nend\n",
           "lib/use.rb" => "Shop.new.close\nShop.new.missing\n", "sig/shop.rbs" => "class Shop\nend\n")
-    result = Rigor::Analysis::Runner.new(configuration: configuration("4.1", signature_paths: %w[sig]),
-                                         cache_store: nil).run
+    settings = configuration("4.1", signature_paths: %w[sig])
+    result = guarded_run(Rigor::Analysis::Runner.new(configuration: settings, cache_store: nil))
     expect(undefined(result.diagnostics)).to match(only_missing)
   end
 
   it "keeps the target through an incremental session's own scans" do
     project
     session = Rigor::Analysis::IncrementalSession.new(configuration: configuration("3.3"), cache_store: nil)
-    expect(undefined(session.baseline)).to match(only_missing)
+    expect(undefined(guarded_baseline(session))).to match(only_missing)
     seen = []
     allow(Rigor::Inference::ScopeIndexer).to receive(:scan_summary_for_paths).and_wrap_original do |scan, *args, **kw|
       seen << Rigor::Source::ProjectParse.target_ruby
@@ -70,7 +73,7 @@ RSpec.describe "parses for the configured target_ruby" do
     end
     File.write("lib/shop.rb", "#{shop}# edited\n")
     File.write("lib/use.rb", "Shop.new.code.upcase\nShop.new.code.downcase\nShop.new.code.missing\n")
-    expect(undefined(session.recheck.diagnostics)).to match(only_missing)
+    expect(undefined(guarded_recheck(session).diagnostics)).to match(only_missing)
     expect(seen).to all(eq("3.3")).and(be_any)
   end
 
@@ -136,6 +139,91 @@ RSpec.describe "parses for the configured target_ruby" do
     expect(seen).to all(eq("3.3")).and(be_any)
   end
 
+  # A plugin parses project source from `#init` or `#prepare` without a version, so each path that loads or prepares
+  # plugins installs the target itself.
+  describe "a plugin loaded outside a run" do
+    let(:seen) { [] }
+    let(:plugin) do
+      log = seen
+      Class.new(Rigor::Plugin::Base) do
+        manifest(id: "target-probe", version: "0.1.0")
+        define_method(:init) { |_services| log << [:init, Rigor::Source::ProjectParse.target_ruby] }
+        define_method(:prepare) { |_services| log << [:prepare, Rigor::Source::ProjectParse.target_ruby] }
+      end
+    end
+    let(:requirer) { ->(_name) { Rigor::Plugin.register(plugin) } }
+    let(:settings) { configuration("3.3", plugins: ["target-probe"]) }
+    let(:both) { [[:init, "3.3"], [:prepare, "3.3"]] }
+
+    before do
+      stub_const("TargetProbe", plugin)
+      Rigor::Plugin.unregister!
+      project
+    end
+
+    after { Rigor::Plugin.unregister! }
+
+    def runner = Rigor::Analysis::Runner.new(configuration: settings, cache_store: nil, plugin_requirer: requirer)
+
+    it "reads the target in a project scan" do
+      runner.prepare_project_scan
+      expect(seen).to eq(both)
+    end
+
+    it "reads the target in a return probe" do
+      runner.evaluate_return_types(%w[lib], [{ class_name: "Shop", method_name: :code, singleton: false, keys: [] }])
+      expect(seen).to eq(both)
+    end
+
+    it "reads the target in the plugin fact fingerprint" do
+      Rigor::Analysis::PluginFactFingerprint.prepared_registry(configuration: settings, cache_store: nil,
+                                                               plugin_requirer: requirer)
+      expect(seen).to eq(both)
+    end
+
+    it "reads the target in `rigor unused`'s plugin roots" do
+      Rigor::Analysis::Reachability::PluginRoots.collect(configuration: settings, plugin_requirer: requirer)
+      expect(seen).to eq(both)
+    end
+
+    it "reads the target in a worker session, which a Ractor builds with none installed" do
+      blueprint = Rigor::Plugin::Blueprint.new(klass_name: "TargetProbe", config: {})
+      session = Rigor::Analysis::WorkerSession.new(configuration: settings, plugin_blueprints: [blueprint])
+      allow(session).to receive(:analyze_attributed).and_wrap_original do |analyze, path|
+        seen << [:analyze, Rigor::Source::ProjectParse.target_ruby]
+        analyze.call(path)
+      end
+      guarded_session_analyze(session, "lib/use.rb")
+      expect(seen).to eq([*both, [:analyze, "3.3"]])
+    end
+  end
+
+  it "reads the target when sig-gen observes calls" do
+    project
+    seen = []
+    allow(Rigor::ProjectEnvironment).to receive(:build).and_wrap_original do |build, **kw|
+      seen << Rigor::Source::ProjectParse.target_ruby
+      build.call(**kw)
+    end
+    Rigor::SigGen::ObservationCollector.new(configuration: configuration("3.3"), paths: %w[lib]).collect
+    expect(seen).to eq(["3.3"])
+  end
+
+  it "finds the line of a drifted method in a file of the target's syntax" do
+    write("lib/fill.rb" => "class Fill\n  #{old_syntax}\nend\n")
+    line = ->(target) { Rigor::Effects::DefinitionLines.new(target_ruby: target).for(key: "Fill#fill", path: "lib/fill.rb") }
+    expect([line.call("3.3"), line.call("3.4")]).to eq([2, nil])
+  end
+
+  it "reads a missing gem's constants for the target, and the running Ruby's own library for the running Ruby" do
+    write("gem.rb" => "class Fill\n  #{old_syntax}\nend\n")
+    index = Rigor::Environment::MissingGemConstantIndex
+    roots = Rigor::Source::ProjectParse.with_target("3.3") do
+      [index.top_level_root_constants("gem.rb"), index.top_level_root_constants("gem.rb", version: nil)]
+    end
+    expect(roots.map(&:to_a)).to eq([["Fill"], []])
+  end
+
   describe "a plugin's discoverer" do
     before do
       require "rigor-factorybot"
@@ -151,7 +239,7 @@ RSpec.describe "parses for the configured target_ruby" do
       requirer = ->(_name) { Rigor::Plugin.register(Rigor::Plugin::Factorybot) }
       runner = Rigor::Analysis::Runner.new(configuration: configuration(target, plugins: ["rigor-factorybot"]),
                                            cache_store: store, plugin_requirer: requirer)
-      runner.run.diagnostics.map(&:rule)
+      guarded_run(runner).diagnostics.map(&:rule)
     end
 
     it "reads a file of the target's syntax" do

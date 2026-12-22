@@ -5,6 +5,7 @@ require_relative "../crash_signature"
 require_relative "../diagnostic"
 require_relative "../run_cache_key"
 require_relative "../severity_stamp"
+require_relative "../../source/project_parse"
 
 module Rigor
   module Analysis

@@ -14,6 +14,7 @@ require_relative "../../effects/unknown_label_check"
 require_relative "../../rbs_extended/envelope_scanner"
 require_relative "declaration_position"
 require_relative "envelope_messages"
+require_relative "../../source/project_parse"
 
 module Rigor
   module Analysis

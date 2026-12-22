@@ -6,6 +6,7 @@ require_relative "../../plugin/services"
 require_relative "../../plugin/trust_policy"
 require_relative "../../reflection"
 require_relative "../../type/combinator"
+require_relative "../../source/project_parse"
 
 module Rigor
   module Analysis

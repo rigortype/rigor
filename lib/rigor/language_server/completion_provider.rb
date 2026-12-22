@@ -21,6 +21,7 @@ require_relative "../type/refined"
 require_relative "../type/difference"
 require_relative "../type/tuple"
 require_relative "../type/hash_shape"
+require_relative "../source/project_parse"
 
 module Rigor
   module LanguageServer

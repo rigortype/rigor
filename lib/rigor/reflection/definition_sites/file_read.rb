@@ -6,6 +6,7 @@ require "prism"
 require_relative "../../source/node_children"
 require_relative "../../inference/declaration_walk"
 require_relative "../../inference/scope_indexer"
+require_relative "../../source/project_parse"
 
 module Rigor
   module Reflection

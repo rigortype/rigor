@@ -18,6 +18,7 @@ require_relative "prism_colorizer"
 require_relative "command"
 require_relative "../project_environment"
 require_relative "json_document"
+require_relative "../source/project_parse"
 
 module Rigor
   class CLI

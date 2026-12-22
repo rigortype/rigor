@@ -7,6 +7,7 @@ require_relative "analysis_guard"
 require_relative "measurement_integrity"
 require_relative "mutator"
 require_relative "diagnostic_oracle"
+require_relative "../source/project_parse"
 
 module Rigor
   module Protection

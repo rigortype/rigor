@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../source/project_parse"
 
 module Rigor
   module Analysis

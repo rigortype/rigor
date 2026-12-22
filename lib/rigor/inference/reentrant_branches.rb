@@ -5,6 +5,7 @@ require "prism"
 require_relative "../source/node_children"
 require_relative "../typing_state"
 require_relative "../memo_audit"
+require_relative "../source/project_parse"
 
 module Rigor
   module Inference

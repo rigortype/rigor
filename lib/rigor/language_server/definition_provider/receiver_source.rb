@@ -7,6 +7,7 @@ require_relative "../../source/node_walker"
 require_relative "../../source/reflective_call"
 require_relative "../../reflection/definition_answer"
 require_relative "../../reflection/local_binding"
+require_relative "../../source/project_parse"
 
 module Rigor
   module LanguageServer

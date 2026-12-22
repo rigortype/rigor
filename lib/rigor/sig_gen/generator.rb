@@ -36,6 +36,7 @@ require_relative "platform_guarded_files"
 require_relative "type_name_qualification"
 require_relative "writer"
 require_relative "../rooted_glob"
+require_relative "../source/project_parse"
 
 module Rigor
   module SigGen

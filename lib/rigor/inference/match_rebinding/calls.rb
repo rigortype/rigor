@@ -8,7 +8,8 @@ module Rigor
     module MatchRebinding
       # Whether a call a statement runs rebinds the `$~` of the frame it is made in by the method it calls, on any
       # receiver (issue #1365). Two readings, split by what the analyzer did before, so that no position newly keeps
-      # a narrowing Ruby rebinds and none newly forgets one it keeps on a guess:
+      # a narrowing Ruby rebinds (but for a `===` receiver whose flow type is stale, #1380) and none newly forgets
+      # one it keeps on a guess:
       #
       # - a call the statement-level name table forgot on ({MATCH_CAPABLE_METHODS}, and for an implicit-self call
       #   {SelfCalls.named_match?}) still forgets unless its syntax proves it cannot match ({.forgets_by_name?}):
@@ -54,9 +55,14 @@ module Rigor
         # `split` without a separator splits on `$;` (also spelled `$-F`), which may hold a Regexp.
         FIELD_SEPARATORS = %i[$; $-F].freeze
         EMPTY = [].freeze
+        # The receivers {.keep_receiver?} trusts among a call's arguments.
+        BARE_RECEIVERS = Set[
+          Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode,
+          Prism::ClassVariableReadNode, Prism::ConstantReadNode, Prism::ConstantPathNode
+        ].freeze
         private_constant :ALWAYS_MATCHING, :LOOKUPS, :BLOCK_FORM_LOOKUPS, :RECEIVER_PATTERNS, :EVALS, :SENDS,
                          :NAMES_BY_STRING, :PLACEHOLDER, :MAX_CODE_BYTES, :MAX_CODE_NESTING, :OPENERS,
-                         :CLOSERS, :OPERATOR_SUFFIXES, :FIELD_SEPARATORS, :EMPTY
+                         :CLOSERS, :OPERATOR_SUFFIXES, :FIELD_SEPARATORS, :EMPTY, :BARE_RECEIVERS
 
         module_function
 
@@ -70,14 +76,15 @@ module Rigor
         # it cannot. `match?` never matches; `grep` / `grep_v` without a block do not rebind the caller's `$~`; a
         # lookup, `start_with?`, `byteindex`, `byterindex` or pattern predicate whose arguments are all non-Regexp
         # literals ({Operands.keep_literal?}), and `[]=` whose index is, run no match; nor does `===` on such a
-        # literal or on a constant naming a class or module. Any other argument counts as it did, whatever its flow
-        # type (#1380), and so do `=~`, `!~`, `match`, `sub`, `gsub`, `scan`, `~`, an eval and a `send`.
-        def forgets_by_name?(call_node, scope)
+        # literal or on a receiver whose flow type proves it ({Operands.never_rebinding_receiver?}, issue #4085). Any
+        # other argument counts as it did, whatever its flow type (#1380), and so do `=~`, `!~`, `match`, `sub`,
+        # `gsub`, `scan`, `~`, an eval and a `send`.
+        def forgets_by_name?(call_node, scope, rebinding = nil)
           name = call_node.name
           arguments = call_node.arguments&.arguments || EMPTY
           return true if ALWAYS_MATCHING.include?(name) || name == :~
           return false if name == :match?
-          return !keep_receiver?(call_node.receiver, scope) if name == :===
+          return !keep_receiver?(call_node, scope, rebinding) if name == :===
           return !call_node.block.nil? && !keep_arguments?(arguments) if BLOCK_FORM_LOOKUPS.include?(name)
 
           lookup_forgets?(name, arguments, scope)
@@ -267,10 +274,42 @@ module Rigor
         end
         private_class_method :keep_arguments?
 
-        def keep_receiver?(receiver, scope)
-          !receiver.nil? && (Operands.keep_literal?(receiver) || Operands.class_constant?(receiver, scope))
+        # A `===` keeps on a literal receiver, or on one whose flow type proves it and still holds where the call
+        # runs ({.receiver_rebound?}). Among `rebinding` arguments only a bare variable or constant is trusted: an
+        # earlier argument may change what `a[0]` or `a.last` reads without writing `a`.
+        def keep_receiver?(call_node, scope, rebinding)
+          receiver = call_node.receiver
+          return false if receiver.nil?
+          return true if Operands.keep_literal?(receiver)
+          return false if rebinding && !BARE_RECEIVERS.include?(receiver.class)
+
+          Operands.never_rebinding_receiver?(receiver, scope) && !receiver_rebound?(call_node, scope, rebinding)
         end
         private_class_method :keep_receiver?
+
+        # True when a variable the receiver reads may hold another value than `scope` types: `rebinding`, the
+        # arguments the call is one of, writes it, or a loop around the call does ({Frame#loop_rebinds?}). Where no
+        # body stamped a frame the loops are unknown, so it may.
+        def receiver_rebound?(call_node, scope, rebinding)
+          names = variable_names(call_node.receiver, Set.new)
+          return false if names.empty?
+          return true if rebinding && names.intersect?(Frame.written_names(rebinding))
+
+          frame = scope&.match_frame
+          frame.nil? || frame.loop_rebinds?(call_node, names)
+        end
+        private_class_method :receiver_rebound?
+
+        def variable_names(node, names)
+          case node
+          when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode,
+               Prism::ClassVariableReadNode, Prism::LocalVariableWriteNode, Prism::InstanceVariableWriteNode
+            names << node.name
+          end
+          node.rigor_each_child { |child| variable_names(child, names) }
+          names
+        end
+        private_class_method :variable_names
 
         def known_arguments?(arguments, scope)
           arguments.any? { |argument| Operands.known_regexp_operand?(argument, scope) }

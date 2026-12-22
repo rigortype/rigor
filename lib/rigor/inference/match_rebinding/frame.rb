@@ -24,7 +24,7 @@ module Rigor
         TypingState.memo_field(self, :@scans, :@kind_scans, :@self_call_fallback,
                                reason: "keyed on the node and the scope's locals and ivars tables by identity; the " \
                                        "other scope inputs a scan reads are fixed for the frame's body")
-        TypingState.memo_field(self, :@forwarded_block, :@body_locals, :@parameter_names,
+        TypingState.memo_field(self, :@forwarded_block, :@body_locals, :@parameter_names, :@loop_writes,
                                reason: "functions of the frame's body and parameters alone")
 
         # The body the frame runs, which issue #2555's escape scan reads ({ConstructionEscape.escaped?}).
@@ -44,6 +44,27 @@ module Rigor
         ].freeze
         private_constant :LOCAL_BINDINGS
 
+        # The writes of the other variables a `===` receiver may read (issue #4085).
+        VARIABLE_WRITES = (LOCAL_BINDINGS | Set[
+          Prism::InstanceVariableWriteNode, Prism::InstanceVariableOperatorWriteNode,
+          Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableTargetNode,
+          Prism::GlobalVariableWriteNode, Prism::GlobalVariableOperatorWriteNode, Prism::GlobalVariableOrWriteNode,
+          Prism::GlobalVariableAndWriteNode, Prism::GlobalVariableTargetNode, Prism::ClassVariableWriteNode,
+          Prism::ClassVariableOperatorWriteNode, Prism::ClassVariableOrWriteNode, Prism::ClassVariableAndWriteNode,
+          Prism::ClassVariableTargetNode
+        ]).freeze
+        LOOPS = Set[Prism::WhileNode, Prism::UntilNode, Prism::ForNode].freeze
+        private_constant :VARIABLE_WRITES, :LOOPS
+
+        # The names of the variables `node` writes, at any depth, added to `names`.
+        def self.written_names(node, names = Set.new)
+          return names if node.nil?
+
+          names << node.name if VARIABLE_WRITES.include?(node.class) && node.name
+          node.rigor_each_child { |child| written_names(child, names) }
+          names
+        end
+
         # @param parameters — a method's parameters, whose default expressions run in its frame; nil for a class,
         #   module or file body.
         def initialize(body, parameters = nil)
@@ -57,6 +78,16 @@ module Rigor
           @last_line_fallback = nil
           @body_locals = nil
           @parameter_names = nil
+          @loop_writes = nil
+        end
+
+        # Issue #4085 — true when a `while`, `until` or `for` around `node`, in its condition or body, writes one of
+        # the variables `names`: a later pass may run `node` with another value than the flow type read at it.
+        def loop_rebinds?(node, names)
+          offset = node.location.start_offset
+          (@loop_writes ||= collect_loop_writes(@body, [])).any? do |range, written|
+            range.cover?(offset) && names.intersect?(written)
+          end
         end
 
         def matching_closure?(scope = nil)
@@ -149,6 +180,18 @@ module Rigor
         end
 
         private
+
+        # The loops of a nested `def` are collected too: no call of this frame lies inside one's range.
+        def collect_loop_writes(node, loops)
+          return loops if node.nil?
+
+          if LOOPS.include?(node.class)
+            location = node.location
+            loops << [location.start_offset...location.end_offset, Frame.written_names(node)]
+          end
+          node.rigor_each_child { |child| collect_loop_writes(child, loops) }
+          loops
+        end
 
         def kind_scans(kind)
           tables = (@kind_scans ||= {})

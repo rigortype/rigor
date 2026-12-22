@@ -1,0 +1,3 @@
+class Rigor::CLI::Command
+  def initialize: (argv: Array[String], ?out: untyped, ?err: untyped) -> void
+end

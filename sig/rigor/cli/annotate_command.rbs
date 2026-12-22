@@ -1,0 +1,6 @@
+class Rigor::CLI::AnnotateCommand < Rigor::CLI::Command
+  type options = { config: String?, color: bool, bat: bool?, format: String }
+
+  def execute: (String file, options options) -> (0 | 1)
+  def annotate_file: (String file, options options, Rigor::Configuration configuration) -> (0 | 1)
+end

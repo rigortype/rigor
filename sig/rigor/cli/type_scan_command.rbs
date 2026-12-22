@@ -1,3 +1,9 @@
 class Rigor::CLI::TypeScanCommand::ScanAccumulator
   def record_parse_error: (untyped, untyped) -> Array[untyped]
 end
+
+class Rigor::CLI::TypeScanCommand < Rigor::CLI::Command
+  type options = { format: String, limit: Integer, show_recognized: bool, threshold: Float?, config: String? }
+
+  def determine_exit: (untyped report, options options) -> (0 | 1)
+end

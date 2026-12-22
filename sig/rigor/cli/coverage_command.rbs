@@ -1,0 +1,18 @@
+class Rigor::CLI::CoverageCommand < Rigor::CLI::Command
+  # What `parse_options` builds: every key is present, and the parser only replaces values.
+  type options = {
+    format: String, threshold: Float?, config: String?, protection: bool, mutation: bool, with_tests: bool,
+    test_command: Array[String], include_dynamic: bool, limit: Integer?, seed: Integer, workers: Integer?,
+    no_cache: bool
+  }
+
+  def run_precision: (options options, Rigor::Configuration configuration) -> (0 | 1 | 64)
+  def run_protection: (Array[String] paths, options options, Rigor::Configuration configuration) -> (0 | 1)
+  def determine_protection_exit: (untyped report, options options) -> (0 | 1)
+  def determine_exit: (untyped report, options options) -> (0 | 1)
+end
+
+module Rigor::CLI::CoverageMutation
+  def suite_not_green_error: (Rigor::CLI::CoverageCommand::options options) -> 1
+  def mutation_cache_bypass: (Rigor::CLI::CoverageCommand::options options, Rigor::Configuration configuration) -> ("--no-cache" | "dependent-closure-kill-oracle")?
+end

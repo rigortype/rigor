@@ -22,3 +22,4 @@ assertions:
   '19': '"b" | Dynamic[top]'
   '20': 0 | Dynamic[top]
   '21': 0 | Dynamic[top]
+  '22': Dynamic[top]

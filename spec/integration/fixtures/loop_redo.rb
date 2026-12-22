@@ -396,6 +396,7 @@ def redo_nested_call
   while i < 1
     j = 0
     while j < 1
+      Rigor::Testing.assert_type("Dynamic[top]", $redo_w)
       puts "five" if $redo_w == 5
       if $redo_w == 0
         redo_nested_write!

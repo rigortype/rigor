@@ -237,6 +237,19 @@ def redo_keeps_narrowing(c)
   end
 end
 
+# The body rebinds no local: the `redo` still carries what it wrote to a global. Ruby: 5.
+def redo_global
+  $redo_seen = 0
+  while true
+    if $redo_seen == 0
+      $redo_seen = 5
+      redo
+    end
+    Rigor::Testing.assert_type("0 | 5", $redo_seen)
+    break
+  end
+end
+
 # A positive control: nothing the `redo` carries makes `x` 5.
 def redo_control
   x = 0

@@ -5294,7 +5294,7 @@ module Rigor
       # Issue #1429 — and a guard's narrowing of a global or constant restored when the call may run code that rebinds
       # it ({GuardRebinding.call_may_rebind?}).
       def rebind_statement_specials(node, post_scope)
-        post_scope = MatchRebinding::Operators.past_statement(node, post_scope, rebinds_match_globals?(node, post_scope))
+        post_scope = MatchRebinding::Operators.past(node, post_scope, rebinds_match_globals?(node, post_scope))
         post_scope = post_scope.forget_last_line if rebinds_last_line?(node, post_scope)
         if post_scope.guard_narrowed? && GuardRebinding.call_may_rebind?(node, operand_scope)
           # Issue #1596 — a self-call proven to write only some instance variables restores only theirs.

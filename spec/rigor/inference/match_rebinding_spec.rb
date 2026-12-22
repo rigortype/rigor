@@ -723,7 +723,7 @@ RSpec.describe Rigor::Inference::MatchRebinding do
         bound = typed.with_global(:$1, combinator.constant_of(nil))
                      .with_global(:$&, combinator.nominal_of("String"))
         node = Prism.parse("n = nil; x = !(n === n)").value.statements.body.last
-        after = Rigor::Inference::MatchRebinding::Operators.past_statement(node, bound, false)
+        after = Rigor::Inference::MatchRebinding::Operators.past(node, bound, false)
         expect([after.global(:$1), after.global(:$&)]).to eq([nil, combinator.nominal_of("String")])
       end
 

@@ -17,7 +17,7 @@ module Rigor
       # ({Operands.known_regexp_operand?}): an untyped operand, `Dynamic[top]` and `Object` prove nothing.
       #
       # The proof covers only the match globals that cannot be nil. A wrong keep of a `$1` bound to `nil` would report
-      # correct code as always falsey, so past a statement holding one of these calls ({.past_statement}) and past a
+      # correct code as always falsey, so past a statement holding one of these calls ({.past}) and past a
       # `when`, {.forget_nilable} forgets those whatever the operands are.
       module Operators
         NAMES = Set[:===, :=~, :!~].freeze
@@ -39,7 +39,7 @@ module Rigor
 
         # `scope` past the statement `node`: every match global forgotten when it `rebinds` them, and else, when it
         # holds a call of one of {NAMES}, those that may be nil.
-        def past_statement(node, scope, rebinds)
+        def past(node, scope, rebinds)
           return scope.forget_match_globals if rebinds
 
           scope.match_globals_bound? && named_in?(node) ? forget_nilable(scope) : scope

@@ -20,19 +20,25 @@ assertions:
   '17': Dynamic[top]
   '18': Dynamic[top]
   '19': Dynamic[top]
-  '20': Dynamic[top] | Integer
+  '20': Dynamic[top]
   '21': Dynamic[top]
-  '22': '0'
-  '23': '0'
-  '24': '0'
+  '22': Dynamic[top] | Integer
+  '23': Dynamic[top]
+  '24': Dynamic[top]
   '25': '0'
   '26': '0'
   '27': '0'
-  '28': '0'
-  '29': Dynamic[top] | Integer
-  '30': Dynamic[top]
-  '31': Dynamic[top]
-  '32': Dynamic[top] | Integer
-  '33': Dynamic[top] | Integer
-  '34': '0'
-  '35': '1'
+  '28': '1'
+  '29': '0'
+  '30': '0'
+  '31': '0'
+  '32': '0'
+  '33': Dynamic[top]
+  '34': Dynamic[top]
+  '35': Dynamic[top]
+  '36': Dynamic[top]
+  '37': Dynamic[top]
+  '38': Dynamic[top]
+  '39': Dynamic[top]
+  '40': '0'
+  '41': Dynamic[top]

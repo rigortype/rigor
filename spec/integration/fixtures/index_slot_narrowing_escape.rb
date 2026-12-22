@@ -308,14 +308,14 @@ class Cache
     @h = open_hash
     @h[:k] ||= 0
     bump
-    assert_type("Dynamic[top] | Integer", @h[:k])
+    assert_type("Dynamic[top]", @h[:k])
   end
 
   def yielding
     @h = open_hash
     @h[:k] ||= 0
     with_block { @h[:k] += 1 }
-    assert_type("Dynamic[top] | Integer", @h[:k])
+    assert_type("Dynamic[top]", @h[:k])
   end
 
   def aliased
@@ -330,21 +330,21 @@ class Cache
     @h = open_hash
     @h[:k] ||= 0
     write_it(@h)
-    assert_type("Dynamic[top] | Integer", @h[:k])
+    assert_type("Dynamic[top]", @h[:k])
   end
 
   def looped
     @h = open_hash
     @h[:k] ||= 0
     2.times { bump }
-    assert_type("Dynamic[top] | Integer", @h[:k])
+    assert_type("Dynamic[top]", @h[:k])
   end
 
   def read_in_the_branch_the_call_guards
     @h = {}
     @h[:k] ||= 0
     if write_and_ask(@h)
-      assert_type("Dynamic[top] | Integer", @h[:k])
+      assert_type("Dynamic[top]", @h[:k])
     end
   end
 

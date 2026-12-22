@@ -37,7 +37,7 @@ module Rigor
           next acc if current.nil? || Type::Combinator.untyped?(current)
 
           arms = breaks.map { |scope| CapturedLocals.bound_type(scope, name) || current }
-          bind(acc, name, Type::Combinator.union(*arms))
+          rebind(acc, name, Type::Combinator.union(*arms))
         end
         return continuation if body_first.empty? || break_in_ensure?(statements)
 
@@ -66,10 +66,10 @@ module Rigor
         !type.nil? && Narrowing.narrow_non_nil(type) == type
       end
 
-      def bind(scope, name, type)
+      def rebind(scope, name, type)
         CapturedLocals.local_name?(name) ? scope.with_local(name, type) : CapturedLocals.bind(scope, name, type)
       end
-      private_class_method :break_in_ensure?, :drop_nil, :never_nil?, :bind
+      private_class_method :break_in_ensure?, :drop_nil, :never_nil?, :rebind
     end
   end
 end

@@ -388,7 +388,7 @@ module Rigor
       def self?.break_in_ensure?: (Prism::Node statements) -> bool
       def self?.drop_nil: (Scope continuation, Array[Scope] breaks, Symbol name) -> Scope
       def self?.never_nil?: (Type::t? type) -> bool
-      def self?.bind: (Scope scope, Symbol name, Type::t type) -> Scope
+      def self?.rebind: (Scope scope, Symbol name, Type::t type) -> Scope
     end
 
     module Narrowing

@@ -113,7 +113,7 @@ threads keep their pre-existing behaviour, and containing it per document is tra
 
 A file Prism cannot parse is reported as one `error` row per Prism error (no rule id, unsuppressible) and is not
 analysed. An error the configured `target_ruby` does not raise would make Rigor skip a file the runtime runs (ADR-5).
-prism 2.x reports one such error, "dynamic constant assignment", for every `version:`
+prism 2.x reports one such error that Rigor drops, "dynamic constant assignment", for every `version:`
 ([ruby/prism#4143](https://github.com/ruby/prism/pull/4143)) on two shapes CRuby 4.0 runs
 ([#4113](https://github.com/rigortype/rigor/issues/4113)):
 
@@ -129,6 +129,17 @@ without `version:` reads the error against the running Ruby, the syntax prism 2.
 constant write in a method body (`def a; X = 1; end`), and a `rescue => X` of a `begin` or a block inside a def or of
 a def nested in another def, are errors to CRuby 4.0 as well and are still reported, as is every shape for
 `target_ruby` 4.1 or `latest`.
+
+On three other forms Rigor keeps the running prism's answer for every `target_ruby`. For the first two that is a false
+syntax error: the default parser of CRuby 4.0 runs them, while prism 2.x rejects them, as `ruby --parser=parse.y`
+does. prism 1.x accepts both.
+
+- an endless def whose body is a command call without parentheses followed by a `do` block or `and` / `or`
+  (`def z = wrap "a" do |x| x end`, `def m = foo "a" and 1`);
+- a constant write in a def's own `rescue` clause (`def m; foo; rescue E, X = 1; end`).
+
+The third is a missed error: prism 2.x accepts the regexp `/[]]/`, which CRuby 4.0 rejects and `--parser=parse.y`
+accepts.
 
 ## `Dynamic[T]` display rules
 

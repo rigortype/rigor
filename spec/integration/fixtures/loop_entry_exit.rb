@@ -158,6 +158,81 @@ def endless_break_in_ensure(c)
   Rigor::Testing.assert_type("1?", y)
 end
 
+# A `break` that records no scope keeps the `nil`, since nothing says what it leaves bound. Here `@stop` folds to
+# `false`, but the helper sets it and the first `break` is taken. Ruby: puts "none".
+class LoopStopFlag
+  def run_until(jobs)
+    @stop = false
+    until false
+      break if @stop
+
+      job = jobs.shift
+      if job
+        handle(job)
+        next
+      end
+      last = 1
+      break
+    end
+    Rigor::Testing.assert_type("1?", last)
+    puts "none" unless last
+  end
+
+  def handle(_job)
+    @stop = true
+  end
+end
+
+# The same for a `break` in an operand position that is typed without being evaluated (Ruby with `c`: nil).
+def endless_break_in_interpolation(c)
+  while true
+    /#{break if c}/
+    y = 1
+    break
+  end
+  Rigor::Testing.assert_type("1?", y)
+  puts "none" unless y
+end
+
+# And for a `break` in a `for` collection or a `class <<` operand, which targets this loop (Ruby with `c`: nil).
+def endless_break_in_for_collection(c)
+  while true
+    for item in (c ? break : [1])
+    end
+    y = 1
+    break
+  end
+  Rigor::Testing.assert_type("1?", y)
+  puts "none" unless y
+end
+
+def endless_break_in_singleton_operand(c)
+  while true
+    class << (c ? break : +"")
+    end
+    y = 1
+    break
+  end
+  Rigor::Testing.assert_type("1?", y)
+  puts "none" unless y
+end
+
+# A `break` of a nested loop, a block, a lambda or a `def` body is not this loop's, so `y` still loses its `nil`
+# (Ruby: 1).
+def endless_break_beside_inner_breaks(c)
+  while true
+    while c
+      break
+    end
+    [1].each { break }
+    ->(x) { break x }
+    y = 1
+    break
+  end
+  Rigor::Testing.assert_type("1", y)
+  y + 1
+end
+
 # `c1` and `c2` stand for calls whose answers vary by pass. Ruby: 2 when each answers false, then true.
 def back_edge_unless(c1, c2)
   while true

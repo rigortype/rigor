@@ -385,6 +385,7 @@ module Rigor
     end
 
     module EndlessLoopExit
+      def self?.silent_break?: (Prism::Node node, Hash[Prism::Node, Scope] broke) -> bool
       def self?.break_in_ensure?: (Prism::Node statements) -> bool
       def self?.drop_nil: (Scope continuation, Array[Scope] breaks, Symbol name) -> Scope
       def self?.never_nil?: (Type::t? type) -> bool

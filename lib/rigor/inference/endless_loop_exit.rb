@@ -63,14 +63,13 @@ module Rigor
 
       # A `break` with no scope in `broke` leaves the loop with bindings no arm shows: one folded dead or typed without
       # being evaluated, and one in a `for` collection or a `class <<` operand, which the loop does not list as its own.
-      # Only a `break` under a nested loop's body, a block, a lambda or a `def` body certainly targets something else,
-      # so every other one must have a scope.
+      # Only a `break` under a nested loop's body, a block or a lambda certainly targets something else (Ruby rejects one
+      # directly in a `def` or class body), so every other one must have a scope.
       def silent_break?(node, broke)
         return false if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
         return true if node.is_a?(Prism::BreakNode) && !broke.key?(node)
 
         inner = node.statements if LOOP_NODES.include?(node.class)
-        inner = node.body if node.is_a?(Prism::DefNode)
         node.rigor_each_child { |child| return true if !child.equal?(inner) && silent_break?(child, broke) }
         false
       end

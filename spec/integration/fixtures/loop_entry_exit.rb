@@ -217,7 +217,7 @@ def endless_break_in_singleton_operand(c)
   puts "none" unless y
 end
 
-# A `break` of a nested loop, a block, a lambda or a `def` body is not this loop's, so `y` still loses its `nil`
+# A `break` of a nested loop, a block or a lambda is not this loop's, so `y` still loses its `nil`
 # (Ruby: 1).
 def endless_break_beside_inner_breaks(c)
   while true

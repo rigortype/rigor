@@ -54,7 +54,7 @@ sets `--model` and scopes Ctrl+P via `--models`:
 ```bash
 ./agents/pi-harness/scripts/run-role.sh architect
 ISSUE=123 ./agents/pi-harness/scripts/run-role.sh lane
-MODEL=claude-bridge/claude-opus-5-5 ./agents/pi-harness/scripts/run-role.sh architect
+MODEL=claude-bridge/claude-opus-5-6 ./agents/pi-harness/scripts/run-role.sh architect
 DRY_RUN=1 ./agents/pi-harness/scripts/run-role.sh architect   # print argv only
 PRINT=1 ./agents/pi-harness/scripts/run-role.sh architect -nt "…"  # pi -p
 ```
@@ -63,9 +63,9 @@ Defaults (first match from `pi --list-models`; override with `MODEL=`):
 
 | Role | Preferred id | Fallback patterns |
 | --- | --- | --- |
-| architect / orchestrator | `devin/swe-2` | `claude-bridge/claude-opus-5-5`, `xai/grok-4.7` (deep RCA), `xai/grok-4.6`, `grok*` |
+| architect / orchestrator | `devin/swe-2` | `claude-bridge/claude-opus-5-6`, `claude-bridge/claude-opus-5-5`, `xai/grok-4.7` (deep RCA), `xai/grok-4.6`, `grok*` |
 | lane | `devin/swe-2-flash` | `opencode-go/deepseek-v4.1-flash`, `opencode-go/*deepseek*flash*`, `opencode/*deepseek*flash*`, `*deepseek*flash*` |
-| reviewer | co-primary Grok **4.6**:xhigh + `devin/swe-2:high`; +Opus if complex; Fable reserved | `xai/grok-4.6`, `devin/swe-2`, `claude-bridge/claude-opus-5-5`, `claude-bridge/claude-fable-5-2` (RCA: `xai/grok-4.7`) |
+| reviewer | co-primary Grok **4.6**:xhigh + `devin/swe-2:high`; +Opus if complex; Fable reserved | `xai/grok-4.6`, `devin/swe-2`, `claude-bridge/claude-opus-5-6`, `claude-bridge/claude-opus-5-5`, `claude-bridge/claude-fable-5-2` (RCA: `xai/grok-4.7`) |
 | docs | `antigravity/gemini-3.8-flash` | `opencode/gemini*flash*`, `google/gemini*flash*` |
 
 If no provider is configured, the script **exits with `pi auth` / `/login`
@@ -74,6 +74,12 @@ guidance** instead of silently using an unbound default.
 Auth cheatsheet: Claude **only** via `pi-claude-bridge` (subscription), `XAI_API_KEY`,
 `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`. `devin/` provider is limited to
 `swe-2` / `swe-2-flash`. Inspect: `pi --list-models`.
+
+`claude-bridge/claude-opus-5-6` needs Pi 1.11.0 or later: `pi-claude-bridge` takes its model list from
+Pi's own catalog, and 1.10.0 does not list it. On an older Pi, `run-role.sh` falls back to
+`claude-opus-5-5`, but an explicit `MODEL=` and the `rigor-reviewer-opus` agent do not.
+With `pi-claude-bridge` 0.13.3, Opus 5.6 gets a 200K context window and Opus 5.5 gets 1M, so pin
+`MODEL=claude-bridge/claude-opus-5-5` for a review that needs the larger window.
 
 ## v1 path (architect → lane)
 

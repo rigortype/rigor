@@ -119,7 +119,7 @@ No usable orchestrator-band model matched.
 
   pi          # /login
   pi --list-models opus
-  MODEL=claude-bridge/claude-opus-5-5 ./agents/pi-harness/scripts/run-queue.sh release
+  MODEL=claude-bridge/claude-opus-5-6 ./agents/pi-harness/scripts/run-queue.sh release
 
 Prefer starting bare `pi` and using /queue-release or /queue-survey instead.
 HELP

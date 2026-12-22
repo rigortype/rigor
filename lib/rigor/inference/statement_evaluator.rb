@@ -3954,12 +3954,17 @@ module Rigor
       end
 
       # The bound of {#redo_back_edge} for a `redo` loop inside another: iterating at every level multiplies the passes,
-      # so no `redo` scope is collected and each variable one could carry ({LoopRebinds.redo_widened}) enters as
-      # `Dynamic[top]`, with `$_` forgotten when the body may set it.
+      # so no `redo` scope is collected. Such loops are rare, so the bound is blunt and asks nothing of the body about
+      # what it calls: every bound instance variable, class variable and global, and every local the body writes or
+      # mutates, enters as `Dynamic[top]`, and `$~`, `$_` and `$?` are forgotten.
       def redo_widened_entry(statements, entry)
-        LoopRebinds.redo_widened(statements, entry).reduce(LastLine.forget_if_set(entry, statements)) do |acc, name|
-          bind_capture(acc, name, Type::Combinator.untyped)
-        end
+        scope = entry.forget_guard_narrowings
+        names = scope.ivars.keys + scope.cvars.keys + scope.globals.keys +
+                LoopRebinds.local_writes(statements, scope).first +
+                CapturedLocals.loop_content_mutations(statements, scope).keys
+        untyped = Type::Combinator.untyped
+        widened = names.uniq.reduce(scope) { |acc, name| bind_capture(acc, name, untyped) }
+        widened.forget_match_globals.forget_last_line.forget_last_status
       end
 
       # One walk of a loop body ({#loop_iteration}), which appends the scope at each `redo` to `redos` when given.

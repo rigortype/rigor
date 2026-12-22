@@ -409,6 +409,115 @@ def redo_nested_call
   end
 end
 
+# The bounded edge asks nothing about what the body calls: an instance variable a self-call, a block or another object
+# writes reads `Dynamic[top]`, and a match global the body may replace is forgotten. Each prints [:set, :nil].
+class RedoNestedCalls
+  def clear
+    @x = nil
+  end
+
+  def run
+    yield self
+  end
+
+  def self_call
+    @x = 1
+    seen = []
+    k = 0
+    while k < 1
+      k += 1
+      while seen.size < 2
+        Rigor::Testing.assert_type("Dynamic[top]", @x)
+        seen << (@x ? :set : :nil)
+        clear
+        redo if seen.size < 2
+      end
+      redo if k > 5
+    end
+    seen
+  end
+
+  def yielded
+    @x = 1
+    seen = []
+    k = 0
+    while k < 1
+      k += 1
+      while seen.size < 2
+        Rigor::Testing.assert_type("Dynamic[top]", @x)
+        seen << (@x ? :set : :nil)
+        run { |o| o.clear }
+        redo if seen.size < 2
+      end
+      redo if k > 5
+    end
+    seen
+  end
+
+  def handed(o)
+    @x = 1
+    seen = []
+    k = 0
+    while k < 1
+      k += 1
+      while seen.size < 2
+        Rigor::Testing.assert_type("Dynamic[top]", @x)
+        seen << (@x ? :set : :nil)
+        o.call(self)
+        redo if seen.size < 2
+      end
+      redo if k > 5
+    end
+    seen
+  end
+
+  def match
+    return unless "1" =~ /(1)/
+
+    seen = []
+    k = 0
+    while k < 1
+      k += 1
+      while seen.size < 2
+        Rigor::Testing.assert_type("String?", $1)
+        seen << ($1 ? :set : :nil)
+        "a" =~ /a/
+        redo if seen.size < 2
+      end
+      redo if k > 5
+    end
+    seen
+  end
+end
+
+# A method's own `redo` loop is bounded only by the loops of its own body, not by a caller's: called from inside a
+# `redo` loop and from outside one, it answers the same. Ruby: 5 both times.
+def redo_callee
+  x = 0
+  done = false
+  while !done
+    if x == 0
+      x = 5
+      redo
+    end
+    done = true
+  end
+  x
+end
+
+def redo_callee_inside
+  i = 0
+  while i < 1
+    Rigor::Testing.assert_type("0 | 5", redo_callee)
+    i += 1
+    redo if i < 0
+  end
+end
+
+def redo_callee_outside
+  Rigor::Testing.assert_type("0 | 5", redo_callee)
+end
+
 # A positive control: nothing the `redo` carries makes `x` 5.
 def redo_control
   x = 0

@@ -4,7 +4,6 @@ require "prism"
 
 require_relative "../source/node_walker"
 require_relative "captured_locals"
-require_relative "global_writer_reach"
 require_relative "reflective_ivar_write"
 
 module Rigor
@@ -47,20 +46,6 @@ module Rigor
       def names(statements, base_scope)
         rebound, body_first = local_writes(statements, base_scope)
         [rebound + ivar_writes(statements, base_scope) + body_first, body_first]
-      end
-
-      # The variables `entry` binds that the code of a loop body may change before a `redo`: each local, instance
-      # variable, global and class variable it writes, and each global a project method may write
-      # ({GlobalWriterReach.candidates}).
-      def redo_widened(statements, entry)
-        names = GlobalWriterReach.candidates(entry).to_a
-        Source::NodeWalker.each(statements) do |descendant|
-          name = ReflectiveIvarWrite.literal_name(descendant) ||
-                 (descendant.name if CapturedLocals::LOCAL_WRITE_NODES.include?(descendant.class) ||
-                                     CapturedLocals::NON_LOCAL_WRITE_NODES.include?(descendant.class))
-          names << name if name && !CapturedLocals.bound_type(entry, name).nil?
-        end
-        names.uniq
       end
 
       # Issue #1930 — the instance variables the loop body can rebind, which the rebind fixpoint widens as it widens a

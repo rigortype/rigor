@@ -23,3 +23,9 @@ assertions:
   '20': 0 | Dynamic[top]
   '21': 0 | Dynamic[top]
   '22': Dynamic[top]
+  '23': Dynamic[top]
+  '24': Dynamic[top]
+  '25': Dynamic[top]
+  '26': String?
+  '27': 0 | 5
+  '28': 0 | 5

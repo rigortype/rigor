@@ -551,7 +551,7 @@ RSpec.describe Rigor::Inference::MatchRebinding do
         end
         use = "o = Unsigned.new; o === 'q'"
         expect(answer.call("class Unsigned; def ===(x) = true; end; #{use}")).to be(false)
-        expect(answer.call("class Object; def ===(x) = true; end; class Unsigned; end; #{use}")).to be(true)
+        expect(answer.call("class Object; def ===(x) = true; end; class Unsigned < Object; end; #{use}")).to be(true)
       end
 
       it "does not keep `===` on a Proc or a Method, which may match in this frame" do

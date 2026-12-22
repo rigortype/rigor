@@ -1,0 +1,1 @@
+- **[inference]** A `define_method` callable through an explicit receiver (`Box.define_method(:set, -> { @x = "a" })`) or as `Kernel.lambda { }` now counts toward the class's ivar census, so a sibling read of the written ivar is no longer reported as a possible nil receiver. ([#4175](https://github.com/rigortype/rigor/pull/4175))

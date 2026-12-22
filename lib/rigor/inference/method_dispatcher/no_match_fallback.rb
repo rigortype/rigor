@@ -29,12 +29,22 @@ module Rigor
           # such overload agrees on; otherwise none (`[]`, which the return path reads as `Dynamic[top]`).
           # `[3, 1, 2].max_by(2.0) { }` takes `(Integer n) { } -> Array[Elem]`, not `() { } -> Elem?` (before rbs 4.3,
           # whose `(?nil) { }` arm admits it too, #4112), and overloads of differing returns that all admit the call
-          # are not decided by position.
+          # are not decided by position. Return types are compared as spelled, so one naming its overload's own `T`
+          # agrees with no other: on a `Box[Integer]` the class's `T` is another variable (#4080).
           def block_call_fallback(overloads, shared)
             admitted = overloads.select { |mt| overload_has_block?(mt) && arity_admits?(mt, shared) }
-            return [] if admitted.empty?
+            return admitted if admitted.size < 2
+            return [] if admitted.any? { |mt| returns_shadowing_variable?(mt, shared[:type_vars]) }
 
             admitted.map { |mt| mt.type.return_type }.uniq.size == 1 ? [admitted.first] : []
+          end
+
+          # Whether `method_type`'s return names a variable it declares under the receiver's name for another.
+          def returns_shadowing_variable?(method_type, type_vars)
+            own = TypeVarShadowing.shadow(method_type, type_vars)
+            return false if own.equal?(type_vars)
+
+            method_type.type.return_type.free_variables.any? { |name| type_vars.key?(name) && !own.key?(name) }
           end
 
           # The call's positional count (less a keyword hash the overload takes as keywords) fits `method_type`'s

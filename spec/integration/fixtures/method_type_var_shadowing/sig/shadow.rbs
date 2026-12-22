@@ -125,6 +125,10 @@ class ShadowSel[T]
   def distributed: (a: Integer) -> Float | [T] (T) -> String
   def yields: [T] (String) { (T) -> void } -> void | (Symbol) -> void
   def picks: [T] (T) { (T) -> void } -> void | (String) { (Float) -> void } -> void
+  # Neither overload takes a Pathname, and their returns agree in spelling only.
+  def run: (Symbol) { () -> void } -> T | [T] (String) { () -> T } -> T
+  # Both overloads take the call, and their blocks yield different types.
+  def either: (Symbol) { (Integer) -> void } -> void | [T] (T) { (T) -> void } -> void
 end
 
 class ShadowSelFactory

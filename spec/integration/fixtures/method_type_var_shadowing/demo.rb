@@ -178,3 +178,16 @@ def a_shadowed_block_parameter_is_not_the_receivers
   box.yields("s") { |value| assert_type("Dynamic[top]", value) }
   box.picks("s") { |value| assert_type("Dynamic[top]", value) }
 end
+
+def a_block_call_no_overload_takes_does_not_join_the_two_variables
+  result = ShadowSelFactory.box.run(Pathname.new("x")) { "str" }
+  assert_type("Dynamic[top]", result)
+  result.upcase
+end
+
+def reached_overloads_disagree_on_a_shadowed_block_parameter
+  ShadowSelFactory.box.either(ShadowSelFactory.flag ? :k : 5) do |value|
+    assert_type("Dynamic[top]", value)
+    value.upcase
+  end
+end

@@ -80,6 +80,29 @@ RSpec.describe "RBS name Marshal hooks (rbs_environment_marshal_patch)" do
     end
   end
 
+  # Issue #4118 — rbs 4.3 stores a comment's text nowhere and slices `#string` out of its location's buffer on
+  # demand; the location's `_dump` drops the buffer content, so a round-tripped comment read `""`.
+  describe "RBS::AST::Comment" do
+    def comment_in(source)
+      buffer = RBS::Buffer.new(name: "fixture.rbs", content: source)
+      _, _, decls = RBS::Parser.parse_signature(buffer)
+      decls.last.comment
+    end
+
+    it "keeps the comment's text and buffer name across the round trip" do
+      loaded = round_trip(comment_in("# Greets the caller.\n# Twice.\nclass C\nend\n"))
+
+      expect(loaded.string).to eq("Greets the caller.\nTwice.\n")
+      expect(loaded.location.buffer.name.to_s).to eq("fixture.rbs")
+    end
+
+    it "keeps the text through a second round trip off the reconstructed comment" do
+      comment = comment_in("# Greets the caller.\nclass C\nend\n")
+
+      expect(round_trip(round_trip(comment))).to eq(comment)
+    end
+  end
+
   # Issue #799 — the two `conforms-to` rows are positioned at the `%a{...}` the author wrote (there is no
   # Ruby `def` a missing interface method could be reported at), so an annotation's location is the one
   # position in a cached environment that a diagnostic reads. Through `RBS::Location#_dump` it collapsed to

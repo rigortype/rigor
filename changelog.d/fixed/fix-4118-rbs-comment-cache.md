@@ -1,0 +1,3 @@
+- **[cache]** Language-server hover and signature help keep their RBS documentation on a warm `.rigor/cache` under rbs 4.3. ([#4120](https://github.com/rigortype/rigor/pull/4120))
+  - rbs 4.3 reads a comment's text from its source buffer, which the environment cache did not keep, so every cached comment read empty; the cache now stores the text.
+  - The cache format moves to version 5, so a cache written by an earlier build is rebuilt once.

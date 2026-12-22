@@ -182,6 +182,64 @@ RSpec.describe Rigor::Cache::Store do
       expect(File.read(File.join(cache_root, "schema_version.txt")).strip)
         .to eq(described_class.schema_marker_value)
     end
+
+    # Issue #4118 — format 4 dumped an `RBS::AST::Comment` as its ivars, and under rbs 4.3 that form reads back
+    # with empty text. Such a blob still unmarshals, so only the format bump to 5 keeps it from being served.
+    context "with an entry written under format 4 holding an ivar-form RBS comment" do
+      def ivar_form_dump(object)
+        klass = object.class
+        hook = klass.instance_method(:marshal_dump)
+        klass.send(:remove_method, :marshal_dump)
+        Marshal.dump(object)
+      ensure
+        klass.send(:define_method, :marshal_dump, hook)
+      end
+
+      def fetch_comment(from)
+        called = 0
+        value = from.fetch_or_compute(
+          producer_id: "p", generation_cap: :unbounded, params: {}, descriptor: descriptor
+        ) do
+          called += 1
+          :recomputed
+        end
+        [value, called]
+      end
+
+      # Rewrites what the current format wrote into what format 4 wrote: the root marker's format suffix and each
+      # entry's header byte (re-sealing the SHA-256 trailer). The payload is untouched.
+      def downgrade_to_format_four!
+        File.write(File.join(cache_root, "schema_version.txt"),
+                   "#{described_class::PAYLOAD_ABI_VERSION}.#{Rigor::Cache::Descriptor::SCHEMA_VERSION}.4\n")
+        entries = Dir.glob(File.join(cache_root, "p", "**", "*.entry"))
+        raise "expected the one entry the fixture wrote, found #{entries.size}" unless entries.size == 1
+
+        entries.each do |path|
+          bytes = File.binread(path)
+          header = described_class::HEADER.bytesize
+          body = "RIGOR\x00\x04".b + bytes.byteslice(header, bytes.bytesize - header - 32)
+          File.binwrite(path, body + Digest::SHA256.digest(body))
+        end
+      end
+
+      before do
+        require "rigor/cache/rbs_environment_marshal_patch"
+        buffer = RBS::Buffer.new(name: "fixture.rbs", content: "# Greets the caller.\nclass C\nend\n")
+        blob = ivar_form_dump(RBS::Parser.parse_signature(buffer)[2].last.comment)
+        described_class.new(root: cache_root).fetch_or_compute(
+          producer_id: "p", generation_cap: :unbounded, params: {}, descriptor: descriptor, serialize: ->(_) { blob }
+        ) { :written }
+        downgrade_to_format_four!
+      end
+
+      it "reads the entry as a miss through a writable store" do
+        expect(fetch_comment(described_class.new(root: cache_root))).to eq([:recomputed, 1])
+      end
+
+      it "reads the entry as a miss through a read-only store" do
+        expect(fetch_comment(described_class.new(root: cache_root, read_only: true))).to eq([:recomputed, 1])
+      end
+    end
   end
 
   describe "custom serialize: / deserialize: (v0.0.9 C1)" do

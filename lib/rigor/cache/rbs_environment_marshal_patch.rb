@@ -52,6 +52,16 @@ require_relative "annotation_location"
 #   bumped to 3: a pre-change blob still loads (Marshal encodes an ivar dump and a `marshal_dump` payload
 #   differently, and only the latter reaches `marshal_load`), so without the bump a stale blob would keep
 #   reporting the moved position indefinitely.
+# - `RBS::AST::Comment` carries its own `marshal_dump` / `marshal_load` too, which keep the comment's TEXT
+#   (issue #4118). Up to rbs 4.2 a comment stored its text in `@string`, so the ivar dump carried it. rbs 4.3
+#   stores `@string = nil` and slices `#string` out of `location.buffer.top_buffer.content` on demand, and a
+#   `_dump`ed location's buffer has empty content, so every comment in a cached env read `""`: the language
+#   server's hover and signature-help documentation vanished on any project with a warm cache. The dump
+#   calls `#string`, which materialises the text on 4.3 and reads the stored ivar on 4.2 and 3.x, and keeps
+#   the location (name only, as everywhere). The load sets both ivars, so `#string` answers from `@string`
+#   on every rbs line. Comments are the only AST field rbs 4.3 newly derives from a location; the rest of
+#   the 4.2 → 4.3 diff was audited for the same shape. `Cache::Store::FORMAT_VERSION` is bumped to 5: a
+#   pre-change blob still loads (an ivar dump never reaches `marshal_load`), with every comment empty.
 #
 # Idempotent: each hook is defined only when `method_defined?` reports it missing, so requiring this file twice
 # (or against an upstream rbs that adds Marshal hooks itself) is a no-op.
@@ -89,6 +99,20 @@ module RBS
   end
 
   module AST
+    class Comment
+      # Carries the comment's TEXT across the cache. See the header's fifth bullet: rbs 4.3 derives `#string`
+      # from the location's buffer, which `RBS::Location#_dump` above drops.
+      unless method_defined?(:marshal_dump)
+        def marshal_dump
+          [string, location]
+        end
+
+        def marshal_load(payload)
+          @string, @location = payload
+        end
+      end
+    end
+
     class Annotation
       # Carries the annotation's POSITION across the cache, not just its file. See the header's fourth
       # bullet for why this one AST node opts out of the position-dropping `RBS::Location#_dump` above.

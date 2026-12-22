@@ -5489,7 +5489,10 @@ module Rigor
       # parameters and the repetition rules are read from, stays where the call's operands were typed.
       def evaluate_block_if_present(node)
         block = node.block
-        return unless block.is_a?(Prism::BlockNode)
+        unless block.is_a?(Prism::BlockNode)
+          enter_define_method_callable_body(node)
+          return
+        end
 
         narrowed = Narrowing.safe_navigation_block_scope(node, scope)
         return enter_call_block(node, block) if narrowed.equal?(scope)
@@ -5581,6 +5584,38 @@ module Rigor
         return block_entry unless narrowed
 
         block_entry.with_block_self_type(narrowed, keeps_unknown: scope.block_self_narrowing_unknown?(call_node))
+      end
+
+      # Issue #2169 — a literal callable argument of a lexical-self `define_method` is the method body the
+      # same way a literal block is: Ruby runs it with `self` bound to the instance, so enter it with the
+      # instance self the block form gets. Runs after the operand walk already evaluated the body opaquely
+      # ({#eval_lambda}, or the inner `lambda { }` / `proc { }` call's block entry); this pass re-evaluates
+      # it under the narrowed entry so the per-node scope index sees the instance bindings, as {#eval_def}
+      # re-walks parameter defaults for the same reason. The base entry is rebuilt exactly as the opaque
+      # pass built it — the inner call's repeating entry for a `lambda { }` / `proc { }` spelling, the
+      # `->` spelling's own entry otherwise — so only `self` changes beneath it.
+      def enter_define_method_callable_body(node)
+        body = DefineMethodBlockSelf.callable_body(node)
+        return if body.nil?
+
+        container = DefineMethodBlockSelf.callable_body_container(node)
+        # The entry builders read a block node, not the body: the inner `lambda { }` / `proc { }` call's
+        # block for that spelling, the lambda itself for a `->` spelling.
+        entry_block = container.is_a?(Prism::CallNode) ? container.block : container
+        base =
+          if container.is_a?(Prism::CallNode)
+            with_repeated_or_write_marks(container, entry_block, repeating_block_entry(container, entry_block))
+          else
+            build_block_entry_scope(nil, container)
+          end
+        narrowed = narrow_define_method_block_self(node, base)
+        return if narrowed.equal?(base)
+
+        if container.is_a?(Prism::CallNode) && return_barrier_block?(container)
+          sub_eval(body, narrowed)
+        else
+          without_return_sink { sub_eval(body, narrowed) }
+        end
       end
 
       # Enters a meta-new `block` as the body of the class `class_context` names: `self_type` is that class's

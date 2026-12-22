@@ -20,6 +20,16 @@ RSpec.describe "the ADR-58 ivar census counts define_method block writes" do
     "class Box\n  def initialize\n    @x = nil\n  end\n#{body.gsub(/^/, '  ')}\nend\n"
   end
 
+  def find_call(node, name)
+    return node if node.is_a?(Prism::CallNode) && node.name == name
+
+    node.compact_child_nodes.each do |child|
+      found = find_call(child, name)
+      return found unless found.nil?
+    end
+    nil
+  end
+
   def diagnostics_for(files)
     Dir.mktmpdir do |dir|
       lib = File.join(dir, "lib")
@@ -92,19 +102,24 @@ RSpec.describe "the ADR-58 ivar census counts define_method block writes" do
 
   # Ruby does run a literal lambda or proc argument on the instance, so these two rows are false positives the census
   # misses (#2169). Flip them when #2169 is fixed.
-  describe "callable arguments the census does not read" do
+  # Issue #2169 — a literal callable argument installs the same instance method a literal block does,
+  # so the census counts it: the two rows below flipped from `"nil"` when this landed, and the `proc { }`
+  # row is new.
+  describe "callable arguments the census reads" do
     {
       "a define_method with a lambda argument" => %(define_method(:set, -> { @x = "a" })),
-      "a define_method with a block-pass lambda" => %(define_method(:set, &-> { @x = "a" }))
+      "a define_method with a block-pass lambda" => %(define_method(:set, &-> { @x = "a" })),
+      "a define_method with a lambda call" => %(define_method(:set, lambda { @x = "a" })),
+      "a define_method with a proc argument" => %(define_method(:set, proc { @x = "a" }))
     }.each do |shape, body|
-      it "leaves the census alone for #{shape}" do
-        expect(census(box(body))).to eq("nil")
+      it "joins the write in #{shape}" do
+        expect(census(box(body))).to eq(%("a"?))
       end
     end
 
-    # Ruby does install this block as Box's instance method, so this is a false positive (#2167). The census counts
-    # exactly the blocks whose `self` `DefineMethodBlockSelf` narrows, and that match is a literal `define_method`
-    # (#963). Flip this when #2167 is fixed.
+    # `send(:define_method)` stays out: the census counts exactly the calls whose `self`
+    # `DefineMethodBlockSelf` narrows to the instance, and that match is a lexical `define_method` (#963).
+    # Counted when #2167 is fixed.
     it "does not count a send(:define_method) block" do
       expect(census(box(%(send(:define_method, :set) { @x = "a" })))).to eq("nil")
     end
@@ -159,6 +174,21 @@ RSpec.describe "the ADR-58 ivar census counts define_method block writes" do
   describe "rigor check" do
     it "keeps a sibling def's read quiet (the issue)" do
       expect(diagnostics_for("box.rb" => box(%(define_method(:set) { @x = "a" }\ndef get = @x.upcase)))).to be_empty
+    end
+
+    # Issue #2169 — the issue's shape with a literal lambda argument: the census counts the write, so the
+    # sibling read stays quiet.
+    it "keeps a sibling def's read quiet for a lambda argument" do
+      expect(diagnostics_for("box.rb" => box(%(define_method(:set, -> { @x = "a" })\ndef get = @x.upcase)))).to be_empty
+    end
+
+    # Issue #2169 — the lambda body runs on the instance: a call in it sees the instance self, as a
+    # literal block's does.
+    it "narrows a lambda body's self to the instance" do
+      program = Prism.parse(box(%(define_method(:set, -> { helper })\ndef helper = "h"))).value
+      index = Rigor::Inference::ScopeIndexer.index(program, default_scope: Rigor::Scope.empty)
+      helper_call = find_call(program, :helper)
+      expect(index[helper_call].self_type).to eq(Rigor::Type::Combinator.nominal_of("Box"))
     end
 
     it "does not fold a writer-only ivar's truthiness in a sibling def" do

@@ -1,0 +1,2 @@
+- **[inference]** `=~` and `!~` no longer discard the `$~` binding when their operands show they cannot rebind it, so `$1` after `own =~ "q"` or `none =~ /z/` stays a String. ([#4142](https://github.com/rigortype/rigor/pull/4142))
+  - A Ruby-written `=~` or `!~`, a `nil` receiver, and other receivers that cannot be a `Regexp` keep it. A String or Symbol receiver keeps it only when the argument cannot be a `Regexp` either.

@@ -667,6 +667,31 @@ RSpec.describe Rigor::Inference::MatchRebinding do
         expect(answer.call("class Member < Struct.new(:a); alias =~ inspect; end")).to be(false)
       end
 
+      # `argument` is how the walk names that role, not a method it looks up.
+      it "reads no method of the class for the argument's role" do
+        answer = lambda do |source|
+          root = Prism.parse("#{source}; o = Member.new(1); 'q' =~ o").value
+          indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
+          node = root.statements.body.last
+          described_class.forgets_by_name?(node, indexed[node])
+        end
+        expect(answer.call("class Member; def argument = 1; end")).to be(true)
+        expect(answer.call("class Member < Struct.new(:a); alias argument inspect; end")).to be(false)
+      end
+
+      it "keeps a String whose `=~` the project writes, whatever it matches" do
+        root = Prism.parse("class String; def =~(x) = 1; end; o = 1.to_s; o =~ /z/").value
+        indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
+        node = root.statements.body.last
+        expect(described_class.forgets_by_name?(node, indexed[node])).to be(false)
+      end
+
+      it "reads a Symbol-typed receiver by its argument, and a String's `=~` only with one argument" do
+        symbol = typed.with_local(:obj, combinator.nominal_of("Symbol"))
+        expect(described_class.forgets_by_name?(call("obj =~ re"), symbol)).to be(true)
+        expect(forgets_by_name?("str.=~(n, n)")).to be(true)
+      end
+
       # The receiver runs before the argument, so one that is not bare may change what the argument reads.
       it "trusts a String's argument behind a receiver that runs code only when the argument is bare" do
         expect(forgets_by_name?("str.to_s =~ n")).to be(false)

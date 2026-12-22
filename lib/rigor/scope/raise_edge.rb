@@ -73,11 +73,19 @@ module Rigor
       end
     end
 
+    # A slot floored on some path (issue #4094) keeps its `||=` proof: where every source holds a narrowing for it and
+    # one is the floor, the clause reads the floor, not the receiver's declared value type.
     def keep_raised_indexed(sources)
       @indexed_narrowings.reduce(self) do |acc, (key, type)|
         next acc if sources.fact_identical?(key, type, :indexed) { |source| source.indexed_narrowings[key] }
 
-        acc.without_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key)
+        floor = Inference::DynamicOrigin.untyped(Inference::DynamicOrigin::WITHHELD_MUTATION_FLOOR)
+        if sources.every? { |source, _view| source.indexed_narrowings.key?(key) } &&
+           (type == floor || !sources.every? { |source, _view| source.indexed_narrowings[key] != floor })
+          acc.with_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key, floor)
+        else
+          acc.without_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key)
+        end
       end
     end
 

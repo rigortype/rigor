@@ -55,6 +55,7 @@ require_relative "clause_widening"
 require_relative "element_read_widening"
 require_relative "hash_lookup_mutation"
 require_relative "indexed_narrowing"
+require_relative "slot_narrowing_escape"
 require_relative "key_presence_guard"
 require_relative "index_write_widening"
 require_relative "method_dispatcher"
@@ -1411,6 +1412,7 @@ module Rigor
           result_type, current = sub_eval(stmt, current)
           # ADR-135 S3 (#3541, #3578, #3558) — the unmodelled uses the statement holds where no post-call effect runs.
           current = UnmodelledUse.after_statement(stmt, current, self, entered)
+          current = SlotNarrowingEscape.after_statement(stmt, current, self, entered)
           record_raise_points(raising, stmt, current) if raising
         end
         [result_type, current]
@@ -2189,7 +2191,7 @@ module Rigor
         widened = floor_ivar_mutating_callee(node, widened)
         # ADR-135 S3 (#3541, #3578, #3558) — a receiver call nothing models, an argument hand-off that is no borrow,
         # and frame access.
-        UnmodelledUse.floor(node, widened, self, scope)
+        SlotNarrowingEscape.after_call(node, UnmodelledUse.floor(node, widened, self, scope), self, scope)
       end
 
       # Issue #2335 — a call on a local that may hold another local's object (`box = Box.new(a)`) to a project method

@@ -25,6 +25,12 @@ module Rigor
         reach(seeds, facts.links, offset)
       end
 
+      # Whether a site keyed at or before `offset` has handed the local `name` to another holder whole.
+      def held_by?(facts, name, offset) = facts.held.equal?(ALL) || facts.held.fetch(name, Float::INFINITY) <= offset
+
+      # Every local a site of the body hands on whole, whenever it runs; nil when a site hands on them all.
+      def held_names(facts) = facts.held.equal?(ALL) ? nil : facts.held.keys
+
       def offset_of(facts, call_node)
         offset = (call_node.message_loc || call_node.location).start_offset
         facts.deferred.any? { |from, to| offset >= from && offset < to } ? Float::INFINITY : offset

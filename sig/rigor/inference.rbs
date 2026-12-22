@@ -433,6 +433,41 @@ module Rigor
       def self?.floor_shared_arguments: (Array[untyped] arguments, Array[Type::t] arg_types, Set[untyped] shared) -> Array[Type::t]
     end
 
+    module SlotNarrowingEscape
+      # A slot the current walk leaves alone: receiver kind, receiver name and literal key.
+      type exempt_slot = [Symbol, Symbol, Symbol | String | Integer]
+
+      class Walk < ::Data
+        # authored: a `Data` member, typed as `Walk.new`'s callers pass it.
+        attr_reader evaluator: StatementEvaluator
+        # authored: a `Data` member, typed as `Walk.new`'s callers pass it.
+        attr_reader before: Scope
+        # authored: a `Data` member, typed as `Walk.new`'s callers pass it.
+        attr_reader nesting: Integer
+        # authored: `Data` defines the constructor; without it the class takes no arguments.
+        def self.new: (evaluator: StatementEvaluator, before: Scope, nesting: Integer) -> instance
+                    | (StatementEvaluator evaluator, Scope before, Integer nesting) -> instance
+        def deeper: () -> Walk
+      end
+
+      def self?.visit: (untyped node, Scope scope, Walk walk, Array[exempt_slot] exempt) ?{ (Scope::IndexedKey) -> boolish } -> Scope
+      def self?.floor: () -> Type::Dynamic
+      def self?.floored?: (Type::t type) -> bool
+      def self?.receiver_call_stales?: (untyped node, Symbol kind, Symbol name, Scope scope) -> bool
+      def self?.handed?: (untyped node, Symbol kind, Symbol name, Walk walk) -> bool
+      def self?.hands?: (untyped argument, Symbol kind, Symbol name, Integer nesting) -> bool
+      def self?.reads?: (untyped node, Symbol kind, Symbol name, Integer nesting) -> bool
+      def self?.borrowed?: (untyped node, Scope scope, Walk walk) -> bool
+      def self?.pure?: (untyped node, Scope scope, Walk walk) -> bool
+    end
+
+    module IndexedNarrowing
+      def self?.stable_receiver: (untyped node) -> ([:ivar, Symbol] | [:local, Symbol] | nil)
+      def self?.stable_key: (untyped node) -> (Symbol | String | Integer)?
+      def self?.stable_address: (untyped receiver_node, untyped key_node) -> [:local | :ivar, Symbol, Symbol | String | Integer]?
+      def self?.element_address: (untyped node) -> [:local | :ivar, Symbol, Symbol | String | Integer]?
+    end
+
     module ClosureEscapeAnalyzer
       def self?.classify: (receiver_type: Type::t?, method_name: Symbol, ?environment: Environment?) -> closure_classification
     end

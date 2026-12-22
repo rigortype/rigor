@@ -7,7 +7,7 @@ ruby ">= 4.0.0", "< 4.1"
 # Mirror the main project's runtime dependencies so tapioca can
 # load and introspect each gem to generate accurate RBI files.
 gem "language_server-protocol", ">= 3.17", "< 4.0"
-gem "prism", ">= 1.0", "< 2.0"
+gem "prism", ">= 1.0", "< 3.0"
 gem "rbs", ">= 3.0", "< 5.0"
 
 # Sorbet toolchain — isolated from the project Gemfile,

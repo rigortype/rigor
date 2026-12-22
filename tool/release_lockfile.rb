@@ -25,8 +25,8 @@ module ReleaseLockfile
   module_function
 
   SOURCE = "https://rubygems.org"
-  # Every platform the managed Rigor runs on, and `ruby` for any other. The gems are platform-independent today;
-  # one that later ships a precompiled variant is then locked, with its checksum, for each of these.
+  # Every platform the managed Rigor runs on, and `ruby` for any other. A gem that ships precompiled variants
+  # (`prism` from 2.0) is locked, with its checksum, for each of these it covers.
   PLATFORMS = %w[ruby x86_64-linux aarch64-linux x86_64-darwin arm64-darwin x64-mingw-ucrt].freeze
   VERSIONS_API = "https://rubygems.org/api/v1/versions/rigortype.json"
   TEMPFAIL = 75

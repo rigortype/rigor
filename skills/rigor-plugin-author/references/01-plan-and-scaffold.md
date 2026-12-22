@@ -51,7 +51,7 @@ Gem::Specification.new do |spec|
   spec.files        = Dir.glob(%w[README.md lib/**/*.rb sig/**/*.rbs])
   spec.require_paths = ["lib"]
 
-  spec.add_dependency "prism", ">= 1.0", "< 2.0"
+  spec.add_dependency "prism", ">= 1.0", "< 3.0"
   # Pin to the minor you built against — the contract is pre-1.0
   # (see SKILL.md). X.Y comes from `rigor --version`.
   spec.add_dependency "rigortype", "~> X.Y.0"

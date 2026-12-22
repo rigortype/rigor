@@ -30,6 +30,10 @@ end
 
 def take(*, **) = nil
 
+def fill(list)
+  list[0] = /(z)/
+end
+
 # Issue #4085 — an explicit `===` whose receiver cannot be a Regexp leaves the caller's `$~` alone, so `$1`, bound by
 # the entry match, stays a String.
 def string_local(s, kind)
@@ -417,6 +421,22 @@ def written_in_interpolation(s, kind)
   if s =~ /(\d+)/
     lit = "a"
     take(lit = /(z)/, "#{lit === 'q'}")
+    assert_type("String?", $1)
+  end
+end
+
+def element_written_in_arguments(s, kind)
+  if s =~ /(\d+)/
+    list = ["a"]
+    take(list[0] = /(z)/, list[0] === "q")
+    assert_type("String?", $1)
+  end
+end
+
+def element_filled_in_arguments(s, kind)
+  if s =~ /(\d+)/
+    list = ["a"]
+    take(fill(list), list[0] === "q")
     assert_type("String?", $1)
   end
 end

@@ -585,6 +585,22 @@ RSpec.describe Rigor::Inference::MatchRebinding do
         expect(described_class.forgets_by_name?(call("str === s"), unframed)).to be(true)
       end
 
+      it "keeps `===` on an anonymous Struct instance, which no name could have written a `===` under" do
+        anonymous = typed.with_local(:obj, combinator.struct_instance_of(members: {}))
+        expect(described_class.forgets_by_name?(call("obj === s"), anonymous)).to be(false)
+      end
+
+      it "does not keep `===` on a global or class variable a loop around it writes" do
+        { "$pat" => :with_global, "@@pat" => :with_cvar }.each do |name, binder|
+          root = Prism.parse("while c\n  #{name} === 'q'\n  #{name} = x\nend").value
+          node = root.statements.body.first.statements.body.first
+          carried = scope.public_send(binder, name.to_sym, combinator.nominal_of("String")).with_match_frame(root)
+          expect(described_class.forgets_by_name?(node, carried)).to be(true), name
+          unlooped = carried.with_match_frame(nil)
+          expect(described_class.forgets_by_name?(node, unlooped)).to be(false), name
+        end
+      end
+
       it "does not keep `===` on a Proc or a Method, which may match in this frame" do
         %w[Proc Method].each do |class_name|
           callable = typed.with_local(:obj, combinator.nominal_of(class_name))

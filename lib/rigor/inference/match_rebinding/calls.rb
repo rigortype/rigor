@@ -55,9 +55,14 @@ module Rigor
         # `split` without a separator splits on `$;` (also spelled `$-F`), which may hold a Regexp.
         FIELD_SEPARATORS = %i[$; $-F].freeze
         EMPTY = [].freeze
+        # The receivers {.keep_receiver?} trusts among a call's arguments.
+        BARE_RECEIVERS = Set[
+          Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode,
+          Prism::ClassVariableReadNode, Prism::ConstantReadNode, Prism::ConstantPathNode
+        ].freeze
         private_constant :ALWAYS_MATCHING, :LOOKUPS, :BLOCK_FORM_LOOKUPS, :RECEIVER_PATTERNS, :EVALS, :SENDS,
                          :NAMES_BY_STRING, :PLACEHOLDER, :MAX_CODE_BYTES, :MAX_CODE_NESTING, :OPENERS,
-                         :CLOSERS, :OPERATOR_SUFFIXES, :FIELD_SEPARATORS, :EMPTY
+                         :CLOSERS, :OPERATOR_SUFFIXES, :FIELD_SEPARATORS, :EMPTY, :BARE_RECEIVERS
 
         module_function
 
@@ -270,11 +275,13 @@ module Rigor
         private_class_method :keep_arguments?
 
         # A `===` keeps on a literal receiver, or on one whose flow type proves it and still holds where the call
-        # runs ({.receiver_rebound?}).
+        # runs ({.receiver_rebound?}). Among `rebinding` arguments only a bare variable or constant is trusted: an
+        # earlier argument may change what `a[0]` or `a.last` reads without writing `a`.
         def keep_receiver?(call_node, scope, rebinding)
           receiver = call_node.receiver
           return false if receiver.nil?
           return true if Operands.keep_literal?(receiver)
+          return false if rebinding && !BARE_RECEIVERS.include?(receiver.class)
 
           Operands.never_rebinding_receiver?(receiver, scope) && !receiver_rebound?(call_node, scope, rebinding)
         end

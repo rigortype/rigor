@@ -30,6 +30,7 @@ class Nested
   def boxes: [T] (NestedBox[T], NestedBox[T]) -> T
   def box_value: [T] (NestedBox[T], T) -> T
   def sink: [T] (NestedSink[T]) -> T
+  def block_list: [T] (Array[T]) { () -> Array[T] } -> Array[T]
   def each_like: [T] (_Each[T]) -> Array[T]
 
   def int_box: () -> NestedBox[Integer]

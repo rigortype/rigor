@@ -42,6 +42,8 @@ module Rigor
           # need not.
           RANGE_TYPE_NAMES = ["::Range", "Range"].freeze
           private_constant :RANGE_TYPE_NAMES
+          HASH_TYPE_NAMES = ["::Hash", "Hash"].freeze
+          private_constant :HASH_TYPE_NAMES
 
           # rubocop:disable-next Metrics/ClassLength
           class << self
@@ -319,8 +321,8 @@ module Rigor
                 bindings ||= {}
                 bindings[name] = bindings.key?(name) ? Type::Combinator.union(bindings[name], bound) : bound
               end
-              bindings = with_nested_readings(bindings, nested) if nested
-              wholly_read(bindings, fun, unread, nested)
+              bindings = with_nested_readings(bindings, nested, fun.return_type) if nested
+              wholly_read(without_block_returned(bindings, method_type), fun, unread, nested)
             end
 
             # The binding of a parameter that names one variable as its whole type: a bare `T` or `Range[A]`
@@ -336,6 +338,8 @@ module Rigor
             # What each argument landing in a parameter that nests a declared name says of it, keyed by the parameter,
             # or nil when no parameter does.
             def nested_readings(fun, args, declared, type_vars, environment, call_node)
+              return nil unless nests_variable?(fun, declared)
+
               nested = nil
               each_landed(fun, args, call_node) do |param, arg|
                 next unless nested_names?(param.type, declared)
@@ -346,6 +350,22 @@ module Rigor
               nested
             end
 
+            # Static, so an overload that nests nothing lands its arguments once.
+            def nests_variable?(fun, declared)
+              fun.required_positionals.any? { |param| nested_names?(param.type, declared) } ||
+                fun.optional_positionals.any? { |param| nested_names?(param.type, declared) } ||
+                fun.trailing_positionals.any? { |param| nested_names?(param.type, declared) }
+            end
+
+            # The bindings less those the block's return type names too: `[T] (Array[T]) { () -> Array[T] } -> Array[T]`
+            # may answer what the block gave. A block returning the bare variable binds it before this position runs.
+            def without_block_returned(bindings, method_type)
+              returned = bindings && block_return_type(method_type)
+              return bindings if returned.nil?
+
+              bindings.reject { |name, _bound| mentions_variable?(returned, name) }
+            end
+
             # Whether a declared name occurs inside `type` in a shape only {NestedTypeVars} reads.
             def nested_names?(type, declared)
               declared.any? { |name| mentions_variable?(type, name) && !read_shape?(type, name) }
@@ -353,15 +373,32 @@ module Rigor
 
             # The bare bindings joined with what the nested positions say of the same names. A name the readings
             # conflict on is dropped, and degrades as an unbound one does.
-            def with_nested_readings(bindings, nested)
+            #
+            # A name the overload returns inside a `Hash` keeps a `Dynamic[top]` arm. A store re-grows a precise `Array`
+            # or `Set` (#2361) and not a precise `Hash`, so `opts = { a: 1 }.reverse_merge(b: 2); opts[:c] = "x"` would
+            # read `opts[:c]` as an Integer.
+            def with_nested_readings(bindings, nested, return_type)
               joined = bindings ? bindings.dup : {}
               nested.values.flat_map(&:keys).uniq.each do |name|
                 readings = nested.values.flat_map { |read| read.fetch(name, []) }
                 readings += [NestedTypeVars::Reading.new(type: joined[name], exact: false)] if joined.key?(name)
                 solved = NestedTypeVars.solve(readings)
-                solved ? joined[name] = solved : joined.delete(name)
+                next joined.delete(name) if solved.nil?
+
+                solved = Type::Combinator.union(solved, Type::Combinator.untyped) if in_hash?(return_type, name)
+                joined[name] = solved
               end
               joined
+            end
+
+            # Whether `type` names the variable inside a `Hash` application, or inside an alias, which may expand to
+            # one.
+            def in_hash?(type, name)
+              return false unless mentions_variable?(type, name)
+              return true if type.is_a?(RBS::Types::Alias)
+              return true if type.is_a?(RBS::Types::ClassInstance) && HASH_TYPE_NAMES.include?(type.name.to_s)
+
+              type.respond_to?(:each_type) && type.each_type.any? { |child| in_hash?(child, name) }
             end
 
             # The bindings whose variable every parameter naming it was read for (#3532, review round 1). A variable

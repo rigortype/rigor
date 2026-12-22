@@ -1,18 +1,25 @@
 ---
 locals:
+  converted: Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer | String]
+  declared: Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer | String]
+  filled: Array[Array[Dynamic[top] | String]]
+  grown: Array[Dynamic[top] | Integer]
   joined: Array[NestedDiag]
+  merged: Hash[Dynamic[top] | Symbol, Array[Dynamic[top]] | Dynamic[top] | nil]
   "n": Nested
+  nested: Array[Array[Dynamic[top]]]
+  opts: Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer | String]
 assertions:
   '1': Array[Integer]
   '2': Array[Integer]
-  '3': Hash[Symbol, Integer]
+  '3': Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer]
   '4': Array[String]
   '5': Array[Integer]
   '6': Array[Integer]
   '7': Array[[Symbol, Integer]]
   '8': Array[[Symbol, Integer]]
   '9': String
-  '10': Hash[Symbol, Integer]
+  '10': Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer]
   '11': Array[String]
   '12': Array[String]
   '13': Array[Integer | String]
@@ -29,7 +36,8 @@ assertions:
   '24': Array[Dynamic[top]]
   '25': Array[Dynamic[top]]
   '26': Array[Dynamic[top]]
-  '27': Hash[Dynamic[top], Integer]
+  '27': Hash[Dynamic[top], Dynamic[top] | Integer]
   '28': Array[Dynamic[top]]
   '29': Array[NestedDiag]
   '30': Array[Integer | String]
+  '31': Array[Dynamic[top]]

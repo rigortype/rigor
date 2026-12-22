@@ -46,8 +46,11 @@ module Rigor
         REGEXP_ANCESTORS = Set["Regexp", "Object", "BasicObject", "Kernel"].freeze
         # How a class relates to `Regexp` when every instance of it is one.
         REGEXP_CLASS_ORDERINGS = Set[:subclass, :equal].freeze
+        # Classes whose `===` calls a Proc or a Method, which may run a match in the caller's frame: a lambda written
+        # there, or `/re/.method(:===)`.
+        CALLABLE_CLASSES = %w[Proc Method].freeze
         private_constant :REGEX_LITERALS, :NON_REGEXP_LITERALS, :KEEP_LITERALS, :CONSTANT_NODES, :PINNED_NODES,
-                         :REGEXP_CONSTRUCTORS, :REGEXP_ANCESTORS, :REGEXP_CLASS_ORDERINGS
+                         :REGEXP_CONSTRUCTORS, :REGEXP_ANCESTORS, :REGEXP_CLASS_ORDERINGS, :CALLABLE_CLASSES
 
         module_function
 
@@ -62,10 +65,52 @@ module Rigor
           [node.left, node.right].all? { |bound| bound.nil? || KEEP_LITERALS.include?(bound.class) }
         end
 
-        # True when `node` is a constant naming a class or module (`String === s`), whose `===` is `Module#===`.
-        def class_constant?(node, scope)
-          CONSTANT_NODES.include?(node.class) && node_type(node, scope).is_a?(Type::Singleton)
+        # Issue #4085 — true when the flow type of `node`, the receiver of an explicit `===`, proves the call leaves the
+        # caller's `$~` alone ({.never_rebinding_type?}). Stricter than "not known to be a Regexp"
+        # ({.known_regexp_operand?}): an untyped receiver, `Dynamic[top]` and `Object` prove nothing.
+        def never_rebinding_receiver?(node, scope)
+          never_rebinding_type?(node_type(node, scope), scope)
         end
+
+        # True when no value of `type` has a `===` that rebinds the caller's `$~`: a value or shape that is not a
+        # Regexp, a class object (`Module#===`), or an instance of a class that cannot be a Regexp, a Proc or a
+        # Method ({.never_rebinding_class?}). A union needs every member.
+        def never_rebinding_type?(type, scope)
+          case type
+          when Type::Constant then !type.value.is_a?(Regexp)
+          when Type::Singleton, Type::Tuple, Type::HashShape, Type::IntegerRange, Type::FloatRange then true
+          when Type::Nominal then never_rebinding_class?(type.class_name, scope)
+          when Type::Union then type.members.all? { |member| never_rebinding_type?(member, scope) }
+          when Type::Difference, Type::Refined then never_rebinding_type?(type.base, scope)
+          else false
+          end
+        end
+        private_class_method :never_rebinding_type?
+
+        # True when the environment orders the class apart from Regexp, Proc and Method, or, for a class it does not
+        # know, the project writes its `===` in Ruby ({.ruby_case_equality?}). Any other unknown class proves nothing.
+        def never_rebinding_class?(class_name, scope)
+          environment = scope&.environment
+          return false if environment.nil?
+
+          case environment.class_ordering(class_name, "Regexp")
+          when :disjoint
+            CALLABLE_CLASSES.none? do |name|
+              REGEXP_CLASS_ORDERINGS.include?(environment.class_ordering(class_name, name))
+            end
+          when :unknown then ruby_case_equality?(class_name, scope)
+          else false
+          end
+        end
+        private_class_method :never_rebinding_class?
+
+        # A project `def ===` matches in a frame of its own. One written on Object or Kernel does not count: a
+        # Regexp's own `===` overrides it.
+        def ruby_case_equality?(class_name, scope)
+          node, owner = scope.user_def_through_ancestors(class_name, :===)
+          !node.nil? && !REGEXP_ANCESTORS.include?(owner)
+        end
+        private_class_method :ruby_case_equality?
 
         # True when a statement's operand is known to be a Regexp: a regex literal, a splat whose elements are known
         # to be ones, or a value whose type in the flow scope is one ({.regexp_type?}; `Regexp.new(src)` types as

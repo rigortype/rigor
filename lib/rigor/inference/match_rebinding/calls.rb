@@ -70,8 +70,9 @@ module Rigor
         # it cannot. `match?` never matches; `grep` / `grep_v` without a block do not rebind the caller's `$~`; a
         # lookup, `start_with?`, `byteindex`, `byterindex` or pattern predicate whose arguments are all non-Regexp
         # literals ({Operands.keep_literal?}), and `[]=` whose index is, run no match; nor does `===` on such a
-        # literal or on a constant naming a class or module. Any other argument counts as it did, whatever its flow
-        # type (#1380), and so do `=~`, `!~`, `match`, `sub`, `gsub`, `scan`, `~`, an eval and a `send`.
+        # literal or on a receiver whose flow type proves it ({Operands.never_rebinding_receiver?}, issue #4085). Any
+        # other argument counts as it did, whatever its flow type (#1380), and so do `=~`, `!~`, `match`, `sub`,
+        # `gsub`, `scan`, `~`, an eval and a `send`.
         def forgets_by_name?(call_node, scope)
           name = call_node.name
           arguments = call_node.arguments&.arguments || EMPTY
@@ -268,7 +269,7 @@ module Rigor
         private_class_method :keep_arguments?
 
         def keep_receiver?(receiver, scope)
-          !receiver.nil? && (Operands.keep_literal?(receiver) || Operands.class_constant?(receiver, scope))
+          !receiver.nil? && (Operands.keep_literal?(receiver) || Operands.never_rebinding_receiver?(receiver, scope))
         end
         private_class_method :keep_receiver?
 

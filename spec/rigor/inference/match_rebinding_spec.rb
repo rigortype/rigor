@@ -509,7 +509,7 @@ RSpec.describe Rigor::Inference::MatchRebinding do
         expect(forgets_by_name?("s.slice(n)")).to be(true)
       end
 
-      it "keeps `match?`, `grep` without a block, and `===` on a literal or a class" do
+      it "keeps `match?`, `grep` without a block, and `===` on a literal or a non-Regexp constant" do
         expect(forgets_by_name?("s.match?(re)")).to be(false)
         expect(forgets_by_name?("lines.grep(re)")).to be(false)
         expect(forgets_by_name?("String === s")).to be(false)
@@ -517,9 +517,26 @@ RSpec.describe Rigor::Inference::MatchRebinding do
         expect(forgets_by_name?("lines.grep(re) { |l| l }")).to be(true)
         expect(forgets_by_name?("lines.grep('a') { |l| l }")).to be(false)
         expect(forgets_by_name?("re === s")).to be(true)
-        expect(forgets_by_name?("KEYS === s")).to be(true)
+        # `KEYS` is a tuple of Strings, whose `===` is `Array#===` (issue #4085).
+        expect(forgets_by_name?("KEYS === s")).to be(false)
         expect(forgets_by_name?("Some::Unknown === s")).to be(true)
         expect(forgets_by_name?("self === s")).to be(true)
+      end
+
+      # Issue #4085 — the receiver's flow type, which must prove it: an untyped one, `Object` and a union with
+      # Regexp do not.
+      it "keeps `===` on a receiver whose type cannot be a Regexp" do
+        ["str === s", "n === s", "strs === s"].each { |source| expect(forgets_by_name?(source)).to be(false), source }
+        ["maybe === s", "obj === s", "key === s", "dyn_re === s", "Some::Unknown.new === s"]
+          .each { |source| expect(forgets_by_name?(source)).to be(true), source }
+        expect(forgets_by_name?("res === s")).to be(false)
+      end
+
+      it "does not keep `===` on a Proc or a Method, which may match in this frame" do
+        %w[Proc Method].each do |class_name|
+          callable = typed.with_local(:obj, combinator.nominal_of(class_name))
+          expect(described_class.forgets_by_name?(call("obj === s"), callable)).to be(true), class_name
+        end
       end
 
       it "keeps an implicit-self `start_with?` or `[]=` only on literals, and never an eval or a `send`" do

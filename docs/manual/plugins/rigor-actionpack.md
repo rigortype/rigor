@@ -147,7 +147,7 @@ Views can carry `effects.envelopes:` rules like any class, but envelopes only
 judge **proven** effects (such as `puts` or `Time.now`), never plugin-declared
 (`≤`) labels like `io.db.read` on `User.find`. Use `rigor effects check` with
 `.rigor-effects.yml` to catch declared-lane drift (`view:users/show.html ≤+ io.db.read`).
-See [Effect labels](../19-effect-labels.md#what-a-bound-can-and-cannot-see).
+See [Effect labels](../19-effect-labels.md#proven-vs-declared--lanes).
 
 ## Limitations
 

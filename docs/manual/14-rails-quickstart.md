@@ -30,8 +30,8 @@ putting `rigor` on your `PATH`, see [Installing Rigor](01-installation.md).
 > https://raw.githubusercontent.com/rigortype/rigor/refs/heads/master/docs/install.md
 > ```
 >
-> For ready-made prompts in 16 languages, see
-> [Installing Rigor § Set up in your language](01-installation.md#set-up-in-your-language).
+> See [Installing Rigor § Ask your coding agent](01-installation.md#ask-your-coding-agent-recommended)
+> for details.
 
 Check which Ruby your app selects (`.ruby-version`, `.tool-versions`,
 `mise.toml`, or `Gemfile`). Most Rails apps run Ruby 3.x; do **not** run

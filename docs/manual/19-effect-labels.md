@@ -215,7 +215,7 @@ Nearest wins: per-method annotation > class-level annotation > first matching st
 
 ### Annotations on one method
 
-Use `%a{pure}` or `%a{rigor:v1:effect <labels>}` on a method, `class`, or `module` — see [RBS::Extended annotations](16-rbs-extended-annotations.md#effect-envelopes) for full syntax.
+Use `%a{pure}` or `%a{rigor:v1:effect <labels>}` on a method, `class`, or `module` — see [RBS::Extended annotations](16-rbs-extended-annotations.md#effect-envelopes--bounding-what-a-method-does) for full syntax.
 
 - In `.rbs`, annotating a method requires writing its full signature (`def init_path: () -> untyped`); inline-RBS (`#: %a{pure} () -> untyped` or `# @rbs %a{pure}`) avoids that when you only want a bound.
 - Misspelling a label triggers `effect.unknown-label` and makes the annotation unbounded so typos never manufacture findings.

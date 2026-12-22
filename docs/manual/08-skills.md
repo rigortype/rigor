@@ -157,7 +157,7 @@ rigor skill --path <name>   # one-line absolute SKILL.md path, for a file-readin
 `rigor-next-steps`. It is a presence-only probe by default — cheap and
 side-effect-free; add `--deep` when you want the recommendation to come
 from a real analysis instead
-([CLI reference](02-cli-reference.md#describe---deep)).
+([CLI reference](02-cli-reference.md#rigor-skill)).
 `rigor skill rigor-project-init` is the
 canonical way to hand an agent the onboarding workflow without pointing
 it at the repository. The `list` / `print` / `path` verb spellings are

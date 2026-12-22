@@ -608,6 +608,72 @@ RSpec.describe Rigor::Inference::MatchRebinding do
         end
       end
 
+      # Issue #4130 — `=~` and `!~` read the receiver as `===` does, and for a String or Symbol the argument too.
+      it "keeps `=~` and `!~` on operands that cannot rebind `$~`" do
+        ["nil =~ /z/", "nil !~ /z/", "n =~ /z/", "strs =~ /z/", "str =~ nil", "str =~ n", "str =~ str", "'a' =~ 'b'",
+         ":a =~ n", "'a' !~ strs", "String =~ key"]
+          .each { |source| expect(forgets_by_name?(source)).to be(false), source }
+      end
+
+      it "does not keep `=~` or `!~` where the receiver or a String's argument may be a Regexp" do
+        ["re =~ str", "key =~ str", "obj =~ str", "str =~ re", "str !~ re", "str =~ key", "str =~ obj", "str =~ maybe",
+         "str =~ dyn_re", "str =~ /z/", "'a' =~ /z/", ":a =~ key", "str =~ Some::Unknown.new", "str.=~(*strs)",
+         "str.=~",
+         "Some::Unknown.new =~ n", "maybe =~ n"]
+          .each { |source| expect(forgets_by_name?(source)).to be(true), source }
+      end
+
+      it "reads a Symbol-valued receiver by its argument" do
+        symbol = typed.with_local(:obj, combinator.constant_of(:a))
+        expect(described_class.forgets_by_name?(call("obj =~ re"), symbol)).to be(true)
+        expect(described_class.forgets_by_name?(call("obj =~ n"), symbol)).to be(false)
+      end
+
+      it "does not keep `=~` or `!~` on a receiver typed as a module" do
+        carried = typed.with_local(:obj, combinator.nominal_of("Comparable"))
+        ["obj =~ n", "obj !~ n"].each do |source|
+          expect(described_class.forgets_by_name?(call(source), carried)).to be(true), source
+        end
+      end
+
+      it "reads a source class's `=~` and `!~` by whether it writes them in Ruby" do
+        answer = lambda do |source, operator = "=~"|
+          root = Prism.parse("#{source}; o = Member.new(1); o #{operator} 'q'").value
+          indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
+          node = root.statements.body.last
+          described_class.forgets_by_name?(node, indexed[node])
+        end
+        expect(answer.call("class Member; def =~(x) = 1; end")).to be(false)
+        expect(answer.call("class Member; def =~(x) = 1; end", "!~")).to be(false)
+        expect(answer.call("class Member; def !~(x) = 1; end", "!~")).to be(false)
+        expect(answer.call("class Member; def !~(x) = 1; end")).to be(true)
+        expect(answer.call("class Member < String; end")).to be(true)
+        expect(answer.call("class Member < Struct.new(:a); end")).to be(false)
+        expect(answer.call("class Member < Struct.new(:a); def =~(x) = 1; end", "!~")).to be(false)
+        expect(answer.call("class Member < Struct.new(:a); alias =~ inspect; end", "!~")).to be(true)
+        expect(answer.call("class Member < Struct.new(:a); alias !~ inspect; end", "!~")).to be(true)
+      end
+
+      # A project class the environment does not know may be a Regexp subclass, which `String#=~` matches without
+      # calling its Ruby `=~`; a `Struct` cannot be one.
+      it "judges a source class as the argument of a String's `=~`" do
+        answer = lambda do |source|
+          root = Prism.parse("#{source}; o = Member.new(1); 'q' =~ o").value
+          indexed = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope.with_match_frame(root))
+          node = root.statements.body.last
+          described_class.forgets_by_name?(node, indexed[node])
+        end
+        expect(answer.call("class Member; def =~(x) = 1; end")).to be(true)
+        expect(answer.call("class Member < Struct.new(:a); alias =~ inspect; end")).to be(false)
+      end
+
+      # The receiver runs before the argument, so one that is not bare may change what the argument reads.
+      it "trusts a String's argument behind a receiver that runs code only when the argument is bare" do
+        expect(forgets_by_name?("str.to_s =~ n")).to be(false)
+        expect(forgets_by_name?("str.to_s =~ strs[0]")).to be(true)
+        expect(forgets_by_name?("(n = 1; str) =~ n")).to be(true)
+      end
+
       it "keeps an implicit-self `start_with?` or `[]=` only on literals, and never an eval or a `send`" do
         expect(forgets_by_name?("start_with?('x')")).to be(false)
         expect(forgets_by_name?("start_with?(str)")).to be(true)

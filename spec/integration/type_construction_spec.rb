@@ -1584,6 +1584,21 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
+  # Issue #4130 — `=~` and `!~` read by their operands rather than by name.
+  describe "fixtures/match_operator_globals.rb — match globals past `=~` and `!~`" do
+    let(:harness) { harness_for("match_operator_globals") }
+
+    it "keeps `$1` past operands that cannot rebind it and forgets it past those that may" do
+      mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
+      expect(mismatches).to be_empty
+    end
+
+    it "reports the copied `$1` only past the String matching a Regexp" do
+      reported = harness.diagnostics.select { |d| d.rule == "call.possible-nil-receiver" }.map(&:line)
+      expect(reported).to eq(marked_lines(harness, "# FORGETS-NARROWING"))
+    end
+  end
+
   describe "fixtures/regex_global_narrowing.rb — C1 regex match-data global narrowing" do
     let(:harness) { harness_for("regex_global_narrowing") }
 

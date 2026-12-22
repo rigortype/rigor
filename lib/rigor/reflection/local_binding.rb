@@ -20,8 +20,9 @@ module Rigor
     # (in `foo(<<~A, y)` whose body holds `#{y = 2}`, the argument `y` already reads the local).
     #
     # A regexp named capture (`/(?<x>.)/ =~ s`) declares `x` at the name inside the regexp. Prism gives the name's
-    # location only for a regexp with no escape; otherwise the name is found in the regexp's text, and when that text
-    # does not hold `(?<x>` or `(?'x'` exactly once the occurrence is the whole regexp, marked `approximate`.
+    # location, 1.x only for a regexp with no escape. Where the location is not the name, the name is found in the
+    # regexp's text, and when that text does not hold `(?<x>` or `(?'x'` exactly once the occurrence is Prism's
+    # location (on 1.x the whole regexp), marked `approximate`.
     #
     # The implicit block parameters are not bindings: the implicit `it` (an `ItLocalVariableReadNode`, by node type,
     # never by name) and the numbered parameters `_1`..`_9` answer `:implicit_local` from {.at}. An `it` that reads
@@ -235,8 +236,8 @@ module Rigor
           @shorthand = false
         end
 
-        # A regexp named capture. Prism locates the name only in a regexp with no escape; otherwise the target's
-        # location is the whole regexp, and the name is looked up in the regexp's text.
+        # A regexp named capture. Prism locates the name, but 1.x locates the whole regexp when it holds an escape.
+        # The name is then looked up in the regexp's text.
         def named_capture(target, regexp)
           location = target.location
           return by_depth(target, :target, location.start_offset) if location.slice == target.name.to_s

@@ -103,13 +103,28 @@ RSpec.describe Rigor::Reflection::LocalBinding do
       expect(at('if ⟨/(?<yr>\\d+)/ =~ "2020"; p yr; end')).to be_nil
     end
 
-    it "answers the whole regexp, approximate, for a capture name the regexp's text holds twice" do
+    # Prism 1.x locates a capture's name only in a regexp with no escape, and 2.x also in one with an escape. With no
+    # escape both answer the first of the two names, so 2.x's answer here is the one an unescaped regexp always had.
+    it "answers a capture name the regexp's text holds twice: the whole regexp, approximate, on prism 1.x" do
       root, source = parse('/(?<a>\\d)|(?<a>x)/ =~ s; a')
       declared = described_class.at(root, source.bytesize).declaration
+      located = Prism::VERSION.to_i >= 2
 
-      expect([source.byteslice(declared.start_offset...declared.end_offset), declared.approximate])
-        .to eq(['/(?<a>\\d)|(?<a>x)/', true])
+      text = source.byteslice(declared.start_offset...declared.end_offset)
+
+      expect([text, declared.start_offset, declared.approximate])
+        .to eq(located ? ["a", 4, false] : ['/(?<a>\\d)|(?<a>x)/', 0, true])
       expect(at('⟨/(?<a>\\d)|(?<a>x)/ =~ s; a')).to be_nil
+    end
+
+    it "answers the first of two capture names in a regexp with no escape" do
+      expect(declaration_of("/(?<a>.)|(?<a>x)/ =~ s; ⟨a")).to eq(["a", 4])
+    end
+
+    it "marks a capture approximate when the regexp's text does not spell its name" do
+      root, source = parse("/(?<\\\na>.)/ =~ s; a")
+
+      expect(described_class.at(root, source.bytesize).declaration.approximate).to be(true)
     end
 
     it "does not read a named capture when the regexp is on the right" do

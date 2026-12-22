@@ -113,12 +113,13 @@ RSpec.describe Rigor::Inference::ScopeIndexer::DeclarationArtifacts do
       expect(names("class C < (class D; self; end); end\n")).to eq(%w[C])
     end
 
-    # Prism recovers `class foo` as a header whose path is a call: it names no constant, so it is any node, and
-    # what it holds is walked under the prefix around it.
+    # Prism recovers `class foo` as a header whose path is a call, which 2.x wraps in an `ErrorRecoveryNode`: it
+    # names no constant, so it is any node, and what it holds is walked under the prefix around it.
     it "is not registered when it names no constant" do
       root = parse("class foo; class A; end; end\n")
 
-      expect(root.statements.body.first.constant_path).to be_a(Prism::CallNode)
+      path = root.statements.body.first.constant_path
+      expect(path.is_a?(Prism::CallNode) ? path : path.unexpected).to be_a(Prism::CallNode)
       expect(described_class.build_declaration_artifacts(root).last.keys).to eq(%w[A])
     end
 

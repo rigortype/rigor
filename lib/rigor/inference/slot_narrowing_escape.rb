@@ -27,15 +27,17 @@ module Rigor
     # - **another holder** ({AliasMutationFloor}'s frame facts): a write through a local linked to the receiver
     #   (`g = h; g[:k] += 1`), and, once the receiver is held by a non-local (`@x = h`, `[h]`, a closure that may run
     #   later), any call or write not proven to leave it alone;
-    # - **an instance-variable receiver**: a call that may run code of `self` ({InterveningIvarReset.candidate?}).
+    # - **an instance-variable receiver**: a call that may run code of `self` ({InterveningIvarReset.candidate?});
+    # - **a write the call does not spell on the variable**: a mutator sent by name, a write through an expression
+    #   that may evaluate to it (`(h || {})[:k] = 1`), or a core iterator given a writer (`[h].each(&:clear)`).
     #
     # A call proven pure ({.pure?}) keeps the narrowing: an engine probe, a `Kernel` call the effect catalogue says
     # touches only output (`puts h`), and a core reader of a value class (`h.size`, `h.key?(:k)`).
     #
     # Only narrowings under a literal key are read. A `key?` guard's presence fact has its own rules
-    # ({KeyPresenceGuard}). Not covered: an object a callee kept at an earlier hand-off and writes later, a parameter
-    # or other object the caller still holds, and a write through a second instance variable bound to the same
-    # object.
+    # ({KeyPresenceGuard}). Not covered: a write through the container the receiver came out of (#4144), an object a
+    # callee kept at an earlier hand-off and writes later, a parameter or other object the caller still holds, a write
+    # through a second instance variable bound to the same object, and a mutator named by a variable (`&op`).
     module SlotNarrowingEscape
       WRITE_NODES = Set[
         Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexOperatorWriteNode, Prism::IndexTargetNode,

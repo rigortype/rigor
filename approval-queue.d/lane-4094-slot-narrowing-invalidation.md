@@ -15,7 +15,9 @@ reads afterwards, or which calls leave the object alone.
 
 - Drop the narrowing: the slot reads the receiver's declared value type, which on `Hash[Symbol, Integer?]` reports a
   nil receiver after a call that never cleared the slot.
-- Floor it to `Dynamic[top]`: no new report, and a real nil written by the callee goes unreported, as before.
+- Floor it to `Dynamic[top]`: no new nil report. The cost is that true reports are lost after a call that only reads
+  the object: `LG.info(h); h[:k].foo_bar_zip` reported the undefined method before and is silent now. A logger,
+  `render json: h` and a project method that only reads its argument all floor.
 - Follow ADR-135's floor exactly for which calls escape: `puts h` would escape, and the narrowing would rarely survive
   a log line.
 

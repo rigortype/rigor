@@ -1,2 +1,2 @@
-- **[engine]** A `h[:k] ||= default` narrowing no longer outlives a write through an alias of `h` or a call that may write `h`, so correct code no longer reports `flow.always-truthy-condition` there. ([#4138](https://github.com/rigortype/rigor/pull/4138))
-  - Such a slot now reads as `Dynamic[top]`; `puts h`, `h.size` and `h.key?(:k)` keep the narrowing.
+- **[engine]** A `h[:k] ||= default` narrowing no longer outlives a write through an alias of `h`, a call that may write `h` or a mutator on the slot, so correct code no longer reports `flow.always-truthy-condition` there. ([#4138](https://github.com/rigortype/rigor/pull/4138))
+  - Such a slot now reads as `Dynamic[top]`; `puts h`, `h.size` and `h.key?(:k)` keep the narrowing. After any other call that is handed `h`, such as `logger.info(h)`, a report about `h[:k]` is no longer made.

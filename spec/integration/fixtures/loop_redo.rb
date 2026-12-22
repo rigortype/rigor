@@ -369,7 +369,7 @@ def redo_nested_in_redo
   puts "two" if a == 2 && b == 2
 end
 
-# The bounded edge of a nested `redo` loop widens what the body writes, a global included. Ruby: puts "two".
+# The bounded edge of a nested `redo` loop widens every bound global. Ruby: puts "two".
 def redo_nested_global
   $redo_n = 0
   i = 0
@@ -516,6 +516,26 @@ end
 
 def redo_callee_outside
   Rigor::Testing.assert_type("0 | 5", redo_callee)
+end
+
+# Nor a class variable or a local mutated in place. Ruby: puts "all".
+class RedoNestedSlots
+  def self.slots
+    @@n = 1
+    list = []
+    k = 0
+    while k < 1
+      while list.size < 2
+        Rigor::Testing.assert_type("Dynamic[top]", @@n)
+        Rigor::Testing.assert_type("Dynamic[top]", list)
+        list << @@n
+        redo if list.size < 2
+      end
+      k += 1
+      redo if k < 0
+    end
+    puts "all" if list.size == 2
+  end
 end
 
 # A positive control: nothing the `redo` carries makes `x` 5.

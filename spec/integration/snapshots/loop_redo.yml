@@ -29,3 +29,5 @@ assertions:
   '26': String?
   '27': 0 | 5
   '28': 0 | 5
+  '29': Dynamic[top]
+  '30': Dynamic[top]

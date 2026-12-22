@@ -3958,12 +3958,11 @@ module Rigor
       # what it calls: every bound instance variable, class variable and global, and every local the body writes or
       # mutates, enters as `Dynamic[top]`, and `$~`, `$_` and `$?` are forgotten.
       def redo_widened_entry(statements, entry)
-        scope = entry.forget_guard_narrowings
-        names = scope.ivars.keys + scope.cvars.keys + scope.globals.keys +
-                LoopRebinds.local_writes(statements, scope).first +
-                CapturedLocals.loop_content_mutations(statements, scope).keys
+        names = entry.ivars.keys + entry.cvars.keys + entry.globals.keys +
+                LoopRebinds.local_writes(statements, entry).first +
+                CapturedLocals.loop_content_mutations(statements, entry).keys
         untyped = Type::Combinator.untyped
-        widened = names.uniq.reduce(scope) { |acc, name| bind_capture(acc, name, untyped) }
+        widened = names.uniq.reduce(entry) { |acc, name| bind_capture(acc, name, untyped) }
         widened.forget_match_globals.forget_last_line.forget_last_status
       end
 

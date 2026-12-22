@@ -4629,6 +4629,17 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       expect(reads).to all(be_nil)
     end
 
+    # `$?` reads `Dynamic[top]` bound so or unbound; the bounded edge leaves it unbound, so no later rule restores it.
+    it "leaves `$?` unbound at the entry of a nested body a `redo` targets" do
+      reads = []
+      recorder = lambda do |node, scope|
+        reads << scope.global(:$?) if node.is_a?(Prism::GlobalVariableReadNode) && node.name == :$?
+      end
+      program = parse_program("system('x')\nwhile ok\n  while ok\n    $?\n    redo if ok\n  end\n  redo if ok\nend\n")
+      described_class.new(scope: default_env_scope.with_match_frame(program), on_enter: recorder).evaluate(program)
+      expect(reads).to all(be_nil)
+    end
+
     # Issue #4089 — the single pass enters on the predicate's edge joined with what each `redo` carries.
     it "enters the single pass of a body a `redo` targets with what the `redo` carries" do
       reads_of = lambda do |source|

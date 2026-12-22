@@ -94,6 +94,66 @@ RSpec.describe Rigor::Environment::AncestorCapture do
         alias picked pick
       end
 
+      # A `...` overload over an alias: written above the class that aliases it again, and in the class itself.
+      module CaptureTag[X]
+        def tag: [W] (W) -> [X, W]
+      end
+
+      class CaptureTagBase[A]
+        include CaptureTag[Symbol]
+        alias other tag
+      end
+
+      class CaptureTagMid[W] < CaptureTagBase[W]
+        def other: [K] (K, K) -> [W, K]
+                 | ...
+      end
+
+      class CaptureTagLeaf[K] < CaptureTagMid[K]
+        alias mark other
+      end
+
+      class CaptureSame[W]
+        include CapturePick[W]
+        alias sel pick
+        def sel: [U] (W, U) -> [W, U]
+               | ...
+      end
+
+      class CaptureSameLeaf[U] < CaptureSame[U]
+      end
+
+      class CaptureItem[A]
+        attr_reader item: A
+      end
+
+      class CaptureItemMore[W] < CaptureItem[W]
+        def item: [U] (U) -> [W, U]
+                | ...
+      end
+
+      class CaptureItemLeaf[U] < CaptureItemMore[U]
+        alias thing item
+      end
+
+      # The reopening spells the parameter differently from the declaration that the alias's members are read with.
+      class CaptureReAliased[U]
+        include CapturePick[U]
+      end
+
+      class CaptureReAliased[V]
+        alias picked pick
+      end
+
+      # The self types reach `_CapturePick` twice, once through the other self type.
+      module CaptureStore[X]
+        include _CapturePick[Array[X]]
+      end
+
+      module CaptureNarrow[U] : _CapturePick[U], CaptureStore[U]
+        alias picked pick
+      end
+
       module CaptureTwo[A, B]
         def two: [U] (U) -> [A, B, U]
         def half: [U, W] (A, U, W) -> W
@@ -193,6 +253,22 @@ RSpec.describe Rigor::Environment::AncestorCapture do
     expect(instance("CaptureSelfTyped", :picked)).to eq(["[U_own] (U) -> [ U, U_own ]"])
   end
 
+  it "takes the deepest method of an alias chain that holds the overload" do
+    expect(instance("CaptureTagLeaf", :mark))
+      .to eq(["[K_own] (K_own, K_own) -> [ K, K_own ]", "[W] (W) -> [ ::Symbol, W ]"])
+    expect(instance("CaptureSameLeaf", :sel))
+      .to eq(["[U_own] (U, U_own) -> [ U, U_own ]", "[U_own] (U) -> [ U, U_own ]"])
+    expect(instance("CaptureItemLeaf", :thing)).to eq(["[U_own] (U_own) -> [ U, U_own ]", "() -> U"])
+  end
+
+  it "rebuilds an alias written in a reopening" do
+    expect(instance("CaptureReAliased", :picked)).to eq(["[U_own] (U) -> [ U, U_own ]"])
+  end
+
+  it "reads the parameter as untyped where two self types reach the interface with two argument lists" do
+    expect(instance("CaptureNarrow", :picked)).to eq(["[U_own] (untyped) -> [ untyped, U_own ]"])
+  end
+
   it "counts a capture that only an upper bound holds" do
     expect(instance("CaptureHost", :high)).to eq(["[U_own, V < ::Array[U]] (U_own) -> V"])
   end
@@ -228,7 +304,7 @@ RSpec.describe Rigor::Environment::AncestorCapture do
     # Every parameter spelling of a two-level hierarchy, against every spelling of the method's two variables.
     let(:shapes) do
       pairs.product(pairs, pairs).each_with_index.map do |((p, q), (r, s), (x, y)), i|
-        { x: x, y: y, source: <<~RBS, class_names: ["Mid#{i}", "Leaf#{i}", "Swap#{i}"], method_names: %i[many other] }
+        { x: x, y: y, source: <<~RBS, methods: methods_of(i) }
           module Many#{i}[K, V]
             def many: [%<x>s, %<y>s < Array[K]] (%<x>s, %<y>s, V) -> [K, V, %<x>s, %<y>s]
           end
@@ -240,8 +316,26 @@ RSpec.describe Rigor::Environment::AncestorCapture do
           end
           class Swap#{i}[#{r}, #{s}] < Mid#{i}[#{s}, Array[#{r}]]
           end
+          class Over#{i}[K, V] < Mid#{i}[K, V]
+            def other: [%<x>s, %<y>s] (%<x>s, %<y>s) -> [K, V, %<x>s, %<y>s]
+                     | ...
+          end
+          class Far#{i}[#{r}, #{s}] < Over#{i}[#{r}, #{s}]
+            alias mark other
+          end
+          interface _Put#{i}[K, V]
+            def put: [%<x>s, %<y>s] (%<x>s, %<y>s, V) -> [K, V, %<x>s, %<y>s]
+          end
+          module Through#{i}[#{p}, #{q}] : _Put#{i}[#{p}, #{q}]
+            alias through put
+          end
         RBS
       end
+    end
+
+    def methods_of(index)
+      inherited = %w[Mid Leaf Swap Over].to_h { |name| ["#{name}#{index}", %i[many other]] }
+      inherited.merge("Far#{index}" => %i[many other mark], "Through#{index}" => %i[through])
     end
 
     def loader_for(name, sources)
@@ -261,8 +355,10 @@ RSpec.describe Rigor::Environment::AncestorCapture do
     end
 
     def answers(loader, shape)
-      shape[:class_names].product(shape[:method_names]).map do |class_name, method_name|
-        loader.instance_method(class_name: class_name, method_name: method_name).method_types.map { |t| canonical(t) }
+      shape[:methods].flat_map do |class_name, method_names|
+        method_names.map do |method_name|
+          loader.instance_method(class_name: class_name, method_name: method_name).method_types.map { |t| canonical(t) }
+        end
       end
     end
 

@@ -9,11 +9,11 @@ module Rigor
     # `Enumerable#group_by: [U] () { (Elem) -> U } -> Hash[U, Array[Elem]]` on `class H[T, U] < Hash[T, U]` is built
     # as `[U] () { ([T, U]) -> U } -> Hash[U, Array[[T, U]]]`, and the block's return then binds both.
     #
-    # {.repair} answers the method with each captured variable renamed (`U` to `U_own`), rebuilt from the
-    # declaration its member keeps (`TypeDef#member`) by substituting the declaring module's parameters again. Where
-    # the arguments for those parameters cannot be read back, the parameters read `untyped`. A method with no capture
-    # is answered as is. Singleton methods are answered as built, `.new` included: an inherited `initialize` can still
-    # read there with its variable captured.
+    # {.repair} answers the method with each captured variable renamed (`U` to `U_own`), rebuilt from the declaration
+    # its member keeps (`TypeDef#member`) by substituting the declaring module's parameters again. Where the arguments
+    # for those parameters cannot be read back, the parameters read `untyped`. A method with no capture is answered as
+    # is. A capture RBS made while aligning a reopening's parameter names is not seen. Singleton methods are answered
+    # as built, `.new` included: an inherited `initialize` can still read there with its variable captured.
     #
     # An overload is captured when it holds a name it declares more often than its declaration does, since the
     # substitution only adds occurrences. That also sees a name an intermediate ancestor left behind: RBS does not
@@ -47,11 +47,8 @@ module Rigor
       def rebuild(method, class_name)
         return method if method.defs.all? { |type_def| type_def.type.type_params.empty? }
 
-        # An `alias` keeps the original's members but says it was declared where the alias is.
-        original = method
-        original = original.alias_of while original.alias_of
         defs = method.defs.map do |type_def|
-          repaired = repaired_type(method, original, type_def, class_name)
+          repaired = repaired_type(method, type_def, class_name)
           repaired ? type_def.update(type: repaired) : type_def
         end
         return method if defs.each_with_index.all? { |type_def, index| type_def.equal?(method.defs[index]) }
@@ -59,8 +56,9 @@ module Rigor
         method.update(defs: defs)
       end
 
-      # The overload `type_def` holds with its captured names undone, or nil when it captured none.
-      def repaired_type(method, original, type_def, class_name)
+      # The overload `type_def` holds with its captured names undone, or nil when it captured none or the module that
+      # writes it cannot be told.
+      def repaired_type(method, type_def, class_name)
         built = type_def.type
         return nil if built.type_params.empty?
 
@@ -68,11 +66,23 @@ module Rigor
         captured = built.type_param_names.select { |name| occurrences(built, name) > occurrences(declared, name) }
         return nil if captured.empty?
 
-        # The module the member is written in. A `...` overload added on top of an alias is not one of the
-        # original's, and names its own.
-        written = original.defs.find { |d| d.member.equal?(type_def.member) }
-        owner = (written || type_def).defined_in
+        owner = writing_module(method, type_def.member)
+        return nil if owner.nil?
+
         resubstitute(declared, owner_param_names(owner), class_name && ancestor_args(class_name, owner), captured)
+      end
+
+      # The module `member` is written in. An `alias` keeps the original's members but says they were declared where
+      # the alias is, so the deepest method of the alias chain that still holds the member answers; a `...` overload
+      # added along the chain is held no deeper than where it was added. Nil when that method names two modules.
+      def writing_module(method, member)
+        holder = method
+        link = method
+        while (link = link.alias_of)
+          holder = link if link.defs.any? { |d| d.member.equal?(member) }
+        end
+        owners = holder.defs.filter_map { |d| d.defined_in if d.member.equal?(member) }.uniq
+        owners.size == 1 ? owners.first : nil
       end
 
       # The overload as its member declares it, before any substitution. A module mixed in twice adds a `...`
@@ -83,36 +93,41 @@ module Rigor
         member.overloads[index % member.overloads.size].method_type
       end
 
-      # The type arguments `class_name` passes `owner`, in the class's own variables, or nil when they cannot be
-      # read: `owner` is not reached, or is reached with two different argument lists. A class or module ancestor
-      # answers for itself; an interface mixed into one, or a module's self type, is read through it.
+      # The type arguments `class_name` passes `owner`, in the class's own variables, or nil when `owner` is not
+      # reached or is reached with two different argument lists. A class or module ancestor answers for itself; an
+      # interface mixed into one, or a module's self type, is read through it.
       def ancestor_args(class_name, owner)
-        ancestors = @loader.instance_definition(class_name).ancestors.ancestors
-        found = argument_lists(ancestors, owner)
-        found = argument_lists(ancestors.flat_map { |ancestor| indirect_ancestors(ancestor) }, owner) if found.empty?
+        definition = @loader.instance_definition(class_name)
+        ancestors = definition.ancestors.ancestors
+        indirect = ancestors.flat_map do |ancestor|
+          # A module's self types give methods to its own definition only, never to one that includes it.
+          indirect_ancestors(ancestor, self_types: ancestor.name == definition.type_name)
+        end
+        found = [*ancestors, *indirect].filter_map { |ancestor| ancestor.args if ancestor.name == owner }.uniq
         found.size == 1 ? found.first : nil
       end
 
-      def argument_lists(ancestors, owner)
-        ancestors.filter_map { |ancestor| ancestor.args if ancestor.name == owner }.uniq
-      end
-
-      # What the interfaces `ancestor` includes and its self types pass their own ancestors, in the arguments
-      # `ancestor` is read with.
-      def indirect_ancestors(ancestor)
+      # What `ancestor` reaches through the interfaces it includes, and with `self_types:` through its self types
+      # and the interfaces their own ancestors include, in the arguments `ancestor` is read with. A singleton self
+      # type passes no arguments and is skipped.
+      def indirect_ancestors(ancestor, self_types:)
         one = @ancestor_builder.one_instance_ancestors(ancestor.name)
-        mixed = [*one.self_types, *one.included_interfaces]
+        own = self_types ? one.self_types.to_a.grep(::RBS::Definition::Ancestor::Instance) : []
+        mixed = [*own, *one.included_interfaces]
         return mixed if mixed.empty?
 
         substitution = ::RBS::Substitution.build(owner_param_names(ancestor.name), ancestor.args)
         mixed.flat_map do |mixin|
-          chain = if mixin.name.interface?
-                    @ancestor_builder.interface_ancestors(mixin.name)
-                  else
-                    @ancestor_builder.instance_ancestors(mixin.name)
-                  end
-          chain.apply(mixin.args.map { |arg| arg.sub(substitution) }, env: @env, location: nil)
+          args = mixin.args.map { |arg| arg.sub(substitution) }
+          next interface_chain(mixin.name, args) if mixin.name.interface?
+
+          chain = @ancestor_builder.instance_ancestors(mixin.name).apply(args, env: @env, location: nil)
+          chain + chain.flat_map { |link| indirect_ancestors(link, self_types: false) }
         end
+      end
+
+      def interface_chain(name, args)
+        @ancestor_builder.interface_ancestors(name).apply(args, env: @env, location: nil)
       end
 
       # `declared` with the names that collide renamed, then `params`, the parameters its declaration spells,

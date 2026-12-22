@@ -19,8 +19,8 @@ assert_type("String", n.deep({ a: ["x"] }))
 assert_type("Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer]", n.pairs([[:a, 1], [:b, 2]]))
 assert_type("Array[String]", n.maybe(n.maybe_strs))
 assert_type("Array[String]", n.aliased(n.strs))
-assert_type("Array[Integer | String]", n.two([1], ["x"]))
-assert_type("Array[Integer | Symbol]", n.same({ a: 1 }))
+assert_type("Array[Dynamic[top]]", n.two([1], ["x"]))
+assert_type("Array[Dynamic[top]]", n.same({ a: 1 }))
 
 # --- invariant and contravariant parameters ---
 assert_type("Integer", n.box(n.int_box))
@@ -45,8 +45,29 @@ joined = n.diags + n.diags
 assert_type("Array[NestedDiag]", joined)
 joined.each(&:code)
 joined.each { |diag| diag.codee } # GENUINE-UNDEFINED
-assert_type("Array[Integer | String]", n.strs + n.ints)
-(n.strs + n.ints).each { |v| v.to_s }
+assert_type("Array[String]", n.strs | ["x"])
+
+# --- a variable that would put a union into the answer stays unbound: every line below runs in Ruby ---
+assert_type("Array[Dynamic[top] | String]", n.strs + n.ints)
+assert_type("Array[Dynamic[top] | String]", n.strs + [n.maybe_str])
+assert_type("Array[Dynamic[top]?]", [nil] + n.strs)
+assert_type("Array[Dynamic[top]]", n.list([nil]))
+assert_type("Array[Dynamic[top]]", n.list([false]))
+args = n.strs + [n.maybe_str]
+args.compact!
+args.each { |arg| puts arg.upcase }
+(n.strs + [("-v" if ARGV.any?)]).reject(&:nil?).each { |arg| puts arg.upcase }
+(n.strs + [nil]).each_cons(2) { |cur, _nxt| puts cur.upcase }
+([nil] + n.strs).each_cons(2) { |_prv, cur| puts cur.upcase }
+flags = n.strs + [ARGV.any? && "-v"]
+flags.select! { |flag| flag }
+flags.each { |flag| n.take(flag) }
+sized = n.str_opts.under({ size: 1 })
+assert_type("Hash[Dynamic[top] | Symbol, Dynamic[top] | String]", sized)
+n.take(sized[:name])
+tried = Hash.try_convert({ name: "x", size: 1 })
+n.take(tried[:name]) if tried
+n.take(n.hash({ name: "x", size: 1 })[:name])
 
 # --- a store into the result: every line below runs in Ruby ---
 opts = n.hash({ retries: 3 })
@@ -88,7 +109,7 @@ assert_type("Set[Integer]", n.set_of([1]))
 assert_type("[Array[Integer], Integer?]", n.split([1]))
 assert_type("Array[Integer]", n.last_opt([1]))
 assert_type("NestedMap[Dynamic[top] | Symbol, Dynamic[top] | Integer]", n.map_of({ a: 1 }))
-assert_type("Hash[Symbol, Dynamic[top] | Integer]", n.alias_of([1]))
+assert_type("Hash[Symbol, Dynamic[top]]", n.alias_of([1]))
 assert_type("Array[Array[Dynamic[top] | Integer]]", n.rows_of([1]))
 assert_type("Array[Array[String] | Dynamic[top]]", n.list(n.lists))
 map = n.map_of({ a: 1 })
@@ -120,8 +141,8 @@ data.first.pos.last.upcase
 variants = n.list([{ a: nil }, { b: nil }])
 variants.first[:a] = 1
 variants.first[:a].succ
-assert_type("Array[Dynamic[top] | Integer] | Hash[Symbol, Dynamic[top] | Integer]", n.either_way([1]))
-assert_type("Array[Array[Dynamic[top] | Integer] | Dynamic[top] | Integer]", n.mixed([1]))
+assert_type("Array[Dynamic[top]] | Hash[Symbol, Dynamic[top]]", n.either_way([1]))
+assert_type("Array[Array[Dynamic[top]] | Dynamic[top]]", n.mixed([1]))
 
 # --- a block given the variable in its `self`, and a block the call does not pass ---
 n.instance([1]) { self << "x" }.last.upcase

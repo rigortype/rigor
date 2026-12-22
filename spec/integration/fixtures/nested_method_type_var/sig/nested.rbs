@@ -13,6 +13,7 @@ class NestedDiag
 end
 
 class NestedMap[K, V] < Hash[K, V]
+  def under: [A, B] (Hash[A, B]) -> Hash[A | K, B | V]
 end
 
 type nested_map[T] = Hash[Symbol, T]
@@ -57,6 +58,9 @@ class Nested
   def str_box: () -> NestedBox[String]
   def int_sink: () -> NestedSink[Integer]
   def strs: () -> Array[String]
+  def maybe_str: () -> String?
+  def str_opts: () -> NestedMap[Symbol, String]
+  def take: (String) -> void
   def maybe_strs: () -> Array[String]?
   def ints: () -> NestedInts
   def raw: () -> Array[untyped]

@@ -146,17 +146,18 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::TypeVarBinding, 
       end
     end
 
-    # #1795: the container is read too, so the variable covers both.
-    it "joins a container's element with a bare positional, and stays silent where either value may come back" do
+    # #1795: the container is read too, so the variable covers both, and is bound where both are one class.
+    it "binds a container's element and a bare positional of one class, and stays silent where they differ" do
       dumps, rules = dumps_and_rules(<<~RUBY)
         x = k.arr_t([:a], "s")
         dump_type(x)
         x.to_proc
         puts "a" if x == :a
         dump_type(k.arr_last(1, [:a], "s"))
+        dump_type(k.arr_t(["a"], "s"))
       RUBY
 
-      expect(dumps).to eq([%("s" | Symbol), %("s" | Symbol)])
+      expect(dumps).to eq(["Dynamic[top]", "Dynamic[top]", "String"])
       expect(rules).to be_empty
     end
 

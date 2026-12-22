@@ -3067,8 +3067,9 @@ RSpec.describe "Rigor type construction (integration)" do
     end
 
     it "reports only the call no element answers" do
-      undefined = harness.diagnostics.select { |d| d.rule == "call.undefined-method" }
-      expect(undefined.map(&:line)).to eq(marked_lines(harness, "# GENUINE-UNDEFINED"))
+      rules = %w[call.undefined-method call.possible-nil-receiver call.argument-type-mismatch]
+      reported = harness.diagnostics.select { |d| rules.include?(d.rule) }
+      expect(reported.map(&:line)).to eq(marked_lines(harness, "# GENUINE-UNDEFINED"))
     end
   end
 

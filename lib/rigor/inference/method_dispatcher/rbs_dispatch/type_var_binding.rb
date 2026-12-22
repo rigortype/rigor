@@ -44,6 +44,8 @@ module Rigor
           private_constant :RANGE_TYPE_NAMES
           REGROWN_TYPE_NAMES = ["::Array", "Array", "::Set", "Set"].freeze
           private_constant :REGROWN_TYPE_NAMES
+          FALSEY_CLASS_NAMES = %w[NilClass FalseClass].freeze
+          private_constant :FALSEY_CLASS_NAMES
 
           # rubocop:disable-next Metrics/ClassLength
           class << self
@@ -321,7 +323,7 @@ module Rigor
                 bindings ||= {}
                 bindings[name] = bindings.key?(name) ? Type::Combinator.union(bindings[name], bound) : bound
               end
-              bindings = with_nested_readings(bindings, nested, fun.return_type) if nested
+              bindings = with_nested_readings(bindings, nested, fun.return_type, type_vars) if nested
               wholly_read(without_block_shared(bindings, method_type, call_node), fun, unread, nested)
             end
 
@@ -378,17 +380,25 @@ module Rigor
             # The bare bindings joined with what the nested positions say of the same names. A name the readings
             # conflict on is dropped, and degrades as an unbound one does.
             #
+            # So is a name that would put a union into the answer ({#one_class?}, {#joins_same_class?}). A rule reads
+            # each member of a union, and nothing narrows an element after `compact!` or for one key: `(strs + [maybe])`
+            # drew a possible nil after `compact!`, and `defaults.reverse_merge(size: 1)[:name]` an argument mismatch.
+            # A `Dynamic[top]` arm quiets neither.
+            #
             # A name keeps a `Dynamic[top]` arm beside what the arguments state wherever a later store would not re-grow
             # it. A store re-grows an `Array` or a `Set` a variable holds (#2361), and nothing else: not a `Hash`
             # (#4159: `opts = { a: 1 }.reverse_merge(b: 2); opts[:c] = "x"` would read `opts[:c]` as an Integer), not
             # another generic class, and not a container inside a container (`(rows + more).first[:id] = 1`).
-            def with_nested_readings(bindings, nested, return_type)
+            def with_nested_readings(bindings, nested, return_type, type_vars)
               joined = bindings ? bindings.dup : {}
               nested.values.flat_map(&:keys).uniq.each do |name|
                 readings = nested.values.flat_map { |read| read.fetch(name, []) }
                 readings += [NestedTypeVars::Reading.new(type: joined[name], exact: false)] if joined.key?(name)
                 solved = NestedTypeVars.solve(readings)
-                next joined.delete(name) if solved.nil?
+                solved &&= Type::Combinator.widen_value_pinned(solved)
+                unless solved && one_class?(solved) && joins_same_class?(return_type, name, solved, type_vars)
+                  next joined.delete(name)
+                end
 
                 closed = holds_nothing?(solved) && regrown_everywhere?(return_type, name)
                 joined[name] = closed ? solved : Type::Combinator.union(solved, Type::Combinator.untyped)
@@ -396,17 +406,42 @@ module Rigor
               joined
             end
 
-            # Whether `type` states nothing about a value reached through it: a class without type arguments, a literal,
-            # a number range or a class object. Every other carrier may hold a type a store contradicts (a tuple, a
-            # shape, an applied class, a `Data` instance's members), so a carrier this does not name keeps the arm.
-            def holds_nothing?(type)
+            # Whether `type`, widened, is one class, and neither `nil` nor `false`, which a caller filters out.
+            def one_class?(type)
               case type
-              when Type::Union then type.members.all? { |member| holds_nothing?(member) }
-              when Type::Nominal then type.type_args.empty?
-              when Type::Refined, Type::Difference then holds_nothing?(type.base)
-              when Type::Constant, Type::IntegerRange, Type::FloatRange, Type::Singleton then true
-              else false
+              when Type::Union then false
+              when Type::Constant then !type.value.nil?
+              when Type::Nominal then !FALSEY_CLASS_NAMES.include?(type.class_name.delete_prefix("::"))
+              else true
               end
+            end
+
+            # Whether every union `type` spells the variable in (`Array[E | U]`) joins it only with variables the
+            # receiver binds to the same class. An alias may spell a union this does not see, so one that names the
+            # variable answers false.
+            def joins_same_class?(type, name, solved, type_vars)
+              return true if !mentions_variable?(type, name) || type.is_a?(RBS::Types::Variable)
+
+              case type
+              when RBS::Types::Alias then false
+              when RBS::Types::Union then type.types.all? { |arm| same_class_variable?(arm, name, solved, type_vars) }
+              else type.each_type.all? { |child| joins_same_class?(child, name, solved, type_vars) }
+              end
+            end
+
+            def same_class_variable?(type, name, solved, type_vars)
+              return false unless type.is_a?(RBS::Types::Variable)
+              return true if type.name == name
+
+              bound = type_vars[type.name]
+              !bound.nil? && Type::Combinator.widen_value_pinned(bound) == solved
+            end
+
+            # Whether `type` states nothing about a value reached through it: a class without type arguments. Every
+            # other carrier may hold a type a store contradicts (a tuple, a shape, an applied class, a `Data`
+            # instance's members), so it keeps the arm.
+            def holds_nothing?(type)
+              type.is_a?(Type::Nominal) && type.type_args.empty?
             end
 
             # Whether every place `type` names the variable is the value the method answers or an element of an `Array`

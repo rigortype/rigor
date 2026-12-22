@@ -1,21 +1,25 @@
 ---
 locals:
+  args: Array[Dynamic[top] | String]
   converted: Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer | String]
   data: Array[Dynamic[top]]
   declared: Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer | String]
-  filled: Array[Dynamic[top] | ["x"] | ["y"]]
+  filled: Array[Dynamic[top]]
+  flags: Array[Dynamic[top] | String]
   grown: Array[Dynamic[top] | Integer]
   joined: Array[NestedDiag]
   map: NestedMap[Dynamic[top] | Symbol, Dynamic[top] | Integer]
-  merged: Hash[Dynamic[top] | Symbol, Dynamic[top] | [] | nil]
+  merged: Hash[Dynamic[top] | Symbol, Dynamic[top] | String]
   "n": Nested
   nested: Array[Dynamic[top] | []]
   opts: Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer | String]
   people: 'Array[Dynamic[top] | { name: String, id: nil, tags: [] }]'
   rows: Array[Array[Dynamic[top] | Integer]]
   shapes: 'Array[Dynamic[top] | { a: nil }]'
+  sized: Hash[Dynamic[top] | Symbol, Dynamic[top] | String]
   slot: Array[Dynamic[top] | []]
-  variants: 'Array[Dynamic[top] | { a: nil } | { b: nil }]'
+  tried: Hash[Dynamic[top] | Symbol, Dynamic[top]]
+  variants: Array[Dynamic[top]]
 assertions:
   '1': Array[Integer]
   '2': Array[Integer]
@@ -29,8 +33,8 @@ assertions:
   '10': Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer]
   '11': Array[String]
   '12': Array[String]
-  '13': Array[Integer | String]
-  '14': Array[Integer | Symbol]
+  '13': Array[Dynamic[top]]
+  '14': Array[Dynamic[top]]
   '15': Integer
   '16': Integer
   '17': Dynamic[top]
@@ -46,19 +50,25 @@ assertions:
   '27': Hash[Dynamic[top], Dynamic[top] | Integer]
   '28': Array[Dynamic[top]]
   '29': Array[NestedDiag]
-  '30': Array[Integer | String]
-  '31': Array[Dynamic[top]]
-  '32': Array[Integer]
-  '33': '1'
-  '34': Set[Integer]
-  '35': "[Array[Integer], Integer?]"
-  '36': Array[Integer]
-  '37': NestedMap[Dynamic[top] | Symbol, Dynamic[top] | Integer]
-  '38': Hash[Symbol, Dynamic[top] | Integer]
-  '39': Array[Array[Dynamic[top] | Integer]]
-  '40': Array[Array[String] | Dynamic[top]]
-  '41': 'Array[Dynamic[top] | Row(opts: { id: nil }, pos: [0])]'
-  '42': Array[Dynamic[top] | Integer] | Hash[Symbol, Dynamic[top] | Integer]
-  '43': Array[Array[Dynamic[top] | Integer] | Dynamic[top] | Integer]
-  '44': Array[Array["x"]]
-  '45': Array[Array[Dynamic[top]]]
+  '30': Array[String]
+  '31': Array[Dynamic[top] | String]
+  '32': Array[Dynamic[top] | String]
+  '33': Array[Dynamic[top]?]
+  '34': Array[Dynamic[top]]
+  '35': Array[Dynamic[top]]
+  '36': Hash[Dynamic[top] | Symbol, Dynamic[top] | String]
+  '37': Array[Dynamic[top]]
+  '38': Array[Integer]
+  '39': '1'
+  '40': Set[Integer]
+  '41': "[Array[Integer], Integer?]"
+  '42': Array[Integer]
+  '43': NestedMap[Dynamic[top] | Symbol, Dynamic[top] | Integer]
+  '44': Hash[Symbol, Dynamic[top]]
+  '45': Array[Array[Dynamic[top] | Integer]]
+  '46': Array[Array[String] | Dynamic[top]]
+  '47': 'Array[Dynamic[top] | Row(opts: { id: nil }, pos: [0])]'
+  '48': Array[Dynamic[top]] | Hash[Symbol, Dynamic[top]]
+  '49': Array[Array[Dynamic[top]] | Dynamic[top]]
+  '50': Array[Array["x"]]
+  '51': Array[Array[Dynamic[top]]]

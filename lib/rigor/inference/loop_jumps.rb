@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../type"
+require_relative "../typing_state"
 require_relative "body_fixpoint"
 require_relative "captured_locals"
 require_relative "jump_targets"
@@ -16,11 +17,18 @@ module Rigor
     LoopJumps = Data.define(:nexts, :breaks, :redoes)
 
     class LoopJumps
-      NONE = new(nexts: nil, breaks: nil, redoes: nil)
+      NONE = new(nexts: nil, breaks: nil, redoes: nil).freeze
 
       # In {JumpTargets.kinds}' bit order: `next` 0b001, `break` 0b010, `redo` 0b100.
       CLASSES = [Prism::NextNode, Prism::BreakNode, Prism::RedoNode].freeze
       private_constant :CLASSES
+
+      # Installed around the passes over a body a `redo` targets, so that such a loop inside one bounds its own edge
+      # ({StatementEvaluator#redo_widened_entry}).
+      IN_REDO_LOOP = TypingState.frame(
+        :in_redo_loop, reason: "a flag installed around the passes over a body a `redo` targets",
+                       witness: "spec/fixtures/typing_state_witnesses/redo_loop.rb"
+      )
 
       # A body with no targeting jump pays one allocation-free scan.
       def self.of(statements)
@@ -38,9 +46,10 @@ module Rigor
       # iteration, so it widens what the pass enters with and nothing else: a `redo` state reaches the continuation
       # only through a pass that runs on from it.
       #
-      # The block evaluates the body once from a scope and returns the scopes at its `redo`s. `names` are the
-      # pre-bound locals and instance variables the body writes, iterated as the loop's own rebinds are
-      # ({BodyFixpoint}). A local the body binds first is unbound at entry and the join leaves it so, which reads
+      # The block evaluates the body once from a scope and returns the scopes at its `redo`s. Only `names`, the
+      # pre-bound locals and instance variables the body writes, are iterated, as the loop's own rebinds are
+      # ({BodyFixpoint}); a global, class variable or content mutation takes the one join of the last pass's scopes
+      # (issue #1464). A local the body binds first is unbound at entry and the join leaves it so, which reads
       # `Dynamic[top]`: Ruby has `nil` there on the first pass and the `redo` path's value on a repeated one.
       def self.redo_entry(entry, names, &)
         scopes, bindings = redo_fixpoint(entry, names, &)

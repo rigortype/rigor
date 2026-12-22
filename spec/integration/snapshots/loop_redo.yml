@@ -16,3 +16,9 @@ assertions:
   '13': 0 | 5
   '14': 0 | Integer
   '15': 0 | Dynamic[top]
+  '16': 1 | Dynamic[top] | nil
+  '17': 1 | Dynamic[top] | nil
+  '18': 1 | 2
+  '19': '"b" | Dynamic[top]'
+  '20': 0 | Dynamic[top]
+  '21': 0 | Dynamic[top]

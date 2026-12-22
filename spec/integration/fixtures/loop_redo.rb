@@ -281,6 +281,112 @@ def redo_after_a_partial_body(c)
   end
 end
 
+# A `redo` scope drops the guard records it carries, so the later `set!` still ends the global's binding. A record
+# kept on the entry would leave `$redo_st` non-`Dynamic` past the call and report the test below. Ruby: puts "five".
+def redo_set! = $redo_st = 5
+def redo_bump! = $redo_g = 5
+
+def redo_guard_then_call(c)
+  $redo_st = c ? 1 : nil
+  i = 0
+  while i < 3
+    i += 1
+    if i == 2
+      redo_set!
+      next
+    end
+    redo unless $redo_st || i > 2
+  end
+  Rigor::Testing.assert_type("1 | Dynamic[top] | nil", $redo_st)
+  puts "five" if $redo_st == 5
+end
+
+def redo_negated_guard_then_call(c)
+  $redo_g = c ? 1 : nil
+  i = 0
+  while i < 3
+    i += 1
+    if i == 2
+      redo_bump!
+      next
+    end
+    redo if !$redo_g && i < 2
+  end
+  Rigor::Testing.assert_type("1 | Dynamic[top] | nil", $redo_g)
+  puts "five" if $redo_g == 5
+end
+
+# A `redo` scope is no `break` arm: the `nil` it carries stays in the body. Ruby: 3.
+def redo_is_no_break_arm
+  x = 1
+  for i in [1]
+    if x == 1
+      x = nil
+      redo
+    end
+    x = 2
+    break if i == 7
+  end
+  Rigor::Testing.assert_type("1 | 2", x)
+  x + 1
+end
+
+# The `redo` here is dead on the first pass, where `n` is 1; the `for` loop's later pass, which collects what a
+# `break` carries from the widened counter, takes the edge. Ruby: "b".
+def redo_reached_by_a_later_for_pass(xs)
+  n = 0
+  s = nil
+  value = for _x in xs
+            break s if s == "b"
+
+            n += 1
+            if n > 1
+              s = "b"
+              redo
+            end
+            s = nil
+          end
+  Rigor::Testing.assert_type("\"b\" | Dynamic[top]", value)
+end
+
+# A `redo` loop inside another iterates once over `Dynamic[top]` rather than multiplying passes. Ruby: 2, then 2.
+def redo_nested_in_redo
+  a = 0
+  i = 0
+  while i < 1
+    j = 0
+    b = 0
+    while j < 1
+      b += 1
+      redo if b < 2
+      j += 1
+    end
+    Rigor::Testing.assert_type("0 | Dynamic[top]", b)
+    a += 1
+    redo if a < 2
+    i += 1
+  end
+  puts "two" if a == 2 && b == 2
+end
+
+# The bounded edge of a nested `redo` loop widens what the body writes, a global included. Ruby: puts "two".
+def redo_nested_global
+  $redo_n = 0
+  i = 0
+  while i < 1
+    j = 0
+    while j < 1
+      $redo_n += 1
+      redo if $redo_n < 2
+      j += 1
+    end
+    Rigor::Testing.assert_type("0 | Dynamic[top]", $redo_n)
+    i += 1
+    redo if i < 0
+  end
+  puts "two" if $redo_n == 2
+end
+
 # A positive control: nothing the `redo` carries makes `x` 5.
 def redo_control
   x = 0

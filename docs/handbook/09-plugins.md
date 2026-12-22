@@ -49,7 +49,7 @@ Each of these has a worked example in
 [`examples/README.md`](../../examples/README.md) page
 compares the six worked examples on architectural axes
 (config schema, file I/O, cache producers,
-engine-collaboration via `Scope#type_of`, cross-plugin facts,
+type queries, cross-plugin facts,
 return-type contributions, …) and recommends a reading order.
 
 ## Two authoring paths
@@ -66,8 +66,7 @@ authoring paths your DSL falls into.
 symbol arguments — a Rails-style `has_one_attached`, a
 dry-struct `attribute`, a Devise `devise :strategy`, a Sinatra
 `get "/foo" do … end` — the **macro-expansion substrate**
-([ADR-16](../adr/16-macro-expansion.md)) already knows that
-shape. You write a manifest entry describing the call, and the
+already knows that shape. You write a manifest entry describing the call, and the
 substrate does the literal-symbol extraction, the name
 interpolation and the per-method synthesis. The three bundled
 plugins on this path are 60–110 lines of declarative Ruby with
@@ -94,18 +93,8 @@ which of them you need:
 - [`examples/README.md`](../../examples/README.md) — the six
   walkthroughs, each spotlighting one contract surface, with a
   map of which example demonstrates which one.
-- [`docs/internal-spec/plugin.md`](../internal-spec/plugin.md)
-  — the binding plugin contract: manifest, hooks, services,
-  registry, load order. Its siblings
-  [`plugin-trust.md`](../internal-spec/plugin-trust.md) and
-  [`plugin-cache-producers.md`](../internal-spec/plugin-cache-producers.md)
-  cover the I/O and caching surfaces.
-- [`docs/internal-spec/macro-substrate.md`](../internal-spec/macro-substrate.md)
-  — the substrate's tiers, the manifest field each one
-  declares, and how much return-type precision each recovers.
-- [The macro-expansion library survey](../notes/20260515-macro-expansion-library-survey.md)
-  — which real Ruby libraries fit which tier, and which fall
-  outside the substrate entirely.
+- [`plugins/README.md`](../../plugins/README.md) — the bundled
+  plugins for real gems and frameworks.
 
 ## Should you write one?
 
@@ -144,9 +133,7 @@ From here:
   return to specific chapters as questions arise.
 - The [Handbook index](README.md) has the cross-references
   to deeper material in
-  [`docs/type-specification/`](../type-specification/README.md),
-  [`docs/internal-spec/`](../internal-spec/README.md), and
-  [`docs/adr/`](../adr).
+  [`docs/type-specification/`](../type-specification/README.md).
 - The [`CHANGELOG.md`](../../CHANGELOG.md) is the per-release
   truth for what shipped when.
 

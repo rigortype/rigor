@@ -1,11 +1,6 @@
 # Lightweight HKT (JSON.parse and friends)
 
-`JSON.parse(str)` returns "some JSON value": `nil`, a bool, a
-number, a string, an array of JSON values, or a hash of JSON
-values. RBS describes that as `untyped` because there is no way
-to spell a recursive sum type without quantifying over a type
-constructor. Most type checkers shrug and let `JSON.parse(str)`
-fade into `Dynamic[top]`.
+`JSON.parse(str)` returns "some JSON value": `nil`, a bool, a number, a string, an array of JSON values, or a hash of JSON values. RBS describes that as `untyped` because there is no way to spell a recursive sum type without quantifying over a type constructor. Most type checkers shrug and let `JSON.parse(str)` fade into `Dynamic[top]`.
 
 Rigor models it precisely:
 
@@ -18,50 +13,27 @@ assert_type(
   parsed)
 ```
 
-The mechanism behind this — and the one that lets you wire the
-same shape for your own DSL or stdlib method — is **Lightweight
-HKT** ([ADR-20](../adr/20-lightweight-hkt.md)), Rigor's
-defunctionalised encoding of higher-kinded types in the
-[Yallop & White 2014](https://www.cl.cam.ac.uk/~jdy22/papers/lightweight-higher-kinded-polymorphism.pdf) /
-[fp-ts `URItoKind`](https://github.com/gcanti/fp-ts/blob/master/src/HKT.ts)
-style. This chapter walks through what it does, when to reach
-for it, and how to author your own overlay.
-
-This is the most advanced chapter in the handbook. Most
-readers only need the first two sections — what the carrier
-looks like and which stdlib methods are wired out of the box.
-Everything after "Authoring your own overlay" is for the rare
-case where you want to model a recursive sum type of your own.
+The mechanism behind this — and the one that lets you wire the same shape for your own `.rbs` overlay — is **Lightweight HKT**, Rigor's defunctionalised encoding of higher-kinded types. Most readers only need the first two sections: what the carrier looks like and which stdlib methods are wired out of the box.
 
 ## The five-second pitch
 
 | Concept | Rigor spelling | Where you see it |
 | --- | --- | --- |
-| Type-constructor "tag" | Namespaced Symbol URI (`:json::value`, `:dry_monads::result`) | `%a{rigor:v1:hkt_register: uri=…}` directive |
-| Abstract application `F<A>` | `Type::App[uri, args]` | Carrier in dispatcher output |
-| Type-level definition | `%a{rigor:v1:hkt_define: uri=… params=… body=…}` directive | `.rbs` overlay file |
-| Reducing `App[F, A]` to a real type | `env.hkt_registry.reduce(app)` (or `app.reduce(registry)`) | Called eagerly by the dispatcher tier for known stdlib methods |
-| Hooking it to a method | `Builtins::HktBuiltins::METHOD_RETURN_OVERRIDES` table | Plugin / Rigor-bundled wiring |
-
-The next sections show each of these in action.
+| Type-constructor tag | Namespaced URI (`json::value`, `my_app::box`) | `%a{rigor:v1:hkt_register: uri=…}` directive |
+| Type-level definition | `%a{rigor:v1:hkt_define: uri=… params=… body=…}` | `.rbs` overlay file |
+| Unfolded result | `json::value[String]` inside `Array[...]` / `Hash[...]` | Inferred type in `rigor check` |
 
 ## What's bundled today
 
-Rigor ships two HKT registrations out of the box. The main
-one is **`json::value[K]`**, the recursive JSON-value sum (the
-second, `csv::parsed[K]`, is covered at the end of this
-section). `json::value` has two parts:
+Rigor ships two HKT registrations out of the box. The main one is **`json::value[K]`**, the recursive JSON-value sum:
 
 ```rbs
 # Registration — names the tag, declares its arity, variance,
-# and erasure bound. The bound is what Rigor's RBS round-trip
-# falls back to when reduction is blocked.
+# and erasure bound (used when reduction stops).
 uri=json::value arity=1 variance=out bound=untyped
 
-# Definition — the actual body, parameterised on K (the hash
-# key type). Note the self-referential `App[json::value, K]`
-# arms — Rigor's reducer handles recursion with lazy "tying-
-# the-knot" semantics.
+# Definition — parameterised on K (the hash key type).
+# Self-referential `App[json::value, K]` arms are unfolded lazily.
 params=K body=
   nil | true | false | Integer | Float | String
   | Array[App[json::value, K]]
@@ -74,26 +46,15 @@ Nine stdlib methods route through this:
 - `YAML.safe_load` / `YAML.safe_load_file`
 - `Psych.safe_load` / `Psych.safe_load_file`
 
-The HKT-builtin dispatcher tier sits ABOVE the standard RBS
-dispatch, so even though upstream RBS declares
-`JSON.parse: (string, ?options) -> untyped`, Rigor's answer is
-the reduced Union. `YAML.load` / `YAML.unsafe_load` deliberately
-stay out — they can return any Ruby object and have no useful
-HKT envelope.
+Even though upstream RBS declares `JSON.parse: (string, ?options) -> untyped`, Rigor returns the reduced union. `YAML.load` / `YAML.unsafe_load` deliberately stay out — they can return any Ruby object and have no useful envelope.
 
-The second bundled registration, **`csv::parsed[K]`**, models
-`CSV.parse` / `CSV.read` as `Array[Array[K | nil]]` — the
-no-headers shape. Calls passing `headers: true` (which return
-a `CSV::Table`) and `CSV.foreach` (which yields rather than
-returns) fall through to the upstream RBS type.
+The second bundled registration, **`csv::parsed[K]`**, models `CSV.parse` / `CSV.read` as `Array[Array[K | nil]]` (the no-headers shape). Calls passing `headers: true` (which return a `CSV::Table`) and `CSV.foreach` (which yields rather than returns) fall through to the upstream RBS type.
 
-## Two kinds of call-site discrimination
+## Call-site discrimination
 
-The bundled overrides are not just `(receiver, method) → fixed
-type`. Two **discriminators** look at the call's actual
-arguments:
+The bundled overrides inspect literal options at the call site:
 
-### `symbolize_names: true` swaps K
+### `symbolize_names: true` swaps `K`
 
 ```ruby
 JSON.parse(str)
@@ -103,12 +64,7 @@ JSON.parse(str, symbolize_names: true)
 # parsed: ... | Hash[Symbol, json::value[Symbol]] | ...
 ```
 
-The `:json_symbolize_names` discriminator inspects the call's
-second-argument `HashShape` for a literal `symbolize_names: true`
-entry. Match swaps `K = String` for `K = Symbol` before the
-reducer runs. Non-literal `symbolize_names: x` (a variable, a
-non-`Constant<true>` value) stays on the default `String`
-branch.
+When the second argument is a hash literal containing `symbolize_names: true`, `K` switches from `String` to `Symbol`. A non-literal option (e.g. `symbolize_names: flag`) stays on the default `String` branch.
 
 ### `permitted_classes:` unions extra arms
 
@@ -118,22 +74,11 @@ parsed = YAML.safe_load(str, permitted_classes: [Date])
 # parsed: ... | Date | ...
 ```
 
-The `:yaml_permitted_classes` **post-reduce hook** runs after the
-reducer and augments the result. It walks the second-argument
-`HashShape` for a `permitted_classes:` key whose value is a
-literal `Tuple` or `Array` of Singleton classes, maps each to a
-`Nominal`, and unions them with the base `json::value` Union.
-`[Date, Symbol]` adds both arms.
-
-Non-literal `permitted_classes:` values (a variable, a `Dynamic`,
-a non-Singleton element) silently no-op so Rigor never invents
-classes it can't statically see.
+When `permitted_classes:` is a literal array of class objects (such as `[Date, Symbol]`), Rigor adds those classes to the resulting union. Non-literal values are ignored so Rigor never invents classes it cannot statically see.
 
 ## Authoring your own overlay
 
-You can register your own HKT URIs in a `.rbs` file under your
-`signature_paths:`. The annotations attach to a class or module
-declaration (RBS's annotation grammar requires that):
+You can register your own HKT URIs in a `.rbs` file under your `signature_paths:`. Attach the annotations to a class or module declaration (as required by RBS syntax):
 
 ```rbs
 %a{rigor:v1:hkt_register: uri=my_app::box arity=1 variance=out bound=untyped}
@@ -142,53 +87,33 @@ class MyAppBoxOverlay
 end
 ```
 
-A few rules:
+Rules to keep in mind:
 
-- **URIs MUST be namespaced** (`<author>::<name>`). The `::`
-  separator prevents cross-plugin collisions per ADR-20 WD1.
-- **The payload format is space-separated `key=value` pairs.**
-  RBS's `%a{...}` annotation grammar rejects quotes, so JSON
-  payload won't work — the kv-form is what RBS will deliver.
-- **`body=` is special-cased to gobble everything to the end** of
-  the payload, so the body string can contain spaces, `|`, `[]`
-  etc. without escaping.
-- **`params=` is a comma-separated list** of UCName identifiers
-  (`params=K` or `params=T,E`).
-- **`bound=` accepts `untyped` (default) or a bare class name**.
-  Richer bound forms (parameterised generics, unions,
-  refinements) wait for a follow-up slice's expression parser.
+- **URIs must be namespaced** (`<author>::<name>`) to prevent collisions across overlays.
+- **Payloads use space-separated `key=value` pairs.** RBS's `%a{...}` syntax rejects quotes, so JSON payloads will not parse.
+- **`body=` consumes everything to the end** of the payload, so spaces, `|`, and `[]` need no escaping.
+- **`params=` is a comma-separated list** of uppercase identifiers (`params=K` or `params=T,E`).
+- **`bound=` accepts `untyped` (default) or a bare class name.**
 
-When `Environment.for_project` builds the env, it scans the
-loaded RBS for these annotations and merges them into
-`env.hkt_registry` on top of the bundled builtins. Last-write-
-wins on URI collisions so an overlay can override `json::value`
-if you want to.
+Rigor scans loaded `.rbs` files for these annotations and merges them on top of the bundled builtins (last-write-wins on URI collisions, so an overlay can override `json::value` if needed).
 
 ## The body grammar
 
-`body=` is parsed by `HktBodyParser` into a tree the reducer
-walks. The grammar covers ADR-20 § D3 in full:
-
 | Form | Example | Meaning |
 | --- | --- | --- |
-| Atom | `nil` / `true` / `false` / `bool` / `untyped` | Constants and the `Dynamic[top]` carrier |
-| Nominal class | `Integer` / `String` / `Foo::Bar` / `::String` | `Nominal[class_name]` |
+| Atom | `nil` / `true` / `false` / `bool` / `untyped` | Constants and `Dynamic[top]` |
+| Nominal class | `Integer` / `String` / `Foo::Bar` / `::String` | Class instance type |
 | Param reference | `K`, `T`, `E` (when in `params`) | Substituted at reduction time |
-| Parameterised nominal | `Array[K]`, `Hash[K, V]` | `Nominal[..., type_args: [...]]` |
-| Lightweight HKT application | `App[json::value, K]` | Another `Type::App` carrier, reduced lazily |
-| Union | `A \| B \| C` | `Type::Union` (normalised) |
-| **Conditional** | `(K <: String ? Integer : Float)` | Branches on a test verdict |
+| Parameterised nominal | `Array[K]`, `Hash[K, V]` | Generic class application |
+| HKT application | `App[json::value, K]` | Recursive or nested HKT application, reduced lazily |
+| Union | `A \| B \| C` | Union of arms |
+| Conditional | `(K <: String ? Integer : Float)` | Branches on a type test |
 
-Disambiguation: a UCName matching one of `params` becomes a
-`Param` node, **unless** it's followed by `::` (qualified class
-continuation) or `[` (parameterised app), in which case it's
-treated as a nominal. So `K` is a param ref, `K[X]` is the
-class `K` applied to `X`.
+An uppercase name in `params` is treated as a parameter reference unless followed by `::` or `[`, in which case it is treated as a class name (`K` is a parameter, `K[X]` is class `K` applied to `X`).
 
-### Conditional types (§ D3)
+### Conditional types
 
-Conditional types let the body branch on the bound type — useful
-for shape-driven discriminators inside a single registration:
+Conditional types let a body branch on a bound type:
 
 ```rbs
 %a{rigor:v1:hkt_define: uri=my_app::result params=K body=
@@ -196,28 +121,15 @@ for shape-driven discriminators inside a single registration:
 }
 ```
 
-Three test operators:
+Three test operators are supported:
 
 | Test | Example | Meaning |
 | --- | --- | --- |
-| `<:` (subtype) | `K <: String` | True when `K`'s reduced type is a subtype of `String` |
-| `==` (structural equality) | `K == :symbol` | True when `K`'s reduced type structurally equals the right side |
-| `in [...]` (membership) | `K in [String, Symbol]` | True when `K`'s reduced type structurally equals any option |
+| `<:` (subtype) | `K <: String` | True when `K` is a subtype of `String` |
+| `==` (structural equality) | `K == :symbol` | True when `K` equals the right side |
+| `in [...]` (membership) | `K in [String, Symbol]` | True when `K` equals any listed option |
 
-The reducer's verdict policy is **trinary**:
-
-- `:yes` → reduce the `then_branch`.
-- `:no` → reduce the `else_branch`.
-- `:maybe` (undecided — e.g. `Dynamic[T]` on either side) → widen
-  to the union of both reduced branches (per ADR-20 WD7 /
-  robustness principle — Rigor stays conservative when it can't
-  prove which arm fires).
-
-Verdict policy at the current slice: structural equality → `:yes`;
-disjoint nominals (different `class_name`) or disjoint constants
-(different `value`) → `:no`; everything else → `:maybe`.
-
-Branches accept unions and nested conditionals:
+The reducer uses a **trinary verdict**: proven true reduces the `then` branch, proven false reduces the `else` branch, and undecided (e.g. `Dynamic[top]`) unions both branches conservatively. Branches accept unions and nested conditionals:
 
 ```rbs
 %a{rigor:v1:hkt_define: uri=my_app::numeric params=E body=
@@ -228,106 +140,29 @@ Branches accept unions and nested conditionals:
 }
 ```
 
-Test sides themselves are single arms (no union directly on a
-test side — wrap in `App[my_union, ...]` if you need a union
-there).
+Test sides must be single arms (wrap unions in another `App[...]` if needed).
 
-## Reduction semantics — lazy "tying-the-knot"
+## Lazy "tying-the-knot" reduction
 
-The interesting part: `json::value`'s body contains
-`Array[App[json::value, K]]` — a SELF-REFERENCE. A naive
-recursive reducer would infinite-loop.
+`json::value`'s body contains `Array[App[json::value, K]]` — a self-reference. To avoid infinite loops, Rigor tracks an in-progress stack of `(uri, args)` pairs. When it encounters an `App[...]` already on the stack, it leaves the `json::value[...]` carrier intact instead of unfolding further:
 
-Rigor's reducer carries an **in-progress stack** keyed on
-`(uri, reduced_args)`. When evaluating an `AppRef` whose
-`(uri, args)` matches something already on the stack, it
-returns the in-progress `Type::App` carrier as-is — lazily,
-without unfolding. The standard fix-point trick for recursive
-type aliases.
-
-So reducing `App[json::value, [String]]` produces:
-
-```
+```text
 Union[ nil, true, false, Integer, Float, String,
-       Array[ Type::App[json::value, [String]] ],  ← carrier left intact
-       Hash[ String, Type::App[json::value, [String]] ] ]
+       Array[ json::value[String] ],
+       Hash[ String, json::value[String] ] ]
 ```
 
-The nested `Type::App` is a normal Rigor type; downstream
-consumers (acceptance, narrowing, dispatch) handle it by
-delegating to its `bound` (default `Dynamic[top]`). If they
-need one more level of unfolding, they call
-`app.reduce(env.hkt_registry)` again — but the typical
-consumer doesn't need to.
-
-A **fuel budget** (default 64 reduction steps per call-site
-evaluation) bounds runaway expansion. Exhaustion unwinds to
-`app.bound`.
+Downstream checks treat an unexpanded `json::value[...]` carrier via its `bound` (default `Dynamic[top]`). A step budget (default 64 steps per call site) bounds runaway expansion, falling back to `bound` if exhausted.
 
 ## What it doesn't do (yet)
 
-Lightweight HKT is, well, lightweight. Conscious non-goals:
-
-- **Pattern-matching with binder extraction**
-  (`E <: [:if, _, A, B] ? lisp_type[A] | lisp_type[B] : ...`).
-  The conditional grammar described above tests yes/no/maybe
-  but does not bind new type variables out of the pattern.
-  `rigor-lisp-eval` needs binder extraction for full
-  AST-shape discrimination; it stays on the diagnostic-emitter
-  path until pattern bindings land.
-- **Multi-arg HKTs for non-recursive containers**
-  (`Result[T, E]` / `Maybe[T]`) — the registry supports
-  multi-arg URIs, but Rigor's existing carriers don't have
-  the sealed-union shape `Result` needs (ADR-3 amendment is
-  the gating piece).
-- **Sugar syntax**. The explicit `%a{rigor:v1:hkt_register /
-  hkt_define}` pair is the canonical form. A recursive
-  `type alias` shorthand is a future option, gated on user
-  feedback that the explicit form is too verbose.
-- **Plugin-side resolver hookup**. Plugins can't yet register
-  HKT URIs through their manifests; today only Rigor-bundled
-  registrations and user `.rbs` overlays populate the
-  registry.
-
-If you hit one of these, ADR-20's § Implementation slicing
-menu names the slice that addresses it.
-
-## Where to look in the code
-
-| Layer | Location |
-| --- | --- |
-| Carrier | [`lib/rigor/type/app.rb`](../../lib/rigor/type/app.rb) |
-| Registry value objects | [`lib/rigor/inference/hkt_registry.rb`](../../lib/rigor/inference/hkt_registry.rb) |
-| Body tree node types | [`lib/rigor/inference/hkt_body.rb`](../../lib/rigor/inference/hkt_body.rb) |
-| Reducer (lazy self-ref + fuel) | [`lib/rigor/inference/hkt_reducer.rb`](../../lib/rigor/inference/hkt_reducer.rb) |
-| Body-string grammar parser | [`lib/rigor/inference/hkt_body_parser.rb`](../../lib/rigor/inference/hkt_body_parser.rb) |
-| Directive parser (`hkt_register` / `hkt_define`) | [`lib/rigor/rbs_extended/hkt_directives.rb`](../../lib/rigor/rbs_extended/hkt_directives.rb) |
-| Bundled `json::value` + `METHOD_RETURN_OVERRIDES` | [`lib/rigor/builtins/hkt_builtins.rb`](../../lib/rigor/builtins/hkt_builtins.rb) |
-| Dispatcher tier | [`lib/rigor/inference/method_dispatcher/hkt_builtin_return.rb`](../../lib/rigor/inference/method_dispatcher/hkt_builtin_return.rb) (`HktBuiltinReturn.try_dispatch`) |
-| Environment integration | [`lib/rigor/environment.rb`](../../lib/rigor/environment.rb) (`#hkt_registry` + `HktRegistryHolder`) |
-| RBS scan | [`lib/rigor/environment/rbs_loader.rb`](../../lib/rigor/environment/rbs_loader.rb) (`each_class_decl_annotation`) |
+- **Pattern-matching with binder extraction** (`E <: [:if, _, A, B] ? ...`) — conditionals test yes/no/maybe without binding new type variables from the pattern.
+- **Multi-arg non-recursive containers** (`Result[T, E]` / `Maybe[T]`) — sealed-union container shapes are not yet supported.
+- **Sugar syntax** — `%a{rigor:v1:hkt_register / hkt_define}` is the only syntax today; there is no recursive `type` alias shorthand yet.
+- **Plugin-side registration** — only Rigor-bundled registrations and user `.rbs` overlays populate the registry.
 
 ## What's next
 
-If you came here from a "where does JSON.parse get its type
-from?" question, the rest of the handbook covers the surrounding
-machinery:
-
-- [Chapter 2 — Everyday types](02-everyday-types.md) for the
-  carrier zoo the reducer outputs.
-- [Chapter 7 — RBS and `RBS::Extended`](07-rbs-and-extended.md)
-  for the broader annotation grammar (`%a{rigor:v1:return:}`,
-  `%a{rigor:v1:predicate-if-true}`, …) the HKT directives
-  sit alongside.
-- [Appendix — Connections to type theory](appendix-type-theory.md)
-  § "What Rigor does NOT model" for the formal-type-theory
-  context that explains why Rigor adopted the lightweight
-  encoding rather than real HKT.
-
-If you want to author your own overlay end-to-end, the
-worked example in
-[`spec/rigor/environment_spec.rb`](../../spec/rigor/environment_spec.rb)
-("ADR-20 HKT registry scan" context) is the smallest viable
-reference — a fixture `.rbs` file with the directive pair, a
-class declaration to anchor them on, and an `Environment.for_project`
-call that surfaces the registration through `env.hkt_registry`.
+- [Chapter 2 — Everyday types](02-everyday-types.md) for the carrier zoo the reducer outputs.
+- [Chapter 7 — RBS and `RBS::Extended`](07-rbs-and-extended.md) for the broader `%a{rigor:v1:...}` annotation grammar.
+- [Appendix — Connections to type theory](appendix-type-theory.md) for why Rigor uses lightweight HKT rather than full higher-kinded inference.

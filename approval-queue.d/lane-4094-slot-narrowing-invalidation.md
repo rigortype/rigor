@@ -3,7 +3,7 @@
 - **PR:** [#4138](https://github.com/rigortype/rigor/pull/4138)
 - **Issue:** [#4094](https://github.com/rigortype/rigor/issues/4094)
 - **Class:** open-choice
-- **Precedent:** [ADR-135](https://github.com/rigortype/rigor/blob/master/docs/adr/135-mutable-value-floor.md)
+- **Precedent:** [ADR-135](../docs/adr/135-mutable-value-floor.md)
 - **Decided:** 2026-12-22
 
 ## Background

@@ -490,13 +490,14 @@ module Rigor
 
         handler = HANDLERS[node.class]
         record_operand_raises(node) if handler.nil? || TYPED_OPERAND_NODES.include?(node.class)
-        return forget_aliased_key_guards(node, forget_implicit_call_guards(node, send(handler, node))) if handler
+        result = forget_aliased_key_guards(node, forget_implicit_call_guards(node, send(handler, node))) if handler
+        return MatchRebinding::Operators.past(node, @scope, result) if handler
 
         # Default: the node is treated as a pure expression. Type it through the existing expression typer (which
         # observes the current scope's locals) and leave the scope unchanged, but for the match globals a call in it
         # may rebind (`super(line.sub(re, ""))`, issue #1365).
         after = reset_ivars_past_unknown_code(node, forget_rebound_specials(@scope, node))
-        [@scope.type_of(node, tracer: @tracer), after]
+        MatchRebinding::Operators.past(node, @scope, [@scope.type_of(node, tracer: @tracer), after])
       end
 
       # Issue #1402 — `after`, past a statement `yield` or `super`, with each narrowed instance variable widened over

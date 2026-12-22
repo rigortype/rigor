@@ -1573,12 +1573,32 @@ RSpec.describe "Rigor type construction (integration)" do
   describe "fixtures/case_eq_regex_match_globals.rb — match globals past an explicit `===`" do
     let(:harness) { harness_for("case_eq_regex_match_globals") }
 
-    it "keeps `$1` past a receiver that cannot be a Regexp and forgets it past one that may be" do
+    it "reads `$1` as untyped past a receiver that cannot be a Regexp and forgets it past one that may be" do
       mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
       expect(mismatches).to be_empty
     end
 
     it "reports the copied `$1` only past the Regexp receiver" do
+      reported = harness.diagnostics.select { |d| d.rule == "call.possible-nil-receiver" }.map(&:line)
+      expect(reported).to eq(marked_lines(harness, "# FORGETS-NARROWING"))
+    end
+  end
+
+  # Issues #4085, #4130 — a `===`, `=~` or `!~` judged to run no match leaves the match globals `Dynamic[top]`.
+  describe "fixtures/match_operator_globals.rb — match globals past `=~` and `!~`" do
+    let(:harness) { harness_for("match_operator_globals") }
+
+    it "reads `$1` as untyped past operands that run no match, and forgets it past those that may" do
+      mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
+      expect(mismatches).to be_empty
+    end
+
+    it "calls no condition decided on the edge that bound a `nil`" do
+      decided = harness.diagnostics.select { |d| d.rule.start_with?("flow.always", "flow.unreachable") }
+      expect(decided).to be_empty
+    end
+
+    it "reports the copied `$1` only past the String matching a Regexp" do
       reported = harness.diagnostics.select { |d| d.rule == "call.possible-nil-receiver" }.map(&:line)
       expect(reported).to eq(marked_lines(harness, "# FORGETS-NARROWING"))
     end

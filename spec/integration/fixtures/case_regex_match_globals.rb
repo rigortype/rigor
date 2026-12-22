@@ -82,13 +82,13 @@ def rightward_nested(s, t)
   end
 end
 
-# Control: a `case` without a regex arm leaves the entry `$1`.
+# A `case` without a regex arm reads the entry `$1` as `Dynamic[top]`: nothing proves what its `===` left (#4085).
 def no_regex_arm(s, t)
   if s =~ /(\d+)/
     case t
     when Integer then 1
     end
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -102,11 +102,11 @@ def constant_arm(s, t)
   end
 end
 
-# Control: a non-regex `in` pattern leaves the entry `$1`.
+# A bare class `in` pattern is a `===` too.
 def class_pattern(s, t)
   if s =~ /(\d+)/
     case t
-    in String then assert_type("String", $1)
+    in String then assert_type("Dynamic[top]", $1)
     end
   end
 end
@@ -142,14 +142,14 @@ end
 
 def word_pattern = /(\w+)!/
 
-# Control: an arm the analyzer cannot type (an untyped local or call) keeps the narrowing: under ADR-5 a missed `nil`
+# An arm the analyzer cannot type (an untyped local or call) reads `Dynamic[top]`: under ADR-5 a missed `nil`
 # outranks a report on correct code, which most such arms are.
 def untyped_local_arm(s, t, pat)
   if s =~ /(\d+)/
     case t
     when pat then 1
     end
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 

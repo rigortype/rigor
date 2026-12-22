@@ -4246,7 +4246,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
 
     # Issue #1365 — a call rebinds the frame's `$~` by what it calls and its arguments' types, in any position.
     it "keeps the narrowing after a lookup whose argument is not a Regexp, and after `match?`" do
-      ["val = row[:name]", 'csv.split(",")', "list.index(3)", "value.match?(/x/)", "String === value",
+      ["val = row[:name]", 'csv.split(",")', "list.index(3)", "value.match?(/x/)",
        '$stdout.puts(row[:name], [csv.split(",")])', "h[key] = 1", "x = [h[key], 1]", "h[key] += 1",
        "record.public_send(\"\#{attr}=\", value)", 'klass.class_eval("def foo; end")'].each do |call|
         _, post = evaluate_framed(<<~RUBY)
@@ -4255,6 +4255,15 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         RUBY
         expect(post.global(:$1)).to eq(string_t), call
       end
+    end
+
+    # Issue #4085 — a `===` judged to run no match keeps nothing narrowed, and reports nothing either.
+    it "reads the global as untyped after a `===` that cannot be a match" do
+      _, post = evaluate_framed(<<~RUBY)
+        raise unless /(\\d+)/ =~ value
+        String === value
+      RUBY
+      expect(post.global(:$1)).to eq(Rigor::Type::Combinator.untyped)
     end
 
     it "forgets the narrowing after an explicit-receiver builtin, or an operand or literal call, that rebinds it" do

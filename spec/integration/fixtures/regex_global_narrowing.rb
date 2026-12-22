@@ -1128,7 +1128,7 @@ class RebindRegexp < Regexp
   def self_case_equality(str)
     if str =~ /(\d+)/
       self === str
-      assert_type("String?", $1)
+      assert_type("Dynamic[top]", $1)
     end
   end
 end
@@ -1359,7 +1359,7 @@ def keep_class_case_equality(line, s)
   if line =~ /^(\w+)=/
     String === s
     key = $1
-    assert_type("String", key)
+    assert_type("Dynamic[top]", key)
     key.upcase # KEEPS-1365
   end
 end

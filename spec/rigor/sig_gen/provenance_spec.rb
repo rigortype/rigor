@@ -331,7 +331,8 @@ SIG_PROVENANCE_RESIDUE = {
   # `OptimisticOrigin.keep_narrowed_marks`, which is declared, `# authored:`, as answering the pair it is given, so
   # sig-gen renders the declared `[Scope, Scope]`. `Narrowing.predicate_scopes` ends in the same call and stays earned;
   # without the declaration it was a new `declared_divergent` row (`Array[untyped] | [Scope, Scope]`).
-  "sig/rigor/inference.rbs" => 67,
+  # #4142: `StatementEvaluator#evaluate` renders, now that it ends in the declared `MatchRebinding::Operators.past`.
+  "sig/rigor/inference.rbs" => 66,
   "sig/rigor/inference/builtins/method_catalog.rbs" => 1,
   "sig/rigor/inference/void_origin.rbs" => 5,
   "sig/rigor/plugin.rbs" => 3,

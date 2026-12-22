@@ -574,6 +574,8 @@ module Rigor
       # clause, the `else` and the code after the `case` are reached only once every condition's `===` ran and
       # failed, so they forget what an earlier match bound ({.forget_when_regex_globals}).
       def when_regex_globals_scopes(conditions, scope)
+        # Issue #4085 — but for a regex literal, whose groups the body reads, what a `===` leaves is not known.
+        scope = scope.untyped_match_globals if conditions.none?(Prism::RegularExpressionNode)
         [apply_when_regex_globals(conditions, scope), forget_when_regex_globals(conditions, scope)]
       end
 

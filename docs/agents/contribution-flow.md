@@ -181,7 +181,8 @@ three PRs another was landing at the time (2026-11-15). `bin/land-pr` drops the 
 merge. [`parallel-lanes.md`](parallel-lanes.md) § "Claim the numbers before spending anything on
 them" has the rules, including what to do with a `HELD` number.
 
-Once the change is implemented and `make verify-changed` passes:
+Once the change is implemented and `make verify-changed` passes (`bin/lane-push` runs it, so a push
+through that script needs no separate run):
 
 1. **Push and open the Draft PR.** CI on a Draft PR is a light gate: change detection plus `lint` on
    a code PR, or `docs-check` on a no-code PR. Every heavy job is skipped and `CI required`

@@ -40,9 +40,11 @@ brief that contradicts this skill wins for that lane.
   no tool attribution trailers. A fix of an external report carries the reporter's `Co-Authored-By`
   trailer from the brief on every fix commit, the fragment included, and the fragment ends with
   `thank you @handle!` (`docs/agents/contribution-flow.md` § "Branches and pull requests").
-- **Gate.** `make verify-changed </dev/null` in the foreground, re-run after the last edit. Never `make
-  verify`, `make check` or the whole suite. A change to dispatch, scope resolution or the discovery
-  tables also runs `spec/rigor/scope/ancestry_walker_detection_spec.rb` and
+- **Gate.** `make verify-quick </dev/null` between edits. The pre-push gate is `bin/lane-push`, which
+  runs `verify-changed` on the rebased tree and pushes nothing when it fails: run it in the foreground,
+  and do not run `make verify-changed` separately first. Never `make verify`, `make check` or the whole
+  suite. A change to dispatch, scope resolution or the discovery tables also runs
+  `spec/rigor/scope/ancestry_walker_detection_spec.rb` and
   `spec/rigor/declaration_facts/producers_spec.rb`.
 - **Mutation table.** For every new or changed example, remove the line of the fix it pins and show it
   fails: commit first, mutate with `perl -pi -e` (the Flake's `sed -i ''` edits nothing), prove the

@@ -4582,13 +4582,14 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         .to eq([string_t])
     end
 
-    # `redo` re-enters the body without testing the predicate again.
-    it "enters a body a `redo` targets without the predicate's narrowing" do
+    # `redo` re-enters the body without testing the predicate again, so the narrowing holds there only in a body that
+    # cannot set `$_`.
+    it "enters a body a `redo` targets without a `$_` narrowing the body may have replaced" do
       reads, = last_line_reads("while $stdin.gets\n  $_\n  gets\n  redo if ok\nend\n")
       expect(reads).to all(be_nil)
       reads, = last_line_reads("while $stdin.gets\n  $_\n  redo if ok\nend\n")
-      expect(reads).to eq([nil])
-      # A body that rebinds a local runs the fixpoint passes, which enter on the predicate's edge.
+      expect(reads).to eq([string_t])
+      # A body that rebinds a local runs the fixpoint passes too.
       reads, = last_line_reads("while $stdin.gets\n  x = $_\n  gets\n  redo if x\nend\n")
       expect(reads).to all(be_nil)
       reads, = last_line_reads("while $stdin.gets\n  x = $_\n  redo if x\nend\n")
@@ -4621,17 +4622,18 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       expect(reads.last).to eq(Rigor::Type::Combinator.union(string_t, nil_t))
     end
 
-    it "enters the single pass of a body a `redo` targets from the post-predicate scope" do
-      program = parse_program(<<~RUBY)
-        while (line = STDIN.gets)
-          line
-          redo if line.empty?
-        end
-      RUBY
-      reads = []
-      recorder = ->(node, scope) { reads << scope.local(:line) if node.is_a?(Prism::LocalVariableReadNode) }
-      described_class.new(scope: default_env_scope, on_enter: recorder).evaluate(program)
-      expect(reads.first).to eq(Rigor::Type::Combinator.union(string_t, nil_t))
+    # Issue #4089 — the single pass enters on the predicate's edge joined with what each `redo` carries.
+    it "enters the single pass of a body a `redo` targets with what the `redo` carries" do
+      reads_of = lambda do |source|
+        reads = []
+        recorder = ->(node, scope) { reads << scope.local(:line) if node.is_a?(Prism::LocalVariableReadNode) }
+        described_class.new(scope: default_env_scope, on_enter: recorder).evaluate(parse_program(source))
+        reads
+      end
+      rebinding = "while (line = STDIN.gets)\n  line\n  if rand > 0.5\n    line = nil\n    redo\n  end\nend\n"
+      expect(reads_of.call(rebinding).first).to eq(Rigor::Type::Combinator.union(string_t, nil_t))
+      keeping = "while (line = STDIN.gets)\n  line\n  redo if rand > 0.5\nend\n"
+      expect(reads_of.call(keeping).first).to eq(string_t)
     end
   end
 

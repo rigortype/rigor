@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../type"
+require_relative "dynamic_origin"
 require_relative "mutation_widening"
 require_relative "unknown_store_widening"
 require_relative "chain_read_stability"
@@ -220,7 +221,8 @@ module Rigor
         return current_scope if recorded.nil?
 
         widened = MutationWidening.widen_for_mutator(recorded, call_node.name) ||
-                  string_slot_floor(recorded, call_node.name) || Type::Combinator.untyped
+                  string_slot_floor(recorded, call_node.name) ||
+                  DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR)
 
         current_scope.with_indexed_narrowing(*address, widened)
       end

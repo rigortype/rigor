@@ -6,6 +6,7 @@ require_relative "../type"
 require_relative "../effects/catalog"
 require_relative "../effects/object_effects"
 require_relative "alias_mutation_floor"
+require_relative "dynamic_origin"
 require_relative "indexed_narrowing"
 require_relative "intervening_ivar_reset"
 require_relative "mutation_widening"
@@ -135,7 +136,7 @@ module Rigor
 
       # ADR-135 WD6: a value fact floors to the gradual member alone. Forgetting the narrowing instead would read the
       # slot back as the receiver's declared value type and report a nil receiver on a slot no one cleared.
-      def floor = Type::Combinator.untyped
+      def floor = DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR)
 
       def floored?(type) = type == floor
 

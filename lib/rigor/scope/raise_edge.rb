@@ -79,7 +79,7 @@ module Rigor
       @indexed_narrowings.reduce(self) do |acc, (key, type)|
         next acc if sources.fact_identical?(key, type, :indexed) { |source| source.indexed_narrowings[key] }
 
-        floor = Type::Combinator.untyped
+        floor = Inference::DynamicOrigin.untyped(Inference::DynamicOrigin::WITHHELD_MUTATION_FLOOR)
         if sources.every? { |source, _view| source.indexed_narrowings.key?(key) } &&
            (type == floor || !sources.every? { |source, _view| source.indexed_narrowings[key] != floor })
           acc.with_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key, floor)

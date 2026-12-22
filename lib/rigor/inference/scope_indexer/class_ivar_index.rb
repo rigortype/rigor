@@ -757,7 +757,7 @@ module Rigor
           ReceiverWriterCall.writer_ivars(node).each do |ivar|
             accumulate_ivar_type(accumulator, class_name, ivar, Type::Combinator.untyped)
           end
-          body = ReceiverWriterCall.define_method_block(node)&.body
+          body = ReceiverWriterCall.define_method_body(node)
           return if body.nil?
 
           body_scope = CensusScope.census_body_scope(default_scope, target, Type::Combinator.nominal_of(class_name))

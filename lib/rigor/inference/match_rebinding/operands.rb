@@ -107,15 +107,18 @@ module Rigor
 
           case environment.class_ordering(class_name, "Regexp")
           when :disjoint
-            REGEXP_CLASS_ORDERINGS.include?(environment.class_ordering(class_name, "BasicObject")) &&
-              CALLABLE_CLASSES.none? do |name|
-              REGEXP_CLASS_ORDERINGS.include?(environment.class_ordering(class_name, name))
-            end
+            class_of?(class_name, "BasicObject", environment) &&
+              CALLABLE_CLASSES.none? { |name| class_of?(class_name, name, environment) }
           when :unknown then ruby_case_equality?(class_name, scope)
           else false
           end
         end
         private_class_method :never_rebinding_class?
+
+        def class_of?(class_name, ancestor, environment)
+          REGEXP_CLASS_ORDERINGS.include?(environment.class_ordering(class_name, ancestor))
+        end
+        private_class_method :class_of?
 
         # A project `def ===` matches in a frame of its own. One written on Object or Kernel does not count: a
         # Regexp's own `===` overrides it.

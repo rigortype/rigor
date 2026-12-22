@@ -181,8 +181,9 @@ module Rigor
 
         private
 
+        # The loops of a nested `def` are collected too: no call of this frame lies inside one's range.
         def collect_loop_writes(node, loops)
-          return loops if node.nil? || OWN_FRAME_NODES.include?(node.class)
+          return loops if node.nil?
 
           if LOOPS.include?(node.class)
             location = node.location

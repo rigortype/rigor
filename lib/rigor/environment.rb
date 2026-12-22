@@ -14,6 +14,7 @@ require_relative "environment/constant_type_cache_holder"
 require_relative "environment/missing_gem_constant_index"
 require_relative "environment/bundle_sig_discovery"
 require_relative "environment/lockfile_resolver"
+require_relative "environment/analyzer_gem_lines"
 require_relative "environment/installed_gem_set"
 require_relative "environment/rbs_collection_discovery"
 require_relative "library_probe"
@@ -88,7 +89,7 @@ module Rigor
                    source_rbs_synthesis_reporter: nil,
                    synthetic_method_index: nil, project_patched_methods: nil,
                    hkt_registry: nil, missing_rbs_gems: [], missing_rbs_bundle_path: nil,
-                   rbs_collection_root: nil)
+                   rbs_collection_root: nil, analyzer_gem_mismatches: [])
       @class_registry = class_registry
       @rbs_loader = rbs_loader
       @plugin_registry = plugin_registry
@@ -123,6 +124,8 @@ module Rigor
       @missing_rbs_gems = missing_rbs_gems.freeze
       @missing_rbs_bundle_path = missing_rbs_bundle_path
       @rbs_collection_root = rbs_collection_root
+      # Issue #4110 — the analyzer gems ({AnalyzerGemLines}) the project locks on another major than Rigor runs.
+      @analyzer_gem_mismatches = analyzer_gem_mismatches.freeze
       @missing_rbs_gem_constants_holder = HktRegistryHolder.new
       @name_scope = build_name_scope
       freeze
@@ -238,6 +241,14 @@ module Rigor
         MissingGemConstantIndex.build(@missing_rbs_gems, bundle_path: @missing_rbs_bundle_path)
       end
       index[root_constant_name.to_s]
+    end
+
+    # Issue #4110 — whether the project's lockfile locks `gem_name` (`prism` or `rbs`) on another major than the copy
+    # Rigor runs on, so the loaded RBS for that gem's namespace is the analyzer's release line, not the project's
+    # ({AnalyzerGemLines}). The check rules read it to leave method existence and signatures on that namespace's
+    # receivers unchecked.
+    def analyzer_gem_line_mismatch?(gem_name)
+      @analyzer_gem_mismatches.include?(gem_name.to_s)
     end
 
     # Backwards-compatible reporter accessors — every existing consumer (rbs_extended, method_dispatcher)
@@ -472,7 +483,8 @@ module Rigor
           hkt_registry: Builtins::HktBuiltins.registry,
           missing_rbs_gems: missing_gems,
           missing_rbs_bundle_path: bundle_root,
-          rbs_collection_root: collection_root
+          rbs_collection_root: collection_root,
+          analyzer_gem_mismatches: AnalyzerGemLines.mismatched(locked)
         )
       end
 

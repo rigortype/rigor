@@ -7,6 +7,7 @@ require_relative "../../type"
 require_relative "../../inference/object_mixins"
 require_relative "../../inference/definer_resolution"
 require_relative "rbs_receiver_surface"
+require_relative "../../environment/analyzer_gem_lines"
 
 module Rigor
   module Analysis
@@ -343,13 +344,46 @@ module Rigor
         # open receiver ({CORE_OVERLAY_OPEN_RECEIVERS}), or a
         # Rigor-synthesized stub type (see `RbsLoader#synthesized_type_names`),
         # or a project-only reopen of a Ruby library class whose own RBS
-        # did not load ({#ruby_library_reopen?}).
+        # did not load ({#ruby_library_reopen?}), or a class in the namespace
+        # of an analyzer gem the project locks on another major
+        # ({#analyzer_gem_line_mismatch?}).
         def unbounded_receiver_surface?(class_name, scope)
           bare_name = class_name.to_s.sub(/\A::/, "")
           open_receiver?(class_name, scope) || synthesized_stub_receiver?(class_name, scope) ||
             CORE_OVERLAY_OPEN_RECEIVERS.include?(bare_name) ||
             (GEM_OVERLAY_OPEN_RECEIVERS.include?(bare_name) && gem_overlay_loaded?(scope)) ||
-            ruby_library_reopen?(class_name, scope)
+            ruby_library_reopen?(class_name, scope) || analyzer_gem_line_mismatch?(class_name, scope)
+        end
+
+        # Issue #4110 — `class_name` lies in the namespace of `prism` or `rbs` (`Environment::AnalyzerGemLines`), and
+        # the project's lockfile puts that gem on another major than the copy whose RBS Rigor loaded. The loaded RBS
+        # describes the analyzer's release line, so neither its method table nor its signatures are the project's:
+        # the class is an unbounded surface, and {#trustworthy_signature} answers nil for a signature it declares, so
+        # `call.undefined-method`, arity and argument types go unchecked on it.
+        def analyzer_gem_line_mismatch?(class_name, scope)
+          environment = scope.environment
+          return false unless environment.respond_to?(:analyzer_gem_line_mismatch?)
+
+          gem_name = Environment::AnalyzerGemLines.gem_for(class_name)
+          !gem_name.nil? && environment.analyzer_gem_line_mismatch?(gem_name)
+        end
+
+        # Issue #4110 — a class outside the mismatched namespace that has an RBS ancestor inside it (`class Counter <
+        # Prism::Visitor`, a class that includes `Prism::DSL`). A name its loaded RBS does not declare may be one
+        # the project's release line of that ancestor answers (`visit_error_recovery_node` on prism 2.x), so
+        # `call.undefined-method` declines on it. Asked only after the method lookup missed; the class's own
+        # declared and project-defined methods stay checked.
+        def analyzer_gem_line_ancestor?(class_name, scope)
+          environment = scope.environment
+          return false unless environment.respond_to?(:analyzer_gem_line_mismatch?)
+          return false unless Environment::AnalyzerGemLines::NAMESPACES.each_key.any? do |gem_name|
+            environment.analyzer_gem_line_mismatch?(gem_name)
+          end
+
+          loader = environment.rbs_loader
+          return false if loader.nil?
+
+          loader.ancestor_names_for(class_name.to_s).any? { |name| analyzer_gem_line_mismatch?(name, scope) }
         end
 
         # Issue #2174 — `class Matrix` reopened with one `#:`-annotated method, and no `matrix` signatures
@@ -483,6 +517,11 @@ module Rigor
           method_def = lookup_method(receiver_type, class_name, call_node.name, scope)
           return nil if method_def.nil? || method_def == true
           return nil if unauthoritative_inherited_signature?(class_name, method_def, scope)
+          # Issue #4110 — a signature a class in a mismatched namespace declares describes the analyzer's release line,
+          # whether the receiver is that class (`Prism::Location#slice`) or a project subclass of it
+          # (`Prism::Visitor#visit_call_node` on `Counter < Prism::Visitor`). A name such a receiver only inherits from
+          # outside the namespace (`Object#freeze`) is {#unauthoritative_inherited_signature?}'s.
+          return nil if method_def.respond_to?(:defined_in) && analyzer_gem_line_mismatch?(method_def.defined_in, scope)
 
           method_def
         end

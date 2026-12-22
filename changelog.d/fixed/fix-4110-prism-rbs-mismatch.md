@@ -1,0 +1,3 @@
+- **[check]** A project whose `Gemfile.lock` locks `prism` or `rbs` on another major version than the copy Rigor runs on no longer gets `call.undefined-method` on correct calls into that gem's API. ([#4114](https://github.com/rigortype/rigor/pull/4114))
+  - Receivers in that gem's namespace (`Prism::*`, `RBS::*`) are no longer checked for method existence, arity or argument types, because Rigor's own copy of the gem's RBS describes another release line. Return types still come from Rigor's copy.
+  - A project class that inherits from or includes a class in that namespace (`class Counter < Prism::Visitor`) is not reported for a missing method, and the signatures it inherits from there decide no arity or argument types. Its own declared methods stay checked.

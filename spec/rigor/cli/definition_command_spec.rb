@@ -376,6 +376,8 @@ RSpec.describe Rigor::CLI::DefinitionCommand do
       write(".rigor.yml", "paths:\n  - lib\ntarget_ruby: \"3.3\"\n")
 
       expect(sites("lib/old.rb:5:6")).to eq([["lib/old.rb", 4, 1]])
+      write("lib/old.rb", "class Old\n  def f(a, b)\n    a[0, &b] = 1\n  end\nend\n")
+      expect(sites("Old#f")).to eq([["lib/old.rb", 2, 7]])
     end
 
     it "prints a site's path resolved, however the target spells it" do

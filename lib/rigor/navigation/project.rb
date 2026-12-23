@@ -179,7 +179,7 @@ module Rigor
       end
 
       def relative(path)
-        Pathname.new(real(File.expand_path(path))).relative_path_from(Pathname.new(@root)).to_s
+        Pathname.new(File.expand_path(path)).relative_path_from(Pathname.new(@root)).to_s
       end
 
       def real(path)

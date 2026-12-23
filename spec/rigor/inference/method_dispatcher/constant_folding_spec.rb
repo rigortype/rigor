@@ -712,6 +712,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
 
   describe "Date and Time results the host cannot copy or format (#4195, #4208)" do
     let(:date) { Date.new(2004, 9, 19) }
+    let(:bounds) { Rigor::Inference::MethodDispatcher::HostCallBounds }
 
     def nominal(name) = Rigor::Type::Combinator.nominal_of(name)
 
@@ -720,7 +721,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
       abort_format = "%99Y%924Y%1024Y%2048Y%4096Y%8192Y%16384Y%32768Y%Y"
       [date, DateTime.new(2004), Time.utc(2004)].each do |receiver|
         [abort_format, "%-32768Y", "%032768Y", "%:32768z", "%E32768Y", "%%%32768Y", "\xFF%32768Y"].each do |format|
-          expect(described_class.temporal_format_blow_up?(receiver, :strftime, format)).to be(true)
+          expect(bounds.temporal_format_blow_up?(receiver, :strftime, format)).to be(true)
         end
       end
       expect(fold(date, :strftime, [abort_format])).to be_nil
@@ -733,8 +734,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
     end
 
     it "does not run a formatter asked for more fractional digits than the limit" do
-      expect(described_class.temporal_format_blow_up?(DateTime.new(2004), :iso8601, 100_000)).to be(true)
-      expect(described_class.temporal_format_blow_up?(Time.utc(2004), :xmlschema, 100_000)).to be(true)
+      expect(bounds.temporal_format_blow_up?(DateTime.new(2004), :iso8601, 100_000)).to be(true)
+      expect(bounds.temporal_format_blow_up?(Time.utc(2004), :xmlschema, 100_000)).to be(true)
       expect(fold(DateTime.new(2004), :iso8601, [2]).value).to eq("2004-01-01T00:00:00.00+00:00")
     end
 

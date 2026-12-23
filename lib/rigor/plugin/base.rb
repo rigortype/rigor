@@ -989,8 +989,10 @@ module Rigor
       # The answer is the same on any thread and in any phase: the target comes from `services.configuration`, not
       # from the analysis running on the calling thread. A target the loaded Prism does not support parses with
       # Prism's default version, as {Source::ProjectParse.with_target} does; the run reports the configuration.
-      # Bytes invalid in the source's encoding are a syntax error, so they answer nil. A nil source raises
-      # `TypeError`, as `Prism.parse` does.
+      # The encoding is the one the source's magic comment names, or UTF-8; the String's own encoding is not read.
+      # Bytes invalid in it are a syntax error in code, so they answer nil. In a comment or after `__END__` they are
+      # not, as Ruby accepts such a file, so a node does not mean the text is valid in its encoding. A nil source
+      # raises `TypeError`, as `Prism.parse` does.
       #
       # @param source — the file's contents
       # @param path — the file's path, which Prism records as `filepath:` (what `__FILE__` reads)
@@ -1294,9 +1296,12 @@ module Rigor
       end
 
       # {#parse_source} reads the configured `target_ruby` on any thread, so the key names it as well as the target
-      # installed on this one (issue #4143).
+      # installed on this one (issue #4143). A producer needs no configuration, so services built without one (a
+      # plugin's own spec) add no configured target.
       def parse_key_entries
-        Cache::PluginKeyEntries.config_entries(services.configuration.target_ruby)
+        configuration = services.configuration
+        configured = configuration.target_ruby if configuration.respond_to?(:target_ruby)
+        Cache::PluginKeyEntries.config_entries(configured)
       end
 
       # #1558 — the miss half of {#cache_for}. The block's own reads are in the boundary already, so replaying

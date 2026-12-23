@@ -135,7 +135,7 @@ class Rigor::Plugin::Base
   def effect_entry_points: () -> Array[Rigor::Plugin::EffectEntryPoints]
   def effect_ancestry: () -> Array[Rigor::Plugin::EffectAncestry]
   def io_boundary: () -> Rigor::Plugin::IoBoundary
-  def parse_source: (String source, ?path: String?) -> Prism::ProgramNode?
+  def parse_source: (String source, ?path: (String | Pathname)?) -> Prism::ProgramNode?
   def cache_for: (untyped producer_id, ?params: untyped, ?descriptor: untyped) -> Proc
   def plugin_entry: () -> Rigor::Cache::Descriptor::PluginEntry
 end

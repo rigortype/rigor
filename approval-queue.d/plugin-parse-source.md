@@ -42,7 +42,8 @@ A rejected source:
   project's Ruby never runs.
 
 A `nil` source raises `TypeError` rather than answering nil, so a caller's mistake is not read as a
-syntax error. A target the loaded Prism does not support parses with Prism's default version, as
+syntax error. Bytes invalid in the source's encoding (the magic comment's, or UTF-8, not the String's own)
+answer nil in code; in a comment or after `__END__` they do not, as Ruby accepts such a file. A target the loaded Prism does not support parses with Prism's default version, as
 `Source::ProjectParse.with_target` does, because the run already reports the configuration.
 
 ## Decision

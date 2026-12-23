@@ -53,7 +53,7 @@ end
 - **Rejected** is [`Analysis::ParseErrorFilter`](../../lib/rigor/analysis/parse_error_filter.rb)'s answer, not `Prism::ParseResult#errors`: a source whose only errors the target Ruby does not raise (`def m; X ||= 1; end` under prism 2.x and a target below 4.1) is returned.
 - **The node, not a `ParseResult`:** errors, warnings and comments are not part of the answer.
 - **Target:** `services.configuration.target_ruby`, whatever thread or phase calls. A target the loaded Prism does not support does not raise: the source is parsed with Prism's default version, and the run reports the configuration error.
-- **Input:** `source` is the file's contents. Bytes invalid in the source's encoding are a syntax error (`nil`), as in the engine's own parse of the file; a `nil` source raises `TypeError`. `path` becomes Prism's `filepath`.
+- **Input:** `source` is the file's contents. The encoding is the one the source's magic comment names, or UTF-8; the String's own encoding is not read. Bytes invalid in it are a syntax error (`nil`) in code, as in the engine's own parse of the file. In a comment or after `__END__` they are not, as Ruby accepts such a file, so a node does not mean the text is valid in its encoding. A `nil` source raises `TypeError`. `path` (a `String`, a `Pathname` or `nil`) becomes Prism's `filepath`.
 - **Reading:** the helper reads no file. Read through `#io_boundary`, so a producer records the dependency; a producer's cache key names the parser version and the configured target.
 
 #### Project-global disclosures — `#disclose_once` ([#1051](https://github.com/rigortype/rigor/issues/1051))

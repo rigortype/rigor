@@ -105,6 +105,35 @@ RSpec.describe "Plugin::Base#parse_source" do
     expect(instance("2.7").parse_source("def (")).to be_nil
   end
 
+  it "returns a file whose invalid bytes are in a comment or after `__END__`" do
+    ["x = 1 # \xff\n", "x = 1\n__END__\n\xff\n"].each do |source|
+      expect(instance("4.0").parse_source(source.b)).to be_a(Prism::ProgramNode)
+    end
+  end
+
+  it "reads the magic comment's encoding or UTF-8, not the String's own" do
+    latin = "x = \"\xe9\"\n".dup.force_encoding(Encoding::ISO_8859_1)
+    expect(instance("4.0").parse_source(latin)).to be_nil
+    expect(instance("4.0").parse_source("# encoding: iso-8859-1\n#{latin.b}".b)).to be_a(Prism::ProgramNode)
+  end
+
+  it "filters an unsupported target's parse as the running Ruby, whatever this thread has installed" do
+    node = Rigor::Source::ProjectParse.with_target("4.1") { instance("2.7").parse_source(const_write) }
+    expect(node).to be_a(Prism::ProgramNode)
+  end
+
+  { "no configuration" => nil, "a configuration without `target_ruby`" => Object.new }.each do |name, stand_in|
+    it "keeps `cache_for` working with #{name}, while `parse_source` raises" do
+      services = Rigor::Plugin::Services.new(reflection: Rigor::Reflection, type: Rigor::Type::Combinator,
+                                             configuration: stand_in,
+                                             cache_store: Rigor::Cache::Store.new(root: "cache"))
+      klass = Class.new(Rigor::Plugin::Base) { manifest(id: "parse-free", version: "0.1.0") }
+      klass.producer(:answer) { |_params| 1 }
+      expect(klass.new(services: services).cache_for(:answer).call).to eq(1)
+      expect { klass.new(services: services).parse_source("1") }.to raise_error(NoMethodError)
+    end
+  end
+
   it "answers nil for bytes invalid in the source's encoding, and raises for a nil source" do
     expect(instance("4.0").parse_source("x = \"\xff\"\n".b)).to be_nil
     expect { instance("4.0").parse_source(nil) }.to raise_error(TypeError)

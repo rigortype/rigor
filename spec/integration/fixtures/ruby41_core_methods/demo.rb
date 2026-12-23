@@ -41,11 +41,11 @@ String.method_defined?(:upcase, true, true)
 ENV.fetch_values("HOME", "PATH")
 ENV.fetch_values("HOME") { |name| name.size }
 
-# #1718 — the `global:` and `scope:` keywords, and `IO::Buffer#bit_count`.
+# #1718 — the `global:`, `process:` and `scope:` keywords, and `IO::Buffer#bit_count`. `scope:` is 4.1.0-preview1's (#4191).
 GC.start(global: false)
 GC.start(full_mark: false, global: false)
 ObjectSpace.garbage_collect(global: false)
-assert_type("Integer", GC.stat(:count, scope: :global))
+assert_type("Integer", GC.stat(:count, process: true))
 assert_type("Hash[Symbol, Dynamic[top]]", GC.stat({}, scope: :local))
 assert_type("Hash[Symbol, Dynamic[top]]", GC.stat(scope: :global))
 assert_type("Integer", GC.stat(:count))

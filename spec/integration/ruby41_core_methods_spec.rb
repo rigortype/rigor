@@ -16,11 +16,30 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
   # The harness has no `pre_eval:`, so the toplevel `assert_type` helper itself reads as unresolved; that row is the
   # harness's, not the fixture's. A toplevel `autoload_relative` that failed to resolve would report under the same
   # rule, which is why the filter names the helper rather than the rule.
-  it "reports nothing on a fixture that calls every new method" do
+  # rbs 4.4.0 declares `Range#clamp` with generic arms alone, whose element Rigor reads as `Dynamic[top] | Integer` for
+  # a `Range[Integer]`; `data/core_overlay/range_clamp.rbs` (rbs < 4.4) keeps `Range[Integer]`. A precision loss on
+  # 4.4, so there the fixture's three assertions on it are the only rows.
+  let(:clamp_losses) do
+    next [] if Gem::Version.new(RBS::VERSION) < Gem::Version.new("4.4")
+
+    Array.new(3, 'assert.type-mismatch: assert_type mismatch: expected "Range[Integer]", ' \
+                 'got "Range[Dynamic[top] | Integer]"')
+  end
+
+  it "reports nothing but rbs 4.4's clamp precision loss on a fixture that calls every new method" do
     reported = harness.diagnostics.reject do |d|
       d.qualified_rule == "call.unresolved-toplevel" && d.message.include?("`assert_type`")
     end
-    expect(reported.map { |d| "#{d.line}: #{d.qualified_rule}: #{d.message}" }).to eq([])
+    expect(reported.map { |d| "#{d.qualified_rule}: #{d.message}" }).to eq(clamp_losses)
+  end
+
+  # The argument check over rbs 4.4's two `bit_count` arms admits any argument where the wider arm spells a
+  # parameter `Integer?` (#4189).
+  it "still reports a wrong argument to IO::Buffer#bit_count", type: :runner do
+    result = analyze(%(IO::Buffer.new(8).bit_count("x")\nIO::Buffer.new(8).bit_count(0, 1.5)\n))
+    expect(result.diagnostics.select(&:error?).map { |d| [d.line, d.qualified_rule] }).to eq(
+      [[1, "call.argument-type-mismatch"], [2, "call.argument-type-mismatch"]]
+    )
   end
 
   # The bit operations rewrite the receiver in place, so a String literal must not outlive them: `s == "\xAA"` after

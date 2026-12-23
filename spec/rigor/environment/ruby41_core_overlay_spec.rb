@@ -23,9 +23,11 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
   # `descendants` on `Module` only; so does `object_space.rbs`, whose keyword 4.4.0 does not declare.
   upstream_line = Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.4")
   every_line = %w[class.rbs].freeze
+  # Issue #4189 — the files whose method rbs 4.4.0 declares too narrowly, and the overlay that adds an arm to it.
+  widened = { "io_buffer.rbs" => "io_buffer_rbs44.rbs" }.freeze
 
-  # `[class, kind, methods, overlay file, whether that file loads on this line]` for every declaration the 4.1
-  # entries add.
+  # `[class, kind, methods, overlay file, whether that file loads on this line, the overlay that widens rbs's own
+  # declaration on this line]` for every declaration the 4.1 entries add.
   declarations = [
     ["Integer", :instance, %i[bit_count], "integer.rbs"],
     ["String", :instance,
@@ -45,7 +47,10 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
     ["IO::Buffer", :instance, %i[bit_count], "io_buffer.rbs"],
     ["Ruby::SourceRange", :instance,
      %i[path absolute_path start_line start_column end_line end_column], "source_range.rbs"]
-  ].map { |row| [*row, !upstream_line || every_line.include?(row.last)] }.freeze
+  ].map do |row|
+    from_overlay = !upstream_line || every_line.include?(row.last)
+    [*row, from_overlay, (widened[row.last] unless from_overlay)]
+  end.freeze
 
   def definition(loader, class_name, kind)
     kind == :instance ? loader.instance_definition(class_name) : loader.singleton_definition(class_name)
@@ -62,7 +67,7 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
   describe "the bundled environment" do
     let(:loader) { Rigor::Environment::RbsLoader.new(libraries: []) }
 
-    declarations.each do |class_name, kind, methods, file, from_overlay|
+    declarations.each do |class_name, kind, methods, file, from_overlay, widening|
       it "declares #{class_name} #{kind} #{methods.join(', ')} from #{from_overlay ? file : 'rbs itself'}" do
         methods_table = definition(loader, class_name, kind)&.methods
         expect(methods_table).not_to be_nil, "#{class_name} did not build"
@@ -70,7 +75,9 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
         methods.each do |name|
           expect(methods_table[name]).not_to be_nil, "#{class_name}##{name} is not declared"
           expected = from_overlay ? end_with("/data/core_overlay/#{file}") : a_string_matching(%r{/rbs-[^/]+/core/})
-          expect(declaring_files(methods_table[name])).to contain_exactly(expected)
+          expected = [expected]
+          expected << end_with("/data/core_overlay/#{widening}") if widening
+          expect(declaring_files(methods_table[name])).to match_array(expected)
         end
       end
     end
@@ -95,6 +102,17 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
 
       expect(loaded).to include("class.rbs", "object_space.rbs", "range.rbs")
       expect(loaded & gated).to eq(rbs_declares_additions? ? Set[] : gated.to_set)
+      arms = %w[io_buffer_rbs44.rbs proc_rbs44.rbs]
+      expect(loaded & arms).to eq(rbs_declares_additions? ? arms.to_set : Set[])
+    end
+
+    # Issue #4189 — the arm prepended to rbs 4.4.0's declaration. The first one wins the selection, so the order is
+    # part of the pin; `Proc#refined`'s is in `proc_refined_spec.rb`.
+    it "takes a nil offset or length on IO::Buffer#bit_count on rbs 4.4", if: upstream_line do
+      expect(loader.instance_definition("IO::Buffer").methods[:bit_count].method_types.map(&:to_s)).to eq(
+        ["(?::Integer | ::NilClass offset, ?::Integer | ::NilClass length) -> ::Integer",
+         "(?::Integer offset, ?::Integer length) -> ::Integer"]
+      )
     end
 
     # #1718. `global:` is an optional keyword, so the arity rule still reads these methods; `scope:` is required, so

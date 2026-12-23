@@ -693,6 +693,9 @@ jobs:
       # — only runtime dependencies, rspec, and the requested RBS line
       # are resolved, with no rbs-inline to constrain it — and never
       # rewrites the repo's Gemfile.lock.
+      #
+      # The two integration specs pin what the Ruby 4.1 overlays answer on each line
+      # (#4189); the fixture reads differently on rbs 4.4.0, which the lock does not carry.
       - name: Install RBS compatibility bundle
         env:
           RBS_CONSTRAINT: ${{ matrix.constraint }}
@@ -718,7 +721,7 @@ jobs:
           '
 
       - name: Run RBS environment compatibility specs
-        run: BUNDLE_GEMFILE=Gemfile.rbs-compat bundle exec rspec spec/rigor/environment
+        run: BUNDLE_GEMFILE=Gemfile.rbs-compat bundle exec rspec spec/rigor/environment spec/integration/proc_refined_spec.rb spec/integration/ruby41_core_methods_spec.rb
 
   # The gemspec admits `prism >= 1.0, < 3.0` and the lock carries 2.x, so
   # nothing else in CI loads prism 1.x. The two majors differ in their node

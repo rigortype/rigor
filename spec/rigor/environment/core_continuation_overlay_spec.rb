@@ -1,0 +1,117 @@
+# frozen_string_literal: true
+
+# Issue #4189 — an overlay that is an `| ...` continuation of a core method loads only where the core being loaded
+# declares that method (`CoreContinuationOverlays`).
+#
+# `core_root:` replaces the `rbs` gem's core, so `RBS::VERSION` cannot say what the core holds. With no base method
+# the class raises `InvalidOverloadMethodError` and reads `Dynamic[top]`, losing every diagnostic on it.
+#
+# Each example runs on a copy of the running `rbs` gem's core (about 2 MB), edited to lack or to declare the methods,
+# so both answers are asked on every rbs line.
+require "spec_helper"
+
+module CoreContinuationOverlaySpec
+  # `[class, method, core file, overlay file, a declaration of the method as a core would spell it]`.
+  CONTINUATIONS = [
+    ["Proc", :refined, "proc.rbs", "proc_rbs44.rbs",
+     "class Proc\n  def refined: (*Module modules) -> Proc\nend\n"],
+    ["IO::Buffer", :bit_count, "io/buffer.rbs", "io_buffer_rbs44.rbs",
+     "class IO\n  class Buffer\n    def bit_count: (?Integer offset, ?Integer length) -> Integer\n  end\nend\n"],
+    ["Range", :%, "range.rbs", "range_percent.rbs",
+     "class Range[out Elem]\n  def %: (Numeric n) -> Enumerator[Elem, self]\nend\n"]
+  ].freeze
+end
+
+RSpec.describe "core overlays that continue a core method", type: :runner do
+  let(:tmp) { Dir.mktmpdir("rigor-core-continuation-") }
+  let(:core) { File.join(tmp, "core") }
+
+  before { FileUtils.cp_r(RBS::EnvironmentLoader::DEFAULT_CORE_ROOT.to_s, core) }
+
+  after { FileUtils.remove_entry(tmp) }
+
+  # Cuts every `def` of `method_name` out of one file of the copy.
+  def remove_method(relative, method_name)
+    path = File.join(core, relative)
+    content = File.read(path, encoding: "UTF-8")
+    _, _, decls = RBS::Parser.parse_signature(RBS::Buffer.new(name: path, content: content))
+    ranges = method_locations(decls, method_name).map { |location| location.start_pos...location.end_pos }
+    ranges.sort_by(&:begin).reverse_each { |range| content[range] = "" }
+    File.write(path, content)
+  end
+
+  def method_locations(decls, method_name)
+    decls.flat_map do |decl|
+      next [] unless decl.respond_to?(:members)
+
+      own = decl.members.grep(RBS::AST::Members::MethodDefinition).select { |member| member.name == method_name }
+      own.map(&:location) + method_locations(decl.members, method_name)
+    end
+  end
+
+  def loader
+    Rigor::Environment::RbsLoader.new(libraries: [], core_root: core)
+  end
+
+  def sources(definition, method_name)
+    method = definition.methods[method_name]
+    method ? method.defs.map { |d| File.basename(d.member.location.buffer.name.to_s) }.uniq : []
+  end
+
+  describe "on a core that lacks the methods" do
+    before { CoreContinuationOverlaySpec::CONTINUATIONS.each { |_, method_name, file, _, _| remove_method(file, method_name) } }
+
+    CoreContinuationOverlaySpec::CONTINUATIONS.each do |class_name, method_name, _file, overlay, _|
+      it "builds #{class_name} without #{overlay}" do
+        definition = loader.instance_definition(class_name)
+
+        expect(definition).not_to be_nil, "#{class_name} did not build"
+        expect(sources(definition, method_name)).not_to include(overlay)
+      end
+    end
+
+    it "does not take a singleton method of the same name for the base" do
+      File.write(File.join(core, "proc.rbs"), "\nclass Proc\n  def self.refined: () -> Integer\nend\n", mode: "a")
+
+      expect(loader.instance_definition("Proc")).not_to be_nil
+    end
+
+    it "still reports an undefined method on Proc, Range and IO::Buffer" do
+      result = analyze(<<~RUBY, config: { "core_root" => core })
+        (1..10).no_such_range
+        proc { |x| x }.no_such_proc
+        IO::Buffer.new(3).no_such_buf
+      RUBY
+
+      expect(result.diagnostics.select(&:error?).map { |d| [d.line, d.qualified_rule] }).to eq(
+        [[1, "call.undefined-method"], [2, "call.undefined-method"], [3, "call.undefined-method"]]
+      )
+    end
+  end
+
+  describe "on a core that declares the methods" do
+    before do
+      CoreContinuationOverlaySpec::CONTINUATIONS.each do |_, method_name, file, _, declaration|
+        remove_method(file, method_name)
+        File.write(File.join(core, file), "\n#{declaration}", mode: "a")
+      end
+    end
+
+    CoreContinuationOverlaySpec::CONTINUATIONS.each do |class_name, method_name, file, overlay, _|
+      it "continues #{class_name}##{method_name} with #{overlay}, whatever rbs declares" do
+        definition = loader.instance_definition(class_name)
+
+        expect(definition).not_to be_nil, "#{class_name} did not build"
+        expect(sources(definition, method_name)).to include(overlay, File.basename(file))
+      end
+    end
+
+    # The env cache is keyed on the core's files, so the answer cannot outlive an edit to them.
+    it "keys the env cache differently once a method leaves the same core" do
+      before_edit = Rigor::Cache::RbsDescriptor.build(loader)
+      remove_method("proc.rbs", :refined)
+
+      expect(Rigor::Cache::RbsDescriptor.build(loader)).not_to eq(before_edit)
+    end
+  end
+end

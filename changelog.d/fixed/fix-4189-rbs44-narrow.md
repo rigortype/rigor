@@ -1,0 +1,3 @@
+- **[rbs]** On rbs 4.4, Rigor no longer reports correct calls on `Proc#refined` results or `IO::Buffer#bit_count`. ([#4194](https://github.com/rigortype/rigor/pull/4194))
+  - `Proc#refined` answers the receiver's class again, and `bit_count` takes a `nil` offset or length.
+  - A `core_root:` whose core lacks `Range#%` no longer loses every diagnostic on `Range`.

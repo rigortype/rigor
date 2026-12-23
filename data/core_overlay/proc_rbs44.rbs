@@ -1,0 +1,20 @@
+# Rigor core overlay — supplemental core signatures, loaded only where the
+# core declares `Proc#refined` (rbs 4.4 and a matching `core_root:`; see
+# `CoreContinuationOverlays`).
+#
+# --- Proc#refined answers the receiver's class (Ruby 4.1) ---
+#
+# Issue #4189. rbs 4.4.0 declares `refined: (*Module modules) -> Proc`, but
+# CRuby builds the copy with `proc_create(rb_obj_class(self), …)`
+# (`rb_proc_dup_with_iseq_and_recipe` in `vm.c`) and returns the receiver
+# itself when given no module (`proc_refined` in `proc.c`), so a `Proc`
+# subclass stays that subclass and its own methods reported
+# `call.undefined-method` on the result.
+#
+# This arm is prepended to upstream's (`| ...`), which therefore is never
+# selected. `proc.rbs` is the rbs < 4.4 twin. Delete this file once upstream
+# declares `-> self`.
+class Proc
+  def refined: (*Module) -> self
+             | ...
+end

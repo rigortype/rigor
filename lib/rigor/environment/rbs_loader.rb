@@ -20,6 +20,7 @@ require_relative "gated_signature_plan"
 require_relative "deferred_signature_plan"
 require_relative "vendored_signature_plan"
 require_relative "ruby_library_roots"
+require_relative "core_continuation_overlays"
 require_relative "core_root"
 require_relative "definition_build_clock"
 require_relative "unreadable_signature"
@@ -1794,8 +1795,8 @@ module Rigor
 
         # `data/core_overlay/` files that fill a hole only one `rbs` release line has, keyed by file basename
         # to the `rbs` version requirement they load under: each declares methods or overloads a later line
-        # declares upstream (or, for `range_percent.rbs`, continues a method an earlier line lacks). The env-cache key
-        # already carries `RBS::VERSION` ({Cache::RbsDescriptor.rbs_gem_entry}), so switching lines re-keys.
+        # declares upstream. The env-cache key already carries `RBS::VERSION` ({Cache::RbsDescriptor.rbs_gem_entry}),
+        # so switching lines re-keys.
         # The requirement is a String, not a `Gem::Requirement`, so the constant stays `Ractor.shareable?`.
         RBS_LINE_CORE_OVERLAYS = {
           "hash_rbs3.rbs" => "< 4.0",
@@ -1804,8 +1805,6 @@ module Rigor
           # would duplicate them (`DuplicatedMethodDefinitionError` degrades the whole class).
           "enumerator.rbs" => "< 4.3",
           "psych.rbs" => "< 4.3",
-          # Issue #1712 — `Range#%` first appears in rbs core at 3.6; the `| ...` continuation needs that base.
-          "range_percent.rbs" => ">= 3.6",
           # Issue #3244 - upstream rbs declares the blockless `minmax_by` with the block-taking
           # answer (`() -> [ E?, E? ]`); 4.4.0.pre.1 answers an `Enumerator` (ruby/rbs#3360), so
           # the overlay's second copy must not load there.
@@ -1860,6 +1859,7 @@ module Rigor
               next unless file.file? && file.extname == ".rbs"
               next unless supplement_dependency_loaded?(LIBRARY_SUPPLEMENT_CORE_OVERLAYS, file, loaded_library_names)
               next unless rbs_line_matches?(file)
+              next unless CoreContinuationOverlays.loads?(file, rbs_loader.core_root)
 
               rbs_loader.add(path: file)
             end

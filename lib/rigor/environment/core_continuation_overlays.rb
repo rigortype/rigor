@@ -1,0 +1,59 @@
+# frozen_string_literal: true
+
+module Rigor
+  class Environment
+    # Issue #4189 — which `data/core_overlay/` files are an `| ...` continuation of a method not every core declares,
+    # and whether the core being loaded declares it. With no base method `InvalidOverloadMethodError` degrades the
+    # whole class to `Dynamic[top]`, so {RbsLoader} loads such a file only where it has its base.
+    #
+    # The core is asked, not `RBS::VERSION`, because `core_root:` replaces the `rbs` gem's core (issue #2517). The
+    # answer is a function of the core's files and the `rbs` version, both of which the env-cache key already digests.
+    # Only the file upstream declares the method in is read: a core declaring it elsewhere goes without the overlay,
+    # which loses the arm and breaks no class.
+    module CoreContinuationOverlays
+      # Overlay basename → `[core file, class, instance method]`.
+      BASES = Ractor.make_shareable(
+        {
+          # Issue #1712 — `Range#%` first appears in rbs core at 3.6.
+          "range_percent.rbs" => ["range.rbs", "Range", :%],
+          # Issue #4189 — Ruby 4.1's methods, which rbs 4.4.0 declares more narrowly than CRuby behaves.
+          "io_buffer_rbs44.rbs" => ["io/buffer.rbs", "IO::Buffer", :bit_count],
+          "proc_rbs44.rbs" => ["proc.rbs", "Proc", :refined]
+        }
+      )
+      private_constant :BASES
+
+      module_function
+
+      # @param path — a `data/core_overlay/` file.
+      # @param core_root — the core directory the build loads, or nil when it loads none.
+      # @return true when `path` continues no core method, or `core_root` declares the one it continues.
+      def loads?(path, core_root)
+        file, class_name, method_name = BASES[path.basename.to_s]
+        return true if file.nil?
+        return false if core_root.nil?
+
+        parsed = RbsLoader.parse_signature_file(core_root.join(file).to_s)
+        !parsed.nil? && declares?(parsed.last, nil, class_name, method_name)
+      end
+
+      # Whether `decls` hold a `def` of `class_name#method_name`.
+      #
+      # @param namespace — the name of the declaration `decls` are nested in, or nil at the top level.
+      def declares?(decls, namespace, class_name, method_name)
+        decls.any? do |decl|
+          next false unless decl.respond_to?(:members)
+
+          name = decl.name.to_s
+          full = namespace && !name.start_with?("::") ? "#{namespace}::#{name}" : name.delete_prefix("::")
+          next declares?(decl.members, full, class_name, method_name) unless full == class_name
+
+          decl.members.any? do |member|
+            member.is_a?(::RBS::AST::Members::MethodDefinition) && member.name == method_name && member.instance?
+          end
+        end
+      end
+      private_class_method :declares?
+    end
+  end
+end

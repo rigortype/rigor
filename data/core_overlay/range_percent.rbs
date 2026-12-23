@@ -9,7 +9,8 @@
 #
 # rbs core declares `Range#%` from 3.6 on, and an `| ...` continuation
 # with no base raises `InvalidOverloadMethodError` for the whole class, so
-# this file loads only under rbs `>= 3.6` (`RBS_LINE_CORE_OVERLAYS`).
+# this file loads only where the core declares it
+# (`CoreContinuationOverlays`).
 class Range[out Elem]
   def %: (Numeric n) -> Enumerator[untyped, self]
        | (Numeric n) { (untyped element) -> void } -> self

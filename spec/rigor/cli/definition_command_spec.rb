@@ -370,16 +370,6 @@ RSpec.describe Rigor::CLI::DefinitionCommand do
       expect(sites("lib/p%41 #q.rb:2:6")).to eq([["lib/p%41 #q.rb", 1, 1]])
     end
 
-    it "parses the file for the configured target Ruby" do
-      # A block argument in an index assignment is a syntax error from Ruby 3.4.
-      write("lib/old.rb", "def f(a, b)\n  a[0, &b] = 1\nend\nvalue = 1\nputs value\n")
-      write(".rigor.yml", "paths:\n  - lib\ntarget_ruby: \"3.3\"\n")
-
-      expect(sites("lib/old.rb:5:6")).to eq([["lib/old.rb", 4, 1]])
-      write("lib/old.rb", "class Old\n  def f(a, b)\n    a[0, &b] = 1\n  end\nend\n")
-      expect(sites("Old#f")).to eq([["lib/old.rb", 2, 7]])
-    end
-
     it "prints a site's path resolved, however the target spells it" do
       write("lib/local.rb", "value = 1\nputs value\n")
       File.symlink("lib", "alias")

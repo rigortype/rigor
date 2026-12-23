@@ -41,6 +41,7 @@ module Rigor
       def definition(target, overrides: false)
         configuration = @context.configuration
         Source::ProjectParse.with_target(configuration.target_ruby) do
+          # The request scope memoises parses and releases them; no answer differs without it, so no spec pins it.
           LanguageServer::RequestScope.run(configuration) do
             case target
             when Target::Position then at(target)

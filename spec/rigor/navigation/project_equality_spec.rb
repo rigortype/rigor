@@ -69,6 +69,18 @@ RSpec.describe Rigor::Navigation::Project do
     expect(differing(asked)).to eq([])
   end
 
+  # The command installs the target itself (`CLI::Command#with_configuration`); another caller of this class does
+  # not. A block argument in an index assignment is a syntax error from Ruby 3.4.
+  it "parses the files for the configured target Ruby" do
+    old = "class Old\n  def f(a, b)\n    a[0, &b] = 1\n  end\nend\n"
+    DefinitionPositionWitness.on_disk({ "a.rb" => old }, config: "target_ruby: \"3.3\"\n") do |dir, context|
+      project = described_class.new(configuration: context.configuration, root: dir)
+      answer = project.definition(Rigor::Navigation::Target.parse("Old#f"))
+
+      expect(answer.sites.map(&:line)).to eq([2]), answer.reason.to_s
+    end
+  end
+
   it "answers the editor's site for a local" do
     command, editor = both({ "a.rb" => "value = 1\nputs value\n" }, name: "a.rb", line: 2, head: "puts ")
 

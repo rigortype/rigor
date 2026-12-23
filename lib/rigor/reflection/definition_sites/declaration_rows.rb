@@ -26,10 +26,11 @@ module Rigor
           record_types(found, path, bundle)
           record_methods(found, path, bundle)
         end
-        found.map { |(table, owner, name, side), files| Recorded.new(table, owner, name, side, files.uniq) }
+        found.map { |(table, owner, name, side), files| Recorded.new(table, owner, name, side, files) }
       end
 
       # The declarations of `entry`, a {Recorded}, in every file that records it.
+      # A file may be listed twice, and so may a row: a reader takes each row once.
       def declarations(entry)
         entry.files.flat_map do |path, bundle, local|
           case entry.table
@@ -37,7 +38,7 @@ module Rigor
           when :constant then constant_declarations(path, bundle, local)
           else method_declarations(path, bundle, local, entry.method_name, entry.side)
           end
-        end.uniq
+        end
       end
 
       private
@@ -85,7 +86,7 @@ module Rigor
         return [Declaration.new(kind: :constant, path: path, line: nil)] if headers.empty?
 
         kind = type_kind(bundle, local)
-        headers.map { |node| Declaration.new(kind: kind, path: path, line: header_line(node)) }
+        headers.map { |node| Declaration.new(kind: kind, path: path, line: node.location.start_line) }
       end
 
       # The fold marks a module in the file's envelope table; a `class` header, or a class built by a write, is not.
@@ -101,16 +102,8 @@ module Rigor
 
         headed = file.headers.filter_map { |declared, node| node if declared == local }
         file.constant_writes_of(local).reject { |node| headed.include?(node) }.map do |node|
-          Declaration.new(kind: :constant, path: path, line: header_line(node))
+          Declaration.new(kind: :constant, path: path, line: node.location.start_line)
         end
-      end
-
-      # The line of the name a header or a constant write spells.
-      def header_line(node)
-        return node.constant_path.location.start_line if node.respond_to?(:constant_path)
-        return node.name_loc.start_line if node.respond_to?(:name_loc)
-
-        (node.respond_to?(:target) ? node.target : node).location.start_line
       end
 
       # Every `def` of the key in the file: the range rows' and the handle's. None, and the name is a member
@@ -127,7 +120,7 @@ module Rigor
         nodes = owned_rows(bundle, local, name, side).filter_map { |start, finish| file.def_at(start, finish) }
         row = handle_table(bundle, side).dig(local, name)
         held = row && row[1] == name.to_s && file.strict_def(row)
-        held && nodes.none? { |node| node.equal?(held) } ? nodes + [held] : nodes
+        held ? nodes + [held] : nodes
       end
     end
   end

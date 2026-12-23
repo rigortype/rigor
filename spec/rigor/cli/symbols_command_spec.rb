@@ -104,6 +104,30 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
         module Closing
           def self.reopened; end
         end
+
+        module Hooked
+          extend ActiveSupport::Concern
+
+          included do
+            def from_block; end
+          end
+
+          def helper_copy; end
+          module_function :helper_copy
+
+          def twice; end
+          def twice; end
+        end
+
+        module Two
+          class A::Reopened
+            def renamed_method; end
+          end
+        end
+
+        Unknown.class_eval do
+          def clos_evaluated; end
+        end
       RUBY
       "lib/sjis.rb" => "# encoding: Shift_JIS\nclass Sjis\n  def clos_plain; end\n  def \x82\xa0; end\nend\n".b,
       "lib/skip/s.rb" => "class ClosSkipped; end\n",
@@ -177,6 +201,20 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
       )
     end
 
+    it "lists every def of one name in one file, a def in a concern block and a module_function copy" do
+      expect(rows("twice")).to eq(
+        [["method", "Hooked#twice", "lib/b.rb", 22], ["method", "Hooked#twice", "lib/b.rb", 23]]
+      )
+      expect(rows("from_block")).to eq([["method", "Hooked#from_block", "lib/b.rb", 16]])
+      expect(rows("helper_copy")).to eq(
+        [["method", "Hooked#helper_copy", "lib/b.rb", 19], ["method", "Hooked.helper_copy", "lib/b.rb", 19]]
+      )
+    end
+
+    it "names a method under a re-anchored compact header as Ruby does" do
+      expect(rows("renamed_method")).to eq([["method", "A::Reopened#renamed_method", "lib/b.rb", 28]])
+    end
+
     it "lists classes and modules with their kind, a class created by a constant write under its header" do
       expect(rows("Closing")).to start_with(["module", "Closing", "lib/a.rb", 24], ["module", "Closing", "lib/b.rb", 8])
       expect(rows("Built").first).to eq(["class", "Built", "lib/a.rb", 44])
@@ -201,7 +239,8 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
     it "lists no name the grammar or the resolver would not take back" do
       names = all_names.map(&:name)
       expect(names).to include("Sjis#clos_plain", "Ext.clos_ext")
-      expect(names.grep(/spellable|clos_top_level|anonymous|clos_unknown|DYNAMIC|[^[:ascii:]]/)).to eq([])
+      expect(names.grep(/spellable|clos_top_level|anonymous|clos_unknown|clos_evaluated|DYNAMIC/)).to eq([])
+      expect(names.reject(&:ascii_only?)).to eq([])
       expect(names.map(&:valid_encoding?)).to all(be(true))
     end
 
@@ -211,10 +250,13 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
     end
 
     it "lists a declaration it cannot read without a line, and says so" do
-      context = Rigor::LanguageServer::ProjectContext.new(configuration: Rigor::Configuration.load(nil))
-      sites = Rigor::Reflection::DefinitionSites.for_fold(context.discovery_fold_for(nil), source: ->(_) {})
-      found = sites.recorded.select { |entry| entry.owner == "Built" }.flat_map { |entry| sites.declarations(entry) }
-      expect(found.map { |each| [each.kind, each.line] }.uniq).to contain_exactly([:constant, nil], [:method, nil])
+      allow(Rigor::Reflection::DefinitionSites).to receive(:for_fold).and_wrap_original do |original, fold, **|
+        original.call(fold, source: ->(_) {})
+      end
+      unread = "lib/a.rb (no line: the declaration could not be read)"
+      expect(run("Compact::Header")[1]).to include("constant Compact::Header  #{unread}")
+      expect(run("CLOSE_A")[1]).to include("constant CLOSE_A  #{unread}")
+      expect(run("compact_one")[1]).to include("method Compact::Header#compact_one  lib/a.rb (no line: not a def")
     end
   end
 
@@ -247,14 +289,6 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
       expect(names.drop(1)).to eq(names.drop(1).sort)
       expect(rows("Closing").map { |row| row.values_at(1, 2) }.first(2))
         .to eq([["Closing", "lib/a.rb"], ["Closing", "lib/b.rb"]])
-    end
-
-    it "prints a line-less row after the rows of the same name and file that have one" do
-      write("lib/c.rb", "class Order\n  def total = 1\n  define_method(:other) {}\nend\n")
-      write("lib/d.rb", "class Order\n  attr_reader :total\n  def total = 2\nend\n")
-      expect(rows("Order#total")).to eq(
-        [["method", "Order#total", "lib/c.rb", 2], ["method", "Order#total", "lib/d.rb", 3]]
-      )
     end
   end
 

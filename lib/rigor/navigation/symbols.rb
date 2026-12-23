@@ -66,15 +66,15 @@ module Rigor
 
       def reads_back?(name, entry)
         target = Target.parse(name)
-        target.is_a?(Target::Named) && !target.rooted &&
+        target.is_a?(Target::Named) &&
           [target.class_name, target.method_name, target.side] == [entry.owner, entry.method_name&.to_s, entry.side]
       rescue Target::Error
         false
       end
 
-      # Names equal to the query first, then by name, kind, path and line, a row with no line last.
+      # Names equal to the query first, then by name, kind, path and line.
       def order(row, needle)
-        [row.name.downcase == needle ? 0 : 1, row.name, row.kind, row.path, row.line || Float::INFINITY]
+        [row.name.downcase == needle ? 0 : 1, row.name, row.kind, row.path, row.line.to_i]
       end
 
       private_class_method :rows_of, :printed_name, :utf8?, :reads_back?, :order

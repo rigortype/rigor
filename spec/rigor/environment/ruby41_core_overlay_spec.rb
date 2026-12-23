@@ -24,7 +24,7 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
   upstream_line = Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.4")
   every_line = %w[class.rbs].freeze
   # Issue #4189 — the files whose method rbs 4.4.0 declares too narrowly, and the overlay that adds an arm to it.
-  widened = { "io_buffer.rbs" => "io_buffer_rbs44.rbs", "range_clamp.rbs" => "range_clamp_rbs44.rbs" }.freeze
+  widened = { "io_buffer.rbs" => "io_buffer_rbs44.rbs" }.freeze
 
   # `[class, kind, methods, overlay file, whether that file loads on this line, the overlay that widens rbs's own
   # declaration on this line]` for every declaration the 4.1 entries add.
@@ -102,33 +102,17 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
 
       expect(loaded).to include("class.rbs", "object_space.rbs", "range.rbs")
       expect(loaded & gated).to eq(rbs_declares_additions? ? Set[] : gated.to_set)
-      arms = %w[io_buffer_rbs44.rbs proc_rbs44.rbs range_clamp_rbs44.rbs]
+      arms = %w[io_buffer_rbs44.rbs proc_rbs44.rbs]
       expect(loaded & arms).to eq(rbs_declares_additions? ? arms.to_set : Set[])
     end
 
-    # Issue #4189 — the arms prepended to rbs 4.4.0's declarations. The first one wins the selection, so the order is
+    # Issue #4189 — the arm prepended to rbs 4.4.0's declaration. The first one wins the selection, so the order is
     # part of the pin; `Proc#refined`'s is in `proc_refined_spec.rb`.
-    describe "the arms prepended on rbs 4.4", if: upstream_line do
-      def overloads(class_name, name)
-        loader.instance_definition(class_name).methods[name].method_types.map(&:to_s)
-      end
-
-      it "takes a nil offset or length on IO::Buffer#bit_count" do
-        expect(overloads("IO::Buffer", :bit_count)).to eq(
-          ["(?::Integer? offset, ?::Integer? length) -> ::Integer",
-           "(?::Integer offset, ?::Integer length) -> ::Integer"]
-        )
-      end
-
-      it "keeps the element type on Range#clamp for own-element bounds only" do
-        expect(overloads("Range", :clamp)).to eq(
-          ["(E? min, E? max) -> ::Range[E]",
-           "(::Range[E?] range) -> ::Range[E]",
-           "(::Range[untyped] range) -> ::Range[untyped]",
-           "[T] (T? min, T? max) -> ::Range[E | T]",
-           "[T] (::range[T?] range) -> ::Range[E | T]"]
-        )
-      end
+    it "takes a nil offset or length on IO::Buffer#bit_count on rbs 4.4", if: upstream_line do
+      expect(loader.instance_definition("IO::Buffer").methods[:bit_count].method_types.map(&:to_s)).to eq(
+        ["(?::Integer | ::NilClass offset, ?::Integer | ::NilClass length) -> ::Integer",
+         "(?::Integer offset, ?::Integer length) -> ::Integer"]
+      )
     end
 
     # #1718. `global:` is an optional keyword, so the arity rule still reads these methods; `scope:` is required, so

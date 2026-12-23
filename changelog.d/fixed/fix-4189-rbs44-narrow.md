@@ -1,3 +1,3 @@
 - **[rbs]** On rbs 4.4, Rigor no longer reports correct calls on `Proc#refined` results or `IO::Buffer#bit_count`. ([#4194](https://github.com/rigortype/rigor/pull/4194))
   - `Proc#refined` answers the receiver's class again, and `bit_count` takes a `nil` offset or length.
-  - `Range#clamp` with bounds of the range's own element type keeps that type.
+  - A `core_root:` whose core lacks a method that an overlay widens no longer loses the whole class.

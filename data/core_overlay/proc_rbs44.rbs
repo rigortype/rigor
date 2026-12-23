@@ -1,5 +1,6 @@
-# Rigor core overlay — supplemental core signatures, rbs >= 4.4 only (see
-# `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
+# Rigor core overlay — supplemental core signatures, loaded only where the
+# core declares `Proc#refined` (rbs 4.4 and a matching `core_root:`; see
+# `RbsLoader::CORE_CONTINUATION_OVERLAYS`).
 #
 # --- Proc#refined answers the receiver's class (Ruby 4.1) ---
 #

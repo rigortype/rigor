@@ -1,5 +1,6 @@
-# Rigor core overlay — supplemental core signatures, rbs >= 4.4 only (see
-# `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
+# Rigor core overlay — supplemental core signatures, loaded only where the
+# core declares `IO::Buffer#bit_count` (rbs 4.4 and a matching `core_root:`;
+# see `RbsLoader::CORE_CONTINUATION_OVERLAYS`).
 #
 # --- IO::Buffer#bit_count takes a nil offset or length (Ruby 4.1) ---
 #
@@ -9,9 +10,15 @@
 # `io_buffer.c`), so `buffer.bit_count(nil, 4)` reported
 # `call.argument-type-mismatch` on correct code.
 #
-# This arm is prepended to upstream's (`| ...`). `io_buffer.rbs` is the
-# rbs < 4.4 twin. Delete this file once upstream accepts `nil`.
+# This arm is prepended to upstream's (`| ...`): a second `def` without it
+# cannot replace upstream's. The parameters spell `Integer | NilClass`, not
+# `Integer?`, because the argument check over several arms admits any
+# argument for an optional-type parameter, which would have stopped
+# `bit_count("x")` being reported.
+#
+# `io_buffer.rbs` is the rbs < 4.4 twin. Delete this file once upstream
+# accepts `nil`.
 class IO::Buffer
-  def bit_count: (?Integer? offset, ?Integer? length) -> Integer
+  def bit_count: (?(Integer | NilClass) offset, ?(Integer | NilClass) length) -> Integer
                | ...
 end

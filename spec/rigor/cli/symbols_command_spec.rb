@@ -366,12 +366,23 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
   # there is no scope to type in, and evaluates nothing.
   describe "typing" do
     it "types nothing" do
-      [[Rigor::LanguageServer::ProjectContext, :environment],
-       [Rigor::LanguageServer::ProjectContext, :project_scan],
-       [Rigor::Scope, :type_of], [Rigor::Inference::StatementEvaluator, :evaluate]].each do |klass, name|
-        expect_any_instance_of(klass).not_to receive(name)
+      contexts = []
+      allow(Rigor::LanguageServer::ProjectContext).to receive(:new).and_wrap_original do |original, **kwargs|
+        original.call(**kwargs).tap do |context|
+          allow(context).to receive(:environment).and_call_original
+          allow(context).to receive(:project_scan).and_call_original
+          contexts << context
+        end
       end
+      evaluators = [Rigor::Inference::StatementEvaluator, Rigor::Inference::ExpressionTyper]
+      evaluators.each { |evaluator| allow(evaluator).to receive(:new).and_call_original }
+
       expect(run("clos").first).to eq(0)
+
+      expect(contexts.size).to eq(1)
+      expect(contexts.first).not_to have_received(:environment)
+      expect(contexts.first).not_to have_received(:project_scan)
+      evaluators.each { |evaluator| expect(evaluator).not_to have_received(:new) }
     end
   end
 end

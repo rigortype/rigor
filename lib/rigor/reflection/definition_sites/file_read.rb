@@ -185,8 +185,7 @@ module Rigor
         # The nodes that write the constant the file's rows call `name`, under the names the publication census
         # files them by, in source order: a write, an operator write or a multiple-assignment target.
         def constant_writes_of(name)
-          @constant_positions ||= Inference::ScopeIndexer::ConstantTables.constant_write_positions(@parsed.value)
-          @constant_positions.fetch(name, EMPTY)
+          constant_positions.fetch(name, EMPTY)
         end
 
         # `[[qualified name, node], ...]` in source order: a `Prism::ClassNode`, a `Prism::ModuleNode`, or the
@@ -217,6 +216,12 @@ module Rigor
         private_constant :EMPTY
 
         def nestings = declaration_tables.fetch(1)
+
+        def constant_positions
+          @constant_positions ||= {}.tap do |positions|
+            Inference::ScopeIndexer::ConstantTables.constant_write_census(@parsed.value, positions: positions)
+          end
+        end
 
         # One declaration walk for the three tables: the headers, the `Module.nesting` each `def` is written
         # under, from the collector the bundle's handle rows were recorded with, and the places.

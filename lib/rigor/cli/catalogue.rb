@@ -81,8 +81,8 @@ module Rigor
 
       # The command files that build an `OptionParser`; the command class is the file's name in camel case.
       PARSER_FILES = %w[
-        check annotate type_of lens definition references symbols trace type_scan effects explain diff sig_gen lsp mcp baseline
-        triage coverage unused plugins show_bleedingedge doctor skill plugin
+        check annotate type_of lens definition references symbols trace type_scan effects explain diff sig_gen lsp mcp
+        baseline triage coverage unused plugins show_bleedingedge doctor skill plugin
       ].to_h { |file| [file.tr("_", "-"), "#{file}_command"] }.freeze
 
       # The commands that have no parser of their own at the top, so their usage is their `USAGE` constant.

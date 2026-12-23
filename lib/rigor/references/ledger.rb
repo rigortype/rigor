@@ -221,14 +221,8 @@ module Rigor
         Reflection.implicit_tail_definers(@name, scope: scope).map { |id| [id.owner, id.side] }
       end
 
-      # A module that extends itself files its `def` under the instance side only.
-      def def_written?(owner, side)
-        found = sites.method_sites(owner, @name, side)
-        if found.status == :absent && side == :singleton && scope.singleton_extends_of(owner).include?(owner)
-          found = sites.method_sites(owner, @name, :instance)
-        end
-        !found.sites.empty?
-      end
+      # An extended module's entry of a singleton chain is its instance side, so the side read is the entry's.
+      def def_written?(owner, side) = !sites.method_sites(owner, @name, side).sites.empty?
 
       # Whether the seeds lie in more than one family: the first seed's family must hold every other.
       def split?(seeds, keys)

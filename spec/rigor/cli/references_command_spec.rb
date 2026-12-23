@@ -437,6 +437,14 @@ RSpec.describe Rigor::CLI::ReferencesCommand do
       expect(text).to include("unresolved mention.symbol: 8, first 5 listed (--mentions lists the rest)\n")
     end
 
+    it "counts a super as a call" do
+      write("lib/sub.rb", "class Sub < H\n  def helper = super\nend\n")
+
+      _, answer = document("H#helper")
+
+      expect(mention_group(answer)["rows"].size).to eq(5)
+    end
+
     it "does not count a foreign call as evidence" do
       write("lib/other.rb", "class Other\n  def helper = 2\nend\nOther.new.helper\n")
 

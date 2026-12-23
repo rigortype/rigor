@@ -102,6 +102,7 @@ module Rigor
           writers = writer_scope(scope)
           credited = reads.each_with_object({}.compare_by_identity) do |(write, names), acc|
             next unless names.all? { |name| types.key?(name) }
+
             type = credit(write, names, types, def_node, scope, writers, class_name)
             acc[write] = type if type
           end
@@ -110,7 +111,7 @@ module Rigor
           EMPTY
         end
 
-        def credit(write, names, types, def_node, scope, writers, class_name) # rubocop:disable Metrics/ParameterLists
+        def credit(write, names, types, def_node, scope, writers, class_name)
           return types[write.name] if write.is_a?(Prism::LocalVariableReadNode)
 
           type = value_type(write.value, names, types, def_node, scope)

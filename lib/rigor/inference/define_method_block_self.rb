@@ -68,6 +68,17 @@ module Rigor
       # neither is a literal on any other receiver. Where both a block and a callable are given the
       # block wins, as the evaluator enters it.
       def callable_body(call_node)
+        return nil unless define_method_on_lexical_self?(call_node)
+
+        callable_body_in(call_node)
+      end
+
+      # The body of a literal callable argument with no receiver check: the lexical-self entry point
+      # ({#callable_body}) applies the receiver match first, while the explicit-receiver walk
+      # ({ReceiverWriterCall.define_method_body}, #4174) resolves the receiver itself.
+      def callable_body_in(call_node)
+        return nil if call_node.block.is_a?(Prism::BlockNode)
+
         argument = callable_body_argument(call_node)
         return nil if argument.nil?
 
@@ -79,8 +90,12 @@ module Rigor
       end
 
       # The node entry builders shaped like {#build_block_entry_scope} read for the body {#callable_body}
-      # returns: the lambda itself, or the `lambda { }` / `proc { }` call carrying the block.
+      # returns: the lambda itself, or the `lambda { }` / `proc { }` call carrying the block. Paired with
+      # {#callable_body}, so it keeps the same lexical-receiver match; the explicit-receiver walk uses
+      # {#callable_body_in} instead and never asks for a container.
       def callable_body_container(call_node)
+        return nil unless define_method_on_lexical_self?(call_node)
+
         argument = callable_body_argument(call_node)
         return nil if argument.nil?
 
@@ -97,7 +112,7 @@ module Rigor
           expression.is_a?(Prism::LambdaNode) && !expression.body.nil?
         when Prism::CallNode
           %i[lambda proc].include?(node.name) &&
-            (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)) &&
+            callable_lambda_receiver?(node.receiver) &&
             node.block.is_a?(Prism::BlockNode) && !node.block.body.nil?
         else false
         end
@@ -106,10 +121,18 @@ module Rigor
       class << self
         private
 
-        # The readable callable argument of a lexical-self `define_method` call with no literal block,
-        # or nil. Shared by {#callable_body} and {#callable_body_container} so the two cannot drift.
+        # A `lambda` / `proc` call reads with the callable's own meaning on an implicit, `self` or `Kernel`
+        # receiver (`Kernel.lambda { }` is valid Ruby); any other receiver names someone else's method.
+        def callable_lambda_receiver?(receiver)
+          return true if receiver.nil? || receiver.is_a?(Prism::SelfNode)
+          return true if receiver.is_a?(Prism::ConstantReadNode) && receiver.name == :Kernel
+
+          receiver.is_a?(Prism::ConstantPathNode) && receiver.parent.nil? && receiver.name == :Kernel
+        end
+
+        # The readable callable argument of a `define_method` call with no literal block, or nil. Shared by
+        # {#callable_body}, {#callable_body_container} and {#callable_body_in} so the three cannot drift.
         def callable_body_argument(call_node)
-          return nil unless define_method_on_lexical_self?(call_node)
           return nil if call_node.block.is_a?(Prism::BlockNode)
 
           block_pass = call_node.block

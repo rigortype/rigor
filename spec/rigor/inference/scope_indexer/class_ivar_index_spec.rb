@@ -1595,6 +1595,15 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ClassIvarIndex do
       expect(seeds(source)).to eq("E" => { :@t => "Array[Dynamic[top]]", :@z => "1?" })
     end
 
+    # Issue #4174 — a literal callable argument through an explicit receiver installs the same instance
+    # method, so the receiver's seeds read as the block's do.
+    it "records an explicit-receiver callable's mutations, as a block's" do
+      source = "class E\n@z = nil\ndef initialize; @t = [1]; end\ndef use; @z; end\nend\n" \
+               "E.define_method(:m, -> { @t << 2; @z = 1 })\n"
+
+      expect(seeds(source)).to eq("E" => { :@t => "Array[Dynamic[top]]", :@z => "1?" })
+    end
+
     it "resolves the receiver as an eval-family receiver: a `self::` path below `class <<` names nothing" do
       source = "class E; end\nclass C\nclass << self\nE.attr_writer :w\nself::G.attr_writer :g\nend\nend\n"
 

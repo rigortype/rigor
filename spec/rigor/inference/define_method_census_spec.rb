@@ -100,8 +100,6 @@ RSpec.describe "the ADR-58 ivar census counts define_method block writes" do
     end
   end
 
-  # Ruby does run a literal lambda or proc argument on the instance, so these two rows are false positives the census
-  # misses (#2169). Flip them when #2169 is fixed.
   # Issue #2169 — a literal callable argument installs the same instance method a literal block does,
   # so the census counts it: the two rows below flipped from `"nil"` when this landed, and the `proc { }`
   # row is new.
@@ -110,10 +108,28 @@ RSpec.describe "the ADR-58 ivar census counts define_method block writes" do
       "a define_method with a lambda argument" => %(define_method(:set, -> { @x = "a" })),
       "a define_method with a block-pass lambda" => %(define_method(:set, &-> { @x = "a" })),
       "a define_method with a lambda call" => %(define_method(:set, lambda { @x = "a" })),
-      "a define_method with a proc argument" => %(define_method(:set, proc { @x = "a" }))
+      "a define_method with a Kernel.lambda argument" => %(define_method(:set, Kernel.lambda { @x = "a" })),
+      "a define_method with a proc argument" => %(define_method(:set, proc { @x = "a" })),
+      "a define_method with a Kernel.proc argument" => %(define_method(:set, Kernel.proc { @x = "a" }))
     }.each do |shape, body|
       it "joins the write in #{shape}" do
         expect(census(box(body))).to eq(%("a"?))
+      end
+    end
+
+    # Issue #4174 — the same callable forms through an explicit receiver install the same instance method.
+    describe "explicit-receiver callable arguments" do
+      {
+        "a lambda argument" => %(Box.define_method(:set, -> { @x = "a" })),
+        "a block-pass lambda" => %(Box.define_method(:set, &-> { @x = "a" })),
+        "a lambda call" => %(Box.define_method(:set, lambda { @x = "a" })),
+        "a Kernel.lambda argument" => %(Box.define_method(:set, Kernel.lambda { @x = "a" })),
+        "a proc argument" => %(Box.define_method(:set, proc { @x = "a" })),
+        "a Kernel.proc argument" => %(Box.define_method(:set, Kernel.proc { @x = "a" }))
+      }.each do |shape, body|
+        it "joins the write in #{shape}" do
+          expect(census("#{box('')}#{body}\n")).to eq(%("a"?))
+        end
       end
     end
 
@@ -180,6 +196,17 @@ RSpec.describe "the ADR-58 ivar census counts define_method block writes" do
     # sibling read stays quiet.
     it "keeps a sibling def's read quiet for a lambda argument" do
       expect(diagnostics_for("box.rb" => box(%(define_method(:set, -> { @x = "a" })\ndef get = @x.upcase)))).to be_empty
+    end
+
+    # Issue #4174 — the explicit-receiver shape: the census counts the write, so the sibling read stays quiet.
+    it "keeps a sibling def's read quiet for an explicit-receiver lambda argument" do
+      source = "#{box('')}Box.define_method(:set, -> { @x = \"a\" })\n#{box('def get = @x.upcase')}"
+      expect(diagnostics_for("box.rb" => source)).to be_empty
+    end
+
+    it "keeps a sibling def's read quiet for a Kernel.lambda argument" do
+      source = box(%(define_method(:set, Kernel.lambda { @x = "a" })\ndef get = @x.upcase))
+      expect(diagnostics_for("box.rb" => source)).to be_empty
     end
 
     # Issue #2169 — the lambda body runs on the instance: a call in it sees the instance self, as a

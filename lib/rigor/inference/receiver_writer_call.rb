@@ -38,11 +38,14 @@ module Rigor
         end
       end
 
-      # The literal block an explicit-receiver `define_method` installs as an instance method, or nil.
-      def define_method_block(node)
+      # The instance-method body an explicit-receiver `define_method` installs: the literal block's body,
+      # or the body of a literal callable argument (#4174), or nil.
+      def define_method_body(node)
         name, = called(node)
-        block = node.block
-        block if name == :define_method && block.is_a?(Prism::BlockNode)
+        return nil unless name == :define_method
+        return node.block.body if node.block.is_a?(Prism::BlockNode)
+
+        DefineMethodBlockSelf.callable_body_in(node)
       end
 
       # The method `node` calls and its arguments, seen through a `send` whose first argument spells the name.

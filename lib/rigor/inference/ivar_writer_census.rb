@@ -194,8 +194,8 @@ module Rigor
       # instance body of `E`, wherever the call sits.
       def record_receiver_writers(node, class_name)
         ReceiverWriterCall.writer_ivars(node).each { |ivar| record_typed_write(class_name, ivar, DYNAMIC) }
-        block = ReceiverWriterCall.define_method_block(node)
-        remember(block.location, class_name) if block
+        body = ReceiverWriterCall.define_method_body(node)
+        remember(body.location, class_name) if body
       end
 
       # Issue #2079 — `attr_writer :x` / `attr_accessor :x` in a class body writes `@x` with whatever the caller hands.

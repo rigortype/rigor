@@ -210,6 +210,9 @@ module Rigor
 
             envelope = found.first
             answer = agree?(found, envelope) && !Source::ParameterEnvelope.opaque?(envelope) ? envelope : AMBIGUOUS
+            # The resolver compares the answers of the worlds it forks, so one that differs from another only in
+            # the `&nil` mark (a conditional `def`) has to compare equal for the count check.
+            answer = compared(answer) unless answer.equal?(AMBIGUOUS)
             owner, owner_kind = owner_entries(level).first
             position = first + (entries.index { |entry| entry.name == owner && entry.side == owner_kind } || 0)
             @recorded = true
@@ -241,10 +244,14 @@ module Rigor
 
         # Whether every envelope in `found` is `envelope` under the comparison this walk was built for.
         def agree?(found, envelope)
-          return found.all?(envelope) if @block_marker
+          expected = compared(envelope)
+          found.all? { |other| compared(other) == expected }
+        end
 
-          positional = Source::ParameterEnvelope.positional(envelope)
-          found.all? { |other| Source::ParameterEnvelope.positional(other) == positional }
+        # `envelope` as this walk compares it: whole for `call.block-not-accepted`, without the `&nil` mark for
+        # `call.wrong-arity`.
+        def compared(envelope)
+          @block_marker ? envelope : Source::ParameterEnvelope.positional(envelope)
         end
 
         def owner_entries(level)
@@ -445,7 +452,7 @@ module Rigor
             next nil unless from.zero? && !chain.levels.empty?
 
             level = Level.new(*chain.levels.first)
-            ArityHit.new(level_envelopes(level).uniq, subclass, 0, side)
+            ArityHit.new(level_envelopes(level).map { |envelope| compared(envelope) }.uniq, subclass, 0, side)
           end
         end
 

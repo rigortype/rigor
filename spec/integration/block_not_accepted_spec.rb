@@ -269,6 +269,56 @@ RSpec.describe "call.block-not-accepted on a `def` that declares `&nil` (#4193)"
       expect(found.select { |d| d.rule == "call.wrong-arity" }.map(&:line)).to eq([17, 18, 19])
     end
 
+    it "keeps the count checked where a conditional `def` differs from the one it shadows only in `&nil`" do
+      found = diagnostics("lib/a.rb" => <<~RUBY)
+        class Base
+          def run(a) = 1
+          def self.build(a) = a
+        end
+
+        class Sub < Base
+          if ENV["X"]
+            def run(a, &nil) = 2
+            def self.build(a, &nil) = a
+          end
+        end
+
+        Sub.new.run
+        Sub.build
+      RUBY
+      expect(found.select { |d| d.rule == "call.wrong-arity" }.map(&:line)).to eq([13, 14])
+    end
+
+    it "requires a class and its mixin to agree on `&nil` for the block, and only on the count for the count" do
+      found = diagnostics("lib/a.rb" => <<~RUBY)
+        module Plain
+          def go(a) = 1
+        end
+
+        class Host
+          prepend Plain
+          def go(a, &nil) = 2
+        end
+
+        Host.new.go
+        Host.new.go(1) { 1 }
+      RUBY
+      expect(found.map { |d| [d.line, d.rule] }).to eq([[10, "call.wrong-arity"]])
+    end
+
+    it "reports the block where the method takes a required keyword or the call passes a splat" do
+      expect(lines("lib/a.rb" => <<~RUBY)).to eq([7, 8])
+        class Keyed
+          def need(a, key:, &nil) = a
+          def take(a, &nil) = a
+        end
+
+        args = [1]
+        Keyed.new.need { 1 }
+        Keyed.new.take(*args, *args) { 1 }
+      RUBY
+    end
+
     it "stays silent on the block where only the subclass declares `&nil`" do
       expect(lines("lib/a.rb" => <<~RUBY)).to eq([10])
         class Base

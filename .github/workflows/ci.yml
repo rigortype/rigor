@@ -792,7 +792,8 @@ jobs:
             spec/rigor/inference/scope_indexer/singleton_class_sources_spec.rb \
             spec/integration/optimistic_doubt_matrix_spec.rb \
             spec/integration/incomplete_constant_path_spec.rb \
-            spec/integration/deeply_nested_file_contained_spec.rb < /dev/null
+            spec/integration/deeply_nested_file_contained_spec.rb \
+            spec/integration/plugin_parse_source_spec.rb < /dev/null
 
       # Gemfile.lock carries prism 2.x, and a project locked on another prism
       # major than the running one has its `Prism` receivers left unchecked

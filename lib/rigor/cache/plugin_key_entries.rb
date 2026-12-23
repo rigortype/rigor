@@ -17,9 +17,17 @@ module Rigor
 
       module_function
 
+      # `configured_target` is the `target_ruby` of the plugin's configuration, which `Plugin::Base#parse_source`
+      # parses with whether or not the calling thread has a target installed (issue #4143). It adds to the row only
+      # where it differs from the installed one.
+      #
       # Raises {EngineSource::Unavailable} as {EngineSource.key_config_entries} does.
-      def config_entries
-        parse = Digest::SHA256.hexdigest(Source::ProjectParse.cache_identity)
+      def config_entries(configured_target = nil)
+        identity = Source::ProjectParse.cache_identity
+        unless configured_target.nil? || configured_target == Source::ProjectParse.target_ruby
+          identity = "#{identity}:#{configured_target}"
+        end
+        parse = Digest::SHA256.hexdigest(identity)
         EngineSource.key_config_entries + [Descriptor::ConfigEntry.new(key: PARSE_KEY, value_hash: parse)]
       end
     end

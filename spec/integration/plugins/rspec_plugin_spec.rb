@@ -742,6 +742,23 @@ RSpec.describe "plugins/rigor-rspec" do
   # exercise the LetScopeIndex + LetTypeResolver directly with a stub factory_index where applicable; the
   # end-to-end run goes through `dynamic_return` to prove the engine actually narrows the local.
   describe "let / subject binding (Pillar 2 Slice 2)" do
+    # Issue #4143 — the let index reads the file through `Base#parse_source`, so an error prism 2.x reports and Ruby
+    # 4.0 does not raise no longer drops the file's lets.
+    it "binds a let in a file whose only parse error the target Ruby does not raise" do
+      source = <<~RUBY
+        RSpec.describe "Named" do
+          def memo; CACHE ||= 1; end
+          let(:name) { String.new }
+          it "names" do
+            name.frobnicate
+          end
+        end
+      RUBY
+      # The plugin re-reads the analyzed file, so its path has to be spelled as the read root spells it.
+      result = Dir.mktmpdir { |dir| run_plugin_in_dir(dir: File.realpath(dir), source: source) }
+      expect(result.diagnostics.map(&:message)).to include(a_string_including("frobnicate' for String"))
+    end
+
     describe "LetScopeIndex" do
       def build_index(source)
         Rigor::Plugin::Rspec::LetScopeIndex.build(Prism.parse(source).value)
@@ -902,20 +919,24 @@ RSpec.describe "plugins/rigor-rspec" do
 
     describe "end-to-end through the engine" do
       it "binds `user` inside an `it` body to Nominal[User] via let(:user) { User.new }" do
-        result = run_plugin(
-          source: <<~RUBY
-            RSpec.describe User do
-              let(:user) { User.new }
-              it "test" do
-                expect(user).to be_a(User)
-              end
+        source = <<~RUBY
+          RSpec.describe User do
+            let(:user) { User.new }
+            it "test" do
+              expect(user).to be_a(User)
+              user.frobnicate
             end
-          RUBY
-        )
-        # No undefined-method diagnostics — `user` resolved through the let binding rather than as an unknown
-        # method call. The engine's matcher narrowing (Slice 1) plus the let binding (Slice 2) compose cleanly.
+          end
+        RUBY
+        # The plugin re-reads the analyzed file, so its path has to be spelled as the read root spells it.
+        result = Dir.mktmpdir do |dir|
+          run_plugin_in_dir(dir: File.realpath(dir), source: source, files: { "sig/user.rbs" => "class User\nend\n" },
+                            signature_paths: %w[sig])
+        end
+        # `user` resolves through the let binding rather than as an unknown method call, and the one report names
+        # the bound class, which an unbound `user` would not.
         undefined = result.diagnostics.select { |d| d.rule == "call.undefined-method" }
-        expect(undefined).to be_empty
+        expect(undefined.map(&:message)).to contain_exactly(a_string_including("frobnicate' for User"))
       end
     end
   end

@@ -611,8 +611,8 @@ module Rigor
         sigil_by_path[path] = level
         return if SigilDetector.ignored?(level)
 
-        result = Source::ProjectParse.parse(contents)
-        return unless result.errors.empty?
+        root = parse_source(contents, path: path)
+        return if root.nil?
 
         # `enforce_sigil` follow-up — when on (default), files at `:false` (or sigil-less, which Sorbet
         # treats as `:false`) are STILL walked so parse-error diagnostics surface, but sigs flow into a
@@ -625,7 +625,7 @@ module Rigor
                         catalog
                       end
 
-        errors = CatalogWalker.walk(root: result.value, catalog: sig_catalog, path: path, struct_catalog: catalog)
+        errors = CatalogWalker.walk(root: root, catalog: sig_catalog, path: path, struct_catalog: catalog)
         # ADR-88 WD2 — store Marshal-clean `{kind:, line:, column:}` tuples, not the `ParseError` (it holds a
         # live Prism node the producer bundle could not serialise). `diagnostics_for_file` rebuilds the
         # diagnostic from the tuple, at the same 1-based line / `start_column + 1` position `from_node` gave.

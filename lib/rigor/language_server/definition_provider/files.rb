@@ -16,7 +16,11 @@ module Rigor
           @bytes = { path => entry.bytes }
           @buffer_paths = [path].freeze
           @from_disk = []
+          @request_path = path
         end
+
+        # The path of the request's own buffer.
+        attr_reader :request_path
 
         # The LSP position range of `range`, a byte range of `path` as this request read it.
         def position_range(path, range)

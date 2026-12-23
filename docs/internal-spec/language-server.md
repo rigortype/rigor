@@ -292,6 +292,8 @@ To cover files outside the fold, `DefinitionProvider::Corpus` parses project Rub
 
 *Known limits:* Gem subclasses (e.g. Devise controllers), runtime method names, non-literal `send`, `const_get`/`eval` modules.
 
+`rigor definition` reads the same answer through `DefinitionProvider#locate`, before it is rendered as locations ([`navigation.md`](navigation.md)).
+
 *Implementation:* `DefinitionProvider` (`SyntacticLane`, `TypedLane`, `ReceiverSource`, `Corpus`, `CorpusFacts`, `Target`, `Files`), `CorpusCache`, `Reflection::DefinitionAnswer` (`Absence`, `Overrides`), `DefinitionSites`, `LocalBinding`, `Reflection.method_definers`, `ConstantBinding.resolve`. *Pinned:* `definition_witness_spec.rb`, `definition_position_witness_spec.rb`, `definition_provider_spec.rb`, `syntactic_lane_spec.rb`, `target_spec.rb`, `typed_lane_spec.rb`, `definition_typed_witness_spec.rb`, `receiver_source_spec.rb`, `corpus_spec.rb`, `corpus_facts_spec.rb`, `corpus_cache_spec.rb`, `definition_answer_spec.rb`, `constants_spec.rb`, `local_binding_spec.rb`; tools `tool/definition_oracle.rb`, `tool/definition_census.rb`.
 
 ## References

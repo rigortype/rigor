@@ -152,6 +152,31 @@ Text output prints `LINE:HASH` anchors, `[provenance]` tags,
 for unmodeled constructs. Exit `0` if at least one file has
 `status: "ok"`, `1` otherwise, `64` on usage error.
 
+## `rigor definition`
+
+Print the sites that define a symbol or the name at a position (experimental).
+
+```sh
+rigor definition [options] TARGET
+rigor definition 'Order#total'
+rigor definition app/models/order.rb:12:8
+```
+
+`TARGET` is `Foo`, `Foo#bar`, `Foo.baz` or `FILE:LINE:COL` (1-based, the
+column counted in bytes as `type-of` counts it). A name that matches only
+the end of one or more project names lists them and exits `2`.
+
+| Flag | Purpose |
+| --- | --- |
+| `--config=PATH` | Override config discovery. |
+| `--format=FORMAT` | `text` (default) or `json` (`navigation/v0` document). |
+| `--overrides` | For a method name, add the definitions in project descendants. |
+
+Each site prints as `path:line:col` with its source line and a caret. Exit
+`0` when answered, `1` when refused (the reason is on stderr; a method no
+`def` defines, such as an `attr_reader`, is one), `2` for an ambiguous
+name, `64` on a usage error.
+
 ## `rigor trace`
 
 Replay type inference step-by-step for `FILE`. See

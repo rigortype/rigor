@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "digest"
 require "prism"
 
 require_relative "uri"
@@ -40,30 +41,37 @@ module Rigor
         @log = log
       end
 
+      # What {#locate} finds under a cursor. `sites` are {Reflection::DefinitionSites::Site}s (byte ranges) when
+      # `reason` is nil, and empty otherwise; `reason` is one of the closed list. `origin` is the byte range of the
+      # name under the cursor, `files` the request's {Files}, whose bytes the ranges are read from, and `uri` the
+      # request's own URI for a local, whose site is in the request's buffer.
+      Located = Data.define(:sites, :reason, :origin, :files, :local) do
+        def refused? = !reason.nil?
+      end
+
       # @param link_support — true when the client declares `textDocument.definition.linkSupport`.
       # @return an Array of LSP `Location` (or `LocationLink`) payloads, or nil.
       def provide(uri:, line:, character:, link_support: false)
+        found = locate(uri: uri, line: line, character: character)
+        return refuse(found.reason, uri) if found.refused?
+
+        locations(found, uri, link_support)
+      end
+
+      # #4178 — the answer {#provide} renders, before it is turned into LSP payloads: what a disk-backed reader of
+      # this provider (`rigor definition`) reads, so that both read one computation. It logs nothing.
+      #
+      # @return a {Located}.
+      def locate(uri:, line:, character:)
         path, entry = buffer_for(uri)
-        return refuse(:buffer_unsynced, uri) if entry.nil?
+        return unlocated(:buffer_unsynced) if entry.nil?
 
-        return refuse(:syntax_error, uri) unless parses_cleanly?(path, entry)
+        return unlocated(:syntax_error) unless parses_cleanly?(path, entry)
 
-        parse_result = @project_context.parse_for(path, entry)
+        offset = LineIndex.new(entry.bytes).offset(line, character)
+        return unlocated(:no_target) if offset.nil?
 
-        line_index = LineIndex.new(entry.bytes)
-        offset = line_index.offset(line, character)
-        return refuse(:no_target, uri) if offset.nil?
-
-        binding = LocalBinding.at(parse_result.value, offset)
-        return refuse(:implicit_local, uri) if binding == :implicit_local
-        return local(binding, offset, uri, line_index, link_support) if binding
-
-        target = Target.at(parse_result.value, offset)
-        return refuse(:no_target, uri) if target.nil?
-
-        files = Files.new(path: path, entry: entry, buffer_table: @buffer_table)
-        sites(files, answer(target, path, entry, parse_result.value, files, offset),
-              name_range(line_index, *target.origin), uri, link_support)
+        read_at(path, entry, offset)
       end
 
       private
@@ -71,23 +79,38 @@ module Rigor
       LocalBinding = Reflection::LocalBinding
       private_constant :LocalBinding
 
-      def local(binding, offset, uri, line_index, link_support)
-        declaration = binding.declaration
-        return refuse(:no_target, uri) if declaration.nil?
+      # What stands at byte `offset` of the parsed buffer.
+      def read_at(path, entry, offset)
+        parse_result = @project_context.parse_for(path, entry)
+        files = Files.new(path: path, entry: entry, buffer_table: @buffer_table)
+        binding = LocalBinding.at(parse_result.value, offset)
+        return unlocated(:implicit_local) if binding == :implicit_local
+        return local(binding, offset, path, entry, files) if binding
 
-        target = name_range(line_index, declaration.start_offset, declaration.end_offset)
-        return [{ uri: uri, range: target }] unless link_support
+        target = Target.at(parse_result.value, offset)
+        return unlocated(:no_target) if target.nil?
+
+        result = answer(target, path, entry, parse_result.value, files, offset)
+        return unlocated(result.reason) if result.reason
+
+        Located.new(sites: result.sites, reason: nil, origin: target.origin, files: files, local: false)
+      end
+
+      def local(binding, offset, path, entry, files)
+        declaration = binding.declaration
+        return unlocated(:no_target) if declaration.nil?
 
         origin = binding.occurrences.find do |occ|
           offset.between?(occ.start_offset, occ.end_offset)
         end
         location = declaration.node.location
-        [{
-          originSelectionRange: name_range(line_index, origin.start_offset, origin.end_offset),
-          targetUri: uri,
-          targetRange: name_range(line_index, location.start_offset, location.end_offset),
-          targetSelectionRange: target
-        }]
+        site = Reflection::DefinitionSites::Site.new(
+          path: path, digest: Digest::SHA256.hexdigest(entry.bytes),
+          range: [location.start_offset, location.end_offset],
+          selection: [declaration.start_offset, declaration.end_offset], mechanism: :local
+        )
+        Located.new(sites: [site], reason: nil, origin: [origin&.start_offset, origin&.end_offset], files: files,
+                    local: true)
       end
 
       # The syntactic lane's answer, or the typed lane's for a call that lane does not answer.
@@ -100,23 +123,20 @@ module Rigor
         TypedLane.new(path: path, entry: entry, files: files, project_context: @project_context).answer(offset)
       end
 
-      # Every site of the lane's answer as a location, each converted against the bytes the lane read it from.
-      def sites(files, result, origin, uri, link_support)
-        return refuse(result.reason, uri) if result.reason
-
-        result.sites.map do |site|
-          target_uri = files.uri_of(site.path)
-          selection = files.position_range(site.path, site.selection)
+      # Every site found as a location, each converted against the bytes it was read from.
+      def locations(found, uri, link_support)
+        found.sites.map do |site|
+          target_uri = found.local ? uri : found.files.uri_of(site.path)
+          selection = found.files.position_range(site.path, site.selection)
           next { uri: target_uri, range: selection } unless link_support
 
-          { originSelectionRange: origin, targetUri: target_uri,
-            targetRange: files.position_range(site.path, site.range), targetSelectionRange: selection }
+          { originSelectionRange: found.files.position_range(found.files.request_path, found.origin),
+            targetUri: target_uri, targetRange: found.files.position_range(site.path, site.range),
+            targetSelectionRange: selection }
         end
       end
 
-      def name_range(line_index, start_offset, end_offset)
-        { start: line_index.position(start_offset), end: line_index.position(end_offset) }
-      end
+      def unlocated(reason) = Located.new(sites: [], reason: reason, origin: nil, files: nil, local: false)
 
       def refuse(reason, uri)
         @log.call("definition: null (#{reason}) for #{uri}")

@@ -127,6 +127,9 @@ module Rigor
         (owners.uniq - [TOP_LEVEL]).map { |local| folded_name(local) }.uniq
       end
 
+      # #4178 — every class and module some file declares, under the fold's names: the names {#header_sites} reads.
+      def declared_names = declaring_classes { true }.map { |_path, _bundle, local| folded_name(local) }.uniq
+
       # The headers that declare the class or module `name`, and the constant writes that create it.
       def header_sites(name)
         results = class_contributors(name.to_s).map do |path, bundle, local|

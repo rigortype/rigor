@@ -8,6 +8,7 @@ require_relative "../../source/node_children"
 require_relative "../census_foreign_block"
 require_relative "../declaration_walk/rules"
 require_relative "../define_method_block_self"
+require_relative "../element_store_floor"
 require_relative "../error_info"
 require_relative "../hash_lookup_mutation"
 require_relative "../index_write_widening"
@@ -19,7 +20,6 @@ require_relative "../narrowing"
 require_relative "../receiver_writer_call"
 require_relative "../reflective_ivar_write"
 require_relative "../set_mutation"
-require_relative "../stored_literal_join"
 require_relative "../string_mutation"
 require_relative "census_scope"
 require_relative "constant_ivar_value"
@@ -266,7 +266,7 @@ module Rigor
 
           mutator, receiver = mutation_target(node)
           escaped_ivars_for_receiver(receiver, per_class)&.each do |ivar_name|
-            per_ivar = ((mutated_ivars[class_name] ||= {})[ivar_name] ||= StoredLiteralJoin::Observed.new)
+            per_ivar = ((mutated_ivars[class_name] ||= {})[ivar_name] ||= ElementStoreFloor::Observed.new)
             per_ivar.record(mutator, node)
           end
 
@@ -308,7 +308,7 @@ module Rigor
 
         # Walks a class-ivar accumulator entry (which may be a `Union` of multiple write rvalues) and widens any
         # `Tuple`, `HashShape` or String-valued `Constant` member whose corresponding mutator family was observed
-        # against the ivar somewhere in the class. A typed `Array` / `Set` member joins the literals stored into it.
+        # against the ivar somewhere in the class. A typed `Array` / `Set` member widens by what is stored into it.
         # Class-level widening is more aggressive than the per-method-body `MutationWidening` primitive: it widens both
         # the SHAPE carrier (Tuple → Array, HashShape → Hash) AND the element types to `Dynamic[Top]`. The justification
         # — once any method mutates the ivar, its post-mutation contents are statically unknown across method
@@ -336,7 +336,7 @@ module Rigor
           when Type::Constant then widen_constant_for_observed_mutators(member, observed_methods)
           else
             # #2426 — a precise `Array[E]` / `Set[E]`: `@a = ARGV.dup` in one method, `@a << 1` in another.
-            StoredLiteralJoin.widen(member, observed_methods)
+            ElementStoreFloor.widen(member, observed_methods)
           end
         end
 
@@ -1143,7 +1143,7 @@ module Rigor
           return unless ivar_census_mutator?(method_name)
 
           per_class = (mutated_ivars[class_name] ||= {})
-          per_ivar = (per_class[receiver.name] ||= StoredLiteralJoin::Observed.new)
+          per_ivar = (per_class[receiver.name] ||= ElementStoreFloor::Observed.new)
           per_ivar.record(method_name, node)
         end
 

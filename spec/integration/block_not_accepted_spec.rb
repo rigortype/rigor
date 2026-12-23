@@ -92,12 +92,15 @@ RSpec.describe "call.block-not-accepted on a `def` that declares `&nil` (#4193)"
       )
     end
 
-    it "is an error under every severity profile" do
+    it "is an error under every severity profile, by each profile's own row" do
       %w[lenient balanced strict].each do |profile|
         found = diagnostics({ "lib/widget.rb" => widget, "lib/use.rb" => "Widget.new.quiet { 1 }\n" },
                             "severity_profile" => profile)
         expect(found.select { |d| d.rule == "call.block-not-accepted" }.map(&:severity)).to eq([:error])
+        expect(Rigor::Configuration::SeverityProfile::PROFILES.fetch(profile.to_sym))
+          .to include("call.block-not-accepted" => :error)
       end
+      expect(Rigor::Analysis::CheckRules::ALL_RULES).to include("call.block-not-accepted")
     end
 
     it "is silenced by a `rigor:disable` marker on the call line" do
@@ -230,14 +233,103 @@ RSpec.describe "call.block-not-accepted on a `def` that declares `&nil` (#4193)"
   end
 
   describe "the positional rule beside it" do
-    it "still reports the count of a `&nil` method, and both rules fire on one call" do
+    it "leaves a call whose count is wrong to `call.wrong-arity`, as Ruby raises for the count first" do
       found = diagnostics("lib/widget.rb" => widget, "lib/use.rb" => <<~RUBY)
-        Widget.new.quiet(1)
+        Widget.new.quiet(1) { 1 }
         Widget.build { 1 }
+        Widget.build("a") { 1 }
       RUBY
       expect(found.map { |d| [d.line, d.rule] }).to contain_exactly(
-        [1, "call.wrong-arity"], [2, "call.wrong-arity"], [2, "call.block-not-accepted"]
+        [1, "call.wrong-arity"], [2, "call.wrong-arity"], [3, "call.block-not-accepted"]
       )
+    end
+
+    it "keeps the count checked where a subclass or a mixin differs from the class only in `&nil`" do
+      found = diagnostics("lib/a.rb" => <<~RUBY)
+        class Base
+          def run(a) = 1
+        end
+
+        class Sub < Base
+          def run(a, &nil) = 2
+        end
+
+        module Mixed
+          def go(a, &nil) = 1
+        end
+
+        class Host
+          include Mixed
+        end
+
+        Base.new.run
+        Sub.new.run
+        Host.new.go
+      RUBY
+      expect(found.select { |d| d.rule == "call.wrong-arity" }.map(&:line)).to eq([17, 18, 19])
+    end
+
+    it "stays silent on the block where only the subclass declares `&nil`" do
+      expect(lines("lib/a.rb" => <<~RUBY)).to eq([10])
+        class Base
+          def run(&block) = 1
+        end
+
+        class Sub < Base
+          def run(&nil) = 2
+        end
+
+        Base.new.run { 1 }
+        Sub.new.run { 1 }
+      RUBY
+    end
+  end
+
+  describe "a definition on the receiver object itself" do
+    it "declines when the local's object defines the name, and fires on another local" do
+      expect(lines("lib/widget.rb" => widget, "lib/use.rb" => <<~RUBY)).to eq([2])
+        plain = Widget.new
+        plain.quiet { 1 }
+        stubbed = Widget.new
+        def stubbed.quiet(&block) = block.call
+        stubbed.quiet { 1 }
+        opened = Widget.new
+        class << opened
+          def quiet = 1
+        end
+        opened.quiet { 1 }
+        given = Widget.new
+        given.define_singleton_method(:quiet) { |&block| 1 }
+        given.quiet { 1 }
+      RUBY
+    end
+
+    # Issue #4201 — a definition on an object no local in scope names is invisible to the source lane, as it is
+    # to `call.wrong-arity`. Flip this when #4201 is fixed: the line must then be silent.
+    it "still fires when a constant's object defines the name (#4201)" do
+      expect(lines("lib/widget.rb" => widget, "lib/use.rb" => <<~RUBY)).to eq([3])
+        STUB = Widget.new
+        def STUB.quiet(&block) = block.call
+        STUB.quiet { 1 }
+      RUBY
+    end
+  end
+
+  describe "a refinement in effect" do
+    it "declines where a refinement of the class redefines the name, and fires without `using`" do
+      files = {
+        "lib/widget.rb" => widget,
+        "lib/refined.rb" => <<~RUBY,
+          module Louder
+            refine Widget do
+              def quiet(&block) = block.call
+            end
+          end
+        RUBY
+        "lib/plain.rb" => "Widget.new.quiet { 1 }\n",
+        "lib/using.rb" => "using Louder\nWidget.new.quiet { 1 }\n"
+      }
+      expect(rejected(files).map { |path, line, _message| [path, line] }).to eq([["plain.rb", 1]])
     end
   end
 

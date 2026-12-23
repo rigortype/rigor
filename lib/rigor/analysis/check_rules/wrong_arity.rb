@@ -102,31 +102,27 @@ module Rigor
         # authoritative over a source `def` (see its own comment beside that call), and the two rules must agree
         # on whose contract binds, so a declared method is checked against its declaration.
         def arity_envelope_for(facts, class_name, kind)
-          receiver_type = facts.receiver_type
-          call_node = facts.call_node
           scope = facts.scope
           if Rigor::Reflection.rbs_class_known?(class_name, scope: scope)
-            return nil unless ReceiverPredicates.definition_available?(receiver_type, class_name, scope)
+            return nil unless ReceiverPredicates.definition_available?(facts.receiver_type, class_name, scope)
 
             method_def = ReceiverPredicates.receiver_signature(facts)
             if method_def && !Rigor::RbsExtended.inferred_signature?(method_def)
-              return nil if undeclared_constructor?(class_name, call_node, kind, method_def)
+              return nil if undeclared_constructor?(class_name, facts.call_node, kind, method_def)
 
               return compute_arity_envelope(method_def)
             end
-            return nil unless source_lane_open?(method_def, receiver_type, class_name, call_node, scope)
           end
 
-          source_arity_envelope(class_name, call_node, scope, kind)
+          source_arity_envelope(source_definition(facts, class_name, kind))
         end
 
-        # Issue #4193 — the project `def` a call reaches when no signature declares the method, for a rule that
-        # reads something other than its positional count: `[envelope, source_arity]`, the envelope nil where the
-        # walk found none or the level is ambiguous, or nil when a declared signature binds the call or the source
-        # lane is closed. The conditions are the ones {#arity_envelope_for} checks before it reads the count, so a
-        # rule that asks here agrees with `call.wrong-arity` on which `def` the call reaches. The caller settles the
-        # {SourceArity} it is handed, as {#source_arity_envelope} does.
-        def source_definition(facts, class_name, kind)
+        # Issue #4193 — the project `def` a call reaches when no signature declares the method:
+        # `[envelope, source_arity]`, the envelope nil where the walk found none or the level is ambiguous, or nil
+        # when a declared signature binds the call or the source lane is closed. `call.wrong-arity` and
+        # `call.block-not-accepted` both ask here, so they agree on which `def` the call reaches. `block_marker:`
+        # is {SourceArity}'s. The caller settles the {SourceArity} it is handed.
+        def source_definition(facts, class_name, kind, block_marker: false)
           receiver_type = facts.receiver_type
           call_node = facts.call_node
           scope = facts.scope
@@ -139,7 +135,7 @@ module Rigor
           end
           return nil unless source_walk_open?(class_name, call_node, scope, kind)
 
-          arity = SourceArity.new(scope, call_node.name, kind)
+          arity = SourceArity.new(scope, call_node.name, kind, block_marker: block_marker)
           [arity.owner_envelope(class_name), arity]
         end
 
@@ -167,11 +163,10 @@ module Rigor
         # Issue #992 — stage 1 of {SourceArity}: the nearest project definition's envelope, after the
         # receiver-level declines that need no walk. Stage 2 (`SourceArity#authoritative?`) runs only once the
         # count is known to fall outside it.
-        def source_arity_envelope(class_name, call_node, scope, kind)
-          return nil unless source_walk_open?(class_name, call_node, scope, kind)
+        def source_arity_envelope(definition)
+          return nil if definition.nil?
 
-          arity = SourceArity.new(scope, call_node.name, kind)
-          envelope = arity.owner_envelope(class_name)
+          envelope, arity = definition
           if envelope.nil? || envelope[2]
             envelope.nil? && arity.ambiguous? ? arity.settle_by_walk : arity.settle_by_definitions
             return nil

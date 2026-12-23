@@ -203,6 +203,8 @@ module Rigor
             "A real RBS signature declares the method.",
             "The name has several definitions that disagree, an `alias` / `define_method` / `attr_*` " \
             "contribution, a project subclass that redefines it, or a refinement in effect.",
+            "The receiver local's own object defines the name (`def w.m`, `class << w`, `define_singleton_method`).",
+            "The positional count is wrong: `call.wrong-arity` reports that call.",
             "A `method_missing` hook, a dynamic surface or an unknown mixin sits on the receiver's chain.",
             "The call has no explicit receiver."
           ],
@@ -210,7 +212,7 @@ module Rigor
           severity_authored: :error,
           severity_by_profile: { lenient: :error, balanced: :error, strict: :error },
           evidence_tier: :high,
-          since: "UNRELEASED"
+          since: "0.5.2"
         ),
 
         CheckRules::RULE_ARGUMENT_TYPE => Entry.new(

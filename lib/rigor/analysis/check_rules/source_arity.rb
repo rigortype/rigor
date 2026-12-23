@@ -65,10 +65,15 @@ module Rigor
         NO_LEVELS = [nil].freeze
         private_constant :NO_LEVELS
 
-        def initialize(scope, method_name, kind)
+        # `block_marker:` — issue #4193. `call.wrong-arity` reads the positional count only, so by default two
+        # definitions that differ only in `&nil` (`Source::ParameterEnvelope::NO_BLOCK`) agree and the envelope
+        # answered may be either's. `call.block-not-accepted` passes true: every definition the call can reach
+        # must then carry the same envelope, marker included.
+        def initialize(scope, method_name, kind, block_marker: false)
           @scope = scope
           @method_name = method_name.to_sym
           @kind = kind
+          @block_marker = block_marker
           @name_memo = {}
         end
 
@@ -204,7 +209,7 @@ module Rigor
             next if found.empty?
 
             envelope = found.first
-            answer = found.all?(envelope) && !Source::ParameterEnvelope.opaque?(envelope) ? envelope : AMBIGUOUS
+            answer = agree?(found, envelope) && !Source::ParameterEnvelope.opaque?(envelope) ? envelope : AMBIGUOUS
             owner, owner_kind = owner_entries(level).first
             position = first + (entries.index { |entry| entry.name == owner && entry.side == owner_kind } || 0)
             @recorded = true
@@ -224,7 +229,7 @@ module Rigor
 
             envelope = found.first
             @owner_entries |= owner_entries(level)
-            unless found.all?(envelope) && !Source::ParameterEnvelope.opaque?(envelope)
+            unless agree?(found, envelope) && !Source::ParameterEnvelope.opaque?(envelope)
               @ambiguous = true
               return nil
             end
@@ -232,6 +237,14 @@ module Rigor
             return @envelope = envelope
           end
           nil
+        end
+
+        # Whether every envelope in `found` is `envelope` under the comparison this walk was built for.
+        def agree?(found, envelope)
+          return found.all?(envelope) if @block_marker
+
+          positional = Source::ParameterEnvelope.positional(envelope)
+          found.all? { |other| Source::ParameterEnvelope.positional(other) == positional }
         end
 
         def owner_entries(level)
@@ -406,7 +419,7 @@ module Rigor
               # A subclass whose own level the budget cut cannot be read, which is a reason to decline.
               return false if level.nil?
               return false unless clean_level?(level)
-              return false unless level_envelopes(level).all?(envelope)
+              return false unless agree?(level_envelopes(level), envelope)
             end
           end
           true

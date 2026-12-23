@@ -1,3 +1,3 @@
 - **[rigor check]** `call.block-not-accepted` reports a block passed to a method whose `def` declares `&nil`, which Ruby 4.1 rejects with `ArgumentError`. ([#4196](https://github.com/rigortype/rigor/pull/4196))
   - It fires on an explicit-receiver call with a literal block or a block-pass of a Symbol or lambda literal, for a project `def` that no signature declares, and is an `error` under every profile.
-  - A name whose definitions disagree on `&nil` is silent for this rule and for `call.wrong-arity`.
+  - A class that defines one name twice, with and without `&nil`, is silent for this rule and for `call.wrong-arity`.

@@ -22,8 +22,9 @@ module Rigor
     # Issue #4193 — a `def` whose parameter list ends in `&nil` (Ruby 4.1: the method accepts no block) appends
     # {NO_BLOCK} as a fourth element, which `call.block-not-accepted` reads through {.no_block?}. Every other
     # envelope keeps three elements, so the envelope of a `def` without `&nil` is what it was before the marker
-    # existed. Two definitions that differ only in `&nil` are unequal and merge to {OPAQUE}: neither rule may
-    # then say which one a call reaches.
+    # existed. Two definitions of one name in one class that differ only in `&nil` are unequal and merge to
+    # {OPAQUE}: neither rule may then say which one a call reaches. Across classes `call.wrong-arity` compares
+    # {.positional} envelopes, so a subclass or mixin that differs only in `&nil` still agrees on the count.
     #
     # {OPAQUE} is the value every other contribution to a name records — `define_method`, `attr_*`, an alias,
     # a macro that names the method, a second `def` whose envelope differs — and it absorbs under {.merge}.
@@ -48,6 +49,12 @@ module Rigor
         envelope = [required, maximum(params, required), required_keywords?(params)]
         envelope << NO_BLOCK if no_block_parameter?(params.block)
         envelope.freeze
+      end
+
+      # The envelope without the {NO_BLOCK} marker: what `call.wrong-arity` compares two definitions by, so that a
+      # pair that differs only in `&nil` still agrees on the count. {OPAQUE} and nil answer themselves.
+      def positional(envelope)
+        no_block?(envelope) ? envelope.first(3).freeze : envelope
       end
 
       # Whether `block` is `&nil`. Prism 1.x has no `NoBlockParameterNode` and does not parse `&nil`, so under it

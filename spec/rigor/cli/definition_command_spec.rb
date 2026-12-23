@@ -90,7 +90,7 @@ RSpec.describe Rigor::CLI::DefinitionCommand do
           end
 
           def names
-            x = "日本語"; Kid.new.near
+            x = "日本語"; Kid.new.near; x.to_s
           end
 
           def reader

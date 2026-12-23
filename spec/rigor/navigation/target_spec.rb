@@ -22,8 +22,12 @@ RSpec.describe Rigor::Navigation::Target do
     end
   end
 
+  it "asks for a column where a position names only a line" do
+    expect { parsed("lib/a.rb:3") }.to raise_error(described_class::Error, /expected FILE:LINE:COL/)
+  end
+
   it "rejects what is neither" do
-    ["foo", "Foo#", "Foo bar", "lib/a.rb:3"].each do |argument|
+    ["foo", "Foo#", "Foo bar"].each do |argument|
       expect { parsed(argument) }.to raise_error(described_class::Error)
     end
   end

@@ -17,9 +17,8 @@ Grounding:
 
 A coding agent changing a Ruby method needs its definition and its callers. Today it greps. Rigor already computes
 better answers, but only an editor can ask for them: `textDocument/definition` and `textDocument/references` are
-reachable through `rigor lsp` alone, and only by a cursor position. `rigor mcp` has eight tools and none of them
-navigates. `rigor lens` maps one file and takes no symbol yet
-([ADR-113](113-rigor-lens.md) WD3, #1080).
+reachable through `rigor lsp` alone, and only by a cursor position. As of 2026-12-23 no `rigor mcp` tool
+navigates, and `rigor lens` maps files and takes no symbol ([ADR-113](113-rigor-lens.md) WD3, #1080).
 
 `moon ide` and `dotnet ide` show the shape an agent uses well: a one-shot command, a target named by symbol or by
 `file:line:column`, a terse answer with source excerpts, and JSON on request. Both sit on a compiler that resolves
@@ -28,8 +27,9 @@ every reference, so both print one list and call it the references.
 Rigor cannot copy that last part. Its analysis is tuned against false positives, not for soundness, and
 [ADR-136](136-references-and-rename.md) made the consequence a rule: a row is `bound` only when the method's family
 is closed, and everything else is unresolved with a reason. Measured on 40 `def`s each, `bound` rows were 16 of 490
-call-shaped rows on `faraday` and none of 4361 on `redmine`. The editor shows only `bound` rows and counts the rest
-in a message. A command that printed the editor's list would print almost nothing on a Rails application.
+undecided-or-bound call rows on `faraday` (2% to 16% across draws) and none of 4361 on `redmine`. The editor shows
+only `bound` rows and counts the unresolved ones in a message. A command that printed the editor's list would print
+almost nothing on a Rails application.
 
 ## Decision
 
@@ -38,12 +38,17 @@ in a message. A command that printed the editor's list would print almost nothin
 > and no weaker tier, and never presents a list as complete: the agent decides what an unresolved row means, and
 > Rigor says why it could not.
 
-Two rules follow, and they are the test for any later command of this kind:
+Three rules follow, and they are the test for any later command of this kind:
 
 1. **Same bytes, same answer.** For the same files on disk, the command and the editor read one provider. A
    difference between them is a bug, as a lens that disagrees with `check` is (ADR-113).
 2. **Nothing an agent could mistake for proof.** A count of `bound` rows is never printed without the count of
    unresolved ones beside it. A feature whose useful form is "zero means unused" is not built on this ledger.
+3. **Every answer says what the ledger cannot see**, in the text and in the JSON document, and above all when it is
+   empty: a name built at run time (`public_send("export_#{kind}")` leaves no row), a caller outside the corpus (a
+   gem, the framework), and a git-ignored file. An empty ledger is the most convincing wrong answer the command can
+   give. Of five sampled `redmine` methods with no row but their own `def`, the review found four live through a
+   computed name.
 
 ## Working decisions
 
@@ -54,7 +59,7 @@ Three top-level commands, experimental as `rigor lens` is:
 | Command | Answers | Reads |
 | --- | --- | --- |
 | `rigor references TARGET` | every spelling of a method's name, by verdict | `References::Ledger`, through the references provider |
-| `rigor definition TARGET` | the sites that define the target | the definition provider; for a symbol, `Reflection::DefinitionSites` |
+| `rigor definition TARGET` | the sites that define the target | the definition provider's candidate computation, for a symbol as for a position |
 | `rigor symbols QUERY` | declarations whose qualified name contains `QUERY` | the discovery fold; no typing |
 
 `rigor lens` keeps the per-file and per-symbol map (ADR-113), and `rigor type-of` the type at a position. There is
@@ -67,24 +72,39 @@ outside it or alias them.
   otherwise the candidates are listed and the command exits `2`. One resolver serves `lens`, `definition` and
   `references`.
 - **Position.** `FILE:LINE:COL`, 1-based, columns counted as `rigor type-of` counts them.
-- **Why the symbol comes first.** A definition asked by position needs the receiver's type, and both probes in the
-  note were refused for it (`opaque_receiver`, `site_unrecoverable`). A definition asked as `Issue#closed?` is a
-  read of the discovery tables. An agent usually holds a name, not a column.
+- **Why the symbol comes first.** A definition asked by position needs the receiver's type, and one probe in the
+  note was refused for it (`opaque_receiver`). A symbol names the class, so that step is gone. An agent usually
+  holds a name, not a column.
+- **A symbol is a starting class and a name, not a table key.** It enters the same candidate computation a
+  position does (`Reflection.method_definers`, then the sites), so `Sub#inherited` answers the ancestor's
+  definition, and rule 1 holds between the two forms. `Reflection::DefinitionSites` alone is keyed by the declaring
+  owner and would answer "absent" for an inherited or mixed-in method.
+- **Names no `def` defines.** A method made by `attr_*`, `define_method` or `alias` has no site the reader can
+  recover today. `definition` refuses it with the listed reason (`site_unrecoverable`), and `references` refuses
+  it as the editor does, since its target must be a `def` name or a call. Neither prints a partial site.
 
 A position is still needed for a local variable and for "which method does this call reach".
 
 ### WD3 — What `references` prints
 
-- **Groups.** `bound` rows first, then unresolved rows grouped by reason code, then mentions. Each group header
-  carries its total. Reason codes are ADR-136's, unchanged.
-- **Budget.** `bound` rows and unresolved call-shaped rows (`site.*`, `surface.*`, `definer.*`) print one per
-  line with the source line and a caret. Mention groups (`mention.*`) print their header and total only;
-  `--mentions` lists them. On `redmine` a method averaged 109 call-shaped rows and 62 mentions, so listing mentions
-  by default would cost more than the answer it accompanies.
+- **Groups cover the ledger.** Every row has one of ADR-136 WD1's five verdicts, and every verdict has a place:
+  `bound` rows first; then `unresolved` rows grouped by reason code, whatever its prefix (`site.*`, `surface.*`,
+  `definer.*`, `mention.*`, `pattern.*`, `world.*`); then one counted line each for `foreign`, `inert` and
+  `other_name`. Files the scan could not classify, read or decode are listed by path, as the editor's log lists
+  them. Each header carries its total, and the totals sum to the ledger. Reason codes are ADR-136's, unchanged.
+- **Budget.** `bound` rows and unresolved rows that are not mentions print one per line with the source line and a
+  caret. A `mention.*` group prints its first rows and its total; `--mentions` lists the rest. On `redmine` a
+  method averaged 109 call rows and 62 mentions, so listing every mention would cost more than the answer it
+  accompanies.
+- **A mention is never hidden when it is the evidence.** A `before_action :find_report` target has one
+  `mention.symbol` row and a helper called only from a view has one `mention.template` row; in the review's
+  `redmine` draw, 8 of 40 methods had a single mention and no call row. So a mention group is listed in full when
+  the answer holds no `bound` or unresolved call row, and no group is ever a bare count.
 - **Paging.** `--limit` and `--offset`, with the total in every header. Nothing is cut without saying so
   (ADR-113 WD4).
-- **`foreign` rows** are counted in one line. They are the rows Rigor proved to be another method of the same name,
-  which is the one thing grep cannot tell an agent.
+- **`foreign`, `inert` and `other_name` rows** are the ones the ledger decided are not this method: another method
+  of the same name, a keyword or prose word, a variable sharing the stem. `--verdict NAME` lists any of them, so
+  an agent can check a decision it doubts. They are decided, not proven: ADR-136 WD3 reads `Known` as evidence.
 - **No typing deadline by default.** The editor stops typing other files after 2 s. A command types every file that
   spells the name, and `--deadline SECONDS` restores the cut. Rows a deadline skipped are `world.incomplete`, as in
   the editor.
@@ -105,7 +125,8 @@ keeps the open-set label next to the answer it qualifies.
   `schema: "navigation/v0"`, outside the v1.0 contract until a consumer reads it, as `lens/v0` is
   ([ADR-126](126-cli-grammar-and-catalogue.md) WD2).
 - **Exit codes:** `0` answered, including an answer with no `bound` row; `1` refused, with the reason on stderr and
-  in the JSON document; `2` an ambiguous symbol; `64` a usage error.
+  in the JSON document; `2` an ambiguous symbol; `64` a usage error; `70` a crash, as `rigor lens` defines them
+  ([`lens.md`](../internal-spec/lens.md)).
 - **MCP** gains `rigor_references`, `rigor_definition` and `rigor_symbols`, read-only, returning the JSON document
   ([ADR-33](33-mcp-server.md)).
 - **Skill.** A user-facing `rigor-navigate` skill, triggered by an act ("about to rename, remove or change the
@@ -123,10 +144,13 @@ One command builds the world and discards it. On `redmine` that is about 5.5 s f
 references; on `faraday`, under 3 s for both. A repeated definition request in one process costs about 1% of the
 first.
 
-- **Accepted for the first slices.** The same order as a cold `rigor lens` (ADR-113 § Consequences).
-- **The warm path is `rigor mcp`.** A server process may hold one `LanguageServer::ProjectContext` for its
-  navigation tools, revalidated against the disk on every request as the editor's is (#3634). That changes
-  ADR-33's stateless dispatch for these three tools only, and is its own slice with its own measurement.
+- **Accepted for the first slices.** A cold `rigor lens` costs a full `check`, 31 s on `redmine` (ADR-113
+  § "Amendment 2026-10-15" and § "Amendment 2026-11-04").
+- **The warm path is `rigor mcp`.** A server process may hold a `LanguageServer::ProjectContext` for its
+  navigation tools. The editor's per-request check (#3634) covers the file listing, the signature files and what
+  plugins read, but the configuration is re-read only by a save round, which `rigor mcp` does not have. So the
+  held world reloads the configuration on every call, and is keyed by the configuration path a call names. That
+  changes ADR-33's stateless dispatch for these three tools only, and is its own slice with its own measurement.
 - **No daemon and no persistent index.** ADR-136 WD1 keeps the ledger without a name index, and the specification
   forbids persisting positions. Neither is reopened here.
 
@@ -135,19 +159,20 @@ first.
 | Candidate | Reason |
 | --- | --- |
 | Print only `bound` rows, as the editor does | Empty on `redmine`. The editor can afford it because a human sees the count message; an agent reads an empty list as "no callers". |
-| A "probable" tier between `bound` and unresolved | A second, weaker verdict is new analysis with no red team behind it. ADR-136 rejected a confirm tier for rename for the same reason. |
+| Answer a symbol from `Reflection::DefinitionSites` directly | WD2: it is keyed by the declaring owner, so an inherited method reads as absent, and the two target forms would disagree. |
+| A "probable" tier between `bound` and unresolved | A second, weaker verdict is new analysis with no red team behind it, and ADR-136 WD9 makes a verdict's completeness something gates establish, not review. |
 | `rigor rename` | Local rename exists in the editor, but an agent already edits a local inside one `def` reliably. Method rename is gated on ADR-136 decision 3; a command would be a second path around that gate. Revisit when #3568 decides it. |
-| `analyze --unused`, or reference counts in `rigor lens` | "Zero references" is the useful output, and with no `bound` rows on a Rails application it would be the output for every method. `rigor unused` keeps the class-level question; #3568 R4 owns the references lens. |
+| `analyze --unused`, or reference counts in `rigor lens` | "Zero references" is the useful output. Zero `bound` rows is the answer for nearly every method of a Rails application, and zero rows of any kind is rare but still wrong (rule 3). `rigor unused` keeps the class-level question; #3568 R4 owns the references lens. |
 | `rigor doc` | ADR-113 WD4 leaves API prose to ZARD. `rigor lens SYMBOL` gives the contract. |
 | A `rigor ide` namespace | WD1. |
 | A separate `implementations` command | WD4. |
-| Wait for a persistent index before shipping any command | The symbol forms of `definition` and `symbols` need no typing, and the cost of the rest is known. |
+| Wait for a persistent index before shipping any command | `symbols` needs no typing, and the cost of the rest is known. |
 
 ## Consequences
 
 Positive:
 
-- An agent gets every spelling of a name sorted by what it syntactically is, the calls Rigor can prove, and a
+- An agent gets every spelling of a name sorted by what it syntactically is, the calls Rigor can bind, and a
   reason for each one it cannot. That is more than grep gives and it claims no more than the engine knows.
 - The unresolved reasons reach a reader who can act on them. `site.untyped-receiver` on 1753 rows is also a
   measure of where a project's types would pay.
@@ -156,11 +181,12 @@ Positive:
 Negative and carry-over:
 
 - On a project like `redmine` the answer is long and mostly unresolved. The format has to earn its tokens, and
-  whether it does is the first slice's acceptance question, checked against grep on the same task.
+  whether it does is #4179's acceptance question, with a stated pass condition against grep on the same task.
 - Each invocation pays the cold world until the MCP slice lands.
 - A third reader of the providers (after the editor and the MCP server) makes their LSP-shaped inputs (`uri`,
-  UTF-16 positions, `notify`) a cost. The first slice puts a disk-backed adapter in front of them; it does not move
-  the providers out of `LanguageServer`.
+  UTF-16 positions, `notify`) a cost. An adapter in front of them is not enough for `references`: the provider
+  returns only `bound` locations and sends the rest as log lines. It gains a way to return its `Ledger::Result`, a
+  deadline argument and an entry by definer, and stays in `LanguageServer`.
 
 ## Relationship to other ADRs
 

@@ -30,9 +30,10 @@ disk in a `BufferTable`, and called `DefinitionProvider#provide` and `References
 - **Control.** The provider spec binds rows on its fixtures, so a zero here is not a harness that cannot say yes; on
   `faraday` the same harness returned 16 bound rows.
 
-Limits: one position per target for cost and 40 `def`s per target for yield; wall time on a shared host (the two runs
-of each arm agreed within 0.4 s, and the allocation counts within 0.03%); `foreign` rows are in neither count, since
-the provider reports neither; on `redmine` the RBS definition build failed for `IPAddr` (a duplicated `as_json`
+Limits: one position per target for cost and one draw of 40 `def`s per target for yield (§ "Replication" gives the
+spread); rows cluster by method name, so 490 rows are not 490 independent samples; wall time on a shared host (the two runs
+of each arm agreed within 0.4 s, and the allocation counts within 0.03%); `foreign`, `inert` and `other_name` rows
+and files the scan could not classify are in no count below, since the provider logs none of them as rows; on `redmine` the RBS definition build failed for `IPAddr` (a duplicated `as_json`
 between rbs's stdlib and the collection's generated ActiveSupport signatures), as it does under `check`.
 
 ## Cost
@@ -73,15 +74,31 @@ mentions, `mention.symbol` led on both (240 and 1198), and `redmine` had 638 `me
 The two definition probes both refused: `site_unrecoverable` for a call to `build_exclusive_url` inside
 `Faraday::Connection`, and `opaque_receiver` for `@parent_issue.closed?` in `Issue`.
 
+## Replication
+
+The review of [#4184](https://github.com/rigortype/rigor/pull/4184) re-ran the yield measurement with its own
+scripts. Its figures, not reproduced here:
+
+- **`faraday` varies by draw.** Five draws of 40 `def`s gave `bound` shares of 15.6%, 2.4%, 5.7%, 3.1% and 9.5% by
+  the same denominator; over all 309 `def`s, 249 of 4437 (5.6%).
+- **`redmine` does not.** A second draw of 40 gave 0 `bound` of 2337.
+- **`foreign` call rows** are decided and absent from the denominator above: 322 over all of `faraday`, and 324 in
+  the `redmine` draw (about 12% of its call rows).
+- **Empty and near-empty ledgers.** In the `redmine` draw, 5 of 40 methods had no row but their own `def`; four are
+  live through a computed name (`respond_to?(method = "sql_for_#{…}_field")` in `app/models/query.rb`,
+  `send :"render_#{…}_block"` in `app/helpers/my_helper.rb`). Another 8 had a single mention and no call row, among
+  them the `before_action` targets `find_membership` and `find_avatar`.
+
 ## Reading
 
-- **The editor's answer is close to empty on these targets.** `bound` rows are 3.3% of the call-shaped rows on
-  `faraday` (16 of 490) and none of 4361 on `redmine`. That is the ledger working as
+- **The editor's answer is close to empty on these targets.** `bound` rows are 3.3% of the bound-or-unresolved
+  call rows on `faraday` in this draw (16 of 490; 2% to 16% across draws) and none of 4361 on `redmine`. That is the ledger working as
   [ADR-136](../adr/136-references-and-rename.md) designed it: a row is `bound` only when the family is closed. What
   the ledger holds beyond that is every spelling of the name, sorted by syntax into calls, definitions, symbols,
   strings, comments, templates and signatures, each with the reason it was not decided.
 - **A definition question asked by position depends on the receiver's type.** One asked by name
-  (`Issue#closed?`) does not: it is a read of the discovery tables.
+  (`Issue#closed?`) names the class, though it still needs the lookup along that class's ancestors.
+- **A ledger with no rows is not evidence of an unused method** (§ "Replication").
 - **The cold cost is the world, and it is paid per process.** Nothing a single command writes makes the next one
   cheaper, since positions are never persisted ([`language-server.md`](../internal-spec/language-server.md)
   § "Positions") and the ledger has no name index (ADR-136 WD1).

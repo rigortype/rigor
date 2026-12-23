@@ -19,7 +19,7 @@ RSpec.describe "Plugin::Base#parse_source" do
 
       producer(:readable) { |_params| !parse_source(io_boundary.read_file("dsl/probe.rb")).nil? }
 
-      def diagnostics_for_file(path:, scope:, root:)
+      def diagnostics_for_file(path:, root:, **)
         source = io_boundary.read_file("dsl/probe.rb")
         answers = { "analysis" => parse_source(source), "own" => Thread.new { parse_source(source) }.value,
                     "producer" => producer_value(:readable) }

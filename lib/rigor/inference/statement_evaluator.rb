@@ -67,6 +67,7 @@ require_relative "out_buffer_mutation"
 require_relative "narrowing"
 require_relative "operand_chain_effects"
 require_relative "popped_element"
+require_relative "unmatched_case"
 require_relative "operand_walk"
 require_relative "certainty_gate"
 require_relative "optimistic_origin"
@@ -1430,7 +1431,7 @@ module Rigor
       # `name = rvalue` evaluates the rvalue under the entry scope (so earlier assignments in a chained `a = b = expr`
       # propagate left-to-right) and binds `name` to the result type.
       def eval_local_write(node)
-        rhs_type, post_rhs = sub_eval(node.value, scope)
+        rhs_type, post_rhs = sub_eval(node.value, UnmatchedCase.take(scope))
         bound = bind_local_write(node, rhs_type, post_rhs)
         bound = bound.with_construction_fact(node.name, :synthesised) if synthesised_write?(node, rhs_type)
         bound = with_match_group_facts(bound, node)
@@ -1523,11 +1524,16 @@ module Rigor
 
         bound = bound.without_inferred_param_mark(node.name)
         bound = bound.with_local_origin(node.name, rhs_origin(node.value, post_rhs, rhs_type))
-        bound = bound.with_popped_element_mark(node.name) if PoppedElement.stamps?(node.value, rhs_type, scope, tracer)
+        # Issues #3517, #4207 — a `nil` that is an empty `pop`'s or an unmatched `case`'s is no diagnostic fuel.
+        bound = bound.with_popped_element_mark(node.name) if withheld_nil?(node.value, rhs_type, post_rhs)
         cause = optimistic_rhs_origin(node.value, post_rhs)
         return bound if cause.nil?
 
         bound.with_optimistic_local(node.name, cause, miss: optimistic_rhs_miss(node.value, post_rhs))
+      end
+
+      def withheld_nil?(value, rhs_type, post_rhs)
+        UnmatchedCase.marked_value?(value, post_rhs) || PoppedElement.stamps?(value, rhs_type, scope, tracer)
       end
 
       # Issue #667 — true when this write copies a value whose constancy rests on a foreign published
@@ -2445,7 +2451,8 @@ module Rigor
         exit_scope = exiting_arm_scope(node, [then_type, then_scope], [else_type, else_scope], falsey_scope)
         return [Type::Combinator.union(then_type, else_type), exit_scope] if exit_scope
 
-        if_join(node, [then_type, then_scope], [else_type, else_scope], post_pred)
+        type, joined = if_join(node, [then_type, then_scope], [else_type, else_scope], post_pred)
+        [type, UnmatchedCase.mark_chain(node, [then_type, then_scope], else_scope, falsey_scope, joined)]
       end
 
       # `unless pred; t; else; e; end`. Same shape as `if`, but Prism exposes the else-branch as `else_clause` (no elsif
@@ -2578,11 +2585,9 @@ module Rigor
         else_result = eval_case_else(node.else_clause, falsey_scope)
 
         all_results = [*branch_results, else_result]
-        branch_nodes = [*node.conditions, node.else_clause]
-        [
-          Type::Combinator.union(*all_results.map(&:first)),
-          join_case_branch_scopes(node, all_results, branch_nodes, post_pred)
-        ]
+        joined = join_case_branch_scopes(node, all_results, [*node.conditions, node.else_clause], post_pred)
+        [Type::Combinator.union(*all_results.map(&:first)),
+         UnmatchedCase.mark(node, subject_type, branch_results, falsey_scope, joined)]
       end
 
       # Issue #1122 — a `case/in` with no `else` has no "nothing matched" path: CRuby raises
@@ -2598,7 +2603,7 @@ module Rigor
 
       def unmatched_pattern_result(node, branch_results, entry)
         [Type::Combinator.union(*branch_results.map(&:first)),
-         join_case_branch_scopes(node, branch_results, node.conditions, entry)]
+         UnmatchedCase.take(join_case_branch_scopes(node, branch_results, node.conditions, entry))]
       end
 
       # Joins the post-scopes of every `when`/`in`/`else` branch, dropping the scope of any branch that terminates

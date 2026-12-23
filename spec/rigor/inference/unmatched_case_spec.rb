@@ -1,0 +1,118 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+# Issue #4207 — the `nil` a `case` / `when` with no `else` answers over a subject of which only an untyped part is left
+# past the last clause stays in the type and is no fuel for `call.possible-nil-receiver`
+# (`Rigor::Inference::UnmatchedCase`). A `nil` with any other source still reports.
+RSpec.describe Rigor::Inference::UnmatchedCase do
+  def calls_in(node, found = [])
+    found << node if node.is_a?(Prism::CallNode)
+    node.compact_child_nodes.each { |child| calls_in(child, found) }
+    found
+  end
+
+  def index(source)
+    program = Prism.parse(source).value
+    [program, Rigor::Inference::ScopeIndexer.index(program, default_scope: Rigor::Scope.empty)]
+  end
+
+  # Whether the nil-receiver rule reports the `v.upcase` that follows `body` in a method taking `o` and `c`.
+  def reported?(body)
+    program, scope_index = index("def t(o, c)\n#{body}\n  v.upcase\nend\n")
+    sites = Rigor::Analysis::CheckRules::LexicalMethodSites.new(program)
+    calls_in(program).any? do |call|
+      facts = Rigor::Analysis::CheckRules::CallFacts.new(call, scope_index)
+      call.name == :upcase && Rigor::Analysis::CheckRules::NilReceiver.diagnostic("mem.rb", call, facts, sites)
+    end
+  end
+
+  def type_at_upcase(body)
+    program, scope_index = index("def t(o, c)\n#{body}\n  v.upcase\nend\n")
+    call = calls_in(program).find { |node| node.name == :upcase }
+    scope_index[call].type_of(call.receiver).describe
+  end
+
+  describe "a nil only the unmatched path answers" do
+    {
+      "the value of a case over an untyped local" => 'v = case o when :a then "a" when :b then "b" end',
+      "through parentheses" => 'v = (case o when :a then "a" end)',
+      "a subject no guard narrows" => 'v = case o.kind when :a then "a" end',
+      "a clause that ends a longer body" => %(v = case o when :a then puts(1)\n"a" end),
+      "an untyped clause value beside a typed one" => 'v = case o when :a then "a" when :b then c end',
+      "a nested case whose own miss is over an untyped subject" =>
+        'v = case o when :a then case c when 1 then "a" end when :b then "b" end',
+      "a local every clause assigns" => %(case o when :a then v = "a" when :b then v = "b" end),
+      "a local that was nil before the case" => %(v = nil\ncase o when :a then v = "a" when :b then v = "b" end),
+      "a local the one clause that goes on assigns" => %(case o when :a then v = "a" when :b then return 1 end),
+      "Integer clauses that leave the untyped part of an Integer | untyped subject" =>
+        %(n = c ? ARGV.size : o\nv = case n when ..0 then "a" when 1.. then "b" end),
+      "an Integer literal between the ranges" =>
+        %(n = c ? ARGV.size : o\nv = case n when ..0 then "a" when 1 then "b" when 2.. then "c" end),
+      "a chain of elsif tests of one variable that assign" =>
+        %(if o == :a then v = "a" elsif :b == o then v = "b" elsif (o.is_a?(String)) then v = "c" end),
+      "the value of such a chain" => 'v = if o == :a || o == :b then "a" elsif String === o then "b" end',
+      "such a chain with an arm that exits" => %(if o == :a then return 1 elsif o == :b then v = "b" end),
+      "such a chain over an instance variable" => 'v = if @o == :a then "a" elsif @o == :b then "b" end',
+      "a class clause that leaves the untyped part" =>
+        %(n = c ? ENV.fetch("a") : o\nv = case n when String then "a" end)
+    }.each do |label, body|
+      it "is not reported: #{label}" do
+        expect(reported?(body)).to be(false)
+      end
+    end
+
+    it "stays in the type" do
+      expect(type_at_upcase('v = case o when :a then "a" end')).to eq('"a"?')
+      expect(type_at_upcase('v = (case o when :a then "a" end) || 5')).to eq('"a" | 5')
+    end
+  end
+
+  describe "a nil of the program's own" do
+    {
+      "a clause that answers nil" => 'v = case o when :a then "a" when :b then nil end',
+      "an else that answers nil" => 'v = case o when :a then "a" else nil end',
+      "an empty clause" => %(v = case o when :a then "a"\nwhen :b\nend),
+      "a clause that assigns nothing" => %(case o when :a then v = "a" when :b then 1 end),
+      "a clause that assigns nil" => %(case o when :a then v = "a" when :b then v = nil end),
+      "a typed subject the clauses do not cover" => 'v = case ENV.fetch("a") when "a" then "b" end',
+      "a listed member the clauses leave" => %(n = c ? ARGV.size : o\nv = case n when 1 then "a" when 2 then "b" end),
+      "a listed String member" => %(n = c ? "ab".chop : o\nv = case n when Integer then "a" end),
+      "a lone if" => 'v = if o == :a then "a" end',
+      "a lone if that assigns" => %(if o == :a then v = "a" end),
+      "an elsif that tests another variable" => 'v = if o == :a then "a" elsif c == :b then "b" end',
+      "an elsif that tests no one variable" => 'v = if o == :a then "a" elsif o == :b || c == 1 then "b" end',
+      "an elsif that tests something else" => 'v = if o == :a then "a" elsif o.fine? then "b" end',
+      "an elsif chain with an arm that answers nil" => 'v = if o == :a then nil elsif o == :b then "b" end',
+      "an elsif chain whose last arm answers nil" => 'v = if o == :a then "a" elsif o == :b then nil end',
+      "an elsif chain with an arm that assigns nothing" => %(if o == :a then v = "a" elsif o == :b then 1 end),
+      "an elsif chain whose first arm assigns nothing" => %(if o == :a then 1 elsif o == :b then v = "a" end),
+      "an elsif chain over a typed variable" =>
+        %(n = ENV.fetch("a")\nv = if n == "a" then "a" elsif n == "b" then "b" end),
+      "a nil from before a case whose every clause exits" =>
+        %(v = c ? nil : "a"\ncase o when :a then return 1 end),
+      "a nil written after the case" => %(v = case o when :a then "a" end\nv = nil if c),
+      "a later write from another source" => %(v = case o when :a then "a" end\nv = ["a"].find { |q| q == o }),
+      "a nested case over a typed subject" => 'v = case o when :a then case ARGV.size when 1 then "a" end end',
+      "a clause that ends in nil after a nested case" =>
+        %(v = case o when :a then case c when 1 then "a" end\nnil when :b then "b" end)
+    }.each do |label, body|
+      it "is reported: #{label}" do
+        expect(reported?(body)).to be(true)
+      end
+    end
+
+    it "does not take the mark an earlier case left" do
+      expect(reported?(%(case o when :a then 1 end\nv = case c when :a then "a" else nil end))).to be(true)
+      expect(reported?(<<~RUBY)).to be(true)
+        case o when :a then 1 end
+        v = if 1 == 1 then [nil, "a"].find { |q| q == o } elsif c then 2 end
+      RUBY
+      expect(reported?(<<~RUBY)).to be(true)
+        case o when :a then 1 end
+        n = c ? 1 : 2
+        v = case n when 1 then nil when 2 then "z" end
+      RUBY
+    end
+  end
+end

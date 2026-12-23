@@ -178,6 +178,41 @@ Each site prints as `path:line:col` with its source line and a caret. Exit
 `def` defines, such as an `attr_reader`, is one), `2` for an ambiguous
 name, `64` on a usage error.
 
+## `rigor references`
+
+Print every place your project spells a method's name, grouped by what Rigor
+can say about it (experimental).
+
+```sh
+rigor references [options] TARGET
+rigor references 'Order#total'
+rigor references app/models/order.rb:12:8
+```
+
+`TARGET` is `Foo#bar`, `Foo.baz` or `FILE:LINE:COL` on a `def` name or a call.
+`bound` rows are calls and definitions of this method. Every other row is
+`unresolved` with a reason code (for example `site.untyped-receiver`: the
+receiver's type is unknown; `mention.symbol`: a symbol spells the name), or
+decided to be something else (`foreign`, `inert`, `other_name`). Nothing is
+left out without a count.
+
+An answer never proves a method is unused: it does not see names built at run
+time (`public_send("export_#{kind}")`), callers outside your project's files
+(a gem, the framework) or git-ignored files, and it says so every time.
+
+| Flag | Purpose |
+| --- | --- |
+| `--config=PATH` | Override config discovery. |
+| `--format=FORMAT` | `text` (default) or `json` (`navigation/v0` document). |
+| `--limit=N` | Print at most `N` rows (default 200). Headers keep the totals. |
+| `--offset=N` | Skip the first `N` listed rows. |
+| `--mentions` | List every `mention.*` row, not the first 5 of each group. |
+| `--verdict=NAME` | Also list the rows of `foreign`, `inert` or `other_name`. |
+| `--deadline=SECONDS` | Stop typing files after `SECONDS`; the rows left out are `world.incomplete`. |
+
+Exit `0` when answered (also with no `bound` row), `1` when refused (the reason
+is on stderr), `2` for an ambiguous name, `64` on a usage error.
+
 ## `rigor trace`
 
 Replay type inference step-by-step for `FILE`. See

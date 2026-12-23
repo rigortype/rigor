@@ -1,6 +1,6 @@
 # Navigation commands: `navigation/v0`
 
-Status: **Draft, experimental.** Binding specification for the commands an agent with no editor runs to navigate a project ([ADR-142](../adr/142-agent-navigation-commands.md)). `rigor definition` is the only one so far. `navigation/v0` is not frozen: a breaking change bumps `revision`, and the commands and flags are outside compatibility guarantees ([`docs/compatibility.md`](../compatibility.md)).
+Status: **Draft, experimental.** Binding specification for the commands an agent with no editor runs to navigate a project ([ADR-142](../adr/142-agent-navigation-commands.md)). `rigor definition` and `rigor references` are the ones so far. `navigation/v0` is not frozen: a breaking change bumps `revision`, and the commands and flags are outside compatibility guarantees ([`docs/compatibility.md`](../compatibility.md)).
 
 The keywords MUST, MUST NOT, SHOULD and MAY are used as in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
 
@@ -40,16 +40,54 @@ rigor definition [--format=text|json] [--overrides] [--config=PATH] TARGET
   - `includers_open`, for a module's instance method only: `true` where a mixin the tables cannot place may include the module (`References::ReverseAncestry#open?`, over every Ruby file under the configuration's directory), or where a file outside the configured ones includes, prepends or extends the module or one of its recorded includers, or subclasses one (the editor's reading of those files; names are compared by their last segment). `false` is not proof that no other includer exists (a framework that mixes a helper into its views writes no call). It is `null` for a class and for a module's singleton method.
   - `outside_definers_possible`: `true` where the editor's scan of the files outside the configured ones finds a class or module that may define the name on a descendant of the target, one of the checks on which the editor refuses a call; a declaration there that mixes in a module no such file declares counts. `false` is not proof either: that scan reads names, not values.
 
+## `rigor references`
+
+```text
+rigor references [--format=text|json] [--limit=N] [--offset=N] [--mentions] [--verdict=NAME] [--deadline=SECONDS] [--config=PATH] TARGET
+```
+
+Every spelling of a method's name, grouped by verdict: the name ledger of [`language-server.md`](language-server.md) § "References" (`References::Ledger`, [ADR-136](../adr/136-references-and-rename.md)), read on the bytes on disk. `TARGET` is a method symbol or a position; a class or constant symbol (`Foo`) is a usage error.
+
+- **Position.** A `def` name or a call's name. The `bound` rows MUST equal the locations `textDocument/references` answers for the same bytes on disk with no deadline, definitions included (`includeDeclaration`). A refusal carries the reason the editor logs.
+- **Method symbol.** The class resolves as for `definition`. The lookup is the class's, on the instance side for `#` and the singleton side for `.`:
+  - Where the first definer on the class's chain (or, where the chain holds no definer, on the implicit `Object` tail) records a `def`, the family is seeded from that definer's owner and side, as a cursor on the `def` is: `Sub#inherited` seeds from `Base`. A top-level `def` refuses `definer.unowned`, as the cursor on it does.
+  - A name no `def` defines is seeded as a call on an exact receiver of the class is, over its project descendants, and refuses with the reason that call would: an `attr_*` name answers where a call binds, and a `define_method` name refuses `definer.unowned`. A name no table holds refuses with the lookup's reason.
+  - An operator name (`==`, `[]`) refuses `no_target`: the ledger searches for identifiers only.
+- **Typing.** No deadline by default: every file that spells the name is typed. `--deadline SECONDS` restores the editor's cut, and the call rows of files left untyped are `world.incomplete`.
+- **Disk only.** No buffer is open, so no row is `world.unsaved`.
+
+### What is printed
+
+The groups cover the ledger: every row is printed or counted, and each header carries the number of all its rows. In order:
+
+1. `bound` definitions (`def` rows), then `bound` calls (calls and `super`). A header of a `bound` group also carries the number of unresolved rows.
+2. One group per unresolved reason code that is not a `mention.*`, in code order, then one per `mention.*` code.
+3. One counted line each for `foreign`, `inert` and `other_name`, which `--verdict NAME` lists as well.
+
+Rows of a group are sorted by path, then byte offset. Beside the groups, outside their sum, the files the scan could not classify, the files it could not read (or whose path is not UTF-8) and the binary files it skipped are listed by path. An unclassified text file also has `mention.unclassified-file` rows, so it shows in both places.
+
+- **Mentions.** A `mention.*` group lists its first **5** rows and its total; `--mentions` lists all. Where no `call`-shaped or `super` row of the ledger is `bound` or unresolved (a definition does not count), every `mention.*` group is listed in full, and the default `--limit` does not apply.
+- **Paging.** `--limit` (default **200**) and `--offset` page the listed rows in print order, across groups. A row left out of the page is still counted in its group's header, and a text answer that printed fewer rows than it listed says so.
+- **Source lines** are cut at **160 characters** as for `definition`, and then printed without their indentation.
+
+### What the ledger cannot see
+
+Every `ok` answer, in both formats and also when it holds nothing but the definition, MUST state that the ledger does not see names built at run time, callers outside the corpus (a gem, the framework, a vendored directory, a submodule) and git-ignored files. A count of `bound` rows is never printed without the count of unresolved rows beside it. No row count is proof that a method is unused.
+
 ## Output
 
 **Text** is the default and its layout is not contract. A widened answer ends with the line `overrides read from the configured files only`, and a line for each of `includers_open` and `outside_definers_possible` that is `true`. Each site is `path:line:col`, the source line and a caret under the name. A source line is cut at **160 characters**; where the name sits past the first 120, the cut starts 40 characters ahead of it. A candidate is printed one per line. A refusal prints `rigor definition: <reason>` on stderr.
+
+The rest of this section is about `definition`, except the field table's envelope, which both commands write.
+
+For `references`, the text of an `ok` answer names the family, prints the counts of the five verdicts, the groups (each `path`, then `line:col source` and a caret under the name), the file lists, and the statement above.
 
 **`--format=json`** writes one document to stdout, for every exit status but `64` and `70`. Every field is present on every object of its kind (`null` or `[]` when empty or inapplicable).
 
 | Field | Content |
 | --- | --- |
 | `schema`, `revision` | `"navigation/v0"`, `1`. |
-| `command` | `"definition"`. |
+| `command` | `"definition"` or `"references"`. |
 | `target` | `{argument, kind, path, line, column, class, method, scope}`: `argument` as passed; `kind` is `position` (`path` as written, `line`, `column`) or `symbol` (`class` without a leading `::`, `method`, `scope` `instance` or `singleton`). |
 | `overrides` | Whether `--overrides` was given. |
 | `status` | `ok`, `refused` or `ambiguous`. |
@@ -59,6 +97,20 @@ rigor definition [--format=text|json] [--overrides] [--config=PATH] TARGET
 | `outside_definers_possible` | `true` or `false` where it widened a method symbol's answer, else `null`. |
 | `candidates` | The symbols to ask again with, else `[]`. |
 | `sites` | `[{path, line, column, mechanism, source, source_truncated}]`, in the editor's order, `[]` unless `ok`. |
+
+`references` writes the envelope (`schema`, `revision`, `command`, `target`, `status`, `reason`, `candidates`) and:
+
+| Field | Content |
+| --- | --- |
+| `name` | The method name, `null` unless `ok`. |
+| `family` | The `Owner#name` / `Owner.name` definers the rows are verdicts against, `[]` unless `ok`. |
+| `deadline` | The `--deadline` in seconds, else `null`. |
+| `counts` | `{bound_definitions, bound_calls, unresolved, foreign, inert, other_name, total}`, `null` unless `ok`. `total` is the sum of the others and of all groups' `total`. |
+| `groups` | `[{verdict, kind, reason, total, rows}]` in the order above; `kind` is `definitions` or `calls` for a `bound` group, else `null`; `reason` is set for an `unresolved` group. The `bound` and decided groups are present with `total` 0; an unresolved group only where it holds rows. `[]` unless `ok`. |
+| `rows` | `[{path, line, column, shape, source, source_truncated}]`, those the budget and the page print. `shape` is the ledger's occurrence shape (`def`, `call`, `super`, `symbol`, …). |
+| `files` | `{unclassified, unreadable, binary}`, each a list of paths, `[]` unless `ok`. |
+| `page` | `{limit, offset, listed, printed}`, `null` unless `ok`. `limit` is `null` where nothing cuts the list; `listed` counts the rows selected before the page. |
+| `not_seen` | What the ledger cannot see, a list of sentences, on every document. |
 
 A site's `path` is relative to the working directory, with `/` separators (`..` for a file outside it). `line` and `column` are 1-based and locate the name; `column` counts bytes. `mechanism` is `def`, `block_def`, `unattributed_def`, `header`, `superclass_header`, `constant_write` or `local`.
 
@@ -71,5 +123,7 @@ A site's `path` is relative to the working directory, with `/` separators (`..` 
 | `2` | Ambiguous symbol. The JSON document is still written. |
 | `64` | Usage error: a target that is neither form, a file or place that does not exist, an unknown flag, an unreadable configuration. No document. |
 | `70` | The run crashed (`CLI::FATAL_ERRORS`). No document. |
+
+An answer with no `bound` row is `0`.
 
 A configuration naming a `target_ruby` the parser does not support exits `1` with the diagnostic `rigor check` gives and no document.

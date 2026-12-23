@@ -70,6 +70,7 @@ module Rigor
       "type-of" => :run_type_of,
       "lens" => :run_lens,
       "definition" => :run_definition,
+      "references" => :run_references,
       "trace" => :run_trace,
       "type-scan" => :run_type_scan,
       "effects" => :run_effects,
@@ -482,6 +483,12 @@ module Rigor
       require_relative "cli/definition_command"
 
       DefinitionCommand.new(argv: @argv, out: @out, err: @err).run
+    end
+
+    def run_references
+      require_relative "cli/references_command"
+
+      ReferencesCommand.new(argv: @argv, out: @out, err: @err).run
     end
 
     def run_trace

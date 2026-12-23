@@ -204,7 +204,8 @@ module Rigor
             "The name has several definitions that disagree, an `alias` / `define_method` / `attr_*` " \
             "contribution, a project subclass that redefines it, or a refinement in effect.",
             "The receiver local's own object defines the name (`def w.m`, `class << w`, `define_singleton_method`).",
-            "The positional count is outside the `def`'s envelope: that is `call.wrong-arity`'s error.",
+            "A plain positional call whose count is outside the envelope of a `def` without required keywords: " \
+            "that is `call.wrong-arity`'s error.",
             "A `method_missing` hook, a dynamic surface or an unknown mixin sits on the receiver's chain.",
             "The call has no explicit receiver."
           ],

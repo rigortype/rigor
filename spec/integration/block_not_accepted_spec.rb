@@ -289,6 +289,26 @@ RSpec.describe "call.block-not-accepted on a `def` that declares `&nil` (#4193)"
       expect(found.select { |d| d.rule == "call.wrong-arity" }.map(&:line)).to eq([13, 14])
     end
 
+    it "keeps the count checked where a mixin and a conditional `def` at one level differ only in `&nil`" do
+      found = diagnostics("lib/a.rb" => <<~RUBY)
+        module Plain
+          def go(a) = 1
+        end
+
+        class Base
+          def go(a) = 0
+        end
+
+        class Sub < Base
+          include Plain
+          def go(a, &nil) = 2 if ENV["X"]
+        end
+
+        Sub.new.go
+      RUBY
+      expect(found.select { |d| d.rule == "call.wrong-arity" }.map(&:line)).to eq([14])
+    end
+
     it "requires a class and its mixin to agree on `&nil` for the block, and only on the count for the count" do
       found = diagnostics("lib/a.rb" => <<~RUBY)
         module Plain

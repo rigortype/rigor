@@ -1,0 +1,1 @@
+- **[cli]** The experimental `rigor references` command prints every place a project spells a method's name (`Foo#bar`, `Foo.baz` or the `def` or call at `FILE:LINE:COL`), grouped by what Rigor can say about it, and says what it cannot see. ([#4203](https://github.com/rigortype/rigor/pull/4203))

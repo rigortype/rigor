@@ -804,7 +804,27 @@ end
 # Time — singleton + instance extensions
 # ---------------------------------------------------------------
 
+# ActiveSupport's `Time.rfc3339(str)` (`core_ext/time/calculations`) builds a `Time` from the parsed parts and
+# raises `ArgumentError` when the time or offset component is missing. `core_ext/time/conversions` runs
+# `alias_method :rfc3339, :xmlschema`, so the instance method takes `xmlschema`'s optional `fraction_digits`.
+# rbs declares both itself from 4.4.0 on, in `stdlib/time`. Declared on modules `Time` extends and includes, not as
+# a `def` on `Time`, so that upstream's declaration or a project `sig/`'s overrides them instead of raising
+# `DuplicatedMethodDefinitionError` for all of `Time` (the `process.rbs` shape).
+module RigorCoreOverlay
+  module ActiveSupportTimeSingletonRfc3339
+    def rfc3339: (String str) -> Time
+  end
+
+  module ActiveSupportTimeRfc3339
+    %a{pure}
+    def rfc3339: (?Integer fraction_digits) -> String
+  end
+end
+
 class Time
+  extend RigorCoreOverlay::ActiveSupportTimeSingletonRfc3339
+  include RigorCoreOverlay::ActiveSupportTimeRfc3339
+
   # NOT %a{pure}: already attributed nondeterministic.time/reads-global.timezone/writes-global.timezone
   # by `lib/rigor/plugin/activesupport_core_ext/effects.rb` (issue #387).
   # Duplicating an RBS envelope here risks the two disagreeing.
@@ -840,9 +860,6 @@ class Time
   # two on correct code.
   def self.days_in_month: (Integer month, ?Integer year) -> Integer
   def self.days_in_year: (?Integer year) -> Integer
-  # `Time.rfc3339(str)` builds a `Time` from the parsed parts, raising `ArgumentError` when the
-  # time or offset component is missing. Distinct from the `rfc3339` INSTANCE alias below.
-  def self.rfc3339: (String str) -> Time
 
   # `core_ext/time/conversions` — nothing to declare. `Time.parse`, `Time.httpdate` and
   # `Time.iso8601` all come from stdlib `time`, which rbs types; ActiveSupport only re-opens them.
@@ -1121,11 +1138,6 @@ class Time
   # callers pass whatever they want to print there.
   %a{pure}
   def formatted_offset: (?boolish colon, ?untyped alternate_utc_string) -> String
-  # `rfc3339` is `alias_method :rfc3339, :xmlschema`, so it takes `xmlschema`'s optional
-  # `fraction_digits`. rbs types `Time#xmlschema` but not `Time#rfc3339`, so this is an addition
-  # rather than a collision.
-  %a{pure}
-  def rfc3339: (?Integer fraction_digits) -> String
 
   # `core_ext/date_and_time/zones.rb`. Answers an `ActiveSupport::TimeWithZone`, which nothing in
   # this bundle declares, so the return is `untyped` rather than a guess — the same answer

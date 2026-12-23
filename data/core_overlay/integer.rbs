@@ -1,14 +1,15 @@
-# Rigor core overlay — supplemental core signatures.
+# Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
+# `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
 #
 # --- Integer#bit_count (Ruby 4.1) ---
 #
 # Issue #1691. Ruby 4.1 adds `Integer#bit_count`, the population count of
 # the receiver's binary representation (`numeric.c`, call-seq
-# `bit_count -> integer`). No rbs release through 4.2 declares it, so
+# `bit_count -> integer`). No rbs release through 4.3 declares it, so
 # `5.bit_count` reported `call.undefined-method` on correct 4.1 code.
 #
-# TEMPORARY: delete this file once the rbs release Rigor bundles declares
-# the method upstream.
+# rbs 4.4.0 declares the method upstream, so this file loads only under rbs < 4.4.
+# Delete it once the gemspec's `rbs` floor reaches 4.4.
 #
 # Declared unconditionally, not gated on `target_ruby`: a 4.0-targeted
 # project calling it is an error Rigor then misses, but gating would report

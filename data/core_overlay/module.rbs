@@ -1,4 +1,5 @@
-# Rigor core overlay — supplemental core signatures.
+# Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
+# `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
 #
 # --- Module#descendants, #autoload_relative, method_defined?'s include_all (Ruby 4.1) ---
 #
@@ -9,33 +10,27 @@
 #   method_defined?(symbol, inherit=true, include_all = false) -> true or false
 #                                                         (vm_method.c, Feature #22297)
 #
-# No rbs release through 4.2 declares the first two or the third argument,
+# No rbs release through 4.3 declares the first two or the third argument,
 # so correct 4.1 code reported `call.undefined-method` or
 # `call.wrong-arity`. `descendants` answers classes and modules alike,
-# hence `Array[Module]`; on a `Class` it answers only classes, since no
-# module has a class among its ancestors, so `Class` narrows it to
-# `Array[Class]` as rbs's `Class#subclasses` does.
+# hence `Array[Module]`; `class.rbs` narrows it on `Class`.
 #
-# TEMPORARY: delete each entry once the rbs release Rigor bundles declares
-# it upstream.
+# rbs 4.4.0 declares all three upstream, so this file loads only under rbs < 4.4.
+# Delete it once the gemspec's `rbs` floor reaches 4.4.
 #
 # Declared unconditionally, not gated on `target_ruby` (ADR-121 § Rejected
 # alternatives; false positives outrank). The new methods sit on a module
-# `Module` includes so that a later direct declaration overrides them
-# instead of raising `DuplicatedMethodDefinitionError` for the whole class
-# (see `process.rbs`). The three-argument `method_defined?` is an `| ...`
-# continuation of the upstream declaration, which every supported rbs
-# release carries. `interned` and `path` are spelled out because rbs 3.0-3.2
-# predate both aliases.
+# `Module` includes so that a direct declaration in a project `sig/`
+# overrides them instead of raising `DuplicatedMethodDefinitionError` for
+# the whole class (see `process.rbs`). The three-argument
+# `method_defined?` is an `| ...` continuation of the upstream declaration,
+# which every supported rbs release carries. `interned` and `path` are
+# spelled out because rbs 3.0-3.2 predate both aliases.
 module RigorCoreOverlay
   module Ruby41Module
     def descendants: () -> Array[Module]
 
     def autoload_relative: (Symbol | string const, string | _ToPath filename) -> nil
-  end
-
-  module Ruby41ClassDescendants
-    def descendants: () -> Array[Class]
   end
 end
 
@@ -44,8 +39,4 @@ class Module
 
   def method_defined?: (Symbol | string name, boolish inherit, boolish include_all) -> bool
                      | ...
-end
-
-class Class
-  include RigorCoreOverlay::Ruby41ClassDescendants
 end

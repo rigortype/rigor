@@ -1793,8 +1793,8 @@ module Rigor
         private_constant :LIBRARY_SUPPLEMENT_CORE_OVERLAYS
 
         # `data/core_overlay/` files that fill a hole only one `rbs` release line has, keyed by file basename
-        # to the `rbs` version requirement they load under. Each carries an `| ...` continuation of overloads a
-        # later line declares upstream, so loading it there would add a second copy of them. The env-cache key
+        # to the `rbs` version requirement they load under: each declares methods or overloads a later line
+        # declares upstream (or, for `range_percent.rbs`, continues a method an earlier line lacks). The env-cache key
         # already carries `RBS::VERSION` ({Cache::RbsDescriptor.rbs_gem_entry}), so switching lines re-keys.
         # The requirement is a String, not a `Gem::Requirement`, so the constant stays `Ractor.shareable?`.
         RBS_LINE_CORE_OVERLAYS = {
@@ -1809,7 +1809,20 @@ module Rigor
           # Issue #3244 - upstream rbs declares the blockless `minmax_by` with the block-taking
           # answer (`() -> [ E?, E? ]`); 4.4.0.pre.1 answers an `Enumerator` (ruby/rbs#3360), so
           # the overlay's second copy must not load there.
-          "enumerable_minmax_by.rbs" => "< 4.4"
+          "enumerable_minmax_by.rbs" => "< 4.4",
+          # Issue #4177 — rbs 4.4.0 core declares these Ruby 4.1 additions itself. A `RigorCoreOverlay`
+          # module's method would only be overridden there, but an `| ...` continuation would repeat an overload.
+          "env.rbs" => "< 4.4",
+          "gc.rbs" => "< 4.4",
+          "integer.rbs" => "< 4.4",
+          "io_buffer.rbs" => "< 4.4",
+          "kernel.rbs" => "< 4.4",
+          "match_data.rbs" => "< 4.4",
+          "module.rbs" => "< 4.4",
+          "proc.rbs" => "< 4.4",
+          "range_clamp.rbs" => "< 4.4",
+          "source_range.rbs" => "< 4.4",
+          "string.rbs" => "< 4.4"
         }.freeze
         private_constant :RBS_LINE_CORE_OVERLAYS
 

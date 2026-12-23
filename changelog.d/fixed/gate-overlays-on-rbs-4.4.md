@@ -1,0 +1,2 @@
+- **[rbs]** Rigor no longer duplicates the Ruby 4.1 and `rfc3339` declarations that rbs 4.4 ships itself. ([#4190](https://github.com/rigortype/rigor/pull/4190))
+  - A project on rbs 4.4 that lists the `rigor-activesupport-core-ext` signatures under `signature_paths:` keeps `Time` typed instead of reading `Dynamic[top]`.

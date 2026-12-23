@@ -91,9 +91,18 @@ module Rigor
           # Tabs are kept in the padding, so the caret stands under the name however wide a tab is shown.
           @out.puts("    #{site.source[0, site.caret].to_s.gsub(/[^\t]/, ' ')}^")
         end
-        return unless answer.includers_open
+        render_overrides(answer.overrides) if answer.overrides
+      end
 
-        @out.puts("includer set open: a mixin no table places may include this module; its overrides are not listed")
+      def render_overrides(limits)
+        @out.puts("overrides read from the configured files only")
+        if limits.includers_open
+          @out.puts("includer set open: this module may be mixed in where no table records it; " \
+                    "overrides there are not listed")
+        end
+        return unless limits.outside_definers
+
+        @out.puts("a file outside the configured ones may define this method in a descendant")
       end
 
       def document(answer, target, options)
@@ -101,9 +110,14 @@ module Rigor
           "schema" => SCHEMA, "revision" => REVISION, "command" => "definition",
           "target" => target_document(target), "overrides" => options.fetch(:overrides),
           "status" => answer.status.to_s, "reason" => answer.reason&.to_s,
-          "includers_open" => answer.includers_open, "candidates" => answer.candidates,
+          **overrides_document(answer.overrides), "candidates" => answer.candidates,
           "sites" => answer.sites.map { |site| site_document(site) }
         }
+      end
+
+      def overrides_document(limits)
+        { "overrides_scope" => limits && "configured_files", "includers_open" => limits&.includers_open,
+          "outside_definers_possible" => limits&.outside_definers }
       end
 
       def target_document(target)

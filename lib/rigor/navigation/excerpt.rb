@@ -10,7 +10,8 @@ module Rigor
       WIDTH = 160
       # The characters kept ahead of the name where the line is cut ahead of it.
       LEAD = 40
-      private_constant :LEAD
+      BOM = "\uFEFF".b.freeze
+      private_constant :LEAD, :BOM
 
       # `line` and `column` are 1-based, the column counted in bytes.
       Read = Data.define(:line, :column, :source, :truncated, :caret)
@@ -21,11 +22,20 @@ module Rigor
       def at(bytes, offset)
         bytes = bytes.b
         start = offset.zero? ? 0 : (bytes.rindex("\n", offset - 1) || -1) + 1
+        text, mark = line_at(bytes, start, offset)
+        encoding = LanguageServer::LineIndex.declared_encoding(bytes)
+        column = offset - start + 1
+        cut(bytes.byteslice(0, start).count("\n") + 1, column,
+            decode(text.byteslice(0, column - 1 - mark), encoding).length, decode(text, encoding))
+      end
+
+      # The bytes of the line at `start` as printed, and how many of its leading bytes are left out: a byte order
+      # mark is not printed, and the column still counts its bytes.
+      def line_at(bytes, start, offset)
         stop = bytes.index("\n", offset) || bytes.bytesize
         text = bytes.byteslice(start, stop - start).delete_suffix("\r")
-        encoding = LanguageServer::LineIndex.declared_encoding(bytes)
-        cut(bytes.byteslice(0, start).count("\n") + 1, offset - start + 1,
-            decode(text.byteslice(0, offset - start), encoding).length, decode(text, encoding))
+        mark = start.zero? && text.start_with?(BOM) ? BOM.bytesize : 0
+        [text.byteslice(mark, text.bytesize - mark), mark]
       end
 
       def decode(text, encoding)
@@ -40,7 +50,7 @@ module Rigor
         Read.new(line: line, column: column, source: text[from, WIDTH], truncated: true, caret: caret - from)
       end
 
-      private_class_method :decode, :cut
+      private_class_method :line_at, :decode, :cut
     end
   end
 end

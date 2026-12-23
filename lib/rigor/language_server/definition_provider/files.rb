@@ -11,10 +11,11 @@ module Rigor
       # per request. A site's position is converted against the bytes it was read from, so the lane that read the
       # site and the conversion of its position hold the same {Files}.
       class Files
-        def initialize(path:, entry:, buffer_table:)
+        # Without `path` and `entry` there is no request buffer: a reader of the files as they are on disk.
+        def initialize(buffer_table:, path: nil, entry: nil)
           @buffer_table = buffer_table
-          @bytes = { path => entry.bytes }
-          @buffer_paths = [path].freeze
+          @bytes = path ? { path => entry.bytes } : {}
+          @buffer_paths = [path].compact.freeze
           @from_disk = []
           @request_path = path
         end

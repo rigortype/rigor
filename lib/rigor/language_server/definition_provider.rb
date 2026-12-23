@@ -43,8 +43,8 @@ module Rigor
 
       # What {#locate} finds under a cursor. `sites` are {Reflection::DefinitionSites::Site}s (byte ranges) when
       # `reason` is nil, and empty otherwise; `reason` is one of the closed list. `origin` is the byte range of the
-      # name under the cursor, `files` the request's {Files}, whose bytes the ranges are read from, and `uri` the
-      # request's own URI for a local, whose site is in the request's buffer.
+      # name under the cursor, `files` the request's {Files}, whose bytes the ranges are read from, and `local`
+      # whether the site is a local's, which is in the request's own buffer.
       Located = Data.define(:sites, :reason, :origin, :files, :local) do
         def refused? = !reason.nil?
       end

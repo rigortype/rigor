@@ -209,6 +209,71 @@ RSpec.describe Rigor::CLI::DefinitionCommand do
       expect(document("Three").last.values_at("status", "reason")).to eq(["ok", nil])
     end
 
+    it "refuses every constant a configured file writes, whatever it holds, as a reference to it does" do
+      write("lib/v.rb", <<~RUBY)
+        class Real
+          def m = 1
+        end
+        module Ns
+          I = 5
+          S = "1".freeze
+          C = ENV.fetch("X")
+          L = ->(x) { x }
+          M ||= 3
+          X, Z = 1, 2
+          Al = Real
+        end
+        TOP = [1]
+      RUBY
+
+      reasons = %w[Ns::I Ns::S Ns::C Ns::L Ns::M Ns::X Ns::Z Ns::Al TOP].to_h do |name|
+        [name, document(name).last["reason"]]
+      end
+      expect(reasons.values.uniq).to eq(["site_unrecoverable"]), reasons.inspect
+      expect(document(position("lib/v.rb", "I = 5")).last["reason"]).to eq("site_unrecoverable")
+    end
+
+    it "refuses a method of a written constant no file declares, as a reference from another file does" do
+      write("lib/v.rb", "class Real\n  def m = 1\nend\nAl = Real\n")
+      write("lib/w.rb", "class Uses\n  def f = Al.new.m\nend\n")
+
+      expect(document("Al#m").last["reason"]).to eq("opaque_receiver")
+      expect(document(position("lib/w.rb", "Al.new.m", 7)).last["reason"]).to eq("opaque_receiver")
+    end
+
+    it "lists a written constant's suffix matches, as it does a class's" do
+      write("lib/v.rb", "module One\n  LIMIT = 1\nend\n")
+
+      expect(document("LIMIT").last.values_at("status", "candidates")).to eq(["ambiguous", ["One::LIMIT"]])
+    end
+
+    it "lists no key a write through an unnamed receiver files" do
+      write("lib/v.rb", "k = Object\nk::ZED = 7\n")
+
+      expect(document("ZED").last["reason"]).to eq("unknown_symbol")
+    end
+
+    it "knows no name only RBS declares, and lets none stand ahead of a project's" do
+      write("lib/v.rb", "module Ns\n  class ENV\n  end\nend\n")
+
+      %w[RUBY_VERSION STDOUT Math::PI Float::INFINITY].each do |name|
+        expect(document(name).last["reason"]).to eq("unknown_symbol"), name
+      end
+      expect(document("ENV").last.values_at("status", "candidates")).to eq(["ambiguous", ["Ns::ENV"]])
+    end
+
+    it "takes a leading :: as the whole name" do
+      expect(document("::Widget").last.values_at("status", "reason", "candidates")).to eq(
+        ["refused", "unknown_symbol", []]
+      )
+    end
+
+    it "names a class under a compact header as the fold names it" do
+      write("lib/v.rb", "module A\nend\nmodule Outer\n  class A::B\n    def c = 1\n  end\nend\n")
+
+      expect(sites("A::B#c")).to eq([["lib/v.rb", 5, 9]])
+    end
+
     it "takes an exact name over its suffix matches" do
       write("lib/d.rb", "class Widget\nend\n")
 
@@ -299,6 +364,27 @@ RSpec.describe Rigor::CLI::DefinitionCommand do
       expect(sites("lib/local.rb:2:6")).to eq([["lib/local.rb", 1, 1]])
     end
 
+    it "reads a path holding what a file URI escapes" do
+      write("lib/p%41 #q.rb", "value = 1\nputs value\n")
+
+      expect(sites("lib/p%41 #q.rb:2:6")).to eq([["lib/p%41 #q.rb", 1, 1]])
+    end
+
+    it "parses the file for the configured target Ruby" do
+      # A block argument in an index assignment is a syntax error from Ruby 3.4.
+      write("lib/old.rb", "def f(a, b)\n  a[0, &b] = 1\nend\nvalue = 1\nputs value\n")
+      write(".rigor.yml", "paths:\n  - lib\ntarget_ruby: \"3.3\"\n")
+
+      expect(sites("lib/old.rb:5:6")).to eq([["lib/old.rb", 4, 1]])
+    end
+
+    it "prints a site's path resolved, however the target spells it" do
+      write("lib/local.rb", "value = 1\nputs value\n")
+      File.symlink("lib", "alias")
+
+      expect(sites("alias/local.rb:2:6")).to eq([["lib/local.rb", 1, 1]])
+    end
+
     it "reports the editor's refusal reason and exits 1" do
       status, doc = document(position("lib/plain.rb", "thing.near", 6))
 
@@ -330,7 +416,55 @@ RSpec.describe Rigor::CLI::DefinitionCommand do
       expect(sites("--overrides", "Base#over")).to eq([["lib/a.rb", 3, 7], ["lib/a.rb", 15, 7]])
       expect(sites(at)).to eq(sites("--overrides", "Base#over"))
       expect(sites("--overrides", at)).to eq(sites(at))
-      expect(document("--overrides", "Base#over").last["includers_open"]).to be(false)
+      expect(document("--overrides", "Base#over").last.values_at("overrides_scope", "includers_open",
+                                                                 "outside_definers_possible"))
+        .to eq(["configured_files", nil, false])
+    end
+
+    it "says in both formats that only the configured files were read for overrides" do
+      expect(run("--overrides", "Base#over")[1]).to end_with("overrides read from the configured files only\n")
+      expect(run("Base#over")[1]).not_to include("configured files")
+      expect(document("Base#over").last.values_at("overrides_scope", "outside_definers_possible")).to eq([nil, nil])
+    end
+
+    describe "with files outside paths:" do
+      before do
+        write(".rigor.yml", "paths:\n  - lib\n")
+      end
+
+      it "says that one of them may define the method in a descendant, and lists no site of it" do
+        write("spec/u_spec.rb", "class TestUser < Base\n  def over = 9\nend\n")
+
+        status, out, = run("--overrides", "Base#over")
+        expect(status).to eq(0)
+        expect(out).to include("may define this method in a descendant")
+        expect(out).not_to include("spec/u_spec.rb")
+        expect(document("--overrides", "Base#over").last["outside_definers_possible"]).to be(true)
+        expect(document("--overrides", "Base#inherited").last["outside_definers_possible"]).to be(false)
+      end
+
+      it "labels a module one of them includes, without a definition of its own there" do
+        write("spec/u_spec.rb", "class Included\n  include Mix\nend\n")
+
+        expect(document("--overrides", "Mix#mixed_in").last.values_at("includers_open", "outside_definers_possible"))
+          .to eq([true, true])
+      end
+
+      it "labels a module whose includer one of them subclasses" do
+        write("spec/u_spec.rb", "class Below < Sub\nend\n")
+
+        expect(document("--overrides", "Mix#mixed_in").last["includers_open"]).to be(true)
+      end
+
+      it "looks for an unplaced mixin under the configuration's directory, not paths: alone" do
+        write("script/widen.rb", "def widen(thing) = thing.extend(Mix)\n")
+
+        expect(document("--overrides", "Mix#mixed_in").last["includers_open"]).to be(true)
+      end
+
+      it "leaves a module's singleton method without the label" do
+        expect(document("--overrides", "Util.helper").last["includers_open"]).to be_nil
+      end
     end
 
     it "labels a module whose includer set is open, and answers its definitions" do
@@ -367,10 +501,36 @@ RSpec.describe Rigor::CLI::DefinitionCommand do
       expect(text[2].index("^")).to eq(text[1].index("far"))
     end
 
+    it "prints a line of a CRLF file without its carriage return" do
+      write("lib/crlf.rb", "class Crlf\r\n  def x = 1\r\nend\r\n")
+
+      expect(document("Crlf#x").last.dig("sites", 0, "source")).to eq("  def x = 1")
+    end
+
+    it "decodes a line in the encoding the file declares" do
+      text = "# encoding: euc-jp\nclass Enc\n  def x = \"\u65E5\u672C\"\nend\n"
+      File.binwrite("lib/enc.rb", text.encode(Encoding::EUC_JP))
+
+      expect(document("Enc#x").last.dig("sites", 0, "source")).to eq("  def x = \"\u65E5\u672C\"")
+    end
+
+    it "keeps a line's tabs in the caret's padding" do
+      write("lib/tab.rb", "class Tab\n\tdef x = 1\nend\n")
+
+      expect(run("Tab#x")[1]).to eq("lib/tab.rb:2:6\n    \tdef x = 1\n    \t    ^\n")
+    end
+
+    it "prints no byte order mark, and counts its bytes in the column" do
+      File.binwrite("lib/bom.rb", "\uFEFFclass Bom; def x = 1; end\n")
+
+      expect(run("Bom#x")[1]).to eq("lib/bom.rb:1:19\n    class Bom; def x = 1; end\n                   ^\n")
+    end
+
     it "writes one navigation/v0 document with every field present" do
       _, doc = document("Sub#inherited")
 
-      expect(doc.keys).to eq(%w[schema revision command target overrides status reason includers_open candidates sites])
+      expect(doc.keys).to eq(%w[schema revision command target overrides status reason overrides_scope includers_open
+                                outside_definers_possible candidates sites])
       expect(doc.values_at("schema", "revision", "command", "status")).to eq(["navigation/v0", 1, "definition", "ok"])
       expect(doc["target"]).to eq("argument" => "Sub#inherited", "kind" => "symbol", "path" => nil, "line" => nil,
                                   "column" => nil, "class" => "Sub", "method" => "inherited", "scope" => "instance")

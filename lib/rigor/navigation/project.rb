@@ -89,25 +89,24 @@ module Rigor
         raise InputError, e.message
       end
 
+      # A name resolves among the classes and modules the configured files declare and the constants they write; a
+      # name only RBS or a gem declares is unknown.
       def named(target, overrides)
         view = @context.disk_fold_view
         sites = Reflection::DefinitionSites.for_fold(view.fold, source: method(:bytes_of))
-        resolved = SymbolResolver.resolve(target.class_name, names: names_for(target, view.scope, sites),
+        declared = sites.declared_names
+        resolved = SymbolResolver.resolve(target.class_name, names: declared | sites.written_constant_names,
                                                              rooted: target.rooted)
         case resolved.status
         when :unknown then Answer.refused(:unknown_symbol)
         when :candidates then Answer.ambiguous(resolved.candidates.map { |name| spelled(name, target) })
-        else answer_for(resolved.name, target, view.scope, sites, overrides)
+        else
+          # A method of a constant no file declares as a class or module (a value, `Al = Real`): the constant is
+          # typed only where a reference to it is written.
+          return Answer.refused(:opaque_receiver) if target.method_name && !declared.include?(resolved.name)
+
+          answer_for(resolved.name, target, view, sites, overrides)
         end
-      end
-
-      # The project's class and module names; and, for a target with no method, the written name itself where it is
-      # a constant that holds a value, which the answer then refuses.
-      def names_for(target, scope, sites)
-        names = sites.declared_names
-        return names unless target.method_name.nil? && Reflection.constant_type_for(target.class_name, scope: scope)
-
-        names | [target.class_name]
       end
 
       def spelled(name, target)
@@ -116,32 +115,48 @@ module Rigor
         "#{name}#{target.side == :instance ? '#' : '.'}#{target.method_name}"
       end
 
-      def answer_for(class_name, target, scope, sites, overrides)
+      def answer_for(class_name, target, view, sites, overrides)
         return rendered(Reflection::DefinitionAnswer.for_declaration(class_name, sites: sites)) if
           target.method_name.nil?
 
         sides = [target.side]
-        found = Reflection::DefinitionAnswer.for_method(class_name, target.method_name, sides, scope: scope,
+        found = Reflection::DefinitionAnswer.for_method(class_name, target.method_name, sides, scope: view.scope,
                                                                                                sites: sites)
         return rendered(found) unless overrides && !found.refused?
 
         found = Reflection::DefinitionAnswer.with_descendants(found, class_name, target.method_name, sides,
-                                                              scope: scope, sites: sites, open: nil)
-        rendered(found, includers_open: includers_open?(class_name, target.side, scope))
+                                                              scope: view.scope, sites: sites, open: nil)
+        rendered(found, overrides: (override_limits(class_name, target, view, sites) unless found.refused?))
       end
 
-      def rendered(found, includers_open: nil)
+      def rendered(found, overrides: nil)
         return Answer.refused(found.reason) if found.refused?
 
-        Answer.ok(found.sites.map { |site| site_of(site, bytes_of(site.path)) }, includers_open: includers_open)
+        Answer.ok(found.sites.map { |site| site_of(site, bytes_of(site.path)) }, overrides: overrides)
       end
 
-      # Whether a mixin the tables cannot place may include the module ({References::ReverseAncestry#open?}). False
-      # for a class and for a module's singleton side, and nothing is scanned for them.
-      def includers_open?(class_name, side, scope)
-        return false unless side == :instance &&
-                            scope.parameter_envelopes_of(class_name).key?(Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK)
+      # What a widened answer does not cover ({Overrides}). The other Ruby files are read as the editor reads them
+      # ({LanguageServer::DefinitionProvider::Corpus}); no site is listed from them.
+      def override_limits(class_name, target, view, sites)
+        files = LanguageServer::DefinitionProvider::Files.new(buffer_table: @buffer_table)
+        corpus = LanguageServer::DefinitionProvider::Corpus.new(project_context: @context, files: files,
+                                                                fold_paths: view.fold.bundles.keys, sites: sites)
+        holders = Reflection::DefinitionAnswer.holder_names(class_name, [target.side], scope: view.scope)
+        Overrides.new(includers_open: includers_open(class_name, target.side, view.scope, corpus, holders),
+                      outside_definers: corpus.open?(target.method_name, holders))
+      end
 
+      # For a module's instance method, whether something beyond the tables may mix the module in: a mixin they
+      # cannot place ({References::ReverseAncestry#open?}), or a file they were not built from that mixes it, or a
+      # holder of it, in. Nil for a class and for a module's singleton side, which no includer takes.
+      def includers_open(class_name, side, scope, corpus, holders)
+        return nil unless side == :instance &&
+                          scope.parameter_envelopes_of(class_name).key?(Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK)
+
+        corpus.mixed_outside?(holders) || unplaced_mixin?(class_name, scope)
+      end
+
+      def unplaced_mixin?(class_name, scope)
         version = @context.configuration.target_ruby
         found = []
         References::OccurrenceScan.new(real(@context.configuration.exclude_base), ruby_version: version)

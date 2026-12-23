@@ -163,14 +163,15 @@ rigor definition app/models/order.rb:12:8
 ```
 
 `TARGET` is `Foo`, `Foo#bar`, `Foo.baz` or `FILE:LINE:COL` (1-based, the
-column counted in bytes as `type-of` counts it). A name that matches only
+column counted in bytes as `type-of` counts it). Names are the classes,
+modules and constants your `paths:` files declare or assign. A name that matches only
 the end of one or more project names lists them and exits `2`.
 
 | Flag | Purpose |
 | --- | --- |
 | `--config=PATH` | Override config discovery. |
 | `--format=FORMAT` | `text` (default) or `json` (`navigation/v0` document). |
-| `--overrides` | For a method name, add the definitions in project descendants. |
+| `--overrides` | For a method name, add the definitions in project descendants. Only the files in `paths:` are read for them; a test's subclass is not listed, and the answer says when one may exist. |
 
 Each site prints as `path:line:col` with its source line and a caret. Exit
 `0` when answered, `1` when refused (the reason is on stderr; a method no

@@ -40,15 +40,17 @@ almost nothing on a Rails application.
 
 Three rules follow, and they are the test for any later command of this kind:
 
-1. **Same bytes, same answer.** For the same files on disk, the command and the editor read one provider. A
-   difference between them is a bug, as a lens that disagrees with `check` is (ADR-113).
+1. **Same bytes, same question, same answer.** For the same files on disk and the same position, the command and
+   the editor read one computation. A difference between them is a bug, as a lens that disagrees with `check` is
+   (ADR-113). A symbol asks a different question from a call position (WD2), and its answer is the one that
+   computation gives for the class it names.
 2. **Nothing an agent could mistake for proof.** A count of `bound` rows is never printed without the count of
    unresolved ones beside it. A feature whose useful form is "zero means unused" is not built on this ledger.
 3. **Every answer says what the ledger cannot see**, in the text and in the JSON document, and above all when it is
    empty: a name built at run time (`public_send("export_#{kind}")` leaves no row), a caller outside the corpus (a
-   gem, the framework), and a git-ignored file. An empty ledger is the most convincing wrong answer the command can
-   give. Of five sampled `redmine` methods with no row but their own `def`, the review found four live through a
-   computed name.
+   gem, the framework), and a git-ignored file. "Empty" means no `bound` or unresolved row besides the target's own
+   `def`. It is the most convincing wrong answer the command can give: of five sampled `redmine` methods in that
+   state, the review found four live through a computed name.
 
 ## Working decisions
 
@@ -59,7 +61,7 @@ Three top-level commands, experimental as `rigor lens` is:
 | Command | Answers | Reads |
 | --- | --- | --- |
 | `rigor references TARGET` | every spelling of a method's name, by verdict | `References::Ledger`, through the references provider |
-| `rigor definition TARGET` | the sites that define the target | the definition provider's candidate computation, for a symbol as for a position |
+| `rigor definition TARGET` | the sites that define the target | the definition provider for a position; `Reflection::DefinitionAnswer.for_method` for a symbol |
 | `rigor symbols QUERY` | declarations whose qualified name contains `QUERY` | the discovery fold; no typing |
 
 `rigor lens` keeps the per-file and per-symbol map (ADR-113), and `rigor type-of` the type at a position. There is
@@ -75,31 +77,42 @@ outside it or alias them.
 - **Why the symbol comes first.** A definition asked by position needs the receiver's type, and one probe in the
   note was refused for it (`opaque_receiver`). A symbol names the class, so that step is gone. An agent usually
   holds a name, not a column.
-- **A symbol is a starting class and a name, not a table key.** It enters the same candidate computation a
-  position does (`Reflection.method_definers`, then the sites), so `Sub#inherited` answers the ancestor's
-  definition, and rule 1 holds between the two forms. `Reflection::DefinitionSites` alone is keyed by the declaring
+- **A symbol is an exact class and a name, not a table key.** It is answered by
+  `Reflection::DefinitionAnswer.for_method`, the lookup the editor runs once it knows a receiver's class, so
+  `Sub#inherited` answers the ancestor's definition. `Reflection::DefinitionSites` alone is keyed by the declaring
   owner and would answer "absent" for an inherited or mixed-in method.
-- **Names no `def` defines.** A method made by `attr_*`, `define_method` or `alias` has no site the reader can
-  recover today. `definition` refuses it with the listed reason (`site_unrecoverable`), and `references` refuses
-  it as the editor does, since its target must be a `def` name or a call. Neither prints a partial site.
+- **The two forms differ where the question does.** A call position does not name an exact class: the editor
+  widens it to the overrides in project descendants, and refuses when `self` is unknown or the includer set is
+  open. A symbol does neither unless asked (WD4). The two forms are required to agree only for a call on an exact
+  receiver.
+- **Names no `def` defines** (`attr_*`, `define_method`, `alias`). `definition` refuses them with
+  `site_unrecoverable`, as the editor does at a call to one, and prints no partial site. `references` does not
+  refuse them as a class: a symbol seeds the ledger with the definers its lookup lands on, and the command answers
+  wherever the ledger would for a call at that class (calls to an `attr_reader` bind today), and refuses with the
+  ledger's reason where it would.
 
 A position is still needed for a local variable and for "which method does this call reach".
 
 ### WD3 — What `references` prints
 
 - **Groups cover the ledger.** Every row has one of ADR-136 WD1's five verdicts, and every verdict has a place:
-  `bound` rows first; then `unresolved` rows grouped by reason code, whatever its prefix (`site.*`, `surface.*`,
-  `definer.*`, `mention.*`, `pattern.*`, `world.*`); then one counted line each for `foreign`, `inert` and
-  `other_name`. Files the scan could not classify, read or decode are listed by path, as the editor's log lists
-  them. Each header carries its total, and the totals sum to the ledger. Reason codes are ADR-136's, unchanged.
+  `bound` rows first, definitions counted apart from calls; then `unresolved` rows grouped by reason code, whatever
+  its prefix (`site.*`, `surface.*`, `definer.*`, `mention.*`, `pattern.*`, `world.*`); then one counted line each
+  for `foreign`, `inert` and `other_name`. Each header carries its total, and the totals sum to the ledger's rows.
+  Reason codes are ADR-136's, unchanged.
+- **Files are listed beside the rows, not summed with them.** The files the scan could not classify, read or
+  decode, and the binary files it skipped, are listed by path as the editor's log lists them. An unclassified text
+  file also has `mention.unclassified-file` rows, so it appears in both places.
 - **Budget.** `bound` rows and unresolved rows that are not mentions print one per line with the source line and a
-  caret. A `mention.*` group prints its first rows and its total; `--mentions` lists the rest. On `redmine` a
+  caret. A `mention.*` group prints a fixed number of its first rows, set in the specification, and its total;
+  `--mentions` lists the rest. On `redmine` a
   method averaged 109 call rows and 62 mentions, so listing every mention would cost more than the answer it
   accompanies.
 - **A mention is never hidden when it is the evidence.** A `before_action :find_report` target has one
   `mention.symbol` row and a helper called only from a view has one `mention.template` row; in the review's
   `redmine` draw, 8 of 40 methods had a single mention and no call row. So a mention group is listed in full when
-  the answer holds no `bound` or unresolved call row, and no group is ever a bare count.
+  the answer holds no `bound` or unresolved call or `super` row (the target's own `def` does not count), and no
+  group is ever a bare count.
 - **Paging.** `--limit` and `--offset`, with the total in every header. Nothing is cut without saying so
   (ADR-113 WD4).
 - **`foreign`, `inert` and `other_name` rows** are the ones the ledger decided are not this method: another method
@@ -114,8 +127,9 @@ A position is still needed for a local variable and for "which method does this 
 
 Every site of every candidate, as the specification requires of the editor
 ([`language-server.md`](../internal-spec/language-server.md) § "Definition"), each with its source line. A refusal
-prints its reason from the closed list and exits `1`. `--overrides` adds the definitions in project descendants,
-and says so when the includer set is open (`References::ReverseAncestry#open?`). This replaces a separate
+prints its reason from the closed list and exits `1`. For a symbol, `--overrides` adds the definitions in project
+descendants, and says so when the includer set is open (`References::ReverseAncestry#open?`); a call position
+already carries them where the editor's answer does, so the flag changes nothing there. This replaces a separate
 `implementations` command: in Ruby "what implements this" is "what overrides this", and one command with one flag
 keeps the open-set label next to the answer it qualifies.
 
@@ -147,10 +161,13 @@ first.
 - **Accepted for the first slices.** A cold `rigor lens` costs a full `check`, 31 s on `redmine` (ADR-113
   § "Amendment 2026-10-15" and § "Amendment 2026-11-04").
 - **The warm path is `rigor mcp`.** A server process may hold a `LanguageServer::ProjectContext` for its
-  navigation tools. The editor's per-request check (#3634) covers the file listing, the signature files and what
-  plugins read, but the configuration is re-read only by a save round, which `rigor mcp` does not have. So the
-  held world reloads the configuration on every call, and is keyed by the configuration path a call names. That
-  changes ADR-33's stateless dispatch for these three tools only, and is its own slice with its own measurement.
+  navigation tools. [`mcp.md`](../internal-spec/mcp.md) requires any cross-call cache to invalidate on file
+  changes, and the editor's per-request check (#3634) is not enough for that: it covers the file listing, the
+  signature files and what plugins read, while the configuration, the lockfiles, `pre_eval:` contents and bundled
+  signatures are compared only by a save round, which `rigor mcp` does not have. So on every call the held world
+  does what a save round does: it reloads the configuration and compares the world key
+  (`WorldWatch.world_key`). It is keyed by the resolved configuration path. That changes ADR-33's
+  stateless dispatch for these three tools only, and is its own slice with its own measurement.
 - **No daemon and no persistent index.** ADR-136 WD1 keeps the ledger without a name index, and the specification
   forbids persisting positions. Neither is reopened here.
 

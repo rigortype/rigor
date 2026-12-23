@@ -84,7 +84,8 @@ scripts. Its figures, not reproduced here:
 - **`redmine` does not.** A second draw of 40 gave 0 `bound` of 2337.
 - **`foreign` call rows** are decided and absent from the denominator above: 322 over all of `faraday`, and 324 in
   the `redmine` draw (about 12% of its call rows).
-- **Empty and near-empty ledgers.** In the `redmine` draw, 5 of 40 methods had no row but their own `def`; four are
+- **Empty and near-empty ledgers.** In the `redmine` draw, 5 of 40 methods had no `bound` or unresolved row
+  besides their own `def` (two of them had a `foreign` or `other_name` row); four are
   live through a computed name (`respond_to?(method = "sql_for_#{…}_field")` in `app/models/query.rb`,
   `send :"render_#{…}_block"` in `app/helpers/my_helper.rb`). Another 8 had a single mention and no call row, among
   them the `before_action` targets `find_membership` and `find_avatar`.

@@ -127,6 +127,16 @@ module Rigor
         (owners.uniq - [TOP_LEVEL]).map { |local| folded_name(local) }.uniq
       end
 
+      # #4178 — every class and module some file declares, under the fold's names: the names {#header_sites} reads.
+      def declared_names = declaring_classes { true }.map { |_path, _bundle, local| folded_name(local) }.uniq
+
+      # #4178 — every constant some file writes (`NAME = …`, `||=`, a multiple assignment, an alias), under the name
+      # the write spells with its lexical prefix, whatever it holds.
+      def written_constant_names
+        names = @bundles.values.flat_map { |bundle| (bundle[:constant_writes] || {}).keys }
+        names.uniq.reject { |name| name.start_with?(Inference::ScopeIndexer::DYNAMIC_TARGET_PREFIX) }
+      end
+
       # The headers that declare the class or module `name`, and the constant writes that create it.
       def header_sites(name)
         results = class_contributors(name.to_s).map do |path, bundle, local|

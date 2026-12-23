@@ -29,6 +29,7 @@ module Rigor
         "annotate" => "Print FILE with each line's last-expression type",
         "type-of" => "Print inferred types at FILE:LINE[:COL] positions",
         "lens" => "Map a file's declarations with their types and provenance (experimental)",
+        "definition" => "Print the sites that define a symbol or the name at FILE:LINE:COL (experimental)",
         "trace" => "Replay how the engine typed FILE as a terminal animation",
         "type-scan" => "Report Scope#type_of coverage across PATHs",
         "effects" => "Report each method's effect labels, and the committed effect snapshot " \
@@ -78,8 +79,8 @@ module Rigor
 
       # The command files that build an `OptionParser`; the command class is the file's name in camel case.
       PARSER_FILES = %w[
-        check annotate type_of lens trace type_scan effects explain diff sig_gen lsp mcp baseline triage coverage unused
-        plugins show_bleedingedge doctor skill plugin
+        check annotate type_of lens definition trace type_scan effects explain diff sig_gen lsp mcp baseline triage
+        coverage unused plugins show_bleedingedge doctor skill plugin
       ].to_h { |file| [file.tr("_", "-"), "#{file}_command"] }.freeze
 
       # The commands that have no parser of their own at the top, so their usage is their `USAGE` constant.

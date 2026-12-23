@@ -69,6 +69,7 @@ module Rigor
       "annotate" => :run_annotate,
       "type-of" => :run_type_of,
       "lens" => :run_lens,
+      "definition" => :run_definition,
       "trace" => :run_trace,
       "type-scan" => :run_type_scan,
       "effects" => :run_effects,
@@ -475,6 +476,12 @@ module Rigor
       require_relative "cli/lens_command"
 
       LensCommand.new(argv: @argv, out: @out, err: @err).run
+    end
+
+    def run_definition
+      require_relative "cli/definition_command"
+
+      DefinitionCommand.new(argv: @argv, out: @out, err: @err).run
     end
 
     def run_trace

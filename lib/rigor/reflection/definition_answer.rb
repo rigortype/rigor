@@ -267,10 +267,11 @@ module Rigor
       # of `class_name`: its sites and the sites of every definer such a class puts ahead of `class_name` on one of
       # `sides` ({Overrides.descendants}), or the reason one of them yields none. A refusal stands. Where the classes
       # a module's instance may belong to are beyond the tables ({Overrides.open_includers?}), the answer is `open`,
-      # the caller's refusal reason.
+      # the caller's refusal reason. A nil `open` refuses nothing for that: a caller that labels its answer with an
+      # open includer set instead takes the definers the tables do hold.
       def with_descendants(answer, class_name, name, sides, scope:, sites:, open:)
         return answer if answer.refused?
-        return refusal(open) if sides.any? { |side| Overrides.open_includers?(class_name.to_s, side, scope) }
+        return refusal(open) if open && sides.any? { |side| Overrides.open_includers?(class_name.to_s, side, scope) }
 
         keys = sides.flat_map do |side|
           found = Overrides.descendants(class_name.to_s, name.to_sym, side, scope)

@@ -220,8 +220,14 @@ module Rigor
           tmp.flush
           discovery_fold_for(Analysis::BufferBinding.new(logical_path: path, physical_path: tmp.path))
         end
-        FoldView.new(scope: Protection::DiscoverySeed.seeded_scope(environment: environment, seed: fold.tables),
-                     fold: fold)
+        view_of(fold)
+      end
+
+      # #4178 — {#fold_view_for} with no buffer: the fold of the configured files as they are on disk, for a reader
+      # that asks about a name and not a place in one file.
+      def disk_fold_view
+        revalidate_world(@configuration)
+        view_of(discovery_fold_for(nil))
       end
 
       # ADR-134 WD7 — the parse of an open buffer, shared by every request that reads `entry`: one parse per buffer
@@ -366,6 +372,11 @@ module Rigor
       end
 
       private
+
+      def view_of(fold)
+        FoldView.new(scope: Protection::DiscoverySeed.seeded_scope(environment: environment, seed: fold.tables),
+                     fold: fold)
+      end
 
       # Drops what was built from the previous inputs, without touching {#generation}. Issue #3731 — the epoch moves
       # with the drop, under the lock builds install under, so a build still running from before it installs nothing

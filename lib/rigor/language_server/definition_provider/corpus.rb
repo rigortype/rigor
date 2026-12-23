@@ -64,6 +64,19 @@ module Rigor
           closure(holders, decls).any? { |decl| defines?(decl, name, declared) }
         end
 
+        # #4178 — whether a file the fold does not read mixes one of `holders` (names, compared by their last
+        # segment) in, or subclasses one: it may add an includer no table holds. True where a file cannot be read.
+        def mixed_outside?(holders)
+          facts = outside_facts
+          return true if facts.include?(nil)
+
+          names = holders.to_set { |holder| last(holder) }
+          facts.any? do |file|
+            file.mixins.any? { |mixin| names.include?(last(mixin.argument)) } ||
+              file.decls.any? { |decl| names.include?(last(decl.superclass)) }
+          end
+        end
+
         # Whether a mixin the tables cannot place may put a definer of `name` on the chain of an object whose class's
         # chain, or a holder of it, names one of `classes`: a file mixes a module into an object no constant names
         # (any object), at the top level (`Object`), or into one of `classes` a module no source declares; or a hook

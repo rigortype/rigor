@@ -45,6 +45,7 @@ require_relative "check_rules/return_type"
 require_relative "check_rules/unreachable_branch"
 require_relative "check_rules/nil_receiver"
 require_relative "check_rules/wrong_arity"
+require_relative "check_rules/block_not_accepted"
 require_relative "check_rules/override_param_narrowed"
 require_relative "check_rules/override_return_widened"
 require_relative "check_rules/override_support"
@@ -333,6 +334,7 @@ module Rigor
           UndefinedMethod.diagnostic(path, node, facts, lexical_sites),
           UnresolvedToplevel.diagnostic(path, node, scope_index, eval_ranges, lexical_sites),
           WrongArity.diagnostic(path, node, facts, lexical_sites),
+          BlockNotAccepted.diagnostic(path, node, facts, lexical_sites),
           ArgumentType.diagnostic(path, node, facts, lexical_sites),
           NilReceiver.diagnostic(path, node, facts, lexical_sites),
           RigorTesting.dump_diagnostic(path, node, scope_index),

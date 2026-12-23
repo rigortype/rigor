@@ -246,7 +246,10 @@ module Rigor
       # 58: ADR-137 slice S1, issue #3774 — each seed bundle gains `surface_writes`, the file's surface-write rows. A
       # pre-58 bundle carries none for an unchanged file, so a warm run would fold the project without them; the bump
       # rebuilds it cold instead.
-      SCHEMA = 58
+      # 59: issue #4193 — a seed bundle's `parameter_envelopes` mark a `def` that declares `&nil` with a fourth
+      # element, which `call.block-not-accepted` reads. A pre-59 bundle holds the three-element envelope for an
+      # unchanged file, so a warm run would stay silent where a cold run fires; the bump rebuilds it cold instead.
+      SCHEMA = 59
 
       # The persisted per-file state.
       # `cache` maps an analyzed file to its diagnostics.

@@ -44,6 +44,7 @@ no `documentation_url`).
 | <a id="rule-call-undefined-method"></a>`call.undefined-method` | The method is not defined on the receiver's statically known class. | high |
 | <a id="rule-call-self-undefined-method"></a>`call.self-undefined-method` | An implicit-self call resolves to no method on a closed standalone class. Ships `off`; opt in via `severity_overrides`. | low |
 | <a id="rule-call-wrong-arity"></a>`call.wrong-arity` | The positional-argument count matches no signature. | high |
+| <a id="rule-call-block-not-accepted"></a>`call.block-not-accepted` | A block is passed to a method whose `def` declares `&nil` (Ruby 4.1), which raises `ArgumentError`. | high |
 | <a id="rule-call-argument-type-mismatch"></a>`call.argument-type-mismatch` | An argument's type provably violates the parameter contract. | high |
 | <a id="rule-call-possible-nil-receiver"></a>`call.possible-nil-receiver` | The receiver is `T \| nil` and the method is not defined on `NilClass`. | high |
 | <a id="rule-call-raise-non-exception"></a>`call.raise-non-exception` | A `raise` / `fail` argument's concrete type is provably not an Exception class/instance, String, or `#exception` object. | high |

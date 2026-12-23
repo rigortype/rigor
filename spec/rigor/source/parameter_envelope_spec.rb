@@ -8,7 +8,8 @@ require "rigor/source/parameter_envelope"
 # the contract: `[min, max, required_keywords]`, `max` nil when unbounded.
 RSpec.describe Rigor::Source::ParameterEnvelope do
   def envelope_of(source)
-    def_node = Prism.parse(source).value.statements.body.first
+    # `&nil` is Ruby 4.1 syntax, which Prism's default version (the running Ruby's) may not accept.
+    def_node = Prism.parse(source, version: "4.1").value.statements.body.first
     described_class.of(def_node)
   end
 
@@ -37,7 +38,10 @@ RSpec.describe Rigor::Source::ParameterEnvelope do
     "def f(a, k:); end" => [1, 1, true],
     "def f(k:, j: 2); end" => [0, 0, true],
     "def self.f(a, b = 1); end" => [1, 2, false],
-    "def f(a) = a" => [1, 1, false]
+    "def f(a) = a" => [1, 1, false],
+    "def f(&nil); end" => [0, 0, false, :no_block],
+    "def f(a, b = 1, &nil); end" => [1, 2, false, :no_block],
+    "def f(*rest, k:, &nil); end" => [0, nil, true, :no_block]
   }.each do |source, expected|
     it "reads `#{source}` as #{expected.inspect}" do
       expect(envelope_of(source)).to eq(expected)
@@ -46,6 +50,21 @@ RSpec.describe Rigor::Source::ParameterEnvelope do
 
   it "ignores the body: `super`, `yield` and a block argument do not widen the def's own envelope" do
     expect(envelope_of("def f(a)\n  super\n  yield a\n  g(&nil)\nend")).to eq([1, 1, false])
+  end
+
+  describe ".no_block?" do
+    it "is true only for the envelope of a `def` that declares `&nil`" do
+      expect(described_class.no_block?(envelope_of("def f(a, &nil); end"))).to be(true)
+      expect(described_class.no_block?(envelope_of("def f(a, &block); end"))).to be(false)
+      expect(described_class.no_block?(envelope_of("def f(a); end"))).to be(false)
+      expect(described_class.no_block?(described_class::OPAQUE)).to be(false)
+      expect(described_class.no_block?(nil)).to be(false)
+    end
+
+    it "makes two definitions that differ only in `&nil` merge to opaque" do
+      merged = described_class.merge(envelope_of("def f(a, &nil); end"), envelope_of("def f(a); end"))
+      expect(merged).to eq(described_class::OPAQUE)
+    end
   end
 
   it "returns frozen plain data, so a seed bundle carries it through Marshal unchanged" do

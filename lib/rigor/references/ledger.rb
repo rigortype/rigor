@@ -227,7 +227,7 @@ module Rigor
         if found.status == :absent && side == :singleton && scope.singleton_extends_of(owner).include?(owner)
           found = sites.method_sites(owner, @name, :instance)
         end
-        found.sites.any? { |site| site.mechanism == :def }
+        !found.sites.empty?
       end
 
       # Whether the seeds lie in more than one family: the first seed's family must hold every other.

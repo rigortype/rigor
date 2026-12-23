@@ -190,6 +190,43 @@ RSpec.describe Rigor::CLI::ReferencesCommand do
       expect(run("Nowhere#x")).to eq([1, "", "rigor references: unknown_symbol\n"])
     end
 
+    it "answers a method of a module that extends itself, asked on the singleton side" do
+      write("lib/extended.rb", "module Own\n  extend self\n  def itself_too = 1\nend\nOwn.itself_too\n")
+
+      _, answer = document("Own.itself_too")
+
+      expect(bound_places(answer)).to eq(["lib/extended.rb:3:7", "lib/extended.rb:5:5"])
+    end
+
+    it "seeds a name no def defines over the class's project descendants, as a call does" do
+      write("lib/kids.rb", "class Kid < Owner\n  attr_reader :attr\nend\nKid.new.attr\n")
+
+      _, answer = document("Owner#attr")
+
+      expect(answer["family"]).to eq(["Kid#attr", "Owner#attr"])
+      expect(bound_places(answer)).to include("lib/kids.rb:4:9")
+    end
+
+    it "refuses a module's name that its includers define apart" do
+      write("lib/apart.rb", <<~RUBY)
+        module Apart
+          def other = 1
+        end
+
+        class Left
+          include Apart
+          attr_reader :side
+        end
+
+        class Right
+          include Apart
+          attr_reader :side
+        end
+      RUBY
+
+      expect(run("Apart#side")).to eq([1, "", "rigor references: site.split-receiver\n"])
+    end
+
     it "lists the candidates of an ambiguous class name and exits 2" do
       write("lib/nested.rb", "module One\n  class Widget\n    def spin = 1\n  end\nend\n")
 
@@ -213,6 +250,14 @@ RSpec.describe Rigor::CLI::ReferencesCommand do
 
       expect(run("lib/a.rb:1:1")).to eq([1, "", "rigor references: no_target\n"])
       expect(run("lib/bad.rb:1:5")).to eq([1, "", "rigor references: syntax_error\n"])
+    end
+
+    it "refuses a file outside the project root" do
+      Dir.mktmpdir("rigor-outside") do |other|
+        File.write(File.join(other, "o.rb"), "def x = 1\n")
+
+        expect(run("#{other}/o.rb:1:5")).to eq([1, "", "rigor references: outside_project\n"])
+      end
     end
 
     it "is a usage error outside its file" do

@@ -1,0 +1,71 @@
+class NestedBox[T]
+  def initialize: (T) -> void
+end
+
+class NestedSink[in T]
+end
+
+class NestedInts < Array[Integer]
+end
+
+class NestedDiag
+  def code: () -> String
+end
+
+class NestedMap[K, V] < Hash[K, V]
+  def under: [A, B] (Hash[A, B]) -> Hash[A | K, B | V]
+end
+
+type nested_map[T] = Hash[Symbol, T]
+
+type nested_list[T] = Array[T] | _ToAry[T]
+
+class Nested
+  def self.list: [T] (Array[T]) -> Array[T]
+  def list: [T] (Array[T]) -> Array[T]
+  def hash: [K, V] (Hash[K, V]) -> Hash[K, V]
+  def each_of: [T] (Enumerable[T]) -> Array[T]
+  def deep: [T] (Hash[Symbol, Array[T]]) -> T
+  def pairs: [K, V] (Array[[K, V]]) -> Hash[K, V]
+  def maybe: [T] (Array[T]?) -> Array[T]
+  def either: [T] (T | Array[T]) -> Array[T]
+  def aliased: [T] (nested_list[T]) -> Array[T]
+  def two: [T] (Array[T], Array[T]) -> Array[T]
+  def same: [T] (Hash[T, T]) -> Array[T]
+  def box: [T] (NestedBox[T]) -> T
+  def boxes: [T] (NestedBox[T], NestedBox[T]) -> T
+  def box_value: [T] (NestedBox[T], T) -> T
+  def sink: [T] (NestedSink[T]) -> T
+  def block_list: [T] (Array[T]) { () -> Array[T] } -> Array[T]
+  def build: [T] (Array[T]) { (Array[T]) -> void } -> Array[T]
+  def instance: [T] (Array[T]) { () [self: Array[T]] -> void } -> Array[T]
+  def groups: [T] (Integer, T) ?{ (Array[T]) -> void } -> Array[Array[T]]
+  def either_way: [T] (Array[T]) -> (Array[T] | Hash[Symbol, T])
+  def mixed: [T] (Array[T]) -> Array[T | Array[T]]
+  def yields: [T] (Array[T]) { (T) -> void } -> Array[T]
+  def optional_block: [T] (T) ?{ () -> T } -> T
+  def map_of: [K, V] (Hash[K, V]) -> NestedMap[K, V]
+  def alias_of: [T] (Array[T]) -> nested_map[T]
+  def rows_of: [T] (Array[T]) -> Array[Array[T]]
+  def set_of: [T] (Array[T]) -> Set[T]
+  def split: [T] (Array[T]) -> [Array[T], T?]
+  def last_opt: [T] (?Array[T]) -> Array[T]
+  def slot: [T] ([T, Integer]) -> Array[T]
+  def lists: () -> Array[Array[String]]
+  def each_like: [T] (_Each[T]) -> Array[T]
+
+  def int_box: () -> NestedBox[Integer]
+  def str_box: () -> NestedBox[String]
+  def int_sink: () -> NestedSink[Integer]
+  def strs: () -> Array[String]
+  def maybe_str: () -> String?
+  def nil_objects: () -> Array[NilClass]
+  def str_opts: () -> NestedMap[Symbol, String]
+  def take: (String) -> void
+  def maybe_strs: () -> Array[String]?
+  def ints: () -> NestedInts
+  def raw: () -> Array[untyped]
+  def syms: () -> Hash[Symbol, Integer]
+  def half: () -> Hash[untyped, Integer]
+  def diags: () -> Array[NestedDiag]
+end

@@ -22,7 +22,9 @@ module RbsDispatchLayering
   # Module => [its file, the tier modules it may name].
   EDGES = {
     "MethodLookup" => ["#{NESTED}/method_lookup.rb", []],
-    "TypeVarBinding" => ["#{NESTED}/type_var_binding.rb", []],
+    # #1795: what one argument says of a variable nested in a parameter's type.
+    "NestedTypeVars" => ["#{NESTED}/nested_type_vars.rb", []],
+    "TypeVarBinding" => ["#{NESTED}/type_var_binding.rb", ["NestedTypeVars"]],
     # M2: the `sum` reading shares `value_classes` rather than keep a copy of it.
     "EnumerableSum" => ["#{NESTED}/enumerable_sum.rb", ["TypeVarBinding"]],
     "ReceiverProjection" => ["#{NESTED}/receiver_projection.rb", []],
@@ -47,6 +49,7 @@ module RbsDispatchLayering
 
   PUBLIC = {
     "MethodLookup" => %i[def_declaration lookup_method rbs_instance_ancestor_names],
+    "NestedTypeVars" => %i[read solve],
     "TypeVarBinding" => %i[compose_singleton_arg_type_vars compose_type_vars value_classes],
     "EnumerableSum" => %i[class_level_sum combining_overload?],
     "ReceiverProjection" => %i[build_type_vars interface_method interface_type_vars receiver_descriptor],

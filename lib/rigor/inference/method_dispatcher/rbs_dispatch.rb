@@ -62,9 +62,10 @@ module Rigor
       # * Method-level type parameters bind from the block return type (Slice 6 phase C) and from a
       #   positional parameter whose declared type is EXACTLY a type variable (issue #303 —
       #   `def foo[T]: (T) -> T` binds `T` from the first argument, and carries it into a generic return
-      #   such as `-> Array[T]`), plus a `Range[A]` element (#834) and a `singleton(T)` class object (#2828).
-      #   A variable reachable only through other container positions (`Array[T] arg`), a rest positional
-      #   (`*T`), or a keyword parameter is still unbound and degrades to `Dynamic[Top]`.
+      #   such as `-> Array[T]`), plus a `Range[A]` element (#834), a `singleton(T)` class object (#2828) and a
+      #   variable nested in a generic application (`Array[T] arg`, `Hash[K, V] arg`, #1795).
+      #   A variable reachable only through an interface (`_Each[T]`), a proc, a rest positional (`*T`), or a
+      #   keyword parameter is still unbound and degrades to `Dynamic[Top]`.
       #   A block-return variable that a parameter also names takes the value class the argument and the
       #   block share once the call passes an argument, or stays unbound when they share none (see
       #   {TypeVarBinding.compose_type_vars}).

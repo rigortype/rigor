@@ -230,6 +230,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::Resolved do
       "lib/rigor/inference/method_dispatcher/rbs_dispatch/block_probe.rb" => 0,
       "lib/rigor/inference/method_dispatcher/rbs_dispatch/enumerable_sum.rb" => 0,
       "lib/rigor/inference/method_dispatcher/rbs_dispatch/method_lookup.rb" => 0,
+      "lib/rigor/inference/method_dispatcher/rbs_dispatch/nested_type_vars.rb" => 0,
       "lib/rigor/inference/method_dispatcher/rbs_dispatch/reach.rb" => 0,
       "lib/rigor/inference/method_dispatcher/rbs_dispatch/receiver_projection.rb" => 0,
       "lib/rigor/inference/method_dispatcher/rbs_dispatch/resolved.rb" => 1,

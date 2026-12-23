@@ -127,11 +127,10 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::TypeVarBinding, 
     {
       "a rest before a trailing positional" => 'k.pick_last(:a, "s")',
       "a rest between two positionals" => 'k.pick_ends(1, :a, "s")',
-      "a container before a trailing positional" => 'k.arr_last(1, [:a], "s")',
       "an unfilled optional container" => 'k.opt_arr("s")',
       "a rest after a leading positional" => 'k.pick(:a, "s")',
       "a keyword" => 'k.kw_t(:a, k: "s")',
-      "a leading container" => 'k.arr_t([:a], "s")'
+      "a container whose argument states no element" => 'k.arr_t([], "s")'
     }.each do |shape, call|
       it "leaves the variable unbound when the overload also names it in #{shape}" do
         # Ruby may return the `:a` (or the element) the binder never read; `"s"` alone drew `to_proc` as undefined.
@@ -145,6 +144,21 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::TypeVarBinding, 
         expect(dumps).to eq(["Dynamic[top]"])
         expect(rules).to be_empty
       end
+    end
+
+    # #1795: the container is read too, so the variable covers both, and is bound where both are one class.
+    it "binds a container's element and a bare positional of one class, and stays silent where they differ" do
+      dumps, rules = dumps_and_rules(<<~RUBY)
+        x = k.arr_t([:a], "s")
+        dump_type(x)
+        x.to_proc
+        puts "a" if x == :a
+        dump_type(k.arr_last(1, [:a], "s"))
+        dump_type(k.arr_t(["a"], "s"))
+      RUBY
+
+      expect(dumps).to eq(["Dynamic[top]", "Dynamic[top]", "String"])
+      expect(rules).to be_empty
     end
 
     it "leaves the variable unbound when another of its positionals received an argument with no evidence" do

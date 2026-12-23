@@ -342,16 +342,48 @@ module Rigor
         # in place. Any in-place mutation can falsify the refinement, so the member widens to `String`, except a
         # `non-empty-string` difference under mutators that cannot empty the buffer
         # ({StringMutation.may_empty?} with no argument proof), which keeps its witness the way the per-method
-        # seam keeps it. A sibling that only reads the ivar still folds, since no mutator is observed there.
+        # seam keeps it. Intersections widen member by member ({MutationWidening.widen_string_intersection}
+        # with no argument proof): predicate members to `String`, witness differences kept. A sibling that only
+        # reads the ivar still folds, since no mutator is observed there.
         def widen_string_form_for_observed_mutators(member, observed_methods)
           return nil unless UnknownStoreWidening.carrier_class(member) == "String"
 
           mutators = observed_methods.select { |name| StringMutation::MUTATORS.include?(name) }
           return nil if mutators.empty?
-          return member if member.is_a?(Type::Difference) && member.removes_empty_witness? &&
-                           mutators.none? { |name| StringMutation.may_empty?(name) }
+          return member if keep_empty_witness?(member, mutators)
 
-          Type::Combinator.nominal_of("String")
+          case member
+          when Type::Intersection then widen_string_intersection_for_observed_mutators(member, mutators)
+          else Type::Combinator.nominal_of("String")
+          end
+        end
+
+        # A `non-empty-string` witness survives mutators that cannot empty the buffer. At class level the
+        # mutator names alone decide — `tr!` / `tr_s!` always count as emptying, since no argument proof is
+        # available — while the per-method seam keeps the witness for a provably-non-empty replacement.
+        def keep_empty_witness?(member, mutators)
+          mutators.none? { |name| StringMutation.may_empty?(name) } &&
+            member.is_a?(Type::Difference) && member.removes_empty_witness?
+        end
+
+        # The per-method intersection seam ({MutationWidening.widen_string_intersection}) with no argument
+        # proof: predicate members widen to `String`, witness differences are kept, and the survivors rejoin.
+        def widen_string_intersection_for_observed_mutators(intersection, mutators)
+          string = Type::Combinator.nominal_of("String")
+          members = intersection.members.map do |inner|
+            if StringMutation.refined?(inner)
+              inner.base
+            elsif inner.is_a?(Type::Difference) && !keep_empty_witness?(inner, mutators)
+              string
+            else
+              inner
+            end
+          end
+          kept = members.reject { |member| member == string }
+          return string if kept.empty?
+          return intersection if kept == intersection.members
+
+          Type::Combinator.intersection(*kept)
         end
 
         # `@s = +"ab"` in one method and `@s << "c"` in another: without this arm the seed stayed pinned at every other
@@ -2071,7 +2103,8 @@ module Rigor
                              :collect_explicit_return_ivars, :tail_value_nodes, :tail_value_children,
                              :gather_aliased_mutations, :escaped_ivars_for_receiver, :widen_mutated_ivar_entries!,
                              :widen_type_for_observed_mutators, :widen_member_for_observed_mutators,
-                             :widen_string_form_for_observed_mutators,
+                             :widen_string_form_for_observed_mutators, :keep_empty_witness?,
+                             :widen_string_intersection_for_observed_mutators,
                              :widen_constant_for_observed_mutators, :widen_member_for_lookup_mutators,
                              :walk_class_ivars, :walk_ivars_leaf?, :walk_ivars_meta_new?, :walk_ivars_meta_call?,
                              :walk_ivars_eval_call?, :walk_singleton_class_ivars, :walk_ivars_declaration,

@@ -174,6 +174,26 @@ RSpec.describe "String mutation widening", type: :runner do
       }
     end
 
+    # Review round 1 on #4176 — an intersection seed keeps its witness member under an empty-preserving
+    # mutator and drops the falsified predicate member, as the per-method seam does.
+    it "keeps the witness half of an intersection seed under an empty-preserving mutator" do
+      tag_sig = sig.merge(
+        "tag.rbs" => <<~RBS
+          class Tag
+            %a{rigor:v1:return: non-empty-lowercase-string}
+            def text: () -> String
+          end
+        RBS
+      )
+      expect(dumped_types(<<~RUBY, sig: tag_sig)).to eq(%w[non-empty-string])
+        class Lowered
+          def initialize = @s = Tag.new.text
+          def add = @s << "x"
+          def peek = dump_type(@s)
+        end
+      RUBY
+    end
+
     it "widens a non-empty-string seed a sibling clears" do
       expect(dumped_types(<<~RUBY, sig: sig)).to eq(%w[String])
         class Cleared

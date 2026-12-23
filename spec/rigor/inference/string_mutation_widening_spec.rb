@@ -160,6 +160,130 @@ RSpec.describe "String mutation widening", type: :runner do
     end
   end
 
+  # Issue #1286 — a refined String seed a sibling method mutates in place widens to `String` at every method
+  # entry, so a read there no longer folds against the seed. A sibling that only reads the ivar still folds.
+  describe "a refined String seed in the class-level ivar census" do
+    let(:sig) do
+      {
+        "label.rbs" => <<~RBS
+          class Label
+            %a{rigor:v1:return: non-empty-string}
+            def text: () -> String
+          end
+        RBS
+      }
+    end
+
+    # Review round 1 on #4176 — an intersection seed keeps its witness member under an empty-preserving
+    # mutator and drops the falsified predicate member, as the per-method seam does.
+    it "keeps the witness half of an intersection seed under an empty-preserving mutator" do
+      tag_sig = sig.merge(
+        "tag.rbs" => <<~RBS
+          class Tag
+            %a{rigor:v1:return: non-empty-lowercase-string}
+            def text: () -> String
+          end
+        RBS
+      )
+      expect(dumped_types(<<~RUBY, sig: tag_sig)).to eq(%w[non-empty-string])
+        class Lowered
+          def initialize = @s = Tag.new.text
+          def add = @s << "x"
+          def peek = dump_type(@s)
+        end
+      RUBY
+    end
+
+    it "widens a non-empty-string seed a sibling clears" do
+      expect(dumped_types(<<~RUBY, sig: sig)).to eq(%w[String])
+        class Cleared
+          def initialize = @s = Label.new.text
+          def reset = @s.clear
+          def peek = dump_type(@s)
+        end
+      RUBY
+      expect(flow_rules(<<~RUBY, sig: sig)).to be_empty
+        class Cleared
+          def initialize = @s = Label.new.text
+          def reset = @s.clear
+
+          def none?
+            puts "none" if @s.size == 0
+          end
+        end
+      RUBY
+    end
+
+    it "keeps a non-empty-string seed a sibling only reads" do
+      expect(dumped_types(<<~RUBY, sig: sig)).to eq(%w[non-empty-string])
+        class ReadOnly
+          def initialize = @s = Label.new.text
+          def peek = dump_type(@s)
+        end
+      RUBY
+      expect(flow_rules(<<~RUBY, sig: sig)).to eq(["flow.always-truthy-condition"])
+        class ReadOnly
+          def initialize = @s = Label.new.text
+
+          def none?
+            puts "none" if @s.size == 0
+          end
+        end
+      RUBY
+    end
+
+    it "keeps a non-empty-string seed under an empty-preserving mutator" do
+      expect(dumped_types(<<~RUBY, sig: sig)).to eq(["non-empty-string"])
+        class Appended
+          def initialize = @s = Label.new.text
+          def add = @s << "x"
+          def peek = dump_type(@s)
+        end
+      RUBY
+      expect(flow_rules(<<~RUBY, sig: sig)).to eq(["flow.always-truthy-condition"])
+        class Appended
+          def initialize = @s = Label.new.text
+          def add = @s << "x"
+
+          def none?
+            puts "none" if @s.size == 0
+          end
+        end
+      RUBY
+    end
+  end
+
+  # Issue #1286 — a predicate seed (`decimal-int-string`) is falsified by any in-place mutation, preserving
+  # mutators included, so it widens to `String` under all of them.
+  describe "a predicate String seed in the class-level ivar census" do
+    let(:sig) do
+      {
+        "digits.rbs" => <<~RBS
+          class Digits
+            %a{rigor:v1:return: decimal-int-string}
+            def text: () -> String
+          end
+        RBS
+      }
+    end
+
+    it "widens under an appending and an emptying mutator alike" do
+      expect(dumped_types(<<~RUBY, sig: sig)).to eq(%w[String String])
+        class Bumped
+          def initialize = @n = Digits.new.text
+          def bump = @n << "x"
+          def peek = dump_type(@n)
+        end
+
+        class Emptied
+          def initialize = @n = Digits.new.text
+          def reset = @n.clear
+          def peek = dump_type(@n)
+        end
+      RUBY
+    end
+  end
+
   # The constant census widens a constant some method mutates in place, keyed on the mutator's name alone.
   describe "the constant census" do
     it "does not fold a comparison against a String constant a method mutates" do

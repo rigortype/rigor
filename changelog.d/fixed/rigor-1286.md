@@ -1,0 +1,2 @@
+- **[inference]** A refined String ivar seed (`non-empty-string`, `decimal-int-string`) a sibling method mutates in place now widens to `String`, so a read there no longer folds against the seed. ([#4176](https://github.com/rigortype/rigor/pull/4176))
+  - A sibling that only reads the ivar still folds. Thank you @zonuexe!

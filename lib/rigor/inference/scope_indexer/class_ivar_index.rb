@@ -306,8 +306,8 @@ module Rigor
         end
 
         # Walks a class-ivar accumulator entry (which may be a `Union` of multiple write rvalues) and widens any
-        # `Tuple`, `HashShape` or String-valued `Constant` member whose corresponding mutator family was observed
-        # against the ivar somewhere in the class.
+        # `Tuple`, `HashShape`, String-valued `Constant` or String-form (`Difference`, `Refined`, `Intersection`)
+        # member whose corresponding mutator family was observed against the ivar somewhere in the class.
         # Class-level widening is more aggressive than the per-method-body `MutationWidening` primitive: it widens both
         # the SHAPE carrier (Tuple → Array, HashShape → Hash) AND the element types to `Dynamic[Top]`. The justification
         # — once any method mutates the ivar, its post-mutation contents are statically unknown across method
@@ -334,8 +334,56 @@ module Rigor
             widen_member_for_lookup_mutators(member, observed_methods)
           when Type::Constant then widen_constant_for_observed_mutators(member, observed_methods)
           else
-            member
+            widen_string_form_for_observed_mutators(member, observed_methods) || member
           end
+        end
+
+        # Issue #1286 — a refined String seed (`non-empty-string`, `decimal-int-string`) a sibling method mutates
+        # in place. Any in-place mutation can falsify the refinement, so the member widens to `String`, except a
+        # `non-empty-string` difference under mutators that cannot empty the buffer
+        # ({StringMutation.may_empty?} with no argument proof), which keeps its witness the way the per-method
+        # seam keeps it. Intersections widen member by member ({MutationWidening.widen_string_intersection}
+        # with no argument proof): predicate members to `String`, witness differences kept. A sibling that only
+        # reads the ivar still folds, since no mutator is observed there.
+        def widen_string_form_for_observed_mutators(member, observed_methods)
+          return nil unless UnknownStoreWidening.carrier_class(member) == "String"
+
+          mutators = observed_methods.select { |name| StringMutation::MUTATORS.include?(name) }
+          return nil if mutators.empty?
+          return member if keep_empty_witness?(member, mutators)
+
+          case member
+          when Type::Intersection then widen_string_intersection_for_observed_mutators(member, mutators)
+          else Type::Combinator.nominal_of("String")
+          end
+        end
+
+        # A `non-empty-string` witness survives mutators that cannot empty the buffer. At class level the
+        # mutator names alone decide — `tr!` / `tr_s!` always count as emptying, since no argument proof is
+        # available — while the per-method seam keeps the witness for a provably-non-empty replacement.
+        def keep_empty_witness?(member, mutators)
+          mutators.none? { |name| StringMutation.may_empty?(name) } &&
+            member.is_a?(Type::Difference) && member.removes_empty_witness?
+        end
+
+        # The per-method intersection seam ({MutationWidening.widen_string_intersection}) with no argument
+        # proof: predicate members widen to `String`, witness differences are kept, and the survivors rejoin.
+        def widen_string_intersection_for_observed_mutators(intersection, mutators)
+          string = Type::Combinator.nominal_of("String")
+          members = intersection.members.map do |inner|
+            if StringMutation.refined?(inner)
+              inner.base
+            elsif inner.is_a?(Type::Difference) && !keep_empty_witness?(inner, mutators)
+              string
+            else
+              inner
+            end
+          end
+          kept = members.reject { |member| member == string }
+          return string if kept.empty?
+          return intersection if kept == intersection.members
+
+          Type::Combinator.intersection(*kept)
         end
 
         # `@s = +"ab"` in one method and `@s << "c"` in another: without this arm the seed stayed pinned at every other
@@ -2055,6 +2103,8 @@ module Rigor
                              :collect_explicit_return_ivars, :tail_value_nodes, :tail_value_children,
                              :gather_aliased_mutations, :escaped_ivars_for_receiver, :widen_mutated_ivar_entries!,
                              :widen_type_for_observed_mutators, :widen_member_for_observed_mutators,
+                             :widen_string_form_for_observed_mutators, :keep_empty_witness?,
+                             :widen_string_intersection_for_observed_mutators,
                              :widen_constant_for_observed_mutators, :widen_member_for_lookup_mutators,
                              :walk_class_ivars, :walk_ivars_leaf?, :walk_ivars_meta_new?, :walk_ivars_meta_call?,
                              :walk_ivars_eval_call?, :walk_singleton_class_ivars, :walk_ivars_declaration,

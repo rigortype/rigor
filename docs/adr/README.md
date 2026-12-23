@@ -155,6 +155,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-139 | [Control-flow edges are built from their source scopes, not from name lists](139-control-flow-edges-from-source-scopes.md) | Accepted, 2026-12-06 |
 | ADR-140 | [Overload selection by reach: one overlap oracle, one walk, and no position](140-overload-selection-by-reach.md) | Accepted, 2026-12-06; partially supersedes ADR-116 |
 | ADR-141 | [The built-in `RBS::InlineParser` is the default inline-RBS reader; the `rbs-inline` gem is the explicit fallback](141-builtin-inline-rbs-reader-default.md) | Accepted, 2026-12-06; partially supersedes ADR-32 and ADR-94 |
+| ADR-142 | [Navigation commands for agents print the whole ledger, labelled](142-agent-navigation-commands.md) | Accepted, 2026-12-23 |
 
 ## Withdrawn numbers
 

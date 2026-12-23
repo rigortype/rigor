@@ -1387,6 +1387,23 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ClassIvarIndex do
       expect(c(body)).to eq(:@t => "[1]", :@h => "{ a: 1 }", :@s => '"ab"', :@set => "Set[1]", :@n => "1", :@u => "[2]")
     end
 
+    # Issue #2426 — `ARGV.dup` is an `Array[String]`, which no literal arm covers.
+    it "floors the element of a typed Array or Set another method can store into" do
+      body = "def initialize; @a = ARGV.dup; @b = ARGV.dup; @c = ARGV.dup; @s = ARGV.to_set; @t = ARGV.to_set; end\n" \
+             "def m; @a << 1; @b[0] ||= 1; @c.map!(&:size); @s.add(1); @t.map!(&:size); end"
+
+      expect(c(body)).to eq(:@a => "Array[Dynamic[top]]", :@b => "Array[Dynamic[top]]", :@c => "Array[Dynamic[top]]",
+                            :@s => "Set[Dynamic[top]]", :@t => "Set[Dynamic[top]]")
+    end
+
+    it "keeps the element of a typed Array or Set no method can store into" do
+      body = "def initialize; @a = ARGV.dup; @b = ARGV.dup; @s = ARGV.to_set; @h = ARGV.to_h { |x| [x, x] }; end\n" \
+             "def m; @a.pop; @a.sort!; @a.clear; @b.add(1); @s.delete(1); @s.subtract([1]); @s.push(1); @h[:k] = 1; end"
+
+      expect(c(body)).to eq(:@a => "Array[String]", :@b => "Array[String]", :@s => "Set[String]",
+                            :@h => "Hash[String, String]")
+    end
+
     # Issue #2294 — the Set-only names are read against a Set alone: `merge` on a hash returns a new one.
     it "reads a Set-only mutator name against a Set alone" do
       expect(c("def initialize; @h = { a: 1 }; @s = Set[1]; end\ndef a; @h.merge(b: 2); @s.add(2); end"))

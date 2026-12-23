@@ -8,6 +8,7 @@ require_relative "../../source/node_children"
 require_relative "../census_foreign_block"
 require_relative "../declaration_walk/rules"
 require_relative "../define_method_block_self"
+require_relative "../element_store_floor"
 require_relative "../error_info"
 require_relative "../hash_lookup_mutation"
 require_relative "../index_write_widening"
@@ -306,8 +307,8 @@ module Rigor
         end
 
         # Walks a class-ivar accumulator entry (which may be a `Union` of multiple write rvalues) and widens any
-        # `Tuple`, `HashShape` or String-valued `Constant` member whose corresponding mutator family was observed
-        # against the ivar somewhere in the class.
+        # `Tuple`, `HashShape`, String-valued `Constant` or typed `Array` / `Set` member whose corresponding mutator
+        # family was observed against the ivar somewhere in the class.
         # Class-level widening is more aggressive than the per-method-body `MutationWidening` primitive: it widens both
         # the SHAPE carrier (Tuple → Array, HashShape → Hash) AND the element types to `Dynamic[Top]`. The justification
         # — once any method mutates the ivar, its post-mutation contents are statically unknown across method
@@ -334,7 +335,8 @@ module Rigor
             widen_member_for_lookup_mutators(member, observed_methods)
           when Type::Constant then widen_constant_for_observed_mutators(member, observed_methods)
           else
-            member
+            # #2426 — a precise `Array[E]` / `Set[E]`: `@a = ARGV.dup` in one method, `@a << 1` in another.
+            ElementStoreFloor.widen(member, observed_methods)
           end
         end
 

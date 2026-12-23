@@ -1,6 +1,6 @@
 # ADR-142 — Navigation commands for agents print the whole ledger, labelled
 
-Status: **Proposed, 2026-12-23.**
+Status: **Accepted, 2026-12-23.**
 
 Tracked in: #4178, #4179, #4180, #4181, #4182, #4183, #1080, #1084.
 
@@ -10,6 +10,9 @@ Grounding:
 - Two agent-facing command sets read as prior art: MoonBit's `moon ide`
   (<https://docs.moonbitlang.com/en/stable/toolchain/moonide/>) and `dotnet ide`
   (<https://github.com/nuskey8/DotnetAgentIde>), which is modelled on it.
+- Three adversarial review rounds on [#4184](https://github.com/rigortype/rigor/pull/4184), which drove the
+  providers and the ledger on fixtures and on both targets.
+- Accepted by the maintainer on 2026-12-23.
 - ADR-49 archetype: deliberative. Stakes: mid. The commands are additive, read-only and experimental, and add no
   analysis. What they could get wrong is presentation: a list an agent reads as complete when it is not.
 

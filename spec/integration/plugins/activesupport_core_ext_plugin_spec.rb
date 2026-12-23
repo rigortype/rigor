@@ -452,7 +452,7 @@ RSpec.describe "plugins/rigor-activesupport-core-ext" do
       # dumps after it read the floored local. `to_options`'s own answer is unchanged.
       expect(dumps(result)).to eq(
         ["Array[Array[Integer]]", "Hash[Symbol, 1]", "Hash[String, Dynamic[top]]", "Hash[String, Dynamic[top]]",
-         'Hash["a", Dynamic[top]]', "bool", "1 | Dynamic[top]", "bool", "String"]
+         'Hash["a", Dynamic[top]]', "bool", "1 | Dynamic[top] | Integer", "bool", "String"]
       )
     end
 
@@ -473,8 +473,8 @@ RSpec.describe "plugins/rigor-activesupport-core-ext" do
 
       expect(result.diagnostics.map(&:qualified_rule).grep(/\Acall\./)).to be_empty
       expect(dumps(result)).to eq(
-        ["Hash[:a | Dynamic[top], Dynamic[top]]", "Hash[:a | Dynamic[top], Dynamic[top]]", 'Hash["a", Dynamic[top]]',
-         'Hash["a", Dynamic[top]]', "Hash[:a, Dynamic[top]]", "Hash[String, 1]",
+        ["Hash[:a | Dynamic[top] | Symbol, Dynamic[top]]", "Hash[:a | Dynamic[top] | Symbol, Dynamic[top]]",
+         'Hash["a", Dynamic[top]]', 'Hash["a", Dynamic[top]]', "Hash[:a, Dynamic[top]]", "Hash[String, 1]",
          "Hash[Dynamic[top], Dynamic[top]]"]
       )
     end

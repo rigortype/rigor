@@ -444,9 +444,9 @@ rows:
     group: closed-seam
     route: a define_method body capturing the local
     observes: xs.size == 0
-    dumps: ["Array[Dynamic[top] | String]","non-negative-int"]
+    dumps: ["Array[String]","non-negative-int"]
     mutation: ["xs.clear"]
-    state: withheld(escaping-closure-floor)
+    state: sound
     program: |
       class Drainer
         def run
@@ -465,9 +465,9 @@ rows:
     group: closed-seam
     route: the back edge of Kernel#loop
     observes: xs.size == 0
-    dumps: ["Array[Dynamic[top] | String]","non-negative-int"]
+    dumps: ["Array[String]","non-negative-int"]
     mutation: ["xs.pop"]
-    state: withheld(unknown-store-floor)
+    state: sound
     program: |
       def m
         xs = ARGV + ["a"]
@@ -531,9 +531,9 @@ rows:
     group: closed-seam
     route: an ivar emptied by a method on self
     observes: "@xs.size == 0"
-    dumps: ["Array[Dynamic[top] | String]","non-negative-int"]
+    dumps: ["Array[String]","non-negative-int"]
     mutation: ["@xs.clear"]
-    state: withheld(callee-write-census)
+    state: sound
     program: |
       class Work
         def initialize = (@xs = ARGV + ["a"])
@@ -570,9 +570,9 @@ rows:
     group: closed-seam
     route: "[xs].each(&:clear)"
     observes: xs.size == 0
-    dumps: ["Array[Dynamic[top] | String]","non-negative-int"]
+    dumps: ["Array[String]","non-negative-int"]
     mutation: ["[xs].each(&:clear)"]
-    state: withheld(opaque-floor)
+    state: sound
     program: |
       def m
         xs = ARGV + ["a"]
@@ -588,9 +588,9 @@ rows:
     group: closed-seam
     route: xs.method(:clear).call
     observes: xs.size == 0
-    dumps: ["Array[Dynamic[top] | String]","non-negative-int"]
+    dumps: ["Array[String]","non-negative-int"]
     mutation: ["xs.method(:clear).call"]
-    state: withheld(unknown-store-floor)
+    state: sound
     program: |
       def m
         xs = ARGV + ["a"]
@@ -1348,10 +1348,10 @@ rows:
     record: F1 silent
     route: "the #3340 deferred closure defined before the guard"
     observes: xs.size == 0
-    dumps: ["Array[Dynamic[top] | String]","non-negative-int"]
+    dumps: ["Array[String]","non-negative-int"]
     mutation: ["xs.clear"]
     from: [red-team, 3340]
-    state: withheld(escaping-closure-floor)
+    state: sound
     program: |
       def m
         xs = ARGV + ["a"]

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../../../type"
+require_relative "../../dynamic_origin"
 require_relative "../../range_constant"
 require_relative "../../slot_landing"
 require_relative "../type_var_shadowing"
@@ -400,10 +401,16 @@ module Rigor
                   next joined.delete(name)
                 end
 
-                closed = holds_nothing?(solved) && regrown_everywhere?(return_type, name)
-                joined[name] = closed ? solved : Type::Combinator.union(solved, Type::Combinator.untyped)
+                joined[name] = storable(solved, return_type, name)
               end
               joined
+            end
+
+            # `solved`, with the `Dynamic[top]` arm unless a store re-grows every place the answer holds it.
+            def storable(solved, return_type, name)
+              return solved if holds_nothing?(solved) && regrown_everywhere?(return_type, name)
+
+              Type::Combinator.union(solved, DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR))
             end
 
             # Whether `type`, widened, is one class, and neither `nil` nor `false`, which a caller filters out.

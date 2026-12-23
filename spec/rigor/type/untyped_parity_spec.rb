@@ -30,6 +30,8 @@ module UntypedParityLint
   # `[file, method]` => why a `Top` test there is not an untyped test.
   ALLOWED = {
     ["lib/rigor/type/top.rb", :==] => "the Top carrier's own equality",
+    ["lib/rigor/inference/method_dispatcher/rbs_dispatch/nested_type_vars.rb", :evidence?] =>
+      "the real top type; the same expression asks `untyped?` for `Dynamic[top]`",
     ["lib/rigor/inference/key_presence_guard.rb", :value_may_be_nil?] =>
       "reads a hash-shape value, an outer type; a Dynamic value falls to the `else false` arm"
   }.freeze

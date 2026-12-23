@@ -136,8 +136,10 @@ RSpec.describe "ADR-72 ActiveSupport overlay — deep_dup, the Hash aliases and 
     # Issue #3541 — a library signature says what a method returns, not what it does to its receiver, so the
     # local floors after the first such call: each later read here is of the floored local. The first dump is the
     # reader's own answer and is unchanged.
+    # #1795: the argument's one key class, and its one value class, stand beside the `Dynamic[top]` arm.
     expect(dumps(result)).to eq(
-      ["Hash[:size | Dynamic[top], 1 | Dynamic[top]]", "Hash[:size | Dynamic[top], Dynamic[top]]", "Dynamic[top]"]
+      ["Hash[:size | Dynamic[top] | Symbol, 1 | Dynamic[top] | Integer]",
+       "Hash[:size | Dynamic[top] | Symbol, Dynamic[top]]", "Dynamic[top]"]
     )
   end
 

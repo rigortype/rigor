@@ -266,8 +266,8 @@ module Rigor
 
           mutator, receiver = mutation_target(node)
           escaped_ivars_for_receiver(receiver, per_class)&.each do |ivar_name|
-            per_ivar = ((mutated_ivars[class_name] ||= {})[ivar_name] ||= Set.new)
-            per_ivar << mutator
+            per_ivar = ((mutated_ivars[class_name] ||= {})[ivar_name] ||= ElementStoreFloor::Observed.new)
+            per_ivar.record(mutator, node)
           end
 
           node.rigor_each_child { |c| gather_aliased_mutations(c, class_name, per_class, mutated_ivars) }
@@ -1086,7 +1086,7 @@ module Rigor
           record_multi_write_ivars(node, scope, class_name, accumulator)
           record_binding_target_ivars(node, scope, class_name, accumulator)
 
-          record_ivar_mutator_call(node, class_name, mutated_ivars) if mutated_ivars
+          record_ivar_mutator_call(node, class_name, mutated_ivars, declared) if mutated_ivars
 
           # Don't recurse into nested defs, classes, or modules; their ivars belong to their own enclosing class.
           return if IVAR_BARRIER_NODES.any? { |klass| node.is_a?(klass) }
@@ -1136,15 +1136,15 @@ module Rigor
         # The class-ivar pre-pass uses the resulting set to widen the post-collected accumulator entries (see
         # {.widen_mutated_ivar_entries!}). Always-safe to over-collect: any name that the widening primitive declines is
         # ignored at finalization.
-        def record_ivar_mutator_call(node, class_name, mutated_ivars)
+        def record_ivar_mutator_call(node, class_name, mutated_ivars, declared = DeclaredParamWrites::EMPTY)
           method_name, receiver = mutation_target(node)
           return if method_name.nil?
           return unless receiver.is_a?(Prism::InstanceVariableReadNode)
           return unless ivar_census_mutator?(method_name)
 
           per_class = (mutated_ivars[class_name] ||= {})
-          per_ivar = (per_class[receiver.name] ||= Set.new)
-          per_ivar << method_name
+          per_ivar = (per_class[receiver.name] ||= ElementStoreFloor::Observed.new)
+          per_ivar.record(method_name, node, declared)
         end
 
         # The Set-only names (`add`, `merge`, … — issue #2294) are recorded here rather than in `SHAPE_MUTATORS`, which

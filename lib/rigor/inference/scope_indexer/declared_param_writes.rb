@@ -5,6 +5,7 @@ require "prism"
 require_relative "../../reflection"
 require_relative "../method_parameter_binder"
 require_relative "../../typing_state"
+require_relative "../element_store_floor"
 require_relative "../global_write_census"
 require_relative "unseen_ivar_writers"
 require_relative "derived_param_value"
@@ -46,6 +47,10 @@ module Rigor
       # - nothing outside the class's own census may write the ivar ({UnseenIvarWriters}): no project ancestor, and
       #   no other object's code (`o.instance_variable_set(:@x, v)`);
       # - the declared type is not `untyped`, which is what the write already records.
+      #
+      # Issue #2426 — a parameter passed bare to a mutator that stores into an ivar (`@a << x`) is credited the same
+      # way, keyed on the argument node, for {ElementStoreFloor}. The unseen-writer gate does not apply to it: the
+      # credit types the argument, not the ivar.
       module DeclaredParamWrites
         EMPTY = {}.compare_by_identity.freeze
 
@@ -97,20 +102,26 @@ module Rigor
           writers = writer_scope(scope)
           credited = reads.each_with_object({}.compare_by_identity) do |(write, names), acc|
             next unless names.all? { |name| types.key?(name) }
-
-            type = value_type(write.value, names, types, def_node, scope)
-            acc[write] = type if type && !UnseenIvarWriters.possible?(writers, class_name, write.name)
+            type = credit(write, names, types, def_node, scope, writers, class_name)
+            acc[write] = type if type
           end
           credited.empty? ? EMPTY : credited
         rescue StandardError
           EMPTY
         end
 
+        def credit(write, names, types, def_node, scope, writers, class_name) # rubocop:disable Metrics/ParameterLists
+          return types[write.name] if write.is_a?(Prism::LocalVariableReadNode)
+
+          type = value_type(write.value, names, types, def_node, scope)
+          type unless type.nil? || UnseenIvarWriters.possible?(writers, class_name, write.name)
+        end
+
         # `{write => names of the locals its value reads}` for each write whose value reads at least one local and no
         # local the body writes.
         def unwritten_reads(writes, written)
           writes.each_with_object({}.compare_by_identity) do |write, acc|
-            names = parameter_reads(write.value)
+            names = parameter_reads(write.is_a?(Prism::LocalVariableReadNode) ? write : write.value)
             next if names.nil? || names.empty? || names.any? { |name| written.include?(name) }
 
             acc[write] = names
@@ -144,9 +155,9 @@ module Rigor
           nil
         end
 
-        # Collects the `@x = …` writes outside every block, and the name of every local the body writes in
-        # any form at any depth. A read at depth zero outside a block names the method's own local, which is the
-        # parameter when the body never writes the name.
+        # Collects the `@x = …` writes and the bare locals an `@x.<<(…)` stores, outside every block, and the name of
+        # every local the body writes in any form at any depth. A read at depth zero outside a block names the method's
+        # own local, which is the parameter when the body never writes the name.
         #
         # Answers `:opaque` when the body can rewrite a local through code the scan cannot read: a `binding` call, or
         # an `eval`-family call given an argument ({OPAQUE_EVAL_CALLS}).
@@ -161,12 +172,19 @@ module Rigor
           when Prism::CallNode
             return :opaque if opaque_call?(node)
           end
-          writes << node if !in_block && node.is_a?(Prism::InstanceVariableWriteNode)
+          writes.concat(credit_sites(node)) unless in_block
           inner = in_block || BLOCK_NODES.any? { |klass| node.is_a?(klass) }
           node.rigor_each_child do |child|
             return :opaque if scan(child, written, writes, in_block: inner) == :opaque
           end
           nil
+        end
+
+        def credit_sites(node)
+          return [node] if node.is_a?(Prism::InstanceVariableWriteNode)
+          return [] unless node.is_a?(Prism::CallNode) && node.receiver.is_a?(Prism::InstanceVariableReadNode)
+
+          (ElementStoreFloor.stored_values(node.name, node) || []).grep(Prism::LocalVariableReadNode)
         end
 
         # `binding` hands the frame's locals to code that may write them (`binding.eval("x = 's'")`,

@@ -30,6 +30,22 @@ RSpec.describe "the ADR-58 ivar census types a write from a declared parameter (
     census("class K\n#{body}\nend\n", "class K\n#{signature}\nend\n", "K", ivar)
   end
 
+  # Issue #2426 — `@x << v` where `sig/` declares `v`: the store is known, so it floors the element or leaves it.
+  describe "a parameter stored into a typed Array" do
+    def stored(body, param) = k_census("def initialize = @x = ARGV.dup\n#{body}", "def add: (#{param} v) -> void")
+
+    it "keeps the element the declared type fits and floors one it does not" do
+      expect(stored("def add(v) = @x << v", "String")).to eq("Array[String]")
+      expect(stored("def add(v) = @x << v", "Integer")).to eq("Array[Dynamic[top]]")
+      expect(stored("def add(v) = @x << v", "String?")).to eq("Array[Dynamic[top]]")
+    end
+
+    it "reads a parameter the body rewrites, or a block parameter of its name, as unknown" do
+      expect(stored("def add(v)\nv = v.size\n@x << v\nend", "String")).to eq("Array[Dynamic[top]]")
+      expect(stored("def add(v) = [1].each { |v| @x << v }", "String")).to eq("Array[Dynamic[top]]")
+    end
+  end
+
   describe "a credited write" do
     it "takes a positional parameter's declared type" do
       expect(k_census("def initialize(x) = @x = x", "def initialize: (String x) -> void")).to eq("String")

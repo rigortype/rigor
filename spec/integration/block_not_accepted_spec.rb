@@ -8,11 +8,16 @@
 require "spec_helper"
 require "fileutils"
 require "tmpdir"
+require "prism"
 
 require "rigor/analysis/runner"
 require "rigor/configuration"
 
 RSpec.describe "call.block-not-accepted on a `def` that declares `&nil` (#4193)" do
+  before do
+    skip "prism 1.x does not parse `&nil`" unless Prism.const_defined?(:NoBlockParameterNode, false)
+  end
+
   around do |example|
     Dir.mktmpdir("rigor-block-not-accepted-") { |dir| Dir.chdir(dir) { example.run } }
   end

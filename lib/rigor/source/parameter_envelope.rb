@@ -46,8 +46,14 @@ module Rigor
 
         required = params.requireds.size + params.posts.size
         envelope = [required, maximum(params, required), required_keywords?(params)]
-        envelope << NO_BLOCK if params.block.is_a?(Prism::NoBlockParameterNode)
+        envelope << NO_BLOCK if no_block_parameter?(params.block)
         envelope.freeze
+      end
+
+      # Whether `block` is `&nil`. Prism 1.x has no `NoBlockParameterNode` and does not parse `&nil`, so under it
+      # no parameter list declares one.
+      def no_block_parameter?(block)
+        Prism.const_defined?(:NoBlockParameterNode, false) && block.is_a?(Prism::NoBlockParameterNode)
       end
 
       # True for the envelope of a `def` that declares `&nil`. False for nil and for {OPAQUE}.

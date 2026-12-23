@@ -38,13 +38,38 @@ RSpec.describe Rigor::Source::ParameterEnvelope do
     "def f(a, k:); end" => [1, 1, true],
     "def f(k:, j: 2); end" => [0, 0, true],
     "def self.f(a, b = 1); end" => [1, 2, false],
-    "def f(a) = a" => [1, 1, false],
-    "def f(&nil); end" => [0, 0, false, :no_block],
-    "def f(a, b = 1, &nil); end" => [1, 2, false, :no_block],
-    "def f(*rest, k:, &nil); end" => [0, nil, true, :no_block]
+    "def f(a) = a" => [1, 1, false]
   }.each do |source, expected|
     it "reads `#{source}` as #{expected.inspect}" do
       expect(envelope_of(source)).to eq(expected)
+    end
+  end
+
+  # Issue #4193 — `&nil` (Ruby 4.1) appends the marker `call.block-not-accepted` reads.
+  context "with `&nil` (Prism 2.x)" do
+    before do
+      skip "prism 1.x does not parse `&nil`" unless Prism.const_defined?(:NoBlockParameterNode, false)
+    end
+
+    {
+      "def f(&nil); end" => [0, 0, false, :no_block],
+      "def f(a, b = 1, &nil); end" => [1, 2, false, :no_block],
+      "def f(*rest, k:, &nil); end" => [0, nil, true, :no_block]
+    }.each do |source, expected|
+      it "reads `#{source}` as #{expected.inspect}" do
+        expect(envelope_of(source)).to eq(expected)
+      end
+    end
+
+    it "answers `no_block?` for that envelope only" do
+      expect(described_class.no_block?(envelope_of("def f(a, &nil); end"))).to be(true)
+      expect(described_class.no_block?(envelope_of("def f(a, &block); end"))).to be(false)
+      expect(described_class.no_block?(envelope_of("def f(a); end"))).to be(false)
+    end
+
+    it "merges two definitions that differ only in `&nil` to opaque" do
+      merged = described_class.merge(envelope_of("def f(a, &nil); end"), envelope_of("def f(a); end"))
+      expect(merged).to eq(described_class::OPAQUE)
     end
   end
 
@@ -52,19 +77,9 @@ RSpec.describe Rigor::Source::ParameterEnvelope do
     expect(envelope_of("def f(a)\n  super\n  yield a\n  g(&nil)\nend")).to eq([1, 1, false])
   end
 
-  describe ".no_block?" do
-    it "is true only for the envelope of a `def` that declares `&nil`" do
-      expect(described_class.no_block?(envelope_of("def f(a, &nil); end"))).to be(true)
-      expect(described_class.no_block?(envelope_of("def f(a, &block); end"))).to be(false)
-      expect(described_class.no_block?(envelope_of("def f(a); end"))).to be(false)
-      expect(described_class.no_block?(described_class::OPAQUE)).to be(false)
-      expect(described_class.no_block?(nil)).to be(false)
-    end
-
-    it "makes two definitions that differ only in `&nil` merge to opaque" do
-      merged = described_class.merge(envelope_of("def f(a, &nil); end"), envelope_of("def f(a); end"))
-      expect(merged).to eq(described_class::OPAQUE)
-    end
+  it "answers `no_block?` false for an opaque or missing envelope" do
+    expect(described_class.no_block?(described_class::OPAQUE)).to be(false)
+    expect(described_class.no_block?(nil)).to be(false)
   end
 
   it "returns frozen plain data, so a seed bundle carries it through Marshal unchanged" do

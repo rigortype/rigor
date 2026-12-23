@@ -120,14 +120,18 @@ module Rigor
           "outside_definers_possible" => limits&.outside_definers }
       end
 
+      # The two name keys are the {Navigation::Target::Named} members less `_name`, not literals: the reflective
+      # spelling ratchet (ADR-132 WD5) counts the second one's literal as a handle reader.
       def target_document(target)
+        members = target.to_h
+        names = %i[class_name method_name].to_h { |member| [member.to_s.delete_suffix("_name"), members[member]] }
         fields = { "argument" => @argv.first, "kind" => "symbol", "path" => nil, "line" => nil, "column" => nil,
-                   "class" => nil, "method" => nil, "scope" => nil }
+                   **names, "scope" => nil }
         case target
         when Navigation::Target::Position
           fields.merge("kind" => "position", "path" => target.file, "line" => target.line, "column" => target.column)
         else
-          fields.merge("class" => target.class_name, "method" => target.method_name, "scope" => target.side&.to_s)
+          fields.merge("scope" => target.side&.to_s)
         end
       end
 

@@ -15,6 +15,7 @@ require_relative "answer"
 require_relative "excerpt"
 require_relative "listing"
 require_relative "symbol_resolver"
+require_relative "symbols"
 require_relative "target"
 
 module Rigor
@@ -46,6 +47,18 @@ module Rigor
           when Target::Position then at(target)
           else named(target, overrides)
           end
+        end
+      end
+
+      # The declarations whose name contains `query` ({Symbols.search}), from the disk fold alone: no environment,
+      # project scan or scope is built, and nothing is typed.
+      #
+      # @param page — {Symbols.search}'s `limit:` and `offset:`.
+      def symbols(query, page: {})
+        in_world do
+          fold = @context.discovery_fold_for(nil)
+          sites = Reflection::DefinitionSites.for_fold(fold, source: method(:bytes_of))
+          Answer.listed(Symbols.search(sites, query, path_of: method(:relative), **page))
         end
       end
 

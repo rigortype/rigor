@@ -10,10 +10,11 @@ require_relative "../navigation"
 
 module Rigor
   class CLI
-    # What the ADR-142 navigation commands share: one TARGET, the `navigation/v0` envelope, the refusal and candidate
-    # output and the exit statuses (contract `docs/internal-spec/navigation.md`). A subclass names itself with
-    # `command_name`, parses its flags with `option_parser`, asks {Navigation::Project} in `ask` and prints in
-    # `render_text` and `document_fields`.
+    # What the ADR-142 navigation commands share: one argument, the `navigation/v0` envelope, the refusal and
+    # candidate output, the paging flags and the exit statuses (contract `docs/internal-spec/navigation.md`). A
+    # subclass names itself with `command_name`, parses its flags with `option_parser`, asks {Navigation::Project} in
+    # `ask` and prints in `render_text` and `document_fields`. Its argument is a TARGET unless it overrides
+    # `argument_name` and `parse_argument`.
     class NavigationCommand < Command
       SCHEMA = "navigation/v0"
       REVISION = 1
@@ -23,7 +24,7 @@ module Rigor
         options = parse_options
         return CLI::EXIT_USAGE if options.nil?
 
-        target = Navigation::Target.parse(@argv.first)
+        target = parse_argument(@argv.first)
         return CLI::EXIT_USAGE unless accept_target?(target)
 
         with_configuration(options.fetch(:config)) do |configuration|
@@ -39,12 +40,16 @@ module Rigor
 
       private
 
+      def argument_name = "TARGET"
+
+      def parse_argument(argument) = Navigation::Target.parse(argument)
+
       def accept_target?(_target) = true
 
       def parse_options
         options = default_options
         option_parser(options).parse!(@argv)
-        return usage_error("expected one TARGET, got #{@argv.size}") unless @argv.size == 1
+        return usage_error("expected one #{argument_name}, got #{@argv.size}") unless @argv.size == 1
 
         problem = invalid_option(options)
         problem ? usage_error(problem) : options
@@ -56,6 +61,34 @@ module Rigor
       end
 
       def invalid_option(_options) = nil
+
+      def add_paging_flags(opts, options, default_limit)
+        opts.on("--limit N", Integer, "Print at most N rows (default: #{default_limit})") do |v|
+          options[:limit] = v
+        end
+        opts.on("--offset N", Integer, "Skip the first N listed rows") { |v| options[:offset] = v }
+      end
+
+      def invalid_paging(options)
+        return "--limit must be at least 1" if options[:limit] && options[:limit] < 1
+        return "--offset must not be negative" if options[:offset].negative?
+        return "--limit is too large" if oversized?(options[:limit])
+
+        "--offset is too large" if oversized?(options[:offset])
+      end
+
+      # Past a machine integer, which the page cannot slice by.
+      def oversized?(count) = !count.nil? && count.bit_length > 62
+
+      # A cut page says which rows it holds and how many there are.
+      def render_page(page)
+        return if page.printed == page.listed
+
+        first = page.printed.zero? ? "none" : "#{page.offset + 1}-#{page.offset + page.printed}"
+        @out.puts("rows printed: #{first} of #{page.listed} (--limit, --offset)")
+      end
+
+      def page_document(page) = page.to_h.transform_keys(&:to_s)
 
       def usage_error(message)
         @err.puts("rigor #{command_name}: #{message}")
@@ -94,6 +127,7 @@ module Rigor
         fields = { "argument" => @argv.first, "kind" => "symbol", "path" => nil, "line" => nil, "column" => nil,
                    "class" => nil, "method" => nil, "scope" => nil }
         case target
+        when String then fields.merge("kind" => "query")
         when Navigation::Target::Position
           fields.merge("kind" => "position", "path" => target.file, "line" => target.line, "column" => target.column)
         else

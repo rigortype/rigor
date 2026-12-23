@@ -7,6 +7,7 @@ module ReflectiveSpellingRatchet
   FRAME_KIND = "a reachability frame kind (`:instance_method`, `:singleton_method`)"
   HASH_KEY = "a Hash key or keyword argument named `method`"
   LENS_KIND = "the Lens site kind `\"method\"`"
+  SYMBOL_ROW_KIND = "the `rigor symbols` row kind `:method`"
   TRACE_KIND = "the trace event kind `:bind`"
   OWN_FIELD = "`attr_reader :method`, a field of Rigor's own"
   OWN_METHOD = "`private_class_method :bind`, a method of Rigor's own"
@@ -149,6 +150,7 @@ module ReflectiveSpellingRatchet
     "rigor/plugin/isolation.rb#call" => [{ reader: 1 }, HASH_KEY],
     "rigor/references/shape_walk/tables.rb#code_consumer?" => [{ role: 1 }, nil],
     "rigor/reflection.rb#discovered_method?" => [{ reader: 1 }, DEPENDENCY_KIND],
+    "rigor/reflection/definition_sites/declaration_rows.rb#METHOD_ROW" => [{ reader: 1 }, SYMBOL_ROW_KIND],
     "rigor/reflection/local_binding/reflective_spelling.rb#CALLS" => [{ role: 3 }, nil],
     "rigor/reflection/local_binding/reflective_spelling.rb#CODE_EVALUATORS" => [{ role: 2 }, nil],
     "rigor/scope.rb#record_cross_file_method" => [{ reader: 1 }, DEPENDENCY_KIND],

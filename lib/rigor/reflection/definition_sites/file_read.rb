@@ -182,6 +182,13 @@ module Rigor
           holding.empty? ? [EMPTY, :singleton] : [nesting, side]
         end
 
+        # The nodes that write the constant the file's rows call `name`, under the names the publication census
+        # files them by, in source order: a write, an operator write or a multiple-assignment target.
+        def constant_writes_of(name)
+          @constant_positions ||= Inference::ScopeIndexer::ConstantTables.constant_write_positions(@parsed.value)
+          @constant_positions.fetch(name, EMPTY)
+        end
+
         # `[[qualified name, node], ...]` in source order: a `Prism::ClassNode`, a `Prism::ModuleNode`, or the
         # constant write that creates the class.
         def headers = declaration_tables.first

@@ -131,10 +131,12 @@ module Rigor
       def declared_names = declaring_classes { true }.map { |_path, _bundle, local| folded_name(local) }.uniq
 
       # #4178 — every constant some file writes (`NAME = …`, `||=`, a multiple assignment, an alias), under the name
-      # the write spells with its lexical prefix, whatever it holds.
+      # the write spells with its lexical prefix, whatever it holds. A compact header the fold re-anchored moves the
+      # names written under it, as it moves a class (#4192).
       def written_constant_names
         names = @bundles.values.flat_map { |bundle| (bundle[:constant_writes] || {}).keys }
         names.uniq.reject { |name| name.start_with?(Inference::ScopeIndexer::DYNAMIC_TARGET_PREFIX) }
+             .map { |name| folded_name(name) }.uniq
       end
 
       # The headers that declare the class or module `name`, and the constant writes that create it.
@@ -372,3 +374,4 @@ end
 
 require_relative "definition_sites/buffer_keys"
 require_relative "definition_sites/ownerless_rows"
+require_relative "definition_sites/declaration_rows"

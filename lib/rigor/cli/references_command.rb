@@ -33,10 +33,7 @@ module Rigor
       private
 
       def add_listing_flags(opts, options)
-        opts.on("--limit N", Integer, "Print at most N rows (default: #{Navigation::Listing::DEFAULT_LIMIT})") do |v|
-          options[:limit] = v
-        end
-        opts.on("--offset N", Integer, "Skip the first N listed rows") { |v| options[:offset] = v }
+        add_paging_flags(opts, options, Navigation::Listing::DEFAULT_LIMIT)
         opts.on("--mentions", "List every mention row instead of the first #{Navigation::Listing::MENTION_ROWS} " \
                               "of each group") { options[:mentions] = true }
         opts.on("--verdict NAME", Navigation::Listing::DECIDED.map(&:to_s),
@@ -57,17 +54,7 @@ module Rigor
         { format: "text", config: nil, limit: nil, offset: 0, mentions: false, verdict: nil, deadline: nil }
       end
 
-      def invalid_option(options)
-        return "--limit must be at least 1" if options[:limit] && options[:limit] < 1
-        return "--offset must not be negative" if options[:offset].negative?
-        return "--limit is too large" if oversized?(options[:limit])
-        return "--offset is too large" if oversized?(options[:offset])
-
-        invalid_deadline(options[:deadline])
-      end
-
-      # Past a machine integer, which the page cannot slice by.
-      def oversized?(count) = !count.nil? && count.bit_length > 62
+      def invalid_option(options) = invalid_paging(options) || invalid_deadline(options[:deadline])
 
       def invalid_deadline(seconds)
         return if seconds.nil?
@@ -144,13 +131,6 @@ module Rigor
         end
       end
 
-      def render_page(page)
-        return if page.printed == page.listed
-
-        first = page.printed.zero? ? "none" : "#{page.offset + 1}-#{page.offset + page.printed}"
-        @out.puts("rows printed: #{first} of #{page.listed} (--limit, --offset)")
-      end
-
       def document_fields(answer, options)
         listing = answer.listing
         { "name" => listing&.name, "family" => listing ? listing.family : [],
@@ -166,8 +146,6 @@ module Rigor
         { "unclassified" => files&.unclassified || [], "unreadable" => files&.unreadable || [],
           "binary" => files&.binary || [] }
       end
-
-      def page_document(page) = page.to_h.transform_keys(&:to_s)
 
       def group_document(group)
         { "verdict" => group.verdict.to_s, "kind" => group.kind, "reason" => group.reason, "total" => group.total,

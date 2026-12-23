@@ -63,6 +63,14 @@ module Rigor
         [nil, sides.map { |side| [side, @reads.reachable(@lookups.landing(*side), side, call.node, scope)] }]
       end
 
+      # {#call_landings} for a call on an exact receiver of `owner`'s `side`, with no call node to read.
+      def definer_landings(owner, side)
+        reason, sides = receiver_sides([[owner, side]], false, nil, nil)
+        return [reason] if reason
+
+        [nil, sides.map { |found| [found, @lookups.landing(*found)] }]
+      end
+
       # Why a lookup that is not one definer has none to stand on, for a reader that needs one.
       def landing_reason(side, landing)
         case landing.kind

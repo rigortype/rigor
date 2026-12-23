@@ -104,6 +104,25 @@ module Rigor
         Cursor.new(seeds: reason ? nil : seeds, reason: reason)
       end
 
+      # ADR-142 — {#cursor} for a definer named by symbol: the method the class `class_name` answers on `side`. A
+      # project `def` the lookup reaches seeds its own owner and side, as a cursor on it does. A name no `def`
+      # defines seeds what a call on an exact receiver of the class would land on, and refuses where that call would.
+      def definer_cursor(class_name, side)
+        owner, on = def_definer(class_name, side)
+        if owner
+          # A top-level `def` is filed under no owner: the cursor on it refuses, and so does its symbol.
+          return Cursor.new(seeds: nil, reason: "definer.unowned") if top_level_only?(owner)
+
+          return Cursor.new(seeds: [[owner, on]], reason: nil)
+        end
+
+        keys = def_keys
+        prepare([], keys)
+        seeds, reason = seeds_from(*@rules.definer_landings(class_name, side))
+        reason ||= "site.split-receiver" if seeds && split?(seeds, keys)
+        Cursor.new(seeds: reason ? nil : seeds, reason: reason)
+      end
+
       # The parse, sites and scope index of a corpus Ruby file, built once per ledger.
       def file(rel)
         @files[rel] ||= begin
@@ -172,7 +191,10 @@ module Rigor
       def call_seeds(row)
         return [nil, "no_target"] unless CALL_SHAPES.include?(row.shape) && row.verdict.nil?
 
-        reason, landings = @rules.call_landings(row)
+        seeds_from(*@rules.call_landings(row))
+      end
+
+      def seeds_from(reason, landings = nil)
         return [nil, reason] if reason
 
         side, missed = landings.find { |_side, landing| landing.target.nil? || landing.kind == :unsure }
@@ -180,6 +202,27 @@ module Rigor
 
         [landings.map { |_side, landing| [landing.target.owner, landing.target.side] }.uniq, nil]
       end
+
+      # `[owner, side]` of the first entry of the class's chain that holds a `def` of the name, or of the implicit
+      # tail where the chain holds no definer; nil where the first definer records no `def`.
+      def def_definer(class_name, side)
+        found = Reflection.method_definers(class_name, @name, kind: side, scope: scope, sites: sites)
+        set = found.candidate_set
+        entry = set.hits.first
+        candidates = entry ? [[entry.owner, entry.side]] : tail_candidates(set, side)
+        candidates.find { |owner, on| def_written?(owner, on) }
+      end
+
+      def top_level_only?(owner) = owner == "Object" && scope.user_def_for(owner, @name).nil?
+
+      def tail_candidates(set, side)
+        return [] unless side == :instance && (set.implicit_tail || set.declined == :absent)
+
+        Reflection.implicit_tail_definers(@name, scope: scope).map { |id| [id.owner, id.side] }
+      end
+
+      # An extended module's entry of a singleton chain is its instance side, so the side read is the entry's.
+      def def_written?(owner, side) = !sites.method_sites(owner, @name, side).sites.empty?
 
       # Whether the seeds lie in more than one family: the first seed's family must hold every other.
       def split?(seeds, keys)

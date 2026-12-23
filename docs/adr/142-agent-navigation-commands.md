@@ -220,3 +220,21 @@ Negative and carry-over:
 - [ADR-33](33-mcp-server.md): three more read-only tools; WD6's held world amends its stateless dispatch when that
   slice is taken.
 - [ADR-108](108-type-provenance-for-agents.md): the act-shaped skill boundary.
+
+## Amendment 2026-12-24 — `references` rows carry no caret, and rule 3 names implicit calls
+
+Grounding: the measurements and review on [#4203](https://github.com/rigortype/rigor/pull/4203).
+
+**A1 — A `references` row is its position and its source line, with no caret.** WD3 gave each listed row a
+caret under the name. #4179 set a test for that line: for a method with over 100 call rows, the output must be
+no larger than `git grep -nw` cut at the same width. On `redmine`, `Issue#visible?` printed 23,138 bytes against
+grep's 17,178; the 187 caret lines were 6,646 of them. Without them, and with A2's item added, it prints 16,583.
+The row already prints `LINE:COL`, the name's byte column in the file, so an agent that needs the place has it.
+`rigor definition` keeps the caret [`navigation.md`](../internal-spec/navigation.md) § "Output" gives it: it
+prints a handful of sites, not hundreds.
+
+**A2 — Rule 3's statement has a fourth item: a call that does not spell the name.** The ledger reads spellings,
+so `Foo.new` leaves no row for `initialize`, nor `x.()` for `call`, interpolation for `to_s`, `for` for `each`,
+`&x` for `to_proc`, or pattern matching for `deconstruct` and `deconstruct_keys` (ADR-136 WD6's name-implicit
+closure). Review found `rigor references 'Order#initialize'` answering no calls and nothing unresolved with
+`Order.new(1)` in the same file. Every answer now names this beside the other three.

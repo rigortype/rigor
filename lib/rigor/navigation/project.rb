@@ -4,6 +4,7 @@ require_relative "../language_server/buffer_table"
 require_relative "../language_server/project_context"
 require_relative "../language_server/request_scope"
 require_relative "../language_server/definition_provider"
+require_relative "../language_server/references_provider"
 require_relative "../reflection/definition_answer"
 require_relative "../reflection/definition_sites"
 require_relative "../references/reverse_ancestry"
@@ -12,6 +13,7 @@ require_relative "../source/node_locator"
 require_relative "../source/project_parse"
 require_relative "answer"
 require_relative "excerpt"
+require_relative "listing"
 require_relative "symbol_resolver"
 require_relative "target"
 
@@ -39,15 +41,29 @@ module Rigor
       #   where the editor widens it, with or without it.
       # @raise InputError
       def definition(target, overrides: false)
-        configuration = @context.configuration
-        # No spec can tell the two scopes below apart. The command (`with_configuration`) and the project context
-        # each install the target around their own parses, and dropping this one changed no answer tried, under a
-        # `target_ruby` whose grammar the newest Ruby rejects. The request scope memoises parses and releases them.
-        Source::ProjectParse.with_target(configuration.target_ruby) do
-          LanguageServer::RequestScope.run(configuration) do
-            case target
-            when Target::Position then at(target)
-            else named(target, overrides)
+        in_world do
+          case target
+          when Target::Position then at(target)
+          else named(target, overrides)
+          end
+        end
+      end
+
+      # Every row the name ledger holds for the method `target` (a {Target::Position} on a `def` or a call, or a
+      # {Target::Named} with a method), as {Listing.build} lays it out.
+      #
+      # @param deadline — seconds after which no further file is typed, or nil for no limit.
+      # @param view — {Listing.build}'s budget and page.
+      # @raise InputError
+      def references(target, deadline: nil, view: {})
+        in_world do
+          case target
+          when Target::Position then listed(ledger_at(target, deadline), view)
+          else
+            resolving(target) do |name, _view, _sites|
+              found = references_provider.ledger_for_method(class_name: name, name: target.method_name,
+                                                            side: target.side, deadline: deadline)
+              listed(found, view)
             end
           end
         end
@@ -55,15 +71,47 @@ module Rigor
 
       private
 
-      def at(target)
+      def in_world(&)
+        configuration = @context.configuration
+        # No spec can tell the two scopes below apart. The command (`with_configuration`) and the project context
+        # each install the target around their own parses, and dropping this one changed no answer tried, under a
+        # `target_ruby` whose grammar the newest Ruby rejects. The request scope memoises parses and releases them.
+        Source::ProjectParse.with_target(configuration.target_ruby) do
+          LanguageServer::RequestScope.run(configuration, &)
+        end
+      end
+
+      # The target's file opened as a buffer, and the protocol's uri, line and character of its place.
+      def open_target(target)
         path = File.expand_path(target.file)
         bytes = read_target(path, target.file)
         line, character = position_of(bytes, target)
         uri = "file://#{path.gsub('%', '%25')}"
         @buffer_table.open(uri: uri, bytes: bytes, version: 1)
+        { uri: uri, line: line, character: character }
+      end
+
+      def references_provider
+        @references_provider ||= LanguageServer::ReferencesProvider.new(buffer_table: @buffer_table,
+                                                                        project_context: @context, log: ->(_) {})
+      end
+
+      def ledger_at(target, deadline)
+        references_provider.ledger_at(**open_target(target), deadline: deadline)
+      end
+
+      def listed(found, view)
+        return Answer.refused(found.reason) if found.reason
+
+        Answer.listed(Listing.build(found.ledger, path_of: ->(rel) { relative(File.join(found.root, rel)) },
+                                                  bytes_of: found.bytes_of, **view))
+      end
+
+      def at(target)
+        at = open_target(target)
         provider = LanguageServer::DefinitionProvider.new(buffer_table: @buffer_table, project_context: @context,
                                                           log: ->(_) {})
-        found = provider.locate(uri: uri, line: line, character: character)
+        found = provider.locate(**at)
         return Answer.refused(found.reason) if found.refused?
 
         Answer.ok(found.sites.map { |site| site_of(site, found.files.bytes_of(site.path)) })
@@ -95,6 +143,11 @@ module Rigor
       # A name resolves among the classes and modules the configured files declare and the constants they write; a
       # name only RBS or a gem declares is unknown.
       def named(target, overrides)
+        resolving(target) { |name, view, sites| answer_for(name, target, view, sites, overrides) }
+      end
+
+      # Yields the one project name `target` names with the disk view and its sites, or answers why there is none.
+      def resolving(target)
         view = @context.disk_fold_view
         sites = Reflection::DefinitionSites.for_fold(view.fold, source: method(:bytes_of))
         declared = sites.declared_names
@@ -108,7 +161,7 @@ module Rigor
           # typed only where a reference to it is written.
           return Answer.refused(:opaque_receiver) if target.method_name && !declared.include?(resolved.name)
 
-          answer_for(resolved.name, target, view, sites, overrides)
+          yield(resolved.name, view, sites)
         end
       end
 

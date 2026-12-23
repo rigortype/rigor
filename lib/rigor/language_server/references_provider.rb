@@ -39,6 +39,11 @@ module Rigor
       # the loader had not built before (#3723).
       TYPING_DEADLINE = 2.0
 
+      # One request's ledger, for a reader that prints every row (`rigor references`, ADR-142). `reason` is the reason
+      # no definer is named, and `ledger` is then nil. `root` is the corpus root the ledger's paths are relative to,
+      # and `bytes_of` answers the bytes a row's file was read as.
+      Found = Data.define(:reason, :ledger, :root, :bytes_of)
+
       # @param log — receives one line per `null` answer, as the definition provider's does.
       def initialize(buffer_table:, project_context:, log: ->(message) { warn "rigor-lsp: #{message}" })
         @buffer_table = buffer_table
@@ -53,18 +58,39 @@ module Rigor
       # @param notify — `notify.call(method, params)` sends a notification to the client.
       # @return an Array of LSP `Location`s, or nil.
       def provide(uri:, line:, character:, include_declaration: false, notify: ->(_method, _params) {})
-        path, entry = buffer_for(uri)
-        return refuse(:buffer_unsynced, uri, notify) if entry.nil?
-        return refuse(:syntax_error, uri, notify) unless parses_cleanly?(path, entry)
+        reason, request, cursor, ledger = read_at(uri, line, character, TYPING_DEADLINE)
+        return refuse(reason, uri, notify) if reason
 
-        request = Request.new(self, path, entry, uri)
-        return refuse(:outside_project, uri, notify) if request.rel.nil?
+        report(request, ledger, cursor.seeds, notify)
+        locations(request, ledger, include_declaration)
+      end
 
-        offset = LineIndex.new(entry.bytes).offset(line, character)
-        row = offset && request.row_at(offset)
-        return refuse(:no_target, uri, notify) if row.nil?
+      # The ledger the cursor at `line` and `character` of the open document `uri` asks for, with no refusal logged
+      # and no notification sent.
+      #
+      # @param deadline — seconds past the request's start after which no further file is typed, or nil for no limit.
+      # @return a {Found}.
+      def ledger_at(uri:, line:, character:, deadline: nil)
+        reason, request, _cursor, ledger = read_at(uri, line, character, deadline)
+        found(reason, request, ledger)
+      end
 
-        answer(request, row, include_declaration, notify)
+      # The ledger of the method `name` as the class `class_name` answers it on `side` (`:instance` or `:singleton`),
+      # read from the files on disk. Where the lookup finds a project `def`, the family is seeded from that definer's
+      # owner and side, as a cursor on the `def` is; a name no `def` defines is seeded as a call at that class would
+      # be, and refuses where that would.
+      #
+      # @return a {Found}.
+      def ledger_for_method(class_name:, name:, side:, deadline: nil)
+        return found(:no_target, nil, nil) unless References::BoundaryScan::NAME.match?(name.to_s.b)
+
+        request = Request.new(self, nil, nil, nil, deadline)
+        request.scan_name(name.to_sym)
+        reader = References::Ledger.new(scan: request.scan, context: request.context)
+        cursor = reader.definer_cursor(class_name, side)
+        return found(cursor.reason, nil, nil) if cursor.reason
+
+        found(nil, request, reader.build(cursor.seeds))
       end
 
       # @api private — the parts of a request {Request} reads.
@@ -72,14 +98,29 @@ module Rigor
 
       private
 
-      def answer(request, row, include_declaration, notify)
+      # `[reason]` for a cursor that names no definer, else `[nil, request, cursor, ledger]`.
+      def read_at(uri, line, character, deadline)
+        path, entry = buffer_for(uri)
+        return [:buffer_unsynced] if entry.nil?
+        return [:syntax_error] unless parses_cleanly?(path, entry)
+
+        request = Request.new(self, path, entry, uri, deadline)
+        return [:outside_project] if request.rel.nil?
+
+        offset = LineIndex.new(entry.bytes).offset(line, character)
+        row = offset && request.row_at(offset)
+        return [:no_target] if row.nil?
+
         reader = References::Ledger.new(scan: request.scan, context: request.context)
         cursor = reader.cursor(row)
-        return refuse(cursor.reason, request.uri, notify) if cursor.reason
+        return [cursor.reason] if cursor.reason
 
-        ledger = reader.build(cursor.seeds)
-        report(request, ledger, cursor.seeds, notify)
-        locations(request, ledger, include_declaration)
+        [nil, request, cursor, reader.build(cursor.seeds)]
+      end
+
+      def found(reason, request, ledger)
+        Found.new(reason: reason&.to_sym, ledger: ledger, root: request&.root,
+                  bytes_of: request&.method(:file_bytes))
       end
 
       def locations(request, ledger, include_declaration)
@@ -149,17 +190,23 @@ module Rigor
       # One request's world: the corpus under the project root, read as the request's buffer and the disk, the
       # request's fold view and the context the ledger reads.
       class Request
-        attr_reader :uri, :rel, :scan
+        attr_reader :uri, :rel, :scan, :root
 
-        def initialize(provider, path, entry, uri)
+        # `path`, `entry` and `uri` are nil for a request that reads no open document: every file is the disk's.
+        def initialize(provider, path, entry, uri, deadline)
           @provider = provider
-          @path = real(path)
+          @path = path && real(path)
           @entry = entry
           @uri = uri
+          @deadline = deadline
           @root = real(provider.project_context.configuration.exclude_base)
-          @rel = relative(@path)
+          @rel = @path && relative(@path)
           @started = clock
         end
+
+        def scan_name(name) = (@scan = scanner.scan(name))
+
+        def file_bytes(rel) = bytes_of(rel)
 
         def scanner
           @scanner ||= References::OccurrenceScan.new(@root, ruby_version: ruby_version, source: method(:buffer_bytes))
@@ -188,7 +235,7 @@ module Rigor
             loader = parts[:scope].environment.rbs_loader
             builds_before = loader&.definition_build_seconds || 0.0
             untimed = -> { (loader&.definition_build_seconds || 0.0) - builds_before }
-            timing = { typing_deadline: TYPING_DEADLINE, typing_started_at: @started, untimed: untimed }
+            timing = { typing_deadline: @deadline, typing_started_at: @started, untimed: untimed }
             References::Ledger::Context.new(**parts, **timing, fold_path: ->(rel) { fold_paths[rel] },
                                                                bytes_of: method(:bytes_of), ruby_version: ruby_version,
                                                                cursor_rel: @rel)
@@ -230,7 +277,13 @@ module Rigor
 
         def ruby_version = @provider.project_context.configuration.target_ruby
 
-        def view = (@view ||= @provider.project_context.fold_view_for(path: @path, bytes: @entry.bytes))
+        def view
+          @view ||= if @entry
+                      @provider.project_context.fold_view_for(path: @path, bytes: @entry.bytes)
+                    else
+                      @provider.project_context.disk_fold_view
+                    end
+        end
 
         def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
@@ -242,7 +295,7 @@ module Rigor
         end
 
         # The bytes the scan reads a corpus file as: the request's buffer for its own file, else nil (the disk).
-        def buffer_bytes(rel) = rel == @rel ? @entry.bytes : nil
+        def buffer_bytes(rel) = @entry && rel == @rel ? @entry.bytes : nil
 
         def bytes_of(rel) = (@bytes ||= {})[rel] ||= buffer_bytes(rel)&.b || File.binread(File.join(@root, rel))
 

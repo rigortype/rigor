@@ -1,39 +1,13 @@
 # frozen_string_literal: true
 
-require "json"
-require "optparse"
-
-require_relative "command"
-require_relative "options"
-require_relative "../configuration"
-require_relative "../navigation"
+require_relative "navigation_command"
 
 module Rigor
   class CLI
     # `rigor definition TARGET` — the sites that define a symbol or the name at a position (ADR-142; contract
     # `docs/internal-spec/navigation.md`). Experimental.
-    class DefinitionCommand < Command
+    class DefinitionCommand < NavigationCommand
       USAGE = "Usage: rigor definition [--format=text|json] [--overrides] [--config=PATH] TARGET"
-
-      SCHEMA = "navigation/v0"
-      REVISION = 1
-      EXIT_STATUS = { ok: 0, refused: 1, ambiguous: 2 }.freeze
-
-      def run
-        options = parse_options
-        return CLI::EXIT_USAGE if options.nil?
-
-        target = Navigation::Target.parse(@argv.first)
-        with_configuration(options.fetch(:config)) do |configuration|
-          project = Navigation::Project.new(configuration: configuration)
-          answer = project.definition(target, overrides: options.fetch(:overrides))
-          render(answer, target, options)
-          EXIT_STATUS.fetch(answer.status)
-        end
-      rescue Navigation::Target::Error, Navigation::Project::InputError => e
-        usage_error(e.message)
-        CLI::EXIT_USAGE
-      end
 
       # The parser this command parses with, built without parsing anything: the catalogue reads the flags and
       # formats from it (ADR-126 WD3).
@@ -50,41 +24,13 @@ module Rigor
 
       private
 
-      def parse_options
-        options = { format: "text", config: nil, overrides: false }
-        option_parser(options).parse!(@argv)
-        return usage_error("expected one TARGET, got #{@argv.size}") unless @argv.size == 1
+      def command_name = "definition"
 
-        options
-      rescue OptionParser::ParseError => e
-        usage_error(e.message)
-      rescue Rigor::ConfigurationError => e
-        @err.puts("rigor: #{e.message}")
-        nil
-      end
+      def default_options = { format: "text", config: nil, overrides: false }
 
-      def usage_error(message)
-        @err.puts("rigor definition: #{message}")
-        @err.puts(USAGE)
-        nil
-      end
+      def ask(project, target, options) = project.definition(target, overrides: options.fetch(:overrides))
 
-      def render(answer, target, options)
-        if answer.status == :refused
-          @err.puts("rigor definition: #{answer.reason}")
-        elsif answer.status == :ambiguous
-          @err.puts("rigor definition: ambiguous symbol; ask again with one of the candidates")
-        end
-
-        if options.fetch(:format) == "json"
-          @out.puts(JSON.generate(document(answer, target, options)))
-        else
-          render_text(answer)
-        end
-      end
-
-      def render_text(answer)
-        answer.candidates.each { |candidate| @out.puts(candidate) }
+      def render_text(answer, _options)
         answer.sites.each do |site|
           @out.puts("#{site.path}:#{site.line}:#{site.column}")
           @out.puts("    #{site.source}#{' …' if site.truncated}")
@@ -105,30 +51,15 @@ module Rigor
         @out.puts("a file outside the configured ones may define this method in a descendant")
       end
 
-      def document(answer, target, options)
-        {
-          "schema" => SCHEMA, "revision" => REVISION, "command" => "definition",
-          "target" => target_document(target), "overrides" => options.fetch(:overrides),
-          "status" => answer.status.to_s, "reason" => answer.reason&.to_s,
-          **overrides_document(answer.overrides), "candidates" => answer.candidates,
-          "sites" => answer.sites.map { |site| site_document(site) }
-        }
-      end
+      def request_fields(options) = { "overrides" => options.fetch(:overrides) }
+
+      def answer_fields(answer) = overrides_document(answer.overrides)
+
+      def document_fields(answer, _options) = { "sites" => answer.sites.map { |site| site_document(site) } }
 
       def overrides_document(limits)
         { "overrides_scope" => limits && "configured_files", "includers_open" => limits&.includers_open,
           "outside_definers_possible" => limits&.outside_definers }
-      end
-
-      def target_document(target)
-        fields = { "argument" => @argv.first, "kind" => "symbol", "path" => nil, "line" => nil, "column" => nil,
-                   "class" => nil, "method" => nil, "scope" => nil }
-        case target
-        when Navigation::Target::Position
-          fields.merge("kind" => "position", "path" => target.file, "line" => target.line, "column" => target.column)
-        else
-          fields.merge("class" => target.class_name, "method" => target.method_name, "scope" => target.side&.to_s)
-        end
       end
 
       def site_document(site)

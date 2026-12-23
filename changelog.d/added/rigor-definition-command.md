@@ -1,0 +1,1 @@
+- **[cli]** The experimental `rigor definition` command prints the places that define a symbol (`Foo`, `Foo#bar`, `Foo.baz`) or the name at `FILE:LINE:COL`, so an agent with no editor can ask what `textDocument/definition` answers. ([#4187](https://github.com/rigortype/rigor/pull/4187))

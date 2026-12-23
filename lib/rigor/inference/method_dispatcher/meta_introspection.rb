@@ -481,7 +481,10 @@ module Rigor
           return nil unless values.all? { |v| v.is_a?(Integer) || v.is_a?(Rational) || v.is_a?(String) }
 
           klass = class_name == "Date" ? Date : DateTime
-          Type::Combinator.constant_of(klass.new(*values))
+          date = klass.new(*values)
+          return nil unless ConstantFolding.foldable_constant_value?(date)
+
+          Type::Combinator.constant_of(date)
         rescue StandardError
           nil
         end

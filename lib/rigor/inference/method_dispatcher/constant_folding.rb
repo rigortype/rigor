@@ -200,6 +200,21 @@ module Rigor
         # is never computed.
         INTEGER_FOLD_BIT_LIMIT = (STRING_FOLD_BYTE_LIMIT * Math.log2(10)).floor
 
+        # #4195 — the longest year, in bits, a folded `Date` carries (about 900 digits). The host's `date` formats
+        # into a buffer it grows to about 1024 bytes per format byte and then raises `Errno::ERANGE`, or aborts the
+        # process when `errno` happens to be 0. A year this short, with field widths `strftime_blow_up?` bounds,
+        # always fits, and so does the ISO 8601 form `Constant#describe` renders.
+        DATE_YEAR_BIT_LIMIT = 3_000
+        private_constant :DATE_YEAR_BIT_LIMIT
+
+        # The methods whose Integer argument is a count of decimal digits (#4212): the host raises ten to that
+        # power, so a huge count runs for minutes inside one C call no signal interrupts.
+        DIGIT_COUNT_METHODS = Set[:floor, :ceil, :round, :truncate].freeze
+
+        # The `Date` / `Time` formatters whose Integer argument is a count of fractional-second digits.
+        FRACTION_DIGIT_METHODS = Set[:iso8601, :xmlschema, :rfc3339, :jisx0301].freeze
+        private_constant :DIGIT_COUNT_METHODS, :FRACTION_DIGIT_METHODS
+
         # #2115 — the most elements a fold walks out of a `Constant<Range>` receiver. A method that
         # enumerates the range (`to_a`, `to_set`, `all?`, `include?` on a String range, …) declines when
         # the range holds more elements, or is endless (`1..Float::INFINITY`); a method that reads only
@@ -1658,6 +1673,7 @@ module Rigor
         def invoke_binary(receiver_value, method_name, arg_value)
           return nil unless safe?(receiver_value, method_name, arg_value)
           return OVERSIZED_STRING if string_blow_up?(receiver_value, method_name, arg_value)
+          return OVERSIZED_STRING if temporal_format_blow_up?(receiver_value, method_name, arg_value)
           return nil if range_enumeration_blow_up?(receiver_value, method_name)
 
           widened = numeric_blow_up_class(receiver_value, method_name, arg_value)
@@ -1691,10 +1707,11 @@ module Rigor
           nil
         end
 
-        # `[result]` for a foldable value, `[WidenedResult]` for a number past `INTEGER_FOLD_BIT_LIMIT`,
+        # `[result]` for a foldable value, `[WidenedResult]` for a number past `INTEGER_FOLD_BIT_LIMIT` or a `Date`
+        # no `Constant` can carry,
         # `OVERSIZED_STRING` for a String past `STRING_FOLD_BYTE_LIMIT`, nil for anything else.
         def fold_result(result)
-          return [WidenedResult.new(result.class.name)] if oversized_number?(result)
+          return [WidenedResult.new(result.class.name)] if oversized_number?(result) || uncarriable_date?(result)
           return OVERSIZED_STRING if oversized_string?(result)
 
           foldable_constant_value?(result) ? [result] : nil
@@ -1842,7 +1859,21 @@ module Rigor
           return false if value.is_a?(Complex) && complex_nan?(value)
           return false if oversized_number?(value)
           return false if oversized_string?(value)
+          return false if uncarriable_date?(value)
 
+          true
+        end
+
+        # #4208 — a `Date` `Type::Constant` cannot hold. The constant stores a `dup`, and `date` 3.5.1 raises on the
+        # `dup` of a plain `Date` with a fractional day (`Date.new(2004, 9, 19) + 1r / 2`), so the copy itself is the
+        # test. A year past `DATE_YEAR_BIT_LIMIT` cannot be rendered.
+        def uncarriable_date?(value)
+          return false unless value.is_a?(Date)
+          return true if value.year.bit_length > DATE_YEAR_BIT_LIMIT
+
+          value.dup
+          false
+        rescue ArgumentError
           true
         end
 
@@ -1908,14 +1939,29 @@ module Rigor
         end
 
         # #2115 — the result's class name when `**` / `pow` / `<<` / `>>` would produce a number past
-        # `INTEGER_FOLD_BIT_LIMIT`, read from the operands so the huge value is never computed; nil
+        # `INTEGER_FOLD_BIT_LIMIT`, or `floor` / `ceil` / `round` / `truncate` is given a digit count that makes the
+        # host compute one (#4212), read from the operands so the huge value is never computed; nil
         # otherwise. `fold_result` applies the same bound to every other result after the fact.
         def numeric_blow_up_class(receiver_value, method_name, arg_value)
+          return digit_count_blow_up_class(receiver_value, arg_value) if DIGIT_COUNT_METHODS.include?(method_name)
           return nil unless arg_value.is_a?(Integer)
 
           case method_name
           when :**, :pow then power_blow_up_class(receiver_value, arg_value)
           when :<<, :>> then "Integer" if shift_blow_up?(receiver_value, method_name, arg_value)
+          end
+        end
+
+        # A negative count answers an Integer whatever the receiver. A positive one leaves an Integer or a Float as it
+        # is, at no cost, and only a Rational (or a Time, by its fractional seconds) scales by the power of ten.
+        def digit_count_blow_up_class(receiver_value, arg_value)
+          digits = integer_operand(arg_value)
+          return nil if digits.nil? || digits.abs <= STRING_FOLD_BYTE_LIMIT
+
+          case receiver_value
+          when Integer, Float then "Integer" if digits.negative?
+          when Rational then digits.negative? ? "Integer" : "Rational"
+          when Time then "Time"
           end
         end
 
@@ -2037,6 +2083,31 @@ module Rigor
           star && format_argument_values(arguments).any? do |value|
             width = integer_operand(value)
             !width.nil? && width.abs > STRING_FOLD_BYTE_LIMIT
+          end
+        end
+
+        # #4195 — `Date#strftime` / `Time#strftime` with a field width past the limit (`"%32768Y"`), or a
+        # fractional-second digit count past it (`iso8601(100_000)`). `date` can answer an oversized format with an
+        # interpreter abort no `rescue` sees, so the call must not be made at all.
+        def temporal_format_blow_up?(receiver_value, method_name, arg_value)
+          return false unless receiver_value.is_a?(Date) || receiver_value.is_a?(Time)
+          return strftime_blow_up?(arg_value) if method_name == :strftime
+          return false unless FRACTION_DIGIT_METHODS.include?(method_name)
+
+          digits = integer_operand(arg_value)
+          !digits.nil? && digits > STRING_FOLD_BYTE_LIMIT
+        end
+
+        # Everything between a `%` and its conversion letter, `E` / `O` modifiers included; `%%` matches as a whole.
+        # Read as bytes, so a format invalid in its encoding still reaches Ruby's own answer.
+        STRFTIME_DIRECTIVE = /%%|%[^a-zA-Z%]*(?:[EO][^a-zA-Z%]*)?/n
+        private_constant :STRFTIME_DIRECTIVE
+
+        def strftime_blow_up?(format)
+          return false unless format.is_a?(String)
+
+          format.b.scan(STRFTIME_DIRECTIVE).any? do |directive|
+            directive.scan(/\d+/n).any? { |digits| digits.to_i > STRING_FOLD_BYTE_LIMIT }
           end
         end
 

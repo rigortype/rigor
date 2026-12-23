@@ -653,6 +653,29 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
       expect(described_class.numeric_blow_up_class(2.0, :**, 100_000_000)).to be_nil
     end
 
+    # #4212 — a regression here would hang the suite inside one C call, so the predicate is asked first and a
+    # `fold` runs only where it answered.
+    it "reads the class of a rounding call with a huge digit count without computing it" do
+      huge = -(2**31) + 1
+      %i[floor ceil round truncate].each do |method_name|
+        expect(described_class.numeric_blow_up_class(42.0, method_name, huge)).to eq("Integer")
+        expect(described_class.numeric_blow_up_class(42, method_name, huge)).to eq("Integer")
+        expect(described_class.numeric_blow_up_class(Rational(3, 7), method_name, huge)).to eq("Integer")
+        expect(described_class.numeric_blow_up_class(Rational(3, 7), method_name, -huge)).to eq("Rational")
+      end
+      expect(described_class.numeric_blow_up_class(42, :floor, huge.to_f)).to eq("Integer")
+      expect(described_class.numeric_blow_up_class(Time.at(0), :round, -huge)).to eq("Time")
+      expect(fold(42.0, :floor, [huge])).to eq(nominal("Integer"))
+    end
+
+    it "folds a rounding call whose digit count is within the limit, or costs the host nothing" do
+      expect(fold(42.0, :floor, [-1]).value).to eq(40)
+      expect(fold(42, :ceil, [-1]).value).to eq(50)
+      expect(fold(Rational(3, 7), :round, [2]).value).to eq(Rational(43, 100))
+      expect(fold(1.5, :floor, [100_000]).value).to eq(1.5)
+      expect(fold(42, :floor, [100_000]).value).to eq(42)
+    end
+
     it "declines a Range method that walks more than RANGE_ENUMERATION_LIMIT elements" do
       expect(fold(1..1024, :to_set).value.size).to eq(1024)
       expect(fold(1..1025, :to_set)).to be_nil
@@ -684,6 +707,55 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
     it "widens a Range#sum past the bit limit to Integer" do
       expect(fold(1..(2**13_605), :sum)).to eq(nominal("Integer"))
       expect(fold(1..10, :sum).value).to eq(55)
+    end
+  end
+
+  describe "Date and Time results the host cannot copy or format (#4195, #4208)" do
+    let(:date) { Date.new(2004, 9, 19) }
+
+    def nominal(name) = Rigor::Type::Combinator.nominal_of(name)
+
+    # An unguarded call aborts the spec process, so the predicate is asked before any `fold` runs.
+    it "does not run a format with a field width past the limit" do
+      abort_format = "%99Y%924Y%1024Y%2048Y%4096Y%8192Y%16384Y%32768Y%Y"
+      [date, DateTime.new(2004), Time.utc(2004)].each do |receiver|
+        [abort_format, "%-32768Y", "%032768Y", "%:32768z", "%E32768Y", "%%%32768Y", "\xFF%32768Y"].each do |format|
+          expect(described_class.temporal_format_blow_up?(receiver, :strftime, format)).to be(true)
+        end
+      end
+      expect(fold(date, :strftime, [abort_format])).to be_nil
+    end
+
+    it "folds a format whose digits are no wide field" do
+      expect(fold(date, :strftime, ["%Y-%m-%d"]).value).to eq("2004-09-19")
+      expect(fold(date, :strftime, ["%6Y 99999 %%99999Y"]).value).to eq("002004 99999 %99999Y")
+      expect(fold(Time.utc(2004), :strftime, ["%10Y"]).value).to eq("0000002004")
+    end
+
+    it "does not run a formatter asked for more fractional digits than the limit" do
+      expect(described_class.temporal_format_blow_up?(DateTime.new(2004), :iso8601, 100_000)).to be(true)
+      expect(described_class.temporal_format_blow_up?(Time.utc(2004), :xmlschema, 100_000)).to be(true)
+      expect(fold(DateTime.new(2004), :iso8601, [2]).value).to eq("2004-01-01T00:00:00.00+00:00")
+    end
+
+    it "widens a Date with a fractional day to Date" do
+      expect(fold(date, :+, [Rational(1, 2)])).to eq(nominal("Date"))
+      expect(fold(date, :-, [0.5])).to eq(nominal("Date"))
+      expect(fold(date, :+, [1]).value).to eq(Date.new(2004, 9, 20))
+      expect(described_class.foldable_constant_value?(DateTime.new(2004, 1, 1, 12))).to be(true)
+    end
+
+    it "keeps the fractional member of a union argument as Date" do
+      combinator = Rigor::Type::Combinator
+      argument = combinator.union(combinator.constant_of(1), combinator.constant_of(Rational(1, 2)))
+      result = described_class.try_dispatch(cc(receiver: combinator.constant_of(date), method_name: :+,
+                                               args: [argument]))
+      expect(result).to eq(combinator.union(combinator.constant_of(Date.new(2004, 9, 20)), nominal("Date")))
+    end
+
+    it "widens a Date whose year is too long to render to Date" do
+      expect(fold(date, :+, [10**4_000])).to eq(nominal("Date"))
+      expect(fold(date, :+, [10**40]).value).to eq(date + (10**40))
     end
   end
 

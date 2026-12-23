@@ -87,9 +87,12 @@ outside it or alias them.
   receiver.
 - **Names no `def` defines** (`attr_*`, `define_method`, `alias`). `definition` refuses them with
   `site_unrecoverable`, as the editor does at a call to one, and prints no partial site. `references` does not
-  refuse them as a class: a symbol seeds the ledger with the definers its lookup lands on, and the command answers
-  wherever the ledger would for a call at that class (calls to an `attr_reader` bind today), and refuses with the
-  ledger's reason where it would.
+  refuse them as a class: for such a name the command answers wherever the ledger would for a call at that class
+  (calls to an `attr_reader` bind today), and refuses with the ledger's reason where it would.
+- **A `references` symbol with a `def` is the cursor on that `def`.** Where the lookup finds a project `def`, the
+  ledger is seeded from that definer's owner and side, so `Sub#inherited` seeds from `Base`. It is not seeded as a
+  call would be: a call needs one closed definer first, and on `redmine` that refused all 400 methods the review
+  sampled, where the cursor on each `def` answers.
 
 A position is still needed for a local variable and for "which method does this call reach".
 
@@ -104,7 +107,8 @@ A position is still needed for a local variable and for "which method does this 
   decode, and the binary files it skipped, are listed by path as the editor's log lists them. An unclassified text
   file also has `mention.unclassified-file` rows, so it appears in both places.
 - **Budget.** `bound` rows and unresolved rows that are not mentions print one per line with the source line and a
-  caret. A `mention.*` group prints a fixed number of its first rows, set in the specification, and its total;
+  caret. A printed source line is cut at a fixed width, set in the specification: some matched lines in `redmine`
+  are hundreds of kilobytes long. A `mention.*` group prints a fixed number of its first rows, set in the specification, and its total;
   `--mentions` lists the rest. On `redmine` a
   method averaged 109 call rows and 62 mentions, so listing every mention would cost more than the answer it
   accompanies.
@@ -176,7 +180,7 @@ first.
 | Candidate | Reason |
 | --- | --- |
 | Print only `bound` rows, as the editor does | Empty on `redmine`. The editor can afford it because a human sees the count message; an agent reads an empty list as "no callers". |
-| Answer a symbol from `Reflection::DefinitionSites` directly | WD2: it is keyed by the declaring owner, so an inherited method reads as absent, and the two target forms would disagree. |
+| Answer a symbol from `Reflection::DefinitionSites` directly | WD2: it is keyed by the declaring owner, so an inherited method reads as absent. |
 | A "probable" tier between `bound` and unresolved | A second, weaker verdict is new analysis with no red team behind it, and ADR-136 WD9 makes a verdict's completeness something gates establish, not review. |
 | `rigor rename` | Local rename exists in the editor, but an agent already edits a local inside one `def` reliably. Method rename is gated on ADR-136 decision 3; a command would be a second path around that gate. Revisit when #3568 decides it. |
 | `analyze --unused`, or reference counts in `rigor lens` | "Zero references" is the useful output. Zero `bound` rows is the answer for nearly every method of a Rails application, and zero rows of any kind is rare but still wrong (rule 3). `rigor unused` keeps the class-level question; #3568 R4 owns the references lens. |

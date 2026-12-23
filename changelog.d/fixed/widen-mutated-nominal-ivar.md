@@ -1,1 +1,2 @@
-- **[inference]** A typed `Array` or `Set` instance variable now includes the type of a literal another method stores into it: after `@a = ARGV.dup` and `@a << 1`, the class's other methods read `Array[Integer | String]`. They read `Array[String]` before, which reported `undefined method 'abs' for String` on correct code. ([#4197](https://github.com/rigortype/rigor/pull/4197))
+- **[inference]** A typed `Array` or `Set` instance variable now includes the type of a literal another method stores into it, so correct code no longer reports `undefined method`. ([#4197](https://github.com/rigortype/rigor/pull/4197))
+  - After `@a = ARGV.dup` and `@a << 1`, the class's other methods read `Array[Integer | String]`, where they read `Array[String]` before.

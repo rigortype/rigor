@@ -1,4 +1,5 @@
-# Rigor core overlay — supplemental core signatures.
+# Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
+# `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
 #
 # --- GC.start / GC#garbage_collect `global:` and GC.stat `scope:` (Ruby 4.1) ---
 #
@@ -11,13 +12,17 @@
 #
 # `scope:` is `:ractor`, `:local` or `:global` and raises `ArgumentError`
 # otherwise; it is declared `Symbol` so that a scope held in a variable is
-# not reported. No rbs release through 4.2 declares either keyword. Rigor
+# not reported. No rbs release through 4.3 declares either keyword. Rigor
 # does not check keyword names today, so these entries make the signatures
 # correct for when it does.
 # `ObjectSpace.garbage_collect` takes `global:` too (`object_space.rbs`).
 #
-# TEMPORARY: delete this file once the rbs release Rigor bundles declares
-# the keywords upstream.
+# `scope:` is 4.1.0-preview1's; preview2 replaced it with `process:`, which
+# rbs 4.4.0 declares along with `global:`. Issue #4191 tracks the correction
+# here.
+#
+# This file loads only under rbs < 4.4. Delete it once the gemspec's `rbs`
+# floor reaches 4.4.
 #
 # `GC.stat` with `scope:` has one arm per form, each answering what the
 # upstream arm of that form does. The overload selector matches a call's
@@ -28,8 +33,7 @@
 # Declared unconditionally, not gated on `target_ruby` (ADR-121 § Rejected
 # alternatives; false positives outrank). Each entry is an `| ...`
 # continuation of the upstream declaration, which every supported rbs
-# release carries; a later release that declares the keyword only repeats
-# an overload. `global:` is optional in its arm: the upstream arms take no
+# release carries. `global:` is optional in its arm: the upstream arms take no
 # positional argument and answer the same type, so the arm changes no
 # selected return, and an arm with a REQUIRED keyword would switch
 # `call.wrong-arity` off for the whole method (`compute_arity_envelope`

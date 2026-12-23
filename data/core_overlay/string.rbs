@@ -1,10 +1,11 @@
-# Rigor core overlay — supplemental core signatures.
+# Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
+# `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
 #
 # --- String bit operations and String#tr with a Hash (Ruby 4.1) ---
 #
 # Issue #1691. Ruby 4.1 adds bit access and bitwise operations on a
 # string's bytes (`string.c`), and lets `tr` / `tr!` take a single Hash of
-# replacement pairs (Feature #22238). No rbs release through 4.2 declares
+# replacement pairs (Feature #22238). No rbs release through 4.3 declares
 # any of them, so correct 4.1 code reported `call.undefined-method`, or
 # `call.wrong-arity` for `"hello".tr("e" => "er")`. Signatures follow the
 # CRuby call-seqs:
@@ -24,8 +25,8 @@
 # `lsb_first` raises unless it is `true` or `false`, hence `bool`. `other`
 # is converted with `to_str`, hence `string`.
 #
-# TEMPORARY: delete each entry once the rbs release Rigor bundles declares
-# it upstream.
+# rbs 4.4.0 declares all of it upstream, so this file loads only under rbs < 4.4.
+# Delete it once the gemspec's `rbs` floor reaches 4.4.
 #
 # Declared unconditionally, not gated on `target_ruby` (ADR-121 § Rejected
 # alternatives; false positives outrank). The new methods sit on a module
@@ -33,8 +34,7 @@
 # project `sig/` overrides them instead of raising
 # `DuplicatedMethodDefinitionError` for the whole class (see
 # `process.rbs`). The `tr` / `tr!` Hash form is an `| ...` continuation of
-# the upstream declaration, which every supported rbs release carries; a
-# later release that declares the same overload only repeats it.
+# the upstream declaration, which every supported rbs release carries.
 module RigorCoreOverlay
   module Ruby41StringBits
     def bit_get: (int offset, ?lsb_first: bool) -> (0 | 1)?

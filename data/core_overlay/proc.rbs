@@ -1,11 +1,12 @@
-# Rigor core overlay — supplemental core signatures.
+# Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
+# `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
 #
 # --- Proc#refined (Ruby 4.1) ---
 #
 # Ruby 4.1 adds `Proc#refined(*modules)` (Feature #22097, `proc_refined` in
 # CRuby's `proc.c`): it returns a copy of the receiver whose body runs with
 # the given modules' refinements active. Upstream `ruby/rbs` does not declare
-# it through 4.2, so
+# it through 4.3, so
 #
 #   pr = ->(s) { s.shout }.refined(Shout)
 #
@@ -28,8 +29,11 @@
 # report `call.undefined-method` on every correct 4.1 project still on the
 # default `target_ruby`. False positives outrank the missed 4.0-target error.
 #
+# rbs 4.4.0 declares the method upstream, so this file loads only under rbs < 4.4.
+# Delete it once the gemspec's `rbs` floor reaches 4.4.
+#
 # Declared on a module `Proc` includes, not with a direct `def`, for the reason
-# `process.rbs` gives: a later rbs release or a project `sig/` is likely to
+# `process.rbs` gives: a project `sig/` is likely to
 # declare `Proc#refined` itself, and a second direct `def` is a
 # `DuplicatedMethodDefinitionError` that takes `Proc`'s whole instance surface
 # down to `Dynamic[top]`. A direct `def` overrides an included module's method,

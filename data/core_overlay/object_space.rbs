@@ -8,7 +8,7 @@
 #
 #   def garbage_collect full_mark: true, immediate_mark: true, immediate_sweep: true, global: true
 #
-# No rbs release through 4.2 declares it. Rigor does not check keyword
+# No rbs release through 4.4 declares it. Rigor does not check keyword
 # names today, so this entry makes the signature correct for when it does.
 # The return mirrors upstream's own `void`.
 #

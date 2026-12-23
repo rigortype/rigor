@@ -1,0 +1,29 @@
+# Rigor core overlay — supplemental core signatures.
+#
+# --- Class#descendants (Ruby 4.1) ---
+#
+# Issue #1691. Ruby 4.1 adds `Module#descendants` (`class.c`), which
+# answers classes and modules alike. On a `Class` it answers only classes,
+# since no module has a class among its ancestors, so `Class` narrows it to
+# `Array[Class]` as rbs's `Class#subclasses` does.
+#
+# Loaded on every rbs line, unlike `module.rbs`: rbs 4.4.0 declares
+# `Module#descendants` as `Array[Module]` and nothing on `Class`, so without
+# this file an element of `Numeric.descendants` would read `Module` there.
+#
+# TEMPORARY: delete this file once upstream narrows the method on `Class`.
+#
+# Declared unconditionally, not gated on `target_ruby` (ADR-121 § Rejected
+# alternatives; false positives outrank), and on a module `Class` includes
+# so that a later direct declaration overrides it instead of raising
+# `DuplicatedMethodDefinitionError` for the whole class (see
+# `process.rbs`).
+module RigorCoreOverlay
+  module Ruby41ClassDescendants
+    def descendants: () -> Array[Class]
+  end
+end
+
+class Class
+  include RigorCoreOverlay::Ruby41ClassDescendants
+end

@@ -2720,10 +2720,22 @@ RSpec.describe Rigor::Environment::RbsLoader do
       expect(rows(loader)).to be_empty
     end
 
+    # rbs 4.4.0 stopped reporting a module mixed in more than once as a duplicate of its own variable: one
+    # declaration counts once, however often the class reaches it.
+    def rbs_counts_one_declaration_once?
+      Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.4")
+    end
+
     it "carries the mixin count when the class mixes the variable's owner in twice in one declaration (g_mx1)" do
       loader = build_loader("module Helper\n  @user: String\nend\nclass Ctl\n  include Helper\n  include Helper\nend\n",
                             "")
-      expect(build_both(loader, "Ctl").first.values_at(0, 2, 5)).to eq(["Ctl", "::Helper", 2])
+      failures = build_both(loader, "Ctl")
+      if rbs_counts_one_declaration_once?
+        expect(failures).to be_empty
+        expect(loader.instance_definition("Ctl").instance_variables[:@user].type.to_s).to eq("::String")
+      else
+        expect(failures.first.values_at(0, 2, 5)).to eq(["Ctl", "::Helper", 2])
+      end
     end
 
     # The reviewer's g_sup: the variable is duplicated in `Base` itself and inherited, which is no mixin.
@@ -2756,9 +2768,14 @@ RSpec.describe Rigor::Environment::RbsLoader do
     it "names the declarations that mix the module in when the duplicate comes through a mixin" do
       File.write(File.join(tmpdir, "other.rbs"), "class Ctl\n  include Helper\nend\n")
       loader = build_loader("module Helper\n  @user: String\nend\nclass Ctl\n  include Helper\nend\n", "")
-      failure = build_both(loader, "Ctl").first
-      expect(failure[0..2]).to eq(["Ctl", "RBS::InstanceVariableDuplicationError", "::Helper"])
-      expect(failure[3]).to contain_exactly(sig_file, File.join(tmpdir, "other.rbs"))
+      failures = build_both(loader, "Ctl")
+      if rbs_counts_one_declaration_once?
+        expect(failures).to be_empty
+        expect(loader.instance_definition("Ctl").instance_variables[:@user].type.to_s).to eq("::String")
+      else
+        expect(failures.first[0..2]).to eq(["Ctl", "RBS::InstanceVariableDuplicationError", "::Helper"])
+        expect(failures.first[3]).to contain_exactly(sig_file, File.join(tmpdir, "other.rbs"))
+      end
     end
 
     it "names both declarations of a superclass mismatch" do

@@ -79,7 +79,7 @@ CORE_EXT_PURE_TIME_KEYS = %w[
   Time#last_month Time#last_quarter Time#last_weekday Time#last_year Time#middle_of_day Time#monday
   Time#months_ago Time#months_since Time#next_day Time#next_month Time#next_occurring
   Time#next_quarter Time#next_year Time#on_weekday? Time#on_weekend? Time#prev_day Time#prev_month
-  Time#prev_occurring Time#prev_quarter Time#prev_weekday Time#prev_year Time#quarter Time#rfc3339
+  Time#prev_occurring Time#prev_quarter Time#prev_weekday Time#prev_year Time#quarter
   Time#sec_fraction Time#seconds_since_midnight Time#seconds_until_end_of_day Time#sunday
   Time#weeks_ago Time#weeks_since Time#years_ago Time#years_since
 ].freeze
@@ -129,6 +129,7 @@ CORE_EXT_PURE_OTHER_KEYS = %w[
   Symbol#ends_with? Symbol#starts_with?
   TrueClass#blank? TrueClass#present? TrueClass#to_param
   ERB::Util.html_escape_once
+  RigorCoreOverlay::ActiveSupportTimeRfc3339#rfc3339
 ].freeze
 
 CORE_EXT_PURE_KEYS = (CORE_EXT_PURE_OTHER_KEYS + CORE_EXT_PURE_DATE_AND_TIME_KEYS).freeze

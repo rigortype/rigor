@@ -1,4 +1,5 @@
-# Rigor core overlay — supplemental core signatures.
+# Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
+# `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
 #
 # --- Ruby::SourceRange and the #source_range readers (Ruby 4.1) ---
 #
@@ -19,11 +20,11 @@
 #   end_line -> Integer          end_column -> Integer
 #
 # `Ruby::SourceRange` has no allocator (`new` is undefined), so no
-# constructor is declared. No rbs release through 4.2 declares any of
+# constructor is declared. No rbs release through 4.3 declares any of
 # this, so correct 4.1 code reported `call.undefined-method`.
 #
-# TEMPORARY: delete this file once the rbs release Rigor bundles declares
-# the methods upstream.
+# rbs 4.4.0 declares the class and the readers upstream, so this file loads only under rbs < 4.4.
+# Delete it once the gemspec's `rbs` floor reaches 4.4.
 #
 # Declared unconditionally, not gated on `target_ruby` (ADR-121 § Rejected
 # alternatives; false positives outrank). Every method sits on a module the

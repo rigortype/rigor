@@ -5,7 +5,8 @@ require "tmpdir"
 # Issues #1691 and #1718 — the core overlay's Ruby 4.1 entries build on every rbs line, and stand down for a later
 # declaration.
 #
-# No rbs release through 4.2 declares Ruby 4.1's new core methods, so `data/core_overlay/` does. Two ways that could
+# No rbs release through 4.3 declares Ruby 4.1's new core methods, so `data/core_overlay/` does. rbs 4.4.0 declares
+# most of them, and there those files stand down (issue #4177, `RbsLoader::RBS_LINE_CORE_OVERLAYS`). Two ways that could
 # go wrong silently, since Rigor fails soft to `Dynamic[top]` for a class whose definition does not build:
 #
 # * an overlay that does not build on one rbs line (an alias that line lacks, a `RecursiveAncestorError` from a
@@ -18,16 +19,22 @@ require "tmpdir"
 require "spec_helper"
 
 RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
-  # `[class, kind, methods, overlay file]` for every declaration the 4.1 entries add.
+  # Whether the running rbs declares the additions itself. `class.rbs` loads on every line, because rbs 4.4.0 declares
+  # `descendants` on `Module` only; so does `object_space.rbs`, whose keyword 4.4.0 does not declare.
+  upstream_line = Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.4")
+  every_line = %w[class.rbs].freeze
+
+  # `[class, kind, methods, overlay file, whether that file loads on this line]` for every declaration the 4.1
+  # entries add.
   declarations = [
     ["Integer", :instance, %i[bit_count], "integer.rbs"],
     ["String", :instance,
      %i[bit_get bit_set? bit_set bit_clear bit_flip bit_count bitwise_not bitwise_not! bitwise_and bitwise_and!
         bitwise_or bitwise_or! bitwise_xor bitwise_xor!], "string.rbs"],
-    ["Range", :instance, %i[clamp], "range.rbs"],
+    ["Range", :instance, %i[clamp], "range_clamp.rbs"],
     ["MatchData", :instance, %i[integer_at], "match_data.rbs"],
     ["Module", :instance, %i[descendants autoload_relative], "module.rbs"],
-    ["Class", :instance, %i[descendants], "module.rbs"],
+    ["Class", :instance, %i[descendants], "class.rbs"],
     ["Kernel", :instance, %i[autoload_relative], "kernel.rbs"],
     ["Kernel", :singleton, %i[autoload_relative], "kernel.rbs"],
     ["RBS::Unnamed::ENVClass", :instance, %i[fetch_values], "env.rbs"],
@@ -38,27 +45,32 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
     ["IO::Buffer", :instance, %i[bit_count], "io_buffer.rbs"],
     ["Ruby::SourceRange", :instance,
      %i[path absolute_path start_line start_column end_line end_column], "source_range.rbs"]
-  ].freeze
+  ].map { |row| [*row, !upstream_line || every_line.include?(row.last)] }.freeze
 
   def definition(loader, class_name, kind)
     kind == :instance ? loader.instance_definition(class_name) : loader.singleton_definition(class_name)
   end
 
+  def rbs_declares_additions?
+    Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.4")
+  end
+
   def declaring_files(method)
-    method.defs.map { |d| File.basename(d.member.location.buffer.name.to_s) }.uniq
+    method.defs.map { |d| d.member.location.buffer.name.to_s }.uniq
   end
 
   describe "the bundled environment" do
     let(:loader) { Rigor::Environment::RbsLoader.new(libraries: []) }
 
-    declarations.each do |class_name, kind, methods, file|
-      it "declares #{class_name} #{kind} #{methods.join(', ')} from #{file}" do
+    declarations.each do |class_name, kind, methods, file, from_overlay|
+      it "declares #{class_name} #{kind} #{methods.join(', ')} from #{from_overlay ? file : 'rbs itself'}" do
         methods_table = definition(loader, class_name, kind)&.methods
         expect(methods_table).not_to be_nil, "#{class_name} did not build"
 
         methods.each do |name|
           expect(methods_table[name]).not_to be_nil, "#{class_name}##{name} is not declared"
-          expect(declaring_files(methods_table[name])).to eq([file])
+          expected = from_overlay ? end_with("/data/core_overlay/#{file}") : a_string_matching(%r{/rbs-[^/]+/core/})
+          expect(declaring_files(methods_table[name])).to contain_exactly(expected)
         end
       end
     end
@@ -70,9 +82,24 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
       expect(loader.instance_definition("BasicObject")).not_to be_nil
     end
 
+    # Which files loaded, rather than which `def` won: rbs's own `def` overrides an included module's method whether
+    # or not the overlay file is there, so the examples above pass with a file that should have stood down.
+    it "loads a 4.1 file only where rbs does not declare what it holds" do
+      env = Rigor::Environment::RbsLoader.build_env_for(libraries: [], signature_paths: [])
+      buffers = env.class_decls.each_value.flat_map do |entry|
+        Rigor::Environment::RbsLoader.entry_declarations(entry).map { |decl| decl.location.buffer.name.to_s }
+      end
+      loaded = buffers.grep(%r{/data/core_overlay/}).to_set { |name| File.basename(name) }
+      gated = %w[env.rbs gc.rbs integer.rbs io_buffer.rbs kernel.rbs match_data.rbs module.rbs proc.rbs range_clamp.rbs
+                 source_range.rbs string.rbs]
+
+      expect(loaded).to include("class.rbs", "object_space.rbs", "range.rbs")
+      expect(loaded & gated).to eq(rbs_declares_additions? ? Set[] : gated.to_set)
+    end
+
     # #1718. `global:` is an optional keyword, so the arity rule still reads these methods; `scope:` is required, so
-    # a call without it still selects the upstream `GC.stat` arms.
-    it "adds the global: and scope: keywords to the upstream GC and ObjectSpace overloads" do
+    # a call without it still selects the upstream `GC.stat` arms. rbs 4.4.0 declares preview2's `process:` instead.
+    it "has the global: keyword and GC.stat's own keyword on the GC and ObjectSpace overloads" do
       keyword_arms = lambda do |definition, name, keyword, required:|
         definition.methods[name].method_types.select do |method_type|
           keywords = required ? method_type.type.required_keywords : method_type.type.optional_keywords
@@ -81,7 +108,8 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
       end
       gc = loader.singleton_definition("GC")
       expect(keyword_arms.call(gc, :start, :global, required: false).size).to eq(1)
-      expect(keyword_arms.call(gc, :stat, :scope, required: true).size).to eq(2)
+      stat_keyword = rbs_declares_additions? ? :process : :scope
+      expect(keyword_arms.call(gc, :stat, stat_keyword, required: true).size).to eq(2)
       expect(gc.methods[:stat].method_types.size).to be > 1
       [
         loader.instance_definition("GC"), loader.singleton_definition("ObjectSpace"),
@@ -93,10 +121,11 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
 
     it "adds the three-argument method_defined? and the Hash form of tr / tr! to the upstream overloads" do
       method_defined = loader.instance_definition("Module").methods[:method_defined?]
-      arities = method_defined.method_types.map do |method_type|
-        method_type.type.required_positionals.size + method_type.type.optional_positionals.size
+      arities = method_defined.method_types.flat_map do |method_type|
+        required = method_type.type.required_positionals.size
+        (required..(required + method_type.type.optional_positionals.size)).to_a
       end
-      expect(arities).to include(2, 3)
+      expect(arities).to include(1, 2, 3)
 
       string = loader.instance_definition("String").methods
       %i[tr tr!].each do |name|
@@ -107,61 +136,51 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
   end
 
   # A direct declaration from elsewhere — what a later rbs release or a project `sig/` written for Steep carries —
-  # overrides the overlay's module method instead of colliding with it.
+  # overrides the overlay's module method instead of colliding with it. Only a method the overlay supplies on the
+  # running line is asked: against a method rbs declares, a second direct `def` is a duplicate whoever wrote the first.
   describe "a direct declaration of the same methods" do
     let(:sig_dir) { Dir.mktmpdir("rigor-ruby41-overlay-") }
-    let(:loader) { Rigor::Environment::RbsLoader.new(libraries: [], signature_paths: [sig_dir]) }
-
-    before do
-      File.write(File.join(sig_dir, "ruby41.rbs"), <<~RBS)
-        class Integer
-          def bit_count: () -> Integer
-        end
-        class String
-          def bitwise_and: (String other) -> String
-        end
-        class Range[out Elem]
-          def clamp: (untyped min, untyped max) -> Range[Elem]
-        end
-        module Kernel
-          def self?.autoload_relative: (Symbol const, String filename) -> nil
-        end
-        class Module
-          def descendants: () -> Array[Module]
-        end
-        class IO::Buffer
-          def bit_count: () -> Integer
-        end
-        module Ruby
-          class SourceRange < Object
-            def path: () -> String
-          end
-        end
-      RBS
-    end
 
     after { FileUtils.remove_entry(sig_dir) }
 
+    def loader_with(signature)
+      File.write(File.join(sig_dir, "ruby41.rbs"), signature)
+      Rigor::Environment::RbsLoader.new(libraries: [], signature_paths: [sig_dir])
+    end
+
+    kernel = "module Kernel\n  def self?.autoload_relative: (Symbol const, String filename) -> nil\nend\n"
+    # `[class, kind, method, overlay file, signature]`.
     [
-      ["Integer", :instance, :bit_count],
-      ["String", :instance, :bitwise_and],
-      ["Range", :instance, :clamp],
-      ["Kernel", :instance, :autoload_relative],
-      ["Kernel", :singleton, :autoload_relative],
-      ["Module", :instance, :descendants],
-      ["Ruby::SourceRange", :instance, :path],
-      ["IO::Buffer", :instance, :bit_count]
-    ].each do |class_name, kind, name|
+      ["Integer", :instance, :bit_count, "integer.rbs", "class Integer\n  def bit_count: () -> Integer\nend\n"],
+      ["String", :instance, :bitwise_and, "string.rbs",
+       "class String\n  def bitwise_and: (String other) -> String\nend\n"],
+      ["Range", :instance, :clamp, "range_clamp.rbs",
+       "class Range[out Elem]\n  def clamp: (untyped min, untyped max) -> Range[Elem]\nend\n"],
+      ["Kernel", :instance, :autoload_relative, "kernel.rbs", kernel],
+      ["Kernel", :singleton, :autoload_relative, "kernel.rbs", kernel],
+      ["Module", :instance, :descendants, "module.rbs", "class Module\n  def descendants: () -> Array[Module]\nend\n"],
+      ["Class", :instance, :descendants, "class.rbs", "class Class\n  def descendants: () -> Array[Class]\nend\n"],
+      ["Ruby::SourceRange", :instance, :path, "source_range.rbs",
+       "module Ruby\n  class SourceRange < Object\n    def path: () -> String\n  end\nend\n"],
+      ["IO::Buffer", :instance, :bit_count, "io_buffer.rbs",
+       "class IO::Buffer\n  def bit_count: () -> Integer\nend\n"]
+    ].each do |class_name, kind, name, file, signature|
+      next if upstream_line && !every_line.include?(file)
+
       it "builds #{class_name} and answers #{kind} #{name} from the direct declaration" do
-        methods_table = definition(loader, class_name, kind)&.methods
+        methods_table = definition(loader_with(signature), class_name, kind)&.methods
         expect(methods_table).not_to be_nil, "#{class_name} did not build"
-        expect(declaring_files(methods_table[name])).to eq(["ruby41.rbs"])
+        expect(declaring_files(methods_table[name])).to contain_exactly(end_with("ruby41.rbs"))
       end
     end
 
-    it "still answers the overlay's other methods on an overridden class" do
-      expect(loader.instance_definition("String").methods).to include(:bitwise_or, :bit_get)
-      expect(loader.instance_definition("Ruby::SourceRange").methods).to include(:start_line)
+    unless upstream_line
+      it "still answers the overlay's other methods on an overridden class" do
+        loader = loader_with("class String\n  def bitwise_and: (String other) -> String\nend\n" \
+                             "module Ruby\n  class SourceRange < Object\n    def path: () -> String\n  end\nend\n")
+        expect(loader.instance_definition("String").methods).to include(:bitwise_or, :bit_get)
+        expect(loader.instance_definition("Ruby::SourceRange").methods).to include(:start_line)
+      end
     end
   end
 end

@@ -198,7 +198,8 @@ module Rigor
         # (`[:"A/C|::Ledger::M[String]", :include]` after `use Ledger::M`, issue #3863): rbs 4.2 counts
         # every instance variable `M` declares once per declaration of the class that mixes it in, so the
         # same module mixed in from `sig/` and inline raises `InstanceVariableDuplicationError ... in ::M`
-        # for the class. Two spellings of one module pair, and one spelling of two modules does not stand
+        # for the class (rbs 4.4.0 counts one declaration once, so there only the duplicate mixin remains). Two
+        # spellings of one module pair, and one spelling of two modules does not stand
         # down. A name no import resolves still resolves through the nesting it is written in, so
         # `include M` inside `module A; class C` (`A::M` when that exists) and inside `class A::C` (`::M`)
         # are different mixins. `rbs-inline --output` mirrors the Ruby file's nesting and copies its `use`

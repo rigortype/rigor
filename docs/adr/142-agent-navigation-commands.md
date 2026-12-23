@@ -228,8 +228,9 @@ Grounding: the measurements and review on [#4203](https://github.com/rigortype/r
 **A1 — A `references` row is its position and its source line, with no caret.** WD3 gave each listed row a
 caret under the name. #4179 set a test for that line: for a method with over 100 call rows, the output must be
 no larger than `git grep -nw` cut at the same width. On `redmine`, `Issue#visible?` printed 23,138 bytes against
-grep's 17,178; the 187 caret lines were 6,646 of them, and without them the output is 16,492. The row already
-prints `LINE:COL`, so the caret repeats what the column says. `rigor definition` keeps its caret (WD4): it
+grep's 17,178; the 187 caret lines were 6,646 of them. Without them, and with A2's item added, it prints 16,583.
+The row already prints `LINE:COL`, the name's byte column in the file, so an agent that needs the place has it.
+`rigor definition` keeps the caret [`navigation.md`](../internal-spec/navigation.md) § "Output" gives it: it
 prints a handful of sites, not hundreds.
 
 **A2 — Rule 3's statement has a fourth item: a call that does not spell the name.** The ledger reads spellings,

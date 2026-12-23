@@ -80,7 +80,7 @@ Every `ok` answer, in both formats and also when it holds nothing but the defini
 
 The rest of this section is about `definition`, except the field table's envelope, which both commands write.
 
-For `references`, the text of an `ok` answer names the family, prints the counts of the five verdicts, the groups (each `path`, then one `line:col source` line per row), the file lists, and the statement above. A row has no caret: its column locates the name.
+For `references`, the text of an `ok` answer names the family, prints the counts of the five verdicts, the groups (each `path`, then one `line:col source` line per row), the file lists, and the statement above. A row has no caret: its column locates the name in the file, counted in bytes. It is not a count into the printed text, which has lost its indentation and may be cut.
 
 **`--format=json`** writes one document to stdout, for every exit status but `64` and `70`. Every field is present on every object of its kind (`null` or `[]` when empty or inapplicable).
 

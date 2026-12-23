@@ -129,7 +129,7 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
           def clos_evaluated; end
         end
       RUBY
-      "lib/sjis.rb" => "# encoding: Shift_JIS\nclass Sjis\n  def clos_plain; end\n  def \x82\xa0; end\nend\n".b,
+      "lib/latin.rb" => "# encoding: iso-8859-1\nclass Latin\n  def clos_plain; end\n  def caf\xe9; end\nend\n".b,
       "lib/skip/s.rb" => "class ClosSkipped; end\n",
       "spec/out.rb" => "class ClosOutside; end\n"
     }
@@ -238,7 +238,7 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
 
     it "lists no name the grammar or the resolver would not take back" do
       names = all_names.map(&:name)
-      expect(names).to include("Sjis#clos_plain", "Ext.clos_ext")
+      expect(names).to include("Latin#clos_plain", "Ext.clos_ext")
       expect(names.grep(/spellable|clos_top_level|anonymous|clos_unknown|clos_evaluated|DYNAMIC/)).to eq([])
       expect(names.reject(&:ascii_only?)).to eq([])
       expect(names.map(&:valid_encoding?)).to all(be(true))

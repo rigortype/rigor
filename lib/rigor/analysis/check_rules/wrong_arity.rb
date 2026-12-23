@@ -102,6 +102,27 @@ module Rigor
         # authoritative over a source `def` (see its own comment beside that call), and the two rules must agree
         # on whose contract binds, so a declared method is checked against its declaration.
         def arity_envelope_for(facts, class_name, kind)
+          scope = facts.scope
+          if Rigor::Reflection.rbs_class_known?(class_name, scope: scope)
+            return nil unless ReceiverPredicates.definition_available?(facts.receiver_type, class_name, scope)
+
+            method_def = ReceiverPredicates.receiver_signature(facts)
+            if method_def && !Rigor::RbsExtended.inferred_signature?(method_def)
+              return nil if undeclared_constructor?(class_name, facts.call_node, kind, method_def)
+
+              return compute_arity_envelope(method_def)
+            end
+          end
+
+          source_arity_envelope(source_definition(facts, class_name, kind))
+        end
+
+        # Issue #4193 — the project `def` a call reaches when no signature declares the method:
+        # `[envelope, source_arity]`, the envelope nil where the walk found none or the level is ambiguous, or nil
+        # when a declared signature binds the call or the source lane is closed. `call.wrong-arity` and
+        # `call.block-not-accepted` both ask here, so they agree on which `def` the call reaches. `block_marker:`
+        # is {SourceArity}'s. The caller settles the {SourceArity} it is handed.
+        def source_definition(facts, class_name, kind, block_marker: false)
           receiver_type = facts.receiver_type
           call_node = facts.call_node
           scope = facts.scope
@@ -109,15 +130,13 @@ module Rigor
             return nil unless ReceiverPredicates.definition_available?(receiver_type, class_name, scope)
 
             method_def = ReceiverPredicates.receiver_signature(facts)
-            if method_def && !Rigor::RbsExtended.inferred_signature?(method_def)
-              return nil if undeclared_constructor?(class_name, call_node, kind, method_def)
-
-              return compute_arity_envelope(method_def)
-            end
+            return nil if method_def && !Rigor::RbsExtended.inferred_signature?(method_def)
             return nil unless source_lane_open?(method_def, receiver_type, class_name, call_node, scope)
           end
+          return nil unless source_walk_open?(class_name, call_node, scope, kind)
 
-          source_arity_envelope(class_name, call_node, scope, kind)
+          arity = SourceArity.new(scope, call_node.name, kind, block_marker: block_marker)
+          [arity.owner_envelope(class_name), arity]
         end
 
         # Issue #992 — whether a class RBS knows may still be checked against its project `def`. Two lanes:
@@ -144,23 +163,28 @@ module Rigor
         # Issue #992 — stage 1 of {SourceArity}: the nearest project definition's envelope, after the
         # receiver-level declines that need no walk. Stage 2 (`SourceArity#authoritative?`) runs only once the
         # count is known to fall outside it.
-        def source_arity_envelope(class_name, call_node, scope, kind)
-          return nil unless scope.discovered_parameter_envelopes.key?(Scope::DiscoveryIndex::ENVELOPE_PROJECT_WIDE)
-          return nil if ReceiverPredicates.unbounded_receiver_surface?(class_name, scope)
-          return nil if ReceiverPredicates.plugin_typed_call?(call_node, scope)
-          # An instance of a project module is an instance of whatever includes it (#739's reasoning, which
-          # `module_mixin_receiver?` can only apply to a module RBS declares).
-          return nil if kind == :instance && project_module?(class_name, scope)
-          return nil if project_module_class_receiver?(call_node, scope)
+        def source_arity_envelope(definition)
+          return nil if definition.nil?
 
-          arity = SourceArity.new(scope, call_node.name, kind)
-          envelope = arity.owner_envelope(class_name)
+          envelope, arity = definition
           if envelope.nil? || envelope[2]
             envelope.nil? && arity.ambiguous? ? arity.settle_by_walk : arity.settle_by_definitions
             return nil
           end
 
           [envelope[0], envelope[1] || Float::INFINITY, arity]
+        end
+
+        # The receiver-level declines of the source lane, which need no walk.
+        def source_walk_open?(class_name, call_node, scope, kind)
+          return false unless scope.discovered_parameter_envelopes.key?(Scope::DiscoveryIndex::ENVELOPE_PROJECT_WIDE)
+          return false if ReceiverPredicates.unbounded_receiver_surface?(class_name, scope)
+          return false if ReceiverPredicates.plugin_typed_call?(call_node, scope)
+          # An instance of a project module is an instance of whatever includes it (#739's reasoning, which
+          # `module_mixin_receiver?` can only apply to a module RBS declares).
+          return false if kind == :instance && project_module?(class_name, scope)
+
+          !project_module_class_receiver?(call_node, scope)
         end
 
         # `self.class.f(1)` inside a project module's instance method: the engine types `self.class` as the
@@ -294,6 +318,7 @@ module Rigor
         end
 
         private_class_method :arity_report_withheld?, :arity_envelope_for, :source_lane_open?, :source_arity_envelope,
+                             :source_walk_open?,
                              :project_module_class_receiver?, :project_module?, :undeclared_constructor?,
                              :anonymous_struct_new_call?, :simple_positional?, :compute_arity_envelope,
                              :arity_eligible?, :build_arity_diagnostic

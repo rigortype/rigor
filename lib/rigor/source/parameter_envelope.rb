@@ -19,6 +19,13 @@ module Rigor
     # one this envelope backs, so the rule declines on it the way `WrongArity.compute_arity_envelope` declines an RBS
     # function with required keywords.
     #
+    # Issue #4193 — a `def` whose parameter list ends in `&nil` (Ruby 4.1: the method accepts no block) appends
+    # {NO_BLOCK} as a fourth element, which `call.block-not-accepted` reads through {.no_block?}. Every other
+    # envelope keeps three elements, so the envelope of a `def` without `&nil` is what it was before the marker
+    # existed. Two definitions of one name in one class that differ only in `&nil` are unequal and merge to
+    # {OPAQUE}: neither rule may then say which one a call reaches. Across classes `call.wrong-arity` compares
+    # {.positional} envelopes, so a subclass or mixin that differs only in `&nil` still agrees on the count.
+    #
     # {OPAQUE} is the value every other contribution to a name records — `define_method`, `attr_*`, an alias,
     # a macro that names the method, a second `def` whose envelope differs — and it absorbs under {.merge}.
     # That makes the per-name fold a join: order-independent, idempotent, and unable to keep one of several
@@ -28,15 +35,37 @@ module Rigor
 
       OPAQUE = :opaque
 
-      # The envelope of `def_node`'s own parameter list. Block, keyword-optional and keyword-rest parameters
-      # never change how many positionals the method accepts; `super`, `yield` and `&block` in the body do
-      # not either, so the body is not read at all.
+      # The fourth element of the envelope of a `def` that declares `&nil`.
+      NO_BLOCK = :no_block
+
+      # The envelope of `def_node`'s own parameter list. A named or anonymous block parameter, and
+      # keyword-optional and keyword-rest parameters, never change how many positionals the method accepts;
+      # `super`, `yield` and `&block` in the body do not either, so the body is not read at all.
       def of(def_node)
         params = def_node.parameters
         return [0, 0, false].freeze if params.nil?
 
         required = params.requireds.size + params.posts.size
-        [required, maximum(params, required), required_keywords?(params)].freeze
+        envelope = [required, maximum(params, required), required_keywords?(params)]
+        envelope << NO_BLOCK if no_block_parameter?(params.block)
+        envelope.freeze
+      end
+
+      # The envelope without the {NO_BLOCK} marker: what `call.wrong-arity` compares two definitions by, so that a
+      # pair that differs only in `&nil` still agrees on the count. {OPAQUE} and nil answer themselves.
+      def positional(envelope)
+        no_block?(envelope) ? envelope.first(3).freeze : envelope
+      end
+
+      # Whether `block` is `&nil`. Prism 1.x has no `NoBlockParameterNode` and does not parse `&nil`, so under it
+      # no parameter list declares one.
+      def no_block_parameter?(block)
+        Prism.const_defined?(:NoBlockParameterNode, false) && block.is_a?(Prism::NoBlockParameterNode)
+      end
+
+      # True for the envelope of a `def` that declares `&nil`. False for nil and for {OPAQUE}.
+      def no_block?(envelope)
+        envelope.is_a?(Array) && envelope[3] == NO_BLOCK
       end
 
       def maximum(params, required)

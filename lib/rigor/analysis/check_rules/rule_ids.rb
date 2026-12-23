@@ -18,6 +18,8 @@ module Rigor
       RULE_SELF_UNDEFINED_METHOD = "call.self-undefined-method"
       RULE_UNRESOLVED_TOPLEVEL = "call.unresolved-toplevel"
       RULE_WRONG_ARITY = "call.wrong-arity"
+      # Issue #4193 — a block passed to a project `def` that declares `&nil` (Ruby 4.1).
+      RULE_BLOCK_NOT_ACCEPTED = "call.block-not-accepted"
       RULE_ARGUMENT_TYPE = "call.argument-type-mismatch"
       RULE_NIL_RECEIVER = "call.possible-nil-receiver"
       RULE_RAISE_NON_EXCEPTION = "call.raise-non-exception"
@@ -95,6 +97,7 @@ module Rigor
         RULE_SELF_UNDEFINED_METHOD,
         RULE_UNRESOLVED_TOPLEVEL,
         RULE_WRONG_ARITY,
+        RULE_BLOCK_NOT_ACCEPTED,
         RULE_ARGUMENT_TYPE,
         RULE_NIL_RECEIVER,
         RULE_RAISE_NON_EXCEPTION,

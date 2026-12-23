@@ -190,6 +190,32 @@ module Rigor
           since: "0.0.1"
         ),
 
+        CheckRules::RULE_BLOCK_NOT_ACCEPTED => Entry.new(
+          id: CheckRules::RULE_BLOCK_NOT_ACCEPTED,
+          summary: "Call passes a block to a method whose `def` declares `&nil` (Ruby 4.1: no block accepted).",
+          fires_when: [
+            "Call is `receiver.method { ... }`, `do ... end`, `&:symbol` or `&-> { }` with an explicit receiver.",
+            "The method is a project `def` whose parameter list ends in `&nil`, and no signature declares it.",
+            "Every definition of the name the receiver can reach declares `&nil`."
+          ],
+          does_not_fire_when: [
+            "The block-pass may be nil (`&blk`, `&nil`, any other expression).",
+            "A real RBS signature declares the method.",
+            "The name has several definitions that disagree, an `alias` / `define_method` / `attr_*` " \
+            "contribution, a project subclass that redefines it, or a refinement in effect.",
+            "The receiver local's own object defines the name (`def w.m`, `class << w`, `define_singleton_method`).",
+            "A plain positional call whose count is outside the envelope of a `def` without required keywords: " \
+            "that is `call.wrong-arity`'s error.",
+            "A `method_missing` hook, a dynamic surface or an unknown mixin sits on the receiver's chain.",
+            "The call has no explicit receiver."
+          ],
+          suppression: "`# rigor:disable call.block-not-accepted`.",
+          severity_authored: :error,
+          severity_by_profile: { lenient: :error, balanced: :error, strict: :error },
+          evidence_tier: :high,
+          since: "0.5.2"
+        ),
+
         CheckRules::RULE_ARGUMENT_TYPE => Entry.new(
           id: CheckRules::RULE_ARGUMENT_TYPE,
           summary: "Call passes an argument whose type the parameter cannot accept.",

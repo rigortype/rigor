@@ -53,6 +53,8 @@ assert_type("Array[Dynamic[top] | String]", n.strs + [n.maybe_str])
 assert_type("Array[Dynamic[top]?]", [nil] + n.strs)
 assert_type("Array[Dynamic[top]]", n.list([nil]))
 assert_type("Array[Dynamic[top]]", n.list([false]))
+assert_type("Array[Dynamic[top]]", n.list(n.nil_objects))
+assert_type("Array[\"a\" | String]", ["a"] + n.strs)
 args = n.strs + [n.maybe_str]
 args.compact!
 args.each { |arg| puts arg.upcase }

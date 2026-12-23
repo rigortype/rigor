@@ -59,6 +59,7 @@ class Nested
   def int_sink: () -> NestedSink[Integer]
   def strs: () -> Array[String]
   def maybe_str: () -> String?
+  def nil_objects: () -> Array[NilClass]
   def str_opts: () -> NestedMap[Symbol, String]
   def take: (String) -> void
   def maybe_strs: () -> Array[String]?

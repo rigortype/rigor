@@ -417,8 +417,8 @@ module Rigor
             end
 
             # Whether every union `type` spells the variable in (`Array[E | U]`) joins it only with variables the
-            # receiver binds to the same class. An alias may spell a union this does not see, so one that names the
-            # variable answers false.
+            # receiver binds to the same class. An optional passes: its `nil` is the signature's own. An alias may
+            # spell a union this does not see, so one that names the variable answers false.
             def joins_same_class?(type, name, solved, type_vars)
               return true if !mentions_variable?(type, name) || type.is_a?(RBS::Types::Variable)
 

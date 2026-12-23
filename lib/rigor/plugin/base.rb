@@ -9,6 +9,7 @@ require_relative "manifest"
 require_relative "node_context"
 require_relative "optimistic_return"
 require_relative "../analysis/diagnostic"
+require_relative "../analysis/parse_error_filter"
 require_relative "../analysis/run_disclosure_credit"
 require_relative "../cache/engine_source"
 require_relative "../cache/plugin_key_entries"
@@ -16,6 +17,7 @@ require_relative "../cache/plugin_key_entries"
 # plugin class body can be evaluated before anything else pulled the cache layer in.
 require_relative "../cache/store"
 require_relative "../source/node_walker"
+require_relative "../source/project_parse"
 require_relative "../rooted_glob"
 
 module Rigor
@@ -979,6 +981,28 @@ module Rigor
         @io_boundary ||= services.io_boundary_for(manifest.id)
       end
 
+      # Parses project Ruby source for the project's configured `target_ruby` and returns the program node, or nil
+      # when that Ruby rejects the source (issue #4143). Use it instead of `Prism.parse`, which reads another Ruby
+      # than the project's when called with no `version:`, and whose raw `errors` hold some the target Ruby does not
+      # raise ({Analysis::ParseErrorFilter}). Read the source through {#io_boundary} so a cache producer records it.
+      #
+      # The answer is the same on any thread and in any phase: the target comes from `services.configuration`, not
+      # from the analysis running on the calling thread. A target the loaded Prism does not support parses with
+      # Prism's default version, as {Source::ProjectParse.with_target} does; the run reports the configuration.
+      # Bytes invalid in the source's encoding are a syntax error, so they answer nil. A nil source raises
+      # `TypeError`, as `Prism.parse` does.
+      #
+      # @param source — the file's contents
+      # @param path — the file's path, which Prism records as `filepath:` (what `__FILE__` reads)
+      # @return the `Prism::ProgramNode`, or nil
+      def parse_source(source, path: nil)
+        configured = services.configuration.target_ruby
+        version = Source::ProjectParse.supported?(configured) ? configured : nil
+        options = path ? { filepath: path.to_s } : {}
+        result = Source::ProjectParse.parse(source, version: version, **options)
+        result.value if Analysis::ParseErrorFilter.clean?(result, version || RUBY_VERSION)
+      end
+
       # The boundary {#io_boundary} has built, or nil when this plugin never asked for one, without building it: a
       # plugin that never built one read nothing through it. Engine-internal ({Analysis::RunDisclosureCredit} sends it,
       # being outside the class), so it is private and part of no plugin-facing contract.
@@ -1263,10 +1287,16 @@ module Rigor
       # run the run-result key had correctly re-analysed. The Prism and `target_ruby` a producer parses with are in it
       # for the same reason ({Cache::PluginKeyEntries}, issue #4123).
       def compose_key_descriptor(extra)
-        auto_built = Cache::Descriptor.new(plugins: [plugin_entry], configs: Cache::PluginKeyEntries.config_entries)
+        auto_built = Cache::Descriptor.new(plugins: [plugin_entry], configs: parse_key_entries)
         return auto_built if extra.nil?
 
         Cache::Descriptor.compose(auto_built, extra)
+      end
+
+      # {#parse_source} reads the configured `target_ruby` on any thread, so the key names it as well as the target
+      # installed on this one (issue #4143).
+      def parse_key_entries
+        Cache::PluginKeyEntries.config_entries(services.configuration.target_ruby)
       end
 
       # #1558 — the miss half of {#cache_for}. The block's own reads are in the boundary already, so replaying

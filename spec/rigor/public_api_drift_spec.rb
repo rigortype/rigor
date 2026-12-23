@@ -430,6 +430,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     narrowing_facts_for(keyreq:call_node,keyreq:scope)
     node_rule_diagnostics(keyreq:path,keyreq:scope,keyreq:root)
     optimistic_nil_free(req:type)
+    parse_source(req:source,key:path)
     plugin_entry()
     prepare(req:services)
     producer_error(req:id)

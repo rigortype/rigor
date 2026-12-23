@@ -2160,6 +2160,22 @@ RSpec.describe "plugins/rigor-sorbet" do
       expect(result.diagnostics.select { |d| d.rule == "call.undefined-method" }).to be_empty
     end
 
+    # Issue #4143 — the harvest reads a file through `Base#parse_source`, so an error prism 2.x reports and Ruby
+    # 4.0 does not raise no longer drops the file's sigs.
+    it "records sigs from a file whose only parse error the target Ruby does not raise" do
+      rbi = <<~RBI
+        # typed: true
+        class Strict
+          extend T::Sig
+          sig { returns(Integer) }
+          def self.value; CACHE ||= 7; end
+        end
+      RBI
+
+      result = run_plugin(source: "#{SIG_STUB}Strict.value.upcase\n", files: { "sorbet/rbi/shims/strict.rbi" => rbi })
+      expect(result.diagnostics.map(&:message)).to include(a_string_including("upcase' for Integer"))
+    end
+
     it "restores pre-gate behaviour when enforce_sigil: false (records every sig)" do
       typed_false_rbi = <<~RBI
         # typed: false

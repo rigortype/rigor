@@ -742,6 +742,23 @@ RSpec.describe "plugins/rigor-rspec" do
   # exercise the LetScopeIndex + LetTypeResolver directly with a stub factory_index where applicable; the
   # end-to-end run goes through `dynamic_return` to prove the engine actually narrows the local.
   describe "let / subject binding (Pillar 2 Slice 2)" do
+    # Issue #4143 — the let index reads the file through `Base#parse_source`, so an error prism 2.x reports and Ruby
+    # 4.0 does not raise no longer drops the file's lets.
+    it "binds a let in a file whose only parse error the target Ruby does not raise" do
+      source = <<~RUBY
+        RSpec.describe "Named" do
+          def memo; CACHE ||= 1; end
+          let(:name) { String.new }
+          it "names" do
+            name.frobnicate
+          end
+        end
+      RUBY
+      # The plugin re-reads the analyzed file, so its path has to be spelled as the read root spells it.
+      result = Dir.mktmpdir { |dir| run_plugin_in_dir(dir: File.realpath(dir), source: source) }
+      expect(result.diagnostics.map(&:message)).to include(a_string_including("frobnicate' for String"))
+    end
+
     describe "LetScopeIndex" do
       def build_index(source)
         Rigor::Plugin::Rspec::LetScopeIndex.build(Prism.parse(source).value)

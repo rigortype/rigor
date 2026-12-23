@@ -73,6 +73,24 @@ re-deriving the `unescaped.to_sym` shape.
   enclosing class / method / block DSL (the enclosing controller a
   `before_action` sits in, the `describe <Model>` a matcher is under).
 
+## Parsing another project file — `parse_source`
+
+The `node` and `root` a hook receives are already parsed. When the plugin
+reads another Ruby file itself (a registry, an initializer, a directory
+of models), parse it with `parse_source`, not `Prism.parse`:
+
+```ruby
+root = parse_source(io_boundary.read_file(file), path: file)
+return if root.nil? # the project's target Ruby rejects the file
+```
+
+It parses for the project's `target_ruby` and returns the
+`Prism::ProgramNode`, or `nil` for a syntax error. A bare `Prism.parse`
+reads the newest or the running Ruby instead, and its `errors` include
+some the target Ruby does not raise, so the plugin would skip a file the
+project runs. A plain class the plugin builds (a discoverer) has no
+`parse_source`: parse in the plugin and hand it the node.
+
 ## Building a `Diagnostic`
 
 Use the `Base#diagnostic` helper — it internalises the load-bearing

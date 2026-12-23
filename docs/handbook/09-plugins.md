@@ -84,7 +84,10 @@ hooks for it: a per-file emission pass, per-call-site
 return-type and flow-narrowing contributions, sandboxed file
 and HTTPS reads under a trust policy, cached producers for
 expensive parses, and a cross-plugin fact store so one plugin's
-parse feeds another plugin's checks.
+parse feeds another plugin's checks. A walker that parses a
+project Ruby file of its own calls `parse_source`, which reads
+it for the project's `target_ruby` and returns the program
+node, or `nil` when that Ruby rejects the file.
 
 The two paths coexist — one plugin can declare substrate
 entries *and* walk files — and where you go next depends on

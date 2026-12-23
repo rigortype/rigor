@@ -166,6 +166,8 @@ def diagnostics_for_file(path:, scope:, root:)
 end
 ```
 
+A producer that reads a Ruby file parses it with `parse_source(contents, path: file)`, never `Prism.parse`: it parses for the project's `target_ruby` on any thread and returns the `Prism::ProgramNode`, or nil when that Ruby rejects the file ([`plugin.md`](../../../../docs/internal-spec/plugin.md) § "Parsing a project file").
+
 `producer_value(id)` runs the producer once and memoises the result (nil included); `producer_error(id)` returns the `StandardError` it rescued (nil on success). A plugin that needs *distinct* per-failure messages (AccessDenied vs ENOENT vs parse error) keeps a bespoke `rescue` ladder around `cache_for(id).call` and branches on `producer_error(id).class` — see `rigor-rails-routes` / `rigor-activerecord`. `glob_descriptor` is private since WD3; use `watch:`.
 
 Demo `.rigor.yml` may need `plugins_io.allowed_paths:` if the plugin reads from outside the project root + signature paths.

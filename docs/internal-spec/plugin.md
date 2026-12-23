@@ -46,6 +46,16 @@ end
 - **RBS & conformance gates:** The `Base` surface in [`sig/rigor/plugin/base.rbs`](../../sig/rigor/plugin/base.rbs) is self-checked via `make check-plugins` (`rigor check` + ADR-43 RBS-complete-ancestor resolution). [`spec/integration/plugin_contract_conformance_spec.rb`](../../spec/integration/plugin_contract_conformance_spec.rb) verifies parameter/arity Liskov-compatibility (ADR-5) for `init`, `prepare`, and `diagnostics_for_file`.
 - **Whole-file diagnostics (`#diagnostics_for_file(path:, scope:, root:)`):** Default returns `[]`. Prefer `node_rule` for node-scoped checks; reserve `#diagnostics_for_file` for file-wide checks or load-error rows. Returned diagnostics are stamped `source_family: "plugin.<manifest.id>"`; exceptions isolate as `:plugin_loader` `runtime-error` diagnostics.
 
+#### Parsing a project file — `#parse_source` ([#4143](https://github.com/rigortype/rigor/issues/4143))
+
+`#parse_source(source, path: nil)` parses project Ruby source for the project's configured `target_ruby` and returns the `Prism::ProgramNode`, or `nil` when that Ruby rejects the source. A plugin SHOULD use it for every project file it parses itself; the per-file `root` the engine hands a hook is already parsed.
+
+- **Rejected** is [`Analysis::ParseErrorFilter`](../../lib/rigor/analysis/parse_error_filter.rb)'s answer, not `Prism::ParseResult#errors`: a source whose only errors the target Ruby does not raise (`def m; X ||= 1; end` under prism 2.x and a target below 4.1) is returned.
+- **The node, not a `ParseResult`:** errors, warnings and comments are not part of the answer.
+- **Target:** `services.configuration.target_ruby`, whatever thread or phase calls. A target the loaded Prism does not support does not raise: the source is parsed with Prism's default version, and the run reports the configuration error.
+- **Input:** `source` is the file's contents. Bytes invalid in the source's encoding are a syntax error (`nil`), as in the engine's own parse of the file; a `nil` source raises `TypeError`. `path` becomes Prism's `filepath`.
+- **Reading:** the helper reads no file. Read through `#io_boundary`, so a producer records the dependency; a producer's cache key names the parser version and the configured target.
+
 #### Project-global disclosures — `#disclose_once` ([#1051](https://github.com/rigortype/rigor/issues/1051))
 
 `#disclose_once(key, message:, severity: :info, rule: "load-error")` is the **run-scoped** emission channel for notices about run inputs (e.g. missing `db/schema.rb`).

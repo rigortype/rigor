@@ -32,6 +32,7 @@ module ReflectiveSpellingRatchet
     "rigor/analysis/reachability/scan.rb#def_self_kind" => [{ reader: 3 }, FRAME_KIND],
     "rigor/analysis/reachability/scan.rb#self_lookup" => [{ reader: 2 }, FRAME_KIND],
     "rigor/analysis/reachability/send_spellings.rb#SENDS" => [{ sender: 3 }, nil],
+    "rigor/cli/definition_command.rb#target_document" => [{ reader: 2 }, HASH_KEY],
     "rigor/cli/fused_protection_renderer.rb#render_unprotected" => [{ reader: 1 }, HASH_KEY],
     "rigor/cli/fused_protection_report.rb#to_h" => [{ reader: 1 }, HASH_KEY],
     "rigor/cli/mutation_protection_renderer.rb#render_missed" => [{ reader: 1 }, HASH_KEY],

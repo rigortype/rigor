@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 # Issue #1665 — `data/core_overlay/proc.rbs` declares Ruby 4.1's `Proc#refined` through a module `Proc` includes, on
-# rbs < 4.4. rbs 4.4.0 declares the method itself, so the file stands down there (issue #4177).
+# rbs < 4.4. rbs 4.4.0 declares the method itself, so the file stands down there (issue #4177). Its declaration answers
+# `Proc` where CRuby answers the receiver's class, so `proc_rbs44.rbs` prepends a `-> self` arm (issue #4189).
 #
 # This half lives under `spec/rigor/environment` because that is what CI's "RBS compatibility (RBS 3.x)" job runs:
 # a broken overlay degrades `Proc`'s whole instance surface on that line. The inference half is in
@@ -16,14 +17,16 @@ RSpec.describe "Proc#refined (core overlay)" do
     loader.instance_definition("Proc")&.methods
   end
 
-  it "declares the method once, from the core overlay on rbs < 4.4 and from rbs itself after" do
+  it "declares the method once, from the core overlay on rbs < 4.4 and widened from rbs itself after" do
     method = proc_instance_methods&.[](:refined)
 
     expect(method).not_to be_nil
     files = method.defs.map { |definition| definition.member.location.buffer.name.to_s }
     if upstream_line
-      expect(method.method_types.map(&:to_s)).to eq(["(*::Module modules) -> ::Proc"])
-      expect(files).to contain_exactly(a_string_matching(%r{/rbs-[^/]+/core/proc\.rbs\z}))
+      expect(method.method_types.map(&:to_s)).to eq(["(*::Module) -> self", "(*::Module modules) -> ::Proc"])
+      expect(files).to contain_exactly(
+        end_with("/data/core_overlay/proc_rbs44.rbs"), a_string_matching(%r{/rbs-[^/]+/core/proc\.rbs\z})
+      )
     else
       expect(method.method_types.map(&:to_s)).to eq(["(*::Module) -> self"])
       expect(files).to contain_exactly(end_with("/data/core_overlay/proc.rbs"))

@@ -41,11 +41,11 @@ String.method_defined?(:upcase, true, true)
 ENV.fetch_values("HOME", "PATH")
 ENV.fetch_values("HOME") { |name| name.size }
 
-# #1718 — the `global:` and `scope:` keywords, and `IO::Buffer#bit_count`.
+# #1718 — the `global:`, `process:` and `scope:` keywords, and `IO::Buffer#bit_count`. `scope:` is 4.1.0-preview1's (#4191).
 GC.start(global: false)
 GC.start(full_mark: false, global: false)
 ObjectSpace.garbage_collect(global: false)
-assert_type("Integer", GC.stat(:count, scope: :global))
+assert_type("Integer", GC.stat(:count, process: true))
 assert_type("Hash[Symbol, Dynamic[top]]", GC.stat({}, scope: :local))
 assert_type("Hash[Symbol, Dynamic[top]]", GC.stat(scope: :global))
 assert_type("Integer", GC.stat(:count))
@@ -65,6 +65,8 @@ class Ruby41Demo
     assert_type("Range[Integer]", range.clamp(2, 5))
     assert_type("Range[Integer]", range.clamp(lower, 5))
     assert_type("Range[Integer]", range.clamp(3..7))
+    # A Range of another element type does not keep the receiver's.
+    assert_type("Range[Dynamic[top]]", range.clamp(2.5..7.5))
     # A nil bound leaves that end as it is, so no element of the result is nil.
     range.clamp(fraction, 5).each { |value| value + 1 }
     range.clamp(nil, fraction).each { |value| value + 1 }

@@ -1,0 +1,17 @@
+# Rigor core overlay — supplemental core signatures, rbs >= 4.4 only (see
+# `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
+#
+# --- IO::Buffer#bit_count takes a nil offset or length (Ruby 4.1) ---
+#
+# Issue #4189. rbs 4.4.0 declares
+# `bit_count: (?Integer offset, ?Integer length) -> Integer`, but CRuby reads
+# a `nil` for either as its default (`io_buffer_extract_offset_length` in
+# `io_buffer.c`), so `buffer.bit_count(nil, 4)` reported
+# `call.argument-type-mismatch` on correct code.
+#
+# This arm is prepended to upstream's (`| ...`). `io_buffer.rbs` is the
+# rbs < 4.4 twin. Delete this file once upstream accepts `nil`.
+class IO::Buffer
+  def bit_count: (?Integer? offset, ?Integer? length) -> Integer
+               | ...
+end

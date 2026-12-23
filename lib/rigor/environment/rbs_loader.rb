@@ -1794,8 +1794,9 @@ module Rigor
 
         # `data/core_overlay/` files that fill a hole only one `rbs` release line has, keyed by file basename
         # to the `rbs` version requirement they load under: each declares methods or overloads a later line
-        # declares upstream (or, for `range_percent.rbs`, continues a method an earlier line lacks). The env-cache key
-        # already carries `RBS::VERSION` ({Cache::RbsDescriptor.rbs_gem_entry}), so switching lines re-keys.
+        # declares upstream; `range_percent.rbs` and the `*_rbs44.rbs` files instead continue a method an earlier line
+        # lacks. The env-cache key already carries `RBS::VERSION` ({Cache::RbsDescriptor.rbs_gem_entry}), so switching
+        # lines re-keys.
         # The requirement is a String, not a `Gem::Requirement`, so the constant stays `Ractor.shareable?`.
         RBS_LINE_CORE_OVERLAYS = {
           "hash_rbs3.rbs" => "< 4.0",
@@ -1822,7 +1823,12 @@ module Rigor
           "proc.rbs" => "< 4.4",
           "range_clamp.rbs" => "< 4.4",
           "source_range.rbs" => "< 4.4",
-          "string.rbs" => "< 4.4"
+          "string.rbs" => "< 4.4",
+          # Issue #4189 - rbs 4.4.0 declares these more narrowly than CRuby behaves (`Proc#refined`,
+          # `IO::Buffer#bit_count`) or than Rigor can read (`Range#clamp`); an `| ...` arm needs that base.
+          "io_buffer_rbs44.rbs" => ">= 4.4",
+          "proc_rbs44.rbs" => ">= 4.4",
+          "range_clamp_rbs44.rbs" => ">= 4.4"
         }.freeze
         private_constant :RBS_LINE_CORE_OVERLAYS
 

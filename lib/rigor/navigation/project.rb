@@ -40,8 +40,10 @@ module Rigor
       # @raise InputError
       def definition(target, overrides: false)
         configuration = @context.configuration
+        # No spec can tell the two scopes below apart. The command (`with_configuration`) and the project context
+        # each install the target around their own parses, and dropping this one changed no answer tried, under a
+        # `target_ruby` whose grammar the newest Ruby rejects. The request scope memoises parses and releases them.
         Source::ProjectParse.with_target(configuration.target_ruby) do
-          # The request scope memoises parses and releases them; no answer differs without it, so no spec pins it.
           LanguageServer::RequestScope.run(configuration) do
             case target
             when Target::Position then at(target)

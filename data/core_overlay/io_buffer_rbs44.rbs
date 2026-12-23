@@ -1,6 +1,6 @@
 # Rigor core overlay — supplemental core signatures, loaded only where the
 # core declares `IO::Buffer#bit_count` (rbs 4.4 and a matching `core_root:`;
-# see `RbsLoader::CORE_CONTINUATION_OVERLAYS`).
+# see `CoreContinuationOverlays`).
 #
 # --- IO::Buffer#bit_count takes a nil offset or length (Ruby 4.1) ---
 #

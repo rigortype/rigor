@@ -20,6 +20,7 @@ require_relative "gated_signature_plan"
 require_relative "deferred_signature_plan"
 require_relative "vendored_signature_plan"
 require_relative "ruby_library_roots"
+require_relative "core_continuation_overlays"
 require_relative "core_root"
 require_relative "definition_build_clock"
 require_relative "unreadable_signature"
@@ -1824,23 +1825,6 @@ module Rigor
         }.freeze
         private_constant :RBS_LINE_CORE_OVERLAYS
 
-        # `data/core_overlay/` files that are an `| ...` continuation of a method not every core declares, keyed by
-        # file basename to `[core file, class, instance method]`. Such a file loads only where the core being loaded
-        # declares that method in that file: with no base, `InvalidOverloadMethodError` degrades the whole class to
-        # `Dynamic[top]`. The core is asked, not `RBS::VERSION`, because `core_root:` replaces the `rbs` gem's core
-        # (issues #2517, #4189). The answer is a function of the core's files and the `rbs` version, both of which the
-        # env-cache key already digests.
-        CORE_CONTINUATION_OVERLAYS = Ractor.make_shareable(
-          {
-            # Issue #1712 — `Range#%` first appears in rbs core at 3.6.
-            "range_percent.rbs" => ["range.rbs", "Range", :%],
-            # Issue #4189 — Ruby 4.1's methods, which rbs 4.4.0 declares more narrowly than CRuby behaves.
-            "io_buffer_rbs44.rbs" => ["io/buffer.rbs", "IO::Buffer", :bit_count],
-            "proc_rbs44.rbs" => ["proc.rbs", "Proc", :refined]
-          }
-        )
-        private_constant :CORE_CONTINUATION_OVERLAYS
-
         # Issue #3954 — true on the rbs lines whose `DefinitionBuilder` resolves member types lazily
         # (4.3+): no eager `NoTypeFoundError` for an unresolvable member type, so the post-build check
         # in {#reject_unresolved_definition} must supply what the builder stopped doing. A constant,
@@ -1875,7 +1859,7 @@ module Rigor
               next unless file.file? && file.extname == ".rbs"
               next unless supplement_dependency_loaded?(LIBRARY_SUPPLEMENT_CORE_OVERLAYS, file, loaded_library_names)
               next unless rbs_line_matches?(file)
-              next unless core_continuation_base?(file, rbs_loader.core_root)
+              next unless CoreContinuationOverlays.loads?(file, rbs_loader.core_root)
 
               rbs_loader.add(path: file)
             end
@@ -1941,35 +1925,6 @@ module Rigor
         def rbs_line_matches?(path)
           requirement = RBS_LINE_CORE_OVERLAYS[path.basename.to_s]
           requirement.nil? || Gem::Requirement.new(requirement).satisfied_by?(Gem::Version.new(::RBS::VERSION))
-        end
-
-        # @param path — a `data/core_overlay/` file.
-        # @param core_root — the core directory the build loads, or nil when it loads none.
-        # @return true when `path` continues no core method, or `core_root` declares the one it continues.
-        def core_continuation_base?(path, core_root)
-          file, class_name, method_name = CORE_CONTINUATION_OVERLAYS[path.basename.to_s]
-          return true if file.nil?
-          return false if core_root.nil?
-
-          parsed = parse_signature_file(core_root.join(file).to_s)
-          !parsed.nil? && declares_instance_method?(parsed.last, nil, class_name, method_name)
-        end
-
-        # Whether `decls` hold a `def` of `class_name#method_name`.
-        #
-        # @param namespace — the name of the declaration `decls` are nested in, or nil at the top level.
-        def declares_instance_method?(decls, namespace, class_name, method_name)
-          decls.any? do |decl|
-            next false unless decl.respond_to?(:members)
-
-            name = decl.name.to_s
-            full = namespace && !name.start_with?("::") ? "#{namespace}::#{name}" : name.delete_prefix("::")
-            next declares_instance_method?(decl.members, full, class_name, method_name) unless full == class_name
-
-            decl.members.any? do |member|
-              member.is_a?(::RBS::AST::Members::MethodDefinition) && member.name == method_name && member.instance?
-            end
-          end
         end
 
         # Rigor-owned per-gem RBS overlays (`data/gem_overlay/<gem>/`), ADR-72. Unlike the unconditional

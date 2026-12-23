@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Issue #4189 — an overlay that is an `| ...` continuation of a core method loads only where the core being loaded
-# declares that method (`RbsLoader::CORE_CONTINUATION_OVERLAYS`).
+# declares that method (`CoreContinuationOverlays`).
 #
 # `core_root:` replaces the `rbs` gem's core, so `RBS::VERSION` cannot say what the core holds. With no base method
 # the class raises `InvalidOverloadMethodError` and reads `Dynamic[top]`, losing every diagnostic on it.

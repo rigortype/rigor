@@ -13,7 +13,7 @@ An `| ...` overlay with no base method degrades its whole class to `Dynamic[top]
 
 ## Options and trade-offs
 
-- Read the one core file that declares the method upstream (`CORE_CONTINUATION_OVERLAYS`): parses
+- Read the one core file that declares the method upstream (`CoreContinuationOverlays`): parses
   three files per environment build. A core that declares the method in another file does not get the
   overlay, which loses the widening but breaks no class.
 - Scan every core file: finds such a core too, at the cost of parsing the whole tree again.
@@ -26,4 +26,4 @@ direction. `range_percent.rbs` had the same failure and moves to the same gate.
 
 ## To undo
 
-Restore the version gates in `RBS_LINE_CORE_OVERLAYS` and delete `CORE_CONTINUATION_OVERLAYS`.
+Restore the version gates in `RBS_LINE_CORE_OVERLAYS` and delete `CoreContinuationOverlays`.

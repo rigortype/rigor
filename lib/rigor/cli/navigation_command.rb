@@ -100,10 +100,6 @@ module Rigor
           fields.merge("class" => target.class_name, "method" => target.method_name, "scope" => target.side&.to_s)
         end
       end
-
-      # The padding that puts a caret under character `caret` of `source`; tabs are kept, so the caret stands there
-      # however wide a tab is shown.
-      def caret_padding(source, caret) = source[0, caret].to_s.gsub(/[^\t]/, " ")
     end
   end
 end

@@ -68,11 +68,11 @@ Rows of a group are sorted by path, then byte offset. Beside the groups, outside
 
 - **Mentions.** A `mention.*` group lists its first **5** rows and its total; `--mentions` lists all. Where no `call`-shaped or `super` row of the ledger is `bound` or unresolved (a definition does not count), every `mention.*` group is listed in full, and the default `--limit` does not apply.
 - **Paging.** `--limit` (default **200**) and `--offset` page the listed rows in print order, across groups. A row left out of the page is still counted in its group's header, and a text answer that printed fewer rows than it listed says so.
-- **Source lines** are cut at **160 characters** as for `definition`, and then printed without their indentation.
+- **Source lines** are cut at **160 characters** as for `definition`, and then printed without their indentation, with no caret under the name ([ADR-142](../adr/142-agent-navigation-commands.md), amendment 2026-12-24).
 
 ### What the ledger cannot see
 
-Every `ok` answer, in both formats and also when it holds nothing but the definition, MUST state that the ledger does not see names built at run time, callers outside the corpus (a gem, the framework, a vendored directory, a submodule) and git-ignored files. A count of `bound` rows is never printed without the count of unresolved rows beside it. No row count is proof that a method is unused.
+Every `ok` answer, in both formats and also when it holds nothing but the definition, MUST state that the ledger does not see names built at run time, callers outside the corpus (a gem, the framework, a vendored directory, a submodule), git-ignored files, and calls that do not spell the name (`Foo.new` for `initialize`, `x.()` for `call`, interpolation for `to_s`, `for` for `each`, `&x` for `to_proc`, pattern matching for `deconstruct` and `deconstruct_keys`; [ADR-136](../adr/136-references-and-rename.md) WD6). A count of `bound` rows is never printed without the count of unresolved rows beside it. No row count is proof that a method is unused.
 
 ## Output
 
@@ -80,7 +80,7 @@ Every `ok` answer, in both formats and also when it holds nothing but the defini
 
 The rest of this section is about `definition`, except the field table's envelope, which both commands write.
 
-For `references`, the text of an `ok` answer names the family, prints the counts of the five verdicts, the groups (each `path`, then `line:col source` and a caret under the name), the file lists, and the statement above.
+For `references`, the text of an `ok` answer names the family, prints the counts of the five verdicts, the groups (each `path`, then one `line:col source` line per row), the file lists, and the statement above. A row has no caret: its column locates the name.
 
 **`--format=json`** writes one document to stdout, for every exit status but `64` and `70`. Every field is present on every object of its kind (`null` or `[]` when empty or inapplicable).
 

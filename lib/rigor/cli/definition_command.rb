@@ -34,7 +34,8 @@ module Rigor
         answer.sites.each do |site|
           @out.puts("#{site.path}:#{site.line}:#{site.column}")
           @out.puts("    #{site.source}#{' …' if site.truncated}")
-          @out.puts("    #{caret_padding(site.source, site.caret)}^")
+          # Tabs are kept in the padding, so the caret stands under the name however wide a tab is shown.
+          @out.puts("    #{site.source[0, site.caret].to_s.gsub(/[^\t]/, ' ')}^")
         end
         render_overrides(answer.overrides) if answer.overrides
       end

@@ -198,7 +198,10 @@ left out without a count.
 
 An answer never proves a method is unused: it does not see names built at run
 time (`public_send("export_#{kind}")`), callers outside your project's files
-(a gem, the framework) or git-ignored files, and it says so every time.
+(a gem, the framework), git-ignored files or calls that do not spell the name
+(`Foo.new` for `initialize`, `x.()`, interpolation, `for`, `&x`, pattern
+matching), and it says so every time. Each row prints as `line:col source`
+under its file's path.
 
 | Flag | Purpose |
 | --- | --- |

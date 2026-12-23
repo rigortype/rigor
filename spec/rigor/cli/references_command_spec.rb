@@ -164,6 +164,12 @@ RSpec.describe Rigor::CLI::ReferencesCommand do
       expect(bound_places(answer)).to eq(["lib/use.rb:5:15"])
     end
 
+    it "prints the unresolved count beside a bound count of zero" do
+      _, text, = run("Owner#attr")
+
+      expect(text).to match(/^bound definitions: 0 \(\d+ unresolved\)$/)
+    end
+
     it "refuses a define_method name with definer.unowned" do
       status, out, err = run("Sub#dyn")
 
@@ -382,7 +388,8 @@ RSpec.describe Rigor::CLI::ReferencesCommand do
       expect(out).to include("bound calls: 2 (5 unresolved)\n", "unresolved site.untyped-receiver: 1\n",
                              "unclassified files: 1\n  notes.txt\n", "unreadable files: 1\n  lib/sealed.rb\n",
                              "binary files skipped: 1\n  lib/blob.dat\n", "not seen: names built at run time")
-      expect(out).to include(%(lib/item.rb\n  2:7 def label = "label" # label:\n          ^\n))
+      expect(out).to include(%(lib/item.rb\n  2:7 def label = "label" # label:\n))
+      expect(out.lines.grep(/\A *\^/)).to eq([])
     end
   end
 
@@ -434,7 +441,17 @@ RSpec.describe Rigor::CLI::ReferencesCommand do
 
       expect([mention_group(answer)["total"], mention_group(answer)["rows"].size]).to eq([8, 5])
       expect(mention_group(all)["rows"].size).to eq(8)
-      expect(text).to include("unresolved mention.symbol: 8, first 5 listed (--mentions lists the rest)\n")
+      expect(text).to include("unresolved mention.symbol: 8, capped at 5 (--mentions lifts the cap)\n")
+    end
+
+    it "words a capped group's header for a page that shows none of it" do
+      write("lib/call.rb", "def show(x) = x.helper\n")
+      write("lib/prose.rb", "# a helper\n")
+
+      _, text, = run("H#helper", "--offset=100", "--verdict=inert")
+
+      expect(text).to include("unresolved mention.symbol: 8, capped at 5 (--mentions lifts the cap)\n",
+                              "inert: 1\n", "not seen: names built at run time")
     end
 
     it "counts a super as a call" do
@@ -481,17 +498,55 @@ RSpec.describe Rigor::CLI::ReferencesCommand do
       { "lib/l.rb" => "class L\n  def wide = 1\n\tdef other = [#{'1, ' * 80}wide]\nend\n" }
     end
 
-    it "is cut at the excerpt width, printed without its indentation, the caret under the name" do
+    it "is cut at the excerpt width and printed without its indentation, on one line" do
       _, answer = document("L#wide")
       row = answer["groups"].flat_map { |group| group["rows"] }.last
       _, text, = run("L#wide")
 
       expect([row["source"].length <= 160, row["source_truncated"]]).to eq([true, true])
       expect(row["source"]).to include("wide")
-      name = text.lines.grep(/wide\]/).first
-      caret = text.lines[text.lines.index(name) + 1]
-      expect(caret.index("^")).to eq(name.index("wide]"))
-      expect(name).to end_with("…\n")
+      expect(text).to include("  3:#{row['column']} #{row['source']} …\n")
+    end
+
+    it "prints the line's text straight after the column" do
+      _, text, = run("L#wide")
+
+      expect(text).to include("lib/l.rb\n  2:7 def wide = 1\n")
+    end
+  end
+
+  describe "rows" do
+    let(:files) do
+      { "lib/s.rb" => "class A\n  def run = 1\nend\nclass B < A\n  def run = super\nend\nB.new.run\n" }
+    end
+
+    it "are sorted by place, a super ahead of a later call" do
+      _, answer = document("B#run")
+
+      expect(places(answer) { |group| group["kind"] == "calls" }).to eq(["lib/s.rb:5:13", "lib/s.rb:7:7"])
+    end
+
+    it "carry paths relative to the working directory" do
+      Dir.chdir("lib") do
+        _, answer = document("--config=../.rigor.yml", "B#run")
+
+        expect(bound_places(answer)).to include("s.rb:7:7")
+      end
+    end
+  end
+
+  describe "what the ledger cannot see" do
+    let(:files) do
+      { "lib/o.rb" => "class Order\n  def initialize(total) = @total = total\nend\nOrder.new(1)\n" }
+    end
+
+    it "names calls that do not spell the name, where Foo.new leaves initialize no row" do
+      _, answer = document("Order#initialize")
+      _, text, = run("Order#initialize")
+
+      expect(answer["counts"].values_at("bound_calls", "unresolved")).to eq([0, 0])
+      expect(answer["not_seen"]).to include(a_string_starting_with("calls that do not spell the name (Foo.new"))
+      expect(text).to include("calls that do not spell the name (Foo.new for initialize")
     end
   end
 
@@ -512,8 +567,21 @@ RSpec.describe Rigor::CLI::ReferencesCommand do
       expect(status).to eq(1)
       expect(answer.values_at("command", "status", "reason", "name", "counts", "groups", "page"))
         .to eq(["references", "refused", "definer.unowned", nil, nil, [], nil])
-      expect(answer["not_seen"].size).to eq(3)
+      expect(answer["not_seen"].size).to eq(4)
       expect(answer["files"]).to eq("unclassified" => [], "unreadable" => [], "binary" => [])
+    end
+  end
+
+  describe "flag values past what a page or a document holds" do
+    it "exits 64 with the usage line" do
+      huge = "99999999999999999999"
+      { "--limit=#{huge}" => "--limit is too large", "--offset=#{huge}" => "--offset is too large",
+        "--deadline=1e999" => "--deadline must be a finite number of seconds" }.each do |flag, message|
+        status, out, err = run(flag, "--format=json", "Sub#over")
+
+        expect([flag, status, out]).to eq([flag, 64, ""])
+        expect(err).to include("rigor references: #{message}\n", "Usage: rigor references")
+      end
     end
   end
 

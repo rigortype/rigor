@@ -24,11 +24,11 @@ ADR-142 WD3 fixed what `references` prints: groups that cover the ledger, rows w
 
 - 160 characters, five mention rows, a default limit of 200 listed rows paged across groups.
 - The default limit does not apply where no call or `super` row is `bound` or unresolved; an explicit `--limit` does.
-- Rows are printed under their path, without indentation, as `line:col source` with the caret on the next line.
+- Rows are printed under their path, without indentation, as `line:col source` with no caret: with one, `Issue#visible?` on `redmine` printed more bytes than `grep` (ADR-142, amendment 2026-12-24).
 - A class or constant symbol is a usage error. A top-level `def` refuses `definer.unowned`, and an operator name `no_target`.
 - `--verdict` takes `foreign`, `inert` or `other_name` and adds their rows.
 - The JSON document adds `name`, `family`, `deadline`, `counts`, `groups`, `files`, `page` and `not_seen` to the envelope, and its rows follow the same budget and page as the text.
 
 ## To undo
 
-The numbers are `Navigation::Listing::DEFAULT_LIMIT`, `MENTION_ROWS` and `Navigation::Excerpt::WIDTH`; the row is `ReferencesCommand#row_lines`; each choice has its sentence in `docs/internal-spec/navigation.md` and its example in `spec/rigor/cli/references_command_spec.rb`. Nothing outside the command reads them.
+The numbers are `Navigation::Listing::DEFAULT_LIMIT`, `MENTION_ROWS` and `Navigation::Excerpt::WIDTH`; the row is `ReferencesCommand#row_line`; each choice has its sentence in `docs/internal-spec/navigation.md` and its example in `spec/rigor/cli/references_command_spec.rb`. Nothing outside the command reads them.

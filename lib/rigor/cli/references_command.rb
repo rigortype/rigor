@@ -14,7 +14,8 @@ module Rigor
       NOT_SEEN = [
         "names built at run time (send, public_send, define_method with a computed name)",
         "callers outside the corpus (a gem, the framework, a vendored directory, a submodule)",
-        "git-ignored files"
+        "git-ignored files",
+        "calls that do not spell the name (Foo.new for initialize, x.(), interpolation, for, &x, pattern matching)"
       ].freeze
 
       # The parser this command parses with, built without parsing anything: the catalogue reads the flags and
@@ -36,7 +37,8 @@ module Rigor
           options[:limit] = v
         end
         opts.on("--offset N", Integer, "Skip the first N listed rows") { |v| options[:offset] = v }
-        opts.on("--mentions", "List every mention row, not the first of each group") { options[:mentions] = true }
+        opts.on("--mentions", "List every mention row instead of the first #{Navigation::Listing::MENTION_ROWS} " \
+                              "of each group") { options[:mentions] = true }
         opts.on("--verdict NAME", Navigation::Listing::DECIDED.map(&:to_s),
                 "Also list the rows of a decided verdict: #{Navigation::Listing::DECIDED.join(', ')}") do |v|
           options[:verdict] = v.to_sym
@@ -58,8 +60,20 @@ module Rigor
       def invalid_option(options)
         return "--limit must be at least 1" if options[:limit] && options[:limit] < 1
         return "--offset must not be negative" if options[:offset].negative?
+        return "--limit is too large" if oversized?(options[:limit])
+        return "--offset is too large" if oversized?(options[:offset])
 
-        "--deadline must not be negative" if options[:deadline]&.negative?
+        invalid_deadline(options[:deadline])
+      end
+
+      # Past a machine integer, which the page cannot slice by.
+      def oversized?(count) = !count.nil? && count.bit_length > 62
+
+      def invalid_deadline(seconds)
+        return if seconds.nil?
+        return "--deadline must not be negative" if seconds.negative?
+
+        "--deadline must be a finite number of seconds" unless seconds.finite?
       end
 
       def accept_target?(target)
@@ -96,7 +110,7 @@ module Rigor
         @out.puts(header(group, counts))
         group.rows.chunk(&:path).each do |path, rows|
           @out.puts(path)
-          rows.each { |row| @out.puts(row_lines(row)) }
+          rows.each { |row| @out.puts(row_line(row)) }
         end
       end
 
@@ -112,14 +126,13 @@ module Rigor
       def mention_note(group)
         return "" unless group.listed < group.total
 
-        ", first #{group.listed} listed (--mentions lists the rest)"
+        # The cap, not what this page holds: a page may show fewer of them, or none.
+        ", capped at #{group.listed} (--mentions lifts the cap)"
       end
 
-      # One row: where it is, the line without its indentation, and a caret under the name.
-      def row_lines(row)
-        prefix = "  #{row.line}:#{row.column} "
-        "#{prefix}#{row.source}#{' …' if row.truncated}\n#{' ' * prefix.length}#{caret_padding(row.source, row.caret)}^"
-      end
+      # One row: where the name is, and its line without the indentation. No caret: the column says it (ADR-142,
+      # amendment 2026-12-24).
+      def row_line(row) = "  #{row.line}:#{row.column} #{row.source}#{' …' if row.truncated}"
 
       def render_files(files)
         { "unclassified files" => files.unclassified, "unreadable files" => files.unreadable,

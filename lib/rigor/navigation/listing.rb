@@ -22,9 +22,9 @@ module Rigor
       # `unresolved` group. `total` counts every row of the group, `listed` those the budget and `--verdict` select
       # before the page, and `rows` those the page prints.
       Group = Data.define(:verdict, :kind, :reason, :total, :listed, :rows)
-      # One printed row. `line` and `column` (1-based, bytes) are the name's; `source` is the line without its
-      # indentation, cut to {Excerpt::WIDTH} characters, and `caret` the name's character in it.
-      Entry = Data.define(:path, :line, :column, :shape, :source, :truncated, :caret)
+      # One printed row. `line` and `column` (1-based, bytes) are the name's; `source` is the line cut to
+      # {Excerpt::WIDTH} characters, without its indentation.
+      Entry = Data.define(:path, :line, :column, :shape, :source, :truncated)
       Counts = Data.define(:bound_definitions, :bound_calls, :unresolved, :foreign, :inert, :other_name, :total)
       # The files that are not rows: unclassified text, unreadable (or non-UTF-8 path) and binary.
       Files = Data.define(:unclassified, :unreadable, :binary)
@@ -95,10 +95,8 @@ module Rigor
 
       def entry(row, path_of, bytes_of)
         read = Excerpt.at(bytes_of.call(row.path), row.range.begin)
-        source = read.source.lstrip
-        cut = read.source.length - source.length
         Entry.new(path: path_of.call(row.path), line: read.line, column: read.column, shape: row.shape,
-                  source: source, truncated: read.truncated, caret: [read.caret - cut, 0].max)
+                  source: read.source.lstrip, truncated: read.truncated)
       end
 
       def family_of(ledger)

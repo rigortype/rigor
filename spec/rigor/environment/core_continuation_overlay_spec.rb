@@ -70,6 +70,12 @@ RSpec.describe "core overlays that continue a core method", type: :runner do
       end
     end
 
+    it "does not take a singleton method of the same name for the base" do
+      File.write(File.join(core, "proc.rbs"), "\nclass Proc\n  def self.refined: () -> Integer\nend\n", mode: "a")
+
+      expect(loader.instance_definition("Proc")).not_to be_nil
+    end
+
     it "still reports an undefined method on Proc, Range and IO::Buffer" do
       result = analyze(<<~RUBY, config: { "core_root" => core })
         (1..10).no_such_range

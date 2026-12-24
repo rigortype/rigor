@@ -138,13 +138,17 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
     expect(dump(sized, "read")).to eq("Integer | Numeric")
   end
 
-  it "keeps the untyped arm where a method answers a class for it" do
-    bodies = ["l = { ':add' => 1, ':sub' => 2 }[op.inspect]; l.abs",
-              "l = { 'add' => 1, 'sub' => 2 }[op.inspect[1..]]; l.abs"]
-    expect(reported(bodies.map { |body| each_op(body) }).values).to eq([false, false])
-    expect(reported([each_op("l = { ':add' => 1 }[op.inspect]; l.abs")]).values).to eq([true])
-    expect(dump("op = other || :add", "op.inspect")).to eq("\":add\" | Dynamic[top]")
-    expect(dump("op = other || ARGV.size", "op.inspect")).to eq("String")
+  it "keeps a value for a second test to take, listed or in a part of a class" do
+    twice = "case n when 0 then 1 end; case n when 0 then l = { 0 => 'zero' }[n]; l.upcase end"
+    source = <<~RUBY
+      class Sizes
+        def initialize = (@sizes = ARGV.map(&:size))
+        def add(x) = @sizes << x
+        def read = @sizes.each { |n| #{twice} }
+      end
+    RUBY
+    expect(analyze(source).diagnostics.map(&:rule)).not_to include("call.possible-nil-receiver")
+    expect(reported(["@bits.each { |n| #{twice} }"]).values).to eq([false])
   end
 
   it "lists no value a test names once the paths of the test meet again" do
@@ -373,7 +377,9 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
     it "takes a typed part only beside an untyped arm, and only where it lists values" do
       expect(described_class.typed_part(comb.union(listed, comb.untyped))).to eq(listed)
       [listed, comb.untyped, comb.union(string, comb.untyped), comb.union(comb.constant_of(nil), comb.untyped),
-       comb.union(string, listed)].each { |type| expect(described_class.typed_part(type)).to be_nil }
+       comb.union(string, listed), comb.union(listed, comb.positive_int, comb.untyped),
+       comb.union(comb.tuple_of(listed, comb.positive_int), comb.untyped)]
+        .each { |type| expect(described_class.typed_part(type)).to be_nil }
     end
 
     it "joins the types that list values beside an untyped arm, and nothing else" do
@@ -393,16 +399,6 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
       expect(described_class.block_params(receiver) { [string] }).to eq([string])
       expect(described_class.block_params(receiver) { |type| type == listed ? [listed] : [] })
         .to eq([comb.union(listed, comb.untyped)])
-    end
-
-    it "asks a listed receiver again only over an answer that lists values beside a class" do
-      receiver = comb.union(listed, comb.untyped)
-      inspected = comb.constant_of(":add")
-      credited = ->(answer) { described_class.credit_receiver(answer, receiver) { inspected } }
-      expect(credited.call(comb.union(inspected, string))).to eq(comb.union(inspected, comb.untyped))
-      kept = [string, comb.union(string, comb.nominal_of("Integer")), comb.union(inspected, string, comb.untyped),
-              comb.union(comb.constant_of(true), comb.constant_of(false))]
-      kept.each { |answer| expect(credited.call(answer)).to eq(answer) }
     end
 
     it "leaves a call over classes to the answer it has" do

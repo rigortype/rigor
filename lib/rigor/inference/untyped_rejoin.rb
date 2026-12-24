@@ -43,7 +43,7 @@ module Rigor
     # arm narrowed away (`return if x == :a`) is no longer one the local holds. The two edges of a compound test merge
     # the same way ({.edges}).
     module UntypedRejoin
-      # The classes a member that is no plain value (a tuple, `non-empty-string`, `Array[String]`) may be mutated to.
+      # The classes a member that is no plain value (a tuple, `Array[String]`) may be mutated to.
       MUTABLE_CLASSES = %w[Array Hash Set String].freeze
       private_constant :MUTABLE_CLASSES
 

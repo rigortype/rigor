@@ -26,9 +26,10 @@ module Rigor
     # `grep(String)`) does not narrow the joined class away. A `case` over the gradual element has a `nil` arm no clause
     # can rule out, which {UnmatchedCase} keeps from being reported (#4207).
     #
-    # An `E` that lists values or refines a class (`:add | :sub`) stays beside the gradual arm (#4218): it can prove
+    # An `E` that lists values (`:add | :sub`) stays beside the gradual arm (#4218): it can prove
     # `LABELS[op]` or `"ab"[i]` non-nil, and over an untyped key alone that `nil` would report on correct code.
-    # {UntypedArm} says what such a union proves.
+    # {UntypedArm} says what such a union proves. An `E` that holds a part of a class (`non-negative-int`) is left as it
+    # was seeded.
     module ElementStoreFloor
       ObjectEffects = Rigor::Effects::ObjectEffects
       private_constant :ObjectEffects
@@ -65,6 +66,7 @@ module Rigor
         return type unless base.is_a?(Type::Nominal) && base.type_args.size == 1
 
         element = base.type_args.first
+        return type if UntypedArm.refined?(element)
         return type if observed.stores(base.class_name).all? { |stored| admits?(element, stored) }
 
         gradual = UntypedArm.join([element])

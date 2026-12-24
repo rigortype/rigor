@@ -46,9 +46,17 @@ RSpec.describe Rigor::Inference::ElementStoreFloor do
   it "keeps an element that lists values beside the untyped one" do
     pair = comb.tuple_of(comb.union(comb.constant_of(:a), comb.constant_of(:b)), string)
     [listed(1, 2), listed(:a, :b), listed(true, false), arrays_of(comb.nominal_of("TrueClass")), arrays_of(pair),
-     arrays_of(listed(1, 2)), arrays_of(comb.non_empty_string)].each do |seed|
+     arrays_of(listed(1, 2))].each do |seed|
       floored = arrays_of(comb.union(seed.type_args.first, comb.untyped))
       expect(widen(seed, " << x", " << 1.5")).to eq(floored.describe(:short))
+    end
+  end
+
+  it "leaves an element that holds a part of a class" do
+    [comb.non_empty_string, comb.union(comb.constant_of(0), comb.positive_int), arrays_of(comb.non_empty_string),
+     comb.tuple_of(comb.constant_of(:a), comb.non_negative_int)].each do |element|
+      seed = arrays_of(element)
+      expect(widen(seed, " << x", " << 1.5")).to eq(seed.describe(:short))
     end
   end
 

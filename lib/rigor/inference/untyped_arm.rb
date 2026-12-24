@@ -20,8 +20,9 @@ module Rigor
     # - a value taken out of such a union, by destructuring or a block parameter ({.taken}, {.block_params}).
     #
     # A union whose typed part names only classes (`String | Dynamic[top]`) proves nothing of the sort, and is left to
-    # the rules that read it before. Normative statement: `docs/internal-spec/inference-engine.md` § "Listed values
-    # beside an untyped arm".
+    # the rules that read it before. So is one that holds a part of a class (`non-negative-int | Dynamic[top]`): a test
+    # splits it into values the binding did not list, which a merge cannot tell from the untyped arm's. Normative
+    # statement: `docs/internal-spec/inference-engine.md` § "Listed values beside an untyped arm".
     module UntypedArm
       # The name of the mark on a scope only an untyped arm reaches. No Ruby local is spelled so.
       PATH = :"untyped path"
@@ -48,12 +49,23 @@ module Rigor
         end
       end
 
-      # `type` without its untyped arms, or nil when it has none beside a part that lists values.
+      # Whether `type` holds a part of a class that is no plain value (`non-negative-int`, `non-empty-string`).
+      def refined?(type)
+        case type
+        when Type::Union then type.members.any? { refined?(it) }
+        when Type::Tuple then type.elements.any? { refined?(it) }
+        when Type::HashShape then type.pairs.values.any? { refined?(it) }
+        when Type::Nominal then type.type_args.any? { refined?(it) }
+        else !(type.is_a?(Type::Constant) || type.is_a?(Type::Dynamic) || type.is_a?(Type::Singleton))
+        end
+      end
+
+      # `type` without its untyped arms, or nil when it has none beside a part that lists plain values.
       def typed_part(type)
         return nil unless type.is_a?(Type::Union)
 
         typed = type.members.reject { |member| Type::Combinator.untyped?(member) }
-        return nil if typed.size == type.members.size || typed.all? { |member| classes_only?(member) }
+        return nil if typed.size == type.members.size || typed.all? { classes_only?(it) } || typed.any? { refined?(it) }
 
         Type::Combinator.union(*typed)
       end
@@ -88,19 +100,13 @@ module Rigor
       # What a call on `receiver` answers, `answer` being untyped: the listed values its typed part answers alone
       # (`op.to_sym`, `bit ^ 1`) beside an untyped arm. The block types the call on that part.
       def credit_receiver(answer, receiver)
+        return answer unless answer.nil? || Type::Combinator.untyped?(answer)
+
         typed = typed_part(receiver)
         return answer if typed.nil? || stored_into?(typed)
-        return answer unless answer.nil? || Type::Combinator.untyped?(answer) || concrete_beside_listed?(answer)
 
         listed = yield(typed)
         listed.nil? || classes_only?(listed) || nil_bearing?(listed) ? answer : beside(listed)
-      end
-
-      # An answer that lists values and has lost the untyped arm: the receiver's untyped arm answered a class
-      # (`op.inspect` is `":add" | ":sub" | String`), and that class is all the untyped arm says.
-      def concrete_beside_listed?(answer)
-        answer.is_a?(Type::Union) && answer.members.none? { |m| Type::Combinator.untyped?(m) } &&
-          answer.members.any?(Type::Nominal) && !classes_only?(answer)
       end
 
       # Whether `type` holds a collection something Rigor cannot place was stored into (`Array[0 | Dynamic[top]]`, what

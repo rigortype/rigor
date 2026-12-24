@@ -54,10 +54,13 @@ such test over the listed values would quiet them, and would hide the `nil` of `
 A test for truth alone (`return nil unless op`) keeps its `nil`: an untyped value may well be the `nil` it expects, so
 `l = (LABELS[op] if op); l.upcase` now reports over a floored element.
 
-Review 3 still had a severe finding, another spelling of one from review 1, so the PR was held. The escalated review named
-no cut that only drops diagnostics or widens. The maintainer accepted two fixes instead (2026-12-24): a passed Integer
-`when` (`case bit when 0`) keeps only the listed Integers it admits, which narrows a type but never past what master read, and
-`op.inspect` keeps the untyped arm.
+`l = { ":add" => 1, ":sub" => 2 }[op.inspect]; l.abs` reports too: the untyped arm of `inspect` answers a `String`, which may miss.
+
+The PR was held twice, after review 3 and after the check of the first fix, each time for a severe finding. The maintainer
+decided both times (2026-12-24). First, a passed Integer `when` (`case bit when 0`) keeps only the listed Integers it admits.
+That narrows a type; over an element it reads what master read, beside the untyped arm. Second, the rules cover only elements
+that list plain values. One that holds a part of a class (`@sizes = ARGV.map(&:size)`, `0 | positive-int`) is left as on
+master, so its report on correct code stays ([#4234](https://github.com/rigortype/rigor/issues/4234)).
 
 ## To undo
 

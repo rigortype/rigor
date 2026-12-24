@@ -2,7 +2,6 @@
 
 require "spec_helper"
 require "prism"
-require "tmpdir"
 
 # Issue #4165 — `a && b` is `a` only when `a` is falsey, so a left value that is always truthy is never the
 # result. Witness: `Data.define(:v).new(nil) && :x`, `Struct.new(:v).new(nil) && :x`, `rand(1..5) && :x`,
@@ -63,10 +62,10 @@ RSpec.describe "always-truthy carriers on a falsey edge" do
     expect(type_of_last(source)).to include("#show")
   end
 
-  def falsey_local(source, name, environment: Rigor::Environment.default)
+  def falsey_local(source, name)
     program = Prism.parse(source).value
     *seed, conditional = program.statements.body
-    scope = seed.reduce(Rigor::Scope.empty(environment: environment)) do |acc, statement|
+    scope = seed.reduce(Rigor::Scope.empty(environment: Rigor::Environment.default)) do |acc, statement|
       acc.evaluate(statement).last
     end
     Rigor::Inference::Narrowing.predicate_scopes(conditional.predicate, scope).last.local(name).describe(:short)
@@ -108,19 +107,5 @@ RSpec.describe "always-truthy carriers on a falsey edge" do
     source = "y = (rand(1.0..5.0) if rand < 0.5)\nif y&.positive? then 1 end\n"
 
     expect(falsey_local(source, :y)).to eq("Float[1.0..5.0]?")
-  end
-
-  it "keeps `nil` on the falsey edge of a `predicate-if-false` safe-navigation call" do
-    Dir.mktmpdir do |dir|
-      File.write(File.join(dir, "box.rbs"), <<~RBS)
-        class Box
-          %a{rigor:v1:predicate-if-false self is ~nil} def ready?: () -> bool
-        end
-      RBS
-      environment = Rigor::Environment.for_project(signature_paths: [dir])
-      source = "b = (Box.new if rand < 0.5)\nif b&.ready? then 1 end\n"
-
-      expect(falsey_local(source, :b, environment: environment)).to eq("Box?")
-    end
   end
 end

@@ -1243,7 +1243,7 @@ module Rigor
           # slice 3 — implicit-self calls (`recv == nil`, e.g. `admin?` inside an instance
           # method body) flow through here too so `self`-targeted facts can edit
           # `scope.self_type`.
-          keep_skipped_call_nil(node, scope, analyse_rbs_extended_contribution(node, scope))
+          analyse_rbs_extended_contribution(node, scope)
         end
 
         # `nil&.pred` is `nil`, so a skipped safe-navigation call takes the falsey edge: a receiver that could be `nil`

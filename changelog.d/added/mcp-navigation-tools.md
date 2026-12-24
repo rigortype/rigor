@@ -1,0 +1,1 @@
+- **[rigor mcp]** The MCP server gains `rigor_definition`, `rigor_references` and `rigor_symbols` tools that return the `navigation/v0` document of the matching command. ([#4217](https://github.com/rigortype/rigor/pull/4217))

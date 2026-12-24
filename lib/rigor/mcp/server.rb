@@ -113,6 +113,78 @@ module Rigor
           }
         },
         {
+          name: "rigor_definition",
+          description: "Where a method, class or constant is defined, or the name at a position. Returns the " \
+                       "navigation/v0 JSON document (experimental). A refusal, or an answer with no sites, is not " \
+                       "evidence a method is unused.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              target: {
+                type: "string",
+                description: "Foo, Foo#bar, Foo.baz or FILE:LINE:COL (1-based, column in bytes)"
+              },
+              overrides: {
+                type: "boolean",
+                description: "For a method name, add the definitions in project descendants in the configured files"
+              },
+              config: { type: "string", description: "Path to .rigor.yml (optional)" }
+            },
+            required: ["target"]
+          }
+        },
+        {
+          name: "rigor_references",
+          description: "Every spelling of a method's name, grouped by verdict: the callers to check before " \
+                       "renaming, removing or changing it. Returns the navigation/v0 JSON document " \
+                       "(experimental). Unresolved rows are not proven non-callers. An answer with no rows is " \
+                       "not evidence a method is unused: its `not_seen` list says what was never searched.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              target: {
+                type: "string",
+                description: "Foo#bar, Foo.baz or FILE:LINE:COL (1-based, column in bytes)"
+              },
+              limit: { type: "integer", description: "Print at most this many rows (default: 200)" },
+              offset: { type: "integer", description: "Skip this many listed rows" },
+              mentions: { type: "boolean", description: "List every mention row, not the first 5 of each group" },
+              verdict: {
+                type: "string",
+                enum: %w[foreign inert other_name],
+                description: "Also list the rows of a decided verdict"
+              },
+              deadline: {
+                type: "number",
+                description: "Stop typing other files after this many seconds; does not limit the call"
+              },
+              config: { type: "string", description: "Path to .rigor.yml (optional)" }
+            },
+            required: ["target"]
+          }
+        },
+        {
+          name: "rigor_symbols",
+          description: "Find the classes, modules, methods and constants the project's files declare by part of " \
+                       "a name, without typing anything. Returns the navigation/v0 JSON document (experimental). " \
+                       "No rows is not evidence a name does not exist or is unused: its `not_seen` list says " \
+                       "what is never listed. A printed name is a `target` as is for rigor_definition and, for " \
+                       "a method, rigor_references, though either may still refuse it.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              query: {
+                type: "string",
+                description: "Matched literally, ignoring case, against whole qualified names (Order#tot)"
+              },
+              limit: { type: "integer", description: "Print at most this many rows (default: 200)" },
+              offset: { type: "integer", description: "Skip this many matching rows" },
+              config: { type: "string", description: "Path to .rigor.yml (optional)" }
+            },
+            required: ["query"]
+          }
+        },
+        {
           name: "rigor_annotate",
           description: "Return the given Ruby source file with each line's last-expression type " \
                        "appended as a comment. Useful for understanding how Rigor infers types " \
@@ -192,6 +264,17 @@ module Rigor
       # The tools that read a configuration — the ones taking a `config` argument — and so report its warnings.
       CONFIG_TOOLS = TOOLS.filter_map { |tool| tool[:name] if tool.dig(:inputSchema, :properties, :config) }.freeze
       Ractor.make_shareable(CONFIG_TOOLS)
+
+      # The ADR-142 navigation tools (contract `docs/internal-spec/navigation.md`), each the command of the same name
+      # run with `--format=json`: `operand` is the property passed after `--`, `switches` are boolean properties and
+      # `options` valued ones, each named as its flag is.
+      NAVIGATION_TOOLS = {
+        "rigor_definition" => { command: "definition", operand: "target", switches: %w[overrides], options: [] },
+        "rigor_references" => { command: "references", operand: "target", switches: %w[mentions],
+                                options: %w[limit offset verdict deadline] },
+        "rigor_symbols" => { command: "symbols", operand: "query", switches: [], options: %w[limit offset] }
+      }.freeze
+      Ractor.make_shareable(NAVIGATION_TOOLS)
 
       def initialize(config_path: nil, err: $stderr, skills: true)
         @config_path = config_path
@@ -466,7 +549,7 @@ module Rigor
       end
 
       # A non-zero exit with nothing on stdout printed only an error; exit 1 with a document (check, lens) is a
-      # result, not an error.
+      # result, not an error, as are a navigation command's refusal (1) and ambiguous symbol (2).
       def tool_result(out, err, exit_code)
         is_error = [CLI::EXIT_USAGE, CLI::EXIT_INTERNAL_ERROR].include?(exit_code) || (out.empty? && !exit_code.zero?)
         { content: [{ type: "text", text: out.empty? ? err : out }], isError: is_error }
@@ -581,7 +664,28 @@ module Rigor
           argv = ["coverage", "--format=json"]
           argv << "--config=#{effective_config}" if effective_config
           argv + ["--", *Array(args["paths"])]
+
+        when *NAVIGATION_TOOLS.keys
+          navigation_argv(NAVIGATION_TOOLS.fetch(name), args, effective_config)
         end
+      end
+
+      # Every option value the client gave reaches the command, so one the CLI would reject is its usage error rather
+      # than dropped. Only `null` (and `false` for a switch) leaves a flag out. An operand that is not a string is
+      # refused here: its text (`["greet"]`) would be a query that matches nothing.
+      def navigation_argv(tool, args, config)
+        operand = args[tool.fetch(:operand)]
+        return nil unless operand.is_a?(String)
+
+        argv = [tool.fetch(:command), "--format=json"]
+        argv << "--config=#{config}" if config
+        tool.fetch(:switches).each do |key|
+          value = args[key]
+          # A switch takes no value, so anything but a boolean is passed as one for the command to refuse.
+          argv << (value == true ? "--#{key}" : "--#{key}=#{value}") unless value.nil? || value == false
+        end
+        tool.fetch(:options).each { |key| argv << "--#{key}=#{args[key]}" unless args[key].nil? }
+        argv + ["--", operand]
       end
 
       # A per-call `config` that is blank names no file, so the session default applies rather than `--config=`

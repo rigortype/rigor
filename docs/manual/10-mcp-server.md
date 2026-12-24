@@ -95,11 +95,16 @@ For full flag semantics and output schemas, see the [CLI reference](02-cli-refer
 | `rigor_type_of` | `file`, `line`, `col` | `config` | `rigor type-of --format json` | 1-based `line` and `col` |
 | `rigor_triage` | — | `paths`, `top` (`10`), `config` | `rigor triage --format json` | Rule distribution, `selectors`, `hotspots`, `hints` |
 | `rigor_lens` | `files` | `config` | `rigor lens --format json` | Experimental `lens/v0` declaration map |
+| `rigor_definition` | `target` | `overrides`, `config` | `rigor definition --format json` | Experimental `navigation/v0` definition sites |
+| `rigor_references` | `target` | `limit`, `offset`, `mentions`, `verdict`, `deadline`, `config` | `rigor references --format json` | Experimental `navigation/v0` name ledger |
+| `rigor_symbols` | `query` | `limit`, `offset`, `config` | `rigor symbols --format json` | Experimental `navigation/v0` declaration search |
 | `rigor_annotate` | `file` | `config` | `rigor annotate --no-color` | Plain-text Ruby source with `#=>` comments |
 | `rigor_sig_gen` | — | `paths`, `params` (`"untyped"` \| `"observed"`), `config` | `rigor sig-gen --print --format json` | Candidate RBS skeletons |
 | `rigor_explain` | — | `rule` | `rigor explain --format json` | Rule ID, alias, family prefix, or omit for full catalog |
 | `rigor_coverage` | — | `paths`, `config` | `rigor coverage --format json` | Precision-tier breakdown |
 
+- **Navigation:** `target` is a symbol (`Foo#bar`, `Foo.baz`; `rigor_definition` also takes `Foo`) or `FILE:LINE:COL`. A refused or ambiguous answer is a normal result (`isError: false`) whose document gives the `reason` or `candidates`. In a `rigor_references` answer, unresolved rows are not proven non-callers, and no rows is not evidence that a method is unused; `not_seen` lists what was never searched. `rigor_symbols` finds declarations by part of a name (`query`), and a printed name is a `target` as is for the other two (`rigor_references` takes methods only), though either may still refuse it: `rigor_definition` refuses a value constant and an `attr_*` or `define_method` name, `rigor_references` a class, a constant or an operator; no rows is not evidence that a name does not exist, and its `not_seen` lists what is never listed. Each call builds its world anew, which can take tens of seconds on a large project.
+- **One call at a time:** the server answers requests in the order they arrive and nothing else while a tool call runs. A call has no time limit, and `notifications/cancelled` does not stop it. `deadline` on `rigor_references` limits only the typing of other files, not the whole call.
 - **`config_warnings`:** `rigor_check` includes configuration warnings in its own JSON payload; every other tool accepting `config` appends a second `text` content block `{"config_warnings": [...]}` when warnings exist.
 - **Schema notices:** `rigor_type_of` and `rigor_explain` append a trailing `text` block with their CLI deprecation notice for the upcoming `{ "schema_version": 1, ... }` wrapper.
 - **`isError`:** `false` on normal completion (even when diagnostics are found or `rigor_check` receives a missing path); `true` on usage/runtime failures (e.g. unreadable `config`, or `rigor_coverage` with no Ruby files to measure).

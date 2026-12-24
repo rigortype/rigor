@@ -61,6 +61,7 @@ copy — just proceed. If `rigor` is not on `PATH`, this task needs it: run
 ## The tools you are wiring in
 
 `rigor_check`, `rigor_type_of`, `rigor_triage`, `rigor_lens`,
+`rigor_definition`, `rigor_references`, `rigor_symbols`,
 `rigor_annotate`, `rigor_sig_gen`, `rigor_explain`, `rigor_coverage` —
 each the JSON form of the matching `rigor` CLI command. See the manual's
 **Tool reference** for inputs and outputs.

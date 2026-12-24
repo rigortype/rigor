@@ -209,5 +209,5 @@ Clients MUST tolerate unrecognized trailing `text` blocks; only `content[0]`'s p
 
 - `spec/rigor/mcp/server_spec.rb`, `spec/rigor/mcp/loop_spec.rb`: argv pinning (`rigor_check`, `rigor_type_of`, `rigor_triage`, `rigor_sig_gen`), `--` before operands, and that `server/discover` / § Skills load no `rigor/cli`.
 - `spec/rigor/cli/catalogue_spec.rb`: ties tools and properties to the command catalogue (ADR-126 WD3, #2511).
-- `spec/rigor/mcp/navigation_tools_spec.rb`: each navigation tool's document equals its CLI command's for the same arguments.
+- `spec/rigor/mcp/server_navigation_spec.rb`: each navigation tool's document equals its CLI command's for the same arguments.
 - `spec/rigor/mcp/skill_catalog_spec.rb`: validates `skills/` digests/sizes, stringified front matter, gemspec parity, internal relative links, and client limits (100 skills/server, 100,000 bytes/file, 400,000 bytes/skill).

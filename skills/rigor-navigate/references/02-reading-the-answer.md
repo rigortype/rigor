@@ -46,7 +46,7 @@ caller passes `:tsv`. Neither spells `export_tsv`. A whole-word search finds
 only the `def` too; the fragment finds the caller:
 
 ```sh
-git grep -n 'export_'
+git grep --untracked -n 'export_'
 ```
 
 Then follow the computed name: who calls `export`, and with what argument?
@@ -73,14 +73,14 @@ not at all.
 | The answer does not see | Search with |
 | --- | --- |
 | Names built at run time | The fragment, then the reflective calls (below) |
-| Git-ignored or vendored files | `grep -rnw name .` over the directories in question (`git grep` skips them too) |
+| Git-ignored or vendored files | `grep -rnw name .` over the directories in question (`git grep` skips ignored files, and untracked ones without `--untracked`) |
 | Calls that do not spell the name | `Foo.new` for `initialize`; `x.()` for `call`; `"#{x}"` for `to_s`; `for` for `each`; `&x` for `to_proc`; `case ... in` for `deconstruct` |
 | Callers outside the repository (a gem's public API, a framework) | No search here finds them. Say so, and ask. |
-| A class or module's uses | `git grep -nw Invoice`, plus the string forms a framework derives (`"invoice"`, `invoices`) |
+| A class or module's uses | `git grep --untracked -nw Invoice`, plus the string forms a framework derives (`"invoice"`, `invoices`) |
 
 ```sh
-git grep -n 'export_'
-git grep -nwE 'send|public_send|define_method|method'
+git grep --untracked -n 'export_'
+git grep --untracked -nwE 'send|public_send|define_method|method'
 ```
 
 A search that finds nothing is not proof either. Report what was searched.

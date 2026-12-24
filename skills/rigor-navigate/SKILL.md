@@ -48,28 +48,39 @@ position is refused, ask again by symbol.
 ## Phase 2 — Read the definition, then the references
 
 ```sh
-rigor definition 'Demo::Invoice#total'
+rigor definition --overrides 'Demo::Invoice#total'
 rigor references 'Demo::Invoice#total'
 ```
 
-Run both from the project root, on saved files.
+Run both from the project root, on saved files. A call can take tens of
+seconds on a large project.
 
-- **`definition`** prints every site that defines the target. For a signature
-  change or a rename add `--overrides`: a subclass's or includer's own
-  definition has to change with it.
-- **`references`** takes methods only. It prints every row of the name's
-  ledger, or counts it:
-  - a **`bound`** row is a definition or call Rigor can attribute to this method;
-  - an **unresolved** row is one it could not decide, with a reason code. It
-    is *not* a non-caller: read the line and decide yourself;
-  - a **mention** (`mention.*`) is the name written as a symbol, a string, a
-    template word, a comment and so on. A `before_action :name` or a view may
-    be the only caller, so read them;
+- **`definition`** prints the sites that define the target. `--overrides` adds
+  the definitions of subclasses and includers, which have to change with it (a
+  `super` in one breaks on removal). It does not look upward: when the target
+  may itself override a method, find the ancestor's with
+  `rigor symbols '#total'`. It refuses a method no `def` writes (`attr_*`,
+  `define_method`, `alias`); go on to `references`.
+- **`references`** takes methods only. It gives the total of every group, but
+  may **print only some rows**: 200 per page, and the first 5 of each mention
+  group while there are call rows. Compare what you read with the headers, and
+  pass `--mentions` and `--offset` for the rest.
+  - A **`bound`** row is a definition or call Rigor attributes to this method.
+  - An **unresolved** row is one it could not decide, with a reason code. It
+    is *not* a non-caller: read the line and decide yourself.
+  - **Mentions** are the unresolved rows coded `mention.*`, counted inside the
+    unresolved total: the name as a symbol, string, template word, comment and
+    so on. A `before_action :name` or a view may be the only caller.
   - `foreign`, `inert` and `other_name` rows were decided not to be this
-    method. That is evidence, not proof; list them when you doubt one.
+    method. That is evidence, not proof; `--verdict NAME` lists them. For an
+    `attr_*` accessor, list `other_name`: its `@ivar` is there and has to be
+    renamed with it.
 
 For a **class or module**, there is no ledger. `definition` gives the places
 that declare it; find its uses with a text search.
+
+Flags, reason codes, refusals, exit statuses and JSON fields:
+[`references/01-commands.md`](references/01-commands.md).
 
 ## Phase 3 — Look where the answer cannot see
 
@@ -91,7 +102,7 @@ remove or rename, fall back to a text search, and do it always when:
   a serializer or configuration file that names it, a git-ignored or vendored
   directory.
 
-The command set and the search recipes:
+Worked answers and the search recipes:
 [`references/02-reading-the-answer.md`](references/02-reading-the-answer.md).
 
 ## Phase 4 — Decide, then check
@@ -112,5 +123,3 @@ how, what you searched beyond the ledger, and what stays unverified.
 `rigor_definition`, `rigor_references` and `rigor_symbols` are the same three
 questions as tool calls, returning the same `navigation/v0` documents. Prefer
 them to shelling out: the server keeps the project world between calls.
-Arguments, flags, exit statuses and JSON fields:
-[`references/01-commands.md`](references/01-commands.md).

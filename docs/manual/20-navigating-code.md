@@ -147,7 +147,7 @@ bound calls: 0 (0 unresolved)
 ```
 
 The method is live. Search past an answer like this for a fragment of the
-name (`git grep -n 'export_'`) and for `send`, `public_send` and
+name (`git grep --untracked -n 'export_'`) and for `send`, `public_send` and
 `define_method`. Other things no answer sees are callers outside your
 project's files (a gem, the framework, a vendored directory, a submodule),
 git-ignored files, and calls that do not spell the name (`Foo.new` for

@@ -6,8 +6,8 @@ module Rigor
   module LanguageServer
     # #143 S4 (issue #3564) — what go to definition reads of each of the project's Ruby files, kept between requests
     # by the file's digest (`DefinitionProvider::CorpusFacts`). A file on disk is read again only when its size,
-    # modification time, change time or inode moves, and its facts are computed again only when its bytes' digest moves; an open
-    # document is keyed by its buffer's digest.
+    # modification time, change time or inode moves, and its facts are computed again only when its bytes' digest
+    # moves; an open document is keyed by its buffer's digest.
     #
     # One per {ProjectContext}. The server answers requests on one thread, so the cache holds no lock.
     class CorpusCache

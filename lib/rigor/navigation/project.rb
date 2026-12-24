@@ -21,9 +21,9 @@ require_relative "target"
 module Rigor
   module Navigation
     # The disk-backed adapter in front of the language server's providers: the world `rigor lsp` builds, one
-    # command's worth of it (or one held by {HeldWorld}), over the files as they are on disk. It opens a target file into its own
-    # {LanguageServer::BufferTable}, converts a byte column to the protocol's UTF-16 one and back, and answers
-    # {Answer}s.
+    # command's worth of it (or one held by {HeldWorld}), over the files as they are on disk. It opens a target
+    # file into its own {LanguageServer::BufferTable}, converts a byte column to the protocol's UTF-16 one and
+    # back, and answers {Answer}s.
     class Project
       # A position outside its file, or a file that cannot be read.
       class InputError < StandardError; end

@@ -16,6 +16,7 @@ RSpec.describe Rigor::MCP::Server do
 
   # Every environment the server's calls built. The command run beside each call builds one too and is not counted.
   let(:builds) { [] }
+  let(:calling) { { server: false } }
 
   around do |example|
     Dir.mktmpdir("rigor-mcp-held") do |dir|
@@ -42,7 +43,7 @@ RSpec.describe Rigor::MCP::Server do
     RUBY
 
     allow(Rigor::ProjectEnvironment).to receive(:for_scan).and_wrap_original do |original, *arguments|
-      builds << arguments.first if @counting
+      builds << arguments.first if calling[:server]
       original.call(*arguments)
     end
   end
@@ -53,12 +54,12 @@ RSpec.describe Rigor::MCP::Server do
   end
 
   def tool_call(name, arguments)
-    @counting = true
+    calling[:server] = true
     response = server.handle({ "id" => 1, "method" => "tools/call",
                                "params" => { "name" => name, "arguments" => arguments } })
     JSON.parse(JSON.generate(response))
   ensure
-    @counting = false
+    calling[:server] = false
   end
 
   def document(name, arguments)
@@ -93,7 +94,7 @@ RSpec.describe Rigor::MCP::Server do
   def spy_on_contexts
     [].tap do |contexts|
       allow(Rigor::LanguageServer::ProjectContext).to receive(:new).and_wrap_original do |original, **arguments|
-        original.call(**arguments).tap { |context| contexts << context if @counting }
+        original.call(**arguments).tap { |context| contexts << context if calling[:server] }
       end
     end
   end
@@ -362,7 +363,7 @@ RSpec.describe Rigor::MCP::Server do
   end
 
   it "builds a world of its own for a command run from a shell" do
-    @counting = true
+    calling[:server] = true
     2.times { cli_output("references", "--format=json", "Target#go") }
 
     expect(builds.size).to eq(2)

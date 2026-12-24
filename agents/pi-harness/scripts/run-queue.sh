@@ -75,8 +75,8 @@ fi
 PREFERRED="devin/swe-2"
 PATTERNS=(
   "devin/swe-2"
-  "claude-bridge/*opus*"
-  "*claude-bridge*opus*"
+  "claude-bridge/claude-opus-5-6"
+  "claude-bridge/claude-opus-5-5"
   "xai/grok-4.7"
   "xai/grok-4.6"
   "xai/grok"
@@ -84,34 +84,8 @@ PATTERNS=(
 )
 CYCLE="devin/swe-2,claude-bridge/*opus*,xai/grok*,grok*"
 
-glob_to_ere() {
-  local g="$1" out="" i c
-  for ((i = 0; i < ${#g}; i++)); do
-    c="${g:i:1}"
-    case "$c" in
-      '*') out+='.*' ;;
-      '?') out+='.' ;;
-      '.'|'['|']'|'^'|'$'|'+'|'('|')'|'{'|'}'|'|'|'\\') out+="\\$c" ;;
-      *) out+="$c" ;;
-    esac
-  done
-  printf '%s' "$out"
-}
-
-first_model_token() {
-  awk '
-    /^[[:space:]]*$/ { next }
-    /No models available|Use \/login|Models:|available models/ { next }
-    {
-      for (i = 1; i <= NF; i++) {
-        if ($i ~ /[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.:*-]+/ || $i ~ /^(claude|grok|gemini|deepseek)-/) {
-          print $i
-          exit
-        }
-      }
-    }
-  '
-}
+# Model resolution is shared with run-role.sh (see pi-models.sh).
+source "$ROOT/scripts/pi-models.sh"
 
 auth_help() {
   cat >&2 <<'HELP'
@@ -126,43 +100,10 @@ HELP
 }
 
 resolve_model() {
-  if [[ -n "${MODEL:-}" ]]; then
-    echo "$MODEL"
-    return 0
-  fi
-  local list
-  if ! list="$("$PI_BIN" --list-models 2>&1)"; then
-    echo "error: pi --list-models failed" >&2
-    echo "$list" >&2
-    auth_help
-    return 1
-  fi
-  if echo "$list" | grep -qiE 'No models available|Use /login'; then
-    echo "error: no models available" >&2
-    auth_help
-    return 1
-  fi
-  local pat ere candidate
-  for pat in "${PATTERNS[@]}"; do
-    ere="$(glob_to_ere "$pat")"
-    candidate="$(echo "$list" | grep -iE "$ere" | first_model_token || true)"
-    if [[ -n "$candidate" ]]; then
-      echo "$candidate"
-      return 0
-    fi
-    candidate="$("$PI_BIN" --list-models "$pat" 2>/dev/null | first_model_token || true)"
-    if [[ -n "$candidate" ]]; then
-      echo "$candidate"
-      return 0
-    fi
-  done
-  echo "error: none of the orchestrator patterns matched" >&2
-  echo "preferred=$PREFERRED patterns=${PATTERNS[*]}" >&2
-  auth_help
-  return 1
+  pi_resolve_model "queue=$MODE" "$PREFERRED" "${PATTERNS[@]}"
 }
 
-RESOLVED="$(resolve_model)" || exit 1
+RESOLVED="$(resolve_model)" || { auth_help; exit 1; }
 
 APPEND=$(cat <<APPEND
 [rigor-pi-harness] Queue mode: ${MODE}

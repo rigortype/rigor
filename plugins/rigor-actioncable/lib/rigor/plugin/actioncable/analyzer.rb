@@ -70,7 +70,10 @@ module Rigor
           return [] unless stream_arg.is_a?(Prism::StringNode)
           return [] if channel_index.any_dynamic_streams?
 
-          stream_name = stream_arg.unescaped
+          # Bytes invalid in the file's encoding would raise in the spell checker.
+          stream_name = Rigor::Source::Literals.symbol_or_string_name(stream_arg)
+          return [] if stream_name.nil?
+
           return [server_broadcast_info(stream_name)] if channel_index.all_stream_names.include?(stream_name)
 
           [unknown_stream_violation(stream_name, channel_index)]

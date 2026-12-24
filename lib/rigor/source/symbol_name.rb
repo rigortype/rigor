@@ -16,6 +16,10 @@ module Rigor
       def of(text)
         text.to_sym if text&.valid_encoding?
       end
+
+      # The Symbol a Symbol literal denotes, for a reader that must keep its place in a list. Ruby makes `:"a\xB1"` in a
+      # `coding: us-ascii` file a binary Symbol.
+      def of_literal(node) = of(node.unescaped) || node.unescaped.b.to_sym
     end
   end
 end

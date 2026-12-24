@@ -192,8 +192,7 @@ module Rigor
           first = args.first
           return nil unless first.is_a?(Prism::StringNode)
 
-          text = first.unescaped
-          Rigor::Source::Utf8Text.of(text) if text.valid_encoding?
+          first.unescaped if first.unescaped.valid_encoding?
         end
 
         # Pulls the interpolation hash from the call's arguments. The trailing hash argument (or
@@ -233,12 +232,7 @@ module Rigor
           hash_node.elements.filter_map do |element|
             next nil unless element.is_a?(Prism::AssocNode)
 
-            key_node = element.key
-            case key_node
-            when Prism::SymbolNode, Prism::StringNode
-              name = key_node.unescaped
-              Rigor::Source::Utf8Text.of(name).to_sym if name.valid_encoding?
-            end
+            Rigor::Source::Literals.symbol_or_string(element.key)
           end
         end
 

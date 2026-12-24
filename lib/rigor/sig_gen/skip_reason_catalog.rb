@@ -85,12 +85,12 @@ module Rigor
         ),
         "sig.skipped.non-utf8-name" => Entry.new(
           id: "sig.skipped.non-utf8-name",
-          summary: "The method's, class's or superclass's name is not UTF-8 text, so it cannot be declared.",
+          summary: "The declaration would hold a name that is not UTF-8 text, so it cannot be written.",
           explanation: "The name comes from a source file in another encoding (a `coding:` comment) and holds " \
                        "non-ASCII bytes. An `.rbs` file is read as UTF-8, where those bytes name a different " \
                        "method or none, and one such line makes the whole file unreadable.",
           next_step: "Nothing to fix unless you want the declaration: convert the source file to UTF-8, or " \
-                     "rename the method, and run sig-gen again."
+                     "change the name, and run sig-gen again."
         ),
         "sig.skipped.complex-shape" => Entry.new(
           id: "sig.skipped.complex-shape",

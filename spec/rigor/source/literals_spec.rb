@@ -155,4 +155,21 @@ RSpec.describe Rigor::Source::Literals do
       expect(described_class.symbol_arg(nil, 0)).to be_nil
     end
   end
+
+  describe "a name that is not UTF-8 text" do
+    it "keeps the encoding of the file, as the call that spells the name does" do
+      node = Prism.parse("# coding: iso-8859-1\ncaf\xE9(:caf\xE9)\n".b).value.statements.body.first
+
+      expect(described_class.symbol_name(node.arguments.arguments.first)).to eq(node.name.to_s)
+      expect(described_class.symbol_or_string_name(node.arguments.arguments.first)).to eq(node.name.to_s)
+    end
+
+    it "reads as nil when its bytes are invalid" do
+      call = Prism.parse("# coding: us-ascii\nfoo(:\"a\\xB1\", \"a\\xB1\")\n").value.statements.body.first
+      args = call.arguments.arguments
+
+      expect(args.map { |arg| described_class.symbol_or_string_name(arg) }).to eq([nil, nil])
+      expect(described_class.symbol_name(args.first)).to be_nil
+    end
+  end
 end

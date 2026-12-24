@@ -55,9 +55,7 @@ module Rigor
         # A `coding: us-ascii` file may write a member with an escaped byte (`:"a\xB1"`), which Ruby makes a binary
         # Symbol. It keeps its place in the list, since the constructor's arity counts it (#4222).
         def meta_member_names(call_node)
-          meta_member_positionals(call_node).grep(Prism::SymbolNode).map do |arg|
-            Source::SymbolName.of(arg.unescaped) || arg.unescaped.b.to_sym
-          end
+          meta_member_positionals(call_node).grep(Prism::SymbolNode).map { |arg| Source::SymbolName.of_literal(arg) }
         end
 
         # Issue #2968 — whether a `Data.define` / `Struct.new` call's member list holds a splat, so its members are not

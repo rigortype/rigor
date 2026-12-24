@@ -2,7 +2,6 @@
 
 require "prism"
 require_relative "symbol_name"
-require_relative "utf8_text"
 
 module Rigor
   module Source
@@ -24,9 +23,9 @@ module Rigor
     # :draft` from `state "draft"` keeps that distinction instead of silently widening to accept the string
     # literal.
     #
-    # The String forms return UTF-8 text ({Utf8Text}): a name in a file of another encoding is transcoded, and a byte no
-    # character can be read from is spelled `\xNN`, so a caller may match the name or put it in a message. The Symbol
-    # forms return `nil` for a name no Symbol can hold ({SymbolName}).
+    # A name keeps the encoding of its file, so it equals the `call_node.name` or `def` name that spells it there. Every
+    # reader returns `nil` for a name with bytes invalid in that encoding, as it does for a computed name: no Symbol can
+    # hold it ({SymbolName}), and matching it raises. Put a name in a message through {Utf8Text}.
     #
     # | accepts            | → Symbol            | → String                 |
     # | ------------------ | ------------------- | ------------------------ |
@@ -50,7 +49,7 @@ module Rigor
       def symbol_or_string_name(node)
         return nil unless node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
 
-        Utf8Text.of(node.unescaped)
+        node.unescaped if node.unescaped.valid_encoding?
       end
 
       # The Symbol a literal `Prism::SymbolNode` names, or `nil` for any other node (including a
@@ -68,7 +67,7 @@ module Rigor
       def symbol_name(node)
         return nil unless node.is_a?(Prism::SymbolNode)
 
-        Utf8Text.of(node.unescaped)
+        node.unescaped if node.unescaped.valid_encoding?
       end
 
       # Every literal Symbol/String positional argument of a call, in source order. Non-literal arguments

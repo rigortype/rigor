@@ -15,6 +15,7 @@ require_relative "../source/node_children"
 require_relative "../inference/scope_indexer"
 require_relative "../rooted_glob"
 require_relative "../source/project_parse"
+require_relative "../source/symbol_name"
 
 module Rigor
   module SigGen
@@ -495,10 +496,7 @@ module Rigor
           type = safe_type_of(scope, pair.value)
           return nil if type.nil?
 
-          name = Source::Literals.symbol(pair.key)
-          return nil if name.nil?
-
-          out[name] = type
+          out[Source::SymbolName.of_literal(pair.key)] = type
         end
         out
       end

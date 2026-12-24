@@ -2,14 +2,14 @@
 
 module Rigor
   module Source
-    # The UTF-8 spelling of text read from a source file, for text that is matched, joined with other text or printed.
+    # The UTF-8 spelling of text read from a source file, for text that is printed or written to a file.
     #
     # A name keeps the encoding of its file, and a String literal may carry any bytes. Such text raises when it is
     # matched (`ArgumentError`), joined with non-ASCII UTF-8 text (`Encoding::CompatibilityError`) or written as JSON
     # (`JSON::GeneratorError`) (#4221, #4222).
     #
-    # Text with a character set is transcoded. A byte no character can be read from is spelled `\xNN`, so two different
-    # names stay different. Use {SymbolName} instead where the text must name exactly the Symbol Ruby would create.
+    # Text with a character set is transcoded. A byte no character can be read from is spelled `\xNN`. The result is for
+    # reading only: a name is compared in the encoding of its file ({Literals}, {SymbolName}).
     module Utf8Text
       module_function
 

@@ -47,8 +47,8 @@ module Rigor
         @severity = severity
         @rule = rule
         @source_family = source_family
-        @receiver_type = receiver_type
-        @method_name = method_name
+        @receiver_type = receiver_type && Source::Utf8Text.of(receiver_type.to_s)
+        @method_name = method_name && Source::Utf8Text.of(method_name.to_s)
         @project_definition_site = project_definition_site
         @source_count = source_count
       end

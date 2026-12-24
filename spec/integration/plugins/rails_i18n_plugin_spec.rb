@@ -559,10 +559,12 @@ RSpec.describe "plugins/rigor-rails-i18n" do
     expect(plugin_diagnostics(result).first.message).to include("users.nope")
   end
 
-  it "matches a key in a file of another encoding with the UTF-8 locale file" do
-    result = run_plugin(source: "# coding: iso-8859-1\nI18n.t(\"caf\xE9\")\nI18n.t(\"nope\")\n".b,
-                        files: { "config/locales/en.yml" => "en:\n  café: Coffee\n" })
+  it "reads the other interpolation keys beside one with invalid bytes" do
+    source = "# coding: us-ascii\nI18n.t(\"hello\", :\"a\\xB1\" => 1, name: 2)\nI18n.t(\"hello\", nope: 1)\n"
+    locale = "en:\n  hello: \"Hi %{name}\"\n" # rubocop:disable Style/FormatStringToken
+    result = run_plugin(source: source, files: { "config/locales/en.yml" => locale })
 
-    expect(plugin_diagnostics(result).map(&:rule)).to eq(%w[translation-call unknown-key])
+    expect(plugin_diagnostics(result).map { |d| [d.line, d.rule] })
+      .to eq([[2, "translation-call"], [3, "translation-call"], [3, "wrong-interpolation"], [3, "extra-interpolation"]])
   end
 end

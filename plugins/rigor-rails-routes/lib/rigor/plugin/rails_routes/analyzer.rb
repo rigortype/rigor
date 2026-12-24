@@ -354,7 +354,8 @@ module Rigor
           Violation.new(
             severity: :info,
             rule: "helper",
-            message: "`#{entry.name}` → #{method_label} #{entry.path}"
+            message: "`#{Rigor::Source::Utf8Text.of(entry.name)}` → #{method_label} " \
+                     "#{Rigor::Source::Utf8Text.of(entry.path)}"
           )
         end
 

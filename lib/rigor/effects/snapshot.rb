@@ -4,6 +4,7 @@ require "digest"
 require "json"
 require "yaml"
 
+require_relative "../source/utf8_text"
 require_relative "../version"
 require_relative "effect_table"
 require_relative "entry_points"
@@ -154,14 +155,8 @@ module Rigor
           return nil if discharge.inert?
 
           {
-            "methods" => snapshot.methods.keys.filter_map do |key|
-              entry = table[key]
-              [key, discharge.undischarged(entry.direct.bundles).to_a] if entry
-            end.to_h,
-            "reach" => snapshot.reach.keys.filter_map do |key|
-              entry = table[key]
-              [key, entry.undischarged.to_a] if entry
-            end.to_h
+            "methods" => rows_of(table, snapshot.methods) { |e| discharge.undischarged(e.direct.bundles).to_a },
+            "reach" => rows_of(table, snapshot.reach) { |entry| entry.undischarged.to_a }
           }.freeze
         end
 
@@ -258,8 +253,8 @@ module Rigor
             next if !full && omit?(trivial: entry.direct.trivial?, direct: entry.direct,
                                    proven: entry.direct.proven, declared: entry.direct.declared)
 
-            out[entry.key] = entry_for(entry.key, entry.direct.proven, entry.direct,
-                                       declared: entry.direct.declared)
+            out[row_key(entry.key)] = entry_for(entry.key, entry.direct.proven, entry.direct,
+                                                declared: entry.direct.declared)
           end
         end
 
@@ -275,9 +270,19 @@ module Rigor
             next if !full && omit?(trivial: entry.trivial?, direct: entry.direct,
                                    proven: entry.proven, declared: entry.declared)
 
-            out[entry.key] = entry_for(entry.key, entry.proven, entry.direct, declared: entry.declared,
-                                                                              exhaustive: entry.exhaustive?,
-                                                                              causes: entry.causes)
+            out[row_key(entry.key)] = entry_for(entry.key, entry.proven, entry.direct, declared: entry.declared,
+                                                                                       exhaustive: entry.exhaustive?,
+                                                                                       causes: entry.causes)
+          end
+        end
+
+        # The file is UTF-8, and a row read back from it must equal the row of the next run.
+        def row_key(key) = Source::Utf8Text.of(key)
+
+        def rows_of(table, rows)
+          table.each_with_object({}) do |entry, out|
+            key = row_key(entry.key)
+            out[key] = yield(entry) if rows.key?(key)
           end
         end
 
@@ -298,7 +303,7 @@ module Rigor
         # both lanes raw.
         def entry_for(key, proven, direct, declared:, exhaustive: direct.exhaustive?, causes: direct.causes)
           Entry.new(
-            key: key,
+            key: row_key(key),
             effects: proven.to_a,
             declared: declared.excluding_subsumed_by(proven).to_a,
             exhaustive: exhaustive,

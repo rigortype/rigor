@@ -85,7 +85,7 @@ Common `sig.skipped.*` reasons (listed per reason in stderr summary, or per row 
 - `sig.skipped.top-level-def` — plain top-level `def` (private `Object` method); listed in JSON but never written to `sig/`.
 - `sig.skipped.uncertain-module-function` — conditional visibility between `module_function` and the `def`.
 - `sig.skipped.platform-guarded` — defined under a `RUBY_ENGINE` / `RUBY_PLATFORM` / `defined?` guard with another definition or a `bot` stub.
-- `sig.skipped.non-utf8-name` — the method, its class or its superclass has a name that is not UTF-8 text (a source file with another `coding:`), which an `.rbs` file cannot hold.
+- `sig.skipped.non-utf8-name` — the declaration would hold a name that is not UTF-8 text (from a source file with another `coding:`), such as the method, a parameter, or the class or superclass around it. An `.rbs` file cannot hold it.
 - `sig.skipped.unrenderable-rbs` — Rigor rendered invalid RBS and dropped the line rather than writing a broken `.rbs` file (please report this as a Rigor bug).
 
 ### Tighter returns keep declared parameters

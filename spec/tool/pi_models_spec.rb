@@ -53,7 +53,7 @@ RSpec.describe "agents/pi-harness/scripts model resolution (pi-models.sh)" do
 
   def listing(*rows)
     path = File.join(root, "listing-#{rows.hash.abs}.txt")
-    File.write(path, ([header] + rows).join("\n") + "\n")
+    File.write(path, "#{([header] + rows).join("\n")}\n")
     path
   end
 
@@ -99,8 +99,8 @@ RSpec.describe "agents/pi-harness/scripts model resolution (pi-models.sh)" do
 
     it "never takes a glob that pi prints in a search result unless the full listing holds it" do
       path = listing("apple  system")
-      out, err, status = launch("run-queue.sh", "release", listing_path: path,
-                                                           env: { "PI_STUB_SEARCH_EXTRA" => "Tip: claude-bridge/*opus*" })
+      extra = { "PI_STUB_SEARCH_EXTRA" => "Tip: claude-bridge/*opus*" }
+      out, err, status = launch("run-queue.sh", "release", listing_path: path, env: extra)
 
       expect(status).to eq(1)
       expect(out).not_to include("DRY_RUN:")

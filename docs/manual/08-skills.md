@@ -23,7 +23,8 @@ them.
   language — why a diagnostic fired or whether it's a false positive, how
   narrowing / refinements / shapes work, what a flag or config key does,
   how Rigor compares to Sorbet / Steep / mypy / PHPStan, whether it
-  handles a given gem or framework, or how to type a method. Rigor is
+  handles a given gem or framework, how typing works, or who calls a
+  method when no edit is planned. Rigor is
   niche and version-specific, so instead of answering from memory the
   agent **investigates**: it reads the bundled handbook and manual
   **offline** via [`rigor docs`](02-cli-reference.md#rigor-docs) (plus

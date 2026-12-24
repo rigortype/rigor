@@ -217,7 +217,7 @@ matching your installed version) *and* runs Rigor over your actual code
 (`rigor check` / `annotate` / `type-of`), then answers from what it
 found — citing the page, or the inferred type. Ask *"why is this
 flagged?"*, *"how does narrowing work?"*, *"how is it different from
-Sorbet?"*, *"does it handle Sidekiq?"*, or *"how do I type this
+Sorbet?"*, *"does it handle Sidekiq?"*, or *"who calls this
 method?"* — you only have to remember the question, never the command.
 To browse the docs yourself:
 

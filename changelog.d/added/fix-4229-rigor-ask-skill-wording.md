@@ -1,0 +1,1 @@
+- **[skills]** The `rigor-ask` skill now looks up definitions and callers for a question that plans no edit. ([#4256](https://github.com/rigortype/rigor/pull/4256))

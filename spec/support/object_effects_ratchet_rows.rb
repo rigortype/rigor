@@ -224,6 +224,7 @@ module ObjectEffectsRatchet # rubocop:disable Metrics/ModuleLength -- a generate
     "rigor/inference/struct_fold_safety.rb#FIXED_READS" => [1, DISPATCH],
     "rigor/inference/struct_fold_safety.rb#struct_materialization_members" => [1, DISPATCH],
     "rigor/inference/unmodelled_use.rb#PER_OBJECT_DEFINERS" => [1, EVAL],
+    "rigor/inference/unmatched_case.rb#TESTS" => [1, PREDICATE],
     "rigor/inference/version_guard.rb#EQUALITY" => [1, EQUALITY],
     "rigor/language_server/definition_provider/corpus_facts.rb#EVALS" => [1, EVAL],
     "rigor/language_server/definition_provider/corpus_facts.rb#MIXINS" => [1, MIXIN],

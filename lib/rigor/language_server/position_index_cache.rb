@@ -113,10 +113,10 @@ module Rigor
         def digests_of(paths) = paths.to_h { |path| [path, digest_of(@records[path])] }.freeze
 
         def settle(paths, listed)
-          unless listed
-            @records = paths.to_h { |path| [path, @records[path]] }
-            @paths = paths
-          end
+          return if listed
+
+          @records = paths.to_h { |path| [path, @records[path]] }
+          @paths = paths
         end
 
         # The record to hold for `path` from now on; nil while the file cannot be read.

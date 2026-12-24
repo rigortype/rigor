@@ -71,7 +71,8 @@ module Rigor
       # is added here with the member that covers it, or the position-index cache serves across its change.
       WORLD_FIELDS = {
         environment: :environment, environment_features: :environment, disk_feature_files: :environment,
-        disk_sig_names: :environment, signatures: :environment, project_scan: :project_scan, project_scanned_at: :project_scan,
+        disk_sig_names: :environment, signatures: :environment, project_scan: :project_scan,
+        project_scanned_at: :project_scan,
         discovery_paths: :files, discovery_real_paths: :files, discovery_bundles: :files,
         incremental_session: nil, world_key: nil, cache_store: :environment
       }.freeze

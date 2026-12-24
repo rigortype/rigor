@@ -228,13 +228,14 @@ rigor symbols 'Order#tot'
 
 `QUERY` is matched case-insensitively against the full name as printed
 (`Foo::Bar`, `Foo#bar`, `Foo.baz`), with `#`, `.` and `::` taken literally,
-so a leading `::` is matched as text and finds nothing.
+so a leading `::` is matched as text: it finds only names nested under another,
+never a top-level one.
 Each row is a class, module, method or constant with `path:line`, and its name
 can be passed back to `rigor definition` or `rigor references`. A method no
 `def` writes in a file (`attr_reader`, `define_method`, `alias`) is listed
 without a line, and says so. No match is not proof that a name does not exist.
 Every answer ends with what is not listed: among others, inherited and mixed-in
-methods under the receiving name, constants written in `class << self`, names
+methods under the receiving name, classes and constants written in `class << self`, names
 that `delegate` or `attr` make, and files outside `paths:`.
 
 | Flag | Purpose |

@@ -19,7 +19,7 @@ The issue names the command, its rows and its paging, and leaves the rest open: 
 - **Line-less rows.** `path (no line: …)` in text; `line: null` with `note` in JSON.
 - **JSON.** The `navigation/v0` envelope with `target.kind` `query`, then `symbols` rows `{kind, name, side, path, line, note}`, `page` and `not_seen`.
 - **Names that would not round-trip** (a top-level method, an unspellable or non-UTF-8 name, a method of a name no project file declares) are left out, against printing a name `definition` rejects. The answer's `not_seen` names them.
-- **Declarations not listed.** Constants written in `class << self` (the fold's census does not record them), inherited and mixed-in members, names other calls make (`delegate`, `attr`, `autoload`, `Struct` member writers) and the rest of the specification's list are named in `not_seen`, against listing them through a new walk or a change to the census, which typing reads.
+- **Declarations not listed.** Classes and constants written in `class << self` (the fold does not record them), inherited and mixed-in members, names some other calls make (`delegate`, `attr`, `autoload`, `Struct` member writers) and the rest of the specification's list are named in `not_seen`, against listing them through a new walk or a change to the census, which typing reads.
 - **Git-ignored files.** The answer does not claim they are unseen: `symbols` reads the configured files, which git ignore rules do not filter.
 
 ## Decision

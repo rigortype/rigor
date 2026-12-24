@@ -351,12 +351,13 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
       statement = [
         "names only RBS or a gem declares",
         "names built at run time (define_method or attr_* with a computed name, const_set)",
-        "names other calls make (delegate, attr, autoload, Struct member writers)",
-        "files outside paths:, files exclude: drops and files that cannot be read or parsed",
+        "names some other calls make (delegate, attr, autoload, Struct member writers)",
+        "files outside paths:, files exclude: drops and files that cannot be read",
         "top-level methods, defs in a def or a refine block, and methods of an object or of a class no project " \
         "file declares",
         "inherited, included or extended methods under the receiving name (a subclass's, or M.x after extend self)",
-        "constants written in class << self, or by path in a multiple assignment or rescue =>",
+        "classes and constants written in class << self",
+        "constants written by path in a multiple assignment or rescue =>, or through a computed base (klass::X = 1)",
         "names the symbol grammar cannot spell or that are not UTF-8"
       ]
       expect(run("nothing_here")[1].lines.last).to eq("not listed: #{statement.join('; ')}\n")
@@ -425,7 +426,7 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
       expect([status, err]).to eq([0, ""])
       expect(out.lines(chomp: true).first(3)).to eq(
         ["8 declarations matching \"Issue#close\"",
-         "method Issue#close!  lib/a.rb (no line: made by attr_*, define_method, alias or a Struct or Data member)",
+         "method Issue#close!  lib/a.rb (no line: made by a call or an alias (attr_*, define_method and the like), not by a def it can place)",
          "method Issue#closed?  lib/a.rb:6"]
       )
       expect(out.lines.last).to start_with("not listed: names only RBS or a gem declares")

@@ -110,6 +110,9 @@ module Rigor
         lines = sites.map { |site| file.line_of(site.selection.first) } | rowed_lines(file, bundle, local, name, side)
         return lines.map { |line| Declaration.new(kind: METHOD_ROW, path: path, line: line) } unless lines.empty?
 
+        # `:unrecoverable`, a handle whose `def` the strict read does not yield, is `:unread`. The handles and the
+        # read come of the same bytes, so no input is known to reach it; it stays so that a failed read is never
+        # reported as a name a call made.
         [Declaration.new(kind: METHOD_ROW, path: path, line: nil,
                          lineless: status == :member_reader ? :member : :unread)]
       end

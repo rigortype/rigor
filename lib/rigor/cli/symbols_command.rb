@@ -13,18 +13,19 @@ module Rigor
       NOT_SEEN = [
         "names only RBS or a gem declares",
         "names built at run time (define_method or attr_* with a computed name, const_set)",
-        "names other calls make (delegate, attr, autoload, Struct member writers)",
-        "files outside paths:, files exclude: drops and files that cannot be read or parsed",
+        "names some other calls make (delegate, attr, autoload, Struct member writers)",
+        "files outside paths:, files exclude: drops and files that cannot be read",
         "top-level methods, defs in a def or a refine block, and methods of an object or of a class no project file " \
         "declares",
         "inherited, included or extended methods under the receiving name (a subclass's, or M.x after extend self)",
-        "constants written in class << self, or by path in a multiple assignment or rescue =>",
+        "classes and constants written in class << self",
+        "constants written by path in a multiple assignment or rescue =>, or through a computed base (klass::X = 1)",
         "names the symbol grammar cannot spell or that are not UTF-8"
       ].freeze
 
       # A line-less row says why.
       NOTES = {
-        member: "no line: made by attr_*, define_method, alias or a Struct or Data member",
+        member: "no line: made by a call or an alias (attr_*, define_method and the like), not by a def it can place",
         unread: "no line: the declaration could not be read"
       }.freeze
 

@@ -537,21 +537,23 @@ RSpec.describe "rebinds on a loop's jump paths", type: :runner do
   # Issue #4158 — the rules that report on one member of a union must not read one past a loop whose `break` in an
   # `ensure` leaves the names it writes undecided. Each method runs without a type error in Ruby.
   describe "a `break` in an `ensure` of an endless loop" do
-    probe_sig = { "probe.rbs" => <<~RBS }
-      class Probe
-        def sentinel_return: () -> Integer
-        def false_sentinel_return: () -> String
-        def argument: () -> void
-        def nil_in_a_shape: () -> void
-        def control_return: () -> Integer
-        def takes_int: (Integer) -> void
-        def log: () -> void
-        def compute: () -> Integer
-      end
-    RBS
+    let(:probe_sig) do
+      { "probe.rbs" => <<~RBS }
+        class Probe
+          def sentinel_return: () -> Integer
+          def false_sentinel_return: () -> String
+          def argument: () -> void
+          def nil_in_a_shape: () -> void
+          def control_return: () -> Integer
+          def takes_int: (Integer) -> void
+          def log: () -> void
+          def compute: () -> Integer
+        end
+      RBS
+    end
 
-    it "reports nothing on the running programs, and still reports the same-file controls" do
-      result = analyze(<<~RUBY, sig: probe_sig)
+    let(:probe_source) do
+      <<~RUBY
         class Probe
           def log = nil
           def compute = 3
@@ -615,6 +617,10 @@ RSpec.describe "rebinds on a loop's jump paths", type: :runner do
           def control_nil = [nil].first.upcase
         end
       RUBY
+    end
+
+    it "reports nothing on the running programs, and still reports the same-file controls" do
+      result = analyze(probe_source, sig: probe_sig)
       lines = result.diagnostics.map { |d| [d.rule.to_s, d.message[/control_\w+|upcase/]] }
       expect(lines).to contain_exactly(
         ["def.return-type-mismatch", "control_return"], ["call.undefined-method", "upcase"]

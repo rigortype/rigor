@@ -885,7 +885,7 @@ module Rigor
         end
 
         unmatched = unmatched_arm?(node, clause_scope, hitting, missed)
-        candidates << missed_arm_type(node, clause_scope) if unmatched
+        candidates << UntypedArm.missed(case_arm_type(node.else_clause, clause_scope), scope, clause_scope) if unmatched
         Type::Combinator.union(*candidates)
       end
 
@@ -893,8 +893,6 @@ module Rigor
       def unmatched_arm?(node, clause_scope, hitting, missed)
         !missed.nil? || (hitting && !Narrowing.exhausted_when_case?(node, clause_scope))
       end
-
-      def missed_arm_type(node, path) = UntypedArm.missed(case_arm_type(node.else_clause, path), scope, path)
 
       # The value of one `case` arm (`nil` for an absent `else`), typed under `arm_scope`.
       def case_arm_type(arm, arm_scope)

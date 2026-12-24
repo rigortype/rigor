@@ -3695,6 +3695,7 @@ module Rigor
         # the single-pass join before returning.
         if names.empty?
           fast = loop_content_writeback(node.statements, base_scope, pre_body: post_pred)
+          fast = EndlessLoopExit.floor_ensure_rebinds(node.statements, fast) if never_falsey_predicate?(node)
           return [loop_value(node, first_values), loop_exit(node, post_pred, fast)]
         end
 

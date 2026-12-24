@@ -3,9 +3,11 @@
 require "prism"
 
 require_relative "../source/node_children"
+require_relative "../source/node_walker"
 require_relative "../type"
 require_relative "captured_locals"
 require_relative "narrowing"
+require_relative "reflective_ivar_write"
 
 module Rigor
   module Inference
@@ -31,39 +33,56 @@ module Rigor
       #
       # A name the continuation holds as `Dynamic[top]` (a capped fixpoint's floor) keeps it.
       #
-      # Issue #4158 — a `break` of this loop in an `ensure` also leaves on an exception raised anywhere in the
-      # protected body, so its arm, the clause's entry scope, does not hold every value the name can have there, and
-      # no arm replaces a rebound name: it keeps the continuation's join ({#keep_join}).
+      # A loop with a `break` in an `ensure` reads none of this ({#floor_ensure_rebinds}).
       def apply(statements, continuation, breaks, broke, rebound, body_first)
+        return floor_ensure_rebinds(statements, continuation) if break_in_ensure?(statements)
         return continuation if breaks.empty?
 
-        in_ensure = break_in_ensure?(statements)
         continuation = rebound.reduce(continuation) do |acc, name|
           current = CapturedLocals.bound_type(acc, name)
           next acc if current.nil? || Type::Combinator.untyped?(current)
 
           arms = breaks.map { |scope| CapturedLocals.bound_type(scope, name) || current }
-          next keep_join(acc, name, current, arms) if in_ensure
-
           rebind(acc, name, Type::Combinator.union(*arms))
         end
-        return continuation if body_first.empty? || silent_break?(statements, broke) || in_ensure
+        return continuation if body_first.empty? || silent_break?(statements, broke)
 
         body_first.reduce(continuation) { |acc, name| drop_nil(acc, breaks, name) }
       end
 
-      # The join stands, except that a `nil` only the join holds floors the name to `Dynamic[top]`: the join keeps the
-      # pre-loop `nil` even when the write before every `break` cannot raise (`x = nil; …; x = "s"; ensure; break`), and
-      # no diagnostic may rest on it.
-      def keep_join(continuation, name, current, arms)
-        return continuation if never_nil?(current) || !arms.all? { |arm| never_nil?(arm) }
+      # Issue #4158 — a `break` of this loop in an `ensure` also leaves on an exception raised anywhere in the
+      # protected body, so the scope it carries does not say which of the body's states a name is in: the arms miss
+      # states, and the continuation's join adds the pre-loop value where Ruby cannot reach it. Every name the loop
+      # writes (local, instance, class or global variable) reads `Dynamic[top]` past it. Any other loop is returned as
+      # it came.
+      def floor_ensure_rebinds(statements, continuation)
+        return continuation unless break_in_ensure?(statements)
 
-        rebind(continuation, name, Type::Combinator.untyped)
+        written_names(statements, continuation).reduce(continuation) do |acc, name|
+          next acc if CapturedLocals.bound_type(acc, name).nil?
+
+          rebind(acc, name, Type::Combinator.untyped)
+        end
       end
 
-      # A `break` of this loop in an `ensure` clause also leaves on an exception raised anywhere in the protected body,
-      # before the writes the clause's entry scope assumes. A `break` under a nested loop's body, a block or a lambda
-      # targets that construct instead.
+      # The names a write under `statements` can rebind, at any depth: locals, the non-local write nodes, a
+      # literal-name `instance_variable_set` or attribute setter on `self`, and every ivar for a reflective write no
+      # literal names.
+      def written_names(statements, scope)
+        names = []
+        Source::NodeWalker.each(statements) do |node|
+          if CapturedLocals::LOCAL_WRITE_NODES.include?(node.class)
+            names << node.name
+          elsif (name = CapturedLocals.outliving_write_name(node, true))
+            names << name
+          end
+          names.concat(CapturedLocals.reflective_unknown_ivars(scope)) if ReflectiveIvarWrite.unknown_target?(node)
+        end
+        names.uniq
+      end
+
+      # A `break` of this loop in an `ensure` clause. One under a nested loop's body, a block or a lambda targets that
+      # construct instead; one in a nested loop's predicate or a `for` collection is counted.
       def break_in_ensure?(node, in_ensure: false)
         return false if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
         return true if in_ensure && node.is_a?(Prism::BreakNode)
@@ -109,7 +128,7 @@ module Rigor
       def rebind(scope, name, type)
         CapturedLocals.local_name?(name) ? scope.with_local(name, type) : CapturedLocals.bind(scope, name, type)
       end
-      private_class_method :keep_join, :break_in_ensure?, :nested_loop_body, :silent_break?, :drop_nil, :never_nil?,
+      private_class_method :written_names, :break_in_ensure?, :nested_loop_body, :silent_break?, :drop_nil, :never_nil?,
                            :rebind
     end
   end

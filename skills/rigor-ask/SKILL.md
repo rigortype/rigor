@@ -112,8 +112,8 @@ list complete. Before you report "nothing calls it", read
 
 For where a class, module or constant is *used*, or when `rigor` or these
 commands are not there, search the text and say that is what you did. If
-the user is about to rename, remove or re-sign the thing, hand off to
-**`rigor-navigate`**.
+the user is about to rename, remove or re-sign a method or class, hand off
+to **`rigor-navigate`**.
 
 ## Where the answer lives
 
@@ -139,10 +139,12 @@ A plugin is only one way a gem gets types: Rigor also ships RBS for some
 gems that have no plugin, and reads a bundled gem's own `sig/` and the
 project's rbs collection. So do not answer from the plugin list alone.
 
-- **Are its types loaded here?** Run `rigor annotate` or `rigor type-of` on
-  a line of their code that names the gem's class or calls `.new` on it.
-  A named type (`Redis`) means signatures are loaded; `Dynamic[top]` there
-  means none are. With no such line, say you could not check.
+- **Are its types loaded here?** Run `rigor type-of` on the gem's class
+  name in their code, or on the `.new` call on it. A named type
+  (`singleton(Redis)`, `Redis`) means signatures are loaded; `Dynamic[top]`
+  there means none are. `rigor annotate` types a whole line, so it answers
+  this only where the line's value is that class or object. With no such
+  place, say you could not check.
 - **Is there a plugin, and what does it add?** `rigor plugin --list`, then
   `rigor docs rigor-<gem>` (e.g. `rigor docs rigor-sidekiq`). A few
   plugins have no page: `rigor plugin --path <name>` prints the directory
@@ -164,11 +166,10 @@ Explaining the rule is not the end of the answer. Take it through:
 
 1. **Confirm against Ruby.** Check what Ruby really does with the flagged
    line, with a small reproduction (ask before running code of theirs that
-   has side effects). Test what the rule claims (`rigor explain <rule>`),
-   (for a `plugin.*` id, the plugin's page), which is not always an
-   exception: a condition said to be always truthy
-   runs cleanly whether or not the claim holds. If Ruby behaves as Rigor
-   says, it is not a false positive.
+   has side effects). Test what the rule claims (`rigor explain <rule>`,
+   or the plugin's page for a `plugin.*` id). The claim is not always an
+   exception: a condition said to be always truthy runs cleanly whether or
+   not it holds. If Ruby behaves as Rigor says, it is not a false positive.
 2. **Rule out missing signatures.** `rigor docs troubleshooting` § "A
    diagnostic is wrong (a false positive)" says which configuration
    warnings to look for.
@@ -203,7 +204,7 @@ A good hand-off is two or three sentences of orientation plus the pointer:
 - setup / "what next?" → **`rigor-next-steps`** (it probes the project and routes)
 - CI → **`rigor-ci-setup`** · editor → **`rigor-editor-setup`** · MCP agent → **`rigor-mcp-setup`**
 - baseline reduction → **`rigor-baseline-reduce`** · coverage holes → **`rigor-protection-uplift`**
-- a missing gem/DSL → **`rigor-plugin-author`** · monkey-patch clusters → **`rigor-monkeypatch-resolve`**
+- a DSL that signatures cannot express → **`rigor-plugin-author`** · monkey-patch clusters → **`rigor-monkeypatch-resolve`**
 - about to *write* a type (RBS, `#:`, a Sorbet `sig`, a YARD tag, a doc sentence) → **`rigor-type-oracle`**. "How do I type this method?" names a concrete method to be typed, so it goes there too; how typing works in general stays here.
 - about to rename, remove or re-sign a method or class → **`rigor-navigate`**
 - auditing, fixing, or contributing RBS declarations (a gem's `sig/`, a gem_rbs_collection entry) → **`rigor-rbs-contract`**
@@ -256,12 +257,13 @@ can read on.
 **A capability** — *"Does Rigor understand our Sidekiq workers?"*
 
 ```sh
-rigor annotate app/workers/report_worker.rb  # are Sidekiq's classes typed here?
-rigor docs rigor-sidekiq                     # what the plugin adds
-rigor plugins                                # is it enabled and loading here?
+rigor type-of app/workers/report_worker.rb:2:11  # where Sidekiq::Job is named: typed here?
+rigor plugin --list                              # is there a plugin?
+rigor docs rigor-sidekiq                         # what it adds
+rigor plugins                                    # is it enabled and loading here?
 ```
 
-Answer all three ("Gem and framework support"). Add, if useful, a scoped
+The position is whatever theirs is ("Gem and framework support"). Add, if useful, a scoped
 `rigor check app/workers` so they see Rigor on their real workers.
 
 **A typing question** — *"What does Rigor infer for this method?"*

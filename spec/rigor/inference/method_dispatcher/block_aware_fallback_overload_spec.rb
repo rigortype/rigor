@@ -216,7 +216,7 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
                  | (:a) { (Integer) -> void } -> String
           def tup: (?nil) { (Integer) -> void } -> Symbol
                  | ([Integer]) { (Integer) -> void } -> String
-          def run: (Mix z, Mix | String u, Unstated w, K k) -> void
+          def run: (Mix z, Mix | String u, Unstated w, K k, Comparable c) -> void
         end
       RBS
     end
@@ -225,7 +225,7 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
     it "keeps the nil arm for a module-typed or undeclared argument" do
       expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(["Dynamic[top]"] * 4)
         class M
-          def run(z, u, w, k)
+          def run(z, u, w, k, c)
             dump_type(lit(z) { |e| e })
             dump_type(tup(z) { |e| e })
             dump_type(lit(u) { |e| e })
@@ -235,11 +235,13 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
       RUBY
     end
 
-    it "still drops the nil arm for an argument of a declared class" do
-      expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(%w[String Symbol String])
+    # `K` is a class and the process has loaded `Comparable`, so `nil` is an instance of neither.
+    it "still drops the nil arm for an argument of a declared class or a loaded module" do
+      expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(%w[String String Symbol String])
         class M
-          def run(z, u, w, k)
+          def run(z, u, w, k, c)
             dump_type(lit(k) { |e| e })
+            dump_type(lit(c) { |e| e })
           end
         end
         dump_type(M.new.lit(nil) { |e| e })

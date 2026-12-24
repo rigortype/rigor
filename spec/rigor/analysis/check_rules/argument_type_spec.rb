@@ -568,11 +568,6 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
     # - `next false unless function.respond_to?(:required_keywords)` in `keyword_bearing?`: reached only
     #   after a mismatch, and an `untyped` `(?)` signature (`take_any`, `pick_untyped`, as `Proc#call`
     #   has) never mismatches.
-    # - `rbs_class_known?(arg_type.class_name)` and the `ClassSingleton` test in
-    #   `class_object_overload_mismatch`: an unknown project class object (`Foo`) and a class object
-    #   against an overload that takes an instance are both refused to fire by
-    #   `class_singleton_refuses?` itself (`Acceptance` answers `maybe`, and an instance parameter
-    #   translates to a nominal, not a singleton).
     # - `return param if bounded.empty?` in `resolve_param_bounds`: with no bounded type parameter the
     #   substitution it builds maps every type to itself.
     # - `return true if type.is_a?(Type::Dynamic) || ...Top` and the `union_contains_nil?` arm of
@@ -631,7 +626,17 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
           def to_s: () -> String
         end
         type name_or_id = String | Integer
+        type int_class = singleton(Integer)
+
         class Sink
+          def q: (singleton(Integer) value) -> void | (singleton(Float) value) -> void
+          def nks: () -> (singleton(Numeric) | singleton(Comparable))
+          def errk: () -> (singleton(IOError) | singleton(SystemCallError))
+          def ex: (singleton(EOFError) value) -> void | (singleton(Errno::ENOENT) value) -> void
+          def nv: () -> Numeric
+          def obj: () -> Object
+          def mods: (singleton(Math) value) -> void | (singleton(Process) value) -> void
+          def al: (int_class value) -> void | (singleton(Float) value) -> void
           def take_int: (Integer value) -> void
           def take_string: (String value) -> void
           def take_nilable: (Integer? value) -> void
@@ -672,6 +677,11 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
                           | (Integer v) -> void
           def pick_cls_mix: (singleton(String) v) -> void
                           | (Integer v) -> void
+          def pick_num_cls: (singleton(Integer) v) -> void
+                          | (singleton(Float) v) -> void
+          %a{rigor:v1:param: v is NilClass}
+          def pick_cls_ov: (singleton(Integer) v) -> void
+                         | (singleton(Float) v) -> void
           %a{rigor:v1:param: value is non-empty-string}
           def pick_ov: (String value) -> void
                      | (Integer value) -> void
@@ -680,6 +690,7 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
                    | (Integer value) -> void
           def ==: (Sink other) -> bool
           def +: (Sink other) -> Sink
+          def klass: () -> Class
           def self.build: (Integer n) -> Sink
         end
       RBS
@@ -966,6 +977,83 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
                   []])
       end
 
+      # Issue #2851 — `c` is the union of class objects the ternary makes; `flag` is an untyped parameter.
+      def with_union(expression, call = "s.pick_num_cls(c)")
+        "def t(flag, x)\n  s = Sink.new\n  c = #{expression}\n  #{call}\nend\n"
+      end
+
+      def refused(got, method: "pick_num_cls", expected: "singleton(Integer) | singleton(Float)")
+        [msg(4, nil, expected, got, method: method)]
+      end
+
+      it "reports a union of class objects every one of which every overload refuses" do
+        rows = ["flag ? String : Symbol", "flag ? String : (x ? Symbol : Hash)"]
+        expect(rows.map { |row| fired(with_union(row)) }).to eq(
+          [refused("singleton(String) | singleton(Symbol)"),
+           refused("singleton(Hash) | singleton(String) | singleton(Symbol)")]
+        )
+      end
+
+      it "is silent for a union with one member some overload names" do
+        # flip this when #2851 is fixed: the first and last rows report.
+        rows = ["flag ? Integer : String", "flag ? Integer : Float", "flag ? String : (x ? Symbol : Integer)"]
+        expect(rows.map { |row| fired(with_union(row)) }).to eq([[]] * rows.size)
+      end
+
+      # A guard the engine does not apply to class objects (issue #4239) leaves the union whole, and every member of
+      # it is refused whatever the guard keeps.
+      it "reports an all-refused union under a guard" do
+        rows = ["s.pick_num_cls(c) if c == String", "s.pick_num_cls(c) if [String, Symbol].include?(c)"]
+        expect(rows.map { |row| fired(with_union("flag ? String : Symbol", row)) })
+          .to eq([refused("singleton(String) | singleton(Symbol)")] * rows.size)
+      end
+
+      it "is silent for a union holding nil, a `Class`, an instance or an untyped value" do
+        rows = ["flag ? String : nil", "flag ? String : s.klass", "flag ? String : 1", "flag ? String : x", "x"]
+        expect(rows.map { |row| fired(with_union(row)) }).to eq([[]] * rows.size)
+      end
+
+      # The engine does not narrow these unions, and each call runs: the guard leaves a subclass of one member, which
+      # an overload names.
+      it "is silent for a union with a member an overload's class is below" do
+        rows = [
+          ["s.nks", "s.q(c) if c <= Integer"], ["s.nks", "s.q(c) if c == Integer"],
+          ["s.nks", "return unless c <= Float\n  s.q(c)"], ["s.errk", "s.ex(c) if c <= EOFError"],
+          ["s.errk", "s.ex(c) if [EOFError, Errno::ENOENT].include?(c)"],
+          ["flag ? s.nv.class : s.obj.class", "s.q(c) if c == Float"]
+        ]
+        expect(rows.map { |value, call| fired(with_union(value, call)) }).to eq([[]] * rows.size)
+      end
+
+      it "reports a union of classes with no subclass in common with any overload's" do
+        expect([fired(with_union("flag ? String : Symbol", "s.q(c)")),
+                fired(with_union("flag ? String : Symbol", "s.ex(c)"))])
+          .to eq([refused("singleton(String) | singleton(Symbol)", method: "q"),
+                  refused("singleton(String) | singleton(Symbol)", method: "ex",
+                                                                   expected: "singleton(EOFError) | " \
+                                                                             "singleton(Errno::ENOENT)")])
+      end
+
+      it "is silent for a union with a module on either side" do
+        rows = [["flag ? Math : Process", "s.q(c)"], ["flag ? String : Symbol", "s.mods(c)"]]
+        expect(rows.map { |value, call| fired(with_union(value, call)) }).to eq([[]] * rows.size)
+      end
+
+      it "is silent for a union, or a class object, of a class only the analyzer's process knows" do
+        source = "module Rigor; class Trinary; end; end\n"
+        expect([fired(source + with_union("flag ? Rigor::Trinary : String")),
+                fired("#{source}#{sink}s.q(Rigor::Trinary)\n")]).to eq([[], []])
+      end
+
+      it "is silent where one overload takes the class object through a type alias" do
+        expect(fired(with_union("flag ? String : Symbol", "s.al(c)"))).to eq([])
+      end
+
+      it "is silent for a union against a parameter that is not all `singleton(...)`, or is overridden" do
+        expect([fired(with_union("flag ? Float : Symbol", "s.pick_cls_mix(c)")),
+                fired(with_union("flag ? String : Symbol", "s.pick_cls_ov(c)"))]).to eq([[], []])
+      end
+
       it "decides an interface-alias parameter on what the argument's class implements" do
         expect([fired("a = [1]\na.fetch(nil)\n"), fired("a = [1]\na.fetch(:a)\n"),
                 fired("a = [1]\na.fetch(1.5)\n")]).to eq(
@@ -1053,8 +1141,7 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
             def describe: (_Describable d) -> String
             def walk: (_Walkable[Integer] e) -> void
             def loud: (_LoudQuacker q) -> String
-            def aliased: (quacker q) -> String
-            def either: (_Quacker | Missing::Thing q) -> String
+              def either: (_Quacker | Missing::Thing q) -> String
             def talk_or_close: (_Quacker | _Closable q) -> String
             def talk_opt: (_Quacker? q) -> String
             def talk_nilable: (_Quacker | nil q) -> String

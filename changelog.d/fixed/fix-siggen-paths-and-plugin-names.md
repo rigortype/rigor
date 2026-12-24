@@ -1,0 +1,4 @@
+- **[rigor sig-gen]** A file listed directly in `paths:`, as in `paths: ["a.rb"]`, gets its signature at `sig/a.rbs` instead of `sig/.rbs`. ([#4241](https://github.com/rigortype/rigor/pull/4241))
+- **[rigor sig-gen]** A method that returns non-ASCII text from a file that is not UTF-8 is written as returning `String` or `Symbol`, not as a literal that `rigor check` then reports as a mismatch. ([#4241](https://github.com/rigortype/rigor/pull/4241))
+- **[rigor-actionpack, rigor-factorybot, rigor-hanami, rigor-rbs-inline, rigor-rspec, rigor-statesman]** Names from a file that is not UTF-8 no longer abort the plugin, and a literal name spelled with an escape, as in `"na\x6de": 1`, is read as the name Ruby creates. ([#4241](https://github.com/rigortype/rigor/pull/4241))
+  - **[rigor-rbs-inline]** A `Data.define` or `Struct.new` member that an `.rbs` file cannot hold leaves the class declared by name only, where it stopped the whole run.

@@ -1,0 +1,1 @@
+- **[cli]** The experimental `rigor symbols` command lists the project classes, modules, constants and methods whose name contains a query, each with its file and line, and says what it cannot see. ([#4216](https://github.com/rigortype/rigor/pull/4216))

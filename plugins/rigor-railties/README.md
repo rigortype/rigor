@@ -1,5 +1,10 @@
 # rigor-railties — the Rails framework core
 
+> **Using this plugin?** The user guide — activation, the `Rails.`
+> singleton readers, effects, and limitations — lives in the manual at
+> [docs/manual/plugins/rigor-railties.md](../../docs/manual/plugins/rigor-railties.md).
+> This README is the in-tree reference.
+
 `rigor-railties` emits no diagnostic and declares no producer. It
 carries the part of Rails that belongs to no single component gem: the
 cache, the logger, the environment, the configuration, the credentials.

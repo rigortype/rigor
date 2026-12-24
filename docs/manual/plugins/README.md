@@ -32,6 +32,10 @@ The full catalogue, with a one-line scope for every plugin, is
   (+ AR column) validation for `FactoryBot.create` / `build` / ….
 - [rigor-rails](rigor-rails.md) — convenience grouping of the seven
   Tier 1+2 Rails plugins (not a checker itself).
+- [rigor-railties](rigor-railties.md) — Rails framework core:
+  types the `Rails.` singleton readers (`logger`, `cache`,
+  `configuration`, `application`), declares core effect labels, and
+  provides the `rails` entry-point preset (no diagnostics).
 - [rigor-dry-types](rigor-dry-types.md) — `Types::*` alias
   resolution; the dry-rb foundation (no diagnostics of its own).
 - [rigor-dry-struct](rigor-dry-struct.md) — synthesises
@@ -94,7 +98,7 @@ a checker plugin — it has no page here; see the
 
 _Most bundled checker plugins have a page above (`rigor-ac-library-rb`,
 `rigor-dry-monads`, `rigor-ethon`, `rigor-ffi`, `rigor-ffi-rzmq`,
-`rigor-railties`, `rigor-rbnacl`, and `rigor-sassc` do not have
+`rigor-rbnacl`, and `rigor-sassc` do not have
 dedicated pages here yet); each plugin's in-tree
 [`README.md`](../../../plugins/README.md) covers its internals
 (layout, architecture, the contract surfaces it exercises) and links

@@ -11,16 +11,13 @@ module Rigor
     # Text with a character set is transcoded. A byte no character can be read from is spelled `\xNN`, so two different
     # names stay different. Use {SymbolName} instead where the text must name exactly the Symbol Ruby would create.
     module Utf8Text
-      ESCAPE = ->(bytes) { bytes.b.each_byte.map { |byte| format("\\x%02X", byte) }.join }
-      private_constant :ESCAPE
-
       module_function
 
       # @return `text` itself when it already is valid UTF-8, else a UTF-8 copy.
       def of(text)
         return text if text.encoding == Encoding::UTF_8 && text.valid_encoding?
 
-        transcoded(text) || text.dup.force_encoding(Encoding::UTF_8).scrub(&ESCAPE)
+        transcoded(text) || text.dup.force_encoding(Encoding::UTF_8).scrub { |bytes| escape(bytes) }
       end
 
       # Whether `text` can stand in UTF-8 text as it is, with no change of its bytes.
@@ -32,11 +29,14 @@ module Rigor
       def transcoded(text)
         return nil if !text.valid_encoding? || text.encoding == Encoding::BINARY
 
-        text.encode(Encoding::UTF_8, fallback: ESCAPE)
+        text.encode(Encoding::UTF_8, fallback: ->(character) { escape(character) })
       rescue Encoding::ConverterNotFoundError
         nil
       end
       private_class_method :transcoded
+
+      def escape(bytes) = bytes.b.each_byte.map { |byte| format("\\x%02X", byte) }.join
+      private_class_method :escape
     end
   end
 end

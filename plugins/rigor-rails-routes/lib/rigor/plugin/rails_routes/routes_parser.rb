@@ -1082,7 +1082,7 @@ module Rigor
           return true if first_arg.is_a?(Prism::SymbolNode)
           return false unless first_arg.is_a?(Prism::StringNode)
 
-          path = string_value(first_arg)
+          path = Rigor::Source::Utf8Text.of(first_arg.unescaped)
           # A dynamic segment (`get 'foo/:id'`) is a real path, not a plain action name — leave it to the
           # generic explicit-route handler.
           return false if path.include?(":")

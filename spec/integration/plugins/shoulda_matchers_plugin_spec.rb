@@ -473,7 +473,7 @@ RSpec.describe "plugins/rigor-shoulda-matchers" do
   end
 
   it "reads a matcher argument with invalid bytes as a computed one" do
-    diags = diagnose("RSpec.describe User do\n  it { validate_presence_of(\"a\\xff\") }\n  " \
+    diags = diagnose("# coding: us-ascii\nRSpec.describe User do\n  it { validate_presence_of(:\"a\\xB1\") }\n  " \
                      "it { validate_presence_of(:nope) }\nend\n", index: model_index)
 
     expect(diags.map(&:message)).to contain_exactly(include("no column `nope`"))

@@ -214,7 +214,8 @@ module Rigor
         discoverer = ModelDiscoverer.new(
           io_boundary: io_boundary,
           search_paths: @model_search_paths,
-          base_classes: @model_base_classes
+          base_classes: @model_base_classes,
+          parser: method(:parse_source)
         )
         rows = discoverer.discover
         ModelIndex.build(

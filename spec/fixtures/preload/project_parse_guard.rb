@@ -29,10 +29,12 @@ module ProjectParseGuard
     super
   end
 
+  # The caller named is the reader: `Plugin::Base#parse_source` passes the configured target on behalf of one.
   def self.record(options, installed, frames)
-    target = options.key?(:version) ? options[:version].inspect : installed || "MISSING"
+    target = options.key?(:version) ? options[:version] || "nil" : installed || "MISSING"
     stack = frames.select { |frame| frame.start_with?("#{ROOT}lib/", "#{ROOT}plugins/") }
                   .map { |frame| frame.delete_prefix(ROOT) }
+                  .reject { |frame| frame.start_with?("lib/rigor/plugin/base.rb:") }
     line = [stack.first.to_s[/\A[^:]+/], target, *(stack.first(25) if target == "MISSING")]
     File.write(LOG, "#{line.join("\t")}\n", mode: "a")
   end

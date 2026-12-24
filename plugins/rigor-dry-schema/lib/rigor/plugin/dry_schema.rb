@@ -132,7 +132,7 @@ module Rigor
       def prepare(services)
         type_aliases = services.fact_store.read(plugin_id: "dry-types", name: :dry_type_aliases) || {}
         table = SchemaScanner.scan(paths: scannable_paths(services), io_boundary: io_boundary,
-                                   type_aliases: type_aliases)
+                                   type_aliases: type_aliases, parser: method(:parse_source))
         return if table.empty?
 
         services.fact_store.publish(

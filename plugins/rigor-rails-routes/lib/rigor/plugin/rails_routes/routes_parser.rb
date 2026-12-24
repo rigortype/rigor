@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "rigor/source/node_children"
-require "rigor/source/project_parse"
 
 require "prism"
 require "rigor/source/literals"
@@ -57,14 +56,13 @@ module Rigor
         # @param file_reader — called with `"name.rb"` to load a
         #   draw partial from `config/routes/name.rb`. Returns file contents
         #   or nil when the file is absent.
-        def parse(contents, file_reader: nil, custom_helpers: [], grape_prefixes: [], acronyms: [])
-          parse_result = Source::ProjectParse.parse(contents)
-          unless parse_result.errors.empty?
-            return HelperTable.new([], custom_helpers: custom_helpers, grape_prefixes: grape_prefixes)
-          end
+        # @param parser — the plugin's {Rigor::Plugin::Base#parse_source}: the program node, or nil for a rejected file.
+        def parse(contents, parser:, file_reader: nil, custom_helpers: [], grape_prefixes: [], acronyms: [])
+          root = parser.call(contents)
+          return HelperTable.new([], custom_helpers: custom_helpers, grape_prefixes: grape_prefixes) if root.nil?
 
-          context = Context.new(file_reader: file_reader, acronyms: acronyms)
-          interpret(parse_result.value, context)
+          context = Context.new(file_reader: file_reader, acronyms: acronyms, parser: parser)
+          interpret(root, context)
 
           # Apply name-transform alias rules discovered during the walk (the `direct(name.sub(X, Y)) do
           # |...| send("#{name}_url", ...) end` GitLab pattern — see `collect_alias_rules` below).
@@ -125,11 +123,12 @@ module Rigor
         # Per-parse mutable accumulator. Tracks the current nesting prefix (namespaces + parent resource)
         # and the entries collected so far.
         class Context
-          attr_reader :entries, :file_reader, :devise_resources, :alias_rules
+          attr_reader :entries, :file_reader, :parser, :devise_resources, :alias_rules
 
-          def initialize(file_reader: nil, acronyms: [])
+          def initialize(parser:, file_reader: nil, acronyms: [])
             @entries = []
             @file_reader = file_reader
+            @parser = parser
             @acronyms = acronyms
             # Stack of prefix segments. Each entry is one of:
             # - `{ kind: :namespace, name: "admin" }`
@@ -1186,10 +1185,10 @@ module Rigor
           sub_contents = context.file_reader.call("#{name}.rb")
           return unless sub_contents
 
-          sub_result = Source::ProjectParse.parse(sub_contents)
-          return if sub_result.errors.any?
+          sub_root = context.parser.call(sub_contents)
+          return if sub_root.nil?
 
-          interpret(sub_result.value, context)
+          interpret(sub_root, context)
         end
 
         def handle_member_or_collection(node, context)

@@ -35,7 +35,9 @@ module Rigor
       )
 
       producer :serializer_index, watch: -> { watch_globs } do |_params|
-        SerializerDiscoverer.new(io_boundary: io_boundary, dirs: @dirs, project_paths: @project_paths).discover
+        SerializerDiscoverer.new(
+          io_boundary: io_boundary, dirs: @dirs, project_paths: @project_paths, parser: method(:parse_source)
+        ).discover
       end
 
       def init(services)

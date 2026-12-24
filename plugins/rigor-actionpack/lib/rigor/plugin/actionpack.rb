@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "rigor/plugin"
-require "rigor/source/project_parse"
 
 require_relative "actionpack/analyzer"
 require_relative "actionpack/effects"
@@ -174,7 +173,8 @@ module Rigor
       producer :controller_index, watch: -> { [[@controller_search_paths, "**/*.rb"]] } do |_params|
         ControllerDiscoverer.new(
           io_boundary: io_boundary,
-          search_paths: @controller_search_paths
+          search_paths: @controller_search_paths,
+          parser: method(:parse_source)
         ).discover
       end
 
@@ -276,7 +276,7 @@ module Rigor
       # the index never globbed. Same four values the cache carries.
       def compile_now(text)
         compiled, line_map, transform = ErbCompiler.compile(text)
-        [compiled, line_map, transform, Source::ProjectParse.parse(compiled).errors.empty?]
+        [compiled, line_map, transform, !parse_source(compiled).nil?]
       end
       private :compile_now
 
@@ -349,7 +349,9 @@ module Rigor
       # hook, which runs before the analysis a producer belongs to.
       def view_assigns
         @view_assigns ||= begin
-          ViewAssigns::Builder.new(io_boundary: io_boundary, search_paths: @controller_search_paths).build
+          ViewAssigns::Builder.new(
+            io_boundary: io_boundary, search_paths: @controller_search_paths, parser: method(:parse_source)
+          ).build
         rescue StandardError
           ViewAssigns.empty
         end
@@ -367,7 +369,7 @@ module Rigor
           RenderLocals::Builder.new(
             io_boundary: io_boundary, controller_search_paths: @controller_search_paths,
             view_search_paths: @view_search_paths, helper_search_paths: HELPER_SEARCH_PATHS,
-            view_assigns: view_assigns
+            view_assigns: view_assigns, parser: method(:parse_source)
           ).build
         rescue StandardError
           RenderLocals.empty

@@ -1,3 +1,3 @@
 - **[plugins]** Plugins can parse a project file for the configured `target_ruby` with the new `Rigor::Plugin::Base#parse_source`. ([#4186](https://github.com/rigortype/rigor/pull/4186))
   - It returns the program node, or `nil` when the target Ruby rejects the file, on any thread and in any plugin hook or producer.
-  - `rigor-rspec` and `rigor-sorbet` use it, so on prism 2.x they no longer skip a file whose only parse error Ruby 4.0 does not raise.
+  - The bundled plugins that skip a project file with a syntax error use it, so on prism 2.x they no longer skip a file whose only parse error Ruby 4.0 does not raise.

@@ -107,7 +107,7 @@ module Rigor
         contents = io_boundary.read_file(@routes_file)
         RoutesParser.parse(contents, file_reader: file_reader, custom_helpers: discover_custom_helpers,
                                      grape_prefixes: discover_grape_prefixes,
-                                     acronyms: discover_acronyms)
+                                     acronyms: discover_acronyms, parser: method(:parse_source))
       end
 
       def init(_services)
@@ -135,7 +135,7 @@ module Rigor
         rescue Plugin::AccessDeniedError, Errno::ENOENT
           next
         end
-        HelperDiscoverer.discover(contents_per_path)
+        HelperDiscoverer.discover(contents_per_path, parser: method(:parse_source))
       end
 
       # Walks `grape_api_paths:` through the trusted `IoBoundary` and returns the helper-name prefixes the
@@ -155,7 +155,7 @@ module Rigor
       # the acronyms it declares, for controller-class-name composition ({Acronyms}). The file is *parsed*,
       # never executed. Absent file → no acronyms → composition behaves exactly as it did before.
       def discover_acronyms
-        Acronyms.discover(io_boundary.read_file(@inflections_file))
+        Acronyms.discover(io_boundary.read_file(@inflections_file), parser: method(:parse_source))
       rescue Plugin::AccessDeniedError, Errno::ENOENT
         []
       end

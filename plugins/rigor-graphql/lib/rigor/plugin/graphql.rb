@@ -140,7 +140,8 @@ module Rigor
       )
 
       def prepare(services)
-        scanned = TypeScanner.scan(paths: scannable_paths(services), io_boundary: io_boundary)
+        scanned = TypeScanner.scan(paths: scannable_paths(services), io_boundary: io_boundary,
+                                   parser: method(:parse_source))
         publish_if_present(services, :graphql_type_table, scanned.fetch(:types))
         publish_if_present(services, :graphql_enum_table, scanned.fetch(:enums))
         publish_if_present(services, :graphql_input_object_table, scanned.fetch(:input_objects))

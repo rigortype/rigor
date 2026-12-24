@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "rigor/source/node_children"
-require "rigor/source/project_parse"
 
 require "prism"
 require "rigor/source/literals"
@@ -34,9 +33,10 @@ module Rigor
       # Sequences (`sequence(:email) { ... }`), associations (`association :author`), traits, and parent
       # / child relationships are deferred to later slices.
       class FactoryDiscoverer
-        def initialize(io_boundary:, search_paths:)
+        def initialize(io_boundary:, search_paths:, parser:)
           @io_boundary = io_boundary
           @search_paths = search_paths
+          @parser = parser
         end
 
         def discover
@@ -65,10 +65,10 @@ module Rigor
 
         def harvest(path, entries)
           contents = @io_boundary.read_file(path)
-          parse_result = Source::ProjectParse.parse(contents)
-          return unless parse_result.errors.empty?
+          root = @parser.call(contents)
+          return if root.nil?
 
-          walk_for_factories(parse_result.value) do |factory_name, attribute_names, model_class|
+          walk_for_factories(root) do |factory_name, attribute_names, model_class|
             entries[factory_name] = FactoryIndex::Entry.new(
               name: factory_name,
               attribute_names: attribute_names.uniq.freeze,

@@ -58,11 +58,13 @@ RSpec.describe "plugins/rigor-actionpack — render-site locals and layouts (#10
       Dir.chdir(dir) do
         boundary = RENDER_LOCALS_BOUNDARY.new(dir)
         assigns = Rigor::Plugin::Actionpack::ViewAssigns::Builder.new(
-          io_boundary: boundary, search_paths: ["app/controllers"]
+          io_boundary: boundary, search_paths: ["app/controllers"],
+          parser: PluginSourceParser.for(Rigor::Plugin::Actionpack)
         ).build
         yield Rigor::Plugin::Actionpack::RenderLocals::Builder.new(
           io_boundary: boundary, controller_search_paths: ["app/controllers"],
-          view_search_paths: ["app/views"], view_assigns: assigns
+          view_search_paths: ["app/views"], view_assigns: assigns,
+          parser: PluginSourceParser.for(Rigor::Plugin::Actionpack)
         ).build
       end
     end
@@ -486,8 +488,8 @@ RSpec.describe "plugins/rigor-actionpack — render-site locals and layouts (#10
 
   # A plugin instance whose IO boundary is real, so its parent-side indexes actually read the tree.
   def real_plugin(dir)
-    plugin = Rigor::Plugin::Actionpack.new(services: nil, config: {})
-    plugin.init(nil)
+    plugin = PluginSourceParser.plugin(Rigor::Plugin::Actionpack)
+    plugin.init(plugin.services)
     allow(plugin).to receive(:io_boundary).and_return(RENDER_LOCALS_BOUNDARY.new(dir))
     plugin
   end

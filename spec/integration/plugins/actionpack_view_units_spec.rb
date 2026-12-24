@@ -130,8 +130,8 @@ RSpec.describe "plugins/rigor-actionpack — ERB template units (#393)" do
   # A bare, initialised plugin instance for the unit-level hooks. `Plugin::Base#initialize` takes the
   # service container, and nothing exercised here reaches it.
   def view_plugin
-    plugin = Rigor::Plugin::Actionpack.new(services: nil, config: {})
-    plugin.init(nil)
+    plugin = PluginSourceParser.plugin(Rigor::Plugin::Actionpack)
+    plugin.init(plugin.services)
     plugin
   end
 
@@ -143,7 +143,8 @@ RSpec.describe "plugins/rigor-actionpack — ERB template units (#393)" do
       File.write(File.join(dir, "app", "controllers", "widgets_controller.rb"), controller_source)
       Dir.chdir(dir) do
         index = Rigor::Plugin::Actionpack::ViewAssigns::Builder.new(
-          io_boundary: VIEW_ASSIGNS_BOUNDARY.new(dir), search_paths: ["app/controllers"]
+          io_boundary: VIEW_ASSIGNS_BOUNDARY.new(dir), search_paths: ["app/controllers"],
+          parser: PluginSourceParser.for(Rigor::Plugin::Actionpack)
         ).build
         index.seeds_for("widgets/#{template}.html")
       end

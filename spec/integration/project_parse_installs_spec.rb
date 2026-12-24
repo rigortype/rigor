@@ -39,9 +39,13 @@ RSpec.describe "every project parse runs under an installed target" do
     end
     write("lib/inline.rb" => "# rbs_inline: enabled\nrequire_relative \"runtime\"\nclass Inline\n  " \
                              "#: (Integer) -> String\n  def show(count) = count.to_s\nend\n",
-          "app/controllers/fill_controller.rb" => "class FillController\n  #{old_syntax}\nend\n")
-    settings(plugins.map { |gem| gem == "rigor-actionpack" ? checked_views : gem })
+          "app/controllers/fill_controller.rb" => "class FillController\n  #{old_syntax}\nend\n",
+          "app/probes/one.probe" => "1\n")
+    settings([*plugins.map { |gem| gem == "rigor-actionpack" ? checked_views : gem }, probe])
   end
+
+  # Parses with no version while the project scan compiles template units; see the fixture.
+  def probe = "#{root}/spec/fixtures/preload/project_parse_probe_plugin.rb"
 
   def checked_views = { "gem" => "rigor-actionpack", "config" => { "view_type_checks" => true } }
 

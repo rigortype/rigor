@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "rigor/source/node_children"
-require "rigor/source/project_parse"
 
 require "prism"
 
@@ -48,11 +47,12 @@ module Rigor
         # @param contents_per_path — file path → source text. The caller is
         #   responsible for reading files (typically through the trusted `IoBoundary` so cache invalidation
         #   works).
+        # @param parser — the plugin's {Rigor::Plugin::Base#parse_source}: the program node, or nil for a rejected file.
         # @return method names suitable for inclusion in the `HelperTable`'s custom-helper set.
-        def discover(contents_per_path)
+        def discover(contents_per_path, parser:)
           names = []
           contents_per_path.each_value do |contents|
-            names.concat(extract_from_contents(contents))
+            names.concat(extract_from_contents(contents, parser))
           rescue StandardError
             # Skip any file whose AST walk explodes — discovery is best-effort and a parse failure in one
             # helper file MUST NOT abort discovery for the rest. Other rules will still surface the parse
@@ -62,12 +62,12 @@ module Rigor
           names.to_set
         end
 
-        def extract_from_contents(contents)
-          parse_result = Source::ProjectParse.parse(contents)
-          return [] unless parse_result.errors.empty?
+        def extract_from_contents(contents, parser)
+          root = parser.call(contents)
+          return [] if root.nil?
 
           walker = ModuleBodyWalker.new
-          walker.walk(parse_result.value)
+          walker.walk(root)
           walker.helper_names
         end
 

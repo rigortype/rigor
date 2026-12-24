@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "prism"
-require "rigor/source/project_parse"
 
 require_relative "serializer_collector"
 require_relative "serializer_index"
@@ -13,9 +12,10 @@ module Rigor
       # plugin's `IoBoundary`, runs a {SerializerCollector} over each and merges the results into one
       # {SerializerIndex}.
       class SerializerDiscoverer
-        def initialize(io_boundary:, dirs:, project_paths: [])
+        def initialize(io_boundary:, dirs:, parser:, project_paths: [])
           @io_boundary = io_boundary
           @dirs = dirs
+          @parser = parser
           @project_paths = project_paths
         end
 
@@ -26,10 +26,10 @@ module Rigor
             contents = read_safely(path)
             next if contents.nil?
 
-            parsed = Source::ProjectParse.parse(contents)
-            next unless parsed.success?
+            root = @parser.call(contents)
+            next if root.nil?
 
-            collector = SerializerCollector.new.collect(parsed.value)
+            collector = SerializerCollector.new.collect(root)
             in_dirs = dir_files.include?(path)
             entries.concat(collector.class_entries.map { |entry| entry.with(in_dirs: in_dirs) })
           end

@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "prism"
-require "rigor/source/project_parse"
 
 module Rigor
   module Plugin
@@ -45,10 +44,11 @@ module Rigor
         # @param paths — absolute paths to `.rb` files the project's `paths:` resolves to.
         # @param io_boundary — the plugin's {Rigor::Plugin::IoBoundary}; every source read goes
         #   through it (#630) so each scanned file is a recorded cache dependency.
+        # @param parser — the plugin's {Rigor::Plugin::Base#parse_source}: the program node, or nil for a rejected file.
         # @return frozen `{aliased_name => underlying_class_name}` map. Empty
         #   when no `include Dry.Types()` declaration is found.
-        def scan(paths:, io_boundary:)
-          results = paths.flat_map { |path| scan_file(path, io_boundary) }
+        def scan(paths:, io_boundary:, parser:)
+          results = paths.flat_map { |path| scan_file(path, io_boundary, parser) }
           modules = results.map { |r| r[:module_name] }.uniq
           return {}.freeze if modules.empty?
 
@@ -77,12 +77,12 @@ module Rigor
         end
         private_class_method :canonical_table
 
-        def scan_file(path, io_boundary)
+        def scan_file(path, io_boundary, parser)
           source = io_boundary.read_file(path)
-          parse_result = Source::ProjectParse.parse(source, filepath: path)
-          return [] unless parse_result.errors.empty?
+          root = parser.call(source, path: path)
+          return [] if root.nil?
 
-          collect_alias_modules(parse_result.value, []).map do |module_info|
+          collect_alias_modules(root, []).map do |module_info|
             compositions = collect_compositions(module_info[:body])
             { module_name: module_info[:module_name], compositions: compositions }
           end

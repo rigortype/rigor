@@ -115,6 +115,34 @@ RSpec.describe "plugins/rigor-factorybot" do
     end
   end
 
+  # Issue #4117 — prism 2.x reports these two shapes and CRuby 4.0 compiles them; a factory file holding one
+  # used to be skipped whole, so every call into it was an `unknown-factory` error.
+  describe "a factory file holding a shape Ruby 4.0 accepts" do
+    {
+      "a constant compound-write inside a def" => "def self.sequence_start\n  FOO ||= 1\nend\n",
+      "a def-level rescue into a constant" => "def self.sequence_start\n  load\nrescue => LAST_ERROR\nend\n"
+    }.each do |shape, definition|
+      it "keeps the factories of a file with #{shape}" do
+        result = run_plugin(
+          source: "FactoryBot.create(:user)\n",
+          files: { "spec/factories/users.rb" => definition + DEFAULT_USERS_FACTORY_RB }
+        )
+        expect(plugin_diagnostics(result).map(&:rule)).to eq(["factory-call"])
+      end
+    end
+
+    it "still skips a factory file with a syntax error" do
+      result = run_plugin(
+        source: "FactoryBot.create(:user)\nFactoryBot.create(:admin)\n",
+        files: {
+          "spec/factories/users.rb" => "def broken(\n#{DEFAULT_USERS_FACTORY_RB}",
+          "spec/factories/admins.rb" => "FactoryBot.define do\n  factory :admin do\n  end\nend\n"
+        }
+      )
+      expect(plugin_diagnostics(result).map(&:rule)).to contain_exactly("unknown-factory", "factory-call")
+    end
+  end
+
   describe "error diagnostics" do
     it "fires `unknown-factory` with a did-you-mean suggestion on a typo" do
       result = run_plugin(
@@ -274,7 +302,8 @@ RSpec.describe "plugins/rigor-factorybot" do
         end.new
         Rigor::Plugin::Factorybot::FactoryDiscoverer.new(
           io_boundary: io,
-          search_paths: files.keys.map { |relative| File.join(dir, relative) }
+          search_paths: files.keys.map { |relative| File.join(dir, relative) },
+          parser: PluginSourceParser.for(Rigor::Plugin::Factorybot)
         ).discover
       end
     end

@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "rigor/source/node_children"
-require "rigor/source/project_parse"
 
 require "prism"
 
@@ -39,9 +38,10 @@ module Rigor
       # Admin` first tries `Admin::BaseController`, then falls through to top-level `BaseController`,
       # matching Ruby's constant-resolution semantics.
       class ControllerDiscoverer
-        def initialize(io_boundary:, search_paths:)
+        def initialize(io_boundary:, search_paths:, parser:)
           @io_boundary = io_boundary
           @search_paths = search_paths
+          @parser = parser
         end
 
         def discover
@@ -66,10 +66,10 @@ module Rigor
 
         def harvest(path, entries)
           contents = @io_boundary.read_file(path)
-          parse_result = Source::ProjectParse.parse(contents)
-          return unless parse_result.errors.empty?
+          root = @parser.call(contents)
+          return if root.nil?
 
-          walk_declarations(parse_result.value, namespace: []) do |declaration_node, enclosing|
+          walk_declarations(root, namespace: []) do |declaration_node, enclosing|
             entry = build_entry(declaration_node, enclosing)
             next unless entry.class_name
 

@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "prism"
-require "rigor/source/project_parse"
 
 require_relative "resource_collector"
 require_relative "resource_index"
@@ -12,9 +11,10 @@ module Rigor
       # Reads every `.rb` file under the configured search paths through the plugin's `IoBoundary`, runs a
       # {ResourceCollector} over each and merges the results into one {ResourceIndex}.
       class ResourceDiscoverer
-        def initialize(io_boundary:, search_paths:)
+        def initialize(io_boundary:, search_paths:, parser:)
           @io_boundary = io_boundary
           @search_paths = search_paths
+          @parser = parser
         end
 
         def discover
@@ -24,10 +24,10 @@ module Rigor
             contents = read_safely(path)
             next if contents.nil?
 
-            parsed = Source::ProjectParse.parse(contents)
-            next unless parsed.success?
+            root = @parser.call(contents)
+            next if root.nil?
 
-            collector = ResourceCollector.new.collect(parsed.value)
+            collector = ResourceCollector.new.collect(root)
             entries.concat(collector.class_entries)
             associations.concat(collector.associations)
           end

@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "prism"
-require "rigor/source/project_parse"
 
 require_relative "controller_scan"
 
@@ -99,9 +98,10 @@ module Rigor
 
         # Builds the index from the controller sources under `search_paths`.
         class Builder
-          def initialize(io_boundary:, search_paths:)
+          def initialize(io_boundary:, search_paths:, parser:)
             @io_boundary = io_boundary
             @search_paths = search_paths
+            @parser = parser
           end
 
           def build
@@ -123,10 +123,10 @@ module Rigor
 
           def harvest(path, by_template)
             contents = @io_boundary.read_file(path)
-            result = Source::ProjectParse.parse(contents)
-            return unless result.errors.empty?
+            root = @parser.call(contents)
+            return if root.nil?
 
-            ControllerScan.each_controller(result.value, []) do |node, namespace|
+            ControllerScan.each_controller(root, []) do |node, namespace|
               harvest_controller(node, namespace, by_template)
             end
           rescue Plugin::AccessDeniedError, Errno::ENOENT

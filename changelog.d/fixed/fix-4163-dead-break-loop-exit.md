@@ -1,0 +1,2 @@
+- **[inference]** Past an endless loop with a `break` the engine does not follow, every variable the loop writes now reads untyped, which silences a `condition is always truthy` report on correct code. ([#4270](https://github.com/rigortype/rigor/pull/4270))
+  - Such a `break` is one a stop flag set by a called method folds dead, or one in an operand position; a diagnostic that read such a variable's type after the loop is no longer reported, including a correct one.

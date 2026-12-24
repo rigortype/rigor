@@ -23,10 +23,12 @@ module Rigor
     # parameter with the `1` another method pushed. Joining the stored literal's type (`String | Integer`) was tried
     # and reported on correct code, since a value test (`when "end"`, `next if x == -1`, `grep(String)`) does not
     # narrow the joined class away. A `case` over the gradual element has a `nil` arm no clause can rule out, which
-    # {UnmatchedCase} keeps from being reported (#4207).
+    # {UnmatchedCase} keeps from being reported (#4207). An element that lists values keeps its type
+    # ({.classes_only?}).
     module ElementStoreFloor
       ObjectEffects = Rigor::Effects::ObjectEffects
-      private_constant :ObjectEffects
+      BOOLEAN_CLASSES = %w[TrueClass FalseClass].freeze
+      private_constant :ObjectEffects, :BOOLEAN_CLASSES
 
       # The mutator calls the census saw on one ivar. Enumerates their names, which are all the literal seeds' arms
       # read.
@@ -60,6 +62,7 @@ module Rigor
         return type unless base.is_a?(Type::Nominal) && base.type_args.size == 1
 
         element = base.type_args.first
+        return type unless classes_only?(element)
         return type if observed.stores(base.class_name).all? { |stored| admits?(element, stored) }
 
         gradual = DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR)
@@ -67,6 +70,19 @@ module Rigor
         return floored unless type.is_a?(Type::Difference) && observed.all? { |name| keeps_witness?(base, name) }
 
         Type::Combinator.difference(floored, type.removed)
+      end
+
+      # Whether `type` names classes and nothing narrower. An element that lists values (`:add | :sub`) or refines a
+      # class keeps its type (#4218): that type can prove `LABELS[op]` or `"ab"[i]` non-nil, and over an untyped key the
+      # lookup's `nil` would report on correct code.
+      def classes_only?(type)
+        case type
+        when Type::Nominal then !BOOLEAN_CLASSES.include?(type.class_name) && type.type_args.all? { classes_only?(it) }
+        when Type::Union then type.members.all? { classes_only?(it) }
+        when Type::Tuple then type.elements.all? { classes_only?(it) }
+        when Type::Constant then type.value.nil?
+        else type.is_a?(Type::Dynamic)
+        end
       end
 
       def admits?(element, stored)
@@ -120,11 +136,11 @@ module Rigor
         end
       end
 
-      # The positional arguments, or nil when a splat, a `...` or a keyword hides what the call passes.
+      # The positional arguments, or nil when a splat or a `...` hides what the call passes.
       def plain_arguments(node)
         args = node.arguments&.arguments || []
         args unless args.any? do |arg|
-          arg.is_a?(Prism::SplatNode) || arg.is_a?(Prism::KeywordHashNode) || arg.is_a?(Prism::ForwardingArgumentsNode)
+          arg.is_a?(Prism::SplatNode) || arg.is_a?(Prism::ForwardingArgumentsNode)
         end
       end
 

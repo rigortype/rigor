@@ -19,7 +19,9 @@ RSpec.describe Rigor::Inference::ElementStoreFloor do
     described_class.widen(seed, observed).describe(:short)
   end
 
-  def listed(*values) = comb.nominal_of("Array", type_args: [comb.union(*values.map { |v| comb.constant_of(v) })])
+  def arrays_of(element) = comb.nominal_of("Array", type_args: [element])
+
+  def listed(*values) = arrays_of(comb.union(*values.map { |v| comb.constant_of(v) }))
 
   it "floors the element on a literal it does not admit, wherever the call puts it" do
     [" << 1", ".push('a', 1)", ".append(1)", ".unshift(1)", ".prepend(1)", ".insert(0, 'a', 1)", ".fill(1)",
@@ -30,11 +32,38 @@ RSpec.describe Rigor::Inference::ElementStoreFloor do
   end
 
   it "floors the element on a store whose value is not known" do
-    [" << x", ".push(*x)", ".push(a: 1)", ".concat(x)", ".concat(['b'], x)", ".concat([*x])", ".fill('b') { 1 }",
+    [" << x", ".push(*x)", ".insert(0, *x)", ".insert(*x)", ".push(a: 1)", ".concat(x)", ".concat(['b'], x)", ".concat([*x])", ".fill('b') { 1 }",
      ".map!(&:size)", ".collect!(&:size)", ".flatten!", ".replace(x)", "[0] = x", "[0] += 1"].each do |call|
       expect(widen(strings, call)).to eq("Array[Dynamic[top]]"), call
     end
-    expect(widen(listed(1, 2), " << x")).to eq("Array[Dynamic[top]]")
+    node = Prism.parse("def m(...) = @a.insert(...)").value.statements.body.first.body.body.first
+    observed = described_class::Observed.new
+    observed.record(:insert, node)
+    expect(described_class.widen(strings, observed).describe(:short)).to eq("Array[Dynamic[top]]")
+  end
+
+  it "keeps an element that lists values, whatever is stored" do
+    pair = comb.tuple_of(comb.union(comb.constant_of(:a), comb.constant_of(:b)), string)
+    [listed(1, 2), listed(:a, :b), listed(true, false), arrays_of(comb.nominal_of("TrueClass")), arrays_of(pair),
+     arrays_of(listed(1, 2)), arrays_of(comb.non_empty_string)].each do |seed|
+      expect(widen(seed, " << x", " << 1.5")).to eq(seed.describe(:short))
+    end
+  end
+
+  it "floors an element made of classes" do
+    [comb.union(string, comb.constant_of(nil)), comb.tuple_of(string, string), strings].each do |element|
+      expect(widen(arrays_of(element), " << 1")).to eq("Array[Dynamic[top]]"), element.describe(:short)
+    end
+  end
+
+  it "types each scalar literal" do
+    objects = arrays_of(comb.nominal_of("Object"))
+    [" << 1", " << 1.5", " << :a", " << 'a'", " << :\"a\#{x}\"", " << \"a\#{x}\"", " << true", " << false", " << nil",
+     "[0] &&= 'b'"].each do |call|
+      expect(widen(objects, call)).to eq("Array[Object]"), call
+    end
+    expect(widen(objects, " << x")).to eq("Array[Dynamic[top]]")
+    expect(widen(objects, ' << :"\xFF"')).to eq("Array[Dynamic[top]]")
   end
 
   it "keeps the element where each call removes, reorders or stores a literal it admits" do
@@ -43,8 +72,6 @@ RSpec.describe Rigor::Inference::ElementStoreFloor do
       expect(widen(strings, call)).to eq("Array[String]"), call
     end
     expect(widen(strings, " << 'b'", ".pop", " << 1")).to eq("Array[Dynamic[top]]")
-    expect(widen(listed(1, 2), " << 2")).to eq("Array[1 | 2]")
-    expect(widen(listed(1, 2), " << 3")).to eq("Array[Dynamic[top]]")
   end
 
   it "reads a Set through its own adders alone" do

@@ -99,10 +99,10 @@ module Rigor
       # Every `def` of the key in the file, as the site readers find them. None, and the name is a member definer's,
       # listed once without a line.
       def method_declarations(path, bundle, local, name, side)
-        sites = file_method_sites(path, bundle, local, name, side).first
-        return [Declaration.new(kind: METHOD_ROW, path: path, line: nil)] if sites.empty?
-
         file = read(path, bundle)
+        sites = file ? file_method_sites(path, bundle, local, name, side).first : EMPTY
+        return [Declaration.new(kind: METHOD_ROW, path: path, line: nil)] if file.nil? || sites.empty?
+
         sites.map { |site| Declaration.new(kind: METHOD_ROW, path: path, line: file.line_of(site.selection.first)) }
       end
     end

@@ -263,7 +263,8 @@ rigor docs rigor-sidekiq                         # what it adds
 rigor plugins                                    # is it enabled and loading here?
 ```
 
-The position is whatever theirs is ("Gem and framework support"). Add, if useful, a scoped
+Take the position from their own file, and read the results as in "Gem and
+framework support". Add, if useful, a scoped
 `rigor check app/workers` so they see Rigor on their real workers.
 
 **A typing question** — *"What does Rigor infer for this method?"*

@@ -1,0 +1,1 @@
+- **[skills]** The new `rigor-navigate` skill has an AI agent read `rigor definition` and `rigor references` before it renames, removes or re-signs a method or class, and the manual gains a chapter on the three navigation commands. ([#4227](https://github.com/rigortype/rigor/pull/4227))

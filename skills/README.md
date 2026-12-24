@@ -74,6 +74,7 @@ your installed version rather than being frozen into a SKILL file — see
 | [`rigor-plugin-review`](rigor-plugin-review/SKILL.md) | Review an existing plugin against the current authoring contract and produce a prioritized upgrade path — config defaults (ADR-40), the ADR-60 WD4 helpers, `node_rule` vs a hand-rolled walk, `dynamic_return` / `narrowing_facts`, doc freshness. |
 | [`rigor-upgrade`](rigor-upgrade/SKILL.md) | Adopt a new Rigor version cleanly — diff diagnostics against the baseline, sort genuine new catches from sig-quality FPs, regenerate. |
 | [`rigor-doctor`](rigor-doctor/SKILL.md) | Validate the setup is healthy — config resolves, plugins load, baseline is fresh, the analysis sees your code. |
+| [`rigor-navigate`](rigor-navigate/SKILL.md) | **Before renaming, removing or re-signing a method or class**, read what defines it and what spells its name (`rigor definition` / `references` / `symbols`, experimental), and search past what the answer cannot see. No count licenses a deletion. |
 | [`rigor-type-oracle`](rigor-type-oracle/SKILL.md) | **Before writing a type, ask Rigor.** Source every type from `rigor type-of` / `annotate` / `sig-gen` instead of from reading the code — RBS, inline `#:` / `# @rbs`, a Sorbet `sig`, a YARD tag, a doc sentence, a review comment. A gap (`Dynamic[top]`, `untyped`, a skipped method) is reported, never filled in. |
 
 ## Installing the skills

@@ -155,6 +155,7 @@ for unmodeled constructs. Exit `0` if at least one file has
 ## `rigor definition`
 
 Print the sites that define a symbol or the name at a position (experimental).
+See [Finding definitions and references](20-navigating-code.md).
 
 ```sh
 rigor definition [options] TARGET
@@ -181,7 +182,8 @@ name, `64` on a usage error.
 ## `rigor references`
 
 Print every place your project spells a method's name, grouped by what Rigor
-can say about it (experimental).
+can say about it (experimental). See
+[Finding definitions and references](20-navigating-code.md).
 
 ```sh
 rigor references [options] TARGET
@@ -219,6 +221,7 @@ is on stderr), `2` for an ambiguous name, `64` on a usage error.
 ## `rigor symbols`
 
 List the declarations of your project whose name contains a query (experimental).
+See [Finding definitions and references](20-navigating-code.md).
 
 ```sh
 rigor symbols [options] QUERY

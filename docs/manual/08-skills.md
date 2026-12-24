@@ -109,6 +109,12 @@ is not repeated here.)
   describe` lists it but never routes to it — reach for it (or install
   its `AGENTS.md` paragraph) whenever an agent documents or annotates
   your code. Introduced above under "Start here".
+- **`rigor-navigate`** — has an agent look up what defines and what
+  spells a method's or class's name
+  ([`rigor definition` / `references` / `symbols`](20-navigating-code.md),
+  experimental) before it renames, removes or re-signs it, and never
+  delete on an empty answer. Like `rigor-type-oracle` it is triggered by
+  an event, so `rigor skill describe` lists it but never routes to it.
 
 ### Integration and operations
 

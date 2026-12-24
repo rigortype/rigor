@@ -291,7 +291,7 @@ module Rigor
         end
 
         # The last segment a literal constant name spells (`"A::T"` -> `"T"`), or nil. A literal whose bytes are not
-        # valid in its encoding names no constant (issue #4211).
+        # valid in its encoding answers nil, so the caller reads it as a computed name (issue #4211).
         def literal_last_segment(node)
           return nil unless node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
 

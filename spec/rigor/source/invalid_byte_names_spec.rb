@@ -131,6 +131,18 @@ RSpec.describe "literal names with invalid bytes (#1821)", type: :runner do
       expect(Rigor::Effects::MemoShape.writes(body).map(&:name)).to eq([:@a])
     end
 
+    it "keeps a parameter an instance_variable_set of the literal stores as one any ivar may hold" do
+      written = lambda do |name|
+        body = call("def keep(h)\n  instance_variable_set(#{name}, h)\n  @a.clear\nend").body
+        tables = Rigor::Inference::StatementEvaluator.const_get(:CENSUS_TABLES)
+        Rigor::Inference::CalleeWriteCensus.scan(body, { h: :same }, tables: tables, rebinds: {}).written
+      end
+
+      expect(written.call('"\\xff"')).to contain_exactly(:h)
+      expect(written.call('"@a"')).to contain_exactly(:h)
+      expect(written.call('"@b"')).to be_empty
+    end
+
     it "names no template for a format the literal spells" do
       site = lambda do |format|
         node = call("render :show, formats: #{format}")
@@ -142,11 +154,13 @@ RSpec.describe "literal names with invalid bytes (#1821)", type: :runner do
     end
 
     it "records the valid constant and attribute names of a declaring file" do
-      source = %(const_set("\\xff", 1)\nconst_set("Ok", 1)\nclass A\n  attr_reader "\\xff", "ok"\nend\n)
+      source = %(const_set("\\xff", 1)\nconst_set("Ok", 1)\nA.attr_reader("\\xff", "ok")\n)
       read = Rigor::Reflection::DefinitionSites::FileRead.load("a.rb", Digest::SHA256.hexdigest(source), source)
 
       expect(read.dynamic_constant?("Ok")).to be(true)
       expect(read.dynamic_constant?("No")).to be(false)
+      expect(read.attr_declared?("A", :ok)).to be(true)
+      expect(read.attr_declared?("A", :no)).to be(false)
     end
   end
 end

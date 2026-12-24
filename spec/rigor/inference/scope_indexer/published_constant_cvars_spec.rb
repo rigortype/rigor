@@ -39,6 +39,13 @@ RSpec.describe Rigor::Inference::ScopeIndexer::PublishedConstantCvars do
     expect(table(source, seeds)).to eq("A" => Set[:@@mode])
   end
 
+  # Issue #4211 — a name no Symbol holds names no cvar.
+  it "marks the literal name of a class_variable_set beside one with invalid bytes" do
+    source = "class A\n  class_variable_set(\"\\xff\", MODE)\n  class_variable_set(\"@@mode\", MODE)\nend\n"
+
+    expect(table(source, { "A" => { :@@mode => combinator.constant_of(:production) } })).to eq("A" => Set[:@@mode])
+  end
+
   # The two cost gates: either answer alone leaves the table empty, so each example also asks that the file is not
   # walked at all.
   it "walks nothing when the project published nothing" do

@@ -250,7 +250,7 @@ module ReflectiveSpellingMatrix # rubocop:disable Metrics/ModuleLength -- a gene
       }
     },
     "rigor/inference/call_ladder/refined.rb#REFINED_NAMING_CALLS" => {
-      digest: "c4d156255360",
+      digest: "c6e8be298b3d",
       exceptions: {
         send_symbol: [%i[constant local], SENDER],
         dunder_send_symbol: [%i[constant local], SENDER],
@@ -258,14 +258,14 @@ module ReflectiveSpellingMatrix # rubocop:disable Metrics/ModuleLength -- a gene
         send_string: [%i[constant local], STRING_NAME],
         public_send_string: [%i[constant local], STRING_NAME],
         dunder_send_string: [%i[constant local], STRING_NAME],
-        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_invalid_bytes: [%i[local], NO_LITERAL_NAME],
         send_interpolated: [%i[local], NO_LITERAL_NAME],
         send_computed: [%i[local], NO_LITERAL_NAME],
         send_splat: [%i[local], NO_LITERAL_NAME],
-        dunder_send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        dunder_send_invalid_bytes: [%i[local], NO_LITERAL_NAME],
         dunder_send_interpolated: [%i[local], NO_LITERAL_NAME],
         dunder_send_computed: [%i[local], NO_LITERAL_NAME],
-        public_send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        public_send_invalid_bytes: [%i[local], NO_LITERAL_NAME],
         public_send_interpolated: [%i[local], NO_LITERAL_NAME],
         send_send: [%i[local], NESTED],
         send_public_send: [%i[local], NESTED],
@@ -281,12 +281,15 @@ module ReflectiveSpellingMatrix # rubocop:disable Metrics/ModuleLength -- a gene
       }
     },
     "rigor/inference/callee_write_census.rb#OPAQUE" => {
-      digest: "cf32f0bff9f3",
+      digest: "6b65138d2056",
       exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
         send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
         send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        dunder_send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
         dunder_send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
         dunder_send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        public_send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
         public_send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
         method_call: [%i[implicit self constant local], HANDLE],
         public_method_call: [%i[implicit self constant local], HANDLE],
@@ -949,7 +952,7 @@ module ReflectiveSpellingMatrix # rubocop:disable Metrics/ModuleLength -- a gene
       }
     },
     "rigor/inference/scope_indexer/class_ivar_index.rb#SEND_CALLS" => {
-      digest: "d219933fec35",
+      digest: "26dac874f491",
       exceptions: {
         send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
         send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
@@ -1059,12 +1062,9 @@ module ReflectiveSpellingMatrix # rubocop:disable Metrics/ModuleLength -- a gene
       }
     },
     "rigor/inference/statement_evaluator.rb#SEND_HAND_OFFS" => {
-      digest: "b7cb0c52a10b",
+      digest: "e3965c41c0c9",
       exceptions: {
-        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
         send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
-        dunder_send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
-        public_send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
         send_send: [%i[implicit self constant local], NESTED],
         send_public_send: [%i[implicit self constant local], NESTED],
         public_send_send: [%i[implicit self constant local], NESTED],

@@ -1054,6 +1054,33 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
           expect([two("s.opt(nil)"), two(%(s.opt(flag ? "x" : nil))), two("s.opt(x)")]).to eq([[], [], []])
         end
 
+        # The boundary: only a method the project declares is judged by its optional parameter's type. Each silent call
+        # runs in CRuby: `Prime.each` compares a Float bound, and `Addrinfo.foreach` takes a Symbol family.
+        it "is silent for a vendored signature and a stdlib one that CRuby is wider than" do
+          calls = "require \"prime\"\nrequire \"socket\"\nPrime.each(Math.sqrt(100)) { |p| p }\n" \
+                  "Addrinfo.foreach(\"127.0.0.1\", 80, :INET) { |a| a }\n"
+
+          expect(fired(calls)).to eq([])
+        end
+
+        it "reports the same optional parameter where the project declares it" do
+          sig = <<~RBS
+            class Addresses
+              def self.foreach: (String? nodename, String | Integer service, ?Integer? family) -> void
+                              | (String nodename, String service, Integer family) -> void
+            end
+          RBS
+
+          expect(fired(%(Addresses.foreach("127.0.0.1", 80, :INET)\n), sig))
+            .to eq([msg(1, nil, "Integer? | Integer", ":INET", method: "foreach", on: "Addresses")])
+        end
+
+        it "is silent where the project adds an overload to a library method" do
+          sig = "class Prime\n  def self.each: (String) -> void\n               | ...\nend\n"
+
+          expect(fired("require \"prime\"\nPrime.each(7.5) { |p| p }\n", sig)).to eq([])
+        end
+
         it "still admits any argument for a bare `nil` parameter" do
           expect([two(%(s.nl("x"))), two(%(s.nl_opt("x")))]).to eq([[], []])
           expect(fired("[3, 1, 2].max_by(2.0) { |x| x }\n")).to eq([])

@@ -138,4 +138,15 @@ RSpec.describe "an interface parameter of a collection gem under a root signatur
       expect(mismatches([signature_path])).to eq([[2, "expected _Mine,"]])
     end
   end
+
+  # Issue #4209 — the same provenance test decides whether an optional parameter of a multi-overload method is judged.
+  it "judges an optional parameter the project declares, and not one the collection declares" do
+    write_project(".gem_rbs_collection")
+    signature = "(Integer?) -> String | (Integer) -> String"
+    File.write(".gem_rbs_collection/quack_gem/1.0/quack.rbs", "class Theirs\n  def opt: #{signature}\nend\n")
+    File.write("sig/app.rbs", "class Ours\n  def opt: #{signature}\nend\n")
+    File.write("lib/app.rb", %(Theirs.new.opt("x")\nOurs.new.opt("x")\n))
+
+    expect(mismatches(["."])).to eq([[2, "expected Integer?"]])
+  end
 end

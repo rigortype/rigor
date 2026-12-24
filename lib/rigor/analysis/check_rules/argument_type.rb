@@ -91,8 +91,9 @@ module Rigor
         private_constant :COERCE_DISPATCH_METHODS
 
         # One argument the non-nil channel judges: its node, its type, the scope it is read from and the file's
-        # lexical method sites, which {UndefinedMethod.reports_call?} reads.
-        ArgumentSite = Data.define(:node, :type, :scope, :lexical_sites)
+        # lexical method sites, which {UndefinedMethod.reports_call?} reads, and the called method's definition, where
+        # an optional parameter asks who declared it (nil on the one-overload path, which strips the `?` itself).
+        ArgumentSite = Data.define(:node, :type, :scope, :lexical_sites, :method_def)
         private_constant :ArgumentSite
 
         # The call `<argument>.<name>` an interface parameter requires of its argument, in the part of
@@ -131,8 +132,7 @@ module Rigor
 
           param_overrides = Rigor::RbsExtended.param_type_override_map(method_def, environment: scope.environment,
                                                                                    scope: scope)
-          mismatch = argument_mismatch(method_def.method_types, call_node, scope, param_overrides, facts.scope_index,
-                                       lexical_sites)
+          mismatch = argument_mismatch(method_def, call_node, scope, param_overrides, facts.scope_index, lexical_sites)
           return nil if mismatch.nil?
           return nil if argument_report_withheld?(receiver_type, class_name, call_node, mismatch, scope, lexical_sites)
 
@@ -171,13 +171,14 @@ module Rigor
         #
         # Each argument is typed from its own index entry, which is the call's unless an earlier operand moved
         # the scope it was entered from (issue #1256): `(k = 0; 5)[k]` checks `k` as the `0` it holds there.
-        def argument_mismatch(method_types, call_node, scope, param_overrides, scope_index, lexical_sites)
+        def argument_mismatch(method_def, call_node, scope, param_overrides, scope_index, lexical_sites)
+          method_types = method_def.method_types
           mismatch =
             if method_types.size == 1
               first_argument_mismatch(method_types.first, call_node, scope, param_overrides, scope_index,
                                       lexical_sites)
             else
-              multi_overload_argument_mismatch(method_types, call_node, scope, param_overrides, scope_index,
+              multi_overload_argument_mismatch(method_def, call_node, scope, param_overrides, scope_index,
                                                lexical_sites)
             end
           return nil if mismatch && keyword_bearing?(method_types) && nil_tainted?(mismatch[:actual])
@@ -231,8 +232,9 @@ module Rigor
         #   stays deferred), and decides acceptance on the RBS param type
         #   ({#param_accepts_arg_class?}) so it sees through the `int` / `string`
         #   interface-aliases the translator degrades.
-        def multi_overload_argument_mismatch(method_types, call_node, scope, param_overrides, scope_index,
+        def multi_overload_argument_mismatch(method_def, call_node, scope, param_overrides, scope_index,
                                              lexical_sites)
+          method_types = method_def.method_types
           functions = method_types.map(&:type)
           return nil unless functions.all? { |function| argument_check_eligible?(function) }
 
@@ -243,7 +245,8 @@ module Rigor
             next if params.nil?
 
             mismatch = overload_argument_mismatch(arg, params, param_overrides,
-                                                  argument_scope(arg, scope, scope_index), coerce_method, lexical_sites)
+                                                  argument_scope(arg, scope, scope_index), coerce_method, lexical_sites,
+                                                  method_def)
             return mismatch if mismatch
           end
           nil
@@ -251,13 +254,14 @@ module Rigor
 
         # The mismatch (or nil) for one argument against the parameter every overload has at its position. Issue
         # #1362 — a builtin global's seed, or its copy, is judged by the file's writes to the global.
-        def overload_argument_mismatch(arg, params, param_overrides, arg_scope, coerce_method, lexical_sites)
+        def overload_argument_mismatch(arg, params, param_overrides, arg_scope, coerce_method, lexical_sites,
+                                       method_def)
           written = DeclarationSourcedGuard.written_type(arg, arg_scope)
           arg_type = written || arg_scope.type_of(arg)
           if ReceiverPredicates.nil_member?(arg_type) # pure nil only — not a `T | nil` union
             nil_arg_overload_mismatch(arg, arg_type, params, param_overrides, arg_scope, written: !written.nil?)
           elsif !coerce_method
-            non_nil_arg_overload_mismatch(arg, arg_type, params, param_overrides, arg_scope, lexical_sites)
+            non_nil_arg_overload_mismatch(arg, arg_type, params, param_overrides, arg_scope, lexical_sites, method_def)
           end
         end
 
@@ -285,12 +289,13 @@ module Rigor
 
         # The non-nil channel (ADR-64 WD2/WD3): a single-concrete-class
         # argument no overload admits, on a non-coerce method.
-        def non_nil_arg_overload_mismatch(arg, arg_type, params, param_overrides, scope, lexical_sites)
+        def non_nil_arg_overload_mismatch(arg, arg_type, params, param_overrides, scope, lexical_sites,
+                                          method_def = nil)
           return class_object_overload_mismatch(arg, arg_type, params, param_overrides, scope) if
             arg_type.is_a?(Type::Singleton)
           return nil unless single_concrete_arg_class?(arg_type, scope)
 
-          site = ArgumentSite.new(arg, arg_type, scope, lexical_sites)
+          site = ArgumentSite.new(arg, arg_type, scope, lexical_sites, method_def)
           return nil if params.any? { |param| param_accepts_arg_class?(param, site, param_overrides) }
 
           { node: arg, name: nil, expected: overload_param_expected_label(params), actual: arg_type }
@@ -508,12 +513,19 @@ module Rigor
             expanded.nil? || rbs_type_accepts_arg?(expanded, site)
           when RBS::Types::ClassInstance then class_instance_accepts_arg?(rbs_type, site.type, site.scope)
           when RBS::Types::Interface then interface_accepts_arg?(rbs_type, site)
-          # Issue #4209 — `T?` is `T | nil`, and a `nil` argument is the nil channel's, so the argument here is judged
-          # against `T`. A bare `nil` parameter still admits: rbs spells `Enumerable#max_by` `(?nil) | (Integer)`,
-          # and `max_by(2.0)` converts through `to_int`.
-          when RBS::Types::Optional then rbs_type_accepts_arg?(rbs_type.type, site)
+          # Issue #4209 — `T?` is `T | nil`, and a `nil` argument is the nil channel's, so on a method the project
+          # declares the argument is judged against `T`. Library signatures are often narrower than the runtime
+          # (`Prime.each`'s `?Integer? ubound` takes a Float), and there `T?` admits. A bare `nil` parameter admits
+          # too: rbs spells `Enumerable#max_by` `(?nil) | (Integer)`, and `max_by(2.0)` converts through `to_int`.
+          when RBS::Types::Optional then rbs_type_accepts_arg?(rbs_type.type, site) || !project_declared_method?(site)
           else true # bases / variable / tuple / record / proc / literal / intersection → conservative admit
           end
+        end
+
+        # Every overload of the called method comes from the project's own signatures, as #3597 defines them.
+        def project_declared_method?(site)
+          !site.method_def.nil? &&
+            Environment::ProjectAuthoredInterfaces.declares_method?(site.scope.environment, site.method_def)
         end
 
         # A `ClassInstance` param (`Integer`, `Numeric`, …) is translated
@@ -861,6 +873,7 @@ module Rigor
         private_class_method :argument_report_withheld?, :inferred_param_mismatch_verdict?, :argument_mismatch,
                              :keyword_bearing?, :nil_tainted?, :multi_overload_argument_mismatch,
                              :overload_argument_mismatch, :checkable_overload_params, :nil_arg_overload_mismatch,
+                             :project_declared_method?,
                              :non_nil_arg_overload_mismatch, :class_object_overload_mismatch,
                              :class_singleton_refuses?, :overload_positional_params, :resolve_param_bounds,
                              :stub_typed_param?, :undefined_param_class?, :param_admits_nil?, :rigor_type_admits_nil?,

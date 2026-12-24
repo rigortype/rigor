@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../../source/constant_path"
 require_relative "../../source/node_children"
+require_relative "../../source/symbol_name"
 require_relative "../anonymous_meta_class"
 require_relative "../declaration_walk/traversal"
 require_relative "../declaration_walk/rules"
@@ -50,8 +51,11 @@ module Rigor
 
         # The literal Symbol member names of a `Data.define` / `Struct.new` call ({.meta_member_positionals}). A
         # splatted argument contributes none; {.meta_members_open?} says the list is then incomplete.
+        #
+        # A `coding: us-ascii` file may write a member with an escaped byte (`:"a\xB1"`), which Ruby makes a binary
+        # Symbol. It keeps its place in the list, since the constructor's arity counts it (#4222).
         def meta_member_names(call_node)
-          meta_member_positionals(call_node).filter_map { |arg| arg.unescaped.to_sym if arg.is_a?(Prism::SymbolNode) }
+          meta_member_positionals(call_node).grep(Prism::SymbolNode).map { |arg| Source::SymbolName.of_literal(arg) }
         end
 
         # Issue #2968 — whether a `Data.define` / `Struct.new` call's member list holds a splat, so its members are not

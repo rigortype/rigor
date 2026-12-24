@@ -27,6 +27,12 @@ module Rigor
 
     module SymbolName
       def self?.of: (String? text) -> Symbol?
+      def self?.of_literal: (Prism::SymbolNode node) -> Symbol
+    end
+
+    module Utf8Text
+      def self?.of: (String text) -> String
+      def self?.utf8?: (String text) -> bool
     end
 
     module NodeWalker

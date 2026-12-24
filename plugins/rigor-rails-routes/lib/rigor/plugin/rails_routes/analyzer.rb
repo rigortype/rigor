@@ -354,7 +354,8 @@ module Rigor
           Violation.new(
             severity: :info,
             rule: "helper",
-            message: "`#{entry.name}` → #{method_label} #{entry.path}"
+            message: "`#{Rigor::Source::Utf8Text.of(entry.name)}` → #{method_label} " \
+                     "#{Rigor::Source::Utf8Text.of(entry.path)}"
           )
         end
 
@@ -393,15 +394,15 @@ module Rigor
           Violation.new(
             severity: :error,
             rule: "wrong-arity",
-            message: "`#{entry.name}` expects #{expected} argument(s), got #{actual}"
+            message: "`#{Rigor::Source::Utf8Text.of(entry.name)}` expects #{expected} argument(s), got #{actual}"
           )
         end
 
         def unknown_helper_violation(name, helper_table)
           # ADR-39 / boilerplate 0c — the shared DidYouMean-backed suggester.
           suggestion = Rigor::Plugin::Base.suggest(name, helper_table.names)
-          message = "no route helper `#{name}`"
-          message += " (did you mean `#{suggestion}`?)" if suggestion
+          message = "no route helper `#{Rigor::Source::Utf8Text.of(name)}`"
+          message += " (did you mean `#{Rigor::Source::Utf8Text.of(suggestion)}`?)" if suggestion
 
           Violation.new(
             severity: :error,

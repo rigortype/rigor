@@ -506,4 +506,22 @@ RSpec.describe "plugins/rigor-actioncable" do
       expect(rows.first.message).to include("failed to discover channels")
     end
   end
+
+  # Issue #4221 — the spell checker raised on the name, which dropped every other diagnostic of the file.
+  it "reads a stream name with invalid bytes as a computed one" do
+    channel = "class CChannel < ApplicationCable::Channel\n  def subscribed\n    stream_from \"ok\"\n    " \
+              "stream_from \"b\\xff\"\n  end\nend\n"
+    source = "ActionCable.server.broadcast(\"a\\xff\", {})\nActionCable.server.broadcast(\"nope\", {})\n"
+    result = run_plugin(source: source, files: { "app/channels/c_channel.rb" => channel })
+
+    expect(plugin_diagnostics(result).map { |d| [d.line, d.rule] }).to eq([[2, "unknown-stream"]])
+  end
+
+  it "suggests a stream named in a file of another encoding" do
+    channel = "class CChannel < ApplicationCable::Channel\n  def subscribed = stream_from(\"café\")\nend\n"
+    result = run_plugin(source: "# coding: iso-8859-1\nActionCable.server.broadcast(\"caf\xE9z\", {})\n".b,
+                        files: { "app/channels/c_channel.rb" => channel })
+
+    expect(plugin_diagnostics(result).map(&:message)).to contain_exactly(include("caféz"))
+  end
 end

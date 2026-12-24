@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
-require "json"
 require "digest"
+require_relative "../json_text"
+require_relative "../source/utf8_text"
 require_relative "../version"
 
 module Rigor
@@ -56,7 +57,7 @@ module Rigor
                      '"' => "&quot;", "'" => "&apos;" }.freeze
 
         def xml_escape(value)
-          value.to_s.gsub(/[&<>"']/, ENTITIES)
+          Source::Utf8Text.of(value.to_s).gsub(/[&<>"']/, ENTITIES)
         end
       end
 
@@ -75,7 +76,7 @@ module Rigor
         end
 
         def render
-          JSON.pretty_generate(document)
+          JsonText.pretty(document)
         end
 
         private
@@ -122,7 +123,7 @@ module Rigor
         def location_for(diagnostic)
           {
             "physicalLocation" => {
-              "artifactLocation" => { "uri" => diagnostic.path.to_s.tr("\\", "/") },
+              "artifactLocation" => { "uri" => Source::Utf8Text.of(diagnostic.path.to_s).tr("\\", "/") },
               "region" => { "startLine" => diagnostic.line, "startColumn" => diagnostic.column }
             }
           }
@@ -157,7 +158,7 @@ module Rigor
         # GitHub's documented workflow-command escaping: `%` and the CR / LF that would otherwise terminate the command
         # line, for message data.
         def escape_data(value)
-          value.to_s.gsub("%", "%25").gsub("\r", "%0D").gsub("\n", "%0A")
+          Source::Utf8Text.of(value.to_s).gsub("%", "%25").gsub("\r", "%0D").gsub("\n", "%0A")
         end
 
         # Property values additionally escape the `,` (property separator) and `:` (command terminator) so a path or
@@ -179,7 +180,7 @@ module Rigor
         end
 
         def render
-          JSON.pretty_generate(@result.diagnostics.map { |diagnostic| entry_for(diagnostic) })
+          JsonText.pretty(@result.diagnostics.map { |diagnostic| entry_for(diagnostic) })
         end
 
         private
@@ -321,8 +322,8 @@ module Rigor
 
         # TeamCity's documented service-message escaping.
         def escape(value)
-          value.to_s.gsub("|", "||").gsub("'", "|'").gsub("\n", "|n")
-               .gsub("\r", "|r").gsub("[", "|[").gsub("]", "|]")
+          Source::Utf8Text.of(value.to_s).gsub("|", "||").gsub("'", "|'").gsub("\n", "|n")
+                          .gsub("\r", "|r").gsub("[", "|[").gsub("]", "|]")
         end
       end
     end

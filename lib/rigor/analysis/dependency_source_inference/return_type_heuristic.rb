@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../../source/symbol_name"
 require_relative "../../type"
 
 module Rigor
@@ -72,13 +73,10 @@ module Rigor
         end
         private_class_method :literal_return_type
 
-        # `Prism::SymbolNode#value` returns the Symbol's name as a String. We `.to_sym` it for the Constant
-        # carrier so `:foo` is `Constant<:foo>`, not `Constant<"foo">`.
+        # `#unescaped`, not `#value`, which is the source spelling with its escapes.
         def symbol_constant(node)
-          value = node.value
-          return nil if value.nil?
-
-          Type::Combinator.constant_of(value.to_sym)
+          symbol = Source::SymbolName.of(node.unescaped)
+          Type::Combinator.constant_of(symbol) if symbol
         end
         private_class_method :symbol_constant
       end

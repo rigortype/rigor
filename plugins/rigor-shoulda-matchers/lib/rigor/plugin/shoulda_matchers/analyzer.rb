@@ -158,7 +158,8 @@ module Rigor
 
         def diagnostic_for(matcher_call, anchor, entry)
           lane = MATCHER_TABLE.fetch(matcher_call.name)
-          target = matcher_call.arguments.arguments.first.unescaped.to_sym
+          target = Rigor::Source::Literals.symbol(matcher_call.arguments.arguments.first)
+          return nil if target.nil?
 
           case lane
           when :column
@@ -179,13 +180,17 @@ module Rigor
         def association_rows(entry) = entry[:associations] || []
         def find_association(entry, name) = association_rows(entry).find { |a| a[:name] == name.to_s }
 
+        # Names come from files of several encodings, and the messages are UTF-8.
+        def printed(name) = Rigor::Source::Utf8Text.of(name.to_s)
+        def printed_list(names) = names.map { |name| printed(name) }.sort.join(", ")
+
         def column_violation(matcher_call, anchor, entry, column_name)
           return nil if column_names(entry).include?(column_name.to_s)
 
           Violation.new(
             rule: "unknown-column",
-            message: "#{matcher_call.name}(:#{column_name}) — no column `#{column_name}` on " \
-                     "#{anchor} (columns: #{column_names(entry).sort.join(', ')})"
+            message: "#{matcher_call.name}(:#{printed(column_name)}) — no column `#{printed(column_name)}` on " \
+                     "#{printed(anchor)} (columns: #{printed_list(column_names(entry))})"
           )
         end
 
@@ -197,15 +202,15 @@ module Rigor
 
             Violation.new(
               rule: "association-kind-mismatch",
-              message: "#{matcher_call.name}(:#{assoc_name}) on #{anchor} — `#{assoc_name}` is " \
+              message: "#{matcher_call.name}(:#{printed(assoc_name)}) on #{printed(anchor)} — `#{printed(assoc_name)}` is " \
                        "a #{actual} association; #{matcher_call.name} expects #{expected_kind}"
             )
           else
             known = association_rows(entry).map { |a| a[:name] }
             Violation.new(
               rule: "unknown-association",
-              message: "#{matcher_call.name}(:#{assoc_name}) — no association `#{assoc_name}` on " \
-                       "#{anchor} (associations: #{known.sort.join(', ')})"
+              message: "#{matcher_call.name}(:#{printed(assoc_name)}) — no association `#{printed(assoc_name)}` on " \
+                       "#{printed(anchor)} (associations: #{printed_list(known)})"
             )
           end
         end

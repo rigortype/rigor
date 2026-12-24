@@ -23,6 +23,10 @@ module Rigor
     # :draft` from `state "draft"` keeps that distinction instead of silently widening to accept the string
     # literal.
     #
+    # A name keeps the encoding of its file, so it equals the `call_node.name` or `def` name that spells it there. Every
+    # reader returns `nil` for a name with bytes invalid in that encoding, as it does for a computed name: matching such
+    # text raises ({SymbolName}). Put a name in a message through {Utf8Text}.
+    #
     # | accepts            | → Symbol            | → String                 |
     # | ------------------ | ------------------- | ------------------------ |
     # | `:sym` only        | {.symbol}           | {.symbol_name}           |
@@ -45,7 +49,7 @@ module Rigor
       def symbol_or_string_name(node)
         return nil unless node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
 
-        node.unescaped
+        node.unescaped if node.unescaped.valid_encoding?
       end
 
       # The Symbol a literal `Prism::SymbolNode` names, or `nil` for any other node (including a
@@ -63,7 +67,7 @@ module Rigor
       def symbol_name(node)
         return nil unless node.is_a?(Prism::SymbolNode)
 
-        node.unescaped
+        node.unescaped if node.unescaped.valid_encoding?
       end
 
       # Every literal Symbol/String positional argument of a call, in source order. Non-literal arguments

@@ -178,7 +178,8 @@ module Rigor
             when :stream_from
               arg = node.arguments&.arguments&.first
               if arg.is_a?(Prism::StringNode)
-                names << arg.unescaped
+                name = Rigor::Source::Literals.symbol_or_string_name(arg)
+                names << name if name
               else
                 dynamic = true
               end

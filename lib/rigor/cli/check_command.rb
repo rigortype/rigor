@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 require "fileutils"
-require "json"
 require "optionparser"
 require "tempfile"
 
+require_relative "../json_text"
 require_relative "../configuration"
 require_relative "../config_audit"
 require_relative "../analysis/result"
@@ -1164,7 +1164,7 @@ module Rigor
           payload["fail_on"] = fail_on.to_s
           payload["coverage"] = coverage_payload(coverage) if coverage
           payload["config_warnings"] = config_warnings.map(&:to_h) unless config_warnings.empty?
-          @out.puts(JSON.pretty_generate(JsonDocument.stamp(payload)))
+          @out.puts(JsonText.pretty(JsonDocument.stamp(payload)))
         when "text"
           write_text_result(result)
           write_coverage_summary(coverage) if coverage

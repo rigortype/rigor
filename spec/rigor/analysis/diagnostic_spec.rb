@@ -262,4 +262,13 @@ RSpec.describe Rigor::Analysis::Diagnostic do
       expect(described_class.new(**base, severity: :warning).error?).to be(false)
     end
   end
+
+  # Issue #4222 — every output format joins these fields with UTF-8 text.
+  it "holds its message, method name and receiver type as UTF-8 text" do
+    name = "caf\xE9".dup.force_encoding("ISO-8859-1")
+    diagnostic = described_class.new(path: "a.rb", line: 1, column: 1,
+                                     message: name, method_name: name, receiver_type: name)
+
+    expect([diagnostic.message, diagnostic.method_name, diagnostic.receiver_type]).to eq(%w[café café café])
+  end
 end

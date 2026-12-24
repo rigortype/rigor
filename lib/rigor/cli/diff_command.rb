@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "../json_text"
 require_relative "command"
 require_relative "options"
 
@@ -126,13 +127,13 @@ module Rigor
       end
 
       def write_diff_json(diff, baseline_path, baseline_count, current_count)
-        @out.puts(JSON.pretty_generate(JsonDocument.stamp({
-                                                            "baseline" => baseline_path,
-                                                            "baseline_count" => baseline_count,
-                                                            "current_count" => current_count,
-                                                            "new" => diff[:new],
-                                                            "fixed" => diff[:fixed]
-                                                          })))
+        @out.puts(JsonText.pretty(JsonDocument.stamp({
+                                                       "baseline" => baseline_path,
+                                                       "baseline_count" => baseline_count,
+                                                       "current_count" => current_count,
+                                                       "new" => diff[:new],
+                                                       "fixed" => diff[:fixed]
+                                                     })))
       end
 
       def write_diff_text(diff, baseline_path, baseline_count, current_count)

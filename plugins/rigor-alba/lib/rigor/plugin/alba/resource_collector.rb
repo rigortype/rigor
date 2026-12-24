@@ -112,14 +112,12 @@ module Rigor
         def names_resource?(hash)
           hash.elements.any? do |element|
             !element.is_a?(Prism::AssocNode) || !element.key.is_a?(Prism::SymbolNode) ||
-              RESOURCE_KEYWORDS.include?(element.key.unescaped.to_sym)
+              RESOURCE_KEYWORDS.include?(Rigor::Source::Literals.symbol(element.key))
           end
         end
 
         def literal_name(node)
-          case node
-          when Prism::SymbolNode, Prism::StringNode then node.unescaped
-          end
+          Rigor::Source::Literals.symbol_or_string_name(node)
         end
 
         def superclass_name(node)

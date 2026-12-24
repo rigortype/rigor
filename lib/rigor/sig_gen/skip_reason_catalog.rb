@@ -83,6 +83,15 @@ module Rigor
           next_step: "Report it, with the method and the file. `rigor sig-gen --print PATH` shows what was " \
                      "generated for the rest of the file and is the useful attachment."
         ),
+        "sig.skipped.non-utf8-name" => Entry.new(
+          id: "sig.skipped.non-utf8-name",
+          summary: "The declaration would hold a name that is not UTF-8 text, so it cannot be written.",
+          explanation: "The name comes from a source file in another encoding (a `coding:` comment) and holds " \
+                       "non-ASCII bytes. An `.rbs` file is read as UTF-8, where those bytes name a different " \
+                       "method or none, and one such line makes the whole file unreadable.",
+          next_step: "Nothing to fix unless you want the declaration: convert the source file to UTF-8, or " \
+                     "change the name, and run sig-gen again."
+        ),
         "sig.skipped.complex-shape" => Entry.new(
           id: "sig.skipped.complex-shape",
           summary: "Reserved for a shape too complex to render; no code path produces it today.",

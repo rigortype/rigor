@@ -26,6 +26,7 @@ RSpec.describe Rigor::Analysis::DependencySourceInference::ReturnTypeHeuristic d
     it "folds a single Symbol-literal tail into Constant<value>" do
       type = extract_from("def s; :foo; end")
       expect(type).to eq(Rigor::Type::Combinator.constant_of(:foo))
+      expect(extract_from(%q(def s; :"a\nb"; end))).to eq(Rigor::Type::Combinator.constant_of(:"a\nb"))
     end
 
     it "folds TrueNode / FalseNode / NilNode into their Constant" do

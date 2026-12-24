@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../source/utf8_text"
+
 module Rigor
   module SigGen
     # The RBS surface of a class the runtime builds from `Data.define(...)` / `Struct.new(...)` — its ancestry, its
@@ -71,6 +73,10 @@ module Rigor
       # 3.2 the absent case, by far the dominant one, accepts both. Emitting both is the false-positive-free reading
       # of an ambiguity the layout cannot resolve.
       def constructor_overloads(kind, members, types, keyword_init)
+        # A member an `.rbs` file cannot name (#4222) leaves no signature to spell, but the class still needs a
+        # constructor of its own: `::Data.new` returns `bot`.
+        return ["(*untyped, **untyped) -> instance"] unless members.all? { |m| Source::Utf8Text.utf8?(m.name) }
+
         optional = kind == :struct ? "?" : ""
         keyword = "(#{members.map { |m| "#{optional}#{m}: #{types[m]}" }.join(', ')}) -> instance"
         return [keyword] if kind == :struct && keyword_init

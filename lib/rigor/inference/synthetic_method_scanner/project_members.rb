@@ -121,7 +121,7 @@ module Rigor
         end
 
         def add_symbol(entry, node, suffix: "")
-          value = Source::Literals.symbol_or_string_name(node)
+          value = Source::Literals.symbol_or_string(node)
           entry.names << :"#{value}#{suffix}" unless value.nil?
         end
       end

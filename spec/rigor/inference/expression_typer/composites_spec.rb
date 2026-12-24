@@ -24,6 +24,10 @@ RSpec.describe Rigor::Inference::ExpressionTyper::Composites do
   describe ".type_of_hash" do
     def hash_type(source) = described_class.type_of_hash(node_of(source), typer)
 
+    it "keys an escaped Symbol by the Symbol Ruby creates, not by its spelling" do
+      expect(hash_type('{ "a\\nb": 1, :"c\\"d" => 2, "caf\\u00e9": 3 }').pairs.keys).to eq(%I[a\nb c"d café])
+    end
+
     it "types the empty literal as the empty HashShape" do
       expect(hash_type("{}").describe).to eq("{}")
     end

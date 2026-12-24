@@ -9,6 +9,7 @@ require_relative "../inference/def_return_typer"
 require_relative "../inference/origin_lookup"
 require_relative "../sig_gen/type_elaborator"
 require_relative "../source/alias_names"
+require_relative "../source/literals"
 
 module Rigor
   module Lens
@@ -297,7 +298,7 @@ module Rigor
       # The names a visibility call's argument lists, or nil when it is not a literal list of them.
       def argument_names(argument)
         case argument
-        when Prism::SymbolNode, Prism::StringNode then [argument.unescaped]
+        when Prism::SymbolNode, Prism::StringNode then [literal_name(argument)]
         when Prism::ArrayNode
           names = argument.elements.map { |element| argument_names(element)&.first }
           names.include?(nil) ? nil : names
@@ -499,7 +500,8 @@ module Rigor
         arguments = arguments[0...-1] if builder == :struct && keyword_init_only?(arguments.last)
         return nil unless arguments.all?(Prism::SymbolNode)
 
-        names = arguments.map(&:unescaped)
+        names = arguments.map { |argument| literal_name(argument) }
+        return nil if names.include?(nil)
         return nil if names.uniq.size != names.size || names.any? { |name| name.end_with?("=") }
 
         names.zip(arguments)
@@ -674,7 +676,7 @@ module Rigor
 
       def read_attribute(node, nesting, singleton, in_block)
         arguments = node.arguments&.arguments || []
-        names = arguments.map { |arg| arg.is_a?(Prism::SymbolNode) || arg.is_a?(Prism::StringNode) ? arg.unescaped : nil }
+        names = arguments.map { |argument| literal_name(argument) }
         if in_block || nesting.empty? || names.empty? || names.include?(nil)
           return omit("attribute", names.compact.first, node)
         end
@@ -807,10 +809,14 @@ module Rigor
       def first_argument_name(node)
         argument = node.arguments&.arguments&.first
         case argument
-        when Prism::SymbolNode, Prism::StringNode then argument.unescaped
+        when Prism::SymbolNode, Prism::StringNode then literal_name(argument)
         when Prism::DefNode then argument.name.to_s
         end
       end
+
+      # The name a Symbol or String literal gives a member, or nil for any other node and for bytes no Symbol can hold,
+      # which reads as a computed name does.
+      def literal_name(node) = Source::Literals.symbol_or_string(node)&.name
 
       def data_or_struct(value)
         return nil unless value.is_a?(Prism::CallNode) && value.receiver

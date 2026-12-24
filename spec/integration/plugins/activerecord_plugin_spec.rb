@@ -5089,4 +5089,57 @@ RSpec.describe "plugins/rigor-activerecord" do
       expect(undefined_on("  include M1\n  def shout = title.upcase\n")).to be_empty
     end
   end
+
+  # Issue #4221 — names with invalid bytes, or in a file of another encoding.
+  describe "names that are not UTF-8 text" do
+    it "keeps the table's other columns beside an `id:` type with invalid bytes" do
+      schema = "create_table \"users\", id: \"\\xff\" do |t|\n  t.string \"email\"\nend\n"
+      diags = plugin_diagnostics(run_ar("User.where(email: 'a')\nUser.where(emial: 'a')\n", schema: schema))
+
+      expect(diags.map(&:rule)).to eq(%w[model-call unknown-column])
+    end
+
+    it "reads the other declarations of a model that names scopes, associations and columns in us-ascii" do
+      model = <<~'RUBY'
+        # coding: us-ascii
+        class User < ApplicationRecord
+          has_many :"p\xB1"
+          has_many :x, class_name: "X\xB1"
+          scope :"s\xB1", -> { all }
+          enum :"e\xB1", [:"v\xB1"]
+          alias_attribute :"n\xB1", :email
+          alias_attribute :mail, :email
+          validates :"d\xB1", presence: true
+        end
+      RUBY
+      schema = "# coding: us-ascii\ncreate_table \"users\" do |t|\n  t.string \"c\\xB1\"\n  t.string \"email\"\nend\n"
+      diags = plugin_diagnostics(run_ar("User.where(mail: 'a')\nUser.where(emial: 'a')\n",
+                                        schema: schema, models: { "app/models/user.rb" => model }))
+
+      expect(diags.map(&:rule)).to eq(%w[model-call unknown-column])
+    end
+
+    it "reads a condition and an enum value with invalid bytes as computed ones" do
+      model = "class User < ApplicationRecord\n  enum :status, [:on, :off]\nend\n"
+      schema = "create_table \"users\" do |t|\n  t.integer \"status\"\nend\n"
+      source = "# coding: us-ascii\nUser.where(status: :\"on\\xB1\")\n" \
+               "User.where(:\"k\\xB1\" => 1)\nUser.where(status: :of)\n"
+      diags = plugin_diagnostics(run_ar(source, schema: schema, models: { "app/models/user.rb" => model }))
+
+      expect(diags.select { |d| d.severity == :error }.map { |d| [d.line, d.rule] }).to eq([[4, "unknown-enum-value"]])
+    end
+
+    # A name keeps the encoding of its file: `:caf\u00E9` in ISO-8859-1 and in UTF-8 are two Symbols.
+    it "matches a table, a column, a scope and an association with calls in the same encoding" do
+      latin1 = "# coding: iso-8859-1\n"
+      model = "#{latin1}class Caf\xE9 < ApplicationRecord\n  self.table_name = \"caf\xE9s\"\n  " \
+              "alias_attribute :pr\xE9, :nom\nend\n".b
+      schema = "#{latin1}create_table \"caf\xE9s\" do |t|\n  t.string \"nom\"\nend\n".b
+      source = "#{latin1}Caf\xE9.where(nom: 1)\nCaf\xE9.where(pr\xE9: 1)\nCaf\xE9.where(nope: 1)\n".b
+      diags = plugin_diagnostics(run_ar(source, schema: schema, models: { "app/models/cafe.rb" => model }))
+
+      expect(diags.map { |d| [d.line, d.rule] }).to eq([[2, "model-call"], [3, "model-call"], [4, "unknown-column"]])
+      expect(diags.last.message).to include("Café.where(nope: ...)")
+    end
+  end
 end

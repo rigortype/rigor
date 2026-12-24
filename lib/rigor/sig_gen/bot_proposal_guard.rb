@@ -2,6 +2,7 @@
 
 require "prism"
 require_relative "../type"
+require_relative "../source/utf8_text"
 
 module Rigor
   module SigGen
@@ -279,9 +280,9 @@ module Rigor
       def abstract_message?(node)
         text =
           case node
-          when Prism::StringNode then node.unescaped
+          when Prism::StringNode then Source::Utf8Text.of(node.unescaped)
           when Prism::InterpolatedStringNode
-            node.parts.grep(Prism::StringNode).map(&:unescaped).join
+            node.parts.grep(Prism::StringNode).map { |part| Source::Utf8Text.of(part.unescaped) }.join
           end
         !text.nil? && ABSTRACT_MESSAGE.match?(text)
       end

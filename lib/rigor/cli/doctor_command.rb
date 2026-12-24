@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require "json"
 require "optionparser"
 
+require_relative "../json_text"
 require_relative "../configuration"
 require_relative "../config_audit"
 require_relative "../analysis/baseline"
@@ -511,7 +511,7 @@ module Rigor
             }
           end
         }
-        @out.puts(JSON.pretty_generate(JsonDocument.stamp(payload)))
+        @out.puts(JsonText.pretty(JsonDocument.stamp(payload)))
       end
 
       def report_text(findings)

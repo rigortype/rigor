@@ -549,4 +549,31 @@ RSpec.describe "plugins/rigor-rails-i18n" do
       expect(options.fetch(:all_keys)).to eq(Set[:ok])
     end
   end
+
+  # Issue #4221 — the key reached the spell checker, whose `ArgumentError` dropped every other key of the file.
+  it "keeps the other keys' diagnostics beside a key with invalid bytes" do
+    result = run_plugin(source: "I18n.t(\"a.\\xff\")\nI18n.t(\"users.nope\")\n",
+                        files: { "config/locales/en.yml" => "en:\n  users:\n    name: Name\n" })
+
+    expect(plugin_diagnostics(result).map(&:rule)).to eq(["unknown-key"])
+    expect(plugin_diagnostics(result).first.message).to include("users.nope")
+  end
+
+  it "reads the other interpolation keys beside one with invalid bytes" do
+    source = "# coding: us-ascii\nI18n.t(\"hello\", :\"a\\xB1\" => 1, name: 2)\nI18n.t(\"hello\", nope: 1)\n"
+    locale = "en:\n  hello: \"Hi %{name}\"\n" # rubocop:disable Style/FormatStringToken
+    result = run_plugin(source: source, files: { "config/locales/en.yml" => locale })
+
+    expect(plugin_diagnostics(result).map { |d| [d.line, d.rule] })
+      .to eq([[2, "translation-call"], [3, "translation-call"], [3, "wrong-interpolation"], [3, "extra-interpolation"]])
+  end
+
+  it "reports a key and an interpolation of another encoding beside the UTF-8 locale file" do
+    source = "# coding: iso-8859-1\nI18n.t(\"caf\xE9\")\nI18n.t(\"nope\")\nI18n.t(\"hello\", pr\xE9nom: 1)\n".b
+    locale = "en:\n  café: Coffee\n  hello: \"Hi %{prénom}\"\n"
+    result = run_plugin(source: source, files: { "config/locales/en.yml" => locale })
+
+    expect(plugin_diagnostics(result).map { |d| [d.line, d.rule] })
+      .to include([2, "unknown-key"], [3, "unknown-key"], [4, "wrong-interpolation"])
+  end
 end

@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require "json"
 require "optionparser"
 require "prism"
+require_relative "../json_text"
 require_relative "../analysis/parse_error_filter"
 
 require_relative "../configuration"
@@ -90,7 +90,7 @@ module Rigor
         frames = filter(events, options)
 
         if options.fetch(:format) == "json"
-          @out.puts(JSON.pretty_generate(frames.map { |event| event_to_h(event) }))
+          @out.puts(JsonText.pretty(frames.map { |event| event_to_h(event) }))
           @err.puts(JsonDocument::SHAPE_NOTICES.fetch(:trace))
           return 0
         end

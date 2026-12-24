@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../../source/symbol_name"
 require_relative "../../type"
 
 module Rigor
@@ -77,14 +78,13 @@ module Rigor
         end
 
         # Returns the value-pinned scalar literal carried by a hash key node, or {NO_STATIC_HASH_KEY} when
-        # the key is dynamic (a computed expression, an interpolated string — SymbolNode#value /
-        # StringNode#unescaped are nil under interpolation — a constant, a local, …). `nil` / `false` are
+        # the key is dynamic (a computed expression, an interpolated string, a constant, a local, …) or a Symbol
+        # whose bytes are invalid, which {ExpressionTyper} types as a plain `Symbol`. `nil` / `false` are
         # real key values here, hence the sentinel rather than a nil return.
         def static_hash_key(node)
           case node
           when Prism::SymbolNode
-            raw = node.value
-            raw.nil? ? NO_STATIC_HASH_KEY : raw.to_sym
+            Source::SymbolName.of(node.unescaped) || NO_STATIC_HASH_KEY
           when Prism::StringNode
             node.unescaped || NO_STATIC_HASH_KEY
           when Prism::IntegerNode, Prism::FloatNode then node.value

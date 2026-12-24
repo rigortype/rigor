@@ -13,6 +13,7 @@ end
 require_relative "source/node_children"
 require_relative "source/node_locator"
 require_relative "source/node_walker"
+require_relative "source/utf8_text"
 require_relative "source/literals"
 require_relative "source/constant_path"
 require_relative "source/parameter_envelope"

@@ -143,7 +143,7 @@ end
 
 #### Extracting argument literals — `Source::Literals`
 
-`Rigor::Source::Literals` (`module_function`s, drift-pinned via `SOURCE_LITERALS_SINGLETON`, exempt from the "`Rigor::Source::*` is internal" rule in [`public-api.md`](public-api.md)) extracts literal `:sym` / `"str"` arguments using `#unescaped` (returning `nil` for other/nil nodes):
+`Rigor::Source::Literals` (`module_function`s, drift-pinned via `SOURCE_LITERALS_SINGLETON`, exempt from the "`Rigor::Source::*` is internal" rule in [`public-api.md`](public-api.md)) extracts literal `:sym` / `"str"` arguments using `#unescaped` (returning `nil` for other/nil nodes, and for a literal with bytes invalid in its encoding). A name keeps the encoding of its file, so it equals the `call_node.name` that spells it there; `Diagnostic` converts a message to UTF-8, but a plugin that joins names from several files or adds non-ASCII text of its own must convert them first:
 
 | Accepts | → `Symbol` | → `String` |
 | --- | --- | --- |

@@ -1,0 +1,5 @@
+- **[rigor]** Names and messages that are not UTF-8 text, as in a file with `coding: us-ascii` or a String literal with invalid bytes, no longer abort the commands and plugins below. ([#4228](https://github.com/rigortype/rigor/pull/4228))
+  - **[rigor check]** Every output format writes such a message, with the unreadable byte spelled `\xNN`. So do the JSON formats of the other commands, `rigor triage` and the file `rigor effects update` writes.
+  - **[rigor sig-gen]** A declaration that would put such a name into an `.rbs` file is skipped as `sig.skipped.non-utf8-name`, and the rest is emitted.
+  - **[inference]** A Symbol literal with an escape, as in `:"a\n"`, is valued by the Symbol Ruby creates instead of its source spelling.
+  - **[rigor-actioncable, rigor-activerecord, rigor-alba, rigor-rails-i18n, rigor-rails-routes, rigor-shoulda-matchers]** A literal with invalid bytes is read as a computed one, and the plugin keeps its other results. rigor-rails-routes and rigor-shoulda-matchers also report on names in a file that is not UTF-8.

@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
-require "json"
-
+require_relative "../json_text"
 require_relative "renderable"
 require_relative "json_document"
 
@@ -54,18 +53,18 @@ module Rigor
       end
 
       def render_json(rows)
-        @out.puts(JSON.pretty_generate(JsonDocument.stamp({
-                                                            "paths" => rows.map do |row|
-                                                              {
-                                                                "table" => row.table,
-                                                                "symbol" => row.symbol,
-                                                                "label" => row.label,
-                                                                "path" => row.path,
-                                                                "origin" => row.origin,
-                                                                "causes" => row.causes
-                                                              }
-                                                            end
-                                                          })))
+        @out.puts(JsonText.pretty(JsonDocument.stamp({
+                                                       "paths" => rows.map do |row|
+                                                         {
+                                                           "table" => row.table,
+                                                           "symbol" => row.symbol,
+                                                           "label" => row.label,
+                                                           "path" => row.path,
+                                                           "origin" => row.origin,
+                                                           "causes" => row.causes
+                                                         }
+                                                       end
+                                                     })))
       end
     end
   end

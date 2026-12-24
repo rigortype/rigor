@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../source/utf8_text"
+
 module Rigor
   module Analysis
     class Diagnostic
@@ -40,12 +42,13 @@ module Rigor
         @path = path
         @line = line
         @column = column
-        @message = message
+        # A message quotes names from the source, whose bytes every output format and the cache would have to handle.
+        @message = Source::Utf8Text.of(message)
         @severity = severity
         @rule = rule
         @source_family = source_family
-        @receiver_type = receiver_type
-        @method_name = method_name
+        @receiver_type = utf8(receiver_type)
+        @method_name = utf8(method_name)
         @project_definition_site = project_definition_site
         @source_count = source_count
       end
@@ -158,6 +161,15 @@ module Rigor
         return base if qualified.nil?
 
         "#{base} [#{qualified}]"
+      end
+
+      private
+
+      def utf8(name)
+        case name
+        when String then Source::Utf8Text.of(name)
+        when Symbol then Source::Utf8Text.of(name.name).to_sym
+        end
       end
     end
   end

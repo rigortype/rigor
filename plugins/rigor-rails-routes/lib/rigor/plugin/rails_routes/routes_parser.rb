@@ -1082,7 +1082,7 @@ module Rigor
           return true if first_arg.is_a?(Prism::SymbolNode)
           return false unless first_arg.is_a?(Prism::StringNode)
 
-          path = first_arg.unescaped
+          path = path_text(first_arg)
           # A dynamic segment (`get 'foo/:id'`) is a real path, not a plain action name — leave it to the
           # generic explicit-route handler.
           return false if path.include?(":")
@@ -1350,7 +1350,8 @@ module Rigor
             next unless element.key.is_a?(Prism::SymbolNode)
 
             value = symbol_array(element.value) || symbol_value(element.value) || string_value(element.value)
-            into[element.key.unescaped.to_sym] = value
+            key = symbol_value(element.key)
+            into[key] = value if key
           end
         end
 
@@ -1388,17 +1389,24 @@ module Rigor
             next unless element.is_a?(Prism::AssocNode)
             next unless element.key.is_a?(Prism::StringNode)
 
-            return element.key.unescaped
+            return path_text(element.key)
           end
           nil
         end
 
         def symbol_value(node)
-          node.is_a?(Prism::SymbolNode) ? node.unescaped.to_sym : nil
+          Rigor::Source::Literals.symbol(node)
         end
 
         def string_value(node)
-          node.is_a?(Prism::StringNode) ? node.unescaped : nil
+          node.is_a?(Prism::StringNode) ? path_text(node) : nil
+        end
+
+        # The route exists whatever bytes its path holds, and `as:` may name its helper, so a path with invalid bytes is
+        # read with those bytes escaped (#4221). A valid one keeps the encoding of the file, as a call to its helper does.
+        def path_text(node)
+          text = node.unescaped
+          text.valid_encoding? ? text : Rigor::Source::Utf8Text.of(text)
         end
 
         def symbol_array(node)

@@ -462,4 +462,27 @@ RSpec.describe "plugins/rigor-shoulda-matchers" do
       end
     end
   end
+
+  # Issue #4221 — the column name kept the file's encoding and could not be joined to the UTF-8 message.
+  it "reports an unknown column named in another encoding and keeps the known ones silent" do
+    columns = model_index.merge("User" => user_entry.merge(columns: ["id", "caf\xE9".dup.force_encoding("ISO-8859-1")]))
+    diags = diagnose("# coding: iso-8859-1\nRSpec.describe User do\n  it { validate_presence_of(:\"a\xE9\") }\n  " \
+                     "it { validate_presence_of(:\"caf\xE9\") }\nend\n".b, index: columns)
+
+    expect(diags.map(&:message)).to contain_exactly(include("no column `aé` on User"))
+  end
+
+  it "reads a matcher argument with invalid bytes as a computed one" do
+    diags = diagnose("# coding: us-ascii\nRSpec.describe User do\n  it { validate_presence_of(:\"a\\xB1\") }\n  " \
+                     "it { validate_presence_of(:nope) }\nend\n", index: model_index)
+
+    expect(diags.map(&:message)).to contain_exactly(include("no column `nope`"))
+  end
+
+  it "reports an unknown association named in another encoding" do
+    diags = diagnose("# coding: iso-8859-1\nRSpec.describe User do\n  it { have_many(:caf\xE9s) }\nend\n".b,
+                     index: model_index)
+
+    expect(diags.map(&:message)).to contain_exactly(include("no association `cafés`"))
+  end
 end

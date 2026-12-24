@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require "json"
 require "optparse"
 
+require_relative "../json_text"
 require_relative "command"
 require_relative "options"
 require_relative "../configuration"
@@ -119,7 +119,7 @@ module Rigor
         end
 
         if options.fetch(:format) == "json"
-          @out.puts(JSON.generate(envelope(answer, target, options)))
+          @out.puts(JsonText.generate(envelope(answer, target, options)))
         else
           answer.candidates.each { |candidate| @out.puts(candidate) }
           render_text(answer, options)

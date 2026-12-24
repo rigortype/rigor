@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
-require "json"
-
+require_relative "../json_text"
 require_relative "../triage"
 require_relative "json_document"
 
@@ -18,7 +17,7 @@ module Rigor
       end
 
       def json
-        JSON.pretty_generate(JsonDocument.stamp(Triage.report_to_h(@report)))
+        JsonText.pretty(JsonDocument.stamp(Triage.report_to_h(@report)))
       end
 
       def text

@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
-require "json"
-
+require_relative "../json_text"
 require_relative "renderable"
 require_relative "json_document"
 
@@ -86,7 +85,7 @@ module Rigor
           end
         }
         payload["totals"] = report.totals.to_h.transform_keys(&:to_s) if report.totals
-        @out.puts(JSON.pretty_generate(JsonDocument.stamp(payload)))
+        @out.puts(JsonText.pretty(JsonDocument.stamp(payload)))
       end
     end
   end

@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
-require "json"
-
+require_relative "../json_text"
 require_relative "../cli/json_document"
 
 require_relative "classification"
@@ -134,7 +133,7 @@ module Rigor
         payload = { candidates: candidates.map(&:to_h) }
         payload[:observation] = observation if observation
         payload[:diagnostics] = diagnostics.map(&:to_h) if diagnostics.any?
-        @out.puts(JSON.pretty_generate(CLI::JsonDocument.stamp(payload)))
+        @out.puts(JsonText.pretty(CLI::JsonDocument.stamp(payload)))
       end
 
       public

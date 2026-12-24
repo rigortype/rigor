@@ -12,6 +12,7 @@ require_relative "../source/constant_path"
 require_relative "../source/reflective_call"
 require_relative "../source/node_children"
 require_relative "../source/node_walker"
+require_relative "../source/symbol_name"
 require_relative "../analysis/self_call_resolution_recorder"
 require_relative "../run_scoped_slots"
 require_relative "../typing_state"
@@ -1094,10 +1095,11 @@ module Rigor
       end
 
       def symbol_type_for(node)
-        raw = node.value
-        return Type::Combinator.nominal_of(Symbol) if raw.nil?
+        # `#value` is the source spelling, escapes included, so it names another Symbol than `:"a\n"` does.
+        symbol = Source::SymbolName.of(node.unescaped)
+        return Type::Combinator.nominal_of(Symbol) if symbol.nil?
 
-        Type::Combinator.constant_of(raw.to_sym)
+        Type::Combinator.constant_of(symbol)
       end
 
       def string_type_for(node)

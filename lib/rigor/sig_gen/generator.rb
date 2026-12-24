@@ -34,9 +34,11 @@ require_relative "layout_index"
 require_relative "method_candidate"
 require_relative "platform_guarded_files"
 require_relative "type_name_qualification"
+require_relative "utf8_names"
 require_relative "writer"
 require_relative "../rooted_glob"
 require_relative "../source/project_parse"
+require_relative "../source/utf8_text"
 
 module Rigor
   module SigGen
@@ -246,9 +248,17 @@ module Rigor
       def finalize_candidates(demoted)
         annotate_effects(stamp_generic_reopenings(
                            demote_unresolvable_superclasses(
-                             resolve_superclass_spellings(shelter_core_chain_shells(demoted))
+                             withhold_non_utf8_classes(
+                               resolve_superclass_spellings(shelter_core_chain_shells(demoted))
+                             )
                            )
                          ))
+      end
+
+      # Runs after the shell shelters, which add shells from the run-wide tables, and before the last superclass
+      # demotion, which skips the subclasses of a class withheld here.
+      def withhold_non_utf8_classes(candidates)
+        Utf8Names.withhold(candidates) { |candidate| demoted_candidate(candidate, :non_utf8_name) }
       end
 
       # ADR-103 WD9 — the annotation-emission slot ADR-14 reserved, run LAST so a candidate a later
@@ -1586,13 +1596,22 @@ module Rigor
       # signature we cannot parse is worse than no signature, because it takes the whole FILE down with it
       # (the consumer quarantines it, so every other type in that file vanishes too).
       def build_candidate(**fields)
-        fields = demote_unrenderable(fields)
+        fields = demote_non_utf8(fields) || demote_unrenderable(fields)
         MethodCandidate.new(
           namespace_kinds: @namespace_kinds,
           class_shells: @class_shells.to_a,
           class_superclasses: @class_superclasses,
           **fields
         )
+      end
+
+      # An `.rbs` file is UTF-8, so a line that holds a name in another encoding cannot be written: its raw bytes would
+      # make the whole file unreadable (#4222). Nil when the line can be. {Utf8Names} is the same rule for the
+      # class around it.
+      def demote_non_utf8(fields)
+        return nil if fields[:rbs].nil? || Source::Utf8Text.utf8?(fields[:rbs])
+
+        fields.merge(classification: Classification::SKIPPED, skip_reason: :non_utf8_name, rbs: nil)
       end
 
       def demote_unrenderable(fields)

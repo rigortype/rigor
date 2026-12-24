@@ -183,7 +183,8 @@ module Rigor
         end
 
         # Extracts the literal-string first argument when present. Returns nil for variable / expression
-        # keys — only literal keys are statically validated.
+        # keys — only literal keys are statically validated — and for a literal with invalid bytes, which no locale
+        # file can hold.
         def literal_key_for(call_node)
           args = call_node.arguments&.arguments || []
           return nil if args.empty?
@@ -191,7 +192,7 @@ module Rigor
           first = args.first
           return nil unless first.is_a?(Prism::StringNode)
 
-          first.unescaped
+          first.unescaped if first.unescaped.valid_encoding?
         end
 
         # Pulls the interpolation hash from the call's arguments. The trailing hash argument (or
@@ -231,11 +232,7 @@ module Rigor
           hash_node.elements.filter_map do |element|
             next nil unless element.is_a?(Prism::AssocNode)
 
-            key_node = element.key
-            case key_node
-            when Prism::SymbolNode then key_node.unescaped.to_sym
-            when Prism::StringNode then Rigor::Source::Literals.symbol_or_string(key_node)
-            end
+            Rigor::Source::Literals.symbol_or_string(element.key)
           end
         end
 
@@ -244,17 +241,17 @@ module Rigor
           Violation.new(
             severity: :info,
             rule: "translation-call",
-            message: "`t('#{literal_key}')` resolves in #{locales_text}"
+            message: "`t('#{printed(literal_key)}')` resolves in #{locales_text}"
           )
         end
 
         def unknown_key_violation(literal_key, locale_index)
           suggestions = DidYouMean::SpellChecker.new(dictionary: locale_index.keys).correct(literal_key)
-          suggestion_part = suggestions.empty? ? "" : " (did you mean `#{suggestions.first}`?)"
+          suggestion_part = suggestions.empty? ? "" : " (did you mean `#{printed(suggestions.first)}`?)"
           Violation.new(
             severity: :error,
             rule: "unknown-key",
-            message: "missing translation key `#{literal_key}` in any locale#{suggestion_part}"
+            message: "missing translation key `#{printed(literal_key)}` in any locale#{suggestion_part}"
           )
         end
 
@@ -263,7 +260,7 @@ module Rigor
           Violation.new(
             severity: :warning,
             rule: "missing-locale",
-            message: "`t('#{literal_key}')` is missing from locale(s) #{locales_text}"
+            message: "`t('#{printed(literal_key)}')` is missing from locale(s) #{locales_text}"
           )
         end
 
@@ -279,7 +276,7 @@ module Rigor
               violations << Violation.new(
                 severity: :error,
                 rule: "wrong-interpolation",
-                message: "`t('#{literal_key}')` expects interpolation #{format_keys(missing)}, " \
+                message: "`t('#{printed(literal_key)}')` expects interpolation #{format_keys(missing)}, " \
                          "got #{format_keys(non_reserved_provided)}"
               )
             end
@@ -288,17 +285,20 @@ module Rigor
               violations << Violation.new(
                 severity: :warning,
                 rule: "extra-interpolation",
-                message: "`t('#{literal_key}')` does not use interpolation #{format_keys(extra)} " \
+                message: "`t('#{printed(literal_key)}')` does not use interpolation #{format_keys(extra)} " \
                          "(known placeholders: #{format_keys(required)})"
               )
             end
           end
         end
 
+        # A key keeps the encoding of its source file, and the locale files are UTF-8.
+        def printed(name) = Rigor::Source::Utf8Text.of(name)
+
         def format_keys(set)
           return "(none)" if set.empty?
 
-          set.to_a.sort.map { |k| "`#{k}`" }.join(", ")
+          set.to_a.sort.map { |k| "`#{printed(k)}`" }.join(", ")
         end
 
         def constant_receiver_name(node)

@@ -6,6 +6,7 @@ require_relative "../configuration"
 require_relative "../analysis/path_expansion"
 require_relative "../effects/config_envelopes"
 require_relative "../effects/registry"
+require_relative "../source/utf8_text"
 require_relative "options"
 require_relative "../sig_gen"
 require_relative "command"
@@ -247,7 +248,7 @@ module Rigor
           "class LESS typed than it is now. Provide RBS for the superclass — `rbs collection install`, the " \
           "gem's own `sig/`, or a `signature_paths:` entry — and re-run."
         )
-        external.sort.each { |class_name, superclass| @err.puts("  #{class_name} < #{superclass}") }
+        external.sort.each { |class_name, superclass| @err.puts("  #{Source::Utf8Text.of(class_name)} < #{Source::Utf8Text.of(superclass)}") }
       end
 
       def report_unwritten_project_superclasses(project)
@@ -260,7 +261,7 @@ module Rigor
           "(`RBS::NoSuperclassFoundError`). Annotate or type the superclass's methods, fix its `sig/` file, or " \
           "hand-write its declaration, and re-run."
         )
-        project.sort.each { |class_name, superclass| @err.puts("  #{class_name} < #{superclass}") }
+        project.sort.each { |class_name, superclass| @err.puts("  #{Source::Utf8Text.of(class_name)} < #{Source::Utf8Text.of(superclass)}") }
       end
 
       # #1991 — the path errors `rigor check` reports for the arguments: a path that is neither a directory nor a

@@ -8,7 +8,7 @@ This document defines the general erasure rules and the hash-shape erasure algor
 
 - Exact RBS types erase to themselves.
 - Refined types erase to their unrefined base.
-- Unsupported literal kinds erase to their nominal class.
+- Unsupported literal kinds erase to their nominal class. So does a String or Symbol literal with non-ASCII text in an encoding other than UTF-8, because an `.rbs` file cannot spell that value ([#4232](https://github.com/rigortype/rigor/issues/4232)).
 - The bounded numeric refinements `Integer[a..b]` and `Float[a..b]` (the integer-range and float-range types; `int<a, b>` is a deprecated input spelling) erase to `Integer` / `Float`. They are not `Range` objects; a `Range` literal follows the next rule.
 - A `Range` literal erases to `Range[E]`, `E` the union of its non-nil endpoints' classes in name order (`1..10` to `Range[Integer]`; `1..2.5` and `1.5..2` both to `Range[Float | Integer]`), or `Range[untyped]` when both endpoints are nil. A bare `Range` is not valid RBS, because `Range[out E]` takes a type argument ([#1891](https://github.com/rigortype/rigor/issues/1891)).
 - A type argument Rigor carries on a class RBS declares without one erases away: `Enumerator::ArithmeticSequence[Integer]`, the sequence `1.step(10, 2)` returns, erases to `Enumerator::ArithmeticSequence` ([#1794](https://github.com/rigortype/rigor/issues/1794)). Only erasure drops it: diagnostic messages, `rigor type-of` and `rigor annotate` print the internal form, which is not valid RBS. Once `rigor sig-gen` has written the erased signature, a caller that reads it sees the RBS `Numeric` elements again; the element survives only where the engine infers the call itself.

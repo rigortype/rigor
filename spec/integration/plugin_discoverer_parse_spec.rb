@@ -13,14 +13,6 @@ PARSE_SITE_PLUGINS.each do |name|
   require "rigor-#{name}"
 end
 
-# prism 2.x reports both shapes for every `version:`; CRuby 4.0 compiles them.
-PARSE_SITE_SHAPES = <<~RUBY
-  def self.remember
-    CACHE ||= 1
-  rescue => LAST_ERROR
-  end
-RUBY
-
 # Issue #4117 — the bundled discoverers and scanners read project files through `Plugin::Base#parse_source`, so a
 # file holding only an error Ruby 4.0 does not raise still contributes its facts. Each row is one reader: the files
 # it reads, the one `extra` is appended to, and whether the fact it takes from that file is there.
@@ -246,7 +238,7 @@ RSpec.describe "bundled plugin readers and the shapes Ruby 4.0 accepts" do
   sites.each do |site|
     describe site.fetch(:name) do
       it "reads a file holding only errors Ruby 4.0 does not raise" do
-        write(site, PARSE_SITE_SHAPES)
+        write(site, PluginSourceParser::SHAPES)
         expect(read(site)).to be(true)
       end
 
@@ -258,15 +250,15 @@ RSpec.describe "bundled plugin readers and the shapes Ruby 4.0 accepts" do
       it "skips a file the configured target_ruby rejects" do
         skip "prism 1.x never reports the shapes" if Prism::VERSION.start_with?("1.")
 
-        write(site, PARSE_SITE_SHAPES)
+        write(site, PluginSourceParser::SHAPES)
         expect(read(site, target_ruby: "4.1")).to be(false)
       end
     end
   end
 
   describe "actionpack's compile of a template the index never read" do
-    def units(source)
-      plugin = PluginSourceParser.plugin(Rigor::Plugin::Actionpack)
+    def units(source, target_ruby: "4.0")
+      plugin = PluginSourceParser.plugin(Rigor::Plugin::Actionpack, target_ruby: target_ruby)
       plugin.init(plugin.services)
       plugin.template_units_for_file(path: "app/views/widgets/show.html.erb", source: source)
     end
@@ -277,6 +269,13 @@ RSpec.describe "bundled plugin readers and the shapes Ruby 4.0 accepts" do
 
     it "declines a template whose Ruby is a syntax error" do
       expect(units("<% def broken( %>\n")).to eq([])
+    end
+
+    it "skips a template the configured target_ruby rejects" do
+      skip "prism 1.x never reports the shapes" if Prism::VERSION.start_with?("1.")
+
+      source = "<% def self.remember; CACHE ||= 1; rescue => LAST_ERROR; end %>\n"
+      expect(units(source, target_ruby: "4.1")).to eq([])
     end
   end
 end

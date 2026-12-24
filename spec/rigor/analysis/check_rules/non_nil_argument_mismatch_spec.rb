@@ -91,4 +91,11 @@ RSpec.describe "non-nil argument-type-mismatch (ADR-64)" do
         .to include(a_string_matching(/expected Class/))
     end
   end
+
+  # Issue #4209 — the vendored `prime` signature declares `?Integer? ubound`, and `Prime.each` compares a Float bound.
+  it "is silent for a Float bound to Prime.each, whose vendored signature the project does not own" do
+    source = "require \"prime\"\nPrime.each(Math.sqrt(100)) { |p| p }\nPrime.prime?(\"x\")\n"
+
+    expect(arg_mismatches(source)).to contain_exactly(a_string_matching(/`prime\?' on Prime/))
+  end
 end

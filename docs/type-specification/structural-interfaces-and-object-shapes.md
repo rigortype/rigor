@@ -163,15 +163,16 @@ It checks that each method the interface requires exists, and no more:
   their classes have at runtime (`URI::Generic#to_str`), so `URI.parse(uri)` would be reported on correct code. A
   parameter written as a type alias of an interface is not checked either
   ([#3591](https://github.com/rigortype/rigor/issues/3591)).
-- On a method with several overloads, the check applies to any parameter position that every overload refuses,
-  whoever declares the interface. There an optional parameter (`T?`) judges a non-`nil` argument by `T` only where
-  every overload of the method is the project's own, as defined above; on a method core, stdlib, a gem, an
-  rbs-collection directory, a vendored signature or a plugin declares, even one the project adds a `| ...` overload
-  to, it admits every argument ([#4209](https://github.com/rigortype/rigor/issues/4209)).
-- A `nil` argument is the nil channel's: an optional parameter and a union with `nil` admit it, and an interface
-  alone refuses it when `NilClass` lacks a required method. A non-nil argument is judged against the parameter with
-  its `nil` taken out, except on several overloads, where a union spelled with a bare `nil`, such as
-  `(Integer | nil)`, still admits every argument.
+- On a method with several overloads, the check applies to any parameter position that every overload refuses, whoever
+  declares the interface. There an optional parameter (`T?`) judges a non-`nil` argument by `T` only where every
+  overload of the method is the project's own, as defined above; on a method core, stdlib, a gem, an rbs-collection
+  directory, a vendored signature or a plugin declares, even one the project adds a `| ...` overload to, it admits
+  every argument ([#4209](https://github.com/rigortype/rigor/issues/4209)). A parameter that is just `nil`, as in
+  `(nil) | (Integer)`, admits every argument.
+- A `nil` argument is the nil channel's, on the project's own methods and every other: an optional parameter and a
+  union with `nil` admit it, and an interface alone refuses it when `NilClass` lacks a required method. A non-nil
+  argument is judged against the parameter with its `nil` taken out, except on several overloads, where a union
+  spelled with a bare `nil`, such as `(Integer | nil)`, still admits every argument.
 - The coerce-dispatched operators are excluded (ADR-64 WD1).
 
 With several overloads, an overload whose parameter is a class takes the argument unless acceptance proves it does

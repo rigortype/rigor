@@ -1055,10 +1055,10 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
         end
 
         # The boundary: only a method the project declares is judged by its optional parameter's type. Each silent call
-        # runs in CRuby: `Prime.each` compares a Float bound, and `Addrinfo.foreach` takes a Symbol family.
-        it "is silent for a vendored signature and a stdlib one that CRuby is wider than" do
-          calls = "require \"prime\"\nrequire \"socket\"\nPrime.each(Math.sqrt(100)) { |p| p }\n" \
-                  "Addrinfo.foreach(\"127.0.0.1\", 80, :INET) { |a| a }\n"
+        # runs in CRuby: `Addrinfo.foreach` takes a Symbol family.
+        # The vendored twin, `Prime.each`, is in non_nil_argument_mismatch_spec.rb: this harness does not load `prime`.
+        it "is silent for a stdlib signature that CRuby is wider than" do
+          calls = "require \"socket\"\nAddrinfo.foreach(\"127.0.0.1\", 80, :INET) { |a| a }\n"
 
           expect(fired(calls)).to eq([])
         end

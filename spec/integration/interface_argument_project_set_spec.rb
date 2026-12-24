@@ -149,4 +149,15 @@ RSpec.describe "an interface parameter of a collection gem under a root signatur
 
     expect(mismatches(["."])).to eq([[2, "expected Integer?"]])
   end
+
+  # A method with a library overload is not the project's own, whichever side writes the `| ...`.
+  it "is silent where the collection adds an overload to a method the project declares" do
+    write_project(".gem_rbs_collection")
+    File.write(".gem_rbs_collection/quack_gem/1.0/quack.rbs",
+               "class Ours\n  def opt: (Float) -> String\n         | ...\nend\n")
+    File.write("sig/app.rbs", "class Ours\n  def opt: (Integer?) -> String | (Integer) -> String\nend\n")
+    File.write("lib/app.rb", %(Ours.new.opt("x")\n))
+
+    expect(mismatches(["."])).to eq([])
+  end
 end

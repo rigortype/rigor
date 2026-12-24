@@ -14,8 +14,10 @@ CRuby accepts (`Prime.each`'s `?Integer? ubound` takes a Float).
 
 ## Options and trade-offs
 
-- Judge `T?` by `T` only where every overload of the method comes from the project's own signatures. No library call
-  changes; a library method keeps the missed report.
+- Judge `T?` by `T` only where every overload of the method comes from the project's own signatures. A library method
+  keeps the missed report. A third-party signature the project keeps inside its own `signature_paths:` (a collection
+  file copied into `sig/`, or `vendor/rbs/` under `signature_paths: [.]`) does change: it is judged like any signature
+  of the project's, as its one-overload `T?` already was.
 - Judge library signatures too and overlay the stricter ones. The review of #4242 found reports on correct calls no
   overlay can reach, from gem_rbs_collection signatures (`Addressable::URI#query_values=` with a Hash) and the vendored
   `prime`, and two of the overlays were still narrower than CRuby.

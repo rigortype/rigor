@@ -123,6 +123,8 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
           class A::Reopened
             def renamed_method; end
           end
+
+          module A::Widened; end
         end
 
         Unknown.class_eval do
@@ -213,6 +215,7 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
 
     it "names a method under a re-anchored compact header as Ruby does" do
       expect(rows("renamed_method")).to eq([["method", "A::Reopened#renamed_method", "lib/b.rb", 28]])
+      expect(rows("Widened")).to eq([["module", "A::Widened", "lib/b.rb", 31]])
     end
 
     it "lists classes and modules with their kind, a class created by a constant write under its header" do

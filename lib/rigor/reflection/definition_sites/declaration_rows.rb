@@ -18,6 +18,18 @@ module Rigor
       # The `table` of a method's {Recorded} name and the `kind` of its {Declaration}s.
       METHOD_ROW = :method
 
+      # #4178 — every class and module some file declares, under the fold's names: the names {#header_sites} reads.
+      def declared_names = declaring_classes { true }.map { |_path, _bundle, local| folded_name(local) }.uniq
+
+      # #4178 — every constant some file writes (`NAME = …`, `||=`, a multiple assignment, an alias), under the name
+      # the write spells with its lexical prefix, whatever it holds. A compact header the fold re-anchored moves the
+      # names written under it, as it moves a class (#4192).
+      def written_constant_names
+        names = @bundles.values.flat_map { |bundle| (bundle[:constant_writes] || {}).keys }
+        names.uniq.reject { |name| name.start_with?(Inference::ScopeIndexer::DYNAMIC_TARGET_PREFIX) }
+             .map { |name| folded_name(name) }.uniq
+      end
+
       # Every class, module, constant write and method the bundles record, one {Recorded} per name. The rows of a
       # write no name spells and of a top-level `def` are recorded under the walk's own keys, which no reader prints.
       def recorded
@@ -87,10 +99,10 @@ module Rigor
       # Every `def` of the key in the file, as the site readers find them. None, and the name is a member definer's,
       # listed once without a line.
       def method_declarations(path, bundle, local, name, side)
-        file = read(path, bundle)
-        sites = file ? file_method_sites(path, bundle, local, name, side).first : EMPTY
+        sites = file_method_sites(path, bundle, local, name, side).first
         return [Declaration.new(kind: METHOD_ROW, path: path, line: nil)] if sites.empty?
 
+        file = read(path, bundle)
         sites.map { |site| Declaration.new(kind: METHOD_ROW, path: path, line: file.line_of(site.selection.first)) }
       end
     end

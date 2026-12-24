@@ -231,11 +231,7 @@ module Rigor
                 demote_unresolvable_superclasses(
                   resolve_superclass_spellings(
                     shelter_core_chain_shells(
-                      demote_generic_reopenings(
-                        demote_inline_generic_classes(
-                          withhold_non_utf8_classes(resolve_superclass_spellings(candidates))
-                        )
-                      )
+                      demote_generic_reopenings(demote_inline_generic_classes(resolve_superclass_spellings(candidates)))
                     )
                   )
                 )
@@ -259,7 +255,8 @@ module Rigor
                          ))
       end
 
-      # Runs again after the shell shelters, which add shells from the run-wide tables.
+      # Runs after the shell shelters, which add shells from the run-wide tables, and before the last superclass
+      # demotion, which skips the subclasses of a class withheld here.
       def withhold_non_utf8_classes(candidates)
         Utf8Names.withhold(candidates) { |candidate| demoted_candidate(candidate, :non_utf8_name) }
       end

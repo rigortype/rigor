@@ -74,12 +74,12 @@ RSpec.describe "commands over names that are not UTF-8 text" do
 
   it "writes an effects snapshot that the next run finds unchanged" do
     config = "paths: [\".\"]\neffects:\n  snapshot:\n    path: effects.yml\n"
-    source = "# coding: iso-8859-1\nclass Q\n  def caf\xE9 = puts(1)\nend\n".b
+    source = "# coding: binary\nclass Q\n  def caf\xE9 = puts(1)\nend\n".b
     in_project(source) do
       File.write(".rigor.yml", config)
       invoke("effects", "update")
 
-      expect(File.read("effects.yml", encoding: "UTF-8")).to include("\"Q#café\":")
+      expect(File.read("effects.yml", encoding: "UTF-8")).to include('"Q#caf\\\\xE9":')
       expect(invoke("effects", "check").join).not_to match(/added|removed/)
     end
   end
@@ -140,11 +140,12 @@ RSpec.describe "commands over names that are not UTF-8 text" do
     end
 
     it "prints a class whose superclass has such a name as UTF-8" do
-      source = "# coding: iso-8859-1\nclass Caf\xE9\n  def a = 1\nend\nclass Mid < Caf\xE9\n  def m = 1\nend\n" \
-               "class Low < Mid\n  def l = 1\nend\n".b
+      source = "# coding: binary\nclass Caf\xE9 < Gem::Nope\n  def a = 1\nend\n" \
+               "class Mid < Caf\xE9\n  def m = 1\nend\nclass Low < Mid\n  def l = 1\nend\n".b
       out, err = run(source, "sig-gen", "--print")
 
-      expect(out + err).to be_valid_encoding
+      expect(out).to be_valid_encoding
+      expect(err).to include('Caf\xE9 < Gem::Nope')
       expect(out).not_to include("class")
     end
 

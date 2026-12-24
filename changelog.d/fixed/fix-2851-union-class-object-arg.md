@@ -1,0 +1,1 @@
+- **[engine]** `rigor check` now reports a union of class objects, such as `flag ? Resolv::DNS::Resource::IN::MX : String`, passed to a method whose overloads all take `singleton(...)` when one member is refused by every overload. ([#4238](https://github.com/rigortype/rigor/pull/4238))

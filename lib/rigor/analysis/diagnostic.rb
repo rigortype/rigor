@@ -47,8 +47,8 @@ module Rigor
         @severity = severity
         @rule = rule
         @source_family = source_family
-        @receiver_type = receiver_type && Source::Utf8Text.of(receiver_type.to_s)
-        @method_name = method_name && Source::Utf8Text.of(method_name.to_s)
+        @receiver_type = utf8(receiver_type)
+        @method_name = utf8(method_name)
         @project_definition_site = project_definition_site
         @source_count = source_count
       end
@@ -161,6 +161,15 @@ module Rigor
         return base if qualified.nil?
 
         "#{base} [#{qualified}]"
+      end
+
+      private
+
+      def utf8(name)
+        case name
+        when String then Source::Utf8Text.of(name)
+        when Symbol then Source::Utf8Text.of(name.name).to_sym
+        end
       end
     end
   end

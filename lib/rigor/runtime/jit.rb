@@ -23,7 +23,7 @@ module Rigor
     # never pays JIT compile (the sub-deadline penalty zone is avoided by
     # construction), while a long run enables mid-flight and JITs the remaining
     # — dominant — work. Long-lived servers (`rigor lsp` / `rigor mcp`) instead
-    # enable at boot via {enable_now}, since they always run long.
+    # enable at boot via {enable_for_server}, since they always run long.
     #
     # Opt-out: `RIGOR_DISABLE_YJIT=1` makes every entry point a no-op (the pin
     # the byte-identical-diagnostics gate uses). If YJIT is already enabled (the
@@ -72,11 +72,13 @@ module Rigor
 
       # The limit `rigor lsp` and `rigor mcp` enable YJIT with, in MiB, for code and metadata together.
       #
-      # Ruby's default (128) is one a cold `rigor_check` of a Rails application reaches, and a process at the limit
-      # is slower than one without YJIT: the next call that built a project world spent 66 to 111 s in the JIT
-      # without compiling a block, against 3.5 s with YJIT off and 4.6 s with room (#4225, redmine, 2026-12-24).
-      # The limit is an address-space reservation, so a value never reached costs nothing; what was in use after a
-      # check and the three navigation calls is in the issue.
+      # Ruby's default (128) is one a cold `rigor_check` of a Rails application reaches, and some calls in a process
+      # at the limit are far slower than with YJIT off. On redmine the next call that built a project world took
+      # 70 to 124 s of wall time (three runs) while the JIT compiled no block, against 3.5 s with YJIT off and
+      # 4.6 s with room; `rigor_lens` and `rigor_coverage` were hit the same way (#4225 and its fix's review,
+      # 2026-12-24). The limit is an address-space reservation: resident memory right after enabling was the same
+      # at 128, 512 and 2048, and a whole tool sequence on redmine used 170 MB of it. A forked child inherits the
+      # enabled JIT and fills its own copy.
       SERVER_MEM_SIZE_MB = 512
 
       module_function

@@ -64,7 +64,7 @@ RSpec.describe Rigor::CLI::McpCommand do
 
     # #4225: Ruby's default YJIT limit is one a cold `rigor_check` reaches, after which the server is slower than
     # with no JIT at all.
-    it "enables YJIT with the server's memory limit before it serves" do
+    it "enables YJIT with the server's memory limit" do
       allow(Rigor::Runtime::Jit).to receive(:enable_for_server)
       saved = $stdin
       $stdin = StringIO.new

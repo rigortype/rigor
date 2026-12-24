@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "open3"
+require "rbconfig"
 require "rigor/runtime/jit"
 
 RSpec.describe Rigor::Runtime::Jit do
@@ -173,13 +175,24 @@ RSpec.describe Rigor::Runtime::Jit do
       expect(described_class.mem_size_override).to eq(2048)
     end
 
+    # Asked of a child process: were the range wrong, the call would turn YJIT on for the rest of the suite.
     it "matches the range RubyVM::YJIT.enable accepts" do
       skip "YJIT unavailable on this Ruby" unless defined?(RubyVM::YJIT.enable)
-      skip "YJIT is already enabled in this process" if RubyVM::YJIT.enabled?
 
-      [described_class::MEM_SIZE_RANGE.min - 1, described_class::MEM_SIZE_RANGE.max + 1].each do |outside|
-        expect { RubyVM::YJIT.enable(mem_size: outside) }.to raise_error(ArgumentError)
-      end
+      range = described_class::MEM_SIZE_RANGE
+      probe = <<~RUBY
+        accepted = ARGV.map(&:to_i).select do |size|
+          pid = fork { RubyVM::YJIT.enable(mem_size: size) rescue exit!(1); exit!(0) }
+          Process.wait(pid)
+          $?.success?
+        end
+        print accepted.join(",")
+      RUBY
+      sizes = [range.min - 1, range.min, range.max, range.max + 1]
+      out, status = Open3.capture2(RbConfig.ruby, "--disable-gems", "-e", probe, *sizes.map(&:to_s))
+
+      expect(status).to be_success
+      expect(out).to eq("#{range.min},#{range.max}")
     end
   end
 

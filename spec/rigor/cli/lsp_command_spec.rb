@@ -41,7 +41,7 @@ RSpec.describe Rigor::CLI::LspCommand do
 
   # #4225: a server compiles more than one command does, and at Ruby's default YJIT limit it ends up slower than
   # with no JIT at all.
-  it "enables YJIT with the server's memory limit before it serves" do
+  it "enables YJIT with the server's memory limit" do
     allow(Rigor::Runtime::Jit).to receive(:enable_for_server)
     command = described_class.new(argv: [], out: StringIO.new, err: StringIO.new)
     allow(command).to receive(:serve).and_return(0)

@@ -1,0 +1,323 @@
+# frozen_string_literal: true
+
+require "fileutils"
+require "json"
+require "stringio"
+require "tmpdir"
+
+require "rigor/cli"
+require "rigor/mcp"
+
+# ADR-142 WD6 (#4183) — `rigor mcp` holds one project world for the navigation tools; contract
+# `docs/internal-spec/mcp.md` § "The held world". Every example asks one server object twice over real files and
+# compares each document with a fresh command's over the same disk state.
+RSpec.describe Rigor::MCP::Server do
+  subject(:server) { described_class.new(err: StringIO.new) }
+
+  # Every environment the server's calls built. The command run beside each call builds one too and is not counted.
+  let(:builds) { [] }
+
+  around do |example|
+    Dir.mktmpdir("rigor-mcp-held") do |dir|
+      Dir.chdir(dir) { example.run }
+    end
+  end
+
+  before do
+    write(".rigor.yml", "paths:\n  - lib\n")
+    write("lib/a.rb", <<~RUBY)
+      class Target
+        def go = 1
+      end
+
+      class Rival
+        def go = 2
+      end
+
+      class Use
+        def run = helper.go
+
+        def other = Target.new.go
+      end
+    RUBY
+
+    allow(Rigor::ProjectEnvironment).to receive(:for_scan).and_wrap_original do |original, *arguments|
+      builds << arguments.first if @counting
+      original.call(*arguments)
+    end
+  end
+
+  def write(path, source)
+    FileUtils.mkdir_p(File.dirname(path))
+    File.binwrite(path, source)
+  end
+
+  def tool_call(name, arguments)
+    @counting = true
+    response = server.handle({ "id" => 1, "method" => "tools/call",
+                               "params" => { "name" => name, "arguments" => arguments } })
+    JSON.parse(JSON.generate(response))
+  ensure
+    @counting = false
+  end
+
+  def document(name, arguments)
+    result = tool_call(name, arguments).fetch("result")
+    expect(result.fetch("isError")).to be(false), result.inspect
+    JSON.parse(result.fetch("content").first.fetch("text"))
+  end
+
+  def cli_output(*argv)
+    out = StringIO.new
+    Rigor::CLI.new(argv, out: out, err: StringIO.new).run
+    out.string
+  end
+
+  # The server's document and the command's, which must be the same one.
+  def answer(tool, target, config: nil)
+    command = tool.delete_prefix("rigor_")
+    key = command == "symbols" ? "query" : "target"
+    over_mcp = document(tool, { key => target, "config" => config }.compact)
+    flags = config ? ["--config=#{config}"] : []
+    expect(over_mcp).to eq(JSON.parse(cli_output(command, "--format=json", *flags, "--", target)))
+    over_mcp
+  end
+
+  def references(**) = answer("rigor_references", "Target#go", **)
+
+  # `[bound calls, unresolved, foreign]` of `Target#go`, which turn on what `helper` in lib/a.rb is typed as:
+  # unresolved while nothing types it, bound as a Target, foreign as a Rival (whose own def is one foreign row).
+  def helper_counts(**) = references(**).fetch("counts").values_at("bound_calls", "unresolved", "foreign")
+
+  describe "while nothing moves" do
+    it "answers from the world it built for the first call" do
+      references
+      answer("rigor_definition", "Target#go")
+      answer("rigor_definition", "Rival#go")
+      answer("rigor_definition", "lib/a.rb:12:26")
+      references
+
+      expect(builds.size).to eq(1)
+    end
+
+    it "keeps the world across a target the command refuses as written" do
+      references
+      expect(tool_call("rigor_definition", { "target" => "nope.rb:1:1" }).dig("result", "isError")).to be(true)
+      references
+
+      expect(builds.size).to eq(1)
+    end
+
+    it "keeps no position index between calls" do
+      answer("rigor_definition", "lib/a.rb:12:26")
+      held = server.instance_variable_get(:@navigation_world).instance_variable_get(:@held)
+      indexes = held.context.instance_variable_get(:@positions)
+
+      expect(indexes.instance_variable_get(:@slots)).to be_empty
+    end
+  end
+
+  describe "an edit between two calls" do
+    it "is seen in a source file" do
+      before = references
+      write("lib/a.rb", "#{File.read('lib/a.rb')}\nTarget.new.go\n")
+
+      expect(references).not_to eq(before)
+    end
+
+    it "is seen in a source file rewritten to the same size with the same modification time" do
+      before = answer("rigor_symbols", "Rival")
+      stamp = File.mtime("lib/a.rb")
+      write("lib/a.rb", File.read("lib/a.rb").sub("class Rival", "class Rivet"))
+      File.utime(stamp, stamp, "lib/a.rb")
+
+      expect(answer("rigor_symbols", "Rivet").fetch("symbols")).not_to be_empty
+      expect(answer("rigor_symbols", "Rival")).not_to eq(before)
+    end
+
+    it "is seen in a file added and in a file deleted" do
+      expect(answer("rigor_symbols", "Added").fetch("symbols")).to be_empty
+      write("lib/added.rb", "class Added\nend\n")
+      expect(answer("rigor_symbols", "Added").fetch("symbols")).not_to be_empty
+      File.delete("lib/added.rb")
+
+      expect(answer("rigor_symbols", "Added").fetch("symbols")).to be_empty
+    end
+
+    it "is seen in a file made unparseable and then restored" do
+      source = File.read("lib/a.rb")
+      before = references
+      write("lib/a.rb", "class (\n#{source}")
+      expect(references).not_to eq(before)
+      write("lib/a.rb", source)
+
+      expect(references).to eq(before)
+    end
+
+    it "is seen in a path added to the configuration" do
+      write("extra/more.rb", "class More\nend\n")
+      expect(answer("rigor_symbols", "More").fetch("symbols")).to be_empty
+      write(".rigor.yml", "paths:\n  - lib\n  - extra\n")
+
+      expect(answer("rigor_symbols", "More").fetch("symbols")).not_to be_empty
+    end
+
+    it "is seen in the configuration by the typed tools" do
+      expect(helper_counts).to eq([1, 1, 1])
+      write("extra/more.rb", "class Use\n  def helper = Rival.new\nend\n")
+      write(".rigor.yml", "paths:\n  - lib\n  - extra\n")
+
+      expect(helper_counts).to eq([1, 0, 2])
+    end
+
+    it "is seen in a signature file" do
+      write("sig/use.rbs", "class Use\n  def helper: () -> Target\nend\n")
+      expect(helper_counts).to eq([2, 0, 1])
+      write("sig/use.rbs", "class Use\n  def helper: () -> Rival\nend\n")
+
+      expect(helper_counts).to eq([1, 0, 2])
+    end
+
+    # No navigation answer turns on a `pre_eval:` file alone, so what is seen here is the world built again.
+    it "is seen in a pre_eval file" do
+      write(".rigor.yml", "paths:\n  - lib\npre_eval:\n  - patch.rb\n")
+      write("patch.rb", "class Use\n  def helper = Target.new\nend\n")
+      references
+      references
+      expect(builds.size).to eq(1)
+      write("patch.rb", "class Use\n  def helper = Rival.new\nend\n")
+      references
+
+      expect(builds.size).to eq(2)
+    end
+
+    # The lockfile decides which bundled gem signatures the environment loads.
+    it "is seen in Gemfile.lock" do
+      write(".rigor.yml", "paths:\n  - lib\nbundler:\n  bundle_path: vendor/bundle\n")
+      write("vendor/bundle/ruby/4.0.0/gems/helpers-1.0.0/sig/helpers.rbs",
+            "class Use\n  def helper: () -> Rival\nend\n")
+      write("Gemfile.lock", lockfile("other (1.0.0)"))
+      expect(helper_counts).to eq([1, 1, 1])
+      write("Gemfile.lock", lockfile("helpers (1.0.0)"))
+
+      expect(helper_counts).to eq([1, 0, 2])
+    end
+
+    def lockfile(spec)
+      "GEM\n  remote: https://rubygems.org/\n  specs:\n    #{spec}\n\nPLATFORMS\n  ruby\n\nDEPENDENCIES\n"
+    end
+
+    # A plugin that synthesizes methods (ADR-16) has the project scan read the sources, so the world is rebuilt for
+    # a source edit under one, and only then.
+    it "rebuilds for a source edit when a plugin synthesizes methods from the sources" do
+      write(".rigor.yml", "paths:\n  - lib\nplugins:\n  - rigor-dry-struct\n")
+      references
+      references
+      expect(builds.size).to eq(1)
+      write("lib/point.rb", "class Point < Dry::Struct\n  attribute :go, Integer\nend\n")
+      references
+      write("lib/point.rb", "class Point < Dry::Struct\n  attribute :no, Integer\nend\n")
+      references
+
+      expect(builds.size).to eq(3)
+    end
+
+    it "does not rebuild for a source edit otherwise" do
+      references
+      write("lib/a.rb", "#{File.read('lib/a.rb')}\n")
+      references
+
+      expect(builds.size).to eq(1)
+    end
+
+    it "rebuilds every call when gem sources are walked, which nothing watches" do
+      write(".rigor.yml", "paths:\n  - lib\ndependencies:\n  source_inference:\n    - gem: rake\n")
+      references
+      references
+
+      expect(builds.size).to eq(2)
+    end
+  end
+
+  describe "another configuration" do
+    before do
+      write("one.yml", "paths:\n  - lib\n")
+      write("two.yml", "paths:\n  - lib\n")
+    end
+
+    it "does not share the world, and the first one answers again after it" do
+      references(config: "one.yml")
+      references(config: "two.yml")
+      references(config: "one.yml")
+
+      expect(builds.size).to eq(3)
+    end
+
+    it "answers from the files the configuration names" do
+      write("narrow.yml", "paths:\n  - lib/nothing.rb\n")
+      write("lib/nothing.rb", "class Nothing\nend\n")
+
+      expect(answer("rigor_symbols", "Target", config: "narrow.yml").fetch("symbols")).to be_empty
+      expect(answer("rigor_symbols", "Target").fetch("symbols")).not_to be_empty
+      expect(answer("rigor_symbols", "Target", config: "narrow.yml").fetch("symbols")).to be_empty
+    end
+
+    it "does not share the world of another working directory" do
+      references
+      write("nested/.rigor.yml", "paths:\n  - lib\n")
+      write("nested/lib/b.rb", "class Target\n  def go = 1\nend\n")
+
+      Dir.chdir("nested") { references }
+      references
+
+      expect(builds.size).to eq(3)
+    end
+  end
+
+  describe "a call that fails" do
+    it "leaves no world held after an internal error" do
+      references
+      allow(Rigor::Navigation::Listing).to receive(:build).and_raise(TypeError, "boom")
+      expect(tool_call("rigor_references", { "target" => "Target#go" }).dig("result", "isError")).to be(true)
+      allow(Rigor::Navigation::Listing).to receive(:build).and_call_original
+      references
+
+      expect(builds.size).to eq(2)
+    end
+
+    # A fatal error the command reports as exit 70 passes through the held world as a raise.
+    it "leaves no world held after exit 70" do
+      references
+      allow(Rigor::Navigation::Listing).to receive(:build).and_raise(SystemStackError, "boom")
+      result = tool_call("rigor_references", { "target" => "Target#go" }).fetch("result")
+      expect(result.dig("content", 0, "text")).to include("analysis aborted")
+      allow(Rigor::Navigation::Listing).to receive(:build).and_call_original
+      references
+
+      expect(builds.size).to eq(2)
+    end
+  end
+
+  it "leaves the other tools answering as a fresh command does" do
+    references
+    {
+      "rigor_check" => [{}, %w[check --format=json --no-stats]],
+      "rigor_type_of" => [{ "file" => "lib/a.rb", "line" => 12, "col" => 26 },
+                          %w[type-of --format=json -- lib/a.rb:12:26]],
+      "rigor_lens" => [{ "files" => ["lib/a.rb"] }, %w[lens --format=json -- lib/a.rb]]
+    }.each do |tool, (arguments, argv)|
+      write("lib/a.rb", "#{File.read('lib/a.rb')}\nTarget.new.missing_#{tool}\n")
+      text = tool_call(tool, arguments).dig("result", "content", 0, "text")
+
+      expect(text).to eq(cli_output(*argv)), tool
+      references
+    end
+  end
+
+  it "builds a world of its own for a command run from a shell" do
+    @counting = true
+    2.times { cli_output("references", "--format=json", "Target#go") }
+
+    expect(builds.size).to eq(2)
+  end
+end

@@ -21,7 +21,7 @@ require_relative "target"
 module Rigor
   module Navigation
     # The disk-backed adapter in front of the language server's providers: the world `rigor lsp` builds, one
-    # command's worth of it, over the files as they are on disk. It opens a target file into its own
+    # command's worth of it (or one held by {HeldWorld}), over the files as they are on disk. It opens a target file into its own
     # {LanguageServer::BufferTable}, converts a byte column to the protocol's UTF-16 one and back, and answers
     # {Answer}s.
     class Project
@@ -29,8 +29,11 @@ module Rigor
       class InputError < StandardError; end
 
       # @param root — the directory site paths are relative to.
-      def initialize(configuration:, root: Dir.pwd)
-        @context = LanguageServer::ProjectContext.new(configuration: configuration)
+      # @param held — a world an earlier project answered from ({HeldWorld}); nil builds one for this project.
+      def initialize(configuration:, root: Dir.pwd, held: nil)
+        @configuration = configuration
+        @held = !held.nil?
+        @context = held || LanguageServer::ProjectContext.new(configuration: configuration)
         @buffer_table = LanguageServer::BufferTable.new
         @root = real(root)
         @bytes = {}
@@ -84,13 +87,16 @@ module Rigor
 
       private
 
-      def in_world(&)
-        configuration = @context.configuration
+      def in_world
+        configuration = @configuration
         # No spec can tell the two scopes below apart. The command (`with_configuration`) and the project context
         # each install the target around their own parses, and dropping this one changed no answer tried, under a
         # `target_ruby` whose grammar the newest Ruby rejects. The request scope memoises parses and releases them.
         Source::ProjectParse.with_target(configuration.target_ruby) do
-          LanguageServer::RequestScope.run(configuration, &)
+          LanguageServer::RequestScope.run(configuration) do
+            @context.catch_up(configuration) if @held
+            yield
+          end
         end
       end
 

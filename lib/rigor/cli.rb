@@ -119,7 +119,9 @@ module Rigor
       end
     end
 
-    def initialize(argv = ARGV.dup, out: $stdout, err: $stderr)
+    # @param navigation_world — a `Navigation::HeldWorld` the navigation commands answer from (`rigor mcp`).
+    def initialize(argv = ARGV.dup, out: $stdout, err: $stderr, navigation_world: nil)
+      @navigation_world = navigation_world
       @argv = argv
       @out = out
       @err = err
@@ -483,19 +485,19 @@ module Rigor
     def run_definition
       require_relative "cli/definition_command"
 
-      DefinitionCommand.new(argv: @argv, out: @out, err: @err).run
+      DefinitionCommand.new(argv: @argv, out: @out, err: @err, world: @navigation_world).run
     end
 
     def run_references
       require_relative "cli/references_command"
 
-      ReferencesCommand.new(argv: @argv, out: @out, err: @err).run
+      ReferencesCommand.new(argv: @argv, out: @out, err: @err, world: @navigation_world).run
     end
 
     def run_symbols
       require_relative "cli/symbols_command"
 
-      SymbolsCommand.new(argv: @argv, out: @out, err: @err).run
+      SymbolsCommand.new(argv: @argv, out: @out, err: @err, world: @navigation_world).run
     end
 
     def run_trace

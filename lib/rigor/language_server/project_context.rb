@@ -102,6 +102,28 @@ module Rigor
         @world = WorldEpoch.new(world_fields)
         @positions = PositionIndexCache.new(fold_view: method(:fold_view_for))
         @corpus_cache = CorpusCache.new
+        # #4183 — what {#catch_up} compares the configured files with; only a held reader calls it.
+        @source_records = WorldWatch::Records.new
+        @source_digests = nil
+      end
+
+      # #4183 (ADR-142 WD6) — brings a world held between requests up to the disk, for a reader that has no save
+      # rounds (`rigor mcp`'s navigation tools). It runs what a save round runs first ({#project_diagnostics}: the
+      # configuration is replaced by `configuration`, as just loaded, and the world key compared) and then the
+      # editor's per-request check (#3634). A key that cannot be computed drops the world, as nothing shows it is
+      # current. It also drops a world whose project scan read the sources or gem sources ({#sources_in_scan?}) when
+      # they may have moved: a save round's reader gets a watched-file notification for that, this one gets none.
+      #
+      # Call it inside a request scope, before anything reads the world.
+      def catch_up(configuration)
+        reload_configuration(configuration)
+        key = WorldWatch.world_key(@configuration)
+        rebaseline_for(key, comparable: !key.first.nil?)
+        revalidate_world(@configuration)
+        return unless sources_in_scan?
+
+        reset_world
+        settle_world_reset
       end
 
       # #143 S4 — what go to definition reads of each project Ruby file, kept by digest ({CorpusCache}).
@@ -333,10 +355,7 @@ module Rigor
       # built under an epoch a reset then moved is discarded ({WorldEpoch}), and the round builds and primes another.
       def project_diagnostics
         reload_configuration
-        key = WorldWatch.world_key(@configuration)
-        rebaseline unless held_world_key(key) == key
-        # What the round builds from here on, it builds from the inputs `key` names.
-        held_world_key(key)
+        rebaseline_for(WorldWatch.world_key(@configuration))
         built = nil
         session = @world.member(:incremental_session) { built = build_incremental_session }
         return session.recheck.diagnostics unless session.equal?(built)
@@ -372,6 +391,35 @@ module Rigor
       end
 
       private
+
+      # Drops the world unless it was built under `key` ({WorldWatch.world_key}), and holds `key` for what is built
+      # from here on. `comparable: false` drops it whatever was held.
+      def rebaseline_for(key, comparable: true)
+        rebaseline unless comparable && held_world_key(key) == key
+        held_world_key(key)
+      end
+
+      # Whether the held project scan read source text that moved, or may have, since. Plugins whose manifest declares
+      # synthesized methods (ADR-16) have the scan read every configured file, and `dependencies.source_inference:`
+      # has it read gem sources, which no check here sees. The configured files' digests are recorded on every call,
+      # before anything is built, so a file written while the scan read it moves them at the next call.
+      def sources_in_scan?
+        previous = @source_digests
+        @source_digests = @source_records.digests_at(discovery_paths)
+        scan = @world.synchronize { @project_scan }
+        return false if scan.nil?
+        return true unless @configuration.dependencies.empty?
+
+        !previous.equal?(@source_digests) && synthesizes_methods?(scan.plugin_registry)
+      end
+
+      def synthesizes_methods?(plugin_registry)
+        plugin_registry.plugins.any? do |plugin|
+          manifest = plugin.manifest
+          !(manifest.heredoc_templates.empty? && manifest.trait_registries.empty? &&
+            manifest.nested_class_templates.empty?)
+        end
+      end
 
       def view_of(fold)
         FoldView.new(scope: Protection::DiscoverySeed.seeded_scope(environment: environment, seed: fold.tables),
@@ -498,8 +546,8 @@ module Rigor
       # Issue #3731 — a configuration whose content moved ({WorldWatch.configuration_content}) drops the world and
       # moves its epoch here, whether or not a world key is held yet: a field built from the old configuration, or a
       # build still reading it, must not survive into the new one.
-      def reload_configuration
-        return unless (loaded = @configuration_loader&.call&.for_editor)
+      def reload_configuration(already_loaded = nil)
+        return unless (loaded = (already_loaded || @configuration_loader&.call)&.for_editor)
 
         previous = @announce_lock.synchronize { @configuration.tap { @configuration = loaded } }
       rescue StandardError

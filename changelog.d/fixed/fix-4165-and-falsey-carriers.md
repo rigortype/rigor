@@ -1,0 +1,2 @@
+- **[engine]** `a && b` no longer keeps an always-truthy left value in its result, so `def.return-type-mismatch` no longer reports it. ([#4257](https://github.com/rigortype/rigor/pull/4257))
+  - This covers `Data` and `Struct` instances and class objects, `Method` objects, and Integer and Float ranges.

@@ -126,4 +126,13 @@ RSpec.describe "plugins/rigor-statesman" do
       expect(known.size).to eq(2)
     end
   end
+
+  # Issue #4233
+  it "reports states whose names are in another encoding" do
+    source = "# coding: iso-8859-1\nclass O\n  state_machine do\n    state :pay\xE9\n  end\nend\n" \
+             "o.transition_to(:pay\xE9)\no.transition_to(:pay\xE9e)\n".b
+
+    expect(plugin_diagnostics(run_statesman(source)).map(&:message))
+      .to contain_exactly("transition_to(:payé) — declared state", "unknown state :payée (did you mean :payé?)")
+  end
 end

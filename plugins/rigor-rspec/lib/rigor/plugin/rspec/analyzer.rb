@@ -84,13 +84,14 @@ module Rigor
         end
 
         def self_reference_diagnostic(path, decl)
+          name = Rigor::Source::Utf8Text.of(decl.name.to_s)
           Diagnostic.new(
             path: path,
             line: decl.location.start_line,
             column: decl.location.start_column + 1,
             severity: :error,
             rule: "self-reference",
-            message: "`#{decl.kind}(:#{decl.name})` references its own name `#{decl.name}` — " \
+            message: "`#{decl.kind}(:#{name})` references its own name `#{name}` — " \
                      "this will infinite-loop at runtime"
           )
         end

@@ -63,8 +63,7 @@ module Rigor
                 members.pop if members.last.is_a?(::Prism::KeywordHashNode) && literal_keyword_init?(members.last)
                 return false if members.empty?
               end
-              # `SymbolNode#value` is nil only where Prism could not read the symbol; kept for {#attributes}' sake.
-              members.all? { |arg| arg.is_a?(::Prism::SymbolNode) && !arg.value.nil? }
+              members.all? { |arg| member_name(arg) }
             end
 
             def declaration(name)
@@ -86,15 +85,22 @@ module Rigor
               @call.arguments&.arguments || []
             end
 
+            # Nil for a name the generated RBS, which is UTF-8, cannot hold: the parser raises on it (#4233).
+            def member_name(arg)
+              name = arg.is_a?(::Prism::SymbolNode) ? Rigor::Source::Literals.symbol(arg) : nil
+              name if name && Rigor::Source::Utf8Text.utf8?(name.name)
+            end
+
             # `[[name, type or nil], ...]` for each literal-symbol argument.
             def attributes
               arguments.grep(::Prism::SymbolNode).filter_map do |arg|
-                next if arg.value.nil?
+                name = member_name(arg)
+                next if name.nil?
 
                 text = @by_line[arg.location.start_line]
                 match = text && TYPE_ASSERTION.match(text)
                 @annotated = true if match
-                [arg.value.to_sym, match && member_type(match[1], arg)]
+                [name, match && member_type(match[1], arg)]
               end
             end
 
@@ -102,7 +108,7 @@ module Rigor
               ::RBS::Parser.parse_type(text)
             rescue ::RBS::BaseError => e
               @notices << "the member type `#{text}` on line #{arg.location.start_line} does not parse " \
-                          "(#{e.message.to_s.lines.first.to_s.strip}), so `#{arg.value}` was declared `untyped`."
+                          "(#{e.message.to_s.lines.first.to_s.strip}), so `#{arg.unescaped}` was declared `untyped`."
               nil
             end
 
@@ -154,7 +160,7 @@ module Rigor
               arguments.grep(::Prism::KeywordHashNode).each do |hash|
                 hash.elements.each do |assoc|
                   next unless assoc.is_a?(::Prism::AssocNode) && assoc.key.is_a?(::Prism::SymbolNode)
-                  next unless assoc.key.value == "keyword_init"
+                  next unless assoc.key.unescaped == "keyword_init"
 
                   return true if assoc.value.is_a?(::Prism::TrueNode)
                   return false if assoc.value.is_a?(::Prism::FalseNode)
@@ -166,7 +172,7 @@ module Rigor
             # `keyword_init: true` / `false` and nothing else.
             def literal_keyword_init?(hash)
               hash.elements.size == 1 && (assoc = hash.elements.first).is_a?(::Prism::AssocNode) &&
-                assoc.key.is_a?(::Prism::SymbolNode) && assoc.key.value == "keyword_init" &&
+                assoc.key.is_a?(::Prism::SymbolNode) && assoc.key.unescaped == "keyword_init" &&
                 (assoc.value.is_a?(::Prism::TrueNode) || assoc.value.is_a?(::Prism::FalseNode))
             end
 

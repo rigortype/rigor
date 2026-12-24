@@ -120,7 +120,7 @@ module Rigor
             path: path,
             severity: contract.severity,
             rule: "protocol-return-mismatch",
-            message: "`#{def_node.name}` must return a #{contract.return_type_name} — " \
+            message: "`#{Rigor::Source::Utf8Text.of(def_node.name.to_s)}` must return a #{contract.return_type_name} — " \
                      "inferred #{inferred.describe(:short)}"
           )
         end
@@ -172,7 +172,7 @@ module Rigor
 
         def class_name(class_node)
           path = class_node.constant_path
-          path.respond_to?(:slice) ? path.slice : class_node.name.to_s
+          Rigor::Source::Utf8Text.of(path.respond_to?(:slice) ? path.slice : class_node.name.to_s)
         end
       end
     end

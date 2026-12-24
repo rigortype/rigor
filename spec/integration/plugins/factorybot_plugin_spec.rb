@@ -374,4 +374,37 @@ RSpec.describe "plugins/rigor-factorybot" do
       expect(entry.model_class).to eq("User")
     end
   end
+
+  # Issue #4233 — a name kept the file's encoding and could not be joined to the UTF-8 message.
+  describe "names in another encoding or spelled with escapes" do
+    def diagnose(factory, source)
+      plugin_diagnostics(run_plugin(source: source, files: { "spec/factories/users.rb" => factory }))
+        .reject { |d| d.rule == "factory-call" }.map(&:message)
+    end
+
+    let(:latin_factory) do
+      "# coding: iso-8859-1\nFactoryBot.define do\n  factory :user do\n    pr\xE9nom { 1 }\n  end\nend\n".b
+    end
+
+    it "accepts a declared attribute and reports an unknown one" do
+      source = "# coding: iso-8859-1\nFactoryBot.create(:user, pr\xE9nom: 1)\n" \
+               "FactoryBot.create(:user, pr\xE9nomz: 1)\n".b
+
+      expect(diagnose(latin_factory, source)).to contain_exactly(
+        "FactoryBot factory `:user` has no declared attribute `:prénomz`. Did you mean `:prénom`?"
+      )
+    end
+
+    it "reports an unknown factory" do
+      expect(diagnose(latin_factory, "# coding: iso-8859-1\nFactoryBot.create(:us\xE9r)\n".b))
+        .to contain_exactly(include("FactoryBot.create(:usér) — factory not declared", "Did you mean `:user`?"))
+    end
+
+    it "reads an escaped attribute key by its value, and skips one with invalid bytes" do
+      source = "# coding: us-ascii\nFactoryBot.create(:user, \"na\\x6de\": 1)\n" \
+               "FactoryBot.create(:user, \"na\\xB1\": 1)\n"
+
+      expect(diagnose(DEFAULT_USERS_FACTORY_RB, source)).to eq([])
+    end
+  end
 end

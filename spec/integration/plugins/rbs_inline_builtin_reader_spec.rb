@@ -525,6 +525,31 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       expect(failures(rows)).to eq([["call.undefined-method", 22, "undefined method `upcase' for Integer"]])
     end
 
+    # Issue #4233 — the members were read by the escape as it is written.
+    it "reads escaped member names and an escaped `keyword_init:` by their values" do
+      outcome = synthesize(<<~'RUBY')
+        D = Data.define(
+          :"a\x62", #: Integer
+          :c #: String
+        )
+        S = Struct.new(:"a\x62", "keyword_\x69nit": true)
+      RUBY
+
+      expect(text_of(outcome))
+        .to include("attr_reader ab(): Integer", "attr_accessor ab(): untyped", "({ ?ab: untyped })")
+      expect(text_of(outcome)).not_to include("x62")
+    end
+
+    it "declares by name only a class with a member the RBS cannot hold, and keeps the file's other annotations" do
+      ["# coding: iso-8859-1\nD = Data.define(:caf\xE9)\n".b, "# coding: us-ascii\nD = Data.define(:\"a\\xB1\")\n"]
+        .each do |head|
+          outcome = synthesize("#{head}class Z\n  #: () -> Integer\n  def z = 1\nend\n")
+
+          expect(text_of(outcome)).to include("class D", "def z: () -> Integer")
+          expect(notices_of(outcome)).to include(include("does not name its members as literal symbols"))
+        end
+    end
+
     it "declares no `Data.define` / `Struct.new` whose members are not literal symbols, and says so" do
       rows = builtin_rows(inexact_source)
 

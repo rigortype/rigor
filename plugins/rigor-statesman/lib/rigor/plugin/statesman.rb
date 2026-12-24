@@ -98,17 +98,18 @@ module Rigor
       end
 
       def build_diagnostic(path, node, sym, states)
+        name = Source::Utf8Text.of(sym.name)
         if states.include?(sym)
           diagnostic(
             node, path: path,
                   severity: :info,
                   rule: "known-state",
-                  message: "#{@transition_method}(:#{sym}) — declared state"
+                  message: "#{@transition_method}(:#{name}) — declared state"
           )
         else
           hint = Rigor::Plugin::Base.suggest(sym, states)
-          message = "unknown state :#{sym}"
-          message += " (did you mean :#{hint}?)" if hint
+          message = "unknown state :#{name}"
+          message += " (did you mean :#{Source::Utf8Text.of(hint.to_s)}?)" if hint
           diagnostic(node, path: path, severity: :error, rule: "unknown-state", message: message)
         end
       end

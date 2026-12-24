@@ -973,4 +973,12 @@ RSpec.describe "plugins/rigor-rspec" do
       expect(err.message).to include("subject(:subject)")
     end
   end
+
+  # Issue #4233
+  it "reports a self-reference whose name is in another encoding" do
+    source = "# coding: iso-8859-1\nRSpec.describe 'X' do\n  let(:caf\xE9) { caf\xE9 }\nend\n".b
+    diags = plugin_diagnostics(run_plugin(source: source))
+
+    expect(diags.map(&:message)).to include(start_with("`let(:café)` references its own name `café` — "))
+  end
 end

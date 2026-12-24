@@ -342,12 +342,13 @@ module Rigor
           # `:user` → `User`, `:order_item` → `OrderItem`. ADR-39: the shared inflector camelizes
           # through the real `ActiveSupport::Inflector` when present (so the multi-word case the former
           # `split("_").map(&:capitalize)` only approximated is authoritative), falling back otherwise.
-          Rigor::Plugin::Inflector.camelize(symbol_node.value.to_s)
+          Rigor::Plugin::Inflector.camelize(Rigor::Source::Literals.symbol_name(symbol_node).to_s)
         end
 
         def literal_permit_keys(permit_call)
           (permit_call.arguments&.arguments || []).filter_map do |arg|
-            next [arg, arg.value] if arg.is_a?(Prism::SymbolNode)
+            name = Rigor::Source::Literals.symbol_name(arg)
+            [arg, name] if name
           end
         end
 
@@ -429,7 +430,9 @@ module Rigor
 
         def template_target_from_positional(node, controller_path)
           case node
-          when Prism::SymbolNode then [:template, "#{controller_path}/#{node.value}"]
+          when Prism::SymbolNode
+            name = Rigor::Source::Literals.symbol_name(node)
+            [:template, "#{controller_path}/#{name}"] if name
           when Prism::StringNode
             stripped = node.unescaped
             stripped.include?("/") ? [:template, stripped] : [:template, "#{controller_path}/#{stripped}"]
@@ -557,7 +560,8 @@ module Rigor
           method = entry[:http_method] ? entry[:http_method].to_s.upcase : "(any)"
           Violation.new(
             location: location(call_node),
-            message: "Action Pack helper `#{call_node.name}` → #{method} #{entry[:path]} (action: #{entry[:action]}).",
+            message: "Action Pack helper `#{Rigor::Source::Utf8Text.of(call_node.name.to_s)}` → #{method} " \
+                     "#{Rigor::Source::Utf8Text.of(entry[:path].to_s)} (action: #{entry[:action]}).",
             severity: :info, rule: "helper-call"
           )
         end

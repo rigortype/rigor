@@ -216,7 +216,7 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
                  | (:a) { (Integer) -> void } -> String
           def tup: (?nil) { (Integer) -> void } -> Symbol
                  | ([Integer]) { (Integer) -> void } -> String
-          def run: (Mix z, Mix | String u, Unstated w, K k, String s, Comparable c, Enumerable[Integer] en) -> void
+          def run: (Mix z, Mix | String u, Unstated w, K k, String s, Comparable c, Enumerable[Integer] en, Rigor::Scope h) -> void
         end
       RBS
     end
@@ -225,7 +225,7 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
     it "keeps the nil arm for a module-typed or undeclared argument" do
       expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(["Dynamic[top]"] * 4)
         class M
-          def run(z, u, w, k, s, c, en)
+          def run(z, u, w, k, s, c, en, h)
             dump_type(lit(z) { |e| e })
             dump_type(tup(z) { |e| e })
             dump_type(lit(u) { |e| e })
@@ -235,14 +235,15 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
       RUBY
     end
 
-    # `K` is a class only RBS declares and `String` one the analyzer's process has loaded; `nil` is an instance of
-    # neither.
+    # `K` is a class only RBS declares, `String` one both sides know, and `Rigor::Scope` one only the analyzer's
+    # process has loaded (RBS stubs the name); `nil` is an instance of none.
     it "still drops the nil arm for an argument of a declared or loaded class" do
-      expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(%w[String String Symbol String])
+      expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(%w[String String String Symbol String])
         class M
-          def run(z, u, w, k, s, c, en)
+          def run(z, u, w, k, s, c, en, h)
             dump_type(lit(k) { |e| e })
             dump_type(lit(s) { |e| e })
+            dump_type(lit(h) { |e| e })
           end
         end
         dump_type(M.new.lit(nil) { |e| e })
@@ -257,7 +258,7 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
           include Comparable
         end
         class M
-          def run(z, u, w, k, s, c, en)
+          def run(z, u, w, k, s, c, en, h)
             dump_type(lit(c) { |e| e })
             dump_type(lit(en) { |e| e })
           end

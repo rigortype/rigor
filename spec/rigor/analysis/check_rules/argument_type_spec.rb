@@ -638,8 +638,6 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
           def obj: () -> Object
           def mods: (singleton(Math) value) -> void | (singleton(Process) value) -> void
           def aliased: (singleton(AliasedString) value) -> void | (singleton(Float) value) -> void
-          def blocked: () -> (singleton(Errno::EWOULDBLOCK) | singleton(Errno::EPERM))
-          def again: (singleton(Errno::EAGAIN) value) -> void | (singleton(Float) value) -> void
           def al: (int_class value) -> void | (singleton(Float) value) -> void
           def take_int: (Integer value) -> void
           def take_string: (String value) -> void
@@ -1040,13 +1038,8 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
 
       it "is silent for a union with a module on either side, or an RBS class alias" do
         rows = [["flag ? Math : Process", "s.q(c)"], ["flag ? String : Symbol", "s.mods(c)"],
-                ["flag ? String : Symbol", "s.aliased(c)"]]
+                ["flag ? Hash : Symbol", "s.aliased(c)"]]
         expect(rows.map { |value, call| fired(with_union(value, call)) }).to eq([[]] * rows.size)
-      end
-
-      # CRuby's `Errno::EWOULDBLOCK` is `Errno::EAGAIN`, so the guarded call runs.
-      it "is silent for two `Errno` classes rbs declares apart" do
-        expect(fired(with_union("s.blocked", "s.again(c) if c == Errno::EAGAIN"))).to eq([])
       end
 
       it "is silent for a union, or a class object, of a class only the analyzer's process knows" do

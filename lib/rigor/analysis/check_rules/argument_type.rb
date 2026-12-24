@@ -341,13 +341,10 @@ module Rigor
         end
 
         # No class is a subclass of both: each is declared with `class` (not a module or an RBS alias) and neither is
-        # an ancestor of the other. Two `Errno` classes are never proved apart, because CRuby binds some pairs of names
-        # to one class (`Errno::EWOULDBLOCK` is `Errno::EAGAIN`) that rbs declares separately.
+        # an ancestor of the other.
         def disjoint_class_object?(rbs_type, member, scope)
           environment = scope.environment
           names = [member.class_name, translate_param_type(rbs_type, environment).class_name]
-          return false if names.all? { |name| name.start_with?("Errno::") }
-
           names.all? { |name| environment.rbs_declared_class?(name) } && environment.class_ordering(*names) == :disjoint
         end
 

@@ -79,7 +79,7 @@ of them provably refuse it ([#2828](https://github.com/rigortype/rigor/issues/28
 class RBS knows. A union MUST be reported only when every member is such a class object and is provably disjoint from
 every overload's class ([#2851](https://github.com/rigortype/rigor/issues/2851)): both are declared with `class`, not
 as a module or a class alias, and neither is an ancestor of the other, so single inheritance rules out a class below
-both. Two `Errno` classes MUST NOT be taken as disjoint, since CRuby binds some such names to one class. Narrowing
+both. Narrowing
 does not filter a union of class objects on `==` and its like
 ([#4239](https://github.com/rigortype/rigor/issues/4239)), so a guard the program wrote may have left any value below
 a member. A one-overload parameter still reports a union with one refused member.

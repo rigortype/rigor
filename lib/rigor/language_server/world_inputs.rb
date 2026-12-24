@@ -122,14 +122,16 @@ module Rigor
         #   environment it names; a pair that names another one is an input that moved.
         # - `project_scan`, for every file a loaded plugin read, probed or listed through its
         #   {Plugin::IoBoundary}: the boundaries' own rows, validated as `rigor check` validates them
-        #   ({Cache::Descriptor#fresh?}).
+        #   ({Cache::Descriptor#fresh?}), except where a whole-second mtime leaves a stat tuple unable to say the
+        #   bytes are unmoved (#1586): a file row is then hashed, and a `:stat` listing row is not believed while a
+        #   file it lists is that recent against `scanned_at`, the instant the scan's build started.
         #
         # It is asked once per {Cache::FileDigest} run, under the run's premise that the filesystem is stable: a
         # second question in the same run answers true without looking. Outside a run it opens one.
-        def fresh?(configuration, paths, environment, signatures, project_scan)
+        def fresh?(configuration, paths, environment, signatures, project_scan, scanned_at = nil)
           unless Cache::FileDigest.run?
             return Cache::FileDigest.with_run(strict: configuration.cache_validation_strict?) do
-              fresh?(configuration, paths, environment, signatures, project_scan)
+              fresh?(configuration, paths, environment, signatures, project_scan, scanned_at)
             end
           end
 
@@ -141,7 +143,7 @@ module Rigor
           return false if environment && !environment_signatures_fresh?(configuration, environment, signatures)
 
           plugins = project_scan&.plugin_registry&.plugins
-          plugins.nil? || plugin_rows_fresh?(plugins)
+          plugins.nil? || plugin_rows_fresh?(plugins, scanned_at)
         end
 
         private
@@ -200,30 +202,64 @@ module Rigor
 
         # Plugins read the same files and list the same directories as one another, so each distinct row is
         # validated once.
-        def plugin_rows_fresh?(plugins)
+        def plugin_rows_fresh?(plugins, scanned_at)
           rows = Analysis::Runner::DependencyRows.plugin_boundary_rows(plugins)
           globs = rows.globs.uniq
           @globs = @globs.slice(*globs)
-          Cache::Descriptor.new(files: rows.files.uniq).fresh? && globs.all? { |entry| glob_fresh?(entry) }
+          file_rows_fresh?(rows.files.uniq) && globs.all? { |entry| glob_fresh?(entry, scanned_at) }
+        end
+
+        # A `:stat` row recorded with a whole-second mtime is compared by its bytes: {Cache::Descriptor#fresh?}
+        # trusts its tuple, which a same-size rewrite in that second leaves unmoved (#1586).
+        def file_rows_fresh?(files)
+          coarse, rest = files.partition do |row|
+            row.comparator == :stat && Cache::FileDigest.packed_whole_second?(row.value)
+          end
+          Cache::Descriptor.new(files: rest).fresh? && coarse.all? { |row| same_bytes?(row) }
+        end
+
+        def same_bytes?(row)
+          Cache::FileDigest.hexdigest(row.path) == Cache::FileDigest.content_digest(row.value)
+        rescue SystemCallError
+          false
         end
 
         # A row that lists a whole tree (`**/` and one name pattern) is validated in full the first time, and after
         # that only when a directory under its root moved. In between, a `:names` or `:kinds` row is fresh while
         # the tree is still, and a `:stat` row while each file it listed also has the stat tuple it had. Any other
         # row is validated in full every time.
-        def glob_fresh?(entry)
-          return Cache::Descriptor::GlobEntry.fresh?(entry) unless whole_tree?(entry.pattern)
+        #
+        # A `:stat` row's signature holds tuples and no bytes, so it cannot show whether a file whose whole-second
+        # mtime is not yet settled against `scanned_at` was rewritten after a plugin read it: the row is then not
+        # believed, and the world is built again. A settled one cannot have been (a later write moves it), so a tree
+        # of old whole-second files (an unpacked archive, a package store) is not rebuilt for.
+        def glob_fresh?(entry, scanned_at)
+          unless whole_tree?(entry.pattern)
+            return Cache::Descriptor::GlobEntry.fresh?(entry) && tuples_trusted?(row_tuples(entry), scanned_at)
+          end
 
           held = @globs[entry]
-          return files_still?(held.files) if held&.survey&.still?
+          return files_still?(held.files) && tuples_trusted?(held.files, scanned_at) if held&.survey&.still?
 
           survey = TreeSurvey.take(entry.root)
           # Taken before the row is validated: a file written in between fails the validation, so tuples kept
           # after a fresh answer are the ones the row's signature was computed from.
-          files = entry.mode == :stat ? file_tuples(entry) : {}
-          fresh = Cache::Descriptor::GlobEntry.fresh?(entry)
+          files = row_tuples(entry)
+          fresh = Cache::Descriptor::GlobEntry.fresh?(entry) && tuples_trusted?(files, scanned_at)
           fresh && survey ? @globs[entry] = HeldGlob.new(survey, files) : @globs.delete(entry)
           fresh
+        end
+
+        def row_tuples(entry) = entry.mode == :stat ? file_tuples(entry) : {}
+
+        def tuples_trusted?(tuples, scanned_at)
+          return true if Cache::FileDigest.strict_validation?
+
+          tuples.each_value.all? do |(_size, mtime, ctime, _inode)|
+            next true unless Cache::FileDigest.whole_second?(mtime)
+
+            !scanned_at.nil? && TreeSurvey.settled?(mtime, scanned_at) && TreeSurvey.settled?(ctime, scanned_at)
+          end
         end
 
         def whole_tree?(pattern)

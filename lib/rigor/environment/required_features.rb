@@ -209,13 +209,22 @@ module Rigor
         stamp = [stat.mtime.to_r, stat.ctime.to_r, stat.size, stat.ino]
         memo = (@memo ||= {})
         cached = memo[path]
-        return cached.last if cached && cached.first == stamp
+        return cached.last if cached && cached.first == stamp && stamp_trusted?(stat)
 
         scanned = scan_in(path)
         memo[path] = [stamp, scanned]
         scanned
       rescue SystemCallError
         NOTHING
+      end
+
+      # Whether an unmoved stamp says the bytes are unmoved: not for a whole-second mtime, which a same-size rewrite
+      # in that second leaves where it was (#1586), nor under `cache.validation: digest`.
+      def stamp_trusted?(stat)
+        # Asked of `Cache::FileDigest` only when it is loaded: this file is a leaf.
+        return false if defined?(::Rigor::Cache::FileDigest) && ::Rigor::Cache::FileDigest.strict_validation?
+
+        !stat.mtime.nsec.zero?
       end
 
       NOTHING = [[].freeze, [].freeze].freeze

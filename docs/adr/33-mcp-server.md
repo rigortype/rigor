@@ -57,6 +57,8 @@ Rationale: the existing CLI commands already know how to format their output as 
 any improvement to `rigor check --format json` is immediately visible via
 `rigor_check`.  No separate tool-layer JSON serialisation is needed.
 
+> **Amended 2026-12-24 ([§ Amendment 2026-12-24](#amendment-2026-12-24--the-navigation-tools-hold-one-project-world)).** `rigor_definition`, `rigor_references` and `rigor_symbols` also receive a project world the server holds between calls; the argv dispatch and the output are unchanged.
+
 ### WD5 — Seven read-only tools
 
 The tools and the argv each one runs are listed in

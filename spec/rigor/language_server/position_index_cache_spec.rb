@@ -489,25 +489,19 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
       expect(hashed).to include("maker.rb", "lib.rb", "other.rb", "main.rb")
     end
 
-    # The whole-second rule reads the files configured now: a file that left the configuration is not one of them.
-    it "forgets the record of a file that is no longer configured" do
+    # A tree on two filesystems: the rule is each file's, not the set's.
+    it "hashes a file whose mtime is a whole second beside files it validates by their stat" do
       server = build_server
       whole = Time.at(Time.now.to_i - 60)
       settled = Time.at(Time.now.to_i - 60, 123_456_789, :nsec)
-      Dir[File.join(dir, "lib", "*.rb")].each { |path| File.utime(whole, whole, path) }
-      File.utime(settled, settled, File.join(dir, "lib/other.rb"))
+      Dir[File.join(dir, "lib", "*.rb")].each { |path| File.utime(settled, settled, path) }
+      File.utime(whole, whole, File.join(dir, "lib/other.rb"))
       hover(server, "made =")
       hashed = hashed_files
-      hover(server, "made =")
-      expect(hashed).to be_empty
 
-      FileUtils.rm(File.join(dir, "lib/other.rb"))
-      server.dispatch("workspace/didChangeWatchedFiles", { changes: [] })
-      hover(server, "made =")
-      hashed.clear
       hover(server, "made =")
 
-      expect(hashed).to include("maker.rb", "lib.rb", "main.rb")
+      expect(hashed).to eq(["other.rb"])
     end
 
     it "re-hashes a touched file once, then validates it by its stat again" do

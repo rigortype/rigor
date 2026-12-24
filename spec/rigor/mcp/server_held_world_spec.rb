@@ -245,18 +245,21 @@ RSpec.describe Rigor::MCP::Server do
     end
 
     # A plugin that synthesizes methods (ADR-16) has the project scan read the sources, so the world is rebuilt for
-    # a source edit under one, and only then.
-    it "rebuilds for a source edit when a plugin synthesizes methods from the sources" do
-      write(".rigor.yml", "paths:\n  - lib\nplugins:\n  - rigor-dry-struct\n")
-      references
-      references
-      expect(builds.size).to eq(1)
-      write("lib/point.rb", "class Point < Dry::Struct\n  attribute :go, Integer\nend\n")
-      references
-      write("lib/point.rb", "class Point < Dry::Struct\n  attribute :no, Integer\nend\n")
-      references
+    # a source edit under one, and only then. One plugin per kind of template a manifest can declare.
+    { "rigor-dry-struct" => "heredoc templates", "rigor-devise" => "trait registries",
+      "rigor-mangrove" => "nested class templates" }.each do |plugin, templates|
+      it "rebuilds for a source edit under a plugin that synthesizes from #{templates}" do
+        write(".rigor.yml", "paths:\n  - lib\nplugins:\n  - #{plugin}\n")
+        references
+        references
+        expect(builds.size).to eq(1)
+        write("lib/point.rb", "class Point\nend\n")
+        references
+        write("lib/point.rb", "class Paint\nend\n")
+        references
 
-      expect(builds.size).to eq(3)
+        expect(builds.size).to eq(3)
+      end
     end
 
     it "does not rebuild for a source edit otherwise" do
@@ -273,6 +276,55 @@ RSpec.describe Rigor::MCP::Server do
       references
 
       expect(builds.size).to eq(2)
+    end
+  end
+
+  # A filesystem that keeps whole seconds answers one stat tuple for two same-size writes in one second (#1586). The
+  # plugin's files are presented with such a tuple, held still: this filesystem's times would move.
+  describe "a filesystem that keeps whole seconds" do
+    let(:sig_file) { File.join(Dir.pwd, "sorbet/rbi/use.rbi") }
+
+    before { write(".rigor.yml", "paths:\n  - lib\nplugins:\n  - rigor-sorbet\n") }
+
+    def sig(type) = "# typed: true\nclass Use\n  extend T::Sig\n  sig { returns(#{type}) }\n  def helper; end\nend\n"
+
+    # Every `File.stat` of the signature file from here on answers these times, its size and inode as they are now.
+    def hold_stat(at)
+      real = File.stat(sig_file)
+      held = instance_double(File::Stat, size: real.size, ino: real.ino, mtime: at, ctime: at, file?: true,
+                                         directory?: false, ftype: "file")
+      allow(File).to receive(:stat).and_call_original
+      allow(File).to receive(:stat).with(sig_file).and_return(held)
+    end
+
+    it "sees a plugin's file rewritten to the same size under an unmoved tuple" do
+      write(sig_file, sig("Target"))
+      hold_stat(Time.at(Time.now.to_i - 60))
+      expect(helper_counts).to eq([2, 0, 1])
+      write(sig_file, sig(" Rival"))
+
+      expect(helper_counts).to eq([1, 0, 2])
+    end
+
+    # A listing row holds tuples and no bytes, so while a listed file's second is too near the build to be settled,
+    # the world is built again.
+    it "builds the world again while a file a plugin lists is not settled" do
+      write(sig_file, sig("Target"))
+      hold_stat(Time.at(Time.now.to_i))
+      references
+      references
+
+      expect(builds.size).to eq(2)
+    end
+
+    it "holds the world once the listed files are settled" do
+      write(sig_file, sig("Target"))
+      hold_stat(Time.at(Time.now.to_i - 60))
+      references
+      references
+      references
+
+      expect(builds.size).to eq(1)
     end
   end
 

@@ -71,7 +71,7 @@ module Rigor
       # is added here with the member that covers it, or the position-index cache serves across its change.
       WORLD_FIELDS = {
         environment: :environment, environment_features: :environment, disk_feature_files: :environment,
-        disk_sig_names: :environment, signatures: :environment, project_scan: :project_scan,
+        disk_sig_names: :environment, signatures: :environment, project_scan: :project_scan, project_scanned_at: :project_scan,
         discovery_paths: :files, discovery_real_paths: :files, discovery_bundles: :files,
         incremental_session: nil, world_key: nil, cache_store: :environment
       }.freeze
@@ -446,6 +446,7 @@ module Rigor
           @disk_sig_names = nil
           @signatures = nil
           @project_scan = nil
+          @project_scanned_at = nil
           @discovery_paths = nil
           @discovery_real_paths = nil
           @discovery_bundles = nil
@@ -485,7 +486,9 @@ module Rigor
       # Called on the dispatch thread, so the reset is settled here: left to the next entry into the cache
       # ({#settle_world_reset}), it would drop the index this request is about to build under the new world.
       def revalidate_world(configuration)
-        held = @world.synchronize { [@discovery_paths, @environment, @signatures, @project_scan] }
+        held = @world.synchronize do
+          [@discovery_paths, @environment, @signatures, @project_scan, @project_scanned_at]
+        end
         return if @world_watch.inputs_fresh?(configuration, *held)
 
         reset_world
@@ -520,14 +523,18 @@ module Rigor
         @signatures = signatures
       end
 
-      # As {#install_environment}, for {#project_scan}.
-      def install_project_scan(scan) = (@project_scan = scan)
+      # As {#install_environment}, for {#project_scan} and the instant its build started, which the revalidation
+      # reads its plugins' rows against ({WorldWatch::Inputs#fresh?}).
+      def install_project_scan(scan, scanned_at)
+        @project_scan = scan
+        @project_scanned_at = scanned_at
+      end
 
       # Issue #3731 — each world field's reader and writer, for {WorldEpoch}: plain reads and assignments of this
       # context's instance variables, so a reset ({#reset_world}) clears the same fields a build installs.
       def world_fields
         { environment: [-> { @environment }, ->(built) { install_environment(*built) }],
-          project_scan: [-> { @project_scan }, ->(scan) { install_project_scan(scan) }],
+          project_scan: [-> { @project_scan }, ->(built) { install_project_scan(*built) }],
           world_key: [-> { @world_key }, ->(key) { @world_key = key }],
           cache_store: [-> { @cache_store }, ->(store) { @cache_store = store }],
           discovery_paths: [-> { @discovery_paths }, ->(paths) { @discovery_paths = paths }],
@@ -593,11 +600,13 @@ module Rigor
       def keyed(&) = held_world_key.then(&)
 
       def build_project_scan
+        # Taken before a plugin reads anything, so no read is older than the instant says.
+        scanned_at = Cache::FileDigest.recording_instant_ns
         held_world_key
         # Listed before the scan reads the files, so one added meanwhile is seen as a move of the listing.
         discovery_paths
-        Analysis::Runner.new(configuration: @configuration, cache_store: cache_store, collect_stats: false)
-                        .prepare_project_scan
+        runner = Analysis::Runner.new(configuration: @configuration, cache_store: cache_store, collect_stats: false)
+        [runner.prepare_project_scan, scanned_at]
       end
     end
   end

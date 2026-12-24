@@ -60,8 +60,9 @@ module Rigor
     # ADR-134 WD7, tier 1 — produces the {WorldToken}. It keeps one ADR-87 stat record per configured path
     # ({Cache::FileDigest.stat_record}) and revalidates each on every read: an unmoved, settled tuple costs one
     # `File::Stat`; a moved or racy one re-hashes that file; `cache.validation: digest` hashes every file. Until the
-    # coarse-timestamp exposure is fixed where it lives (#1586), every file is also hashed while each recorded mtime
-    # is a whole second, which is what a filesystem that cannot order a write against the recording instant records.
+    # coarse-timestamp exposure is fixed where it lives (#1586), a file whose recorded mtime is a whole second is
+    # also hashed on every read: that is what a filesystem that cannot order a write against the recording instant
+    # records.
     #
     # The records are taken inside a {Cache::FileDigest} run, whose recording instant is the request's start, so a
     # write that lands after a file was digested leaves a racy record. Called outside one, {#token} opens a run for
@@ -77,7 +78,6 @@ module Rigor
         def initialize(held = nil)
           @records = held ? held.dup : {}
           @paths = held&.keys
-          @hash_all = held ? whole_seconds? : false
           @digests = held && digests_of(@paths)
         end
 
@@ -117,17 +117,16 @@ module Rigor
             @records = paths.to_h { |path| [path, @records[path]] }
             @paths = paths
           end
-          @hash_all = whole_seconds?
-        end
-
-        def whole_seconds?
-          @records.each_value.all? { |record| record.nil? || Cache::FileDigest.record_whole_second?(record) }
         end
 
         # The record to hold for `path` from now on; nil while the file cannot be read.
         def revalidated(path, previous)
           if previous
-            kept = @hash_all ? rehashed(path, previous) : Cache::FileDigest.revalidated_record(path, previous)
+            kept = if Cache::FileDigest.record_whole_second?(previous)
+                     rehashed(path, previous)
+                   else
+                     Cache::FileDigest.revalidated_record(path, previous)
+                   end
             return kept if kept
           end
           WorldWatch.record_of(path)
@@ -237,8 +236,8 @@ module Rigor
 
       # Issue #3634 — whether the inputs of a built world that no token member carries are the ones on disk now
       # ({Inputs#fresh?}). Called from the dispatch thread.
-      def inputs_fresh?(configuration, paths, environment, signatures, project_scan)
-        @inputs.fresh?(configuration, paths, environment, signatures, project_scan)
+      def inputs_fresh?(configuration, paths, environment, signatures, project_scan, scanned_at = nil)
+        @inputs.fresh?(configuration, paths, environment, signatures, project_scan, scanned_at)
       end
 
       # Lets go of the last token, which holds the environment and the project scan it was read under. The stat

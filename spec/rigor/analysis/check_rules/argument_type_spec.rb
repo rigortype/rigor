@@ -1076,9 +1076,9 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
         end
 
         it "is silent where the project adds an overload to a library method" do
-          sig = "class Prime\n  def self.each: (String) -> void\n               | ...\nend\n"
+          sig = "class Addrinfo\n  def self.foreach: (Float, Float, Float) -> void\n                  | ...\nend\n"
 
-          expect(fired("require \"prime\"\nPrime.each(7.5) { |p| p }\n", sig)).to eq([])
+          expect(fired("require \"socket\"\nAddrinfo.foreach(\"127.0.0.1\", 80, :INET) { |a| a }\n", sig)).to eq([])
         end
 
         it "still admits any argument for a bare `nil` parameter" do

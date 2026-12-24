@@ -58,6 +58,15 @@ module Rigor
         Type::Combinator.union(*typed)
       end
 
+      # Whether a value of type `type` proves no mismatch where `expected` is asked for. The listed values of
+      # `:a | Dynamic[top]` are not all it may be, so one of them `expected` refuses is no proof (`list = [0];
+      # list << x; take_string(list.last)`). A `nil` among them that `expected` refuses is.
+      def withholds_mismatch?(type, expected)
+        return false if typed_part(type).nil?
+
+        type.members.none? { |member| nil_bearing?(member) && expected.accepts(member).no? }
+      end
+
       # The join of `types`, one of them untyped: the ones that list values beside an untyped arm, else untyped.
       def join(types)
         beside(Type::Combinator.union(*types.compact.reject { |type| classes_only?(type) }))

@@ -209,11 +209,20 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
     expect(dump("pair = other || [1, nil]", "pair.sample")).to eq("Dynamic[top]")
   end
 
-  it "judges no argument and no return by the listed values" do
-    sig = { "sink.rbs" => "class Sink\n  def take: (String) -> void\n  def last: (untyped) -> String\nend\n" }
-    source = <<~RUBY
+  describe "over a signature" do
+    let(:sig) { { "sink.rbs" => <<~RBS } }
+      class Sink
+        def take: (String) -> void
+        def take_any: (String?) -> void
+        def last: (untyped) -> String
+        def none: (untyped) -> String
+        def maybe: (untyped) -> String?
+      end
+    RBS
+    let(:source) { <<~RUBY }
       class Sink
         def take(value) = nil
+        def take_any(value) = nil
         def last(other)
           list = [0]
           list << other
@@ -221,10 +230,22 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
           Sink.new.take(0)
           list.last
         end
+        def none(other)
+          list = [0, nil]
+          list << other
+          Sink.new.take(list.sample)
+          Sink.new.take_any(list.sample)
+          list.sample
+        end
+        def maybe(other) = [nil, other || 0].sample
       end
     RUBY
-    found = analyze(source, sig: sig).diagnostics.map { |d| [d.line, d.rule.to_s] }
-    expect(found).to eq([[7, "call.argument-type-mismatch"]])
+
+    it "judges no argument and no return by the listed values" do
+      found = analyze(source, sig: sig).diagnostics.map { |d| [d.line, d.rule.to_s] }
+      expect(found).to contain_exactly([8, "call.argument-type-mismatch"], [14, "call.argument-type-mismatch"],
+                                       [11, "def.return-type-mismatch"])
+    end
   end
 
   # The type of `value` after `setup` in a method whose parameter `other` Rigor cannot type.

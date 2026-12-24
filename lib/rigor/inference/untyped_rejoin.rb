@@ -38,7 +38,7 @@ module Rigor
     # is only the nameable arms, which an untyped union never needed to dispatch.
     #
     # Issue #4218 — a local that lists values beside an untyped arm (`:a | Dynamic[top]`, {UntypedArm}) takes the same
-    # `nil` from `puts "none" if x.nil?`, and a `1` from `puts "one" if x == 1`. A member its pre-branch binding does
+    # `nil` from `puts "none" if x.nil?`, and a `1` from `puts "one" if x == 1`. A value its pre-branch binding does
     # not have goes. The rest of the join stays, since a value an exited arm narrowed away (`return if x == :a`) is no
     # longer one the local holds.
     module UntypedRejoin
@@ -68,10 +68,13 @@ module Rigor
         Type::Combinator.union(*(joined_type.members - narrowed_members(entry_type, joined_type)))
       end
 
-      # The members of `joined_type` a test gave the untyped arm: `entry_type`, a union that lists values beside one,
-      # does not have them.
+      # The values of `joined_type` a test gave the untyped arm (`when nil` names `NilClass`): `entry_type`, a union
+      # that lists values beside one, does not have them. A class or a collection may be what an arm mutated a value to.
       def narrowed_members(entry_type, joined_type)
-        joined_type.members.grep_v(Type::Dynamic) - entry_type.members
+        named = joined_type.members.select do |member|
+          member.is_a?(Type::Constant) || (member.is_a?(Type::Nominal) && member.class_name == "NilClass")
+        end
+        named - entry_type.members
       end
 
       def listed_candidate?(entry_type, joined_type)

@@ -42,6 +42,26 @@ module Rigor
           Type::Combinator.union(*members.map { |member| untested_part(member, tested) })
         end
 
+        # The `when` result of the same test, `outside` being its falsey edge (nil where {.integers_beside_untyped} does
+        # not apply). nil for a range over a subject that lists no value, which reads as a guard on `Integer`.
+        def integer_beside_untyped_result(current, outside, tested)
+          return nil if outside.nil?
+
+          truthy = integers_matched(current, tested) || (current unless tested.is_a?(Array))
+          truthy && { truthy: truthy, falsey: outside, fully_narrowable: true }
+        end
+
+        # Issue #4218 — its truthy edge where the subject lists values (`0 | 1 | untyped`): the listed Integers the test
+        # admits, beside the untyped part. nil where the subject lists none (`Integer | untyped`).
+        def integers_matched(current, tested)
+          return nil unless (typed = UntypedArm.typed_part(current))
+          return UntypedArm.beside(Narrowing.narrow_integer_equal(typed, tested)) unless tested.is_a?(Array)
+
+          low, high = tested
+          UntypedArm.beside(Narrowing.narrow_integer_comparison(Narrowing.narrow_integer_comparison(typed, :>=, low),
+                                                                :<=, high))
+        end
+
         def untested_part(member, tested)
           return member if member.is_a?(Type::Dynamic)
           return integer_outside_range(member, *tested) if tested.is_a?(Array)

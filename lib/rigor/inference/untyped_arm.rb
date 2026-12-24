@@ -88,13 +88,19 @@ module Rigor
       # What a call on `receiver` answers, `answer` being untyped: the listed values its typed part answers alone
       # (`op.to_sym`, `bit ^ 1`) beside an untyped arm. The block types the call on that part.
       def credit_receiver(answer, receiver)
-        return answer unless answer.nil? || Type::Combinator.untyped?(answer)
-
         typed = typed_part(receiver)
         return answer if typed.nil? || stored_into?(typed)
+        return answer unless answer.nil? || Type::Combinator.untyped?(answer) || concrete_beside_listed?(answer)
 
         listed = yield(typed)
         listed.nil? || classes_only?(listed) || nil_bearing?(listed) ? answer : beside(listed)
+      end
+
+      # An answer that lists values and has lost the untyped arm: the receiver's untyped arm answered a class
+      # (`op.inspect` is `":add" | ":sub" | String`), and that class is all the untyped arm says.
+      def concrete_beside_listed?(answer)
+        answer.is_a?(Type::Union) && answer.members.none? { |m| Type::Combinator.untyped?(m) } &&
+          answer.members.any?(Type::Nominal) && !classes_only?(answer)
       end
 
       # Whether `type` holds a collection something Rigor cannot place was stored into (`Array[0 | Dynamic[top]]`, what

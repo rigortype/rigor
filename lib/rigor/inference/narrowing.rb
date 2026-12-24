@@ -2475,11 +2475,12 @@ module Rigor
             return integer_literal_when_result(current, int_literal, falsey_acc)
           end
 
-          # Issue #4207 — the literal leaves the clause body's reading as it was.
+          # Issue #4207 — over a subject that lists no value, a literal leaves the clause body's reading as it was.
           outside = CaseLiterals.integers_beside_untyped(current, falsey_acc, int_range || int_literal) do |member|
             integer_rooted_type?(member)
           end
-          return { truthy: current, falsey: outside, fully_narrowable: true } if outside && int_literal
+          beside = CaseLiterals.integer_beside_untyped_result(current, outside, int_range || int_literal)
+          return beside if beside
 
           symbol = CaseLiterals.symbol_when_result(current, unwrap_parens(condition), falsey_acc)
           return symbol if symbol

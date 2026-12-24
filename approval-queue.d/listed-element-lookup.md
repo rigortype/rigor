@@ -43,6 +43,8 @@ The rules hide other real mistakes too, wherever `x` is untyped:
 - a method the class of an answer lacks, when an argument is such a union: `s = "abc" * (x || 2); s.foo`, and the same for
   `"a,b".split(x || ",")`;
 - a wrong call past a class test a listed value passes: `w = x || 1; w.upcase if w.is_a?(Integer)`;
+- a wrong call on what a pattern captures by its class: `v = x || :a; case v; in String => s then s.lenght; end`. The same
+  through `when String` still reports;
 - the `nil` of a lookup by a value a loop builds up from a listed one: `s = x || "a"; 2.times { s += "b" }; { "a" => 1 }[s]`.
 
 A test Rigor does not narrow by keeps its `nil`, so over a floored element these report now: `(0..1).cover?(bit) ? 1 : nil`,
@@ -51,6 +53,11 @@ such test over the listed values would quiet them, and would hide the `nil` of `
 
 A test for truth alone (`return nil unless op`) keeps its `nil`: an untyped value may well be the `nil` it expects, so
 `l = (LABELS[op] if op); l.upcase` now reports over a floored element.
+
+Review 3 still had a severe finding, another spelling of one from review 1, so the PR was held. The escalated review named
+no cut that only drops diagnostics or widens. The maintainer accepted two fixes instead (2026-12-24): a passed Integer
+`when` (`case bit when 0`) keeps only the listed Integers it admits, which narrows a type but never past what master read, and
+`op.inspect` keeps the untyped arm.
 
 ## To undo
 

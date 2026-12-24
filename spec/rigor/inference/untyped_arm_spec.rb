@@ -117,6 +117,36 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
     expect(reported(bodies).select { |_, found| found }.keys).to eq([])
   end
 
+  it "keeps the listed Integers a passed literal or range takes" do
+    lookup = "l = { 0 => 'zero' }[b]; l.upcase"
+    bodies = [
+      "@bits.each { |b| case b when 0 then #{lookup} end }", "@bits.each { |b| case b when 0, 5 then #{lookup} end }",
+      "@bits.each { |b| case b when 0...1 then #{lookup} end }",
+      "@bits.each { |b| case b when ..0 then #{lookup} end }",
+      "@bits.each { |b| l = case b when 0 then { 0 => 'zero' }[b] else 'x' end; l.upcase }",
+      "@bits.each { |b| next unless b.is_a?(Integer); case b when 0 then #{lookup} end }"
+    ]
+    expect(reported(bodies).select { |_, found| found }.keys).to eq([])
+    missed = ["@bits.each { |b| case b when 1 then #{lookup} end }",
+              "@bits.each { |b| case b when 0..1 then #{lookup} end }"]
+    expect(reported(missed).values).to eq([true, true])
+    read = "bit = other || (rand > 0.5 ? 0 : 1); read = case bit"
+    expect(dump("#{read} when 1 then bit else raise end", "read")).to eq("1 | Dynamic[top]")
+    expect(dump("#{read} when 1..4 then bit else raise end", "read")).to eq("1 | Dynamic[top]")
+    expect(dump("#{read} when 5 then bit else raise end", "read")).to eq("Dynamic[top]")
+    sized = "size = other || ARGV.first.to_s.to_i; read = case size when 0..4 then size else raise end"
+    expect(dump(sized, "read")).to eq("Integer | Numeric")
+  end
+
+  it "keeps the untyped arm where a method answers a class for it" do
+    bodies = ["l = { ':add' => 1, ':sub' => 2 }[op.inspect]; l.abs",
+              "l = { 'add' => 1, 'sub' => 2 }[op.inspect[1..]]; l.abs"]
+    expect(reported(bodies.map { |body| each_op(body) }).values).to eq([false, false])
+    expect(reported([each_op("l = { ':add' => 1 }[op.inspect]; l.abs")]).values).to eq([true])
+    expect(dump("op = other || :add", "op.inspect")).to eq("\":add\" | Dynamic[top]")
+    expect(dump("op = other || ARGV.size", "op.inspect")).to eq("String")
+  end
+
   it "lists no value a test names once the paths of the test meet again" do
     bodies = [
       each_op('puts "none" if op.nil?; op.size'), each_op('puts "none" if op == :none; l = LABELS[op]; l.upcase'),
@@ -363,6 +393,16 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
       expect(described_class.block_params(receiver) { [string] }).to eq([string])
       expect(described_class.block_params(receiver) { |type| type == listed ? [listed] : [] })
         .to eq([comb.union(listed, comb.untyped)])
+    end
+
+    it "asks a listed receiver again only over an answer that lists values beside a class" do
+      receiver = comb.union(listed, comb.untyped)
+      inspected = comb.constant_of(":add")
+      credited = ->(answer) { described_class.credit_receiver(answer, receiver) { inspected } }
+      expect(credited.call(comb.union(inspected, string))).to eq(comb.union(inspected, comb.untyped))
+      kept = [string, comb.union(string, comb.nominal_of("Integer")), comb.union(inspected, string, comb.untyped),
+              comb.union(comb.constant_of(true), comb.constant_of(false))]
+      kept.each { |answer| expect(credited.call(answer)).to eq(answer) }
     end
 
     it "leaves a call over classes to the answer it has" do

@@ -101,14 +101,19 @@ may change between releases.
 | --- | --- |
 | `rigor symbols <query>` | The project's classes, modules, methods and constants whose full name contains the query. |
 | `rigor definition <target>` | The sites that define a symbol, or the name at `file:line:col`. |
-| `rigor references <target>` | Every spelling of a method's name, sorted by what Rigor could decide about it. Methods only. |
+| `rigor references <target>` | The places a method's name is spelled, sorted by what Rigor could decide about them. Methods only. |
 
 A target is `Foo`, `Foo#bar`, `Foo.baz` or `FILE:LINE:COL`. Run them from
-the project root. The answers are lists of places to read: none, an empty
-one included, proves that a method is unused. Before you report "nothing
-calls it", read `rigor docs navigating-code` for what an answer does not
-see. If the user is about to rename, remove or re-sign the thing, hand off
-to **`rigor-navigate`**.
+the project root. The answers are lists of places to read. No answer, not
+even an empty one, proves that a method is unused. `references` may print
+only some rows, so compare them with the totals it gives before you call a
+list complete. Before you report "nothing calls it", read
+`rigor docs navigating-code` for what an answer does not see.
+
+For where a class, module or constant is *used*, or when `rigor` or these
+commands are not there, search the text and say that is what you did. If
+the user is about to rename, remove or re-sign the thing, hand off to
+**`rigor-navigate`**.
 
 ## Where the answer lives
 
@@ -142,8 +147,10 @@ Explaining the rule is not the end of the answer. Take it through:
 
 1. **Confirm against Ruby.** Check what Ruby really does with the flagged
    line, with a small reproduction (ask before running code of theirs that
-   has side effects). If Ruby fails the way Rigor says, it is not a false
-   positive.
+   has side effects). Test what the rule claims (`rigor explain <rule>`),
+   which is not always an exception: a condition said to be always truthy
+   runs cleanly whether or not the claim holds. If Ruby behaves as Rigor
+   says, it is not a false positive.
 2. **Rule out missing signatures.** `rigor docs troubleshooting` § "A
    diagnostic is wrong (a false positive)" says which configuration
    warnings to look for.

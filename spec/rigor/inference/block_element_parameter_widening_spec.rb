@@ -95,6 +95,8 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
       "@ops.each_with_object([@ops]) { |op, acc| acc.first << :x if acc.first.size < 3 }",
     "the block stores the receiver into the memo" =>
       "@ops.each_with_object([]) { |op, acc| acc << @ops; acc.last << :x }",
+    "the block stores an alias of the receiver into the memo" =>
+      "a = @ops; @ops.each_with_object([]) { |op, acc| acc << a; acc.last << :x if acc.last.size < 4 }",
     "an inject block answers another object" =>
       "@ops.inject([]) { |acc, op| acc << :x if acc.size < 9; current }",
     "an inject block passes another object to next" =>

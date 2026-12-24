@@ -79,14 +79,22 @@ module Rigor
         [param]
       end
 
-      # Whether the memo argument is an object the receiver is not: neither it nor the block reads the receiver's
-      # variable, and it is new, or a local that only ever holds a new one.
+      # Whether the memo argument is an object the receiver is not: neither it nor the block reads a variable that
+      # may hold the receiver, and it is new, or a local that only ever holds a new one.
       def apart_from_receiver?(memo, call_node, block, scope)
-        receivers = ReceiverAlias.element_sources(call_node.receiver).map { |read| ReceiverAlias.read_name(read) }
-        return false if reads_any?(block.body, receivers)
+        holders = receiver_holders(call_node.receiver, scope)
+        return false if reads_any?(block.body, holders)
         return private_local?(memo, call_node, scope.match_frame) if memo.is_a?(Prism::LocalVariableReadNode)
 
-        new_object?(memo) && !reads_any?(memo, receivers)
+        new_object?(memo) && !reads_any?(memo, holders)
+      end
+
+      # The receiver's variables, and every other local or instance variable bound to the same type, which may be
+      # an alias of one (`a = @ops`).
+      def receiver_holders(receiver, scope)
+        names = ReceiverAlias.element_sources(receiver).map { |read| ReceiverAlias.read_name(read) }
+        types = receiver_types(receiver, scope)
+        names + [*scope.locals, *scope.ivars].filter_map { |name, type| name if types.include?(type) }
       end
 
       # The name of the block's required parameter at `position`, when it has exactly two plain required ones.

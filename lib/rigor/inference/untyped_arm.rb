@@ -17,7 +17,7 @@ module Rigor
     #
     # - a call over such an argument or receiver ({.credit}, {.credit_receiver});
     # - a path past a test only the untyped arm fails ({.enter}, {.leave}, {.carried});
-    # - a value taken out of such a union, by destructuring or a block parameter ({.join}, {.block_params}).
+    # - a value taken out of such a union, by destructuring or a block parameter ({.taken}, {.block_params}).
     #
     # A union whose typed part names only classes (`String | Dynamic[top]`) proves nothing of the sort, and is left to
     # the rules that read it before. Normative statement: `docs/internal-spec/inference-engine.md` § "Listed values
@@ -64,7 +64,7 @@ module Rigor
       def withholds_mismatch?(type, expected)
         return false if typed_part(type).nil?
 
-        type.members.none? { |member| nil_bearing?(member) && expected.accepts(member).no? }
+        type.members.none? { |member| nil_value?(member) && expected.accepts(member).no? }
       end
 
       # The join of `types`, one of them untyped: the ones that list values beside an untyped arm, else untyped.
@@ -72,13 +72,17 @@ module Rigor
         beside(Type::Combinator.union(*types.compact.reject { |type| classes_only?(type) }))
       end
 
+      # `type`, what is taken out of the typed part of a union, as {.join} reads it without its `nil`: the collection
+      # may have lost that `nil` in place (`list.compact!`), and the untyped arm covers it. A tuple that holds one goes.
+      def taken(type) = join(members_of(type).reject { |member| nil_bearing?(member) })
+
       # The block parameter types of a call on `receiver`, which nothing answers where it has an untyped arm: those of
-      # its typed part, each as {.join} reads it. The block answers the types for a receiver.
+      # its typed part, each as {.taken} reads it. The block answers the types for a receiver.
       def block_params(receiver)
         types = yield(receiver)
         return types unless types.empty? && (typed = typed_part(receiver))
 
-        yield(typed).map { |type| join([type]) }
+        yield(typed).map { |type| taken(type) }
       end
 
       # What a call on `receiver` answers, `answer` being untyped: the listed values its typed part answers alone
@@ -145,12 +149,7 @@ module Rigor
       end
 
       def falsey_member?(type)
-        members_of(type).any? do |member|
-          case member
-          when Type::Constant then !member.value
-          when Type::Nominal then member.class_name == "FalseClass"
-          end
-        end
+        members_of(type).any? { |member| member.is_a?(Type::Constant) && !member.value }
       end
 
       NO_NAMES = [].freeze
@@ -181,13 +180,12 @@ module Rigor
         end
       end
 
-      # `path`, an edge of `predicate` out of `entry`, marked when only an untyped arm reaches it.
-      def enter(entry, path, predicate = nil)
-        only_path?(entry, path, predicate) ? path.with_popped_element_mark(PATH) : path
-      end
+      # `path`, a scope only an untyped arm reaches ({.only_path?}), with the mark that says so. Inside another such
+      # path it has the mark already.
+      def enter(path) = path.with_popped_element_mark(PATH)
 
-      # `result`, the `[type, scope]` of a path {.enter} marked, which entered as `path`, beside the scopes of the
-      # `live` paths: its own `nil`, the `nil` it binds, and a `nil` a live path replaces are untyped.
+      # `result`, the `[type, scope]` of a path that ran from {.enter}, which entered as `path`, beside the scopes of
+      # the `live` paths: its own `nil`, the `nil` it binds, and a `nil` a live path replaces are untyped.
       # The mark ends where the path joins another.
       def leave((type, scope), path, live)
         names = live.flat_map { |other| other.locals.keys }.uniq
@@ -240,16 +238,22 @@ module Rigor
       def nil_bearing?(type)
         case type
         when Type::Union then type.members.any? { |member| nil_bearing?(member) }
+        when Type::Tuple then type.elements.any? { |element| nil_bearing?(element) }
+        else nil_value?(type)
+        end
+      end
+
+      def nil_value?(type)
+        case type
         when Type::Constant then type.value.nil?
         when Type::Nominal then type.class_name == "NilClass"
-        when Type::Tuple then type.elements.any? { |element| nil_bearing?(element) }
         else false
         end
       end
 
       private_class_method :untyped, :stored_into?, :climbs?, :left_untyped,
                            :truth_tested, :falsey_member?, :withheld?, :marked?, :nil_free_local?, :nil_bearing?,
-                           :members_of
+                           :nil_value?, :members_of
     end
   end
 end

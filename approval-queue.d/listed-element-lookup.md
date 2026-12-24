@@ -36,6 +36,19 @@ mistake such as `take_string(x || 0)`, which is quiet now. Over 19 survey target
 is on correct code (yard's `MethodObject.new(namespace, method_name, scope)`); the others remove two in `parser`. None is added.
 Limiting it to values taken out of a mutated collection was not possible, since a type carries no record of that.
 
+The rules hide other real mistakes too, wherever `x` is untyped:
+
+- every `nil` on a path only the untyped arm reaches, not only a written one: with `mode = x || :auto`,
+  `v = mode == :auto ? "auto" : ENV["LABEL"]; v.upcase` is quiet;
+- a method the class of an answer lacks, when an argument is such a union: `s = "abc" * (x || 2); s.foo`, and the same for
+  `"a,b".split(x || ",")`;
+- a wrong call past a class test a listed value passes: `w = x || 1; w.upcase if w.is_a?(Integer)`;
+- the `nil` of a lookup by a value a loop builds up from a listed one: `s = x || "a"; 2.times { s += "b" }; { "a" => 1 }[s]`.
+
+A test Rigor does not narrow by keeps its `nil`, so over a floored element these report now: `(0..1).cover?(bit) ? 1 : nil`,
+`bit < 2 ? 1 : nil`, `SET.include?(op) ? 1 : nil`, `op == :mul ? nil : 1`. Over 19 survey targets none does. Folding every
+such test over the listed values would quiet them, and would hide the `nil` of `n = x || 10; n > 100 ? nil : 1` as well.
+
 A test for truth alone (`return nil unless op`) keeps its `nil`: an untyped value may well be the `nil` it expects, so
 `l = (LABELS[op] if op); l.upcase` now reports over a floored element.
 

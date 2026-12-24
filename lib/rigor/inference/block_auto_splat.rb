@@ -73,7 +73,7 @@ module Rigor
       def for(demand, carrier)
         typed = UntypedArm.typed_part(carrier)
         table = typed && self.for(demand, typed)
-        return table.with(types: table.types.map { |type| UntypedArm.join([type]) }, rest_type: nil) if table
+        return table.with(types: table.types.map { |type| UntypedArm.taken(type) }, rest_type: nil) if table
 
         arms = arms_of(carrier)
         return nil if arms.nil?

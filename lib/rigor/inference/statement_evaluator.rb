@@ -2523,13 +2523,13 @@ module Rigor
       # The `[type, post_scope]` of both arms of a conditional, each a `[node, scope]`, evaluated in turn. Issue #4218
       # — an arm only an untyped part of a variable reaches proves no `nil` ({UntypedArm}).
       def eval_arms(predicate, post_pred, (first_node, first_scope), (second_node, second_scope))
-        first_entry = UntypedArm.enter(post_pred, first_scope, predicate)
-        second_entry = UntypedArm.enter(post_pred, second_scope, predicate)
-        first = eval_branch_or_nil(first_node, first_entry)
-        second = eval_branch_or_nil(second_node, second_entry)
+        first_untyped = UntypedArm.only_path?(post_pred, first_scope, predicate)
+        second_untyped = UntypedArm.only_path?(post_pred, second_scope, predicate)
+        first = eval_branch_or_nil(first_node, first_untyped ? UntypedArm.enter(first_scope) : first_scope)
+        second = eval_branch_or_nil(second_node, second_untyped ? UntypedArm.enter(second_scope) : second_scope)
         first_live = first.last
-        first = UntypedArm.leave(first, first_scope, [second.last]) unless first_entry.equal?(first_scope)
-        second = UntypedArm.leave(second, second_scope, [first_live]) unless second_entry.equal?(second_scope)
+        first = UntypedArm.leave(first, first_scope, [second.last]) if first_untyped
+        second = UntypedArm.leave(second, second_scope, [first_live]) if second_untyped
         [first, second]
       end
 
@@ -2598,11 +2598,9 @@ module Rigor
           return unmatched_pattern_result(node, branch_results, post_pred)
         end
 
-        else_entry = UntypedArm.enter(post_pred, falsey_scope)
-        else_result = eval_case_else(node.else_clause, else_entry)
-        unless else_entry.equal?(falsey_scope)
-          else_result = UntypedArm.leave(else_result, falsey_scope, branch_results.map(&:last))
-        end
+        untyped_only = UntypedArm.only_path?(post_pred, falsey_scope)
+        else_result = eval_case_else(node.else_clause, untyped_only ? UntypedArm.enter(falsey_scope) : falsey_scope)
+        else_result = UntypedArm.leave(else_result, falsey_scope, branch_results.map(&:last)) if untyped_only
 
         all_results = [*branch_results, else_result]
         joined = join_case_branch_scopes(node, all_results, [*node.conditions, node.else_clause], post_pred)

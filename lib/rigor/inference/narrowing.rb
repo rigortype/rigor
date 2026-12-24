@@ -24,6 +24,7 @@ require_relative "operand_effects"
 require_relative "optimistic_origin"
 require_relative "project_method_ownership"
 require_relative "receiver_alias"
+require_relative "untyped_rejoin"
 
 module Rigor
   module Inference
@@ -3035,7 +3036,7 @@ module Rigor
         def analyse_and(node, scope, miss_target = nil)
           truthy_a, falsey_a = analyse(node.left, scope, miss_target) || [scope, scope]
           truthy_b, falsey_b = operand_edges(node.right, truthy_a, miss_target)
-          [truthy_b, falsey_a.join(falsey_b)]
+          [truthy_b, UntypedRejoin.edges(scope, falsey_a, falsey_b)]
         end
 
         # `a || b` short-circuits: the truthy edge is the union of `a`'s truthy scope (b
@@ -3044,7 +3045,7 @@ module Rigor
         def analyse_or(node, scope, miss_target = nil)
           truthy_a, falsey_a = analyse(node.left, scope, miss_target) || [scope, scope]
           truthy_b, falsey_b = operand_edges(node.right, falsey_a, miss_target)
-          [truthy_a.join(truthy_b), falsey_b]
+          [UntypedRejoin.edges(scope, truthy_a, truthy_b), falsey_b]
         end
 
         # The edges of an operand that runs only on one edge of an earlier operand, which is the

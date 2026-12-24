@@ -38,10 +38,15 @@ module Rigor
     # is only the nameable arms, which an untyped union never needed to dispatch.
     #
     # Issue #4218 — a local that lists values beside an untyped arm (`:a | Dynamic[top]`, {UntypedArm}) takes the same
-    # `nil` from `puts "none" if x.nil?`, and a `1` from `puts "one" if x == 1`. A value its pre-branch binding does
-    # not have goes. The rest of the join stays, since a value an exited arm narrowed away (`return if x == :a`) is no
-    # longer one the local holds.
+    # `nil` from `puts "none" if x.nil?`, a `1` from `puts "one" if x == 1`, and a `String` from `x.is_a?(String)`. A
+    # value or a class its pre-branch binding does not have goes. The rest of the join stays, since a value an exited
+    # arm narrowed away (`return if x == :a`) is no longer one the local holds. The two edges of a compound test merge
+    # the same way ({.edges}).
     module UntypedRejoin
+      # The classes a member that is no plain value (a tuple, `non-empty-string`, `Array[String]`) may be mutated to.
+      MUTABLE_CLASSES = %w[Array Hash Set String].freeze
+      private_constant :MUTABLE_CLASSES
+
       module_function
 
       # `joined` with each qualifying local rebound to its `entry` binding. `arms` are the nodes whose
@@ -62,19 +67,48 @@ module Rigor
         joined.with_rejoined_locals(kept.to_h { |name| [name, rejoined(entry.locals[name], joined.locals[name])] })
       end
 
+      # The join of `left` and `right`, the scopes of the two ways a compound test (`x.nil? && cond`) leaves `entry`
+      # with one answer. A local that lists values beside an untyped arm, and that one way leaves as it was, holds no
+      # more by the other, which only narrowed it.
+      def edges(entry, left, right)
+        joined = left.join(right)
+        kept = joined.locals.filter_map do |name, type|
+          before = entry.locals[name]
+          next if before.equal?(type) || before == type || UntypedArm.typed_part(before).nil?
+
+          name if left.locals[name] == before || right.locals[name] == before
+        end
+        return joined if kept.empty?
+
+        joined.with_rejoined_locals(kept.to_h { |name| [name, entry.locals[name]] })
+      end
+
       def rejoined(entry_type, joined_type)
         return entry_type if Type::Combinator.untyped?(entry_type)
 
         Type::Combinator.union(*(joined_type.members - narrowed_members(entry_type, joined_type)))
       end
 
-      # The values of `joined_type` a test gave the untyped arm (`when nil` names `NilClass`): `entry_type`, a union
-      # that lists values beside one, does not have them. A class or a collection may be what an arm mutated a value to.
+      # The values and classes of `joined_type` a test gave the untyped arm: `entry_type`, a union that lists values
+      # beside one, does not have them. The class of a listed value may be what an arm mutated that value to
+      # (`x << "b"` over `"a"`), so it stays.
       def narrowed_members(entry_type, joined_type)
-        named = joined_type.members.select do |member|
-          member.is_a?(Type::Constant) || (member.is_a?(Type::Nominal) && member.class_name == "NilClass")
+        classes = nil
+        (joined_type.members - entry_type.members).select do |member|
+          next true if member.is_a?(Type::Constant)
+
+          member.is_a?(Type::Nominal) && !(classes ||= listed_classes(entry_type)).include?(member.class_name)
         end
-        named - entry_type.members
+      end
+
+      def listed_classes(type)
+        type.members.flat_map do |member|
+          case member
+          when Type::Constant then [member.value.class.name]
+          when Type::Dynamic then []
+          else MUTABLE_CLASSES
+          end
+        end
       end
 
       def listed_candidate?(entry_type, joined_type)

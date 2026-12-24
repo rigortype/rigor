@@ -306,12 +306,12 @@ module Rigor
         end
 
         # Issue #4218 — a union with an untyped arm beside listed values: each name binds what the rest binds it to, as
-        # {UntypedArm.join} reads that.
+        # {UntypedArm.taken} reads that.
         def visit_typed_part(node, typed, optimistic, bindings, marked, context)
           typed_marked = []
           visit(node, typed, optimistic, typed_bindings = {}, typed_marked, context)
           typed_bindings.each do |name, type|
-            bind_name(name, UntypedArm.join([type]), typed_marked.include?(name), bindings, marked)
+            bind_name(name, UntypedArm.taken(type), typed_marked.include?(name), bindings, marked)
           end
         end
 

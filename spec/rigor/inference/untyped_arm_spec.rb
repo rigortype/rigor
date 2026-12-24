@@ -172,12 +172,70 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
     expect(dump(bound, "v")).to eq("1 | 2 | Dynamic[top]")
   end
 
+  it "withholds the nil of a path nested in another one" do
+    outer = "bit = @bits.first; op = @ops.first; if op == :add || op == :sub then 1 else"
+    exits = "bit = @bits.first; @ops.each { |op| case op when :add, :sub then next else 1 end;"
+    total = "w = case bit when 0 then 1 when 1 then 2 end; [w].each { |v| v.abs }"
+    test = "v = bit == 0 || bit == 1 ? 1 : nil; v.abs"
+    failed = "v = bit != 0 && bit != 1 ? nil : 1; v.abs"
+    bodies = [total, test, failed].map { |body| "#{outer} #{body} end" } +
+             [total, test].map { |body| "#{exits} #{body} }" }
+    expect(reported(bodies).select { |_, found| found }.keys).to eq([])
+    unknown = "#{outer} v = rand > 0.5 ? 1 : nil; v.abs end"
+    expect(reported([unknown]).values).to eq([true])
+  end
+
+  it "reads no nil out of a collection that may have lost it in place" do
+    bodies = [
+      "cells.compact!; cells.each { |c| c.upcase }", "cells.compact!; cells.flatten.each { |c| c.upcase }",
+      "cells.reject!(&:nil?); first, = cells; first.upcase", "cells.compact!; case cells; in [c] then c.upcase; end",
+      "cells.each { |c| c.upcase }"
+    ].map { |body| "cells = other || [nil, 'a']; #{body}" }
+    hash = "opts = other || { a: nil, b: 1 }; opts.compact!; opts.each { |_key, value| value.succ }"
+    expect([*bodies, hash].select { |body| nil_reported?(body) }).to eq([])
+  end
+
+  it "lists no class a test names once the paths of the test meet again" do
+    lookup = "l = LABELS[op]; l.upcase"
+    bodies = [
+      each_op("puts 1 if op.is_a?(String); #{lookup}"),
+      each_op("kind = op.is_a?(String) ? 1 : 2; #{lookup}; kind"),
+      each_op("case op when String then puts 1 end; #{lookup}"),
+      each_op("next if op.is_a?(String) && op.empty?; #{lookup}"),
+      each_op("next if op == :noop && $DEBUG; #{lookup}"), each_op("next if op.nil? && $DEBUG; op.size"),
+      each_op("next unless !op.nil? || $DEBUG; op.size"), each_op("next unless op.nil? || $DEBUG; op.size")
+    ]
+    expect(reported(bodies).select { |_, found| found }.keys).to eq([])
+  end
+
+  it "keeps what a compound test names, writes, or mutates" do
+    named = each_op("if op == :new || op == :old then l = { new: 1, old: 2 }[op]; l.abs end")
+    expect(reported([named]).values).to eq([false])
+    expect(dump("op = other || :add; 1 if (op = nil) && other", "op")).to eq("nil")
+    expect(dump("s = other || 'a'; s << 'b' if other", "s")).to include("String")
+    expect(dump("l = other || [1]; l << 2 if ARGV.first", "l")).to include("Array[")
+    array = "l = rand > 0.5 ? ARGV.dup : (other || :add); l << 1 if ARGV.first"
+    expect(dump(array, "l")).to include("Array[Dynamic[top] | String]")
+    covered = "op = other || :add; case op when nil then 1 when String then 2 else raise end"
+    expect(dump(covered, "op")).to eq("NilClass | String")
+  end
+
   it "ends the path with its arm, and keeps the path around a nested one" do
     after = each_op("(op == :add || op == :sub) ? 1 : 2; v = rand > 0.5 ? nil : 1; v.abs")
     left = each_op("w = if op == :add || op == :sub then 1 else 2 end; v = [1].map { next nil }.first; v.abs")
     later = "@ops.map { |op| if op == :add || op == :sub then 1 else 2 end; next nil if rand > 0.5; 1 }" \
             ".each { |v| v.abs }"
     expect(reported([after, left, later]).values).to eq([true, true, true])
+  end
+
+  it "still reports the nil of a path a test for the truth of an instance variable leads to" do
+    expect(reported(["@op = @ops.last\nv = @op ? 1 : nil\nv.abs"]).values).to eq([true])
+  end
+
+  it "keeps the class a value has beside the last listed one a test takes" do
+    mixed = "value = rand > 0.5 ? ARGV.first.to_s : (other || :add)"
+    left = "left = case value when :add, :sub then 0 else value end"
+    expect(dump("#{mixed}; #{left}", "left")).to eq("0 | Dynamic[top] | String")
   end
 
   it "reads a path out of an instance variable" do
@@ -194,6 +252,8 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
     expect(dump("n = 0; [1, 2].each { n += 1 }", "n")).to eq("Integer")
     counted = "h = {}; [1, 2].each { |e| h[e] = (h[e] || 0).succ }"
     expect(dump(counted, "h")).to eq("Hash[1 | 2, 1 | Dynamic[top]]")
+    passed = "a = other || 1; b = other || 2; [1, 2].each { a = b; b = 's' }"
+    expect(dump(passed, "a")).to eq("Dynamic[top] | Integer | String")
   end
 
   it "steps a listed value once" do
@@ -207,6 +267,7 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
     expect(dump("list = other || [0]; list << 'a'", "list.last")).to eq("Dynamic[top]")
     expect(dump("pair = other || [0, 'a']", "pair.first")).to eq("0 | Dynamic[top]")
     expect(dump("pair = other || [1, nil]", "pair.sample")).to eq("Dynamic[top]")
+    expect(dump("op = other || :add", "op.to_proc")).to eq("Dynamic[top]")
   end
 
   describe "over a signature" do
@@ -238,6 +299,7 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
           list.sample
         end
         def maybe(other) = [nil, other || 0].sample
+        def pair(other) = Sink.new.take(other || [1, nil])
       end
     RUBY
 
@@ -252,6 +314,10 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
   def dump(setup, value)
     source = "require 'rigor/testing'\ndef run(other)\n#{setup}\nRigor::Testing.dump_type(#{value})\nend\n"
     analyze(source).diagnostics.map(&:message).grep(/dump_type/).first.to_s.delete_prefix("dump_type: ")
+  end
+
+  def nil_reported?(body)
+    analyze("def run(other)\n#{body}\nend\n").diagnostics.any? { |d| d.rule.to_s == "call.possible-nil-receiver" }
   end
 
   it "still reports the listed value where nothing else is stored" do
@@ -272,6 +338,20 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
     it "joins the types that list values beside an untyped arm, and nothing else" do
       expect(described_class.join([listed, string, nil])).to eq(comb.union(listed, comb.untyped))
       expect(described_class.join([string])).to eq(comb.untyped)
+    end
+
+    it "takes a value out of a typed part without its nil" do
+      nilable = comb.union(listed, comb.constant_of(nil))
+      expect(described_class.taken(nilable)).to eq(comb.union(listed, comb.untyped))
+      expect(described_class.taken(comb.tuple_of(listed, comb.constant_of(nil)))).to eq(comb.untyped)
+      expect(described_class.join([nilable])).to eq(comb.union(nilable, comb.untyped))
+    end
+
+    it "keeps the block types a receiver with an untyped arm has" do
+      receiver = comb.union(listed, comb.untyped)
+      expect(described_class.block_params(receiver) { [string] }).to eq([string])
+      expect(described_class.block_params(receiver) { |type| type == listed ? [listed] : [] })
+        .to eq([comb.union(listed, comb.untyped)])
     end
 
     it "leaves a call over classes to the answer it has" do

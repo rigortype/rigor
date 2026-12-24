@@ -194,7 +194,7 @@ SIG_PROVENANCE_LISTING_CAP = 200
 # (`node_context.rbs` +1; the reason is at its pin, #2914).
 # 553 since #2914. sig-gen proposes a subclass narrowing of a nil-able union, so `enclosing_def` declares its
 # `Prism::DefNode | nil` and the row is generated (`node_context.rbs` -1; the pin is gone).
-# 539 since ADR-139 E2 (#3789): `PluginFacts#extend_registry` (`plugin_facts.rbs` +1; the reason is at its pin).
+# 538 since ADR-139 E2 (#3789): `PluginFacts#extend_registry` (`plugin_facts.rbs` +1; the reason is at its pin).
 # 539 since #4218 (`inference.rbs` +1; the reason is at its pin).
 SIG_PROVENANCE_RESIDUE = {
   "sig/prism_node_children.rbs" => 1,

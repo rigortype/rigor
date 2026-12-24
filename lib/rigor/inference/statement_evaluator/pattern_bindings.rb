@@ -110,7 +110,7 @@ module Rigor
           if subject_type.is_a?(Type::Union)
             if (typed = UntypedArm.typed_part(subject_type))
               return collect_in_pattern_bindings(typed, pattern, scope, evaluator, subject_node: subject_node)
-                     .map { |name, type| [name, UntypedArm.join([type])] }
+                     .map { |name, type| [name, UntypedArm.taken(type)] }
             end
 
             return collect_union_pattern_bindings(subject_type.members, pattern, scope, evaluator,

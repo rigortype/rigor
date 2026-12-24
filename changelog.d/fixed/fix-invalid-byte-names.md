@@ -1,4 +1,4 @@
-- Names and messages that are not UTF-8 text, as in a file with `coding: us-ascii` or a String literal with invalid bytes, no longer abort a command or a plugin. ([#PRNUM](https://github.com/rigortype/rigor/pull/PRNUM))
+- **[rigor]** Names and messages that are not UTF-8 text, as in a file with `coding: us-ascii` or a String literal with invalid bytes, no longer abort a command or a plugin. ([#4222](https://github.com/rigortype/rigor/issues/4222))
   - **[rigor check]** Every output format writes such a message, with the unreadable byte spelled `\xNN`. So do the JSON formats of the other commands.
   - **[rigor sig-gen]** A method, class or superclass whose name an `.rbs` file cannot hold is skipped as `sig.skipped.non-utf8-name`, and the rest is emitted.
   - **[rigor-activerecord, rigor-alba, rigor-rails-i18n, rigor-rails-routes, rigor-shoulda-matchers]** One such name no longer drops the plugin's other results for the project.

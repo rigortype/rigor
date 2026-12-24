@@ -665,6 +665,7 @@ commands or extra words exit `64`.
 | `RIGOR_STRICT_VALIDATION=1` | Force `cache.validation: digest` for one run. |
 | `RIGOR_DISABLE_YJIT=1` | Disable deferred YJIT enablement. |
 | `RIGOR_YJIT_DEADLINE=<seconds>` | Threshold before deferred YJIT enables (default `5.0`). |
+| `RIGOR_YJIT_MEM_SIZE=<MiB>` | YJIT's memory limit when Rigor enables it, from `1` to `2048`; any other value is ignored. Unset: `512` for `rigor lsp` and `rigor mcp`, Ruby's default for other commands. No effect when YJIT is already on (`--yjit`, `--yjit-mem-size`, `RUBY_YJIT_ENABLE=1`). |
 
 Developer-facing diagnostic variables (`RIGOR_BUDGET_TRACE`,
 `RIGOR_HEAP_PROFILE`, `RIGOR_HEAP_TRACE`) are documented in

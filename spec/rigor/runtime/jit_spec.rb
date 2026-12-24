@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "open3"
+require "rbconfig"
 require "rigor/runtime/jit"
 
 RSpec.describe Rigor::Runtime::Jit do
@@ -14,7 +16,7 @@ RSpec.describe Rigor::Runtime::Jit do
   # The recorded monotonic deadline is module state that outlives an example (and that any earlier spec
   # arming a real deadline would have set), so it is snapshotted and cleared here too.
   around do |example|
-    keys = [described_class::DISABLE_ENV, described_class::DEADLINE_ENV]
+    keys = [described_class::DISABLE_ENV, described_class::DEADLINE_ENV, described_class::MEM_SIZE_ENV]
     saved = keys.to_h { |k| [k, ENV.fetch(k, nil)] }
     keys.each { |k| ENV.delete(k) }
     saved_deadline = described_class.instance_variable_get(:@deadline_at)
@@ -93,6 +95,104 @@ RSpec.describe Rigor::Runtime::Jit do
       allow(described_class).to receive(:available?).and_return(false)
 
       expect(described_class.enable_now).to be(false)
+    end
+
+    it "leaves Ruby's memory limit alone when given none" do
+      stub_yjit_off
+
+      described_class.enable_now
+      expect(RubyVM::YJIT).to have_received(:enable).with(no_args)
+    end
+
+    it "passes the memory limit it is given" do
+      stub_yjit_off
+
+      described_class.enable_now(mem_size: 300)
+      expect(RubyVM::YJIT).to have_received(:enable).with(mem_size: 300)
+    end
+
+    it "lets RIGOR_YJIT_MEM_SIZE set the limit of a command that gives none" do
+      stub_yjit_off
+      ENV[described_class::MEM_SIZE_ENV] = "640"
+
+      described_class.enable_now
+      expect(RubyVM::YJIT).to have_received(:enable).with(mem_size: 640)
+    end
+  end
+
+  # #4225: at Ruby's default limit a server that had run one cold check spent a minute or more in the JIT on the
+  # next call that built a project world.
+  describe ".enable_for_server" do
+    before { skip "YJIT unavailable on this Ruby" unless defined?(RubyVM::YJIT.enable) }
+
+    it "enables YJIT with the server's memory limit" do
+      stub_yjit_off
+
+      expect(described_class.enable_for_server).to be(true)
+      expect(RubyVM::YJIT).to have_received(:enable).with(mem_size: described_class::SERVER_MEM_SIZE_MB)
+    end
+
+    it "asks for more than Ruby's default of 128 MiB, within what YJIT accepts" do
+      expect(described_class::SERVER_MEM_SIZE_MB).to be > 128
+      expect(described_class::MEM_SIZE_RANGE).to cover(described_class::SERVER_MEM_SIZE_MB)
+    end
+
+    it "lets RIGOR_YJIT_MEM_SIZE win over the server's limit" do
+      stub_yjit_off
+      ENV[described_class::MEM_SIZE_ENV] = "256"
+
+      described_class.enable_for_server
+      expect(RubyVM::YJIT).to have_received(:enable).with(mem_size: 256)
+    end
+
+    it "is a no-op when opted out via RIGOR_DISABLE_YJIT=1" do
+      stub_yjit_off
+      ENV[described_class::DISABLE_ENV] = "1"
+
+      expect(described_class.enable_for_server).to be(false)
+      expect(RubyVM::YJIT).not_to have_received(:enable)
+    end
+  end
+
+  describe ".mem_size_override" do
+    it "is nil when the variable is unset or empty" do
+      expect(described_class.mem_size_override).to be_nil
+      ENV[described_class::MEM_SIZE_ENV] = ""
+      expect(described_class.mem_size_override).to be_nil
+    end
+
+    it "is nil for a value YJIT would raise on" do
+      %w[0 2049 -1 lots 12.5 0x100].each do |raw|
+        ENV[described_class::MEM_SIZE_ENV] = raw
+        expect(described_class.mem_size_override).to be_nil, raw
+      end
+    end
+
+    it "is the integer at both ends of the accepted range" do
+      ENV[described_class::MEM_SIZE_ENV] = "1"
+      expect(described_class.mem_size_override).to eq(1)
+      ENV[described_class::MEM_SIZE_ENV] = "2048"
+      expect(described_class.mem_size_override).to eq(2048)
+    end
+
+    # Asked of a child process: were the range wrong, the call would turn YJIT on for the rest of the suite.
+    it "matches the range RubyVM::YJIT.enable accepts" do
+      skip "YJIT unavailable on this Ruby" unless defined?(RubyVM::YJIT.enable)
+
+      range = described_class::MEM_SIZE_RANGE
+      probe = <<~RUBY
+        accepted = ARGV.map(&:to_i).select do |size|
+          pid = fork { RubyVM::YJIT.enable(mem_size: size) rescue exit!(1); exit!(0) }
+          Process.wait(pid)
+          $?.success?
+        end
+        print accepted.join(",")
+      RUBY
+      sizes = [range.min - 1, range.min, range.max, range.max + 1]
+      out, status = Open3.capture2(RbConfig.ruby, "--disable-gems", "-e", probe, *sizes.map(&:to_s))
+
+      expect(status).to be_success
+      expect(out).to eq("#{range.min},#{range.max}")
     end
   end
 

@@ -208,7 +208,7 @@ module Rigor
     # the window never pays JIT compile, and a run that outlasts it JITs its dominant tail — measured
     # on `rigor effects` cold over Mastodon, which ran its whole 21 s interpreted while the same
     # analysis under `check` took 14.8 s (forcing YJIT on the effects run: 15.9 s; disabling it on
-    # check: 21.1 s). `lsp` / `mcp` still call `Runtime::Jit.enable_now` at boot, which makes the
+    # check: 21.1 s). `lsp` / `mcp` still call `Runtime::Jit.enable_for_server` at boot, which makes the
     # deadline thread armed here a no-op when it later fires.
     def arm_jit_deadline
       require_relative "runtime/jit"

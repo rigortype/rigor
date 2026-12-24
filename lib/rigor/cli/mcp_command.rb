@@ -31,8 +31,9 @@ module Rigor
         end
 
         # A long-lived server always outlasts the JIT compile cost, so enable
-        # YJIT at boot rather than on the analysis deadline (Runtime::Jit).
-        Runtime::Jit.enable_now
+        # YJIT at boot rather than on the analysis deadline, and with the
+        # server's memory limit (Runtime::Jit).
+        Runtime::Jit.enable_for_server
 
         require_relative "../mcp"
         require_relative "../version"

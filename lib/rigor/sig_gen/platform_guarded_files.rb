@@ -136,7 +136,8 @@ module Rigor
       # The scanned file `node`'s feature resolves to, or nil when it names nothing the run reads
       # (a gem, a `.so`, a computed path's sibling).
       def require_target(site_file, node, known)
-        feature = node.arguments.arguments.first.unescaped
+        # A path is bytes, so the feature takes the encoding of the path it is joined to (#4222).
+        feature = node.arguments.arguments.first.unescaped.dup.force_encoding(site_file.encoding)
         feature += ".rb" unless feature.end_with?(".rb")
         if node.name == :require_relative
           candidate = File.expand_path(feature, File.dirname(site_file))

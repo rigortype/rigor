@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 require "English"
-require "json"
 require "optionparser"
+require_relative "../json_text"
 require_relative "../analysis/parse_error_filter"
 require "prism"
 
@@ -142,7 +142,7 @@ module Rigor
       # object keys).
       def emit_json(line_types)
         annotations = line_types.keys.sort.to_h { |line| [line.to_s, line_types[line].describe(:short)] }
-        @out.puts(JSON.generate(JsonDocument.stamp({ "annotations" => annotations })))
+        @out.puts(JsonText.generate(JsonDocument.stamp({ "annotations" => annotations })))
       end
 
       # The plugin-aware environment for the annotated file, so a `#=> <type>` matches what `rigor check`

@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
-require "json"
-
+require_relative "../json_text"
 require_relative "../cli/json_document"
 
 require_relative "classification"
@@ -46,7 +45,7 @@ module Rigor
           payload = { up_to_date: stale.empty? && refused.empty?, results: stale.map { |r| check_entry(r) },
                       refused: refused.map(&:to_h) }
           payload[:left_bare] = left_bare unless left_bare.empty?
-          @out.puts(JSON.pretty_generate(CLI::JsonDocument.stamp(payload)))
+          @out.puts(JsonText.pretty(CLI::JsonDocument.stamp(payload)))
         when "text"
           render_check_text(stale, refused)
           render_left_bare(left_bare)
@@ -245,7 +244,7 @@ module Rigor
         payload[:refused] = refused.map(&:to_h) unless refused.empty?
         # Absent when every bare generic header was repaired, so an ordinary payload is unchanged (#2605).
         payload[:left_bare] = left_bare unless left_bare.empty?
-        @out.puts(JSON.pretty_generate(CLI::JsonDocument.stamp(payload)))
+        @out.puts(JsonText.pretty(CLI::JsonDocument.stamp(payload)))
       end
     end
   end

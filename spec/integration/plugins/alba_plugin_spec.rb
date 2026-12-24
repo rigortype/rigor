@@ -198,6 +198,7 @@ RSpec.describe "rigor-alba integration" do
           class UserResource
             include Alba::Resource
             many :articles
+            one "a\\xff"
             has_many "comments"
             many :reviews, resource: Elsewhere
             many :tags

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
+require_relative "../json_text"
 require_relative "renderable"
 require_relative "json_document"
 
@@ -103,7 +104,7 @@ module Rigor
       end
 
       def render_json(report)
-        @out.puts(JSON.pretty_generate(JsonDocument.stamp(json_payload(report), mode: "precision")))
+        @out.puts(JsonText.pretty(JsonDocument.stamp(json_payload(report), mode: "precision")))
       end
 
       def json_payload(report)

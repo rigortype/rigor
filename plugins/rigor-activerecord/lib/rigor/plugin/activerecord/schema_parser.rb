@@ -201,9 +201,7 @@ module Rigor
         end
 
         def literal_name(node)
-          case node
-          when Prism::StringNode, Prism::SymbolNode then node.unescaped
-          end
+          Rigor::Source::Literals.symbol_or_string_name(node)
         end
 
         def keyword_value(call_node, name)
@@ -335,9 +333,7 @@ module Rigor
         end
 
         def symbol_key(node)
-          case node
-          when Prism::SymbolNode then node.unescaped.to_sym
-          end
+          Rigor::Source::Literals.symbol(node)
         end
       end
     end

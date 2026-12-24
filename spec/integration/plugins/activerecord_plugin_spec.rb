@@ -5089,4 +5089,34 @@ RSpec.describe "plugins/rigor-activerecord" do
       expect(undefined_on("  include M1\n  def shout = title.upcase\n")).to be_empty
     end
   end
+
+  # Issue #4221 — names with invalid bytes, or in a file of another encoding.
+  describe "names that are not UTF-8 text" do
+    it "keeps the table's other columns beside an `id:` type with invalid bytes" do
+      schema = "create_table \"users\", id: \"\\xff\" do |t|\n  t.string \"email\"\nend\n"
+      diags = plugin_diagnostics(run_ar("User.where(email: 'a')\nUser.where(emial: 'a')\n", schema: schema))
+
+      expect(diags.map(&:rule)).to eq(%w[model-call unknown-column])
+    end
+
+    it "reads the other declarations of a model that names scopes, associations and columns in us-ascii" do
+      model = <<~'RUBY'
+        # coding: us-ascii
+        class User < ApplicationRecord
+          has_many :"p\xB1"
+          has_many :x, class_name: "X\xB1"
+          scope :"s\xB1", -> { all }
+          enum :"e\xB1", [:"v\xB1"]
+          alias_attribute :"n\xB1", :email
+          alias_attribute :mail, :email
+          validates :"d\xB1", presence: true
+        end
+      RUBY
+      schema = "# coding: us-ascii\ncreate_table \"users\" do |t|\n  t.string \"c\\xB1\"\n  t.string \"email\"\nend\n"
+      diags = plugin_diagnostics(run_ar("User.where(mail: 'a')\nUser.where(emial: 'a')\n",
+                                        schema: schema, models: { "app/models/user.rb" => model }))
+
+      expect(diags.map(&:rule)).to eq(%w[model-call unknown-column])
+    end
+  end
 end

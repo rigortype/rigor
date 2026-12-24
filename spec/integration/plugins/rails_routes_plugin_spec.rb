@@ -2412,4 +2412,30 @@ RSpec.describe "plugins/rigor-rails-routes" do
       expect(result).not_to be_nil
     end
   end
+
+  # Issue #4221 — a path with invalid bytes raised, so no route of the file was read.
+  describe "a route path with invalid bytes" do
+    {
+      "a path that names the helper" => 'get "a\xff", to: "users#show"',
+      "a path beside `as:`" => 'get "a\xff/:id", to: "users#show", as: :broken',
+      "a hashrocket path" => 'get "a\xff" => "users#show"',
+      "a collection action" => %(resources :users do\n  collection do\n    get "a\\xff"\n  end\nend),
+      "a scope" => %(scope path: "a\\xff" do\n  get "x", to: "x#y"\nend)
+    }.each do |label, route|
+      it "keeps the other routes beside #{label}" do
+        routes = "Rails.application.routes.draw do\n#{route}\n  get \"/login\", to: \"sessions#new\"\nend\n"
+        messages = plugin_diagnostics(run_plugin(source: "login_path\nlogni_path\n",
+                                                 files: { "config/routes.rb" => routes })).map(&:message)
+
+        expect(messages).to contain_exactly(include("GET /login"), include("logni_path"))
+      end
+    end
+
+    it "still counts the path's placeholders" do
+      routes = "Rails.application.routes.draw do\n  get \"a\\xff/:id\", to: \"users#show\", as: :broken\nend\n"
+      result = run_plugin(source: "broken_path(1)\n", files: { "config/routes.rb" => routes })
+
+      expect(plugin_diagnostics(result).map(&:severity)).to eq([:info])
+    end
+  end
 end

@@ -1082,7 +1082,7 @@ module Rigor
           return true if first_arg.is_a?(Prism::SymbolNode)
           return false unless first_arg.is_a?(Prism::StringNode)
 
-          path = first_arg.unescaped
+          path = string_value(first_arg)
           # A dynamic segment (`get 'foo/:id'`) is a real path, not a plain action name — leave it to the
           # generic explicit-route handler.
           return false if path.include?(":")
@@ -1350,7 +1350,7 @@ module Rigor
             next unless element.key.is_a?(Prism::SymbolNode)
 
             value = symbol_array(element.value) || symbol_value(element.value) || string_value(element.value)
-            into[element.key.unescaped.to_sym] = value
+            into[symbol_value(element.key)] = value
           end
         end
 
@@ -1388,17 +1388,17 @@ module Rigor
             next unless element.is_a?(Prism::AssocNode)
             next unless element.key.is_a?(Prism::StringNode)
 
-            return element.key.unescaped
+            return string_value(element.key)
           end
           nil
         end
 
         def symbol_value(node)
-          node.is_a?(Prism::SymbolNode) ? node.unescaped.to_sym : nil
+          Rigor::Source::Literals.symbol_name(node)&.to_sym
         end
 
         def string_value(node)
-          node.is_a?(Prism::StringNode) ? node.unescaped : nil
+          node.is_a?(Prism::StringNode) ? Rigor::Source::Utf8Text.of(node.unescaped) : nil
         end
 
         def symbol_array(node)

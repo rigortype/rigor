@@ -158,7 +158,7 @@ module Rigor
 
         def diagnostic_for(matcher_call, anchor, entry)
           lane = MATCHER_TABLE.fetch(matcher_call.name)
-          target = matcher_call.arguments.arguments.first.unescaped.to_sym
+          target = Rigor::Source::Literals.symbol_or_string_name(matcher_call.arguments.arguments.first)
 
           case lane
           when :column

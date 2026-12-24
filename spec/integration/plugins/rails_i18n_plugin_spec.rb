@@ -549,4 +549,20 @@ RSpec.describe "plugins/rigor-rails-i18n" do
       expect(options.fetch(:all_keys)).to eq(Set[:ok])
     end
   end
+
+  # Issue #4221 — the key reached the spell checker, whose `ArgumentError` dropped every other key of the file.
+  it "keeps the other keys' diagnostics beside a key with invalid bytes" do
+    result = run_plugin(source: "I18n.t(\"a.\\xff\")\nI18n.t(\"users.nope\")\n",
+                        files: { "config/locales/en.yml" => "en:\n  users:\n    name: Name\n" })
+
+    expect(plugin_diagnostics(result).map(&:rule)).to eq(["unknown-key"])
+    expect(plugin_diagnostics(result).first.message).to include("users.nope")
+  end
+
+  it "matches a key in a file of another encoding with the UTF-8 locale file" do
+    result = run_plugin(source: "# coding: iso-8859-1\nI18n.t(\"caf\xE9\")\nI18n.t(\"nope\")\n".b,
+                        files: { "config/locales/en.yml" => "en:\n  café: Coffee\n" })
+
+    expect(plugin_diagnostics(result).map(&:rule)).to eq(%w[translation-call unknown-key])
+  end
 end

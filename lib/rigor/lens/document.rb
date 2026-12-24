@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
-require "json"
-
+require_relative "../json_text"
 require_relative "../version"
 require_relative "../cache/engine_source"
 require_relative "../cache/rbs_descriptor"
@@ -49,7 +48,7 @@ module Rigor
           "plugins" => @outcome.plugins,
           "lockfiles" => lockfiles
         }
-        fields.merge("digest" => Lens.digest(JSON.generate(fields)))
+        fields.merge("digest" => Lens.digest(JsonText.generate(fields)))
       end
 
       def rbs_version

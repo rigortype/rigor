@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 require "optionparser"
+require_relative "../json_text"
 require_relative "json_document"
-require "json"
 
 require_relative "../configuration"
 require_relative "../analysis/path_expansion"
@@ -465,7 +465,7 @@ module Rigor
             { name: u.fqn, path: u.path, line: u.line, reason: u.reason }
           end
         }
-        JSON.pretty_generate(JsonDocument.stamp(payload))
+        JsonText.pretty(JsonDocument.stamp(payload))
       end
 
       def rows_json(rows, options)

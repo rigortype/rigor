@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require "json"
 require "optionparser"
 
+require_relative "../json_text"
 require_relative "renderable"
 require_relative "json_document"
 
@@ -97,7 +97,7 @@ module Rigor
         payload = list.size == 1 ? result_to_h(list.first) : { results: list.map { |r| result_to_h(r) } }
         enumerations = line_enumerations(list)
         payload[:line_enumerations] = enumerations unless enumerations.empty?
-        @out.puts(JSON.pretty_generate(payload))
+        @out.puts(JsonText.pretty(payload))
         @err&.puts(JsonDocument::SHAPE_NOTICES.fetch(:type_of))
       end
 

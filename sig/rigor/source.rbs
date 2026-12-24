@@ -29,6 +29,12 @@ module Rigor
       def self?.of: (String? text) -> Symbol?
     end
 
+    module Utf8Text
+      def self?.of: (String text) -> String
+      def self?.utf8?: (String text) -> bool
+      def self?.deep: (untyped value) -> untyped
+    end
+
     module NodeWalker
       def self?.each: (untyped root) { (untyped) -> void } -> nil
                     | (untyped root) -> Enumerator[untyped, nil]

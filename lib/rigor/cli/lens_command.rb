@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require "json"
 require "optparse"
 
+require_relative "../json_text"
 require_relative "command"
 require_relative "options"
 require_relative "check_runner_factory"
@@ -85,7 +85,7 @@ module Rigor
 
       def render(document, format)
         if format == "json"
-          @out.puts(JSON.generate(document))
+          @out.puts(JsonText.generate(document))
         else
           TextRenderer.new(document, @out).render
         end

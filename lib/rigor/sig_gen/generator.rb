@@ -37,6 +37,7 @@ require_relative "type_name_qualification"
 require_relative "writer"
 require_relative "../rooted_glob"
 require_relative "../source/project_parse"
+require_relative "../source/utf8_text"
 
 module Rigor
   module SigGen
@@ -1586,13 +1587,22 @@ module Rigor
       # signature we cannot parse is worse than no signature, because it takes the whole FILE down with it
       # (the consumer quarantines it, so every other type in that file vanishes too).
       def build_candidate(**fields)
-        fields = demote_unrenderable(fields)
+        fields = demote_non_utf8(fields) || demote_unrenderable(fields)
         MethodCandidate.new(
           namespace_kinds: @namespace_kinds,
-          class_shells: @class_shells.to_a,
+          class_shells: @class_shells.select { |name| Source::Utf8Text.utf8?(name) },
           class_superclasses: @class_superclasses,
           **fields
         )
+      end
+
+      # An `.rbs` file is UTF-8, so a declaration that names a method, class or superclass in another encoding cannot be
+      # written: its raw bytes would make the whole file unreadable (#4222). Nil when every name can be.
+      def demote_non_utf8(fields)
+        texts = [fields[:rbs], fields[:class_name], @class_superclasses[fields[:class_name]]]
+        return nil if texts.compact.all? { |text| Source::Utf8Text.utf8?(text) }
+
+        fields.merge(classification: Classification::SKIPPED, skip_reason: :non_utf8_name, rbs: nil)
       end
 
       def demote_unrenderable(fields)

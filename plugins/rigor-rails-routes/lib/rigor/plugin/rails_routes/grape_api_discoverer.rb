@@ -156,9 +156,7 @@ module Rigor
         # Symbol and String literals only. A computed prefix / version is not a declaration we can ground a
         # namespace in, so it contributes nothing.
         def literal_value(node)
-          case node
-          when Prism::SymbolNode, Prism::StringNode then node.unescaped
-          end
+          Rigor::Source::Literals.symbol_or_string_name(node)
         end
 
         def constant_name(node)

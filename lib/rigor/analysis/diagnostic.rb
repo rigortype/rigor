@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../source/utf8_text"
+
 module Rigor
   module Analysis
     class Diagnostic
@@ -40,7 +42,8 @@ module Rigor
         @path = path
         @line = line
         @column = column
-        @message = message
+        # A message quotes names from the source, whose bytes every output format and the cache would have to handle.
+        @message = message.is_a?(String) ? Source::Utf8Text.of(message) : message
         @severity = severity
         @rule = rule
         @source_family = source_family

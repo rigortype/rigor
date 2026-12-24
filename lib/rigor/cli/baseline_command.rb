@@ -4,6 +4,7 @@ require "optparse"
 
 require "did_you_mean"
 
+require_relative "../json_text"
 require_relative "../analysis/baseline"
 require_relative "options"
 require_relative "../analysis/runner"
@@ -270,7 +271,7 @@ module Rigor
 
         rows = filter_dump_rows(baseline.buckets, options)
         case options.fetch(:format)
-        when "json" then @out.puts(JSON.pretty_generate(dump_to_json(rows)))
+        when "json" then @out.puts(JsonText.pretty(dump_to_json(rows)))
         else dump_text(rows, options)
         end
         0

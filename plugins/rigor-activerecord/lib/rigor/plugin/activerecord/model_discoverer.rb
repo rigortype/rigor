@@ -738,7 +738,7 @@ module Rigor
             next unless node.receiver.is_a?(Prism::SelfNode)
 
             arg = node.arguments&.arguments&.first
-            return arg.unescaped if arg.is_a?(Prism::StringNode)
+            return Rigor::Source::Utf8Text.of(arg.unescaped) if arg.is_a?(Prism::StringNode)
           end
           nil
         end
@@ -915,7 +915,7 @@ module Rigor
               ivar_name = node.name.to_s.delete_prefix("@").to_sym
               key = TABLE_NAME_DECORATOR_METHODS[ivar_name]
               if key
-                val = node.value.is_a?(Prism::StringNode) ? { literal: node.value.unescaped } : { computed: true }
+                val = node.value.is_a?(Prism::StringNode) ? { literal: Rigor::Source::Utf8Text.of(node.value.unescaped) } : { computed: true }
                 ivars[key] = val
                 decorators[key] = val if singleton_attr_readers.include?(key)
               end
@@ -933,7 +933,7 @@ module Rigor
               elsif (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)) &&
                     node.name == :define_singleton_method
                 arg0 = node.arguments&.arguments&.first
-                name = Rigor::Source::Literals.symbol_name(arg0) || (arg0.is_a?(Prism::StringNode) ? arg0.unescaped : nil)
+                name = Rigor::Source::Literals.symbol_or_string_name(arg0)
                 key = TABLE_NAME_DECORATOR_METHODS[Rigor::Source::SymbolName.of(name)] if name
                 if key
                   readers << key
@@ -965,7 +965,7 @@ module Rigor
                         decorators[k] = literal_def_value(arg.body)
                       end
                     else
-                      sym = Rigor::Source::Literals.symbol_name(arg) || (arg.is_a?(Prism::StringNode) ? arg.unescaped : nil)
+                      sym = Rigor::Source::Literals.symbol_or_string_name(arg)
                       k = TABLE_NAME_DECORATOR_METHODS[sym.to_sym] if sym
                       if k
                         readers << k
@@ -1009,7 +1009,7 @@ module Rigor
 
               args = inner.arguments&.arguments || []
               args.each do |arg|
-                name = Rigor::Source::Literals.symbol_name(arg) || (arg.is_a?(Prism::StringNode) ? arg.unescaped : nil)
+                name = Rigor::Source::Literals.symbol_or_string_name(arg)
                 key = TABLE_NAME_DECORATOR_METHODS[name.to_sym] if name
                 next unless key
 
@@ -1021,7 +1021,7 @@ module Rigor
               ivar_name = inner.name.to_s.delete_prefix("@").to_sym
               key = TABLE_NAME_DECORATOR_METHODS[ivar_name]
               if key
-                val = inner.value.is_a?(Prism::StringNode) ? { literal: inner.value.unescaped } : { computed: true }
+                val = inner.value.is_a?(Prism::StringNode) ? { literal: Rigor::Source::Utf8Text.of(inner.value.unescaped) } : { computed: true }
                 ivars[key] = val
                 decorators[key] = val if attr_readers.include?(key)
               end
@@ -1042,14 +1042,14 @@ module Rigor
           statements = def_body.body
           return { computed: true } unless statements.size == 1 && statements.first.is_a?(Prism::StringNode)
 
-          { literal: statements.first.unescaped }
+          { literal: Rigor::Source::Utf8Text.of(statements.first.unescaped) }
         end
 
         # `self.table_name_prefix = "blog_"` — the plain-assignment spelling (with or without a preceding
         # `mattr_accessor` establishing the writer). Declines to `computed: true` for a non-literal RHS.
         def literal_assignment_value(node)
           arg = node.arguments&.arguments&.first
-          return { literal: arg.unescaped } if arg.is_a?(Prism::StringNode)
+          return { literal: Rigor::Source::Utf8Text.of(arg.unescaped) } if arg.is_a?(Prism::StringNode)
 
           { computed: true }
         end
@@ -1083,7 +1083,7 @@ module Rigor
           end
           return { computed: true } if pair.nil? || !pair.value.is_a?(Prism::StringNode)
 
-          { literal: pair.value.unescaped }
+          { literal: Rigor::Source::Utf8Text.of(pair.value.unescaped) }
         end
 
         # Merges the decorator findings of two reopenings of the SAME module. A key present on only one
@@ -1364,7 +1364,8 @@ module Rigor
               next unless pair.is_a?(Prism::AssocNode) && Source::Literals.symbol_named?(pair.key, key)
 
               value = pair.value
-              return value.unescaped if value.is_a?(Prism::StringNode) || value.is_a?(Prism::SymbolNode)
+              name = Rigor::Source::Literals.symbol_or_string_name(value)
+              return name unless name.nil?
 
               return :dynamic
             end
@@ -1447,7 +1448,7 @@ module Rigor
               next unless pair.is_a?(Prism::AssocNode) && Source::Literals.symbol_named?(pair.key, "class_name")
               next unless pair.value.is_a?(Prism::StringNode)
 
-              return pair.value.unescaped
+              return Rigor::Source::Utf8Text.of(pair.value.unescaped)
             end
           end
           nil
@@ -1480,7 +1481,7 @@ module Rigor
             values = enum_values_from(args[1])
             return nil if values.nil?
 
-            { column: first.unescaped, values: values }
+            { column: Rigor::Source::Utf8Text.of(first.unescaped), values: values }
           elsif first.is_a?(Prism::KeywordHashNode)
             entry = first.elements.find { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) }
             return nil if entry.nil?
@@ -1488,14 +1489,14 @@ module Rigor
             values = enum_values_from(entry.value)
             return nil if values.nil?
 
-            { column: entry.key.unescaped, values: values }
+            { column: Rigor::Source::Utf8Text.of(entry.key.unescaped), values: values }
           end
         end
 
         def enum_values_from(node)
           case node
           when Prism::ArrayNode
-            symbols = node.elements.filter_map { |e| e.unescaped if e.is_a?(Prism::SymbolNode) }
+            symbols = node.elements.filter_map { |e| Rigor::Source::Literals.symbol_name(e) }
             return nil if symbols.size != node.elements.size
 
             symbols
@@ -1503,7 +1504,7 @@ module Rigor
             node.elements.filter_map do |e|
               next nil unless e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode)
 
-              e.key.unescaped
+              Rigor::Source::Utf8Text.of(e.key.unescaped)
             end
           end
         end
@@ -1525,7 +1526,7 @@ module Rigor
             name_node = args.first
             next unless name_node.is_a?(Prism::SymbolNode)
 
-            scopes << name_node.unescaped
+            scopes << Rigor::Source::Utf8Text.of(name_node.unescaped)
           end
           scopes.freeze
         end
@@ -1594,7 +1595,7 @@ module Rigor
             old_name = args[1]
             next unless new_name.is_a?(Prism::SymbolNode) && old_name.is_a?(Prism::SymbolNode)
 
-            aliases[new_name.unescaped] = old_name.unescaped
+            aliases[Rigor::Source::Utf8Text.of(new_name.unescaped)] = Rigor::Source::Utf8Text.of(old_name.unescaped)
           end
           aliases.freeze
         end
@@ -1707,7 +1708,7 @@ module Rigor
         # A Symbol or String literal rendered as a plain name, or nil for anything else. Rails accepts both
         # spellings wherever it takes a method or prefix name.
         def name_literal(node)
-          Rigor::Source::Literals.symbol_name(node) || (node.is_a?(Prism::StringNode) ? node.unescaped : nil)
+          Rigor::Source::Literals.symbol_or_string_name(node)
         end
 
         # `has_attached_file :file` / `has_one_attached :avatar` / `has_many_attached :images` → the reader
@@ -1792,7 +1793,7 @@ module Rigor
           args = node.arguments&.arguments
           return [] if args.nil?
 
-          args.filter_map { |arg| arg.unescaped if arg.is_a?(Prism::SymbolNode) }
+          args.filter_map { |arg| Rigor::Source::Literals.symbol_name(arg) }
         end
       end
     end

@@ -183,7 +183,8 @@ module Rigor
         end
 
         # Extracts the literal-string first argument when present. Returns nil for variable / expression
-        # keys — only literal keys are statically validated.
+        # keys — only literal keys are statically validated — and for a literal with invalid bytes, which no locale
+        # file can hold.
         def literal_key_for(call_node)
           args = call_node.arguments&.arguments || []
           return nil if args.empty?
@@ -191,7 +192,8 @@ module Rigor
           first = args.first
           return nil unless first.is_a?(Prism::StringNode)
 
-          first.unescaped
+          text = first.unescaped
+          Rigor::Source::Utf8Text.of(text) if text.valid_encoding?
         end
 
         # Pulls the interpolation hash from the call's arguments. The trailing hash argument (or
@@ -233,8 +235,9 @@ module Rigor
 
             key_node = element.key
             case key_node
-            when Prism::SymbolNode then key_node.unescaped.to_sym
-            when Prism::StringNode then Rigor::Source::Literals.symbol_or_string(key_node)
+            when Prism::SymbolNode, Prism::StringNode
+              name = key_node.unescaped
+              Rigor::Source::Utf8Text.of(name).to_sym if name.valid_encoding?
             end
           end
         end

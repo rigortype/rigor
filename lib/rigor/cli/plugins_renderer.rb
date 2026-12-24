@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require "json"
+require_relative "../json_text"
 require_relative "json_document"
 
 module Rigor
@@ -45,7 +45,7 @@ module Rigor
             "available" => @inflection.fetch(:available)
           }
         end
-        JSON.pretty_generate(JsonDocument.stamp(payload, mode: "status"))
+        JsonText.pretty(JsonDocument.stamp(payload, mode: "status"))
       end
 
       # ADR-37 § "Machine-readable capability catalogue" — the focused per-plugin extension-protocol dump. Only loaded
@@ -53,7 +53,7 @@ module Rigor
       # an agent enumerates to learn what the plugin does: node-rule node types, dynamic-return receivers,
       # type-specifier methods, and produced / consumed facts.
       def capabilities_json
-        JSON.pretty_generate(
+        JsonText.pretty(
           JsonDocument.stamp(
             {
               "configuration" => @configuration_path,

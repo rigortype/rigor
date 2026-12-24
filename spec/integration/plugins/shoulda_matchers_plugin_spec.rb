@@ -462,4 +462,13 @@ RSpec.describe "plugins/rigor-shoulda-matchers" do
       end
     end
   end
+
+  # Issue #4221 — the column name kept the file's encoding and could not be joined to the UTF-8 message.
+  it "reports an unknown column named in another encoding and keeps the known ones silent" do
+    columns = model_index.merge("User" => user_entry.merge(columns: %w[id café]))
+    diags = diagnose("# coding: iso-8859-1\nRSpec.describe User do\n  it { validate_presence_of(:\"a\xE9\") }\n  " \
+                     "it { validate_presence_of(:\"caf\xE9\") }\nend\n".b, index: columns)
+
+    expect(diags.map(&:message)).to contain_exactly(include("no column `aé` on User"))
+  end
 end

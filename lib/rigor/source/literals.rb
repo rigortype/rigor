@@ -2,6 +2,7 @@
 
 require "prism"
 require_relative "symbol_name"
+require_relative "utf8_text"
 
 module Rigor
   module Source
@@ -22,6 +23,10 @@ module Rigor
     # name). The SymbolNode-only forms ({.symbol} / {.symbol_name}) exist so a DSL that distinguishes `state
     # :draft` from `state "draft"` keeps that distinction instead of silently widening to accept the string
     # literal.
+    #
+    # The String forms return UTF-8 text ({Utf8Text}): a name in a file of another encoding is transcoded, and a byte no
+    # character can be read from is spelled `\xNN`, so a caller may match the name or put it in a message. The Symbol
+    # forms return `nil` for a name no Symbol can hold ({SymbolName}).
     #
     # | accepts            | → Symbol            | → String                 |
     # | ------------------ | ------------------- | ------------------------ |
@@ -45,7 +50,7 @@ module Rigor
       def symbol_or_string_name(node)
         return nil unless node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
 
-        node.unescaped
+        Utf8Text.of(node.unescaped)
       end
 
       # The Symbol a literal `Prism::SymbolNode` names, or `nil` for any other node (including a
@@ -63,7 +68,7 @@ module Rigor
       def symbol_name(node)
         return nil unless node.is_a?(Prism::SymbolNode)
 
-        node.unescaped
+        Utf8Text.of(node.unescaped)
       end
 
       # Every literal Symbol/String positional argument of a call, in source order. Non-literal arguments

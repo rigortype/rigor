@@ -495,7 +495,10 @@ module Rigor
           type = safe_type_of(scope, pair.value)
           return nil if type.nil?
 
-          out[pair.key.unescaped.to_sym] = type
+          name = Source::Literals.symbol(pair.key)
+          return nil if name.nil?
+
+          out[name] = type
         end
         out
       end

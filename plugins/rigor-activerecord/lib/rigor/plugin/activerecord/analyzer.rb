@@ -181,7 +181,7 @@ module Rigor
           return unless entry.enum?(pair[:key])
           return unless pair[:value].is_a?(Prism::SymbolNode)
 
-          value = pair[:value].unescaped
+          value = Rigor::Source::Literals.symbol_name(pair[:value])
           values = entry.enum_values(pair[:key])
           return if values.include?(value)
 
@@ -243,7 +243,7 @@ module Rigor
             arg.elements.each do |pair|
               next unless pair.is_a?(Prism::AssocNode) && pair.key.is_a?(Prism::SymbolNode)
 
-              pairs << { key: pair.key.unescaped, value: pair.value }
+              pairs << { key: Rigor::Source::Literals.symbol_name(pair.key), value: pair.value }
             end
           end
           pairs

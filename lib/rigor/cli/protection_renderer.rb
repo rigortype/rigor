@@ -2,6 +2,7 @@
 
 require "json"
 
+require_relative "../json_text"
 require_relative "../inference/dynamic_origin"
 require_relative "json_document"
 
@@ -34,7 +35,7 @@ module Rigor
       private
 
       def render_json(report)
-        @out.puts(JSON.pretty_generate(JsonDocument.stamp(report.to_h, mode: "protection")))
+        @out.puts(JsonText.pretty(JsonDocument.stamp(report.to_h, mode: "protection")))
       end
 
       def render_text(report)

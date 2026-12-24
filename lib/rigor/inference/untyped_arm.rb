@@ -11,9 +11,9 @@ module Rigor
     # {ElementStoreFloor} answers one for an element whose class stores something the listed values do not cover.
     #
     # The untyped arm withholds every report about the value itself, an argument or return type mismatch included. The
-    # listed values keep proving what they proved: `LABELS[op]` finds a key for each of them, and a `case` over them is exhaustive. So a `nil` that only the untyped
-    # arm can reach is untyped, not `nil`: Rigor cannot tell whether a value reaches it, and `label = LABELS[op];
-    # label.upcase` would report on correct code. Three places apply that:
+    # listed values keep proving what they proved: `LABELS[op]` finds a key for each of them, and a `case` over them is
+    # exhaustive. So a `nil` that only the untyped arm can reach is untyped, not `nil`: Rigor cannot tell whether a
+    # value reaches it, and `label = LABELS[op]; label.upcase` would report on correct code. Three places apply that:
     #
     # - a call over such an argument or receiver ({.credit}, {.credit_receiver});
     # - a path past a test only the untyped arm fails ({.enter}, {.leave}, {.carried});

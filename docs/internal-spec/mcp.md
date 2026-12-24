@@ -151,6 +151,8 @@ Commands run as `<prefix> [options] -- [operands]` (`--` MUST precede operands; 
 | `rigor_type_of` | `type-of --format=json` | `config` | `file`, `line`, `col` as `FILE:LINE:COL` | `file`, `line`, `col` |
 | `rigor_triage` | `triage --format=json` | `config`, `top` → `--top=N` | `paths` (each) | — |
 | `rigor_lens` | `lens --format=json` | `config` | `files` (each) | `files` |
+| `rigor_definition` | `definition --format=json` | `config`, `overrides` → `--overrides` | `target` | `target` |
+| `rigor_references` | `references --format=json` | `config`, `limit`, `offset`, `verdict`, `deadline` → `--<name>=V`; `mentions` → `--mentions` | `target` | `target` |
 | `rigor_annotate` | `annotate --no-color` | `config` | `file` | `file` |
 | `rigor_sig_gen` | `sig-gen --print --format=json` | `config`, `params` → `--params=V` | `paths` (each) | — |
 | `rigor_explain` | `explain --format=json` | — | `rule` (if given) | — |
@@ -158,10 +160,22 @@ Commands run as `<prefix> [options] -- [operands]` (`--` MUST precede operands; 
 
 Omitting optional operands triggers the CLI's default (`paths:` for `check`/`triage`/`sig_gen`/`coverage`; all rules for `explain`). Write-side commands are excluded ([ADR-33](../adr/33-mcp-server.md) WD5); tools MUST NOT write to the project tree (configured cache-directory writes are allowed).
 
+### Navigation tools
+
+`rigor_definition` and `rigor_references` return the `navigation/v0` document of their command ([`navigation.md`](navigation.md), [ADR-142](../adr/142-agent-navigation-commands.md)) and add nothing to it. `target` is the command's `TARGET`, resolved against the server's working directory.
+
+For every option property, `null` or absent leaves the flag out, as does `false` for `overrides` and `mentions`. Any other value reaches the command: a value the CLI rejects, or a non-boolean given to `overrides` or `mentions`, is the command's usage error (`isError: true`), never ignored.
+
+The command's exit status maps as in § Tool results: `0` (answered), `1` (refused) and `2` (ambiguous symbol) carry a document and are `isError: false`; `64`, `70`, and `1` without a document (a `target_ruby` the parser does not support) are `isError: true`.
+
+`rigor_references`' `description` MUST say that unresolved rows are not proven non-callers and that an answer with no rows is not evidence a method is unused; `rigor_definition`'s MUST say the latter ([ADR-142](../adr/142-agent-navigation-commands.md) rule 3). The wording is not contract.
+
+Each call builds its world and discards it; no navigation state is kept between calls, and the server imposes no time limit on a call.
+
 ### Arguments
 
 - Every property MUST map to an accepted flag or operand (`spec/rigor/cli/catalogue_spec.rb`, [#2511](https://github.com/rigortype/rigor/issues/2511)); `enum` values (`rigor_sig_gen.params`) MUST match accepted flag values ([#2553](https://github.com/rigortype/rigor/issues/2553)).
-- `inputSchema.required` MUST match server-enforced requirements ([#3412](https://github.com/rigortype/rigor/issues/3412)): `-32602` for `rigor_type_of` missing `file`/`line`/`col`, `rigor_lens` without non-empty string array `files`, or `rigor_annotate` missing `file`.
+- `inputSchema.required` MUST match server-enforced requirements ([#3412](https://github.com/rigortype/rigor/issues/3412)): `-32602` for `rigor_type_of` missing `file`/`line`/`col`, `rigor_lens` without non-empty string array `files`, `rigor_definition` / `rigor_references` missing `target`, or `rigor_annotate` missing `file`.
 - Non-null non-object `arguments` → `-32602`; absent/`null` → `{}`.
 
 ### Configuration
@@ -195,4 +209,5 @@ Clients MUST tolerate unrecognized trailing `text` blocks; only `content[0]`'s p
 
 - `spec/rigor/mcp/server_spec.rb`, `spec/rigor/mcp/loop_spec.rb`: argv pinning (`rigor_check`, `rigor_type_of`, `rigor_triage`, `rigor_sig_gen`), `--` before operands, and that `server/discover` / § Skills load no `rigor/cli`.
 - `spec/rigor/cli/catalogue_spec.rb`: ties tools and properties to the command catalogue (ADR-126 WD3, #2511).
+- `spec/rigor/mcp/navigation_tools_spec.rb`: each navigation tool's document equals its CLI command's for the same arguments.
 - `spec/rigor/mcp/skill_catalog_spec.rb`: validates `skills/` digests/sizes, stringified front matter, gemspec parity, internal relative links, and client limits (100 skills/server, 100,000 bytes/file, 400,000 bytes/skill).

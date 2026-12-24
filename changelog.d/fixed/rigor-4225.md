@@ -1,1 +1,2 @@
-- **[mcp, lsp]** `rigor mcp` and `rigor lsp` no longer slow down by a minute or more per request once they have compiled a large project: they now enable YJIT with a 512 MiB memory limit, where Ruby's default of 128 MiB was filled by one cold `rigor_check` of a Rails application. `RIGOR_YJIT_MEM_SIZE=<MiB>` sets another limit. ([#4225](https://github.com/rigortype/rigor/issues/4225))
+- **[mcp, lsp]** `rigor mcp` and `rigor lsp` no longer slow down by a minute or more per request once they have compiled a large project. ([#4225](https://github.com/rigortype/rigor/issues/4225))
+  - They now enable YJIT with a 512 MiB memory limit, where Ruby's default of 128 MiB was filled by one cold `rigor_check` of a Rails application; `RIGOR_YJIT_MEM_SIZE=<MiB>` sets another limit.

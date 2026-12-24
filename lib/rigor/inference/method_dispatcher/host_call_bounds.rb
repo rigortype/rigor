@@ -45,9 +45,12 @@ module Rigor
           case value
           when Integer then value
           when Rational then value.numerator if value.denominator == 1
-          when Complex then exact_exponent(value.real) if value.imaginary.is_a?(Integer) && value.imaginary.zero?
+          when Complex then exact_exponent(value.real) if exact_zero?(value.imaginary)
           end
         end
+
+        # An imaginary part Ruby drops on conversion: `0` or `0r` (`3 + 0ri`), and not `0.0`, on which it raises.
+        def exact_zero?(value) = !value.is_a?(Float) && value.zero?
 
         # An Integer base to a negative power is a Rational (`2 ** -3 == (1/8)`), and so is one to a Rational power; a
         # Complex on either side answers a Complex, and a Rational base keeps its class.

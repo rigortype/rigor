@@ -321,6 +321,14 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
       expect(fold(1...10, :last, [3]).elements.map(&:value)).to eq([7, 8, 9])
     end
 
+    # `(1..3).first(10**18)` is a `NoMemoryError` on the host, which would end the spec run. A count past a C long
+    # raises an ordinary `RangeError` there, so it shows safely that the capped count is the one passed.
+    it "asks the host for no more elements than the range holds" do
+      %i[first take last min].each do |method_name|
+        expect(fold(1..3, method_name, [2**70]).elements.map(&:value)).to eq([1, 2, 3])
+      end
+    end
+
     it "folds Range#first(0) to an empty Tuple and clamps n to the range size" do
       expect(fold(1..10, :first, [0]).elements).to eq([])
       # `n` larger than the range yields every element (still within cap).
@@ -678,12 +686,14 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
 
     # `NoMemoryError` is no `StandardError`, so one of these discarded the whole run's report.
     it "widens a shift or bit slice whose count is huge, however the count is spelled" do
-      [1e18, Rational(10**18), Complex(10**18, 0)].each do |count|
+      [1e18, Rational(10**18), Complex(10**18, 0), (10**18) + 0ri].each do |count|
         expect(bounds.numeric_blow_up_class(1, :<<, count)).to eq("Integer")
       end
       expect(bounds.numeric_blow_up_class(1, :>>, -1e18)).to eq("Integer")
       expect(bounds.numeric_blow_up_class(5, :[], 0..(10**18))).to eq("Integer")
+      expect(bounds.numeric_blow_up_class(5, :[], -(10**18)..1)).to eq("Integer")
       expect(bounds.bit_slice_blow_up?(5, :[], 0, 10**18)).to be(true)
+      expect(bounds.bit_slice_blow_up?(5, :[], 0, (10**18) + 0ri)).to be(true)
       expect(bounds.bit_slice_blow_up?(5, :[], -(10**18), 1)).to be(true)
       expect(fold(5, :[], [0, 13_607])).to eq(nominal("Integer"))
     end
@@ -700,6 +710,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
       expect(bounds.numeric_blow_up_class(3, :pow, -300_000_000r)).to eq("Rational")
       expect(bounds.numeric_blow_up_class(3r, :**, 300_000_000r)).to eq("Rational")
       expect(bounds.numeric_blow_up_class(3, :**, Complex(300_000_000, 0))).to eq("Complex")
+      expect(bounds.numeric_blow_up_class(3, :**, 300_000_000 + 0ri)).to eq("Complex")
+      expect(bounds.numeric_blow_up_class(3, :**, Complex(300_000_000, 0.0))).to be_nil
       expect(bounds.numeric_blow_up_class(Complex(1, 1), :**, 300_000_000r)).to eq("Complex")
       expect(bounds.numeric_blow_up_class(3, :**, 600_000_001/2r)).to be_nil
       expect(fold(3, :**, [3r]).value).to eq(27r)
@@ -759,7 +771,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
       abort_format = "%99Y%924Y%1024Y%2048Y%4096Y%8192Y%16384Y%32768Y%Y"
       [date, DateTime.new(2004), Time.utc(2004)].each do |receiver|
         [abort_format, "%-32768Y", "%032768Y", "%:32768z", "%E32768Y", "%%%32768Y", "\xFF%32768Y",
-         "%1%%32768Y", "%-%%32768Y", "%4097Y"].each do |format|
+         "%1%%32768Y", "%-%%32768Y", "%4097Y",
+         "%_32768Y", "%^32768Y", "%#32768Y"].each do |format|
           expect(bounds.temporal_format_blow_up?(receiver, :strftime, format)).to be(true)
         end
       end

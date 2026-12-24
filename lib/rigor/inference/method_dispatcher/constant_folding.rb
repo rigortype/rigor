@@ -745,10 +745,13 @@ module Rigor
 
         def range_take_tuple(range, method_name, count)
           return nil unless count.is_a?(Integer) && !count.negative?
+
           # `first(n)`/`last(n)`/`take(n)`/`min(n)`/`max(n)` materialise at most `min(n, size)` elements; cap
           # that count so a huge `n` (or range) never blows up the Constant. `Range#size` and the head/tail
           # projections are O(n) for integer endpoints (no full materialisation).
-          return nil if [count, range.size].min > RANGE_TO_A_LIMIT
+          # The projection gets the capped count: `(1..3).first(10**18)` allocates for the count it is given.
+          count = [count, range.size].min
+          return nil if count > RANGE_TO_A_LIMIT
 
           values = range_head_tail(range, method_name, count)
           return Type::Combinator.tuple_of if values.empty?
@@ -2026,8 +2029,7 @@ module Rigor
         end
 
         def exact_real_operand(value)
-          imaginary = value.imaginary
-          imaginary.is_a?(Integer) && imaginary.zero? ? integer_operand(value.real) : nil
+          integer_operand(value.real) if HostCallBounds.exact_zero?(value.imaginary)
         end
 
         def string_concat_blow_up?(receiver_value, arg_value)

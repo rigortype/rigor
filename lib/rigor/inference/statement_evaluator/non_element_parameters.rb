@@ -162,8 +162,7 @@ module Rigor
           return true if new_object?(node)
           return false unless node.is_a?(Prism::LocalVariableReadNode)
 
-          !receiver_names(call_node.receiver).include?(node.name) &&
-            private_local?(node, call_node, current_scope.match_frame)
+          private_local?(node, call_node, current_scope.match_frame)
         end
 
         def new_object?(node)

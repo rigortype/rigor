@@ -92,13 +92,13 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
     "the memo argument is the receiver" =>
       "@ops.each_with_object(@ops) { |op, acc| acc << :x if acc.size < 4 }",
     "the memo literal holds the receiver" =>
-      "@ops.each_with_object([@ops]) { |op, acc| acc.first << :x if @ops.size < 3 }",
+      "@ops.each_with_object([@ops]) { |op, acc| acc.first << :x if acc.first.size < 3 }",
     "the block stores the receiver into the memo" =>
       "@ops.each_with_object([]) { |op, acc| acc << @ops; acc.last << :x }",
     "an inject block answers another object" =>
       "@ops.inject([]) { |acc, op| acc << :x if acc.size < 9; current }",
     "an inject block passes another object to next" =>
-      "@ops.inject([]) { |acc, op| next current if op == :add; acc << :x if acc.size < 9; current }",
+      "@ops.inject([]) { |acc, op| next current if op == :add; acc << :x if acc.size < 9; acc }",
     # Conservative: `@keep` holds `out`, and nothing here mutates it.
     "a local memo was handed to another holder" =>
       "out = []; @keep = out; @ops.each_with_object(out) { |op, acc| acc << op }",

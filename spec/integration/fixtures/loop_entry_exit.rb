@@ -407,8 +407,115 @@ def endless_break_in_ensure_of_a_nested_construct(d)
   Rigor::Testing.assert_type("1", u)
 end
 
-# A `break` that records no scope keeps the `nil`, since nothing says what it leaves bound. Here `@stop` folds to
-# `false`, but the helper sets it and the first `break` is taken. Ruby: puts "none".
+# Issue #4163 — a name bound before the loop, whose recorded arm misses what the silent `break` leaves. Ruby: puts
+# "none".
+class LoopStopFlagRebound
+  def run_until(jobs)
+    @stop = false
+    last = nil
+    until false
+      break if @stop
+
+      job = jobs.shift
+      if job
+        handle(job)
+        next
+      end
+      last = 1
+      break
+    end
+    Rigor::Testing.assert_type("Dynamic[top]", last)
+    puts "none" unless last
+  end
+
+  def handle(_job)
+    @stop = true
+  end
+end
+
+# A global and a class variable flag (Ruby: "none" for both).
+def endless_break_global_flag
+  $loop_stop = false
+  y = nil
+  while true
+    break if $loop_stop
+    set_loop_stop
+    next if $loop_stop
+    y = 1
+    break
+  end
+  puts "none" unless y
+end
+
+def set_loop_stop = ($loop_stop = true)
+
+class LoopClassFlag
+  def self.tick = (@@stop = true)
+
+  def self.run
+    @@stop = false
+    y = nil
+    while true
+      break if @@stop
+      tick
+      next if @@stop
+      y = 1
+      break
+    end
+    puts "none" unless y
+  end
+end
+
+# The silent `break` leaves with what the body wrote before it, which neither the pre-loop value nor the recorded arm
+# holds (Ruby: "b"), so no join answers for it. The same when no other `break` records an arm.
+class LoopStopFlagMidBody
+  def run
+    @stop = false
+    y = nil
+    while true
+      y = "b"
+      break if @stop
+      y = 1
+      stop
+      break if done?
+    end
+    Rigor::Testing.assert_type("Dynamic[top]", y)
+    puts "b" if y == "b"
+  end
+
+  def only_silent
+    @stop = false
+    y = nil
+    while true
+      y = "b"
+      break if @stop
+      y = 1
+      stop
+    end
+    Rigor::Testing.assert_type("Dynamic[top]", y)
+    puts "b" if y == "b"
+  end
+
+  def stop = (@stop = true)
+  def done? = false
+end
+
+# The only `break` is in a `for` collection, which the loop does not list as its own (Ruby with `c`: nil).
+def endless_only_break_in_for_collection(c)
+  y = nil
+  while true
+    for item in (c ? break : [1])
+    end
+    y = 1
+    c = true
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", y)
+  puts "one" if y == 1
+end
+
+# Issues #4090 and #4163 — past a loop with a `break` that records no scope, every name the loop writes is untyped,
+# since nothing says what that `break` leaves bound. Here `@stop` folds to `false`, but the helper sets it and the
+# first `break` is taken. Ruby: puts "none".
 class LoopStopFlag
   def run_until(jobs)
     @stop = false
@@ -423,7 +530,7 @@ class LoopStopFlag
       last = 1
       break
     end
-    Rigor::Testing.assert_type("1?", last)
+    Rigor::Testing.assert_type("Dynamic[top]", last)
     puts "none" unless last
   end
 
@@ -439,7 +546,7 @@ def endless_break_in_interpolation(c)
     y = 1
     break
   end
-  Rigor::Testing.assert_type("1?", y)
+  Rigor::Testing.assert_type("Dynamic[top]", y)
   puts "none" unless y
 end
 
@@ -451,7 +558,7 @@ def endless_break_in_for_collection(c)
     y = 1
     break
   end
-  Rigor::Testing.assert_type("1?", y)
+  Rigor::Testing.assert_type("Dynamic[top]", y)
   puts "none" unless y
 end
 
@@ -462,7 +569,7 @@ def endless_break_in_singleton_operand(c)
     y = 1
     break
   end
-  Rigor::Testing.assert_type("1?", y)
+  Rigor::Testing.assert_type("Dynamic[top]", y)
   puts "none" unless y
 end
 

@@ -3,14 +3,14 @@
 - **PR:** [#4242](https://github.com/rigortype/rigor/pull/4242)
 - **Issue:** [#4209](https://github.com/rigortype/rigor/issues/4209)
 - **Class:** open-choice
-- **Precedent:** [#3597](https://github.com/rigortype/rigor/issues/3597), one-overload interface parameters are
-  checked only for interfaces the project declares
+- **Precedent:** [#3597](https://github.com/rigortype/rigor/issues/3597)
 - **Decided:** 2026-12-25
 
 ## Background
 
-#4209 asks that a multi-overload `T?` parameter be checked as `T`. Library signatures declare many such parameters
-more narrowly than CRuby accepts (`Prime.each`'s `?Integer? ubound` takes a Float).
+#3597 checks one-overload interface parameters only for interfaces the project declares. #4209 asks that a
+multi-overload `T?` parameter be checked as `T`. Library signatures declare many such parameters more narrowly than
+CRuby accepts (`Prime.each`'s `?Integer? ubound` takes a Float).
 
 ## Options and trade-offs
 

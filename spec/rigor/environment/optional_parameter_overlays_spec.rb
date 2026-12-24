@@ -79,9 +79,18 @@ RSpec.describe "core overlays for optional parameters CRuby accepts more widely 
     end
 
     it "declares none of the classes where no library that carries them is loaded" do
-      %w[::Addrinfo ::Socket ::Tempfile].each do |name|
+      %w[::Addrinfo ::Socket ::Tempfile ::Net::HTTP].each do |name|
         expect(env([]).class_decls).not_to have_key(RBS::TypeName.parse(name))
       end
+    end
+
+    # `net-http` is not a default library, so the run names it.
+    it "accepts a String port for Net::HTTP.start where the project names net-http, and reports an Array" do
+      source = %(require "net/http"\nNet::HTTP.start("h", "80", "p", "3128")\nNet::HTTP.start("h", [])\n)
+      result = analyze(source, config: { "libraries" => ["net-http"] })
+
+      expect(result.diagnostics.select { |d| d.qualified_rule == "call.argument-type-mismatch" }.map(&:line))
+        .to eq([3])
     end
 
     it "loads the socket arms where only a library depending on socket is named" do

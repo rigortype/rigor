@@ -29,5 +29,5 @@ narrow positions to be few enough to overlay.
 ## To undo
 
 Remove the `RBS::Types::Optional` arm of `rbs_type_accepts_arg?` in `argument_type.rb` and its specs. The overlays
-(`socket.rbs`, `tempfile.rbs`, the `extract` arms in `uri.rbs`, `uri_rfc3986_extract.rbs`, and their rows in
+(`socket.rbs`, `tempfile.rbs`, `net_http.rbs`, the `extract` arms in `uri.rbs`, `uri_rfc3986_extract.rbs`, and their rows in
 `rbs_loader.rb`) are correct on their own and can stay.

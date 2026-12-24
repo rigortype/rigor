@@ -1793,7 +1793,8 @@ module Rigor
           "json.rbs" => "json",
           # `socket` is declared by the `socket` library, which the `resolv` and `openssl` manifests depend on.
           "socket.rbs" => %w[socket resolv openssl].freeze,
-          "tempfile.rbs" => "tempfile"
+          "tempfile.rbs" => "tempfile",
+          "net_http.rbs" => "net-http"
         }.freeze
         private_constant :LIBRARY_SUPPLEMENT_CORE_OVERLAYS
 

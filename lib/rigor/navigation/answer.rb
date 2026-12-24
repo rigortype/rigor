@@ -4,7 +4,8 @@ module Rigor
   module Navigation
     # What a navigation command answers. `status` is `:ok`, `:refused` (`reason`) or `:ambiguous` (`candidates`);
     # `sites` are {Site}s, empty unless `:ok`. `overrides` is the {Overrides} limits where the answer added
-    # overrides of a method, and nil otherwise. `listing` is the {Listing::Result} of an `:ok` references answer.
+    # overrides of a method, and nil otherwise. `listing` is the {Listing::Result} of an `:ok` references answer, or the
+    # {Symbols::Result} of a symbols search.
     Answer = Data.define(:status, :reason, :candidates, :sites, :overrides, :listing) do
       def self.ok(sites, overrides: nil)
         new(status: :ok, reason: nil, candidates: [], sites: sites, overrides: overrides, listing: nil)

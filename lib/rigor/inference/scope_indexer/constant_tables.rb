@@ -23,7 +23,8 @@ module Rigor
       # Four functions are public, because another file calls each. {.build_in_source_constants} is the typed
       # walk's entry, which `ScopeIndexer.index`, {PreEvalConstants} and {ConstantIvarValue} call.
       # {.constant_write_census} is the census's: `ScopeIndexer.seed_constant_tables` and the cross-file fold
-      # (`ScopeIndexer.merge_constant_literal_tables`) read the tables it answers. {.rebound_block_self} is the
+      # (`ScopeIndexer.merge_constant_literal_tables`) read the tables it answers, and
+      # `Reflection::DefinitionSites::FileRead` the places of a name (#4180). {.rebound_block_self} is the
       # one rule other walks ask: the mixin tables (`MixinTables.walk_mixin_call_children`) and
       # {SharedWalkTables}. {.dynamic_target_key} spells the wildcard key of a write through a base nothing names,
       # which the fold files too (`ScopeIndexer.apply_dynamic_target_writes`). The other 36 are private: the two
@@ -470,12 +471,15 @@ module Rigor
         # is the typed walk's job, not this syntactic one — but it can record that the name is a rename of
         # another, which is all the withholding guard needs. `write_census` is issue #1367's {GlobalWriteCensus}, fed
         # the same nodes; a node outside every named `class` / `module` body counts as top-level.
-        CensusTables = Data.define(:writes, :seen, :declared, :aliases, :write_census)
+        CensusTables = Data.define(:writes, :seen, :declared, :aliases, :write_census, :positions)
         private_constant :CensusTables
 
-        def constant_write_census(root)
+        # #4180 — `positions`, when a Hash, is filled with `{name => [write node]}` under the census's own names, so a
+        # reader of a name's places cannot spell it differently from the census.
+        def constant_write_census(root, positions: nil)
           tables = CensusTables.new(writes: {}, seen: Set.new, declared: Set.new, aliases: {},
-                                    write_census: GlobalWriteCensus::Collector.new(InEffectRefinements.new(root)))
+                                    write_census: GlobalWriteCensus::Collector.new(InEffectRefinements.new(root)),
+                                    positions: positions)
           walk_constant_write_census(root, [], tables)
           tables
         end
@@ -618,19 +622,20 @@ module Rigor
 
             record_constant_write_census(qualified_write_name(qualified_prefix, node.name.to_s),
                                          constant_literal_value(node.value), tables,
-                                         alias_of: constant_alias_source(node.value, qualified_prefix))
+                                         at: node, alias_of: constant_alias_source(node.value, qualified_prefix))
           when Prism::ConstantPathWriteNode
             return if singleton_cref && singleton_self_write?(node.target, self_owner)
 
             record_constant_write_census(constant_path_write_name(node.target, qualified_prefix, self_owner),
                                          constant_path_write_literal(node, self_owner), tables,
+                                         at: node,
                                          nameable: nameable_write_target?(node.target, self_owner),
                                          alias_of: constant_alias_source(node.value, qualified_prefix))
           when Prism::ConstantOperatorWriteNode, Prism::ConstantOrWriteNode, Prism::ConstantAndWriteNode
             return if singleton_cref
 
             record_constant_write_census(qualified_write_name(qualified_prefix, node.name.to_s), nil, tables,
-                                         memo: node.is_a?(Prism::ConstantOrWriteNode))
+                                         at: node, memo: node.is_a?(Prism::ConstantOrWriteNode))
           when Prism::ConstantPathOperatorWriteNode, Prism::ConstantPathOrWriteNode, Prism::ConstantPathAndWriteNode
             census_path_write(node, qualified_prefix, tables, self_owner, singleton_cref: singleton_cref)
           when Prism::ConstantTargetNode, Prism::ConstantPathTargetNode
@@ -642,9 +647,9 @@ module Rigor
           return if singleton_cref && singleton_self_write?(node.target, self_owner)
 
           record_constant_write_census(constant_path_write_name(node.target, qualified_prefix, self_owner),
-                                       nil, tables,
-                                       nameable: nameable_write_target?(node.target, self_owner),
-                                       memo: node.is_a?(Prism::ConstantPathOrWriteNode))
+                                       nil, tables, at: node,
+                                                    nameable: nameable_write_target?(node.target, self_owner),
+                                                    memo: node.is_a?(Prism::ConstantPathOrWriteNode))
         end
 
         # A `self`-anchored write target under a self the walk cannot name — inside `class <<`
@@ -665,12 +670,14 @@ module Rigor
           if target.is_a?(Prism::ConstantTargetNode)
             return if singleton_cref
 
-            record_constant_write_census(qualified_write_name(qualified_prefix, target.name.to_s), nil, tables)
+            record_constant_write_census(qualified_write_name(qualified_prefix, target.name.to_s), nil, tables,
+                                         at: target)
           else
             return if singleton_cref && singleton_self_write?(target, self_owner)
 
             record_constant_write_census(constant_path_write_name(target, qualified_prefix, self_owner),
-                                         nil, tables, nameable: nameable_write_target?(target, self_owner))
+                                         nil, tables, at: target,
+                                                      nameable: nameable_write_target?(target, self_owner))
           end
         end
 
@@ -748,8 +755,10 @@ module Rigor
         #
         # `memo` marks a `||=` write, which files {CONSTANT_MEMO} for as long as every write of the name in this
         # file is one.
-        def record_constant_write_census(full, literal, tables, nameable: true, alias_of: nil, memo: false)
+        def record_constant_write_census(full, literal, tables, at:, nameable: true, alias_of: nil, memo: false)
           return if full.nil?
+
+          (tables.positions[full] ||= []) << at if tables.positions
 
           tables.declared << full if nameable
           first_write = tables.seen.add?(full)

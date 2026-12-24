@@ -1,6 +1,6 @@
 # Navigation commands: `navigation/v0`
 
-Status: **Draft, experimental.** Binding specification for the commands an agent with no editor runs to navigate a project ([ADR-142](../adr/142-agent-navigation-commands.md)). `rigor definition` and `rigor references` are the ones so far. `navigation/v0` is not frozen: a breaking change bumps `revision`, and the commands and flags are outside compatibility guarantees ([`docs/compatibility.md`](../compatibility.md)).
+Status: **Draft, experimental.** Binding specification for the commands an agent with no editor runs to navigate a project ([ADR-142](../adr/142-agent-navigation-commands.md)). `rigor definition`, `rigor references` and `rigor symbols` are the ones so far. `navigation/v0` is not frozen: a breaking change bumps `revision`, and the commands and flags are outside compatibility guarantees ([`docs/compatibility.md`](../compatibility.md)).
 
 The keywords MUST, MUST NOT, SHOULD and MAY are used as in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
 
@@ -9,6 +9,8 @@ The keywords MUST, MUST NOT, SHOULD and MAY are used as in [RFC 2119](https://ww
 A navigation command builds the world `rigor lsp` builds (a `LanguageServer::ProjectContext` over the loaded configuration) for one request, inside a request scope, from the files as they are on disk. It adds no analysis and keeps nothing for the next run. For the same files on disk and the same position, a command and the editor MUST read one computation.
 
 ## Targets
+
+`rigor definition` and `rigor references` take a `TARGET`; `rigor symbols` takes a free `QUERY`.
 
 `TARGET` is a symbol or a position. An argument ending in `:` and digits is a position.
 
@@ -74,11 +76,39 @@ Rows of a group are sorted by path, then byte offset. Beside the groups, outside
 
 Every `ok` answer, in both formats and also when it holds nothing but the definition, MUST state that the ledger does not see names built at run time, callers outside the corpus (a gem, the framework, a vendored directory, a submodule), git-ignored files, and calls that do not spell the name (`Foo.new` for `initialize`, `x.()` for `call`, interpolation for `to_s`, `for` for `each`, `&x` for `to_proc`, pattern matching for `deconstruct` and `deconstruct_keys`; [ADR-136](../adr/136-references-and-rename.md) WD6). A count of `bound` rows is never printed without the count of unresolved rows beside it. No row count is proof that a method is unused.
 
+## `rigor symbols`
+
+```text
+rigor symbols [--format=text|json] [--limit=N] [--offset=N] [--config=PATH] QUERY
+```
+
+The declarations of the configured files whose name, as printed, contains `QUERY` case-insensitively ([ADR-142](../adr/142-agent-navigation-commands.md) WD1).
+
+- **Query.** Matched literally against the whole qualified name, so `#`, `.` and `::` are text (`Issue#clos`). It is not a `TARGET`. It is read as UTF-8; an empty one, one that is not valid UTF-8, or a count of arguments other than one is a usage error.
+- **Reading.** Only the discovery fold's per-file bundles, and a parse of each file that declares a match. No type environment, project scan or scope is built and nothing is typed: the command takes the fold from `ProjectContext#discovery_fold_for`, not the fold view a position reads (which builds the environment).
+- **Rows.** One per declaration site, each a kind (`class`, `module`, `method`, `constant`), a name, the side of a method and the file with the line of the name. Every site the fold holds is listed, reopenings and both files of a method included. A constant write that creates a class or module (`K = Class.new`, `M = Module.new`, `S = Struct.new(:a)`) is listed by its `class` or `module` row, not as a constant. A method a bare `module_function` covers is listed on both sides.
+- **No line.** A method that no `def` in a file defines there (`attr_*`, `define_method`, `alias`, a `Struct` or `Data` member, `def_delegators`, `class_attribute`) is listed once for that file without a line, and says a call or an alias made it, not a `def` the command can place. A file with both an `attr_*` and a `def` of the name shows the `def`'s line, and so does a `def` whose name an `alias` or `alias_method` later takes, except one written in a block (`included do`), whose row has no owner. A declaration the file no longer yields (its bytes moved since the fold read them) has no line either, and a type so lost is listed as a `constant`.
+- **Names.** A name is listed only where the symbol grammar reads it back as the same class, method and side, and the resolver of § "Targets" matches it exactly, so it can be passed back to `rigor definition` and `rigor references` unchanged; those may still refuse it (`rigor references` refuses a class or constant and an operator name, `rigor definition` refuses a value constant). Left out for that reason: a name the grammar cannot spell (`define_method("a b")`, an anonymous class), a method of a name no project file declares, a top-level method, and a name held in another encoding than UTF-8. A constant under a compact header the fold re-anchors is named as the class is.
+- **Order.** Rows whose name equals the query (ignoring case) first; then by name, kind, path and line.
+- **Paging.** `--limit` (default **200**) and `--offset`, checked as `references` checks them. The total is printed ahead of the rows, and a cut page says which rows it holds.
+- **Rule 3.** Every answer, empty or not, states in both formats, with the same items, what the list does not hold:
+  - names only RBS or a gem declares;
+  - names built at run time (`define_method` or `attr_*` with a computed name, `const_set`);
+  - names some other calls make (`delegate`, `attr`, a literal `autoload`, `Struct` member writers);
+  - files outside `paths:`, files `exclude:` drops and files that cannot be read (a file with a syntax error is listed as far as the parser recovers it);
+  - top-level methods, `def`s in a `def` or a `refine` block, and methods of an object or of a class no project file declares (`def String.shout`);
+  - inherited, included or extended methods under the receiving name (a subclass's, or `M.x` after `extend self`): a method is listed where it is written;
+  - classes and constants written in `class << self`, with the class's methods: the walks behind the fold do not record them;
+  - constants written by path in a multiple assignment or `rescue =>`, or through a computed base (`klass::X = 1`);
+  - names the symbol grammar cannot spell or that are not UTF-8.
+
+  An empty answer also says that no match is not proof that no such name exists. It exits `0`, as a `references` answer with no `bound` row does.
+
 ## Output
 
 **Text** is the default and its layout is not contract. A widened answer ends with the line `overrides read from the configured files only`, and a line for each of `includers_open` and `outside_definers_possible` that is `true`. Each site is `path:line:col`, the source line and a caret under the name. A source line is cut at **160 characters**; where the name sits past the first 120, the cut starts 40 characters ahead of it. A candidate is printed one per line. A refusal prints `rigor definition: <reason>` on stderr.
 
-The rest of this section is about `definition`, except the field table's envelope, which both commands write.
+The rest of this section is about `definition`, except the field table's envelope, which every command writes.
 
 For `references`, the text of an `ok` answer names the family, prints the counts of the five verdicts, the groups (each `path`, then one `line:col source` line per row), the file lists, and the statement above. A row has no caret: its column locates the name in the file, counted in bytes. It is not a count into the printed text, which has lost its indentation and may be cut.
 
@@ -87,8 +117,8 @@ For `references`, the text of an `ok` answer names the family, prints the counts
 | Field | Content |
 | --- | --- |
 | `schema`, `revision` | `"navigation/v0"`, `1`. |
-| `command` | `"definition"` or `"references"`. |
-| `target` | `{argument, kind, path, line, column, class, method, scope}`: `argument` as passed; `kind` is `position` (`path` as written, `line`, `column`) or `symbol` (`class` without a leading `::`, `method`, `scope` `instance` or `singleton`). |
+| `command` | `"definition"`, `"references"` or `"symbols"`. |
+| `target` | `{argument, kind, path, line, column, class, method, scope}`: `argument` as passed; `kind` is `position` (`path` as written, `line`, `column`), `symbol` (`class` without a leading `::`, `method`, `scope` `instance` or `singleton`) or, for `symbols`, `query` (every other field `null`). |
 | `overrides` | Whether `--overrides` was given. |
 | `status` | `ok`, `refused` or `ambiguous`. |
 | `reason` | The refusal's reason, else `null`. |
@@ -111,6 +141,14 @@ For `references`, the text of an `ok` answer names the family, prints the counts
 | `files` | `{unclassified, unreadable, binary}`, each a list of paths, `[]` unless `ok`. |
 | `page` | `{limit, offset, listed, printed}`, `null` unless `ok`. `limit` is `null` where nothing cuts the list; `listed` counts the rows selected before the page. |
 | `not_seen` | What the ledger cannot see, a list of sentences, on every document. |
+
+`symbols` writes the envelope (with `status` always `ok`, `reason` `null` and `candidates` `[]`) and:
+
+| Field | Content |
+| --- | --- |
+| `symbols` | `[{kind, name, side, path, line, note}]`, the page's rows. `kind` is `class`, `module`, `method` or `constant`; `side` is `instance` or `singleton` for a method, else `null`; `line` is `null` and `note` says why where no line is read. |
+| `page` | `{limit, offset, listed, printed}`; `listed` is the total number of matching rows. |
+| `not_seen` | What the list does not hold, a list of sentences, on every document. |
 
 A site's `path` is relative to the working directory, with `/` separators (`..` for a file outside it). `line` and `column` are 1-based and locate the name; `column` counts bytes. `mechanism` is `def`, `block_def`, `unattributed_def`, `header`, `superclass_header`, `constant_write` or `local`.
 

@@ -776,6 +776,11 @@ module Rigor
         recorded == kind || (!recorded.nil? && recorded == METHOD_KIND_BOTH)
       end
 
+      # #4180 — whether `class_name` is declared with `module` (or `Const = Module.new`) somewhere.
+      def declared_module?(class_name)
+        discovered_parameter_envelopes[class_name.to_s]&.key?(ENVELOPE_MODULE_MARK) || false
+      end
+
       # ADR-119 A8 (#143 S2) — whether the def slot of `class_name`'s `method_name` on `kind` (`:instance` or
       # `:singleton`) is possible or contested: the `def` may not run, or another definer of the key (an `attr_*`, a
       # `define_method`, an alias, a later `def`) may stand beside it. The site reader's member-reader condition.

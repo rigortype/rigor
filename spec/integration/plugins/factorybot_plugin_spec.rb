@@ -395,6 +395,26 @@ RSpec.describe "plugins/rigor-factorybot" do
       )
     end
 
+    it "joins names from a UTF-8 factory and a call in another encoding" do
+      factory = "FactoryBot.define do\n  factory :usér do\n    prénom { 1 }\n  end\n  " \
+                "factory :user do\n    prénom { 1 }\n  end\nend\n"
+      source = "# coding: iso-8859-1\nFactoryBot.create(:us\xE9rs)\nFactoryBot.create(:user, pr\xE9nomz: 1)\n".b
+
+      expect(diagnose(factory, source)).to contain_exactly(
+        include("(:usérs) — factory not declared", "Did you mean `:usér`?"),
+        "FactoryBot factory `:user` has no declared attribute `:prénomz`. Did you mean `:prénom`?"
+      )
+    end
+
+    it "traces a call to a factory in another encoding" do
+      factory = "# coding: iso-8859-1\nFactoryBot.define do\n  factory :us\xE9r do\n    a { 1 }\n  end\nend\n".b
+      result = run_plugin(source: "# coding: iso-8859-1\nFactoryBot.create(:us\xE9r)\n".b,
+                          files: { "spec/factories/users.rb" => factory })
+
+      expect(plugin_diagnostics(result).map(&:message))
+        .to eq(["FactoryBot.create(:usér) — declared attributes: a."])
+    end
+
     it "reports an unknown factory" do
       expect(diagnose(latin_factory, "# coding: iso-8859-1\nFactoryBot.create(:us\xE9r)\n".b))
         .to contain_exactly(include("FactoryBot.create(:usér) — factory not declared", "Did you mean `:user`?"))

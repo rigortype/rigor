@@ -2583,10 +2583,10 @@ module Rigor
       # which of the two branches it took keeps the list of literal-spellable classes from forking a second
       # copy into this file. A Range's and a Set's nominal carries a type argument (`Range[Integer]`, #1891;
       # `Set[untyped]`, #2177), so they are excluded by class rather than by comparing the erasure with the class
-      # name: like a Float each is a nominal, not a pinned literal.
+      # name: like a Float each is a nominal, not a pinned literal. A String an `.rbs` file cannot spell is one (#4232).
       def rbs_literal?(type)
         type.is_a?(Type::Constant) && !type.value.is_a?(Range) && !type.value.is_a?(::Set) &&
-          type.erase_to_rbs != type.value.class.name
+          (type.value.is_a?(String) || type.value.is_a?(Symbol) || type.erase_to_rbs != type.value.class.name)
       end
 
       # Heuristic added after the third-round self-dogfood: `FallbackTracer#size` body is `@events.size`, where

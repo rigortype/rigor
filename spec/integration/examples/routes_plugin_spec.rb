@@ -192,4 +192,13 @@ RSpec.describe "examples/rigor-routes" do
       expect(warning.message).to include("not found")
     end
   end
+
+  # Issue #4233 — names of two encodings could not be joined into one message.
+  it "reports helpers called from a file in another encoding" do
+    yaml = "- name: café\n  method: GET\n  path: /café\n"
+    result = run_routes("# coding: iso-8859-1\ncaf\xE9s_path\n".b, routes_yaml: yaml)
+
+    expect(plugin_diagnostics(result).map(&:message))
+      .to eq(["no route helper `cafés_path` (did you mean `café_path`?)"])
+  end
 end

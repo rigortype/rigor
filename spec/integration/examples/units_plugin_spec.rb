@@ -241,4 +241,12 @@ RSpec.describe "examples/rigor-units" do
       expect(method_undefined).to be_empty
     end
   end
+
+  # Issue #4233
+  it "names a receiver that is in another encoding" do
+    source = "# coding: iso-8859-1\ndur\xE9e = 60.kilometers.per_hour\ndur\xE9e.in_kilometers_per_hour\n".b
+
+    expect(plugin_diagnostics(run_plugin(source: source)).map(&:message))
+      .to include(start_with("`durée.in_kilometers_per_hour` returns Float"))
+  end
 end

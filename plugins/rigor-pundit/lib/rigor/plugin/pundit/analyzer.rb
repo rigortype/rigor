@@ -82,6 +82,9 @@ module Rigor
           nil
         end
 
+        # A name keeps the encoding of its file, and the messages are UTF-8.
+        def printed(name) = Rigor::Source::Utf8Text.of(name.to_s)
+
         def policy_call_violation(call_node, policy_class_name)
           Violation.new(
             severity: :info,
@@ -92,11 +95,11 @@ module Rigor
 
         def unknown_policy_class_violation(call_node, policy_class_name, policy_index)
           suggestions = DidYouMean::SpellChecker.new(dictionary: policy_index.names).correct(policy_class_name)
-          suggestion_part = suggestions.empty? ? "" : " (did you mean `#{suggestions.first}`?)"
+          suggestion_part = suggestions.empty? ? "" : " (did you mean `#{printed(suggestions.first)}`?)"
           Violation.new(
             severity: :error,
             rule: "unknown-policy-class",
-            message: "no policy class `#{policy_class_name}` for `#{call_node.name}` call#{suggestion_part}"
+            message: "no policy class `#{printed(policy_class_name)}` for `#{call_node.name}` call#{suggestion_part}"
           )
         end
 
@@ -116,12 +119,12 @@ module Rigor
 
           dictionary = policy_entry.predicate_methods.map(&:to_s)
           suggestions = DidYouMean::SpellChecker.new(dictionary: dictionary).correct(predicate.to_s)
-          suggestion_part = suggestions.empty? ? "" : " (did you mean `:#{suggestions.first.delete_suffix('?')}`?)"
+          suggestion_part = suggestions.empty? ? "" : " (did you mean `:#{printed(suggestions.first.delete_suffix('?'))}`?)"
           Violation.new(
             severity: :error,
             rule: "unknown-policy-method",
-            message: "`#{policy_entry.policy_class_name}##{predicate}` is not defined " \
-                     "(known: #{policy_entry.known_methods.join(', ')})#{suggestion_part}"
+            message: "`#{printed(policy_entry.policy_class_name)}##{printed(predicate)}` is not defined " \
+                     "(known: #{policy_entry.known_methods.map { |name| printed(name) }.join(', ')})#{suggestion_part}"
           )
         end
 

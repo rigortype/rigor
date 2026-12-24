@@ -1212,6 +1212,18 @@ RSpec.describe "plugins/rigor-actionpack" do
       end
     end
 
+    # Issue #4233
+    it "suggests a UTF-8 method of the parent to a filter in another encoding" do
+      child = "# coding: iso-8859-1\nclass UsersController < ApplicationController\n  " \
+              "before_action :v\xE9rifie\nend\n".b
+      parent = "class ApplicationController\n  def vérifier; end\nend\n"
+      controllers = { "application_controller.rb" => parent, "users_controller.rb" => child }
+      with_controllers(controllers: controllers) do |result|
+        expect(actionpack_diagnostics(result).map(&:message))
+          .to include(include("`before_action :vérifie` references no method", "Did you mean `:vérifier`?"))
+      end
+    end
+
     it "emits a `filter-call` info trace for a `before_action` referencing a defined method" do
       with_controllers(controllers: {
                          "users_controller.rb" => <<~RUBY
@@ -1759,6 +1771,17 @@ RSpec.describe "plugins/rigor-actionpack" do
       with_strong_params(source) do |result|
         permits = actionpack_diagnostics(result).select { |d| d.rule.include?("permit") }
         expect(permits.map(&:message)).to eq(["Action Pack permit `name` resolves to a column on `User`."])
+      end
+    end
+
+    # Issue #4233 — names of two encodings could not be joined into one message.
+    it "suggests a UTF-8 column to a permit key in another encoding" do
+      stub_const("SCHEMA_FOR_PHASE1", SCHEMA_FOR_PHASE1.sub(/\bname\b/, "prénom"))
+      source = "# coding: iso-8859-1\nclass UsersController\n  def create\n    " \
+               "params.require(:user).permit(:pr\xE9nomz)\n  end\nend\n".b
+      with_strong_params(source) do |result|
+        expect(actionpack_diagnostics(result).map(&:message))
+          .to include("Action Pack permit `prénomz` is not a column on `User`. Did you mean `:prénom`?")
       end
     end
 

@@ -107,8 +107,8 @@ module Rigor
             def member_type(text, arg)
               ::RBS::Parser.parse_type(text)
             rescue ::RBS::BaseError => e
-              @notices << "the member type `#{text}` on line #{arg.location.start_line} does not parse " \
-                          "(#{e.message.to_s.lines.first.to_s.strip}), so `#{arg.unescaped}` was declared `untyped`."
+              @notices << "the member type `#{Rigor::Source::Utf8Text.of(text)}` on line #{arg.location.start_line} does not parse " \
+                          "(#{e.message.to_s.lines.first.to_s.strip}), so `#{Rigor::Source::Utf8Text.of(arg.unescaped)}` was declared `untyped`."
               nil
             end
 

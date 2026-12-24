@@ -315,4 +315,17 @@ RSpec.describe "plugins/rigor-pundit" do
       expect(rows.first.message).to include("failed to discover policies")
     end
   end
+
+  # Issue #4233 — names of two encodings could not be joined into one message.
+  it "reports an unknown policy and predicate called from a file in another encoding" do
+    policy = "class ApplicationPolicy; end\nclass CaféPolicy < ApplicationPolicy; end\n" \
+             "class PostPolicy < ApplicationPolicy\n  def montré?\n    true\n  end\nend\n"
+    source = "# coding: iso-8859-1\nauthorize(Caf\xE9s, :show)\nauthorize(Post, :montr\xE9e)\n".b
+    diags = plugin_diagnostics(run_plugin(source: source, files: { "app/policies/post_policy.rb" => policy }))
+
+    expect(diags.select { |d| d.severity == :error }.map(&:message)).to contain_exactly(
+      start_with("no policy class `CafésPolicy` for `authorize` call"),
+      "`PostPolicy#montrée?` is not defined (known: montré?) (did you mean `:montré`?)"
+    )
+  end
 end

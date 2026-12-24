@@ -83,7 +83,7 @@ module Rigor
               declarations = @parsed.declarations.flat_map { |declaration| declaration(declaration) }
               declarations += embedded_names(nil, @parsed.declarations) if @skeleton
               @index.unresolved.each do |line, spelling|
-                @notices << "`#{spelling}` on line #{line} names members the built-in inline-RBS reader cannot resolve, " \
+                @notices << "`#{Rigor::Source::Utf8Text.of(spelling)}` on line #{line} names members the built-in inline-RBS reader cannot resolve, " \
                             "so their visibility was not read and they are declared as their section leaves them."
               end
               declarations
@@ -345,8 +345,9 @@ module Rigor
               return false unless text.start_with?("#:") && !GemReader::RDOC_DIRECTIVE_COMMENT.match?(text)
 
               @annotated = true
-              @notices << "the trailing `#{text.strip}` on line #{node.location.end_line} annotates an endless `def`, " \
-                          "which the built-in inline-RBS reader does not read, so `#{node.name}` was declared without " \
+              written = Rigor::Source::Utf8Text.of(text.strip)
+              @notices << "the trailing `#{written}` on line #{node.location.end_line} annotates an endless `def`, " \
+                          "which the built-in inline-RBS reader does not read, so `#{Rigor::Source::Utf8Text.of(node.name.name)}` was declared without " \
                           "it. Write the type above the `def` (`#: () -> T`), or set `reader: rbs-inline` in the " \
                           "rbs-inline plugin's config."
               true
@@ -441,6 +442,7 @@ module Rigor
                               ["a `class << <expression>` body or a block that runs with another `self` inside a " \
                                "singleton class", DECLARE_IN_RBS]
                             end
+              spelling = Rigor::Source::Utf8Text.of(spelling)
               @notices << "`#{spelling}` on line #{node.location.start_line} stands inside #{where}, which the built-in " \
                           "inline-RBS reader cannot attribute to the right receiver, so its annotation was not read. " \
                           "#{move}, or set `reader: rbs-inline` in the rbs-inline plugin's config."
@@ -480,10 +482,12 @@ module Rigor
             # annotation names it.
             def inexact_data_like(declaration, call)
               name = declaration.constant_name
-              @notices << "`#{name} = #{call.receiver.name}.#{call.name}(…)` on line " \
-                          "#{declaration.node.location.start_line} does not name its members as literal symbols, so " \
-                          "the built-in inline-RBS reader declares `#{name}` by name only, and its members and `new` " \
-                          "read as untyped. Declare `#{name}` in an `.rbs` file to type them."
+              printed = Rigor::Source::Utf8Text.of(name.to_s)
+              @notices << "`#{printed} = #{call.receiver.name}.#{call.name}(…)` on line " \
+                          "#{declaration.node.location.start_line} does not name its members as literal symbols " \
+                          "an `.rbs` file can hold, so " \
+                          "the built-in inline-RBS reader declares `#{printed}` by name only, and its members and `new` " \
+                          "read as untyped. Declare `#{printed}` in an `.rbs` file to type them."
               [opaque_class(name, [])]
             end
 

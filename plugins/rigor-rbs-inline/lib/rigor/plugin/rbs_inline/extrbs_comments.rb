@@ -135,7 +135,7 @@ module Rigor
         # A WD12 notice naming the line and the text. `reason` completes "an `@extrbs` annotation on line N (…) …".
         def notice(comment, reason)
           line = comment.location.start_line
-          text = comment.location.slice.strip
+          text = Rigor::Source::Utf8Text.of(comment.location.slice.strip)
           "an `@extrbs` annotation on line #{line} (`#{text}`) #{reason}. See " \
             "docs/manual/16-rbs-extended-annotations.md for the forms Rigor reads."
         end

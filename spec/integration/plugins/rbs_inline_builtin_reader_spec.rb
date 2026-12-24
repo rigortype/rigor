@@ -540,8 +540,16 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       expect(text_of(outcome)).not_to include("x62")
     end
 
+    it "names the member as Ruby reads it when its type does not parse" do
+      outcome = synthesize("D = Data.define(\n  :\"a\\x62\" #: Integer[\n)\n")
+
+      expect(notices_of(outcome)).to include(include("so `ab` was declared `untyped`"))
+    end
+
     it "declares by name only a class with a member the RBS cannot hold, and keeps the file's other annotations" do
-      ["# coding: iso-8859-1\nD = Data.define(:caf\xE9)\n".b, "# coding: us-ascii\nD = Data.define(:\"a\\xB1\")\n"]
+      ["# coding: iso-8859-1\nD = Data.define(:caf\xE9)\n".b,
+       "# coding: iso-8859-1\nD\xE9 = Data.define(*F)\n".b,
+       "# coding: us-ascii\nD = Data.define(:\"a\\xB1\")\n"]
         .each do |head|
           outcome = synthesize("#{head}class Z\n  #: () -> Integer\n  def z = 1\nend\n")
 

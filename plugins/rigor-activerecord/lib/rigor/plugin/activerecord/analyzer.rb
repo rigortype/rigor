@@ -94,17 +94,19 @@ module Rigor
           end
           return if arity >= 2 && own_find?(entry)
 
-          returned = arity >= 2 ? "Array[#{entry.class_name}]" : entry.class_name
+          name = printed(entry.class_name)
+          returned = arity >= 2 ? "Array[#{name}]" : name
           push_info(node, "model-call",
-                    "`#{entry.class_name}.find` returns #{returned} (table: `#{entry.table_name}`)")
+                    "`#{name}.find` returns #{returned} (table: `#{printed(entry.table_name)}`)")
         end
 
         def validate_block_find(node, entry)
           return unless call_argument_count(node).zero?
           return if own_find?(entry)
 
+          name = printed(entry.class_name)
           push_info(node, "model-call",
-                    "`#{entry.class_name}.find` returns #{entry.class_name} | nil (table: `#{entry.table_name}`)")
+                    "`#{name}.find` returns #{name} | nil (table: `#{printed(entry.table_name)}`)")
         end
 
         # The predicate `Activerecord#finder_return_type` declines on, so the note and the type agree in a
@@ -133,10 +135,10 @@ module Rigor
             unknown.each do |pair|
               key = pair[:key]
               suggestion = Rigor::Plugin::Base.suggest(key, entry.column_names)
-              hint = suggestion ? " (did you mean `:#{suggestion}`?)" : ""
+              hint = suggestion ? " (did you mean `:#{printed(suggestion)}`?)" : ""
               push_error(node, "unknown-column",
-                         "`#{entry.class_name}.#{node.name}(#{key}: ...)` references " \
-                         "unknown column `#{key}` on table `#{entry.table_name}`#{hint}")
+                         "`#{printed(entry.class_name)}.#{node.name}(#{printed(key)}: ...)` references " \
+                         "unknown column `#{printed(key)}` on table `#{printed(entry.table_name)}`#{hint}")
             end
           end
         end
@@ -188,16 +190,20 @@ module Rigor
           return if values.include?(value)
 
           suggestion = Rigor::Plugin::Base.suggest(value, values)
-          hint = suggestion ? " (did you mean `:#{suggestion}`?)" : ""
+          hint = suggestion ? " (did you mean `:#{printed(suggestion)}`?)" : ""
           push_error(node, "unknown-enum-value",
-                     "`#{entry.class_name}.#{node.name}(#{pair[:key]}: :#{value})` references " \
-                     "unknown enum value `:#{value}` (declared: #{values.map { |v| ":#{v}" }.join(', ')})#{hint}")
+                     "`#{printed(entry.class_name)}.#{node.name}(#{printed(pair[:key])}: :#{printed(value)})` references " \
+                     "unknown enum value `:#{printed(value)}` " \
+                     "(declared: #{values.map { |v| ":#{printed(v)}" }.join(', ')})#{hint}")
         end
 
+        # A name keeps the encoding of its file, and the messages are UTF-8.
+        def printed(name) = Rigor::Source::Utf8Text.of(name.to_s)
+
         def push_recognised(node, entry, keys = nil)
-          msg = "`#{entry.class_name}.#{node.name}`"
-          msg += " (#{keys.map { |k| ":#{k}" }.join(', ')})" if keys && !keys.empty?
-          msg += " on table `#{entry.table_name}`"
+          msg = "`#{printed(entry.class_name)}.#{node.name}`"
+          msg += " (#{keys.map { |k| ":#{printed(k)}" }.join(', ')})" if keys && !keys.empty?
+          msg += " on table `#{printed(entry.table_name)}`"
           push_info(node, "model-call", msg)
         end
 

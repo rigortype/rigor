@@ -627,7 +627,6 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
         end
         type name_or_id = String | Integer
         type int_class = singleton(Integer)
-        class AliasedString = String
 
         class Sink
           def q: (singleton(Integer) value) -> void | (singleton(Float) value) -> void
@@ -637,7 +636,6 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
           def nv: () -> Numeric
           def obj: () -> Object
           def mods: (singleton(Math) value) -> void | (singleton(Process) value) -> void
-          def aliased: (singleton(AliasedString) value) -> void | (singleton(Float) value) -> void
           def al: (int_class value) -> void | (singleton(Float) value) -> void
           def take_int: (Integer value) -> void
           def take_string: (String value) -> void
@@ -1036,9 +1034,8 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
                                                                              "singleton(Errno::ENOENT)")])
       end
 
-      it "is silent for a union with a module on either side, or an RBS class alias" do
-        rows = [["flag ? Math : Process", "s.q(c)"], ["flag ? String : Symbol", "s.mods(c)"],
-                ["flag ? Hash : Symbol", "s.aliased(c)"]]
+      it "is silent for a union with a module on either side" do
+        rows = [["flag ? Math : Process", "s.q(c)"], ["flag ? String : Symbol", "s.mods(c)"]]
         expect(rows.map { |value, call| fired(with_union(value, call)) }).to eq([[]] * rows.size)
       end
 
@@ -1144,8 +1141,7 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
             def describe: (_Describable d) -> String
             def walk: (_Walkable[Integer] e) -> void
             def loud: (_LoudQuacker q) -> String
-            def aliased: (quacker q) -> String
-            def either: (_Quacker | Missing::Thing q) -> String
+              def either: (_Quacker | Missing::Thing q) -> String
             def talk_or_close: (_Quacker | _Closable q) -> String
             def talk_opt: (_Quacker? q) -> String
             def talk_nilable: (_Quacker | nil q) -> String

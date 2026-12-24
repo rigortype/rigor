@@ -323,6 +323,7 @@ module Rigor
           return nil unless params.all? do |param|
             !param_overrides[param.name] && param.type.is_a?(RBS::Types::ClassSingleton)
           end
+
           union = arg_type.is_a?(Type::Union)
           return nil unless class_objects.all? do |member|
             params.all? do |param|
@@ -340,12 +341,12 @@ module Rigor
           translated.is_a?(Type::Singleton) && Inference::Acceptance.accepts(translated, arg_type, mode: :gradual).no?
         end
 
-        # No class is a subclass of both: each is declared with `class` (not a module or an RBS alias) and neither is
-        # an ancestor of the other.
+        # No class is a subclass of both: neither is a module and neither is an ancestor of the other. An RBS class
+        # alias arrives here already resolved to its target.
         def disjoint_class_object?(rbs_type, member, scope)
           environment = scope.environment
           names = [member.class_name, translate_param_type(rbs_type, environment).class_name]
-          names.all? { |name| environment.rbs_declared_class?(name) } && environment.class_ordering(*names) == :disjoint
+          names.none? { |name| environment.rbs_module?(name) } && environment.class_ordering(*names) == :disjoint
         end
 
         # The matching positional RBS param across every overload, or nil when

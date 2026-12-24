@@ -38,7 +38,6 @@ module Rigor
     def global_for_name: (String | Symbol name, ?builtin: bool) -> Type::t?
     def class_known?: (String | Symbol name) -> bool
     def rbs_module?: (String | Symbol name) -> bool
-    def rbs_declared_class?: (String | Symbol name) -> bool
     def singleton_extended_modules: (String | Symbol name) -> Array[String]
     def class_ordering: (String | Symbol lhs, String | Symbol rhs) -> ordering
     def prepare_for_typing!: () -> Environment
@@ -79,7 +78,6 @@ module Rigor
       def initialize: (?libraries: Array[String], ?signature_paths: Array[String | _ToPath], ?cache_store: untyped?) -> void
       def class_known?: (String | Symbol name) -> bool
       def rbs_module?: (String | Symbol name) -> bool
-      def rbs_declared_class?: (String | Symbol name) -> bool
       def descendants_within: (String | Symbol class_name, Integer limit) -> Array[untyped]?
       def instance_definition: (String | Symbol class_name) -> ::RBS::Definition?
       def instance_method: (class_name: String | Symbol, method_name: String | Symbol) -> ::RBS::Definition::Method?

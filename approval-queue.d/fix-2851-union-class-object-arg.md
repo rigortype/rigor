@@ -20,8 +20,8 @@ still shows the whole union at the call site, and the review of the PR ran such 
 - Wait for #4239. No new false positive, and nothing lands.
 - Report a union every member of which the overloads refuse. It still reports correct code: a member is an upper bound,
   so a `singleton(Numeric)` value can be `Integer`, and `q(m) if m <= Integer` runs.
-- Report only a union whose members are each provably disjoint from every overload's class: both declared with `class`,
-  neither an ancestor of the other. Single inheritance then rules out a value any overload accepts, so it needs no
+- Report only a union whose members are each provably disjoint from every overload's class: both classes rather than
+  modules, and neither an ancestor of the other. Single inheritance then rules out a value any overload accepts, so it needs no
   narrowing. `q(flag ? Integer : String)` stays unreported, as does any union with a module or a superclass in it.
 
 ## Decision

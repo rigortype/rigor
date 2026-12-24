@@ -2842,18 +2842,6 @@ module Rigor
         false
       end
 
-      # The class twin of {#rbs_module?}. A class alias lives in `class_alias_decls`, so it answers false.
-      def rbs_declared_class?(name)
-        return false if env.nil?
-
-        rbs_name = parse_type_name(name)
-        return false if rbs_name.nil?
-
-        env.class_decls[rbs_name].is_a?(::RBS::Environment::ClassEntry)
-      rescue ::RBS::BaseError
-        false
-      end
-
       # ADR-140 (#3790) — the classes the RBS environment declares below `class_name`, transitively, or nil when
       # there are more than `limit` of them or no environment ({RbsDescendants}). Memoised per loader.
       def descendants_within(class_name, limit)

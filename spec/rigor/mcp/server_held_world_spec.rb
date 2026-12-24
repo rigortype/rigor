@@ -89,6 +89,15 @@ RSpec.describe Rigor::MCP::Server do
   # unresolved while nothing types it, bound as a Target, foreign as a Rival (whose own def is one foreign row).
   def helper_counts(**) = references(**).fetch("counts").values_at("bound_calls", "unresolved", "foreign")
 
+  # Every context the server's calls made.
+  def spy_on_contexts
+    [].tap do |contexts|
+      allow(Rigor::LanguageServer::ProjectContext).to receive(:new).and_wrap_original do |original, **arguments|
+        original.call(**arguments).tap { |context| contexts << context if @counting }
+      end
+    end
+  end
+
   describe "while nothing moves" do
     it "answers from the world it built for the first call" do
       references
@@ -283,10 +292,7 @@ RSpec.describe Rigor::MCP::Server do
     # The two files differ in name alone. The comparison of content would rebuild too, so this pins that the context,
     # with what it keeps beside the world, is the key's and not reused.
     it "holds a context per configuration file" do
-      contexts = []
-      allow(Rigor::LanguageServer::ProjectContext).to receive(:new).and_wrap_original do |original, **arguments|
-        original.call(**arguments).tap { |context| contexts << context if @counting }
-      end
+      contexts = spy_on_contexts
       references(config: "one.yml")
       references(config: "one.yml")
       references(config: "two.yml")
@@ -303,15 +309,15 @@ RSpec.describe Rigor::MCP::Server do
       expect(answer("rigor_symbols", "Target", config: "narrow.yml").fetch("symbols")).to be_empty
     end
 
-    it "does not share the world of another working directory" do
-      references
+    it "holds a context per working directory" do
       write("nested/.rigor.yml", "paths:\n  - lib\n")
       write("nested/lib/b.rb", "class Target\n  def go = 1\nend\n")
-
+      contexts = spy_on_contexts
+      references
       Dir.chdir("nested") { references }
       references
 
-      expect(builds.size).to eq(3)
+      expect(contexts.size).to eq(3)
     end
   end
 

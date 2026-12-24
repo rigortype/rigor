@@ -127,12 +127,77 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
       top.size
     RUBY
     expect(result.diagnostics.map(&:qualified_rule)).not_to include("call.possible-nil-receiver")
-    # Known limit: ruby/rbs#3367 (rbs 4.3) widens the blockless arms to `(?nil)`, so `(?nil) { } -> E?` admits one
-    # positional too, the two admitted block overloads disagree, and the fallback answers none. Ruby converts 2.0
-    # with `to_int`, so `Array[1 | 2 | 3]` is still the runtime answer; `Dynamic[top]` reports nothing wrong.
-    # flip this when #4112 is fixed.
-    expected = RbsLine.v4_3? ? "Dynamic[top]" : "Array[1 | 2 | 3]"
-    expect(result.diagnostics.filter_map { |d| d.message[/dump_type: (.*)/, 1] }).to eq([expected])
+    expect(result.diagnostics.filter_map { |d| d.message[/dump_type: (.*)/, 1] }).to eq(["Array[1 | 2 | 3]"])
+  end
+
+  # Issue #4112 — rbs 4.3 declares `(?nil) { } -> E?` beside `(Integer) { } -> Array[E]`, and a `Float` cannot be
+  # `nil`. Ruby: `[3, 1, 2].min_by(2.0) { |x| x }` is `[1, 2]` and `ARGV.max_by(2.0) { |x| x }` is an Array.
+  it "leaves out a nil-only parameter's overload for an argument that cannot be nil" do
+    expect(dumped_types(<<~RUBY)).to eq(["Array[1 | 2 | 3]", "Array[1 | 2 | 3]", "Array[String]"])
+      dump_type([3, 1, 2].min_by(2.0) { |x| x })
+      n = ARGV.size.to_f
+      dump_type([3, 1, 2].max_by(n) { |x| x })
+      dump_type(ARGV.max_by(2.0) { |x| x })
+    RUBY
+  end
+
+  # Guard: each call matches in the passes or has no argument, so the fallback never drops an arm for it.
+  it "keeps the answers for max_by with an Integer, nil or no argument, and without a block" do
+    expected = ["Array[1 | 2 | 3]", "1 | 2 | 3", "1 | 2 | 3", "Enumerator[1 | 2 | 3, 1 | 2 | 3 | nil]"]
+    expect(dumped_types(<<~RUBY)).to eq(expected)
+      dump_type([3, 1, 2].max_by(2) { |x| x })
+      dump_type([3, 1, 2].max_by { |x| x })
+      dump_type([3, 1, 2].max_by(nil) { |x| x })
+      dump_type([3, 1, 2].max_by(2.0))
+    RUBY
+  end
+
+  context "with a project overload taking only nil beside one taking an Integer" do
+    let(:nil_sig) do
+      { "n.rbs" => <<~RBS }
+        class N
+          def m: (?nil) { (Integer) -> void } -> Symbol
+               | (Integer) { (Integer) -> void } -> String
+          def only: (?nil) { (Integer) -> void } -> Symbol
+          def f: () -> Float?
+          def o: () -> Object
+        end
+      RBS
+    end
+
+    it "answers the Integer overload for a Float, and leaves an untyped argument's answer alone" do
+      expect(dumped_types(<<~RUBY, sig: nil_sig)).to eq(%w[String String])
+        dump_type(N.new.m(2.0) { |x| x })
+        def untyped_argument(x) = dump_type(N.new.m(x) { |y| y })
+      RUBY
+    end
+
+    # `Object` includes `nil`, so the `nil` arm stays admitted and the two disagree.
+    it "keeps the nil arm for an argument that may be nil" do
+      expect(dumped_types(<<~RUBY, sig: nil_sig)).to eq(["Dynamic[top]"])
+        dump_type(N.new.m(N.new.o) { |x| x })
+      RUBY
+    end
+
+    # The whole union keeps both arms, which disagree, and the per-value selection (#2379) then answers each member:
+    # `nil` takes the `nil` arm, `Float` the Integer one.
+    it "selects each member of an optional argument" do
+      expect(dumped_types(<<~RUBY, sig: nil_sig)).to eq(["String | Symbol", "1 | 2 | 3 | Array[1 | 2 | 3]"])
+        dump_type(N.new.m(N.new.f) { |x| x })
+        dump_type([3, 1, 2].max_by(N.new.f) { |x| x })
+      RUBY
+    end
+
+    # The call is still reported; with the one arm dropped nothing is left to answer with.
+    it "declines when the only block overload takes nil and the argument cannot be nil" do
+      result = analyze(<<~RUBY, sig: nil_sig)
+        require "rigor/testing"
+        include Rigor::Testing
+        dump_type(N.new.only(2.0) { |x| x })
+      RUBY
+      expect(result.diagnostics.map(&:qualified_rule)).to eq(%w[dump.type call.argument-type-mismatch])
+      expect(result.diagnostics.first.message).to eq("dump_type: Dynamic[top]")
+    end
   end
 
   # The RBS tier declines; on these RBS-only methods that ends at `Dynamic[top]`, beside the arity error alone.

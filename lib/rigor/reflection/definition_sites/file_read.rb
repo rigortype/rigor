@@ -182,6 +182,9 @@ module Rigor
           holding.empty? ? [EMPTY, :singleton] : [nesting, side]
         end
 
+        # The 1-based line of byte `offset` of the read bytes.
+        def line_of(offset) = @parsed.source.line(offset)
+
         # The nodes that write the constant the file's rows call `name`, under the names the publication census
         # files them by, in source order: a write, an operator write or a multiple-assignment target.
         def constant_writes_of(name)

@@ -22,10 +22,8 @@ module Rigor
       # write no name spells and of a top-level `def` are recorded under the walk's own keys, which no reader prints.
       def recorded
         found = {}
-        @bundles.each do |path, bundle|
-          record_types(found, path, bundle)
-          record_methods(found, path, bundle)
-        end
+        record_types(found)
+        record_methods(found)
         found.map { |(table, owner, name, side), files| Recorded.new(table, owner, name, side, files) }
       end
 
@@ -47,37 +45,23 @@ module Rigor
         (found[key] ||= []) << file
       end
 
-      def record_types(found, path, bundle)
-        (bundle[:classes]&.keys || EMPTY).each do |local|
+      def record_types(found)
+        declaring_classes { true }.each do |path, bundle, local|
           record(found, [:type, folded_name(local), nil, nil], [path, bundle, local])
         end
-        (bundle[:constant_writes] || {}).each_key do |local|
-          record(found, [:constant, folded_name(local), nil, nil], [path, bundle, local])
-        end
-      end
-
-      # The names of the existence table and the handles: a `module_function` copy is in the handles alone.
-      def record_methods(found, path, bundle)
-        record_existence(found, path, bundle)
-        SIDE_KINDS.each_key do |side|
-          handle_table(bundle, side).each do |local, names|
-            names.each_key { |name| record_method(found, path, bundle, local, name, side) }
+        @bundles.each do |path, bundle|
+          (bundle[:constant_writes] || {}).each_key do |local|
+            record(found, [:constant, folded_name(local), nil, nil], [path, bundle, local])
           end
         end
       end
 
-      def record_existence(found, path, bundle)
-        (bundle[:methods] || {}).each do |local, names|
-          names.each do |name, kind|
-            SIDE_KINDS.each do |side, kinds|
-              record_method(found, path, bundle, local, name, side) if kinds.include?(kind)
-            end
+      def record_methods(found)
+        @bundles.each do |path, bundle|
+          method_records(bundle).each do |local, name, side|
+            record(found, [METHOD_ROW, folded_name(local), name, side], [path, bundle, local])
           end
         end
-      end
-
-      def record_method(found, path, bundle, local, name, side)
-        record(found, [METHOD_ROW, folded_name(local), name, side], [path, bundle, local])
       end
 
       def type_declarations(path, bundle, local)
@@ -85,14 +69,8 @@ module Rigor
         headers = file ? file.headers.filter_map { |declared, node| node if declared == local } : EMPTY
         return [Declaration.new(kind: :constant, path: path, line: nil)] if headers.empty?
 
-        kind = type_kind(bundle, local)
+        kind = @discovery.declared_module?(folded_name(local)) ? :module : :class
         headers.map { |node| Declaration.new(kind: kind, path: path, line: node.location.start_line) }
-      end
-
-      # The fold marks a module in the file's envelope table; a `class` header, or a class built by a write, is not.
-      def type_kind(bundle, local)
-        marked = bundle[:parameter_envelopes]&.[](local)&.key?(Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK)
-        marked ? :module : :class
       end
 
       # A write that creates a class is listed by its header, so it is not listed again as a constant.
@@ -106,21 +84,14 @@ module Rigor
         end
       end
 
-      # Every `def` of the key in the file: the range rows' and the handle's. None, and the name is a member
-      # definer's, listed once without a line.
+      # Every `def` of the key in the file, as the site readers find them. None, and the name is a member definer's,
+      # listed once without a line.
       def method_declarations(path, bundle, local, name, side)
         file = read(path, bundle)
-        nodes = file ? def_nodes_of(file, bundle, local, name, side) : EMPTY
-        return [Declaration.new(kind: METHOD_ROW, path: path, line: nil)] if nodes.empty?
+        sites = file ? file_method_sites(path, bundle, local, name, side).first : EMPTY
+        return [Declaration.new(kind: METHOD_ROW, path: path, line: nil)] if sites.empty?
 
-        nodes.map { |node| Declaration.new(kind: METHOD_ROW, path: path, line: node.name_loc.start_line) }
-      end
-
-      def def_nodes_of(file, bundle, local, name, side)
-        nodes = owned_rows(bundle, local, name, side).filter_map { |start, finish| file.def_at(start, finish) }
-        row = handle_table(bundle, side).dig(local, name)
-        held = row && row[1] == name.to_s && file.strict_def(row)
-        held ? nodes + [held] : nodes
+        sites.map { |site| Declaration.new(kind: METHOD_ROW, path: path, line: file.line_of(site.selection.first)) }
       end
     end
   end

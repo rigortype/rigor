@@ -127,6 +127,19 @@ module Rigor
         (owners.uniq - [TOP_LEVEL]).map { |local| folded_name(local) }.uniq
       end
 
+      # #4180 — `[local, name, side]` of every method `bundle` records, under the file's own names: its existence
+      # table's and its handles'.
+      def method_records(bundle)
+        SIDE_KINDS.flat_map do |side, kinds|
+          existing = (bundle[:methods] || {}).flat_map do |local, names|
+            names.filter_map { |name, kind| [local, name, side] if kinds.include?(kind) }
+          end
+          held = handle_table(bundle, side).flat_map { |local, names| names.keys.map { |name| [local, name, side] } }
+          existing | held
+        end
+      end
+      private :method_records
+
       # #4178 — every class and module some file declares, under the fold's names: the names {#header_sites} reads.
       def declared_names = declaring_classes { true }.map { |_path, _bundle, local| folded_name(local) }.uniq
 

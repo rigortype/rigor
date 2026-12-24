@@ -19,6 +19,16 @@ module Rigor
       # Both folders `extend` this module so the projections resolve as their own module functions
       # (matching their `module_function` style).
       module MemberShapeProjection
+        # Whether the project defines its own `class_name.new` / `class_name.[]`, on the class or on an ancestor
+        # before `Data` / `Struct`. The constructor fold answers an instance, which such a method need not return
+        # (`def self.new(v) = v && super`), so it declines and the call takes the ordinary dispatch answer.
+        def project_constructor?(scope, class_name, method_name)
+          return false if scope.nil? || class_name.nil?
+
+          node, = scope.singleton_def_through_ancestors(class_name, method_name)
+          !node.nil?
+        end
+
         # A value object's member holds a **reference** to whatever the constructor was handed, and an
         # EMPTY container literal's emptiness is a fact about that argument at the instant of
         # construction — never a fact about the member. The caller keeps its own alias, and "construct

@@ -1,2 +1,5 @@
-- **[engine]** `a && b` no longer keeps an always-truthy left value in its result, so `def.return-type-mismatch` no longer reports it. ([#4257](https://github.com/rigortype/rigor/pull/4257))
-  - This covers `Data` and `Struct` instances and class objects, `Method` objects, and Integer and Float ranges.
+- **[engine]** A value that is always truthy no longer survives the falsey side of `&&`, a conditional or `return x if x`. ([#4257](https://github.com/rigortype/rigor/pull/4257))
+  - This covers `Data` and `Struct` instances and class objects, and Integer and Float ranges, and also applies to `&&=` and loop exits.
+  - It removes false reports and can add true ones, such as a method called on `nil` or `false` in an `else` arm.
+  - A safe-navigation predicate such as `x&.positive?` now keeps `nil` on its falsey side.
+  - `Data` and `Struct` no longer assume an instance from a `.new` or `.[]` that your code redefines.

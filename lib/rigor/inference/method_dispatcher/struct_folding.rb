@@ -142,6 +142,7 @@ module Rigor
 
         def materialize_instance(members, keyword_init, class_name, context)
           return nil unless %i[new []].include?(context.method_name)
+          return nil if project_constructor?(context.scope, class_name, context.method_name)
 
           map = member_map_for_new(members, keyword_init, context)
           return degraded_instance if map.nil?

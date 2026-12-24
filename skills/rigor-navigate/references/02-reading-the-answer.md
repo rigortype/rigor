@@ -98,8 +98,9 @@ and `references 'Demo::Discount#rate='`:
   23:13 order.rate = rate          (site.untyped-receiver)
 ```
 
-(Both are condensed: paths and headers left out, notes added.) Here the
-declaration is under `other_name`. An `attr_writer` alone can answer
+(Both are condensed: paths and headers left out, notes added, and the five
+`other_name` rows of the writer's answer omitted.) In the writer's answer the
+declaration is one of those five. An `attr_writer` alone can answer
 `0 bound, 0 unresolved, 1 other_name`, and that one row is the declaration.
 
 ## Reason codes of unresolved rows

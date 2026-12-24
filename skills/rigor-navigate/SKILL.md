@@ -53,7 +53,8 @@ rigor references 'Demo::Invoice#total'
 ```
 
 Run both from the project root, on saved files. A call can take tens of
-seconds on a large project.
+seconds on a large project. How to print the rows an answer only counts or
+cuts is in [`references/01-commands.md`](references/01-commands.md).
 
 - **`definition`** prints the sites that define the target in the files under
   `paths:`, and, as run above, those of subclasses and includers, which have to
@@ -118,6 +119,9 @@ Worked answers and the search recipes:
   `bound` call, and each unresolved row, mention and attribute row you judged
   to be this method. Then run the tests and `rigor check`. A clean run does not
   prove no caller was missed.
+- **A class or module:** there are no rows to judge, so work from the search:
+  the declarations, every use of the constant, the file name and the `require`s
+  that spell it, and the strings and symbols a framework derives from it.
 - **Removal:** delete only when you can say why each row, each search hit and
   each thing the answer does not see is not a caller. If a computed name, an
   outside caller or an undecided row could reach it, do not delete on your own:

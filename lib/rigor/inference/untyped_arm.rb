@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "prism"
+
 require_relative "../type"
 require_relative "dynamic_origin"
 
@@ -69,16 +71,28 @@ module Rigor
       end
 
       # What a call on `receiver` answers, `answer` being untyped: the listed values its typed part answers alone
-      # (`op.to_sym`, `bit + 1`) beside an untyped arm. The block types the call on that part.
-      def credit_receiver(answer, receiver)
+      # (`op.to_sym`, `bit ^ 1`) beside an untyped arm. The block types the call, over `args`, on that part.
+      def credit_receiver(answer, receiver, args)
         return answer unless answer.nil? || Type::Combinator.untyped?(answer)
 
         typed = typed_part(receiver)
         listed = typed && yield(typed)
         return answer if listed.nil? || classes_only?(listed) || nil_bearing?(listed)
+        return answer if !args.empty? && steps?(listed, typed)
 
         beside(listed)
       end
+
+      # Whether `listed` holds a value `inputs` does not, of a class `inputs` lists values of: `count + 1` over `0`. A
+      # loop or a fold asks again over each such value, and climbs until its whole binding widens to a class.
+      def steps?(listed, inputs)
+        known = constants(inputs)
+        (constants(listed) - known).any? { |new| known.any? { |old| old.value.instance_of?(new.value.class) } }
+      end
+
+      def constants(type) = members_of(type).grep(Type::Constant)
+
+      def members_of(type) = type.is_a?(Type::Union) ? type.members : [type]
 
       # What a call answers over an argument with an untyped arm: the block types the call over the typed arms alone.
       # Where these rule out the `nil` of `answer`, or answer listed values in place of a class (`1 - bit`), that is the
@@ -87,31 +101,68 @@ module Rigor
         nil_bearing = nil_bearing?(answer)
         return answer unless (nil_bearing || classes_only?(answer)) && args.any? { |arg| typed_part(arg) }
 
-        typed = yield(args.map { |arg| typed_part(arg) || arg })
+        typed_args = args.map { |arg| typed_part(arg) || arg }
+        typed = yield(typed_args)
         return answer if typed.nil? || typed.is_a?(Type::Bot) || nil_bearing?(typed)
-        return answer if classes_only?(typed) && !nil_bearing
 
-        beside(typed)
+        nil_bearing || lists_more?(typed, Type::Combinator.union(*typed_args)) ? beside(typed) : answer
       end
+
+      def lists_more?(typed, inputs) = !classes_only?(typed) && !steps?(typed, inputs)
 
       # Whether only an untyped arm of a variable is left on `path`, an edge out of `entry`: `entry` types the variable
-      # `:add | :sub | Dynamic[top]` and `path` types it `Dynamic[top]`.
-      def only_path?(entry, path)
-        left_untyped?(entry.locals, path.locals) || left_untyped?(entry.ivars, path.ivars)
+      # `:add | :sub | Dynamic[top]` and `path` types it `Dynamic[top]`. A variable whose listed values are all truthy and
+      # which `predicate` tests for truth alone (`return nil unless op`) does not count: that test expects a `nil`, which
+      # an untyped value may well be.
+      def only_path?(entry, path, predicate = nil)
+        left = left_untyped(entry.locals, path.locals) + left_untyped(entry.ivars, path.ivars)
+        return false if left.empty?
+
+        tested = truth_tested(predicate)
+        left.any? { |name, typed| !tested.include?(name) || falsey_member?(typed) }
       end
 
-      def left_untyped?(entry_types, path_types)
-        return false if entry_types.equal?(path_types)
-
-        entry_types.any? do |name, type|
-          left = path_types[name]
-          !left.equal?(type) && Type::Combinator.untyped?(left) && typed_part(type)
+      def falsey_member?(type)
+        members_of(type).any? do |member|
+          case member
+          when Type::Constant then !member.value
+          when Type::Nominal then member.class_name == "FalseClass"
+          end
         end
       end
 
-      # `path`, an edge out of `entry`, marked when only an untyped arm reaches it.
-      def enter(entry, path)
-        only_path?(entry, path) ? path.with_popped_element_mark(PATH) : path
+      NO_NAMES = [].freeze
+      private_constant :NO_NAMES
+
+      def left_untyped(entry_types, path_types)
+        return NO_NAMES if entry_types.equal?(path_types)
+
+        entry_types.filter_map do |name, type|
+          left = path_types[name]
+          next if left.equal?(type) || !Type::Combinator.untyped?(left)
+
+          typed = typed_part(type)
+          [name, typed] if typed
+        end
+      end
+
+      # The variables `node`, a predicate, tests for truth alone.
+      def truth_tested(node)
+        case node
+        when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::LocalVariableWriteNode,
+             Prism::InstanceVariableWriteNode then [node.name]
+        when Prism::AndNode, Prism::OrNode then truth_tested(node.left) + truth_tested(node.right)
+        when Prism::ParenthesesNode
+          inner = Narrowing.unwrap_case_subject(node)
+          inner.equal?(node) ? NO_NAMES : truth_tested(inner)
+        when Prism::CallNode then %i[! nil?].include?(node.name) ? truth_tested(node.receiver) : NO_NAMES
+        else NO_NAMES
+        end
+      end
+
+      # `path`, an edge of `predicate` out of `entry`, marked when only an untyped arm reaches it.
+      def enter(entry, path, predicate = nil)
+        only_path?(entry, path, predicate) ? path.with_popped_element_mark(PATH) : path
       end
 
       # `result`, the `[type, scope]` of a path {.enter} marked, beside the scopes of the `live` paths: its own `nil`
@@ -143,7 +194,7 @@ module Rigor
 
       # `type` with an untyped arm in place of its `nil`.
       def without_nil(type)
-        members = type.is_a?(Type::Union) ? type.members : [type]
+        members = members_of(type)
         kept = members.reject { |member| member.is_a?(Type::Constant) && member.value.nil? }
         kept.size == members.size ? type : beside(Type::Combinator.union(*kept))
       end
@@ -159,7 +210,8 @@ module Rigor
         end
       end
 
-      private_class_method :left_untyped?, :nil_free_local?, :nil_bearing?, :untyped
+      private_class_method :left_untyped, :truth_tested, :nil_free_local?, :nil_bearing?, :untyped, :steps?, :constants, :members_of, :lists_more?,
+                           :falsey_member?
     end
   end
 end

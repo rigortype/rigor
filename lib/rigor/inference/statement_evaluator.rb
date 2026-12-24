@@ -2437,7 +2437,7 @@ module Rigor
         end
 
         (then_type, then_scope), (else_type, else_scope) =
-          eval_arms(post_pred, [node.statements, truthy_scope],
+          eval_arms(node.predicate, post_pred, [node.statements, truthy_scope],
                     [node.subsequent, UnmatchedCase.enter_elsif(node, scope, falsey_scope)])
         # Slice 7 phase 14 — early-return narrowing. When the then-branch unconditionally exits (return / next / break /
         # raise) and there is no else, the post-scope is the falsey edge of the predicate (subsequent statements observe
@@ -2475,7 +2475,7 @@ module Rigor
         end
 
         (then_type, then_scope), (else_type, else_scope) =
-          eval_arms(post_pred, [node.statements, falsey_scope], [node.else_clause, truthy_scope])
+          eval_arms(node.predicate, post_pred, [node.statements, falsey_scope], [node.else_clause, truthy_scope])
         # Slice 7 phase 14 — same early-return narrowing as `if`: when the body unconditionally exits and there is no
         # else, the post-scope is the truthy edge (the body is the skipped path, so the bare narrowing is correct).
         # Symmetric to the `if` else-exits fix: when the else-clause exits, the surviving path is the unless-body that
@@ -2522,9 +2522,9 @@ module Rigor
 
       # The `[type, post_scope]` of both arms of a conditional, each a `[node, scope]`, evaluated in turn. Issue #4218
       # — an arm only an untyped part of a variable reaches proves no `nil` ({UntypedArm}).
-      def eval_arms(post_pred, (first_node, first_scope), (second_node, second_scope))
-        first_entry = UntypedArm.enter(post_pred, first_scope)
-        second_entry = UntypedArm.enter(post_pred, second_scope)
+      def eval_arms(predicate, post_pred, (first_node, first_scope), (second_node, second_scope))
+        first_entry = UntypedArm.enter(post_pred, first_scope, predicate)
+        second_entry = UntypedArm.enter(post_pred, second_scope, predicate)
         first = eval_branch_or_nil(first_node, first_entry)
         second = eval_branch_or_nil(second_node, second_entry)
         first_live = first.last

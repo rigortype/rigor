@@ -94,6 +94,25 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
     expect(reported(bodies).reject { |_, found| found }.keys).to eq([])
   end
 
+  it "still reports the nil of a path a test for truth alone leads to, which an untyped nil takes" do
+    bodies = [each_op("v = (1 if op); v.abs"), each_op("v = op.nil? ? nil : 1; v.abs"),
+              each_op("v = nil; v = 1 if (op); v.abs"), each_op("v = nil; v = 1 unless !op || rand > 1; v.abs")]
+    expect(reported(bodies).reject { |_, found| found }.keys).to eq([])
+  end
+
+  it "reads a test for truth as a value test over true and false" do
+    body = "@flags.each { |f| v = if f then 1 elsif !f then 2 end; [v].each { |w| w.abs } }"
+    expect(reported([body]).values).to eq([false])
+  end
+
+  it "does not count up over a fold" do
+    source = <<~RUBY
+      require "rigor/testing"
+      Rigor::Testing.dump_type([1, 2].each_with_object({}) { |x, memo| memo[x] = memo.fetch(x, 0) + 1 })
+    RUBY
+    expect(analyze(source).diagnostics.map(&:message)).to include("dump_type: Hash[1 | 2, Dynamic[top]]")
+  end
+
   it "still reports the listed value where nothing else is stored" do
     expect(reported(["@words.last.abs"]).values).to eq([true])
   end

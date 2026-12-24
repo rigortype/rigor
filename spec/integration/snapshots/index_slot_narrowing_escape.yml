@@ -93,7 +93,7 @@ assertions:
   '90': Dynamic[top]
   '91': Dynamic[top]
   '92': Dynamic[top]
-  '93': Dynamic[top]
+  '93': Dynamic[top] | Integer | {}
   '94': Dynamic[top]
   '95': '1'
   '96': Dynamic[top]

@@ -80,10 +80,8 @@ module Rigor
           accepted_keys, suggestion_dictionary = effective_keys(entry, model_index)
           attr_spell_checker = DidYouMean::SpellChecker.new(dictionary: suggestion_dictionary)
           attribute_assoc_nodes(call_node).filter_map do |assoc|
-            next unless assoc.key.is_a?(Prism::SymbolNode)
-
-            attr_name = assoc.key.value
-            next if accepted_keys.include?(attr_name)
+            attr_name = Rigor::Source::Literals.symbol_name(assoc.key)
+            next if attr_name.nil? || accepted_keys.include?(attr_name)
 
             unknown_attribute_violation(assoc, entry, attr_name, attr_spell_checker)
           end
@@ -115,22 +113,25 @@ module Rigor
           last.elements.grep(Prism::AssocNode)
         end
 
+        # A name keeps the encoding of its file, and the messages are UTF-8.
+        def printed(name) = Rigor::Source::Utf8Text.of(name.to_s)
+
         def factory_call_violation(call_node, factory_name, entry)
           loc = call_node.message_loc || call_node.location
-          attrs = entry.attribute_names.empty? ? "(no attributes)" : entry.attribute_names.join(", ")
+          attrs = entry.attribute_names.empty? ? "(no attributes)" : entry.attribute_names.map { |name| printed(name) }.join(", ")
           Violation.new(
             location: loc,
-            message: "FactoryBot.#{call_node.name}(:#{factory_name}) — declared attributes: #{attrs}.",
+            message: "FactoryBot.#{call_node.name}(:#{printed(factory_name)}) — declared attributes: #{attrs}.",
             severity: :info, rule: "factory-call"
           )
         end
 
         def unknown_factory_violation(call_node, factory_name, spell_checker)
           loc = call_node.message_loc || call_node.location
-          base = "FactoryBot.#{call_node.name}(:#{factory_name}) — factory not declared in any " \
+          base = "FactoryBot.#{call_node.name}(:#{printed(factory_name)}) — factory not declared in any " \
                  "factory_search_paths file."
           suggestion = spell_checker.correct(factory_name).first
-          message = suggestion ? "#{base} Did you mean `:#{suggestion}`?" : base
+          message = suggestion ? "#{base} Did you mean `:#{printed(suggestion)}`?" : base
           Violation.new(
             location: loc,
             message: message, severity: :error, rule: "unknown-factory"
@@ -138,9 +139,9 @@ module Rigor
         end
 
         def unknown_attribute_violation(assoc, entry, attr_name, spell_checker)
-          base = "FactoryBot factory `:#{entry.name}` has no declared attribute `:#{attr_name}`."
+          base = "FactoryBot factory `:#{printed(entry.name)}` has no declared attribute `:#{printed(attr_name)}`."
           suggestion = spell_checker.correct(attr_name).first
-          message = suggestion ? "#{base} Did you mean `:#{suggestion}`?" : base
+          message = suggestion ? "#{base} Did you mean `:#{printed(suggestion)}`?" : base
           Violation.new(
             location: assoc.key.location,
             message: message, severity: :error, rule: "unknown-attribute"

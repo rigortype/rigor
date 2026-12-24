@@ -87,7 +87,7 @@ module Rigor
           if in_query?(node.name) && dispatch.dimension == :float
             emit_info(
               node,
-              "`#{render_call(node)}` returns Float (#{MethodTable.label(receiver_dim)} → " \
+              "`#{Rigor::Source::Utf8Text.of(render_call(node))}` returns Float (#{MethodTable.label(receiver_dim)} → " \
               "#{node.name.to_s.delete_prefix('in_').tr('_', ' ')})",
               rule: "in-method-result"
             )

@@ -669,7 +669,8 @@ module Rigor
         # `Type#describe` is the human-facing display contract used by `rigor type-of`'s text renderer.
         return "untyped" if type.nil?
 
-        type.respond_to?(:describe) ? type.describe : type.inspect
+        # In UTF-8: two types may name text of two encodings.
+        Rigor::Source::Utf8Text.of(type.respond_to?(:describe) ? type.describe : type.inspect)
       end
 
       def reveal_type_diagnostic(path, call_node, display)

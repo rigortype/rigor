@@ -171,4 +171,19 @@ RSpec.describe "examples/rigor-web" do
       expect(plugin_diagnostics(result)).to be_empty
     end
   end
+
+  # Issue #4233 — such a name could not be joined to the UTF-8 message.
+  it "reports names that are in another encoding" do
+    result = run_web(
+      files: {
+        "lib/controller/cafe.rb" => "# coding: iso-8859-1\nclass Caf\xE9\n  def index = 1\nend\n".b,
+        "lib/controller/bad.rb" => "# coding: iso-8859-1\nclass Bad\n  def get(request) = [Caf\xE9.new]\nend\n".b
+      },
+      paths: ["lib/controller/cafe.rb", "lib/controller/bad.rb"]
+    )
+
+    expect(plugin_diagnostics(result).map(&:message)).to contain_exactly(
+      start_with("`Café` must define instance method"), end_with("inferred [Café]")
+    )
+  end
 end

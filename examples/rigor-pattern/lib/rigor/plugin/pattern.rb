@@ -131,7 +131,8 @@ module Rigor
             call, path: path,
                   severity: :error,
                   rule: "unknown-pattern",
-                  message: "no pattern named :#{pattern_name} in plugin config (declared: #{known.empty? ? '(none)' : known})"
+                  message: "no pattern named :#{Rigor::Source::Utf8Text.of(pattern_name.to_s)} in plugin config " \
+                           "(declared: #{known.empty? ? '(none)' : known})"
           )
         end
 

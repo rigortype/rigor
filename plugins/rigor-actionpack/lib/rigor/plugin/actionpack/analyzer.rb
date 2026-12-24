@@ -342,19 +342,23 @@ module Rigor
           # `:user` → `User`, `:order_item` → `OrderItem`. ADR-39: the shared inflector camelizes
           # through the real `ActiveSupport::Inflector` when present (so the multi-word case the former
           # `split("_").map(&:capitalize)` only approximated is authoritative), falling back otherwise.
-          Rigor::Plugin::Inflector.camelize(symbol_node.value.to_s)
+          Rigor::Plugin::Inflector.camelize(Rigor::Source::Literals.symbol_name(symbol_node).to_s)
         end
 
         def literal_permit_keys(permit_call)
           (permit_call.arguments&.arguments || []).filter_map do |arg|
-            next [arg, arg.value] if arg.is_a?(Prism::SymbolNode)
+            name = Rigor::Source::Literals.symbol_name(arg)
+            [arg, name] if name
           end
         end
+
+        # A name keeps the encoding of its file, and the messages are UTF-8.
+        def printed(name) = Rigor::Source::Utf8Text.of(name.to_s)
 
         def permit_call_violation(permit_call, model_class, key_name)
           Violation.new(
             location: permit_call.message_loc || permit_call.location,
-            message: "Action Pack permit `#{key_name}` resolves to a column on `#{model_class}`.",
+            message: "Action Pack permit `#{printed(key_name)}` resolves to a column on `#{printed(model_class)}`.",
             severity: :info, rule: "permit-call"
           )
         end
@@ -373,8 +377,8 @@ module Rigor
 
           Violation.new(
             location: key_node.location,
-            message: "Action Pack permit `#{key_name}` is not a column on `#{model_class}`. " \
-                     "Did you mean `:#{nearest}`?",
+            message: "Action Pack permit `#{printed(key_name)}` is not a column on `#{printed(model_class)}`. " \
+                     "Did you mean `:#{printed(nearest)}`?",
             severity: :error, rule: "unknown-permit-key"
           )
         end
@@ -429,7 +433,9 @@ module Rigor
 
         def template_target_from_positional(node, controller_path)
           case node
-          when Prism::SymbolNode then [:template, "#{controller_path}/#{node.value}"]
+          when Prism::SymbolNode
+            name = Rigor::Source::Literals.symbol_name(node)
+            [:template, "#{controller_path}/#{name}"] if name
           when Prism::StringNode
             stripped = node.unescaped
             stripped.include?("/") ? [:template, stripped] : [:template, "#{controller_path}/#{stripped}"]
@@ -524,10 +530,10 @@ module Rigor
         end
 
         def unknown_filter_violation(arg_node, call_node, filter_name, spell_checker)
-          base = "Action Pack filter `#{call_node.name} :#{filter_name}` references no method " \
+          base = "Action Pack filter `#{call_node.name} :#{printed(filter_name)}` references no method " \
                  "defined on this controller (or its parent)."
           suggestion = spell_checker.correct(filter_name.to_s).first
-          message = suggestion ? "#{base} Did you mean `:#{suggestion}`?" : base
+          message = suggestion ? "#{base} Did you mean `:#{printed(suggestion)}`?" : base
           Violation.new(
             location: arg_node.location,
             message: message, severity: :error, rule: "unknown-filter-method"
@@ -557,7 +563,8 @@ module Rigor
           method = entry[:http_method] ? entry[:http_method].to_s.upcase : "(any)"
           Violation.new(
             location: location(call_node),
-            message: "Action Pack helper `#{call_node.name}` → #{method} #{entry[:path]} (action: #{entry[:action]}).",
+            message: "Action Pack helper `#{printed(call_node.name)}` → #{method} " \
+                     "#{printed(entry[:path])} (action: #{entry[:action]}).",
             severity: :info, rule: "helper-call"
           )
         end

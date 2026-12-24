@@ -129,24 +129,27 @@ module Rigor
         node.arguments.arguments.size
       end
 
+      # A name keeps the encoding of its file, and the messages are UTF-8.
+      def printed(name) = Rigor::Source::Utf8Text.of(name.to_s)
+
       def recognised_diagnostic(path, node, base, kind, entry)
         diagnostic(
           node, path: path,
                 severity: :info,
                 rule: "path-helper",
-                message: "#{base}_#{kind} → #{entry.method} #{entry.path}"
+                message: "#{printed(base)}_#{kind} → #{entry.method} #{entry.path}"
         )
       end
 
       def unknown_route_diagnostic(path, node, base, kind, table)
         # ADR-60 WD4 — the shared `DidYouMean::SpellChecker` helper, also used by the engine for `NoMethodError` hints.
         suggestion = self.class.suggest(base, table.names)
-        hint = suggestion ? " (did you mean `#{suggestion}_#{kind}`?)" : ""
+        hint = suggestion ? " (did you mean `#{printed(suggestion)}_#{kind}`?)" : ""
         diagnostic(
           node, path: path,
                 severity: :error,
                 rule: "unknown-route",
-                message: "no route helper `#{base}_#{kind}`#{hint}"
+                message: "no route helper `#{printed(base)}_#{kind}`#{hint}"
         )
       end
 
@@ -158,7 +161,7 @@ module Rigor
           node, path: path,
                 severity: :error,
                 rule: "wrong-arity",
-                message: "`#{base}_#{kind}` expects #{params_clause}, got #{actual}"
+                message: "`#{printed(base)}_#{kind}` expects #{params_clause}, got #{actual}"
         )
       end
 

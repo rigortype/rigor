@@ -410,7 +410,7 @@ module Rigor
             line = annotation.source.comments.first&.location&.start_line
             position = line ? " on line #{line}" : ""
             "a `#:` annotation#{position} did not parse as an RBS method type or type " \
-              "(`#{annotation.error_string}`) and was DROPPED — the method types as if the annotation had " \
+              "(`#{Rigor::Source::Utf8Text.of(annotation.error_string.to_s)}`) and was DROPPED — the method types as if the annotation had " \
               "never been written, not merely as if its type were wrong. Fix the RBS syntax to restore it."
           end
 
@@ -421,7 +421,7 @@ module Rigor
 
             line = annotation.source.comments.first&.location&.start_line
             position = line ? " on line #{line}" : ""
-            "the text after the `%a{…}` annotation#{position} (`#{remainder}`) did not parse as an RBS method " \
+            "the text after the `%a{…}` annotation#{position} (`#{Rigor::Source::Utf8Text.of(remainder)}`) did not parse as an RBS method " \
               "type and was DROPPED — the annotation is kept, but the method types as if no signature had been " \
               "written beside it. Fix the RBS syntax to restore it."
           end
@@ -439,11 +439,14 @@ module Rigor
             raw = annotation.source.string[/#{Regexp.escape(annotation.name.to_s)}\s*:\s*(.+)\z/, 1]&.strip
             return nil if raw.nil? || raw.empty?
 
+            raw = Rigor::Source::Utf8Text.of(raw)
+            name = Rigor::Source::Utf8Text.of(annotation.name.to_s)
+
             line = annotation.source.comments.first&.location&.start_line
             position = line ? " on line #{line}" : ""
-            "a `# @rbs #{annotation.name}:` annotation#{position} (`#{raw}`) did not parse as an RBS type " \
+            "a `# @rbs #{name}:` annotation#{position} (`#{raw}`) did not parse as an RBS type " \
               "and was DROPPED — the parameter types as `untyped`, not merely as if its type were wrong. If " \
-              "`#{raw}` is a Rigor refinement, write it as an `%a{rigor:v1:param: #{annotation.name} is " \
+              "`#{raw}` is a Rigor refinement, write it as an `%a{rigor:v1:param: #{name} is " \
               "#{raw}}` annotation beside the plain RBS type instead — see " \
               "docs/manual/16-rbs-extended-annotations.md — to restore type coverage."
           end
@@ -465,7 +468,7 @@ module Rigor
 
               line = lines.comments.first&.location&.start_line
               position = line ? " on line #{line}" : ""
-              "a comment#{position} (`##{first_line}`) opens with the `@rbs` marker but its body did not " \
+              "a comment#{position} (`##{Rigor::Source::Utf8Text.of(first_line)}`) opens with the `@rbs` marker but its body did not " \
                 "parse as a recognised `@rbs` annotation, so the whole line was DROPPED — this is not a " \
                 "recognised tag, and nothing on it was applied. Use one of the documented `# @rbs` forms " \
                 "(`name: T`, `return: T`, `module-self T`, …), or rename the tag so it does not start with " \

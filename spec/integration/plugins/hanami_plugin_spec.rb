@@ -264,4 +264,15 @@ RSpec.describe "plugins/rigor-hanami" do
       expect(offending).to be_empty
     end
   end
+
+  # Issue #4233
+  it "reports an action whose class name is in another encoding" do
+    result = run_hanami(
+      files: { "app/actions/cafe.rb" => "# coding: iso-8859-1\nclass Caf\xE9\n  def call = 1\nend\n".b },
+      paths: ["app/actions/cafe.rb"]
+    )
+
+    expect(result.diagnostics.map(&:message))
+      .to include(start_with("`Café` must define `#handle(request, response)` — "))
+  end
 end

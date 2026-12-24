@@ -152,6 +152,34 @@ RSpec.describe "commands over names that are not UTF-8 text" do
       end
     end
 
+    # Issue #4232 — the literal was written with bytes that name another value in the UTF-8 file.
+    it "writes a signature that `check` accepts for a method returning such text" do
+      source = "# coding: iso-8859-1\nclass Q\n  def lit = \"caf\xE9\"\n  def sym = :caf\xE9\n  " \
+               "def pair = [1, \"\xE9\"]\n  def rec = { caf\xE9: 1 }\n  def ok = \"ok\"\nend\n".b
+      in_project(source) do
+        invoke("sig-gen", "--write", "a.rb")
+
+        expect(File.read(File.join("sig", "a.rbs"), encoding: "UTF-8")).to eq(<<~RBS)
+          class Q
+            def lit: () -> String
+            def sym: () -> Symbol
+            def pair: () -> [1, String]
+            def rec: () -> Hash[Symbol, 1]
+            def ok: () -> "ok"
+          end
+        RBS
+        expect(invoke("check", "--no-cache", "a.rb").first).to eq("No diagnostics\n")
+      end
+    end
+
+    it "keeps a wider return the author declared for such text" do
+      source = "# coding: iso-8859-1\nclass Q\n  def obj = \"caf\xE9\"\n  def sym = :caf\xE9\nend\n".b
+      sig = "class Q\n  def obj: () -> Object\n  def sym: () -> Object\nend\n"
+      out, = run(source, "sig-gen", "--diff", files: { "sig/a.rbs" => sig })
+
+      expect(out).to start_with("No candidates")
+    end
+
     it "prints a class whose superclass has such a name as UTF-8" do
       source = "# coding: binary\nclass Caf\xE9 < Gem::Nope\n  def a = 1\nend\n" \
                "class Mid < Caf\xE9\n  def m = 1\nend\nclass Low < Mid\n  def l = 1\nend\n".b

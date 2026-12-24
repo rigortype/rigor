@@ -81,19 +81,23 @@ module Rigor
       # it carries the class of its endpoints, or `untyped` when both are nil (#1891). `Set` is
       # generic too, and a set is mutable: the constant's elements are only what it held when it was built, and
       # `x << "a"` adds a member they do not name. It erases to `Set[untyped]`, as an Array or Hash literal's
-      # element type is widened rather than pinned (#2177).
+      # element type is widened rather than pinned (#2177). A String or Symbol with non-ASCII text in an encoding
+      # other than UTF-8 widens too: an `.rbs` file is UTF-8, so the literal would declare another value (#4232).
       def erase_to_rbs
         case value
         when true then "true"
         when false then "false"
         when nil then "nil"
         when Integer then value.to_s
-        when Symbol, String then value.inspect
+        when Symbol, String then rbs_spellable? ? value.inspect : value.class.name
         when Range then "Range[#{range_element_rbs}]"
         when ::Set then "Set[untyped]"
         else value.class.name
         end
       end
+
+      def rbs_spellable? = value.encoding == Encoding::UTF_8 || value.to_s.ascii_only?
+      private :rbs_spellable?
 
       include Rigor::Type::PlainLattice
 

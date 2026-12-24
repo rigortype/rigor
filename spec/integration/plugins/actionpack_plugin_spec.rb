@@ -1212,6 +1212,21 @@ RSpec.describe "plugins/rigor-actionpack" do
       end
     end
 
+    # Issue #4233
+    it "suggests a method of the parent to a filter in another encoding, in both directions" do
+      latin1 = ->(text) { "# coding: iso-8859-1\n#{text}".encode("ISO-8859-1").b }
+      child = "class UsersController < ApplicationController\n  before_action :vérifie\nend\n"
+      parent = "class ApplicationController\n  def vérifier; end\nend\n"
+
+      [[parent, latin1.call(child)], [latin1.call(parent), child]].each do |base, sub|
+        controllers = { "application_controller.rb" => base, "users_controller.rb" => sub }
+        with_controllers(controllers: controllers) do |result|
+          expect(actionpack_diagnostics(result).map(&:message))
+            .to include(include("`before_action :vérifie` references no method", "Did you mean `:vérifier`?"))
+        end
+      end
+    end
+
     it "emits a `filter-call` info trace for a `before_action` referencing a defined method" do
       with_controllers(controllers: {
                          "users_controller.rb" => <<~RUBY
@@ -1654,6 +1669,16 @@ RSpec.describe "plugins/rigor-actionpack" do
       end
     end
 
+    # Issue #4233 — the template was looked up by the escape as it is written.
+    it "resolves a template named with an escape" do
+      with_render_demo(
+        "class UsersController\n  def show\n    render :\"sh\\x6fw\"\n  end\nend\n",
+        views: { "users/show.html.erb" => "<h1>Show</h1>\n" }
+      ) do |result|
+        expect(actionpack_diagnostics(result).map(&:rule)).to include("render-target")
+      end
+    end
+
     it "fires `missing-template` when the resolved view doesn't exist" do
       with_render_demo(
         "class UsersController\n  def show\n    render :missing\n  end\nend\n"
@@ -1740,6 +1765,30 @@ RSpec.describe "plugins/rigor-actionpack" do
         expect(info).not_to be_nil
         expect(info.severity).to eq(:info)
         expect(info.message).to include("User")
+      end
+    end
+
+    it "reads an escaped model and permit key by their values" do
+      source = "class UsersController\n  def create\n    " \
+               "params.require(:\"us\\x65r\").permit(:\"n\\x61me\")\n  end\nend\n"
+      with_strong_params(source) do |result|
+        permits = actionpack_diagnostics(result).select { |d| d.rule.include?("permit") }
+        expect(permits.map(&:message)).to eq(["Action Pack permit `name` resolves to a column on `User`."])
+      end
+    end
+
+    # Issue #4233 — names of two encodings could not be joined into one message.
+    it "suggests a column to a permit key in another encoding, in both directions" do
+      latin1 = ->(text) { "# coding: iso-8859-1\n#{text}".encode("ISO-8859-1").b }
+      schema = SCHEMA_FOR_PHASE1.sub(/\bname\b/, "prénom")
+      source = "class UsersController\n  def create\n    params.require(:user).permit(:prénomz)\n  end\nend\n"
+
+      [[schema, latin1.call(source)], [latin1.call(schema), source]].each do |columns, controller|
+        stub_const("SCHEMA_FOR_PHASE1", columns)
+        with_strong_params(controller) do |result|
+          expect(actionpack_diagnostics(result).map(&:message))
+            .to include("Action Pack permit `prénomz` is not a column on `User`. Did you mean `:prénom`?")
+        end
       end
     end
 
@@ -1926,6 +1975,17 @@ RSpec.describe "plugins/rigor-actionpack" do
           expect(ap_diags).to be_empty
         end
       end
+    end
+  end
+
+  # Issue #4233
+  it "reports a route helper whose name is in another encoding" do
+    source = "# coding: iso-8859-1\nclass DemoController\n  def a = caf\xE9_path\nend\n".b
+    routes = "# coding: iso-8859-1\nRails.application.routes.draw do\n  " \
+             "get \"/caf\xE9\", to: \"demo#a\", as: :caf\xE9\nend\n".b
+    with_demo(source, routes: routes) do |result|
+      expect(actionpack_diagnostics(result).map(&:message))
+        .to include("Action Pack helper `café_path` → GET /café (action: custom).")
     end
   end
 end

@@ -143,6 +143,16 @@ RSpec.describe Rigor::Type::Constant do
       expect(described_class.new("hi").erase_to_rbs).to eq('"hi"')
     end
 
+    # Issue #4232 — an `.rbs` file is UTF-8, so the literal would name another value.
+    it "widens text an .rbs file cannot spell to its class" do
+      latin = "caf\xE9".dup.force_encoding("ISO-8859-1")
+
+      expect(described_class.new(latin).erase_to_rbs).to eq("String")
+      expect(described_class.new(latin.to_sym).erase_to_rbs).to eq("Symbol")
+      expect(described_class.new("ok".encode("ISO-8859-1")).erase_to_rbs).to eq('"ok"')
+      expect(described_class.new("\xFF\xD8").erase_to_rbs).to eq('"\xFF\xD8"')
+    end
+
     it "widen non-RBS-literal scalars to their class name" do
       expect(described_class.new(3.14).erase_to_rbs).to eq("Float")
       expect(described_class.new(Date.new(2026, 6, 1)).erase_to_rbs).to eq("Date")

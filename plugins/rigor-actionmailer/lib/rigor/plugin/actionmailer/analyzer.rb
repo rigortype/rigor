@@ -120,13 +120,16 @@ module Rigor
           )
         end
 
+        # A name keeps the encoding of its file, and the messages are UTF-8.
+        def printed(name) = Rigor::Source::Utf8Text.of(name.to_s)
+
         def unknown_action_violation(call_node, class_entry)
-          known = class_entry.actions.keys.sort.join(", ")
+          known = class_entry.actions.keys.sort.map { |name| printed(name) }.join(", ")
           known_part = known.empty? ? "no actions defined" : "known actions: #{known}"
           Violation.new(
             severity: :error,
             rule: "unknown-action",
-            message: "`#{class_entry.class_name}.#{call_node.name}` is not a defined " \
+            message: "`#{printed(class_entry.class_name)}.#{printed(call_node.name)}` is not a defined " \
                      "mailer action (#{known_part})"
           )
         end

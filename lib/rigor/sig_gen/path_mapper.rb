@@ -98,10 +98,11 @@ module Rigor
         return rel_path if source_root.nil?
 
         first = rel_path.each_filename.first
-        return rel_path unless first == source_root
-
         components = rel_path.each_filename.drop(1)
-        components.empty? ? Pathname("") : Pathname(components.join(File::SEPARATOR))
+        # A file listed directly in `paths:` is its own first segment, and is no directory to strip (#4230).
+        return rel_path if first != source_root || components.empty?
+
+        Pathname(components.join(File::SEPARATOR))
       end
 
       # `Configuration` resolves `paths:` and `signature_paths:` to absolute Strings. We only need the trailing

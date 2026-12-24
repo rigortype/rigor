@@ -70,11 +70,11 @@ RSpec.describe Rigor::SigGen::PathMapper do
     end
   end
 
-  describe "strip_source_root (private helper)" do
-    it "returns a bare Pathname when the entire path is the source root" do
-      m = mapper
-      result = m.send(:strip_source_root, Pathname(m.send(:source_root_name)))
-      expect(result).to eq(Pathname(""))
-    end
+  # Issue #4230 — the file name was stripped as if it were the source root, leaving `sig/.rbs`.
+  it "keeps the name of a file listed directly in `paths:`" do
+    m = mapper(paths: ["a.rb", "lib"])
+
+    expect(m.target_for("a.rb").to_s).to eq(File.join(tmpdir, "sig/a.rbs"))
+    expect(m.target_for("b.rb").to_s).to eq(File.join(tmpdir, "sig/b.rbs"))
   end
 end

@@ -219,7 +219,7 @@ module Rigor
       # `String#inspect` escapes `#{`, `#$` and `#@` as `\#`, which RBS's parser does not read back as
       # `#`. A key spelled that way would name a different Symbol, so the shape erases to `Hash[...]`.
       def record_key_spellable?(key)
-        !key.to_s.inspect.include?("\\#")
+        Source::Utf8Text.utf8?(key.name) && !key.name.inspect.include?("\\#")
       end
 
       def hash_erasure

@@ -158,7 +158,7 @@ module Rigor
           end
 
           def slot_label(key)
-            key == :return ? "return" : key.to_s
+            key == :return ? "return" : Rigor::Source::Utf8Text.of(key.to_s)
           end
 
           def unrepresentable(item)

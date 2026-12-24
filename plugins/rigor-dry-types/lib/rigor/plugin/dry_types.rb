@@ -78,7 +78,7 @@ module Rigor
       # descriptor carries a per-file row beside the globs: the globs alone already covered the scan's
       # input, and the per-file rows are what a subset or incremental run has to invalidate on.
       producer :dry_type_aliases, watch: -> { alias_watch_globs } do |_params|
-        AliasScanner.scan(paths: scannable_paths, io_boundary: io_boundary)
+        AliasScanner.scan(paths: scannable_paths, io_boundary: io_boundary, parser: method(:parse_source))
       end
 
       # Builds the (cached) alias table and publishes it via the ADR-9 fact store. `producer_value` runs the

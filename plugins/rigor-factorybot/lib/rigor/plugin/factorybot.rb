@@ -76,7 +76,8 @@ module Rigor
       producer :factory_index, watch: -> { [[@factory_search_paths, "**/*.rb"]] } do |_params|
         FactoryDiscoverer.new(
           io_boundary: io_boundary,
-          search_paths: @factory_search_paths
+          search_paths: @factory_search_paths,
+          parser: method(:parse_source)
         ).discover
       end
 

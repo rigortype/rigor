@@ -92,7 +92,8 @@ module Rigor
       end
 
       def prepare(services)
-        contracts = ContractScanner.scan(paths: scannable_paths(services), io_boundary: io_boundary)
+        contracts = ContractScanner.scan(paths: scannable_paths(services), io_boundary: io_boundary,
+                                         parser: method(:parse_source))
         unless contracts.empty?
           services.fact_store.publish(
             plugin_id: manifest.id,
@@ -104,7 +105,8 @@ module Rigor
         type_aliases = services.fact_store.read(plugin_id: "dry-types", name: :dry_type_aliases) || {}
         params_table = ContractScanner.scan_schema_blocks(paths: scannable_paths(services),
                                                           io_boundary: io_boundary,
-                                                          type_aliases: type_aliases)
+                                                          type_aliases: type_aliases,
+                                                          parser: method(:parse_source))
         return if params_table.empty?
 
         services.fact_store.publish(

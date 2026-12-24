@@ -4,7 +4,6 @@ require "prism"
 
 require "rigor/source/literals"
 require "rigor/source/node_children"
-require "rigor/source/project_parse"
 
 module Rigor
   module Plugin
@@ -28,14 +27,14 @@ module Rigor
         # @param contents — the source of `config/initializers/inflections.rb`.
         # @return declared acronyms in declaration order. Empty for a missing / unparseable
         #   file, or one that declares none — which leaves composition exactly as it was.
-        def discover(contents)
+        def discover(contents, parser:)
           return [] if contents.nil? || contents.empty?
 
-          result = Source::ProjectParse.parse(contents)
-          return [] unless result.success?
+          root = parser.call(contents)
+          return [] if root.nil?
 
           found = []
-          walk(result.value) do |node|
+          walk(root) do |node|
             next unless node.is_a?(Prism::CallNode) && node.name == :acronym
 
             value = Rigor::Source::Literals.symbol_or_string_name(node.arguments&.arguments&.first)

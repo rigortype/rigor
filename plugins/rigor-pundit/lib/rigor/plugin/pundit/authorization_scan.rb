@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "rigor/source/node_children"
-require "rigor/source/project_parse"
 
 require "prism"
 
@@ -38,9 +37,10 @@ module Rigor
         # resolve without calling one. All three reach the policy class, which is what a root records.
         ENTRY_METHODS = %i[authorize policy policy_scope].freeze
 
-        def initialize(io_boundary:, search_paths:)
+        def initialize(io_boundary:, search_paths:, parser:)
           @io_boundary = io_boundary
           @search_paths = search_paths
+          @parser = parser
         end
 
         # @return policy class names named by an authorization call, sorted and unique. Not
@@ -51,10 +51,10 @@ module Rigor
             contents = read_safely(path)
             next if contents.nil?
 
-            parsed = Source::ProjectParse.parse(contents)
-            next unless parsed.success?
+            root = @parser.call(contents)
+            next if root.nil?
 
-            walk(parsed.value, names)
+            walk(root, names)
           end
           names.to_a.sort
         end

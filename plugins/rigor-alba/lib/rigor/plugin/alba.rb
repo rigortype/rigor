@@ -50,7 +50,9 @@ module Rigor
       )
 
       producer :resource_index, watch: -> { [[@resource_search_paths, "**/*.rb"]] } do |_params|
-        ResourceDiscoverer.new(io_boundary: io_boundary, search_paths: @resource_search_paths).discover
+        ResourceDiscoverer.new(
+          io_boundary: io_boundary, search_paths: @resource_search_paths, parser: method(:parse_source)
+        ).discover
       end
 
       def init(_services)

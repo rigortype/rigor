@@ -2268,7 +2268,7 @@ RSpec.describe "plugins/rigor-rails-routes" do
   # while testing the same three lines.
   describe "ADR-102 controller roots" do
     def controllers_for(routes_source, acronyms: [])
-      Rigor::Plugin::RailsRoutes::RoutesParser.parse(routes_source, acronyms: acronyms).controllers
+      Rigor::Plugin::RailsRoutes::RoutesParser.parse(routes_source, acronyms: acronyms, parser: PluginSourceParser.for(Rigor::Plugin::RailsRoutes)).controllers
     end
 
     def drawn(body)
@@ -2408,7 +2408,8 @@ RSpec.describe "plugins/rigor-rails-routes" do
   describe "a draw call with an invalid-byte partial name" do
     it "parses without raising and keeps the other routes" do
       contents = "Rails.application.routes.draw do\n  draw \"\\xff\"\n  get \"/login\", to: \"sessions#new\"\nend\n"
-      result = Rigor::Plugin::RailsRoutes::RoutesParser.parse(contents, file_reader: ->(_path) {})
+      parser = PluginSourceParser.for(Rigor::Plugin::RailsRoutes)
+      result = Rigor::Plugin::RailsRoutes::RoutesParser.parse(contents, file_reader: ->(_path) {}, parser: parser)
       expect(result).not_to be_nil
     end
   end

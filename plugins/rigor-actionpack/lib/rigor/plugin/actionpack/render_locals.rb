@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "prism"
-require "rigor/source/project_parse"
 
 require_relative "controller_scan"
 require_relative "erb_compiler"
@@ -115,13 +114,14 @@ module Rigor
 
         # Builds the index from the controller sources and the templates the plugin claims.
         class Builder
-          def initialize(io_boundary:, controller_search_paths:, view_search_paths:, view_assigns:,
+          def initialize(io_boundary:, controller_search_paths:, view_search_paths:, view_assigns:, parser:,
                          helper_search_paths: [])
             @io_boundary = io_boundary
             @controller_search_paths = controller_search_paths
             @view_search_paths = view_search_paths
             @helper_search_paths = helper_search_paths
             @view_assigns = view_assigns
+            @parser = parser
             # `{ target => [ { name => type_name_or_nil }, … ] }` — one hash per render site, merged only
             # once every site has been seen, because "bound at some sites" is a property of the whole set.
             @sites = Hash.new { |hash, key| hash[key] = [] }
@@ -241,11 +241,11 @@ module Rigor
 
               text = ErbCompiler.scrub(text)
               source, line_map, transform = ErbCompiler.compile(text)
-              result = Source::ProjectParse.parse(source)
-              compiled[path] = [text, source, line_map, transform, result.errors.empty?]
-              next unless result.errors.empty?
+              root = @parser.call(source)
+              compiled[path] = [text, source, line_map, transform, !root.nil?]
+              next if root.nil?
 
-              harvest_template(path, result.value)
+              harvest_template(path, root)
             end
           rescue ErbCompiler::Unmappable
             {}
@@ -398,8 +398,7 @@ module Rigor
             contents = read(path)
             return nil if contents.nil?
 
-            result = Source::ProjectParse.parse(contents)
-            result.errors.empty? ? result.value : nil
+            @parser.call(contents)
           end
         end
       end

@@ -2,7 +2,6 @@
 
 require "prism"
 require "rigor/source/literals"
-require "rigor/source/project_parse"
 
 module Rigor
   module Plugin
@@ -28,18 +27,18 @@ module Rigor
         #   through it (#630) so each scanned file is a recorded cache dependency.
         # @return frozen, sorted list of recognized contract class FQNs (e.g.
         #   `["App::NewUserContract", "Types::EmailContract"]`).
-        def scan(paths:, io_boundary:)
+        def scan(paths:, io_boundary:, parser:)
           contracts = []
-          paths.each { |path| contracts.concat(scan_file(path, io_boundary)) }
+          paths.each { |path| contracts.concat(scan_file(path, io_boundary, parser)) }
           contracts.uniq.sort.freeze
         end
 
-        def scan_file(path, io_boundary)
+        def scan_file(path, io_boundary, parser)
           source = io_boundary.read_file(path)
-          parse_result = Source::ProjectParse.parse(source, filepath: path)
-          return [] unless parse_result.errors.empty?
+          root = parser.call(source, path: path)
+          return [] if root.nil?
 
-          collect_contracts(parse_result.value, [])
+          collect_contracts(root, [])
         rescue StandardError
           []
         end
@@ -57,24 +56,24 @@ module Rigor
         #   `{json: <shape>}` (only the recognised key(s) are present; a contract with neither present
         #   contributes nothing). Each `<shape>` is exactly {DrySchema::SchemaScanner.collect_schema_shape}'s
         #   `{required:, optional:, unmodelled:}` return.
-        def scan_schema_blocks(paths:, io_boundary:, type_aliases: {})
+        def scan_schema_blocks(paths:, io_boundary:, parser:, type_aliases: {})
           return {} unless Rigor::Plugin.registered_for("dry-schema")
 
           table = {}
           paths.each do |path|
-            scan_file_schema_blocks(path, io_boundary, type_aliases).each do |fqn, shapes|
+            scan_file_schema_blocks(path, io_boundary, type_aliases, parser).each do |fqn, shapes|
               table[fqn] ||= shapes
             end
           end
           table.freeze
         end
 
-        def scan_file_schema_blocks(path, io_boundary, type_aliases)
+        def scan_file_schema_blocks(path, io_boundary, type_aliases, parser)
           source = io_boundary.read_file(path)
-          parse_result = Source::ProjectParse.parse(source, filepath: path)
-          return {} unless parse_result.errors.empty?
+          root = parser.call(source, path: path)
+          return {} if root.nil?
 
-          collect_params_blocks(parse_result.value, [], type_aliases)
+          collect_params_blocks(root, [], type_aliases)
         rescue StandardError
           {}
         end

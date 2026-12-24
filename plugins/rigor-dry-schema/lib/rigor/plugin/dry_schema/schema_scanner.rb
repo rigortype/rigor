@@ -2,7 +2,6 @@
 
 require "prism"
 require "rigor/source/literals"
-require "rigor/source/project_parse"
 
 module Rigor
   module Plugin
@@ -49,22 +48,22 @@ module Rigor
         #   underlying class. Empty when the plugin isn't loaded.
         # @return frozen per-schema typed-key
         #   table. Empty when no recognisable schema declaration is found.
-        def scan(paths:, io_boundary:, type_aliases: {})
+        def scan(paths:, io_boundary:, parser:, type_aliases: {})
           table = {}
           paths.each do |path|
-            scan_file(path, io_boundary, type_aliases).each do |schema_const, shape|
+            scan_file(path, io_boundary, type_aliases, parser).each do |schema_const, shape|
               table[schema_const] ||= shape
             end
           end
           table.freeze
         end
 
-        def scan_file(path, io_boundary, type_aliases)
+        def scan_file(path, io_boundary, type_aliases, parser)
           source = io_boundary.read_file(path)
-          parse_result = Source::ProjectParse.parse(source, filepath: path)
-          return {} unless parse_result.errors.empty?
+          root = parser.call(source, path: path)
+          return {} if root.nil?
 
-          collect_schemas(parse_result.value, [], type_aliases)
+          collect_schemas(root, [], type_aliases)
         rescue StandardError
           {}
         end

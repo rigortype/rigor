@@ -85,9 +85,10 @@ module Rigor
 
         # @param search_paths — absolute or project-relative paths.
         # @param base_classes — superclass names that identify a class as an AR model.
-        def initialize(io_boundary:, search_paths:, base_classes:, project_root: ".")
+        def initialize(io_boundary:, search_paths:, base_classes:, parser:, project_root: ".")
           @io_boundary = io_boundary
           @search_paths = search_paths
+          @parser = parser
           @project_root = project_root
           # De-rooted for the same reason superclass names are ({#visit_class}): the match is by exact
           # spelling, so a configured `model_base_classes: ["::ApplicationRecord"]` would otherwise never
@@ -1113,10 +1114,10 @@ module Rigor
             next if contents.nil?
             next unless outside_decorator_candidate?(contents)
 
-            parsed = Source::ProjectParse.parse(contents)
-            next if parsed.failure?
+            root = @parser.call(contents)
+            next if root.nil?
 
-            walk_for_outside_decorators(parsed.value, [])
+            walk_for_outside_decorators(root, [])
           end
         end
 

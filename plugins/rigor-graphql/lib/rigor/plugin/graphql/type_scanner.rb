@@ -2,7 +2,6 @@
 
 require "prism"
 require "rigor/source/literals"
-require "rigor/source/project_parse"
 
 module Rigor
   module Plugin
@@ -49,10 +48,10 @@ module Rigor
         #   (per-`Schema::InputObject` argument table), `:mutations` (per-`Schema::Mutation`
         #   arguments+fields table). Any subset may be empty when no recognisable declaration of that
         #   kind is found.
-        def scan(paths:, io_boundary:)
+        def scan(paths:, io_boundary:, parser:)
           acc = empty_accumulator
           paths.each do |path|
-            merge_accumulator(acc, scan_file(path, io_boundary))
+            merge_accumulator(acc, scan_file(path, io_boundary, parser))
           end
           freeze_accumulator(acc)
         end
@@ -78,12 +77,12 @@ module Rigor
         end
         private_class_method :freeze_accumulator
 
-        def scan_file(path, io_boundary)
+        def scan_file(path, io_boundary, parser)
           source = io_boundary.read_file(path)
-          parse_result = Source::ProjectParse.parse(source, filepath: path)
-          return empty_accumulator unless parse_result.errors.empty?
+          root = parser.call(source, path: path)
+          return empty_accumulator if root.nil?
 
-          collect_definitions(parse_result.value, [])
+          collect_definitions(root, [])
         rescue StandardError
           empty_accumulator
         end

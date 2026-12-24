@@ -78,7 +78,8 @@ module Rigor
       producer :authorized_policies, watch: -> { [[@authorization_call_paths, "**/*.rb"]] } do |_params|
         AuthorizationScan.new(
           io_boundary: io_boundary,
-          search_paths: @authorization_call_paths
+          search_paths: @authorization_call_paths,
+          parser: method(:parse_source)
         ).policy_names
       end
 

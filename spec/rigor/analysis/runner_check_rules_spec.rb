@@ -418,19 +418,27 @@ RSpec.describe Rigor::Analysis::Runner, :neutral_cwd do
         it "accepts `a && b` whose left side is a Data instance or nil" do
           src = <<~RUBY
             class Demo
-              Hit = Data.define(:v)
-              def look(flag)
-                return nil unless flag
-                Hit.new(v: flag)
+              Hit = Data.define(:v) do
+                def zero? = v.zero?
               end
-
-              def returns_string
-                hit = look(ARGV.first)
-                hit && "found"
+              def look(c)
+                return nil unless c.call
+                Hit.new(v: c.call)
+              end
+              def fin(h) = h.zero? ? 0 : 1
+              def run(c)
+                hit = look(c)
+                hit && fin(hit)
               end
             end
           RUBY
-          result = analyze(src, sig: { "demo.rbs" => "class Demo\n  def returns_string: () -> String?\nend\n" })
+          sig = <<~RBS
+            class Demo
+              def fin: (untyped h) -> (0 | 1)
+              def run: (untyped c) -> (0 | 1)?
+            end
+          RBS
+          result = analyze(src, sig: { "demo.rbs" => sig })
           expect(result.diagnostics.find { |d| d.rule == "def.return-type-mismatch" }).to be_nil
         end
 

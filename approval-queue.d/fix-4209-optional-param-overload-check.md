@@ -1,33 +1,37 @@
-# A `T?` parameter is judged by `T` on bundled signatures too, and overlays repair the ones stricter than CRuby
+# A multi-overload `T?` parameter is judged by `T` only on the project's own signatures
 
 - **PR:** [#4242](https://github.com/rigortype/rigor/pull/4242)
 - **Issue:** [#4209](https://github.com/rigortype/rigor/issues/4209)
 - **Class:** open-choice
-- **Precedent:** none — sets one
+- **Precedent:** [#3597](https://github.com/rigortype/rigor/issues/3597), one-overload interface parameters are
+  checked only for interfaces the project declares
 - **Decided:** 2026-12-25
 
 ## Background
 
-#4209 asks that a multi-overload `T?` parameter be checked as `T`. That reaches core and stdlib signatures rbs
-declares more narrowly than CRuby accepts, so correct calls such as `Tempfile.create("x", Pathname("/tmp"))` would
-have been reported. The one-overload check already judges those signatures this way, and its remedy has been an
-overlay ([#4189](https://github.com/rigortype/rigor/issues/4189),
-[#4194](https://github.com/rigortype/rigor/pull/4194)).
+#4209 asks that a multi-overload `T?` parameter be checked as `T`. Library signatures declare many such parameters
+more narrowly than CRuby accepts (`Prime.each`'s `?Integer? ubound` takes a Float).
 
 ## Options and trade-offs
 
-- Judge `T?` by `T` everywhere and repair the narrow signatures with `data/core_overlay/` arms. The two paths agree;
-  the overlays have to be kept until rbs declares the shapes.
-- Limit the check to project signatures, as [#3597](https://github.com/rigortype/rigor/issues/3597) does for
-  interfaces. No overlay, and a core method with several overloads keeps the hole for good.
+- Judge `T?` by `T` only where every overload of the method comes from the project's own signatures. No library call
+  changes; a library method keeps the missed report.
+- Judge library signatures too and overlay the stricter ones. The review of #4242 found reports on correct calls no
+  overlay can reach, from gem_rbs_collection signatures (`Addressable::URI#query_values=` with a Hash) and the vendored
+  `prime`, and two of the overlays were still narrower than CRuby.
 
 ## Decision
 
-The first. A corpus diff over six code bases added no diagnostic, and the audit of the default environment found the
-narrow positions to be few enough to overlay.
+The first, following #3597 and reusing its provenance test.
 
 ## To undo
 
-Remove the `RBS::Types::Optional` arm of `rbs_type_accepts_arg?` in `argument_type.rb` and its specs. The overlays
-(`socket.rbs`, `tempfile.rbs`, `net_http.rbs`, the `extract` arms in `uri.rbs`, `uri_rfc3986_extract.rbs`, and their rows in
-`rbs_loader.rb`) are correct on their own and can stay.
+To judge every signature, remove `|| !project_declared_method?(site)` in `rbs_type_accepts_arg?`, with
+`project_declared_method?`, the `method_def` field of `ArgumentSite` and `ProjectAuthoredInterfaces.declares_method?`.
+To drop the check altogether, also remove the `RBS::Types::Optional` arm. Either way, update these:
+
+- `spec/rigor/analysis/check_rules/argument_type_spec.rb` (the `an optional parameter (issue #4209)` block and the
+  `pick_nilable` expectation)
+- `spec/integration/interface_argument_project_set_spec.rb` (its last example)
+- `docs/type-specification/structural-interfaces-and-object-shapes.md` (the several-overloads bullets)
+- `changelog.d/fixed/fix-4209-optional-param-overload-check.md`

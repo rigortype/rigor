@@ -164,7 +164,8 @@ It checks that each method the interface requires exists, and no more:
   parameter written as a type alias of an interface is not checked either
   ([#3591](https://github.com/rigortype/rigor/issues/3591)).
 - On a method with several overloads, the check applies to any parameter position that every overload refuses,
-  whoever declares the interface. There an optional parameter admits every argument.
+  whoever declares the interface. There, as on one overload, an optional parameter judges a non-`nil` argument by
+  the type it makes optional ([#4209](https://github.com/rigortype/rigor/issues/4209)).
 - A `nil` argument is the nil channel's: an optional parameter and a union with `nil` admit it, and an interface
   alone refuses it when `NilClass` lacks a required method. A non-nil argument is judged against the parameter with
   its `nil` taken out.

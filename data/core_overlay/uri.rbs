@@ -25,3 +25,21 @@ end
 class URI::Generic
   include RigorCoreOverlay::UriGenericToStr
 end
+
+# --- URI.extract / URI::RFC2396_Parser#extract (issue #4209) ---
+#
+# rbs declares `schemes` as `Array[String]?`. CRuby passes it to `Regexp.union(*schemes)`, so a single String or
+# Symbol works too: `URI.extract(text, "http")` and `URI.extract(text, [:http])` answer the URIs on CRuby 4.0.10, while
+# an Integer raises `TypeError`. `call.argument-type-mismatch` reported the String call. Both methods are declared by
+# the `uri` library on every supported rbs line; `RFC3986_Parser#extract` is in `uri_rfc3986_extract.rbs`.
+module URI
+  def self.extract: (String str, ?(Array[String | Symbol] | String | Symbol)? schemes) -> Array[String]
+                  | (String str, ?(Array[String | Symbol] | String | Symbol)? schemes) { (String) -> void } -> nil
+                  | ...
+end
+
+class URI::RFC2396_Parser
+  def extract: (String str, ?(Array[String | Symbol] | String | Symbol)? schemes) -> Array[String]
+             | (String str, ?(Array[String | Symbol] | String | Symbol)? schemes) { (String) -> untyped } -> nil
+             | ...
+end

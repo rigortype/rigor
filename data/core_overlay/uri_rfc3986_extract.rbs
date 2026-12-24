@@ -1,0 +1,8 @@
+# Rigor core overlay — `URI::RFC3986_Parser#extract` (issue #4209), the twin of the `extract` arms in `uri.rbs`: CRuby
+# 4.0.10 takes a single String or Symbol as `schemes`. rbs declares the method from 4.3, so this loads there only
+# (`RbsLoader::RBS_LINE_CORE_OVERLAYS`).
+class URI::RFC3986_Parser
+  def extract: (String str, ?(Array[String | Symbol] | String | Symbol)? schemes) -> Array[String]
+             | (String str, ?(Array[String | Symbol] | String | Symbol)? schemes) { (String) -> untyped } -> nil
+             | ...
+end

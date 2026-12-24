@@ -1,2 +1,3 @@
 - **[engine]** `rigor check` now reports an argument that no overload accepts when a parameter is written as an optional type, such as `Integer?` called with a String. ([#4242](https://github.com/rigortype/rigor/pull/4242))
   - A bare `nil` parameter still accepts any argument.
+  - The bundled signatures of `Addrinfo.foreach` and `.getaddrinfo`, `Socket.getaddrinfo`, `Tempfile.create` and `.new`, and `URI.extract` and its parsers now accept what CRuby accepts there, such as a `Pathname` tmpdir.

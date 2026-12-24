@@ -1789,7 +1789,11 @@ module Rigor
           "string_scanner.rbs" => "strscan",
           "bigdecimal.rbs" => "bigdecimal",
           "uri.rbs" => "uri",
-          "json.rbs" => "json"
+          "uri_rfc3986_extract.rbs" => "uri",
+          "json.rbs" => "json",
+          # `socket` is declared by the `socket` library, which the `resolv` and `openssl` manifests depend on.
+          "socket.rbs" => %w[socket resolv openssl].freeze,
+          "tempfile.rbs" => "tempfile"
         }.freeze
         private_constant :LIBRARY_SUPPLEMENT_CORE_OVERLAYS
 
@@ -1809,6 +1813,9 @@ module Rigor
           # answer (`() -> [ E?, E? ]`); 4.4.0.pre.1 answers an `Enumerator` (ruby/rbs#3360), so
           # the overlay's second copy must not load there.
           "enumerable_minmax_by.rbs" => "< 4.4",
+          # Issue #4209 — rbs declares `URI::RFC3986_Parser#extract` from 4.3; an `| ...` continuation of it
+          # would degrade the class on an older line.
+          "uri_rfc3986_extract.rbs" => ">= 4.3",
           # Issue #4177 — rbs 4.4.0 core declares these Ruby 4.1 additions itself. A `RigorCoreOverlay`
           # module's method would only be overridden there, but an `| ...` continuation would repeat an overload.
           "env.rbs" => "< 4.4",
@@ -1904,13 +1911,13 @@ module Rigor
           !RequiredFeatures.gated_dir?(basename) || gated_dirs.include?(basename)
         end
 
-        # @param supplements — basename → gating library map.
+        # @param supplements — basename → gating library, or the libraries any one of which loads it.
         # @param path — the vendored directory or overlay file to test.
         # @param loaded_library_names — libraries that actually resolved on this loader.
         # @return true when `path` carries no library dependency, or its library loaded.
         def supplement_dependency_loaded?(supplements, path, loaded_library_names)
-          library = supplements[path.basename.to_s]
-          library.nil? || loaded_library_names.include?(library)
+          libraries = supplements[path.basename.to_s]
+          libraries.nil? || Array(libraries).any? { |library| loaded_library_names.include?(library) }
         end
 
         # @param path — a `data/vendored_gem_sigs/<gem>/` entry.

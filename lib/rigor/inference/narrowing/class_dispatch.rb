@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../../type"
+require_relative "../untyped_arm"
 
 module Rigor
   module Inference
@@ -49,7 +50,14 @@ module Rigor
           end
         end
 
+        # Issue #4218 — an untyped arm beside arms that list values of the class stays untyped: made the class, it would
+        # absorb what the listed arms prove (`LABELS[op]` with `op: :add | :sub | Dynamic[top]` past `is_a?(Symbol)`).
         def narrow_union_class(union, class_name, context)
+          if context.polarity == :positive && (typed = UntypedArm.typed_part(union))
+            typed = narrow_class_dispatch(typed, class_name, context)
+            return Type::Combinator.union(typed, Type::Combinator.untyped) unless UntypedArm.classes_only?(typed)
+          end
+
           Type::Combinator.union(
             *union.members.map { |member| narrow_class_dispatch(member, class_name, context) }
           )

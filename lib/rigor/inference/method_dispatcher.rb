@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "untyped_arm"
 require_relative "../type"
 require_relative "dynamic_origin"
 require_relative "flow_tracer"
@@ -152,7 +153,19 @@ module Rigor
       # threaded — unchanged — through every tier (`_DispatchTier#try_dispatch`). Every tier reads the context;
       # the locals bound from it are read below only by the guard, the split and what this method records after
       # an answer.
-      def resolve_site(context, plugin_typed_sink: nil, skip_project_patched: false) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+      def resolve_site(context, **)
+        answer = resolve_tiers(context, **)
+        if context.receiver.is_a?(Type::Union)
+          answer = UntypedArm.credit_receiver(answer, context.receiver) do |receiver|
+            resolve_tiers(context.with(receiver: receiver), **)
+          end
+        end
+        return answer if answer.nil?
+
+        UntypedArm.credit(answer, context.args) { |args| resolve_tiers(context.with(args: args), **) }
+      end
+
+      def resolve_tiers(context, plugin_typed_sink: nil, skip_project_patched: false) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
         receiver_type = context.receiver
         return nil if receiver_type.nil?
 
@@ -641,14 +654,13 @@ module Rigor
                                      scope: nil, call_node: nil)
         return [] if receiver_type.nil?
 
-        context = CallContext.build(
-          receiver: receiver_type, method_name: method_name,
-          args: arg_types, environment: environment, scope: scope, call_node: call_node
-        )
-        iterator_result = IteratorDispatch.block_param_types(context)
-        return iterator_result if iterator_result
-
-        RbsDispatch.block_param_types(context)
+        UntypedArm.block_params(receiver_type) do |receiver|
+          context = CallContext.build(
+            receiver: receiver, method_name: method_name,
+            args: arg_types, environment: environment, scope: scope, call_node: call_node
+          )
+          IteratorDispatch.block_param_types(context) || RbsDispatch.block_param_types(context)
+        end
       end
 
       # Issue #3265 — {#expected_block_param_types} as a {BlockSignature}, which also says whether the

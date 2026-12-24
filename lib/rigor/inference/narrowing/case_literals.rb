@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../../type"
+require_relative "../untyped_arm"
 
 module Rigor
   module Inference
@@ -48,6 +49,28 @@ module Rigor
           Narrowing.narrow_integer_not_equal(member, tested)
         end
 
+        # Issue #4218 — `falsey_acc` past a failed test against `literal` on a subject that lists values beside an
+        # untyped part (`:a | :b | untyped`): the listed value goes and the untyped part stays. nil for any other
+        # subject.
+        def listed_beside_untyped(current, falsey_acc, literal)
+          typed = UntypedArm.typed_part(current)
+          return nil unless typed && Complements.finite_trusted_literal_domain?(typed)
+
+          left = UntypedArm.typed_part(falsey_acc)
+          return falsey_acc if left.nil?
+
+          Type::Combinator.union(Complements.narrow_finite_not_equal(left, literal), Type::Combinator.untyped)
+        end
+
+        # The literals a collection of a known shape surely holds: a tuple's elements, a hash shape's keys.
+        def listed_values(collection)
+          case collection
+          when Type::Tuple then collection.elements.grep(Type::Constant)
+          when Type::HashShape then collection.required_keys.map { |key| Type::Combinator.constant_of(key) }
+          else []
+          end
+        end
+
         # A class-guard result for a `when` condition. A Range that missed the Integer rule reads as a guard on its
         # endpoints' class (`Numeric`, `String`), which holds on its truthy edge, but a failed `(a..b) === v` proves
         # only that `v` is outside `[a, b]`, not that it is no `String`: its falsey edge keeps `falsey_acc` and the
@@ -65,9 +88,13 @@ module Rigor
         # domain to remove a literal from. `condition` is unwrapped of its parentheses.
         def symbol_when_result(current, condition, falsey_acc)
           return nil unless condition.is_a?(Prism::SymbolNode) && condition.value_loc
-          return nil unless Complements.finite_trusted_literal_domain?(current)
 
           symbol = Type::Combinator.constant_of(condition.unescaped.to_sym)
+          unless Complements.finite_trusted_literal_domain?(current)
+            falsey = listed_beside_untyped(current, falsey_acc, symbol)
+            return falsey && { truthy: current, falsey: falsey, fully_narrowable: true }
+          end
+
           {
             truthy: Complements.narrow_finite_equal(current, symbol),
             falsey: Complements.narrow_finite_not_equal(falsey_acc, symbol),

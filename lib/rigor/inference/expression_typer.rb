@@ -47,6 +47,7 @@ require_relative "match_rebinding"
 require_relative "method_dispatcher"
 require_relative "mutation_widening"
 require_relative "narrowing"
+require_relative "untyped_arm"
 require_relative "certainty_gate"
 require_relative "optimistic_origin"
 require_relative "receiver_alias"
@@ -885,13 +886,19 @@ module Rigor
         end
 
         unmatched = unmatched_arm?(node, clause_scope, hitting, missed)
-        candidates << case_arm_type(node.else_clause, clause_scope) if unmatched
+        candidates << unmatched_arm_type(node, clause_scope) if unmatched
         Type::Combinator.union(*candidates)
       end
 
       # Whether a hit no clause surely matched answers the `else` (or the `nil` of having none), or a miss surely does.
       def unmatched_arm?(node, clause_scope, hitting, missed)
         !missed.nil? || (hitting && !Narrowing.exhausted_when_case?(node, clause_scope))
+      end
+
+      # The value of the `else`, whose `nil` proves nothing where only an untyped arm of a variable reaches it (#4218).
+      def unmatched_arm_type(node, clause_scope)
+        type = case_arm_type(node.else_clause, clause_scope)
+        UntypedArm.only_path?(scope, clause_scope) ? UntypedArm.without_nil(type) : type
       end
 
       # The value of one `case` arm (`nil` for an absent `else`), typed under `arm_scope`.

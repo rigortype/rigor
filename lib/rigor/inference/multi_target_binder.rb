@@ -5,6 +5,7 @@ require "prism"
 require_relative "../type"
 require_relative "optimistic_origin"
 require_relative "array_conversion"
+require_relative "untyped_arm"
 
 module Rigor
   module Inference
@@ -332,8 +333,7 @@ module Rigor
         # other slots (`k, v = hash.find { ... }; v.x if k`, `status, value = ok ? [:ok, v] : [:err]`),
         # and a per-slot `T | nil` fires `call.possible-nil-receiver` on the guarded read.
         def join_member_bindings(types, soften_slots)
-          untyped = Type::Combinator.untyped
-          return [untyped, false] if types.any? { |type| Type::Combinator.untyped?(type) }
+          return [UntypedArm.join(types), false] if types.any? { |type| Type::Combinator.untyped?(type) }
 
           firm = types.reject { |type| nil_literal?(type) }
           return [Type::Combinator.union(*types), false] if !soften_slots || firm.empty? || firm.size == types.size

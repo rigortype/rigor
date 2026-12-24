@@ -68,6 +68,7 @@ require_relative "narrowing"
 require_relative "operand_chain_effects"
 require_relative "popped_element"
 require_relative "unmatched_case"
+require_relative "untyped_arm"
 require_relative "operand_walk"
 require_relative "certainty_gate"
 require_relative "optimistic_origin"
@@ -2435,9 +2436,9 @@ module Rigor
           return [live_type, UnmatchedCase.take(live_scope)]
         end
 
-        then_type, then_scope = eval_branch_or_nil(node.statements, truthy_scope)
-        else_type, else_scope = eval_branch_or_nil(node.subsequent,
-                                                   UnmatchedCase.enter_elsif(node, scope, falsey_scope))
+        (then_type, then_scope), (else_type, else_scope) =
+          eval_arms(post_pred, [node.statements, truthy_scope],
+                    [node.subsequent, UnmatchedCase.enter_elsif(node, scope, falsey_scope)])
         # Slice 7 phase 14 — early-return narrowing. When the then-branch unconditionally exits (return / next / break /
         # raise) and there is no else, the post-scope is the falsey edge of the predicate (subsequent statements observe
         # the predicate-was-false world). The then-body is the *skipped* path, so the bare narrowing (no body
@@ -2473,8 +2474,8 @@ module Rigor
           return live
         end
 
-        then_type, then_scope = eval_branch_or_nil(node.statements, falsey_scope)
-        else_type, else_scope = eval_branch_or_nil(node.else_clause, truthy_scope)
+        (then_type, then_scope), (else_type, else_scope) =
+          eval_arms(post_pred, [node.statements, falsey_scope], [node.else_clause, truthy_scope])
         # Slice 7 phase 14 — same early-return narrowing as `if`: when the body unconditionally exits and there is no
         # else, the post-scope is the truthy edge (the body is the skipped path, so the bare narrowing is correct).
         # Symmetric to the `if` else-exits fix: when the else-clause exits, the surviving path is the unless-body that
@@ -2517,6 +2518,19 @@ module Rigor
         end
 
         [type, UntypedRejoin.apply(join_with_nil_injection(then_scope, else_scope), post_pred, [then_node, else_node])]
+      end
+
+      # The `[type, post_scope]` of both arms of a conditional, each a `[node, scope]`, evaluated in turn. Issue #4218
+      # — an arm only an untyped part of a variable reaches proves no `nil` ({UntypedArm}).
+      def eval_arms(post_pred, (first_node, first_scope), (second_node, second_scope))
+        first_entry = UntypedArm.enter(post_pred, first_scope)
+        second_entry = UntypedArm.enter(post_pred, second_scope)
+        first = eval_branch_or_nil(first_node, first_entry)
+        second = eval_branch_or_nil(second_node, second_entry)
+        first_live = first.last
+        first = UntypedArm.leave(first, [second.last]) unless first_entry.equal?(first_scope)
+        second = UntypedArm.leave(second, [first_live]) unless second_entry.equal?(second_scope)
+        [first, second]
       end
 
       # Returns the `[type, post_scope]` of the live branch when the predicate is provably truthy / falsey, else nil so
@@ -2584,7 +2598,9 @@ module Rigor
           return unmatched_pattern_result(node, branch_results, post_pred)
         end
 
-        else_result = eval_case_else(node.else_clause, falsey_scope)
+        else_entry = UntypedArm.enter(post_pred, falsey_scope)
+        else_result = eval_case_else(node.else_clause, else_entry)
+        else_result = UntypedArm.leave(else_result, branch_results.map(&:last)) unless else_entry.equal?(falsey_scope)
 
         all_results = [*branch_results, else_result]
         joined = join_case_branch_scopes(node, all_results, [*node.conditions, node.else_clause], post_pred)
@@ -9756,7 +9772,9 @@ module Rigor
       # single argument carries its own type; `return a, b, c` (and `next` / `break` alike) packs `[a, b, c]`, so the
       # corresponding Tuple is contributed element-by-element. The argument is evaluated under the entry scope and the
       # resulting scope discarded — control leaves here, so nothing the argument binds is observable downstream.
-      def jump_value_type(node)
+      def jump_value_type(node) = UntypedArm.carried(jump_operand_type(node), scope)
+
+      def jump_operand_type(node)
         args = node.arguments&.arguments || []
         return Type::Combinator.constant_of(nil) if args.empty?
         return sub_eval(args.first, scope).first if args.size == 1

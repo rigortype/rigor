@@ -11,6 +11,7 @@ require_relative "refinement_mutation"
 require_relative "rewrite_mutation"
 require_relative "set_mutation"
 require_relative "unknown_store_widening"
+require_relative "untyped_arm"
 
 module Rigor
   module Inference
@@ -27,8 +28,7 @@ module Rigor
     # ({.classes_only?}).
     module ElementStoreFloor
       ObjectEffects = Rigor::Effects::ObjectEffects
-      BOOLEAN_CLASSES = %w[TrueClass FalseClass].freeze
-      private_constant :ObjectEffects, :BOOLEAN_CLASSES
+      private_constant :ObjectEffects
 
       # The mutator calls the census saw on one ivar. Enumerates their names, which are all the literal seeds' arms
       # read.
@@ -62,26 +62,22 @@ module Rigor
         return type unless base.is_a?(Type::Nominal) && base.type_args.size == 1
 
         element = base.type_args.first
-        return type unless classes_only?(element)
         return type if observed.stores(base.class_name).all? { |stored| admits?(element, stored) }
 
         gradual = DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR)
+        gradual = Type::Combinator.union(element, gradual) unless UntypedArm.classes_only?(element)
         floored = Type::Combinator.nominal_of(base.class_name, type_args: [gradual])
         return floored unless type.is_a?(Type::Difference) && observed.all? { |name| keeps_witness?(base, name) }
 
         Type::Combinator.difference(floored, type.removed)
       end
 
-      # Whether `type` names classes and nothing narrower. An element that lists values (`:add | :sub`) or refines a
-      # class keeps its type (#4218): that type can prove `LABELS[op]` or `"ab"[i]` non-nil, and over an untyped key the
-      # lookup's `nil` would report on correct code.
-      def classes_only?(type)
-        case type
-        when Type::Nominal then !BOOLEAN_CLASSES.include?(type.class_name) && type.type_args.all? { classes_only?(it) }
-        when Type::Union then type.members.all? { classes_only?(it) }
-        when Type::Tuple then type.elements.all? { classes_only?(it) }
-        when Type::Constant then type.value.nil?
-        else type.is_a?(Type::Dynamic)
+      # Whether `type` holds no container that could list values inside.
+      def flat?(type)
+        members = type.is_a?(Type::Union) ? type.members : [type]
+        members.none? do |member|
+          member.is_a?(Type::Tuple) || member.is_a?(Type::HashShape) ||
+            (member.is_a?(Type::Nominal) && !UntypedArm.classes_only?(member))
         end
       end
 

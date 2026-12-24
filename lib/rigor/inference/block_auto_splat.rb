@@ -3,6 +3,7 @@
 require_relative "../type"
 require_relative "multi_target_binder"
 require_relative "slot_landing"
+require_relative "untyped_arm"
 
 module Rigor
   module Inference
@@ -167,7 +168,7 @@ module Rigor
         softened = []
         joined = Array.new(tables.map(&:size).max) do |i|
           column = tables.map { |table| table[i] }
-          next Type::Combinator.untyped if column.any? { |t| t.nil? || Type::Combinator.untyped?(t) }
+          next UntypedArm.join(column) if column.any? { |t| t.nil? || Type::Combinator.untyped?(t) }
 
           firm = column.reject { |t| nil_literal?(t) }
           next Type::Combinator.union(*column) if firm.empty? || firm.size == column.size

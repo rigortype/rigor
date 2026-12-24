@@ -234,7 +234,7 @@ module Rigor
         elsif Complements.finite_trusted_literal_domain?(type)
           Complements.narrow_finite_not_equal(type, literal)
         else
-          type
+          CaseLiterals.listed_beside_untyped(type, type, literal) || type
         end
       end
 
@@ -1320,7 +1320,7 @@ module Rigor
           when :=== then analyse_case_equality_predicate(node, scope, miss_target)
           when :=~, :!~ then dispatch_regex_match_predicate(node, scope, name)
           when :match? then RegexMatch.analyse_whole_regex_match_predicate(node, scope)
-          when :key?, :has_key?, :include?, :member? then PresencePredicates.analyse_key_presence_predicate(node, scope)
+          when :key?, :has_key?, :include?, :member? then analyse_presence_predicate(node, scope)
           when :empty?, :any?, :none? then PresencePredicates.analyse_array_emptiness_predicate(node, scope, name)
           when :respond_to? then analyse_respond_to_predicate(node, scope)
           when :nan?, :finite? then analyse_float_class_predicate(node, scope, name)
@@ -2963,6 +2963,24 @@ module Rigor
           return nil if non_nil.equal?(current)
 
           [scope.public_send(writer, argument.name, non_nil), scope]
+        end
+
+        def analyse_presence_predicate(node, scope)
+          PresencePredicates.analyse_key_presence_predicate(node, scope) || analyse_listed_membership(node, scope)
+        end
+
+        # Issue #4218 — a failed `%i[a b].include?(x)` or `{ a: 1 }.key?(x)` removes the values the collection lists
+        # from an `x` that lists values beside an untyped part. nil for any other argument.
+        def analyse_listed_membership(node, scope)
+          slot = receiver_slot(node.arguments&.arguments&.first, scope)
+          return nil unless slot && UntypedArm.typed_part(slot.current)
+
+          listed = CaseLiterals.listed_values(scope.type_of(node.receiver))
+          falsey = listed.reduce(slot.current) { |left, literal| narrow_not_equal(left, literal) }
+          return nil if falsey == slot.current
+
+          truthy = analyse_membership_predicate(node, scope)&.first || scope
+          [truthy, narrow_slot(scope, slot, falsey)]
         end
 
         # True only when every inhabitant the collection can yield is non-nil. Restricted to

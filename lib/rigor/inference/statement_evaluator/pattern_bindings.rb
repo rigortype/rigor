@@ -10,6 +10,7 @@ require_relative "../method_dispatcher"
 require_relative "../multi_target_binder"
 require_relative "../array_conversion"
 require_relative "../narrowing"
+require_relative "../untyped_arm"
 
 module Rigor
   module Inference
@@ -470,11 +471,10 @@ module Rigor
         # Joins per-member binding lists by name: `Dynamic[top]` from any walk — or a name a walk does not bind —
         # floors the name, otherwise the members union. The first walk's order is the declaration order.
         def merge_pattern_bindings(walks)
-          floor = Type::Combinator.untyped
           walks.first.map do |name, _type|
             types = walks.map { |walk| walk.assoc(name)&.last }
             floored = types.any? { |type| type.nil? || Type::Combinator.untyped?(type) }
-            [name, floored ? floor : Type::Combinator.union(*types)]
+            [name, floored ? UntypedArm.join(types) : Type::Combinator.union(*types)]
           end
         end
 

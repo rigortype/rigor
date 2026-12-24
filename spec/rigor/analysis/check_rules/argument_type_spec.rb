@@ -568,11 +568,10 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
     # - `next false unless function.respond_to?(:required_keywords)` in `keyword_bearing?`: reached only
     #   after a mismatch, and an `untyped` `(?)` signature (`take_any`, `pick_untyped`, as `Proc#call`
     #   has) never mismatches.
-    # - `rbs_class_known?(arg_type.class_name)` and the `ClassSingleton` test in
-    #   `class_object_overload_mismatch`: an unknown project class object (`Foo`) and a class object
-    #   against an overload that takes an instance are both refused to fire by
-    #   `class_singleton_refuses?` itself (`Acceptance` answers `maybe`, and an instance parameter
-    #   translates to a nominal, not a singleton).
+    # - the `ClassSingleton` test in `class_object_overload_mismatch`: a class object against an overload
+    #   that takes an instance is refused to fire by `class_singleton_refuses?` itself (an instance
+    #   parameter translates to a nominal, not a singleton). Its `rbs_class_known?` test is pinned by a
+    #   union of an unknown project class (`Foo`) with a refused one.
     # - `return param if bounded.empty?` in `resolve_param_bounds`: with no bounded type parameter the
     #   substitution it builds maps every type to itself.
     # - `return true if type.is_a?(Type::Dynamic) || ...Top` and the `union_contains_nil?` arm of

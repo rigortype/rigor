@@ -59,6 +59,11 @@ RSpec.describe Rigor::Inference::MethodDispatcher::MetaIntrospection do
       end
     end
 
+    # A year this long could overflow a later `strftime`, which `date` can answer by aborting the process.
+    it "answers a plain instance for a Date whose year is too long to format" do
+      expect(dispatch(class_object("Date"), :new, [constant(10**4_000)])).to eq(nominal("Date"))
+    end
+
     it "fills an Array.new tuple from the context's block type" do
       result = dispatch(class_object("Array"), :new, [constant(2)], block_type: nominal("String"))
 

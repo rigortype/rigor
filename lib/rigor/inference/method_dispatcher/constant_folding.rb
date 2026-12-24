@@ -1662,7 +1662,7 @@ module Rigor
           return OVERSIZED_STRING if HostCallBounds.temporal_format_blow_up?(receiver_value, method_name, arg_value)
           return nil if range_enumeration_blow_up?(receiver_value, method_name)
 
-          widened = numeric_blow_up_class(receiver_value, method_name, arg_value)
+          widened = HostCallBounds.numeric_blow_up_class(receiver_value, method_name, arg_value)
           return [WidenedResult.new(widened)] if widened
 
           fold_result(receiver_value.public_send(method_name, arg_value))
@@ -1676,6 +1676,9 @@ module Rigor
         def invoke_ternary(receiver_value, method_name, av0, av1)
           return nil unless ternary_method_allowed?(receiver_value, method_name)
           return OVERSIZED_STRING if string_ternary_blow_up?(receiver_value, method_name, av0, av1)
+
+          sliced = HostCallBounds.bit_slice_blow_up?(receiver_value, method_name, av0, av1)
+          return [WidenedResult.new("Integer")] if sliced
 
           fold_result(receiver_value.public_send(method_name, av0, av1))
         rescue StandardError
@@ -1909,61 +1912,6 @@ module Rigor
           return false if integer_division_by_zero?(receiver_value, method_name, arg_value)
 
           true
-        end
-
-        # #2115 — the result's class name when `**` / `pow` / `<<` / `>>` would produce a number past
-        # `INTEGER_FOLD_BIT_LIMIT`, or a rounding call's digit count would (#4212), read from the operands so the
-        # huge value is never computed; nil otherwise. `fold_result` applies the same bound to every other result
-        # after the fact.
-        def numeric_blow_up_class(receiver_value, method_name, arg_value)
-          rounded = HostCallBounds.digit_count_blow_up_class(receiver_value, method_name, arg_value)
-          return rounded if rounded
-          return nil unless arg_value.is_a?(Integer)
-
-          case method_name
-          when :**, :pow then power_blow_up_class(receiver_value, arg_value)
-          when :<<, :>> then "Integer" if shift_blow_up?(receiver_value, method_name, arg_value)
-          end
-        end
-
-        # An Integer base to a negative power is a Rational (`2 ** -3 == (1/8)`); a Rational or Complex
-        # base keeps its class.
-        def power_blow_up_class(base, exponent)
-          return nil unless power_blow_up?(base, exponent)
-          return base.class.name unless base.is_a?(Integer)
-
-          exponent.negative? ? "Rational" : "Integer"
-        end
-
-        # A lower bound on the result's bit length is `floor(log2 |base|) * |exponent|`; past the limit the
-        # result is declined anyway. A Float base (or Float part) stays in Float arithmetic and never grows.
-        def power_blow_up?(base, exponent)
-          bits = power_base_bits(base)
-          !bits.nil? && bits * exponent.abs > INTEGER_FOLD_BIT_LIMIT
-        end
-
-        # `floor(log2 |base|)` for an Integer, the larger of its terms' for a Rational. A Complex part
-        # counts one bit more: `(1+1i) ** n` grows although neither part is past 1.
-        def power_base_bits(base)
-          case base
-          when Integer then base.abs.bit_length - 1
-          when Rational then [base.numerator.abs.bit_length, base.denominator.bit_length].max - 1
-          when Complex then complex_power_base_bits(base)
-          end
-        end
-
-        def complex_power_base_bits(base)
-          parts = [base.real, base.imaginary]
-          return nil unless parts.all? { |part| part.is_a?(Integer) || part.is_a?(Rational) }
-
-          parts.map { |part| power_base_bits(part) + 1 }.max
-        end
-
-        def shift_blow_up?(receiver_value, method_name, arg_value)
-          return false unless receiver_value.is_a?(Integer) && !receiver_value.zero?
-
-          shift = method_name == :<< ? arg_value : -arg_value
-          receiver_value.bit_length + shift > INTEGER_FOLD_BIT_LIMIT
         end
 
         def ops_for(receiver_value)

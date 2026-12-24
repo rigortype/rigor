@@ -576,6 +576,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
   # but describing the folded Constant rendered it in decimal and hung the analyzer; `(1..Float::INFINITY)` folds
   # walked an endless range. A declined fold returns nil and dispatch falls through to the RBS envelope.
   describe "INTEGER_FOLD_BIT_LIMIT and RANGE_ENUMERATION_LIMIT enforcement (#2115)" do
+    let(:bounds) { Rigor::Inference::MethodDispatcher::HostCallBounds }
+
     it "keeps the bit limit at the largest bit length whose decimal rendering fits STRING_FOLD_BYTE_LIMIT digits" do
       limit = described_class::INTEGER_FOLD_BIT_LIMIT
       expect(((2**limit) - 1).to_s.size).to be <= described_class::STRING_FOLD_BYTE_LIMIT
@@ -643,14 +645,14 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
     # The result gate alone would also widen these, but only after computing a value `3 ** 100_000_000` takes Ruby
     # seconds to build, so the class is read from the operands.
     it "reads the class of `**` / `pow` / `<<` / `>>` from their operands before computing the result" do
-      expect(described_class.numeric_blow_up_class(3, :**, 100_000_000)).to eq("Integer")
-      expect(described_class.numeric_blow_up_class(3, :pow, -100_000_000)).to eq("Rational")
-      expect(described_class.numeric_blow_up_class(Rational(1, 3), :**, 100_000_000)).to eq("Rational")
-      expect(described_class.numeric_blow_up_class(Complex(1, 1), :**, 100_000_000)).to eq("Complex")
-      expect(described_class.numeric_blow_up_class(1, :<<, 100_000_000)).to eq("Integer")
-      expect(described_class.numeric_blow_up_class(1, :>>, -100_000_000)).to eq("Integer")
-      expect(described_class.numeric_blow_up_class(2, :**, 64)).to be_nil
-      expect(described_class.numeric_blow_up_class(2.0, :**, 100_000_000)).to be_nil
+      expect(bounds.numeric_blow_up_class(3, :**, 100_000_000)).to eq("Integer")
+      expect(bounds.numeric_blow_up_class(3, :pow, -100_000_000)).to eq("Rational")
+      expect(bounds.numeric_blow_up_class(Rational(1, 3), :**, 100_000_000)).to eq("Rational")
+      expect(bounds.numeric_blow_up_class(Complex(1, 1), :**, 100_000_000)).to eq("Complex")
+      expect(bounds.numeric_blow_up_class(1, :<<, 100_000_000)).to eq("Integer")
+      expect(bounds.numeric_blow_up_class(1, :>>, -100_000_000)).to eq("Integer")
+      expect(bounds.numeric_blow_up_class(2, :**, 64)).to be_nil
+      expect(bounds.numeric_blow_up_class(2.0, :**, 100_000_000)).to be_nil
     end
 
     # #4212 — a regression here would hang the suite inside one C call, so the predicate is asked first and a
@@ -658,14 +660,49 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
     it "reads the class of a rounding call with a huge digit count without computing it" do
       huge = -(2**31) + 1
       %i[floor ceil round truncate].each do |method_name|
-        expect(described_class.numeric_blow_up_class(42.0, method_name, huge)).to eq("Integer")
-        expect(described_class.numeric_blow_up_class(42, method_name, huge)).to eq("Integer")
-        expect(described_class.numeric_blow_up_class(Rational(3, 7), method_name, huge)).to eq("Integer")
-        expect(described_class.numeric_blow_up_class(Rational(3, 7), method_name, -huge)).to eq("Rational")
+        expect(bounds.numeric_blow_up_class(42.0, method_name, huge)).to eq("Integer")
+        expect(bounds.numeric_blow_up_class(42, method_name, huge)).to eq("Integer")
+        expect(bounds.numeric_blow_up_class(Rational(3, 7), method_name, huge)).to eq("Integer")
+        expect(bounds.numeric_blow_up_class(Rational(3, 7), method_name, -huge)).to eq("Rational")
       end
-      expect(described_class.numeric_blow_up_class(42, :floor, huge.to_f)).to eq("Integer")
-      expect(described_class.numeric_blow_up_class(Time.at(0), :round, -huge)).to eq("Time")
+      expect(bounds.numeric_blow_up_class(42, :floor, huge.to_f)).to eq("Integer")
+      expect(bounds.numeric_blow_up_class(Time.at(0), :round, -huge)).to eq("Time")
       expect(fold(42.0, :floor, [huge])).to eq(nominal("Integer"))
+    end
+
+    it "bounds a digit count at STRING_FOLD_BYTE_LIMIT" do
+      expect(bounds.numeric_blow_up_class(Rational(3, 7), :round, 4096)).to be_nil
+      expect(bounds.numeric_blow_up_class(Rational(3, 7), :round, 4097)).to eq("Rational")
+      expect(bounds.numeric_blow_up_class(42, :ceil, -4097)).to eq("Integer")
+    end
+
+    # `NoMemoryError` is no `StandardError`, so one of these discarded the whole run's report.
+    it "widens a shift or bit slice whose count is huge, however the count is spelled" do
+      [1e18, Rational(10**18), Complex(10**18, 0)].each do |count|
+        expect(bounds.numeric_blow_up_class(1, :<<, count)).to eq("Integer")
+      end
+      expect(bounds.numeric_blow_up_class(1, :>>, -1e18)).to eq("Integer")
+      expect(bounds.numeric_blow_up_class(5, :[], 0..(10**18))).to eq("Integer")
+      expect(bounds.bit_slice_blow_up?(5, :[], 0, 10**18)).to be(true)
+      expect(bounds.bit_slice_blow_up?(5, :[], -(10**18), 1)).to be(true)
+      expect(fold(5, :[], [0, 13_607])).to eq(nominal("Integer"))
+    end
+
+    it "folds a shift or bit slice whose count is small" do
+      expect(fold(1, :<<, [2.9]).value).to eq(4)
+      expect(fold(5, :[], [0, 2]).value).to eq(1)
+      expect(fold(5, :[], [0..1]).value).to eq(1)
+      expect(fold(5, :[], [10**18]).value).to eq(0)
+    end
+
+    it "reads the class of a power whose exact exponent is a Rational or a Complex" do
+      expect(bounds.numeric_blow_up_class(3, :**, 300_000_000r)).to eq("Rational")
+      expect(bounds.numeric_blow_up_class(3, :pow, -300_000_000r)).to eq("Rational")
+      expect(bounds.numeric_blow_up_class(3r, :**, 300_000_000r)).to eq("Rational")
+      expect(bounds.numeric_blow_up_class(3, :**, Complex(300_000_000, 0))).to eq("Complex")
+      expect(bounds.numeric_blow_up_class(Complex(1, 1), :**, 300_000_000r)).to eq("Complex")
+      expect(bounds.numeric_blow_up_class(3, :**, 600_000_001/2r)).to be_nil
+      expect(fold(3, :**, [3r]).value).to eq(27r)
     end
 
     it "folds a rounding call whose digit count is within the limit, or costs the host nothing" do
@@ -716,25 +753,31 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
 
     def nominal(name) = Rigor::Type::Combinator.nominal_of(name)
 
-    # An unguarded call aborts the spec process, so the predicate is asked before any `fold` runs.
+    # An unguarded call aborts the spec process, so the predicate alone is asked about a format that would. The
+    # wiring is pinned by one the host answers literally: `z` takes no width after a colon.
     it "does not run a format with a field width past the limit" do
       abort_format = "%99Y%924Y%1024Y%2048Y%4096Y%8192Y%16384Y%32768Y%Y"
       [date, DateTime.new(2004), Time.utc(2004)].each do |receiver|
-        [abort_format, "%-32768Y", "%032768Y", "%:32768z", "%E32768Y", "%%%32768Y", "\xFF%32768Y"].each do |format|
+        [abort_format, "%-32768Y", "%032768Y", "%:32768z", "%E32768Y", "%%%32768Y", "\xFF%32768Y",
+         "%1%%32768Y", "%-%%32768Y", "%4097Y"].each do |format|
           expect(bounds.temporal_format_blow_up?(receiver, :strftime, format)).to be(true)
         end
       end
-      expect(fold(date, :strftime, [abort_format])).to be_nil
+      expect(fold(date, :strftime, ["%:32768z"])).to be_nil
     end
 
     it "folds a format whose digits are no wide field" do
       expect(fold(date, :strftime, ["%Y-%m-%d"]).value).to eq("2004-09-19")
-      expect(fold(date, :strftime, ["%6Y 99999 %%99999Y"]).value).to eq("002004 99999 %99999Y")
+      expect(fold(date, :strftime, ["%6Y 99999 100% 20040919"]).value).to eq("002004 99999 100% 20040919")
+      expect(bounds.temporal_format_blow_up?(date, :strftime, "%4096Y")).to be(false)
       expect(fold(Time.utc(2004), :strftime, ["%10Y"]).value).to eq("0000002004")
     end
 
     it "does not run a formatter asked for more fractional digits than the limit" do
-      expect(bounds.temporal_format_blow_up?(DateTime.new(2004), :iso8601, 100_000)).to be(true)
+      %i[iso8601 xmlschema rfc3339 jisx0301].each do |method_name|
+        expect(bounds.temporal_format_blow_up?(DateTime.new(2004), method_name, 4097)).to be(true)
+        expect(bounds.temporal_format_blow_up?(DateTime.new(2004), method_name, 4096)).to be(false)
+      end
       expect(bounds.temporal_format_blow_up?(Time.utc(2004), :xmlschema, 100_000)).to be(true)
       expect(fold(DateTime.new(2004), :iso8601, [2]).value).to eq("2004-01-01T00:00:00.00+00:00")
     end
@@ -757,6 +800,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
     it "widens a Date whose year is too long to render to Date" do
       expect(fold(date, :+, [10**4_000])).to eq(nominal("Date"))
       expect(fold(date, :+, [10**40]).value).to eq(date + (10**40))
+      expect(described_class.foldable_constant_value?(Date.new((2**3_000) - 1, 1, 1))).to be(true)
+      expect(described_class.foldable_constant_value?(Date.new(2**3_000, 1, 1))).to be(false)
     end
   end
 

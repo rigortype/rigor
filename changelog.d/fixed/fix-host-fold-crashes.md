@@ -1,4 +1,5 @@
-- **[rigor check]** Folding a call on literal values no longer aborts, hangs or fails the run on arguments the running Ruby cannot handle. ([#4213](https://github.com/rigortype/rigor/pull/4213))
-  - `Date#strftime` with a huge field width, or `iso8601` with a huge digit count, killed the process.
-  - `floor`, `ceil`, `round` and `truncate` with a huge digit count ran for minutes.
+- **[rigor check]** Folding a call on literal values no longer aborts, hangs or fails the run in several cases where the call itself does so in the running Ruby. ([#4213](https://github.com/rigortype/rigor/pull/4213))
+  - `Date#strftime` with huge field widths killed the process.
+  - A shift by a huge Float or Rational count, or an `Integer#[]` slice of a huge length, ended the run with no report.
+  - Rounding a number to a huge digit count, or raising one to a huge Rational or Complex power, ran for minutes.
   - A `Date` moved by a fraction of a day, `Integer(Complex(3, 2))` and `Float(Complex(3, 2))` reported an internal error and dropped the file's other diagnostics.

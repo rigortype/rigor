@@ -178,6 +178,33 @@ RSpec.describe Rigor::MCP::Server do
       expect(helper_counts).to eq([1, 0, 2])
     end
 
+    # The held world keeps what it read of the files outside `paths:`, so this is the one place a rewrite that keeps
+    # size and modification time could answer from an earlier call.
+    it "is seen in a file outside the configured paths rewritten to the same size with the same modification time" do
+      write("other/sub.rb", "class Sub < Target\n  def go = 3\nend\n")
+      expect(overridden_outside?).to be(true)
+      stamp = File.mtime("other/sub.rb")
+      write("other/sub.rb", "class Sub < Target\n  def no = 3\nend\n")
+      File.utime(stamp, stamp, "other/sub.rb")
+
+      expect(overridden_outside?).to be(false)
+    end
+
+    def overridden_outside?
+      arguments = { "target" => "Target#go", "overrides" => true }
+      over_mcp = document("rigor_definition", arguments)
+      expect(over_mcp).to eq(JSON.parse(cli_output("definition", "--format=json", "--overrides", "Target#go")))
+      over_mcp.fetch("outside_definers_possible")
+    end
+
+    it "rebuilds on every call when the world key cannot be computed" do
+      allow(Rigor::Cache::IncrementalSnapshot).to receive(:fingerprint).and_return(nil)
+      references
+      references
+
+      expect(builds.size).to eq(2)
+    end
+
     # No navigation answer turns on a `pre_eval:` file alone, so what is seen here is the world built again.
     it "is seen in a pre_eval file" do
       write(".rigor.yml", "paths:\n  - lib\npre_eval:\n  - patch.rb\n")
@@ -251,6 +278,20 @@ RSpec.describe Rigor::MCP::Server do
       references(config: "one.yml")
 
       expect(builds.size).to eq(3)
+    end
+
+    # The two files differ in name alone. The comparison of content would rebuild too, so this pins that the context,
+    # with what it keeps beside the world, is the key's and not reused.
+    it "holds a context per configuration file" do
+      contexts = []
+      allow(Rigor::LanguageServer::ProjectContext).to receive(:new).and_wrap_original do |original, **arguments|
+        original.call(**arguments).tap { |context| contexts << context if @counting }
+      end
+      references(config: "one.yml")
+      references(config: "one.yml")
+      references(config: "two.yml")
+
+      expect(contexts.size).to eq(2)
     end
 
     it "answers from the files the configuration names" do

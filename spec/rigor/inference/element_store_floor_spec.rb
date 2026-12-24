@@ -32,8 +32,9 @@ RSpec.describe Rigor::Inference::ElementStoreFloor do
   end
 
   it "floors the element on a store whose value is not known" do
-    [" << x", ".push(*x)", ".insert(0, *x)", ".insert(*x)", ".push(a: 1)", ".concat(x)", ".concat(['b'], x)", ".concat([*x])", ".fill('b') { 1 }",
-     ".map!(&:size)", ".collect!(&:size)", ".flatten!", ".replace(x)", "[0] = x", "[0] += 1"].each do |call|
+    [" << x", ".push(*x)", ".insert(0, *x)", ".insert(*x)", ".push(a: 1)", ".concat(x)", ".concat(['b'], x)",
+     ".concat([*x])", ".fill('b') { 1 }", ".map!(&:size)", ".collect!(&:size)", ".flatten!", ".replace(x)", "[0] = x",
+     "[0] += 1"].each do |call|
       expect(widen(strings, call)).to eq("Array[Dynamic[top]]"), call
     end
     node = Prism.parse("def m(...) = @a.insert(...)").value.statements.body.first.body.body.first
@@ -54,6 +55,7 @@ RSpec.describe Rigor::Inference::ElementStoreFloor do
     [comb.union(string, comb.constant_of(nil)), comb.tuple_of(string, string), strings].each do |element|
       expect(widen(arrays_of(element), " << 1")).to eq("Array[Dynamic[top]]"), element.describe(:short)
     end
+    expect(widen(arrays_of(comb.union(string, comb.untyped)), " << x")).to eq("Array[Dynamic[top]]")
   end
 
   it "types each scalar literal" do

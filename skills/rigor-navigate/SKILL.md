@@ -55,65 +55,73 @@ rigor references 'Demo::Invoice#total'
 Run both from the project root, on saved files. A call can take tens of
 seconds on a large project.
 
-- **`definition`** prints the sites that define the target. `--overrides` adds
-  the definitions of subclasses and includers, which have to change with it (a
-  `super` in one breaks on removal). It does not look upward: when the target
-  may itself override a method, find the ancestor's with
-  `rigor symbols '#total'`. It refuses a method no `def` writes (`attr_*`,
-  `define_method`, `alias`); go on to `references`.
-- **`references`** takes methods only. It gives the total of every group, but
-  may **print only some rows**: 200 per page, and the first 5 of each mention
-  group while there are call rows. Compare what you read with the headers, and
-  pass `--mentions` and `--offset` for the rest.
-  - A **`bound`** row is a definition or call Rigor attributes to this method.
+- **`definition`** prints the sites that define the target in the files under
+  `paths:`, and, as run above, those of subclasses and includers, which have to
+  change with it (a `super` in one breaks on removal). It does not look upward,
+  and it says nothing about what it did not read.
+- **`references`** takes methods only and reads the project's files that git
+  does not ignore. Read its first line, then the rows:
+  - The first line names the **family** the rows belong to, which can be more
+    classes than you asked about: a subclass that overrides a method shares it
+    with its parent. A rename covers **the whole family or none of it**,
+    ancestors included.
+  - A **`bound`** row is a definition or call Rigor attributes to that family.
   - An **unresolved** row is one it could not decide, with a reason code. It
     is *not* a non-caller: read the line and decide yourself.
-  - **Mentions** are the unresolved rows coded `mention.*`, counted inside the
-    unresolved total: the name as a symbol, string, template word, comment and
-    so on. A `before_action :name` or a view may be the only caller.
-  - `foreign`, `inert` and `other_name` rows were decided not to be this
-    method. That is evidence, not proof; `--verdict NAME` lists them. For an
-    `attr_*` accessor, list `other_name`: its `@ivar` is there and has to be
-    renamed with it.
+  - A **mention** is an unresolved row where the name is written but not
+    called: a symbol, a string, a template word, a code-like comment. A
+    `before_action :name` or a view may be the only caller.
+  - The rest were decided to be something else, and only counted. That is
+    evidence, not proof. Prose comments and strings are among them: list them
+    when docs or messages name the method.
+  - It may **print only some rows**. Compare what you read with the totals in
+    the headers and ask for the rest.
+- **An attribute (`attr_*`)** is two methods. Ask `references` about `Foo#bar`
+  *and* `Foo#bar=`: neither answer holds the other's calls. The `attr_*` line
+  is not a `bound` definition, and the `@bar` variable is among the rows
+  decided to be something else. List those too; all of them change together.
+  `definition` refuses an attribute.
 
 For a **class or module**, there is no ledger. `definition` gives the places
-that declare it; find its uses with a text search.
+under `paths:` that declare it; find its uses with a text search.
 
-Flags, reason codes, refusals, exit statuses and JSON fields:
+A refusal is not an empty answer. What each reason means and what to do next,
+with the flags and JSON fields:
 [`references/01-commands.md`](references/01-commands.md).
 
-## Phase 3 — Look where the answer cannot see
+## Phase 3 — Search where the answer cannot see
 
-Every answer says what it does not see (`not seen:` in text, `not_seen` in
-JSON): names built at run time, callers outside the project's files, git-ignored
-files, and calls that do not spell the name.
+Each `references` answer ends with what it does not see: names built at run
+time, callers outside the project's files, git-ignored files, and calls that do
+not spell the name. **No count licenses a deletion**, and an answer with
+nothing but the `def` is the most misleading one: a method reached only through
+`public_send("export_#{kind}")` looks exactly like dead code.
 
-**No count licenses a deletion**, and an answer with nothing but the `def` is
-the most misleading one: a method reached only through
-`public_send("export_#{kind}")` looks exactly like dead code. Before you
-remove or rename, fall back to a text search, and do it always when:
+So **search the text before every removal or rename**, whatever the answer
+holds. Look hardest when:
 
 - the ledger is empty or thin beside what the name suggests;
-- the target is a class, a module or an operator, or the command refused;
-- the name has a shared prefix or suffix a caller could assemble
-  (`export_`, `_handler`): search for the **fragment**, and for `send`,
-  `public_send`, `method(`, `define_method` near it;
+- the target is a class, a module or an operator, or a command refused;
+- a caller could assemble the name: search for the **fragment** (`export_`,
+  `_handler`) and for the reflective calls;
 - the method is reachable from outside: a gem's public API, a framework hook,
-  a serializer or configuration file that names it, a git-ignored or vendored
-  directory.
+  an override of a gem's or Ruby's own method (the library calls it, and no
+  command here shows that ancestor), a serializer or configuration file that
+  names it, a git-ignored or vendored directory.
 
 Worked answers and the search recipes:
 [`references/02-reading-the-answer.md`](references/02-reading-the-answer.md).
 
 ## Phase 4 — Decide, then check
 
-- **Rename or signature change:** edit the definitions, every `bound` call, and
-  each unresolved row and mention you judged to be this method. Then run the
-  tests and `rigor check`. A clean run does not prove no caller was missed.
-- **Removal:** delete only when you can say why each row, and each thing the
-  answer does not see, is not a caller. If a computed name, an outside caller
-  or an undecided row could reach it, do not delete on your own: show the
-  evidence and ask.
+- **Rename or signature change:** edit every definition in the family, every
+  `bound` call, and each unresolved row, mention and attribute row you judged
+  to be this method. Then run the tests and `rigor check`. A clean run does not
+  prove no caller was missed.
+- **Removal:** delete only when you can say why each row, each search hit and
+  each thing the answer does not see is not a caller. If a computed name, an
+  outside caller or an undecided row could reach it, do not delete on your own:
+  show the evidence and ask.
 
 You are done when the report says what you changed, which rows you judged and
 how, what you searched beyond the ledger, and what stays unverified.

@@ -6,10 +6,6 @@ module Demo
       @rows = rows
     end
 
-    def export(format)
-      public_send("export_#{format}")
-    end
-
     def export_csv
       @rows.map { |row| row.join(",") }.join("\n")
     end

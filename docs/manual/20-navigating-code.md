@@ -10,9 +10,11 @@ The answers are lists of places to read. **None of them, an empty one
 included, proves that a method is unused.** See
 [What an answer does not see](#what-an-answer-does-not-see).
 
-The examples come from a small project with `paths: [lib]`. The
-`not seen:` and `not listed:` lines are left out here unless shown; the
-commands print them on every answer.
+The examples come from a small project with `paths: [lib]`. `definition` and
+`symbols` take declarations from the `paths:` files; `references` reads every
+project file git does not ignore. A `references` answer ends with a `not seen:`
+line and a `symbols` answer with `not listed:` (both left out below unless
+shown); `definition` prints no such statement.
 
 ## Find the name
 
@@ -55,7 +57,9 @@ lib/demo/invoice.rb:15:9
 ```
 
 `--overrides` adds the definitions that project subclasses and includers put
-ahead of this one; only the files in `paths:` are read for them. A refusal is
+ahead of this one; only the files in `paths:` are read for them. It does not
+list the ancestor definitions this one overrides, and a class reopened outside
+`paths:` (in `spec/`, say) is silently missing. A refusal is
 all or nothing and exits `1`: `rigor definition 'Demo::Invoice#number'` on an
 `attr_reader` prints `rigor definition: site_unrecoverable`.
 
@@ -73,12 +77,12 @@ lib/demo/invoice.rb
   15:9 def total
 bound calls: 2 (2 unresolved)
 lib/demo/checkout.rb
-  10:23 "paid #{invoice.total}"
+  11:23 "paid #{invoice.total}"
 lib/demo/invoice.rb
   20:17 "total: #{total}"
 unresolved site.untyped-receiver: 1
 lib/demo/checkout.rb
-  18:14 [entry.total, entry.reference_code]
+  19:14 [entry.total, entry.reference_code]
 unresolved mention.symbol: 1
 lib/demo/invoice.rb
   5:27 SORT_KEYS = %i[number total].freeze
@@ -88,19 +92,27 @@ other_name: 0 (--verdict other_name lists them)
 not seen: names built at run time (send, public_send, define_method with a computed name); callers outside the corpus (a gem, the framework, a vendored directory, a submodule); git-ignored files; calls that do not spell the name (Foo.new for initialize, x.(), interpolation, for, &x, pattern matching)
 ```
 
-Every row where the name is spelled is printed or counted:
+Every row where the name is spelled is printed or counted. The first line names
+the **family** the rows belong to. It can be wider than the class you asked
+about: where `Coupon < Discount` both define `label`, asking about
+`Coupon#label` answers ``references to `label` of Demo::Coupon#label,
+Demo::Discount#label``. A rename covers the whole family or none of it.
 
-- **`bound`**: a definition or call Rigor attributes to this method.
+- **`bound`**: a definition or call Rigor attributes to that family.
 - **unresolved**: a row it could not decide, under a reason code. Here
   `entry` has no known type, so `entry.total` may or may not be this method.
   An unresolved row is **not** a non-caller.
 - **mentions** (`mention.*`, among the unresolved): the name as a symbol, a
-  string, a template word, a comment. A `before_action :name` or a view can be
-  the only caller. Each group shows its first 5 rows unless you pass
+  string, a template word, a code-like comment. A `before_action :name` or a
+  view can be the only caller. Each group shows its first 5 rows unless you pass
   `--mentions`, or no call row is `bound` or unresolved.
 - **`foreign`, `inert`, `other_name`**: decided to be something else (another
-  class's method, a word that is not a call, a variable with the same name).
-  `--verdict NAME` lists them.
+  class's method, a word that is not a call, prose comments and strings
+  included, a variable with the same name). `--verdict NAME` lists them.
+
+An attribute is two methods. Ask about `Foo#bar` and about `Foo#bar=`: neither
+answer holds the other's calls, the `attr_*` line is not a `bound` definition,
+and `@bar` is under `other_name`.
 
 Unlike the editor, the command puts no time limit on typing the files that
 spell the name. The [CLI reference](02-cli-reference.md#rigor-references) lists
@@ -117,10 +129,6 @@ module Demo
       @rows = rows
     end
 
-    def export(format)
-      public_send("export_#{format}")
-    end
-
     def export_csv
       @rows.map { |row| row.join(",") }.join("\n")
     end
@@ -132,7 +140,8 @@ module Demo
 end
 ```
 
-Elsewhere, `ReportExporter.new(rows).export(:tsv)` calls it. The answer for
+Another file calls it through a computed name, as
+`@exporter.public_send("export_#{format}")` with `:tsv`. The answer for
 `export_tsv` holds its own `def` and nothing else:
 
 ```text
@@ -141,13 +150,13 @@ references to `export_tsv` of Demo::ReportExporter#export_tsv
 1 bound (definitions: 1, calls: 0), 0 unresolved, 0 foreign, 0 inert, 0 other_name: 1 rows
 bound definitions: 1 (0 unresolved)
 lib/demo/report_exporter.rb
-  17:9 def export_tsv
+  13:9 def export_tsv
 bound calls: 0 (0 unresolved)
 ...
 ```
 
-The method is live. Search past an answer like this for a fragment of the
-name (`git grep --untracked -n 'export_'`) and for `send`, `public_send` and
+The method is live. Search past every answer, for a fragment of the name
+(`git grep --untracked -n 'export_'`) and for `send`, `public_send` and
 `define_method`. Other things no answer sees are callers outside your
 project's files (a gem, the framework, a vendored directory, a submodule),
 git-ignored files, and calls that do not spell the name (`Foo.new` for

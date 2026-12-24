@@ -2,6 +2,7 @@
 
 require_relative "invoice"
 require_relative "report_exporter"
+require_relative "download_job"
 
 module Demo
   class Checkout
@@ -11,7 +12,7 @@ module Demo
     end
 
     def download(rows)
-      ReportExporter.new(rows).export(:tsv)
+      DownloadJob.new(ReportExporter.new(rows)).run(:tsv)
     end
 
     def audit_row(entry)

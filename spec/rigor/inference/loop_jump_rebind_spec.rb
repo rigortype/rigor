@@ -593,7 +593,7 @@ RSpec.describe "rebinds on a loop's jump paths", type: :runner do
                 break
               end
             end
-            takes_int(y)
+            Probe.new.takes_int(y)
           end
 
           def nil_in_a_shape
@@ -606,7 +606,8 @@ RSpec.describe "rebinds on a loop's jump paths", type: :runner do
                 break
               end
             end
-            conn[:k].upcase
+            value = conn[:k]
+            value.upcase
           end
 
           def control_return = "a"

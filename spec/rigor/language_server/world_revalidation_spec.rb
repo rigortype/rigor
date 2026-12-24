@@ -455,7 +455,9 @@ RSpec.describe "LSP world revalidation with no client notification" do
       Rigor::LanguageServer::WorldWatch.new.inputs_fresh?(settings, nil, nil, nil, scan, scanned_at)
     end
 
-    def nanoseconds_from_now(seconds) = Process.clock_gettime(Process::CLOCK_REALTIME, :nanosecond) + (seconds * (10**9))
+    def nanoseconds_from_now(seconds)
+      Process.clock_gettime(Process::CLOCK_REALTIME, :nanosecond) + (seconds * (10**9))
+    end
 
     # The change time is settled for a scan ten seconds from now; the mtime, nine seconds from now, is not.
     it "does not believe a listing row while the mtime is not settled, the change time being so" do

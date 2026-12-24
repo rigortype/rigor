@@ -257,8 +257,11 @@ module Rigor
 
           tuples.each_value.all? do |(_size, mtime, ctime, _inode)|
             next true unless Cache::FileDigest.whole_second?(mtime)
+            next false if scanned_at.nil? || !TreeSurvey.settled?(ctime, scanned_at)
 
-            !scanned_at.nil? && TreeSurvey.settled?(mtime, scanned_at) && TreeSurvey.settled?(ctime, scanned_at)
+            # An mtime after the scan started was set by hand or by a clock that runs ahead: it can never settle
+            # against any scan, and a write made after this one moves it (to now) and the change time.
+            mtime > scanned_at || TreeSurvey.settled?(mtime, scanned_at)
           end
         end
 

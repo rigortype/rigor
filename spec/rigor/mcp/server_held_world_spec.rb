@@ -289,9 +289,9 @@ RSpec.describe Rigor::MCP::Server do
     def sig(type) = "# typed: true\nclass Use\n  extend T::Sig\n  sig { returns(#{type}) }\n  def helper; end\nend\n"
 
     # Every `File.stat` of the signature file from here on answers these times, its size and inode as they are now.
-    def hold_stat(at)
+    def hold_stat(at, changed: at)
       real = File.stat(sig_file)
-      held = instance_double(File::Stat, size: real.size, ino: real.ino, mtime: at, ctime: at, file?: true,
+      held = instance_double(File::Stat, size: real.size, ino: real.ino, mtime: at, ctime: changed, file?: true,
                                          directory?: false, ftype: "file")
       allow(File).to receive(:stat).and_call_original
       allow(File).to receive(:stat).with(sig_file).and_return(held)
@@ -315,6 +315,17 @@ RSpec.describe Rigor::MCP::Server do
       references
 
       expect(builds.size).to eq(2)
+    end
+
+    # An mtime in the future (an archive, a volume read in another time zone) never settles; the change time does.
+    it "holds the world over a listed file dated in the future" do
+      write(sig_file, sig("Target"))
+      hold_stat(Time.at(Time.now.to_i + 86_400), changed: Time.at(Time.now.to_i - 60))
+      references
+      references
+      references
+
+      expect(builds.size).to eq(1)
     end
 
     it "holds the world once the listed files are settled" do

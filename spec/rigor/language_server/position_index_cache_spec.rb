@@ -504,6 +504,16 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
       expect(hashed).to eq(["other.rb"])
     end
 
+    it "forgets the record of a file that is no longer configured" do
+      records = Rigor::LanguageServer::WorldWatch::Records.new
+      paths = %w[lib/maker.rb lib/other.rb].map { |name| File.join(dir, name) }
+      build_server
+      Rigor::Cache::FileDigest.with_run { records.digests_at(paths) }
+      Rigor::Cache::FileDigest.with_run { records.digests_at(paths.first(1)) }
+
+      expect(records.instance_variable_get(:@records).keys).to eq(paths.first(1))
+    end
+
     it "re-hashes a touched file once, then validates it by its stat again" do
       server = build_server
       hover(server, "made =")

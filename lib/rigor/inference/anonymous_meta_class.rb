@@ -79,7 +79,7 @@ module Rigor
         return nil unless first.is_a?(Prism::StringNode)
 
         name = first.unescaped
-        "Struct::#{name}" if name.match?(STRUCT_CLASS_NAME)
+        "Struct::#{name}" if name.valid_encoding? && name.match?(STRUCT_CLASS_NAME)
       end
 
       STRUCT_CLASS_NAME = /\A[A-Z][A-Za-z0-9_]*\z/

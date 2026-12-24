@@ -1071,6 +1071,12 @@ RSpec.describe "plugins/rigor-rails-routes" do
         expect(unknown_helpers(files, paths: ["app/libs/l.rb"])).to be_empty
       end
 
+      # Issue #4211 — a String with invalid bytes is not a constant name either.
+      it "declines in an unassigned block whose String has invalid bytes" do
+        files = { "app/libs/l.rb" => "Struct.new(\"N\\xff\", :l_url) do\n  def go = [l_url, t5_url]\nend\n" }
+        expect(unknown_helpers(files, paths: ["app/libs/l.rb"])).to be_empty
+      end
+
       # The unassigned block's own `def own_url` is `Struct::Named`'s too, so the reopening sees it.
       it "credits them on Struct::Named and on the constant, read from a reopening in another file" do
         reopen = <<~RUBY

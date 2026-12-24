@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../../source/symbol_name"
 require_relative "certainty"
 
 module Rigor
@@ -240,7 +241,9 @@ module Rigor
           call.arguments&.arguments&.each do |arg|
             next unless arg.is_a?(Prism::SymbolNode) || arg.is_a?(Prism::StringNode)
 
-            name = arg.unescaped.to_sym
+            name = Source::SymbolName.of(arg.unescaped)
+            next if name.nil?
+
             acc << name
             acc << :"#{name}=" if %i[attr_writer attr_accessor].include?(call.name)
           end

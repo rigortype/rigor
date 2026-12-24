@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../../analysis/check_rules/published_constant_guard"
 require_relative "../../source/node_children"
+require_relative "../../source/symbol_name"
 require_relative "../../type"
 require_relative "../declaration_walk/rules"
 require_relative "../declaration_walk/traversal"
@@ -129,8 +130,10 @@ module Rigor
           return unless args&.size == 2
 
           name_node, value = args
-          name = name_node.unescaped if name_node.is_a?(Prism::SymbolNode) || name_node.is_a?(Prism::StringNode)
-          record(table, class_name, name.to_sym, value, scope) if name
+          return unless name_node.is_a?(Prism::SymbolNode) || name_node.is_a?(Prism::StringNode)
+
+          name = Source::SymbolName.of(name_node.unescaped)
+          record(table, class_name, name, value, scope) if name
         end
 
         def record(table, class_name, name, value, scope)

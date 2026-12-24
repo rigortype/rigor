@@ -43,6 +43,12 @@ RSpec.describe Rigor::Inference::ScopeIndexer::MixinConstantArguments do
         .to eq("C" => ["H"])
     end
 
+    # Issue #4211 — a name with invalid bytes reads as a computed one, which may be any constant.
+    it "keeps the name of a constant beside a const_set of a name with invalid bytes" do
+      expect(includes("class C\n  H = Polite\n  const_set(\"\\xff\", 1)\n  include H\nend\n")).to eq("C" => ["H"])
+      expect(includes("class C\n  H = Polite\n  const_set(\"Ok\", 1)\n  include H\nend\n")).to eq("C" => ["Polite"])
+    end
+
     it "keeps the name of a constant written by `||=`" do
       expect(includes("class C\n  H ||= Polite\n  include H\nend\n")).to eq("C" => ["H"])
     end

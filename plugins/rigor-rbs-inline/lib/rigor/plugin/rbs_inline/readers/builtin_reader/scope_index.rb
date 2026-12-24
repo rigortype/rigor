@@ -188,7 +188,8 @@ module Rigor
             def apply_visibility(call, argument, context, scope)
               case argument
               when ::Prism::SymbolNode, ::Prism::StringNode
-                name_visibility(scope, argument.unescaped.to_sym, call.name)
+                name = ::Rigor::Source::SymbolName.of(argument.unescaped)
+                name_visibility(scope, name, call.name) if name
               when ::Prism::DefNode
                 record_def(argument, context, scope)
                 @visibility[argument] = call.name if argument.receiver.nil?
@@ -227,7 +228,7 @@ module Rigor
               arguments.each do |argument|
                 case argument
                 when ::Prism::SymbolNode, ::Prism::StringNode
-                  name = argument.unescaped.to_sym
+                  name = ::Rigor::Source::SymbolName.of(argument.unescaped)
                   definition = scope.defs.rfind { |def_node| def_node.name == name }
                   @module_function[definition] = true if definition
                 when ::Prism::DefNode
@@ -247,7 +248,7 @@ module Rigor
                   @visibility[argument] = :private
                 when ::Prism::SymbolNode, ::Prism::StringNode
                   # The singleton `def self.name` this names, in this body.
-                  name = argument.unescaped.to_sym
+                  name = ::Rigor::Source::SymbolName.of(argument.unescaped)
                   definition = scope.singleton_defs.rfind { |def_node| def_node.name == name }
                   @visibility[definition] = :private if definition
                 else

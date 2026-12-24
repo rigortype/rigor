@@ -192,8 +192,12 @@ module Rigor
         ANY_RECEIVER_FRAME_CALLS.include?(node.name) || (node.receiver.nil? && FRAME_CALLS.include?(node.name))
       end
 
+      # A parenthesised expression holds its statements; a parenthesised pattern (`in {r: (A | B)}`) holds the pattern
+      # itself, which no reader here unwraps (issue #4205).
       def unparenthesised(node)
-        node = node.body.body.first while node.is_a?(Prism::ParenthesesNode) && node.body&.body&.size == 1
+        while node.is_a?(Prism::ParenthesesNode) && node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1
+          node = node.body.body.first
+        end
         node
       end
 

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "../../source/symbol_name"
 require_relative "../../type"
 require_relative "../refined_dispatch"
 require_relative "../unknown_store_widening"
@@ -79,10 +80,10 @@ module Rigor
 
         def literal_method_name_argument(node)
           argument = node.arguments&.arguments&.first
-          name = argument.unescaped if argument.is_a?(Prism::SymbolNode) || argument.is_a?(Prism::StringNode)
+          literal = argument.is_a?(Prism::SymbolNode) || argument.is_a?(Prism::StringNode)
+          name = Source::SymbolName.of(argument.unescaped) if literal
           return nil if name.nil?
 
-          name = name.to_sym
           InEffectRefinements.record_refinement_names(name)
           name
         end

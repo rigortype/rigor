@@ -7,6 +7,7 @@ require_relative "../../source/node_children"
 require_relative "../../inference/declaration_walk"
 require_relative "../../inference/scope_indexer"
 require_relative "../../source/project_parse"
+require_relative "../../source/symbol_name"
 
 module Rigor
   module Reflection
@@ -279,14 +280,18 @@ module Rigor
           return unless DYNAMIC_CONSTANT_CALLS.include?(call.name)
 
           name = call.arguments&.arguments&.fetch(0, nil)
-          @dynamic_constants << name.unescaped.to_sym if name.is_a?(Prism::SymbolNode) || name.is_a?(Prism::StringNode)
+          return unless name.is_a?(Prism::SymbolNode) || name.is_a?(Prism::StringNode)
+
+          constant = Source::SymbolName.of(name.unescaped)
+          @dynamic_constants << constant if constant
         end
 
         def note_attr(call, body)
           return unless ATTR_CALLS.include?(call.name)
 
           names = (call.arguments&.arguments || EMPTY).filter_map do |argument|
-            argument.unescaped.to_sym if argument.is_a?(Prism::SymbolNode) || argument.is_a?(Prism::StringNode)
+            literal = argument.is_a?(Prism::SymbolNode) || argument.is_a?(Prism::StringNode)
+            Source::SymbolName.of(argument.unescaped) if literal
           end
           @attrs[call.receiver.nil? ? body : nil].concat(names)
         end

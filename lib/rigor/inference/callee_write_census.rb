@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../source/node_children"
 require_relative "../source/node_walker"
+require_relative "../source/symbol_name"
 require_relative "../effects/object_effects"
 
 module Rigor
@@ -190,7 +191,7 @@ module Rigor
       # `send("poke", h)`), which the callee floor resolves as a call of that name.
       def literal_send?(node)
         target = node.arguments&.arguments&.first
-        target.is_a?(Prism::SymbolNode) || target.is_a?(Prism::StringNode)
+        (target.is_a?(Prism::SymbolNode) || target.is_a?(Prism::StringNode)) && target.unescaped.valid_encoding?
       end
 
       # The parameter names an argument `node` at walk depth `depth` may BE (not a part of, nor a container holding):
@@ -752,7 +753,8 @@ module Rigor
           return if found.nil?
 
           target = arguments.first
-          name = target.is_a?(Prism::SymbolNode) || target.is_a?(Prism::StringNode) ? target.unescaped.to_sym : nil
+          literal = target.is_a?(Prism::SymbolNode) || target.is_a?(Prism::StringNode)
+          name = Source::SymbolName.of(target.unescaped) if literal
           edge(found, node) { name ? [name, :ivar] : IVAR_ANY_KEY }
         end
 

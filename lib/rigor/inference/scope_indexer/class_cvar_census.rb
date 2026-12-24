@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../../type"
 require_relative "../../source/node_children"
+require_relative "../../source/symbol_name"
 require_relative "../declaration_walk/traversal"
 require_relative "../declaration_walk/rules"
 require_relative "census_scope"
@@ -238,10 +239,12 @@ module Rigor
 
           name_node, value = args
           # A name that is not a cvar's never meets a `def` write's entry, so the join drops it.
-          name = name_node.unescaped if name_node.is_a?(Prism::SymbolNode) || name_node.is_a?(Prism::StringNode)
+          return unless name_node.is_a?(Prism::SymbolNode) || name_node.is_a?(Prism::StringNode)
+
+          name = Source::SymbolName.of(name_node.unescaped)
           return unless name
 
-          record_cvar_write(accumulator, class_name, name.to_sym, EmptySeed.erase(value, scope.type_of(value)),
+          record_cvar_write(accumulator, class_name, name, EmptySeed.erase(value, scope.type_of(value)),
                             join_only: true)
         end
 

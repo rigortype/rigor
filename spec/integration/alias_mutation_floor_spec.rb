@@ -24,6 +24,23 @@ RSpec.describe "a mutation through another holder floors the locals it may reach
     expect(undefined_methods("def m; a = [1]; a.last.bytesize; end\n")).to eq(["call.undefined-method"])
   end
 
+  # Issue #4205 — the parentheses of a pattern hold the pattern itself, not statements.
+  {
+    "an alternation" => "(Integer | String)",
+    "a capture" => "(Integer => n)",
+    "a pinned local" => "(^a)",
+    "a nested array pattern" => "([Integer, String])"
+  }.each do |label, pattern|
+    it "reads a body whose hash pattern parenthesises #{label}" do
+      body = lambda do |write|
+        "def m(q); a = [1]; b = a; #{write}; case q; in { r: #{pattern} } then a.last.bytesize; end; end"
+      end
+
+      expect(undefined_methods("#{body.call('b << "s"')}\n")).to be_empty
+      expect(undefined_methods("#{body.call('b.size')}\n")).to eq(["call.undefined-method"])
+    end
+  end
+
   {
     "a copy" => 'x = [1]; y = x; y << "s"; x.last.bytesize',
     "the copied-from local" => 'x = [1]; y = x; x << "s"; y.last.bytesize',

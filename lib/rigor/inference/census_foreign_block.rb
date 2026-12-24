@@ -195,7 +195,9 @@ module Rigor
         end
         return false if node.equal?(receiver) || SCALAR_LITERALS.none? { |klass| node.is_a?(klass) }
 
-        !((node.is_a?(Prism::StringNode) || node.is_a?(Prism::SymbolNode)) && CONSTANT_SPELLING.match?(node.unescaped))
+        return true unless node.is_a?(Prism::StringNode) || node.is_a?(Prism::SymbolNode)
+
+        !(node.unescaped.valid_encoding? && CONSTANT_SPELLING.match?(node.unescaped))
       end
 
       # Issue #2983 — the constant a `class_eval` receiver chain is rooted at through {FOREIGN_PRESERVING} calls

@@ -204,7 +204,7 @@ module Rigor
           return [] unless call.name == :new && first.is_a?(Prism::StringNode)
 
           name = first.unescaped
-          name.match?(/\A[A-Z][A-Za-z0-9_]*\z/) ? ["Struct::#{name}"] : []
+          name.valid_encoding? && name.match?(/\A[A-Z][A-Za-z0-9_]*\z/) ? ["Struct::#{name}"] : []
         end
 
         def written_class_names(ancestors, owner_index, written, call)

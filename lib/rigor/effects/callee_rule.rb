@@ -333,7 +333,7 @@ module Rigor
 
       def literal_name(value)
         case value
-        when Prism::SymbolNode, Prism::StringNode then value.unescaped
+        when Prism::SymbolNode, Prism::StringNode then value.unescaped if value.unescaped.valid_encoding?
         end
       end
 

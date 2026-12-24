@@ -334,8 +334,8 @@ SIG_PROVENANCE_RESIDUE = {
   # without the declaration it was a new `declared_divergent` row (`Array[untyped] | [Scope, Scope]`).
   # #4142: `StatementEvaluator#evaluate` renders, now that it ends in the declared `MatchRebinding::Operators.past`.
   # +1 since #4218: a failed `== :literal` removes the literal beside an untyped arm, so an argument it left
-  # partly typed is untyped, and a return inferred from it is not proposed (`Narrowing.narrow_class`; `VersionGuard.read_constant` in
-  # `shaped_returns.rbs`).
+  # partly typed is untyped, and a return inferred from it is not proposed (`Narrowing.narrow_class` here,
+  # `VersionGuard.read_constant` in `shaped_returns.rbs`).
   "sig/rigor/inference.rbs" => 67,
   "sig/rigor/inference/builtins/method_catalog.rbs" => 1,
   "sig/rigor/inference/void_origin.rbs" => 5,

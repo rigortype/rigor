@@ -111,9 +111,9 @@ module Rigor
       def lists_more?(typed, inputs) = !classes_only?(typed) && !steps?(typed, inputs)
 
       # Whether only an untyped arm of a variable is left on `path`, an edge out of `entry`: `entry` types the variable
-      # `:add | :sub | Dynamic[top]` and `path` types it `Dynamic[top]`. A variable whose listed values are all truthy and
-      # which `predicate` tests for truth alone (`return nil unless op`) does not count: that test expects a `nil`, which
-      # an untyped value may well be.
+      # `:add | :sub | Dynamic[top]` and `path` types it `Dynamic[top]`. A variable whose listed values are all truthy
+      # and which `predicate` tests for truth alone (`return nil unless op`) does not count: that test expects a `nil`,
+      # which an untyped value may well be.
       def only_path?(entry, path, predicate = nil)
         left = left_untyped(entry.locals, path.locals) + left_untyped(entry.ivars, path.ivars)
         return false if left.empty?
@@ -210,8 +210,8 @@ module Rigor
         end
       end
 
-      private_class_method :left_untyped, :truth_tested, :nil_free_local?, :nil_bearing?, :untyped, :steps?, :constants, :members_of, :lists_more?,
-                           :falsey_member?
+      private_class_method :untyped, :left_untyped, :truth_tested, :falsey_member?,
+                           :nil_free_local?, :nil_bearing?, :lists_more?, :steps?, :constants, :members_of
     end
   end
 end

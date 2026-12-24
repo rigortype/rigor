@@ -45,9 +45,10 @@ module Rigor
           # Whether a nominal argument is strictly wider than the parameter `method_type` binds it to: the parameter
           # does not take the whole argument, and the argument takes the parameter (`Numeric` against `(Integer)`).
           #
-          # `shapes: false` passes over a tuple or record parameter (#2428): an `Array` or `Hash` argument of unknown
-          # arity or keys only `maybe` fits it, which is no evidence the call reaches that overload, so a shape does not
-          # contest a catch-all the call selected over it.
+          # `shapes: false` passes over a tuple or record parameter, or a union of only those (#2428, #3788): an `Array`
+          # or `Hash` argument of unknown arity or keys only `maybe` fits it, which is no evidence the call reaches that
+          # overload, so a shape does not contest a catch-all the call selected over it. A union with any other member
+          # is read whole: the argument is wider than it only when it takes every member, that other one included.
           def wider_argument?(method_type, shared, shapes: true)
             fun = method_type.type
             arg_types = shared[:arg_types]
@@ -61,10 +62,17 @@ module Rigor
               next false unless arg.is_a?(Type::Nominal)
 
               param_type = translate_param(param, shared)
-              next false if !shapes && (param_type.is_a?(Type::Tuple) || param_type.is_a?(Type::HashShape))
+              next false if !shapes && shapes_only?(param_type)
 
               !param_type.accepts(arg, mode: :gradual).yes? && arg.accepts(param_type, mode: :gradual).yes?
             end
+          end
+
+          # Whether `type` is a tuple or record, or a union of nothing else.
+          def shapes_only?(type)
+            return type.members.all? { |member| shapes_only?(member) } if type.is_a?(Type::Union)
+
+            type.is_a?(Type::Tuple) || type.is_a?(Type::HashShape)
           end
 
           # Every strictly typed overload, in `overloads`' order, that engages the call's block shape and overlaps the

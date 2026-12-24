@@ -51,8 +51,8 @@ module Rigor
       #    (step 4's fallback picks the first overload regardless).
       # 4. If no overload matches at all, fall back to the first overload that does not require a block (else
       #    `method_types.first`), so existing call sites keep their phase 1 / 2b behavior. This preserves the
-      #    fail-soft invariant of the dispatcher. A call with a block reads the block overloads by arity instead
-      #    (`no_match_fallback`, #2429).
+      #    fail-soft invariant of the dispatcher. A call with a block reads the block overloads by their positional
+      #    parameters instead (`no_match_fallback`, #2429, #4112).
       #
       # The selector is intentionally agnostic about the dispatch kind (instance vs singleton). Both kinds
       # share the same arity and acceptance shape; the difference is only in which `Definition` the caller
@@ -74,9 +74,9 @@ module Rigor
         #   to `Array[Dynamic[Top]]`.
         # @param block_required — when `true`, only overloads that declare a block clause are
         #   considered first (Slice 6 phase C sub-phase 1), and a call none of them matches is retried with
-        #   the block ignored. Where nothing matches, a block call answers by arity among the block overloads
-        #   (`block_call_fallback`, #2429), and otherwise the fallback prefers an overload that does not require a
-        #   block over `method_types.first`.
+        #   the block ignored. Where nothing matches, a block call answers among the block overloads whose positionals
+        #   admit it (`block_call_fallback`, #2429), and otherwise the fallback prefers an overload that does not
+        #   require a block over `method_types.first`.
         # @return the chosen overload, or nil when the definition has no method
         #   types at all.
         def select(method_definition, **) = select_candidates(method_definition, member_wise: false, **).first

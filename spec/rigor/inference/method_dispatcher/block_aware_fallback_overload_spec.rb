@@ -3,7 +3,8 @@
 require "spec_helper"
 
 # Issue #2429 — when no overload matches a call's arguments, a call with a block answers by the block-declaring
-# overloads whose positional arity admits it: the one such arm, or the return every such arm agrees on. Otherwise
+# overloads whose positional parameters admit it (by arity, and by a bare-`nil` parameter, #4112): the one such arm,
+# or the return every such arm agrees on. Otherwise
 # #2379's per-value selection may still answer, and failing that the RBS tier declines. The fallback took the first
 # overload not requiring a block, so `URI.open(url, read_timeout: 3) { |io| ... }` (the keyword hash lands on
 # `?String mode`, which matches neither arm) answered the block-less arm's `StringIO | Tempfile` rather than the
@@ -127,12 +128,199 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
       top.size
     RUBY
     expect(result.diagnostics.map(&:qualified_rule)).not_to include("call.possible-nil-receiver")
-    # Known limit: ruby/rbs#3367 (rbs 4.3) widens the blockless arms to `(?nil)`, so `(?nil) { } -> E?` admits one
-    # positional too, the two admitted block overloads disagree, and the fallback answers none. Ruby converts 2.0
-    # with `to_int`, so `Array[1 | 2 | 3]` is still the runtime answer; `Dynamic[top]` reports nothing wrong.
-    # flip this when #4112 is fixed.
-    expected = RbsLine.v4_3? ? "Dynamic[top]" : "Array[1 | 2 | 3]"
-    expect(result.diagnostics.filter_map { |d| d.message[/dump_type: (.*)/, 1] }).to eq([expected])
+    expect(result.diagnostics.filter_map { |d| d.message[/dump_type: (.*)/, 1] }).to eq(["Array[1 | 2 | 3]"])
+  end
+
+  # Issue #4112 — rbs 4.3 declares `(?nil) { } -> E?` beside `(Integer) { } -> Array[E]`, and a `Float` cannot be
+  # `nil`. Ruby: `[3, 1, 2].min_by(2.0) { |x| x }` is `[1, 2]` and `ARGV.max_by(2.0) { |x| x }` is an Array.
+  it "leaves out a nil-only parameter's overload for an argument that cannot be nil" do
+    expect(dumped_types(<<~RUBY)).to eq(["Array[1 | 2 | 3]", "Array[1 | 2 | 3]", "Array[String]"])
+      dump_type([3, 1, 2].min_by(2.0) { |x| x })
+      n = ARGV.size.to_f
+      dump_type([3, 1, 2].max_by(n) { |x| x })
+      dump_type(ARGV.max_by(2.0) { |x| x })
+    RUBY
+  end
+
+  # Guard: each call matches in the passes or has no argument, so the fallback never drops an arm for it.
+  it "keeps the answers for max_by with an Integer, nil or no argument, and without a block" do
+    expected = ["Array[1 | 2 | 3]", "1 | 2 | 3", "1 | 2 | 3", "Enumerator[1 | 2 | 3, 1 | 2 | 3 | nil]"]
+    expect(dumped_types(<<~RUBY)).to eq(expected)
+      dump_type([3, 1, 2].max_by(2) { |x| x })
+      dump_type([3, 1, 2].max_by { |x| x })
+      dump_type([3, 1, 2].max_by(nil) { |x| x })
+      dump_type([3, 1, 2].max_by(2.0))
+    RUBY
+  end
+
+  context "with a project overload taking only nil beside one taking an Integer" do
+    let(:nil_sig) do
+      { "n.rbs" => <<~RBS }
+        class N
+          def m: (?nil) { (Integer) -> void } -> Symbol
+               | (Integer) { (Integer) -> void } -> String
+          def only: (?nil) { (Integer) -> void } -> Symbol
+          def f: () -> Float?
+          def o: () -> Object
+        end
+      RBS
+    end
+
+    it "answers the Integer overload for a Float, and leaves an untyped argument's answer alone" do
+      expect(dumped_types(<<~RUBY, sig: nil_sig)).to eq(%w[String String])
+        dump_type(N.new.m(2.0) { |x| x })
+        def untyped_argument(x) = dump_type(N.new.m(x) { |y| y })
+      RUBY
+    end
+
+    # `Object` includes `nil`, so the `nil` arm stays admitted and the two disagree.
+    it "keeps the nil arm for an argument that may be nil" do
+      expect(dumped_types(<<~RUBY, sig: nil_sig)).to eq(["Dynamic[top]"])
+        dump_type(N.new.m(N.new.o) { |x| x })
+      RUBY
+    end
+
+    # The whole union keeps both arms, which disagree, and the per-value selection (#2379) then answers each member:
+    # `nil` takes the `nil` arm, `Float` the Integer one.
+    it "selects each member of an optional argument" do
+      expect(dumped_types(<<~RUBY, sig: nil_sig)).to eq(["String | Symbol", "1 | 2 | 3 | Array[1 | 2 | 3]"])
+        dump_type(N.new.m(N.new.f) { |x| x })
+        dump_type([3, 1, 2].max_by(N.new.f) { |x| x })
+      RUBY
+    end
+
+    # The call is still reported; with the one arm dropped nothing is left to answer with.
+    it "declines when the only block overload takes nil and the argument cannot be nil" do
+      result = analyze(<<~RUBY, sig: nil_sig)
+        require "rigor/testing"
+        include Rigor::Testing
+        dump_type(N.new.only(2.0) { |x| x })
+      RUBY
+      expect(result.diagnostics.map(&:qualified_rule)).to eq(%w[dump.type call.argument-type-mismatch])
+      expect(result.diagnostics.first.message).to eq("dump_type: Dynamic[top]")
+    end
+  end
+
+  context "with a module RBS mixes into Object, which the analyzer's process has not loaded" do
+    let(:mix_sig) do
+      { "mix.rbs" => <<~RBS }
+        module Mix : BasicObject
+        end
+        class Object
+          include Mix
+        end
+        class K
+        end
+        class M
+          def lit: (?nil) { (Integer) -> void } -> Symbol
+                 | (:a) { (Integer) -> void } -> String
+          def tup: (?nil) { (Integer) -> void } -> Symbol
+                 | ([Integer]) { (Integer) -> void } -> String
+          def run: (Mix z, Mix | String u, Unstated w, K k, String s, Comparable c, Enumerable[Integer] en, Rigor::Scope h) -> void
+        end
+      RBS
+    end
+
+    # `nil.is_a?(Mix)` is true in Ruby, so the `String` arm alone would be wrong.
+    it "keeps the nil arm for a module-typed or undeclared argument" do
+      expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(["Dynamic[top]"] * 4)
+        class M
+          def run(z, u, w, k, s, c, en, h)
+            dump_type(lit(z) { |e| e })
+            dump_type(tup(z) { |e| e })
+            dump_type(lit(u) { |e| e })
+            dump_type(lit(w) { |e| e })
+          end
+        end
+      RUBY
+    end
+
+    # RBS declares `K` and `String` as classes; `nil` is an instance of neither.
+    it "still drops the nil arm for an argument of a class RBS declares" do
+      expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(%w[String String Symbol String])
+        class M
+          def run(z, u, w, k, s, c, en, h)
+            dump_type(lit(k) { |e| e })
+            dump_type(lit(s) { |e| e })
+          end
+        end
+        dump_type(M.new.lit(nil) { |e| e })
+        dump_type(M.new.lit(:a) { |e| e })
+      RUBY
+    end
+
+    # `Rigor::Scope` is a class the analyzer's own process has loaded and RBS only stubs: the host is not asked.
+    it "keeps the nil arm for a class only the analyzer's process has loaded" do
+      expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(["Dynamic[top]"])
+        class M
+          def run(z, u, w, k, s, c, en, h)
+            dump_type(lit(h) { |e| e })
+          end
+        end
+      RUBY
+    end
+
+    # Ruby: after `class NilClass; include Comparable; end`, `nil.is_a?(Comparable)` is true.
+    it "keeps the nil arm for a core module" do
+      expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(["Dynamic[top]"] * 2)
+        class NilClass
+          include Comparable
+        end
+        class M
+          def run(z, u, w, k, s, c, en, h)
+            dump_type(lit(c) { |e| e })
+            dump_type(lit(en) { |e| e })
+          end
+        end
+      RUBY
+    end
+
+    # A module only Ruby source declares is neither loaded nor in RBS, so it is not known to be a class.
+    it "keeps the nil arm for the self of a module only Ruby declares" do
+      expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(["Dynamic[top]"])
+        module SrcMod
+          def helper = dump_type(M.new.lit(self) { |e| e })
+        end
+        class NilClass
+          include SrcMod
+        end
+      RUBY
+    end
+  end
+
+  context "with nil parameters beside other positions" do
+    let(:positions_sig) do
+      { "p.rbs" => <<~RBS }
+        class P
+          def opt: (Integer?) { (Integer) -> void } -> Symbol
+                 | (String) { (Integer) -> void } -> String
+          def two_nil: (nil, nil) { (Integer) -> void } -> Symbol
+                     | (Integer, nil) { (Integer) -> void } -> String
+                     | (Integer, Integer) { (Integer) -> void } -> Float
+          def req2: (nil, Integer) { (Integer) -> void } -> Symbol
+                  | (Integer, Integer) { (Integer) -> void } -> String
+          def floats: () -> Array[Float]
+        end
+      RBS
+    end
+
+    it "leaves an optional parameter that is not exactly nil admitted" do
+      expect(dumped_types(<<~RUBY, sig: positions_sig)).to eq(["Dynamic[top]"])
+        dump_type(P.new.opt(2.0) { |x| x })
+      RUBY
+    end
+
+    it "reads a nil parameter past the first position" do
+      expect(dumped_types(<<~RUBY, sig: positions_sig)).to eq(["Float"])
+        dump_type(P.new.two_nil(2, 2.0) { |x| x })
+      RUBY
+    end
+
+    it "reads a nil parameter against a splat's arguments" do
+      expect(dumped_types(<<~RUBY, sig: positions_sig)).to eq(["String"])
+        dump_type(P.new.req2(2.0, *P.new.floats) { |x| x })
+      RUBY
+    end
   end
 
   # The RBS tier declines; on these RBS-only methods that ends at `Dynamic[top]`, beside the arity error alone.

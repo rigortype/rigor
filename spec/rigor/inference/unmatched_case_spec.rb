@@ -62,6 +62,13 @@ RSpec.describe Rigor::Inference::UnmatchedCase do
       end
     end
 
+    it "is not reported after any value or class test in a chain" do
+      ["o == 1", "1 == o", "o.eql?(1)", "o.equal?(1)", "Integer === o", "o.is_a?(Integer)", "o.kind_of?(Integer)",
+       "o.instance_of?(Integer)", "o.nil?"].each do |test|
+        expect(reported?(%(v = if o == :a then "a" elsif #{test} then "b" end))).to be(false), test
+      end
+    end
+
     it "stays in the type" do
       expect(type_at_upcase('v = case o when :a then "a" end')).to eq('"a"?')
       expect(type_at_upcase('v = (case o when :a then "a" end) || 5')).to eq('"a" | 5')
@@ -77,6 +84,9 @@ RSpec.describe Rigor::Inference::UnmatchedCase do
       "a clause that assigns nil" => %(case o when :a then v = "a" when :b then v = nil end),
       "a typed subject the clauses do not cover" => 'v = case ENV.fetch("a") when "a" then "b" end',
       "a listed member the clauses leave" => %(n = c ? ARGV.size : o\nv = case n when 1 then "a" when 2 then "b" end),
+      "a listed String member no range tests" =>
+        %(n = c ? "ab".chop : o\nv = case n when ..0 then "a" when 1.. then "b" end),
+      "a parenthesised body whose last statement answers nil" => 'v = (case o when :a then "a" end; ENV["X"])',
       "a listed String member" => %(n = c ? "ab".chop : o\nv = case n when Integer then "a" end),
       "a lone if" => 'v = if o == :a then "a" end',
       "a lone if that assigns" => %(if o == :a then v = "a" end),
@@ -87,6 +97,13 @@ RSpec.describe Rigor::Inference::UnmatchedCase do
       "an elsif chain whose last arm answers nil" => 'v = if o == :a then "a" elsif o == :b then nil end',
       "an elsif chain with an arm that assigns nothing" => %(if o == :a then v = "a" elsif o == :b then 1 end),
       "an elsif chain whose first arm assigns nothing" => %(if o == :a then 1 elsif o == :b then v = "a" end),
+      "an elsif after an arm that tests another variable and exits" =>
+        %(if c.fine? then return 1 elsif o == :b then v = "b" end),
+      "an elsif after two such arms" =>
+        %(if c.fine? then return 1 elsif c.ok? then raise "no" elsif o == :b then v = "b" end),
+      "an elsif after a chain over another variable" =>
+        %(if c == 1 then return 1 elsif c == 2 then return 2 elsif o == :b then v = "b" end),
+      "an elsif after a decided predicate" => 'v = if RUBY_VERSION < "2.0" then "old" elsif o == :b then "b" end',
       "an elsif chain over a typed variable" =>
         %(n = ENV.fetch("a")\nv = if n == "a" then "a" elsif n == "b" then "b" end),
       "a nil from before a case whose every clause exits" =>
@@ -99,6 +116,26 @@ RSpec.describe Rigor::Inference::UnmatchedCase do
     }.each do |label, body|
       it "is reported: #{label}" do
         expect(reported?(body)).to be(true)
+      end
+    end
+
+    # Each value holds a marked `case` before a `nil` of its own.
+    {
+      "an if arm beside one that exits" =>
+        %(v = if c\ncase o when :a then 1 end\nENV["X"]\nelsif o.nil? then raise "a"\nelse raise "b" end),
+      "the arm of a decided if" =>
+        %(v = if RUBY_VERSION >= "3.0"\ncase o when :a then 1 end\nENV["X"]\nelsif o then "b" end),
+      "an exhaustive case in a clause" =>
+        %(n = ARGV.size\nv = case o when :a\ncase c when 1 then 1 end\n) +
+          "case n when ..0 then nil when 1.. then 'z' end\nend",
+      "a case over a typed subject in a clause" =>
+        %(v = case o when :a\ncase c when 1 then 1 end\ncase ARGV.size when 0 then "z" end\nend),
+      "an if chain in a clause" =>
+        %(v = case o when :a\ncase c when 1 then 1 end\nif c == 1 then nil elsif c == 2 then "z" else "y" end\nend)
+    }.each do |label, body|
+      it "does not take the mark an earlier case left inside the value: #{label}" do
+        reported = reported?(body)
+        expect(reported).to be(true)
       end
     end
 

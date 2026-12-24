@@ -970,6 +970,7 @@ module Rigor
     # Issue #3517 — stamp the popped-element mark on the local `name`, bound from a core `Array#pop`
     # ({Inference::PoppedElement}): its `nil` stays in the type but is withheld as diagnostic fuel. A distinct ADR-58
     # kind with `:local`'s lifecycle, plus the block back edge ({#entering_block_without_back_edge_marks}).
+    # Issue #4207 stamps it too, for the `nil` of an unmatched `case` ({Inference::UnmatchedCase}).
     def with_popped_element_mark(name)
       marks = add_declaration_sourced(:popped_element, name)
       return self if marks.equal?(@declaration_sourced)

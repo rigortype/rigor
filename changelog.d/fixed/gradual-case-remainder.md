@@ -1,2 +1,2 @@
-- **[inference]** A `case`, or an `elsif` chain that tests one variable, without an `else` over an untyped value no longer reports the `nil` of matching no clause as a possible nil receiver. ([#4207](https://github.com/rigortype/rigor/issues/4207))
+- **[inference]** A `case`, or an `elsif` chain that tests one variable, without an `else` over an untyped value no longer reports the `nil` of matching no clause as a possible nil receiver. ([#4214](https://github.com/rigortype/rigor/pull/4214))
   - The `nil` stays in the inferred type, so `x || default` and `x.nil?` read as before; a clause that answers `nil`, and a value returned through another method, still report.

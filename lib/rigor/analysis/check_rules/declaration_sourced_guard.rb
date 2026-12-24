@@ -51,7 +51,8 @@ module Rigor
         # drops the mark upstream, so this returns false there and the caller fires exactly as before.
         #
         # Issue #3517 — a local bound straight from a core `Array#pop` (`Scope#with_popped_element_mark`) answers
-        # true as well: its `nil` is the empty-array answer the program's own emptiness check rules out.
+        # true as well: its `nil` is the empty-array answer the program's own emptiness check rules out. So does one whose `nil` only
+        # an unmatched `case` answers (issue #4207, `Inference::UnmatchedCase`).
         def marked?(node, scope)
           case node
           when Prism::InstanceVariableReadNode then scope.declaration_sourced?(:ivar, node.name)

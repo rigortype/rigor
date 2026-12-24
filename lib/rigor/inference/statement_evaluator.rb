@@ -1431,7 +1431,7 @@ module Rigor
       # `name = rvalue` evaluates the rvalue under the entry scope (so earlier assignments in a chained `a = b = expr`
       # propagate left-to-right) and binds `name` to the result type.
       def eval_local_write(node)
-        rhs_type, post_rhs = sub_eval(node.value, UnmatchedCase.take(scope))
+        rhs_type, post_rhs = sub_eval(node.value, scope)
         bound = bind_local_write(node, rhs_type, post_rhs)
         bound = bound.with_construction_fact(node.name, :synthesised) if synthesised_write?(node, rhs_type)
         bound = with_match_group_facts(bound, node)
@@ -2425,18 +2425,19 @@ module Rigor
         # so the result type is precise (`Constant[:even]` instead of the joined `Constant[:even] | Constant[:odd]`).
         live = live_branch_for_if(node, pred_type, post_pred, truthy_scope, falsey_scope)
         if live
-          live_type, _live_scope = live
+          live_type, live_scope = live
           # When the provably-live then-branch terminates and there is no else, apply the same falsey-scope narrowing as
           # the standard early-return path below. Without this, `return if @ivar.nil?` with an ivar seeded as
           # Constant[nil] (making nil? = Constant[true] and the then-branch "provably live") propagates the un-narrowed
           # nil scope past the guard instead of Bot.
           return [live_type, falsey_scope] if branch_terminates?(node.statements, live_type) && node.subsequent.nil?
 
-          return live
+          return [live_type, UnmatchedCase.take(live_scope)]
         end
 
         then_type, then_scope = eval_branch_or_nil(node.statements, truthy_scope)
-        else_type, else_scope = eval_branch_or_nil(node.subsequent, falsey_scope)
+        else_type, else_scope = eval_branch_or_nil(node.subsequent,
+                                                   UnmatchedCase.enter_elsif(node, scope, falsey_scope))
         # Slice 7 phase 14 — early-return narrowing. When the then-branch unconditionally exits (return / next / break /
         # raise) and there is no else, the post-scope is the falsey edge of the predicate (subsequent statements observe
         # the predicate-was-false world). The then-body is the *skipped* path, so the bare narrowing (no body
@@ -2449,10 +2450,10 @@ module Rigor
         # outer if's join would then read `x` as `… | nil` and fire a false `possible-nil-receiver` (liquid v5.x sweep,
         # Event 3).
         exit_scope = exiting_arm_scope(node, [then_type, then_scope], [else_type, else_scope], falsey_scope)
-        return [Type::Combinator.union(then_type, else_type), exit_scope] if exit_scope
+        return [Type::Combinator.union(then_type, else_type), UnmatchedCase.take(exit_scope)] if exit_scope
 
         type, joined = if_join(node, [then_type, then_scope], [else_type, else_scope], post_pred)
-        [type, UnmatchedCase.mark_chain(node, [then_type, then_scope], else_scope, falsey_scope, joined)]
+        [type, UnmatchedCase.mark_chain(node, scope, [then_type, then_scope], else_scope, joined)]
       end
 
       # `unless pred; t; else; e; end`. Same shape as `if`, but Prism exposes the else-branch as `else_clause` (no elsif
@@ -2526,7 +2527,8 @@ module Rigor
         truthy_scope, falsey_scope = live_branch_scopes(node.predicate, post_pred, truthy_scope, falsey_scope)
         case branch_certainty(node.predicate, pred_type, post_pred)
         when :truthy then eval_branch_or_nil(node.statements, truthy_scope)
-        when :falsey then eval_branch_or_nil(node.subsequent, falsey_scope)
+        when :falsey
+          eval_branch_or_nil(node.subsequent, UnmatchedCase.enter_elsif(node, scope, falsey_scope))
         end
       end
 

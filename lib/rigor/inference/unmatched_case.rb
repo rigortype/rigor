@@ -28,6 +28,11 @@ module Rigor
       # local is spelled so.
       VALUE = :"case value"
 
+      # The name of the mark that tells an `elsif` that every predicate before it in the chain tests the variable its
+      # own does ({.enter_elsif}).
+      CHAIN = :"elsif chain"
+      private_constant :CHAIN
+
       module_function
 
       # `joined`, the scope after `node`, with the mark on each local whose only `nil` is the unmatched path's, and on
@@ -48,9 +53,10 @@ module Rigor
       # `joined`, the scope after the `if` or `elsif` `node`, marked as {.mark} marks a `case`'s. The chain is read from
       # its last `elsif` outwards: a name is marked where this arm binds it nil-free and the rest of the chain marked
       # it.
-      def mark_chain(node, (then_type, then_scope), else_scope, falsey_scope, joined)
+      # `entry` is the scope `node` was entered with.
+      def mark_chain(node, entry, (then_type, then_scope), else_scope, joined)
         joined = take(joined)
-        return joined unless chain_link?(node) && tested_type(node, falsey_scope).is_a?(Type::Dynamic)
+        return joined unless chain_link?(node, entry) && tested_type(node, entry).is_a?(Type::Dynamic)
 
         arm = [[then_type, then_scope]]
         names = joined.locals.filter_map { |name, type| name if nil_bearing?(type) && assigned?(name, arm) }
@@ -59,14 +65,23 @@ module Rigor
         names.reduce(joined) { |scope, name| scope.with_popped_element_mark(name) }
       end
 
+      # `falsey_scope`, the scope the `elsif` or `else` of `node` is entered with, telling an `elsif` whether the chain
+      # up to it tests one variable.
+      def enter_elsif(node, entry, falsey_scope)
+        cleared = drop(falsey_scope, CHAIN)
+        node.subsequent && chain_link?(node, entry) ? cleared.with_popped_element_mark(CHAIN) : cleared
+      end
+
       # Whether `value`, whose evaluation left `scope`, is a `case` {.mark} marked the value of.
       def marked_value?(value, scope)
         scope.declaration_sourced?(:popped_element, VALUE) && case_value?(value)
       end
 
       # `scope` without the mark on {VALUE}.
-      def take(scope)
-        scope.declaration_sourced?(:popped_element, VALUE) ? scope.without_local_declaration_marks(VALUE) : scope
+      def take(scope) = drop(scope, VALUE)
+
+      def drop(scope, name)
+        scope.declaration_sourced?(:popped_element, name) ? scope.without_local_declaration_marks(name) : scope
       end
 
       # Whether only an untyped part of the subject is left past the last clause. A subject no guard narrows (a call)
@@ -82,11 +97,13 @@ module Rigor
         !nil_bearing?(type) || marked_value?(clause.statements&.body&.last, scope)
       end
 
-      # Whether `node` is the last `elsif` of a chain with no `else`, or is followed by an `elsif` that tests the
-      # variable it tests.
-      def chain_link?(node)
+      # Whether `node`, entered with `entry`, is the last `elsif` of a chain with no `else`, or is followed by an
+      # `elsif` that tests the variable it tests, and every predicate before it tests that variable.
+      def chain_link?(node, entry)
         following = node.subsequent
-        return node.if_keyword_loc&.slice == "elsif" if following.nil?
+        inner = node.if_keyword_loc&.slice == "elsif"
+        return false if inner && !entry.declaration_sourced?(:popped_element, CHAIN)
+        return inner if following.nil?
 
         following.is_a?(Prism::IfNode) && same_variable?(tested(node.predicate), tested(following.predicate))
       end
@@ -143,7 +160,7 @@ module Rigor
         value.is_a?(Prism::CaseNode) || (value.is_a?(Prism::IfNode) && value.subsequent.is_a?(Prism::IfNode))
       end
 
-      private_class_method :gradual_miss?, :own_nil_free?, :assigned?, :chain_link?, :tested_type, :tested,
+      private_class_method :gradual_miss?, :own_nil_free?, :drop, :assigned?, :chain_link?, :tested_type, :tested,
                            :variable_read?, :same_variable?, :nil_bearing?, :case_value?
     end
   end

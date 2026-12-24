@@ -426,7 +426,8 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
       expect([status, err]).to eq([0, ""])
       expect(out.lines(chomp: true).first(3)).to eq(
         ["8 declarations matching \"Issue#close\"",
-         "method Issue#close!  lib/a.rb (no line: made by a call or an alias (attr_*, define_method and the like), not by a def it can place)",
+         "method Issue#close!  lib/a.rb (no line: made by a call or an alias (attr_*, define_method and the like), " \
+         "not by a def it can place)",
          "method Issue#closed?  lib/a.rb:6"]
       )
       expect(out.lines.last).to start_with("not listed: names only RBS or a gem declares")

@@ -567,4 +567,13 @@ RSpec.describe "plugins/rigor-rails-i18n" do
     expect(plugin_diagnostics(result).map { |d| [d.line, d.rule] })
       .to eq([[2, "translation-call"], [3, "translation-call"], [3, "wrong-interpolation"], [3, "extra-interpolation"]])
   end
+
+  it "reports a key and an interpolation of another encoding beside the UTF-8 locale file" do
+    source = "# coding: iso-8859-1\nI18n.t(\"caf\xE9\")\nI18n.t(\"nope\")\nI18n.t(\"hello\", pr\xE9nom: 1)\n".b
+    locale = "en:\n  café: Coffee\n  hello: \"Hi %{prénom}\"\n"
+    result = run_plugin(source: source, files: { "config/locales/en.yml" => locale })
+
+    expect(plugin_diagnostics(result).map { |d| [d.line, d.rule] })
+      .to include([2, "unknown-key"], [3, "unknown-key"], [4, "wrong-interpolation"])
+  end
 end

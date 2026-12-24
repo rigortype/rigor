@@ -24,8 +24,8 @@ module Rigor
     # literal.
     #
     # A name keeps the encoding of its file, so it equals the `call_node.name` or `def` name that spells it there. Every
-    # reader returns `nil` for a name with bytes invalid in that encoding, as it does for a computed name: no Symbol can
-    # hold it ({SymbolName}), and matching it raises. Put a name in a message through {Utf8Text}.
+    # reader returns `nil` for a name with bytes invalid in that encoding, as it does for a computed name: matching such
+    # text raises ({SymbolName}). Put a name in a message through {Utf8Text}.
     #
     # | accepts            | → Symbol            | → String                 |
     # | ------------------ | ------------------- | ------------------------ |

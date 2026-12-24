@@ -91,28 +91,31 @@ module Rigor
           Violation.new(
             severity: :info,
             rule: "broadcast-stream",
-            message: "`broadcast(\"#{stream_name}\", ...)` matches a registered `stream_from`"
+            message: "`broadcast(\"#{printed(stream_name)}\", ...)` matches a registered `stream_from`"
           )
         end
 
         def unknown_channel_violation(class_name, channel_index)
           suggestions = DidYouMean::SpellChecker.new(dictionary: channel_index.names).correct(class_name)
-          suggestion_part = suggestions.empty? ? "" : " (did you mean `#{suggestions.first}`?)"
+          suggestion_part = suggestions.empty? ? "" : " (did you mean `#{printed(suggestions.first)}`?)"
           Violation.new(
             severity: :error,
             rule: "unknown-channel",
-            message: "no ActionCable channel `#{class_name}`#{suggestion_part}"
+            message: "no ActionCable channel `#{printed(class_name)}`#{suggestion_part}"
           )
         end
+
+        # Names come from files of several encodings, and the messages are UTF-8.
+        def printed(name) = Rigor::Source::Utf8Text.of(name)
 
         def unknown_stream_violation(stream_name, channel_index)
           dictionary = channel_index.all_stream_names.to_a
           suggestions = DidYouMean::SpellChecker.new(dictionary: dictionary).correct(stream_name)
-          suggestion_part = suggestions.empty? ? "" : " (did you mean `\"#{suggestions.first}\"`?)"
+          suggestion_part = suggestions.empty? ? "" : " (did you mean `\"#{printed(suggestions.first)}\"`?)"
           Violation.new(
             severity: :warning,
             rule: "unknown-stream",
-            message: "no `stream_from \"#{stream_name}\"` registration in any discovered " \
+            message: "no `stream_from \"#{printed(stream_name)}\"` registration in any discovered " \
                      "channel#{suggestion_part}"
           )
         end

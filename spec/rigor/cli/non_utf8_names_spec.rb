@@ -66,6 +66,19 @@ RSpec.describe "commands over names that are not UTF-8 text" do
     expect(out).to match(/bytesize\s+#=> 2$/)
   end
 
+  it "finds an escaped Symbol key by the same Symbol" do
+    source = <<~'RUBY'
+      LABELS = { "tab\tsep": "b" }
+      LABELS[:"tab\tsep"].upcase
+      def kw(**o) = o
+      kw("a\nb": 1)[:"a\nb"] + 1
+      { "caf\u00e9": 1 }[:café] + 1
+    RUBY
+    out, = run(source, "check", "--no-cache")
+
+    expect(out).to eq("No diagnostics\n")
+  end
+
   it "prints the method and its class in the triage report" do
     out, = run("# coding: iso-8859-1\nx = 1\nx.caf\xE9\n".b, "triage")
 

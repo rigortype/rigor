@@ -2456,5 +2456,12 @@ RSpec.describe "plugins/rigor-rails-routes" do
       expect(plugin_diagnostics(run_plugin(source: source, files: { "config/routes.rb" => routes })).map(&:message))
         .to contain_exactly(include("logni_path"))
     end
+
+    it "suggests a helper from a routes file of another encoding" do
+      routes = "Rails.application.routes.draw do\n  resources :cafés\nend\n"
+      result = run_plugin(source: "# coding: iso-8859-1\ncaf\xE9z_path\n".b, files: { "config/routes.rb" => routes })
+
+      expect(plugin_diagnostics(result).map(&:message)).to contain_exactly(include("no route helper `caféz_path`"))
+    end
   end
 end

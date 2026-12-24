@@ -516,4 +516,12 @@ RSpec.describe "plugins/rigor-actioncable" do
 
     expect(plugin_diagnostics(result).map { |d| [d.line, d.rule] }).to eq([[2, "unknown-stream"]])
   end
+
+  it "suggests a stream named in a file of another encoding" do
+    channel = "class CChannel < ApplicationCable::Channel\n  def subscribed = stream_from(\"café\")\nend\n"
+    result = run_plugin(source: "# coding: iso-8859-1\nActionCable.server.broadcast(\"caf\xE9z\", {})\n".b,
+                        files: { "app/channels/c_channel.rb" => channel })
+
+    expect(plugin_diagnostics(result).map(&:message)).to contain_exactly(include("caféz"))
+  end
 end

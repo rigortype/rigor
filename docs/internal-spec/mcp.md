@@ -153,6 +153,7 @@ Commands run as `<prefix> [options] -- [operands]` (`--` MUST precede operands; 
 | `rigor_lens` | `lens --format=json` | `config` | `files` (each) | `files` |
 | `rigor_definition` | `definition --format=json` | `config`, `overrides` → `--overrides` | `target` | `target` |
 | `rigor_references` | `references --format=json` | `config`, `limit`, `offset`, `verdict`, `deadline` → `--<name>=V`; `mentions` → `--mentions` | `target` | `target` |
+| `rigor_symbols` | `symbols --format=json` | `config`, `limit`, `offset` → `--<name>=V` | `query` | `query` |
 | `rigor_annotate` | `annotate --no-color` | `config` | `file` | `file` |
 | `rigor_sig_gen` | `sig-gen --print --format=json` | `config`, `params` → `--params=V` | `paths` (each) | — |
 | `rigor_explain` | `explain --format=json` | — | `rule` (if given) | — |
@@ -162,20 +163,20 @@ Omitting optional operands triggers the CLI's default (`paths:` for `check`/`tri
 
 ### Navigation tools
 
-`rigor_definition` and `rigor_references` return the `navigation/v0` document of their command ([`navigation.md`](navigation.md), [ADR-142](../adr/142-agent-navigation-commands.md)) and add nothing to it. `target` is the command's `TARGET`, resolved against the server's working directory.
+`rigor_definition`, `rigor_references` and `rigor_symbols` return the `navigation/v0` document of their command ([`navigation.md`](navigation.md), [ADR-142](../adr/142-agent-navigation-commands.md)) and add nothing to it. `target` is the command's `TARGET` and `query` its `QUERY`; paths resolve against the server's working directory. An empty `query` is passed on, and is the command's usage error.
 
 For every option property, `null` or absent leaves the flag out, as does `false` for `overrides` and `mentions`. Any other value reaches the command: a value the CLI rejects, or a non-boolean given to `overrides` or `mentions`, is the command's usage error (`isError: true`), never ignored.
 
 The command's exit status maps as in § Tool results: `0` (answered), `1` (refused) and `2` (ambiguous symbol) carry a document and are `isError: false`; `64`, `70`, and `1` without a document (a `target_ruby` the parser does not support) are `isError: true`.
 
-`rigor_references`' `description` MUST say that unresolved rows are not proven non-callers and that an answer with no rows is not evidence a method is unused; `rigor_definition`'s MUST say the latter ([ADR-142](../adr/142-agent-navigation-commands.md) rule 3). The wording is not contract.
+`rigor_references`' `description` MUST say that unresolved rows are not proven non-callers and that an answer with no rows is not evidence a method is unused; `rigor_definition`'s MUST say the latter; `rigor_symbols`' MUST say that no rows is not evidence a name does not exist or is unused, and name `not_seen` ([ADR-142](../adr/142-agent-navigation-commands.md) rule 3). The wording is not contract.
 
 Each call builds its world and discards it; no navigation state is kept between calls.
 
 ### Arguments
 
 - Every property MUST map to an accepted flag or operand (`spec/rigor/cli/catalogue_spec.rb`, [#2511](https://github.com/rigortype/rigor/issues/2511)); `enum` values (`rigor_sig_gen.params`) MUST match accepted flag values ([#2553](https://github.com/rigortype/rigor/issues/2553)).
-- `inputSchema.required` MUST match server-enforced requirements ([#3412](https://github.com/rigortype/rigor/issues/3412)): `-32602` for `rigor_type_of` missing `file`/`line`/`col`, `rigor_lens` without non-empty string array `files`, `rigor_definition` / `rigor_references` missing `target`, or `rigor_annotate` missing `file`.
+- `inputSchema.required` MUST match server-enforced requirements ([#3412](https://github.com/rigortype/rigor/issues/3412)): `-32602` for `rigor_type_of` missing `file`/`line`/`col`, `rigor_lens` without non-empty string array `files`, `rigor_definition` / `rigor_references` missing `target`, `rigor_symbols` missing `query`, or `rigor_annotate` missing `file`.
 - Non-null non-object `arguments` → `-32602`; absent/`null` → `{}`.
 
 ### Configuration

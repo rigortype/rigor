@@ -293,6 +293,7 @@ RSpec.describe Rigor::CLI::Catalogue do
         "rigor_lens" => %w[files],
         "rigor_definition" => %w[target],
         "rigor_references" => %w[target],
+        "rigor_symbols" => %w[query],
         "rigor_annotate" => %w[file],
         "rigor_sig_gen" => %w[paths],
         "rigor_explain" => %w[rule],

@@ -164,6 +164,27 @@ module Rigor
           }
         },
         {
+          name: "rigor_symbols",
+          description: "Find the classes, modules, methods and constants the project's files declare by part of " \
+                       "a name, without typing anything. Returns the navigation/v0 JSON document (experimental). " \
+                       "No rows is not evidence a name does not exist or is unused: its `not_seen` list says " \
+                       "what is never listed. A printed name is a `target` as is for rigor_definition and, for " \
+                       "a method, rigor_references.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              query: {
+                type: "string",
+                description: "Matched literally, ignoring case, against whole qualified names (Order#tot)"
+              },
+              limit: { type: "integer", description: "Print at most this many rows (default: 200)" },
+              offset: { type: "integer", description: "Skip this many matching rows" },
+              config: { type: "string", description: "Path to .rigor.yml (optional)" }
+            },
+            required: ["query"]
+          }
+        },
+        {
           name: "rigor_annotate",
           description: "Return the given Ruby source file with each line's last-expression type " \
                        "appended as a comment. Useful for understanding how Rigor infers types " \
@@ -250,7 +271,8 @@ module Rigor
       NAVIGATION_TOOLS = {
         "rigor_definition" => { command: "definition", operand: "target", switches: %w[overrides], options: [] },
         "rigor_references" => { command: "references", operand: "target", switches: %w[mentions],
-                                options: %w[limit offset verdict deadline] }
+                                options: %w[limit offset verdict deadline] },
+        "rigor_symbols" => { command: "symbols", operand: "query", switches: [], options: %w[limit offset] }
       }.freeze
       Ractor.make_shareable(NAVIGATION_TOOLS)
 

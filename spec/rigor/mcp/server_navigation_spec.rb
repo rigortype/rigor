@@ -105,6 +105,13 @@ RSpec.describe Rigor::MCP::Server do
       ["a refused target", { "target" => "Base#missing" }, %w[Base#missing], "refused"],
       ["another config", { "target" => "Base#greet", "config" => "narrow.yml" },
        %w[--config=narrow.yml Base#greet], "refused"]
+    ],
+    "rigor_symbols" => [
+      ["a match", { "query" => "greet" }, %w[greet], "ok"],
+      ["no match", { "query" => "nothing_at_all" }, %w[nothing_at_all], "ok"],
+      ["a page", { "query" => "greet", "limit" => 1, "offset" => 1 }, %w[--limit=1 --offset=1 greet], "ok"],
+      ["a query with #", { "query" => "Base#" }, %w[Base#], "ok"],
+      ["another config", { "query" => "greet", "config" => "narrow.yml" }, %w[--config=narrow.yml greet], "ok"]
     ]
   }.each do |tool, sets|
     sets.each do |label, arguments, argv, status|
@@ -127,6 +134,23 @@ RSpec.describe Rigor::MCP::Server do
 
       expect(JSON.parse(result.dig("result", "content", 0, "text"))).not_to eq(plain), option.inspect
     end
+  end
+
+  it "reads a fixture on which every symbols option changes the document" do
+    plain = documents("rigor_symbols", { "query" => "greet" }, "symbols", "greet").first
+
+    [{ "limit" => 1 }, { "offset" => 1 }, { "config" => "narrow.yml" }].each do |option|
+      result = tool_call("rigor_symbols", { "query" => "greet" }.merge(option))
+
+      expect(JSON.parse(result.dig("result", "content", 0, "text"))).not_to eq(plain), option.inspect
+    end
+  end
+
+  it "passes an empty query on, so the command refuses it as a usage error" do
+    result = tool_call("rigor_symbols", { "query" => "" }).fetch("result")
+
+    expect(result.fetch("isError")).to be(true)
+    expect(result.dig("content", 0, "text")).to include("rigor symbols: QUERY must not be empty")
   end
 
   it "returns an ambiguous symbol's candidates as a result, not an error" do
@@ -179,6 +203,12 @@ RSpec.describe Rigor::MCP::Server do
         .and include("An answer with no rows is not evidence a method is unused")
         .and include("`not_seen`")
       expect(descriptions.fetch("rigor_definition")).to include("is not evidence a method is unused")
+    end
+
+    it "says a symbols answer with no rows is not evidence of absence or disuse" do
+      expect(descriptions.fetch("rigor_symbols"))
+        .to include("No rows is not evidence a name does not exist or is unused")
+        .and include("`not_seen`")
     end
 
     it "offers the verdicts the command lists" do

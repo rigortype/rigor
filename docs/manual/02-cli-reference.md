@@ -486,8 +486,8 @@ or clean-suite failure under `--with-tests`, `64` on usage error.
 
 Run the pure-Ruby JSON-RPC 2.0 MCP server over stdio, exposing
 `rigor_check`, `rigor_type_of`, `rigor_triage`, `rigor_lens`,
-`rigor_definition`, `rigor_references`, `rigor_annotate`, `rigor_sig_gen`,
-`rigor_explain`, and `rigor_coverage`.
+`rigor_definition`, `rigor_references`, `rigor_symbols`, `rigor_annotate`,
+`rigor_sig_gen`, `rigor_explain`, and `rigor_coverage`.
 See [MCP server](10-mcp-server.md).
 
 ```sh

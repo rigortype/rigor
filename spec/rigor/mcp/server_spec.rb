@@ -93,13 +93,14 @@ RSpec.describe Rigor::MCP::Server do
   end
 
   describe "tools/list" do
-    it "lists the ten expected tool names" do
+    it "lists the eleven expected tool names" do
       resp = request(id: 2, method: "tools/list")
 
       names = resp.dig("result", "tools").map { |t| t["name"] }
       expect(names).to contain_exactly(
         "rigor_check", "rigor_type_of", "rigor_triage", "rigor_lens",
-        "rigor_definition", "rigor_references", "rigor_annotate", "rigor_sig_gen", "rigor_explain", "rigor_coverage"
+        "rigor_definition", "rigor_references", "rigor_symbols", "rigor_annotate", "rigor_sig_gen", "rigor_explain",
+        "rigor_coverage"
       )
     end
 
@@ -681,6 +682,7 @@ RSpec.describe Rigor::MCP::Server do
       "rigor_lens" => ->(file) { { "files" => [file] } },
       "rigor_definition" => ->(file) { { "target" => "#{file}:2:7" } },
       "rigor_references" => ->(file) { { "target" => "#{file}:2:7" } },
+      "rigor_symbols" => ->(_file) { { "query" => "Calc" } },
       "rigor_annotate" => ->(file) { { "file" => file } },
       "rigor_sig_gen" => ->(file) { { "paths" => [file] } },
       "rigor_coverage" => ->(file) { { "paths" => [file] } }
@@ -966,6 +968,7 @@ RSpec.describe Rigor::MCP::Server do
         "rigor_lens" => { "files" => ["a.rb"] },
         "rigor_definition" => { "target" => "Calc#m" },
         "rigor_references" => { "target" => "Calc#m" },
+        "rigor_symbols" => { "query" => "Calc" },
         "rigor_annotate" => { "file" => "a.rb" },
         "rigor_sig_gen" => { "paths" => ["lib"] },
         "rigor_explain" => { "rule" => "call" },

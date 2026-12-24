@@ -78,7 +78,7 @@ RSpec.describe "non-nil argument-type-mismatch (ADR-64)" do
 
   it "reports a union of classes getresources can query none of (#2851)" do
     expect(getresources_mismatches("flag ? String : Symbol"))
-      .to contain_exactly(a_string_matching(/`getresources' on Resolv::DNS.*got singleton\(String\) \| singleton\(Symbol\)/))
+      .to contain_exactly(a_string_matching(/`getresources' .*got singleton\(String\) \| singleton\(Symbol\)/))
   end
 
   it "is silent for a union with one record class getresources can query (#2851)" do

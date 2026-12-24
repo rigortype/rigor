@@ -169,7 +169,7 @@ module Rigor
                        "a name, without typing anything. Returns the navigation/v0 JSON document (experimental). " \
                        "No rows is not evidence a name does not exist or is unused: its `not_seen` list says " \
                        "what is never listed. A printed name is a `target` as is for rigor_definition and, for " \
-                       "a method, rigor_references.",
+                       "a method, rigor_references, though either may still refuse it.",
           inputSchema: {
             type: "object",
             properties: {
@@ -670,11 +670,12 @@ module Rigor
         end
       end
 
-      # Every value the client gave reaches the command, so one the CLI would reject is its usage error rather than
-      # dropped. Only `null` (and `false` for a switch) leaves a flag out.
+      # Every option value the client gave reaches the command, so one the CLI would reject is its usage error rather
+      # than dropped. Only `null` (and `false` for a switch) leaves a flag out. An operand that is not a string is
+      # refused here: its text (`["greet"]`) would be a query that matches nothing.
       def navigation_argv(tool, args, config)
         operand = args[tool.fetch(:operand)]
-        return nil unless operand
+        return nil unless operand.is_a?(String)
 
         argv = [tool.fetch(:command), "--format=json"]
         argv << "--config=#{config}" if config
@@ -684,7 +685,7 @@ module Rigor
           argv << (value == true ? "--#{key}" : "--#{key}=#{value}") unless value.nil? || value == false
         end
         tool.fetch(:options).each { |key| argv << "--#{key}=#{args[key]}" unless args[key].nil? }
-        argv + ["--", operand.to_s]
+        argv + ["--", operand]
       end
 
       # A per-call `config` that is blank names no file, so the session default applies rather than `--config=`

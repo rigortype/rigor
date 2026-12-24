@@ -194,6 +194,20 @@ RSpec.describe Rigor::MCP::Server do
     end
   end
 
+  { "rigor_definition" => "target", "rigor_references" => "target", "rigor_symbols" => "query" }.each do |tool, key|
+    [["Base#greet"], { "name" => "greet" }, true, 5].each do |operand|
+      it "refuses #{tool} with -32602 for the #{key} #{operand.inspect}" do
+        error = tool_call(tool, { key => operand }).fetch("error")
+
+        expect(error.values_at("code", "message")).to eq([-32_602, "Invalid argument for #{tool}: #{key}"])
+      end
+    end
+
+    it "runs #{tool} with a string #{key}" do
+      expect(tool_call(tool, { key => "Base#greet" }).dig("result", "isError")).to be(false)
+    end
+  end
+
   describe "the descriptions (ADR-142 rule 3)" do
     let(:descriptions) { described_class::TOOLS.to_h { |tool| [tool[:name], tool[:description]] } }
 
@@ -209,6 +223,7 @@ RSpec.describe Rigor::MCP::Server do
       expect(descriptions.fetch("rigor_symbols"))
         .to include("No rows is not evidence a name does not exist or is unused")
         .and include("`not_seen`")
+        .and include("though either may still refuse it")
     end
 
     it "offers the verdicts the command lists" do

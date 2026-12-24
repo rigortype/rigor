@@ -176,7 +176,7 @@ Each call builds its world and discards it; no navigation state is kept between 
 ### Arguments
 
 - Every property MUST map to an accepted flag or operand (`spec/rigor/cli/catalogue_spec.rb`, [#2511](https://github.com/rigortype/rigor/issues/2511)); `enum` values (`rigor_sig_gen.params`) MUST match accepted flag values ([#2553](https://github.com/rigortype/rigor/issues/2553)).
-- `inputSchema.required` MUST match server-enforced requirements ([#3412](https://github.com/rigortype/rigor/issues/3412)): `-32602` for `rigor_type_of` missing `file`/`line`/`col`, `rigor_lens` without non-empty string array `files`, `rigor_definition` / `rigor_references` missing `target`, `rigor_symbols` missing `query`, or `rigor_annotate` missing `file`.
+- `inputSchema.required` MUST match server-enforced requirements ([#3412](https://github.com/rigortype/rigor/issues/3412)): `-32602` for `rigor_type_of` missing `file`/`line`/`col`, `rigor_lens` without non-empty string array `files`, `rigor_definition` / `rigor_references` without a string `target`, `rigor_symbols` without a string `query` (an empty string is a string, and is the command's usage error), or `rigor_annotate` missing `file`.
 - Non-null non-object `arguments` → `-32602`; absent/`null` → `{}`.
 
 ### Configuration

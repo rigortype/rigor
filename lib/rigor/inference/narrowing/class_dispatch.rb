@@ -55,7 +55,7 @@ module Rigor
         def narrow_union_class(union, class_name, context)
           if context.polarity == :positive && (typed = UntypedArm.typed_part(union))
             typed = narrow_class_dispatch(typed, class_name, context)
-            return Type::Combinator.union(typed, Type::Combinator.untyped) unless UntypedArm.classes_only?(typed)
+            return UntypedArm.beside(typed) unless UntypedArm.classes_only?(typed)
           end
 
           Type::Combinator.union(

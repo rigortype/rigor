@@ -59,7 +59,7 @@ module Rigor
           left = UntypedArm.typed_part(falsey_acc)
           return falsey_acc if left.nil?
 
-          Type::Combinator.union(Complements.narrow_finite_not_equal(left, literal), Type::Combinator.untyped)
+          UntypedArm.beside(Complements.narrow_finite_not_equal(left, literal))
         end
 
         # The literals a collection of a known shape surely holds: a tuple's elements, a hash shape's keys.

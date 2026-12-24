@@ -59,8 +59,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ImpreciseArgument do
 
     it "does not type `0 + (1 | untyped)` as a bare Integer" do
       type = type_of_last_call("def f(u, c)\n  w = c ? u : 1\n  0 + w\nend\n", :+)
-      expect(type).to be_a(Rigor::Type::Dynamic)
-      expect(type).not_to eq(Rigor::Type::Combinator.nominal_of("Integer"))
+      expect(type.describe(:short)).to eq("1 | Dynamic[top]")
     end
   end
 end

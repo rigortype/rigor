@@ -41,6 +41,9 @@ module Rigor
     #   capture's `String?` against the whole match's `String` and fires `call.possible-nil-receiver` on the
     #   correlated-invariant `refinements[name.to_sym]`, which ADR-5 ranks above the precision.
     #
+    # A union with an untyped arm beside listed values ({UntypedArm}, issue #4218) spreads its typed part, and each
+    # position is untyped beside the values it lists there.
+    #
     # The spread needs at least one Tuple, `Array[T]` or opaque array member; a carrier with none of them
     # ({#for} answers nil) leaves the binder's declared types alone, which binds the value to the first
     # parameter and `Dynamic[Top]` after. So a lone value with no `to_ary` is NOT wrapped as `[value]` the
@@ -68,6 +71,10 @@ module Rigor
       # @return the folded {Table}, or nil when no member is an array carrier and the
       #   spread must leave the declared types alone.
       def for(demand, carrier)
+        typed = UntypedArm.typed_part(carrier)
+        table = typed && self.for(demand, typed)
+        return table.with(types: table.types.map { |type| UntypedArm.join([type]) }, rest_type: nil) if table
+
         arms = arms_of(carrier)
         return nil if arms.nil?
 
@@ -168,7 +175,7 @@ module Rigor
         softened = []
         joined = Array.new(tables.map(&:size).max) do |i|
           column = tables.map { |table| table[i] }
-          next UntypedArm.join(column) if column.any? { |t| t.nil? || Type::Combinator.untyped?(t) }
+          next Type::Combinator.untyped if column.any? { |t| t.nil? || Type::Combinator.untyped?(t) }
 
           firm = column.reject { |t| nil_literal?(t) }
           next Type::Combinator.union(*column) if firm.empty? || firm.size == column.size

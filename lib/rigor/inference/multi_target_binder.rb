@@ -273,9 +273,7 @@ module Rigor
 
         # `context` is the `[scope, soften_slots]` pair every step of the walk shares.
         def visit(node, rhs_type, optimistic, bindings, marked, context)
-          if rhs_type.is_a?(Type::Union)
-            return visit_union(node, rhs_type.members, optimistic, bindings, marked, context)
-          end
+          return visit_union(node, rhs_type, optimistic, bindings, marked, context) if rhs_type.is_a?(Type::Union)
 
           lefts = node.lefts || []
           rest = node.rest
@@ -307,10 +305,23 @@ module Rigor
             .map { |offsets| offsets.map { |i| optimistic.fetch(i, false) } }
         end
 
+        # Issue #4218 — a union with an untyped arm beside listed values: each name binds what the rest binds it to, as
+        # {UntypedArm.join} reads that.
+        def visit_typed_part(node, typed, optimistic, bindings, marked, context)
+          typed_marked = []
+          visit(node, typed, optimistic, typed_bindings = {}, typed_marked, context)
+          typed_bindings.each do |name, type|
+            bind_name(name, UntypedArm.join([type]), typed_marked.include?(name), bindings, marked)
+          end
+        end
+
         # Every member walks the same target tree, so each binds the same names; the first member's
         # key order is the declaration order.
-        def visit_union(node, members, optimistic, bindings, marked, context)
-          walks = members.map do |member|
+        def visit_union(node, union, optimistic, bindings, marked, context)
+          typed = UntypedArm.typed_part(union)
+          return visit_typed_part(node, typed, optimistic, bindings, marked, context) if typed
+
+          walks = union.members.map do |member|
             member_bindings = {}
             member_marked = []
             visit(node, member, optimistic, member_bindings, member_marked, context)
@@ -333,7 +344,8 @@ module Rigor
         # other slots (`k, v = hash.find { ... }; v.x if k`, `status, value = ok ? [:ok, v] : [:err]`),
         # and a per-slot `T | nil` fires `call.possible-nil-receiver` on the guarded read.
         def join_member_bindings(types, soften_slots)
-          return [UntypedArm.join(types), false] if types.any? { |type| Type::Combinator.untyped?(type) }
+          untyped = Type::Combinator.untyped
+          return [untyped, false] if types.any? { |type| Type::Combinator.untyped?(type) }
 
           firm = types.reject { |type| nil_literal?(type) }
           return [Type::Combinator.union(*types), false] if !soften_slots || firm.empty? || firm.size == types.size

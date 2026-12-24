@@ -36,7 +36,7 @@ RSpec.describe "a memoizing index `||=` after an earlier store on a straight-lin
   end
 
   it "does not read the slot as empty after an `if`, an `unless`, a ternary or a `&&` store" do
-    expect(dumped_type(<<~RUBY)).to eq("[Dynamic[top], Dynamic[top], Dynamic[top], Dynamic[top]]")
+    expect(dumped_type(<<~RUBY)).to eq("[#{([':f | Dynamic[top]'] * 4).join(', ')}]")
       cond = gets.to_s.empty?
       c1 = Hash.new
       if cond then c1[:k] ||= :e end

@@ -505,9 +505,8 @@ module Rigor
           def flatten_nominal_element(element, depth)
             return element if depth.zero?
 
-            if (typed = UntypedArm.typed_part(element))
-              return Type::Combinator.union(flatten_nominal_element(typed, depth), Type::Combinator.untyped)
-            end
+            typed = UntypedArm.typed_part(element)
+            return UntypedArm.beside(flatten_nominal_element(typed, depth)) if typed
 
             case element
             when Type::Tuple

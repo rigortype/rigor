@@ -153,16 +153,21 @@ module Rigor
       # threaded — unchanged — through every tier (`_DispatchTier#try_dispatch`). Every tier reads the context;
       # the locals bound from it are read below only by the guard, the split and what this method records after
       # an answer.
-      def resolve_site(context, **)
-        answer = resolve_tiers(context, **)
+      #
+      # Issue #4218 — the answer over a receiver or an argument that lists values beside an untyped arm is read by
+      # {UntypedArm}, which asks the tiers again over the listed values alone.
+      def resolve_site(context, plugin_typed_sink: nil, skip_project_patched: false)
+        answer = resolve_tiers(context, plugin_typed_sink:, skip_project_patched:)
         if context.receiver.is_a?(Type::Union)
           answer = UntypedArm.credit_receiver(answer, context.receiver) do |receiver|
-            resolve_tiers(context.with(receiver: receiver), **)
+            resolve_tiers(context.with(receiver: receiver), plugin_typed_sink:, skip_project_patched:)
           end
         end
         return answer if answer.nil?
 
-        UntypedArm.credit(answer, context.args) { |args| resolve_tiers(context.with(args: args), **) }
+        UntypedArm.credit(answer, context.args) do |args|
+          resolve_tiers(context.with(args: args), plugin_typed_sink:, skip_project_patched:)
+        end
       end
 
       def resolve_tiers(context, plugin_typed_sink: nil, skip_project_patched: false) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity

@@ -91,8 +91,8 @@ RSpec.describe "MethodDispatcher key read on a union of shapes" do
                       [c(:a)])).to eq(dispatch(u(comb.nominal_of("Object"), c(nil)), :[], [c(:a)]))
     end
 
-    it "(guard) declines with a `Dynamic` member, as before, so the caller keeps the read gradual" do
-      expect(dispatch(u(records.first, comb.untyped), :[], [c(:a)])).to be_nil
+    it "keeps the read gradual with a `Dynamic` member, beside the value the shape lists (issue #4218)" do
+      expect(dispatch(u(records.first, comb.untyped), :[], [c(:a)])).to eq(u(c(1), comb.untyped))
     end
   end
 

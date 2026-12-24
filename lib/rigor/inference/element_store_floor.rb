@@ -20,12 +20,15 @@ module Rigor
     # other method's entry reported `@a.last.abs` on correct code.
     #
     # The element becomes `Dynamic[top]`, as the literal seeds' arms make theirs, unless every store is of scalar
-    # literals `E` admits. `E` is not kept beside the gradual arm: `String | Dynamic[top]` still fails an `Integer`
-    # parameter with the `1` another method pushed. Joining the stored literal's type (`String | Integer`) was tried
-    # and reported on correct code, since a value test (`when "end"`, `next if x == -1`, `grep(String)`) does not
-    # narrow the joined class away. A `case` over the gradual element has a `nil` arm no clause can rule out, which
-    # {UnmatchedCase} keeps from being reported (#4207). An element that lists values keeps its type
-    # ({.classes_only?}).
+    # literals `E` admits. An `E` that names classes is not kept beside the gradual arm: `String | Dynamic[top]` still
+    # fails an `Integer` parameter with the `1` another method pushed. Joining the stored literal's type (`String |
+    # Integer`) was tried and reported on correct code, since a value test (`when "end"`, `next if x == -1`,
+    # `grep(String)`) does not narrow the joined class away. A `case` over the gradual element has a `nil` arm no clause
+    # can rule out, which {UnmatchedCase} keeps from being reported (#4207).
+    #
+    # An `E` that lists values or refines a class (`:add | :sub`) stays beside the gradual arm (#4218): it can prove
+    # `LABELS[op]` or `"ab"[i]` non-nil, and over an untyped key alone that `nil` would report on correct code.
+    # {UntypedArm} says what such a union proves.
     module ElementStoreFloor
       ObjectEffects = Rigor::Effects::ObjectEffects
       private_constant :ObjectEffects
@@ -64,21 +67,11 @@ module Rigor
         element = base.type_args.first
         return type if observed.stores(base.class_name).all? { |stored| admits?(element, stored) }
 
-        gradual = DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR)
-        gradual = Type::Combinator.union(element, gradual) unless UntypedArm.classes_only?(element)
+        gradual = UntypedArm.join([element])
         floored = Type::Combinator.nominal_of(base.class_name, type_args: [gradual])
         return floored unless type.is_a?(Type::Difference) && observed.all? { |name| keeps_witness?(base, name) }
 
         Type::Combinator.difference(floored, type.removed)
-      end
-
-      # Whether `type` holds no container that could list values inside.
-      def flat?(type)
-        members = type.is_a?(Type::Union) ? type.members : [type]
-        members.none? do |member|
-          member.is_a?(Type::Tuple) || member.is_a?(Type::HashShape) ||
-            (member.is_a?(Type::Nominal) && !UntypedArm.classes_only?(member))
-        end
       end
 
       def admits?(element, stored)

@@ -43,11 +43,12 @@ RSpec.describe Rigor::Inference::ElementStoreFloor do
     expect(described_class.widen(strings, observed).describe(:short)).to eq("Array[Dynamic[top]]")
   end
 
-  it "keeps an element that lists values, whatever is stored" do
+  it "keeps an element that lists values beside the untyped one" do
     pair = comb.tuple_of(comb.union(comb.constant_of(:a), comb.constant_of(:b)), string)
     [listed(1, 2), listed(:a, :b), listed(true, false), arrays_of(comb.nominal_of("TrueClass")), arrays_of(pair),
      arrays_of(listed(1, 2)), arrays_of(comb.non_empty_string)].each do |seed|
-      expect(widen(seed, " << x", " << 1.5")).to eq(seed.describe(:short))
+      floored = arrays_of(comb.union(seed.type_args.first, comb.untyped))
+      expect(widen(seed, " << x", " << 1.5")).to eq(floored.describe(:short))
     end
   end
 

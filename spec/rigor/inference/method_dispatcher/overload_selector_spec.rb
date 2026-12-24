@@ -293,16 +293,14 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadSelector do
         expect(first_param_names(candidates).first).to eq("::Integer")
       end
 
-      it "types `0 + (1 | untyped)` as the untyped join, not Integer" do
+      it "types `0 + (1 | untyped)` as the `1` beside an untyped arm, not Integer" do
         env = Rigor::Environment.for_project(libraries: [], signature_paths: [])
         scope = Rigor::Scope.empty(environment: env)
         root = Prism.parse("def f(u, c)\n  w = c ? u : 1\n  0 + w\nend\n").value
         index = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope)
         call = nil
         Rigor::Source::NodeWalker.each(root) { |n| call = n if n.is_a?(Prism::CallNode) && n.name == :+ }
-        type = index[call].type_of(call)
-        expect(type).to be_a(Rigor::Type::Dynamic)
-        expect(type.describe(:short)).to include("Float")
+        expect(index[call].type_of(call).describe(:short)).to eq("1 | Dynamic[top]")
       end
 
       it "reads a Dynamic whose facet holds the untyped carrier as imprecise" do

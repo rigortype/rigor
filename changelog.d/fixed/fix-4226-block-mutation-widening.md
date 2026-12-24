@@ -1,0 +1,2 @@
+- **[inference]** A block that fills an `each_with_object` or `inject` accumulator, or mutates a value made from an `each_with_index` index, no longer widens the literal element types of the collection it walks, so a later lookup keyed by an element stops reporting a possible `nil`. ([#4271](https://github.com/rigortype/rigor/pull/4271))
+  - The accumulator case applies where the elements are values nothing can mutate, such as Symbols and Integers, and the accumulator is a new object.

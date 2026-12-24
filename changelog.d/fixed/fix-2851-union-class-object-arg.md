@@ -1,1 +1,1 @@
-- **[engine]** `rigor check` now reports a union of class objects, such as `flag ? String : Symbol`, passed to a method whose overloads all take `singleton(...)` when no overload accepts any member. ([#4238](https://github.com/rigortype/rigor/pull/4238))
+- **[engine]** `rigor check` now reports a union of class objects, such as `flag ? String : Symbol`, passed to a method whose overloads all take `singleton(...)` when every member is a class unrelated to every overload's class, neither its superclass nor its subclass. ([#4238](https://github.com/rigortype/rigor/pull/4238))

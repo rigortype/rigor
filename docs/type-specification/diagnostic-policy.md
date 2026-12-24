@@ -75,11 +75,14 @@ enforces this table against the engine's emitted vocabulary.
 
 On a method with several overloads, `call.argument-type-mismatch` checks a class object argument only where every
 overload's parameter at the position is `singleton(...)` with no `rigor:v1:param` override, and reports it where all
-of them provably refuse it ([#2828](https://github.com/rigortype/rigor/issues/2828)). A union MUST be reported only
-when every member is a class object of a class RBS knows and every member is refused, so one accepted member keeps it
-silent ([#2851](https://github.com/rigortype/rigor/issues/2851)): narrowing does not filter a union of class objects
-on `==` and its like ([#4239](https://github.com/rigortype/rigor/issues/4239)), so a guard the program wrote may have
-left only the accepted member. A one-overload parameter still reports a union with one refused member.
+of them provably refuse it ([#2828](https://github.com/rigortype/rigor/issues/2828)). The class object MUST be of a
+class RBS knows. A union MUST be reported only when every member is such a class object and is provably disjoint from
+every overload's class ([#2851](https://github.com/rigortype/rigor/issues/2851)): both are declared with `class`, not
+as a module or a class alias, and neither is an ancestor of the other, so single inheritance rules out a class below
+both. Two `Errno` classes MUST NOT be taken as disjoint, since CRuby binds some such names to one class. Narrowing
+does not filter a union of class objects on `==` and its like
+([#4239](https://github.com/rigortype/rigor/issues/4239)), so a guard the program wrote may have left any value below
+a member. A one-overload parameter still reports a union with one refused member.
 
 ### RBS definition-build stderr fallback
 

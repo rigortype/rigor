@@ -312,9 +312,10 @@ module Rigor
         # into this multi-overload one, which declined every class object. It fires only when every overload's
         # parameter at the position is a `singleton(...)` (a `singleton(T)` read through its class bound, see
         # `SingletonTypeParams.selection_param`), every class object is of a class RBS knows, and every one of them
-        # is refused by all of those parameters, each provably; any other parameter shape admits. One accepted member
-        # keeps a union silent (issue #2851), unlike the one-overload check: a guard may have kept only that member,
-        # and nothing narrows a union of class objects on `==` and its like (issue #4239).
+        # is refused by all of those parameters, each provably; any other parameter shape admits. A union is stricter
+        # (issue #2851), unlike the one-overload check: nothing narrows a union of class objects on `==` and its like
+        # (issue #4239), so a guard may have left any value below any member. It is reported only when each member is
+        # disjoint from each overload's class, where no such value can be passed.
         def class_object_overload_mismatch(arg, arg_type, class_objects, params, param_overrides, scope)
           return nil unless class_objects.all? do |member|
             Rigor::Reflection.rbs_class_known?(member.class_name, scope: scope)
@@ -322,8 +323,12 @@ module Rigor
           return nil unless params.all? do |param|
             !param_overrides[param.name] && param.type.is_a?(RBS::Types::ClassSingleton)
           end
+          union = arg_type.is_a?(Type::Union)
           return nil unless class_objects.all? do |member|
-            params.all? { |param| class_singleton_refuses?(param.type, member, scope) }
+            params.all? do |param|
+              class_singleton_refuses?(param.type, member, scope) &&
+              (!union || disjoint_class_object?(param.type, member, scope))
+            end
           end
 
           expected = params.map { |param| param.type.to_s.sub("singleton(::", "singleton(") }.uniq.join(" | ")
@@ -333,6 +338,17 @@ module Rigor
         def class_singleton_refuses?(rbs_type, arg_type, scope)
           translated = translate_param_type(rbs_type, scope.environment)
           translated.is_a?(Type::Singleton) && Inference::Acceptance.accepts(translated, arg_type, mode: :gradual).no?
+        end
+
+        # No class is a subclass of both: each is declared with `class` (not a module or an RBS alias) and neither is
+        # an ancestor of the other. Two `Errno` classes are never proved apart, because CRuby binds some pairs of names
+        # to one class (`Errno::EWOULDBLOCK` is `Errno::EAGAIN`) that rbs declares separately.
+        def disjoint_class_object?(rbs_type, member, scope)
+          environment = scope.environment
+          names = [member.class_name, translate_param_type(rbs_type, environment).class_name]
+          return false if names.all? { |name| name.start_with?("Errno::") }
+
+          names.all? { |name| environment.rbs_declared_class?(name) } && environment.class_ordering(*names) == :disjoint
         end
 
         # The matching positional RBS param across every overload, or nil when

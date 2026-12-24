@@ -915,6 +915,13 @@ module Rigor
       rbs_loader.rbs_module?(name)
     end
 
+    # Whether RBS declares `name` with `class` itself: false for a module, a class alias or an unknown name.
+    def rbs_declared_class?(name)
+      return false unless rbs_loader
+
+      rbs_loader.rbs_declared_class?(name)
+    end
+
     # Issue #915 — the module names RBS puts in `name`'s SINGLETON ancestry, the declaration-side twin of
     # `Scope#singleton_extends_of`. `Inference::Narrowing` reads it the same one-directional way: presence
     # withholds a `Bot`, absence asserts nothing (a class the environment does not know answers `[]`).

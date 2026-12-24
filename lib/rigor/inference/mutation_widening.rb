@@ -271,7 +271,7 @@ module Rigor
       #
       # Recurses into every nested node, blocks included, so chained / nested forms (`arr << f(x); arr <<
       # g(y)`, `arr.push(x) if cond`) are all caught.
-      def widen_after_block(call_node:, outer_scope:)
+      def widen_after_block(call_node:, outer_scope:, non_element_parameters: [])
         block = call_node.block
         return widen_after_symbol_proc(call_node, outer_scope) if DeepErasure.symbol_proc_mutation?(block)
         return outer_scope unless block.is_a?(Prism::BlockNode)
@@ -280,7 +280,7 @@ module Rigor
         return outer_scope if body.nil?
 
         scope = walk_for_outer_mutations(body, outer_scope)
-        names = DeepErasure.parameter_names(block.parameters)
+        names = DeepErasure.parameter_names(block.parameters) - non_element_parameters
         DeepErasure.widen_element_aliases(call_node.receiver, block.body, names, scope)
       end
 

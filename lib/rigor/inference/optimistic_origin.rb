@@ -738,7 +738,7 @@ module Rigor
         end
       end
 
-      NILABLE_CLASS_NAMES = %w[NilClass FalseClass Object Kernel BasicObject].freeze
+      NILABLE_CLASS_NAMES = (NIL_ANCESTORS + %w[FalseClass]).freeze
       private_constant :NILABLE_CLASS_NAMES
 
       # The operand a nil-collapsing predicate restates the nil-ness of, or nil when `node` is not one. A block

@@ -174,6 +174,7 @@ RSpec.describe Rigor::Inference::Narrowing do
       expect(described_class.narrow_falsey(type)).to eq(type)
     end
 
+    # The Object and Kernel rows pin the exclusion of those names: counting them as proof empties the fragment.
     {
       "an Object member" => -> { [Rigor::Type::Combinator.nominal_of("Object"), optional_string] },
       "a Kernel member" => lambda do

@@ -21,12 +21,20 @@ module Rigor
       module MemberShapeProjection
         # Whether the project defines its own `class_name.new` / `class_name.[]`, on the class or on an ancestor
         # before `Data` / `Struct`. The constructor fold answers an instance, which such a method need not return
-        # (`def self.new(v) = v && super`), so it declines and the call takes the ordinary dispatch answer.
+        # (`def self.new(v) = v && super`), so it does not answer then ({#redefined_constructor_answer}).
         def project_constructor?(scope, class_name, method_name)
           return false if scope.nil? || class_name.nil?
 
           node, = scope.singleton_def_through_ancestors(class_name, method_name)
           !node.nil?
+        end
+
+        # What a fold answers for a redefined constructor. For `.new`, `Dynamic[top]`: declining would hand the call
+        # to the meta-introspection tier, which answers the class's instance whatever the project's `def` returns
+        # (#2350), so nothing can be said (ADR-5). For `.[]`, nil: the call falls to the ordinary dispatch, which
+        # reads the project's `def`.
+        def redefined_constructor_answer(method_name)
+          Type::Combinator.untyped if method_name == :new
         end
 
         # A value object's member holds a **reference** to whatever the constructor was handed, and an

@@ -2,4 +2,4 @@
   - This covers `Data` and `Struct` instances and class objects, and Integer and Float ranges, and also applies to `&&=` and loop exits.
   - It removes false reports and can add true ones, such as a method called on `nil` or `false` in an `else` arm.
   - A safe-navigation predicate such as `x&.positive?` now keeps `nil` on its falsey side.
-  - `Data` and `Struct` no longer assume an instance from a `.new` or `.[]` that your code redefines.
+  - `Data` and `Struct` no longer assume an instance from a `.new` or `.[]` that your code redefines; such a `.new` reads as untyped.

@@ -154,7 +154,10 @@ module Rigor
                 enum: %w[foreign inert other_name],
                 description: "Also list the rows of a decided verdict"
               },
-              deadline: { type: "number", description: "Stop typing other files after this many seconds; does not limit the call" },
+              deadline: {
+                type: "number",
+                description: "Stop typing other files after this many seconds; does not limit the call"
+              },
               config: { type: "string", description: "Path to .rigor.yml (optional)" }
             },
             required: ["target"]

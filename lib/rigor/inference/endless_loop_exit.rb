@@ -64,13 +64,13 @@ module Rigor
       # A `break` of this loop in an `ensure` clause also leaves on an exception raised anywhere in the protected body,
       # before the writes the clause's entry scope assumes. A `break` under a nested loop's body, a block or a lambda
       # targets that construct instead.
-      def break_in_ensure?(node, in_ensure = false)
+      def break_in_ensure?(node, in_ensure: false)
         return false if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
         return true if in_ensure && node.is_a?(Prism::BreakNode)
 
         inner = nested_loop_body(node)
         in_ensure ||= node.is_a?(Prism::EnsureNode)
-        node.rigor_each_child { |child| return true if !child.equal?(inner) && break_in_ensure?(child, in_ensure) }
+        node.rigor_each_child { |child| return true if !child.equal?(inner) && break_in_ensure?(child, in_ensure: in_ensure) }
         false
       end
 

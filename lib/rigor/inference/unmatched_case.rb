@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../type"
 require_relative "narrowing"
+require_relative "operand_effects"
 
 module Rigor
   module Inference
@@ -63,8 +64,14 @@ module Rigor
         arm = [[then_type, then_scope]]
         names = joined.locals.filter_map { |name, type| name if nil_bearing?(type) && assigned?(name, arm) }
         names << VALUE unless nil_bearing?(then_type)
-        names.select! { |name| else_scope.declaration_sourced?(:popped_element, name) } if node.subsequent
+        names.select! { |name| chain_marked?(name, else_scope, entry) } if node.subsequent
         names.reduce(joined) { |scope, name| scope.with_popped_element_mark(name) }
+      end
+
+      # Whether the rest of the chain marked `name`, rather than left the mark it held before the chain.
+      def chain_marked?(name, else_scope, entry)
+        else_scope.declaration_sourced?(:popped_element, name) &&
+          (name == VALUE || !entry.declaration_sourced?(:popped_element, name))
       end
 
       # `falsey_scope`, the scope the `elsif` or `else` of `node` is entered with, telling an `elsif` whether the chain
@@ -107,12 +114,19 @@ module Rigor
         return false if inner && !entry.declaration_sourced?(:popped_element, CHAIN)
         return inner if following.nil?
 
-        following.is_a?(Prism::IfNode) && same_variable?(tested(node.predicate), tested(following.predicate))
+        following.is_a?(Prism::IfNode) && same_variable?(tested_variable(node), tested_variable(following))
       end
 
       def tested_type(node, scope)
-        read = tested(node.predicate)
+        read = tested_variable(node)
         read && (Narrowing.case_subject_type(read, scope) || scope.type_of(read))
+      end
+
+      # The variable `node`'s predicate tests, or nil when it writes that variable: the tests before the write saw
+      # another value.
+      def tested_variable(node)
+        read = tested(node.predicate)
+        read unless read && OperandEffects.written_variables(node.predicate).map(&:to_sym).include?(read.name)
       end
 
       # The variable read `predicate` tests (`x == :a`, `:a == x`, `x.is_a?(C)`, `C === x`, or an `||` of such tests of
@@ -162,8 +176,9 @@ module Rigor
         value.is_a?(Prism::CaseNode) || (value.is_a?(Prism::IfNode) && value.subsequent.is_a?(Prism::IfNode))
       end
 
-      private_class_method :gradual_miss?, :own_nil_free?, :drop, :assigned?, :chain_link?, :tested_type, :tested,
-                           :variable_read?, :same_variable?, :nil_bearing?, :case_value?
+      private_class_method :drop, :gradual_miss?, :own_nil_free?, :assigned?, :chain_link?, :chain_marked?,
+                           :tested_variable, :tested_type, :tested, :variable_read?, :same_variable?, :nil_bearing?,
+                           :case_value?
     end
   end
 end

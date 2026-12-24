@@ -52,6 +52,8 @@ RSpec.describe Rigor::Inference::UnmatchedCase do
       "a chain of elsif tests of one variable that assign" =>
         %(if o == :a then v = "a" elsif :b == o then v = "b" elsif (o.is_a?(String)) then v = "c" end),
       "the value of such a chain" => 'v = if o == :a || o == :b then "a" elsif String === o then "b" end',
+      "a chain after a case whose value nobody takes" =>
+        %(case o when :a then 1 end\nv = if c == 1 then "a" elsif c == 2 then "b" end),
       "a chain whose first test removes the listed member" =>
         %(n = c ? ENV.fetch("a") : o\nv = if n.is_a?(String) then "s" elsif n == :b then "b" end),
       "a chain whose last test removes the listed member" =>
@@ -107,6 +109,10 @@ RSpec.describe Rigor::Inference::UnmatchedCase do
         %(if c.fine? then return 1 elsif c.ok? then raise "no" elsif o == :b then v = "b" end),
       "an elsif after a chain over another variable" =>
         %(if c == 1 then return 1 elsif c == 2 then return 2 elsif o == :b then v = "b" end),
+      "an elsif chain with an arm that leaves a local an earlier pop marked" =>
+        %(v = ARGV.dup.pop\nif o == :a then v = "a" elsif o == :b then puts "b" end),
+      "an elsif that rebinds the variable it tests" =>
+        %(n = ENV.fetch("a")\nv = if n == "a" then "a" elsif n == (n = o; 1) then "b" end),
       "an elsif after a decided predicate inside a chain's own arm" =>
         %(if o == :a then v = "a" elsif o == :b
 if RUBY_VERSION < "2.0" then v = "x" elsif o == :z then v = "z" end

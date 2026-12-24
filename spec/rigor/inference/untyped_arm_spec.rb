@@ -106,11 +106,13 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
   end
 
   it "does not count up over a fold" do
-    source = <<~RUBY
-      require "rigor/testing"
-      Rigor::Testing.dump_type([1, 2].each_with_object({}) { |x, memo| memo[x] = memo.fetch(x, 0) + 1 })
-    RUBY
-    expect(analyze(source).diagnostics.map(&:message)).to include("dump_type: Hash[1 | 2, Dynamic[top]]")
+    ["memo.fetch(x, 0) + 1", "1 + memo.fetch(x, 0)"].each do |step|
+      source = <<~RUBY
+        require "rigor/testing"
+        Rigor::Testing.dump_type([1, 2].each_with_object({}) { |x, memo| memo[x] = #{step} })
+      RUBY
+      expect(analyze(source).diagnostics.map(&:message)).to include("dump_type: Hash[1 | 2, Dynamic[top]]"), step
+    end
   end
 
   it "still reports the listed value where nothing else is stored" do

@@ -70,7 +70,9 @@ module Rigor
 
         inner = nested_loop_body(node)
         in_ensure ||= node.is_a?(Prism::EnsureNode)
-        node.rigor_each_child { |child| return true if !child.equal?(inner) && break_in_ensure?(child, in_ensure: in_ensure) }
+        node.rigor_each_child do |child|
+          return true if !child.equal?(inner) && break_in_ensure?(child, in_ensure: in_ensure)
+        end
         false
       end
 

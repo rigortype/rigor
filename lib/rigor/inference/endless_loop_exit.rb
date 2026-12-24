@@ -3,7 +3,6 @@
 require "prism"
 
 require_relative "../source/node_children"
-require_relative "../source/node_walker"
 require_relative "../type"
 require_relative "captured_locals"
 require_relative "narrowing"
@@ -31,30 +30,54 @@ module Rigor
       # path on which the pass itself leaves the name unbound or `nil`.
       #
       # A name the continuation holds as `Dynamic[top]` (a capped fixpoint's floor) keeps it.
+      #
+      # Issue #4158 — a `break` of this loop in an `ensure` also leaves on an exception raised anywhere in the
+      # protected body, so its arm, the clause's entry scope, does not hold every value the name can have there, and
+      # no arm replaces a rebound name: it keeps the continuation's join ({#keep_join}).
       def apply(statements, continuation, breaks, broke, rebound, body_first)
         return continuation if breaks.empty?
 
+        in_ensure = break_in_ensure?(statements)
         continuation = rebound.reduce(continuation) do |acc, name|
           current = CapturedLocals.bound_type(acc, name)
           next acc if current.nil? || Type::Combinator.untyped?(current)
 
           arms = breaks.map { |scope| CapturedLocals.bound_type(scope, name) || current }
+          next keep_join(acc, name, current, arms) if in_ensure
+
           rebind(acc, name, Type::Combinator.union(*arms))
         end
-        return continuation if body_first.empty? || silent_break?(statements, broke) || break_in_ensure?(statements)
+        return continuation if body_first.empty? || silent_break?(statements, broke) || in_ensure
 
         body_first.reduce(continuation) { |acc, name| drop_nil(acc, breaks, name) }
       end
 
-      # A `break` in an `ensure` clause also leaves on an exception raised anywhere in the protected body, before the
-      # writes the clause's entry scope assumes, so no arm says the name is bound on that path.
-      def break_in_ensure?(statements)
-        Source::NodeWalker.each(statements) do |node|
-          next unless node.is_a?(Prism::EnsureNode)
+      # The join stands, except that a `nil` only the join holds floors the name to `Dynamic[top]`: the join keeps the
+      # pre-loop `nil` even when the write before every `break` cannot raise (`x = nil; …; x = "s"; ensure; break`), and
+      # no diagnostic may rest on it.
+      def keep_join(continuation, name, current, arms)
+        return continuation if never_nil?(current) || !arms.all? { |arm| never_nil?(arm) }
 
-          Source::NodeWalker.each(node) { |inner| return true if inner.is_a?(Prism::BreakNode) }
-        end
+        rebind(continuation, name, Type::Combinator.untyped)
+      end
+
+      # A `break` of this loop in an `ensure` clause also leaves on an exception raised anywhere in the protected body,
+      # before the writes the clause's entry scope assumes. A `break` under a nested loop's body, a block or a lambda
+      # targets that construct instead.
+      def break_in_ensure?(node, in_ensure = false)
+        return false if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
+        return true if in_ensure && node.is_a?(Prism::BreakNode)
+
+        inner = nested_loop_body(node)
+        in_ensure ||= node.is_a?(Prism::EnsureNode)
+        node.rigor_each_child { |child| return true if !child.equal?(inner) && break_in_ensure?(child, in_ensure) }
         false
+      end
+
+      def nested_loop_body(node)
+        case node
+        when Prism::WhileNode, Prism::UntilNode, Prism::ForNode then node.statements
+        end
       end
 
       # A `break` with no scope in `broke` leaves the loop with bindings no arm shows: one folded dead or typed without
@@ -65,9 +88,7 @@ module Rigor
         return false if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
         return true if node.is_a?(Prism::BreakNode) && !broke.key?(node)
 
-        inner = case node
-                when Prism::WhileNode, Prism::UntilNode, Prism::ForNode then node.statements
-                end
+        inner = nested_loop_body(node)
         node.rigor_each_child { |child| return true if !child.equal?(inner) && silent_break?(child, broke) }
         false
       end
@@ -86,7 +107,8 @@ module Rigor
       def rebind(scope, name, type)
         CapturedLocals.local_name?(name) ? scope.with_local(name, type) : CapturedLocals.bind(scope, name, type)
       end
-      private_class_method :break_in_ensure?, :silent_break?, :drop_nil, :never_nil?, :rebind
+      private_class_method :keep_join, :break_in_ensure?, :nested_loop_body, :silent_break?, :drop_nil, :never_nil?,
+                           :rebind
     end
   end
 end

@@ -158,6 +158,112 @@ def endless_break_in_ensure(c)
   Rigor::Testing.assert_type("1?", y)
 end
 
+# Issue #4158 — the same `break` for a name bound before the loop, whose arm (the `ensure`'s entry) holds only the
+# value the body reached. Ruby: "a" when `c.call` raises, and `puts` runs.
+def endless_break_in_ensure_rebound(c)
+  y = "a"
+  while true
+    begin
+      c.call
+      y = 1
+    ensure
+      break
+    end
+  end
+  Rigor::Testing.assert_type('"a" | 1', y)
+  puts "kept" if y == "a"
+end
+
+# Ruby: "a", as above, for an instance variable and a name bound outside an enclosing `begin`.
+def endless_break_in_ensure_ivar(c)
+  @y = "a"
+  while true
+    begin
+      c.call
+      @y = 1
+    ensure
+      break
+    end
+  end
+  Rigor::Testing.assert_type('"a" | 1', @y)
+  puts "kept" if @y == "a"
+end
+
+def endless_break_in_ensure_nested(c)
+  y = "a"
+  begin
+    while true
+      begin
+        begin
+          c.call
+          y = 1
+        ensure
+          break
+        end
+      rescue IndexError
+      end
+    end
+  end
+  puts "kept" if y == "a"
+end
+
+# Ruby: "s", since a literal write cannot raise. The join would keep the pre-loop `nil`, which no arm holds, so the
+# name is floored rather than reported.
+def endless_break_in_ensure_floor
+  x = nil
+  while true
+    begin
+      x = "s"
+    ensure
+      break
+    end
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", x)
+  x.upcase
+end
+
+# Ruby: nil when `c` answers true. An arm holds the `nil` too, so the join stands.
+def endless_break_in_ensure_nil_arm(c)
+  z = "a"
+  while true
+    begin
+      z = nil if c
+    ensure
+      break
+    end
+  end
+  Rigor::Testing.assert_type('"a"?', z)
+end
+
+# Ruby: 1. A `break` in an `ensure` under a block or a nested loop's body leaves that construct, so the arms still
+# decide.
+def endless_break_in_ensure_of_a_nested_construct
+  y = "a"
+  w = "a"
+  while true
+    begin
+      y = 1
+    ensure
+      [1].each do
+        break
+      end
+    end
+    break
+  end
+  while true
+    begin
+      w = 1
+    ensure
+      for item in [1]
+        break
+      end
+    end
+    break
+  end
+  Rigor::Testing.assert_type("1", y)
+  Rigor::Testing.assert_type("1", w)
+end
+
 # A `break` that records no scope keeps the `nil`, since nothing says what it leaves bound. Here `@stop` folds to
 # `false`, but the helper sets it and the first `break` is taken. Ruby: puts "none".
 class LoopStopFlag

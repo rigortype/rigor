@@ -86,11 +86,11 @@ module Rigor
       # Whether `listed` holds a value `inputs` does not, of a class `inputs` lists values of: `count + 1` over `0`. A
       # loop or a fold asks again over each such value, and climbs until its whole binding widens to a class.
       def steps?(listed, inputs)
-        known = constants(inputs)
-        (constants(listed) - known).any? { |new| known.any? { |old| old.value.instance_of?(new.value.class) } }
+        known = listed_constants(inputs)
+        (listed_constants(listed) - known).any? { |new| known.any? { |old| old.value.instance_of?(new.value.class) } }
       end
 
-      def constants(type) = members_of(type).grep(Type::Constant)
+      def listed_constants(type) = members_of(type).grep(Type::Constant)
 
       def members_of(type) = type.is_a?(Type::Union) ? type.members : [type]
 
@@ -211,7 +211,7 @@ module Rigor
       end
 
       private_class_method :untyped, :left_untyped, :truth_tested, :falsey_member?,
-                           :nil_free_local?, :nil_bearing?, :lists_more?, :steps?, :constants, :members_of
+                           :nil_free_local?, :nil_bearing?, :lists_more?, :steps?, :listed_constants, :members_of
     end
   end
 end

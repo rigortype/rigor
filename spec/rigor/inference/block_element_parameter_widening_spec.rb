@@ -44,8 +44,8 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
     RUBY
   end
 
-  PRECISE = ["Array[:add | :sub]"].freeze
-  WIDENED = ["Array[Symbol]"].freeze
+  let(:precise) { ["Array[:add | :sub]"] }
+  let(:widened_ops) { ["Array[Symbol]"] }
 
   it "stays silent on the lookup the issue reported" do
     rules = diagnostics(<<~RUBY).map(&:rule)
@@ -78,14 +78,14 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
     "a grouping Hash" => "@ops.each_with_object(Hash.new { |h, k| h[k] = [] }) { |op, h| h[op] << op }"
   }.each do |label, body|
     it "keeps the elements under a mutation of #{label}" do
-      expect(ops_after(body)).to eq(PRECISE)
+      expect(ops_after(body)).to eq(precise)
     end
   end
 
   it "keeps a local receiver's elements under a memo and an index" do
-    expect(ops_as_local_after("ops.each_with_object([]) { |op, acc| acc << op }")).to eq(PRECISE)
-    expect(ops_as_local_after("ops.inject([]) { |acc, op| acc << op }")).to eq(PRECISE)
-    expect(ops_as_local_after("ops.each_with_index { |op, i| i.to_s << \"x\" }")).to eq(PRECISE)
+    expect(ops_as_local_after("ops.each_with_object([]) { |op, acc| acc << op }")).to eq(precise)
+    expect(ops_as_local_after("ops.inject([]) { |acc, op| acc << op }")).to eq(precise)
+    expect(ops_as_local_after("ops.each_with_index { |op, i| i.to_s << \"x\" }")).to eq(precise)
   end
 
   {
@@ -108,12 +108,12 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
       "out = []; eval(\"out = @ops\"); @ops.each_with_object(out) { |op, acc| acc << :x if acc.size < 4 }"
   }.each do |label, body|
     it "still widens when #{label}" do
-      expect(ops_after(body)).to eq(WIDENED)
+      expect(ops_after(body)).to eq(widened_ops)
     end
   end
 
   it "still widens when a memo parameter default may hold the receiver" do
-    expect(dumped_types(<<~RUBY)).to eq(WIDENED)
+    expect(dumped_types(<<~RUBY)).to eq(widened_ops)
       class P
         def initialize
           @ops = ARGV.map { |s| s == "+" ? :add : :sub }
@@ -126,6 +126,11 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
         end
       end
     RUBY
+  end
+
+  it "still widens a local memo that is the receiver" do
+    expect(dumped_types("xs = [1, 2]\nxs.each_with_object(xs) { |x, acc| acc << 3 if acc.size < 4 }\ndump_type(xs)\n"))
+      .to eq(["Array[Integer]"])
   end
 
   # Conservative: a later pass of the loop reads `out` again after it was handed to `@keep`.
@@ -156,7 +161,7 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
     "an index parameter is rebound to an element" =>
       ["xs = [\"a\"]; xs.each_with_index { |x, i| i = x; i << \"b\" }", "Array[String]"]
   }.each do |label, (body, widened)|
-    it "still widens when #{label}" do
+    it "still widens the outer collection when #{label}" do
       expect(dumped_types("#{body}\ndump_type(xs)\n")).to eq([widened])
     end
   end

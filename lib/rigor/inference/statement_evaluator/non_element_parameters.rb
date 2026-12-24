@@ -136,16 +136,24 @@ module Rigor
 
         def immutable_element_collection?(type)
           case type
-          when Type::Tuple then type.elements.all? { |element| memo_immutable_value?(element) }
-          when Type::HashShape then type.pairs.values.all? { |value| memo_immutable_value?(value) }
-          when Type::Nominal
-            CORE_COLLECTIONS.include?(type.class_name) && !type.type_args.empty? &&
-              type.type_args.all? { |arg| memo_immutable_value?(arg) }
+          when Type::Tuple, Type::HashShape, Type::Nominal then immutable_contents?(type)
           when Type::Constant then type.value.nil?
           when Type::Difference then immutable_element_collection?(type.base)
           when Type::Union then type.members.all? { |member| immutable_element_collection?(member) }
           else false
           end
+        end
+
+        def immutable_contents?(type)
+          contents = case type
+                     when Type::Tuple then type.elements
+                     when Type::HashShape then type.pairs.values
+                     else
+                       return false unless CORE_COLLECTIONS.include?(type.class_name) && !type.type_args.empty?
+
+                       type.type_args
+                     end
+          contents.all? { |content| memo_immutable_value?(content) }
         end
 
         # Whether the memo argument is an object no other variable holds: a new one, or a local that only ever holds
@@ -174,60 +182,6 @@ module Rigor
           end
         end
 
-        # Whether every write of the local `read` reads stores a new object, and nothing hands that object on before
-        # the call: before it, each read is the receiver of a call that keeps it, and after it, no loop or block
-        # around the call can run the read again first.
-        def private_local?(read, call_node, frame)
-          body = frame&.body
-          return false if body.nil? || (frame.parameters && binds_name?(frame.parameters, read.name))
-
-          written = false
-          repeats = false
-          after = []
-          Source::NodeWalker.each_with_ancestors(body) do |node, ancestors|
-            if node.equal?(call_node)
-              repeats = ancestors.any? { |ancestor| repeating?(ancestor) }
-            elsif dynamic_binding_call?(node)
-              return false
-            elsif binds_name_node?(node, read.name)
-              return false unless node.is_a?(Prism::LocalVariableWriteNode) && new_object?(node.value)
-
-              written = true
-            elsif node.is_a?(Prism::LocalVariableReadNode) && node.name == read.name && !node.equal?(read) &&
-                  !confined_read?(node, ancestors)
-              return false if node.location.start_offset < call_node.location.end_offset
-
-              after << node
-            end
-          end
-          written && (after.empty? || !repeats)
-        end
-
-        def repeating?(node)
-          node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode) || node.is_a?(Prism::WhileNode) ||
-            node.is_a?(Prism::UntilNode) || node.is_a?(Prism::ForNode)
-        end
-
-        def dynamic_binding_call?(node)
-          node.is_a?(Prism::CallNode) && node.receiver.nil? && %i[binding eval].include?(node.name)
-        end
-
-        def binds_name?(node, name)
-          Source::NodeWalker.each(node).any? { |child| binds_name_node?(child, name) }
-        end
-
-        def binds_name_node?(node, name)
-          case node
-          when Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode,
-               Prism::LocalVariableAndWriteNode, Prism::LocalVariableTargetNode, Prism::RequiredParameterNode,
-               Prism::OptionalParameterNode, Prism::RestParameterNode, Prism::RequiredKeywordParameterNode,
-               Prism::OptionalKeywordParameterNode, Prism::KeywordRestParameterNode, Prism::BlockParameterNode,
-               Prism::BlockLocalVariableNode
-            node.name == name
-          else false
-          end
-        end
-
         # `[node, ancestors]` for every read or write of the local `name` in the block's own scope.
         def each_memo_name_node(body, name)
           return enum_for(:each_memo_name_node, body, name) unless block_given?
@@ -238,19 +192,6 @@ module Rigor
 
             yield [node, ancestors.dup]
           end
-        end
-
-        # Whether the read of a memo local hands its object to no other holder: the receiver of a store whose value is
-        # dropped, or a bare statement whose value is dropped.
-        def confined_read?(read, ancestors)
-          parent = ancestors.last
-          unless parent.respond_to?(:receiver) && parent.receiver.equal?(read)
-            return memo_value_discarded?(read, ancestors)
-          end
-
-          parent.is_a?(Prism::CallNode) && parent.block.nil? &&
-            (CONTENT_MUTATORS.include?(parent.name) || SetMutation::MUTATORS.include?(parent.name)) &&
-            memo_value_discarded?(parent, ancestors[0...-1])
         end
 
         # Whether the block of `inject` / `reduce` answers the memo itself (or a new object) on every path, so the next
@@ -265,18 +206,23 @@ module Rigor
 
         def memo_valued?(node, name)
           case node
-          when nil then true
+          when nil, Prism::NextNode then true
           when Prism::StatementsNode then memo_valued?(node.body.last, name)
           when Prism::ParenthesesNode then memo_valued?(node.body, name)
           when Prism::ElseNode then memo_valued?(node.statements, name)
-          when Prism::IfNode then memo_valued?(node.statements, name) && memo_valued?(node.subsequent, name)
-          when Prism::UnlessNode then memo_valued?(node.statements, name) && memo_valued?(node.else_clause, name)
+          when Prism::IfNode, Prism::UnlessNode then memo_valued_arms?(node, name)
           when Prism::LocalVariableReadNode then node.name == name
-          when Prism::NextNode then true
-          when Prism::CallNode
-            (SELF_RETURNING.include?(node.name) && memo_valued?(node.receiver, name)) || new_object?(node)
-          else new_object?(node)
+          else memo_returning_call?(node, name) || new_object?(node)
           end
+        end
+
+        def memo_valued_arms?(node, name)
+          other = node.is_a?(Prism::IfNode) ? node.subsequent : node.else_clause
+          memo_valued?(node.statements, name) && memo_valued?(other, name)
+        end
+
+        def memo_returning_call?(node, name)
+          node.is_a?(Prism::CallNode) && SELF_RETURNING.include?(node.name) && memo_valued?(node.receiver, name)
         end
       end
     end

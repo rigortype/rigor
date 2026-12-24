@@ -33,6 +33,7 @@ require_relative "struct_fold_safety"
 require_relative "statement_evaluator/def_arguments_and_assertions"
 require_relative "statement_evaluator/non_element_parameters"
 require_relative "statement_evaluator/pattern_bindings"
+require_relative "statement_evaluator/private_local_memo"
 require_relative "clause_content_floor"
 require_relative "retry_slot_widening"
 require_relative "closure_escape_analyzer"
@@ -118,6 +119,7 @@ module Rigor
     # rubocop:disable-next Metrics/ClassLength
     class StatementEvaluator
       include NonElementParameters
+      include PrivateLocalMemo
 
       # Hash-based dispatch keeps `evaluate` linear and lets future slices add control-flow node kinds without growing a
       # single case statement past RuboCop's cyclomatic budget. Anonymous Prism subclasses are not expected.
@@ -2171,6 +2173,11 @@ module Rigor
 
         typer = ExpressionTyper.new(scope: read_scope, tracer: tracer)
         typer.implicit_index_read_type(node, receiver, index_types) || Type::Combinator.untyped
+      end
+
+      def widen_after_block(node, post_scope)
+        MutationWidening.widen_after_block(call_node: node, outer_scope: post_scope,
+                                           non_element_parameters: non_element_parameters(node, post_scope))
       end
 
       # Both mutator-receiver widenings, against one typing of the call's arguments: the bindings the
@@ -5256,8 +5263,7 @@ module Rigor
         # empty `[]` as `Array[untyped]`, and read back after the fact that `untyped` is indistinguishable from a
         # declared one (issue #586 — see {#content_writeback_block_captures}).
         pre_widen_scope = post_scope
-        post_scope = MutationWidening.widen_after_block(call_node: node, outer_scope: post_scope,
-                                                         non_element_parameters: non_element_parameters(node, post_scope))
+        post_scope = widen_after_block(node, post_scope)
         # ADR-56 slice C — receiver-content element-type join. Joins appended / stored element / key / value types into
         # the continuation collection so `out = [0]; arr.each { |x| out << x }` types `Array[0 | Integer]`, not
         # `Array[0]`. Same always-safe rationale (only widens).

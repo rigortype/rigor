@@ -85,6 +85,7 @@ module Rigor
 
         # @param search_paths — absolute or project-relative paths.
         # @param base_classes — superclass names that identify a class as an AR model.
+        # @param parser — the plugin's {Rigor::Plugin::Base#parse_source}: the program node, or nil for a rejected file.
         def initialize(io_boundary:, search_paths:, base_classes:, parser:, project_root: ".")
           @io_boundary = io_boundary
           @search_paths = search_paths

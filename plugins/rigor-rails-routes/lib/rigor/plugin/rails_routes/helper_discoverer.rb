@@ -47,6 +47,7 @@ module Rigor
         # @param contents_per_path — file path → source text. The caller is
         #   responsible for reading files (typically through the trusted `IoBoundary` so cache invalidation
         #   works).
+        # @param parser — the plugin's {Rigor::Plugin::Base#parse_source}: the program node, or nil for a rejected file.
         # @return method names suitable for inclusion in the `HelperTable`'s custom-helper set.
         def discover(contents_per_path, parser:)
           names = []

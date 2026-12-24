@@ -25,6 +25,7 @@ module Rigor
         # @param paths — absolute paths to `.rb` files the project's `paths:` resolves to.
         # @param io_boundary — the plugin's {Rigor::Plugin::IoBoundary}; every source read goes
         #   through it (#630) so each scanned file is a recorded cache dependency.
+        # @param parser — the plugin's {Rigor::Plugin::Base#parse_source}: the program node, or nil for a rejected file.
         # @return frozen, sorted list of recognized contract class FQNs (e.g.
         #   `["App::NewUserContract", "Types::EmailContract"]`).
         def scan(paths:, io_boundary:, parser:)
@@ -52,6 +53,7 @@ module Rigor
         # not a degrade-gracefully fallback, because this plugin ships no required/optional walker of
         # its own.
         #
+        # @param parser — the plugin's {Rigor::Plugin::Base#parse_source}: the program node, or nil for a rejected file.
         # @return contract FQN => `{params: <shape>}` and/or
         #   `{json: <shape>}` (only the recognised key(s) are present; a contract with neither present
         #   contributes nothing). Each `<shape>` is exactly {DrySchema::SchemaScanner.collect_schema_shape}'s

@@ -25,6 +25,7 @@ module Rigor
         module_function
 
         # @param contents — the source of `config/initializers/inflections.rb`.
+        # @param parser — the plugin's {Rigor::Plugin::Base#parse_source}: the program node, or nil for a rejected file.
         # @return declared acronyms in declaration order. Empty for a missing / unparseable
         #   file, or one that declares none — which leaves composition exactly as it was.
         def discover(contents, parser:)

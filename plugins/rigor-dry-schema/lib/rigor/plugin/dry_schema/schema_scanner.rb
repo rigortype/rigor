@@ -46,6 +46,7 @@ module Rigor
         # @param type_aliases — the ADR-9 `:dry_type_aliases` fact published by
         #   `rigor-dry-types` when loaded. Used to resolve `value(Types::Email)` references to their
         #   underlying class. Empty when the plugin isn't loaded.
+        # @param parser — the plugin's {Rigor::Plugin::Base#parse_source}: the program node, or nil for a rejected file.
         # @return frozen per-schema typed-key
         #   table. Empty when no recognisable schema declaration is found.
         def scan(paths:, io_boundary:, parser:, type_aliases: {})

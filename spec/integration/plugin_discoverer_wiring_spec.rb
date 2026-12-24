@@ -108,8 +108,8 @@ RSpec.describe "bundled plugins hand their readers the target parser" do
     # A decorator outside the model paths makes the inflected table name unreliable, so no column is checked.
     def unknown_columns(extra)
       schema = "ActiveRecord::Schema.define do\n  create_table :posts do |t|\n    t.string :name\n  end\nend\n"
-      files = { "db/schema.rb" => schema,
-                "app/models/blog/post.rb" => "module Blog\n  class Post < ApplicationRecord\n  end\nend\n" }.merge(extra)
+      model = "module Blog\n  class Post < ApplicationRecord\n  end\nend\n"
+      files = { "db/schema.rb" => schema, "app/models/blog/post.rb" => model }.merge(extra)
       result = in_real_tmpdir { |dir| run_plugin_in_dir(dir: dir, source: "Blog::Post.where(bogus: 1)\n", files: files) }
       plugin_diagnostics(result).select { |d| d.rule == "unknown-column" }
     end
@@ -222,9 +222,9 @@ RSpec.describe "bundled plugins hand their readers the target parser" do
     end
 
     it "reads the helper methods a project defines" do
+      helper = "module UrlHelper\n  def home_path = \"/\"\nend\n"
       diags = run_app({ "config/routes.rb" => "Rails.application.routes.draw do\n  resources :gadgets\nend\n",
-                        "app/helpers/url_helper.rb" => with_shapes("module UrlHelper\n  def home_path = \"/\"\nend\n") },
-                      "home_path")
+                        "app/helpers/url_helper.rb" => with_shapes(helper) }, "home_path")
       expect(diags.select { |d| d.rule == "unknown-helper" }).to be_empty
     end
 

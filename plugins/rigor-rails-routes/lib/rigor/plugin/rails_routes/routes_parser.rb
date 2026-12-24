@@ -56,6 +56,7 @@ module Rigor
         # @param file_reader — called with `"name.rb"` to load a
         #   draw partial from `config/routes/name.rb`. Returns file contents
         #   or nil when the file is absent.
+        # @param parser — the plugin's {Rigor::Plugin::Base#parse_source}: the program node, or nil for a rejected file.
         def parse(contents, parser:, file_reader: nil, custom_helpers: [], grape_prefixes: [], acronyms: [])
           root = parser.call(contents)
           return HelperTable.new([], custom_helpers: custom_helpers, grape_prefixes: grape_prefixes) if root.nil?

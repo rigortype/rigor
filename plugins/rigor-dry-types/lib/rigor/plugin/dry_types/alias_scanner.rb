@@ -44,6 +44,7 @@ module Rigor
         # @param paths — absolute paths to `.rb` files the project's `paths:` resolves to.
         # @param io_boundary — the plugin's {Rigor::Plugin::IoBoundary}; every source read goes
         #   through it (#630) so each scanned file is a recorded cache dependency.
+        # @param parser — the plugin's {Rigor::Plugin::Base#parse_source}: the program node, or nil for a rejected file.
         # @return frozen `{aliased_name => underlying_class_name}` map. Empty
         #   when no `include Dry.Types()` declaration is found.
         def scan(paths:, io_boundary:, parser:)

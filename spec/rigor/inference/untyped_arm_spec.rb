@@ -195,6 +195,17 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
     expect([*bodies, hash].select { |body| nil_reported?(body) }).to eq([])
   end
 
+  it "reads no nil out of a listed row a block spreads" do
+    source = <<~RUBY
+      class Rows
+        def initialize = (@rows = ARGV.map { |s| [s == "+" ? :add : :sub, s == "-" ? nil : 1] })
+        def add(x) = @rows << x
+        def read = @rows.each { |op, v| v.succ }
+      end
+    RUBY
+    expect(analyze(source).diagnostics.map(&:rule)).not_to include("call.possible-nil-receiver")
+  end
+
   it "lists no class a test names once the paths of the test meet again" do
     lookup = "l = LABELS[op]; l.upcase"
     bodies = [

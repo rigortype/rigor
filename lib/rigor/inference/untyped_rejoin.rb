@@ -38,8 +38,8 @@ module Rigor
     # is only the nameable arms, which an untyped union never needed to dispatch.
     #
     # Issue #4218 — a local that lists values beside an untyped arm (`:a | Dynamic[top]`, {UntypedArm}) takes the same
-    # `nil` from `puts "none" if x.nil?`, and a `1` from `puts "one" if x == 1`. A value its pre-branch binding does
-    # not list goes. The rest of the join stays, since a value an exited arm narrowed away (`return if x == :a`) is no
+    # `nil` from `puts "none" if x.nil?`, and a `1` from `puts "one" if x == 1`. A member its pre-branch binding does
+    # not have goes. The rest of the join stays, since a value an exited arm narrowed away (`return if x == :a`) is no
     # longer one the local holds.
     module UntypedRejoin
       module_function
@@ -65,17 +65,18 @@ module Rigor
       def rejoined(entry_type, joined_type)
         return entry_type if Type::Combinator.untyped?(entry_type)
 
-        Type::Combinator.union(*(joined_type.members - narrowed_values(entry_type, joined_type)))
+        Type::Combinator.union(*(joined_type.members - narrowed_members(entry_type, joined_type)))
       end
 
-      # The values `joined_type` lists and `entry_type`, a union that lists values beside an untyped arm, does not.
-      def narrowed_values(entry_type, joined_type)
-        joined_type.members.grep(Type::Constant) - entry_type.members
+      # The members of `joined_type` a test gave the untyped arm: `entry_type`, a union that lists values beside one,
+      # does not have them.
+      def narrowed_members(entry_type, joined_type)
+        joined_type.members.grep_v(Type::Dynamic) - entry_type.members
       end
 
       def listed_candidate?(entry_type, joined_type)
         joined_type.is_a?(Type::Union) && joined_type.members.any?(Type::Dynamic) &&
-          UntypedArm.typed_part(entry_type) && narrowed_values(entry_type, joined_type).any?
+          UntypedArm.typed_part(entry_type) && narrowed_members(entry_type, joined_type).any?
       end
 
       def candidate?(entry_type, joined_type)

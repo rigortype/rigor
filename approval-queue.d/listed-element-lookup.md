@@ -27,9 +27,14 @@ correct code. The issue asked for the lookup's `nil` to be withheld first and le
 
 The last one. #2677 took the same trade for locals: a mutation the type cannot describe adds an untyped arm. The rules read
 every union of that shape, not only a floored element, because a type carries no record of where it came from. So
-`0 + (1 | untyped)` is `1 | untyped` where it was untyped, and passing it to a `String` parameter reports, as passing
-`1 | untyped` itself already did. In the other direction, `level = { warn: 1 }[x || :warn]` no longer reports its `nil` when
-`x` is untyped. Over 19 survey targets that removed two reports in `parser` and added none.
+`0 + (1 | untyped)` is `1 | untyped` where it was untyped, and `level = { warn: 1 }[x || :warn]` no longer reports its `nil`
+when `x` is untyped.
+
+Such a value is no longer an argument or return type mismatch either. `list = [0]; list << x; take_string(list.last)` was
+reported on correct code before this PR, and the rules above would have reported more of the same. The cost is a real
+mistake such as `take_string(x || 0)`, which is quiet now. Over 19 survey targets this rule removes one report, and that one
+is on correct code (yard's `MethodObject.new(namespace, "", scope)`); the others remove two in `parser`. None is added.
+Limiting it to values taken out of a mutated collection was not possible, since a type carries no record of that.
 
 A test for truth alone (`return nil unless op`) keeps its `nil`: an untyped value may well be the `nil` it expects, so
 `l = (LABELS[op] if op); l.upcase` now reports over a floored element.

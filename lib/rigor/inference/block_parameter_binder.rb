@@ -9,6 +9,7 @@ require_relative "block_signature"
 require_relative "multi_target_binder"
 require_relative "slot_demand"
 require_relative "slot_landing"
+require_relative "untyped_arm"
 
 module Rigor
   module Inference
@@ -71,8 +72,10 @@ module Rigor
       # Binds the block's parameters into `scope`: {#bind}'s types through `Scope#with_local`, then the
       # optimistic mark for every name in {#optimistic}. It applies them through
       # {MultiTargetBinder.apply_bindings} directly rather than through a `Result`, which every block entry
-      # built only to apply at once ([#1504](https://github.com/rigortype/rigor/issues/1504)).
+      # built only to apply at once ([#1504](https://github.com/rigortype/rigor/issues/1504)). Every block entry
+      # ends here, so the path mark of {UntypedArm} (issue #4218) is made the block's here too.
       def bind_onto(block_node, scope)
+        scope = UntypedArm.enter_block(scope)
         MultiTargetBinder.apply_bindings(scope, bind(block_node, scope: scope), @optimistic)
       end
 

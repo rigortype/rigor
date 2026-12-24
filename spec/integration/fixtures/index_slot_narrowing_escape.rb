@@ -802,7 +802,7 @@ class Cache
     @h[:k] ||= {}
     write_nothing(@h)
     @h[:k][:x] = 1
-    assert_type("Dynamic[top] | Integer | {}", @h[:k])
+    assert_type("Dynamic[top]", @h[:k])
   end
 
   def counter = 0

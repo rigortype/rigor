@@ -17,7 +17,8 @@ module Rigor
     # convergence; a local that still moves is collapsed to `Dynamic[top]` — the established escaping-block
     # floor — and a {BudgetTrace::BLOCK_WRITEBACK_CAP} hit is recorded.
     #
-    # Issue #4218 — a value a pass adds beside an untyped arm does not count as a move ({UntypedArm.settle}).
+    # Issue #4218 — a value a pass after the first adds beside an untyped arm does not count as a move
+    # ({UntypedArm.settle}).
     #
     # The mechanism is parameterized over an `evaluate_body` callable so slice B can reuse it: given the
     # current per-name bindings it returns the per-name exit bindings produced by one body evaluation from
@@ -67,7 +68,7 @@ module Rigor
                 assumption[name] = Type::Combinator.untyped
               end
             else
-              joined = UntypedArm.settle(assumption[name], Type::Combinator.union(assumption[name], exit_type))
+              joined = join_pass(assumption[name], exit_type, iteration)
               next if joined == assumption[name]
 
               stable = false
@@ -80,6 +81,12 @@ module Rigor
 
         assumption
       end
+
+      def join_pass(before, exit_type, iteration)
+        joined = Type::Combinator.union(before, exit_type)
+        iteration.positive? ? UntypedArm.settle(before, joined) : joined
+      end
+      private_class_method :join_pass
     end
   end
 end

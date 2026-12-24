@@ -117,7 +117,7 @@ def endless_break_body_first_counter
     n += 1
     break if n > 2
   end
-  Rigor::Testing.assert_type("Dynamic[top]", n)
+  Rigor::Testing.assert_type("1 | Dynamic[top]", n)
   n + 1
 end
 

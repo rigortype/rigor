@@ -1,2 +1,4 @@
 - **[inference]** A typed `Array` or `Set` instance variable whose element type lists values (`:add | :sub`) no longer reports `undefined method` on an element after another method stores something else. ([#4224](https://github.com/rigortype/rigor/pull/4224))
-  - After `@ops = ARGV.map { |s| s == "+" ? :add : :sub }` and `@ops << 1`, the other methods read `Array[:add | :sub | untyped]`. A lookup the listed values all find (`LABELS[op]`) and a `case` over all of them still answer without `nil`. `rigor sig-gen` prints `Array[untyped]` for a method that returns such a variable.
+  - After `@ops = ARGV.map { |s| s == "+" ? :add : :sub }` and `@ops << 1`, the other methods read `Array[:add | :sub | untyped]`. A lookup the listed values all find (`LABELS[op]`) and a `case` over all of them still answer without `nil`.
+  - A value that is a listed value or untyped (`list = [0]; list << x; list.last`) is no longer reported as an argument or return type mismatch.
+  - `rigor sig-gen` prints `Array[untyped]` for a method that returns such a variable.

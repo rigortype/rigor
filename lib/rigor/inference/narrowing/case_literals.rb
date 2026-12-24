@@ -53,8 +53,7 @@ module Rigor
         # untyped part (`:a | :b | untyped`): the listed value goes and the untyped part stays. nil for any other
         # subject.
         def listed_beside_untyped(current, falsey_acc, literal)
-          typed = UntypedArm.typed_part(current)
-          return nil unless typed && Complements.finite_trusted_literal_domain?(typed)
+          return nil unless UntypedArm.typed_part(current)
 
           left = UntypedArm.typed_part(falsey_acc)
           return falsey_acc if left.nil?
@@ -64,8 +63,7 @@ module Rigor
 
         # The truthy edge of the same test: the literal, beside the untyped part.
         def listed_equal(current, literal)
-          typed = UntypedArm.typed_part(current)
-          UntypedArm.beside(literal) if typed && Complements.finite_trusted_literal_domain?(typed)
+          UntypedArm.beside(literal) if UntypedArm.typed_part(current)
         end
 
         # The literals a collection of a known shape surely holds: a tuple's elements, a hash shape's keys.

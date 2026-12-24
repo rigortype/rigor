@@ -195,7 +195,7 @@ SIG_PROVENANCE_LISTING_CAP = 200
 # 553 since #2914. sig-gen proposes a subclass narrowing of a nil-able union, so `enclosing_def` declares its
 # `Prism::DefNode | nil` and the row is generated (`node_context.rbs` -1; the pin is gone).
 # 539 since ADR-139 E2 (#3789): `PluginFacts#extend_registry` (`plugin_facts.rbs` +1; the reason is at its pin).
-# 540 since #4218 (`inference.rbs` +1, `shaped_returns.rbs` +1; the reason is at the first pin).
+# 539 since #4218 (`inference.rbs` +1; the reason is at its pin).
 SIG_PROVENANCE_RESIDUE = {
   "sig/prism_node_children.rbs" => 1,
   # +1 (#1181 bound-side slice): `effect_envelopes` is a newly-declared public reader that stays
@@ -334,8 +334,7 @@ SIG_PROVENANCE_RESIDUE = {
   # without the declaration it was a new `declared_divergent` row (`Array[untyped] | [Scope, Scope]`).
   # #4142: `StatementEvaluator#evaluate` renders, now that it ends in the declared `MatchRebinding::Operators.past`.
   # +1 since #4218: a failed `== :literal` removes the literal beside an untyped arm, so an argument it left
-  # partly typed is untyped, and a return inferred from it is not proposed (`Narrowing.narrow_class` here,
-  # `VersionGuard.read_constant` in `shaped_returns.rbs`).
+  # partly typed is untyped, and a return inferred from it is not proposed (`Narrowing.narrow_class`).
   "sig/rigor/inference.rbs" => 67,
   "sig/rigor/inference/builtins/method_catalog.rbs" => 1,
   "sig/rigor/inference/void_origin.rbs" => 5,
@@ -393,7 +392,6 @@ SIG_PROVENANCE_RESIDUE = {
   # -1 (#1153): an empty-collection early return no longer leaves a stray `[]` arm beside an `Array[E]` arm,
   # so the declared `Array[...]` now matches what sig-gen proposes.
   "sig/rigor/reflection.rbs" => 7,
-  "sig/rigor/shaped_returns.rbs" => 1,
   # +1 (#1412): `singleton_def_through_ancestors` walks `until queue.empty?; current = queue.shift; …;
   # enqueue_ancestors(current, queue, …)`. The loop body now enters with `queue` at its unknown-store
   # widening, and a callee store floors it to `Array[untyped]`, as straight-line code after the same call

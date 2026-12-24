@@ -4073,8 +4073,9 @@ RSpec.describe "block-return scope threading", :neutral_cwd, type: :runner do
 
     it "floors a counter rebound inside a call argument" do
       # Runtime `[1, 2]`; the pin answered `[0, 0]`. The scan floors `s` across passes, and since issue #1223 the
-      # body threads `s += 1` over that floor too, so no position keeps the `0` it can never hold at the tail.
-      expect(dumped_type(<<~RUBY)).to eq("[Dynamic[top], Dynamic[top]]")
+      # body threads `s += 1` over that floor too, so no position keeps the `0` it can never hold at the tail. The `1` is
+      # what the call lists over the `0` beside the floor (issue #4218).
+      expect(dumped_type(<<~RUBY)).to eq("[1 | Dynamic[top], 1 | Dynamic[top]]")
         def log(x) = x
 
         def run
@@ -4120,7 +4121,7 @@ RSpec.describe "block-return scope threading", :neutral_cwd, type: :runner do
 
     it "floors a local a `while` loop rebinds before its `next`" do
       # The loop's continuation does not join its `next` path. Runtime `[1, 2]`.
-      expect(dumped_type(<<~RUBY)).to eq("[0 | Dynamic[top], 0 | Dynamic[top]]")
+      expect(dumped_type(<<~RUBY)).to eq("[0 | 1 | Dynamic[top], 0 | 1 | Dynamic[top]]")
         s = nil
         dump_type([1, 2].map { |e| s ||= 0; i = 0; while i < 1; i += 1; if i == 1; s += 1; next; end; end; s })
       RUBY
@@ -4151,7 +4152,7 @@ RSpec.describe "block-return scope threading", :neutral_cwd, type: :runner do
     end
 
     it "floors the same shape under the per-pair fold" do
-      expect(dumped_type(<<~RUBY)).to eq("{ x: Dynamic[top], y: Dynamic[top] }")
+      expect(dumped_type(<<~RUBY)).to eq("{ x: 1 | Dynamic[top], y: 1 | Dynamic[top] }")
         def log(x) = x
 
         def run

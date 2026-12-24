@@ -674,7 +674,7 @@ module Rigor
 
           param_type = param_overrides[param.name] || translate_param_type(param.type, scope.environment)
           return nil if param_type.is_a?(Type::Dynamic) || param_type.is_a?(Type::Top)
-          return nil if arg_type.is_a?(Type::Dynamic) || arg_type.is_a?(Type::Top)
+          return nil if unjudged?(arg_type)
           return nil if gradual_narrowing_accepted?(arg, arg_type, param_type, scope)
           return nil unless argument_genuinely_mismatches?(arg, arg_type, param_type, scope)
           # Issue #1362 — a value that mixes such a global with something else (`c ? $stdout : StringIO.new`) is judged
@@ -684,6 +684,13 @@ module Rigor
           end
 
           { node: arg, name: param.name, expected: param_type, actual: arg_type }
+        end
+
+        # Whether an argument of type `type` proves no mismatch. Issue #4218 — the listed values of `:a | Dynamic[top]`
+        # are not all the argument may be, so one of them the parameter refuses is no proof
+        # (`list = [0]; list << x; take_string(list.last)`).
+        def unjudged?(type)
+          type.is_a?(Type::Dynamic) || type.is_a?(Type::Top) || !Inference::UntypedArm.typed_part(type).nil?
         end
 
         # The mismatch for an argument judged by `written`, the file's writes to the builtin globals it reads the
@@ -708,7 +715,7 @@ module Rigor
 
           param_type = param_overrides[param.name] || translate_param_type(param.type, scope.environment)
           return false if param_type.is_a?(Type::Dynamic) || param_type.is_a?(Type::Top)
-          return false if type.is_a?(Type::Dynamic) || type.is_a?(Type::Top)
+          return false if unjudged?(type)
 
           Inference::Acceptance.accepts(param_type, type, mode: :gradual).no?
         end
@@ -870,7 +877,7 @@ module Rigor
                              :gradual_narrowing_accepted?, :argument_genuinely_mismatches?,
                              :rejects_beyond_class_objects?, :admits_class_objects?,
                              :declaration_sourced_nil_only_mismatch?, :argument_check_eligible?,
-                             :translate_param_type, :build_argument_type_diagnostic
+                             :translate_param_type, :build_argument_type_diagnostic, :unjudged?
       end
     end
   end

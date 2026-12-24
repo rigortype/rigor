@@ -10,7 +10,7 @@ module Rigor
     # Issue #4218 — what a union of listed values and an untyped arm (`:add | :sub | Dynamic[top]`) still proves.
     # {ElementStoreFloor} answers one for an element whose class stores something the listed values do not cover.
     #
-    # The untyped arm withholds every report about the value itself. The listed values keep proving what they proved:
+    # The untyped arm withholds every report about the value itself, an argument or return type mismatch included. The listed values keep proving what they proved:
     # `LABELS[op]` finds a key for each of them, and a `case` over them is exhaustive. So a `nil` that only the untyped
     # arm can reach is untyped, not `nil`: Rigor cannot tell whether a value reaches it, and `label = LABELS[op];
     # label.upcase` would report on correct code. Three places apply that:
@@ -96,38 +96,15 @@ module Rigor
       # the pass adds beside an untyped arm, of a class it already lists values of, goes. `count + 1` over
       # `0 | Dynamic[top]` would add one a pass until the whole binding widens, and the untyped arm covers it.
       def settle(previous, joined)
-        return joined if previous.nil? || previous == joined
+        return joined unless joined.is_a?(Type::Union) && joined.members.any? { |m| Type::Combinator.untyped?(m) }
 
-        case joined
-        when Type::Union then settle_union(previous, joined)
-        when Type::Nominal then settle_nominal(previous, joined)
-        else joined
-        end
-      end
-
-      def settle_union(previous, joined)
-        members = joined.members.map { |member| settle(previous, member) }
-        if members.any? { |member| Type::Combinator.untyped?(member) }
-          known = members_of(previous).grep(Type::Constant)
-          members = members.reject { |member| climbs?(member, known) }
-        end
-        Type::Combinator.union(*members)
+        known = members_of(previous).grep(Type::Constant)
+        Type::Combinator.union(*joined.members.reject { |member| climbs?(member, known) })
       end
 
       def climbs?(member, known)
         member.is_a?(Type::Constant) && !known.include?(member) &&
           known.any? { |constant| constant.value.instance_of?(member.value.class) }
-      end
-
-      def settle_nominal(previous, joined)
-        before = members_of(previous).find do |member|
-          member.is_a?(Type::Nominal) && member.class_name == joined.class_name &&
-            member.type_args.size == joined.type_args.size
-        end
-        return joined if before.nil? || joined.type_args.empty?
-
-        args = joined.type_args.zip(before.type_args).map { |arg, was| settle(was, arg) }
-        args == joined.type_args ? joined : Type::Combinator.nominal_of(joined.class_name, type_args: args)
       end
 
       def members_of(type) = type.is_a?(Type::Union) ? type.members : [type]
@@ -185,13 +162,12 @@ module Rigor
       # The variables `node`, a predicate, tests for truth alone.
       def truth_tested(node)
         case node
-        when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::LocalVariableWriteNode,
-             Prism::InstanceVariableWriteNode then [node.name]
+        when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode then [node.name]
         when Prism::AndNode, Prism::OrNode then truth_tested(node.left) + truth_tested(node.right)
         when Prism::ParenthesesNode
           inner = Narrowing.unwrap_case_subject(node)
           inner.equal?(node) ? NO_NAMES : truth_tested(inner)
-        when Prism::CallNode then %i[! nil?].include?(node.name) ? truth_tested(node.receiver) : NO_NAMES
+        when Prism::CallNode then node.name == :! ? truth_tested(node.receiver) : NO_NAMES
         else NO_NAMES
         end
       end
@@ -202,16 +178,15 @@ module Rigor
       end
 
       # `result`, the `[type, scope]` of a path {.enter} marked, which entered as `path`, beside the scopes of the
-      # `live` paths: its own `nil`, the `nil` it binds, and a `nil` a live path replaces are untyped. The mark ends
-      # with the path, unless an enclosing path has it too.
+      # `live` paths: its own `nil`, the `nil` it binds, and a `nil` a live path replaces are untyped.
+      # The mark ends where the path joins another.
       def leave((type, scope), path, live)
-        scope = scope.without_local_declaration_marks(PATH) unless marked?(path)
         names = live.flat_map { |other| other.locals.keys }.uniq
         scope = names.reduce(scope) do |left, name|
           own = left.local(name)
           next left unless own.nil? || (withheld?(own, path.local(name)) && live.all? { |o| nil_free_local?(o, name) })
 
-          left.with_local(name, own ? without_nil(own) : untyped)
+          left.with_local(name, own.is_a?(Type::Union) ? without_nil(own) : untyped)
         end
         [without_nil(type), scope]
       end
@@ -263,7 +238,7 @@ module Rigor
         end
       end
 
-      private_class_method :untyped, :stored_into?, :settle_union, :settle_nominal, :climbs?, :left_untyped,
+      private_class_method :untyped, :stored_into?, :climbs?, :left_untyped,
                            :truth_tested, :falsey_member?, :withheld?, :marked?, :nil_free_local?, :nil_bearing?,
                            :members_of
     end

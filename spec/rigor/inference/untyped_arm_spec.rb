@@ -95,9 +95,9 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
   end
 
   it "still reports the nil of a path a test for truth alone leads to, which an untyped nil takes" do
-    bodies = [each_op("v = (1 if op); v.abs"), each_op("v = op.nil? ? nil : 1; v.abs"),
-              each_op("v = nil; v = 1 if (op); v.abs"), each_op("v = nil; v = 1 unless !op || rand > 1; v.abs")]
-    expect(reported(bodies).reject { |_, found| found }.keys).to eq([])
+    tests = ["op ? 1 : nil", "!op ? nil : 1", "op.nil? ? nil : 1", "(op || rand > 2) ? 1 : nil", "(o = op) ? 1 : nil",
+             "(!op && rand > 0.5) ? nil : 1"]
+    expect(reported(tests.map { |test| each_op("v = #{test}; v.abs") }).reject { |_, found| found }.keys).to eq([])
   end
 
   it "reads a test for truth as a value test over true and false" do
@@ -105,23 +105,132 @@ RSpec.describe Rigor::Inference::UntypedArm, type: :runner do
     expect(reported([body]).values).to eq([false])
   end
 
-  it "does not count up over a fold" do
-    source = <<~RUBY
-      require "rigor/testing"
-      Rigor::Testing.dump_type([1, 2].each_with_object({}) { |x, memo| memo[x] = memo.fetch(x, 0) + 1 })
-    RUBY
-    expect(analyze(source).diagnostics.map(&:message)).to include("dump_type: Hash[1 | 2, Dynamic[top]]")
+  it "keeps the value a passed test names" do
+    lookup = "l = { add: 1 }[op]; l.abs"
+    bodies = [
+      each_op("next unless op == :add; #{lookup}"), each_op("next if op != :add; #{lookup}"),
+      each_op("case op when :add then #{lookup} end"), each_op("while op == :add do #{lookup}; op = :sub end"),
+      each_op("if op == :add && rand > 0.5 then #{lookup} end"),
+      each_op("case op when :add, :sub then l = LABELS[op]; l.upcase end"),
+      each_op("op = :other if op.nil?; if op == :new then l = { new: 1 }[op]; l.abs end")
+    ]
+    expect(reported(bodies).select { |_, found| found }.keys).to eq([])
   end
 
-  it "keeps the class a call answers over a listed argument where it would list a further value" do
+  it "lists no value a test names once the paths of the test meet again" do
+    bodies = [
+      each_op('puts "none" if op.nil?; op.size'), each_op('puts "none" if op == :none; l = LABELS[op]; l.upcase'),
+      each_op("next if op == :sub; l = { add: 1 }[op]; l.abs"),
+      each_op('case op when :sub then next when nil then puts "none" end; l = { add: 1 }[op]; l.abs'),
+      each_op("case op when Symbol then 1 when String then 2 end; op.abs")
+    ]
+    expect(reported(bodies).select { |_, found| found }.keys).to eq([])
+  end
+
+  it "types a value of a class no listed value is of by a passed class test" do
+    expect(reported([each_op("op.lenght if op.is_a?(String)")]).values).to eq([true])
+  end
+
+  it "keeps a class it is tested for over a union of classes and listed values" do
+    dumped = dump("value = rand > 0.5 ? 'text' : (rand > 0.5 ? 1 : other)", "value.is_a?(Integer) ? value : 1")
+    expect(dumped).to eq("1 | Dynamic[top]")
+    mixed = "value = rand > 0.5 ? ARGV.first.to_s : (other || 1)"
+    expect(dump(mixed, "value.is_a?(String) ? value : 1")).to eq("1 | String")
+  end
+
+  it "takes the nil off a value a collection includes" do
+    body = each_op("o = rand > 0.5 ? op : nil; o.size if %i[add sub].include?(o)")
+    expect(reported([body]).values).to eq([false])
+  end
+
+  it "reads what a splat collects as untyped" do
+    bodies = ["@pairs.each { |op, *rest| v = rest.first; v.abs }",
+              "@lists.each { |op, *rest| rest.each { |v| v.abs } }"]
+    expect(reported(bodies).values).to eq([false, false])
+  end
+
+  it "still reports a nil the path did not give" do
+    test = "if op == :add || op == :sub then"
+    bodies = [
+      each_op('v = [nil, "a"].sample; v = "b" if op == :add || op == :sub; v.upcase'),
+      each_op("v = nil; #{test} 1 else 2 end; v.abs"),
+      each_op("#{test} 1 else v = [1, 2].map { |i| next nil if i > 1; i }; w = v[1]; w.abs end")
+    ]
+    expect(reported(bodies).reject { |_, found| found }.keys).to eq([])
+  end
+
+  it "withholds the nil a return in a block carries out of a path only the untyped arm reaches" do
+    guarded = "if op == :add || op == :sub then 1 else [1].each { return nil }; 2 end"
+    expect(reported(["#{each_op('v = kind(op); v.abs')}\nend\ndef kind(op)\n#{guarded}"]).values).to eq([false])
+  end
+
+  it "takes the nil a path gives a local, and what the path lists for it stays" do
+    arms = "if op == :add then v = 1 elsif op == :sub then v = 2 end"
+    once = "v = 1 if op == :add || op == :sub"
+    expect(reported([arms, once].map { |body| each_op("v = nil; #{body}; v.abs") }).values).to eq([false, false])
+    bound = "op = other || :add; if op == :add then v = 1 else v = { b: 2 }[op] end"
+    expect(dump(bound, "v")).to eq("1 | 2 | Dynamic[top]")
+  end
+
+  it "ends the path with its arm, and keeps the path around a nested one" do
+    after = each_op("(op == :add || op == :sub) ? 1 : 2; v = rand > 0.5 ? nil : 1; v.abs")
+    left = each_op("w = if op == :add || op == :sub then 1 else 2 end; v = [1].map { next nil }.first; v.abs")
+    later = "@ops.map { |op| if op == :add || op == :sub then 1 else 2 end; next nil if rand > 0.5; 1 }" \
+            ".each { |v| v.abs }"
+    expect(reported([after, left, later]).values).to eq([true, true, true])
+  end
+
+  it "reads a path out of an instance variable" do
+    body = "@op = @ops.last\nv = case @op when :add then 1 when :sub then 2 end\n[v].each { |w| w.abs }"
+    expect(reported([body]).values).to eq([false])
+  end
+
+  it "does not count up over a fold or a loop" do
+    ["memo.fetch(x, 0) + 1", "1 + memo.fetch(x, 0)", "(memo[x] || 0).succ"].each do |step|
+      keys = dump("h = [1, 2].each_with_object({}) { |x, memo| memo[x] = #{step} }", "h.keys.first")
+      expect(keys).to eq("1 | 2"), "#{step}: #{keys}"
+    end
+    expect(dump("n = other || 0; [1, 2].each { n += 1 }", "n")).to eq("0 | 1 | Dynamic[top]")
+    expect(dump("n = 0; [1, 2].each { n += 1 }", "n")).to eq("Integer")
+    counted = "h = {}; [1, 2].each { |e| h[e] = (h[e] || 0).succ }"
+    expect(dump(counted, "h")).to eq("Hash[1 | 2, 1 | Dynamic[top]]")
+  end
+
+  it "steps a listed value once" do
+    bodies = ["@bits.each { |b| l = { 1 => 'a', 2 => 'b' }[b + 1]; l.upcase }",
+              "@bits.each { |b| l = { 1 => 'a', 2 => 'b' }[1 + b]; l.upcase }",
+              "@bits.each { |b| l = { 1 => 'a', 2 => 'b' }[b.succ]; l.upcase }"]
+    expect(reported(bodies).values).to eq([false, false, false])
+  end
+
+  it "does not list what a collection held before a store Rigor cannot place" do
+    expect(dump("list = other || [0]; list << 'a'", "list.last")).to eq("Dynamic[top]")
+    expect(dump("pair = other || [0, 'a']", "pair.first")).to eq("0 | Dynamic[top]")
+    expect(dump("pair = other || [1, nil]", "pair.sample")).to eq("Dynamic[top]")
+  end
+
+  it "judges no argument and no return by the listed values" do
+    sig = { "sink.rbs" => "class Sink\n  def take: (String) -> void\n  def last: (untyped) -> String\nend\n" }
     source = <<~RUBY
-      require "rigor/testing"
-      def step(other)
-        suffix = rand > 0.5 ? "b" : other
-        Rigor::Testing.dump_type("a" + suffix)
+      class Sink
+        def take(value) = nil
+        def last(other)
+          list = [0]
+          list << other
+          Sink.new.take(list.last)
+          Sink.new.take(0)
+          list.last
+        end
       end
     RUBY
-    expect(analyze(source).diagnostics.map(&:message)).to include("dump_type: String")
+    found = analyze(source, sig: sig).diagnostics.map { |d| [d.line, d.rule.to_s] }
+    expect(found).to eq([[7, "call.argument-type-mismatch"]])
+  end
+
+  # The type of `value` after `setup` in a method whose parameter `other` Rigor cannot type.
+  def dump(setup, value)
+    source = "require 'rigor/testing'\ndef run(other)\n#{setup}\nRigor::Testing.dump_type(#{value})\nend\n"
+    analyze(source).diagnostics.map(&:message).grep(/dump_type/).first.to_s.delete_prefix("dump_type: ")
   end
 
   it "still reports the listed value where nothing else is stored" do

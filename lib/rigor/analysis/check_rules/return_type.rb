@@ -73,7 +73,7 @@ module Rigor
           # Issue #1362 — a body that ends on a builtin global still on its declared seed, or on a local copied from
           # one, is judged by the file's writes to the global, as for an argument ({#single_argument_mismatch}).
           inferred = DeclarationSourcedGuard.written_type(last_expr, inner_scope) || inner_scope.type_of(last_expr)
-          return nil if OverrideSupport.dynamic_top?(inferred)
+          return nil if OverrideSupport.dynamic_top?(inferred) || Inference::UntypedArm.typed_part(inferred)
 
           severity = compare_return(declared, inferred)
           return nil if severity.nil?

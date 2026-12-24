@@ -121,7 +121,7 @@ module Rigor
 
         first = node.arguments&.arguments&.first
         name = first.unescaped if first.is_a?(Prism::SymbolNode) || first.is_a?(Prism::StringNode)
-        name&.match?(/\A@[^@]/) ? name.to_sym : nil
+        name&.valid_encoding? && name.match?(/\A@[^@]/) ? name.to_sym : nil
       end
 
       # The `return @x if @x` form and the `unless` form, read off each statement list directly, since a Prism

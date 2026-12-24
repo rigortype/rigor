@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../../source/constant_path"
 require_relative "../../source/reflective_call"
+require_relative "../../source/symbol_name"
 
 module Rigor
   module Inference
@@ -228,7 +229,7 @@ module Rigor
           return [] if arguments.nil?
 
           literal = name_literal(arguments.first)
-          literal ? [literal.to_sym] : [ANY]
+          [literal || ANY]
         end
 
         # The arguments a `const_set` / `remove_const` call passes, its own or those of a reflective spelling that names
@@ -244,7 +245,7 @@ module Rigor
         end
 
         def name_literal(node)
-          node.unescaped if node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
+          Source::SymbolName.of(node.unescaped) if node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
         end
 
         ANY = :*

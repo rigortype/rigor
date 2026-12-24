@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../../source/node_walker"
+require_relative "../../source/symbol_name"
 
 module Rigor
   module Inference
@@ -84,9 +85,8 @@ module Rigor
 
         def call_name(node)
           argument = node.arguments&.arguments&.first
-          return argument.unescaped.to_sym if argument.is_a?(Prism::SymbolNode) || argument.is_a?(Prism::StringNode)
-
-          ANY_NAME
+          literal = argument.is_a?(Prism::SymbolNode) || argument.is_a?(Prism::StringNode)
+          (Source::SymbolName.of(argument.unescaped) if literal) || ANY_NAME
         end
       end
     end

@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../../inference/scope_indexer"
 require_relative "../../source/node_children"
+require_relative "../../source/symbol_name"
 require_relative "rebinding_block_callees"
 require_relative "replaced_singleton_defs"
 
@@ -174,7 +175,7 @@ module Rigor
         end
 
         def literal_name(node)
-          node.unescaped.to_sym if node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
+          Source::SymbolName.of(node.unescaped) if node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
         end
 
         # An `instance_eval` given code as a String, or whose block writes a `def` or calls `extend` /

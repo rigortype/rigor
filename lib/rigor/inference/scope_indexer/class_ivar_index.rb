@@ -5,6 +5,7 @@ require "prism"
 require_relative "../../type"
 require_relative "../../source/constant_path"
 require_relative "../../source/node_children"
+require_relative "../../source/symbol_name"
 require_relative "../census_foreign_block"
 require_relative "../declaration_walk/rules"
 require_relative "../define_method_block_self"
@@ -1633,7 +1634,9 @@ module Rigor
           name = node.name
           if SEND_CALLS.include?(name)
             first = node.arguments&.arguments&.first
-            name = first.unescaped.to_sym if first.is_a?(Prism::SymbolNode) || first.is_a?(Prism::StringNode)
+            if first.is_a?(Prism::SymbolNode) || first.is_a?(Prism::StringNode)
+              name = Source::SymbolName.of(first.unescaped)
+            end
           end
           receiver = node.receiver
           constant = receiver.is_a?(Prism::ConstantReadNode) || receiver.is_a?(Prism::ConstantPathNode)

@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../source/node_children"
+require_relative "../source/symbol_name"
 
 module Rigor
   module Inference
@@ -60,7 +61,7 @@ module Rigor
           return unless listed || DEFINEDNESS_PREDICATES.include?(call.name)
 
           arg = call.arguments&.arguments&.first
-          arg.unescaped.to_sym if arg.is_a?(Prism::SymbolNode) || arg.is_a?(Prism::StringNode)
+          Source::SymbolName.of(arg.unescaped) if arg.is_a?(Prism::SymbolNode) || arg.is_a?(Prism::StringNode)
         end
         private_class_method :guard_method_name
 

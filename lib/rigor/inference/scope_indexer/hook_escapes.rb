@@ -290,11 +290,15 @@ module Rigor
           state.names[prefix.last.split("::").last.to_sym] = true
         end
 
-        # The last segment a literal constant name spells (`"A::T"` -> `"T"`), or nil.
+        # The last segment a literal constant name spells (`"A::T"` -> `"T"`), or nil. A literal whose bytes are not
+        # valid in its encoding names no constant (issue #4211).
         def literal_last_segment(node)
           return nil unless node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
 
-          last = node.unescaped.split("::").last
+          text = node.unescaped
+          return nil unless text.valid_encoding?
+
+          last = text.split("::").last
           last unless last.nil? || last.empty?
         end
 

@@ -58,7 +58,7 @@ module Rigor
           case name
           when Prism::SymbolNode, Prism::StringNode then name.unescaped
           end
-        text && IVAR_NAME.match?(text) ? text.to_sym : nil
+        text&.valid_encoding? && IVAR_NAME.match?(text) ? text.to_sym : nil
       end
 
       # True for a call {.self_write?} takes whose target {.literal_name} cannot name: it may write any ivar.

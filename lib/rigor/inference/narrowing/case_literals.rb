@@ -26,6 +26,28 @@ module Rigor
           Type::Combinator.union(below, above)
         end
 
+        # Issue #4207 — `falsey_acc` past a failed Integer literal or range (`tested`, an Integer or a `[low, high]`) on
+        # a subject that mixes Integers with an untyped part (`Integer | untyped`, an `Array[Integer]` element after
+        # an untyped `<<`): its Integer members keep what the test left and the untyped part stays, so clauses that
+        # cover every Integer leave the untyped part alone. nil for any other subject. The block tells whether a
+        # member is Integer-rooted.
+        def integers_beside_untyped(current, falsey_acc, tested, &)
+          return nil if tested.nil? || !current.is_a?(Type::Union)
+
+          untyped, listed = current.members.partition { |member| member.is_a?(Type::Dynamic) }
+          return nil if untyped.empty? || !listed.all?(&)
+
+          members = falsey_acc.is_a?(Type::Union) ? falsey_acc.members : [falsey_acc]
+          Type::Combinator.union(*members.map { |member| untested_part(member, tested) })
+        end
+
+        def untested_part(member, tested)
+          return member if member.is_a?(Type::Dynamic)
+          return integer_outside_range(member, *tested) if tested.is_a?(Array)
+
+          Narrowing.narrow_integer_not_equal(member, tested)
+        end
+
         # A class-guard result for a `when` condition. A Range that missed the Integer rule reads as a guard on its
         # endpoints' class (`Numeric`, `String`), which holds on its truthy edge, but a failed `(a..b) === v` proves
         # only that `v` is outside `[a, b]`, not that it is no `String`: its falsey edge keeps `falsey_acc` and the

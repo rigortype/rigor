@@ -1720,6 +1720,8 @@ RSpec.describe Rigor::Analysis::Runner do
                   store.instance_variable_get(:@data)
                 elsif cond == 2
                   "hello"
+                else
+                  nil # written out: the `nil` of matching no arm is withheld over an untyped `cond` (#4207)
                 end
             v.upcase
           end

@@ -641,6 +641,9 @@ module Rigor
       end
       private_class_method :case_subject_slot
 
+      # The type `scope` binds the variable a `case` subject narrows to, or nil for a subject no guard narrows.
+      def case_subject_type(subject, scope) = case_subject_slot(subject, scope)&.current
+
       # `subject` with each single-statement `(…)` around it removed: the node {.case_subject_slot} narrows through,
       # which `StatementEvaluator#when_test_rebinds_subject?` reads the same way.
       def unwrap_case_subject(subject)
@@ -2471,6 +2474,12 @@ module Rigor
             return integer_literal_when_result(current, int_literal, falsey_acc)
           end
 
+          # Issue #4207 — the literal leaves the clause body's reading as it was.
+          outside = CaseLiterals.integers_beside_untyped(current, falsey_acc, int_range || int_literal) do |member|
+            integer_rooted_type?(member)
+          end
+          return { truthy: current, falsey: outside, fully_narrowable: true } if outside && int_literal
+
           symbol = CaseLiterals.symbol_when_result(current, unwrap_parens(condition), falsey_acc)
           return symbol if symbol
 
@@ -2482,6 +2491,8 @@ module Rigor
           return nil unless target
 
           result = class_when_result(scope, current, target, falsey_acc)
+          return result.merge(falsey: outside) if outside
+
           CaseLiterals.class_fallback(unwrap_parens(condition), result, falsey_acc)
         end
 

@@ -15,9 +15,11 @@ RSpec.describe "Struct.new value folding", type: :runner do
           .map { |d| d.message.delete_prefix("dump_type: ") }
   end
 
-  # Issue #4165 — the fold answers an instance, which a constructor the project wrote need not return.
+  # Issue #4165 — the fold answers an instance, which a constructor the project wrote need not return. For `.new`
+  # it answers `Dynamic[top]`: declining would hand the call to the tier that answers the class's instance whatever
+  # the project's `def` returns (#2350).
   describe "a redefined constructor" do
-    it "declines `.new` on the class, a `class << self` body, a superclass and an extended module" do
+    it "reads `.new` as untyped for `def self.new`, a `class << self` body and an extended module" do
       types = dumped_types(<<~RUBY)
         class Own < Struct.new(:v)
           def self.new(v) = v && super
@@ -27,8 +29,6 @@ RSpec.describe "Struct.new value folding", type: :runner do
             def new(v) = v && super
           end
         end
-        class Child < Own
-        end
         module Ctor
           def new(v) = v && super
         end
@@ -37,11 +37,40 @@ RSpec.describe "Struct.new value folding", type: :runner do
         end
         dump_type(Own.new(1))
         dump_type(Reopened.new(1))
-        dump_type(Child.new(1))
         dump_type(Extended.new(1))
       RUBY
 
-      expect(types).to eq(%w[Own Reopened Child Extended])
+      expect(types).to eq(["Dynamic[top]"] * 3)
+    end
+
+    it "reads `.new` as untyped when another file of the project redefines it" do
+      result = analyze(files: {
+                         "point.rb" => <<~RUBY,
+                           require "rigor/testing"
+                           include Rigor::Testing
+                           class Point < Struct.new(:v)
+                           end
+                           dump_type(Point.new(1))
+                         RUBY
+                         "point_ext.rb" => "class Point\n  def self.new(v) = v && super\nend\n"
+                       })
+      types = result.diagnostics.select { |d| d.message.start_with?("dump_type") }.map(&:message)
+
+      expect(types).to eq(["dump_type: Dynamic[top]"])
+    end
+
+    # A subclass of the subclass has no member layout of its own, so this fold never answers it, redefined or not.
+    it "leaves a subclass of the redefining class to the meta-introspection tier" do
+      types = dumped_types(<<~RUBY)
+        class Own < Struct.new(:v)
+          def self.new(v) = v && super
+        end
+        class Child < Own
+        end
+        dump_type(Child.new(1))
+      RUBY
+
+      expect(types).to eq(["Child"])
     end
 
     it "declines `.[]` and takes the project method's answer" do

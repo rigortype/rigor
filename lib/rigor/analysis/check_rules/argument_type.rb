@@ -508,7 +508,11 @@ module Rigor
             expanded.nil? || rbs_type_accepts_arg?(expanded, site)
           when RBS::Types::ClassInstance then class_instance_accepts_arg?(rbs_type, site.type, site.scope)
           when RBS::Types::Interface then interface_accepts_arg?(rbs_type, site)
-          else true # bases / variable / tuple / record / proc / literal / intersection / optional → conservative admit
+          # Issue #4209 — `T?` is `T | nil`, and a `nil` argument is the nil channel's, so the argument here is judged
+          # against `T`. A bare `nil` parameter still admits: rbs spells `Enumerable#max_by` `(?nil) | (Integer)`,
+          # and `max_by(2.0)` converts through `to_int`.
+          when RBS::Types::Optional then rbs_type_accepts_arg?(rbs_type.type, site)
+          else true # bases / variable / tuple / record / proc / literal / intersection → conservative admit
           end
         end
 

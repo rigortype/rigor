@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../effects/object_effects"
 require_relative "../type"
 require_relative "acceptance"
 require_relative "dynamic_origin"
@@ -24,6 +25,9 @@ module Rigor
     # narrow the joined class away. A `case` over the gradual element has a `nil` arm no clause can rule out, which
     # {UnmatchedCase} keeps from being reported (#4207).
     module ElementStoreFloor
+      ObjectEffects = Rigor::Effects::ObjectEffects
+      private_constant :ObjectEffects
+
       # The mutator calls the census saw on one ivar. Enumerates their names, which are all the literal seeds' arms
       # read.
       class Observed
@@ -92,12 +96,19 @@ module Rigor
         args = plain_arguments(node)
         return nil if args.nil?
 
-        case name
-        when :<<, :push, :append, :unshift, :prepend, :add, :add? then args
-        when :insert then args.drop(1)
-        when :fill then node.block ? nil : args.first(1)
-        when :concat, :merge, :replace then args.flat_map(&:elements) if args.all?(Prism::ArrayNode)
+        case kept_arguments(name)
+        when ["kept"] then args
+        when ["parts_kept"] then args.flat_map(&:elements) if args.all?(Prism::ArrayNode)
+        when { "rest" => "kept" } then args.drop(1)
+        when { "first" => "kept" } then node.block ? nil : args.first(1)
         end
+      end
+
+      # Which arguments of a call named `name` the receiver keeps, and whether it keeps them (`kept`) or their elements
+      # (`parts_kept`), from the object-effects table; nil where the row does not say.
+      def kept_arguments(name)
+        row = ObjectEffects.row("Array", name) || ObjectEffects.row("Set", name)
+        row&.facets&.fetch("arguments", nil)
       end
 
       # `@a[0] = v` and `@a[0] ||= v`. A Range or a start and a length splice an Array's elements in; no literal

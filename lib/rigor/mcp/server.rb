@@ -126,7 +126,7 @@ module Rigor
               },
               overrides: {
                 type: "boolean",
-                description: "For a method name, add the definitions in project descendants"
+                description: "For a method name, add the definitions in project descendants in the configured files"
               },
               config: { type: "string", description: "Path to .rigor.yml (optional)" }
             },
@@ -154,7 +154,7 @@ module Rigor
                 enum: %w[foreign inert other_name],
                 description: "Also list the rows of a decided verdict"
               },
-              deadline: { type: "number", description: "Stop typing files after this many seconds" },
+              deadline: { type: "number", description: "Stop typing other files after this many seconds; does not limit the call" },
               config: { type: "string", description: "Path to .rigor.yml (optional)" }
             },
             required: ["target"]

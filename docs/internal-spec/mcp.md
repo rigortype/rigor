@@ -36,7 +36,7 @@ MCP stdio transport: newline-delimited JSON-RPC 2.0 on stdin/stdout, no `Content
 - **Input.** One JSON-RPC message per line; empty lines skipped. Invalid JSON MUST return `-32700` with `"id": null` (parse error messages MUST be scrubbed to valid UTF-8, #3426) and continue reading. Lines with invalid UTF-8 bytes inside JSON strings that still parse are not refused here.
 - **Output.** Stdout MUST contain only JSON-RPC responses, one JSON object per line, `\n`-terminated and flushed—even while a tool runs (stray `puts` or option-parser `--help` MUST NOT reach stdout).
 - **Stderr** is the server log. *Implementation:* internal errors and failures log there; tool stderr is captured, not forwarded.
-- **One response per request.** Every request with a non-null `id` MUST get one response with that `id`. *Implementation:* requests execute sequentially in arrival order.
+- **One response per request.** Every request with a non-null `id` MUST get one response with that `id`. *Implementation:* requests execute sequentially in arrival order, so a `tools/call` delays every later request, `ping` included, until it returns. The server puts no time limit on a call and does not act on `notifications/cancelled`; `rigor_references`' `deadline` bounds only the typing of other files.
 - **Notifications.** Messages with no `id` or `"id": null` MUST NOT be answered or alter later requests. *Implementation:* dropped without reading `method`.
 - **Malformed messages.** Parsed non-objects (arrays/batches, primitives, `null`) MUST return `-32600` (`"id": null`). `tools/call` with non-object `params` MUST return `-32602` with the request's `id` ([#3411](https://github.com/rigortype/rigor/issues/3411)); absent `params` means `{}`. `jsonrpc` is not checked; clients MUST send `"jsonrpc": "2.0"`.
 - **Invalid ids.** An `id` that is not a string, integer, or finite number, or is an invalid UTF-8 string, MUST return `-32600` with `"id": null` (#3426).
@@ -170,7 +170,7 @@ The command's exit status maps as in § Tool results: `0` (answered), `1` (refus
 
 `rigor_references`' `description` MUST say that unresolved rows are not proven non-callers and that an answer with no rows is not evidence a method is unused; `rigor_definition`'s MUST say the latter ([ADR-142](../adr/142-agent-navigation-commands.md) rule 3). The wording is not contract.
 
-Each call builds its world and discards it; no navigation state is kept between calls, and the server imposes no time limit on a call.
+Each call builds its world and discards it; no navigation state is kept between calls.
 
 ### Arguments
 

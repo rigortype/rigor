@@ -127,6 +127,9 @@ module Rigor
         [without_nil(type), scope]
       end
 
+      # `type`, the value of `path`, an edge out of `entry`, without the `nil` where only an untyped arm reaches it.
+      def missed(type, entry, path) = only_path?(entry, path) ? without_nil(type) : type
+
       # `type`, the value a `return` or `next` in `scope` carries, without the `nil` of a path only an untyped arm
       # reaches.
       def carried(type, scope)

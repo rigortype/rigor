@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require_relative "../../type"
-require_relative "../untyped_arm"
 require_relative "call_context"
 
 module Rigor
@@ -496,8 +495,7 @@ module Rigor
           # is `Array[[String]]`, and returning its `[String]` element unchanged made `.flatten.first.upcase`
           # report `undefined method 'upcase' for [String]` on code Ruby runs.
           #
-          # Issue #4218 — an untyped arm stays beside what the typed ones flatten to.
-          #
+          # Issue #4218 — an untyped arm stays beside what the typed ones flatten to ({UntypedArm}).
           # A nominal `Array[U]` member of a `Union` element is kept. RBS's `String#scan(Regexp)` answers
           # `Array[String | Array[String?]]`, the `?` standing for an optional group, and flattening that member
           # turned the idiomatic `str.scan(/k = (.+)/).flatten.map(&:strip)` into a `possible-nil-receiver` for a

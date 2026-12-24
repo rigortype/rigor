@@ -672,6 +672,11 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
                           | (Integer v) -> void
           def pick_cls_mix: (singleton(String) v) -> void
                           | (Integer v) -> void
+          def pick_num_cls: (singleton(Integer) v) -> void
+                          | (singleton(Float) v) -> void
+          %a{rigor:v1:param: v is NilClass}
+          def pick_cls_ov: (singleton(Integer) v) -> void
+                         | (singleton(Float) v) -> void
           %a{rigor:v1:param: value is non-empty-string}
           def pick_ov: (String value) -> void
                      | (Integer value) -> void
@@ -680,6 +685,7 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
                    | (Integer value) -> void
           def ==: (Sink other) -> bool
           def +: (Sink other) -> Sink
+          def klass: () -> Class
           def self.build: (Integer n) -> Sink
         end
       RBS
@@ -964,6 +970,43 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
                 fired(%(#{sink}s.pick_cls("x")\n))])
           .to eq([[msg(2, nil, "singleton(String) | singleton(Symbol)", "singleton(Integer)", method: "pick_cls")], [],
                   []])
+      end
+
+      # Issue #2851 — `c` is the union of class objects the ternary makes; `flag` is an untyped parameter.
+      def with_union(expression, call = "s.pick_num_cls(c)")
+        "def t(flag, x)\n  s = Sink.new\n  c = #{expression}\n  #{call}\nend\n"
+      end
+
+      def refused(got, method: "pick_num_cls", expected: "singleton(Integer) | singleton(Float)")
+        [msg(4, nil, expected, got, method: method)]
+      end
+
+      it "reports a union of class objects with a member every overload refuses" do
+        expect([fired(with_union("flag ? Integer : String")), fired(with_union("flag ? String : Symbol"))]).to eq(
+          [refused("singleton(Integer) | singleton(String)"), refused("singleton(String) | singleton(Symbol)")]
+        )
+      end
+
+      it "is silent for a union of class objects each of which some overload names" do
+        expect(fired(with_union("flag ? Integer : Float"))).to eq([])
+      end
+
+      it "is silent for a union holding nil, a `Class`, an instance or an untyped value" do
+        rows = ["flag ? String : nil", "flag ? String : s.klass", "flag ? String : 1", "flag ? String : x", "x"]
+        expect(rows.map { |row| fired(with_union(row)) }).to eq([[]] * rows.size)
+      end
+
+      it "is silent for a union with a class RBS does not know" do
+        expect(fired("class Foo; end\n#{with_union('flag ? Foo : String')}")).to eq([])
+      end
+
+      it "is silent for a union against a parameter that is not all `singleton(...)`, or is overridden" do
+        expect([fired(with_union("flag ? Integer : Symbol", "s.pick_cls_mix(c)")),
+                fired(with_union("flag ? Integer : String", "s.pick_cls_ov(c)"))]).to eq([[], []])
+      end
+
+      it "is silent once a guard has narrowed the union to an accepted member" do
+        expect(fired(with_union("flag ? Integer : String", "s.pick_num_cls(c) if Integer === c"))).to eq([])
       end
 
       it "decides an interface-alias parameter on what the argument's class implements" do

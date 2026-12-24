@@ -65,6 +65,21 @@ RSpec.describe "non-nil argument-type-mismatch (ADR-64)" do
     expect(arg_mismatches("def f(flag)\n  x = \"s\" if flag\n  [1, 2, 3].fetch(x)\nend\n")).to be_empty
   end
 
+  it "reports a union of record classes holding a class getresources cannot query (#2851)" do
+    source = <<~RUBY
+      require "resolv"
+      def f(dns, flag)
+        dns = Resolv::DNS.new
+        c = flag ? Resolv::DNS::Resource::IN::MX : String
+        dns.getresources("x", c)
+        d = flag ? Resolv::DNS::Resource::IN::MX : Resolv::DNS::Resource::IN::A
+        dns.getresources("x", d)
+      end
+    RUBY
+    expect(arg_mismatches(source))
+      .to contain_exactly(a_string_matching(/`getresources' on Resolv::DNS.*got .*singleton\(String\)/))
+  end
+
   it "leaves valid real code clean" do
     source = <<~RUBY
       a = [1, 2, 3]

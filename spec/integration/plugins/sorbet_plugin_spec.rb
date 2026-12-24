@@ -2538,4 +2538,14 @@ RSpec.describe "plugins/rigor-sorbet" do
       expect(diags).to be_empty
     end
   end
+
+  # Issue #4233 — the two types name text of two encodings, which could not be joined into one message.
+  it "reports an assertion between types named in two encodings" do
+    demo = "# coding: iso-8859-1\n# typed: true\n#{SIG_STUB}class Th\xE9; end\nT.assert_type!(Maker.sym, Th\xE9)\n".b
+    result = run_plugin(source: demo, files: { "maker.rb" => "class Maker\n  def self.sym = :é\nend\n" },
+                        paths: ["demo.rb", "maker.rb"])
+
+    expect(result.diagnostics.find { |d| d.rule == "assert-type-mismatch" }&.message)
+      .to eq("`T.assert_type!` failed: inferred type :é is not compatible with asserted type Thé.")
+  end
 end

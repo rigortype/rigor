@@ -540,6 +540,13 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       expect(text_of(outcome)).not_to include("x62")
     end
 
+    it "names a dropped annotation's method in another encoding" do
+      outcome = synthesize("# coding: iso-8859-1\nclass Y\n  instance_eval do\n    #: () -> Integer\n    " \
+                           "def caf\xE9 = 1\n  end\nend\n".b)
+
+      expect(notices_of(outcome)).to include(include("café", "a block that runs with another `self`"))
+    end
+
     it "names the member as Ruby reads it when its type does not parse" do
       outcome = synthesize("D = Data.define(\n  :\"a\\x62\" #: Integer[\n)\n")
 

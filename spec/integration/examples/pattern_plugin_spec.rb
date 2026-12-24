@@ -170,4 +170,12 @@ RSpec.describe "examples/rigor-pattern" do
       expect(method_undefined).to be_empty
     end
   end
+
+  # Issue #4233 — the name keeps the file's encoding, and could not be joined to the UTF-8 config names.
+  it "reports an unknown pattern named in another encoding" do
+    diags = plugin_diagnostics(with_pattern_config("# coding: iso-8859-1\nvalidate(:courri\xE9ls, \"a\")\n".b,
+                                                   config: { "patterns" => { "courriél" => "a" } }))
+
+    expect(diags.map(&:message)).to eq(["no pattern named :courriéls in plugin config (declared: :courriél)"])
+  end
 end

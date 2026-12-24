@@ -395,15 +395,18 @@ RSpec.describe "plugins/rigor-factorybot" do
       )
     end
 
-    it "joins names from a UTF-8 factory and a call in another encoding" do
+    it "joins names from a factory and a call in another encoding, in both directions" do
+      latin1 = ->(text) { "# coding: iso-8859-1\n#{text}".encode("ISO-8859-1").b }
       factory = "FactoryBot.define do\n  factory :usér do\n    prénom { 1 }\n  end\n  " \
                 "factory :user do\n    prénom { 1 }\n  end\nend\n"
-      source = "# coding: iso-8859-1\nFactoryBot.create(:us\xE9rs)\nFactoryBot.create(:user, pr\xE9nomz: 1)\n".b
+      source = "FactoryBot.create(:usérs)\nFactoryBot.create(:user, prénomz: 1)\n"
 
-      expect(diagnose(factory, source)).to contain_exactly(
-        include("(:usérs) — factory not declared", "Did you mean `:usér`?"),
-        "FactoryBot factory `:user` has no declared attribute `:prénomz`. Did you mean `:prénom`?"
-      )
+      [[factory, latin1.call(source)], [latin1.call(factory), source]].each do |factories, call|
+        expect(diagnose(factories, call)).to contain_exactly(
+          include("(:usérs) — factory not declared", "Did you mean `:usér`?"),
+          "FactoryBot factory `:user` has no declared attribute `:prénomz`. Did you mean `:prénom`?"
+        )
+      end
     end
 
     it "traces a call to a factory in another encoding" do

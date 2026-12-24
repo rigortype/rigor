@@ -589,12 +589,16 @@ RSpec.describe "plugins/rigor-actionmailer" do
   end
 
   # Issue #4233 — names of two encodings could not be joined into one message.
-  it "reports an unknown action called from a file in another encoding" do
+  it "reports an unknown action called from a file in another encoding, in both directions" do
+    latin1 = ->(text) { "# coding: iso-8859-1\n#{text}".encode("ISO-8859-1").b }
     mailer = "class UserMailer < ApplicationMailer\n  def salué\n    mail\n  end\nend\n"
-    result = run_plugin(source: "# coding: iso-8859-1\nUserMailer.salu\xE9e\n".b,
-                        files: { "app/mailers/user_mailer.rb" => mailer })
+    source = "UserMailer.saluée\n"
 
-    expect(plugin_diagnostics(result).map(&:message))
-      .to include("`UserMailer.saluée` is not a defined mailer action (known actions: salué)")
+    [[mailer, latin1.call(source)], [latin1.call(mailer), source]].each do |mailers, call|
+      result = run_plugin(source: call, files: { "app/mailers/user_mailer.rb" => mailers })
+
+      expect(plugin_diagnostics(result).map(&:message))
+        .to include("`UserMailer.saluée` is not a defined mailer action (known actions: salué)")
+    end
   end
 end

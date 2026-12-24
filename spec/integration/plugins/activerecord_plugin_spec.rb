@@ -5144,16 +5144,21 @@ RSpec.describe "plugins/rigor-activerecord" do
   end
 
   # Issue #4233 — names of two encodings could not be joined into one message.
-  it "suggests a UTF-8 column or enum value to a call in another encoding" do
+  it "suggests a column or enum value to a call in another encoding, in both directions" do
+    latin1 = ->(text) { "# coding: iso-8859-1\n#{text}".encode("ISO-8859-1").b }
     model = "class User < ApplicationRecord\n  enum :status, { activé: 0 }\nend\n"
     schema = "create_table \"users\" do |t|\n  t.string \"prénom\"\n  t.integer \"status\"\nend\n"
-    source = "# coding: iso-8859-1\nUser.where(pr\xE9nomz: 1)\nUser.where(status: :activ\xE9e)\n".b
-    diags = plugin_diagnostics(run_ar(source, schema: schema, models: { "app/models/user.rb" => model }))
+    source = "User.where(prénomz: 1)\nUser.where(status: :activée)\n"
 
-    expect(diags.select { |d| d.severity == :error }.map(&:message)).to contain_exactly(
-      "`User.where(prénomz: ...)` references unknown column `prénomz` on table `users` (did you mean `:prénom`?)",
-      "`User.where(status: :activée)` references unknown enum value `:activée` (declared: :activé) " \
-      "(did you mean `:activé`?)"
-    )
+    [[model, schema, latin1.call(source)],
+     [latin1.call(model), latin1.call(schema), source]].each do |models, columns, call|
+      diags = plugin_diagnostics(run_ar(call, schema: columns, models: { "app/models/user.rb" => models }))
+
+      expect(diags.select { |d| d.severity == :error }.map(&:message)).to contain_exactly(
+        "`User.where(prénomz: ...)` references unknown column `prénomz` on table `users` (did you mean `:prénom`?)",
+        "`User.where(status: :activée)` references unknown enum value `:activée` (declared: :activé) " \
+        "(did you mean `:activé`?)"
+      )
+    end
   end
 end

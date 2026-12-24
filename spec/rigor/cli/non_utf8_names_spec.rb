@@ -173,10 +173,11 @@ RSpec.describe "commands over names that are not UTF-8 text" do
     end
 
     it "keeps a wider return the author declared for such text" do
-      source = "# coding: iso-8859-1\nclass Q\n  def obj = \"caf\xE9\"\nend\n".b
-      out, = run(source, "sig-gen", "--diff", files: { "sig/a.rbs" => "class Q\n  def obj: () -> Object\nend\n" })
+      source = "# coding: iso-8859-1\nclass Q\n  def obj = \"caf\xE9\"\n  def sym = :caf\xE9\nend\n".b
+      sig = "class Q\n  def obj: () -> Object\n  def sym: () -> Object\nend\n"
+      out, = run(source, "sig-gen", "--diff", files: { "sig/a.rbs" => sig })
 
-      expect(out).not_to include("+")
+      expect(out).to start_with("No candidates")
     end
 
     it "prints a class whose superclass has such a name as UTF-8" do

@@ -130,7 +130,8 @@ module Rigor
           return unless args&.size == 2
 
           name_node, value = args
-          name = Source::SymbolName.of(name_node.unescaped) if name_node.is_a?(Prism::SymbolNode) || name_node.is_a?(Prism::StringNode)
+          literal = name_node.is_a?(Prism::SymbolNode) || name_node.is_a?(Prism::StringNode)
+          name = Source::SymbolName.of(name_node.unescaped) if literal
           record(table, class_name, name, value, scope) if name
         end
 

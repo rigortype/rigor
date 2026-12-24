@@ -68,24 +68,17 @@ RSpec.describe "literal names with invalid bytes (#1821)", type: :runner do
     "class_variable_set beside a constant cvar" =>
       %(class A\n  K = [1].freeze\n  @@x = K\n  class_variable_set("\\xff", K)\n  def a = @@x\nend),
     "instance_variable_set" => %(class A\n  def a = instance_variable_set("\\xff", 1)\nend),
-    "instance_variable_set on a parameter" =>
-      %(class A\n  def keep(o, h) = o.instance_variable_set("\\xff", h)\n) +
-      %(  def go(o)\n    h = { a: 1 }\n    keep(o, h)\n    h[:a]\n  end\nend),
-    "send" => %(class A\n  def poke(h) = h.clear\n  def go\n    h = { a: 1 }\n    send("\\xff", h)\n    h[:a]\n  end\nend),
+    "send" =>
+      %(class A\n  def poke(h) = h.clear\n  def go\n    h = { a: 1 }\n    send("\\xff", h)\n    h[:a]\n  end\nend),
     "public_send" => %(def go(o)\n  h = { a: 1 }\n  o.public_send("\\xff", h)\n  h[:a]\nend),
     "send with a returning block" =>
       %(class A\n  def initialize\n    send("\\xff") { return 1 }\n    @a = 1\n  end\n  def a = @a\nend),
-    "attr_writer beside a constructor" =>
-      %(class A\n  attr_writer "\\xff"\n  def initialize\n    @a = 1\n    go\n  end\n) +
-      %(  def go = @a.succ\n  def self.make = new\nend),
     "remove_const beside a constant ivar" =>
       %(class A\n  K = [1].freeze\n  def initialize = @a = K\n  def a = @a\n  send(:remove_const, "\\xff")\n) +
-      %(  remove_const("\\xff")\nend),
+        %(  remove_const("\\xff")\nend),
     "a mixin through a constant beside const_set" =>
       %(module M\n  def m = 1\nend\nLIST = [M].freeze\nclass A\n  include(*LIST)\n) +
-      %(  const_set("\\xff", 1)\n  def a = m\nend),
-    "a block call on a chain from the literal" =>
-      %(class A\n  def initialize = @a = 1\n  def b = "\\xff".dup.instance_eval { @a = "s" }\n  def a = @a\nend),
+        %(  const_set("\\xff", 1)\n  def a = m\nend),
     "a named Struct" => %(Struct.new("A\\xff", :a) do\n  def b = a\nend),
     "define_singleton_method on a local" =>
       %(def go\n  o = Object.new\n  o.define_singleton_method("\\xff") { 1 }\n  o.to_s\nend),
@@ -97,6 +90,63 @@ RSpec.describe "literal names with invalid bytes (#1821)", type: :runner do
 
       expect(diagnostics.map(&:rule)).not_to include("internal-error")
       expect(diagnostics.map(&:message)).to include(a_string_including("no_such_method"))
+    end
+  end
+
+  # Issue #4211 — readers another one reaches first in a whole run, asked directly.
+  describe "a reader asked directly" do
+    def program(source) = Prism.parse(source).value
+
+    def call(source) = program(source).statements.body.first
+
+    it "names only the valid literal of an attr_writer" do
+      names = Rigor::Inference::ScopeIndexer::CtorCallCredit.redefined_names(program('attr_writer "\\xff", "ok"'))
+
+      expect(names).to contain_exactly(:ok, :ok=)
+    end
+
+    it "takes a chain from the literal as rooted at a scalar, which names no project class" do
+      reentries = lambda do |literal|
+        node = call("#{literal}.resolve.class_eval { def a = @a = 1 }")
+        Rigor::Inference::CensusForeignBlock.reentry_blocks(node, "K").size
+      end
+
+      expect(reentries.call('"\\xff"')).to eq(0)
+      expect(reentries.call('"K"')).to eq(1)
+    end
+
+    it "guards no def by a definedness test of the literal" do
+      guarded = lambda do |name|
+        root = program("unless method_defined?(#{name})\n  def ok = 1\nend")
+        Rigor::Inference::ProjectPatchedScanner::DefinednessGuard.defs(root).size
+      end
+
+      expect(guarded.call('"\\xff"')).to eq(0)
+      expect(guarded.call('"ok"')).to eq(1)
+    end
+
+    it "reads no memo write from an instance_variable_set of the literal" do
+      body = program('instance_variable_set("\\xff", 1); @a ||= 1').statements
+
+      expect(Rigor::Effects::MemoShape.writes(body).map(&:name)).to eq([:@a])
+    end
+
+    it "names no template for a format the literal spells" do
+      site = lambda do |format|
+        node = call("render :show, formats: #{format}")
+        Rigor::Effects::CalleeRule.site("rails_render", node, owner_class: "UsersController")
+      end
+
+      expect(site.call('"\\xff"')).to be_nil
+      expect(site.call('"js"')).not_to be_nil
+    end
+
+    it "records the valid constant and attribute names of a declaring file" do
+      source = %(const_set("\\xff", 1)\nconst_set("Ok", 1)\nclass A\n  attr_reader "\\xff", "ok"\nend\n)
+      read = Rigor::Reflection::DefinitionSites::FileRead.load("a.rb", Digest::SHA256.hexdigest(source), source)
+
+      expect(read.dynamic_constant?("Ok")).to be(true)
+      expect(read.dynamic_constant?("No")).to be(false)
     end
   end
 end

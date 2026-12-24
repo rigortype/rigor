@@ -290,7 +290,8 @@ module Rigor
           return unless ATTR_CALLS.include?(call.name)
 
           names = (call.arguments&.arguments || EMPTY).filter_map do |argument|
-            Source::SymbolName.of(argument.unescaped) if argument.is_a?(Prism::SymbolNode) || argument.is_a?(Prism::StringNode)
+            literal = argument.is_a?(Prism::SymbolNode) || argument.is_a?(Prism::StringNode)
+            Source::SymbolName.of(argument.unescaped) if literal
           end
           @attrs[call.receiver.nil? ? body : nil].concat(names)
         end

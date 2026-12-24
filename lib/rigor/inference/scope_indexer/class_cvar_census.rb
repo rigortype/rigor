@@ -239,7 +239,8 @@ module Rigor
 
           name_node, value = args
           # A name that is not a cvar's never meets a `def` write's entry, so the join drops it.
-          name = Source::SymbolName.of(name_node.unescaped) if name_node.is_a?(Prism::SymbolNode) || name_node.is_a?(Prism::StringNode)
+          literal = name_node.is_a?(Prism::SymbolNode) || name_node.is_a?(Prism::StringNode)
+          name = Source::SymbolName.of(name_node.unescaped) if literal
           return unless name
 
           record_cvar_write(accumulator, class_name, name, EmptySeed.erase(value, scope.type_of(value)),

@@ -907,6 +907,30 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       expect(text).to include("private def self.build: () -> Factory")
     end
 
+    # Issue #4211 — `"\xff".to_sym` raises EncodingError; a name no Symbol holds is no member's.
+    it "reads the valid names of a visibility call beside one with invalid bytes" do
+      text = text_of(synthesize(<<~'RUBY'))
+        class Factory
+          #: () -> Factory
+          def self.build = new
+          private_class_method "\xff", "build"
+
+          #: () -> Integer
+          def rank = 1
+          private "\xff", "rank"
+        end
+
+        module Tools
+          #: () -> Integer
+          def size = 1
+          module_function "\xff", "size"
+        end
+      RUBY
+
+      expect(text).to include("private def self.build: () -> Factory", "private def rank: () -> Integer",
+                              "def self?.size: () -> Integer")
+    end
+
     it "keeps a `protected` member public, as RBS declares it" do
       text = text_of(synthesize(<<~RUBY))
         class Peer

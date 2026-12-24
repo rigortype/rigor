@@ -53,10 +53,12 @@ module Rigor
       # `joined`, the scope after the `if` or `elsif` `node`, marked as {.mark} marks a `case`'s. The chain is read from
       # its last `elsif` outwards: a name is marked where this arm binds it nil-free and the rest of the chain marked
       # it.
-      # `entry` is the scope `node` was entered with.
+      # `entry` is the scope `node` was entered with. The last `elsif` has no arm after it, so its `else_scope` is the
+      # scope past every test, where the variable is to be untyped.
       def mark_chain(node, entry, (then_type, then_scope), else_scope, joined)
         joined = take(joined)
-        return joined unless chain_link?(node, entry) && tested_type(node, entry).is_a?(Type::Dynamic)
+        return joined unless chain_link?(node, entry)
+        return joined unless node.subsequent || tested_type(node, else_scope).is_a?(Type::Dynamic)
 
         arm = [[then_type, then_scope]]
         names = joined.locals.filter_map { |name, type| name if nil_bearing?(type) && assigned?(name, arm) }

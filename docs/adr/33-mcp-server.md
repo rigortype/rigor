@@ -324,3 +324,8 @@ can skip. Rejected.
 
 - [ADR-19](19-language-server-packaging.md) — LSP packaging (same shape, parallel channel).
 - [ADR-0](0-concept.md) — zero-runtime-dependency stance.
+
+## Amendment 2026-12-24 — the navigation tools hold one project world
+
+WD4's stateless dispatch, one world per `tools/call`, no longer holds for `rigor_definition`, `rigor_references` and `rigor_symbols`. They share one held world, brought up to the disk on every call, as [ADR-142](142-agent-navigation-commands.md) WD6 decided ([#4183](https://github.com/rigortype/rigor/issues/4183)). The commands still run in-process over the same argv, and every other tool is as WD4 left it. What is held, its key and what each call compares are in [`mcp.md` § "The held world"](../internal-spec/mcp.md#the-held-world).
+

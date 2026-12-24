@@ -355,7 +355,8 @@ module Rigor
       # built under an epoch a reset then moved is discarded ({WorldEpoch}), and the round builds and primes another.
       def project_diagnostics
         reload_configuration
-        rebaseline_for(WorldWatch.world_key(@configuration))
+        key = WorldWatch.world_key(@configuration)
+        rebaseline_for(key)
         built = nil
         session = @world.member(:incremental_session) { built = build_incremental_session }
         return session.recheck.diagnostics unless session.equal?(built)

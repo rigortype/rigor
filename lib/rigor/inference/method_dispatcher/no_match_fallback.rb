@@ -74,11 +74,32 @@ module Rigor
           end
 
           # Issue #4112 — whether `param` is exactly `nil` and `arg` provably is not: nothing converts to `nil`
-          # implicitly, unlike `Float` to an `Integer` parameter. Only a flat `no` from `arg`'s type refuses, so an
-          # untyped argument, a union with a `nil` member and a class that may include `nil` (`Object`) stay admitted.
-          # Argument matching itself is unchanged, so `max_by(2.0)`, which runs, is not reported.
+          # implicitly, unlike `Float` to an `Integer` parameter. `arg`'s type must answer a flat `no` to accepting
+          # `nil`, so an untyped argument, a union with a `nil` member and an `Object` stay admitted, and that `no`
+          # must not be one {.module_or_unknown?} distrusts. Argument matching itself is unchanged, so `max_by(2.0)`,
+          # which runs, is not reported.
           def nil_only_param_refuses?(param, arg, shared)
-            translate_param(param, shared) == NIL_VALUE && arg.accepts(NIL_VALUE, mode: :gradual).no?
+            translate_param(param, shared) == NIL_VALUE && arg.accepts(NIL_VALUE, mode: :gradual).no? &&
+              !module_or_unknown?(arg, shared[:environment])
+          end
+
+          # Whether `type` names, alone or as a union member, something the analyzer's own process has not loaded and
+          # that is not known to be a class: a module, or a name Rigor had to stub. Acceptance then reads the host's
+          # `NilClass.ancestors`, which cannot show a module RBS mixes into `Object`, so its `no` for `nil` proves
+          # nothing.
+          def module_or_unknown?(type, environment)
+            case type
+            when Type::Union then type.members.any? { |member| module_or_unknown?(member, environment) }
+            when Type::Nominal then !Acceptance.send(:resolve_class, type.class_name) &&
+              !rbs_class?(type.class_name, environment)
+            else false
+            end
+          end
+
+          def rbs_class?(name, environment)
+            return false unless environment&.class_known?(name) && !environment.rbs_module?(name)
+
+            !environment.rbs_loader&.synthesized_type_names&.include?(name.delete_prefix("::"))
           end
         end
       end

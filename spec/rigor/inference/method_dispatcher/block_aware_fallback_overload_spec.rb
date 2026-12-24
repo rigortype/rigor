@@ -3,7 +3,8 @@
 require "spec_helper"
 
 # Issue #2429 — when no overload matches a call's arguments, a call with a block answers by the block-declaring
-# overloads whose positional arity admits it: the one such arm, or the return every such arm agrees on. Otherwise
+# overloads whose positional parameters admit it (by arity, and by a bare-`nil` parameter, #4112): the one such arm,
+# or the return every such arm agrees on. Otherwise
 # #2379's per-value selection may still answer, and failing that the RBS tier declines. The fallback took the first
 # overload not requiring a block, so `URI.open(url, read_timeout: 3) { |io| ... }` (the keyword hash lands on
 # `?String mode`, which matches neither arm) answered the block-less arm's `StringIO | Tempfile` rather than the
@@ -197,6 +198,88 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
       RUBY
       expect(result.diagnostics.map(&:qualified_rule)).to eq(%w[dump.type call.argument-type-mismatch])
       expect(result.diagnostics.first.message).to eq("dump_type: Dynamic[top]")
+    end
+  end
+
+  context "with a module RBS mixes into Object, which the analyzer's process has not loaded" do
+    let(:mix_sig) do
+      { "mix.rbs" => <<~RBS }
+        module Mix : BasicObject
+        end
+        class Object
+          include Mix
+        end
+        class K
+        end
+        class M
+          def lit: (?nil) { (Integer) -> void } -> Symbol
+                 | (:a) { (Integer) -> void } -> String
+          def tup: (?nil) { (Integer) -> void } -> Symbol
+                 | ([Integer]) { (Integer) -> void } -> String
+          def run: (Mix z, Mix | String u, Unstated w, K k) -> void
+        end
+      RBS
+    end
+
+    # `nil.is_a?(Mix)` is true in Ruby, so the `String` arm alone would be wrong.
+    it "keeps the nil arm for a module-typed or undeclared argument" do
+      expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(["Dynamic[top]"] * 4)
+        class M
+          def run(z, u, w, k)
+            dump_type(lit(z) { |e| e })
+            dump_type(tup(z) { |e| e })
+            dump_type(lit(u) { |e| e })
+            dump_type(lit(w) { |e| e })
+          end
+        end
+      RUBY
+    end
+
+    it "still drops the nil arm for an argument of a declared class" do
+      expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(%w[String Symbol String])
+        class M
+          def run(z, u, w, k)
+            dump_type(lit(k) { |e| e })
+          end
+        end
+        dump_type(M.new.lit(nil) { |e| e })
+        dump_type(M.new.lit(:a) { |e| e })
+      RUBY
+    end
+  end
+
+  context "with nil parameters beside other positions" do
+    let(:positions_sig) do
+      { "p.rbs" => <<~RBS }
+        class P
+          def opt: (Integer?) { (Integer) -> void } -> Symbol
+                 | (String) { (Integer) -> void } -> String
+          def two_nil: (nil, nil) { (Integer) -> void } -> Symbol
+                     | (Integer, nil) { (Integer) -> void } -> String
+                     | (Integer, Integer) { (Integer) -> void } -> Float
+          def req2: (nil, Integer) { (Integer) -> void } -> Symbol
+                  | (Integer, Integer) { (Integer) -> void } -> String
+          def floats: () -> Array[Float]
+        end
+      RBS
+    end
+
+    it "leaves an optional parameter that is not exactly nil admitted" do
+      expect(dumped_types(<<~RUBY, sig: positions_sig)).to eq(["Dynamic[top]"])
+        dump_type(P.new.opt(2.0) { |x| x })
+      RUBY
+    end
+
+    it "reads a nil parameter past the first position" do
+      expect(dumped_types(<<~RUBY, sig: positions_sig)).to eq(["Float"])
+        dump_type(P.new.two_nil(2, 2.0) { |x| x })
+      RUBY
+    end
+
+    it "reads a nil parameter against a splat's arguments" do
+      expect(dumped_types(<<~RUBY, sig: positions_sig)).to eq(["String"])
+        dump_type(P.new.req2(2.0, *P.new.floats) { |x| x })
+      RUBY
     end
   end
 

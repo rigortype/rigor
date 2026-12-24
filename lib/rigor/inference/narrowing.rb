@@ -219,7 +219,7 @@ module Rigor
         elsif Complements.finite_trusted_literal_domain?(type)
           Complements.narrow_finite_equal(type, literal)
         else
-          type
+          CaseLiterals.listed_equal(type, literal) || type
         end
       end
 

@@ -3,6 +3,7 @@
 require_relative "../type"
 require_relative "../source/node_walker"
 require_relative "captured_locals"
+require_relative "untyped_arm"
 
 module Rigor
   module Inference
@@ -35,6 +36,11 @@ module Rigor
     #
     # Restoring `Dynamic[top]` is always sound, since every narrowed edge is a subset of it; what it drops
     # is only the nameable arms, which an untyped union never needed to dispatch.
+    #
+    # Issue #4218 — a local that lists values beside an untyped arm (`:a | Dynamic[top]`, {UntypedArm}) takes the same
+    # `nil` from `puts "none" if x.nil?`, and a `1` from `puts "one" if x == 1`. A value its pre-branch binding does
+    # not list goes. The rest of the join stays, since a value an exited arm narrowed away (`return if x == :a`) is no
+    # longer one the local holds.
     module UntypedRejoin
       module_function
 
@@ -43,7 +49,7 @@ module Rigor
       def apply(joined, entry, arms)
         candidates = nil
         joined.locals.each do |name, type|
-          next unless candidate?(entry.locals[name], type)
+          next unless candidate?(entry.locals[name], type) || listed_candidate?(entry.locals[name], type)
 
           (candidates ||= []) << name
         end
@@ -53,7 +59,23 @@ module Rigor
         kept = candidates.reject { |name| written.include?(name) }
         return joined if kept.empty?
 
-        joined.with_rejoined_locals(kept.to_h { |name| [name, entry.locals[name]] })
+        joined.with_rejoined_locals(kept.to_h { |name| [name, rejoined(entry.locals[name], joined.locals[name])] })
+      end
+
+      def rejoined(entry_type, joined_type)
+        return entry_type if Type::Combinator.untyped?(entry_type)
+
+        Type::Combinator.union(*(joined_type.members - narrowed_values(entry_type, joined_type)))
+      end
+
+      # The values `joined_type` lists and `entry_type`, a union that lists values beside an untyped arm, does not.
+      def narrowed_values(entry_type, joined_type)
+        joined_type.members.grep(Type::Constant) - entry_type.members
+      end
+
+      def listed_candidate?(entry_type, joined_type)
+        joined_type.is_a?(Type::Union) && joined_type.members.any?(Type::Dynamic) &&
+          UntypedArm.typed_part(entry_type) && narrowed_values(entry_type, joined_type).any?
       end
 
       def candidate?(entry_type, joined_type)

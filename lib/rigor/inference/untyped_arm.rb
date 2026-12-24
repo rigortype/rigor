@@ -25,8 +25,10 @@ module Rigor
     module UntypedArm
       # The name of the mark on a scope only an untyped arm reaches. No Ruby local is spelled so.
       PATH = :"untyped path"
+      # The same for a `return` in a block inside such a path.
+      RETURN_PATH = :"untyped path, return"
       BOOLEAN_CLASSES = %w[TrueClass FalseClass].freeze
-      private_constant :PATH, :BOOLEAN_CLASSES
+      private_constant :PATH, :RETURN_PATH, :BOOLEAN_CLASSES
 
       module_function
 
@@ -71,26 +73,62 @@ module Rigor
       end
 
       # What a call on `receiver` answers, `answer` being untyped: the listed values its typed part answers alone
-      # (`op.to_sym`, `bit ^ 1`) beside an untyped arm. The block types the call, over `args`, on that part.
-      def credit_receiver(answer, receiver, args)
+      # (`op.to_sym`, `bit ^ 1`) beside an untyped arm. The block types the call on that part.
+      def credit_receiver(answer, receiver)
         return answer unless answer.nil? || Type::Combinator.untyped?(answer)
 
         typed = typed_part(receiver)
-        listed = typed && yield(typed)
-        return answer if listed.nil? || classes_only?(listed) || nil_bearing?(listed)
-        return answer if !args.empty? && steps?(listed, typed)
+        return answer if typed.nil? || stored_into?(typed)
 
-        beside(listed)
+        listed = yield(typed)
+        listed.nil? || classes_only?(listed) || nil_bearing?(listed) ? answer : beside(listed)
       end
 
-      # Whether `listed` holds a value `inputs` does not, of a class `inputs` lists values of: `count + 1` over `0`. A
-      # loop or a fold asks again over each such value, and climbs until its whole binding widens to a class.
-      def steps?(listed, inputs)
-        known = listed_constants(inputs)
-        (listed_constants(listed) - known).any? { |new| known.any? { |old| old.value.instance_of?(new.value.class) } }
+      # Whether `type` holds a collection something Rigor cannot place was stored into (`Array[0 | Dynamic[top]]`, what
+      # `list = x || [0]; list << "s"` leaves): what it lists is what it held before, not what it answers now.
+      def stored_into?(type)
+        members_of(type).any? do |member|
+          member.is_a?(Type::Nominal) && member.type_args.any? { |arg| members_of(arg).any?(Type::Dynamic) }
+        end
       end
 
-      def listed_constants(type) = members_of(type).grep(Type::Constant)
+      # `joined`, the binding a loop or a fold gives a variable after a pass, `previous` being the one before: a value
+      # the pass adds beside an untyped arm, of a class it already lists values of, goes. `count + 1` over
+      # `0 | Dynamic[top]` would add one a pass until the whole binding widens, and the untyped arm covers it.
+      def settle(previous, joined)
+        return joined if previous.nil? || previous == joined
+
+        case joined
+        when Type::Union then settle_union(previous, joined)
+        when Type::Nominal then settle_nominal(previous, joined)
+        else joined
+        end
+      end
+
+      def settle_union(previous, joined)
+        members = joined.members.map { |member| settle(previous, member) }
+        if members.any? { |member| Type::Combinator.untyped?(member) }
+          known = members_of(previous).grep(Type::Constant)
+          members = members.reject { |member| climbs?(member, known) }
+        end
+        Type::Combinator.union(*members)
+      end
+
+      def climbs?(member, known)
+        member.is_a?(Type::Constant) && !known.include?(member) &&
+          known.any? { |constant| constant.value.instance_of?(member.value.class) }
+      end
+
+      def settle_nominal(previous, joined)
+        before = members_of(previous).find do |member|
+          member.is_a?(Type::Nominal) && member.class_name == joined.class_name &&
+            member.type_args.size == joined.type_args.size
+        end
+        return joined if before.nil? || joined.type_args.empty?
+
+        args = joined.type_args.zip(before.type_args).map { |arg, was| settle(was, arg) }
+        args == joined.type_args ? joined : Type::Combinator.nominal_of(joined.class_name, type_args: args)
+      end
 
       def members_of(type) = type.is_a?(Type::Union) ? type.members : [type]
 
@@ -105,10 +143,8 @@ module Rigor
         typed = yield(typed_args)
         return answer if typed.nil? || typed.is_a?(Type::Bot) || nil_bearing?(typed)
 
-        nil_bearing || lists_more?(typed, Type::Combinator.union(*typed_args)) ? beside(typed) : answer
+        nil_bearing || !classes_only?(typed) ? beside(typed) : answer
       end
-
-      def lists_more?(typed, inputs) = !classes_only?(typed) && !steps?(typed, inputs)
 
       # Whether only an untyped arm of a variable is left on `path`, an edge out of `entry`: `entry` types the variable
       # `:add | :sub | Dynamic[top]` and `path` types it `Dynamic[top]`. A variable whose listed values are all truthy
@@ -165,26 +201,43 @@ module Rigor
         only_path?(entry, path, predicate) ? path.with_popped_element_mark(PATH) : path
       end
 
-      # `result`, the `[type, scope]` of a path {.enter} marked, beside the scopes of the `live` paths: its own `nil`
-      # and the `nil` of a local a live path binds are untyped.
-      def leave((type, scope), live)
+      # `result`, the `[type, scope]` of a path {.enter} marked, which entered as `path`, beside the scopes of the
+      # `live` paths: its own `nil`, the `nil` it binds, and a `nil` a live path replaces are untyped. The mark ends
+      # with the path, unless an enclosing path has it too.
+      def leave((type, scope), path, live)
+        scope = scope.without_local_declaration_marks(PATH) unless marked?(path)
         names = live.flat_map { |other| other.locals.keys }.uniq
-        scope = names.reduce(scope.without_local_declaration_marks(PATH)) do |path, name|
-          own = path.local(name)
-          next path unless own.nil? || (nil_bearing?(own) && live.all? { |other| nil_free_local?(other, name) })
+        scope = names.reduce(scope) do |left, name|
+          own = left.local(name)
+          next left unless own.nil? || (withheld?(own, path.local(name)) && live.all? { |o| nil_free_local?(o, name) })
 
-          path.with_local(name, untyped)
+          left.with_local(name, own ? without_nil(own) : untyped)
         end
         [without_nil(type), scope]
+      end
+
+      # Whether the `nil` of `own`, a local at the end of a path, is one the path gives it or the `nil` alone it
+      # `entered` with (`v = nil` before the conditional). A `"text" | nil` it entered with holds a `nil` of its own.
+      def withheld?(own, entered)
+        nil_bearing?(own) && (own != entered || (own.is_a?(Type::Constant) && own.value.nil?))
+      end
+
+      def marked?(scope, mark = PATH) = scope.declaration_sourced?(:popped_element, mark)
+
+      # `scope`, the entry of a block's body, where a `next` or `break` answers for the block and not for the path
+      # around it. A `return` still leaves that path.
+      def enter_block(scope)
+        return scope unless marked?(scope)
+
+        scope.without_local_declaration_marks(PATH).with_popped_element_mark(RETURN_PATH)
       end
 
       # `type`, the value of `path`, an edge out of `entry`, without the `nil` where only an untyped arm reaches it.
       def missed(type, entry, path) = only_path?(entry, path) ? without_nil(type) : type
 
-      # `type`, the value a `return` or `next` in `scope` carries, without the `nil` of a path only an untyped arm
-      # reaches.
-      def carried(type, scope)
-        scope.declaration_sourced?(:popped_element, PATH) ? without_nil(type) : type
+      # `type`, the value the jump `node` in `scope` carries, without the `nil` of a path only an untyped arm reaches.
+      def carried(type, node, scope)
+        marked?(scope) || (node.is_a?(Prism::ReturnNode) && marked?(scope, RETURN_PATH)) ? without_nil(type) : type
       end
 
       def nil_free_local?(scope, name)
@@ -210,8 +263,9 @@ module Rigor
         end
       end
 
-      private_class_method :untyped, :left_untyped, :truth_tested, :falsey_member?,
-                           :nil_free_local?, :nil_bearing?, :lists_more?, :steps?, :listed_constants, :members_of
+      private_class_method :untyped, :stored_into?, :settle_union, :settle_nominal, :climbs?, :left_untyped,
+                           :truth_tested, :falsey_member?, :withheld?, :marked?, :nil_free_local?, :nil_bearing?,
+                           :members_of
     end
   end
 end

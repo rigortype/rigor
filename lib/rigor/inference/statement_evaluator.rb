@@ -2528,8 +2528,8 @@ module Rigor
         first = eval_branch_or_nil(first_node, first_entry)
         second = eval_branch_or_nil(second_node, second_entry)
         first_live = first.last
-        first = UntypedArm.leave(first, [second.last]) unless first_entry.equal?(first_scope)
-        second = UntypedArm.leave(second, [first_live]) unless second_entry.equal?(second_scope)
+        first = UntypedArm.leave(first, first_scope, [second.last]) unless first_entry.equal?(first_scope)
+        second = UntypedArm.leave(second, second_scope, [first_live]) unless second_entry.equal?(second_scope)
         [first, second]
       end
 
@@ -2600,7 +2600,9 @@ module Rigor
 
         else_entry = UntypedArm.enter(post_pred, falsey_scope)
         else_result = eval_case_else(node.else_clause, else_entry)
-        else_result = UntypedArm.leave(else_result, branch_results.map(&:last)) unless else_entry.equal?(falsey_scope)
+        unless else_entry.equal?(falsey_scope)
+          else_result = UntypedArm.leave(else_result, falsey_scope, branch_results.map(&:last))
+        end
 
         all_results = [*branch_results, else_result]
         joined = join_case_branch_scopes(node, all_results, [*node.conditions, node.else_clause], post_pred)
@@ -9243,7 +9245,7 @@ module Rigor
         # Issue #1358 — a body that may run a match reads the match globals an earlier iteration may have rebound
         # ({MatchRebinding.block_entry}).
         entry = MatchRebinding.block_entry(block_self_entry(block_node, call_node), block_node, call_node)
-        entry = entry.entering_block_without_back_edge_marks(block_node)
+        entry = UntypedArm.enter_block(entry.entering_block_without_back_edge_marks(block_node))
         scope_with_params = BlockParameterBinder.new(expected_param_types: expected).bind_onto(block_node, entry)
         # ADR-16 Tier A — a plugin `block_as_methods:` entry that matches `(receiver, name)` narrows the
         # body's `self` to the object the DSL `instance_eval`s the block on (`params` on
@@ -9772,7 +9774,7 @@ module Rigor
       # single argument carries its own type; `return a, b, c` (and `next` / `break` alike) packs `[a, b, c]`, so the
       # corresponding Tuple is contributed element-by-element. The argument is evaluated under the entry scope and the
       # resulting scope discarded — control leaves here, so nothing the argument binds is observable downstream.
-      def jump_value_type(node) = UntypedArm.carried(jump_operand_type(node), scope)
+      def jump_value_type(node) = UntypedArm.carried(jump_operand_type(node), node, scope)
 
       def jump_operand_type(node)
         args = node.arguments&.arguments || []

@@ -52,10 +52,11 @@ module Rigor
 
         # Issue #4218 — an untyped arm beside arms that list values of the class stays untyped: made the class, it would
         # absorb what the listed arms prove (`LABELS[op]` with `op: :add | :sub | Dynamic[top]` past `is_a?(Symbol)`).
+        # Where no listed value is of the class, the untyped arm is made the class, as an untyped value alone is.
         def narrow_union_class(union, class_name, context)
           if context.polarity == :positive && (typed = UntypedArm.typed_part(union))
             typed = narrow_class_dispatch(typed, class_name, context)
-            return UntypedArm.beside(typed) unless UntypedArm.classes_only?(typed)
+            return UntypedArm.beside(typed) unless typed.is_a?(Type::Bot) || UntypedArm.classes_only?(typed)
           end
 
           Type::Combinator.union(

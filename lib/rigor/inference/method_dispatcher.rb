@@ -159,7 +159,7 @@ module Rigor
       def resolve_site(context, plugin_typed_sink: nil, skip_project_patched: false)
         answer = resolve_tiers(context, plugin_typed_sink:, skip_project_patched:)
         if context.receiver.is_a?(Type::Union)
-          answer = UntypedArm.credit_receiver(answer, context.receiver, context.args) do |receiver|
+          answer = UntypedArm.credit_receiver(answer, context.receiver) do |receiver|
             resolve_tiers(context.with(receiver: receiver), plugin_typed_sink:, skip_project_patched:)
           end
         end

@@ -62,6 +62,12 @@ module Rigor
           UntypedArm.beside(Complements.narrow_finite_not_equal(left, literal))
         end
 
+        # The truthy edge of the same test: the literal, beside the untyped part.
+        def listed_equal(current, literal)
+          typed = UntypedArm.typed_part(current)
+          UntypedArm.beside(literal) if typed && Complements.finite_trusted_literal_domain?(typed)
+        end
+
         # The literals a collection of a known shape surely holds: a tuple's elements, a hash shape's keys.
         def listed_values(collection)
           case collection
@@ -92,7 +98,7 @@ module Rigor
           symbol = Type::Combinator.constant_of(condition.unescaped.to_sym)
           unless Complements.finite_trusted_literal_domain?(current)
             falsey = listed_beside_untyped(current, falsey_acc, symbol)
-            return falsey && { truthy: current, falsey: falsey, fully_narrowable: true }
+            return falsey && { truthy: listed_equal(current, symbol), falsey: falsey, fully_narrowable: true }
           end
 
           {

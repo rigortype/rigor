@@ -13,15 +13,18 @@ module Rigor
       NOT_SEEN = [
         "names only RBS or a gem declares",
         "names built at run time (define_method or attr_* with a computed name, const_set)",
-        "files outside paths: and files exclude: drops",
-        "files that cannot be read or parsed",
-        "top-level methods, methods a refine block adds, and defs no class or module is named for",
-        "methods under a module that only includes or extends the one that writes them"
+        "names other calls make (delegate, attr, autoload, Struct member writers)",
+        "files outside paths:, files exclude: drops and files that cannot be read or parsed",
+        "top-level methods, defs in a def or a refine block, and methods of an object or of a class no project file " \
+        "declares",
+        "inherited, included or extended methods under the receiving name (a subclass's, or M.x after extend self)",
+        "constants written in class << self, or by path in a multiple assignment or rescue =>",
+        "names the symbol grammar cannot spell or that are not UTF-8"
       ].freeze
 
       # A line-less row says why.
       NOTES = {
-        member: "no line: not a def (attr_*, define_method, alias, a Struct or Data member)",
+        member: "no line: made by attr_*, define_method, alias or a Struct or Data member",
         unread: "no line: the declaration could not be read"
       }.freeze
 
@@ -81,7 +84,7 @@ module Rigor
       def note_of(row)
         return if row.line
 
-        NOTES.fetch(row.kind == Reflection::DefinitionSites::METHOD_ROW ? :member : :unread)
+        NOTES.fetch(row.lineless)
       end
 
       def document_fields(answer, _options)

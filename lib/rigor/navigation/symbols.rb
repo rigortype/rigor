@@ -10,8 +10,9 @@ module Rigor
     # it types nothing. A name that the grammar or the symbol resolver would not take back unchanged is not listed.
     module Symbols
       # One printed row. `kind` is `:class`, `:module`, `:constant` or `:method`; `side` is `:instance` or
-      # `:singleton` for a method and nil otherwise; `line` is nil where no line is read.
-      Row = Data.define(:kind, :name, :side, :path, :line)
+      # `:singleton` for a method and nil otherwise; `line` is nil where no line is read, and `lineless` then says
+      # why ({Reflection::DefinitionSites::Declaration}).
+      Row = Data.define(:kind, :name, :side, :path, :line, :lineless)
 
       # What the search printed: `rows` are those of the page, `page` the cut ({Page}).
       Result = Data.define(:query, :rows, :page)
@@ -44,7 +45,8 @@ module Rigor
           next [] unless name&.downcase&.include?(needle)
 
           sites.declarations(entry).map do |found|
-            Row.new(kind: found.kind, name: name, side: entry.side, path: path_of.call(found.path), line: found.line)
+            Row.new(kind: found.kind, name: name, side: entry.side, path: path_of.call(found.path), line: found.line,
+                    lineless: found.lineless)
           end
         end
         rows.uniq.sort_by { |row| order(row, needle) }

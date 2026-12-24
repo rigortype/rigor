@@ -471,12 +471,9 @@ module Rigor
         # is the typed walk's job, not this syntactic one — but it can record that the name is a rename of
         # another, which is all the withholding guard needs. `write_census` is issue #1367's {GlobalWriteCensus}, fed
         # the same nodes; a node outside every named `class` / `module` body counts as top-level.
-        # `positions`, when a Hash, collects `{name => [node]}` for the writes of each name
-        # (`positions:`); the walk itself leaves it nil.
         CensusTables = Data.define(:writes, :seen, :declared, :aliases, :write_census, :positions)
         private_constant :CensusTables
 
-        #
         # #4180 — `positions`, when a Hash, is filled with `{name => [write node]}` under the census's own names, so a
         # reader of a name's places cannot spell it differently from the census.
         def constant_write_census(root, positions: nil)

@@ -131,6 +131,73 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
           def clos_evaluated; end
         end
       RUBY
+      "lib/c.rb" => <<~RUBY,
+        class Post
+          def save_with_log; end
+          def save; end
+          alias save_without_log save
+          alias save save_with_log
+
+          def q1; end
+          def p2; end
+          alias_method :q1, :p2
+
+          def p1; end
+          alias p1 p2
+        end
+      RUBY
+      "lib/d.rb" => <<~RUBY,
+        class Omit < Post
+          def outer
+            def nested_omit; end
+          end
+
+          delegate :delegated_omit, to: :outer
+          attr :attr_omit
+          autoload :AutoOmit, "auto"
+
+          class << self
+            OMIT_META = 1
+          end
+        end
+
+        module OmitSelf
+          extend self
+
+          def mixed_omit; end
+        end
+
+        OmitStruct = Struct.new(:member_omit)
+        def String.shout_omit; end
+        String.class_eval { def evaled_omit; end }
+        a, Omit::MULTI_OMIT = 1, 2
+        begin; rescue => Omit::CAUGHT_OMIT; end
+
+        module Refining
+          refine String do
+            def refined_omit; end
+          end
+        end
+      RUBY
+      "lib/e.rb" => <<~RUBY,
+        ORD_KIND = 1
+        ORD_DUP = 1; ORD_DUP = 2
+
+        module A
+        end
+
+        module OrdWrap
+          module A::Ordered
+          end
+        end
+        module A::Ordered
+        end
+        module OrdWrap
+          module A::Ordered
+          end
+        end
+      RUBY
+      "lib/f.rb" => "class ORD_KIND\nend\n",
       "lib/latin.rb" => "# encoding: iso-8859-1\nclass Latin\n  def clos_plain; end\n  def caf\xe9; end\nend\n".b,
       "lib/skip/s.rb" => "class ClosSkipped; end\n",
       "spec/out.rb" => "class ClosOutside; end\n"
@@ -184,6 +251,14 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
       expect(rows("Issue#shut")).to eq([["method", "Issue#shut", "lib/a.rb", nil]])
       expect(rows("Issue#close!")).to eq([["method", "Issue#close!", "lib/a.rb", nil]])
       expect(rows("Clos#")).to eq([["method", "Clos#clos_member", "lib/a.rb", nil]])
+    end
+
+    it "keeps the line of a def whose name an alias or alias_method later takes" do
+      expect(rows("Post#")).to eq(
+        [["method", "Post#p1", "lib/c.rb", 11], ["method", "Post#p2", "lib/c.rb", 8],
+         ["method", "Post#q1", "lib/c.rb", 7], ["method", "Post#save", "lib/c.rb", 3],
+         ["method", "Post#save_with_log", "lib/c.rb", 2], ["method", "Post#save_without_log", "lib/c.rb", nil]]
+      )
     end
 
     it "lists self., class << self and module_function methods under their sides" do
@@ -259,7 +334,33 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
       unread = "lib/a.rb (no line: the declaration could not be read)"
       expect(run("Compact::Header")[1]).to include("constant Compact::Header  #{unread}")
       expect(run("CLOSE_A")[1]).to include("constant CLOSE_A  #{unread}")
-      expect(run("compact_one")[1]).to include("method Compact::Header#compact_one  lib/a.rb (no line: not a def")
+      expect(run("compact_one")[1]).to include("method Compact::Header#compact_one  #{unread}")
+    end
+  end
+
+  # Each kind of declaration the `not listed:` line names.
+  describe "what is not listed" do
+    it "lists none of the kinds the statement names" do
+      names = all_names.map(&:name)
+      expect(names).to include("Omit#outer", "OmitSelf#mixed_omit", "OmitStruct#member_omit")
+      expect(names.grep(/nested_omit|delegated_omit|attr_omit|AutoOmit|OMIT_META|shout_omit|evaled_omit/)).to eq([])
+      expect(names.grep(/MULTI_OMIT|CAUGHT_OMIT|refined_omit|OmitStruct#member_omit=|OmitSelf\.|Omit#save/)).to eq([])
+    end
+
+    it "states them in both formats" do
+      statement = [
+        "names only RBS or a gem declares",
+        "names built at run time (define_method or attr_* with a computed name, const_set)",
+        "names other calls make (delegate, attr, autoload, Struct member writers)",
+        "files outside paths:, files exclude: drops and files that cannot be read or parsed",
+        "top-level methods, defs in a def or a refine block, and methods of an object or of a class no project " \
+        "file declares",
+        "inherited, included or extended methods under the receiving name (a subclass's, or M.x after extend self)",
+        "constants written in class << self, or by path in a multiple assignment or rescue =>",
+        "names the symbol grammar cannot spell or that are not UTF-8"
+      ]
+      expect(run("nothing_here")[1].lines.last).to eq("not listed: #{statement.join('; ')}\n")
+      expect(document("nothing_here").last.fetch("not_seen")).to eq(statement)
     end
   end
 
@@ -276,6 +377,21 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
       end
       expect(broken).to eq([])
     end
+
+    # `references` answers a method name, or refuses it with one of the reasons a call on the class would give: a name
+    # no `def` defines, an operator, or a class whose ancestry the tables cannot read to the end.
+    it "takes every printed method name back to references" do
+      names = all_names.select { |row| row.kind == :method }.map(&:name).uniq
+      project = Rigor::Navigation::Project.new(configuration: Rigor::Configuration.load(nil))
+      refusals = %i[definer.unowned no_target surface.incomplete-hierarchy]
+      broken = names.filter_map do |name|
+        answer = project.references(Rigor::Navigation::Target.parse(name))
+        next if answer.status == :ok || (answer.status == :refused && refusals.include?(answer.reason))
+
+        [name, answer.status, answer.reason]
+      end
+      expect(broken).to eq([])
+    end
   end
 
   describe "matching and order" do
@@ -284,6 +400,14 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
         ["Issue#close!", "Issue#closed?", "Issue#closed_on", "Issue#closed_on=", "Issue#closer"]
       )
       expect(rows("Issue.clos").map { |row| row[1] }.uniq).to eq(["Issue.close_all", "Issue.closest"])
+    end
+
+    it "prints a row once, and orders one name by kind, then path, then line" do
+      expect(rows("ORD_DUP")).to eq([["constant", "ORD_DUP", "lib/e.rb", 2]])
+      expect(rows("ORD_KIND")).to eq(
+        [["class", "ORD_KIND", "lib/f.rb", 1], ["constant", "ORD_KIND", "lib/e.rb", 1]]
+      )
+      expect(rows("A::Ordered").map(&:last)).to eq([8, 11, 14])
     end
 
     it "puts a name equal to the query first, then orders by name, kind, path and line" do
@@ -301,7 +425,7 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
       expect([status, err]).to eq([0, ""])
       expect(out.lines(chomp: true).first(3)).to eq(
         ["8 declarations matching \"Issue#close\"",
-         "method Issue#close!  lib/a.rb (no line: not a def (attr_*, define_method, alias, a Struct or Data member))",
+         "method Issue#close!  lib/a.rb (no line: made by attr_*, define_method, alias or a Struct or Data member)",
          "method Issue#closed?  lib/a.rb:6"]
       )
       expect(out.lines.last).to start_with("not listed: names only RBS or a gem declares")
@@ -336,7 +460,7 @@ RSpec.describe Rigor::CLI::SymbolsCommand do
     end
 
     it "notes a line-less row in the document, and states what is not seen on an empty one" do
-      expect(document("Issue#shut").last.fetch("symbols").first.fetch("note")).to start_with("no line: not a def")
+      expect(document("Issue#shut").last.fetch("symbols").first.fetch("note")).to start_with("no line: made by")
       expect(document("nothing_here").last.fetch("not_seen")).not_to be_empty
     end
 

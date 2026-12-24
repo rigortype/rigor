@@ -216,7 +216,6 @@ under its file's path.
 Exit `0` when answered (also with no `bound` row), `1` when refused (the reason
 is on stderr), `2` for an ambiguous name, `64` on a usage error.
 
-
 ## `rigor symbols`
 
 List the declarations of your project whose name contains a query (experimental).
@@ -228,13 +227,15 @@ rigor symbols 'Order#tot'
 ```
 
 `QUERY` is matched case-insensitively against the full name as printed
-(`Foo::Bar`, `Foo#bar`, `Foo.baz`), with `#`, `.` and `::` taken literally.
+(`Foo::Bar`, `Foo#bar`, `Foo.baz`), with `#`, `.` and `::` taken literally,
+so a leading `::` is matched as text and finds nothing.
 Each row is a class, module, method or constant with `path:line`, and its name
 can be passed back to `rigor definition` or `rigor references`. A method no
 `def` writes in a file (`attr_reader`, `define_method`, `alias`) is listed
-without a line, and says so. No match is not proof that a name does not exist:
-names only RBS or a gem declares, names built at run time and files outside
-`paths:` are not listed, among others the answer names.
+without a line, and says so. No match is not proof that a name does not exist.
+Every answer ends with what is not listed: among others, inherited and mixed-in
+methods under the receiving name, constants written in `class << self`, names
+that `delegate` or `attr` make, and files outside `paths:`.
 
 | Flag | Purpose |
 | --- | --- |
@@ -244,6 +245,7 @@ names only RBS or a gem declares, names built at run time and files outside
 | `--offset=N` | Skip the first `N` rows. |
 
 Exit `0` whether or not anything matches, `64` on a usage error.
+
 ## `rigor trace`
 
 Replay type inference step-by-step for `FILE`. See

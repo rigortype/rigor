@@ -10,10 +10,13 @@ module Rigor
       # `:method` alone. `files` are the `[path, bundle, the owner's name in that file's rows]` that record it.
       Recorded = Data.define(:table, :owner, :method_name, :side, :files)
 
-      # One declaration of a {Recorded} name in one file. `line` is nil where no site is read: a member definer
-      # (`attr_*`, `define_method`, `alias`, a `Struct` / `Data` member), or a file that does not yield the node.
-      # `kind` is `:class`, `:module`, `:constant` or `:method`.
-      Declaration = Data.define(:kind, :path, :line)
+      # One declaration of a {Recorded} name in one file. `kind` is `:class`, `:module`, `:constant` or `:method`.
+      # `line` is nil where no site is read, and `lineless` then says why: `:member`, a definer no `def` writes
+      # (`attr_*`, `define_method`, `alias`, a `Struct` / `Data` member), or `:unread`, a file that does not yield
+      # the node. It is nil where there is a line.
+      Declaration = Data.define(:kind, :path, :line, :lineless) do
+        def initialize(kind:, path:, line:, lineless: nil) = super
+      end
 
       # The `table` of a method's {Recorded} name and the `kind` of its {Declaration}s.
       METHOD_ROW = :method
@@ -79,7 +82,7 @@ module Rigor
       def type_declarations(path, bundle, local)
         file = read(path, bundle)
         headers = file ? file.headers.filter_map { |declared, node| node if declared == local } : EMPTY
-        return [Declaration.new(kind: :constant, path: path, line: nil)] if headers.empty?
+        return [unread(path, :constant)] if headers.empty?
 
         kind = @discovery.declared_module?(folded_name(local)) ? :module : :class
         headers.map { |node| Declaration.new(kind: kind, path: path, line: node.location.start_line) }
@@ -88,7 +91,7 @@ module Rigor
       # A write that creates a class is listed by its header, so it is not listed again as a constant.
       def constant_declarations(path, bundle, local)
         file = read(path, bundle)
-        return [Declaration.new(kind: :constant, path: path, line: nil)] if file.nil?
+        return [unread(path, :constant)] if file.nil?
 
         headed = file.headers.filter_map { |declared, node| node if declared == local }
         file.constant_writes_of(local).reject { |node| headed.include?(node) }.map do |node|
@@ -96,15 +99,28 @@ module Rigor
         end
       end
 
-      # Every `def` of the key in the file, as the site readers find them. None, and the name is a member definer's,
-      # listed once without a line.
+      # A line for each `def` of the key in the file: those the site readers find, and those of its range rows,
+      # which still stand where an `alias` has since taken the name, so the readers answer no `def` for it. None,
+      # and the name is listed once without a line.
       def method_declarations(path, bundle, local, name, side)
         file = read(path, bundle)
-        sites = file ? file_method_sites(path, bundle, local, name, side).first : EMPTY
-        return [Declaration.new(kind: METHOD_ROW, path: path, line: nil)] if file.nil? || sites.empty?
+        return [unread(path, METHOD_ROW)] if file.nil?
 
-        sites.map { |site| Declaration.new(kind: METHOD_ROW, path: path, line: file.line_of(site.selection.first)) }
+        sites, status = file_method_sites(path, bundle, local, name, side)
+        lines = sites.map { |site| file.line_of(site.selection.first) } | rowed_lines(file, bundle, local, name, side)
+        return lines.map { |line| Declaration.new(kind: METHOD_ROW, path: path, line: line) } unless lines.empty?
+
+        [Declaration.new(kind: METHOD_ROW, path: path, line: nil,
+                         lineless: status == :member_reader ? :member : :unread)]
       end
+
+      def rowed_lines(file, bundle, local, name, side)
+        owned_rows(bundle, local, name, side).filter_map do |start, finish|
+          file.def_at(start, finish)&.name_loc&.start_line
+        end
+      end
+
+      def unread(path, kind) = Declaration.new(kind: kind, path: path, line: nil, lineless: :unread)
     end
   end
 end

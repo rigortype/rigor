@@ -1,0 +1,2 @@
+- **[skills]** The `rigor-ask` skill now answers gem support from the plugins Rigor ships and no longer installs Rigor just to answer a question. ([#4256](https://github.com/rigortype/rigor/pull/4256))
+  - It also says what to do about a false positive, leaves writing a type to `rigor-type-oracle`, and looks up definitions and callers when no edit is planned.

@@ -417,6 +417,28 @@ RSpec.describe "LSP world revalidation with no client notification" do
       expect(fresh.call).to be(false)
     end
 
+    # #1586 — a row's signature holds tuples and no bytes. A listed file with a whole-second mtime is believed only
+    # once a whole second lies between its times and the instant the scan's build started. The mtime set here is
+    # old and the change time is the utime's own, so the change time alone keeps it unsettled.
+    %w[*.rb **/*.rb].each do |pattern|
+      it "believes a listing row over #{pattern} once a listed whole-second file is settled against the scan" do
+        write("config/initializers/coarse.rb", "COARSE = 1\n")
+        whole = Time.at(Time.now.to_i - 60)
+        File.utime(whole, whole, File.join(dir, "config/initializers/coarse.rb"))
+        policy = Rigor::Plugin::TrustPolicy.new(allowed_read_roots: [dir])
+        boundary = Rigor::Plugin::IoBoundary.new(policy: policy, plugin_id: "demo")
+        row = Rigor::Cache::Descriptor::GlobEntry.compute(root: File.join(dir, "config/initializers"), pattern: pattern)
+        boundary.replay(Rigor::Cache::Descriptor.new(globs: [row]))
+        plugin = Object.new.tap { |fake| fake.instance_variable_set(:@io_boundary, boundary) }
+        scan = Struct.new(:plugin_registry).new(Struct.new(:plugins).new([plugin]))
+        watch = Rigor::LanguageServer::WorldWatch.new
+        now = Process.clock_gettime(Process::CLOCK_REALTIME, :nanosecond)
+        fresh = ->(scanned_at) { watch.inputs_fresh?(configuration, nil, nil, nil, scan, scanned_at) }
+
+        expect([fresh.call(now + 10_000_000_000), fresh.call(now)]).to eq([true, false])
+      end
+    end
+
     # A configured path that does not exist has no directory to survey; what is held is that it is absent.
     it "rebuilds the world when a configured path that did not exist appears" do
       later = Rigor::Configuration.new("paths" => %w[more later])

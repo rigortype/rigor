@@ -259,8 +259,8 @@ module Rigor
             next true unless Cache::FileDigest.whole_second?(mtime)
             next false if scanned_at.nil? || !TreeSurvey.settled?(ctime, scanned_at)
 
-            # An mtime after the scan started was set by hand or by a clock that runs ahead: it can never settle
-            # against any scan, and a write made after this one moves it (to now) and the change time.
+            # An mtime later than the scan's start was set ahead (an archive, a `utime`) and settles against no scan
+            # until the clock passes it. A later write moves it to now, and the settled change time says none came.
             mtime > scanned_at || TreeSurvey.settled?(mtime, scanned_at)
           end
         end

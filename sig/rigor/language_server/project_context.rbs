@@ -16,7 +16,7 @@ module Rigor
       def install_environment: (Rigor::Environment environment, untyped features, untyped signatures) -> void
       # authored: #3731 — `scan` is the `Runner#prepare_project_scan` value, which `rigor type-of` reads as
       # `Rigor::Analysis::ProjectScan` at the call site; declared for the reason `install_environment` is (#3740).
-      def install_project_scan: (Rigor::Analysis::ProjectScan scan) -> void
+      def install_project_scan: (Rigor::Analysis::ProjectScan scan, Integer scanned_at) -> void
     end
 
     # The position providers and the buffer table have no signature file of their own yet. The rows below are what

@@ -1,0 +1,4 @@
+- **[rigor mcp]** `rigor_definition`, `rigor_references` and `rigor_symbols` keep the project world in memory between calls, so repeated calls skip building it. ([#4223](https://github.com/rigortype/rigor/pull/4223))
+  - Every call checks the configuration, lockfiles, signatures and sources on disk, so an edit is seen by the next call.
+  - A file with a whole-second modification time (HFS+ and FAT volumes, unpacked archives) is compared by its content.
+  - A source edit under a plugin that declares methods from the sources rebuilds, and a project with `dependencies.source_inference:` rebuilds on every call.

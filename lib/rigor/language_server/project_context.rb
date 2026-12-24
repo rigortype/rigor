@@ -72,6 +72,7 @@ module Rigor
       WORLD_FIELDS = {
         environment: :environment, environment_features: :environment, disk_feature_files: :environment,
         disk_sig_names: :environment, signatures: :environment, project_scan: :project_scan,
+        project_scanned_at: :project_scan,
         discovery_paths: :files, discovery_real_paths: :files, discovery_bundles: :files,
         incremental_session: nil, world_key: nil, cache_store: :environment
       }.freeze
@@ -102,6 +103,28 @@ module Rigor
         @world = WorldEpoch.new(world_fields)
         @positions = PositionIndexCache.new(fold_view: method(:fold_view_for))
         @corpus_cache = CorpusCache.new
+        # #4183 — what {#catch_up} compares the configured files with; only a held reader calls it.
+        @source_records = WorldWatch::Records.new
+        @source_digests = nil
+      end
+
+      # #4183 (ADR-142 WD6) — brings a world held between requests up to the disk, for a reader that has no save
+      # rounds (`rigor mcp`'s navigation tools). It runs what a save round runs first ({#project_diagnostics}: the
+      # configuration is replaced by `configuration`, as just loaded, and the world key compared) and then the
+      # editor's per-request check (#3634). A key that cannot be computed drops the world, as nothing shows it is
+      # current. It also drops a world whose project scan read the sources or gem sources ({#sources_in_scan?}) when
+      # they may have moved: a save round's reader gets a watched-file notification for that, this one gets none.
+      #
+      # Call it inside a request scope, before anything reads the world.
+      def catch_up(configuration)
+        reload_configuration(configuration)
+        key = WorldWatch.world_key(@configuration)
+        rebaseline_for(key, comparable: !key.first.nil?)
+        revalidate_world(@configuration)
+        return unless sources_in_scan?
+
+        reset_world
+        settle_world_reset
       end
 
       # #143 S4 — what go to definition reads of each project Ruby file, kept by digest ({CorpusCache}).
@@ -334,9 +357,7 @@ module Rigor
       def project_diagnostics
         reload_configuration
         key = WorldWatch.world_key(@configuration)
-        rebaseline unless held_world_key(key) == key
-        # What the round builds from here on, it builds from the inputs `key` names.
-        held_world_key(key)
+        rebaseline_for(key)
         built = nil
         session = @world.member(:incremental_session) { built = build_incremental_session }
         return session.recheck.diagnostics unless session.equal?(built)
@@ -373,6 +394,35 @@ module Rigor
 
       private
 
+      # Drops the world unless it was built under `key` ({WorldWatch.world_key}), and holds `key` for what is built
+      # from here on. `comparable: false` drops it whatever was held.
+      def rebaseline_for(key, comparable: true)
+        rebaseline unless comparable && held_world_key(key) == key
+        held_world_key(key)
+      end
+
+      # Whether the held project scan read source text that moved, or may have, since. Plugins whose manifest declares
+      # synthesized methods (ADR-16) have the scan read every configured file, and `dependencies.source_inference:`
+      # has it read gem sources, which no check here sees. The configured files' digests are recorded on every call,
+      # before anything is built, so a file written while the scan read it moves them at the next call.
+      def sources_in_scan?
+        previous = @source_digests
+        @source_digests = @source_records.digests_at(discovery_paths)
+        scan = @world.synchronize { @project_scan }
+        return false if scan.nil?
+        return true unless @configuration.dependencies.empty?
+
+        !previous.equal?(@source_digests) && synthesizes_methods?(scan.plugin_registry)
+      end
+
+      def synthesizes_methods?(plugin_registry)
+        plugin_registry.plugins.any? do |plugin|
+          manifest = plugin.manifest
+          !(manifest.heredoc_templates.empty? && manifest.trait_registries.empty? &&
+            manifest.nested_class_templates.empty?)
+        end
+      end
+
       def view_of(fold)
         FoldView.new(scope: Protection::DiscoverySeed.seeded_scope(environment: environment, seed: fold.tables),
                      fold: fold)
@@ -397,6 +447,7 @@ module Rigor
           @disk_sig_names = nil
           @signatures = nil
           @project_scan = nil
+          @project_scanned_at = nil
           @discovery_paths = nil
           @discovery_real_paths = nil
           @discovery_bundles = nil
@@ -436,7 +487,9 @@ module Rigor
       # Called on the dispatch thread, so the reset is settled here: left to the next entry into the cache
       # ({#settle_world_reset}), it would drop the index this request is about to build under the new world.
       def revalidate_world(configuration)
-        held = @world.synchronize { [@discovery_paths, @environment, @signatures, @project_scan] }
+        held = @world.synchronize do
+          [@discovery_paths, @environment, @signatures, @project_scan, @project_scanned_at]
+        end
         return if @world_watch.inputs_fresh?(configuration, *held)
 
         reset_world
@@ -471,14 +524,18 @@ module Rigor
         @signatures = signatures
       end
 
-      # As {#install_environment}, for {#project_scan}.
-      def install_project_scan(scan) = (@project_scan = scan)
+      # As {#install_environment}, for {#project_scan} and the instant its build started, which the revalidation
+      # reads its plugins' rows against ({WorldWatch::Inputs#fresh?}).
+      def install_project_scan(scan, scanned_at)
+        @project_scan = scan
+        @project_scanned_at = scanned_at
+      end
 
       # Issue #3731 — each world field's reader and writer, for {WorldEpoch}: plain reads and assignments of this
       # context's instance variables, so a reset ({#reset_world}) clears the same fields a build installs.
       def world_fields
         { environment: [-> { @environment }, ->(built) { install_environment(*built) }],
-          project_scan: [-> { @project_scan }, ->(scan) { install_project_scan(scan) }],
+          project_scan: [-> { @project_scan }, ->(built) { install_project_scan(*built) }],
           world_key: [-> { @world_key }, ->(key) { @world_key = key }],
           cache_store: [-> { @cache_store }, ->(store) { @cache_store = store }],
           discovery_paths: [-> { @discovery_paths }, ->(paths) { @discovery_paths = paths }],
@@ -498,8 +555,8 @@ module Rigor
       # Issue #3731 — a configuration whose content moved ({WorldWatch.configuration_content}) drops the world and
       # moves its epoch here, whether or not a world key is held yet: a field built from the old configuration, or a
       # build still reading it, must not survive into the new one.
-      def reload_configuration
-        return unless (loaded = @configuration_loader&.call&.for_editor)
+      def reload_configuration(already_loaded = nil)
+        return unless (loaded = (already_loaded || @configuration_loader&.call)&.for_editor)
 
         previous = @announce_lock.synchronize { @configuration.tap { @configuration = loaded } }
       rescue StandardError
@@ -544,11 +601,13 @@ module Rigor
       def keyed(&) = held_world_key.then(&)
 
       def build_project_scan
+        # Taken before a plugin reads anything, so no read is older than the instant says.
+        scanned_at = Cache::FileDigest.recording_instant_ns
         held_world_key
         # Listed before the scan reads the files, so one added meanwhile is seen as a move of the listing.
         discovery_paths
-        Analysis::Runner.new(configuration: @configuration, cache_store: cache_store, collect_stats: false)
-                        .prepare_project_scan
+        runner = Analysis::Runner.new(configuration: @configuration, cache_store: cache_store, collect_stats: false)
+        [runner.prepare_project_scan, scanned_at]
       end
     end
   end

@@ -162,7 +162,16 @@ module Rigor
 
       # Whether the mtime a {.stat_record} holds is a whole second: what a filesystem with coarse timestamps records,
       # and what the racy rule cannot order against the recording instant (#1586).
-      def self.record_whole_second?(record) = (record[2] % 1_000_000_000).zero?
+      def self.record_whole_second?(record) = whole_second?(record[2])
+
+      # The same rule for a holder that keeps a time in nanoseconds ({.ns_of}) rather than a record.
+      def self.whole_second?(time_ns) = (time_ns % 1_000_000_000).zero?
+
+      # The same rule for a packed `:stat` entry ({.pack_stat}); false when it is not well-formed.
+      def self.packed_whole_second?(packed)
+        parsed = parse_stat(packed)
+        !parsed.nil? && record_whole_second?(parsed)
+      end
 
       # ADR-45 WD2 (#1507) — `packed` re-packed against `path`'s current stat, for a writer about to record it
       # again: when the tuple moved (a `touch`, a checkout) or the entry is racy, but the file still hashes to the

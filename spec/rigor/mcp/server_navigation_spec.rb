@@ -162,7 +162,7 @@ RSpec.describe Rigor::MCP::Server do
     expect(over_mcp.values_at("status", "candidates")).to eq(["ambiguous", ["Deep::Leaf#go"]])
   end
 
-  # Guard: no navigation world is held between calls today, so no one line of the server can be removed to fail it.
+  # The held world's own examples are `server_held_world_spec.rb`; this one pins a source edit on this fixture.
   it "reads the files again on each call" do
     before_edit = tool_call("rigor_definition", { "target" => "Base#greet" })
     write("lib/a.rb", "\n#{File.read('lib/a.rb')}")

@@ -2,12 +2,15 @@
 
 require "digest"
 
+require_relative "../cache/file_digest"
+
 module Rigor
   module LanguageServer
     # #143 S4 (issue #3564) — what go to definition reads of each of the project's Ruby files, kept between requests
     # by the file's digest (`DefinitionProvider::CorpusFacts`). A file on disk is read again only when its size,
-    # modification time or inode moves, and its facts are computed again only when its bytes' digest moves; an open
-    # document is keyed by its buffer's digest.
+    # modification time, change time or inode moves (or on every request, when that tuple cannot be trusted:
+    # {#trusted?}), and its facts are computed again only when its bytes' digest
+    # moves; an open document is keyed by its buffer's digest.
     #
     # One per {ProjectContext}. The server answers requests on one thread, so the cache holds no lock.
     class CorpusCache
@@ -43,7 +46,7 @@ module Rigor
         return nil if stat.nil?
 
         entry = @disk[key]
-        return entry.facts if entry&.stat == stat
+        return entry.facts if entry && entry.stat == stat && trusted?(stat)
 
         bytes = File.read(path)
         digest = Digest::SHA256.hexdigest(bytes)
@@ -56,9 +59,16 @@ module Rigor
 
       def stat_of(path)
         stat = File.stat(path)
-        [stat.size, stat.mtime.to_r, stat.ino].freeze
+        # The change time too: a rewrite that keeps the size and restores the modification time still moves it.
+        [stat.size, Cache::FileDigest.ns_of(stat.mtime), Cache::FileDigest.ns_of(stat.ctime), stat.ino].freeze
       rescue SystemCallError
         nil
+      end
+
+      # Whether an unmoved tuple says the bytes are unmoved. A whole-second mtime does not: a same-size rewrite in
+      # that second leaves the tuple where it was (#1586). Under `cache.validation: digest` no tuple does.
+      def trusted?(stat)
+        !Cache::FileDigest.strict_validation? && !Cache::FileDigest.whole_second?(stat[1])
       end
     end
   end

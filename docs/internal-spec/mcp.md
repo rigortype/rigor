@@ -171,7 +171,28 @@ The command's exit status maps as in § Tool results: `0` (answered), `1` (refus
 
 `rigor_references`' `description` MUST say that unresolved rows are not proven non-callers and that an answer with no rows is not evidence a method is unused; `rigor_definition`'s MUST say the latter; `rigor_symbols`' MUST say that no rows is not evidence a name does not exist or is unused, and name `not_seen` ([ADR-142](../adr/142-agent-navigation-commands.md) rule 3). The wording is not contract.
 
-Each call builds its world and discards it; no navigation state is kept between calls.
+#### The held world
+
+The server process MUST hold at most one project world, for these three tools only ([ADR-142](../adr/142-agent-navigation-commands.md) WD6, [ADR-33](../adr/33-mcp-server.md) § "Amendment 2026-12-24"). No other tool reads it, and the CLI commands run from a shell build and discard their own. It is kept in memory and nothing of it is written to disk; it ends with the process.
+
+The world is keyed by the server's working directory and the configuration file the call loads (§ Configuration). A call with another key drops the held world and builds its own, which becomes the held one.
+
+Every call MUST answer as the command would on the disk state at the time of the call. Before reading a held world, a call:
+
+1. loads the configuration, as the command does, and rebuilds when its content differs;
+2. compares the language server's world key: the configuration, `Gemfile.lock` and `rbs_collection.lock.yaml`, installed collection and bundle gem signatures, `signature_paths:` and `core_root:` contents, `pre_eval:` contents, and the gated features the sources require. A change, or a key that cannot be computed, rebuilds;
+3. runs the language server's per-request check ([`language-server.md`](language-server.md)): the listing of the configured files, the signature files, and every file a plugin read or listed through its `IoBoundary`. A change rebuilds;
+4. folds each configured file by its content digest, so an edited file is walked again, a rewrite that keeps the size and modification time included.
+
+A rebuild MUST also happen on a call that follows an edit to a configured file when a loaded plugin's manifest declares synthesized methods (`heredoc_templates`, `trait_registries` or `nested_class_templates`), and on every call under a non-empty `dependencies.source_inference:`, whose gem sources nothing watches.
+
+A filesystem that keeps whole seconds answers one stat tuple for two same-size writes in one second ([#1586](https://github.com/rigortype/rigor/issues/1586)), so a held call MUST NOT trust a tuple whose modification time is a whole second: a configured, signature or plugin-read file is compared by its bytes, and the required-features scan reads such a file again. A plugin's `:stat` listing row holds tuples and no bytes, so the world is rebuilt while a file it lists has a whole-second time without a whole second between it and the start of the build that read it; an older one is trusted. A modification time later than that start (a future date) never settles, so the change time alone decides for such a file. The on-disk producer cache a rebuild may read is validated as `rigor check` validates it, so what #1586 leaves stale there is stale for the command too.
+
+A call that raises or ends in exit `70` MUST leave no world held. A target the command refuses as written (no such file, a position outside it) keeps it.
+
+No typed file is kept between calls: `rigor_references` types the files that spell the name again on every call.
+
+A plugin that reads a project file without its `IoBoundary`, or lists one without a `watch:` or boundary listing row, is outside what these checks see, as it is for the language server.
 
 ### Arguments
 
@@ -211,4 +232,5 @@ Clients MUST tolerate unrecognized trailing `text` blocks; only `content[0]`'s p
 - `spec/rigor/mcp/server_spec.rb`, `spec/rigor/mcp/loop_spec.rb`: argv pinning (`rigor_check`, `rigor_type_of`, `rigor_triage`, `rigor_sig_gen`), `--` before operands, and that `server/discover` / § Skills load no `rigor/cli`.
 - `spec/rigor/cli/catalogue_spec.rb`: ties tools and properties to the command catalogue (ADR-126 WD3, #2511).
 - `spec/rigor/mcp/server_navigation_spec.rb`: each navigation tool's document equals its CLI command's for the same arguments.
+- `spec/rigor/mcp/server_held_world_spec.rb`: § "The held world": reuse, each kind of edit, the key, failure, and the other tools.
 - `spec/rigor/mcp/skill_catalog_spec.rb`: validates `skills/` digests/sizes, stringified front matter, gemspec parity, internal relative links, and client limits (100 skills/server, 100,000 bytes/file, 400,000 bytes/skill).

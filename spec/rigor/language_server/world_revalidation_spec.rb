@@ -417,6 +417,69 @@ RSpec.describe "LSP world revalidation with no client notification" do
       expect(fresh.call).to be(false)
     end
 
+    # #1586 — a row's signature holds tuples and no bytes. A listed file with a whole-second mtime is believed only
+    # once a whole second lies between its times and the instant the scan's build started. The mtime set here is
+    # old and the change time is the utime's own, so the change time alone keeps it unsettled.
+    %w[*.rb **/*.rb].each do |pattern|
+      it "believes a listing row over #{pattern} once a listed whole-second file is settled against the scan" do
+        write("config/initializers/coarse.rb", "COARSE = 1\n")
+        whole = Time.at(Time.now.to_i - 60)
+        File.utime(whole, whole, File.join(dir, "config/initializers/coarse.rb"))
+        policy = Rigor::Plugin::TrustPolicy.new(allowed_read_roots: [dir])
+        boundary = Rigor::Plugin::IoBoundary.new(policy: policy, plugin_id: "demo")
+        row = Rigor::Cache::Descriptor::GlobEntry.compute(root: File.join(dir, "config/initializers"), pattern: pattern)
+        boundary.replay(Rigor::Cache::Descriptor.new(globs: [row]))
+        plugin = Object.new.tap { |fake| fake.instance_variable_set(:@io_boundary, boundary) }
+        scan = Struct.new(:plugin_registry).new(Struct.new(:plugins).new([plugin]))
+        watch = Rigor::LanguageServer::WorldWatch.new
+        now = Process.clock_gettime(Process::CLOCK_REALTIME, :nanosecond)
+        fresh = ->(scanned_at) { watch.inputs_fresh?(configuration, nil, nil, nil, scan, scanned_at) }
+
+        expect([fresh.call(now + 10_000_000_000), fresh.call(now)]).to eq([true, false])
+      end
+    end
+
+    # What a `*.rb` listing row over one file with a whole-second mtime is answered for a scan that started at
+    # `scanned_at`, the change time being the utime's own.
+    def listing_believed?(mtime:, scanned_at:, settings: configuration)
+      write("config/initializers/coarse.rb", "COARSE = 1\n")
+      File.utime(mtime, mtime, File.join(dir, "config/initializers/coarse.rb"))
+      row = Rigor::Cache::FileDigest.with_run(strict: settings.cache_validation_strict?) do
+        Rigor::Cache::Descriptor::GlobEntry.compute(root: File.join(dir, "config/initializers"), pattern: "*.rb")
+      end
+      policy = Rigor::Plugin::TrustPolicy.new(allowed_read_roots: [dir])
+      boundary = Rigor::Plugin::IoBoundary.new(policy: policy, plugin_id: "demo")
+      boundary.replay(Rigor::Cache::Descriptor.new(globs: [row]))
+      plugin = Object.new.tap { |fake| fake.instance_variable_set(:@io_boundary, boundary) }
+      scan = Struct.new(:plugin_registry).new(Struct.new(:plugins).new([plugin]))
+      Rigor::LanguageServer::WorldWatch.new.inputs_fresh?(settings, nil, nil, nil, scan, scanned_at)
+    end
+
+    def nanoseconds_from_now(seconds)
+      Process.clock_gettime(Process::CLOCK_REALTIME, :nanosecond) + (seconds * (10**9))
+    end
+
+    # The change time is settled for a scan ten seconds from now; the mtime, nine seconds from now, is not.
+    it "does not believe a listing row while the mtime is not settled, the change time being so" do
+      expect(listing_believed?(mtime: Time.at(Time.now.to_i + 9), scanned_at: nanoseconds_from_now(10))).to be(false)
+    end
+
+    # A date in the future never settles against any scan, so the change time decides.
+    it "believes a listing row over a future-dated file once the change time is settled" do
+      mtime = Time.at(Time.now.to_i + 86_400)
+
+      expect(listing_believed?(mtime: mtime, scanned_at: nanoseconds_from_now(10))).to be(true)
+      expect(listing_believed?(mtime: mtime, scanned_at: nanoseconds_from_now(0))).to be(false)
+    end
+
+    # Under digest validation the row's signature holds the bytes, so no time is asked about.
+    it "asks no time of a listing row under cache.validation: digest" do
+      strict = Rigor::Configuration.new("paths" => %w[more], "cache" => { "validation" => "digest" })
+
+      expect(listing_believed?(mtime: Time.at(Time.now.to_i), scanned_at: nanoseconds_from_now(0),
+                               settings: strict)).to be(true)
+    end
+
     # A configured path that does not exist has no directory to survey; what is held is that it is absent.
     it "rebuilds the world when a configured path that did not exist appears" do
       later = Rigor::Configuration.new("paths" => %w[more later])

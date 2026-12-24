@@ -20,6 +20,13 @@ module Rigor
       REVISION = 1
       EXIT_STATUS = { ok: 0, refused: 1, ambiguous: 2 }.freeze
 
+      # @param world — a {Navigation::HeldWorld} to answer from and keep the world in; nil builds and discards one, as
+      #   every command run from a shell does. Only `rigor mcp` passes one.
+      def initialize(argv:, out: $stdout, err: $stderr, world: nil)
+        super(argv: argv, out: out, err: err)
+        @world = world
+      end
+
       def run
         options = parse_options
         return CLI::EXIT_USAGE if options.nil?
@@ -28,10 +35,11 @@ module Rigor
         return CLI::EXIT_USAGE unless accept_target?(target)
 
         with_configuration(options.fetch(:config)) do |configuration|
-          project = Navigation::Project.new(configuration: configuration)
-          answer = ask(project, target, options)
-          render(answer, target, options)
-          EXIT_STATUS.fetch(answer.status)
+          with_project(configuration) do |project|
+            answer = ask(project, target, options)
+            render(answer, target, options)
+            EXIT_STATUS.fetch(answer.status)
+          end
         end
       rescue Navigation::Target::Error, Navigation::Project::InputError => e
         usage_error(e.message)
@@ -39,6 +47,14 @@ module Rigor
       end
 
       private
+
+      def with_project(configuration)
+        return yield(Navigation::Project.new(configuration: configuration)) unless @world
+
+        @world.use(configuration) do |held|
+          yield(Navigation::Project.new(configuration: configuration, held: held))
+        end
+      end
 
       def argument_name = "TARGET"
 

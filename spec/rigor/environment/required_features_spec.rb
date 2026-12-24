@@ -124,6 +124,42 @@ RSpec.describe Rigor::Environment::RequiredFeatures do
     end
   end
 
+  # Two same-size writes within one second leave one stat tuple on a filesystem that keeps whole seconds (#1586);
+  # the stat the scan reads is held at the first one.
+  it "reads a file with a whole-second mtime again under an unmoved stat" do
+    Dir.mktmpdir("rigor-required-features-") do |dir|
+      path = File.join(dir, "a.rb")
+      File.write(path, "require 'prim'\n ")
+      whole = Time.at(Time.now.to_i - 60)
+      File.utime(whole, whole, path)
+      unmoved = File.stat(path)
+      allow(File).to receive(:stat).and_call_original
+      allow(File).to receive(:stat).with(path).and_return(unmoved)
+      expect(described_class.scan([path])).to be_empty
+
+      File.write(path, "require 'prime'\n")
+      expect(described_class.scan([path])).to eq(%w[prime])
+    end
+  end
+
+  it "trusts no stat under digest validation" do
+    Dir.mktmpdir("rigor-required-features-") do |dir|
+      path = File.join(dir, "a.rb")
+      File.write(path, "require 'prim'\n ")
+      fractional = Time.at(Time.now.to_i - 60, 123_456_789, :nsec)
+      File.utime(fractional, fractional, path)
+      unmoved = File.stat(path)
+      allow(File).to receive(:stat).and_call_original
+      allow(File).to receive(:stat).with(path).and_return(unmoved)
+      expect(described_class.scan([path])).to be_empty
+
+      File.write(path, "require 'prime'\n")
+      Rigor::Cache::FileDigest.with_run(strict: true) do
+        expect(described_class.scan([path])).to eq(%w[prime])
+      end
+    end
+  end
+
   it "keeps its memo to the files the latest scan was asked about" do
     Dir.mktmpdir("rigor-required-features-") do |dir|
       paths = %w[a b c].map { |name| File.join(dir, "#{name}.rb").tap { |path| File.write(path, "p 1\n") } }

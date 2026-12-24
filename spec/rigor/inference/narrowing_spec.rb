@@ -145,6 +145,31 @@ RSpec.describe Rigor::Inference::Narrowing do
       expect(described_class.narrow_falsey(union)).to eq(constant_nil)
     end
 
+    # Issue #4165. Each of these inhabits only truthy Ruby values: `Data.define(:v).new(nil) && :x`,
+    # `Struct.new(:v).new(nil) && :x`, `0 && :x`, `Float::NAN && :x`, `1.method(:abs) && :x`, `Data && :x` and
+    # `Struct.new(:v) && :x` all answer `:x`.
+    {
+      "IntegerRange" => -> { Rigor::Type::Combinator.integer_range(0, 5) },
+      "FloatRange" => -> { Rigor::Type::Combinator.float_range(1.0, 5.0) },
+      "BoundMethod" => -> { Rigor::Type::Combinator.bound_method_of(Rigor::Type::Combinator.constant_of(1), :abs) },
+      "DataInstance" => -> { Rigor::Type::Combinator.data_instance_of(members: {}, class_name: "D") },
+      "StructInstance" => -> { Rigor::Type::Combinator.struct_instance_of(members: {}, class_name: "S") },
+      "DataClass" => -> { Rigor::Type::Combinator.data_class_of(members: [:v]) },
+      "StructClass" => -> { Rigor::Type::Combinator.struct_class_of(members: [:v]) }
+    }.each do |carrier, build|
+      it "rejects #{carrier}" do
+        type = build.call
+        expect(described_class.narrow_falsey(type)).to eq(Rigor::Type::Combinator.bot)
+        expect(described_class.narrow_truthy(type)).to eq(type)
+      end
+    end
+
+    it "rejects an intersection that has an always-truthy member" do
+      type = Rigor::Type::Combinator.non_empty_lowercase_string
+      expect(type).to be_a(Rigor::Type::Intersection)
+      expect(described_class.narrow_falsey(type)).to eq(Rigor::Type::Combinator.bot)
+    end
+
     it "leaves Dynamic and Top conservative" do
       dynamic = Rigor::Type::Combinator.untyped
       top = Rigor::Type::Combinator.top

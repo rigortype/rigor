@@ -705,15 +705,18 @@ module Rigor
 
       # Whether `type` proves every inhabitant truthy — the empty falsey fragment of
       # `Narrowing.narrow_falsey`, mirrored carrier for carrier so this leaf module need not
-      # require `Narrowing` (which already requires this file). A `nil` binding (unbound) and
-      # every carrier the falsey fragment cannot empty (`Top`, `Dynamic`, ranges, refinements,
-      # differences) answer false: only a proof counts.
+      # require `Narrowing` (which already requires this file). A `nil` binding (unbound) and every
+      # carrier the falsey fragment cannot empty (`Top`, `Dynamic`) answer false: only a proof counts.
       def always_truthy_type?(type)
         case type
         when Type::Constant then !(type.value.nil? || type.value == false)
         when Type::Nominal then !%w[NilClass FalseClass].include?(type.class_name)
         when Type::Union then type.members.all? { |member| always_truthy_type?(member) }
-        when Type::Singleton, Type::Tuple, Type::HashShape then true
+        when Type::Singleton, Type::Tuple, Type::HashShape, Type::IntegerRange, Type::FloatRange,
+             Type::BoundMethod, Type::DataInstance, Type::StructInstance, Type::DataClass, Type::StructClass
+          true
+        when Type::Intersection then type.members.any? { |member| always_truthy_type?(member) }
+        when Type::Difference, Type::Refined then always_truthy_type?(type.base)
         else type.is_a?(Type::Bot)
         end
       end

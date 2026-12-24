@@ -217,12 +217,20 @@ module Rigor
         end
 
         # Carriers that the {.narrow_falsey} fast path does not handle by structural
-        # inspection. Singleton/Tuple/HashShape inhabit truthy values, so their falsey fragment
-        # is empty; everything else (Top, Dynamic, Bot, and any future carrier) stays
-        # conservative and is returned unchanged.
+        # inspection. A class object, a shape, a numeric range, a `Method` and a `Data` / `Struct`
+        # instance inhabit only truthy values (Integers and Floats are never falsey), so their
+        # falsey fragment is empty; an intersection's is empty when any member's is. Everything
+        # else (Top, Dynamic, Bot, the application carriers, and any future carrier) stays
+        # conservative and is returned unchanged. {OptimisticOrigin.always_truthy_type?} mirrors
+        # this list.
         def narrow_falsey_other(type)
           case type
-          when Type::Singleton, Type::Tuple, Type::HashShape then Type::Combinator.bot
+          when Type::Singleton, Type::Tuple, Type::HashShape, Type::IntegerRange, Type::FloatRange,
+               Type::BoundMethod, Type::DataInstance, Type::StructInstance, Type::DataClass, Type::StructClass
+            Type::Combinator.bot
+          when Type::Intersection
+            empty = type.members.any? { |member| Narrowing.narrow_falsey(member).is_a?(Type::Bot) }
+            empty ? Type::Combinator.bot : type
           # A refinement (`Difference[String, ""]`) inhabits only its base's values, so its falsey
           # fragment is the base's falsey fragment minus the removed witness (`Bot` exactly when the
           # base never inhabits a falsey value) (review round 2, m2).

@@ -1,3 +1,3 @@
-- **[rigor check]** Two shapes of valid code no longer report an internal error that dropped every other diagnostic of the file. ([#0](https://github.com/rigortype/rigor/pull/0))
+- **[rigor check]** Two shapes of valid code no longer report an internal error that dropped every other diagnostic of the file. ([#4220](https://github.com/rigortype/rigor/pull/4220))
   - A String literal with bytes invalid in its encoding, given as a name to `const_get`, `send`, `instance_variable_set`, `class_variable_set`, `Struct.new` and similar calls, now reads as a computed name.
   - A parenthesised pattern in a hash pattern, such as `in { r: (Integer | String) }`, is read where a method also changes an object through an alias.

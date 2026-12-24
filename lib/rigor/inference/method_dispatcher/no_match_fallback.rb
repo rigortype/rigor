@@ -83,15 +83,13 @@ module Rigor
               !module_or_unknown?(arg, shared[:environment])
           end
 
-          # Whether `type` names, alone or as a union member, a module or a name not known to be a class. Acceptance
-          # answers `no` for `nil` by a class's ancestry, which proves nothing about a module: a project can mix one
-          # into `NilClass`, or RBS into `Object`, loaded in the analyzer's own process or not.
+          # Whether `type` names, alone or as a union member, anything RBS does not declare as a class. Acceptance
+          # answers `no` for `nil` by a class's ancestry, which proves nothing about a module, since a project can mix
+          # one into `NilClass` or RBS into `Object`, or about a name whose kind is unknown.
           def module_or_unknown?(type, environment)
             case type
             when Type::Union then type.members.any? { |member| module_or_unknown?(member, environment) }
-            when Type::Nominal
-              loaded = Acceptance.send(:resolve_class, type.class_name)
-              loaded ? !loaded.is_a?(Class) : !rbs_class?(type.class_name, environment)
+            when Type::Nominal then !rbs_class?(type.class_name, environment)
             else false
             end
           end

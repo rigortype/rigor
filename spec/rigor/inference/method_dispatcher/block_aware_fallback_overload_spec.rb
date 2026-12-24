@@ -235,15 +235,13 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
       RUBY
     end
 
-    # `K` is a class only RBS declares, `String` one both sides know, and `Rigor::Scope` one only the analyzer's
-    # process has loaded (RBS stubs the name); `nil` is an instance of none.
-    it "still drops the nil arm for an argument of a declared or loaded class" do
-      expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(%w[String String String Symbol String])
+    # RBS declares `K` and `String` as classes; `nil` is an instance of neither.
+    it "still drops the nil arm for an argument of a class RBS declares" do
+      expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(%w[String String Symbol String])
         class M
           def run(z, u, w, k, s, c, en, h)
             dump_type(lit(k) { |e| e })
             dump_type(lit(s) { |e| e })
-            dump_type(lit(h) { |e| e })
           end
         end
         dump_type(M.new.lit(nil) { |e| e })
@@ -251,8 +249,19 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
       RUBY
     end
 
+    # `Rigor::Scope` is a class the analyzer's own process has loaded and RBS only stubs: the host is not asked.
+    it "keeps the nil arm for a class only the analyzer's process has loaded" do
+      expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(["Dynamic[top]"])
+        class M
+          def run(z, u, w, k, s, c, en, h)
+            dump_type(lit(h) { |e| e })
+          end
+        end
+      RUBY
+    end
+
     # Ruby: after `class NilClass; include Comparable; end`, `nil.is_a?(Comparable)` is true.
-    it "keeps the nil arm for a module the analyzer's process has loaded" do
+    it "keeps the nil arm for a core module" do
       expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(["Dynamic[top]"] * 2)
         class NilClass
           include Comparable

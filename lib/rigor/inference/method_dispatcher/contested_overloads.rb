@@ -45,10 +45,11 @@ module Rigor
           # Whether a nominal argument is strictly wider than the parameter `method_type` binds it to: the parameter
           # does not take the whole argument, and the argument takes the parameter (`Numeric` against `(Integer)`).
           #
-          # `shapes: false` passes over a tuple or record parameter, or a union of only those (#2428, #3788): an `Array`
-          # or `Hash` argument of unknown arity or keys only `maybe` fits it, which is no evidence the call reaches that
-          # overload, so a shape does not contest a catch-all the call selected over it. A union with any other member
-          # is read whole: the argument is wider than it only when it takes every member, that other one included.
+          # `shapes: false` passes over a tuple or record parameter, or a union of only those (#2428, #3788): a nominal
+          # argument, such as an `Array`, a `Hash` or an `Object`, is no evidence the call reaches that overload, so a
+          # shape does not contest a catch-all the call selected over it. Today a union with any other member is read
+          # whole: the argument is wider than it only when it takes every member, that other one included. #3790
+          # (ADR-140, union row) changes that.
           def wider_argument?(method_type, shared, shapes: true)
             fun = method_type.type
             arg_types = shared[:arg_types]
@@ -70,7 +71,7 @@ module Rigor
 
           # Whether `type` is a tuple or record, or a union of nothing else.
           def shapes_only?(type)
-            return type.members.all? { |member| shapes_only?(member) } if type.is_a?(Type::Union)
+            return type.members.all? { |m| m.is_a?(Type::Tuple) || m.is_a?(Type::HashShape) } if type.is_a?(Type::Union)
 
             type.is_a?(Type::Tuple) || type.is_a?(Type::HashShape)
           end

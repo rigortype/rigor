@@ -215,9 +215,10 @@ RSpec.describe "A catch-all overload a supertype argument shares with earlier on
     expect(dumped(31)).to eq("dump_type: :any | :mix")
   end
 
-  # Guards: a `Numeric` is not wider than the whole `[Integer] | Integer`, and an `Integer` or a tuple literal the
-  # earlier overload takes selects it.
-  it "leaves a mixed union and a fitting argument as they were" do
+  # Guards: an `Integer` or a tuple literal the earlier overload takes selects it. The `Numeric` line is a
+  # current-answer pin, not a guard.
+  it "pins a mixed union's current answer and keeps a fitting argument on its overload" do
+    # flip this when #3790 is fixed: the union parameter is read whole today, and the correct answer is `:any | :mix`.
     expect(dumped(32)).to eq("dump_type: :any")
     expect(dumped(33)).to eq("dump_type: :mix")
     expect(dumped(34)).to eq("dump_type: :pair")

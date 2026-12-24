@@ -1,0 +1,1 @@
+- **[check]** Under rbs 4.3, `max_by` and `min_by` with a `Float` count and a block read the `Array` of elements again instead of `Dynamic[top]`. ([#4237](https://github.com/rigortype/rigor/pull/4237))

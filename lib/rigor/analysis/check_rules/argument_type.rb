@@ -226,7 +226,7 @@ module Rigor
         #   guaranteed `TypeError` — `nil` never coerces.
         # - **non-nil** (ADR-64, non-coerce methods only): an argument that
         #   types to a single concrete RBS-known class that no overload admits,
-        #   or to class objects one of which none admits.
+        #   or to class objects none of which any admits.
         #   Excludes {COERCE_DISPATCH_METHODS} (`5 + Money.new` is valid via
         #   `coerce`), restricts to a single concrete class (WD3 — a union arg
         #   stays deferred unless it is all class objects), and decides acceptance on the RBS param type
@@ -311,9 +311,10 @@ module Rigor
         # prepends turned `getresources(d, String)`'s one-overload check (`expected singleton(Resolv::DNS::Query)`)
         # into this multi-overload one, which declined every class object. It fires only when every overload's
         # parameter at the position is a `singleton(...)` (a `singleton(T)` read through its class bound, see
-        # `SingletonTypeParams.selection_param`) and every class object is of a class RBS knows, when one of them is
-        # refused by all of those parameters, each provably; any other parameter shape admits. As the one-overload
-        # check does for a union, one refused member is enough, however the others are accepted.
+        # `SingletonTypeParams.selection_param`), every class object is of a class RBS knows, and every one of them
+        # is refused by all of those parameters, each provably; any other parameter shape admits. One accepted member
+        # keeps a union silent (issue #2851), unlike the one-overload check: a guard may have kept only that member,
+        # and nothing narrows a union of class objects on `==` and its like (issue #4239).
         def class_object_overload_mismatch(arg, arg_type, class_objects, params, param_overrides, scope)
           return nil unless class_objects.all? do |member|
             Rigor::Reflection.rbs_class_known?(member.class_name, scope: scope)
@@ -321,7 +322,7 @@ module Rigor
           return nil unless params.all? do |param|
             !param_overrides[param.name] && param.type.is_a?(RBS::Types::ClassSingleton)
           end
-          return nil unless class_objects.any? do |member|
+          return nil unless class_objects.all? do |member|
             params.all? { |param| class_singleton_refuses?(param.type, member, scope) }
           end
 

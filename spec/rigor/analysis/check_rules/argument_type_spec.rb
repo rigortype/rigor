@@ -570,8 +570,8 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
     #   has) never mismatches.
     # - the `ClassSingleton` test in `class_object_overload_mismatch`: a class object against an overload
     #   that takes an instance is refused to fire by `class_singleton_refuses?` itself (an instance
-    #   parameter translates to a nominal, not a singleton). Its `rbs_class_known?` test is pinned by a
-    #   union of an unknown project class (`Foo`) with a refused one.
+    #   parameter translates to a nominal, not a singleton). Its `rbs_class_known?` test is backed the same
+    #   way: an unknown project class object (`Foo`) answers `maybe`.
     # - `return param if bounded.empty?` in `resolve_param_bounds`: with no bounded type parameter the
     #   substitution it builds maps every type to itself.
     # - `return true if type.is_a?(Type::Dynamic) || ...Top` and the `union_contains_nil?` arm of
@@ -980,14 +980,25 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
         [msg(4, nil, expected, got, method: method)]
       end
 
-      it "reports a union of class objects with a member every overload refuses" do
-        expect([fired(with_union("flag ? Integer : String")), fired(with_union("flag ? String : Symbol"))]).to eq(
-          [refused("singleton(Integer) | singleton(String)"), refused("singleton(String) | singleton(Symbol)")]
+      it "reports a union of class objects every one of which every overload refuses" do
+        rows = ["flag ? String : Symbol", "flag ? String : (x ? Symbol : Hash)"]
+        expect(rows.map { |row| fired(with_union(row)) }).to eq(
+          [refused("singleton(String) | singleton(Symbol)"),
+           refused("singleton(Hash) | singleton(String) | singleton(Symbol)")]
         )
       end
 
-      it "is silent for a union of class objects each of which some overload names" do
-        expect(fired(with_union("flag ? Integer : Float"))).to eq([])
+      it "is silent for a union with one member some overload names" do
+        rows = ["flag ? Integer : String", "flag ? Integer : Float", "flag ? String : (x ? Symbol : Integer)"]
+        expect(rows.map { |row| fired(with_union(row)) }).to eq([[]] * rows.size)
+      end
+
+      # A guard the engine does not apply to class objects (issue #4239) leaves the union whole, and every member of
+      # it is refused whatever the guard keeps.
+      it "reports an all-refused union under a guard" do
+        rows = ["s.pick_num_cls(c) if c == String", "s.pick_num_cls(c) if [String, Symbol].include?(c)"]
+        expect(rows.map { |row| fired(with_union("flag ? String : Symbol", row)) })
+          .to eq([refused("singleton(String) | singleton(Symbol)")] * rows.size)
       end
 
       it "is silent for a union holding nil, a `Class`, an instance or an untyped value" do
@@ -1000,12 +1011,8 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
       end
 
       it "is silent for a union against a parameter that is not all `singleton(...)`, or is overridden" do
-        expect([fired(with_union("flag ? Integer : Symbol", "s.pick_cls_mix(c)")),
-                fired(with_union("flag ? Integer : String", "s.pick_cls_ov(c)"))]).to eq([[], []])
-      end
-
-      it "is silent once a guard has narrowed the union to an accepted member" do
-        expect(fired(with_union("flag ? Integer : String", "s.pick_num_cls(c) if Integer === c"))).to eq([])
+        expect([fired(with_union("flag ? Float : Symbol", "s.pick_cls_mix(c)")),
+                fired(with_union("flag ? String : Symbol", "s.pick_cls_ov(c)"))]).to eq([[], []])
       end
 
       it "decides an interface-alias parameter on what the argument's class implements" do

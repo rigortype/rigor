@@ -2,12 +2,14 @@
 # Shared model resolution for the pi-harness launchers (sourced, not run).
 # run-role.sh and run-queue.sh both read `pi --list-models` through these helpers.
 #
-# Callers set PI_BIN (default: pi) before calling pi_resolve_model, and may set MODEL
-# (an explicit override, returned unchanged).
+# Callers set PI_BIN (defaults to pi below) and may set MODEL, an explicit override that is
+# returned unchanged. pi_resolve_model takes a name for its diagnostics (e.g. "role=lane"),
+# then the preferred id, then the patterns.
 #
-# `pi --list-models` prints two columns (provider  model  context ...). Each line is
-# turned into a provider/model id. Pi's "No models matching \"<pattern>\"" message is
-# never parsed as an id, so an error string cannot end up as --model.
+# `pi --list-models` prints two columns (provider  model  context ...). Each row becomes a
+# provider/model id, and a "No models matching \"<pattern>\"" message never becomes one.
+
+: "${PI_BIN:=pi}"
 
 # Convert a simple glob (* and ?) to an extended regex for grep -iE.
 glob_to_ere() {
@@ -45,23 +47,24 @@ list_model_ids() {
   '
 }
 
-# pi_resolve_model <preferred-id-or-empty> <pattern>...
+# pi_resolve_model <name> <preferred-id-or-empty> <pattern>...
 #
-# Prints the first available model id on stdout and returns 0. Order: MODEL override,
-# the exact preferred id, then each pattern in turn (an exact id or a glob, matched
-# against the full listing and then against `pi --list-models <pattern>`). A candidate
-# is accepted only when it matches the pattern, so an unrelated search result is never
-# taken. On failure, prints the diagnostics to stderr, prints nothing on stdout, and
-# returns 1; the caller prints its own auth guidance.
+# Prints the first available model id on stdout and returns 0. Order: MODEL override, then
+# the exact preferred id, then each pattern: an exact id or glob against the full listing,
+# then `pi --list-models <pattern>`. The base behaviour, with one guard (#4135): a result
+# taken from a `pi --list-models <pattern>` search is accepted only when the full listing
+# holds it as an id, so text from a "No models matching" message can never be taken.
+# On failure, prints diagnostics to stderr, nothing to stdout, and returns 1; the caller
+# prints its own auth guidance.
 pi_resolve_model() {
-  local preferred="$1"
-  shift
+  local name="$1" preferred="$2"
+  shift 2
   if [[ -n "${MODEL:-}" ]]; then
     printf '%s\n' "$MODEL"
     return 0
   fi
 
-  local wanted="preferred=${preferred:-<none>} patterns=$*"
+  local wanted="$name preferred=${preferred:-<none>} patterns=$*"
   local list
   if ! list="$("$PI_BIN" --list-models 2>&1)"; then
     echo "error: pi --list-models failed" >&2
@@ -96,13 +99,17 @@ pi_resolve_model() {
       continue
     fi
     candidate="$(list_model_ids <<<"$searched" | grep -iE "^${ere}$" | head -1 || true)"
-    if [[ -n "$candidate" ]]; then
+    if [[ -z "$candidate" ]]; then
+      candidate="$(list_model_ids <<<"$searched" | head -1 || true)"
+    fi
+    # The one guard (#4135): only an id the full listing holds may be taken.
+    if [[ -n "$candidate" ]] && grep -Fxq -- "$candidate" <<<"$ids"; then
       printf '%s\n' "$candidate"
       return 0
     fi
   done
 
-  echo "error: none of the preferred models are available" >&2
+  echo "error: none of the patterns matched available models" >&2
   echo "looked for: $wanted" >&2
   echo "--- pi --list-models (head) ---" >&2
   head -40 <<<"$list" >&2

@@ -100,7 +100,7 @@ HELP
 }
 
 resolve_model() {
-  pi_resolve_model "$PREFERRED" "${PATTERNS[@]}"
+  pi_resolve_model "queue=$MODE" "$PREFERRED" "${PATTERNS[@]}"
 }
 
 RESOLVED="$(resolve_model)" || { auth_help; exit 1; }

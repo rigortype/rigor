@@ -56,7 +56,7 @@ profiles:
     test_runner: rspec
     workers: auto
     timing_file: tmp/binpacker-scripts.timings
-    test_pattern: spec/tool/{land_pr,land_when_green,lane_push,muse_lane,rigor_claim,rigor_worktree_reference_clone,spec_costs,takt_enqueue,verify_changed}_spec.rb
+    test_pattern: spec/tool/{land_pr,land_when_green,lane_push,muse_lane,pi_models,rigor_claim,rigor_worktree_reference_clone,spec_costs,takt_enqueue,verify_changed}_spec.rb
     test_exclude: []
     scheduler:
       algorithm: lpt

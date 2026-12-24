@@ -183,7 +183,7 @@ HELP
 source "$ROOT/scripts/pi-models.sh"
 
 resolve_model() {
-  pi_resolve_model "$PREFERRED" "${PATTERNS[@]}"
+  pi_resolve_model "role=$ROLE" "$PREFERRED" "${PATTERNS[@]}"
 }
 
 RESOLVED="$(resolve_model)" || { auth_help; exit 1; }

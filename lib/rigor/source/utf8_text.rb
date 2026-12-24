@@ -28,17 +28,6 @@ module Rigor
         text.valid_encoding? && (text.encoding == Encoding::UTF_8 || text.ascii_only?)
       end
 
-      # A copy of nested Hashes and Arrays with every String and Symbol in it, keys included, as UTF-8 text.
-      def deep(value)
-        case value
-        when Hash then value.to_h { |key, item| [deep(key), deep(item)] }
-        when Array then value.map { |item| deep(item) }
-        when Symbol then of(value.name).to_sym
-        when String then of(value)
-        else value
-        end
-      end
-
       # Nil when the bytes have no characters to transcode, or Ruby has no converter for their encoding.
       def transcoded(text)
         return nil if !text.valid_encoding? || text.encoding == Encoding::BINARY

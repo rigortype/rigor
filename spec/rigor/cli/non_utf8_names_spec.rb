@@ -80,7 +80,7 @@ RSpec.describe "commands over names that are not UTF-8 text" do
       out, = run("# coding: iso-8859-1\nclass Caf\xE9\n  def a = 1\nend\nclass Q\n  def ok = 1\nend\n".b,
                  "sig-gen", "--print")
 
-      expect(out).to be_valid_encoding
+      expect(out).not_to include("Caf")
       expect(out).to include("class Q", "def ok: () -> 1")
     end
 

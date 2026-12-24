@@ -43,7 +43,7 @@ module Rigor
         @line = line
         @column = column
         # A message quotes names from the source, whose bytes every output format and the cache would have to handle.
-        @message = message.is_a?(String) ? Source::Utf8Text.of(message) : message
+        @message = Source::Utf8Text.of(message)
         @severity = severity
         @rule = rule
         @source_family = source_family

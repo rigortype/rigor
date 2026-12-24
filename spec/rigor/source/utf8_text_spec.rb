@@ -25,10 +25,4 @@ RSpec.describe Rigor::Source::Utf8Text do
       end
     end
   end
-
-  describe ".deep" do
-    it "keeps two different names different as Hash keys" do
-      expect(described_class.deep({ "a\xFE" => [:x, 1], "a\xFF" => nil })).to eq({ 'a\xFE' => [:x, 1], 'a\xFF' => nil })
-    end
-  end
 end

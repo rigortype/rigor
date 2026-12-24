@@ -32,7 +32,6 @@ module Rigor
     module Utf8Text
       def self?.of: (String text) -> String
       def self?.utf8?: (String text) -> bool
-      def self?.deep: (untyped value) -> untyped
     end
 
     module NodeWalker

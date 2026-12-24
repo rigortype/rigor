@@ -4073,8 +4073,8 @@ RSpec.describe "block-return scope threading", :neutral_cwd, type: :runner do
 
     it "floors a counter rebound inside a call argument" do
       # Runtime `[1, 2]`; the pin answered `[0, 0]`. The scan floors `s` across passes, and since issue #1223 the
-      # body threads `s += 1` over that floor too, so no position keeps the `0` it can never hold at the tail. The `1` is
-      # what the call lists over the `0` beside the floor (issue #4218).
+      # body threads `s += 1` over that floor too, so no position keeps the `0` it can never hold at the tail. The
+      # `1` is what the call lists over the `0` beside the floor (issue #4218).
       expect(dumped_type(<<~RUBY)).to eq("[1 | Dynamic[top], 1 | Dynamic[top]]")
         def log(x) = x
 

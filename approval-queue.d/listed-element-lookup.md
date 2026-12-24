@@ -33,7 +33,7 @@ when `x` is untyped.
 Such a value is no longer an argument or return type mismatch either. `list = [0]; list << x; take_string(list.last)` was
 reported on correct code before this PR, and the rules above would have reported more of the same. The cost is a real
 mistake such as `take_string(x || 0)`, which is quiet now. Over 19 survey targets this rule removes one report, and that one
-is on correct code (yard's `MethodObject.new(namespace, "", scope)`); the others remove two in `parser`. None is added.
+is on correct code (yard's `MethodObject.new(namespace, method_name, scope)`); the others remove two in `parser`. None is added.
 Limiting it to values taken out of a mutated collection was not possible, since a type carries no record of that.
 
 A test for truth alone (`return nil unless op`) keeps its `nil`: an untyped value may well be the `nil` it expects, so

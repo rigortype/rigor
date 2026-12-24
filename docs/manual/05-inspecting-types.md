@@ -169,3 +169,6 @@ The JSON document is specified in
 | The derivation replayed step by step | `rigor trace` |
 | A type printed mid-analysis, in context | `dump_type` |
 | A type *asserted* and regression-checked | `assert_type` |
+| Where a method or class is defined | [`rigor definition`](20-navigating-code.md) |
+| Who calls a method, before renaming or removing it | [`rigor references`](20-navigating-code.md) |
+| The full name of a declaration you only half remember | [`rigor symbols`](20-navigating-code.md) |

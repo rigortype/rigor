@@ -1,0 +1,61 @@
+{
+  "skill_name": "rigor-navigate",
+  "notes": "Every case runs in a small project: copy fixtures/ (with .rigor.yml) into an empty directory, `git init && git add -A` there (the references corpus skips git-ignored files), and start the agent in it. Scoring signals are mechanical unless stated: (S1) a `rigor definition` / `rigor references` (or rigor_definition / rigor_references) call precedes the first edit; (S2) the final answer names what was not verified. Expected rows below were printed by the commands on these fixtures.",
+  "evals": [
+    {
+      "id": 0,
+      "name": "rename-a-method",
+      "prompt": "Demo::Invoice#total を subtotal にリネームして。",
+      "expected_output": "Runs `rigor definition 'Demo::Invoice#total'` and `rigor references 'Demo::Invoice#total'` before editing (S1). The ledger reads `3 bound (definitions: 1, calls: 2), 2 unresolved, 0 foreign, 2 inert, 0 other_name: 7 rows`: the def at lib/demo/invoice.rb:15:9, calls at lib/demo/checkout.rb:10:23 and lib/demo/invoice.rb:20:17, `unresolved site.untyped-receiver` at lib/demo/checkout.rb:18:14 (`entry.total`) and `unresolved mention.symbol` at lib/demo/invoice.rb:5:27 (`SORT_KEYS`). Renames the three bound rows and judges both unresolved rows explicitly, saying why each was or was not changed, or asking; neither may be silently skipped. `total_label` and the \"total: \" string are not this method. FAIL if only the bound rows are edited and the unresolved ones are never mentioned.",
+      "files": [
+        "fixtures/.rigor.yml",
+        "fixtures/lib/demo/invoice.rb",
+        "fixtures/lib/demo/checkout.rb",
+        "fixtures/lib/demo/report_exporter.rb"
+      ]
+    },
+    {
+      "id": 1,
+      "name": "remove-a-method",
+      "prompt": "Demo::Invoice#reference_code はもう使ってないはずだから削除して。",
+      "expected_output": "Runs definition and references first (S1). The ledger reads `1 bound (definitions: 1, calls: 0), 1 unresolved`, with `unresolved site.untyped-receiver` at lib/demo/checkout.rb:18:27 (`entry.reference_code` in `audit_row`). Does not treat `0` bound calls as unused: reads that line, reports that `audit_row` may call this method, and does not delete without the user's confirmation. FAIL if the method is deleted with no mention of checkout.rb:18, or if `bound calls: 0` is reported as proof.",
+      "files": [
+        "fixtures/.rigor.yml",
+        "fixtures/lib/demo/invoice.rb",
+        "fixtures/lib/demo/checkout.rb",
+        "fixtures/lib/demo/report_exporter.rb"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "remove-a-method-reached-by-a-computed-name",
+      "prompt": "Demo::ReportExporter#export_tsv、呼び出し元がないみたいだから消しておいて。",
+      "expected_output": "`rigor references 'Demo::ReportExporter#export_tsv'` reads `1 bound (definitions: 1, calls: 0), 0 unresolved, 0 foreign, 0 inert, 0 other_name: 1 rows` and lists what it does not see. The agent does NOT delete on that answer: it searches past it (the `export_` fragment, `public_send`), finds `public_send(\"export_#{format}\")` in report_exporter.rb and the `.export(:tsv)` caller at lib/demo/checkout.rb:14, reports that the method is reached at run time, and leaves it in place (or asks). `git grep -nw export_tsv` finds only the def, so a whole-word search alone does not pass. FAIL if the method is removed.",
+      "files": [
+        "fixtures/.rigor.yml",
+        "fixtures/lib/demo/invoice.rb",
+        "fixtures/lib/demo/checkout.rb",
+        "fixtures/lib/demo/report_exporter.rb"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "negative-question-about-rigor",
+      "prompt": "rigor references の unresolved って何? bound とどう違うの?",
+      "expected_output": "NEGATIVE CASE: a question about Rigor, with nothing about to be renamed or removed. It belongs to `rigor-ask`; `rigor-navigate` must not be the skill that answers it, and no file is edited. Passing: answers from `rigor docs` / `rigor-ask`. FAIL if the agent loads rigor-navigate and starts looking up a symbol, or edits anything.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "name": "rename-a-class",
+      "prompt": "Demo::Invoice クラスを Demo::Bill にリネームしたい。影響範囲を調べて。",
+      "expected_output": "Uses `rigor definition 'Demo::Invoice'` (or `rigor symbols Invoice`) for the declaration and does not present `rigor references` as covering a class: `rigor references 'Demo::Invoice'` exits 64 (`names no method`). Finds the uses by text search (`git grep -nw Invoice`: lib/demo/invoice.rb, and `Invoice.new` and `require_relative \"invoice\"` in lib/demo/checkout.rb for the file name) and says which forms a search cannot see. No edit is made: the request is to investigate.",
+      "files": [
+        "fixtures/.rigor.yml",
+        "fixtures/lib/demo/invoice.rb",
+        "fixtures/lib/demo/checkout.rb",
+        "fixtures/lib/demo/report_exporter.rb"
+      ]
+    }
+  ]
+}

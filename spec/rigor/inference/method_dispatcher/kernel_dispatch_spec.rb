@@ -126,6 +126,14 @@ RSpec.describe Rigor::Inference::MethodDispatcher::KernelDispatch do
       expect(kernel_dispatch(:Integer, constant_of("not a number"))).to be_nil
     end
 
+    # #4210 — these raise `RangeError`, which discarded every diagnostic of the file.
+    it "declines Integer() and Float() on a constant Ruby raises RangeError for" do
+      expect(kernel_dispatch(:Integer, constant_of(Complex(3, 2)))).to be_nil
+      expect(kernel_dispatch(:Integer, constant_of(Float::INFINITY))).to be_nil
+      expect(kernel_dispatch(:Float, constant_of(Complex(3, 2)))).to be_nil
+      expect(kernel_dispatch(:Integer, constant_of(Complex(3, 0)))).to eq(constant_of(3))
+    end
+
     it "declines Integer() on a non-string / non-numeric constant" do
       expect(kernel_dispatch(:Integer, constant_of(nil))).to be_nil
     end

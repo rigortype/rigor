@@ -21,6 +21,7 @@ require_relative "../builtins/re_catalog"
 require_relative "../builtins/proc_catalog"
 require_relative "../builtins/exception_catalog"
 require_relative "../../effects/object_effects"
+require_relative "host_call_bounds"
 
 module Rigor
   module Inference
@@ -744,10 +745,13 @@ module Rigor
 
         def range_take_tuple(range, method_name, count)
           return nil unless count.is_a?(Integer) && !count.negative?
+
           # `first(n)`/`last(n)`/`take(n)`/`min(n)`/`max(n)` materialise at most `min(n, size)` elements; cap
           # that count so a huge `n` (or range) never blows up the Constant. `Range#size` and the head/tail
           # projections are O(n) for integer endpoints (no full materialisation).
-          return nil if [count, range.size].min > RANGE_TO_A_LIMIT
+          # The projection gets the capped count: `(1..3).first(10**18)` allocates for the count it is given.
+          count = [count, range.size].min
+          return nil if count > RANGE_TO_A_LIMIT
 
           values = range_head_tail(range, method_name, count)
           return Type::Combinator.tuple_of if values.empty?
@@ -1658,9 +1662,10 @@ module Rigor
         def invoke_binary(receiver_value, method_name, arg_value)
           return nil unless safe?(receiver_value, method_name, arg_value)
           return OVERSIZED_STRING if string_blow_up?(receiver_value, method_name, arg_value)
+          return OVERSIZED_STRING if HostCallBounds.temporal_format_blow_up?(receiver_value, method_name, arg_value)
           return nil if range_enumeration_blow_up?(receiver_value, method_name)
 
-          widened = numeric_blow_up_class(receiver_value, method_name, arg_value)
+          widened = HostCallBounds.numeric_blow_up_class(receiver_value, method_name, arg_value)
           return [WidenedResult.new(widened)] if widened
 
           fold_result(receiver_value.public_send(method_name, arg_value))
@@ -1674,6 +1679,9 @@ module Rigor
         def invoke_ternary(receiver_value, method_name, av0, av1)
           return nil unless ternary_method_allowed?(receiver_value, method_name)
           return OVERSIZED_STRING if string_ternary_blow_up?(receiver_value, method_name, av0, av1)
+
+          sliced = HostCallBounds.bit_slice_blow_up?(receiver_value, method_name, av0, av1)
+          return [WidenedResult.new("Integer")] if sliced
 
           fold_result(receiver_value.public_send(method_name, av0, av1))
         rescue StandardError
@@ -1691,10 +1699,11 @@ module Rigor
           nil
         end
 
-        # `[result]` for a foldable value, `[WidenedResult]` for a number past `INTEGER_FOLD_BIT_LIMIT`,
-        # `OVERSIZED_STRING` for a String past `STRING_FOLD_BYTE_LIMIT`, nil for anything else.
+        # `[result]` for a foldable value, `[WidenedResult]` for a number past `INTEGER_FOLD_BIT_LIMIT` or a `Date` no
+        # `Constant` can carry, `OVERSIZED_STRING` for a String past `STRING_FOLD_BYTE_LIMIT`, nil for anything else.
         def fold_result(result)
-          return [WidenedResult.new(result.class.name)] if oversized_number?(result)
+          widened = oversized_number?(result) || HostCallBounds.uncarriable_date?(result)
+          return [WidenedResult.new(result.class.name)] if widened
           return OVERSIZED_STRING if oversized_string?(result)
 
           foldable_constant_value?(result) ? [result] : nil
@@ -1842,6 +1851,7 @@ module Rigor
           return false if value.is_a?(Complex) && complex_nan?(value)
           return false if oversized_number?(value)
           return false if oversized_string?(value)
+          return false if HostCallBounds.uncarriable_date?(value)
 
           true
         end
@@ -1905,58 +1915,6 @@ module Rigor
           return false if integer_division_by_zero?(receiver_value, method_name, arg_value)
 
           true
-        end
-
-        # #2115 — the result's class name when `**` / `pow` / `<<` / `>>` would produce a number past
-        # `INTEGER_FOLD_BIT_LIMIT`, read from the operands so the huge value is never computed; nil
-        # otherwise. `fold_result` applies the same bound to every other result after the fact.
-        def numeric_blow_up_class(receiver_value, method_name, arg_value)
-          return nil unless arg_value.is_a?(Integer)
-
-          case method_name
-          when :**, :pow then power_blow_up_class(receiver_value, arg_value)
-          when :<<, :>> then "Integer" if shift_blow_up?(receiver_value, method_name, arg_value)
-          end
-        end
-
-        # An Integer base to a negative power is a Rational (`2 ** -3 == (1/8)`); a Rational or Complex
-        # base keeps its class.
-        def power_blow_up_class(base, exponent)
-          return nil unless power_blow_up?(base, exponent)
-          return base.class.name unless base.is_a?(Integer)
-
-          exponent.negative? ? "Rational" : "Integer"
-        end
-
-        # A lower bound on the result's bit length is `floor(log2 |base|) * |exponent|`; past the limit the
-        # result is declined anyway. A Float base (or Float part) stays in Float arithmetic and never grows.
-        def power_blow_up?(base, exponent)
-          bits = power_base_bits(base)
-          !bits.nil? && bits * exponent.abs > INTEGER_FOLD_BIT_LIMIT
-        end
-
-        # `floor(log2 |base|)` for an Integer, the larger of its terms' for a Rational. A Complex part
-        # counts one bit more: `(1+1i) ** n` grows although neither part is past 1.
-        def power_base_bits(base)
-          case base
-          when Integer then base.abs.bit_length - 1
-          when Rational then [base.numerator.abs.bit_length, base.denominator.bit_length].max - 1
-          when Complex then complex_power_base_bits(base)
-          end
-        end
-
-        def complex_power_base_bits(base)
-          parts = [base.real, base.imaginary]
-          return nil unless parts.all? { |part| part.is_a?(Integer) || part.is_a?(Rational) }
-
-          parts.map { |part| power_base_bits(part) + 1 }.max
-        end
-
-        def shift_blow_up?(receiver_value, method_name, arg_value)
-          return false unless receiver_value.is_a?(Integer) && !receiver_value.zero?
-
-          shift = method_name == :<< ? arg_value : -arg_value
-          receiver_value.bit_length + shift > INTEGER_FOLD_BIT_LIMIT
         end
 
         def ops_for(receiver_value)
@@ -2071,8 +2029,7 @@ module Rigor
         end
 
         def exact_real_operand(value)
-          imaginary = value.imaginary
-          imaginary.is_a?(Integer) && imaginary.zero? ? integer_operand(value.real) : nil
+          integer_operand(value.real) if HostCallBounds.exact_zero?(value.imaginary)
         end
 
         def string_concat_blow_up?(receiver_value, arg_value)

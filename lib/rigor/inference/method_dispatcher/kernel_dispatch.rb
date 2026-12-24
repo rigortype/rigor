@@ -287,7 +287,8 @@ module Rigor
         end
 
         # Constant-folding path for `Integer()`. A non-parseable string raises `ArgumentError` (or
-        # `TypeError` for a base against a non-string) at fold time; the handler declines so the RBS tier
+        # `TypeError` for a base against a non-string) at fold time, and a Complex with an imaginary part or a
+        # non-finite Float raises `RangeError` (#4210); the handler declines so the RBS tier
         # answers with the widened `Integer`.
         def try_integer_constant(args)
           return nil unless [1, 2].include?(args.size)
@@ -298,12 +299,13 @@ module Rigor
           return nil if values.size == 2 && !values[1].is_a?(Integer)
 
           Type::Combinator.constant_of(Integer(*values))
-        rescue ArgumentError, TypeError
+        rescue ArgumentError, TypeError, RangeError
           nil
         end
 
         # `Kernel#Float(arg)` — folds a `Constant` String or Numeric argument to `Constant[Float]`. A
-        # non-parseable string raises `ArgumentError` at fold time; the handler declines.
+        # non-parseable string raises `ArgumentError` at fold time, and a Complex with an imaginary part
+        # `RangeError`; the handler declines.
         def try_float(args)
           return nil unless args.size == 1
 
@@ -314,7 +316,7 @@ module Rigor
           return nil unless value.is_a?(String) || value.is_a?(Numeric)
 
           Type::Combinator.constant_of(Float(value))
-        rescue ArgumentError, TypeError
+        rescue ArgumentError, TypeError, RangeError
           nil
         end
 

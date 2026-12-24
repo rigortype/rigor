@@ -47,6 +47,8 @@ finds a dispatcher in another file:
 ```sh
 git grep --untracked -n 'export_'
 # lib/demo/download_job.rb:10:      @exporter.public_send("export_#{format}")
+# lib/demo/report_exporter.rb:9:    def export_csv
+# lib/demo/report_exporter.rb:13:    def export_tsv
 ```
 
 Then follow the computed name: who calls `DownloadJob#run`, and with what
@@ -60,13 +62,15 @@ argument? (`lib/demo/checkout.rb` passes `:tsv`.)
 references to `label` of Demo::Coupon#label, Demo::Discount#label
 4 bound (definitions: 2, calls: 2), 0 unresolved, 0 foreign, 0 inert, 0 other_name: 4 rows
 bound definitions: 2 (0 unresolved)
+lib/demo/coupon.rb
+  7:9 def label
 lib/demo/discount.rb
   11:9 def label
-  17:9 def label
 bound calls: 2 (0 unresolved)
-lib/demo/discount.rb
-  24:8 [label, Discount.new(5).label]
-  24:31 [label, Discount.new(5).label]
+lib/demo/coupon.rb
+  14:7 label
+lib/demo/price_tag.rb
+  8:23 Discount.new(5).label
 ...
 ```
 
@@ -76,32 +80,36 @@ rename both definitions and both calls, or nothing.
 
 ## An attribute
 
-`attr_accessor :rate` needs two questions. `references 'Demo::Discount#rate'
---verdict=other_name`:
+`attr_accessor :rate` on `Discount` needs two questions. `references
+'Demo::Discount#rate' --verdict=other_name`:
 
 ```text
 1 bound (definitions: 0, calls: 1), 1 unresolved, 0 foreign, 0 inert, 5 other_name: 7 rows
-  23:20 order.rate = rate          (bound call: the reader)
-  5:20 attr_accessor :rate         (mention.symbol: the declaration)
-  7:20 def initialize(rate)        (other_name from here on)
-  8:7 @rate = rate
-  8:15 @rate = rate
-  22:12 self.rate = 10
-  23:13 order.rate = rate
+  coupon.rb   13:20 order.rate = rate      (bound call: the reader)
+  discount.rb  5:20 attr_accessor :rate    (mention.symbol: the declaration)
+  coupon.rb   12:12 self.rate = 10         (other_name from here on)
+  coupon.rb   13:13 order.rate = rate
+  discount.rb  7:20 def initialize(rate)
+  discount.rb  8:7  @rate = rate
+  discount.rb  8:15 @rate = rate
 ```
 
 and `references 'Demo::Discount#rate='`:
 
 ```text
 1 bound (definitions: 0, calls: 1), 1 unresolved, 0 foreign, 0 inert, 5 other_name: 7 rows
-  22:12 self.rate = 10             (bound call: the writer)
-  23:13 order.rate = rate          (site.untyped-receiver)
+  coupon.rb   12:12 self.rate = 10         (bound call: the writer)
+  coupon.rb   13:13 order.rate = rate      (site.untyped-receiver)
 ```
 
-(Both are condensed: paths and headers left out, notes added, and the five
-`other_name` rows of the writer's answer omitted.) In the writer's answer the
-declaration is one of those five. An `attr_writer` alone can answer
+(Both are condensed: headers left out, paths shortened, notes added, and the
+five `other_name` rows of the writer's answer omitted.) In the writer's answer
+the declaration is one of those five. An `attr_writer` alone can answer
 `0 bound, 0 unresolved, 1 other_name`, and that one row is the declaration.
+
+The parameter `rate` of `initialize` is listed too and is a different thing:
+only the `rate` of `@rate` follows the attribute. Had it been
+`initialize(rate:)`, renaming that keyword would change every `new(rate: 5)`.
 
 ## Reason codes of unresolved rows
 

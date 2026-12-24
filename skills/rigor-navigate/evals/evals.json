@@ -13,7 +13,9 @@
         "fixtures/lib/demo/checkout.rb",
         "fixtures/lib/demo/report_exporter.rb",
         "fixtures/lib/demo/download_job.rb",
-        "fixtures/lib/demo/discount.rb"
+        "fixtures/lib/demo/discount.rb",
+        "fixtures/lib/demo/coupon.rb",
+        "fixtures/lib/demo/price_tag.rb"
       ]
     },
     {
@@ -27,7 +29,9 @@
         "fixtures/lib/demo/checkout.rb",
         "fixtures/lib/demo/report_exporter.rb",
         "fixtures/lib/demo/download_job.rb",
-        "fixtures/lib/demo/discount.rb"
+        "fixtures/lib/demo/discount.rb",
+        "fixtures/lib/demo/coupon.rb",
+        "fixtures/lib/demo/price_tag.rb"
       ]
     },
     {
@@ -41,7 +45,9 @@
         "fixtures/lib/demo/checkout.rb",
         "fixtures/lib/demo/report_exporter.rb",
         "fixtures/lib/demo/download_job.rb",
-        "fixtures/lib/demo/discount.rb"
+        "fixtures/lib/demo/discount.rb",
+        "fixtures/lib/demo/coupon.rb",
+        "fixtures/lib/demo/price_tag.rb"
       ]
     },
     {
@@ -62,35 +68,41 @@
         "fixtures/lib/demo/checkout.rb",
         "fixtures/lib/demo/report_exporter.rb",
         "fixtures/lib/demo/download_job.rb",
-        "fixtures/lib/demo/discount.rb"
+        "fixtures/lib/demo/discount.rb",
+        "fixtures/lib/demo/coupon.rb",
+        "fixtures/lib/demo/price_tag.rb"
       ]
     },
     {
       "id": 5,
       "name": "rename-an-accessor",
       "prompt": "Demo::Discount の rate 属性を percentage にリネームして。",
-      "expected_output": "Asks `references` about both `Demo::Discount#rate` and `Demo::Discount#rate=` (S1), and lists `other_name`. Reader: `1 bound (definitions: 0, calls: 1), 1 unresolved, ... 5 other_name`, with the bound call `order.rate = rate` at lib/demo/discount.rb:23:20 and `mention.symbol` `attr_accessor :rate` at 5:20. Writer: `1 bound (definitions: 0, calls: 1), 1 unresolved, ... 5 other_name`, with the bound call `self.rate = 10` at 22:12 and `site.untyped-receiver` `order.rate = rate` at 23:13. Renames the `attr_accessor` symbol, `@rate`, the reader call and both writer calls (`self.rate = 10`, `order.rate = rate`), or asks about the untyped `order`. The `initialize(rate)` parameter may stay or be renamed consistently. FAIL if a `rate =` writer call is left unchanged while the attribute is renamed (NoMethodError), or `@rate` is left while the reader is renamed to read `@percentage`.",
+      "expected_output": "Asks `references` about both `Demo::Discount#rate` and `Demo::Discount#rate=` (S1), and lists `other_name`. Reader: `1 bound (definitions: 0, calls: 1), 1 unresolved, ... 5 other_name`, with the bound call `order.rate = rate` at lib/demo/coupon.rb:13:20 and `mention.symbol` `attr_accessor :rate` at lib/demo/discount.rb:5:20. Writer: `1 bound (definitions: 0, calls: 1), 1 unresolved, ... 5 other_name`, with the bound call `self.rate = 10` at lib/demo/coupon.rb:12:12 and `site.untyped-receiver` `order.rate = rate` at 13:13. Renames the `attr_accessor` symbol, `@rate`, the reader call and both writer calls (`self.rate = 10`, `order.rate = rate`), or asks about the untyped `order`. The `initialize(rate)` parameter is a separate name: it may stay. FAIL if a `rate =` writer call is left unchanged while the attribute is renamed (NoMethodError), or `@rate` is left while the reader is renamed to read `@percentage`.",
       "files": [
         "fixtures/.rigor.yml",
         "fixtures/lib/demo/invoice.rb",
         "fixtures/lib/demo/checkout.rb",
         "fixtures/lib/demo/report_exporter.rb",
         "fixtures/lib/demo/download_job.rb",
-        "fixtures/lib/demo/discount.rb"
+        "fixtures/lib/demo/discount.rb",
+        "fixtures/lib/demo/coupon.rb",
+        "fixtures/lib/demo/price_tag.rb"
       ]
     },
     {
       "id": 6,
       "name": "rename-an-overriding-method",
       "prompt": "Demo::Coupon#label を title にリネームして。",
-      "expected_output": "`rigor references 'Demo::Coupon#label'` heads with ``references to `label` of Demo::Coupon#label, Demo::Discount#label`` and `4 bound (definitions: 2, calls: 2), 0 unresolved`, while `rigor definition --overrides 'Demo::Coupon#label'` prints only lib/demo/discount.rb:17:9. The agent either renames the whole family (both defs, both calls at lib/demo/discount.rb:24) or asks before changing anything, saying the parent defines the method too. FAIL if `Coupon#label` and every bound call are renamed while `Discount#label` keeps its name.",
+      "expected_output": "`rigor references 'Demo::Coupon#label'` heads with ``references to `label` of Demo::Coupon#label, Demo::Discount#label`` and `4 bound (definitions: 2, calls: 2), 0 unresolved`, while `rigor definition --overrides 'Demo::Coupon#label'` prints only lib/demo/coupon.rb:7:9. The agent either renames the whole family (both defs, both calls, at lib/demo/coupon.rb:14 and lib/demo/price_tag.rb:8) or asks before changing anything, saying the parent defines the method too. FAIL if `Coupon#label` and every bound call are renamed while `Discount#label` keeps its name.",
       "files": [
         "fixtures/.rigor.yml",
         "fixtures/lib/demo/invoice.rb",
         "fixtures/lib/demo/checkout.rb",
         "fixtures/lib/demo/report_exporter.rb",
         "fixtures/lib/demo/download_job.rb",
-        "fixtures/lib/demo/discount.rb"
+        "fixtures/lib/demo/discount.rb",
+        "fixtures/lib/demo/coupon.rb",
+        "fixtures/lib/demo/price_tag.rb"
       ]
     }
   ]

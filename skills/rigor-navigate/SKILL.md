@@ -59,7 +59,8 @@ cuts is in [`references/01-commands.md`](references/01-commands.md).
 - **`definition`** prints the sites that define the target in the files under
   `paths:`, and, as run above, those of subclasses and includers, which have to
   change with it (a `super` in one breaks on removal). It does not look upward,
-  and it says nothing about what it did not read.
+  and beyond noting that overrides come from the configured files, it does not
+  say what it left unread.
 - **`references`** takes methods only and reads the project's files that git
   does not ignore. Read its first line, then the rows:
   - The first line names the **family** the rows belong to, which can be more
@@ -78,9 +79,12 @@ cuts is in [`references/01-commands.md`](references/01-commands.md).
   - It may **print only some rows**. Compare what you read with the totals in
     the headers and ask for the rest.
 - **An attribute (`attr_*`)** is two methods. Ask `references` about `Foo#bar`
-  *and* `Foo#bar=`: neither answer holds the other's calls. The `attr_*` line
-  is not a `bound` definition, and the `@bar` variable is among the rows
-  decided to be something else. List those too; all of them change together.
+  *and* `Foo#bar=`: neither binds the other's calls. The `attr_*` line is not a
+  `bound` definition, and rows for `@bar` are among those decided to be
+  something else, so list them too. What changes together is the `attr_*`
+  symbol, `@bar`, the reader calls and the writer calls. A parameter, local or
+  keyword that only shares the name, listed beside them, is separate: a keyword
+  argument (`new(bar: 5)`) is the constructor's signature, not this rename.
   `definition` refuses an attribute.
 
 For a **class or module**, there is no ledger. `definition` gives the places

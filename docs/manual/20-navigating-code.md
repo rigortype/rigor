@@ -111,8 +111,9 @@ Demo::Discount#label``. A rename covers the whole family or none of it.
   included, a variable with the same name). `--verdict NAME` lists them.
 
 An attribute is two methods. Ask about `Foo#bar` and about `Foo#bar=`: neither
-answer holds the other's calls, the `attr_*` line is not a `bound` definition,
-and `@bar` is under `other_name`.
+binds the other's calls, the `attr_*` line is not a `bound` definition, and
+`@bar` is under `other_name`. A parameter or keyword that only shares the name
+is listed there as well and is not part of the attribute.
 
 Unlike the editor, the command puts no time limit on typing the files that
 spell the name. The [CLI reference](02-cli-reference.md#rigor-references) lists

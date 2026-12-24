@@ -12,16 +12,4 @@ module Demo
       "discount"
     end
   end
-
-  class Coupon < Discount
-    def label
-      "coupon"
-    end
-
-    def apply(order)
-      self.rate = 10
-      order.rate = rate
-      [label, Discount.new(5).label]
-    end
-  end
 end

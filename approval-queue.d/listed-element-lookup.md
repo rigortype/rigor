@@ -52,7 +52,8 @@ A test Rigor does not narrow by keeps its `nil`, so over a floored element these
 such test over the listed values would quiet them, and would hide the `nil` of `n = x || 10; n > 100 ? nil : 1` as well.
 
 A test for truth alone (`return nil unless op`) keeps its `nil`: an untyped value may well be the `nil` it expects, so
-`l = (LABELS[op] if op); l.upcase` now reports over a floored element.
+`l = (LABELS[op] if op); l.upcase` now reports over a floored element. So does such a test of a local inside a passed Integer
+range: `n = x || 0; case n when 0..3 then v = (1 if n); v.abs end`.
 
 `l = { ":add" => 1, ":sub" => 2 }[op.inspect]; l.abs` reports too: the untyped arm of `inspect` answers a `String`, which may miss.
 

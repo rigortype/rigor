@@ -1,0 +1,2 @@
+- **[inference]** A `break` in an `ensure` of an endless loop no longer drops the value a name had before the protected body, which reported `condition is always falsey` on correct code. ([#4264](https://github.com/rigortype/rigor/pull/4264))
+  - Where only the continuation's join holds `nil`, the name reads untyped rather than possibly `nil`.

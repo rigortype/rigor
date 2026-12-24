@@ -414,6 +414,26 @@ RSpec.describe Rigor::Analysis::Runner, :neutral_cwd do
           expect(result.diagnostics.find { |d| d.rule == "def.return-type-mismatch" }).to be_nil
         end
 
+        # Issue #4165 — `hit && fin(hit)` is `nil` or `fin`'s answer, never the `Data` instance.
+        it "accepts `a && b` whose left side is a Data instance or nil" do
+          src = <<~RUBY
+            class Demo
+              Hit = Data.define(:v)
+              def look(flag)
+                return nil unless flag
+                Hit.new(v: flag)
+              end
+
+              def returns_string
+                hit = look(ARGV.first)
+                hit && "found"
+              end
+            end
+          RUBY
+          result = analyze(src, sig: { "demo.rbs" => "class Demo\n  def returns_string: () -> String?\nend\n" })
+          expect(result.diagnostics.find { |d| d.rule == "def.return-type-mismatch" }).to be_nil
+        end
+
         it "flags a body whose inferred type cannot satisfy the declared return type" do
           src = <<~RUBY
             class Demo

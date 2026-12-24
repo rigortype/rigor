@@ -1,0 +1,2 @@
+- **[inference]** A class-typed argument, such as an `Array`, a `Hash` or an `Object`, no longer widens a catch-all overload's answer to a join because an earlier overload takes a union of tuple or record types. ([#4236](https://github.com/rigortype/rigor/pull/4236))
+  - `([Integer, Integer] | [Integer]) -> Symbol | (untyped) -> String` answers `String` again, and a block given to such a method binds the catch-all's parameter types.

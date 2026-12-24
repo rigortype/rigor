@@ -65,7 +65,25 @@ RSpec.describe "A catch-all overload a supertype argument shares with earlier on
              | (Object) -> :obj
       end
 
+      class UnionShapeEarly
+        def t: ([Integer, Integer] | [Integer]) -> :pair
+             | (untyped) -> :any
+        def r: ({ a: Integer } | { b: Integer }) -> :rec
+             | (untyped) -> :any
+        def bt: ([Integer, Integer] | [Integer]) { (Symbol) -> void } -> :pair
+              | (untyped) { (String) -> void } -> :any
+        def br: ({ a: Integer } | { b: Integer }) { (Symbol) -> void } -> :rec
+              | (untyped) { (String) -> void } -> :any
+        def n: (([Integer] | [Integer, Integer]) | [Integer, Integer, Integer]) -> :nest
+             | (untyped) -> :any
+        def x: ([Integer] | { a: Integer }) -> :both
+             | (untyped) -> :any
+        def mix: ([Integer] | Integer) -> :mix
+               | (untyped) -> :any
+      end
+
       class Src
+        def obj: () -> Object
         def num: () -> Numeric
         def int: () -> Integer
         def ints: () -> Array[Integer]
@@ -95,6 +113,21 @@ RSpec.describe "A catch-all overload a supertype argument shares with earlier on
         dump_type(BlockEarly.new.m(numeric))
         dump_type(ShapeEarly.new.t(Src.new.ints))
         dump_type(ShapeEarly.new.r(Src.new.counts))
+      end
+
+      def union_shapes
+        u = UnionShapeEarly.new
+        src = Src.new
+        dump_type(u.t(src.ints))
+        dump_type(u.r(src.counts))
+        dump_type(u.bt(src.ints) { |v| dump_type(v) })
+        dump_type(u.br(src.counts) { |v| dump_type(v) })
+        dump_type(u.n(src.ints))
+        dump_type(u.x(src.obj))
+        dump_type(u.mix(src.obj))
+        dump_type(u.mix(src.num))
+        dump_type(u.mix(src.int))
+        dump_type(u.t([1, 2]))
       end
     RUBY
   end
@@ -160,5 +193,34 @@ RSpec.describe "A catch-all overload a supertype argument shares with earlier on
   it "does not contest with an earlier tuple or record overload" do
     expect(dumped(18)).to eq("dump_type: :obj")
     expect(dumped(19)).to eq("dump_type: :obj")
+  end
+
+  # #3788: a union of only tuples or records is the same evidence as a bare one.
+  it "does not contest with an earlier union of tuple or record parameters" do
+    expect(dumped(25)).to eq("dump_type: :any")
+    expect(dumped(26)).to eq("dump_type: :any")
+    expect(dumped(29)).to eq("dump_type: :any")
+    expect(dumped(30)).to eq("dump_type: :any")
+  end
+
+  it "binds the catch-all's block parameter past a union of tuple or record parameters" do
+    [27, 28].each do |line|
+      messages = result.diagnostics.select { |d| d.line == line }.map(&:message)
+      expect(messages).to contain_exactly("dump_type: String", "dump_type: :any")
+    end
+  end
+
+  # A union with a class member is not skipped: an `Object` argument takes `Integer`, and so contests through it.
+  it "contests with an earlier union of a tuple and a class the argument is wider than" do
+    expect(dumped(31)).to eq("dump_type: :any | :mix")
+  end
+
+  # Guards: an `Integer` or a tuple literal the earlier overload takes selects it. The `Numeric` line is a
+  # current-answer pin, not a guard.
+  it "pins a mixed union's current answer and keeps a fitting argument on its overload" do
+    # flip this when #3790 is fixed: the union parameter is read whole today, and the correct answer is `:any | :mix`.
+    expect(dumped(32)).to eq("dump_type: :any")
+    expect(dumped(33)).to eq("dump_type: :mix")
+    expect(dumped(34)).to eq("dump_type: :pair")
   end
 end

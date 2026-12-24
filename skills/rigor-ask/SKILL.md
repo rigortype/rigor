@@ -1,12 +1,13 @@
 ---
 name: rigor-ask
 description: >-
-  Answer a question about Rigor from version-matched bundled docs and tool output. Use when the user
-  asks why a diagnostic fired, how a type/config/flag works, or how Rigor compares with another tool; not
-  when they ask you to set up, fix, or reduce something.
+  Answer a question about Rigor from bundled docs and tool output, or look up who defines or calls a name
+  in a project that uses Rigor. Use when the user asks why a diagnostic fired, how a type/config/flag
+  works, how Rigor compares with another tool, or "who calls X?" with no edit planned; not when they ask
+  you to set up, fix, reduce, or write a type, or are about to change a method or class.
 license: MPL-2.0
 metadata:
-  version: 0.2.0
+  version: 0.3.0
   homepage: https://github.com/rigortype/rigor
 ---
 
@@ -14,9 +15,9 @@ metadata:
 
 Someone has a question about Rigor. It might be about a diagnostic, the
 type model, a flag, how Rigor stacks up against another type checker,
-whether Rigor can handle their framework, how to type a method — or just
-"what is this, and should I use it?" Whatever it is, **answer from the
-source, not from memory.**
+whether Rigor can handle their framework, how typing a method works, who
+calls one — or just "what is this, and should I use it?" Whatever it is,
+**answer from the source, not from memory.**
 
 Two things make that easy, and you have both offline:
 
@@ -55,10 +56,14 @@ rigor skill --full rigor-ask   # the current version of this skill itself
 
 Cite a page, flag, or rule id only after you have seen it in this
 install — `rigor docs`, `rigor --help`, `rigor explain`, or the gem's own
-files (see "If the docs don't cover it"). If `rigor` is not installed, you
-can still answer high-level "what is Rigor?" questions from the web
-<https://rigor.typedduck.fail/llms.txt>, but for anything version-specific
-install it first (see `rigor-next-steps`).
+files (see "If the docs don't cover it").
+
+If `rigor` is not installed, answer what you can from the web copy,
+<https://rigor.typedduck.fail/llms.txt> and the pages it links, and say
+plainly that the answer is not matched to any installed version. **Do not
+install Rigor to answer a question.** When the answer depends on the
+version or on their code, offer the install as the user's choice, through
+`rigor-next-steps`.
 
 ## The toolbox
 
@@ -82,8 +87,28 @@ Everything here is read-only and needs no network.
 | `rigor type-of <file>:<line>:<col>` | The inferred type at one position. |
 | `rigor triage` | Cluster the project's diagnostics by rule / receiver / method — for "what's the shape of my errors?". |
 | `rigor coverage [--protection]` | Type / type-protection coverage — for "how well-typed is this?" and "where are the holes?". |
-| `rigor plugins` | Which plugins are installed and enabled *here* — the honest answer to "does Rigor support <gem/framework>?". |
-| `rigor sig-gen <path>` | Generate RBS for code — for "how do I type this?". Offer it and show the result — generated RBS is derived; hand-written RBS is a guess until `rigor check` agrees (see `rigor-type-oracle`). |
+| `rigor plugin --list` | The plugins Rigor ships — for "does Rigor support <gem/framework>?". The entries under "Example plugins (tutorials)" are not support for a gem. |
+| `rigor plugins` | The activation status of the plugins *this project* configures — for "is it enabled and loading here?". |
+| `rigor sig-gen <path>` | Print the RBS Rigor infers for code, without writing it — to show what Rigor makes of a method. Writing a type anywhere is `rigor-type-oracle`'s. |
+
+### Looking a name up
+
+For a question about where something is defined or used, when no edit is
+planned. These three commands are **experimental**: their flags and output
+may change between releases.
+
+| Command | Use |
+| --- | --- |
+| `rigor symbols <query>` | The project's classes, modules, methods and constants whose full name contains the query. |
+| `rigor definition <target>` | The sites that define a symbol, or the name at `file:line:col`. |
+| `rigor references <target>` | Every spelling of a method's name, sorted by what Rigor could decide about it. Methods only. |
+
+A target is `Foo`, `Foo#bar`, `Foo.baz` or `FILE:LINE:COL`. Run them from
+the project root. The answers are lists of places to read: none, an empty
+one included, proves that a method is unused. Before you report "nothing
+calls it", read `rigor docs navigating-code` for what an answer does not
+see. If the user is about to rename, remove or re-sign the thing, hand off
+to **`rigor-navigate`**.
 
 ## Where the answer lives
 
@@ -93,12 +118,13 @@ Classify the question, then go to the page(s) — and, for anything about
 
 | The question is about… | Go to |
 | --- | --- |
-| **A specific diagnostic** — "why is this flagged?", "what does this error mean?", "is this a false positive?" | `rigor explain <rule>`, then `rigor docs diagnostics`. If it's *their* code, also `rigor annotate <file>` / `rigor type-of` to see the inferred types the rule fired on. |
+| **A specific diagnostic** — "why is this flagged?", "what does this error mean?", "is this a false positive?" | `rigor explain <rule>`, then `rigor docs diagnostics`. If it's *their* code, also `rigor annotate <file>` / `rigor type-of` to see the inferred types the rule fired on. For a false positive, continue with "When it may be a false positive" below. |
 | **The type model / a concept** — narrowing, refinements, tuple & hash shapes, `Dynamic`, RBS interop, lightweight HKT | The handbook: `rigor docs --list handbook`, then the chapter — `handbook/03-narrowing`, `04-tuples-and-shapes`, `07-rbs-and-extended`, `12-lightweight-hkt`, … |
 | **Operating Rigor** — a config key, CLI flag, baseline, plugins, CI, caching | The manual: `rigor docs configuration`, `cli-reference`, `baseline`, `manual/07-plugins`, `ci`, `caching`, `troubleshooting`. |
 | **How Rigor compares to another tool** — Sorbet, Steep, RBS, TypeScript, mypy, PHPStan, TypeProf, Go, Rust, Java/C# | The chapter/appendix written for exactly that: `handbook/10-sorbet`, `appendix-steep`, `appendix-typescript`, `appendix-mypy`, `appendix-phpstan`, `appendix-typeprof`, `appendix-rust`, `appendix-go`, `appendix-java-csharp` (`rigor docs --list handbook` shows them all). |
-| **Whether Rigor can do X** — generics, Rails, RSpec, a specific gem, concurrency | The handbook for the language feature; for framework/gem support, **`rigor plugins`** (what's actually available in *this* install) plus the per-plugin page `rigor docs rigor-<gem>` (e.g. `rigor docs rigor-sidekiq`) and the catalogue `rigor docs --list manual`. |
-| **Writing a type / RBS** — "how do I type this?", an annotation, a signature | Handbook `07-rbs-and-extended` + `11-sig-gen`; manual `rbs-extended-annotations`. Then offer `rigor sig-gen <path>` to generate it (preferred over hand-RBS) and show the output. |
+| **Whether Rigor can do X** — generics, Rails, RSpec, a specific gem, concurrency | The handbook for the language feature. For framework/gem support, **`rigor plugin --list`** (what Rigor ships) plus the plugin's page, `rigor docs rigor-<gem>` (e.g. `rigor docs rigor-sidekiq`); a few plugins have no page, and `rigor plugin <name>` prints their source. `rigor plugins` then says whether this project has it enabled. |
+| **How typing works** — what an annotation or signature means, what Rigor infers for a method | Handbook `07-rbs-and-extended` + `11-sig-gen`; manual `rbs-extended-annotations`. `rigor sig-gen <path>` shows what Rigor infers. A request to *write* the type goes to `rigor-type-oracle`. |
+| **Where a name is defined or used** — "who calls X?", "where is X defined?", no edit planned | `rigor symbols`, `rigor definition`, `rigor references` (experimental; see "Looking a name up"). |
 | **What Rigor is / why use it / is it right for me** | Handbook `01-getting-started` for the pitch, `handbook/02-everyday-types` for a quick mental model of the type zoo. Ground "is it right for *my* project" in a scoped `rigor check` / `rigor coverage` so they see Rigor on their real code. |
 
 ## Answer from the page, name the page
@@ -109,6 +135,30 @@ re-read it with the same command. Prefer the doc's own wording over a
 remembered approximation. When you ran a command against their code, show
 the relevant line of output — a concrete inferred type is more convincing
 than prose, and it proves the answer rather than asserting it.
+
+## When it may be a false positive
+
+Explaining the rule is not the end of the answer. Take it through:
+
+1. **Confirm against Ruby.** Check what Ruby really does with the flagged
+   line, with a small reproduction (ask before running code of theirs that
+   has side effects). If Ruby fails the way Rigor says, it is not a false
+   positive.
+2. **Rule out missing signatures.** `rigor docs troubleshooting` § "A
+   diagnostic is wrong (a false positive)" says which configuration
+   warnings to look for.
+3. **Offer what to do about it** — the edit and the report are the user's
+   call:
+   - Suppress the single site with `# rigor:disable <rule>`
+     (`rigor docs diagnostics` § "Suppressing a diagnostic"). Prefer this
+     to a project-wide `disable:`.
+   - A baseline (`rigor docs baseline`) is for diagnostics that are
+     *correct* and not yet fixed, not the first choice for a false one.
+   - Report it: a genuine false positive is a Rigor bug.
+     `rigor docs troubleshooting` § "Reporting a bug" asks for a GitHub
+     issue with the Rigor version, the command, a minimal reproduction and
+     what they expected Rigor to infer. Draft it for them to file, and
+     keep their private code out of the reproduction.
 
 ## When the question is really "do X for me"
 
@@ -129,7 +179,7 @@ A good hand-off is two or three sentences of orientation plus the pointer:
 - CI → **`rigor-ci-setup`** · editor → **`rigor-editor-setup`** · MCP agent → **`rigor-mcp-setup`**
 - baseline reduction → **`rigor-baseline-reduce`** · coverage holes → **`rigor-protection-uplift`**
 - a missing gem/DSL → **`rigor-plugin-author`** · monkey-patch clusters → **`rigor-monkeypatch-resolve`**
-- about to *write* a type (RBS, `#:`, a Sorbet `sig`, a YARD tag, a doc sentence) → **`rigor-type-oracle`**
+- about to *write* a type (RBS, `#:`, a Sorbet `sig`, a YARD tag, a doc sentence), "type this method for me" included → **`rigor-type-oracle`**
 - about to rename, remove or re-sign a method or class → **`rigor-navigate`**
 - auditing, fixing, or contributing RBS declarations (a gem's `sig/`, a gem_rbs_collection entry) → **`rigor-rbs-contract`**
 
@@ -181,19 +231,31 @@ can read on.
 **A capability** — *"Does Rigor understand our Sidekiq workers?"*
 
 ```sh
-rigor plugins                          # is rigor-sidekiq enabled in THIS project?
+rigor plugin --list                    # does Rigor ship rigor-sidekiq?
 rigor docs rigor-sidekiq               # the per-plugin page: what it teaches Rigor
+rigor plugins                          # is it enabled and loading in THIS project?
 ```
 
-Answer from what's actually installed, plus — if useful — a scoped
+The first two say whether Rigor supports the gem; the third, whether this
+project uses that support. Add, if useful, a scoped
 `rigor check app/workers` so they see Rigor on their real workers.
 
-**Authoring** — *"How do I type this method?"*
+**A typing question** — *"What does Rigor infer for this method?"*
 
 ```sh
-rigor sig-gen path/to/file.rb          # generate the RBS, show it
-rigor docs handbook/07-rbs-and-extended
+rigor sig-gen path/to/file.rb          # prints the inferred RBS; writes nothing
+rigor docs handbook/11-sig-gen
 ```
 
-Generate it, show the signature, and explain it from the handbook —
-preferring sig-gen's output over hand-written RBS.
+Show the line it prints and explain it from the handbook. If they ask you
+to type the method instead, that is a request to write: hand it to
+`rigor-type-oracle`.
+
+**A lookup** — *"Who calls `Demo::Invoice#total`?"*
+
+```sh
+rigor references 'Demo::Invoice#total'
+```
+
+Report the rows with their verdicts — an unresolved row is not a
+non-caller — and what the answer says it did not see.

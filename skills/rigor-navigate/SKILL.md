@@ -3,11 +3,11 @@ name: rigor-navigate
 description: >-
   Look up where a Ruby method or class is defined and used with Rigor before changing it. Use when about
   to rename, remove, or change the signature of a method or class in a project that uses Rigor; not for
-  type lookups (`rigor-type-oracle`), questions about Rigor (`rigor-ask`), or a `rigor unused` report
-  (`rigor-unused-adjudicate`).
+  type lookups (`rigor-type-oracle`), questions about Rigor or a lookup with no edit planned
+  (`rigor-ask`), or a `rigor unused` report (`rigor-unused-adjudicate`).
 license: MPL-2.0
 metadata:
-  version: 0.1.0
+  version: 0.1.1
   homepage: https://github.com/rigortype/rigor
 ---
 

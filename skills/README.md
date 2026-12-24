@@ -25,8 +25,10 @@ You only ever need to remember three; the rest are reached through them.
 - **`rigor-ask`** — *"answer this about Rigor."* Ask anything in plain
   language — why a diagnostic fired or whether it's a false positive, how
   the type model works, what a flag or config key does, how Rigor compares
-  to Sorbet / Steep / mypy, whether it handles your gem or framework, or
-  how to type a method. Rigor is niche and version-specific, so rather
+  to Sorbet / Steep / mypy, whether it handles your gem or framework, how
+  typing works, or who calls a method. `rigor-ask` owns a question and
+  `rigor-navigate` an act: a lookup with no edit planned is `rigor-ask`'s,
+  and a request to write a type is `rigor-type-oracle`'s. Rigor is niche and version-specific, so rather
   than answer from memory it **investigates**: it reads Rigor's own
   handbook and manual **offline** via `rigor docs` *and* runs Rigor over
   your code (`rigor check` / `annotate` / `type-of`), then answers from
@@ -58,7 +60,7 @@ your installed version rather than being frozen into a SKILL file — see
 | Skill | Use it to |
 | --- | --- |
 | [`rigor-next-steps`](rigor-next-steps/SKILL.md) | **Start here.** Figure out the next step on this project and route to the right skill below. |
-| [`rigor-ask`](rigor-ask/SKILL.md) | **Ask anything about Rigor**, any time — a diagnostic, the type model, a flag, a comparison to another checker, whether it handles your stack, how to type something. It investigates from the bundled docs (`rigor docs`) *and* your actual code (`rigor check` / `annotate` / `type-of`) rather than answering from memory. |
+| [`rigor-ask`](rigor-ask/SKILL.md) | **Ask anything about Rigor**, any time — a diagnostic, the type model, a flag, a comparison to another checker, whether it handles your stack, how typing works, who calls a method with no edit planned. It investigates from the bundled docs (`rigor docs`) *and* your actual code (`rigor check` / `annotate` / `type-of`) rather than answering from memory. |
 | [`rigor-project-init`](rigor-project-init/SKILL.md) | Onboard a project from scratch — detect the stack, choose an adoption mode, write `.rigor.dist.yml`, snapshot a baseline. |
 | [`rigor-rbs-setup`](rigor-rbs-setup/SKILL.md) | Install community RBS for the project's gems (`rbs collection install`) so Rigor stops typing RBS-less dependencies as `Dynamic`. |
 | [`rigor-ci-setup`](rigor-ci-setup/SKILL.md) | Wire Rigor into CI and surface diagnostics inline on the PR / MR (SARIF, GitHub Actions, GitLab Code Quality, reviewdog, …). |

@@ -216,7 +216,7 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
                  | (:a) { (Integer) -> void } -> String
           def tup: (?nil) { (Integer) -> void } -> Symbol
                  | ([Integer]) { (Integer) -> void } -> String
-          def run: (Mix z, Mix | String u, Unstated w, K k, Comparable c) -> void
+          def run: (Mix z, Mix | String u, Unstated w, K k, String s, Comparable c, Enumerable[Integer] en) -> void
         end
       RBS
     end
@@ -225,7 +225,7 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
     it "keeps the nil arm for a module-typed or undeclared argument" do
       expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(["Dynamic[top]"] * 4)
         class M
-          def run(z, u, w, k, c)
+          def run(z, u, w, k, s, c, en)
             dump_type(lit(z) { |e| e })
             dump_type(tup(z) { |e| e })
             dump_type(lit(u) { |e| e })
@@ -235,17 +235,45 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
       RUBY
     end
 
-    # `K` is a class and the process has loaded `Comparable`, so `nil` is an instance of neither.
-    it "still drops the nil arm for an argument of a declared class or a loaded module" do
+    # `K` is a class only RBS declares and `String` one the analyzer's process has loaded; `nil` is an instance of
+    # neither.
+    it "still drops the nil arm for an argument of a declared or loaded class" do
       expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(%w[String String Symbol String])
         class M
-          def run(z, u, w, k, c)
+          def run(z, u, w, k, s, c, en)
             dump_type(lit(k) { |e| e })
-            dump_type(lit(c) { |e| e })
+            dump_type(lit(s) { |e| e })
           end
         end
         dump_type(M.new.lit(nil) { |e| e })
         dump_type(M.new.lit(:a) { |e| e })
+      RUBY
+    end
+
+    # Ruby: after `class NilClass; include Comparable; end`, `nil.is_a?(Comparable)` is true.
+    it "keeps the nil arm for a module the analyzer's process has loaded" do
+      expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(["Dynamic[top]"] * 2)
+        class NilClass
+          include Comparable
+        end
+        class M
+          def run(z, u, w, k, s, c, en)
+            dump_type(lit(c) { |e| e })
+            dump_type(lit(en) { |e| e })
+          end
+        end
+      RUBY
+    end
+
+    # A module only Ruby source declares is neither loaded nor in RBS, so it is not known to be a class.
+    it "keeps the nil arm for the self of a module only Ruby declares" do
+      expect(dumped_types(<<~RUBY, sig: mix_sig)).to eq(["Dynamic[top]"])
+        module SrcMod
+          def helper = dump_type(M.new.lit(self) { |e| e })
+        end
+        class NilClass
+          include SrcMod
+        end
       RUBY
     end
   end

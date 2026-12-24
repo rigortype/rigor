@@ -160,7 +160,7 @@ module Rigor
         # Child-process body. `fork` copies only the calling thread, so any deferred-YJIT deadline the parent
         # armed does not survive into this child — re-arm it first, mirroring
         # `PoolCoordinator#run_fork_worker`. In practice the LSP process enables YJIT immediately at boot
-        # (`Runtime::Jit.enable_now` in `LspCommand`, never the deferred-deadline path), so this is a cheap
+        # (`Runtime::Jit.enable_for_server` in `LspCommand`, never the deferred-deadline path), so this is a cheap
         # no-op today — kept for parity with every other fork site and in case that boot-time choice changes.
         # `exit!` skips `at_exit` / stdio flush; the payload is already durable on disk by then.
         def run_fork_worker(slice, out_path)

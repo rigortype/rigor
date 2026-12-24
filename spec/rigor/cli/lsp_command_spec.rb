@@ -39,6 +39,17 @@ RSpec.describe Rigor::CLI::LspCommand do
     expect(err.string).to include("cannot open --log file")
   end
 
+  # #4225: a server compiles more than one command does, and at Ruby's default YJIT limit it ends up slower than
+  # with no JIT at all.
+  it "enables YJIT with the server's memory limit before it serves" do
+    allow(Rigor::Runtime::Jit).to receive(:enable_for_server)
+    command = described_class.new(argv: [], out: StringIO.new, err: StringIO.new)
+    allow(command).to receive(:serve).and_return(0)
+
+    expect(command.run).to eq(0)
+    expect(Rigor::Runtime::Jit).to have_received(:enable_for_server)
+  end
+
   # Issue #3521: STDIN is read by `FrameReader`, so a header without Content-Length is answered and the session ends
   # cleanly at end of input; the gem's reader raised NoMethodError from `serve`.
   it "answers a frame without Content-Length on STDIN with ParseError and returns the server's exit code" do

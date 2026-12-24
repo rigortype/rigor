@@ -27,7 +27,7 @@ rigor mcp [--transport=stdio] [--config=PATH] [--no-skills]
 - `--config=PATH`: sets the session default configuration (§ Configuration). Missing files are refused at boot (stderr + exit `64`); loading/validity is checked on tool call.
 - `--no-skills`: disables § Skills (`resources` and `extensions` omitted from discovery; skills methods return `-32601`).
 - Runs until stdin EOF, then exits `0`.
-- One process serves many requests ([ADR-33](../adr/33-mcp-server.md) WD3); loaded Ruby code (Rigor, plugin gems, bundle) is kept across calls and not reloaded. *Implementation:* YJIT is enabled at boot.
+- One process serves many requests ([ADR-33](../adr/33-mcp-server.md) WD3); loaded Ruby code (Rigor, plugin gems, bundle) is kept across calls and not reloaded. *Implementation:* YJIT is enabled at boot with a 512 MiB memory limit (`RIGOR_YJIT_MEM_SIZE` overrides it): at Ruby's default of 128 MiB a cold `rigor_check` of a Rails application fills it, and the calls after that are slower than with no JIT ([#4225](https://github.com/rigortype/rigor/issues/4225)).
 
 ## Transport
 

@@ -62,6 +62,23 @@ module Rigor
       # `app`+`lib` win is preserved ~100% (25.4s -> 15.1s, vs 15.1s always-on).
       DEFAULT_DEADLINE_SECONDS = 5.0
 
+      # Override of the memory limit YJIT is enabled with, in MiB (what `--yjit-mem-size` takes). Unset, or
+      # anything but an integer YJIT accepts, leaves each entry point its own default: Ruby's for a command, and
+      # {SERVER_MEM_SIZE_MB} for a server.
+      MEM_SIZE_ENV = "RIGOR_YJIT_MEM_SIZE"
+
+      # The range `RubyVM::YJIT.enable(mem_size:)` accepts, in MiB; it raises outside it.
+      MEM_SIZE_RANGE = (1..2048)
+
+      # The limit `rigor lsp` and `rigor mcp` enable YJIT with, in MiB, for code and metadata together.
+      #
+      # Ruby's default (128) is one a cold `rigor_check` of a Rails application reaches, and a process at the limit
+      # is slower than one without YJIT: the next call that built a project world spent 66 to 111 s in the JIT
+      # without compiling a block, against 3.5 s with YJIT off and 4.6 s with room (#4225, redmine, 2026-12-24).
+      # The limit is an address-space reservation, so a value never reached costs nothing; what was in use after a
+      # check and the three navigation calls is in the issue.
+      SERVER_MEM_SIZE_MB = 512
+
       module_function
 
       # Enables YJIT now, unless opted out, already enabled, or unavailable.
@@ -70,15 +87,27 @@ module Rigor
       # call is what enabled YJIT (so the `?`-suffix predicate convention does
       # not apply; hence the Naming/PredicateMethod exemption).
       #
+      # @param mem_size — YJIT's memory limit in MiB; nil keeps Ruby's default. {MEM_SIZE_ENV} wins over it.
       # @return true if this call enabled YJIT; false if it was a
       #   no-op (unavailable / opted out / already enabled).
-      def enable_now # rubocop:disable Naming/PredicateMethod
+      def enable_now(mem_size: nil) # rubocop:disable Naming/PredicateMethod
         return false unless available?
         return false if disabled?
         return false if RubyVM::YJIT.enabled?
 
-        RubyVM::YJIT.enable
+        limit = mem_size_override || mem_size
+        limit ? RubyVM::YJIT.enable(mem_size: limit) : RubyVM::YJIT.enable
         true
+      end
+
+      # {enable_now} for a process that serves requests until its client leaves (`rigor lsp`, `rigor mcp`): it
+      # compiles more than one command does, so it gets {SERVER_MEM_SIZE_MB}.
+      def enable_for_server = enable_now(mem_size: SERVER_MEM_SIZE_MB)
+
+      # {MEM_SIZE_ENV} as an integer YJIT accepts, or nil.
+      def mem_size_override
+        value = Integer(ENV.fetch(MEM_SIZE_ENV, ""), 10, exception: false)
+        value if value && MEM_SIZE_RANGE.cover?(value)
       end
 
       # Spawns one background thread that sleeps `seconds` then calls

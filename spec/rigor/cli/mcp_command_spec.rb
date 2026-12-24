@@ -61,5 +61,18 @@ RSpec.describe Rigor::CLI::McpCommand do
     it "returns a usage exit when option parsing fails" do
       expect(command(["--nope"]).run).to eq(Rigor::CLI::EXIT_USAGE)
     end
+
+    # #4225: Ruby's default YJIT limit is one a cold `rigor_check` reaches, after which the server is slower than
+    # with no JIT at all.
+    it "enables YJIT with the server's memory limit before it serves" do
+      allow(Rigor::Runtime::Jit).to receive(:enable_for_server)
+      saved = $stdin
+      $stdin = StringIO.new
+
+      expect(command([]).run).to eq(0)
+      expect(Rigor::Runtime::Jit).to have_received(:enable_for_server)
+    ensure
+      $stdin = saved
+    end
   end
 end

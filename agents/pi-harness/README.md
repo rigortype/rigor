@@ -220,6 +220,7 @@ agents/pi-harness/
   prompts/*.md          # slash /architect … /queue-release /queue-survey
   scripts/run-role.sh
   scripts/run-queue.sh  # optional; prefer pi → /queue-…
+  scripts/pi-models.sh  # sourced by both: reads `pi --list-models`, resolves the model id
 
 .pi/settings.json       # packages: ../agents/pi-harness, npm:pi-subagents
 .pi/agents/*.md         # project subagents (rigor-lane, rigor-reviewer{-grok,-swe2,-opus})

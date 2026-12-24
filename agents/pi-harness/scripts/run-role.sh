@@ -179,102 +179,14 @@ This harness refuses to silently fall back to an unbound default (e.g. google).
 HELP
 }
 
-# Convert a simple glob (* and ?) to an extended regex for grep -iE.
-glob_to_ere() {
-  local g="$1" out="" i c
-  for ((i = 0; i < ${#g}; i++)); do
-    c="${g:i:1}"
-    case "$c" in
-      '*') out+='.*' ;;
-      '?') out+='.' ;;
-      '.'|'['|']'|'^'|'$'|'+'|'('|')'|'{'|'}'|'|'|'\\') out+="\\$c" ;;
-      *) out+="$c" ;;
-    esac
-  done
-  printf '%s' "$out"
-}
-
-# pi --list-models prints two columns: provider  model  …
-# Emit provider/model ids (and pass through already-slashed tokens).
-list_model_ids() {
-  awk '
-    BEGIN { IGNORECASE = 1 }
-    /^[[:space:]]*$/ { next }
-    $1 == "provider" && $2 == "model" { next }
-    /No models available|No models matching|Use \/login|Models:|available models/ { next }
-    {
-      for (i = 1; i <= NF; i++) {
-        if ($i ~ /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.:*-]+$/) {
-          print $i
-          next
-        }
-      }
-      if (NF >= 2 && $1 ~ /^[a-zA-Z0-9_.-]+$/ && $2 ~ /^[a-zA-Z0-9_.:*-]+$/) {
-        print $1 "/" $2
-      }
-    }
-  '
-}
+# Model resolution is shared with run-queue.sh (see pi-models.sh).
+source "$ROOT/scripts/pi-models.sh"
 
 resolve_model() {
-  if [[ -n "${MODEL:-}" ]]; then
-    echo "$MODEL"
-    return 0
-  fi
-
-  local list
-  if ! list="$("$PI_BIN" --list-models 2>&1)"; then
-    echo "error: pi --list-models failed" >&2
-    echo "$list" >&2
-    auth_help
-    return 1
-  fi
-
-  if echo "$list" | grep -qiE 'No models available|No models matching|Use /login'; then
-    echo "error: no models available (providers not configured)" >&2
-    auth_help
-    return 1
-  fi
-
-  local ids pat ere candidate searched
-  ids="$(echo "$list" | list_model_ids)"
-
-  # Exact preferred id first when present.
-  if [[ -n "$PREFERRED" ]] && echo "$ids" | grep -Fxq "$PREFERRED"; then
-    echo "$PREFERRED"
-    return 0
-  fi
-
-  for pat in "${PATTERNS[@]}"; do
-    ere="$(glob_to_ere "$pat")"
-    candidate="$(echo "$ids" | grep -iE "^${ere}$" | head -1 || true)"
-    if [[ -n "$candidate" ]]; then
-      echo "$candidate"
-      return 0
-    fi
-    searched="$("$PI_BIN" --list-models "$pat" 2>/dev/null || true)"
-    if echo "$searched" | grep -qiE 'No models available|No models matching|Use /login'; then
-      continue
-    fi
-    candidate="$(echo "$searched" | list_model_ids | grep -iE "^${ere}$" | head -1 || true)"
-    if [[ -z "$candidate" ]]; then
-      candidate="$(echo "$searched" | list_model_ids | head -1 || true)"
-    fi
-    if [[ -n "$candidate" ]]; then
-      echo "$candidate"
-      return 0
-    fi
-  done
-
-  echo "error: none of the role patterns matched available models" >&2
-  echo "role=$ROLE preferred=$PREFERRED patterns=${PATTERNS[*]}" >&2
-  echo "--- pi --list-models (head) ---" >&2
-  echo "$list" | head -40 >&2
-  auth_help
-  return 1
+  pi_resolve_model "$PREFERRED" "${PATTERNS[@]}"
 }
 
-RESOLVED="$(resolve_model)" || exit 1
+RESOLVED="$(resolve_model)" || { auth_help; exit 1; }
 
 APPEND=$(cat <<APPEND
 [rigor-pi-harness] Role binding: ${ROLE}

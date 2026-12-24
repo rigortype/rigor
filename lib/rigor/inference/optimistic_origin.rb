@@ -713,13 +713,33 @@ module Rigor
         when Type::Nominal then !%w[NilClass FalseClass].include?(type.class_name)
         when Type::Union then type.members.all? { |member| always_truthy_type?(member) }
         when Type::Singleton, Type::Tuple, Type::HashShape, Type::IntegerRange, Type::FloatRange,
-             Type::BoundMethod, Type::DataInstance, Type::StructInstance, Type::DataClass, Type::StructClass
+             Type::DataInstance, Type::StructInstance, Type::DataClass, Type::StructClass
           true
-        when Type::Intersection then type.members.any? { |member| always_truthy_type?(member) }
+        when Type::Intersection then truthy_intersection?(type.members)
         when Type::Difference, Type::Refined then always_truthy_type?(type.base)
         else type.is_a?(Type::Bot)
         end
       end
+
+      # An intersection is never falsey when a member proves it and no member is unknown. A member declared
+      # `Object`, `Kernel` or `BasicObject` proves nothing: `nil` is one (#4262).
+      def truthy_intersection?(members)
+        return false if members.any? { |member| member.is_a?(Type::Dynamic) || member.is_a?(Type::Top) }
+
+        members.any? { |member| truthy_witness?(member) }
+      end
+
+      def truthy_witness?(type)
+        case type
+        when Type::Nominal then !NILABLE_CLASS_NAMES.include?(type.class_name)
+        when Type::Union then type.members.all? { |member| truthy_witness?(member) }
+        when Type::Difference, Type::Refined then truthy_witness?(type.base)
+        else always_truthy_type?(type)
+        end
+      end
+
+      NILABLE_CLASS_NAMES = %w[NilClass FalseClass Object Kernel BasicObject].freeze
+      private_constant :NILABLE_CLASS_NAMES
 
       # The operand a nil-collapsing predicate restates the nil-ness of, or nil when `node` is not one. A block
       # or any argument means `nil?` / `!` is not the unary predicate it looks like (`x.!(y)` is a user-defined

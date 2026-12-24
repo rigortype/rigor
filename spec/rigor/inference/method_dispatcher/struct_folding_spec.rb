@@ -15,6 +15,59 @@ RSpec.describe "Struct.new value folding", type: :runner do
           .map { |d| d.message.delete_prefix("dump_type: ") }
   end
 
+  # Issue #4165 — the fold answers an instance, which a constructor the project wrote need not return.
+  describe "a redefined constructor" do
+    it "declines `.new` on the class, a `class << self` body, a superclass and an extended module" do
+      types = dumped_types(<<~RUBY)
+        class Own < Struct.new(:v)
+          def self.new(v) = v && super
+        end
+        class Reopened < Struct.new(:v)
+          class << self
+            def new(v) = v && super
+          end
+        end
+        class Child < Own
+        end
+        module Ctor
+          def new(v) = v && super
+        end
+        class Extended < Struct.new(:v)
+          extend Ctor
+        end
+        dump_type(Own.new(1))
+        dump_type(Reopened.new(1))
+        dump_type(Child.new(1))
+        dump_type(Extended.new(1))
+      RUBY
+
+      expect(types).to eq(%w[Own Reopened Child Extended])
+    end
+
+    it "declines `.[]` and takes the project method's answer" do
+      types = dumped_types(<<~RUBY)
+        Point = Struct.new(:v) do
+          def self.[](v) = :redefined
+        end
+        dump_type(Point[1])
+      RUBY
+
+      expect(types).to eq([":redefined"])
+    end
+
+    it "still folds a constructor the project did not redefine" do
+      types = dumped_types(<<~RUBY)
+        Point = Struct.new(:v) do
+          def self.build = new(1)
+        end
+        dump_type(Point.new(1))
+        dump_type(Point[1])
+      RUBY
+
+      expect(types).to eq(["Point(v: 1)", "Point(v: 1)"])
+    end
+  end
+
   describe "the class object and fresh-chain folding" do
     it "folds Struct.new, .members, .new, fresh member reads, and projections" do
       types = dumped_types(<<~RUBY)

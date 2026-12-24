@@ -27,6 +27,10 @@ RSpec.describe Rigor::Inference::Narrowing do
     Rigor::Type::Combinator.nominal_of("String")
   end
 
+  def optional_string
+    Rigor::Type::Combinator.union(string_nominal, constant_nil)
+  end
+
   def nilclass_nominal
     Rigor::Type::Combinator.nominal_of("NilClass")
   end
@@ -151,7 +155,6 @@ RSpec.describe Rigor::Inference::Narrowing do
     {
       "IntegerRange" => -> { Rigor::Type::Combinator.integer_range(0, 5) },
       "FloatRange" => -> { Rigor::Type::Combinator.float_range(1.0, 5.0) },
-      "BoundMethod" => -> { Rigor::Type::Combinator.bound_method_of(Rigor::Type::Combinator.constant_of(1), :abs) },
       "DataInstance" => -> { Rigor::Type::Combinator.data_instance_of(members: {}, class_name: "D") },
       "StructInstance" => -> { Rigor::Type::Combinator.struct_instance_of(members: {}, class_name: "S") },
       "DataClass" => -> { Rigor::Type::Combinator.data_class_of(members: [:v]) },
@@ -161,6 +164,28 @@ RSpec.describe Rigor::Inference::Narrowing do
         type = build.call
         expect(described_class.narrow_falsey(type)).to eq(Rigor::Type::Combinator.bot)
         expect(described_class.narrow_truthy(type)).to eq(type)
+      end
+    end
+
+    # `recv.method(:name)` folds to this carrier for an untyped receiver and for a class with its own `method`
+    # (#4263), so it is not proof.
+    it "keeps a BoundMethod" do
+      type = Rigor::Type::Combinator.bound_method_of(Rigor::Type::Combinator.constant_of(1), :abs)
+      expect(described_class.narrow_falsey(type)).to eq(type)
+    end
+
+    {
+      "an Object member" => -> { [Rigor::Type::Combinator.nominal_of("Object"), optional_string] },
+      "a Kernel member" => lambda do
+        [Rigor::Type::Combinator.nominal_of("Kernel"),
+         Rigor::Type::Combinator.union(constant_false, Rigor::Type::Combinator.constant_of(true))]
+      end,
+      "an untyped member beside an optional one" => -> { [Rigor::Type::Combinator.untyped, optional_string] },
+      "an untyped member beside a truthy one" => -> { [Rigor::Type::Combinator.untyped, string_nominal] }
+    }.each do |label, members|
+      it "keeps an intersection with #{label}" do
+        type = Rigor::Type::Combinator.intersection(*instance_exec(&members))
+        expect(described_class.narrow_falsey(type)).to eq(type)
       end
     end
 

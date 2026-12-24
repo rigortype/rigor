@@ -1243,7 +1243,40 @@ module Rigor
           # slice 3 — implicit-self calls (`recv == nil`, e.g. `admin?` inside an instance
           # method body) flow through here too so `self`-targeted facts can edit
           # `scope.self_type`.
-          analyse_rbs_extended_contribution(node, scope)
+          keep_skipped_call_nil(node, scope, analyse_rbs_extended_contribution(node, scope))
+        end
+
+        # `nil&.pred` is `nil`, so a skipped safe-navigation call takes the falsey edge: a receiver that could be `nil`
+        # still can there, whatever the predicate's rule says about the value that answered it (`x&.positive?` on an
+        # Integer-range-or-nil `x`). Puts the `nil` back into the falsey edge's binding when the rule removed it.
+        def keep_skipped_call_nil(node, scope, edges)
+          return edges unless node.safe_navigation? && edges
+
+          truthy, falsey = edges
+          before = receiver_slot(node.receiver, scope)
+          after = receiver_slot(node.receiver, falsey)
+          return edges if before.nil? || after.nil?
+          return edges unless names_nil?(before.current) && !may_be_nil?(after.current)
+
+          [truthy, narrow_slot(falsey, after, Type::Combinator.union(after.current, Type::Combinator.constant_of(nil)))]
+        end
+
+        # Whether `type` has a `nil` arm of its own. A `Dynamic` / `Top` does not count: adding `nil` to it would
+        # state a possibility nothing declared.
+        def names_nil?(type)
+          case type
+          when Type::Union then type.members.any? { |member| names_nil?(member) }
+          when Type::Dynamic, Type::Top then false
+          else !narrow_nil(type).is_a?(Type::Bot) && narrow_non_nil(type).is_a?(Type::Bot)
+          end
+        end
+
+        def may_be_nil?(type)
+          case type
+          when Type::Dynamic, Type::Top then true
+          when Type::Union then type.members.any? { |member| may_be_nil?(member) }
+          else names_nil?(type)
+          end
         end
 
         # v0.1.1 Track 1 slice 4 — `String#start_with?` / `#end_with?` / `#include?` against a
@@ -2989,6 +3022,7 @@ module Rigor
         def apply_safe_nav_non_nil(node, scope, edges)
           return edges unless node.safe_navigation? && edges
 
+          edges = keep_skipped_call_nil(node, scope, edges)
           truthy, falsey = edges
           slot = receiver_slot(node.receiver, scope)
           return edges if slot.nil?

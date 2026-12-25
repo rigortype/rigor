@@ -40,8 +40,8 @@ module Rigor
     #   `receiver[key] op= value` / `&&=` (issue #1218) — replaces it: the narrowing is dropped, and the
     #   evaluator may record the stored value. A store under another literal key keeps it.
     # - Any other store, and a mutator from {MutationWidening::SHAPE_MUTATORS} (e.g. `params.merge!(x)`,
-    #   `params.default = 0`), floors it to `Dynamic[top]`, or drops it where the write is proven able to
-    #   empty or replace the slot (e.g. `params.delete(:f)`, `params.clear`, `params[k] = nil`): see
+    #   `params.default = 0`), drops it, except that a fact that cannot be `nil`, on a slot whose read may be, is
+    #   floored to `Dynamic[top]` where the write is not proven able to empty or replace the slot: see
     #   {SlotWrite} (issue #4151).
     #
     # The last two are implemented in `StatementEvaluator#eval_call`'s post-dispatch path through
@@ -121,9 +121,7 @@ module Rigor
       #
       # - `receiver[key] = value` (a `:[]=` against a stable receiver): {.invalidate_indexed_write}.
       # - Any mutator from `SHAPE_MUTATORS` against a stable receiver: {SlotWrite.mutator} floors or
-      #   drops EVERY entry rooted at that receiver. A {HashLookupMutation} name rebinds no slot, but it
-      #   changes what a read of one answers — a missing slot's default, or whether a literal key still
-      #   finds its pair — so it floors them.
+      #   drops EVERY entry rooted at that receiver.
       #
       # Returns the updated scope. Always-safe (only forgets; never invents).
       def invalidate_after_call(call_node:, current_scope:)

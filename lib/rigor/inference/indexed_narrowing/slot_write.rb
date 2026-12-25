@@ -9,21 +9,24 @@ require_relative "../unknown_store_widening"
 module Rigor
   module Inference
     module IndexedNarrowing
-      # Issue #4151 — what a store or mutator the evaluator ran on a receiver leaves of each slot fact of it. A fact is
-      # floored to `Dynamic[top]` ({SlotNarrowingEscape.floor}), and dropped — so the slot reads the receiver's declared
-      # value type — only where the write is proven able to leave the slot empty or holding another element:
+      # Issue #4151 — what a store or mutator the evaluator ran on a receiver leaves of each slot fact of it. The write
+      # drops the fact, so the slot reads the receiver's element type, unless all of these hold, and then the fact is
+      # floored to `Dynamic[top]` ({SlotNarrowingEscape.floor}):
       #
-      # - **a mutator** ({.mutator}): the {Effects::ObjectEffects} row of the receiver's carrier class and selector
-      #   lists `removes`, `reorders` or `replaces` under `receiver`, or `rewrites` without `adds`, and is not a `Hash`
-      #   removal of literal keys other than the slot's; or the selector is one the table projects as moving later
-      #   indexes ({POSITION_SHIFTING_ADDERS});
-      # - **an index store** ({.store}): the stored value may be `nil`, or the store splices.
+      # - the recorded fact cannot be `nil`;
+      # - the receiver's element read at that key may be `nil`, so that dropping the fact would report a slot the `||=`
+      #   filled;
+      # - the write is not proven able to leave the slot empty or holding another element:
+      #   - **a mutator** ({.mutator}) is so proven where the {Effects::ObjectEffects} row of a carrier class and
+      #     selector lists `removes`, `reorders` or `replaces` under `receiver`, or `rewrites` without `adds` (a `Hash`
+      #     removal of `nil` values, or of literal keys other than the slot's, excepted), or where the table projects
+      #     the selector as moving later indexes ({POSITION_SHIFTING_ADDERS});
+      #   - **an index store** ({.store}) where the stored value may be `nil` or is absent, or the store splices.
       #
-      # A selector with no row and a receiver of no core carrier floor. A presence guard's fact (a non-literal key) is
-      # not a slot fact and is dropped.
+      # A presence guard's fact (a non-literal key) is not a slot fact and is dropped.
       #
-      # Both constants {.mutator} and {.store} reach at run time, {SlotNarrowingEscape} and {KeyPresenceGuard}, load
-      # this module's namespace, so neither is required here.
+      # The constants {.mutator} and {.store} reach at run time, {SlotNarrowingEscape}, {KeyPresenceGuard} and
+      # {MethodDispatcher}, load this module's namespace, so none is required here.
       module SlotWrite
         # By carrier class, the adders that move every later index.
         POSITION_SHIFTING_ADDERS = Ractor.make_shareable(
@@ -39,19 +42,21 @@ module Rigor
           return scope unless slots?(scope, receiver)
 
           classes = carrier_classes(scope.type_of(receiver_node))
-          settle(scope, receiver) { |key| classes.any? { |klass| drops?(klass, selector, arguments, key) } }
+          settle(scope, receiver, receiver_node) do |key|
+            classes.any? { |klass| drops?(klass, selector, arguments, key) }
+          end
         end
 
-        # `stored` is the type the store writes; nil reads it from the last argument of a `[]=` call.
+        # `stored` is the type the store writes; nil reads it from the last argument of a `[]=` call, which
+        # `h.[]=()` does not have.
         def store(scope, receiver, node, indexes, stored)
           return scope unless slots?(scope, receiver)
 
           classes = carrier_classes(scope.type_of(node.receiver))
-          stored ||= scope.type_of(node.arguments.arguments.last)
-          dropped = !classes.empty? &&
-                    (KeyPresenceGuard.value_may_be_nil?(stored) ||
-                     classes.any? { |klass| splices?(klass, indexes, scope) })
-          settle(scope, receiver) { dropped }
+          stored ||= node.arguments && scope.type_of(node.arguments.arguments.last)
+          dropped = stored.nil? || KeyPresenceGuard.value_may_be_nil?(stored) ||
+                    classes.any? { |klass| splices?(klass, indexes, scope) }
+          settle(scope, receiver, node.receiver) { dropped }
         end
 
         def slots?(scope, (kind, name))
@@ -62,22 +67,36 @@ module Rigor
           false
         end
 
-        # Each fact of `receiver`, dropped where the block answers true for its literal key and floored otherwise.
-        def settle(scope, (kind, name))
-          scope.indexed_narrowings.each_key.reduce(scope) do |acc, slot|
+        # Each fact of `receiver`: floored where it cannot be `nil`, the block answers false for its literal key and the
+        # element read may be `nil`; dropped otherwise.
+        def settle(scope, (kind, name), receiver_node)
+          scope.indexed_narrowings.reduce(scope) do |acc, (slot, fact)|
             next acc unless slot.receiver_kind == kind && slot.receiver_name == name
 
-            if !LITERAL_KEYS.include?(slot.key.class) || yield(slot.key)
-              acc.without_indexed_narrowing(kind, name, slot.key)
-            else
+            if LITERAL_KEYS.include?(slot.key.class) && !KeyPresenceGuard.value_may_be_nil?(fact) &&
+               !yield(slot.key) && element_may_be_nil?(scope, receiver_node, slot.key)
               acc.with_indexed_narrowing(kind, name, slot.key, SlotNarrowingEscape.floor)
+            else
+              acc.without_indexed_narrowing(kind, name, slot.key)
             end
           end
         end
 
+        # Whether `receiver[key]`, read without its narrowing, may be `nil`. A read the engine does not type, and a
+        # `Dynamic` one, is not.
+        def element_may_be_nil?(scope, receiver_node, key)
+          arguments = [Type::Combinator.constant_of(key)]
+          members(scope.type_of(receiver_node)).any? do |member|
+            read = MethodDispatcher.dispatch(receiver_type: member, method_name: :[], arg_types: arguments,
+                                             environment: scope.environment, scope: scope)
+            !read.nil? && KeyPresenceGuard.value_may_be_nil?(read)
+          end
+        end
+
+        def members(type) = type.is_a?(Type::Union) ? type.members : [type]
+
         def carrier_classes(type)
-          members = type.is_a?(Type::Union) ? type.members : [type]
-          members.filter_map { |member| UnknownStoreWidening.carrier_class(member) }
+          members(type).filter_map { |member| UnknownStoreWidening.carrier_class(member) }
         end
 
         def drops?(klass, selector, arguments, key)
@@ -89,11 +108,13 @@ module Rigor
           return false unless writes.intersect?(EMPTYING_WRITES) ||
                               (writes.include?("rewrites") && !writes.include?("adds"))
 
-          !(klass == "Hash" && removes_other_keys?(row, arguments, key))
+          !(klass == "Hash" && leaves_filled_slot?(row, arguments, key))
         end
 
-        # Whether the row takes out only what equals an argument, and every argument is a literal key other than `key`.
-        def removes_other_keys?(row, arguments, key)
+        # Whether a `Hash` removal cannot take out the slot at `key`, which holds no `nil`: the row removes `nil` values
+        # only, or only what equals an argument and every argument is a literal key other than `key`.
+        def leaves_filled_slot?(row, arguments, key)
+          return true if row.values("removes") == ["nil"]
           return false unless row.values("removes") == ["argument"]
 
           arguments.all? do |argument|
@@ -102,22 +123,17 @@ module Rigor
           end
         end
 
-        # Whether a store may move the elements around the one it writes: any store into a `String`, and on an `Array`
-        # one given a start and a length, a splat or a `Range`.
+        # Whether a store may move the elements around the one it writes: on an `Array`, one given a start and a length,
+        # a splat or a `Range`. No slot is recorded on any carrier but `Hash` and `Array`
+        # ({IndexedNarrowing.verbatim_slot?}).
         def splices?(klass, indexes, scope)
-          case klass
-          when "Hash" then false
-          when "Array" then indexes.size != 1 || range_index?(indexes.first, scope)
-          else true
-          end
+          klass == "Array" && (indexes.size != 1 || range_index?(indexes.first, scope))
         end
 
         def range_index?(node, scope)
           return true if node.is_a?(Prism::SplatNode)
 
-          type = scope.type_of(node)
-          members = type.is_a?(Type::Union) ? type.members : [type]
-          members.any? do |member|
+          members(scope.type_of(node)).any? do |member|
             (member.is_a?(Type::Constant) && member.value.is_a?(::Range)) ||
               (member.is_a?(Type::Nominal) && member.class_name == "Range")
           end

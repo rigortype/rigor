@@ -1,0 +1,1 @@
+- **[inference]** A global or class variable counter in a `begin` that a rescue clause `retry`s no longer reads as its first value on the re-entry, so `flow.always-truthy-condition` no longer fires on the guard that ends the retrying. ([#4296](https://github.com/rigortype/rigor/pull/4296))

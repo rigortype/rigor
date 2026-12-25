@@ -18,12 +18,14 @@ RSpec.describe "Range#size at check level (#4315)" do
       require "date"
       class Probe
         def dates(from, to)
-          puts "sized" unless (from..to).size.nil? # Ruby prints nothing for two Dates
+          known = !(from..to).size.nil? # false for two Dates
+          known ? "sized" : "unsized"
         end
 
         def strings(range)
           n = range.size # nil for ("a".."c")
-          n ? "sized" : "unsized"
+          known = n && true
+          known ? "sized" : "unsized"
         end
 
         def control
@@ -38,7 +40,7 @@ RSpec.describe "Range#size at check level (#4315)" do
         def control: () -> void
       end
     RBS
-    expect(messages(source, sig)).to eq(["13: call.undefined-method"])
+    expect(messages(source, sig)).to eq(["15: call.undefined-method"])
   end
 
   it "reads the size of an Integer range as a non-nil Integer" do

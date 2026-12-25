@@ -68,9 +68,9 @@ const LATEST_URL = "https://rubygems.org/api/v1/versions/rigortype/latest.json";
  * and reads this line, so keep it one array of string literals.
  * The candidate Ruby checks `Gem.ruby_version` against it, which carries
  * a prerelease marker (`4.0.0.preview2`), so RubyGems' own rules decide;
- * `findRuby` then skips a prerelease, which `< 4.1` admits.
+ * `findRuby` then skips a prerelease, which `< 4.2` admits.
  */
-const REQUIRED_RUBY = [">= 4.0.0", "< 4.1"];
+const REQUIRED_RUBY = [">= 4.0.0", "< 4.2"];
 /** Installed versions kept on disk besides any a window still uses. */
 const KEEP_VERSIONS = 2;
 /** Inside each version directory; part of the rename, never written later. */
@@ -373,8 +373,8 @@ const RUBY_PROBE = [
 /**
  * The first Ruby that qualifies, in order: `rigor.runtime.rubyPath`,
  * then `ruby` on PATH, then the version managers' install directories.
- * A prerelease (`4.1.0.preview1`, `4.1.0.dev`) satisfies the gemspec's
- * `< 4.1` by RubyGems' rules, so it qualifies only as the named
+ * A prerelease (`4.2.0.preview1`, `4.2.0.dev`) satisfies the gemspec's
+ * `< 4.2` by RubyGems' rules, so it qualifies only as the named
  * `rubyPath`. `skip` holds the real paths of Rubies already tried. The
  * pinned bundle uses `findRubyMatching` instead.
  */

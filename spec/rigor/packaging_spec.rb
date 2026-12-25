@@ -5,7 +5,7 @@ require "open3"
 require "bundler"
 
 # ADR-27 — the packaging-level guardrails against a Gemfile install. Rigor is a tool, not a library, and
-# the gemspec's `required_ruby_version` (`>= 4.0.0, < 4.1`) makes a root-Gemfile entry outright
+# the gemspec's `required_ruby_version` (`>= 4.0.0, < 4.2`) makes a root-Gemfile entry outright
 # unresolvable for the Ruby version almost every analyzed project runs. The remaining hazard is the
 # narrow case where it *does* resolve — a Ruby 4.0 project — because there `bundle add` succeeds and the
 # damage lands later, at the next `Bundler.require`.

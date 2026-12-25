@@ -22,7 +22,7 @@ Gem::Specification.new do |spec|
                      "https://github.com/rigortype/rigor/blob/master/docs/install.md"
   spec.homepage = "https://github.com/rigortype/rigor"
   spec.license = "MPL-2.0"
-  spec.required_ruby_version = [">= 4.0.0", "< 4.1"]
+  spec.required_ruby_version = [">= 4.0.0", "< 4.2"]
 
   # Shown by both `gem install rigortype` (a supported channel, ADR-27 WD6) and `bundle add rigortype`
   # (not one), so the Gemfile half is phrased conditionally rather than as an accusation. This is the

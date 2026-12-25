@@ -1,0 +1,3 @@
+- **[rbs]** Calls to `RubyVM` methods, `Ractor#close`, `Method#box`, `Open3.popen2e` and the `Open3.pipeline` family, and the wider argument lists of `InstructionSequence#to_binary`, `RubyVM::YJIT.runtime_stats` and `Addrinfo.getaddrinfo`, no longer report an error. ([#4326](https://github.com/rigortype/rigor/pull/4326))
+  - CRuby has each of them and rbs omits them.
+  - The arguments of `to_binary` and `runtime_stats` are not type-checked, so `iseq.to_binary(1)`, which raises `TypeError`, is not reported.

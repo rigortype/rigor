@@ -1,0 +1,3 @@
+- **[cli]** Commands that read project source now report the configuration error `rigor check` reports for an unsupported `target_ruby`, and exit 1. ([#4290](https://github.com/rigortype/rigor/pull/4290))
+  - `rigor sig-gen` and `rigor unused` raised, `rigor lens` reported each file as failed, and the MCP `rigor_sig_gen` tool answered an internal error.
+  - The `rigor effects` commands and `rigor baseline generate`, `regenerate`, `drift` and `prune` used to exit 0 on a run that had read no file; they now exit 1 and write nothing.

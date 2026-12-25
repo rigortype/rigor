@@ -125,9 +125,10 @@ module Rigor
               end
               # A skeleton's superclass is one an `@rbs inherits` tag writes.
               if super_class && (@skeleton || declaration.super_class&.type_annotation) &&
-                 foreign?(declaration.node, "class #{declaration.class_name}", [super_class.name, *super_class.args])
-                opaque = true
-                super_class = nil
+                 foreign?(declaration.node, "class #{declaration.class_name}", super_class.args)
+                # The name is the code's, and stays: a subclass answers nothing an ancestor it lost would.
+                super_class = ::RBS::AST::Declarations::Class::Super.new(name: super_class.name, location: nil,
+                                                                         args: untyped_args(super_class.args))
               end
               members, dropped = nested_members(declaration)
               [::RBS::AST::Declarations::Class.new(
@@ -385,7 +386,7 @@ module Rigor
 
               args = member.type_args
               if member.annotation && foreign?(member.node, "#{member.node.name} #{member.module_name}", args)
-                args = args.map { ::RBS::Types::Bases::Any.new(location: nil) }
+                args = untyped_args(args)
               end
 
               klass = case member
@@ -464,6 +465,10 @@ module Rigor
             # The markers of a member no annotation types: the engine infers it from the source.
             def inferred_markers
               [Synthesizer::INFERRED_RETURN_ANNOTATION, Synthesizer::INFERRED_SIGNATURE_ANNOTATION]
+            end
+
+            def untyped_args(args)
+              args.map { ::RBS::Types::Bases::Any.new(location: nil) }
             end
 
             # The `(?) -> untyped` of a method with no annotation.

@@ -178,8 +178,9 @@ file (#4245). The reader converts such a file to UTF-8 text for its own use (`Re
   the text. A file with such a name, string or escape outside its comments is read as before this amendment, and so is one
   that aliases a class with such a name (`#: class-alias`).
 - **An annotation that writes a name or a literal that is not ASCII is dropped, with a notice, and only the annotation.**
-  The member stays declared, untyped, a `Data.define` / `Struct.new` class keeps its members, and a class left without an
-  ancestor is marked opaque. A stood-down file follows the same rule.
+  The member stays declared, untyped, a `Data.define` / `Struct.new` class keeps its members, a class keeps its superclass
+  with untyped arguments, and a module left without its self type is marked opaque. A stood-down file follows the same
+  rule.
 
 ## Relationship to other ADRs
 

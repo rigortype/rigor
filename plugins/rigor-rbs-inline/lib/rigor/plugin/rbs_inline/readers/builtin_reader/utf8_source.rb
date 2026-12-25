@@ -72,8 +72,8 @@ module Rigor
             # on which `to_sym` raises, or another one. `before` and `after` are the literals of the file and of `text`.
             def respell(text, before, after)
               bytes = text.b
-              before.zip(after).sort_by { |_, node| -node.location.start_offset }.each do |original, node|
-                name = utf8(::Rigor::Source::SymbolName.text(original))
+              after.each_with_index.sort_by { |node, _| -node.location.start_offset }.each do |node, index|
+                name = utf8(::Rigor::Source::SymbolName.text(before.fetch(index)))
                 location = node.value_loc
                 next if location.nil? || name == node.unescaped
 

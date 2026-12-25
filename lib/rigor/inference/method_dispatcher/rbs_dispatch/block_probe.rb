@@ -94,7 +94,7 @@ module Rigor
                 definition = MethodLookup.lookup_method(environment, class_name, kind, method_name, context.scope)
                 # Issue #4310 — as the return path does, so `Gem::Package.open { |pkg| }` binds no `Kernel#open` IO.
                 skeleton = definition && Environment::SkeletonClasses
-                           .unreachable_inherited?(definition, class_name, context.call_node)
+                           .unreachable_inherited?(definition, class_name, context.call_node, environment.rbs_loader)
                 return skeleton ? nil : definition
               end
 

@@ -862,8 +862,10 @@ module Rigor
           return true if member.is_a?(Type::Singleton)
           return true if ReceiverPredicates.metaclass_arm?(class_name)
           return true if ReceiverPredicates.unbounded_receiver_surface?(class_name, scope)
+          return true if ReceiverPredicates.module_mixin_receiver?(member, scope)
 
-          ReceiverPredicates.module_mixin_receiver?(member, scope)
+          # Issue #4310 — a subclass of a skeleton class.
+          ReceiverPredicates.skeleton_ancestor?(class_name, scope)
         end
 
         def build_undefined_method_diagnostic(path, call_node, receiver_type, definition_site = nil, class_name = nil)

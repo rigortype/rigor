@@ -337,6 +337,10 @@ module Rigor
         CORE_OVERLAY_OPEN_RECEIVERS = Set["OpenStruct"].freeze
         private_constant :CORE_OVERLAY_OPEN_RECEIVERS
 
+        # The owners that follow every class in its method resolution order, on the instance or the class-object side.
+        ABOVE_EVERY_CLASS = %i[Object Kernel BasicObject Module Class].freeze
+        private_constant :ABOVE_EVERY_CLASS
+
         # True when the receiver class responds beyond an enumerable
         # RBS method table, so proving a call "undefined" against it is
         # unsound: a plugin-declared open receiver, a Rigor-bundled-
@@ -362,19 +366,14 @@ module Rigor
         # inherits decides no arity or argument type ({#unauthoritative_inherited_signature?}). A method the class
         # declares stays checked.
         def skeleton_receiver?(class_name, scope)
-          return false unless Environment::SkeletonClasses.include?(class_name)
-
-          loader = scope.environment&.rbs_loader
-          !loader.nil? && loader.class_known?(class_name)
+          Environment::SkeletonClasses.include?(class_name) && skeleton_ancestor?(class_name, scope)
         end
 
-        # Issue #4310 — a class whose RBS ancestors include a skeleton class (`class Reader < Gem::Package::TarReader`
-        # in a `sig/`), which inherits the unknown surface. Asked only after the method lookup missed.
+        # Issue #4310 — a class whose RBS superclass chain holds a skeleton class (`class Reader <
+        # Gem::Package::TarReader` in a `sig/`), which inherits the unknown surface. It walks the ancestors, so the
+        # rules ask it only once their cheaper tests would report.
         def skeleton_ancestor?(class_name, scope)
-          loader = scope.environment&.rbs_loader
-          return false if loader.nil?
-
-          loader.ancestor_names_for(class_name.to_s).any? { |name| Environment::SkeletonClasses.include?(name) }
+          Environment::SkeletonClasses.family?(class_name, scope.environment&.rbs_loader)
         end
 
         # Issue #4110 — `class_name` lies in the namespace of `prism` or `rbs` (`Environment::AnalyzerGemLines`), and
@@ -559,13 +558,25 @@ module Rigor
         end
 
         def unauthoritative_inherited_signature?(class_name, method_def, scope)
-          return false unless unbounded_receiver_surface?(class_name, scope)
+          unless unbounded_receiver_surface?(class_name, scope)
+            return skeleton_shadowable?(class_name, method_def, scope)
+          end
           return true unless method_def.respond_to?(:defined_in)
 
           defined_in = method_def.defined_in
           return true if defined_in.nil?
 
           strip_root(defined_in.to_s) != strip_root(class_name)
+        end
+
+        # Issue #4310 — a subclass of a skeleton class inherits `method_def` from above that class in the method
+        # resolution order (`Kernel#select` under `class Reader < Gem::Package::TarReader`), where the unknown
+        # surface may override it. The owner test comes first, so other signatures cost no ancestor walk.
+        def skeleton_shadowable?(class_name, method_def, scope)
+          return false unless method_def.respond_to?(:defined_in)
+
+          owner = method_def.defined_in
+          !owner.nil? && ABOVE_EVERY_CLASS.include?(owner.name) && skeleton_ancestor?(class_name, scope)
         end
 
         def strip_root(name) = name.to_s.sub(/\A::/, "")

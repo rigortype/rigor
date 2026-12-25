@@ -3371,6 +3371,15 @@ module Rigor
         [].freeze
       end
 
+      # Whether `class_name` or an ancestor RBS gives it is in `names`. Memoised per name, so the answer a call site
+      # asks again and again ({SkeletonClasses.family?}) walks the ancestors once.
+      def ancestors_include_any?(class_name, names)
+        memo = (@state[:ancestors_include_any] ||= {}.compare_by_identity)[names] ||= {}
+        memo.fetch(class_name) do
+          memo[class_name] = ancestor_names_for(class_name).any? { |name| names.include?(name) }
+        end
+      end
+
       # @return every RBS-declared constant name (top-level prefixed, e.g., `"::Math::PI"`)
       #   currently loaded into the environment. Used by the cache producer that materialises the
       #   constant-type table; ordinary callers should keep using {#constant_type} for point lookups.

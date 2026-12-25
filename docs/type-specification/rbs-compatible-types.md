@@ -68,9 +68,9 @@ Type variable bounds and declaration-site variance from RBS are preserved. Gener
 
 RBS may declare a class and leave most of what it answers out: rbs 4.3.0 declares `Gem::Package` and its Tar readers with a constructor each. Rigor keeps a list of such classes (`data/builtins/skeleton_classes.yml`). The list names classes, never methods, and it applies only while the loaded RBS declares the class.
 
-For a listed class:
+For a listed class, and for a class whose RBS superclass chain holds one:
 
 - a method its RBS declares, or one it inherits publicly, keeps the declared answer;
-- every other call, on an instance or on the class object, is unknown and answers `Dynamic[top]`. A private method the class only inherits counts as unknown when the receiver is not `self`, so `Gem::Package.open` is not `Kernel#open`;
+- every other call, on an instance or on the class object, is unknown and answers `Dynamic[top]`. A private method the class only inherits counts as unknown when the receiver is not `self`, so `Gem::Package.open` is not `Kernel#open`. On an implicit or `self` receiver an inherited `Kernel` signature is unknown too, unless one of its overloads returns `bot` (`raise`, `exit`, `abort`);
 - a method the project's own source defines on the class answers from that definition;
-- `call.undefined-method` does not fire on the class or on a class whose RBS superclass chain holds it, and a signature the class only inherits decides no `call.wrong-arity` or `call.argument-type-mismatch`.
+- `call.undefined-method` does not fire, also for a union with such a class on one side. A listed class checks `call.wrong-arity` and `call.argument-type-mismatch` only against signatures it declares itself. A subclass checks them against every signature but the ones `Object`, `Kernel`, `BasicObject`, `Module` or `Class` declare.

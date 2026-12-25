@@ -38,6 +38,51 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
     RUBY
   end
 
+  # A project subclass whose superclass, in its signature, is a skeleton class. `Base` stands between for the last
+  # example of what stays checked.
+  let(:subclass_sig) do
+    { "reader.rbs" => <<~RBS }
+      class MyReader < Gem::Package::TarReader
+        def label: (Integer) -> String
+      end
+      class MyEntry < Gem::Package::TarReader::Entry
+      end
+      class MyPkg < Gem::Package
+      end
+      class Base < Gem::Package::TarReader
+        def title: () -> String
+      end
+      class Titled < Base
+      end
+      class Source
+        def pick: (bool) -> (MyReader | MyEntry)
+      end
+    RBS
+  end
+
+  let(:subclasses) do
+    <<~RUBY
+      require "rubygems/package"
+      require "stringio"
+      class MyReader < Gem::Package::TarReader
+        def label(number) = number.to_s
+      end
+      class MyEntry < Gem::Package::TarReader::Entry; end
+      class MyPkg < Gem::Package; end
+      class Base < Gem::Package::TarReader
+        def title = "base"
+      end
+      class Titled < Base; end
+      class Source
+        def pick(first)
+          return MyReader.new(StringIO.new(+"")) if first
+
+          MyEntry.new(Gem::Package::TarHeader.new(name: "a", size: 0, prefix: "", mode: 0), StringIO.new)
+        end
+      end
+    RUBY
+  end
+
   # For the examples that read a declared type or name a skeleton class in a signature: without the declaration (rbs
   # 3.x and 4.2) those read as any undeclared class does.
   def skip_unless_declared
@@ -159,9 +204,10 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
     expect(messages(source)).to eq(control_messages)
   end
 
-  # Called, `helper` answers "1", "1" and a Binding, then raises: an implicit-receiver or `self.` call reaches the
-  # private Kernel methods, so they keep their declarations inside the class, `raise` its `bot`.
-  it "keeps the private Kernel methods an implicit receiver reaches" do
+  # Called, `helper` answers "1", "1" and a Binding, then raises. An implicit-receiver or `self.` call reaches the
+  # private Kernel methods, but the class may define the name itself, so of their signatures only `raise`'s is kept.
+  # The literal `format` is folded before any signature is read.
+  it "keeps of the private Kernel methods an implicit receiver reaches only those that answer bot" do
     skip_unless_declared
 
     source = <<~RUBY
@@ -179,8 +225,37 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
     RUBY
 
     expect(messages(source)).to eq(
-      ['dump_type: "1"', 'dump_type: "1"', "dump_type: Binding", "dump_type: bot", *control_messages]
+      ['dump_type: "1"', 'dump_type: "1"', "dump_type: Dynamic[top]", "dump_type: bot", *control_messages]
     )
+  end
+
+  # Ruby prints "a.txt" four times: `open` is `Entry.open`, which RBS leaves out, not `Kernel#open`.
+  it "judges no call in a block of an implicit or self open inside a reopened skeleton class" do
+    source = <<~RUBY
+      require "rubygems/package"
+      require "stringio"
+      class Gem::Package::TarReader::Entry
+        def self.name_of(header, io)
+          open(header, io) { |entry| entry.full_name }
+        end
+
+        def self.name_of_self(header, io)
+          self.open(header, io) { |entry| entry.full_name }
+        end
+
+        class << self
+          def name_of_singleton(header, io) = open(header, io) { |entry| entry.full_name }
+        end
+      end
+      header = Gem::Package::TarHeader.new(name: "a.txt", size: 2, prefix: "", mode: 0o644)
+      puts Gem::Package::TarReader::Entry.name_of(header, StringIO.new("hi"))
+      puts Gem::Package::TarReader::Entry.name_of_self(header, StringIO.new("hi"))
+      puts Gem::Package::TarReader::Entry.name_of_singleton(header, StringIO.new("hi"))
+      puts Gem::Package::TarReader::Entry.open(Gem::Package::TarHeader.new(name: "a.txt", size: 2, prefix: "", mode: 0o644),
+                                               StringIO.new("hi")) { |entry| entry.full_name }
+    RUBY
+
+    expect(messages(source)).to eq(control_messages)
   end
 
   # Ruby answers 42, 43 and 44.
@@ -209,20 +284,74 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
     expect(messages(source)).to eq(["dump_type: 42", "dump_type: 43", "dump_type: 44", *control_messages])
   end
 
-  # Ruby prints nothing: `MyReader` holds no entries.
+  # Ruby prints [], "x.gem", "a.txt", "a.txt" and 0: the calls reach Enumerable's `select`, the `gem` reader,
+  # `Entry.open` and each arm's `rewind`, none of which is the `Kernel` method or missing.
   it "judges no inherited call on a class whose signature has a skeleton superclass" do
     skip_unless_declared
 
-    source = <<~RUBY
-      require "rubygems/package"
-      require "stringio"
-      class MyReader < Gem::Package::TarReader
-      end
+    source = subclasses + <<~RUBY
+      header = Gem::Package::TarHeader.new(name: "a.txt", size: 2, prefix: "", mode: 0o644)
       MyReader.new(StringIO.new(+"")).each { |e| e.full_name }
+      p MyReader.new(StringIO.new(+"")).select { |e| e.file? }
+      puts MyPkg.new("x.gem").gem.path
+      puts MyEntry.open(header, StringIO.new("hi")) { |e| e.full_name }
+      puts MyEntry.open(header, StringIO.new("hi")).full_name
+      p Source.new.pick(true).rewind
     RUBY
-    sig = { "reader.rbs" => "class MyReader < Gem::Package::TarReader\nend\n" }
 
-    expect(messages(source, sig: sig)).to eq(control_messages)
+    expect(messages(source, sig: subclass_sig)).to eq(control_messages)
+  end
+
+  # A type probe for the implicit receiver inside the subclass: `binding` may be overridden above it.
+  it "reads an implicit Kernel call inside such a subclass as unknown" do
+    skip_unless_declared
+
+    source = subclasses + <<~RUBY
+      require "rigor/testing"
+      include Rigor::Testing
+      class MyReader
+        def helper = dump_type(binding)
+      end
+    RUBY
+
+    expect(messages(source, sig: subclass_sig)).to eq(["dump_type: Dynamic[top]", *control_messages])
+  end
+
+  # Ruby raises on the first of the last three lines; each breaks a signature the project's own classes declare.
+  it "still checks what a skeleton subclass's own signatures declare" do
+    skip_unless_declared
+
+    source = subclasses + <<~RUBY
+      reader = MyReader.new(StringIO.new(+""))
+      reader.label
+      reader.label("x")
+      Titled.new(StringIO.new(+"")).title(1)
+    RUBY
+
+    expect(messages(source, sig: subclass_sig)).to eq(
+      ["wrong number of arguments to `label' on MyReader (given 0, expected 1)",
+       "argument type mismatch at `label' on MyReader: expected Integer, got \"x\"",
+       "wrong number of arguments to `title' on Titled (given 1, expected 0)",
+       *control_messages]
+    )
+  end
+
+  # A class rbs completes no longer belongs on the list: its row would hide true reports. When this fails, read
+  # what rbs now declares and reconsider the row in `data/builtins/skeleton_classes.yml`.
+  it "lists only classes rbs still declares no more than a constructor of" do
+    skip_unless_declared
+
+    loader = Rigor::Environment::RbsLoader.default
+    declared = %w[Gem::Package Gem::Package::TarHeader Gem::Package::TarReader Gem::Package::TarReader::Entry]
+               .to_h do |name|
+      definitions = [loader.instance_definition(name), loader.singleton_definition(name)]
+      [name, definitions.sum { |d| d.methods.count { |_, m| m.defined_in.to_s == "::#{name}" } }]
+    end
+
+    expect(declared).to eq(
+      "Gem::Package" => 0, "Gem::Package::TarHeader" => 2, "Gem::Package::TarReader" => 1,
+      "Gem::Package::TarReader::Entry" => 2
+    ), "rbs #{RBS::VERSION} declares more of a listed class; reconsider its row in skeleton_classes.yml"
   end
 
   it "keeps the declared answer of a method a skeleton class declares" do
@@ -239,17 +368,6 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
 
     expect(messages(source))
       .to eq(["dump_type: Gem::Package::TarReader", "dump_type: String", *control_messages])
-  end
-
-  it "records why a skeleton class's undeclared call is unknown" do
-    skip_unless_declared
-
-    scanner = Rigor::Inference::ProtectionScanner.new(
-      scope: Rigor::Scope.empty(environment: Rigor::Environment.default)
-    )
-    result = scanner.scan(Prism.parse("Gem::Package.build(nil).to_s\n").value)
-
-    expect(result.sites.find { it.method_name == "to_s" }.dynamic_origin).to eq(:external_gem_without_rbs)
   end
 
   it "names the class in either spelling, and no class outside the list" do

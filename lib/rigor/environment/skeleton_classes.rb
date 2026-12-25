@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require "rbs"
 require "yaml"
 
 module Rigor
@@ -9,10 +10,10 @@ module Rigor
     # declares `Gem::Package` and its Tar readers with a constructor each and nothing else, so judging a call
     # against that method table reports `reader.each` and `Gem::Package.build` as undefined.
     #
-    # For a listed class the loaded RBS declares, what it declares keeps its declared answer and what it leaves out is
-    # unknown: the call answers `Dynamic[top]` (`MethodDispatcher::SkeletonSurface`) and no rule judges it
-    # (`Analysis::CheckRules::ReceiverPredicates#skeleton_receiver?`). A listed class the loaded RBS does not declare
-    # (rbs 3.10 and 4.2) is unaffected.
+    # For a listed class the loaded RBS declares, and for a class whose RBS superclass chain holds one, what RBS
+    # declares keeps its declared answer and what it leaves out is unknown: the call answers `Dynamic[top]` and no
+    # rule judges it (`Analysis::CheckRules::ReceiverPredicates#skeleton_receiver?` / `#skeleton_ancestor?`). A
+    # listed class the loaded RBS does not declare (rbs 3.10 and 4.2) is unaffected.
     module SkeletonClasses
       # Both spellings of each listed name, so {.include?} allocates nothing.
       NAMES = Array(YAML.safe_load_file(File.join(__dir__, "../../../data/builtins/skeleton_classes.yml")))
@@ -23,17 +24,34 @@ module Rigor
 
       def self.include?(class_name) = NAMES.include?(class_name.to_s)
 
-      # Whether `method_definition`, found by looking a call on `class_name` up in RBS, is one the call cannot reach:
-      # a private method of a listed class, on a receiver other than `self`. `Gem::Package.open` finds
-      # `Kernel#open` that way, which is no declaration of `Gem::Package.open`. An implicit-receiver or `self.` call
-      # (`raise`, `format`) reaches it and keeps it.
-      def self.unreachable_inherited?(method_definition, class_name, call_node)
-        return false unless include?(class_name)
+      # Whether `class_name` is a listed class the loaded RBS declares, or inherits from one. It walks the class's
+      # RBS ancestors, so ask it after the cheaper tests.
+      def self.family?(class_name, loader)
+        !loader.nil? && loader.ancestors_include_any?(class_name, self)
+      end
+
+      # Whether `method_definition`, found by looking a call on `class_name` up in RBS, is no answer for the call:
+      # a private method a class of the family only inherits. On a receiver other than `self` the call cannot reach
+      # it (`Gem::Package.open` finds `Kernel#open`). On an implicit or `self` receiver it can, but the class may
+      # define the name itself (`Gem::Package::TarReader::Entry.open`), so a `Kernel` signature is kept only where
+      # it has a `bot` overload (`raise`, `exit`, `abort`), which narrowing reads.
+      def self.unreachable_inherited?(method_definition, class_name, call_node, loader)
         return false unless method_definition.private?
 
         receiver = call_node&.receiver
-        call_node.nil? || !(receiver.nil? || receiver.is_a?(Prism::SelfNode))
+        implicit = receiver.nil? || receiver.is_a?(Prism::SelfNode)
+        return false if implicit && !shadowable_kernel?(method_definition)
+
+        family?(class_name, loader)
       end
+
+      def self.shadowable_kernel?(method_definition)
+        owner = method_definition.defined_in
+        return false unless owner && owner.name == :Kernel
+
+        method_definition.method_types.none? { |type| type.type.return_type.is_a?(RBS::Types::Bases::Bottom) }
+      end
+      private_class_method :shadowable_kernel?
     end
   end
 end

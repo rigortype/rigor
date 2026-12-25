@@ -295,11 +295,12 @@ module Rigor
             nil
           end
 
-          # A private method the call cannot reach: one found for an explicit receiver by `public_only`, or one a
-          # skeleton class only inherits (#4310 — `Gem::Package.open` found `Kernel#open`).
+          # A private method that does not answer the call: one found for an explicit receiver by `public_only`, or
+          # one a skeleton class or its subclass only inherits (#4310 — `Gem::Package.open` found `Kernel#open`).
           def beyond_call?(method_definition, class_name, context)
             (context.public_only && method_private?(method_definition)) ||
-              Environment::SkeletonClasses.unreachable_inherited?(method_definition, class_name, context.call_node)
+              Environment::SkeletonClasses.unreachable_inherited?(method_definition, class_name, context.call_node,
+                                                                  context.environment.rbs_loader)
           end
 
           # The `self` a call on a sequence's element keeps: the sequence (#1794), unless the caller already set one.

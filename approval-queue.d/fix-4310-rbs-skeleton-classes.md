@@ -13,12 +13,12 @@ rbs 4.3.0 declares `Gem::Package`, `TarHeader`, `TarReader` and `TarReader::Entr
 ## Options and trade-offs
 
 - **An overlay declaring the public methods** (`data/core_overlay/`). Keeps return types and catches typos. It is a closed list of method names, so the next method RubyGems adds is reported again. Rejected.
-- **List the classes and leave what their RBS omits unknown** (taken), driven by `data/builtins/skeleton_classes.yml`. Fails open for any method. It costs typos on these four classes and their sig subclasses, and an inherited signature no longer checks arity or argument types there. A project that declares one of them in full is read as partial too.
+- **List the classes and leave what their RBS omits unknown** (taken), driven by `data/builtins/skeleton_classes.yml`. Fails open for any method. It costs typos on these four classes and their sig subclasses, and inherited signatures no longer check arity or argument types there. A project that declares one of them in full is read as partial too.
 
 ## Decision
 
-Take the list. It follows ADR-5 and the shape of the `OpenStruct` entry in `CORE_OVERLAY_OPEN_RECEIVERS`, and extends it: the dispatcher also declines a private method such a class only inherits, on a receiver other than `self`.
+Take the list. It follows ADR-5 and the shape of the `OpenStruct` entry in `CORE_OVERLAY_OPEN_RECEIVERS`, and extends it: the list reaches subclasses a signature declares, and the dispatcher also declines a private method such a class only inherits, on an implicit or `self` receiver too unless it is a `bot` `Kernel` method or not a `Kernel` one.
 
 ## To undo
 
-Empty `data/builtins/skeleton_classes.yml`, or remove `Environment::SkeletonClasses`, `MethodDispatcher::SkeletonSurface`, `ReceiverPredicates.skeleton_receiver?` / `skeleton_ancestor?` and the two `unreachable_inherited?` calls. `spec/rigor/environment/skeleton_classes_spec.rb` then fails as #4310's reports return.
+Empty `data/builtins/skeleton_classes.yml`, or remove `Environment::SkeletonClasses` with everything that names it: the two `unreachable_inherited?` calls (`rbs_dispatch.rb`, `block_probe.rb`), `ReceiverPredicates.skeleton_receiver?` / `skeleton_ancestor?` / `skeleton_shadowable?` / `ABOVE_EVERY_CLASS` with their calls in `unbounded_receiver_surface?`, `unauthoritative_inherited_signature?`, `undefined_method.rb` (two) and `self_undefined_method.rb`, and `RbsLoader#ancestors_include_any?`. `spec/rigor/environment/skeleton_classes_spec.rb` then fails as #4310's reports return.

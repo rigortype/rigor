@@ -1790,7 +1790,11 @@ module Rigor
           "string_scanner.rbs" => "strscan",
           "bigdecimal.rbs" => "bigdecimal",
           "uri.rbs" => "uri",
-          "json.rbs" => "json"
+          "json.rbs" => "json",
+          # Issue #4200.
+          "open3.rbs" => "open3",
+          # `socket` is not requested by name: it comes in as `resolv`'s manifest dependency.
+          "addrinfo.rbs" => "resolv"
         }.freeze
         private_constant :LIBRARY_SUPPLEMENT_CORE_OVERLAYS
 

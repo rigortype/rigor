@@ -1,0 +1,15 @@
+# Rigor core overlay — supplemental core signatures, loaded only where the core
+# declares `RubyVM::InstructionSequence#to_binary` (see
+# `CoreContinuationOverlays`).
+#
+# --- RubyVM::InstructionSequence#to_binary takes extra data ---
+#
+# Issue #4200. rbs declares `to_binary: () -> String`, but CRuby takes an
+# optional `extra_data` String (`iseqw_to_binary` in `iseq.c`), so
+# `iseq.to_binary("x")` reported `call.wrong-arity`. The arm is prepended to
+# upstream's (`| ...`). Delete this file once every supported rbs line declares
+# the argument.
+class RubyVM::InstructionSequence
+  def to_binary: (?(String | NilClass) extra_data) -> String
+               | ...
+end

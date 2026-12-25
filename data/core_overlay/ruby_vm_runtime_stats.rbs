@@ -1,0 +1,14 @@
+# Rigor core overlay — supplemental core signatures, loaded only where the core
+# declares `RubyVM::YJIT.runtime_stats` (see `CoreContinuationOverlays`).
+#
+# --- RubyVM::YJIT.runtime_stats takes a key ---
+#
+# Issue #4200. rbs declares `runtime_stats: (?context: bool)`, but CRuby reads
+# `runtime_stats(key = nil)` (`yjit.rb`), so
+# `RubyVM::YJIT.runtime_stats(:code_region_size)` reported `call.wrong-arity`.
+# The arm is prepended to upstream's (`| ...`). Delete this file once every
+# supported rbs line declares the key.
+module RubyVM::YJIT
+  def self.runtime_stats: ((Symbol | NilClass) key) -> untyped
+                        | ...
+end

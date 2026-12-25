@@ -14,6 +14,10 @@ module CoreContinuationOverlaySpec
   # `[class, method, core file, overlay file, a declaration of the method as a core would spell it]`. An overlay that
   # continues several methods has a row for each.
   CONTINUATIONS = [
+    ["RubyVM::InstructionSequence", :to_binary, "ruby_vm.rbs", "ruby_vm_to_binary.rbs",
+     "class RubyVM\n  class InstructionSequence\n    def to_binary: () -> String\n  end\nend\n"],
+    ["RubyVM::YJIT", :runtime_stats, "ruby_vm.rbs", "ruby_vm_runtime_stats.rbs",
+     "module RubyVM::YJIT\n  def self.runtime_stats: (?context: bool) -> nil\nend\n"],
     ["Proc", :refined, "proc.rbs", "proc_rbs44.rbs",
      "class Proc\n  def refined: (*Module modules) -> Proc\nend\n"],
     ["IO::Buffer", :bit_count, "io/buffer.rbs", "io_buffer_rbs44.rbs",
@@ -60,6 +64,11 @@ RSpec.describe "core overlays that continue a core method", type: :runner do
     Rigor::Environment::RbsLoader.new(libraries: [], core_root: core)
   end
 
+  # `runtime_stats` is the one singleton method among the continuations.
+  def definition_of(class_name, method_name)
+    method_name == :runtime_stats ? loader.singleton_definition(class_name) : loader.instance_definition(class_name)
+  end
+
   def sources(definition, method_name)
     method = definition.methods[method_name]
     method ? method.defs.map { |d| File.basename(d.member.location.buffer.name.to_s) }.uniq : []
@@ -70,7 +79,7 @@ RSpec.describe "core overlays that continue a core method", type: :runner do
 
     CoreContinuationOverlaySpec::CONTINUATIONS.each do |class_name, method_name, _file, overlay, _|
       it "builds #{class_name} without the #{overlay} arm of ##{method_name}" do
-        definition = loader.instance_definition(class_name)
+        definition = definition_of(class_name, method_name)
 
         expect(definition).not_to be_nil, "#{class_name} did not build"
         expect(sources(definition, method_name)).not_to include(overlay)
@@ -81,6 +90,15 @@ RSpec.describe "core overlays that continue a core method", type: :runner do
       File.write(File.join(core, "proc.rbs"), "\nclass Proc\n  def self.refined: () -> Integer\nend\n", mode: "a")
 
       expect(loader.instance_definition("Proc")).not_to be_nil
+    end
+
+    it "does not take an instance method of the same name for a singleton base" do
+      File.write(File.join(core, "ruby_vm.rbs"),
+                 "\nmodule RubyVM::YJIT\n  def runtime_stats: () -> Integer\nend\n", mode: "a")
+
+      definition = loader.singleton_definition("RubyVM::YJIT")
+      expect(definition).not_to be_nil, "RubyVM::YJIT did not build"
+      expect(sources(definition, :runtime_stats)).not_to include("ruby_vm_runtime_stats.rbs")
     end
 
     it "still reports an undefined method on Proc, Range and IO::Buffer" do
@@ -118,7 +136,7 @@ RSpec.describe "core overlays that continue a core method", type: :runner do
 
     CoreContinuationOverlaySpec::CONTINUATIONS.each do |class_name, method_name, file, overlay, _|
       it "continues #{class_name}##{method_name} with #{overlay}, whatever rbs declares" do
-        definition = loader.instance_definition(class_name)
+        definition = definition_of(class_name, method_name)
 
         expect(definition).not_to be_nil, "#{class_name} did not build"
         expect(sources(definition, method_name)).to include(overlay, File.basename(file))

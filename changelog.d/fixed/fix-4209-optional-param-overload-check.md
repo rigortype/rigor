@@ -1,0 +1,1 @@
+- **[engine]** `rigor check` now reports an argument that no overload accepts when a method in the project's own signatures writes the parameter as an optional type, such as `Integer?` called with a String. ([#4242](https://github.com/rigortype/rigor/pull/4242))

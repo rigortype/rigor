@@ -995,8 +995,96 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
                 fired("#{sink}s.pick_missing(nil)\n")]).to eq([[], [], []])
       end
 
-      it "is silent for a nil an overload admits, and for a class an optional overload may admit" do
-        expect([fired("#{sink}s.pick_nilable(nil)\n"), fired("#{sink}s.pick_nilable(:a)\n")]).to eq([[], []])
+      it "is silent for a nil an overload admits, and reports a class the optional parameter's type refuses" do
+        expect([fired("#{sink}s.pick_nilable(nil)\n"), fired("#{sink}s.pick_nilable(:a)\n")]).to eq(
+          [[], [msg(2, nil, "String? | Integer", ":a", method: "pick_nilable")]]
+        )
+      end
+
+      # Issue #4209 — `T?` is `T | nil`, so a non-`nil` argument is judged against `T`.
+      describe "an optional parameter (issue #4209)" do
+        let(:optional_sig) do
+          <<~RBS
+            class Two
+              def opt: (Integer?) -> void | (Integer) -> void
+              def nested: (Integer? | Float) -> void | (Integer) -> void
+              def ov: (Integer?) -> void | (String?) -> void
+              def ali: (int?) -> void | (Integer) -> void
+              def ali_plain: (int) -> void | (Integer) -> void
+              def str: (string?) -> void | (Integer) -> void
+              def un_opt: (_ToS?) -> void | (Integer) -> void
+              def nl: (nil) -> void | (Integer) -> void
+              def nl_opt: (?nil) -> void | (?Integer) -> void
+              def bounded: [X < Numeric] (X?) -> void | (Integer) -> void
+            end
+          RBS
+        end
+
+        def two(call)
+          fired("def t(flag, x)\n  s = Two.new\n  #{call}\nend\n", optional_sig)
+        end
+
+        def two_msg(method, expected, got)
+          [msg(3, nil, expected, got, method: method, on: "Two")]
+        end
+
+        it "reports a class every overload's optional or union parameter refuses" do
+          expect([two(%(s.opt("x"))), two(%(s.nested("x"))), two("s.ov(:s)"), two(%(s.bounded("x")))]).to eq(
+            [two_msg("opt", "Integer? | Integer", '"x"'),
+             two_msg("nested", "Integer? | ::Float | Integer", '"x"'),
+             two_msg("ov", "Integer? | String?", ":s"),
+             two_msg("bounded", "Numeric? | Integer", '"x"')]
+          )
+        end
+
+        it "judges an optional alias as it judges the alias" do
+          expect([two(%(s.ali("x"))), two(%(s.ali_plain("x"))), two("s.str(1.5)")]).to eq(
+            [two_msg("ali", "int? | Integer", '"x"'),
+             two_msg("ali_plain", "int | Integer", '"x"'),
+             two_msg("str", "string? | Integer", "1.5")]
+          )
+          expect([two("s.ali(1.5)"), two("s.ali_plain(1.5)")]).to eq([[], []])
+        end
+
+        it "is silent for an argument the optional parameter's type accepts" do
+          expect([two("s.opt(1)"), two(%(s.un_opt("x"))), two(%(s.str("x")))]).to eq([[], [], []])
+        end
+
+        it "is silent for a nil, a maybe-nil and an untyped argument" do
+          expect([two("s.opt(nil)"), two(%(s.opt(flag ? "x" : nil))), two("s.opt(x)")]).to eq([[], [], []])
+        end
+
+        # The boundary: only a method the project declares is judged by its optional parameter's type. Each silent call
+        # runs in CRuby: `Addrinfo.foreach` takes a Symbol family.
+        # The vendored twin, `Prime.each`, is in non_nil_argument_mismatch_spec.rb: this harness does not load `prime`.
+        it "is silent for a stdlib signature that CRuby is wider than" do
+          calls = "require \"socket\"\nAddrinfo.foreach(\"127.0.0.1\", 80, :INET) { |a| a }\n"
+
+          expect(fired(calls)).to eq([])
+        end
+
+        it "reports the same optional parameter where the project declares it" do
+          sig = <<~RBS
+            class Addresses
+              def self.foreach: (String? nodename, String | Integer service, ?Integer? family) -> void
+                              | (String nodename, String service, Integer family) -> void
+            end
+          RBS
+
+          expect(fired(%(Addresses.foreach("127.0.0.1", 80, :INET)\n), sig))
+            .to eq([msg(1, nil, "Integer? | Integer", ":INET", method: "foreach", on: "Addresses")])
+        end
+
+        it "is silent where the project adds an overload to a library method" do
+          sig = "class Addrinfo\n  def self.foreach: (Float, Float, Float) -> void\n                  | ...\nend\n"
+
+          expect(fired("require \"socket\"\nAddrinfo.foreach(\"127.0.0.1\", 80, :INET) { |a| a }\n", sig)).to eq([])
+        end
+
+        it "still admits any argument for a bare `nil` parameter" do
+          expect([two(%(s.nl("x"))), two(%(s.nl_opt("x")))]).to eq([[], []])
+          expect(fired("[3, 1, 2].max_by(2.0) { |x| x }\n")).to eq([])
+        end
       end
 
       it "is silent for a union argument of two classes and for an argument typed `Dynamic`" do

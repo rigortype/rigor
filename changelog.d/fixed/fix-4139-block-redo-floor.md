@@ -1,0 +1,2 @@
+- **[inference]** A `redo` in a block or lambda body no longer leaves a captured variable on its old value, so a later test of it is not reported as always falsey. ([#4338](https://github.com/rigortype/rigor/pull/4338))
+  - Every captured variable the body writes, and every captured local it mutates in place, now reads `untyped` in the body and after the call.

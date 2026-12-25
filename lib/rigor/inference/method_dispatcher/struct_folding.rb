@@ -144,7 +144,7 @@ module Rigor
           return nil unless %i[new []].include?(context.method_name)
 
           if constructor_redefined?(context, class_name, context.method_name)
-            return redefined_constructor_answer(context.method_name)
+            return redefined_constructor_answer(context)
           end
 
           map = member_map_for_new(members, keyword_init, context)

@@ -1,0 +1,3 @@
+- **[rbs]** Passing `nil` as an offset or length to `IO::Buffer#get_string` or `#clear`, and passing arguments to `#hexdump`, no longer reports an error. ([#4302](https://github.com/rigortype/rigor/pull/4302))
+  - CRuby reads a `nil` offset or length as its default, and `hexdump` takes `(offset, length, width)`; rbs declares all three more narrowly.
+  - The arguments of `hexdump` are not type-checked, so `hexdump(0, 8, nil)`, which raises `TypeError`, is not reported.

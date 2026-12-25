@@ -14,11 +14,11 @@ A guard on a global made the statement walk keep the restored binding past a cal
 
 - **Keep the skip.** The row stays `sound`, and the false positive of #4140 stays.
 - **Join with the type the name reads with no flow fact.** The row would not move, but that type is the file's program-global seed, which leaves out compound writes, multiple assignment and writes in other files. The reported condition would still fold for those writers.
-- **Join with `Dynamic[top]`.** Removes the false positive for every writer the search finds, and gives up the closed answer in this row.
+- **Join with `Dynamic[top]`.** Removes the false positive for every writer the search finds, and gives up the closed answer in this row. It also gives up reports Ruby agrees with, since the engine no longer says what the global cannot be: after `maybe` (`def maybe = ($g = nil if ENV["NEVER"])`), `$g = 0; if !$g then p 1 end; maybe; copy = $g; copy.length` no longer reports, although Ruby raises `NoMethodError`, and `$g == "s"` is no longer always falsey. The review's probe matrices counted 156 such reports lost against 147 false positives removed, and the corpora none ([#4284](https://github.com/rigortype/rigor/issues/4284)).
 
 ## Decision
 
-Join with `Dynamic[top]` and re-pin the row as `withheld(guarded-global-writer-floor)`, a new rule in `spec/fixtures/oracle_rows/registry.yml`. #3884 added a withholding rule and re-pinned run-point rows to it to remove a false positive. The fit is partial: its rows were `stale`, and this one was `sound`.
+Join with `Dynamic[top]` and re-pin the row as `withheld(guarded-global-writer-floor)`, a new rule in `spec/fixtures/oracle_rows/registry.yml`. #3884 added a withholding rule to `registry.yml` and re-pinned run-point rows to it to remove a false positive: the `stale(#3759)` rows, and also `cb-called-before-later-write`, which moved from `sound` to `withheld(later-write-capture)` as this row does. It had no queue entry of its own; its re-pins rested on ADR-138 WD3 item 2.
 
 ## To undo
 

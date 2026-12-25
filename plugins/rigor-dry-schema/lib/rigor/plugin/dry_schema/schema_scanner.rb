@@ -2,6 +2,7 @@
 
 require "prism"
 require "rigor/source/literals"
+require "rigor/source/symbol_name"
 
 module Rigor
   module Plugin
@@ -144,7 +145,7 @@ module Rigor
           symbol = arg.unescaped.to_sym
           return if CANONICAL_TYPES.key?(symbol)
 
-          issues << { node: call_node, key: key, symbol: symbol }
+          issues << { node: call_node, key: key, symbol: Rigor::Source::SymbolName.text(arg) }
         end
         private_class_method :record_unknown_type_issue
 

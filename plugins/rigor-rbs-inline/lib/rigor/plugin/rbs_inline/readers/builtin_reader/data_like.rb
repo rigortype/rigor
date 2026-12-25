@@ -22,7 +22,9 @@ module Rigor
           class DataLike
             CONSTRUCTORS = { Data: :define, Struct: :new }.freeze
             TYPE_ASSERTION = /\A#:\s*(.+?)\s*\z/
-            private_constant :TYPE_ASSERTION
+            # A name `new` can take as a keyword in RBS. Any character that is not ASCII is a letter there, as in Ruby.
+            RBS_KEYWORD = /\A(?:[A-Za-z_]|[^\x00-\x7F])(?:\w|[^\x00-\x7F])*[?!]?\z/
+            private_constant :TYPE_ASSERTION, :RBS_KEYWORD
 
             # The `Data.define` / `Struct.new` call a constant write assigns, or nil.
             def self.call_of(write_node)
@@ -85,10 +87,13 @@ module Rigor
               @call.arguments&.arguments || []
             end
 
-            # Nil for a name the generated RBS, which is UTF-8, cannot hold: the parser raises on it (#4233).
+            # Nil for a name the generated RBS cannot hold: one no RBS keyword spells (`:"a b"`, `:a=`), which failed the
+            # whole file (#4244), or one that is not UTF-8, on which the parser raises (#4233).
             def member_name(arg)
               name = arg.is_a?(::Prism::SymbolNode) ? Rigor::Source::Literals.symbol(arg) : nil
-              name if name && Rigor::Source::Utf8Text.utf8?(name.name)
+              return nil if name.nil?
+
+              name if Rigor::Source::Utf8Text.utf8?(name.name) && RBS_KEYWORD.match?(name.name)
             end
 
             # `[[name, type or nil], ...]` for each literal-symbol argument.

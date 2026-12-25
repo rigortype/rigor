@@ -565,6 +565,19 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
         end
     end
 
+    # Issue #4244 — `new` was declared with a keyword RBS cannot spell, and the file's whole RBS did not parse.
+    it "declares by name only a class with a member that is no RBS keyword, and keeps the file's other annotations" do
+      ['"a b"', '"x-y"', '"1a"', '"a\\nb"', '""', '"a="', '"a: Integer\\n attr_reader b"', "[]"].each do |member|
+        text = text_of(synthesize("S = Struct.new(:#{member})\nclass Z\n  #: () -> Integer\n  def z = 1\nend\n"))
+
+        expect(text).to include("class S", "def z: () -> Integer")
+        expect { RBS::Parser.parse_signature(text) }.not_to raise_error
+        expect(text).not_to include("attr_accessor")
+      end
+      exact = synthesize("S = Struct.new(\n  :end, #: Integer\n  :a?, :B, :café, :_\n)\n")
+      expect(text_of(exact)).to include("attr_accessor end", "attr_accessor a?", "attr_accessor B", "café", "?_:")
+    end
+
     it "declares no `Data.define` / `Struct.new` whose members are not literal symbols, and says so" do
       rows = builtin_rows(inexact_source)
 

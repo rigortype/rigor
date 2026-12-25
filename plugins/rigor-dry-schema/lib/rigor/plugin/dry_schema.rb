@@ -3,6 +3,7 @@
 require "prism"
 
 require "rigor/plugin"
+require "rigor/source/utf8_text"
 
 require_relative "dry_schema/schema_scanner"
 require_relative "dry_schema/result_shape"
@@ -115,10 +116,11 @@ module Rigor
         next [] if issues.nil? || issues.empty?
 
         issues.map do |issue|
+          key, symbol = issue.values_at(:key, :symbol).map { |name| Rigor::Source::Utf8Text.of(name.to_s) }
           diagnostic(
             issue[:node],
             path: path,
-            message: "`#{issue[:key]}` uses `:#{issue[:symbol]}`, which is not a recognised dry-schema " \
+            message: "`#{key}` uses `:#{symbol}`, which is not a recognised dry-schema " \
                      "canonical type symbol (see the plugin README's predicate type table)",
             severity: :info,
             rule: "dry-schema.unknown-type"

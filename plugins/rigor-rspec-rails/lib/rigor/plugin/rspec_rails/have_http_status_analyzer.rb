@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "prism"
+require "rigor/source/symbol_name"
+require "rigor/source/utf8_text"
 
 require_relative "http_status_codes"
 
@@ -89,8 +91,8 @@ module Rigor
 
           Violation.new(
             rule: "have_http_status.unknown-symbol",
-            message: "have_http_status(:#{sym}) is not a recognised HTTP status symbol " \
-                     "(see Rack::Utils::SYMBOL_TO_STATUS_CODE) or Rails status-group " \
+            message: "have_http_status(:#{Rigor::Source::Utf8Text.of(Rigor::Source::SymbolName.text(symbol_node))}) is not a recognised HTTP status " \
+                     "symbol (see Rack::Utils::SYMBOL_TO_STATUS_CODE) or Rails status-group " \
                      "alias (:success / :successful / :missing / :redirect / :error / " \
                      ":client_error / :server_error / :informational)"
           )

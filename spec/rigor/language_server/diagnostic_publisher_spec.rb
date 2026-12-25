@@ -34,6 +34,43 @@ RSpec.describe Rigor::LanguageServer::DiagnosticPublisher do
     described_class.new(writer: writer, buffer_table: buffer_table, project_context: project_context)
   end
 
+  # Issue #4258 — the server's exit kills the debouncer thread a publish runs on. Killed inside the cleanup, or between
+  # the creation and the cleanup's start, the thread left its file behind about one time in three.
+  it "leaves no tempfile behind a publish thread that is killed" do
+    Dir.mktmpdir do |dir|
+      allow(Dir).to receive(:tmpdir).and_return(dir)
+      stages = [-> { publisher.send(:with_tempfile, "x") { Thread.pass } },
+                -> { publisher.send(:with_tempfiles, [{ path: "a.rb", bytes: "x" }] * 3) { Thread.pass } }]
+      (stages * 40).each do |stage|
+        thread = Thread.new { loop(&stage) }
+        sleep(rand * 0.004)
+        thread.kill
+        thread.join
+      end
+
+      expect(Dir.children(dir)).to eq([])
+    end
+  end
+
+  it "ends a killed publish thread without waiting for its analysis" do
+    [->(&run) { publisher.send(:with_tempfile, "x", &run) },
+     ->(&run) { publisher.send(:with_tempfiles, [{ path: "a.rb", bytes: "x" }], &run) }].each do |stage|
+      entered = Queue.new
+      thread = Thread.new do
+        stage.call do
+          entered << true
+          sleep
+        end
+      end
+      entered.pop
+      thread.kill
+
+      expect(thread.join(5)).to be(thread)
+    ensure
+      thread.wakeup if thread&.alive?
+    end
+  end
+
   describe "#publish_for" do
     it "no-ops when the URI isn't a file:// scheme" do
       publisher.publish_for("untitled:foo")

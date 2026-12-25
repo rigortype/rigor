@@ -1,0 +1,4 @@
+- **[rigor]** The plugins below handle more names, and `rigor lsp` no longer leaves buffer files behind when it exits. ([#4283](https://github.com/rigortype/rigor/pull/4283))
+  - **[rigor-rbs-inline]** A `Data.define` or `Struct.new` member that is no RBS keyword, as in `Struct.new(:"a b")`, leaves the class declared by name only, where the built-in reader lost every annotation of the file.
+  - **[rigor-dry-schema, rigor-dry-validation, rigor-rspec-rails]** A diagnostic prints a Symbol literal with a `\u` escape as the name Ruby creates, in a file that is not UTF-8.
+  - **[rigor lsp]** `rigor-lsp-buffer-*.rb` files no longer stay in the temporary directory when the server exits while it publishes diagnostics.

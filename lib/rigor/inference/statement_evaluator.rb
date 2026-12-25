@@ -11,6 +11,7 @@ require_relative "../source/constant_path"
 require_relative "anonymous_meta_class"
 require_relative "definer_resolution"
 require_relative "block_call_timing"
+require_relative "block_redo_floor"
 require_relative "block_repetition"
 require_relative "block_parameter_binder"
 require_relative "body_fixpoint"
@@ -7431,8 +7432,8 @@ module Rigor
       # ({#collect_repeated_block_returns}).
       def block_capture_continuation(call_node, post_scope)
         post_scope = write_back_block_captures(call_node, post_scope)
-        collect_repeated_block_returns(call_node, post_scope)
-        post_scope
+        post_scope = BlockRedoFloor.apply(call_node.block, scope, post_scope, foreign: foreign_self_block?(call_node))
+        post_scope.tap { collect_repeated_block_returns(call_node, post_scope) }
       end
 
       # Issue #2123 — the `return`s a repeating block reaches only on a later run. Every statement pass over a block
@@ -8959,7 +8960,7 @@ module Rigor
       # reports, as it does after straight-line `r << x`.
       def block_pass_entry(call_node, block, bindings)
         entry = build_block_entry_scope(call_node, block)
-        capture_pass_bindings(block, bindings).reduce(entry) do |acc, (name, type)|
+        BlockRedoFloor.kept(block, scope, capture_pass_bindings(block, bindings)).reduce(entry) do |acc, (name, type)|
           next acc.with_mutated_local(name, type) unless bindings.key?(name)
 
           bind_capture(acc, name, type, optimistic: @capture_exit_marks&.[](name))
@@ -9239,12 +9240,12 @@ module Rigor
       # when the runtime would actually `NoMethodError` on `nil`.
       def build_block_entry_scope(call_node, block_node)
         expected = expected_block_param_types_for(call_node)
-        # Issue #316 — every block body enters with `self` unmodelled (`Scope#entering_opaque_block`); the
-        # yielding method, not the lexical context, decides what `self` is, and Rigor does not track it.
-        # Issue #1358 — a body that may run a match reads the match globals an earlier iteration may have rebound
+        # Issue #316 — every block body enters with `self` unmodelled (`Scope#entering_opaque_block`); the yielding
+        # method, not the lexical context, decides what `self` is, and Rigor does not track it. Issue #1358 — a body
+        # that may run a match reads the match globals an earlier iteration may have rebound
         # ({MatchRebinding.block_entry}).
         entry = MatchRebinding.block_entry(block_self_entry(block_node, call_node), block_node, call_node)
-        entry = entry.entering_block_without_back_edge_marks(block_node)
+        entry = BlockRedoFloor.apply(block_node, scope, entry.entering_block_without_back_edge_marks(block_node))
         scope_with_params = BlockParameterBinder.new(expected_param_types: expected).bind_onto(block_node, entry)
         # ADR-16 Tier A — a plugin `block_as_methods:` entry that matches `(receiver, name)` narrows the
         # body's `self` to the object the DSL `instance_eval`s the block on (`params` on
@@ -9264,10 +9265,9 @@ module Rigor
         end
       end
 
-      # The ADR-16 `block_as_methods:` match for `call_node`, keyed on the explicit receiver's type, or on the
-      # current `self_type` for an implicit-self DSL call (the `params do` / `namespace do` shapes, whose
-      # receiver is the enclosing `Singleton[X]`). A miss leaves the entry scope as built — the false-
-      # positive-safe direction.
+      # The ADR-16 `block_as_methods:` match for `call_node`, keyed on the explicit receiver's type, or on the current
+      # `self_type` for an implicit-self DSL call (the `params do` / `namespace do` shapes, whose receiver is the
+      # enclosing `Singleton[X]`). A miss leaves the entry scope as built — the false-positive-safe direction.
       def macro_block_match(call_node)
         receiver_type =
           if call_node.receiver

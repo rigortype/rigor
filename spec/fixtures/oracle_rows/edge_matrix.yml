@@ -108,6 +108,10 @@ edges:
     kind: back
     issues: { "*": 3789 }
     template: "I\n2.times do\nR\nW\nend"
+  block_redo:
+    kind: back
+    issues: { "*": 3789 }
+    template: "I\nn = 0\n[1].each do\nR\nif n == 0\nn = 1\nW\nredo\nend\nend"
   each_exit:
     kind: exit
     issues: { chain: 2923, global: 3794 }
@@ -266,6 +270,14 @@ rows:
   - { id: times_reentry/slot, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
   - { id: times_reentry/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
   - { id: times_reentry/chain, state: stale(#3789), dump: "String" }
+  - { id: block_redo/local, state: withheld(block-redo-floor), dump: "Dynamic[top]" }
+  - { id: block_redo/ivar, state: withheld(block-redo-floor), dump: "Dynamic[top]" }
+  - { id: block_redo/ivar_set, state: withheld(block-redo-floor), dump: "Dynamic[top]" }
+  - { id: block_redo/cvar, state: withheld(block-redo-floor), dump: "Dynamic[top]" }
+  - { id: block_redo/global, state: withheld(block-redo-floor), dump: "Dynamic[top]" }
+  - { id: block_redo/slot, state: withheld(block-redo-floor), dump: "Dynamic[top]" }
+  - { id: block_redo/slot_op, state: withheld(block-redo-floor), dump: "Dynamic[top]" }
+  - { id: block_redo/chain, state: stale(#3789), dump: "String" }
   - { id: each_exit/local, state: sound, dump: "\"a\" | 2" }
   - { id: each_exit/ivar, state: sound, dump: "\"a\" | 2" }
   - { id: each_exit/ivar_set, state: sound, dump: "\"a\" | 2" }

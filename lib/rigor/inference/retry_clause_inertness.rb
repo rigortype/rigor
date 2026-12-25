@@ -139,11 +139,11 @@ module Rigor
         node.is_a?(Prism::LocalVariableOperatorWriteNode) ? scope.local(node.name) : scope.ivar(node.name)
       end
 
-      # Whether a value of `type` may be anything: an unbound one, `Dynamic`, `top`, or a union holding either.
+      # Whether a value of `type` may be anything: `Dynamic`, `top`, or a union holding either.
       # {GuardRebinding} dispatches such a union on its other members alone.
       def gradual?(type)
         case type
-        when nil, Type::Dynamic, Type::Top then true
+        when Type::Dynamic, Type::Top then true
         when Type::Union then type.members.any? { |member| gradual?(member) }
         else false
         end

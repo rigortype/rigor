@@ -190,6 +190,7 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
       "bit_set(0)" => "bit_get(0)",
       "bit_clear(0, 4)" => "bit_set?(0)",
       "bit_flip(0..3)" => "bit_count",
+      "bit_put(0, 1)" => "bit_index(1)",
       "bitwise_not!" => "bitwise_not",
       'bitwise_and!("\\x0F")' => 'bitwise_and("\\x0F")',
       'bitwise_or!("\\x0F")' => 'bitwise_or("\\x0F")',

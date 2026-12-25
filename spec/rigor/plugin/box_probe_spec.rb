@@ -371,8 +371,11 @@ RSpec.describe Rigor::Plugin::BoxProbe do
         source = File.join(dir, "probe_target.rb")
         File.write(source, "1.no_such_method_here\n")
         exe = File.expand_path("../../../exe/rigor", __dir__)
+        # Ruby 4.1 removes the directory it copies a boxed process's extensions into when the VM exits, which an
+        # `exec` skips. Only a refused Ruby re-execs out of the box, and those make no such directory, so the seeded
+        # refusal is what strands one here.
         out, err, status = Open3.capture3(
-          { "RUBY_BOX" => "1", "XDG_CACHE_HOME" => cache, described_class::REEXEC_MARKER => nil },
+          { "RUBY_BOX" => "1", "XDG_CACHE_HOME" => cache, "TMPDIR" => dir, described_class::REEXEC_MARKER => nil },
           RbConfig.ruby, exe, "check", "--no-cache", "--no-baseline", source,
           stdin_data: "", chdir: File.expand_path("../../..", __dir__)
         )

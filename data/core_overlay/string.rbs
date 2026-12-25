@@ -11,6 +11,8 @@
 # CRuby call-seqs:
 #
 #   bit_get(offset, lsb_first: true) -> 0, 1, or nil
+#   bit_get(offset, length, lsb_first: true) -> integer or nil
+#   bit_get(range, lsb_first: true) -> integer or nil
 #   bit_set?(offset, lsb_first: true) -> true, false, or nil
 #   bit_set / bit_clear / bit_flip(offset, lsb_first: true) -> self
 #                                 (offset, length, lsb_first: true) -> self
@@ -48,7 +50,9 @@
 # the upstream declaration, which every supported rbs release carries.
 module RigorCoreOverlay
   module Ruby41StringBits
-    def bit_get: (int offset, ?lsb_first: bool) -> (0 | 1)?
+    def bit_get: (int offset, ?lsb_first: bool) -> Integer?
+               | (int offset, int length, ?lsb_first: bool) -> Integer?
+               | (Range[Integer?] range, ?lsb_first: bool) -> Integer?
 
     def bit_set?: (int offset, ?lsb_first: bool) -> bool?
 

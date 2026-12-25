@@ -71,7 +71,11 @@ RSpec.describe Rigor::Analysis::ParseErrorFilter do
     it "reads no target as the running Ruby, the syntax prism 2.x parses by default" do
       skip_on_prism1
 
-      expect(described_class.errors(Prism.parse("def b; X ||= 1; end"))).to eq([])
+      result = Prism.parse("def b; X ||= 1; end")
+      stub_const("RUBY_VERSION", "4.0.10")
+      expect(described_class.errors(result)).to eq([])
+      stub_const("RUBY_VERSION", "4.1.0")
+      expect(described_class.errors(result).map(&:message)).to eq(["dynamic constant assignment"])
     end
 
     it "reads the tree of a `Prism.parse_lex` result" do

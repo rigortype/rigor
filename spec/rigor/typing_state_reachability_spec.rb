@@ -34,7 +34,28 @@ RSpec.describe "ADR-129 G4: what a type_of call can reach" do
   end
 
   # `field => [classes, reason]`. `reassigned` names a field of a memo holder that took a new object between samples.
-  def allow_list = environment_rows.merge(discovery_rows, scope_rows, slot_rows)
+  def allow_list
+    rows = environment_rows.merge(discovery_rows, scope_rows, slot_rows)
+    return rows if Gem::Version.new(RUBY_VERSION) < Gem::Version.new("4.1")
+
+    frozen_on_ruby41.each do |field, frozen|
+      classes, reason = rows.fetch(field)
+      left = classes - frozen
+      left.empty? ? rows.delete(field) : rows[field] = [left, reason]
+    end
+    rows
+  end
+
+  # The classes of a row that Ruby 4.1 no longer leaves mutable: it freezes every Regexp and the String
+  # `Symbol#to_s` answers. Drop this table with the rows' classes when Ruby 4.0 support ends.
+  def frozen_on_ruby41
+    index = "Rigor::Scope::DiscoveryIndex"
+    {
+      "#{index}#discovered_superclasses" => %w[String],
+      "#{index}#unpositioned_mixins" => %w[String],
+      'Rigor::Type::Constant#@value' => %w[Regexp]
+    }
+  end
 
   def environment_rows # rubocop:disable Metrics/MethodLength
     input = "a construction input the environment or loader is built with and never mutates, not frozen deeply"

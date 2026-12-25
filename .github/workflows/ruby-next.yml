@@ -101,6 +101,8 @@ jobs:
       - name: Install gems
         run: |
           set -o pipefail
+          # Where bundler-cache installs in ci.yml; the reachability audit reads the bundle's own path.
+          bundle config set --local path vendor/bundle
           bundle install --jobs 4 --retry 3 2>&1 | tee tmp/ruby-next.txt
 
       - name: Run ${{ matrix.name }}

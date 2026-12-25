@@ -89,6 +89,17 @@ RSpec.describe Rigor::RunScopedSlots do
     filled
   end
 
+  # Runs `entry_point` on this thread, far above the frame that counts environments afterwards. The collector reads
+  # the VM stack conservatively up to the running frame, so a value a finished run left in a stack slot can keep one
+  # environment alive on Ruby 4.1. The run's slots there are past the counting frame's top, and are not read. The
+  # typing slots are the thread's, so one that is not released is still counted.
+  def run_far_up_the_stack(entry_point, depth = 200)
+    return send(entry_point) if depth.zero?
+
+    run_far_up_the_stack(entry_point, depth - 1)
+    nil
+  end
+
   def settled_environments
     4.times { GC.start(full_mark: true, immediate_sweep: true) }
     ObjectSpace.each_object(Rigor::Environment).count
@@ -109,7 +120,7 @@ RSpec.describe Rigor::RunScopedSlots do
         # An earlier example's run may still be held by a slot nothing has released yet; start from none.
         Thread.current.keys.grep(/rigor/).each { |key| Thread.current[key] = nil }
         before = settled_environments
-        send(run)
+        run_far_up_the_stack(run)
 
         expect(settled_environments).to eq(before)
       end
@@ -127,9 +138,9 @@ RSpec.describe Rigor::RunScopedSlots do
       end
 
       it "retains no more environments after the third run than after the first" do
-        send(run)
+        run_far_up_the_stack(run)
         after_first = settled_environments
-        2.times { send(run) }
+        2.times { run_far_up_the_stack(run) }
 
         expect(settled_environments).to eq(after_first)
       end

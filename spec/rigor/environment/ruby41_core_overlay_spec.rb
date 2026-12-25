@@ -143,8 +143,8 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
       )
     end
 
-    # #1718. `global:` is an optional keyword, so the arity rule still reads these methods; `scope:` is required, so
-    # a call without it still selects the upstream `GC.stat` arms. rbs 4.4.0 declares preview2's `process:` instead.
+    # #1718. `global:` is an optional keyword, so the arity rule still reads these methods; `process:` is required, so
+    # a call without it still selects the upstream `GC.stat` arms.
     it "has the global: keyword and GC.stat's own keyword on the GC and ObjectSpace overloads" do
       keyword_arms = lambda do |definition, name, keyword, required:|
         definition.methods[name].method_types.select do |method_type|
@@ -154,8 +154,7 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
       end
       gc = loader.singleton_definition("GC")
       expect(keyword_arms.call(gc, :start, :global, required: false).size).to eq(1)
-      stat_keyword = rbs_declares_additions? ? :process : :scope
-      expect(keyword_arms.call(gc, :stat, stat_keyword, required: true).size).to eq(2)
+      expect(keyword_arms.call(gc, :stat, :process, required: true).size).to eq(2)
       expect(gc.methods[:stat].method_types.size).to be > 1
       [
         loader.instance_definition("GC"), loader.singleton_definition("ObjectSpace"),

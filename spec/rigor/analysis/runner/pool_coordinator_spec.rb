@@ -1533,6 +1533,24 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
     end
   end
 
+  # Ruby 4.0's `Ractor#monitor` posts a bare Symbol, Ruby 4.1's an Array led by the Ractor. Counting only the first
+  # form left the message loop waiting forever on 4.1, whether the worker finished or died.
+  describe "#termination_notice? (private)" do
+    def notice?(message) = build_coordinator.send(:termination_notice?, message)
+
+    it "reads what Ractor#monitor posts on Ruby 4.0 and on 4.1" do
+      notices = %i[exited aborted].flat_map { |event| [event, [Ractor.current, event]] }
+
+      expect(notices.map { |message| notice?(message) }).to all(be(true))
+    end
+
+    it "does not read a worker's own message as one" do
+      messages = [[:prepare, [], []], [:file, "a.rb", [], []], [:done, nil]]
+
+      expect(messages.map { |message| notice?(message) }).to all(be(false))
+    end
+  end
+
   # Same harness as the #798 example above: `workers: 0` reaches the coordinator's own pre-dispatch reads and
   # spawns no Ractor. The prewarm is handed the WHOLE project (`source_files:`), never the analyze set — a
   # virtual buffer may belong to a file this run does not analyse.

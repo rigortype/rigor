@@ -78,6 +78,9 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
 
   let(:unread) do
     <<~RUBY
+      class Negator
+        def !(value) = value
+      end
       def t(c)
         v = c ? 1 : "s"
         unless [(v in Integer => y)].all?
@@ -86,7 +89,7 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
       end
       def u(c)
         v = c ? 1 : "s"
-        unless c.!=((v in Integer => y))
+        unless Negator.new.!((v in Integer => y))
           dump_type(y)
         end
       end
@@ -98,7 +101,7 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
       end
       def x(c)
         v = c ? 1 : "s"
-        unless (c; v in Integer => y)
+        unless (v in Integer => y; c)
           dump_type(y)
         end
       end
@@ -420,8 +423,8 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
       expect_program(<<~RUBY, ruby: ['"A"'])
         class Box
           def initialize = @name = nil
-          def name=(value)
-            @name = value
+          def fill
+            @name = "a"
           end
 
           def t(v)
@@ -433,23 +436,66 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
           end
         end
         box = Box.new
-        box.name = "a"
+        box.fill
         p box.t(1)
       RUBY
     end
 
+    it "keeps a popped element's nil withheld" do
+      expect_program(<<~RUBY, ruby: ['"A"'])
+        def t(v)
+          a = ["a"]
+          y = a.pop
+          if v in String => y
+          else
+            y.upcase
+          end
+        end
+        p t(1)
+      RUBY
+    end
+
+    it "keeps an optimistic lookup from deciding a later condition" do
+      expect_program(<<~RUBY, ruby: ["none"])
+        def t(line, v)
+          y = line.split[0]
+          if v in Integer => y
+          else
+            puts "none" if y.nil?
+          end
+        end
+        t("", "s")
+      RUBY
+    end
+
+    it "keeps a published constant's copy from deciding a later condition" do
+      config = "module Config\n  MODE = :fast\nend\n"
+      code = <<~RUBY
+        def t(v)
+          y = Config::MODE
+          if v in Integer => y
+          else
+            puts "fast" if y == :fast
+          end
+        end
+      RUBY
+      expect(RubyRun.stdout("#{config}#{code}t(\"s\")\n")).to eq("fast\n")
+      found = analyze(files: { "config.rb" => config, "code.rb" => code }).diagnostics
+      expect(found.reject { |d| d.severity == :info }.map(&:rule)).to eq([])
+    end
+
     it "reports a nil the matched binding itself can hold" do
-      expect_program(<<~RUBY, ruby: %w[], reports: ["call.possible-nil-receiver"])
+      expect_program(<<~RUBY, ruby: [], reports: ["call.possible-nil-receiver"])
         class Box
           def initialize = @name = nil
-          def name=(value)
-            @name = value
+          def fill
+            @name = "a"
           end
 
           def t(c)
             y = @name
             v = c ? "s" : nil
-            if v in y
+            if (v in y) || c
             else
               y.upcase
             end
@@ -459,19 +505,24 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
       RUBY
     end
 
-    it "keeps an optimistic lookup from deciding a later condition" do
-      expect_program(<<~RUBY, ruby: %w[])
-        TABLE = { a: "x", b: "y" }.freeze
+    it "keeps the gradual mark of the class capture it joins" do
+      source = <<~RUBY
+        class Sink
+          def mode(name) = name
+        end
 
-        def t(key, v)
-          y = TABLE[key]
-          if v in String => y
+        def t(v, d)
+          y = "r"
+          if (v in String => y) && d
           else
-            puts "none" if y.nil?
+            p Sink.new.mode(y)
           end
         end
-        t(:a, "s")
+        t(1, true)
       RUBY
+      sig = { "sink.rbs" => "class Sink\n  def mode: (\"r\" | \"w\") -> String\nend\n" }
+      expect(RubyRun.stdout(source)).to eq("\"r\"\n")
+      expect(analyze(source, sig: sig).diagnostics.reject { |d| d.severity == :info }.map(&:rule)).to eq([])
     end
   end
 end

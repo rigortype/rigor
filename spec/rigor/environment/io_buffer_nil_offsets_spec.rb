@@ -31,8 +31,8 @@ RSpec.describe "IO::Buffer's nil offsets and lengths (#4198)", type: :runner do
     end
   end
 
-  # Controls on methods no overlay touches, which rbs below 4.3 declares differently (`slice` takes no `nil`, `set_string`
-  # is untyped and `each_byte` is absent there).
+  # Controls on methods no overlay touches. rbs below 4.3 declares them differently: `slice` takes no `nil`,
+  # `set_string` is untyped and `each_byte` is absent.
   describe "on rbs 4.3+", if: Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.3") do
     it "accepts b.slice(nil, nil)" do
       expect(errors("b.slice(nil, nil)")).to eq([])

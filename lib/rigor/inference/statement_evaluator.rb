@@ -174,6 +174,8 @@ module Rigor
         Prism::CallNode => :eval_call,
         Prism::BlockNode => :eval_block,
         Prism::LambdaNode => :eval_lambda,
+        Prism::SuperNode => :eval_super,
+        Prism::ForwardingSuperNode => :eval_super,
         Prism::ReturnNode => :eval_return,
         Prism::NextNode => :eval_next,
         Prism::BreakNode => :eval_break,
@@ -9185,9 +9187,35 @@ module Rigor
       # enclosing call's operands, where it used to be typed as a value only.
       def eval_lambda(node)
         lambda_type = scope.type_of(node, tracer: tracer)
-        without_return_sink { sub_eval(node.body, build_block_entry_scope(nil, node)) } unless node.body.nil?
+        entry = default_captures(node, build_block_entry_scope(nil, node))
+        without_return_sink { sub_eval(node.body, entry) } unless node.body.nil?
 
-        [lambda_type, MutationWidening.walk_for_outer_mutations(node.body, escaping_closure_captures(node, scope))]
+        after = default_captures(node, escaping_closure_captures(node, scope))
+        [lambda_type, MutationWidening.walk_for_outer_mutations(node.body, after)]
+      end
+
+      # Issue #4362 — a parameter default runs when the lambda is called, so what it writes is captured as the body's
+      # writes are: the default values are read as a second body of the same lambda.
+      def default_captures(node, post_scope)
+        params = node.parameters
+        return post_scope unless params && OperandEffects.any?(params)
+
+        escaping_closure_captures(node.copy(body: params), post_scope)
+      end
+
+      # Issue #4362 — `super` and its block. Which method yields to the block is not known here, so what the block
+      # captures is floored as on any escaping call, and then for a `redo` ({BlockRedoFloor}). The body is not entered
+      # (#2870).
+      def eval_super(node)
+        record_operand_raises(node)
+        after = reset_ivars_past_unknown_code(node, forget_rebound_specials(scope, node))
+        if (block = node.block).is_a?(Prism::BlockNode)
+          # An ordinary call also rebinds the globals its block writes ({#forget_reached_globals}), so they join here.
+          globals = CapturedLocals.writes(block, scope, non_locals: true).grep(/\A\$/)
+          after = globals.reduce(after) { |acc, name| bind_capture(acc, name, Type::Combinator.untyped) }
+          after = BlockRedoFloor.apply(block, scope, escaping_closure_captures(block, after))
+        end
+        [scope.type_of(node, tracer: tracer), after]
       end
 
       # The continuation effects of an escaping closure body: the outer locals it can rebind drop their narrowing, and

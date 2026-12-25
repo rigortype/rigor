@@ -1,0 +1,2 @@
+- **[engine]** An element read such as `h[k]` assigned inside a `while` or `until` loop no longer reads as proof that the value is there after the loop. ([#4354](https://github.com/rigortype/rigor/pull/4354))
+  - `v ? :hit : :miss` after such a loop was typed `:hit` although the lookup can miss.

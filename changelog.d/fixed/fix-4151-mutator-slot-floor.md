@@ -1,0 +1,3 @@
+- **[check]** A write on a whole receiver no longer makes a filled `receiver[key]` slot read its declared type, so `call.possible-nil-receiver` no longer fires after `h[:k] ||= 0; h.merge!({ z: 1 })`. ([#4329](https://github.com/rigortype/rigor/pull/4329))
+  - `merge!`, `store`, `push`, `default=`, `compare_by_identity`, a `delete` of another literal key and a non-nil `h[q] = v` now leave the slot `Dynamic[top]`; `clear`, `delete` of the key, `unshift`, `h[q] = nil` and a splice still drop it.
+  - Some reports on code that does raise go quiet, such as after `h.store(:k, nil)`, or where a non-nil `h[q] = v` follows a slot already set to `nil`.

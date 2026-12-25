@@ -48,8 +48,7 @@ module CoreOverlayGapsSpec
       "RubyVM::YJIT.runtime_stats(:code_region_size)",    # nil without --yjit
       "RubyVM::YJIT.runtime_stats(nil)"                   # nil without --yjit
     ],
-    "ractor.rbs" => ["Ractor.new { }.close"],             # a Ractor::Port
-    "method.rbs" => ["[1].method(:push).box"],            # nil without RUBY_BOX
+    "ractor.rbs" => ["Ractor.main.close"],                # a Ractor::Port
     "open3.rbs" => [
       "Open3.popen2e(\"true\") { |i, o, t| t.value.success? }",                  # true
       "Open3.popen2e({ \"A\" => \"1\" }, \"true\", chdir: \".\").last.value",    # a Process::Status
@@ -105,8 +104,8 @@ RSpec.describe "core overlays for methods and arguments rbs omits (#4200)", type
     end
   end
 
-  # `[1].method(:push)` types as a bound method, on which an unknown name is not reported, so the control for `Method`
-  # asks a declared parameter.
+  # `obj.method(:name)` types as a bound method, on which an unknown name is never reported (#4343), so `Method#box`
+  # and its control ask a declared parameter.
   it "reports an undefined method on a Method parameter, and accepts #box there" do
     source = <<~RUBY
       class Holder
@@ -153,12 +152,14 @@ RSpec.describe "core overlays for methods and arguments rbs omits (#4200)", type
     expect(loader.class_known?("Addrinfo")).to be(false)
   end
 
-  # Known limits, not the wanted answers: CRuby raises `TypeError` for both. rbs's own arm has no positional parameter,
-  # and the argument check over several arms skips a position that one of them lacks. Flip this when the check reads
-  # only the arms that can take the call, or when rbs drops those arms.
-  it "does not check the argument of to_binary or runtime_stats" do
+  # Known limits, not the wanted answers: CRuby raises `TypeError` for all four. rbs's own arms have no parameter at
+  # these positions, and the argument check over several arms skips a position that one of them lacks. Flip this when
+  # the check reads only the arms that can take the call, or when rbs drops those arms.
+  it "does not check the argument of to_binary, runtime_stats or getaddrinfo past the fourth" do
     expect(errors("iseq.to_binary(1)")).to eq([])
     expect(errors("RubyVM::YJIT.runtime_stats(\"x\")")).to eq([])
+    expect(errors("Addrinfo.getaddrinfo(\"127.0.0.1\", 80, 2, 1, \"tcp\")")).to eq([])
+    expect(errors("Addrinfo.getaddrinfo(\"127.0.0.1\", 80, 2, 1, 6, \"x\")")).to eq([])
   end
 
   # What a later rbs release, or a project `sig/` written for Steep, may declare.

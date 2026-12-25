@@ -8,6 +8,7 @@ require_relative "builtin_reader/data_like"
 require_relative "builtin_reader/converter"
 require_relative "builtin_reader/extrbs_lines"
 require_relative "builtin_reader/use_directives"
+require_relative "builtin_reader/utf8_source"
 
 module Rigor
   module Plugin
@@ -95,7 +96,21 @@ module Rigor
             source = File.read(source_file_path)
             return nil if source.empty?
 
-            source, prism = StrayCommentBytes.scrub(source, ::Rigor::Source::ProjectParse.parse(source))
+            source, prism, encoding = Utf8Source.read(source, ::Rigor::Source::ProjectParse.parse(source))
+            result = read(source_file_path, source, prism, encoding)
+            return result unless encoding && result.is_a?(Array)
+
+            status, text, notices = result
+            [status, text, notices.map { |notice| Utf8Source.printable(notice) }]
+          rescue ::StandardError => e
+            # ADR-32 WD6 fail-soft, as on the gem path: an unknown upstream node ({Converter::UnknownNode}) lands here too.
+            [:error, "#{e.class}: #{e.message.to_s.lines.first.to_s.strip}"]
+          end
+
+          private
+
+          def read(path, source, prism, encoding)
+            source, prism = StrayCommentBytes.scrub(source, prism)
             comments = prism.comments
             texts = comments.map { |comment| comment.location.slice }
             return nil if texts.any?(DISABLED_MAGIC_COMMENT)
@@ -108,22 +123,17 @@ module Rigor
             return [:ok, "", [unreadable_use_notice(*uses.unreadable)]] if uses.unreadable
 
             stand_down = stand_down_notice(comments, uses)
-            return skeleton(source_file_path, source, prism, stand_down, uses) if stand_down
+            return skeleton(path, source, prism, stand_down, uses, encoding) if stand_down
 
-            synthesize(source_file_path, source, prism, uses)
-          rescue ::StandardError => e
-            # ADR-32 WD6 fail-soft, as on the gem path: an unknown upstream node ({Converter::UnknownNode}) lands here too.
-            [:error, "#{e.class}: #{e.message.to_s.lines.first.to_s.strip}"]
+            synthesize(path, source, prism, uses, encoding)
           end
 
-          private
-
-          def synthesize(path, source, prism, uses)
+          def synthesize(path, source, prism, uses, encoding)
             parsed = ::RBS::InlineParser.parse(::RBS::Buffer.new(name: path, content: source), prism)
             extrbs = ExtrbsLines.new(prism, parsed.declarations)
             reported = reported_diagnostics(parsed.diagnostics, prism.comments, uses.lines)
             converter = Converter.new(parsed, ScopeIndex.new(prism.value), prism.comments, extrbs,
-                                      dropped_lines: reported.to_set { |line, _| line })
+                                      dropped_lines: reported.to_set { |line, _| line }, encoding: encoding)
             declarations = converter.call
             diagnostic_notices = reported.map(&:last)
             # ADR-112's `@extrbs` lines opt a file in (ADR-93 WD1), by the gem reader's ruling ({ExtrbsLines#present?}),
@@ -145,10 +155,10 @@ module Rigor
           # instead of failing the build of its own class. Each is marked not read, for `rigor sig-gen`. The file's
           # imports head it, so a short name the skeleton writes (an `@rbs inherits` type argument, a generic bound, a
           # `Data.define` member's `#:` type) resolves as it does in the file.
-          def skeleton(path, source, prism, stand_down, uses)
+          def skeleton(path, source, prism, stand_down, uses, encoding)
             parsed = ::RBS::InlineParser.parse(::RBS::Buffer.new(name: path, content: source), prism)
             converter = Converter.new(parsed, ScopeIndex.new(prism.value), prism.comments,
-                                      ExtrbsLines.new(prism, parsed.declarations), skeleton: true)
+                                      ExtrbsLines.new(prism, parsed.declarations), encoding: encoding, skeleton: true)
             declarations = converter.call
             [:ok, render(declarations.empty? ? [] : uses.directives + declarations), [stand_down]]
           end

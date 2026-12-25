@@ -50,6 +50,9 @@ module Rigor
               @annotated
             end
 
+            # The types the members' `#:` comments write.
+            def types = attributes.filter_map(&:last)
+
             def constructor
               @call.receiver.name
             end

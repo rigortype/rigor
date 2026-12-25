@@ -125,6 +125,27 @@ RSpec.describe Rigor::MCP::Server do
 
       expect(indexes.instance_variable_get(:@slots)).to be_empty
     end
+
+    it "reads each file's mixin calls once, for references and widened definitions together" do
+      write("lib/a.rb", "#{File.read('lib/a.rb')}\nmodule Loud\n  def shout = 1\nend\n")
+      scans = spy_on_mixin_scans
+      references
+      expect(scans.size).to eq(1)
+      references
+      document("rigor_definition", { "target" => "Loud#shout", "overrides" => true })
+
+      expect(scans.size).to eq(1)
+    end
+  end
+
+  # The bytes of every mixin scan the server's calls ran.
+  def spy_on_mixin_scans
+    [].tap do |scans|
+      allow(Rigor::References::MixinScan).to receive(:scan).and_wrap_original do |original, bytes, **options|
+        scans << bytes if calling[:server]
+        original.call(bytes, **options)
+      end
+    end
   end
 
   describe "an edit between two calls" do
@@ -198,6 +219,25 @@ RSpec.describe Rigor::MCP::Server do
       File.utime(stamp, stamp, "other/sub.rb")
 
       expect(overridden_outside?).to be(false)
+    end
+
+    # What a kept mixin scan could hide: the call that opens the module's includer set is written, and then removed,
+    # in a file outside `paths:`.
+    it "is seen in a mixin call added to and removed from a file outside the configured paths" do
+      write("lib/loud.rb", "module Loud\n  def shout = 1\nend\n")
+      write("other/mix.rb", "x.freeze(Loud)\n")
+      expect(includers_open?).to be(false)
+      write("other/mix.rb", "x.extend(Loud)\n")
+      expect(includers_open?).to be(true)
+      write("other/mix.rb", "x.freeze(Loud)\n")
+
+      expect(includers_open?).to be(false)
+    end
+
+    def includers_open?
+      over_mcp = document("rigor_definition", { "target" => "Loud#shout", "overrides" => true })
+      expect(over_mcp).to eq(JSON.parse(cli_output("definition", "--format=json", "--overrides", "Loud#shout")))
+      over_mcp.fetch("includers_open")
     end
 
     def overridden_outside?

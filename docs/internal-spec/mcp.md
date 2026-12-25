@@ -190,7 +190,7 @@ A filesystem that keeps whole seconds answers one stat tuple for two same-size w
 
 A call that raises or ends in exit `70` MUST leave no world held. A target the command refuses as written (no such file, a position outside it) keeps it.
 
-No typed file is kept between calls: `rigor_references` types the files with an open call of the name again on every call, as far as the ledger's tier 2 reads them.
+No typed file is kept between calls: `rigor_references` types the files with an open call of the name again on every call, as far as the ledger's tier 2 reads them. *Implementation:* what is kept beside the world is syntax read from one file, found again by the file's content: the mixin scan of each corpus file (`LanguageServer::MixinScans`) and what go to definition reads of it (`CorpusCache`).
 
 A plugin that reads a project file without its `IoBoundary`, or lists one without a `watch:` or boundary listing row, is outside what these checks see, as it is for the language server.
 

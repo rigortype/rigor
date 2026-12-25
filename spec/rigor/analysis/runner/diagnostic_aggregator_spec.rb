@@ -1211,6 +1211,16 @@ RSpec.describe Rigor::Analysis::Runner::DiagnosticAggregator do
       end
     end
 
+    %w[GenericParameterMismatchError InstanceVariableDuplicationError ClassInstanceVariableDuplicationError
+       SuperclassMismatchError NoSuperclassFoundError InvalidTypeApplicationError].each do |name|
+      it "keeps its own wording, unquoted, for a #{name}" do
+        message = advice_for("RBS::#{name}", "::Acme", ["#{Dir.pwd}/sig/a.rbs"])
+
+        expect(message).to include("Conflicting signature file(s): sig/a.rbs.")
+        expect(message).not_to include("RBS rejects the definition")
+      end
+    end
+
     # Issue #4147 — the duplicate advice is a closed list, so a class this code has never seen is quoted.
     it "quotes RBS's message for an error class it has never seen" do
       failures = [["Acme", "RBS::BrandNewError", "::Acme", ["#{Dir.pwd}/sig/a.rbs"], nil, nil,

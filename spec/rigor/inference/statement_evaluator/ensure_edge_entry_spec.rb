@@ -738,15 +738,31 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
       end
     end
 
-    # Ruby prints "S" on both paths for each.
-    ['E3_C = "s"', 'Object::E3_C = "s"', '(E3_C, _ = "s", 1)'].each do |write|
+    # Ruby prints "S" on both paths for each: the constant is never nil, though its declared type is `String?`.
+    ['->(q = (E3_C = "s")) { q }.call', '->(q = (Object::E3_C = "s")) { q }.call',
+     '->(q = ((E3_C, _ = "s", 1))) { q }.call', 'E3_D ||= (E3_C = "s")'].each do |write|
       it "is withheld for a constant a guard narrowed (#{write})" do
-        ["ensure", "rescue ArgumentError"].each do |keyword|
-          source = "E3_C = ENV[\"E3_UNSET\"]\nunless E3_C\nbegin\n#{looped(write)}\n#{keyword}\n" \
-                   "puts E3_C.upcase\nend\nend\n"
-          expect(reports(source)).to eq([])
-        end
+        source = "require \"rigor/testing\"\nE3_C = ENV[\"HOME\"]\nif E3_C\nbegin\n#{write}\nInteger(\"zz\")\n" \
+                 "ensure\nRigor.dump_type(E3_C)\nputs E3_C.upcase\nend\nend\n"
+        expect(reports(source)).to eq([])
+        expect(dumps(source)).to eq(["Dynamic[top]"])
       end
+    end
+
+    # Ruby prints "one": the slot goes with the hash that held it, though `h` itself is already an unknown value.
+    it "is withheld for a slot whose variable such a write replaces" do
+      source = <<~RUBY
+        def m(h)
+          h[:k] ||= 0
+          begin
+            ->(q = (h = { k: 1 })) { q }.call
+            Integer("zz")
+          ensure
+            puts "one" if h[:k] == 1
+          end
+        end
+      RUBY
+      expect(reports(source)).to eq([])
     end
 
     # Ruby holds 2 on both paths for each.
@@ -773,6 +789,44 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
       end
       expect(entered.call("1")).to eq(["1"])
       expect(entered.call("nil")).to eq(["Dynamic[top]"])
+    end
+
+    # Ruby prints "nil": so does an attribute's fact.
+    it "is withheld for an attribute whose variable such a write replaces" do
+      source = <<~RUBY
+        E3_R = Struct.new(:r)
+        def m(o)
+          return unless o.r.is_a?(String)
+          begin
+            ->(q = (o = E3_R.new(nil))) { q }.call
+            Integer("zz")
+          ensure
+            puts "nil" if o.r.nil?
+          end
+        end
+      RUBY
+      expect(reports(source)).to eq([])
+    end
+
+    # Ruby holds `{ a: 1, b: 2 }`. The content floor has already loosened a local's shape, and no more is taken.
+    it "keeps the shape of a local a lambda never called would delete from" do
+      source = "h = { a: 1, b: 2 }\nbegin\nf = ->(q = h.delete(:a)) { q }\nInteger(\"zz\")\n" \
+               "rescue ArgumentError\nRigor.dump_type(h)\nend\n"
+      expect(dumps(source)).to eq(["{ ?a: 1, ?b: 2 }"])
+    end
+
+    # Ruby prints 1, then 2. The retry widening's answer for `tries` stands: a source shows the write.
+    it "leaves a retried clause's variable a source shows written" do
+      source = "tries = 0\nbegin\ntries += 1\nInteger(\"zz\")\nrescue ArgumentError\nRigor.dump_type(tries)\n" \
+               "retry if tries < 2\nend\n"
+      expect(dumps(source)).to eq(["Integer"])
+    end
+
+    # Ruby prints "two" from the third entry of the clause on: no source shows the lambda's parameter default.
+    it "is withheld in a retried clause for a write no source shows" do
+      source = "x = 1\ntries = 0\nbegin\ntries += 1\n->(q = (x = 2)) { q }.call if tries > 2\nInteger(\"zz\")\n" \
+               "rescue ArgumentError\nputs \"two\" if x == 2\nretry if tries < 4\nend\n"
+      expect(reports(source)).to eq([])
     end
 
     # Ruby holds 0 and 1 on every path: each write is to another variable, or to another slot.

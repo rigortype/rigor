@@ -3061,12 +3061,12 @@ module Rigor
         TypingState.current.without(CLAUSE_SINKS, &)
       end
 
-      # Runs `block`, a clause's pass from its raise edge, with no jump sink and, of the raise frames, the collectors
-      # alone: a raise that ran this clause goes on to the enclosing clauses, so what it wrote is a source of theirs. A
-      # collector only floors, but a {RetryEdge} joins what it is given, and a clause that `return`s raises nothing on.
+      # Runs `block`, a clause's pass from its raise edge whose jumps nothing collects, with the collectors alone of the
+      # raise frames: a raise that ran this clause goes on to the enclosing clauses, so what it wrote is a source of
+      # theirs. A collector only floors, but a {RetryEdge} joins what it is given, and a clause that `return`s raises
+      # nothing on.
       def in_raise_pass(&)
-        collectors = typing_state[RETRY_FRAMES]&.grep(RaiseSources::Collector).freeze
-        TypingState.current.without(JUMP_SINKS) { TypingState.current.with(RETRY_FRAMES, collectors, &) }
+        TypingState.current.with(RETRY_FRAMES, typing_state[RETRY_FRAMES]&.grep(RaiseSources::Collector).freeze, &)
       end
 
       # The scope a rescue clause of `node` enters with: it runs after any prefix of the body, so neither a `$_`

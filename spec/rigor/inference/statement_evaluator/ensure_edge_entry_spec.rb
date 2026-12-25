@@ -892,6 +892,12 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
       expect(dumps(source)).to eq(["Dynamic[top]"])
     end
 
+    # Ruby holds [1, "a"]. A rescue clause starts from the entry, whose type does not cover what the body added.
+    it "withholds in a rescue clause a local array the body adds another class to" do
+      source = "xs = []\nxs << 1\nbegin\nxs << \"a\"\nInteger(\"zz\")\nrescue ArgumentError\nRigor.dump_type(xs)\nend\n"
+      expect(dumps(source)).to eq(["Dynamic[top]"])
+    end
+
     # Ruby holds [1] in the clause when the block raises and [2] when it does not.
     it "withholds a local the begin also writes" do
       source = mutated("xs = []", "xs << 1\nyield\nxs = []\nxs << 2", "Rigor.dump_type(xs)")

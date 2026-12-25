@@ -73,7 +73,7 @@ RSpec.describe "CSV headers: return (#4307)", type: :runner do
 
   describe "on: the headers are written at the call" do
     it "answers CSV::Table for a literal headers value on read, readlines and parse" do
-      expect(dumped(<<~RUBY)).to eq([table] * 7)
+      expect(dumped(<<~RUBY)).to eq([table] * 8)
         def f(path, src)
           dump_type(CSV.read(path, headers: true))                # CSV::Table
           dump_type(CSV.read(path, headers: true, col_sep: ";"))  # CSV::Table
@@ -82,6 +82,7 @@ RSpec.describe "CSV headers: return (#4307)", type: :runner do
           dump_type(CSV.read(path, headers: "a,b"))               # CSV::Table
           dump_type(CSV.readlines(path, headers: true))           # CSV::Table
           dump_type(::CSV.parse(src, headers: true))              # CSV::Table
+          dump_type(CSV.read(path, headers: true) { })            # CSV::Table
         end
       RUBY
     end

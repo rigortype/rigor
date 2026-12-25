@@ -59,6 +59,17 @@ RSpec.describe "Struct.new value folding", type: :runner do
       expect(types).to eq(["dump_type: Dynamic[top]"])
     end
 
+    it "reads `.new` as untyped for a definition only the class body shows" do
+      types = dumped_types(<<~RUBY)
+        class Point < Struct.new(:v)
+          singleton_class.send(:define_method, :new) { |v| v && super(v) }
+        end
+        dump_type(Point.new(1))
+      RUBY
+
+      expect(types).to eq(["Dynamic[top]"])
+    end
+
     # A subclass of the subclass has no member layout of its own, so this fold never answers it, redefined or not.
     it "leaves a subclass of the redefining class to the meta-introspection tier" do
       types = dumped_types(<<~RUBY)

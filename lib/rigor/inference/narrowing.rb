@@ -1256,27 +1256,17 @@ module Rigor
           before = receiver_slot(node.receiver, scope)
           after = receiver_slot(node.receiver, falsey)
           return edges if before.nil? || after.nil?
-          return edges unless names_nil?(before.current) && !may_be_nil?(after.current)
+          return edges unless names_nil?(before.current)
 
           [truthy, narrow_slot(falsey, after, Type::Combinator.union(after.current, Type::Combinator.constant_of(nil)))]
         end
 
-        # Whether `type` has a `nil` arm of its own. A `Dynamic` / `Top` does not count: adding `nil` to it would
-        # state a possibility nothing declared.
+        # Whether `type` has a `nil` arm of its own. A `Dynamic` / `Top` has a non-`nil` half too, so it does not
+        # count: adding `nil` to it would state a possibility nothing declared.
         def names_nil?(type)
-          case type
-          when Type::Union then type.members.any? { |member| names_nil?(member) }
-          when Type::Dynamic, Type::Top then false
-          else !narrow_nil(type).is_a?(Type::Bot) && narrow_non_nil(type).is_a?(Type::Bot)
-          end
-        end
+          return type.members.any? { |member| names_nil?(member) } if type.is_a?(Type::Union)
 
-        def may_be_nil?(type)
-          case type
-          when Type::Dynamic, Type::Top then true
-          when Type::Union then type.members.any? { |member| may_be_nil?(member) }
-          else names_nil?(type)
-          end
+          !narrow_nil(type).is_a?(Type::Bot) && narrow_non_nil(type).is_a?(Type::Bot)
         end
 
         # v0.1.1 Track 1 slice 4 — `String#start_with?` / `#end_with?` / `#include?` against a

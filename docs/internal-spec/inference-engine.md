@@ -349,6 +349,12 @@ Every certainty reader (except total `case`, `Narrowing.exhausted_when_case?` [#
 
 - `Scope#self_type` is `nil` at top level, `Singleton[<name>]` in `ClassNode`/`ModuleNode`/`class << self` and singleton `DefNode`s, `Nominal[<name>]` in instance `DefNode`s. Included in `Scope#==` and `Scope#hash`; `Scope#join` resets to `nil` on disagreement.
 - **Class-creating meta calls** (`Class.new`, `Module.new`, `Struct.new`, `Data.define` with block): enter block with `Singleton[<name>]` (retaining outer locals). At constant-write position (`Const = ...`, `Holder::Const = ...`, `||=`, or unwrapped `.freeze` / `Const = Const || ...`, [#590](https://github.com/rigortype/rigor/issues/590), [#703](https://github.com/rigortype/rigor/issues/703), [#963](https://github.com/rigortype/rigor/issues/963)), uses the constant's qualified name; elsewhere uses `AnonymousMetaClass.name_for` (`#<Label:path:line:col>` or `Struct::Named` [#2968](https://github.com/rigortype/rigor/issues/2968)). `K = Struct.new("Named", ...)` links both names via `ENVELOPE_SAME_CLASS_KIND` ([#2979](https://github.com/rigortype/rigor/issues/2979)).
+- **`Data` / `Struct` constructor fold** ([ADR-48](../adr/48-data-struct-value-folding.md)): `.new` and `.[]` answer an instance only while nothing shows the constructor redefined. `.new` MUST read `Dynamic[top]` when ([#4165](https://github.com/rigortype/rigor/issues/4165)):
+  - a singleton `def` or a discovered singleton method of that name is on the class or an ancestor (`extend`, `alias`, `define_singleton_method`), or the class object is given one from outside (`def K.new`, `K.define_singleton_method(:new)`);
+  - the class's bodies, or the block of its `Data.define` / `Struct.new` constant, mention a definition of `new` at any depth short of a nested `class` / `module` body (`Inference::ConstructorRedefinition`);
+  - a project signature declares `self.new` on it with a return type other than `instance` or the class itself;
+  - the class is an anonymous `Data.define(…) do … end` whose block mentions one (the `define` call itself reads `Dynamic[top]`).
+  `.[]` does not call `new`, so only its own definitions count: a `def` or a signature answers it through ordinary dispatch, and any other definition reads `Dynamic[top]`.
 - `Prism::SelfNode` types as `scope.self_type || Dynamic[top]` (no fallback event); implicit-self `CallNode`s adopt `scope.self_type`.
 
 ### Instance-, Class-, and Global-Variable Bindings

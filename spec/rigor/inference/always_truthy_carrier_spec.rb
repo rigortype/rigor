@@ -85,12 +85,20 @@ RSpec.describe "always-truthy carriers on a falsey edge" do
     "&.!" => "Integer[-5..5]?",
     "&.nil?" => "Integer[-5..5]?",
     "&.instance_of?(NilClass)" => "Integer[-5..5]?",
+    "&.kind_of?(Object)" => "Integer[-5..5]?",
     "&.==(nil)" => "Integer[-5..5]?"
   }.each do |call, expected|
     it "keeps `nil` on the falsey edge of `x#{call}`" do
       source = "x = (rand(-5..5) if rand < 0.5)\nif x#{call} then 1 end\n"
 
       expect(falsey_local(source, :x)).to eq(expected)
+    end
+  end
+
+  # The call is never skipped on a receiver that cannot be `nil`, so no `nil` appears.
+  { "&.positive?" => "Integer[-5..0]", "&.nil?" => "Integer[-5..5]" }.each do |call, expected|
+    it "adds no `nil` on the falsey edge of `x#{call}` for a receiver that cannot be `nil`" do
+      expect(falsey_local("x = rand(-5..5)\nif x#{call} then 1 end\n", :x)).to eq(expected)
     end
   end
 

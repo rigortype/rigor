@@ -95,6 +95,125 @@ RSpec.describe "Data.define value folding", type: :runner do
     end
   end
 
+  # Each spelling below is read by one half of the test alone, so each example fails without that half.
+  describe "a constructor redefined in another spelling" do
+    it "reads the discovered methods through the ancestors" do
+      types = dumped_types(<<~RUBY)
+        module Ctor
+          define_method(:new) { |v| v && super(v) }
+        end
+        class Extended < Data.define(:v)
+          extend Ctor
+        end
+        dump_type(Extended.new(1))
+      RUBY
+
+      expect(types).to eq(["Dynamic[top]"])
+    end
+
+    it "reads `def Const.new` written outside the class" do
+      types = dumped_types(<<~RUBY)
+        class Point < Data.define(:v)
+        end
+        def Point.new(v) = v && super
+        dump_type(Point.new(1))
+      RUBY
+
+      expect(types).to eq(["Dynamic[top]"])
+    end
+
+    it "reads a definition anywhere in the class's bodies or its constant's block" do
+      types = dumped_types(<<~RUBY)
+        class Evaled < Data.define(:v)
+          singleton_class.class_eval do
+            def new(v) = v && super
+          end
+        end
+        class Sent < Data.define(:v)
+          singleton_class.send(:define_method, :new) { |v| v && super(v) }
+        end
+        Constant = Data.define(:v) do
+          send(:define_singleton_method, :new) { |v| v }
+        end
+        dump_type(Evaled.new(1))
+        dump_type(Sent.new(1))
+        dump_type(Constant.new(1))
+      RUBY
+
+      expect(types).to eq(["Dynamic[top]"] * 3)
+    end
+
+    it "reads an anonymous class's block, which leaves no name to ask about at `.new`" do
+      types = dumped_types(<<~RUBY)
+        klass = Data.define(:v) do
+          def self.new(v) = v && super
+        end
+        dump_type(klass.new(1))
+      RUBY
+
+      expect(types).to eq(["Dynamic[top]"])
+    end
+
+    it "still folds an anonymous class that defines no `new`, and `.[]` beside a lexical mention" do
+      types = dumped_types(<<~RUBY)
+        plain = Data.define(:v)
+        blocked = Data.define(:v) do
+          def zero? = v.zero?
+        end
+        class Named < Data.define(:v)
+          def initialize(v:) = super(v: v)
+          singleton_class.class_eval { def new(v) = v && super }
+        end
+        dump_type(plain.new(v: 1))
+        dump_type(blocked.new(v: 1))
+        dump_type(Named[1])
+      RUBY
+
+      expect(types).to eq(["Data(v: 1)", "Data(v: 1)", "Named(v: 1)"])
+    end
+
+    it "reads `.[]` as untyped where no `def` can answer for it" do
+      types = dumped_types(<<~RUBY)
+        class Point < Data.define(:v)
+          define_singleton_method(:[]) { |v| v }
+        end
+        dump_type(Point[1])
+      RUBY
+
+      expect(types).to eq(["Dynamic[top]"])
+    end
+
+    # `rigor sig-gen` declares `self.new` as `-> instance` for every Data class, which is the constructor itself.
+    it "reads a signature that declares something other than the instance" do
+      result = analyze(<<~RUBY, sig: { "point.rbs" => <<~RBS })
+        require "rigor/testing"
+        include Rigor::Testing
+        Maybe = Data.define(:v)
+        Same = Data.define(:v)
+        Named = Data.define(:v)
+        dump_type(Maybe.new(1))
+        dump_type(Same.new(1))
+        dump_type(Named.new(1))
+        dump_type(Maybe[1])
+      RUBY
+        class Maybe
+          def self.new: (Integer v) -> Maybe?
+          def self.[]: (Integer v) -> Symbol
+        end
+        class Same
+          def self.new: (Integer v) -> instance
+        end
+        class Named
+          def self.new: (Integer v) -> Named
+        end
+      RBS
+      types = result.diagnostics.select { |d| d.message.start_with?("dump_type") }.map(&:message)
+
+      expect(types).to eq(["dump_type: Dynamic[top]", "dump_type: Same(v: 1)", "dump_type: Named(v: 1)",
+                           "dump_type: Symbol"])
+    end
+  end
+
   describe "the local-bound form" do
     it "folds Data.define, .new, member reads, and projections" do
       types = dumped_types(<<~RUBY)

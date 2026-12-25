@@ -724,7 +724,7 @@ module Rigor
       # An intersection is never falsey when a member proves it and no member is unknown. A member declared
       # `Object`, `Kernel` or `BasicObject` proves nothing: `nil` is one (#4262).
       def truthy_intersection?(members)
-        return false if members.any? { |member| member.is_a?(Type::Dynamic) || member.is_a?(Type::Top) }
+        return false if members.any?(Type::Dynamic)
 
         members.any? { |member| truthy_witness?(member) }
       end

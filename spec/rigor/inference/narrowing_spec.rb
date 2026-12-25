@@ -174,6 +174,8 @@ RSpec.describe Rigor::Inference::Narrowing do
       expect(described_class.narrow_falsey(type)).to eq(type)
     end
 
+    def named(name) = Rigor::Type::Combinator.nominal_of(name)
+
     # The Object and Kernel rows pin the exclusion of those names: counting them as proof empties the fragment.
     {
       "an Object member" => -> { [Rigor::Type::Combinator.nominal_of("Object"), optional_string] },
@@ -182,12 +184,27 @@ RSpec.describe Rigor::Inference::Narrowing do
          Rigor::Type::Combinator.union(constant_false, Rigor::Type::Combinator.constant_of(true))]
       end,
       "an untyped member beside an optional one" => -> { [Rigor::Type::Combinator.untyped, optional_string] },
-      "an untyped member beside a truthy one" => -> { [Rigor::Type::Combinator.untyped, string_nominal] }
+      "an untyped member beside a truthy one" => -> { [Rigor::Type::Combinator.untyped, string_nominal] },
+      "`BasicObject` and `Object` alone" => -> { [named("BasicObject"), named("Object")] },
+      "`FalseClass` and `Object` alone" => -> { [named("FalseClass"), named("Object")] },
+      "`NilClass` and `Object` alone" => -> { [named("NilClass"), named("Object")] },
+      "a union one arm of which is `Object`" => lambda {
+        [named("Kernel"), Rigor::Type::Combinator.union(named("Object"), string_nominal)]
+      },
+      "a difference over `Object`" => lambda {
+        [named("Kernel"),
+         Rigor::Type::Combinator.difference(named("Object"), Rigor::Type::Combinator.constant_of(""))]
+      }
     }.each do |label, members|
       it "keeps an intersection with #{label}" do
         type = Rigor::Type::Combinator.intersection(*instance_exec(&members))
         expect(described_class.narrow_falsey(type)).to eq(type)
       end
+    end
+
+    it "rejects an intersection one member of which proves it, beside one that proves nothing" do
+      type = Rigor::Type::Combinator.intersection(named("Object"), string_nominal)
+      expect(described_class.narrow_falsey(type)).to eq(Rigor::Type::Combinator.bot)
     end
 
     it "rejects an intersection that has an always-truthy member" do

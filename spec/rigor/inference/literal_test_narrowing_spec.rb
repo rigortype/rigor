@@ -88,6 +88,15 @@ RSpec.describe "literal test narrowing", type: :runner do
     end
   end
 
+  describe "Complements.literal_test_edges" do
+    it "answers nil for a literal that is no trusted value" do
+      subject_type = union_of([1, 2])
+      [union_of([1.0]), Rigor::Type::Combinator.nominal_of("String")].each do |literal|
+        expect(Rigor::Inference::Narrowing::Complements.literal_test_edges(subject_type, literal, :===)).to be_nil
+      end
+    end
+  end
+
   describe "what is left alone" do
     let(:symbol_nominal) { Rigor::Type::Combinator.nominal_of("Symbol") }
 
@@ -173,13 +182,16 @@ RSpec.describe "literal test narrowing", type: :runner do
       require "rigor/testing"
       include Rigor::Testing
       class Box
-        def initialize = (@o = ARGV.empty? ? :add : :sub)
-        def flip = (@o = @o == :add ? :sub : :add)
+        def initialize(callback)
+          @o = ARGV.empty? ? :add : :sub
+          @callback = callback
+        end
+
         def m
           return unless @o.eql?(:add)
 
           dump_type(@o)
-          flip
+          @callback.call
           dump_type(@o)
         end
       end

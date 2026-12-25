@@ -459,7 +459,7 @@ RSpec.describe "literal test narrowing", type: :runner do
       end
     end
 
-    # The constant folder reports the `eql?(nil)` test itself, as it did before issue #4231, and nothing follows from it.
+    # The constant folder reports the `eql?(nil)` test itself, as it did before issue #4231. Nothing follows from it.
     it "leaves the type after the join as it was, under `eql?(nil)`" do
       source = greeter("warn \"name unset\" if @name.eql?(nil)\n    name = @name\n    name.upcase")
 

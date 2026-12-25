@@ -12,6 +12,7 @@ module Rigor
       def tracer: () -> FallbackTracer?
       def dynamic_top: () -> Type::Dynamic
       def statements_or_nil: (untyped statements_node) -> Type::t
+      def type_of_sequence: (untyped statements) -> Type::t
       def fallback_for: (untyped node, family: Symbol) -> Type::t
       def record_fallback: (untyped node, family: Symbol, inner_type: Type::t) -> void
       def resolve_constant_name: (String name, ?rooted: bool, ?caller_derived: bool) -> Type::t?
@@ -55,6 +56,11 @@ module Rigor
         def self?.nominal_range_for_endpoints: (untyped left_node, untyped right_node, ExpressionTyper typer) -> Type::Nominal
         def self?.static_range_endpoint: (untyped node, ExpressionTyper typer) -> ([false, nil] | [true, Float | Integer | String] | [true, nil])
         def self?.statements_type_for: (untyped statements_node, ExpressionTyper typer) -> Type::t
+      end
+
+      module Sequences
+        def self?.type_of_sequence: (untyped statements, ExpressionTyper typer) -> Type::t
+        def self?.type_of_begin_list: (untyped node, ExpressionTyper typer) -> Type::t
       end
 
       module Writes

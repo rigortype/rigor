@@ -65,6 +65,7 @@ require_relative "expression_typer/composites"
 require_relative "expression_typer/guard_signature"
 require_relative "expression_typer/missed_clause"
 require_relative "expression_typer/per_element_assemblers"
+require_relative "expression_typer/sequences"
 require_relative "expression_typer/signed_return"
 require_relative "expression_typer/writes"
 require_relative "call_ladder/user_method"
@@ -525,6 +526,10 @@ module Rigor
         end
       end
 
+      # @api private — public only so {Composites} can call it on the typer it is given: the value of the list of
+      # `statements` (nil for none) written as an expression ({Sequences}).
+      def type_of_sequence(statements) = Sequences.type_of_sequence(statements, self)
+
       # @api private — public only so {Writes} can call it on the typer it is given.
       def dynamic_top
         Type::Combinator.untyped
@@ -962,19 +967,8 @@ module Rigor
       # value when no exception fires), plus each rescue body in the rescue chain. The ensure clause runs but
       # does not contribute to the begin's value.
       def type_of_begin(node)
-        rescue_clause = node.rescue_clause
-        else_clause = node.else_clause
-
-        primary_type =
-          if else_clause
-            type_of(else_clause)
-          elsif node.statements
-            statements_or_nil(node.statements)
-          else
-            Type::Combinator.constant_of(nil)
-          end
-
-        rescue_types = rescue_chain_types(rescue_clause, node.statements)
+        primary_type = Sequences.type_of_begin_list(node, self)
+        rescue_types = rescue_chain_types(node.rescue_clause, node.statements)
         Type::Combinator.union(primary_type, *rescue_types)
       end
 

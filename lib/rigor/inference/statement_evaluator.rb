@@ -50,6 +50,7 @@ require_relative "self_call_ivar_writes"
 require_relative "opaque_mutation"
 require_relative "direct_ivar_writes"
 require_relative "intervening_ivar_reset"
+require_relative "match_predicate_edges"
 require_relative "match_rebinding"
 require_relative "clause_widening"
 require_relative "element_read_widening"
@@ -4648,7 +4649,8 @@ module Rigor
       def eval_with_edges(node, entry)
         unless and_or_right_effects?(node)
           type, post = sub_eval(node, entry)
-          return [type, post, *OperandChainEffects.edges(node, Narrowing.predicate_scopes(node, post))]
+          edges = OperandChainEffects.edges(node, Narrowing.predicate_scopes(node, post))
+          return [type, post, *MatchPredicateEdges.apply(node, entry, edges)]
         end
 
         @on_enter&.call(node, entry)

@@ -1,0 +1,139 @@
+# frozen_string_literal: true
+
+require "prism"
+
+require_relative "../source/node_children"
+require_relative "../type"
+require_relative "captured_locals"
+
+module Rigor
+  module Inference
+    # Issue #4164 — the two edges of a condition that holds `expr in pattern`.
+    #
+    # The match is typed with every name the pattern binds, and both edges of the condition were narrowed from that
+    # scope, so `y` read as bound where the match had failed: `if v in Integer => y; end; y` was `Integer` where Ruby
+    # holds `nil`. {.apply} rebinds, on each edge where a match did not certainly match, the names its pattern binds.
+    #
+    # A match is looked for only where the condition's value says whether it matched: the condition itself, reached
+    # through a single-statement parenthesis, `!` / `not`, and an operand of `&&` / `||`. Any other node ends the walk
+    # and leaves the edges as they were computed. So does a name the condition writes more than once. The scope after
+    # a match that is not a condition is not touched.
+    #
+    # Normative statement: `docs/type-specification/control-flow-analysis.md`, "One-line pattern match as a
+    # condition".
+    module MatchPredicateEdges
+      BLOCK_NODES = Set[Prism::BlockNode, Prism::LambdaNode].freeze
+      private_constant :BLOCK_NODES
+
+      module_function
+
+      # `edges` — the `[truthy, falsey]` scopes of the condition `node` — with the names bound by a match inside it
+      # read as Ruby leaves them. `entry` is the scope the condition was entered with.
+      def apply(node, entry, edges)
+        truthy, falsey = edges
+        [rebind(node, node, true, entry, truthy), rebind(node, node, false, entry, falsey)]
+      end
+
+      # `edge` after every match under `node`, where `value` is what `node` is known to be on it: true, false, or nil
+      # when either. A match under a known-true value certainly matched, and under a known-false one certainly failed.
+      def rebind(root, node, value, entry, edge)
+        case node
+        when Prism::MatchPredicateNode
+          value == true ? edge : unmatched(root, node, value, entry, edge)
+        when Prism::ParenthesesNode
+          inner = sole_statement(node)
+          inner ? rebind(root, inner, value, entry, edge) : edge
+        when Prism::CallNode
+          if negation?(node)
+            rebind(root, node.receiver, value.nil? ? nil : !value, entry, edge)
+          else
+            edge
+          end
+        when Prism::AndNode, Prism::OrNode
+          # A true `&&` and a false `||` say both operands are that value; the other outcome says nothing of either.
+          known = value == node.is_a?(Prism::AndNode) ? value : nil
+          rebind(root, node.right, known, entry, rebind(root, node.left, known, entry, edge))
+        else
+          edge
+        end
+      end
+
+      def sole_statement(node)
+        body = node.body
+        body.body.first if body.is_a?(Prism::StatementsNode) && body.body.size == 1
+      end
+
+      def negation?(node)
+        node.name == :! && !node.receiver.nil? && node.arguments.nil? && node.block.nil?
+      end
+
+      # `edge` for a match that did not certainly match there: each name the pattern binds reads what the pattern
+      # binds or what the name read before. CRuby assigns a pattern's targets as it goes, so a failed match may have
+      # assigned any of them; the target of the outermost `pattern => name` alone is assigned after its pattern
+      # matched, so where the match certainly failed it still holds what it held.
+      def unmatched(root, match, value, entry, edge)
+        names = targets(match.pattern)
+        return edge if names.empty?
+
+        capture = match.pattern.target.name if value == false && match.pattern.is_a?(Prism::CapturePatternNode)
+        names.reduce(edge) do |scope, name|
+          next scope unless scope.local(name) && writes(root, name) == 1
+
+          before = entry.local(name)
+          if name == capture && before
+            restore_marks(scope.with_local(name, before), entry, name, nil_from_entry: true)
+          else
+            join_binding(scope, entry, name, before || Type::Combinator.constant_of(nil))
+          end
+        end
+      end
+
+      def join_binding(scope, entry, name, before)
+        matched = scope.local(name)
+        joined = scope.with_mutated_local(name, Type::Combinator.union(matched, before))
+        restore_marks(joined, entry, name, nil_from_entry: !admits_nil?(matched))
+      end
+
+      # The marks `name` carried into the condition, each of which only withholds a finding. A rebind drops them, and
+      # the path where the match did not run its binding still holds the marked value. The declaration-sourced marks
+      # are about a `nil`, so they stay only where the matched binding brings none of its own.
+      def restore_marks(scope, entry, name, nil_from_entry:)
+        if nil_from_entry
+          scope = scope.with_local_declaration_mark(name) if entry.declaration_sourced?(:local, name)
+          scope = scope.with_popped_element_mark(name) if entry.declaration_sourced?(:popped_element, name)
+        end
+        scope = scope.with_published_constant_mark(:local, name) if entry.published_constant_sourced?(:local, name)
+        cause = entry.optimistic_local(name)
+        return scope unless cause
+
+        scope.with_optimistic_local(name, cause, miss: entry.optimistic_local_miss(name))
+      end
+
+      def admits_nil?(type)
+        return type.members.any? { |member| admits_nil?(member) } if type.is_a?(Type::Union)
+
+        type == Type::Combinator.constant_of(nil)
+      end
+
+      # The names `pattern` assigns. A pinned expression is a value the pattern compares with.
+      def targets(pattern, names = [])
+        case pattern
+        when Prism::LocalVariableTargetNode then names << pattern.name
+        when Prism::PinnedExpressionNode then nil
+        else pattern.rigor_each_child { |child| targets(child, names) }
+        end
+        names
+      end
+
+      # How many nodes under `node` write the local `name` of the condition's own frame. A write inside a block counts
+      # when it binds past the block (its `depth`), so a block's own local of that name does not.
+      def writes(node, name, nesting = 0)
+        own = CapturedLocals::LOCAL_WRITE_NODES.include?(node.class) && node.name == name && node.depth >= nesting
+        count = own ? 1 : 0
+        nesting += 1 if BLOCK_NODES.include?(node.class)
+        node.rigor_each_child { |child| count += writes(child, name, nesting) }
+        count
+      end
+    end
+  end
+end

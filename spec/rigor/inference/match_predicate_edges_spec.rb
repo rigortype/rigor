@@ -1,0 +1,477 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+require "rigor/inference/match_predicate_edges"
+require_relative "../../support/ruby_run"
+
+# Issue #4164 — on the edge of a condition where `expr in pattern` did not match, a name the pattern binds reads what
+# the pattern binds or what it read before (`nil` when it was unbound), not only what the pattern binds.
+#
+# Each example is one program. `ruby:` is what it prints under CRuby, run here with a `dump_type` that prints its
+# argument, and is the witness; `types:` is what the engine answers at each `dump_type`, in source order; `reports:`
+# is every error or warning the engine raises on it.
+RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
+  def expect_program(source, ruby:, types: [], reports: [])
+    expect(RubyRun.stdout(source, prelude: "def dump_type(value) = (p value; value)\n").lines(chomp: true)).to eq(ruby)
+
+    header = "require \"rigor/testing\"\ninclude Rigor::Testing\n"
+    found = analyze(header + source).diagnostics.sort_by { |d| [d.line, d.column] }
+    dumps, others = found.partition { |d| d.rule == "dump.type" }
+    expect(dumps.map { |d| d.message.delete_prefix("dump_type: ") }).to eq(types)
+    expect(others.reject { |d| d.severity == :info }.map(&:rule)).to eq(reports)
+  end
+
+  let(:shapes) do
+    <<~RUBY
+      def t1(v) = ((v in Integer => y) && y > 0 ? y + 1 : 0)
+      def t2(v)
+        if (v in Integer => y) && v.odd?
+          y + 1
+        end
+      end
+      def t3(v)
+        return 0 unless v in Integer => y
+        y + 1
+      end
+      def t4(v)
+        return 0 if !(v in Integer => y)
+        y + 1
+      end
+      def t5(v)
+        (v in Integer => y) or return 0
+        y + 1
+      end
+      def t6(v)
+        ok = v in Integer => y
+        ok ? y + 1 : 0
+      end
+      def t7(v)
+        v in [Integer => a, Integer => b]
+        a + b
+      end
+      def t8(v)
+        while v in [Integer => h, *rest]
+          v = rest
+          h + 1
+        end
+        0
+      end
+      def t9(v)
+        x = (v in {name: String => name}) ? name.upcase : "none"
+        x
+      end
+      def t10(v)
+        raise "no" unless v in {name: String => name}
+        name.upcase
+      end
+      def t11(v)
+        if v in y
+          y
+        else
+          y
+        end
+      end
+      p t1(3), t2(3), t3(3), t4(3), t5(3), t6(3), t7([1, 2]), t8([1, 2]), t9({name: "a"}), t10({name: "a"}), t11(1)
+    RUBY
+  end
+
+  let(:unread) do
+    <<~RUBY
+      def t(c)
+        v = c ? 1 : "s"
+        unless [(v in Integer => y)].all?
+          dump_type(y)
+        end
+      end
+      def u(c)
+        v = c ? 1 : "s"
+        unless c.!=((v in Integer => y))
+          dump_type(y)
+        end
+      end
+      def w(c)
+        v = c ? 1 : "s"
+        unless (ok = (v in Integer => y))
+          dump_type(y)
+        end
+      end
+      def x(c)
+        v = c ? 1 : "s"
+        unless (c; v in Integer => y)
+          dump_type(y)
+        end
+      end
+      t(false)
+      u(false)
+      w(false)
+      x(false)
+    RUBY
+  end
+
+  # What `shapes` prints under CRuby.
+  let(:shapes_output) { %w[4 4 4 4 4 4 3 0].push('"A"', '"A"', "1") }
+
+  describe "an edge the match did not certainly match" do
+    it "reads nil beside the binding after an `if` with no else" do
+      expect_program(<<~RUBY, ruby: %w[nil], types: ["Integer?"])
+        def t(c)
+          v = c ? 1 : "s"
+          if v in Integer => y
+          end
+          dump_type(y)
+        end
+        t(false)
+      RUBY
+    end
+
+    it "reads nil in the body of an `unless` and the binding alone in its else" do
+      expect_program(<<~RUBY, ruby: %w[nil 1], types: ["Integer?", "Integer"])
+        def t(c)
+          v = c ? 1 : "s"
+          unless v in Integer => y
+            dump_type(y)
+          else
+            dump_type(y)
+          end
+        end
+        t(false)
+        t(true)
+      RUBY
+    end
+
+    it "reads nil in the else of an array pattern, and after the `if`" do
+      expect_program(<<~RUBY, ruby: %w[nil nil 1 1], types: ["1", "1?", "1?"])
+        def t(c)
+          v = c ? [1] : "s"
+          if v in [y]
+            dump_type(y)
+          else
+            dump_type(y)
+          end
+          dump_type(y)
+        end
+        t(false)
+        t(true)
+      RUBY
+    end
+
+    it "reads nil in the right operand of `||` and in a ternary" do
+      expect_program(<<~RUBY, ruby: %w[nil nil], types: ["Integer?", "Integer?"])
+        def t(c)
+          v = c ? 1 : "s"
+          (v in Integer => y) || dump_type(y)
+        end
+        def u(c)
+          v = c ? 1 : "s"
+          (v in Integer => y) ? y : dump_type(y)
+        end
+        t(false)
+        u(false)
+      RUBY
+    end
+
+    it "reads nil in the branches of a `case` with no subject" do
+      expect_program(<<~RUBY, ruby: %w[1 nil], types: ["Integer", "Integer?"])
+        def t(c)
+          v = c ? 1 : "s"
+          case
+          when (v in Integer => y) then dump_type(y)
+          else dump_type(y)
+          end
+        end
+        t(true)
+        t(false)
+      RUBY
+    end
+
+    it "keeps the earlier value where the outermost capture certainly failed" do
+      expect_program(<<~RUBY, ruby: ['"old"'], types: ['"old"'])
+        def t(c)
+          v = c ? 1 : "s"
+          y = "old"
+          if v in Integer => y
+          else
+            dump_type(y)
+          end
+        end
+        t(false)
+      RUBY
+    end
+
+    it "keeps the earlier value beside the binding for a target CRuby may have assigned" do
+      expect_program(<<~RUBY, ruby: %w[1], types: ['"old" | 1'])
+        def t
+          y = "old"
+          if [1, "x"] in [y, Integer]
+          else
+            dump_type(y)
+          end
+        end
+        t
+      RUBY
+    end
+
+    it "joins the earlier value where the outermost capture may or may not have matched" do
+      expect_program(<<~RUBY, ruby: ['"old"', '"old"'], types: ['"old" | Integer'])
+        def t(c, d)
+          v = c ? 1 : "s"
+          y = "old"
+          if (v in Integer => y) && d
+          else
+            dump_type(y)
+          end
+        end
+        t(false, true)
+        t(false, false)
+      RUBY
+    end
+
+    it "reads nil for an unbound name an irrefutable pattern binds, and reports nothing" do
+      expect_program(<<~RUBY, ruby: %w[], types: ["Dynamic[top]?"])
+        def t(v)
+          if v in y
+            y
+          else
+            dump_type(y)
+          end
+        end
+        t(1)
+      RUBY
+    end
+
+    it "reports the nil receiver the issue asked for" do
+      expect_program(<<~RUBY, ruby: %w[], reports: ["call.possible-nil-receiver"])
+        def t(c)
+          v = c ? 1 : "s"
+          if v in Integer => y
+          end
+          y + 1
+        end
+        t(true)
+      RUBY
+    end
+  end
+
+  describe "the value of each operator on the path to the match" do
+    it "swaps the edges under `!` and `not`" do
+      expect_program(<<~RUBY, ruby: %w[nil nil], types: ["Integer?", "Integer", "Integer?", "Integer"])
+        def t(c)
+          v = c ? 1 : "s"
+          if !(v in Integer => y)
+            dump_type(y)
+          else
+            dump_type(y)
+          end
+        end
+        def u(c)
+          v = c ? 1 : "s"
+          if not(v in Integer => y)
+            dump_type(y)
+          else
+            dump_type(y)
+          end
+        end
+        t(false)
+        u(false)
+      RUBY
+    end
+
+    it "knows both operands matched on the truthy edge of `&&`, and nothing on the falsey one" do
+      expect_program(<<~RUBY, ruby: %w[1 nil 2], types: ["Integer", "Integer?"])
+        def t(c)
+          v = c ? 1 : "s"
+          if (v in Integer => y) && v == 1
+            dump_type(y)
+          else
+            dump_type(y)
+          end
+        end
+        t(true)
+        t(false)
+        def u(v)
+          if (v in Integer => z) && v.odd? then z end
+          z
+        end
+        p u(2)
+      RUBY
+    end
+
+    it "knows both operands failed on the falsey edge of `||`, and nothing on the truthy one" do
+      expect_program(<<~RUBY, ruby: %w[nil nil], types: ["Integer?", "Integer?", "Integer?"])
+        def t(c)
+          v = c ? 1 : "s"
+          if (v in Integer => y) || v == "s"
+            dump_type(y)
+          else
+            dump_type(y)
+          end
+        end
+        t(false)
+        def u(c)
+          v = c ? 1 : nil
+          if (v in Integer => y) || v
+          else
+            dump_type(y)
+          end
+        end
+        u(false)
+      RUBY
+    end
+
+    it "composes `!` with `&&` and `||`" do
+      expect_program(<<~RUBY, ruby: %w[1 1], types: %w[Integer Integer])
+        def t(c)
+          v = c ? 1 : "s"
+          unless !(v in Integer => y) || v.zero?
+            dump_type(y)
+          end
+        end
+        def u(c)
+          v = c ? 1 : "s"
+          if !(!(v in Integer => y) || false)
+            dump_type(y)
+          end
+        end
+        t(true)
+        u(true)
+      RUBY
+    end
+  end
+
+  describe "an edge the match certainly matched" do
+    it "stays silent on every shape Ruby runs" do
+      expect_program(shapes, ruby: shapes_output)
+    end
+
+    it "leaves a match that is not a condition as it was" do
+      expect_program(<<~RUBY, ruby: %w[nil], types: ["Integer"])
+        def t(c)
+          v = c ? 1 : "s"
+          v in Integer => y
+          dump_type(y)
+        end
+        t(false)
+      RUBY
+    end
+  end
+
+  # The walk ends at any node but a single-statement parenthesis, `!` and `&&` / `||`. What it leaves is the answer
+  # from before this rule, which may be narrower than Ruby's.
+  describe "a match the condition's value says nothing about" do
+    it "is left alone inside a call argument, an array, a write and a two-statement parenthesis" do
+      expect_program(unread, ruby: %w[nil nil nil nil], types: %w[Integer Integer Integer Integer],
+                             reports: ["flow.dead-assignment"])
+    end
+
+    it "is left alone when the condition writes the name a second time" do
+      expect_program(<<~RUBY, ruby: ['"s"', "2"], types: %w[Integer Integer])
+        def t(c)
+          v = c ? 1 : "s"
+          y = "old"
+          if (y = v) in Integer => y
+          else
+            dump_type(y)
+          end
+        end
+        def u
+          y = "old"
+          if [1].sum { y = 2 }.to_s in Integer => y
+          else
+            dump_type(y)
+          end
+        end
+        t(false)
+        u
+      RUBY
+    end
+
+    it "does not count a block's own local of that name as a second write" do
+      expect_program(<<~RUBY, ruby: %w[nil], types: ["Integer?"])
+        def t(c)
+          v = c ? 1 : "s"
+          if [v].map { |x; y| y = x }.first in Integer => y
+          else
+            dump_type(y)
+          end
+        end
+        t(false)
+      RUBY
+    end
+
+    it "reads an earlier write of the name by another operand" do
+      expect_program(<<~RUBY, ruby: %w[5], types: ["5 | String"])
+        def t(c)
+          v = c ? "s" : 1
+          unless !((y = 5) && (v in String => y))
+          else
+            dump_type(y)
+          end
+        end
+        t(false)
+      RUBY
+    end
+  end
+
+  # Each mark below withholds a finding on the value the name held before. A rebind that dropped it would report the
+  # program on the edge where the match did not run its binding.
+  describe "the marks of the value the name held before" do
+    it "keeps a declaration-sourced nil withheld" do
+      expect_program(<<~RUBY, ruby: ['"A"'])
+        class Box
+          def initialize = @name = nil
+          def name=(value)
+            @name = value
+          end
+
+          def t(v)
+            y = @name
+            if v in String => y
+            else
+              y.upcase
+            end
+          end
+        end
+        box = Box.new
+        box.name = "a"
+        p box.t(1)
+      RUBY
+    end
+
+    it "reports a nil the matched binding itself can hold" do
+      expect_program(<<~RUBY, ruby: %w[], reports: ["call.possible-nil-receiver"])
+        class Box
+          def initialize = @name = nil
+          def name=(value)
+            @name = value
+          end
+
+          def t(c)
+            y = @name
+            v = c ? "s" : nil
+            if v in y
+            else
+              y.upcase
+            end
+          end
+        end
+        Box.new.t(true)
+      RUBY
+    end
+
+    it "keeps an optimistic lookup from deciding a later condition" do
+      expect_program(<<~RUBY, ruby: %w[])
+        TABLE = { a: "x", b: "y" }.freeze
+
+        def t(key, v)
+          y = TABLE[key]
+          if v in String => y
+          else
+            puts "none" if y.nil?
+          end
+        end
+        t(:a, "s")
+      RUBY
+    end
+  end
+end

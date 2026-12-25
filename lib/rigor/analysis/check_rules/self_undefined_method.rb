@@ -158,8 +158,7 @@ module Rigor
           return false if scope.superclass_of(class_name)
           return false unless scope.includes_of(class_name).empty?
 
-          # Issue #4310 — a superclass only a `sig/` names, and upstream RBS declares as a skeleton.
-          !ReceiverPredicates.skeleton_ancestor?(class_name, scope)
+          true
         end
 
         def build_self_undefined_method_diagnostic(path, miss)

@@ -206,7 +206,7 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
 
   # Called, `helper` answers "1", "1" and a Binding, then raises. An implicit-receiver or `self.` call reaches the
   # private Kernel methods, but the class may define the name itself, so of their signatures only `raise`'s is kept.
-  # The literal `format` is folded before any signature is read.
+  # The literal `format` is folded before any signature is read, and `private` is `Module`'s, not `Kernel`'s.
   it "keeps of the private Kernel methods an implicit receiver reaches only those that answer bot" do
     skip_unless_declared
 
@@ -221,11 +221,14 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
           dump_type(self.binding)
           dump_type(raise("x"))
         end
+
+        def self.hide = dump_type(private)
       end
     RUBY
 
     expect(messages(source)).to eq(
-      ['dump_type: "1"', 'dump_type: "1"', "dump_type: Dynamic[top]", "dump_type: bot", *control_messages]
+      ['dump_type: "1"', 'dump_type: "1"', "dump_type: Dynamic[top]", "dump_type: bot", "dump_type: nil",
+       *control_messages]
     )
   end
 

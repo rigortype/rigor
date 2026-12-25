@@ -11,6 +11,7 @@ require_relative "../source/constant_path"
 require_relative "anonymous_meta_class"
 require_relative "definer_resolution"
 require_relative "block_call_timing"
+require_relative "block_redo_floor"
 require_relative "block_repetition"
 require_relative "block_parameter_binder"
 require_relative "body_fixpoint"
@@ -7430,7 +7431,7 @@ module Rigor
       # The continuation {#write_back_block_captures} binds, after which the block's later-run `return`s are collected
       # ({#collect_repeated_block_returns}).
       def block_capture_continuation(call_node, post_scope)
-        post_scope = write_back_block_captures(call_node, post_scope)
+        post_scope = BlockRedoFloor.apply(call_node.block, scope, write_back_block_captures(call_node, post_scope))
         collect_repeated_block_returns(call_node, post_scope)
         post_scope
       end
@@ -8959,11 +8960,12 @@ module Rigor
       # reports, as it does after straight-line `r << x`.
       def block_pass_entry(call_node, block, bindings)
         entry = build_block_entry_scope(call_node, block)
-        capture_pass_bindings(block, bindings).reduce(entry) do |acc, (name, type)|
+        entry = capture_pass_bindings(block, bindings).reduce(entry) do |acc, (name, type)|
           next acc.with_mutated_local(name, type) unless bindings.key?(name)
 
           bind_capture(acc, name, type, optimistic: @capture_exit_marks&.[](name))
         end
+        BlockRedoFloor.apply(block, scope, entry)
       end
 
       # Issue #1336 — `entry` with the index `||=` sites of a repeating block marked as the generic block-return pass
@@ -9259,9 +9261,10 @@ module Rigor
           keeps_unknown = scope.block_self_narrowing_unknown?(call_node)
           scope_with_params = MacroBlockSelfType.apply(scope_with_params, match, keeps_unknown: keeps_unknown)
         end
-        block_local_names(block_node).reduce(scope_with_params) do |acc, name|
+        scope_with_params = block_local_names(block_node).reduce(scope_with_params) do |acc, name|
           acc.with_local(name, Type::Combinator.constant_of(nil))
         end
+        BlockRedoFloor.apply(block_node, scope, scope_with_params)
       end
 
       # The ADR-16 `block_as_methods:` match for `call_node`, keyed on the explicit receiver's type, or on the

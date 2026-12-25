@@ -18,6 +18,7 @@ require_relative "../run_scoped_slots"
 require_relative "../typing_state"
 require_relative "../type_of_memo"
 require_relative "block_call_timing"
+require_relative "block_redo_floor"
 require_relative "block_repetition"
 require_relative "project_yielder"
 require_relative "block_parameter_binder"
@@ -4335,6 +4336,7 @@ module Rigor
         entry = entry.entering_block_without_back_edge_marks(block_node)
         entry = captured.lay(entry) if captured
         block_scope = BlockParameterBinder.new(expected_param_types: expected).bind_onto(block_node, entry)
+        block_scope = BlockRedoFloor.apply(block_node, scope, block_scope)
         return block_scope unless narrowing
 
         keeps_unknown = call_node ? scope.block_self_narrowing_unknown?(call_node) : false

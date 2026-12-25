@@ -173,10 +173,14 @@ Upstream's comment reader raises on a comment in another encoding, prose include
 file (#4245). The reader converts such a file to UTF-8 text for its own use (`Readers::BuiltinReader::Utf8Source`).
 
 - **A name that is not ASCII is another name after the conversion.** The engine reads the file itself, under the file's
-  encoding, so a declaration of the UTF-8 name would bind to nothing, or claim a member no object has. An annotation that
-  involves one is therefore dropped with a notice, and the `def` or `attr_*` is left out. A name another annotation can
-  use (an alias, a class with an annotated superclass, a `Data.define` class) stays declared by name only, because a class
-  whose annotation names an undeclared type does not build. A stood-down file follows the same rule.
+  encoding, so an annotation of the UTF-8 name binds to nothing there. An annotation that involves one is dropped with a
+  notice.
+- **Only the annotation is dropped.** A member with an ASCII name stays declared, untyped, and a class left without an
+  ancestor is marked opaque, so nothing it answers is reported as undefined. A `def` or `attr_*` whose own name is not
+  ASCII is left out. An alias and a `Data.define` class stay declared by name, because a class whose annotation names an
+  undeclared type does not build. A stood-down file follows the same rule.
+- **A class whose name is not ASCII keeps its members' annotations**, for RBS elsewhere that uses the UTF-8 name. The
+  file's own class does not read them, which a notice says.
 - **Symbol literals are compared, not parsed by spelling.** Each literal of the converted text is checked against the same
   literal of the file, and rewritten where the two name something else, so every escape is covered at once.
 

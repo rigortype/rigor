@@ -97,6 +97,19 @@ module Rigor
             return nil if source.empty?
 
             source, prism, encoding = Utf8Source.read(source, ::Rigor::Source::ProjectParse.parse(source))
+            result = read(source_file_path, source, prism, encoding)
+            return result unless encoding && result.is_a?(Array)
+
+            status, text, notices = result
+            [status, text, notices.map { |notice| Utf8Source.printable(notice) }]
+          rescue ::StandardError => e
+            # ADR-32 WD6 fail-soft, as on the gem path: an unknown upstream node ({Converter::UnknownNode}) lands here too.
+            [:error, "#{e.class}: #{e.message.to_s.lines.first.to_s.strip}"]
+          end
+
+          private
+
+          def read(path, source, prism, encoding)
             source, prism = StrayCommentBytes.scrub(source, prism)
             comments = prism.comments
             texts = comments.map { |comment| comment.location.slice }
@@ -110,15 +123,10 @@ module Rigor
             return [:ok, "", [unreadable_use_notice(*uses.unreadable)]] if uses.unreadable
 
             stand_down = stand_down_notice(comments, uses)
-            return skeleton(source_file_path, source, prism, stand_down, uses, encoding) if stand_down
+            return skeleton(path, source, prism, stand_down, uses, encoding) if stand_down
 
-            synthesize(source_file_path, source, prism, uses, encoding)
-          rescue ::StandardError => e
-            # ADR-32 WD6 fail-soft, as on the gem path: an unknown upstream node ({Converter::UnknownNode}) lands here too.
-            [:error, "#{e.class}: #{e.message.to_s.lines.first.to_s.strip}"]
+            synthesize(path, source, prism, uses, encoding)
           end
-
-          private
 
           def synthesize(path, source, prism, uses, encoding)
             parsed = ::RBS::InlineParser.parse(::RBS::Buffer.new(name: path, content: source), prism)

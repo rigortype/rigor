@@ -652,7 +652,8 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
   end
 
   # ADR-139 WD3's interim rule: the evaluator never enters these writes, so every source holds the entry's value. Ruby
-  # prints "written" for each, on the path that raises and on the one that finishes.
+  # prints "written" for each, on the path that raises and on the one that finishes. A slot of a local, and a global
+  # past a lambda call, are guards: the content floor and the call had already taken what they held.
   describe "a write the evaluator does not enter" do
     storages = {
       "a local" => ["x = 0", "x = 1", "x == 1"],

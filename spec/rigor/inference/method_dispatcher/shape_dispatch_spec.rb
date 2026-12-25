@@ -1212,7 +1212,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
         end
       end
 
-      it "leaves a range of any other element type to RBS" do
+      it "reads Dynamic[top] for a range of any other element type" do
         [nil,
          nominal("String"),
          nominal("Float"),
@@ -1221,7 +1221,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
          union(nominal("Integer"), constant(nil)),
          union(nominal("Integer"), nominal("Float"))].each do |element|
           receiver = element ? range_of(element) : nominal("Range")
-          expect(size_of(receiver)).to be_nil
+          expect(size_of(receiver)).to eq(Rigor::Type::Combinator.untyped)
         end
       end
 

@@ -1,0 +1,115 @@
+# frozen_string_literal: true
+
+require "prism"
+
+require_relative "../type"
+require_relative "captured_locals"
+require_relative "dynamic_origin"
+require_relative "loop_rebinds"
+require_relative "narrowing"
+
+module Rigor
+  module Inference
+    # Issue #1375, #1439 — the match globals and `$?` at the head of a region control returns to: a `while` / `until`
+    # predicate and body, and a `for` body. Such a region runs again after it ran, so its head reads a match global
+    # the scope before it narrowed, or a bound `$?`, only when one pass over the region returns to the head with that
+    # binding unchanged ({.settle}). Otherwise every pass enters with each bound match global reading `Dynamic[top]`
+    # and with `$?` unbound: the narrowing held on the first pass only, and neither it nor the `String?` an unbound
+    # match global reads is claimed for the later ones, so nothing is reported either way.
+    #
+    # The pass is evaluated, not scanned: what rebinds a match global or `$?` is whatever the statement rules say
+    # ({MatchRebinding}, {LastStatus}), with no second list of spellings here. The evaluator runs each part of it
+    # (`StatementEvaluator#probe_pass`) from {.widened}, recording nothing and reaching no jump sink.
+    module ReenteredSpecials
+      LAST_STATUS = :$?
+      # The specials {.widened} leaves as the head binds them: the ones the pass is asked about, and `$_`, which the
+      # head has already forgotten where the region may set it ({LastLine.forget_if_set}).
+      KEPT = %i[$? $_].freeze
+      private_constant :LAST_STATUS, :KEPT
+
+      module_function
+
+      # The head of the `while` / `until` loop `node`, settled ({.settle}) over one pass from {.widened}. `pass`
+      # evaluates one part of the loop from a scope and answers the scope it ends with: `pass.call(part, from, body)`,
+      # where `body` says `part` is the loop's statements, whose `next`s return to the head as its end does, and not
+      # its predicate. A `begin … end while` runs its body before the predicate, so it returns on the predicate's
+      # continue edge; any other loop returns from the end of its body.
+      def loop_head(head, node, pass)
+        settle(head) do
+          from = widened(head, node.statements, node.predicate)
+          from = body_pass(node, from, pass) if node.begin_modifier?
+          truthy, falsey = Narrowing.predicate_scopes(node.predicate, pass.call(node.predicate, from, false))
+          edge = node.is_a?(Prism::UntilNode) ? falsey : truthy
+          [node.begin_modifier? ? edge : body_pass(node, edge, pass)]
+        end
+      end
+
+      # The scope the `for` loop `node` enters its body with, settled over one pass of the body.
+      def for_head(head, node, pass)
+        settle(head) { [body_pass(node, widened(head, node.statements), pass)] }
+      end
+
+      def body_pass(node, from, pass)
+        node.statements ? pass.call(node.statements, from, true) : from
+      end
+
+      # `head` with the bindings no pass can rely on floored. The block runs one pass over the region and answers an
+      # Array of the scopes that return to the head; it is asked only when `head` holds something a pass could change
+      # ({.tracked?}), so a region entered with no narrowed match global and no `$?` costs nothing.
+      def settle(head)
+        return head unless tracked?(head)
+
+        back = yield
+        settled = back.all? { |scope| same_match_globals?(head, scope) } ? head : head.untyped_match_globals
+        status = head.global(LAST_STATUS)
+        back.all? { |scope| scope.global(LAST_STATUS) == status } ? settled : settled.forget_last_status
+      end
+
+      # True when `head` binds `$?`, or a match global to anything but `Dynamic[top]`, which is already the floor.
+      def tracked?(head)
+        globals = head.globals
+        return false if globals.empty?
+
+        globals.any? do |name, bound|
+          name == LAST_STATUS || (head.match_data_global?(name) && !Type::Combinator.untyped?(bound))
+        end
+      end
+
+      # Whether `back` binds every match global `head` binds, to an equal type. Types are value objects and a pass
+      # rebuilds them, so they are compared with `==`.
+      def same_match_globals?(head, back)
+        head.globals.all? { |name, bound| !head.match_data_global?(name) || back.global(name) == bound }
+      end
+
+      # The scope a pass over `regions` (a loop's body and predicate) starts from: `entry` with every instance
+      # variable, class variable and global it binds, and every local a region writes or mutates in place, read as
+      # `Dynamic[top]`. From the bindings of the first pass a branch a later pass takes is dead (`m =~ re unless
+      # first` under `first = true`), and so is one a called method's write opens, which is why the variables are
+      # not asked what the region does to them. The match globals, `$_` and `$?` stay as `entry` binds them.
+      def widened(entry, *regions)
+        names = entry.ivars.keys + entry.cvars.keys + entry.globals.keys.reject { |name| special?(entry, name) }
+        regions.each do |region|
+          next if region.nil?
+
+          names.concat(LoopRebinds.local_writes(region, entry).first)
+          names.concat(CapturedLocals.loop_content_mutations(region, entry).keys)
+        end
+        floor = DynamicOrigin.untyped(DynamicOrigin::ANALYZER_BUDGET_CUTOFF)
+        names.uniq.reduce(entry) do |acc, name|
+          CapturedLocals.local_name?(name) ? acc.with_local(name, floor) : CapturedLocals.bind(acc, name, floor)
+        end
+      end
+
+      def special?(entry, name) = KEPT.include?(name) || entry.match_data_global?(name)
+
+      # Issue #4089 — the bound of `StatementEvaluator#redo_back_edge` for a `redo` loop inside another: iterating at
+      # every level multiplies the passes, so no `redo` scope is collected. Such loops are rare, so the bound is blunt
+      # and asks nothing of the body about what it calls: {.widened} over the body, with `$~`, `$_` and `$?`
+      # forgotten.
+      def redo_bound(statements, entry)
+        widened(entry, statements).forget_match_globals.forget_last_line.forget_last_status
+      end
+      private_class_method :body_pass, :same_match_globals?, :special?
+    end
+  end
+end

@@ -1661,6 +1661,15 @@ RSpec.describe "Rigor type construction (integration)" do
       expect(harness.diagnostics.select { |d| reads.include?(d.line) }).to be_empty
     end
 
+    # Issue #1375 — the head of a loop whose body rebinds the match globals reads them untyped, so the `upcase` a later
+    # pass runs on the body's own match is not flagged; and a loop no pass of which rebinds them keeps the guard's
+    # `String`, so neither is the one it runs on that.
+    it "reports nothing on a `$1` read at the head of a loop" do
+      reads = marked_lines(harness, "# LOOP-HEAD-1375")
+      expect(reads.size).to eq(4)
+      expect(harness.diagnostics.select { |d| reads.include?(d.line) }).to be_empty
+    end
+
     # Issue #1361 — a thread's, fiber's or ractor's root block keeps a slot of its own, so a match in it leaves the
     # creator's `$~`, whether the block is the statement's own, in its receiver chain or arguments, nested in another
     # block, handed to an implicit-self call, or a stored fiber resumed later.

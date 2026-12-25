@@ -292,6 +292,8 @@ def for_loop(s, kind)
   end
 end
 
+# A `while` / `until` leaves through its predicate, which runs from the head every pass returns to, so the narrowing
+# from before the loop is not among the scopes that leave it (#1375). A `for` may run no pass, so there it is.
 def while_loop(s, kind)
   if s =~ /(\d+)/
     pat = "a"
@@ -301,7 +303,7 @@ def while_loop(s, kind)
       pat = /(z)/
       count += 1
     end
-    assert_type("Dynamic[top] | String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -314,7 +316,7 @@ def until_loop(s, kind)
       pat = /(z)/
       count += 1
     end
-    assert_type("Dynamic[top] | String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -341,7 +343,7 @@ def loop_next(s, kind)
         next
       end
     end
-    assert_type("Dynamic[top] | String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 
@@ -365,7 +367,7 @@ def loop_modifier(s, kind)
       pat = /(z)/
       count += 1
     end while count < 2
-    assert_type("Dynamic[top] | String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 

@@ -68,3 +68,9 @@ assertions:
   '65': Dynamic[top]
   '66': Dynamic[top]
   '67': Dynamic[top] | String
+  '68': Dynamic[top]
+  '69': Dynamic[top]
+  '70': Dynamic[top]
+  '71': Dynamic[top]
+  '72': Process::Status
+  '73': Process::Status

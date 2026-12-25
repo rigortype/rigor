@@ -3209,4 +3209,127 @@ def guard_rematched
   end
 end
 
+# Issue #1375 — a loop's predicate and body run again after they ran, so a match global the body rebinds reads
+# untyped at the head: `String` held on the first pass only, and `String?` would report a loop that carries its own
+# match from one pass to the next (Ruby: `loop_head_while("a1", %w[q q])` collects "1" on the first pass and nil on
+# the second, and so do the `until`, `for` and `begin … end while` forms).
+def loop_head_while(str, items)
+  out = []
+  if str =~ /(\d+)/
+    i = 0
+    while i < items.size
+      out << $1
+      assert_type("Dynamic[top]", $1)
+      items[i] =~ /(z)/
+      i += 1
+    end
+  end
+  out
+end
+
+def loop_head_until(str, items)
+  out = []
+  if str =~ /(\d+)/
+    i = 0
+    until i >= items.size
+      out << $1
+      assert_type("Dynamic[top]", $1)
+      case items[i]
+      when /(z)/ then 1
+      end
+      i += 1
+    end
+  end
+  out
+end
+
+def loop_head_for(str, items)
+  out = []
+  if str =~ /(\d+)/
+    for item in items
+      out << $1
+      assert_type("Dynamic[top]", $1)
+      item =~ /(z)/
+    end
+  end
+  out
+end
+
+def loop_head_post_condition(str, items)
+  out = []
+  if str =~ /(\d+)/
+    i = 0
+    begin
+      out << $1
+      assert_type("Dynamic[top]", $1)
+      items[i] =~ /(z)/
+      i += 1
+    end while i < items.size
+  end
+  out
+end
+
+# After a failed match the head read `nil` on every pass, and the `upcase` a later pass runs on the body's own match
+# was reported (Ruby: ["Z", "Z"] for `loop_head_after_failed_match("ab", %w[z z z])`, and for the `carried` form
+# ["1", "2", "3"] with `"a1", %w[b2 c3 x]`).
+def loop_head_after_failed_match(str, items)
+  str = "#{str}"
+  return if str =~ /(\d+)/
+
+  i = 0
+  out = []
+  until i >= items.size
+    assert_type("Dynamic[top]", $1)
+    out << $1.upcase if i > 0 # LOOP-HEAD-1375
+    case items[i]
+    when /(z)/ then 1
+    end
+    i += 1
+  end
+  out
+end
+
+def loop_head_carried(str, rest)
+  return [] unless str =~ /(\d+)/
+
+  ok = true
+  out = []
+  while ok
+    assert_type("Dynamic[top]", $1)
+    out << $1.upcase # LOOP-HEAD-1375
+    ok = rest.shift =~ /(\d+)/
+  end
+  out
+end
+
+# Controls: a body no pass of which rebinds them keeps the narrowing, and so does one whose only match leaves the
+# loop (Ruby: ["1", "1"] for each with `"a1", %w[q q]`).
+def loop_head_kept(str, items)
+  return [] unless str =~ /(\d+)/
+
+  i = 0
+  out = []
+  while i < items.size
+    assert_type("String", $1)
+    out << $1.upcase # LOOP-HEAD-1375
+    i += 1
+  end
+  out
+end
+
+def loop_head_kept_past_break(str, items)
+  return [] unless str =~ /(\d+)/
+
+  out = []
+  for item in items
+    assert_type("String", $1)
+    out << $1.upcase # LOOP-HEAD-1375
+    if item == "z"
+      item =~ /(z)/
+      break
+    end
+  end
+  out
+end
+
 # rubocop:enable Style/PerlBackrefs

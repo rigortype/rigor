@@ -18,6 +18,7 @@ require_relative "match_rebinding/operators"
 require_relative "match_rebinding/self_calls"
 require_relative "match_rebinding/yielding_match"
 require_relative "last_line"
+require_relative "last_status"
 
 module Rigor
   module Inference
@@ -378,6 +379,8 @@ module Rigor
       # Issue #1429 — the entry also restores a guard's narrowing of a global or constant where the body may run after
       # code that rebinds it ({GuardRebinding.block_entry}).
       #
+      # Issue #1439 — and leaves `$?` unbound where the body may run after a rescue in it ({LastStatus.block_entry}).
+      #
       # Issue #2443, #1371 — the block of a call that matches before every yield (`scan`, `gsub`, `sub`, … on a String
       # or untyped receiver, `grep` and `grep_v` with a regex literal) enters with that call's own match edge in place
       # of the entry above ({YieldingMatch}); a match its body runs still rebinds them through the statement-level
@@ -392,7 +395,7 @@ module Rigor
         return FreshFrameBlocks.entry(scope, call_node) if FreshFrameBlocks.fresh_entry?(call_node, scope)
 
         scope = FreshFrameBlocks.closure_entry(scope, block_node, call_node)
-        scope = LastLine.block_entry(scope, block_node, call_node)
+        scope = LastStatus.block_entry(LastLine.block_entry(scope, block_node, call_node), block_node)
         YieldingMatch.entry(frame_entry(scope, block_node, call_node), block_node, call_node, operand_scope)
       end
 

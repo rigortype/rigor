@@ -485,4 +485,48 @@ def quiet_status_copy
   st = $?
   st.success? # QUIET-1360
 end
+# Issue #1439 — a loop's body, and a block's, runs again after it ran. Where a pass may leave a rescue, the next one
+# reads `$?` unbound (Ruby: `$?.class` is Process::Status on the first pass and NilClass on the second when a `Timeout`
+# interrupts the first pass's command), and where none may, it keeps the status (Ruby: true on each of three passes).
+def status_in_rescuing_block
+  system("true")
+  3.times do
+    assert_type("Dynamic[top]", $?)
+    begin
+      system("true")
+    rescue Interrupt
+    end
+    assert_type("Dynamic[top]", $?)
+  end
+end
+
+def status_in_rescuing_loop(count)
+  system("true")
+  while count > 0
+    assert_type("Dynamic[top]", $?)
+    begin
+      system("true")
+    rescue Interrupt
+    end
+    count -= 1
+  end
+  assert_type("Dynamic[top]", $?)
+end
+
+def status_in_plain_block
+  system("true")
+  3.times do
+    assert_type("Process::Status", $?)
+    $?.success?
+  end
+end
+
+def status_in_plain_loop(count)
+  system("true")
+  while count > 0
+    assert_type("Process::Status", $?)
+    system("true")
+    count -= 1
+  end
+end
 # rubocop:enable Style/SpecialGlobalVars, Lint/UselessAssignment, Style/RescueModifier, Lint/SuppressedException

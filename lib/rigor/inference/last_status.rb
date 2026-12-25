@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../source/node_children"
 require_relative "../type"
 require_relative "block_call_timing"
 require_relative "stored_block_call"
@@ -103,6 +104,30 @@ module Rigor
       def restore_unless_set(after, entry)
         bound = entry.global(LAST_STATUS)
         bound ? after.with_global(LAST_STATUS, bound) : after
+      end
+
+      # Issue #1439 — the scope a block body enters with: `scope` with `$?` unbound when the body holds a rescue clause
+      # or a rescue modifier ({.rescues?}). The body runs again after it ran, and an earlier run may have left a rescue
+      # whose exception was raised while a subprocess waited, which leaves `$?` nil. The test is syntactic, since every
+      # pass that enters a block body must agree ({MatchRebinding.block_entry}), and counts a modifier whose fallback
+      # cannot fall through too: an unbound `$?` reads `Dynamic[top]`, so counting one more reports nothing.
+      def block_entry(scope, block_node)
+        return scope unless scope.global(LAST_STATUS) && rescues?(block_node.body)
+
+        scope.forget_last_status
+      end
+
+      # True when `node` holds a `rescue` clause or a rescue modifier that runs where `node` does: anywhere in it but
+      # in a `def`, a lambda or a block a call keeps to run later ({StoredBlockCall.stores_block?}).
+      def rescues?(node)
+        case node
+        when Prism::RescueNode, Prism::RescueModifierNode then return true
+        when Prism::DefNode, Prism::LambdaNode, nil then return false
+        end
+        kept = node.block if node.is_a?(Prism::CallNode) && StoredBlockCall.stores_block?(node)
+        found = false
+        node.rigor_each_child { |child| found ||= !child.equal?(kept) && rescues?(child) }
+        found
       end
 
       def subprocess_call?(call_node, scope)

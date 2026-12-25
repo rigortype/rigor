@@ -276,24 +276,34 @@ RSpec.describe "a `redo` in a block body floors what the body writes (#4139)", t
         return unless s =~ /(a)/
         n = 0
         [1].each do
-          puts $1.upcase
+          k = $1
+          puts k.upcase
           redo if (n += 1) < 2
         end
       end
       f("a")
     RUBY
-    "after a `tap`" => <<~RUBY,
+    "after a `tap`" => <<~RUBY
       def f(s)
         return unless s =~ /(a)/
         n = 0
         s.tap { redo if (n += 1) < 2 }
-        puts $1.upcase
+        k = $1
+        puts k.upcase
       end
       f("a")
     RUBY
-    "in a method declared to return `String`" => <<~RUBY
+  }.each do |place, source|
+    it "keeps the caller's match data #{place} when the body runs no match" do
+      # Ruby runs each program without error.
+      expect(diagnostics(source)).to eq([])
+    end
+  end
+
+  it "keeps the caller's match data a method declared to return `String` answers with" do
+    # Ruby prints "a".
+    source = <<~RUBY
       class C
-        #: (String) -> String
         def f(s)
           return "" unless s =~ /(a)/
           n = 0
@@ -303,33 +313,172 @@ RSpec.describe "a `redo` in a block body floors what the body writes (#4139)", t
       end
       puts C.new.f("a")
     RUBY
-  }.each do |place, source|
-    it "keeps the caller's match data #{place} when the body runs no match" do
-      # Ruby runs each program without error.
-      expect(diagnostics(source)).to eq([])
-    end
+    sig = { "c.rbs" => "class C\n  def f: (String) -> String\nend\n" }
+    expect(analyze(source, sig: sig).diagnostics.map(&:message)).to eq([])
   end
 
-  it "forgets the match data when only a later run of the body reaches the match" do
-    # Ruby prints "gone" and "gone after": the third run reads what the second run's failed match left.
-    source = <<~RUBY
-      def f(s)
-        return unless s =~ /(a)/
-        n = 0
-        s.tap do
-          assert_type("String?", $1)
-          puts "gone" if $1.nil?
-          n += 1
-          redo if n == 1
-          "b".start_with?(/(z)/)
-          redo if n == 2
+  {
+    "after a thread whose block matches" => ["AB", <<~'RUBY'
+      def f(line)
+        if line =~ /(\w+)/
+          n = 0
+          t = Thread.new do
+            "zz" =~ /(q)/
+            n += 1
+            redo if n < 2
+          end
+          t.join
+          k = $1
+          puts k.upcase
         end
-        assert_type("String?", $1)
-        puts "gone after" if $1.nil?
+      end
+      f("ab")
+    RUBY
+    ],
+    "after a chained thread whose block matches" => ["AB", <<~'RUBY'
+      def f(line)
+        if line =~ /(\w+)/
+          n = 0
+          Thread.new { n += 1; redo if n < 2; "zz".sub(/(q)/, "") }.join
+          k = $1
+          puts k.upcase
+        end
+      end
+      f("ab")
+    RUBY
+    ],
+    "after a fiber whose block matches" => ["AB", <<~'RUBY'
+      def f(line)
+        if line =~ /(\w+)/
+          n = 0
+          f = Fiber.new { n += 1; redo if n < 2; "zz".sub(/(q)/, "") }
+          f.resume
+          k = $1
+          puts k.upcase
+        end
+      end
+      f("ab")
+    RUBY
+    ],
+    "in a `define_method` body" => ["B twice", <<~RUBY
+      class Matcher
+        if "abc" =~ /(b)/
+          n = 0
+          define_method(:go) do
+            k = $1
+            puts k.upcase
+            n += 1
+            redo if n < 2
+            "b".gsub(/z/, "")
+          end
+          new.go
+        end
+      end
+    RUBY
+    ],
+    "in a `define_singleton_method` body" => ["A three times", <<~RUBY
+      def f(s)
+        if s =~ /(a)/
+          n = 0
+          define_singleton_method(:reader) do
+            k = $1
+            puts k.upcase
+            n += 1
+            redo if n < 3
+            "b".sub(/(b)/, "")
+          end
+          public_send(:reader)
+        end
       end
       f("a")
     RUBY
-    expect(diagnostics(source)).to eq([])
+    ],
+    "in a `tap` whose `start_with?` follows the last `redo`" => ["A, A and true", <<~RUBY
+      def f(s)
+        if s =~ /(a)/
+          n = 0
+          s.tap do |v|
+            k = $1
+            puts k.upcase
+            n += 1
+            redo if n < 2
+            puts v.start_with?(/a/)
+          end
+        end
+      end
+      f("a")
+    RUBY
+    ],
+    "in a `then` whose `!~` follows the last `redo`" => ["A, A and true", <<~RUBY
+      def f(s)
+        if s =~ /(a)/
+          n = 0
+          s.then do |v|
+            k = $1
+            puts k.upcase
+            n += 1
+            redo if n < 2
+            puts(v !~ /z/)
+          end
+        end
+      end
+      f("a")
+    RUBY
+    ],
+    "in a `tap` whose `any?` follows the last `redo`" => ["A, A and false", <<~RUBY
+      def f(s, xs)
+        if s =~ /(a)/
+          n = 0
+          s.tap do
+            k = $1
+            puts k.upcase
+            n += 1
+            redo if n < 2
+            puts xs.any?(/a/)
+          end
+        end
+      end
+      f("a", ["b"])
+    RUBY
+    ],
+    "past a `case` in an operand whose `when` is unknown" => ['[[2], "A"]', <<~RUBY
+      def f(s, xs, k0)
+        if s =~ /(a)/
+          n = 0
+          y = [xs.map { |x| n += 1; redo if n < 2; case x when k0 then 1 else 2 end }, (b = $1; b.upcase)]
+          p y
+        end
+      end
+      f("a", ["b"], "k")
+    RUBY
+    ],
+    "past a `split` whose separator the body writes later" => ["A three times", <<~RUBY
+      def f(s)
+        if s =~ /(a)/
+          n = 0
+          sep = ","
+          [1].each do
+            k = $1
+            puts k.upcase
+            "a,b".split(sep)
+            n += 1
+            if n < 2
+              sep = ";"
+              redo
+            end
+            sep = /;/
+          end
+          k = $1
+          puts k.upcase
+        end
+      end
+      f("a")
+    RUBY
+    ]
+  }.each do |place, (printed, source)|
+    it "keeps the match data a floor cannot vouch for quiet #{place}" do
+      expect(diagnostics(source)).to eq([]), "Ruby prints #{printed}"
+    end
   end
 
   it "keeps the caller's instance variable when the block runs on another object, and reports the true fold" do

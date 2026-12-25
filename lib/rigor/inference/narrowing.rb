@@ -656,7 +656,7 @@ module Rigor
       end
 
       # `[body_scope, falsey_scope]` for a clause of a `case` with a subject. An `in` clause narrows for a bare class or
-      # literals alone ({InPatterns}): another pattern can fail where a class test passes. Its bindings are the caller's.
+      # literals alone ({InPatterns}): another pattern can fail where a class test passes. Bindings are the caller's.
       def case_clause_scopes(subject, clause, scope)
         return case_when_scopes(subject, clause.conditions, scope) if clause.is_a?(Prism::WhenNode)
 
@@ -668,7 +668,7 @@ module Rigor
 
       def literal_pattern_scopes(subject, pattern, scope)
         edges = keep_gradual_marks(pattern, scope, analyse_literal_pattern(subject, pattern, scope))
-        OptimisticOrigin.keep_narrowed_marks(scope, edges) { |pr, *at| analyse_literal_pattern(subject, pattern, pr, at) }
+        OptimisticOrigin.keep_narrowed_marks(scope, edges) { |p, *at| analyse_literal_pattern(subject, pattern, p, at) }
       end
       private_class_method :literal_pattern_scopes
 
@@ -1597,7 +1597,7 @@ module Rigor
           return nil unless slot && LOCAL_AND_IVAR.include?(slot.kind)
           return nil if OperandEffects.written_variables(pattern).map(&:to_sym).include?(slot.name)
 
-          truthy, falsey = InPatterns.literal_types(slot.current, literals.map { |node| static_literal_type(node, scope) })
+          truthy, falsey = InPatterns.literal_types(slot.current, literals.map { |n| static_literal_type(n, scope) })
           truthy && literal_slot_edges(scope, slot, truthy, falsey, miss_target)
         end
 

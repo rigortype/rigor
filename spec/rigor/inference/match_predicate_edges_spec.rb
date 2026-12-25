@@ -456,16 +456,21 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
     end
 
     it "keeps an optimistic lookup from deciding a later condition" do
-      expect_program(<<~RUBY, ruby: ["none"])
-        def t(line, v)
-          y = line.split[0]
-          if v in Integer => y
-          else
-            puts "none" if y.nil?
+      source = <<~RUBY
+        class Table
+          def t(table, v)
+            y = table[:missing]
+            if v in Integer => y
+            else
+              p "none" unless y
+            end
           end
         end
-        t("", "s")
+        Table.new.t({ a: "x" }, "s")
       RUBY
+      sig = { "table.rbs" => "class Table\n  def t: (Hash[Symbol, \"x\"] table, untyped v) -> void\nend\n" }
+      expect(RubyRun.stdout(source)).to eq("\"none\"\n")
+      expect(analyze(source, sig: sig).diagnostics.reject { |d| d.severity == :info }.map(&:rule)).to eq([])
     end
 
     it "keeps a published constant's copy from deciding a later condition" do

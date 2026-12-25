@@ -137,6 +137,23 @@ RSpec.describe "literal pattern narrowing", type: :runner do
     RUBY
   end
 
+  it "leaves a global and a constant alone, as a literal test does" do
+    expect(dumps(<<~RUBY)).to eq([":add | :sub"] * 4)
+      require "rigor/testing"
+      include Rigor::Testing
+      O = ARGV.empty? ? :add : :sub
+      $o = ARGV.empty? ? :add : :sub
+      dump_type(O) if O in :add
+      dump_type($o) if $o in :add
+      case O
+      in :add then dump_type(O)
+      end
+      case $o
+      in :add then dump_type($o)
+      end
+    RUBY
+  end
+
   it "reports nothing for a lookup a literal pattern guards" do
     expect(analyze(<<~RUBY).diagnostics.map(&:rule)).to eq([])
       class Pat
@@ -179,14 +196,15 @@ RSpec.describe "literal pattern narrowing", type: :runner do
   # A lookup read as never nil may still miss, so the `else` must not fold a test for that miss.
   it "keeps the doubt of an optimistic lookup on both edges" do
     program = <<~RUBY
-      OPS = { "a" => :add, "s" => :sub }.freeze
-      o = OPS[ARGV.first]
+      OPS = [:add, :sub].freeze
+      o = OPS[ARGV.size]
       case o
       in :add then 1
+      in :sub then 2
       else
         puts "none" if o.nil?
       end
-      q = OPS[ARGV.last]
+      q = OPS[ARGV.size]
       unless q in :add
         puts "none" unless q
       end
@@ -205,13 +223,20 @@ RSpec.describe "literal pattern narrowing", type: :runner do
     it "is not reported for what a literal pattern's narrowing leaves dead" do
       expect(unreachable(<<~RUBY)).to eq([])
         case o
+        in :zzz then 0
         in :add then 1
         in :add then 2
         in :zzz then 3
         in :sub then 4
+        in :add then 5
         else puts "other"
         end
       RUBY
+    end
+
+    it "still reports a repeated class pattern that the classes alone leave dead" do
+      body = "o = ARGV.empty? ? :add : 1\ncase o\nin :add then 1\nin Integer then 2\nin Integer then 3\nend\n"
+      expect(analyze(body).diagnostics.map { |d| [d.line, d.rule] }).to eq([[5, "flow.unreachable-clause"]])
     end
 
     it "is still reported by `when`" do

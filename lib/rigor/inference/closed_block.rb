@@ -6,6 +6,7 @@ require_relative "../effects/catalog"
 require_relative "../source/node_walker"
 require_relative "../type"
 require_relative "callee_write_census"
+require_relative "chain_read_stability"
 require_relative "content_join"
 require_relative "mutation_widening"
 require_relative "project_method_ownership"
@@ -56,11 +57,9 @@ module Rigor
         end
       end
 
-      # @param block [Prism::BlockNode] the memo's block
-      # @param memo [Symbol] the memo parameter
-      # @param memo_class [String] the class of the memo's initial value
-      # @param forbidden [Array<String>] the receiver's classes, which no value stored in the memo may hold
-      # @param scope [Scope] the block's entry scope
+      # `block` is the memo's block, `memo` the memo parameter's name, `memo_class` the class of its initial value,
+      # `forbidden` the receiver's classes (no value stored in the memo may hold one) and `scope` the block's entry
+      # scope.
       def initialize(block:, memo:, memo_class:, forbidden:, scope:)
         @block = block
         @memo = memo
@@ -177,17 +176,12 @@ module Rigor
 
       def reads_only?(klass, name)
         entry = Effects::Catalog.default.lookup(klass, name.to_s)
-        !entry.nil? && entry.labels.empty? && !entry.mutates_receiver? && !owned?(klass, [name]) && !refined?(name)
+        !entry.nil? && entry.labels.empty? && !entry.mutates_receiver? && !owned?(klass, [name]) &&
+          !ChainReadStability.refined?(name, @scope)
       end
 
       def owned?(klass, names)
         names.any? { |name| ProjectMethodOwnership.defines?(klass, name, :instance, @scope) }
-      end
-
-      def refined?(name)
-        @scope.discovered_refinements.any? do |_refined, methods|
-          methods.key?(name) || methods.key?(Scope::DiscoveryIndex::REFINEMENT_WILDCARD)
-        end
       end
 
       # Whether `type` is made of core values only, at every depth, none of a class in `forbidden`. `Dynamic`, a

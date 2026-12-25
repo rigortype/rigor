@@ -826,9 +826,10 @@ RSpec.describe "Scope::ResolutionChain against Ruby's own resolution" do
       end
     end
 
-    # CRuby propagates a later prepend into the includers of a prepended module and leaves a trailing
-    # duplicate: `[M4, M3, M0, M4, Base]`. The first-occurrence order is the chain's; the duplicate is not
-    # modelled, and no reader can tell the difference.
+    # Ruby 4.0 propagates a later prepend into the includers of a prepended module and leaves a trailing
+    # duplicate: `[M4, M3, M0, M4, Base]`. Ruby 4.1 leaves none. The first-occurrence order is the chain's on
+    # both; the duplicate is not modelled, and no reader can tell the difference. Both are accepted rather than
+    # keyed on `RUBY_VERSION`, so a backport cannot break the witness.
     it "matches Ruby's first-occurrence order where a later prepend propagates a trailing duplicate" do
       source = <<~RUBY
         module M0; def a = 0; end
@@ -843,7 +844,7 @@ RSpec.describe "Scope::ResolutionChain against Ruby's own resolution" do
         File.write(path, source)
         ruby = ruby_answers(path, { ancestors: ["Base.instance"] }).fetch("ancestors:Base.instance").map(&:first)
         rigor = rigor_ancestors(rigor_scope(source), "Base.instance", %w[M0 M3 M4 Base], :methods, :skip).map(&:first)
-        expect(ruby).to eq(%w[M4 M3 M0 M4 Base])
+        expect(ruby).to eq(%w[M4 M3 M0 M4 Base]).or eq(%w[M4 M3 M0 Base])
         expect(rigor).to eq(%w[M4 M3 M0 Base])
         expect(ruby.uniq).to eq(rigor)
       end

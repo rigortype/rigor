@@ -4,8 +4,9 @@
 # `BasicObject` and `Binding`, and every method the main object answers on its own, does to what `C#n`
 # dispatches to. `spec/tool/surface_write_verbs_spec.rb` holds the table to the interpreter: it lists the
 # methods of a child Ruby with RubyGems off and fails on one this table does not classify, on one it classifies
-# that Ruby no longer has, and on a Ruby whose minor version is not REVIEWED_AT. A Ruby bump therefore stops
-# here until each new method has a row.
+# that Ruby no longer has, and on a Ruby whose minor version is not in REVIEWED_AT. A Ruby bump therefore stops
+# here until each new method has a row. The tables hold the methods of every reviewed Ruby; ADDED_IN and
+# REMOVED_IN name the ones only some of them have.
 #
 # The classes:
 #
@@ -26,7 +27,7 @@
 # - `:other`      has nothing to do with dispatch (`puts`, `sleep`).
 module SurfaceWriteCensus
   module Verbs
-    REVIEWED_AT = "4.0"
+    REVIEWED_AT = %w[4.0 4.1].freeze
 
     WRITE_CLASSES = %i[ancestry table visibility opener evaluator].freeze
     CLASSES = (WRITE_CLASSES + %i[fresh hook carrier constant refinement reader inert other]).freeze
@@ -41,11 +42,12 @@ module SurfaceWriteCensus
       hook: %i[append_features const_added const_missing extend_object extended included method_added
                method_removed method_undefined prepend_features prepended],
       carrier: %i[instance_method public_instance_method],
-      constant: %i[autoload const_set deprecate_constant private_constant public_constant remove_const],
+      constant: %i[autoload autoload_relative const_set deprecate_constant private_constant public_constant
+                   remove_const],
       refinement: %i[refinements using],
       reader: %i[< <= <=> == === > >= ancestors autoload? class_variable_defined? class_variable_get
-                 class_variables const_defined? const_get const_source_location constants include?
-                 included_modules inspect instance_methods method_defined? name private_instance_methods
+                 class_variables const_defined? const_get const_source_location constants descendants
+                 include? included_modules inspect instance_methods method_defined? name private_instance_methods
                  private_method_defined? protected_instance_methods protected_method_defined?
                  public_instance_methods public_method_defined? singleton_class? to_s
                  undefined_instance_methods],
@@ -53,7 +55,7 @@ module SurfaceWriteCensus
     }.freeze
 
     CLASS = {
-      fresh: %i[initialize new],
+      fresh: %i[clone dup initialize new],
       hook: %i[inherited],
       reader: %i[allocate attached_object subclasses superclass]
     }.freeze
@@ -75,7 +77,7 @@ module SurfaceWriteCensus
       fresh: %i[clone dup initialize_clone initialize_copy initialize_dup],
       hook: %i[respond_to_missing?],
       carrier: %i[binding method public_method public_send send singleton_method],
-      constant: %i[autoload],
+      constant: %i[autoload autoload_relative],
       reader: %i[!~ <=> === __callee__ __dir__ __method__ autoload? block_given? caller caller_locations class
                  eql? frozen? global_variables hash inspect instance_of? instance_variable_defined?
                  instance_variable_get instance_variables instance_variables_to_inspect is_a? iterator? itself
@@ -108,6 +110,14 @@ module SurfaceWriteCensus
     TABLES = { "Module" => MODULE, "Class" => CLASS, "main" => MAIN, "Kernel" => KERNEL,
                "BasicObject" => BASIC_OBJECT, "Binding" => BINDING }.freeze
 
+    # The methods a reviewed Ruby lacks: absent before the version ADDED_IN names, and from the one REMOVED_IN names.
+    ADDED_IN = {
+      "Module" => { autoload_relative: "4.1", descendants: "4.1" },
+      "Class" => { clone: "4.1", dup: "4.1" },
+      "Kernel" => { autoload_relative: "4.1" }
+    }.freeze
+    REMOVED_IN = { "Class" => { initialize: "4.1" } }.freeze
+
     # A write verb the census does not count, and why. The spec holds every verb of a write class to be either
     # counted or listed here.
     UNCOUNTED = {
@@ -135,7 +145,16 @@ module SurfaceWriteCensus
 
     def class_of(owner, name) = TABLES.fetch(owner).find { |_klass, names| names.include?(name) }&.first
 
-    def names(owner) = TABLES.fetch(owner).values.flatten
+    # The methods the table says `owner` holds on Ruby `version` (`"4.1.0"`).
+    def names(owner, version)
+      running = Gem::Version.new(version)
+      added = ADDED_IN.fetch(owner, {})
+      removed = REMOVED_IN.fetch(owner, {})
+      TABLES.fetch(owner).values.flatten.reject do |name|
+        (added.key?(name) && running < Gem::Version.new(added[name])) ||
+          (removed.key?(name) && running >= Gem::Version.new(removed[name]))
+      end
+    end
 
     # Every verb of a write class, over every owner.
     def write_verbs

@@ -455,7 +455,7 @@ A slot narrowing (`h[:k]` after `h[:k] ||= 0`, under a literal key) is a content
 
 A store or mutator on the receiver itself answers for each of its slot narrowings ([#4151](https://github.com/rigortype/rigor/issues/4151)). A plain store into the same literal slot drops that narrowing, a compound write there records the value it stores, and a store under another literal key keeps it. Any other store or mutator drops the narrowing, so the slot reads the declared value type, except that it MUST floor it to `Dynamic[top]` where all of these hold:
 
-- the recorded fact cannot be `nil`;
+- the recorded fact cannot be `nil` (an untyped fact counts as one that cannot);
 - the receiver's element read at that key may be `nil` (a read the engine leaves `Dynamic`, or does not type, is not);
 - the write is not proven able to leave the slot empty or holding another element.
 

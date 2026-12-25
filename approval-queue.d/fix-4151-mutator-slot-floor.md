@@ -16,10 +16,49 @@ A write on a whole receiver dropped every `receiver[key]` narrowing on it, so th
 - Floor only where the fact cannot be `nil` and the element read may be. Elsewhere the write drops the fact, as before.
 - `Hash#merge!`, `#update`, `#store` and `Array#fill` rows list `adds` with `rewrites`. Dropping on them keeps the reports for a `nil` argument and keeps reporting `h.merge!({ z: 1 })`, which is correct code. Reading a literal-keyed argument as `[]=` is read would keep both and is new precision ([#4321](https://github.com/rigortype/rigor/issues/4321)).
 - `default=` and `compare_by_identity` list `reconfigures`. Dropping on them reports `h.default = 3` on correct code.
+- Floor to the element type without its `nil` instead of to `Dynamic[top]`. Review tried it: it removes the added rows below, and reports four programs where `merge!` does store `nil`. With `h: Hash[Symbol, Integer?]`, `o = { k: nil }` and `h[:k] ||= 0; h.merge!(o); x = h[:k]`, `y = x.nil? ? "none" : 1; y.upcase` and `y = x ? 1 : "none"; y.upcase` report `undefined method \`upcase' for 1`. With `Hash[Symbol, true?]` and `h[:k] ||= true; h.merge!(o)`, `puts("unset") unless h[:k]` reports an always-truthy condition and `puts("unset") if h[:k] != true` an always-falsey one. Ruby runs all four.
 
 ## Decision
 
 The narrower floor, with keyed stores, fills and reconfigurations floored. After `h[:k] ||= 0` on a `Hash[Symbol, Integer?]`, `h.merge!({ k: nil })`, `h.update(k: nil)` and `h.store(:k, nil)` no longer report `h[:k].succ`; Ruby raises. A floored slot also stops reporting a wrong method, and a later `h[:k] &&= nil` on it stays silent. A lost report is preferred to a report on correct code.
+
+**Before the maintainer, not accepted.** The floor adds rows the base does not make, of two forms. Each program runs correctly, and the base reports the same rows for it when a hand-off, `keep(h)` with `def keep(o) = o.store(:zz, nil)`, stands in place of `merge!`.
+
+A possible `nil` from the floored slot used as a condition, a key or an index, a declared return included. The base reads the slot as `T?` and the program's own guard narrows it to `T`; `Dynamic[top]` cannot be narrowed so.
+
+```ruby
+# def key: (Hash[Symbol, (:low | :high)?] h) -> void
+def key(h)
+  h[:l] ||= :low
+  h.merge!({ o: :high })
+  x = h[:l]
+  return unless x
+
+  n = { low: 1, high: 2 }[x]
+  puts n.succ        # Ruby prints 2; reported: possible nil receiver
+end
+
+# def declared: (Hash[Symbol, Integer?] h) -> Integer
+def declared(h)
+  h[:l] ||= 1
+  h.merge!({ o: 1 })
+  x = h[:l]
+  return 0 unless x
+
+  (1 if x)           # Ruby returns 1; reported: declared Integer, inferred 1?
+end
+```
+
+A guard that cannot hold on the floored slot, whose body is then checked.
+
+```ruby
+# h: Hash[Symbol, Integer?]
+h[:l] ||= 1
+h.merge!({ o: 1 })
+x = h[:l]
+x.foo if x.is_a?(String)   # never runs; reported: undefined method `foo' for String
+puts "guard"               # Ruby prints guard
+```
 
 ## To undo
 

@@ -32,5 +32,6 @@ is tracked ([#2244](https://github.com/rigortype/rigor/issues/2244),
 ## To undo
 
 Revert #4270's merge, which restores the arms' union and the `drop_nil` guard and leaves #4264's floor for a
-`break` in an `ensure`. Done on the branch with `git revert --no-commit` over the PR's commits: the loop
-fixtures then report the issue's `condition is always truthy` again.
+`break` in an `ensure`. Done on the branch with `git revert --no-commit` over the PR's commits: the issue's
+program (a stop-flag `break`, a write, then `break if done?`) reports `condition is always truthy` again, and
+the loop fixtures pass at their reverted contents.

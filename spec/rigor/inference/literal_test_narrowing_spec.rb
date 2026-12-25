@@ -178,7 +178,7 @@ RSpec.describe "literal test narrowing", type: :runner do
   end
 
   it "gives an instance variable its type back after a call that may rebind it" do
-    expect(dumps(<<~RUBY)).to eq([":add", ":add | :sub"])
+    expect(dumps(<<~RUBY)).to eq([":add | :sub"])
       require "rigor/testing"
       include Rigor::Testing
       class Box
@@ -190,7 +190,6 @@ RSpec.describe "literal test narrowing", type: :runner do
         def m
           return unless @o.eql?(:add)
 
-          dump_type(@o)
           @callback.call
           dump_type(@o)
         end

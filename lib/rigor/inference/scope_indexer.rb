@@ -190,10 +190,12 @@ module Rigor
       # ivar writers outside this file ({DeclaredParamWrites}); defaults to `default_scope`. `rigor sig-gen` indexes
       # each file under an unseeded scope, so it passes one carrying the project's tables.
       # `skipped_defs:` — `DefNode`s of `root`, by identity, whose receiver, parameters and body the caller reads
-      # nothing of: they are neither evaluated nor walked. The file's tables are still built from every `def`, and a
-      # `def` binds nothing outside itself, so every other node keeps the scope a full index gives it. A node inside a
-      # skipped `def` answers nil, and so does any node the table does not hold (`Hash#default` is nil), so a reader
-      # that asks for one cannot mistake the file's entry scope for it.
+      # nothing of. The evaluation does not enter them, and the walk leaves out each one the evaluation reached. The
+      # file's tables are still built from every `def`, and a `def` binds nothing outside itself, so every other node
+      # keeps the scope a full index gives it, but for one thing: a method return inferred inside a recursion cycle
+      # depends on which method of the cycle is asked first (ADR-84 WD6), and a skipped `def` asks nothing, so such a
+      # return may read `Dynamic[top]` in one index and a type in the other. A node the index left out answers nil
+      # (`Hash#default` is nil), so a reader that asks for one cannot mistake the file's entry scope for it.
       def index(root, default_scope:, converged_loop_recording: false, widen_clauses: false, # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
                 declared_ivar_types: true, ivar_writer_scope: nil, skipped_defs: nil)
         # Slice A-declarations. Build the declaration overrides first so every scope handed to the StatementEvaluator
@@ -290,8 +292,10 @@ module Rigor
 
         evaluate = recording_evaluator(table, converged_loop_recording, widen_clauses, skipped_defs)
         evaluate.call(root, seeded_scope)
-        # A nil entry stops the walk at the node ({NodePropagation}'s `propagate_code_body`).
-        skipped_defs&.each { |node| table[node] = nil }
+        # Only a `def` the evaluation reached is marked: the walk reads a recorded node as an entered one, and one in a
+        # construct it has yet to evaluate must stay unrecorded. A nil entry stops the walk at the
+        # node ({NodePropagation}'s `propagate_code_body`).
+        skipped_defs&.each { |node| table[node] = nil if table.key?(node) }
 
         with_unentered_evaluator(evaluate) { propagate(root, table, seeded_scope) }
         table.default = nil if skipped_defs

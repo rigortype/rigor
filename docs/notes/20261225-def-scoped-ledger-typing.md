@@ -70,6 +70,18 @@ The same comparison on the implementation:
 The ratios repeated the prototype's: 0.22, 0.33, 0.24 and 0.41 for the last four `redmine` methods in the table, and
 0.33 for `Scope#user_def_for`.
 
+## Where the answer does change
+
+The review of the change found a case these sweeps did not hit. In a cycle of mutually recursive methods, the return
+memo stores a `Dynamic[top]` computed part-way round ([ADR-84](../adr/84-cross-file-return-memo-scoping.md) WD6), so what it holds depends on which method
+of the cycle is asked first. A full index asks in source order; a skipped `def` asks nothing. A row whose receiver comes
+from such a return can move between `bound` or `foreign` and `site.untyped-receiver`, in either direction. A full index
+has the same dependence: deleting an unrelated caller of the cycle moves the row too.
+
+The review indexed 458 files of this repository with a random 60% of the `def`s skipped: 108 of 162,479 nodes outside
+them got a different scope or receiver type. How often a ledger row moves is not known: the sweeps above found none,
+and `faraday` may hold few such cycles.
+
 ## Not taken
 
 - **Deciding a top-level `self` call before typing.** No `redmine` row is one; on Rigor it saved one to three points.
@@ -81,5 +93,5 @@ The ratios repeated the prototype's: 0.22, 0.33, 0.24 and 0.41 for the last four
 ## Limits
 
 Three trees, one process per run. The cost table is 13 hand-picked methods. The equality is over rows of the names
-asked, not a proof; the argument for it is that a `def` binds nothing outside itself and that the file's tables are
-built before any body is entered.
+asked, not a proof. A `def` binds nothing outside itself and the file's tables are built before any body is entered, but the
+return memo is shared between bodies (§ "Where the answer does change").

@@ -1,4 +1,4 @@
-# A block's accumulator leaves the receiver's literals alone only when the receiver's elements are immutable
+# A block's accumulator leaves the receiver's literals alone only when the block is closed over it
 
 - **PR:** [#4271](https://github.com/rigortype/rigor/pull/4271)
 - **Issue:** [#4226](https://github.com/rigortype/rigor/issues/4226)
@@ -8,23 +8,28 @@
 
 ## Background
 
-The issue asked that a mutation through a fresh accumulator not widen the receiver's elements. An accumulator may hold
-those elements and hand them out later, also after the call (`r = xs.each_with_object([]) { |x, acc| acc << x }`, then
-`r.first << "b"`), and the engine has no alias analysis that would see that.
+The issue asked that a mutation through a fresh accumulator not widen the receiver's elements. The old widening on any
+accumulator mutation also covered every way the accumulator can come to hold the receiver: an alias of another type,
+a method answering it, a local filled before the call. The first head of the change tested for those one by one, and
+review found routes it missed.
 
 ## Options and trade-offs
 
-- **Exempt any new accumulator.** Keeps the most literals, but a mutable element stored in it and mutated later keeps a
-  literal the program no longer holds.
-- **Exempt it only where every element of the receiver is of an immutable class.** Covers the reported shapes (Symbol
-  elements). A String or Array element still widens.
-- **Prove that no stored value is an element.** Needs an analysis of every value the block stores.
+- **Test each route to the receiver.** Keeps the most literals, but any route the list misses keeps a literal the
+  program no longer holds.
+- **Exempt only a closed block.** The rule lists what the block may contain, so an unlisted form widens. The initial
+  value is a new empty object written at the call, the receiver's elements are of classes nothing mutates, and the
+  block calls only core methods that write nothing. Common shapes stay widened: a call on `self`, the grouping idiom
+  `(h[k] ||= []) << x`, a memo held in a local, a test such as `acc.include?(x)`.
+- **Alias analysis.** Would keep more, and is a much larger change.
 
 ## Decision
 
-The second. The issue settled that doubt widens, since a lost literal is cheaper than a stale one. The index of
-`each_with_index` / `with_index` has no such condition.
+The second. The issue settled that doubt widens, since a lost literal is cheaper than a stale one, and the issue's own
+program stays exempt. The index of `each_with_index` / `with_index` has its own, narrower condition.
 
 ## To undo
 
-Drop `immutable_elements?` in `Inference::BlockParameterOrigin`. Its two "mutable element" examples then fail.
+In `Inference::BlockParameterOrigin#memo_parameter`, answer `[param]` without building `ClosedBlock` (and delete
+`closed_block.rb`). The "still widens" examples for the routes in
+`spec/rigor/inference/block_element_parameter_widening_spec.rb` then fail.

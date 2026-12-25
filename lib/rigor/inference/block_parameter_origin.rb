@@ -65,10 +65,9 @@ module Rigor
 
       def memo_parameter(call_node, block, scope, block_scope, position:)
         param = positional_parameter(block, position)
-        arguments = call_node.arguments&.arguments
-        return NO_NAMES unless block_scope && param && distinct_names?(block) && arguments&.size == 1
+        return NO_NAMES unless block_scope && param && distinct_names?(block)
 
-        memo_class = empty_object_class(arguments.first)
+        memo_class = empty_object_class(call_node.arguments&.arguments&.first)
         return NO_NAMES unless memo_class && immutable_elements?(call_node.receiver, scope)
         return NO_NAMES if position.zero? && !memo_stays_the_memo?(block.body, param)
 
@@ -77,16 +76,12 @@ module Rigor
         closed.closed? ? [param] : NO_NAMES
       end
 
-      # The name of the block's required parameter at `position`, when it has exactly two plain required ones.
+      # The name of the block's plain required parameter at `position`, which takes the yielded value at it.
       def positional_parameter(block, position)
         parameters = block.parameters
         return nil unless parameters.is_a?(Prism::BlockParametersNode)
 
-        list = parameters.parameters
-        return nil if list.nil? || list.requireds.size != 2 || !list.optionals.empty? || list.rest ||
-                      !list.posts.empty?
-
-        param = list.requireds[position]
+        param = parameters.parameters&.requireds&.at(position)
         param.is_a?(Prism::RequiredParameterNode) ? param.name : nil
       end
 
@@ -138,23 +133,16 @@ module Rigor
 
       def immutable_element_collection?(type)
         case type
-        when Type::Tuple, Type::HashShape, Type::Nominal then immutable_contents?(type)
+        when Type::Tuple then type.elements.all? { |element| ClosedBlock.immutable_value?(element) }
+        when Type::HashShape then type.pairs.values.all? { |value| ClosedBlock.immutable_value?(value) }
+        when Type::Nominal
+          CORE_COLLECTIONS.include?(type.class_name) &&
+            type.type_args.all? { |argument| ClosedBlock.immutable_value?(argument) }
         when Type::Constant then type.value.nil?
         when Type::Difference then immutable_element_collection?(type.base)
         when Type::Union then type.members.all? { |member| immutable_element_collection?(member) }
         else false
         end
-      end
-
-      def immutable_contents?(type)
-        contents = case type
-                   when Type::Tuple then type.elements
-                   when Type::HashShape then type.pairs.values
-                   else CORE_COLLECTIONS.include?(type.class_name) ? type.type_args : []
-                   end
-        # A nominal with no type argument says nothing about its elements.
-        (!contents.empty? || !type.is_a?(Type::Nominal)) &&
-          contents.all? { |content| ClosedBlock.immutable_value?(content) }
       end
 
       # The class of the new, empty object `node` writes (`[]`, `{}`, `""`, `Set.new`), or nil.

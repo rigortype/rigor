@@ -159,15 +159,11 @@ module Rigor
         return false unless arguments.all? { |argument| argument?(argument, []) }
 
         type = @scope.type_of(node.receiver)
-        value_type?(type, []) && classes(type).all? { |klass| reads_only?(klass, name) }
+        value_type?(type, []) &&
+          ProjectMethodOwnership.targets(type).to_a.all? { |klass, _side| reads_only?(klass, name) }
       end
 
       def argument?(node, forbidden)
-        return node.elements.all? { |assoc| argument?(assoc, forbidden) } if node.is_a?(Prism::KeywordHashNode)
-        if node.is_a?(Prism::AssocNode)
-          return argument?(node.key, forbidden) && argument?(node.value, forbidden)
-        end
-
         node?(node, false) && value_type?(@scope.type_of(node), forbidden)
       end
 
@@ -205,9 +201,7 @@ module Rigor
       end
 
       def shape_type?(type, forbidden)
-        value_class?("Hash", forbidden) && type.pairs.all? do |key, value|
-          value_class?(key.class.name, forbidden) && value_type?(value, forbidden)
-        end
+        value_class?("Hash", forbidden) && type.pairs.each_value.all? { |value| value_type?(value, forbidden) }
       end
 
       # A container with no type argument says nothing about what it holds.
@@ -219,14 +213,6 @@ module Rigor
       end
 
       def value_class?(name, forbidden) = VALUE_CLASSES.include?(name) && !forbidden.include?(name)
-
-      def classes(type)
-        case type
-        when Type::Union then type.members.flat_map { |member| classes(member) }
-        when Type::Difference, Type::Refined then classes(type.base)
-        else ProjectMethodOwnership.targets(type)&.map(&:first) || []
-        end
-      end
     end
   end
 end

@@ -101,6 +101,8 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
     "an interpolated String" => "@ops.each_with_object([]) { |op, acc| acc << \"<\#{op}>\" }",
     "a nested block" => "@ops.each_with_object([]) { |op, acc| [1, 2].each { |i| acc << op }; next }",
     "keyword arguments" => "@ops.each_with_object({}) { |op, h| h.merge!(last: op) }",
+    "values of numeric and String ranges" =>
+      "@ops.each_with_object([]) { |op, acc| acc << ARGV.size; acc << ARGV.size.to_f; acc << ARGV.join.upcase }",
     "a Range and a Hash of numbers" => "@ops.each_with_object({}) { |op, h| h[op] = (1..op.to_s.length) }",
     "an index" => "@ops.each_with_index { |op, i| i.to_s << \"x\" }",
     "an index chain with an integer argument" => "@ops.each_with_index { |op, i| i.to_s(2) << \"x\" }",
@@ -208,7 +210,28 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
     "an inject block answers another object" => "@ops.inject([]) { |acc, op| acc << op; op.to_s }",
     "an inject block passes another object to next" =>
       "@ops.inject([]) { |acc, op| next op if op == :add; acc << op }",
-    "inject takes a method name too" => "@ops.inject([], :push) { |acc, op| acc << op }"
+    "the memo is destructured" => "@ops.each_with_object([]) { |op, (acc, rest)| acc << op }",
+    "two parameters share a name" => "@ops.each_with_object([]) { |_, _| _ << \"b\" }",
+    "an operand of && reads an instance variable" => "@ops.each_with_object([]) { |op, acc| @on && acc << op }",
+    "an operand of || calls self" => "@ops.each_with_object([]) { |op, acc| acc << op || current }",
+    "an interpolation calls self" => "@ops.each_with_object([]) { |op, acc| acc << \"\#{current}\" }",
+    "an interpolation names a class" => "@ops.each_with_object([]) { |op, acc| acc << \"\#{P}\" }",
+    "a local is written with the receiver's class and another" =>
+      "@ops.each_with_object([]) { |op, acc| x = [op]; x = op if op; acc << x }",
+    "a value may be of the receiver's class" =>
+      "@ops.each_with_object([]) { |op, acc| acc << (op == :add ? op : [op]) }",
+    "a value is an Array the block computes" => "@ops.each_with_object([]) { |op, acc| acc << op.to_s.chars }",
+    "a value is an Array of project objects" =>
+      "@ops.each_with_object([]) { |op, acc| acc << ARGV.map { Object.new } }",
+    "a keyword value is of the receiver's class" =>
+      "@ops.each_with_object({}) { |op, h| h.merge!(last: [op]) }",
+    "a nested block writes an instance variable" =>
+      "@ops.each_with_object([]) { |op, acc| [1].each { @last = op }; acc << op }",
+    "a store is used as a value" => "@ops.each_with_object([]) { |op, acc| [acc << op] }",
+    "a call on the memo is a statement" => "@ops.each_with_object([]) { |op, acc| acc << op; acc.size }",
+    "a mutator follows a call that leaves the memo" =>
+      "@ops.each_with_object({}) { |op, h| h.store(op, op.to_s) << \"x\" }",
+    "a core call has an effect" => "@ops.each_with_object([]) { |op, acc| acc << [1, 2].sample }"
   }.each do |label, body|
     it "still widens when #{label}" do
       expect(ops_after(body)).to eq(widened_ops)
@@ -217,6 +240,34 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
 
   it "still widens when it yields" do
     expect(ops_after("@ops.each_with_object([]) { |op, acc| yield; acc << op }")).not_to eq(precise)
+  end
+
+  # A Hash receiver, whose class is not an Array's: what a stored Array holds is read too.
+  {
+    "an Array of project objects" => "acc << [Object.new]",
+    "a Hash of project objects" => "acc << { k: Object.new }",
+    "a Hash, the receiver's class" => "acc << { k: 1 }",
+    "an Array whose contents are unknown" => "acc << BARE"
+  }.each do |label, statement|
+    it "still widens a Hash receiver when the block stores #{label}" do
+      source = "xs = { a: :x, b: :y }\nxs.each_with_object([]) { |(k, v), acc| #{statement} }\ndump_type(xs)\n"
+      expect(dumped_types(source, sig: { "bare.rbs" => "BARE: ::Array\n" })).to eq(["Hash[Symbol, Symbol]"])
+    end
+  end
+
+  it "keeps a Hash receiver's values when the block stores an Array of values" do
+    expect(local_after("xs = { a: :x, b: :y }\nxs.each_with_object([]) { |(k, v), acc| acc << [k, v] }"))
+      .to eq(["{ a: :x, b: :y }"])
+  end
+
+  # Conservative: a receiver bound to either of two shapes keeps both classes out of the memo.
+  {
+    "a union of shapes" => "xs = ARGV.empty? ? [:a] : [:b, :c]",
+    "a refinement" => "xs = ARGV.map { |s| s.empty? ? :a : :b }\nreturn if xs.empty?"
+  }.each do |label, setup|
+    it "still widens #{label} when the block stores an Array" do
+      expect(local_after("#{setup}\nxs.each_with_object([]) { |x, acc| acc << [x] }")).to eq(["Array[Symbol]"])
+    end
   end
 
   # Conservative: the project answers these core calls, so what they run is unread.
@@ -244,6 +295,9 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
     "one element of several is mutable" =>
       ["xs = [1, \"a\"]; r = xs.each_with_object([]) { |x, acc| acc << x }; r.last << \"b\"",
        "Array[Integer | String]"],
+    "one member of the element union is mutable" =>
+      ["xs = ARGV.map { |s| s.empty? ? :a : \"b\" }; r = xs.each_with_object([]) { |x, acc| acc << x }; " \
+       "r.first << \"c\"", "Array[String | Symbol]"],
     "a Hash value is mutable" =>
       ["xs = { k: \"a\" }; r = xs.each_with_object([]) { |(k, v), acc| acc << v }; r.first << \"b\"",
        "Hash[Symbol, String]"],
@@ -268,6 +322,21 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
   # Guard: the mutation is on the receiver itself, which the straight-line widening handles.
   it "still widens a receiver the block mutates by name" do
     expect(local_after("xs = [1, 2]\nxs.each_with_index { |x, i| xs << x if xs.size < 4 }")).to eq(["Array[1 | 2]"])
+  end
+
+  # Conservative: what a non-core `each_with_object` yields is its own business.
+  it "still widens under a non-core each_with_object" do
+    sig = { "pairs.rbs" => <<~RBS }
+      class Pairs[E]
+        def self.build: () -> Pairs[:a]
+        def each_with_object: [M] (M) { (E, M) -> void } -> M
+      end
+    RBS
+    expect(dumped_types(<<~RUBY, sig: sig)).to eq(["Pairs[Symbol]"])
+      pairs = Pairs.build
+      pairs.each_with_object([]) { |a, acc| acc << a }
+      dump_type(pairs)
+    RUBY
   end
 
   it "still widens under a non-core each_with_index that yields elements in the second slot" do

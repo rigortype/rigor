@@ -1791,6 +1791,7 @@ module Rigor
           "bigdecimal.rbs" => "bigdecimal",
           "uri.rbs" => "uri",
           "json.rbs" => "json",
+          "json_fragment.rbs" => "json",
           # Issue #4200.
           "open3.rbs" => "open3",
           # `socket` is not requested by name: it comes in as `resolv`'s manifest dependency.
@@ -1798,9 +1799,9 @@ module Rigor
         }.freeze
         private_constant :LIBRARY_SUPPLEMENT_CORE_OVERLAYS
 
-        # `data/core_overlay/` files that fill a hole only one `rbs` release line has, keyed by file basename
-        # to the `rbs` version requirement they load under: each declares methods or overloads a later line
-        # declares upstream. The env-cache key already carries `RBS::VERSION` ({Cache::RbsDescriptor.rbs_gem_entry}),
+        # `data/core_overlay/` files that fill a hole only some `rbs` release lines have, keyed by file basename
+        # to the `rbs` version requirement they load under: under `<`, each declares methods or overloads a later
+        # line declares upstream. The env-cache key already carries `RBS::VERSION` ({Cache::RbsDescriptor.rbs_gem_entry}),
         # so switching lines re-keys.
         # The requirement is a String, not a `Gem::Requirement`, so the constant stays `Ractor.shareable?`.
         RBS_LINE_CORE_OVERLAYS = {
@@ -1826,7 +1827,8 @@ module Rigor
           "proc.rbs" => "< 4.4",
           "range_clamp.rbs" => "< 4.4",
           "source_range.rbs" => "< 4.4",
-          "string.rbs" => "< 4.4"
+          "string.rbs" => "< 4.4",
+          "json_fragment.rbs" => ">= 4.3"
         }.freeze
         private_constant :RBS_LINE_CORE_OVERLAYS
 

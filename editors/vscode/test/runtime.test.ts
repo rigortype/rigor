@@ -218,6 +218,23 @@ describe("findRuby", () => {
     assert.equal(probes.length, 1, probes.join("\n"));
   });
 
+  it("takes Ruby 4.1 only for a rigortype whose gem admits it", async () => {
+    // Answers the requirement in the probe it is given, as Ruby 4.1.0 would.
+    const newer = path.join(sb.bin, "ruby");
+    script(
+      newer,
+      `case "$2" in *'< 4.1'*) ok=false;; *) ok=true;; esac\nprintf "4.1.0\\n$ok\\n${newer}\\n${newer}.bundle\\nfalse\\ntrue"`,
+    );
+    ruby(mise("4.0.1"));
+    const chosen = async (version?: string) =>
+      (await findRuby(fakeOutput() as never, undefined, version))?.ruby;
+    assert.equal(await chosen("0.5.1"), mise("4.0.1"));
+    assert.equal(await chosen("0.5.2"), newer);
+    assert.equal(await chosen("0.5.10"), newer);
+    assert.equal(await chosen("dev"), newer);
+    assert.equal(await chosen(), newer);
+  });
+
   it("skips the Rubies already tried", async () => {
     ruby(mise("4.0.2"));
     ruby(mise("4.0.1"));

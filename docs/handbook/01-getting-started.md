@@ -19,7 +19,7 @@ analyses your project but is not part of its runtime. **Do not add
 it to your application's `Gemfile`.** Install it on its own and
 point it at your project.
 
-Rigor itself runs on Ruby 4.0, independently of the Ruby your own
+Rigor itself runs on Ruby 4.0 or 4.1, independently of the Ruby your own
 code targets. The [`target_ruby:` config key](#the-config-file)
 tells Rigor which Ruby *your* project runs.
 

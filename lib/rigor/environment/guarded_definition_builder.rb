@@ -14,11 +14,14 @@ module Rigor
       # `side` is `:instance` or `:singleton`; `chain` is `[[side, type_name], …]`, first and last the same build.
       attr_reader :side, :type_name, :chain
 
-      def initialize(chain)
+      # @param through — `[[module_name, self_type_name], …]` for the links of the chain that pass through a
+      #   mixed-in module's self type, which the chain itself does not name.
+      def initialize(chain, through = [])
         @chain = chain
         @side, @type_name = chain.last
         links = chain.map { |link_side, name| link_side == :singleton ? "singleton(#{name})" : name.to_s }
-        super("definition of #{links.last} depends on itself: #{links.join(' -> ')}")
+        notes = through.map { |mixin, target| " (#{mixin} has the self type singleton(#{target}))" }.join
+        super("definition of #{links.last} depends on itself: #{links.join(' -> ')}#{notes}")
       end
     end
 
@@ -51,7 +54,10 @@ module Rigor
         fiber = Fiber.current
         stack = (@in_progress[fiber] ||= [])
         start = stack.index(build)
-        raise RecursiveDefinitionError, stack[start..] + [build] if start
+        if start
+          chain = stack[start..] + [build]
+          raise RecursiveDefinitionError.new(chain, mixins_between(chain))
+        end
 
         stack.push(build)
         begin
@@ -61,6 +67,24 @@ module Rigor
           stack.pop
           @in_progress.delete(fiber) if stack.empty?
         end
+      end
+
+      # A link into `singleton(T)` comes from the link itself, a module with that self type, or else from a
+      # module it mixes in. rbs has already built these ancestors on the way here.
+      def mixins_between(chain)
+        chain.each_cons(2).flat_map do |(side, name), (next_side, target)|
+          next [] unless next_side == :singleton && !singleton_self_type?(name, target)
+
+          ancestors = ancestor_builder.public_send(:"#{side}_ancestors", name).ancestors
+          mixins = ancestors.grep(::RBS::Definition::Ancestor::Instance).map(&:name)
+          mixins.select { |mixin| singleton_self_type?(mixin, target) }.map { |mixin| [mixin, target] }
+        end
+      end
+
+      # A class has no self types, so only a module answers true.
+      def singleton_self_type?(name, target)
+        self_types = ancestor_builder.one_instance_ancestors(name).self_types || []
+        self_types.grep(::RBS::Definition::Ancestor::Singleton).any? { |type| type.name == target }
       end
     end
   end

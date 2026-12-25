@@ -96,11 +96,11 @@ module Rigor
           nil
         end
 
-        private
-
         def recursive_definition?(error_class)
           error_class.to_s.split("::").last == RECURSIVE_DEFINITION
         end
+
+        private
 
         def inline_only?(buffers)
           names = Array(buffers).map(&:to_s)

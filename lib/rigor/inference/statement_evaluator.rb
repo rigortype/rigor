@@ -2944,7 +2944,7 @@ module Rigor
         sources = RaiseSources.ensure_collector(node, scope) if clause.statements && (jumps || widening_recorded?)
         exit_type, exit_scope = with_raise_frame(sources, nil) { eval_begin_exit(node) }
         carry_jumps_through_ensure(clause, jump_marks)
-        widened = sources && RaiseSources.ensure_entry(node, exit_scope, sources)
+        widened = sources && RaiseSources.ensure_entry(exit_scope, sources)
         after = widened ? eval_widened_ensure(clause, exit_scope, widened, jumps) : sub_eval(clause, exit_scope).last
         [exit_type, after]
       end
@@ -2987,7 +2987,7 @@ module Rigor
         if jumps
           sub_eval(clause, widened, **widened_options)
         else
-          without_jump_sinks { sub_eval(clause, widened, next_scope_sink: nil, **widened_options) }
+          in_raise_pass { sub_eval(clause, widened, next_scope_sink: nil, **widened_options) }
         end
         plain_options = record_widened ? UNRECORDED : {}
         return sub_eval(clause, exit_scope, **plain_options).last unless jumps
@@ -3059,6 +3059,14 @@ module Rigor
       # sink.
       def without_jump_sinks(&)
         TypingState.current.without(CLAUSE_SINKS, &)
+      end
+
+      # Runs `block`, a clause's pass from its raise edge, with no jump sink and, of the raise frames, the collectors
+      # alone: a raise that ran this clause goes on to the enclosing clauses, so what it wrote is a source of theirs. A
+      # collector only floors, but a {RetryEdge} joins what it is given, and a clause that `return`s raises nothing on.
+      def in_raise_pass(&)
+        collectors = typing_state[RETRY_FRAMES]&.grep(RaiseSources::Collector).freeze
+        TypingState.current.without(JUMP_SINKS) { TypingState.current.with(RETRY_FRAMES, collectors, &) }
       end
 
       # The scope a rescue clause of `node` enters with: it runs after any prefix of the body, so neither a `$_`
@@ -3579,8 +3587,9 @@ module Rigor
       def raised_entries(entry_scope, sources, retried)
         return [nil, entry_scope] if sources.nil?
 
-        entry = entry_scope.at_raise_edge(sources, retried: retried)
-        plain = entry_scope.at_raise_edge_facts(sources)
+        written = sources.written
+        entry = entry_scope.at_raise_edge(sources, retried: retried, written: written)
+        plain = entry_scope.at_raise_edge_facts(sources, written)
         [plain == entry ? nil : plain, entry]
       end
 

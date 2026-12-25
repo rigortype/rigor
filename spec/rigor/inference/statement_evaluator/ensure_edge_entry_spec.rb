@@ -415,7 +415,7 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
       entry = scope.with_local(:x, Rigor::Type::Combinator.constant_of(0))
       finished = entry.with_local(:x, Rigor::Type::Combinator.constant_of(1))
       sources = Rigor::Inference::RaiseSources.ensure_collector(node, entry)
-      entered = Rigor::Inference::RaiseSources.ensure_entry(node, finished, sources)
+      entered = Rigor::Inference::RaiseSources.ensure_entry(finished, sources)
       expect(entered&.local(:x)).to eq(Rigor::Type::Combinator.untyped)
     end
 
@@ -539,6 +539,13 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
       end
     end
 
+    # A record left behind would hand the call below the constant's declared type back.
+    it "stays withheld past a call in the clause" do
+      source = guarded("ensure", "", "c.call\nreturn unless KC\nputs KC").sub("v = KC", "c.call\nv = KC")
+      expect(reports(source)).to eq([])
+      expect(dumps(source)).to eq(["Dynamic[top]"])
+    end
+
     it "is kept where every source holds it" do
       expect(dumps(guarded("ensure", "return unless KC", "x = c"))).to eq(["String"])
     end
@@ -548,6 +555,272 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
     it "reports nothing on a constant only a guard in the body returns under" do
       source = guarded("ensure", "", "c.call\nreturn unless KC\nc.call")
       expect(reports(source)).to eq([])
+      expect(dumps(source)).to eq(["Dynamic[top]"])
+    end
+  end
+
+  # A raise that ran a nested clause goes on to the enclosing one, so what the nested clause wrote on that path is a
+  # source of the enclosing clause's entry. The arm is dead on the path that finishes, where `done` is true.
+  describe "a write in a nested ensure clause" do
+    def nested(keyword, before, arm, clause, raising: "c.call")
+      <<~RUBY
+        class Job
+          def mark! = @failed = true
+
+          def run(c)
+            #{before}
+            begin
+              begin
+                done = false
+                #{raising}
+                done = true
+              ensure
+                #{arm} unless done
+              end
+            #{keyword}
+              #{clause}
+            end
+          end
+        end
+      RUBY
+    end
+
+    # Ruby prints "PARTIAL" and "failed" when `c.call` raises.
+    ["ensure", "rescue RuntimeError"].each do |keyword|
+      it "is withheld in the enclosing `#{keyword}` clause" do
+        source = nested(keyword, "failed = nil", 'failed = "partial"',
+                        "puts failed.upcase unless done\nputs \"failed\" if failed")
+        expect(reports(source)).to eq([])
+      end
+    end
+
+    # No scan of the body finds this write: only the nested clause's raise pass runs the call. Ruby prints "failed".
+    ["ensure", "rescue ArgumentError"].each do |keyword|
+      it "is withheld in the enclosing `#{keyword}` clause when a method it calls writes" do
+        source = nested(keyword, "@failed = nil", "mark!", 'puts "failed" if @failed', raising: 'Integer("zz")')
+        expect(reports(source)).to eq([])
+      end
+    end
+
+    # Ruby prints 1, 1 and 1 for a `c` that raises on its second call: the `return` swallows the exception, so the
+    # `retry` never carries the `nil` back. Only the rule about the `return` itself reports.
+    it "carries nothing back into a body a `retry` re-enters" do
+      expect(reports(<<~RUBY)).to eq(["flow.return-in-ensure"])
+        def again(c)
+          n = 0
+          tries = 0
+          begin
+            puts n.succ
+            begin
+              done = false
+              tries += 1
+              c.call
+              done = true
+            ensure
+              unless done
+                n = nil
+                return 7
+              end
+            end
+            raise "again" if tries < 2
+          rescue RuntimeError
+            retry
+          end
+        end
+      RUBY
+    end
+
+    # Ruby never prints: the clause writes the block's own `x`.
+    it "writes no outer local a block parameter shadows" do
+      expect(reports(<<~RUBY)).to eq(["flow.always-truthy-condition"])
+        def shadowed(c)
+          x = 0
+          begin
+            [1].each do |x|
+              ok = false
+              c.call
+              ok = true
+            ensure
+              x = 5 unless ok
+            end
+          ensure
+            puts "never" if x == 5
+          end
+        end
+      RUBY
+    end
+  end
+
+  # ADR-139 WD3's interim rule: the evaluator never enters these writes, so every source holds the entry's value. Ruby
+  # prints "written" for each, on the path that raises and on the one that finishes.
+  describe "a write the evaluator does not enter" do
+    storages = {
+      "a local" => ["x = 0", "x = 1", "x == 1"],
+      "an instance variable" => ["@x = 0", "@x = 1", "@x == 1"],
+      "a class variable" => ["@@x = 0", "@@x = 1", "@@x == 1"],
+      "a global" => ["$e3_x = 0", "$e3_x = 1", "$e3_x == 1"],
+      "a slot of a local" => ["h = {}\nh[:k] ||= 0", "h[:k] = 1", "h[:k] == 1"],
+      "a slot of an instance variable" => ["@h = {}\n@h[:k] ||= 0", "@h[:k] = 1", "@h[:k] == 1"],
+      "the object a global holds" => ["$e3_l = []", "$e3_l << 1", "$e3_l.size == 1"]
+    }
+    # The `for` body is evaluated once, with `seen` false.
+    spellings = {
+      "in an arm a `for` body's first pass folds away" =>
+        "seen = false\nfor i in [1, 2]\n  WRITE if seen\n  seen = true\nend",
+      "in a lambda's parameter default" => "->(q = (WRITE)) { q }.call"
+    }
+    spellings.each do |where, spelling|
+      storages.each do |storage, (init, write, test)|
+        it "is withheld in both clauses for #{storage} #{where}" do
+          ["ensure", "rescue ArgumentError"].each do |keyword|
+            source = <<~RUBY
+              class Loader
+                def run
+                  #{init}
+                  begin
+                    #{spelling.sub('WRITE', write)}
+                    Integer("zz")
+                  #{keyword}
+                    puts "written" if #{test}
+                  end
+                end
+              end
+            RUBY
+            expect(reports(source) - ["flow.dead-assignment"]).to eq([])
+          end
+        end
+      end
+    end
+
+    storages.except("a class variable").each do |storage, (init, write, test)|
+      it "is withheld in both clauses for #{storage} in the value of a constant's `||=`" do
+        ["ensure", "rescue ArgumentError"].each do |keyword|
+          source = "#{init}\nbegin\nE3_K ||= (#{write})\nInteger(\"zz\")\n#{keyword}\n" \
+                   "puts \"written\" if #{test}\nend\n"
+          expect(reports(source)).to eq([])
+        end
+      end
+    end
+
+    # The sources show `x = y`, and it stores the identical 0; the second pass over the `for` body, which the evaluator
+    # does not make, stores 1. Ruby prints "one".
+    it "is withheld for a write that stored the identical object on the one pass made" do
+      ["ensure", "rescue RuntimeError"].each do |keyword|
+        expect(reports(<<~RUBY)).to eq([])
+          def copied(c)
+            x = 0
+            y = x
+            begin
+              for i in [1, 2]
+                x = y
+                y = 1
+              end
+              c.call
+            #{keyword}
+              puts "one" if x == 1
+            end
+          end
+        RUBY
+      end
+    end
+
+    # Ruby prints "S" on both paths: the second pass over the `for` body writes the attribute, or the constant.
+    it "is withheld for an attribute and a constant a guard narrowed" do
+      loop_with = ->(write) { "seen = false\nfor i in [1, 2]\n#{write} if seen\nseen = true\nend\nInteger(\"zz\")" }
+      ["ensure", "rescue ArgumentError"].each do |keyword|
+        chain = under(keyword, "o.r = nil\nreturn if o.r.is_a?(String)", loop_with.call('o.r = "s"'), "puts o.r.upcase")
+        constant = "E3_C = ENV[\"E3_UNSET\"]\nunless E3_C\nbegin\n#{loop_with.call('E3_C = "s"')}\n#{keyword}\n" \
+                   "puts E3_C.upcase\nend\nend\n"
+        expect(reports(chain, sig: signatures)).to eq([])
+        expect(reports(constant)).to eq([])
+      end
+    end
+
+    # A `||=` cannot store over a value that is neither `nil` nor `false`, wherever it stands. Ruby holds "d".
+    it "keeps a slot a `||=` in such an arm cannot change" do
+      source = under("ensure", "@n[:k] ||= 1", "for i in [1, 2]\n@n[:k] ||= 2 if i == 3\nend\nInteger(\"zz\")",
+                     "Rigor.dump_type(@n[:k])")
+      expect(dumps(source, sig: signatures)).to eq(["1 | Integer"])
+    end
+
+    # Ruby holds 1 in the clause for the first program, and "d" for the second.
+    it "reads a `||=` of a variable as a write only over `nil` or `false`" do
+      entered = lambda do |init|
+        dumps("def m\nx = #{init}\nbegin\n->(q = (x ||= \"d\")) { q }.call\nInteger(\"zz\")\nrescue ArgumentError\n" \
+              "Rigor.dump_type(x)\nend\nend\n")
+      end
+      expect(entered.call("1")).to eq(["1"])
+      expect(entered.call("nil")).to eq(["Dynamic[top]"])
+    end
+
+    # Ruby holds 0 and 1 on every path: each write is to another variable, or to another slot.
+    it "keeps what a write to another variable or slot names" do
+      source = under("ensure", "x = 0\n@n[:k] ||= 1", "f = ->(x) { x = 5 }\n@n[:j] = 2\nInteger(\"zz\")",
+                     "Rigor.dump_type(x)\nRigor.dump_type(@n[:k])")
+      expect(dumps(source, sig: signatures)).to eq(["0", "1 | Integer"])
+    end
+  end
+
+  # A mutation moves the binding too, and the answer the `begin` finished with already covers what each one left.
+  describe "a variable the begin only mutates" do
+    def mutated(init, body, clause, raising: "yield")
+      "class List\ndef add\n#{init}\nbegin\n#{body}\n#{raising}\nensure\n#{clause}\nend\nend\nend\n"
+    end
+
+    collections = {
+      "a local array" => ["xs = []", "xs << 1", "xs"],
+      "a local hash" => ["xs = {}", "xs[:k] = 1", "xs"],
+      "a local string" => ['xs = +"a"', 'xs << "b"', "xs"],
+      "an instance variable's array" => ["@xs = []", "@xs << 1", "@xs"],
+      "a class variable's array" => ["@@xs = []", "@@xs << 1", "@@xs"],
+      "a global's array" => ["$e3_xs = []", "$e3_xs << 1", "$e3_xs"]
+    }
+    collections.each do |what, (init, write, name)|
+      # Ruby raises NoMethodError on the first and prints 3 for the second.
+      it "keeps #{what}, whose contents are widened" do
+        typo = mutated(init, write, "puts #{name}.sise", raising: 'Integer("zz")')
+        flag = mutated(init, write, "pad = nil\npad = 2 if #{name}\nputs pad + 1")
+        expect(reports(typo)).to eq(["call.undefined-method"])
+        expect(reports(flag)).to eq([])
+      end
+    end
+
+    # Ruby prints "filled", "one" and "first": no claim on size or contents is kept.
+    it "claims nothing about the size or the contents" do
+      source = mutated("xs = []", "xs << 1",
+                       'puts "filled" unless xs.empty?
+                        puts "one" if xs.size == 1
+                        puts "first" if xs.first == 1')
+      expect(reports(source)).to eq([])
+    end
+
+    # Ruby prints "unset" where `q` is true: a guard moved the binding, and one source holds the `nil` it took away.
+    it "withholds a local a guard narrowed" do
+      expect(reports(<<~RUBY)).to eq([])
+        def guarded(q)
+          xs = q ? nil : []
+          begin
+            return unless xs
+            xs << 1
+          ensure
+            puts "unset" if xs.nil?
+          end
+        end
+      RUBY
+    end
+
+    # Ruby prints "gone": the shape the `begin` finished with is a claim on the keys.
+    it "withholds a hash whose shape is kept" do
+      source = mutated("@h = { a: 1, b: 2 }", "@h.delete(:a)",
+                       'Rigor.dump_type(@h)
+                        puts "gone" unless @h.key?(:a)', raising: 'Integer("zz")')
+      expect(reports(source)).to eq([])
+      expect(dumps(source)).to eq(["Dynamic[top]"])
+    end
+
+    # Ruby holds [1] in the clause when the block raises and [2] when it does not.
+    it "withholds a local the begin also writes" do
+      source = mutated("xs = []", "xs << 1\nyield\nxs = []\nxs << 2", "Rigor.dump_type(xs)")
       expect(dumps(source)).to eq(["Dynamic[top]"])
     end
   end

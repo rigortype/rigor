@@ -95,5 +95,5 @@ withheld_rules:
     variable's census type, gradual when an unannotated parameter seeds it.
   guarded-global-writer-floor: >-
     #4140. A global a guard tested, past a statement call that may reach a project method writing it, reads what the
-    guard's restore left, or the narrowed type where nothing restored it, joined with Dynamic[top]
-    (StatementEvaluator#forget_reached_globals).
+    guard's restore left, joined with Dynamic[top]. Where nothing restored it (a self-call proven to write only
+    instance variables), it keeps its binding (StatementEvaluator#forget_reached_globals).

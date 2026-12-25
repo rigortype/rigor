@@ -32,6 +32,7 @@ require_relative "../analysis/check_rules/published_constant_guard"
 require_relative "struct_fold_safety"
 require_relative "statement_evaluator/def_arguments_and_assertions"
 require_relative "statement_evaluator/pattern_bindings"
+require_relative "statement_evaluator/in_clause_scopes"
 require_relative "clause_content_floor"
 require_relative "retry_slot_widening"
 require_relative "closure_escape_analyzer"
@@ -2859,9 +2860,7 @@ module Rigor
       # arity, hash keys, ...), so removing anything from the falsey scope would be unsound — they keep the conservative
       # shape.
       def in_branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope)
-        truthy_scope, narrowed_falsey = Narrowing.case_clause_scopes(subject, branch, falsey_scope)
-        [PatternBindings.apply_in_pattern_bindings(subject_type, subject, branch.pattern, truthy_scope, self),
-         narrowed_falsey]
+        InClauseScopes.of(subject_type, subject, branch, falsey_scope, self)
       end
 
       def eval_case_else(else_clause, falsey_scope)
@@ -4654,6 +4653,7 @@ module Rigor
         @on_enter&.call(node, entry)
         evaluator_at(entry).send(:and_or_with_edges, node, edges: true)
       end
+      public :eval_with_edges
 
       def and_or_right_effects?(node)
         return false unless node.is_a?(Prism::AndNode) || node.is_a?(Prism::OrNode)

@@ -562,8 +562,10 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
           RUBY
         end
 
-        it "widens the binding the body re-enters with" do
-          expect(entry_bindings(source, Prism::IfNode, counter.to_sym)).to eq([integer])
+        it "widens the binding the body re-enters with, floored as the retried clause reads it" do
+          before_the_write = source.sub("  #{counter} += 1\n", "  ping if #{counter}\n  #{counter} += 1\n")
+          bindings = entry_bindings(before_the_write, Prism::IfNode, counter.to_sym)
+          expect(bindings.first.describe).to eq("0 | Dynamic[top]")
         end
 
         it "keeps the counter folded in a `begin` without `retry`" do
@@ -613,162 +615,6 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         end
       RUBY
       expect(entry_bindings(source, Prism::IfNode, :$err).map(&:describe)).to eq(["StandardError?"])
-    end
-
-    describe "what a retrying clause may hold without flooring a global the body writes" do
-      # The body writes `$state`; the clause is entered with it reading `Dynamic[top]`, which crosses the `retry` edge
-      # unless the clause is proven unable to write it.
-      def state_at_retry(clause, rescue_line: "rescue", preamble: "", body: "work")
-        source = <<~RUBY
-          #{preamble}
-          $state = 0
-          begin
-            ping if $state
-            $state = 1
-            #{body}
-          #{rescue_line}
-            #{clause}
-            retry
-          end
-        RUBY
-        with_rbs = Rigor::Scope.empty(environment: Rigor::Environment.default)
-        entry_bindings(source, Prism::IfNode, :$state, base_scope: with_rbs).last.describe
-      end
-
-      let(:kept) { "0 | 1" }
-
-      {
-        "nothing" => "",
-        "the literals" => "a = nil; b = true; c = false; d = 1; e = 1.5; f = 'x'; g = :x",
-        "the variable reads" => "self; a = $state; b = @x; c = @@x; d = c",
-        "a core call" => "sleep 1",
-        "a core call on a literal and on a call" => "1.succ.pred",
-        "a local or-write and and-write" => "a ||= 1; a &&= 2",
-        "an ivar write, or-write and and-write" => "@a = 1; @a ||= 2; @a &&= 3",
-        "`if`, `unless`, `&&`, `||` and parentheses" => "if (true && false) || nil then 1 else 2 end; 1 unless 2",
-        "`raise` with literal operands" => "raise 'gave up' if false"
-      }.each do |label, clause|
-        it "keeps the body's writes past a clause holding #{label}" do
-          preamble = clause.include?("@n") ? "@n = 0" : ""
-          expect(state_at_retry(clause, preamble: preamble)).to eq(kept)
-        end
-      end
-
-      # A counter the clause moves closes no edge in literals, so every name widens to its envelope.
-      it "keeps the body's writes past a clause holding a local and an ivar operator write" do
-        expect(state_at_retry("a += 1; @n += 1", preamble: "a = 0; @n = 0")).to eq("Integer")
-      end
-
-      it "keeps them past a `rescue` naming its exceptions and binding them" do
-        expect(state_at_retry("e.message", rescue_line: "rescue ArgumentError, ::TypeError => e")).to eq(kept)
-        expect(state_at_retry("@e", rescue_line: "rescue => @e")).to eq(kept)
-      end
-
-      body_changes_log = { preamble: "@log = 1", body: "@log = $thing" }
-      # The receiver is a `Sink` only between two writes, so no scope on the edge types it as one.
-      sink = 'class Sink; def to_s = ($state = 2).then { "s" }; end; x = 1; @sink = Sink.new'
-      {
-        "a call no signature answers" => ["logger_warn('x')", {}],
-        "an interpolated string" => ["puts \"a\#{1}\"", {}],
-        "a block" => ["[1].each { 1 }", {}],
-        "a constant read" => ["Float::INFINITY", {}],
-        "a write of another global" => ["$other = 1", {}],
-        "a `class` body" => ["class Holder; end", {}],
-        "a `module` body" => ["module Held; end", {}],
-        "a `def`" => ["def helper = 1", {}],
-        "an `alias`" => ["alias $copy $other", {}],
-        "a nested `begin`" => ["begin; rescue; end", {}],
-        "`send`" => ["send(:helper)", {}],
-        "`eval`" => ["eval('1')", {}],
-        "`binding.eval`" => ["binding.eval('1')", {}],
-        "a lambda's `call`" => ["-> {}.call", {}],
-        "`extend`" => ["extend(self)", {}],
-        "`include`" => ["@mod.include(self)", { preamble: "@mod = Comparable" }],
-        "`prepend`" => ["@mod.prepend(self)", { preamble: "@mod = Comparable" }],
-        "`dup`" => ["1.dup", {}],
-        "`clone`" => ["1.clone", {}],
-        "a call on a parenthesized receiver" => ["x = $thing; (x).to_s", { preamble: "x = 1" }],
-        "a call on a receiver only the body changes" => ["@log.to_s", body_changes_log],
-        "an operator write of an ivar only the body changes" => ["@log += 1", body_changes_log],
-        "an operator write on an untyped value" => ["a = nil; @unknown += 1", {}],
-        "a call on a local the clause rebinds" => ["x = $thing; x.to_s", { preamble: "x = 1" }],
-        "a call on a local rebound only for the call" => ["x = @sink; x.to_s; x = 2", { preamble: sink }],
-        "a parenthesized call on such a local" => ["x = @sink; (x).to_s; x = 2", { preamble: sink }],
-        "a call on an ivar the clause rebinds" => ["@x = $thing; @x.to_s", { preamble: "@x = 1" }],
-        "an operator write of a local the clause rebinds" => ["x = $thing; x += 1", { preamble: "x = 1" }],
-        "a splatted exception list" => ["", { rescue_line: "rescue *LIST" }],
-        "a reference that calls a writer" => ["", { rescue_line: "rescue => self.error" }]
-      }.each do |label, (clause, options)|
-        it "floors them past a clause holding #{label}" do
-          expect(state_at_retry(clause, **options)).to include("Dynamic[top]")
-        end
-      end
-    end
-
-    it "walks only the clauses that retry" do
-      source = <<~RUBY
-        $n = 0
-        begin
-          ping if $n
-          $n += 1
-          work
-        rescue TypeError
-          $n = 0
-        rescue ArgumentError
-          retry
-        end
-      RUBY
-      expect(entry_bindings(source, Prism::IfNode, :$n).last).to eq(integer)
-    end
-
-    it "floors a global the program aliases, whatever the clause holds" do
-      source = <<~RUBY
-        alias $copy $state
-        $state = 0
-        begin
-          ping if $state
-          $state = 1
-          work
-        rescue
-          retry
-        end
-      RUBY
-      program = Prism.parse(source).value
-      index = Rigor::Inference::ScopeIndexer.index(program, default_scope: Rigor::Scope.empty)
-      predicate = program.statements.body.last.statements.body.first
-      expect(index[predicate].global(:$state).describe).to include("Dynamic[top]")
-    end
-
-    def environment_with(write_census)
-      patched = instance_double(Rigor::Inference::ProjectPatchedMethods, write_census: write_census)
-      instance_double(Rigor::Environment, project_patched_methods: patched)
-    end
-
-    it "floors a global a `pre_eval:` file aliases" do
-      census = Set[%i[alias $state]]
-      scope = instance_double(Rigor::Scope, discovered_global_write_census: Set.new,
-                                            environment: environment_with(census))
-      expect(Rigor::Inference::RetryClauseInertness.unaliased(Set[:$state, :$other], scope)).to eq(Set[:$other])
-    end
-
-    # The skip is for class variables and globals: a local the body writes takes what the clause's scope holds.
-    it "keeps what a retrying clause appends to a local the body writes" do
-      source = <<~RUBY
-        xs = []
-        begin
-          xs = [] if flag
-          ping if xs.size < 2
-          work
-        rescue
-          xs << 1
-          retry
-        end
-      RUBY
-      with_rbs = Rigor::Scope.empty(environment: Rigor::Environment.default)
-      entries = {}.compare_by_identity
-      on_enter = ->(node, s) { entries[node] = s.type_of(node.predicate) if node.is_a?(Prism::IfNode) }
-      described_class.new(scope: with_rbs, on_enter: on_enter).evaluate(parse_program(source))
-      expect(entries.values.last.describe).to eq("bool")
     end
 
     # The first-entry value of either is whatever the rest of the program left there, so no binding states it.
@@ -882,7 +728,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         expect(truthy_rows(source)).to eq([])
       end
 
-      # The body writes `$st`; each clause changes it by something other than a write of its own.
+      # The body writes `$st`; each clause changes it by something the engine does not see as a write of the name.
       {
         "a direct call" => "bump",
         "a helper" => "via_helper",
@@ -930,21 +776,80 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         end
       end
 
-      it "still reports on a clause that writes nothing and calls nothing" do
+      # Project code the engine does not read as a write runs from these clauses. Ruby takes the marked branch both
+      # ways: each program prints "one" once.
+      {
+        "a `rescue` matcher's `===`" => [<<~DEFS, "rescue Flaky", "nil"],
+          module Flaky
+            def self.===(_error)
+              bump
+              true
+            end
+          end
+        DEFS
+        "a project `to_s` under `puts`" => [<<~DEFS, "rescue", "puts Note.new"],
+          class Note
+            def to_s
+              bump
+              "note"
+            end
+          end
+        DEFS
+        "a top-level `def sleep`" => ["def sleep(*) = bump\n", "rescue", "sleep 0"],
+        "a project exception's `message`" => [<<~DEFS, "rescue Boom => e", "e.message"]
+          class Boom < StandardError
+            def message
+              bump
+              "boom"
+            end
+          end
+        DEFS
+      }.each do |label, (definitions, rescue_line, clause)|
+        it "reports nothing when project code the engine cannot see changes a global: #{label}" do
+          source = <<~RUBY
+            STATES = %i[one two two].freeze
+            def bump
+              $st = STATES[$hid]
+              $hid += 1
+            end
+            #{definitions}
+            $hid = 0
+            $st = nil
+            begin
+              if $st.nil?
+                $st = :one
+                raise defined?(Boom) ? Boom : "boom"
+              else
+                puts "one" if $st == :one
+                raise defined?(Boom) ? Boom : "again" if $hid < 3
+              end
+            #{rescue_line}
+              #{clause}
+              retry
+            end
+          RUBY
+          expect(truthy_rows(source)).to eq([])
+        end
+      end
+
+      # The clause grows the array in place, so `$q.size == 2` is false after the `retry` and "two" is never printed.
+      it "reports nothing on a global array the retrying clause changes in place" do
         source = <<~RUBY
-          $st = nil
+          $q = [1]
           begin
-            if $st.nil?
-              $st = :one
+            if $q.size == 1
+              $q = [1, 2]
               raise "boom"
             else
-              puts "one" if $st == :one
+              puts "two" if $q.size == 2
+              raise "again" if $q.size < 5
             end
           rescue
+            $q.push(0)
             retry
           end
         RUBY
-        expect(truthy_rows(source)).to eq([7])
+        expect(truthy_rows(source)).to eq([])
       end
 
       it "reports nothing on a multiple assignment's global only the retrying arm introduces" do

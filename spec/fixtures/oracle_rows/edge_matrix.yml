@@ -205,8 +205,8 @@ rows:
   - { id: retry/local, state: sound, dump: "Integer | String" }
   - { id: retry/ivar, state: sound, dump: "Integer | String" }
   - { id: retry/ivar_set, state: sound, dump: "Integer | String" }
-  - { id: retry/cvar, state: sound, dump: "Integer | String" }
-  - { id: retry/global, state: sound, dump: "Integer | String" }
+  - { id: retry/cvar, state: withheld(clause-entry-floor), dump: "Dynamic[top] | String" }
+  - { id: retry/global, state: withheld(clause-entry-floor), dump: "Dynamic[top] | String" }
   - { id: retry/slot, state: withheld(unknown-store-floor), dump: "Dynamic[top] | Integer | String" }
   - { id: retry/slot_op, state: sound, dump: "String" }
   - { id: retry/chain, state: stale(#3789), dump: "String" }

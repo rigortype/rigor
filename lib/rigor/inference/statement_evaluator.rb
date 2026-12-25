@@ -33,7 +33,6 @@ require_relative "struct_fold_safety"
 require_relative "statement_evaluator/def_arguments_and_assertions"
 require_relative "statement_evaluator/pattern_bindings"
 require_relative "clause_content_floor"
-require_relative "retry_clause_inertness"
 require_relative "retry_slot_widening"
 require_relative "closure_escape_analyzer"
 require_relative "self_preserving_block"
@@ -3174,12 +3173,10 @@ module Rigor
       end
 
       # B2.1 — what one pass over a `begin` whose rescue chain retries collects: the `retry` nodes that target it, the
-      # arms holding them with the chain's first clause, the nodes of its primary body's frame and the names that frame
-      # writes, and the scopes control
+      # arms holding them, the nodes of its primary body's frame and the names that frame writes, and the scopes control
       # carries back into the primary body — at each point the body can raise from (`raise_scopes`), and at each of
       # those `retry`s together with the post-scope of each arm holding one (`retry_scopes`).
-      RetryEdge = Data.define(:retries, :retrying_arms, :first_clause, :frame, :body_writes, :raise_scopes,
-                              :retry_scopes) do
+      RetryEdge = Data.define(:retries, :retrying_arms, :frame, :body_writes, :raise_scopes, :retry_scopes) do
         def fresh = with(raise_scopes: [], retry_scopes: [])
 
         def merge(other)
@@ -3188,12 +3185,11 @@ module Rigor
       end
       private_constant :RetryEdge
 
-      # The entry and edge one widening reads, whether it widens to the Nominal envelope or keeps literals, the names
-      # a `retry` scope says nothing of ({#silent_retry_names}), and, per name, the rebinds it has already weighed: a
-      # statement-by-statement body shares one binding object across every scope until the name is rebound, and
-      # weighing each copy again is what made a long body quadratic.
-      RetryWidening = Data.define(:entry, :edge, :envelope, :weighed, :silent) do
-        def initialize(entry:, edge:, envelope:, weighed: {}, silent: RetryClauseInertness::EMPTY) = super
+      # The entry and edge one widening reads, whether it widens to the Nominal envelope or keeps literals, and, per
+      # name, the rebinds it has already weighed: a statement-by-statement body shares one binding object across every
+      # scope until the name is rebound, and weighing each copy again is what made a long body quadratic.
+      RetryWidening = Data.define(:entry, :edge, :envelope, :weighed) do
+        def initialize(entry:, edge:, envelope:, weighed: {}) = super
       end
       private_constant :RetryWidening
 
@@ -3239,8 +3235,8 @@ module Rigor
         frame = Set.new.compare_by_identity
         body_writes = Set.new
         walk_primary_frame(node.statements, true, frame, body_writes) if node.statements
-        RetryEdge.new(retries: retries, retrying_arms: retrying_arms, first_clause: node.rescue_clause, frame: frame,
-                      body_writes: body_writes, raise_scopes: [], retry_scopes: [])
+        RetryEdge.new(retries: retries, retrying_arms: retrying_arms, frame: frame, body_writes: body_writes,
+                      raise_scopes: [], retry_scopes: [])
       end
 
       # The `retry` nodes under `node` that re-enter the `begin` whose rescue arm holds it, or nil for none. A nested
@@ -3314,9 +3310,8 @@ module Rigor
       # conn` would fold to always-truthy for the body's connection, or to always-falsey for the arm's own `conn = nil`.
       def widen_entry_for_retry(widening)
         widened = widening.entry
-        at_retry = widening.with(silent: silent_retry_names(widening))
         widening.edge.retry_scopes.each do |retry_scope|
-          widened = absorb_retry_rebinds(widened, retry_scope, at_retry)
+          widened = absorb_retry_rebinds(widened, retry_scope, widening)
         end
         widening.edge.raise_scopes.each do |raise_scope|
           widened = absorb_retry_rebinds(widened, raise_scope, widening, bound_on_entry: true)
@@ -3324,23 +3319,6 @@ module Rigor
         return nil if widened == widening.entry
 
         widened
-      end
-
-      # The class variables and globals the primary body writes that a `retry` scope says nothing of
-      # ({RetryClauseInertness}). The retrying clauses' receivers are typed in the entry widened by the raise scopes.
-      def silent_retry_names(widening)
-        edge = widening.edge
-        names = RetryClauseInertness.shared_names(edge.body_writes)
-        return names if names.empty?
-
-        probe = widening.with(weighed: {})
-        typing = edge.raise_scopes.reduce(widening.entry) do |acc, raised|
-          absorb_retry_rebinds(acc, raised, probe, bound_on_entry: true)
-        end
-        inert = RetryClauseInertness.inert?(edge.first_clause, edge.retrying_arms) do |arm|
-          PatternBindings.bind_rescue_reference(arm, typing, self)
-        end
-        inert ? RetryClauseInertness.unaliased(names, typing) : RetryClauseInertness::EMPTY
       end
 
       # Runs `block` with `frames` — a retry edge and/or a {RaiseSources::Collector}, nils skipped — on top of the
@@ -3458,7 +3436,6 @@ module Rigor
         names.each do |name|
           post = post_scope.public_send(getter, name)
           next if kind == :global && interpreter_set_global?(widening.entry, name)
-          next if widening.silent.include?(name)
           next if post.nil? || retry_rebind_settled?(widening, name, widening.entry.public_send(getter, name), post)
 
           current = scope_acc.public_send(getter, name)

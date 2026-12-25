@@ -8,18 +8,29 @@
 
 ## Background
 
-The issue suggested deciding the first-entry value of a class variable or global that a retrying clause introduces the way an instance variable's is decided, which binds the clause's rebind alone on the re-entry. Applied to globals, that rule reports `flow.always-truthy-condition` on the `if` in `begin; puts "y" if $intro; work; rescue; $intro, $x = 1, 2; retry; end`, while Ruby takes the branch both ways. Nothing is reported there today.
+Two choices the issue leaves open. It suggests carrying a class variable's or global's rebinds across the `retry` edge as a local's are, and deciding the first-entry value of a name a retrying clause introduces the way an instance variable's is decided.
 
 ## Options and trade-offs
 
-- **Leave the name unbound.** It reads `Dynamic[top]`, as before the change. No type is stated for it.
-- **`nil | rebind`, the local's rule.** States a type, but claims the variable was never set before the `begin`, which another method or file may have done.
-- **The rebind alone, the instance-variable rule.** Matches the issue's wording, but claims the variable already holds that value on the first entry, and reports the example above.
+The body's writes at the re-entry:
+
+- **A joined type** (`Integer` for a counter). Needs a proof that the retrying clause writes no global. A clause can run project code the engine does not see (a `===`, a conversion of an argument, a replaced core method), and each such route gave a false `flow.always-truthy-condition`.
+- **The floor** (`0 | Dynamic[top]`). No proof needed. The counter's `Integer` is lost, and a true report on it with it.
+
+The name a retrying clause introduces:
+
+- **Unbound**, reading `Dynamic[top]`, as before the change. No type is stated.
+- **`nil | rebind`**, the local's rule. Claims the variable was never set before the `begin`.
+- **The rebind alone**, the instance-variable rule. Claims the variable already holds that value, and reports on `puts "y" if $intro` in `begin; puts "y" if $intro; work; rescue; $intro, $x = 1, 2; retry; end`, which Ruby takes both ways.
 
 ## Decision
 
-The name stays unbound. What the rest of the program left in it is not known on the first entry, and a wrong claim there is a false positive on correct code. Instance variables keep their rule.
+The floor, and the name stays unbound. A wrong claim in either place is a false positive on correct code.
 
 ## To undo
 
-To take the instance-variable rule, in `lib/rigor/inference/statement_evaluator.rb`: make `retry_leaves_unbound?` return `widening.edge.body_writes.include?(name)` alone, and in `retry_widened_type` change `return rebind if current.nil? && kind == :ivar` to `kind != :local`. Three examples under `retry-edge widening` then fail and are to be removed: the two "only the retrying arm introduces unbound" ones and the multiple-assignment one.
+For the joined type, drop the floor on a retried clause's class variables and globals once a total "this code writes no global" predicate exists. For the instance-variable rule, in `lib/rigor/inference/statement_evaluator.rb`: make `retry_leaves_unbound?` return `widening.edge.body_writes.include?(name)` alone, and in `retry_widened_type` change `return rebind if current.nil? && kind == :ivar` to `kind != :local`; the "introduces unbound" and multiple-assignment examples under `retry-edge widening` then fail.
+
+## Revisit when
+
+#3779 gives a total predicate.

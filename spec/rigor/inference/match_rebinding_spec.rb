@@ -826,6 +826,20 @@ RSpec.describe Rigor::Inference::MatchRebinding do
       expect(described_class.block_entry(narrowed, plain.block, plain)).to equal(narrowed)
     end
 
+    # Issue #4131 — a judged body enters untyped, unless something else forgets: a closure of the frame may run its
+    # match on an earlier iteration, and so may the operands before the first one.
+    it "untypes them for a judged body, and forgets them there where the frame or the operands forget" do
+      judged = narrowed.with_local(:lit, Rigor::Type::Combinator.constant_of("abc"))
+      call = last_statement("lit = nil; items.each { |i| r = $1; lit === i }")
+      operands = last_statement("lit = nil; [u.index(/(q)/)].each { |i| r = $1; lit === i }")
+      framed = judged.with_match_frame(root("f = proc { s =~ /(z)/ }"))
+
+      expect(described_class.block_entry(judged, call.block, call).global(:$1))
+        .to eq(Rigor::Type::Combinator.untyped)
+      expect(described_class.block_entry(framed, call.block, call).global(:$1)).to be_nil
+      expect(described_class.block_entry(judged, operands.block, operands).global(:$1)).to be_nil
+    end
+
     # Issue #1361 — given the owning call, a thread's, fiber's or ractor's root block enters with the globals
     # unbound, and a `define_method` body with them untyped, even when the body cannot match.
     it "unbinds them for a root block and untypes them for a `define_method` body, given the owning call" do

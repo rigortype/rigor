@@ -643,7 +643,7 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
     it "keeps a member whose annotation it drops, untyped, and hides no method of a class it leaves incomplete" do
       { "#: () -> Th\xE9\n  def a = 1" => "def a: (?) -> untyped",
         "#: %a{rigor:v1:return: Th\xE9} () -> untyped\n  def a = 1" => "def a: (?) -> untyped",
-        "#: () -> untyped\n  #: %a{rigor:v1:return: Th\xE9} (Integer) -> void\n  def a(*) = 1" => "def a: (?) -> untyped",
+        "#: () -> void\n  #: %a{rigor:v1:return: Th\xE9} (Integer) -> void\n  def a(*) = 1" => "def a: (?) -> untyped",
         "# @extrbs return: non-empty-string | 'caf\xE9'\n  def a = 'x'" => "def a: (?) -> untyped",
         "# @rbs module-self: Th\xE9\n  module W\n  end" => "%a{rigor:v1:opaque}\n  module W",
         "attr_reader :a #: Th\xE9" => "attr_reader a: untyped",

@@ -165,4 +165,73 @@ RSpec.describe "rigor sig-gen --write beside a callee it signs" do
     expect(rbs).not_to match(/def (?:row|self\.kinds|inherited|explicit):/)
     expect(return_mismatches).to eq([])
   end
+
+  it "writes no return through an overridden callee whose class its nesting does not name" do
+    rbs = written("lib/a.rb" => <<~RUBY)
+      module M
+        Foo = Struct.new(:x) do
+          def css(k) = k ? "tag" : nil
+          def row = css(true)
+        end
+        Klass = Class.new do
+          def css(k) = k ? "tag" : nil
+          def krow = css(true)
+        end
+        class Special < Foo
+          def css(k) = 7
+        end
+        class Special2 < Klass
+          def css(k) = 7
+        end
+      end
+    RUBY
+
+    expect(rbs).to include("def css: ")
+    expect(rbs).not_to match(/def (?:row|krow):/)
+    expect(return_mismatches).to eq([])
+  end
+
+  it "writes no return through an overridden callee of an extended module" do
+    rbs = written("lib/a.rb" => <<~RUBY)
+      module Mix
+        def mixed(f) = f ? :a : nil
+      end
+
+      class Plain
+        extend Mix
+        def self.extended = mixed(true)
+      end
+
+      class Sub < Plain
+        def self.mixed(f) = 7
+      end
+    RUBY
+
+    expect(rbs).to include("def mixed: ")
+    expect(rbs).not_to include("def self.extended:")
+    expect(return_mismatches).to eq([])
+  end
+
+  it "reads the signature of a callee in a `Struct.new` block" do
+    rbs = written("lib/a.rb" => <<~RUBY)
+      Top = Struct.new(:x) do
+        def uni(f) = f ? :a : nil
+        def use = [uni(true)]
+      end
+
+      module M
+        Foo = Struct.new(:x) do
+          def plain(f) = f ? :a : nil
+          def nested = [plain(true)]
+        end
+
+        private
+
+        def plain(f) = f
+      end
+    RUBY
+
+    expect(rbs).to include("def use: () -> [:a | nil]", "def nested: () -> [:a | nil]")
+    expect(return_mismatches).to eq([])
+  end
 end

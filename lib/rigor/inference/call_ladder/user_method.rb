@@ -55,7 +55,8 @@ module Rigor
           arg_types, positionals_unknown = typer.positional_correspondence(call_node, arg_types)
           result = typer.infer_user_method_return(def_node, receiver, arg_types,
                                                   self_fold_safe: fold_safe_call_receiver?(call_node, typer.scope),
-                                                  yield_type: block_type, positionals_unknown: positionals_unknown)
+                                                  yield_type: block_type, positionals_unknown: positionals_unknown,
+                                                  owner: owner)
           return result if result.nil?
 
           typer.degrade_if_overridable(result, owner, method_name, :instance)

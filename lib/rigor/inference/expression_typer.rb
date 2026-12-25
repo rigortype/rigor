@@ -2655,8 +2655,10 @@ module Rigor
       # ({#positional_correspondence}): `arg_types` is then the call's keyword shape alone. Such a frame reads and
       # stores the return memo under a key of its own ({#return_memo_key}), which the incremental session re-drives
       # with the same flag ({#return_type_for}), and installs no `...` forwarding list.
-      def infer_user_method_return(def_node, receiver, arg_types, self_fold_safe: false, yield_type: nil,
-                                   refinements: nil, positionals_unknown: false)
+      #
+      # Issue #4247 — `owner:` is the class the asking rung resolved the `def` to, read by {SignedReturn} alone.
+      def infer_user_method_return(def_node, receiver, arg_types, self_fold_safe: false, # rubocop:disable Metrics/ParameterLists
+                                   yield_type: nil, refinements: nil, positionals_unknown: false, owner: nil)
         return nil if def_node.body.nil?
 
         call = [def_node, receiver, arg_types, self_fold_safe, yield_type, refinements, positionals_unknown]
@@ -2668,7 +2670,7 @@ module Rigor
         # Nothing the call supplies: the fold is the return the signature is written from.
         return result if def_node.parameters.nil? && yield_type.nil? && !self_fold_safe
 
-        SignedReturn.of(result, def_node, receiver, self, typing_state.stack(INFERENCE_GUARD)) do
+        SignedReturn.of(result, def_node, receiver, owner, self, typing_state.stack(INFERENCE_GUARD)) do
           infer_user_method_return_unguarded(def_node, receiver, [UNKNOWN_KEYWORDS], false, nil, refinements, true)
         end
       end

@@ -16,12 +16,12 @@ module Rigor
         # The fold is kept where it accepts that return, which is what the check asks, and where that return erases to
         # `untyped`: such a callee gets no signature. It is kept too where a project class overrides the callee, for
         # {ExpressionTyper#degrade_if_overridable} to turn into `Dynamic[top]`: the declared union would pass that gate.
-        # `stack` is the recursion guard's.
-        def of(folded, def_node, receiver, typer, stack)
-          return folded if folded.nil? || typer.scope.discovery.signed_returns.nil?
-
-          owner = signing_class(def_node, receiver, typer.scope)
-          return folded if owner.nil?
+        #
+        # `owner` is the class the asking rung resolved the `def` to, the one that gate asks about, or nil from a rung
+        # that answers a method of no class (a top-level `def`, a refinement): the run signs none of those. `stack` is
+        # the recursion guard's.
+        def of(folded, def_node, receiver, owner, typer, stack)
+          return folded if folded.nil? || owner.nil? || !signed?(def_node, receiver, owner, typer.scope)
           # A frame inside its own cycle stays as it is: each level of the unrolling would infer the body once more.
           return folded if stack.any? { GuardSignature.plain(it) == GuardSignature.of(receiver, def_node.name) }
 
@@ -34,21 +34,16 @@ module Rigor
           folded.accepts(signed).no? ? signed : folded
         end
 
-        # The class the run writes the callee's signature in, or nil when it writes none: a top-level `def` gets none,
-        # nor does a private or protected one unless the run asks for them. The visibility is the one recorded beside
-        # the `def`, which an inherited method's receiver does not have.
-        def signing_class(def_node, receiver, scope)
-          return nil unless receiver.respond_to?(:class_name) && receiver.class_name
+        # A private or protected method gets no signature unless the run asks for them. The visibility is the one
+        # recorded beside the `def`, which an inherited method's receiver does not have.
+        def signed?(def_node, receiver, owner, scope)
+          signed_returns = scope.discovery.signed_returns
+          return false if signed_returns.nil?
+          return true if signed_returns == :all || receiver.is_a?(Type::Singleton)
 
-          nesting = scope.discovery.recorded_def_nesting(def_node)
-          return nil if nesting == []
-
-          owner = nesting&.first || receiver.class_name
-          return owner if scope.discovery.signed_returns == :all || receiver.is_a?(Type::Singleton)
-
-          owner unless %i[private protected].include?(scope.discovered_method_visibility(owner, def_node.name))
+          !%i[private protected].include?(scope.discovered_method_visibility(owner, def_node.name))
         end
-        private_class_method :signing_class
+        private_class_method :signed?
       end
     end
   end

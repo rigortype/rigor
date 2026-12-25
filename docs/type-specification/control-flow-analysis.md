@@ -142,6 +142,24 @@ Supported narrowing sources include:
 - Predicate methods registered by Rigor plugins.
 - Assertions and guards described in `RBS::Extended` annotations (see [rbs-extended.md](rbs-extended.md)).
 
+### One-line pattern match as a condition
+
+A match `expr in pat` is in edge position of a predicate `p` when it is `p` itself, or is reached from `p` only through a single-statement parenthesis, `!` / `not`, or an operand of `&&` / `||` / `and` / `or`. For such a match `m` and an edge of `p`:
+
+- `m` certainly matched on the edge where the operators above make `m` true: on its own truthy edge, through `!` on the opposite edge, and as an operand of `&&` on the `&&`'s truthy edge. An operand of `||` never certainly matched on the `||`'s truthy edge.
+- `m` certainly failed, in the mirror image, on its own falsey edge, through `!` on the opposite edge, and as an operand of `||` on the `||`'s falsey edge. An operand of `&&` never certainly failed on the `&&`'s falsey edge.
+
+On an edge where `m` certainly matched, each local the pattern binds MUST read what the pattern binds (`B`). On any other edge the match is either proven for the subject's type or it is not. It is proven only when:
+
+- the pattern is a bare local target (`in name`); or
+- the pattern is an array pattern with no constant and no splat, its elements are all bare local targets, and every member of the subject's type is a tuple of exactly that length.
+
+A proven match keeps `B` on every edge. A subject holding `Dynamic`, a nominal `Array` or a member that does not fit is unproven, and so are hash patterns, splats, captures and nested patterns.
+
+For an unproven match a local `n` the pattern binds MUST read `Dynamic[B | P]`, where `P` is what `n` read at the predicate's entry, or `nil` when it was unbound: CRuby assigns a pattern's targets as it goes, so a failed match may have assigned any of them ([#4164](https://github.com/rigortype/rigor/issues/4164)). The type is gradual, so no rule reports from it and a later condition on `n` does not fold. The exception is the target of the pattern's outermost capture (`pat => n`), which CRuby assigns only after `pat` matched: where `m` certainly failed and `n` was bound at entry, `n` reads `P` alone, with the marks it carried (declaration-sourced, popped element, optimistic nil-freeness, published constant).
+
+The rule applies to `n` only when the predicate holds exactly one node that writes `n`, the pattern's target, a write inside a block that reaches the enclosing `n` included. Otherwise the edge is left as computed. Everything else is unchanged: the scope after a match that is not a condition (a statement, an argument, the right side of `x = (…)`) keeps `B`, and `while` / `until` conditions and `case … in` are not covered by this rule.
+
 ## Negative facts
 
 Negative facts are first-class scope facts. Rigor SHOULD preserve facts such as "not nil", "not false", "not this literal", and "does not have this nominal class" when they improve later diagnostics.

@@ -50,6 +50,7 @@ require_relative "self_call_ivar_writes"
 require_relative "opaque_mutation"
 require_relative "direct_ivar_writes"
 require_relative "intervening_ivar_reset"
+require_relative "match_predicate_edges"
 require_relative "match_rebinding"
 require_relative "clause_widening"
 require_relative "element_read_widening"
@@ -4648,7 +4649,7 @@ module Rigor
       def eval_with_edges(node, entry)
         unless and_or_right_effects?(node)
           type, post = sub_eval(node, entry)
-          return [type, post, *OperandChainEffects.edges(node, Narrowing.predicate_scopes(node, post))]
+          return [type, post, *MatchPredicateEdges.of(node, entry, post)]
         end
 
         @on_enter&.call(node, entry)
@@ -9911,8 +9912,7 @@ module Rigor
         scopes.reduce { |a, b| join_with_nil_injection(a, b) }
       end
 
-      # The two `HANDLERS` entries whose bodies live in {PatternBindings}. They read this evaluator's scope and
-      # tracer, so those are passed in; {PatternBindings} calls back {#sub_eval} on the evaluator it is given.
+      # The two `HANDLERS` entries {PatternBindings} implements, over this evaluator's scope, tracer and {#sub_eval}.
       def eval_match_pattern(node) = PatternBindings.eval_match_pattern(node, scope, tracer, self)
 
       def eval_match_write(node) = PatternBindings.eval_match_write(node, scope, self)

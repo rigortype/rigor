@@ -193,19 +193,27 @@ RSpec.describe "literal pattern narrowing", type: :runner do
     RUBY
   end
 
-  # A lookup read as never nil may still miss, so the `else` must not fold a test for that miss.
-  it "keeps the doubt of an optimistic lookup on both edges" do
+  # A lookup read as never nil may still miss, so no clause past a literal pattern is read as dead for the miss.
+  it "keeps the doubt of an optimistic lookup past a literal pattern" do
     program = <<~RUBY
       OPS = [:add, :sub, :mul].freeze
       o = OPS[ARGV.size]
       case o
       in :add then 1
       else
-        puts "none" if o.nil?
+        case o
+        when :mul then 2
+        when :sub then 3
+        else puts "none"
+        end
       end
-      q = OPS[ARGV.size]
-      unless q in :add
-        puts "none" unless q
+      w = OPS[ARGV.size]
+      unless w in :add
+        case w
+        when :mul then 2
+        when :sub then 3
+        else puts "none"
+        end
       end
     RUBY
     expect(analyze(program).diagnostics.map(&:rule)).to eq([])

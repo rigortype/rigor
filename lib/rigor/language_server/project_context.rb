@@ -15,6 +15,7 @@ require_relative "../config_audit"
 require_relative "../cache/file_digest"
 require_relative "position_index_cache"
 require_relative "corpus_cache"
+require_relative "mixin_scans"
 require_relative "world_epoch"
 require_relative "../source/project_parse"
 
@@ -103,6 +104,7 @@ module Rigor
         @world = WorldEpoch.new(world_fields)
         @positions = PositionIndexCache.new(fold_view: method(:fold_view_for))
         @corpus_cache = CorpusCache.new
+        @mixin_scans = MixinScans.new
         # #4183 — what {#catch_up} compares the configured files with; only a held reader calls it.
         @source_records = WorldWatch::Records.new
         @source_digests = nil
@@ -129,6 +131,9 @@ module Rigor
 
       # #143 S4 — what go to definition reads of each project Ruby file, kept by digest ({CorpusCache}).
       attr_reader :corpus_cache
+
+      # The mixin scan of each corpus file the references ledger reads, kept by content ({MixinScans}).
+      attr_reader :mixin_scans
 
       # Issue #2231 — the {ConfigAudit} warnings for the configuration as last loaded that the editor has not been
       # shown yet, or an empty array. `rigor check` prints these on every run; the server is one long run, so it

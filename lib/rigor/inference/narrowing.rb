@@ -1570,7 +1570,7 @@ module Rigor
         # since a `nil` receiver answers `nil` without running the test. An instance variable narrows only where the
         # test holds: a match proves the value whoever wrote it, but a failure proves something only about a closed
         # value set, and a subclass or `instance_variable_set` can write one its class never does. For the same
-        # reason a match no member equals reads the literal, not `bot`, except in the miss probe of that variable
+        # reason a test no member equals says nothing about the variable, except in the miss probe of that variable
         # ({OptimisticOrigin.keep_narrowed_marks}), where `bot` says the miss fails the test.
         def analyse_literal_test(node, scope, miss_target = nil)
           return nil if node.safe_navigation?
@@ -1586,7 +1586,7 @@ module Rigor
 
           if slot.kind == :ivar
             falsey = slot.current
-            truthy = literal if truthy.is_a?(Type::Bot) && miss_target != [:ivar, slot.name]
+            return nil if truthy.is_a?(Type::Bot) && miss_target != [:ivar, slot.name]
           end
           [narrow_guarded_slot(scope, slot, truthy), narrow_guarded_slot(scope, slot, falsey)]
         end

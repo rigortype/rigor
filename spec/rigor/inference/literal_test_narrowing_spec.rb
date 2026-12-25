@@ -377,12 +377,27 @@ RSpec.describe "literal test narrowing", type: :runner do
     end
   end
 
-  # A match proves the value whoever wrote it, so an instance variable tested against a literal its class never writes
-  # reads that literal, not `bot`: a value copied from it there would otherwise join as nothing.
-  describe "a literal the class never writes, on the edge where the test holds" do
-    def reported_and_printed(source)
+  # A subclass can write a literal the class never does, so the branch runs and `bot` would be wrong there; reading the
+  # literal instead would survive the join. So the test says nothing about the variable.
+  describe "a literal the class never writes, tested on an instance variable" do
+    def reported_and_printed(source, sig: {})
       out, err, status = Open3.capture3(RbConfig.ruby, "-e", source)
-      [analyze(source).diagnostics.map(&:rule), out, err, status.success?]
+      [analyze(source, sig: sig).diagnostics.map(&:rule), out, err, status.success?]
+    end
+
+    def greeter(body)
+      <<~RUBY
+        class Greeter
+          def initialize
+            @name = ARGV[0] == "a" ? "ann" : "bob"
+          end
+
+          def shout
+            #{body}
+          end
+        end
+        puts Greeter.new.shout
+      RUBY
     end
 
     def boosted(body, writes: 'ARGV[0] == "a" ? :fast : :slow', turbo: ":turbo")
@@ -434,25 +449,50 @@ RSpec.describe "literal test narrowing", type: :runner do
         .to eq(%W[3\n nil\n true\n].map { |printed| [[], printed, "", true] })
     end
 
-    it "reads the literal, and reports an undefined method for it" do
-      result = analyze(<<~RUBY)
+    {
+      "`equal?(nil)`" => "warn \"name unset\" if @name.equal?(nil)\n    name = @name\n    name.upcase",
+      "`unless ... end`" => "unless @name.equal?(nil)\n      $stdout.flush\n    end\n    @name.upcase",
+      "`a || b`" => "warn \"empty\" if @name.equal?(nil) || @name.empty?\n    @name.upcase"
+    }.each do |shape, body|
+      it "leaves the type after the join as it was, under #{shape}" do
+        expect(reported_and_printed(greeter(body))).to eq([[], "BOB\n", "", true])
+      end
+    end
+
+    # The constant folder reports the `eql?(nil)` test itself, as it did before issue #4231, and nothing follows from it.
+    it "leaves the type after the join as it was, under `eql?(nil)`" do
+      source = greeter("warn \"name unset\" if @name.eql?(nil)\n    name = @name\n    name.upcase")
+
+      expect(reported_and_printed(source)).to eq([["flow.always-truthy-condition"], "BOB\n", "", true])
+    end
+
+    it "keeps a declared return type after the join" do
+      sig = { "greeter.rbs" => <<~RBS }
+        class Greeter
+          def initialize: () -> void
+          def shout: () -> String
+        end
+      RBS
+      source = greeter("warn \"name unset\" if @name.equal?(nil)\n    @name")
+
+      expect(reported_and_printed(source, sig: sig)).to eq([[], "bob\n", "", true])
+    end
+
+    it "keeps the entry type in the guard and after the join" do
+      expect(dumps(<<~RUBY)).to eq([":fast | :slow"] * 2)
         require "rigor/testing"
         include Rigor::Testing
         class Box
           def initialize = (@mode = ARGV.empty? ? :fast : :slow)
 
           def m
-            return unless @mode.eql?(:turbo)
-
+            if @mode.eql?(:turbo)
+              dump_type(@mode)
+            end
             dump_type(@mode)
-            @mode.no_such_method
           end
         end
       RUBY
-      messages = result.diagnostics.map(&:message)
-
-      expect(messages.first).to eq("dump_type: :turbo")
-      expect(messages.last).to include("no_such_method", ":turbo")
     end
 
     it "leaves a local `bot` there, since every write to it is in view" do
@@ -466,14 +506,14 @@ RSpec.describe "literal test narrowing", type: :runner do
       RUBY
     end
 
-    it "drops the optimistic mark where the miss fails the test, as `==` does for a local" do
+    it "drops the optimistic mark where a member passes a test the miss fails, as `==` does for a local" do
       mark = Rigor::Inference::OptimisticOrigin::IMPLICITLY_RETURNS_NIL
       scope = Rigor::Scope.empty.with_ivar(:@o, union_of(%i[add sub])).with_optimistic_ivar(:@o, mark, miss: nil)
       marked = ["@o.eql?(:add)", "@o.equal?(:add)", "@o === :add", "@o.eql?(:other)"].map do |predicate|
         node = Prism.parse(predicate).value.statements.body.first
         !Rigor::Inference::Narrowing.predicate_scopes(node, scope).first.optimistic_ivar(:@o).nil?
       end
-      expect(marked).to eq([false] * 4)
+      expect(marked).to eq([false, false, false, true])
     end
   end
 

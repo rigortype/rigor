@@ -488,29 +488,81 @@ RSpec.describe "a global's binding past a call that may reach its writer (#2314)
       RUBY
     end
 
-    # `K#reset` is proven to write no global, so nothing restores the guard's record, while the writer search, which
-    # reads names, reaches `Other#reset`. The `nil` from before the guard must not come back: Ruby answers 1.
-    it "keeps the narrowed value past a self-call proven to write no global" do
-      expect(reports(<<~RUBY)).to eq([])
-        class Other
-          def reset = ($sep = nil)
-        end
-
-        class K
-          def reset
-            @x = 1
+    # `K#reset` is proven to write only `@x` (#1596), so it restores nothing, while the writer search, which reads
+    # names, reaches `Other#reset`. The guard's record and narrowing stay as they were.
+    describe "past a self-call proven to write only instance variables" do
+      # The reports over `body`, run in `K#run(flag, o)` after `return unless $sep`.
+      def proven(body)
+        reports(<<~RUBY)
+          class Other
+            def reset = ($sep = nil)
           end
 
-          def run(flag)
-            $sep = flag ? "," : nil
-            return unless $sep
+          class Base
+            def run(flag, o) = ($sep = nil)
+          end
 
-            reset
-            assert_type('"," | Dynamic[top]', $sep)
-            $sep.length
+          class K < Base
+            def reset
+              @x = 1
+            end
+
+            def run(flag, o)
+              $sep = flag ? "," : nil
+              return unless $sep
+
+          #{body.gsub(/^/, '    ')}
+            end
+          end
+        RUBY
+      end
+
+      def rules(body) = proven(body).map { |_, rule, message| [rule, message] }
+
+      it "keeps the narrowed value" do
+        # Ruby answers ","
+        expect(proven("reset\nassert_type('\",\"', $sep)")).to eq([])
+      end
+
+      it "still reports on the narrowed value" do
+        # Ruby: NoMethodError for ","; `$sep == 1` is false
+        expect(rules("reset\ncopy = $sep\ncopy.no_such_method"))
+          .to eq([["call.undefined-method", "undefined method `no_such_method' for \",\""]])
+        expect(rules("reset\nputs \"one\" if $sep == 1").map(&:first)).to eq(["flow.always-truthy-condition"])
+      end
+
+      # Each call may assign nil to `$sep`: Ruby raises NoMethodError when it does.
+      ["o.anything", "yield", "super"].each do |call|
+        it "still restores the value from before the guard at a later #{call}" do
+          ["#{call}\ncopy = $sep\ncopy.length", "reset\n#{call}\ncopy = $sep\ncopy.length"].each do |body|
+            expect(rules(body).map(&:first)).to eq(["call.possible-nil-receiver"])
           end
         end
-      RUBY
+      end
+    end
+
+    # A callee that does write the global is not proven, so the self-call restores as any call does.
+    {
+      "writes it directly" => "def reset\n    @x = 1\n    $sep = nil\n  end",
+      "writes it through another method" => "def reset = clear\n  def clear = ($sep = nil)",
+      "is prepended over by a writer" => "module Loud\n    def reset = ($sep = nil)\n  end\n  prepend Loud\n" \
+                                         "  def reset = (@x = 1)"
+    }.each do |shape, definition|
+      it "reads the restored value or Dynamic[top] past a self-call that #{shape}" do
+        expect(mismatches(<<~RUBY)).to eq([])
+          class K
+            #{definition}
+
+            def run(flag)
+              $sep = flag ? "," : nil
+              return unless $sep
+
+              reset
+              assert_type('"," | Dynamic[top] | nil', $sep)
+            end
+          end
+        RUBY
+      end
     end
   end
 

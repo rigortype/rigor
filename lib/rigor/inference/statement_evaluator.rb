@@ -5318,14 +5318,16 @@ module Rigor
       # statement call `node` may reach that method ({GlobalWriterReach.may_write?}): `$g = nil; reset!; $g + 1`,
       # with `reset!` assigning `$g`, is `2` in Ruby. A global no reachable method writes keeps its binding. A
       # `case` whose `when` test may rebind a global subject reads it the same way ({#when_test_rebinds_subject?}).
-      # A global a guard narrowed where the operands started keeps its binding beside the `Dynamic[top]` (issue #4140):
-      # the union issue #1429's restore bound, so `return unless $sep; reset_sep; $sep.length` still reports a possible
-      # `nil`, or the narrowed type where a self-call proven to write no global restored nothing.
+      # A global a guard narrowed where the operands started reads the union issue #1429's restore bound joined with
+      # `Dynamic[top]` (issue #4140), so `return unless $sep; reset_sep; copy = $sep; copy.length` still reports a
+      # possible `nil`. A global whose guard record is still live, which a self-call proven to write only instance
+      # variables leaves, is not rebound.
       def forget_reached_globals(node, post_scope)
         names = GlobalWriterReach.candidates(post_scope)
         return post_scope if names.empty?
 
         names.reduce(post_scope) do |acc, name|
+          next acc if guard_narrowed_global?(post_scope, name)
           next acc unless GlobalWriterReach.may_write?(node, name, operand_scope)
 
           type = Type::Combinator.untyped

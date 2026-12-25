@@ -407,8 +407,280 @@ def endless_break_in_ensure_of_a_nested_construct(d)
   Rigor::Testing.assert_type("1", u)
 end
 
-# A `break` that records no scope keeps the `nil`, since nothing says what it leaves bound. Here `@stop` folds to
-# `false`, but the helper sets it and the first `break` is taken. Ruby: puts "none".
+# Issue #4163 — a name bound before the loop, whose recorded arm misses what the silent `break` leaves. Ruby: puts
+# "none".
+class LoopStopFlagRebound
+  def run_until(jobs)
+    @stop = false
+    last = nil
+    until false
+      break if @stop
+
+      job = jobs.shift
+      if job
+        handle(job)
+        next
+      end
+      last = 1
+      break
+    end
+    Rigor::Testing.assert_type("Dynamic[top]", last)
+    puts "none" unless last
+  end
+
+  def handle(_job)
+    @stop = true
+  end
+end
+
+# A global and a class variable flag (Ruby: "none" for both).
+def endless_break_global_flag
+  $loop_stop = false
+  y = nil
+  while true
+    break if $loop_stop
+    set_loop_stop
+    next if $loop_stop
+    y = 1
+    break
+  end
+  puts "none" unless y
+end
+
+def set_loop_stop = ($loop_stop = true)
+
+class LoopClassFlag
+  def self.tick = (@@stop = true)
+
+  def self.run
+    @@stop = false
+    y = nil
+    while true
+      break if @@stop
+      tick
+      next if @@stop
+      y = 1
+      break
+    end
+    puts "none" unless y
+  end
+end
+
+# The silent `break` leaves with what the body wrote before it, which neither the pre-loop value nor the recorded arm
+# holds (Ruby: "b"), so no join answers for it. The same when no other `break` records an arm.
+class LoopStopFlagMidBody
+  def run
+    @stop = false
+    y = nil
+    while true
+      y = "b"
+      break if @stop
+      y = 1
+      stop
+      break if done?
+    end
+    Rigor::Testing.assert_type("Dynamic[top]", y)
+    puts "b" if y == "b"
+  end
+
+  def only_silent
+    @stop = false
+    y = nil
+    while true
+      y = "b"
+      break if @stop
+      y = 1
+      stop
+    end
+    Rigor::Testing.assert_type("Dynamic[top]", y)
+    puts "b" if y == "b"
+  end
+
+  def stop = (@stop = true)
+  def done? = false
+end
+
+# A loop that writes only a global or a class variable runs no fixpoint; a silent `break` floors it too.
+# Ruby: "b" with `flag` false (the stop flag's `break`), 1 with it true — never "a".
+class LoopStopFlagNonLocalOnly
+  def initialize
+    @stop = false
+  end
+
+  def global_only(flag)
+    @stop = false
+    $stop_only_y = "a"
+    while true
+      $stop_only_y = "b"
+      break if @stop
+      stop
+      $stop_only_y = 1
+      break if flag
+    end
+    Rigor::Testing.assert_type("Dynamic[top]", $stop_only_y)
+    puts "b" if $stop_only_y == "b"
+  end
+
+  # Ruby: "b" with `flag` false, 1 with it true.
+  def class_variable_only(flag)
+    @stop = false
+    @@stop_only_y = "a"
+    while true
+      @@stop_only_y = "b"
+      break if @stop
+      stop
+      @@stop_only_y = 1
+      break if flag
+    end
+    Rigor::Testing.assert_type("Dynamic[top]", @@stop_only_y)
+    puts "b" if @@stop_only_y == "b"
+  end
+
+  # Ruby: "b" with `finished` false. The loop's locals are written before it, not by it.
+  def class_variable_written_mid_body(finished)
+    @stop = false
+    @@stop_mid_y = nil
+    while true
+      @@stop_mid_y = "b"
+      break if @stop
+      stop
+      @@stop_mid_y = 1
+      break if finished
+    end
+    Rigor::Testing.assert_type("Dynamic[top]", @@stop_mid_y)
+    puts "b" if @@stop_mid_y == "b"
+  end
+
+  def stop = @stop = true
+end
+
+# A `break` in a nested loop's predicate leaves that loop, but the engine does not follow it (issue #4287), so the
+# enclosing endless loop floors what it writes. Ruby: 1, so the report the line below earned is lost.
+def endless_break_in_a_nested_loop_predicate(c)
+  y = nil
+  while true
+    y = "b"
+    while (break if c; false)
+    end
+    y = 1
+    break
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", y)
+  puts "b" if y == "b"
+end
+
+# Here the `break` skips a write of the predicate. Ruby with `c` true: "b", else 2.
+def endless_nested_predicate_break_skips_its_write(c)
+  y = nil
+  while true
+    y = "b"
+    while (break if c; y = 2; false)
+    end
+    break
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", y)
+  puts "b" if y == "b"
+end
+
+# The same in an `ensure`, `while` and `until`, writing only a global, and with a `rescue` (Ruby with `c` true: "b",
+# and 1 for the `rescue` form, whose earlier writes `c` does not undo).
+def endless_nested_predicate_break_in_ensure(c, d)
+  y = nil
+  while true
+    begin
+      y = "b"
+      d.call
+    ensure
+      while (break if c; y = 2; false)
+      end
+    end
+    break
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", y)
+  puts "b" if y == "b"
+end
+
+def endless_nested_until_predicate_break_in_ensure(c, d)
+  y = nil
+  while true
+    begin
+      y = "b"
+      d.call
+    ensure
+      until (break if c; y = 2; true)
+      end
+    end
+    break
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", y)
+  puts "b" if y == "b"
+end
+
+def endless_nested_predicate_break_in_ensure_global(c, d)
+  $nested_pred_y = "a"
+  while true
+    begin
+      $nested_pred_y = "b"
+      d.call
+    ensure
+      while (break if c; $nested_pred_y = 2; false)
+      end
+    end
+    break
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", $nested_pred_y)
+  puts "b" if $nested_pred_y == "b"
+end
+
+def endless_nested_predicate_break_in_ensure_with_rescue(c, d)
+  y = nil
+  while true
+    begin
+      y = "b"
+      raise "x" if d.call
+      y = 1
+    rescue
+      y = :r
+    ensure
+      while (break if c; y = 2; false)
+      end
+    end
+    break
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", y)
+  puts "one" if y == 1
+end
+
+# A `break` under a nested `until`'s body is that loop's own (Ruby: 1).
+def endless_break_in_a_nested_until_body(d)
+  y = nil
+  while true
+    y = "b"
+    until d.call
+      break
+    end
+    y = 1
+    break
+  end
+  Rigor::Testing.assert_type("1", y)
+end
+
+# The only `break` is in a `for` collection, which the loop does not list as its own (Ruby with `c`: nil).
+def endless_only_break_in_for_collection(c)
+  y = nil
+  while true
+    for item in (c ? break : [1])
+    end
+    y = 1
+    c = true
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", y)
+  puts "one" if y == 1
+end
+
+# Issues #4090 and #4163 — past a loop with a `break` that records no scope, every name the loop writes is untyped,
+# since nothing says what that `break` leaves bound. Here `@stop` folds to `false`, but the helper sets it and the
+# first `break` is taken. Ruby: puts "none".
 class LoopStopFlag
   def run_until(jobs)
     @stop = false
@@ -423,7 +695,7 @@ class LoopStopFlag
       last = 1
       break
     end
-    Rigor::Testing.assert_type("1?", last)
+    Rigor::Testing.assert_type("Dynamic[top]", last)
     puts "none" unless last
   end
 
@@ -439,7 +711,7 @@ def endless_break_in_interpolation(c)
     y = 1
     break
   end
-  Rigor::Testing.assert_type("1?", y)
+  Rigor::Testing.assert_type("Dynamic[top]", y)
   puts "none" unless y
 end
 
@@ -451,7 +723,7 @@ def endless_break_in_for_collection(c)
     y = 1
     break
   end
-  Rigor::Testing.assert_type("1?", y)
+  Rigor::Testing.assert_type("Dynamic[top]", y)
   puts "none" unless y
 end
 
@@ -462,7 +734,7 @@ def endless_break_in_singleton_operand(c)
     y = 1
     break
   end
-  Rigor::Testing.assert_type("1?", y)
+  Rigor::Testing.assert_type("Dynamic[top]", y)
   puts "none" unless y
 end
 

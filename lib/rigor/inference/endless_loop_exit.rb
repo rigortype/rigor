@@ -19,24 +19,29 @@ module Rigor
       module_function
 
       # `continuation` past a loop that leaves through `breaks`, the `break` scopes of the pass from the converged
-      # bindings. With none reached it stands as it is.
+      # bindings. With none reached it stands as it is, unless the next paragraph's two cases hold.
+      #
+      # Issues #4158 and #4163 — a loop with a `break` no scope answers for reads every name it writes as
+      # `Dynamic[top]` past it ({#floor_writes}): one in an `ensure` ({#break_in_ensure?}), whose scope does not say
+      # which of the body's states a name is in, and one with no scope in `broke` ({#silent_break?}), which may leave
+      # with values no arm and no join shows. The continuation's join is no answer either: it misses those states and
+      # adds the pre-loop value where Ruby cannot reach it.
       #
       # A name of `rebound`, bound before the loop, is the union of what the arms leave it: `x = nil; while true;
       # x = "s"; break; end` leaves `x` as `"s"`, not `"s"?`. A name an arm leaves unbound contributes its
       # continuation binding.
       #
       # A name of `body_first`, a local the body binds first, keeps the values the continuation holds and loses only
-      # its `nil`, when every `break` of the loop left a scope (`broke` holds it) and every arm binds the name to a
-      # value that cannot be `nil`. The arms' values are not enough: a pass's
-      # entry does not carry such a local, so an arm misses what an earlier iteration stored (`y = 1 unless c; break if
-      # d; y = 2` reaches the `break` with `2` on a later pass). Such a later `nil` reaches a `break` only through a
-      # path on which the pass itself leaves the name unbound or `nil`.
+      # its `nil`, when every arm binds the name to a value that cannot be `nil`. The arms' values are not enough: a
+      # pass's entry does not carry such a local, so an arm misses what an earlier iteration stored (`y = 1 unless c;
+      # break if d; y = 2` reaches the `break` with `2` on a later pass). Such a later `nil` reaches a `break` only
+      # through a path on which the pass itself leaves the name unbound or `nil`.
       #
       # A name the continuation holds as `Dynamic[top]` (a capped fixpoint's floor) keeps it.
-      #
-      # A loop with a `break` in an `ensure` reads none of this ({#floor_ensure_rebinds}).
       def apply(statements, continuation, breaks, broke, rebound, body_first)
-        return floor_ensure_rebinds(statements, continuation) if break_in_ensure?(statements)
+        if break_in_ensure?(statements) || silent_break?(statements, broke)
+          return floor_writes(statements, continuation)
+        end
         return continuation if breaks.empty?
 
         continuation = rebound.reduce(continuation) do |acc, name|
@@ -46,19 +51,14 @@ module Rigor
           arms = breaks.map { |scope| CapturedLocals.bound_type(scope, name) || current }
           rebind(acc, name, Type::Combinator.union(*arms))
         end
-        return continuation if body_first.empty? || silent_break?(statements, broke)
+        return continuation if body_first.empty?
 
         body_first.reduce(continuation) { |acc, name| drop_nil(acc, breaks, name) }
       end
 
-      # Issue #4158 — a `break` of this loop in an `ensure` also leaves on an exception raised anywhere in the
-      # protected body, so the scope it carries does not say which of the body's states a name is in: the arms miss
-      # states, and the continuation's join adds the pre-loop value where Ruby cannot reach it. Every name the loop
-      # writes (local, instance, class or global variable) reads `Dynamic[top]` past it. Any other loop is returned as
-      # it came.
-      def floor_ensure_rebinds(statements, continuation)
-        return continuation unless break_in_ensure?(statements)
-
+      # Every name the loop writes (local, instance, class or global variable) that `continuation` binds reads
+      # `Dynamic[top]`. A `break` in an `ensure` also leaves on an exception raised anywhere in the protected body.
+      def floor_writes(statements, continuation)
         written_names(statements, continuation).reduce(continuation) do |acc, name|
           next acc if CapturedLocals.bound_type(acc, name).nil?
 
@@ -82,8 +82,11 @@ module Rigor
         names.uniq
       end
 
-      # A `break` of this loop in an `ensure` clause. One under a nested loop's body, a block or a lambda targets that
-      # construct instead; one in a nested loop's predicate or a `for` collection is counted.
+      # A `break` of this loop in an `ensure` clause. One under a block, a lambda or a nested loop's body targets that
+      # construct instead. One in a nested `while` / `until` predicate or a `for` collection is counted. The
+      # collection's leaves this loop. The predicate's leaves the nested loop (Ruby 4.0.10), but the engine does not
+      # follow a `break` in a loop's own predicate (issue #4287), so what the names hold past it is not tracked. Revisit
+      # the predicate when #4287 is fixed.
       def break_in_ensure?(node, in_ensure: false)
         return false if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
         return true if in_ensure && node.is_a?(Prism::BreakNode)
@@ -102,13 +105,14 @@ module Rigor
         end
       end
 
-      # A `break` with no scope in `broke` leaves the loop with bindings no arm shows: one folded dead or typed without
-      # being evaluated, and one in a `for` collection or a `class <<` operand, which the loop does not list as its own.
-      # Only a `break` under a nested loop's body, a block or a lambda certainly targets something else (Ruby rejects
-      # one directly in a `def` or class body), so every other one must have a scope.
+      # A `break` with no scope in `broke` (nil when the loop lists no `break` of its own) leaves the loop with
+      # bindings no arm shows: one folded dead or typed without being evaluated, and one in a `for` collection or a
+      # `class <<` operand, which the loop does not list as its own. Only a `break` under a block, a lambda or a nested
+      # loop's body certainly targets something else (Ruby rejects one directly in a `def` or class body), so every
+      # other one must have a scope, a nested predicate's included ({#break_in_ensure?}, issue #4287).
       def silent_break?(node, broke)
         return false if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
-        return true if node.is_a?(Prism::BreakNode) && !broke.key?(node)
+        return true if node.is_a?(Prism::BreakNode) && !broke&.key?(node)
 
         inner = nested_loop_body(node)
         node.rigor_each_child { |child| return true if !child.equal?(inner) && silent_break?(child, broke) }
@@ -129,8 +133,8 @@ module Rigor
       def rebind(scope, name, type)
         CapturedLocals.local_name?(name) ? scope.with_local(name, type) : CapturedLocals.bind(scope, name, type)
       end
-      private_class_method :written_names, :break_in_ensure?, :nested_loop_body, :silent_break?, :drop_nil, :never_nil?,
-                           :rebind
+      private_class_method :floor_writes, :written_names, :break_in_ensure?, :nested_loop_body, :silent_break?,
+                           :drop_nil, :never_nil?, :rebind
     end
   end
 end

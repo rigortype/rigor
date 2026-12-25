@@ -627,4 +627,93 @@ RSpec.describe "rebinds on a loop's jump paths", type: :runner do
       )
     end
   end
+
+  # Issue #4163 — the same rules past a loop with a `break` a stop flag folds dead.
+  describe "a `break` that records no scope in an endless loop" do
+    let(:probe_sig) do
+      { "probe.rbs" => <<~RBS }
+        class Probe
+          def sentinel_return: () -> Integer
+          def false_sentinel_return: () -> String
+          def argument: () -> void
+          def nil_in_a_shape: () -> void
+          def control_return: () -> Integer
+          def takes_int: (Integer) -> void
+          def log: () -> void
+          def compute: () -> Integer
+        end
+      RBS
+    end
+
+    let(:probe_source) do
+      <<~RUBY
+        class Probe
+          def log = nil
+          def compute = 3
+          def takes_int(value) = value + 1
+
+          def sentinel_return
+            @stop = false
+            y = :none
+            while true
+              y = compute
+              break if @stop
+              log
+              break
+            end
+            y
+          end
+
+          def false_sentinel_return
+            @stop = false
+            y = false
+            while true
+              y = "s"
+              break if @stop
+              log
+              break
+            end
+            y
+          end
+
+          def argument
+            @stop = false
+            y = "a"
+            while true
+              y = 1
+              break if @stop
+              log
+              break
+            end
+            Probe.new.takes_int(y)
+          end
+
+          def nil_in_a_shape
+            @stop = false
+            conn = { k: nil }
+            while true
+              conn = { k: "s" }
+              break if @stop
+              log
+              break
+            end
+            value = conn[:k]
+            value.upcase
+          end
+
+          def control_return = "a"
+
+          def control_nil = [nil].first.upcase
+        end
+      RUBY
+    end
+
+    it "reports nothing on the running programs, and still reports the same-file controls" do
+      result = analyze(probe_source, sig: probe_sig)
+      lines = result.diagnostics.map { |d| [d.rule.to_s, d.message[/control_\w+|upcase/]] }
+      expect(lines).to contain_exactly(
+        ["def.return-type-mismatch", "control_return"], ["call.undefined-method", "upcase"]
+      )
+    end
+  end
 end

@@ -3685,7 +3685,7 @@ module Rigor
         # The pass ends with its `next` exits as well as its fall-through ({#loop_iteration}). Its `break` arms are
         # superseded by the fixpoint's converged pass ({#loop_break_arms}) except in a `begin … end while` loop, below.
         jumps = LoopJumps.of(node.statements)
-        body_scope, first_breaks, first_values = single_pass(node, post_pred, jumps)
+        body_scope, first_breaks, first_values, broke = single_pass(node, post_pred, jumps)
         base_scope = join_with_nil_injection(post_pred, body_scope)
 
         names, body_first = LoopRebinds.names(node.statements, post_pred)
@@ -3693,7 +3693,7 @@ module Rigor
         # Fast path: a loop whose body rebinds no local skips the rebind fixpoint, but still needs the slice-C content
         # writeback (a loop may content-mutate a collection without rebinding any local — `acc << x`), so apply it to
         # the single-pass join before returning.
-        return [loop_value(node, first_values), untracked_loop_exit(node, post_pred, base_scope)] if names.empty?
+        return [loop_value(node, first_values), untracked_loop_exit(node, post_pred, base_scope, broke)] if names.empty?
 
         post_loop, values, arms = converged_loop_scope(node, post_pred, base_scope, names, body_first, jumps)
         # A `begin … end while` / `until` body runs once before the predicate is first tested, and a `break` only that
@@ -3707,10 +3707,11 @@ module Rigor
       end
 
       # The continuation of a loop whose body rebinds no local or instance variable, which runs no fixpoint. Issue
-      # #4158 — one with a `break` in an `ensure` still floors the class and global variables it writes.
-      def untracked_loop_exit(node, post_pred, base_scope)
+      # #4158 and #4163 — an endless one with a `break` in an `ensure`, or one with no scope in the single pass's
+      # `broke`, still floors the class and global variables it writes.
+      def untracked_loop_exit(node, post_pred, base_scope, broke)
         fast = loop_content_writeback(node.statements, base_scope, pre_body: post_pred)
-        fast = EndlessLoopExit.floor_ensure_rebinds(node.statements, fast) if never_falsey_predicate?(node)
+        fast = EndlessLoopExit.apply(node.statements, fast, [], broke, [], []) if never_falsey_predicate?(node)
         loop_exit(node, post_pred, fast)
       end
 

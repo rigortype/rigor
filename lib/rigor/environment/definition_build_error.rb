@@ -42,22 +42,35 @@ module Rigor
           !DUPLICATE_DECLARATIONS.include?(name) && !OWN_ADVICE.include?(name)
         end
 
-        # What the row calls the files the failure names: only an error with wording of its own has
-        # "conflicting" ones.
+        # What the row calls the files the failure names: "Signature file(s)" for a quoted error, and
+        # "Conflicting signature file(s)" for every other one, whether or not its own wording is about a
+        # conflict (#4314).
         def files_label(error_class, unresolved)
           quoted?(error_class, unresolved) ? "Signature file(s)" : "Conflicting signature file(s)"
         end
 
         # The row's closing advice for a quoted error. `message` is nil when RBS's text could not be made the
-        # same on every run, and on a four-element failure tuple.
-        def advice(error_class, message)
+        # same on every run, and on a four-element failure tuple. `rbs validate` reads signature files only, so
+        # a failure whose every source is an inline annotation is not sent there.
+        def advice(error_class, message, buffers)
+          inline = inline_only?(buffers)
           if message.nil?
-            return "RBS rejects the definition with #{error_class}; run `rbs validate` for its message and fix " \
-                   "what it reports to restore type coverage."
+            fix = if inline
+                    "fix the class's inline `# @rbs` annotations"
+                  else
+                    "run `rbs validate` for its message and fix what it reports"
+                  end
+            return "RBS rejects the definition with #{error_class}; #{fix} to restore type coverage."
           end
 
           sentence = message.end_with?(".") ? message : "#{message}."
-          "RBS reports: #{sentence} Fix what it reports (`rbs validate`) to restore type coverage."
+          fix = inline ? "the inline `# @rbs` annotation it reports" : "what it reports (`rbs validate`)"
+          "RBS reports: #{sentence} Fix #{fix} to restore type coverage."
+        end
+
+        # The line the stderr note adds for a quoted error, empty when `rbs validate` could not see the failure.
+        def validate_pointer(buffers)
+          inline_only?(buffers) ? "" : "\n  Run `rbs validate` to locate the error and fix it."
         end
 
         # The first line of RBS's message without its position, or nil when it cannot be made to read the same
@@ -68,6 +81,13 @@ module Rigor
           text.empty? || UNSTABLE_TEXT.match?(text) ? nil : text
         rescue ::RBS::BaseError, StandardError
           nil
+        end
+
+        private
+
+        def inline_only?(buffers)
+          names = Array(buffers).map(&:to_s)
+          !names.empty? && names.all? { |name| name.start_with?("virtual:") }
         end
       end
     end

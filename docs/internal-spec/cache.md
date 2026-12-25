@@ -182,7 +182,7 @@ Persistent per-project blob (`Marshal`, zlib-deflated at `Store::DEFLATE_LEVEL`)
 - Change detection uses the buffer's content digest against the snapshot's recorded digest (never the on-disk stat tuple).
 - Buffer-bearing sessions MUST NOT write the snapshot back, and decline if no reusable snapshot exists.
 
-### `Payload` (`SCHEMA = 58`)
+### `Payload` (`SCHEMA = 60`)
 
 ```
 Payload :: Data[

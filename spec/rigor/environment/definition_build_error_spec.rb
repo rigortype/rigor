@@ -31,6 +31,22 @@ RSpec.describe Rigor::Environment::DefinitionBuildError do
     end
   end
 
+  # A `.rbs` among the sources keeps the pointer, and so does a failure that names no source.
+  it "drops the `rbs validate` pointer only when every source is inline" do
+    inline = "virtual:rbs-inline:lib/a.rb"
+
+    expect(described_class.validate_pointer([inline])).to eq("")
+    expect([[inline, "sig/a.rbs"], ["sig/a.rbs"], []].map { |sources| described_class.validate_pointer(sources) })
+      .to all(include("rbs validate"))
+  end
+
+  it "names no `rbs validate` in the fallback for an inline-only failure" do
+    text = described_class.advice("RBS::BrandNewError", nil, ["virtual:rbs-inline:lib/a.rb"])
+
+    expect(text).to include("RBS::BrandNewError", "inline `# @rbs` annotations")
+    expect(text).not_to include("rbs validate")
+  end
+
   # Two sides of one class can differ in the message alone; the pick must not follow arrival order.
   it "orders failure tuples by the quoted message too" do
     one, two = %w[first second].map { |text| ["A", "RBS::RecursiveAncestorError", nil, [], nil, nil, text] }

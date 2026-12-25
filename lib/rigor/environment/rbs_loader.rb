@@ -4155,7 +4155,7 @@ module Rigor
             lines << "    … and #{more} more" if more.positive?
             "\n  #{quoted ? 'Signature file(s)' : 'Colliding declaration(s)'}:\n#{lines.join("\n")}"
           end
-        collisions = "#{collisions}\n  Run `rbs validate` to locate the error and fix it." if quoted
+        collisions += DefinitionBuildError.validate_pointer(buffers) if quoted
         "rigor: RBS definition build failed for `#{class_name}`: #{error.class}: #{first_line}\n  " \
           "Rigor still treats the class as known, so calls into it now silently degrade to\n  " \
           "`Dynamic[top]` — real methods and typos alike — instead of resolving normally.#{collisions}"

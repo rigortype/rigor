@@ -49,6 +49,8 @@ RSpec.describe "definition build failure advice" do
   let(:duplicate_advice) { "Two signature sources declare the same member; remove the duplicate declaration" }
   let(:notes) { [] }
 
+  after { Rigor::Plugin.unregister! }
+
   around do |example|
     Dir.mktmpdir("rigor-definition-build-advice-") do |dir|
       Dir.chdir(dir) { example.run }
@@ -79,6 +81,24 @@ RSpec.describe "definition build failure advice" do
   def run_rows(cache_store: nil)
     rows(guarded_run(Rigor::Analysis::Runner.new(configuration: config, cache_store: cache_store), %w[app.rb])
            .diagnostics)
+  end
+
+  # A project whose only signature source is the inline annotations of `app.rb`; `sig/` is empty. The suite
+  # unregisters plugins between examples and `require` runs once, so the class is registered directly.
+  def inline_rows(source, reader: nil)
+    FileUtils.mkdir_p("sig")
+    File.write("app.rb", source)
+    plugin_lib = File.expand_path("../../plugins/rigor-rbs-inline/lib", __dir__)
+    $LOAD_PATH.unshift(plugin_lib) unless $LOAD_PATH.include?(plugin_lib)
+    require "rigor-rbs-inline"
+    Rigor::Plugin.unregister!
+    configuration = Rigor::Configuration.new(
+      "paths" => %w[app.rb], "signature_paths" => %w[sig],
+      "plugins" => [{ "gem" => "rigor-rbs-inline", "id" => "rbs-inline", "config" => { "reader" => reader }.compact }]
+    )
+    requirer = ->(_name) { Rigor::Plugin.register(Rigor::Plugin::RbsInline) }
+    runner = Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil, plugin_requirer: requirer)
+    rows(guarded_run(runner).diagnostics)
   end
 
   DefinitionBuildAdviceCases::QUOTED.each do |label, (error_class, rbs_message, rbs)|
@@ -121,6 +141,36 @@ RSpec.describe "definition build failure advice" do
       expect(row).not_to include("RBS reports:", duplicate_advice)
       expect(notes.join).not_to include("rbs validate")
     end
+  end
+
+  # An unresolved type name has wording of its own, so its files stay "conflicting" (#4314 tracks that label).
+  it "keeps the labels of an unresolved type name" do
+    # The gem reader's synthesis: the built-in one drops the unparseable tag and declares no `finite`.
+    row = inline_rows("# rbs_inline: enabled\nclass A\n  # @rbs g: finite-float\n  def x(g) = g.to_s\n" \
+                      "end\nA.new.x(1)\n", reader: "rbs-inline").fetch(0)
+
+    expect(row).to include("First failure: RBS::NoTypeFoundError", "Conflicting signature file(s): app.rb")
+    expect(notes.join).to include("RBS::NoTypeFoundError", "Colliding declaration(s):")
+  end
+
+  it "stores no RBS message for an error with wording of its own" do
+    write_project("class A < Nope\nend\n")
+    loader = Rigor::Environment::RbsLoader.new(signature_paths: [File.join(Dir.pwd, "sig")])
+    loader.instance_definition("A")
+
+    expect(loader.definition_build_failures.map { |failure| failure.values_at(1, 6) })
+      .to eq([["RBS::NoSuperclassFoundError", nil]])
+  end
+
+  # `rbs validate` reads signature files only, and here there are none.
+  it "does not send an inline-only failure to `rbs validate`" do
+    row = inline_rows("# rbs_inline: enabled\nclass A\n  include Nope\n  #: () -> Integer\n  def x = 1\n" \
+                      "end\nA.new.x\n").fetch(0)
+
+    expect(row).to include("RBS reports: Could not find mixin: Nope.",
+                           "Fix the inline `# @rbs` annotation it reports to restore type coverage.")
+    expect(notes.join).to include("RBS::NoMixinFoundError", "(inline RBS via rbs-inline)")
+    expect([row, notes.join].join).not_to include("rbs validate")
   end
 
   it "carries the same message out of a cached environment for every quoted class" do
@@ -174,5 +224,7 @@ RSpec.describe "definition build failure advice" do
     expect(cold.size).to eq(1)
     expect([warm, baseline, replayed, edited]).to all(eq(cold))
     expect(cold.first).to include("RBS reports: Detected recursive ancestors")
+    # A replayed tuple gained a slot, so an older snapshot must not load (#4147).
+    expect(Rigor::Cache::IncrementalSnapshot::SCHEMA).to be >= 60
   end
 end

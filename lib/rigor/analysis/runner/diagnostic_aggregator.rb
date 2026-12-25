@@ -789,7 +789,7 @@ module Rigor
           else
             return unresolved_type_name_advice(unresolved) if unresolved
 
-            Environment::DefinitionBuildError.advice(error_class, message)
+            Environment::DefinitionBuildError.advice(error_class, message, buffers)
           end
         end
 

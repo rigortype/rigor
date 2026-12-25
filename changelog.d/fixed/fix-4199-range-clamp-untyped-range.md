@@ -1,2 +1,2 @@
 - **[rbs]** On rbs older than 4.4, Rigor no longer types the result of `Range#clamp` with a range argument as holding only the receiver's element type, so a method of the argument's bounds is not reported as undefined. ([#4289](https://github.com/rigortype/rigor/pull/4289))
-  - A typed range argument, such as `r.clamp(2..5)`, now reads the same wider `Range[Dynamic[top] | Integer]`.
+  - A `clamp` with one range argument no longer keeps an element type on those versions: `r.clamp(2..5)` reads `Range[Dynamic[top]]`.

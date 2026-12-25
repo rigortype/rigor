@@ -147,7 +147,8 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
     expect(messages(legacy_open)).to eq(control_messages)
   end
 
-  # A type probe: modern Ruby raises `NoMethodError` on both `open` calls, as on the last line.
+  # A type probe: modern Ruby raises `NoMethodError` on both `open` calls and on `sleep`, a private `Kernel` method
+  # with a `bot` overload that an explicit receiver does not reach either.
   it "reads Gem::Package.open and its block parameter as unknown, not as Kernel#open" do
     skip_unless_declared
 
@@ -157,12 +158,14 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
       include Rigor::Testing
       Gem::Package.open($stdin) { |pkg| dump_type(pkg) }
       dump_type(Gem::Package.open($stdin))
+      dump_type(Gem::Package.sleep(1))
       dump_type(Integer.format("%d", 2))
     RUBY
 
     # The last line pins that a class outside the list keeps the answer it had.
     expect(messages(source))
-      .to eq(["dump_type: Dynamic[top]", "dump_type: Dynamic[top]", "dump_type: String", *control_messages])
+      .to eq(["dump_type: Dynamic[top]", "dump_type: Dynamic[top]", "dump_type: Dynamic[top]", "dump_type: String",
+              *control_messages])
   end
 
   # Ruby prints the "modern rubygems" line and [0, 0]: both arms of `source` answer `rewind`, and the guarded `open`
@@ -318,6 +321,16 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
     RUBY
 
     expect(messages(source, sig: subclass_sig)).to eq(["dump_type: Dynamic[top]", *control_messages])
+  end
+
+  # Ruby raises `ArgumentError` on the call. `name` is `Module`'s, and the unknown surface may override it, so its
+  # arity is not judged.
+  it "judges no arity of a signature such a subclass inherits from above every class" do
+    skip_unless_declared
+
+    source = "#{subclasses}MyReader.name(1)\n"
+
+    expect(messages(source, sig: subclass_sig)).to eq(control_messages)
   end
 
   # Ruby raises on the first of the last three lines; each breaks a signature the project's own classes declare.

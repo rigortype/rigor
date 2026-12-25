@@ -13,7 +13,7 @@ rbs 4.3.0 declares `Gem::Package`, `TarHeader`, `TarReader` and `TarReader::Entr
 ## Options and trade-offs
 
 - **An overlay declaring the public methods** (`data/core_overlay/`). Keeps return types and catches typos. It is a closed list of method names, so the next method RubyGems adds is reported again. Rejected.
-- **List the classes and leave what their RBS omits unknown** (taken), driven by `data/builtins/skeleton_classes.yml`. Fails open for any method. It costs typos on these four classes and their sig subclasses, and inherited signatures no longer check arity or argument types there. A project that declares one of them in full is read as partial too.
+- **List the classes and leave what their RBS omits unknown** (taken), driven by `data/builtins/skeleton_classes.yml`. Fails open for any method. It costs true reports on these four classes and on their sig subclasses: `Rd.new(io).typo` on `class Rd < Gem::Package::TarReader` goes unreported, inherited signatures no longer check arity or argument types (`Rd.new(io).frozen?(1)`), and the value of an implicit or `self` `Kernel` call inside them is unknown (`binding.typo`). A project that declares one of them in full is read as partial too.
 
 ## Decision
 

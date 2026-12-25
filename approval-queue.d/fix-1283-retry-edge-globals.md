@@ -8,12 +8,13 @@
 
 ## Background
 
-The issue suggested deciding the first-entry value of a class variable or global that a retrying clause introduces the way an instance variable's is decided, which binds the clause's rebind alone on the re-entry. A probe showed that rule reporting `flow.always-truthy-condition` on `puts "y" if @y` when only the rescue clause writes `@y ||= 1`, so applying it to globals would add that report where none is made today.
+The issue suggested deciding the first-entry value of a class variable or global that a retrying clause introduces the way an instance variable's is decided, which binds the clause's rebind alone on the re-entry. Applied to globals, that rule reports `flow.always-truthy-condition` on the `if` in `begin; puts "y" if $intro; work; rescue; $intro, $x = 1, 2; retry; end`, while Ruby takes the branch both ways. Nothing is reported there today.
 
 ## Options and trade-offs
 
-- **The rebind alone, as for an instance variable.** Matches the issue's wording and states a type, but claims the variable already holds that value on the first entry.
 - **Leave the name unbound.** It reads `Dynamic[top]`, as before the change. No type is stated for it.
+- **`nil | rebind`, the local's rule.** States a type, but claims the variable was never set before the `begin`, which another method or file may have done.
+- **The rebind alone, the instance-variable rule.** Matches the issue's wording, but claims the variable already holds that value on the first entry, and reports the example above.
 
 ## Decision
 
@@ -21,4 +22,4 @@ The name stays unbound. What the rest of the program left in it is not known on 
 
 ## To undo
 
-`retry_leaves_unbound?` in `lib/rigor/inference/statement_evaluator.rb` and the two "only the retrying arm introduces unbound" examples.
+To take the instance-variable rule, in `lib/rigor/inference/statement_evaluator.rb`: make `retry_leaves_unbound?` return `widening.edge.body_writes.include?(name)` alone, and in `retry_widened_type` change `return rebind if current.nil? && kind == :ivar` to `kind != :local`. Three examples under `retry-edge widening` then fail and are to be removed: the two "only the retrying arm introduces unbound" ones and the multiple-assignment one.

@@ -25,6 +25,7 @@ require_relative "core_overlay_tables"
 require_relative "core_root"
 require_relative "definition_build_clock"
 require_relative "definition_build_error"
+require_relative "guarded_definition_builder"
 require_relative "unreadable_signature"
 require_relative "../rooted_glob"
 require_relative "../typing_state"
@@ -375,7 +376,7 @@ module Rigor
         def gated_failures(env, dirs, inputs)
           signature_paths, virtual_rbs = inputs
           type_names = gated_type_names(dirs)
-          builder = RBS::DefinitionBuilder.new(env: env)
+          builder = GuardedDefinitionBuilder.new(env: env)
           failed = type_names.select do |type_name|
             entry = env.class_decls[type_name]
             next false if entry.nil?
@@ -3794,7 +3795,7 @@ module Rigor
       end
 
       def builder
-        @state[:builder] ||= RBS::DefinitionBuilder.new(env: env)
+        @state[:builder] ||= GuardedDefinitionBuilder.new(env: env)
       end
 
       def build_env
@@ -4107,7 +4108,7 @@ module Rigor
             lines << "    … and #{more} more" if more.positive?
             "\n  #{quoted ? 'Signature file(s)' : 'Colliding declaration(s)'}:\n#{lines.join("\n")}"
           end
-        collisions += DefinitionBuildError.validate_pointer(buffers) if quoted
+        collisions += DefinitionBuildError.validate_pointer(buffers, error.class.name) if quoted
         "rigor: RBS definition build failed for `#{class_name}`: #{error.class}: #{first_line}\n  " \
           "Rigor still treats the class as known, so calls into it now silently degrade to\n  " \
           "`Dynamic[top]` — real methods and typos alike — instead of resolving normally.#{collisions}"

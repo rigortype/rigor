@@ -33,6 +33,14 @@ module Rigor
       # What is left of a message must hold no further position, object address or absolute path.
       UNSTABLE_TEXT = %r{:\d+:\d+\.\.\.|\#<|(?:\A|[\s`'"(\[=])(?:/|[A-Za-z]:[\\/])\S}
 
+      # Issue #4148 — {GuardedDefinitionBuilder}'s own error. It has a fix of its own and must not point at
+      # `rbs validate`, which builds the same definitions without the guard and runs out of stack on them.
+      RECURSIVE_DEFINITION = "RecursiveDefinitionError"
+      RECURSIVE_DEFINITION_FIX =
+        "A module's `singleton(…)` self type leads back to that module (directly, or through another self type, " \
+        "an `include`, an `extend` or a superclass); remove the self type or what leads back to restore type " \
+        "coverage. `rbs validate` aborts on this shape."
+
       class << self
         # Whether the failure is explained by quoting RBS rather than by a sentence of Rigor's.
         def quoted?(error_class, unresolved)
@@ -53,6 +61,8 @@ module Rigor
         # same on every run, and on a four-element failure tuple. `rbs validate` reads signature files only, so
         # a failure whose every source is an inline annotation is not sent there.
         def advice(error_class, message, buffers)
+          return "Rigor reports: #{message}. #{RECURSIVE_DEFINITION_FIX}" if recursive_definition?(error_class)
+
           inline = inline_only?(buffers)
           if message.nil?
             fix = if inline
@@ -69,7 +79,10 @@ module Rigor
         end
 
         # The line the stderr note adds for a quoted error, empty when `rbs validate` could not see the failure.
-        def validate_pointer(buffers)
+        # The recursive definition's note carries its fix instead.
+        def validate_pointer(buffers, error_class = nil)
+          return "\n  #{RECURSIVE_DEFINITION_FIX}" if recursive_definition?(error_class)
+
           inline_only?(buffers) ? "" : "\n  Run `rbs validate` to locate the error and fix it."
         end
 
@@ -84,6 +97,10 @@ module Rigor
         end
 
         private
+
+        def recursive_definition?(error_class)
+          error_class.to_s.split("::").last == RECURSIVE_DEFINITION
+        end
 
         def inline_only?(buffers)
           names = Array(buffers).map(&:to_s)

@@ -340,6 +340,17 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
           f(true); f(false) # prints: s 1 s
         RUBY
       end
+
+      it "for a union with a member that is not a class object, whatever read the value" do
+        expect(reports(<<~RUBY)).to eq([[4, "got 1 | singleton(Numeric)"]])
+          def f(flag)
+            c = flag ? Q.new.nk : 1
+            $stderr.puts c.inspect
+            Q.new.one(c)
+          end
+          f(true); f(false) # prints: Integer 1
+        RUBY
+      end
     end
   end
 

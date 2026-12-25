@@ -36,11 +36,15 @@ module Rigor
               text = utf8(source.dup.force_encoding(encoding))
               converted = parse(text)
               before = nodes(prism.value)
-              after = nodes(converted.value)
-              return as_is if shape(before, prism.comments) != shape(after, converted.comments)
+              literals = [before, nodes(converted.value)].map { |nodes| nodes.grep(::Prism::SymbolNode) }
+              return as_is if literals.map(&:size).uniq.size > 1
 
-              spelled = respell(text, before.grep(::Prism::SymbolNode), after.grep(::Prism::SymbolNode))
-              [spelled, spelled.equal?(text) ? converted : parse(spelled), encoding]
+              spelled = respell(text, *literals)
+              converted = parse(spelled) unless spelled.equal?(text)
+              # Compared last, so that nothing done to the text above can hand the reader another program.
+              return as_is if shape(before, prism.comments) != shape(nodes(converted.value), converted.comments)
+
+              [spelled, converted, encoding]
             rescue ::Encoding::ConverterNotFoundError
               as_is
             end
@@ -55,9 +59,9 @@ module Rigor
               ::Rigor::Source::ProjectParse.parse(text, encoding: false)
             end
 
+            # Character by character, so that a name reads the same alone and in its file: Ruby's UTF8-MAC converter
+            # composes `e` and a combining accent when it is given both.
             def utf8(text)
-              text.encode(Encoding::UTF_8)
-            rescue ::Encoding::UndefinedConversionError, ::Encoding::InvalidByteSequenceError
               text.each_char.map { |character| utf8_character(character) }.join
             end
 

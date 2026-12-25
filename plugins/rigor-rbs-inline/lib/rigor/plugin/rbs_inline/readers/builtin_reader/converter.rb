@@ -223,7 +223,8 @@ module Rigor
                          annotations: [])]
             end
 
-            # True when the file declares the class or module `name` stands for where the converter is.
+            # True when a `class` or `module` of the file has the name `name` stands for where the converter is. One in a
+            # `class <<` counts, and a class that a constant or another alias names does not.
             def declared?(name)
               @declared ||= ExtrbsComments.declared_names(@parsed.declarations)
               return @declared.include?(name.to_s.delete_prefix("::")) if name.absolute?

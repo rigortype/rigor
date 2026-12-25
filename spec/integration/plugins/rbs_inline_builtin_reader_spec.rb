@@ -694,7 +694,8 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
 
     it "keeps the text of a string that holds a character UTF-8 has no counterpart for" do
       { "shift_jis" => "\x87\x5C", "gbk" => "\xA2\x5C" }.each do |encoding, character|
-        outcome = synthesize("# coding: #{encoding}\nclass Y\n  X = '".b + character.b +
+        # The comment is what keeps the unconverted reading from giving the same answer.
+        outcome = synthesize("# coding: #{encoding}\n# ".b + character.b + "\nclass Y\n  X = '".b + character.b +
                              "'\nend\nclass Z\n  # the page's\n  #: () -> Integer\n  def ok = 1\nend\n".b)
 
         expect(text_of(outcome)).to include("X: ::String\nend", "class Z\n  def ok: () -> Integer")
@@ -717,7 +718,26 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       end
     end
 
-    it "keeps a name another annotation uses declared, by name only when the file declares no target" do
+    it "keeps an alias of a class the file declares in the same class, or by its absolute name" do
+      text = text_of(synthesize("# coding: iso-8859-1\nclass Th\xE9\nend\nclass Q\n  class In\xE9\n  end\n  " \
+                                "Al = In\xE9 #: class-alias\n  Ab = ::Th\xE9 #: class-alias\nend\n".b))
+
+      expect(text).to include("class Al = Iné", "class Ab = ::Thé")
+    end
+
+    it "reads a decomposed UTF8-MAC name as one name, whatever else the file holds" do
+      ["# \xFF", "# text"].each do |comment|
+        members = "  def th = 'x'\n  attr_accessor :the\u0301, :'the\u0301\\d', :c #: Integer\n".b
+        source = "# coding: utf8-mac\n".b + comment.b + "\nclass Y\n".b + members + "end\n".b
+        outcome = synthesize(source)
+
+        expect(text_of(outcome)).to include("attr_accessor c: Integer").and(satisfy(&:ascii_only?))
+        expect(text_of(outcome)).not_to match(/attr_accessor (?!c:)/)
+        expect(notices_of(outcome)).to include(include("attr_accessor", "DROPPED"))
+      end
+    end
+
+    it "keeps a name another annotation uses declared, by name only when no class of the file has the target's" do
       text = text_of(synthesize("# coding: iso-8859-1\nclass Th\xE9\nend\nAl = Th\xE9 #: class-alias\n" \
                                 "Mo = Fo\xE9 #: module-alias\nclass A < Th\xE9 #[Integer]\nend\n".b))
       opaque = /%a\{#{Rigor::Plugin::RbsInline::Synthesizer::OPAQUE_ANNOTATION}\}\n(?:%a.*\n)?/

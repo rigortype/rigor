@@ -17,8 +17,8 @@ module Rigor
     # source shows the write: a write the sources show has moved its name, which floors by the identity test already,
     # and one that stored the identical object cannot be told from one a later iteration would change.
     #
-    # Read from the whole part, a block's, a lambda's and a dead arm's statements included, less the body of a `def`,
-    # `class` or `module`: calling a method the part defines is a call's effect, which no write scan covers. An
+    # Read from the whole part, a block's, a lambda's and a dead arm's statements included, less a `def`, `class` or
+    # `module`: calling a method the part defines is a call's effect, which no write scan covers. An
     # attribute write inside a block or a lambda is left to the sources, which know whether the frame runs it and on
     # which `self`.
     module UnshownWrites
@@ -74,9 +74,10 @@ module Rigor
         Prism::GlobalVariableReadNode
       ].freeze
       CLOSURE_NODES = Set[Prism::BlockNode, Prism::LambdaNode].freeze
+      FRAME_NODES = Set[Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
       ATTRIBUTE_WRITER = /\A[A-Za-z_]\w*=\z/
       private_constant :CONSTANT_WRITE_NODES, :CONSTANT_PATH_WRITE_NODES, :INDEX_NODES, :ATTRIBUTE_NODES,
-                       :CONDITIONAL_NODES, :ROOT_NODES, :CLOSURE_NODES, :ATTRIBUTE_WRITER
+                       :CONDITIONAL_NODES, :ROOT_NODES, :CLOSURE_NODES, :FRAME_NODES, :ATTRIBUTE_WRITER
 
       module_function
 
@@ -90,12 +91,7 @@ module Rigor
       # `nesting` counts the blocks and lambdas between the part and `node`: a local bound inside one of them is
       # another variable than the outer one of its name.
       def collect(node, nesting, writes)
-        case node
-        when Prism::DefNode then return node.receiver && collect(node.receiver, nesting, writes)
-        when Prism::ClassNode then return node.superclass && collect(node.superclass, nesting, writes)
-        when Prism::SingletonClassNode then return collect(node.expression, nesting, writes)
-        when Prism::ModuleNode then return
-        end
+        return if FRAME_NODES.include?(node.class)
 
         record(node, nesting, writes)
         nesting += 1 if CLOSURE_NODES.include?(node.class)

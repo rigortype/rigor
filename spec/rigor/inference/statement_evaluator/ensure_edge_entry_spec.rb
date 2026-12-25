@@ -724,15 +724,37 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
       end
     end
 
-    # Ruby prints "S" on both paths: the second pass over the `for` body writes the attribute, or the constant.
-    it "is withheld for an attribute and a constant a guard narrowed" do
-      loop_with = ->(write) { "seen = false\nfor i in [1, 2]\n#{write} if seen\nseen = true\nend\nInteger(\"zz\")" }
-      ["ensure", "rescue ArgumentError"].each do |keyword|
-        chain = under(keyword, "o.r = nil\nreturn if o.r.is_a?(String)", loop_with.call('o.r = "s"'), "puts o.r.upcase")
-        constant = "E3_C = ENV[\"E3_UNSET\"]\nunless E3_C\nbegin\n#{loop_with.call('E3_C = "s"')}\n#{keyword}\n" \
+    def looped(write)
+      "seen = false\nfor i in [1, 2]\n#{write} if seen\nseen = true\nend\nInteger(\"zz\")"
+    end
+
+    # Ruby prints "S" on both paths for each.
+    ['o.r = "s"', '(o.r, _ = "s", 1)', 'o.r ||= "s"'].each do |write|
+      it "is withheld for an attribute a guard narrowed (#{write})" do
+        ["ensure", "rescue ArgumentError"].each do |keyword|
+          source = under(keyword, "o.r = nil\nreturn if o.r.is_a?(String)", looped(write), "puts o.r.upcase")
+          expect(reports(source, sig: signatures)).to eq([])
+        end
+      end
+    end
+
+    # Ruby prints "S" on both paths for each.
+    ['E3_C = "s"', 'Object::E3_C = "s"', '(E3_C, _ = "s", 1)'].each do |write|
+      it "is withheld for a constant a guard narrowed (#{write})" do
+        ["ensure", "rescue ArgumentError"].each do |keyword|
+          source = "E3_C = ENV[\"E3_UNSET\"]\nunless E3_C\nbegin\n#{looped(write)}\n#{keyword}\n" \
                    "puts E3_C.upcase\nend\nend\n"
-        expect(reports(chain, sig: signatures)).to eq([])
-        expect(reports(constant)).to eq([])
+          expect(reports(source)).to eq([])
+        end
+      end
+    end
+
+    # Ruby holds 2 on both paths for each.
+    ["@n[:k] = 2", "@n[:k] += 1", "(@n[:k], _ = 2, 3)", "@n.store(:k, 2)",
+     "key = :k\n@n[key] = 2"].each do |write|
+      it "is withheld for a slot a `||=` narrowed (#{write.lines.last})" do
+        source = under("ensure", "@n[:k] ||= 1", looped(write), "Rigor.dump_type(@n[:k])")
+        expect(dumps(source, sig: signatures)).to eq(["Dynamic[top]"])
       end
     end
 
@@ -792,6 +814,12 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
                         puts "one" if xs.size == 1
                         puts "first" if xs.first == 1')
       expect(reports(source)).to eq([])
+    end
+
+    # Ruby raises NoMethodError in the clause: the block's `xs` is another variable, whatever it holds.
+    it "keeps a local array a block parameter shadows" do
+      source = mutated("xs = []", "xs << 1\n[\"a\"].each { |xs| Integer(xs) }", "puts xs.sise")
+      expect(reports(source)).to eq(["call.undefined-method"])
     end
 
     # Ruby prints "unset" where `q` is true: a guard moved the binding, and one source holds the `nil` it took away.

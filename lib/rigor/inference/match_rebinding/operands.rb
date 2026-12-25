@@ -147,8 +147,11 @@ module Rigor
 
         # True when a `===` receiver or a `when` condition may be a Regexp: a regex literal, a constant bound to
         # one, a splat of a constant holding one, or any other expression (`when re`), but not a literal that is
-        # not one. `broad` counts an unresolved constant too.
-        def pattern_value?(node, scope, broad: false)
+        # not one. `broad` counts an unresolved constant too. `written`, set inside a block, leaves out a variable read
+        # judged to run no match ({Operators.judged_read?}).
+        def pattern_value?(node, scope, broad: false, written: nil)
+          return false if written && Operators.judged_read?(node, scope, written)
+
           klass = node.class
           return true if REGEX_LITERALS.include?(klass)
           return false if non_regexp_literal?(node)
@@ -161,19 +164,20 @@ module Rigor
         # True when an `in` / `=>` pattern holds a value that may be a Regexp: a regex literal, a pinned variable
         # or expression, or a constant bound to one. Its structure, captures and other literals run no match, and
         # an `if` / `unless` guard is ordinary code, scanned with the rest of the body. `broad` counts an unresolved
-        # constant too.
-        def pattern_matches?(node, scope, broad: false)
+        # constant too, and `written` leaves out a pinned read as {.pattern_value?} does.
+        def pattern_matches?(node, scope, broad: false, written: nil)
           return false if node.nil?
 
           klass = node.class
-          return true if REGEX_LITERALS.include?(klass) || PINNED_NODES.include?(klass)
+          return !(written && Operators.judged_read?(node, scope, written)) if PINNED_NODES.include?(klass)
+          return true if REGEX_LITERALS.include?(klass)
           return constant_may_be_regexp?(node_type(node, scope), broad) if CONSTANT_NODES.include?(klass)
           if node.is_a?(Prism::IfNode) || node.is_a?(Prism::UnlessNode)
-            return pattern_matches?(node.statements, scope, broad: broad)
+            return pattern_matches?(node.statements, scope, broad: broad, written: written)
           end
 
           found = false
-          node.rigor_each_child { |child| found ||= pattern_matches?(child, scope, broad: broad) }
+          node.rigor_each_child { |child| found ||= pattern_matches?(child, scope, broad: broad, written: written) }
           found
         end
 

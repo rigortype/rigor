@@ -155,6 +155,53 @@ RSpec.describe Rigor::Inference::MatchRebinding do
     end
   end
 
+  describe ".inert_only?" do
+    let(:string) { Rigor::Type::Combinator.constant_of("abc") }
+    let(:typed) { scope.with_local(:lit, string) }
+
+    def inert_only?(source, in_scope = typed)
+      block = last_statement("lit = nil; #{source}").block
+      described_class.inert_only?(block, in_scope)
+    end
+
+    it "holds where every matching construct in the body reads a variable that cannot hold a Regexp" do
+      expect(inert_only?("items.each { |i| lit === i }")).to be(true)
+      expect(inert_only?("items.each { |i| case i; when lit then 1; end; case i; in ^lit then 2; end }")).to be(true)
+      expect(inert_only?("items.each { |i| @lit === i }", scope.with_ivar(:@lit, string))).to be(true)
+    end
+
+    it "does not hold for a body with no matching construct" do
+      expect(inert_only?("items.each { |i| i }")).to be(false)
+    end
+
+    it "does not hold for a call receiver, a pinned expression or a splat" do
+      expect(inert_only?("items.each { |i| lit.to_s === i }")).to be(false)
+      expect(inert_only?("items.each { |i| case i; in ^(lit) then 1; end }")).to be(false)
+      expect(inert_only?("items.each { |i| case i; when *lit then 1; end }")).to be(false)
+    end
+
+    # A parameter typed from its call sites holds a lower bound: another caller may pass a Regexp.
+    it "does not hold for a parameter typed from its call sites" do
+      expect(inert_only?("items.each { |i| lit === i }", typed.with_inferred_param_mark(:lit))).to be(false)
+    end
+
+    it "does not hold for a local or instance variable the block writes, in any write form" do
+      both = typed.with_ivar(:@lit, string)
+
+      ["lit", "@lit"].each do |name|
+        expect(inert_only?("items.each { |i| other = i; #{name} === i }", both)).to be(true), name
+        ["#{name} = i", "#{name} += i", "#{name} ||= i", "#{name} &&= i", "#{name}, other = i"].each do |write|
+          expect(inert_only?("items.each { |i| #{write}; #{name} === i }", both)).to be(false), write
+        end
+      end
+    end
+
+    it "does not hold for a name a nested lambda writes or declares" do
+      expect(inert_only?("items.each { |i| -> { lit = i }; lit === i }")).to be(false)
+      expect(inert_only?("items.each { |i| ->(lit) { lit === i } }")).to be(false)
+    end
+  end
+
   describe ".block_may_match?" do
     def block_may_match?(source, in_scope = scope) = described_class.block_may_match?(last_statement(source), in_scope)
 
@@ -790,6 +837,20 @@ RSpec.describe Rigor::Inference::MatchRebinding do
       expect(described_class.block_entry(narrowed, plain.block, plain)).to equal(narrowed)
     end
 
+    # Issue #4131 — a judged body enters untyped, unless something else forgets: a closure of the frame may run its
+    # match on an earlier iteration, and so may the operands before the first one.
+    it "untypes them for a judged body, and forgets them there where the frame or the operands forget" do
+      judged = narrowed.with_local(:lit, Rigor::Type::Combinator.constant_of("abc"))
+      call = last_statement("lit = nil; items.each { |i| r = $1; lit === i }")
+      operands = last_statement("lit = nil; [u.index(/(q)/)].each { |i| r = $1; lit === i }")
+      framed = judged.with_match_frame(root("f = proc { s =~ /(z)/ }"))
+
+      expect(described_class.block_entry(judged, call.block, call).global(:$1))
+        .to eq(Rigor::Type::Combinator.untyped)
+      expect(described_class.block_entry(framed, call.block, call).global(:$1)).to be_nil
+      expect(described_class.block_entry(judged, operands.block, operands).global(:$1)).to be_nil
+    end
+
     # Issue #1361 — given the owning call, a thread's, fiber's or ractor's root block enters with the globals
     # unbound, and a `define_method` body with them untyped, even when the body cannot match.
     it "unbinds them for a root block and untypes them for a `define_method` body, given the owning call" do
@@ -876,7 +937,7 @@ RSpec.describe Rigor::Inference::MatchRebinding do
 
     it "reads a global as untyped past an operator judged to run no match, forgotten or not" do
       ["n =~ /z/", "n !~ /z/", "n === re", "str =~ n", "String === key", "[n === str]", "!(n === str)",
-       "\"\#{n === str}\""]
+       "\"\#{n === str}\"", "[1].each { n === str }"]
         .each do |source|
           expect(read(source)).to eq(untyped), source
           expect(read(source, after: typed)).to eq(untyped), source
@@ -885,7 +946,7 @@ RSpec.describe Rigor::Inference::MatchRebinding do
 
     it "leaves the walk's answer past an operator that may run a match" do
       ["str =~ /z/", "str =~ re", "re =~ str", "re === str", "obj =~ n", "str.=~(n, n)", "str.=~", "str.length",
-       "[1].each { n === str }"].each do |source|
+       "[1].each { re === str }", "[1].each(&str)"].each do |source|
         expect(read(source)).to eq(string), source
         expect(read(source, after: typed)).to be_nil, source
       end

@@ -16,6 +16,9 @@ module Rigor
       # `Dynamic[top]`, on both edges. An operator not judged so forgets by name ({Calls}). `Dynamic[top]` still
       # narrows like any other type, so code that nil-tests `$~` and then uses it unguarded is reported.
       #
+      # Inside a block, the block scan counts a `===` receiver, a `when` condition or a pin by its spelling; one that
+      # reads a variable is judged the same way ({.judged_read?}, issue #4131).
+      #
       # {.past} is asked after every node the statement evaluator evaluates, so it sees an operator wherever it sits:
       # an array, an interpolation, an argument, a `rescue` modifier. Where a statement both forgets and holds an
       # operator judged to run no match, `Dynamic[top]` wins whichever runs last.
@@ -65,9 +68,41 @@ module Rigor
 
         def match_names(scope) = scope.globals.keys - scope.forget_match_globals.globals.keys
 
+        # True when `node`, a `===` receiver, a `when` condition or a pinned variable inside a block, reads a local or
+        # instance variable whose type in `scope`, where the block is written, holds no Regexp (issue #4131). `written`
+        # names what the block writes or declares ({MatchRebinding.written_names}), whose type there says nothing about
+        # a run of the block; nor does the type of a parameter seeded from its call sites, a lower bound.
+        def judged_read?(node, scope, written)
+          node = node.variable if node.is_a?(Prism::PinnedVariableNode)
+          return false unless node.is_a?(Prism::LocalVariableReadNode) || node.is_a?(Prism::InstanceVariableReadNode)
+          return false if written.include?(node.name) || scope.inferred_param?(node.name)
+
+          inert?(Operands.node_type(node, scope), scope) { true }
+        end
+
+        # True when `call_node` passes a block whose matching constructs are all judged to run no match
+        # ({MatchRebinding.inert_only?}) and forgets for nothing else: not by its own name, its operands or a closure
+        # of the frame (which every kept block with such a construct makes), and not the root block of a thread,
+        # fiber or ractor, whose matches are its own.
+        def inert_block?(call_node, scope)
+          block = call_node.block
+          block.is_a?(Prism::BlockNode) && MatchRebinding.inert_only?(block, scope) &&
+            !FreshFrameBlocks.root_call?(call_node, scope) && !forgets_otherwise?(call_node, scope)
+        end
+
+        def forgets_otherwise?(call_node, scope)
+          scope.match_rebinding_closure? || Calls.statement_rebinds?(call_node, scope) ||
+            MatchRebinding.operands_may_rebind?(call_node, scope)
+        end
+
+        def call_node_holds(node, scope)
+          held = NAMES.include?(node.name) ? call_holds(node, scope) : NONE
+          inert_block?(node, scope) ? NO_MATCH : held
+        end
+
         def held_by(node, scope)
           held = case node
-                 when Prism::CallNode then NAMES.include?(node.name) ? call_holds(node, scope) : NONE
+                 when Prism::CallNode then call_node_holds(node, scope)
                  when Prism::WhenNode then when_holds(node, scope)
                  else NONE
                  end
@@ -123,8 +158,9 @@ module Rigor
           end || yield
         end
 
-        private_class_method :withheld, :match_names, :held_by, :when_holds, :call_holds, :no_match?, :inert?,
-                             :inert_class?
+        private_class_method :withheld, :match_names, :held_by, :when_holds, :call_holds, :call_node_holds,
+                             :inert_block?,
+                             :forgets_otherwise?, :no_match?, :inert?, :inert_class?
       end
     end
   end

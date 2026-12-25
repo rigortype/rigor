@@ -274,6 +274,15 @@ RSpec.describe "rigor-dry-schema integration" do
       expect(issue.message).to include("bogus").or include(":not_a_type")
     end
 
+    # Issue #4254 — printed in the encoding of the file, with a `\u` escape read as other characters.
+    it "prints the names of a file that is not UTF-8 as Ruby reads them" do
+      [':"caf\\u00E9"', ":caf\xE9".b].each do |type|
+        result = run_demo("# coding: iso-8859-1\nS = Dry::Schema.Params do\n  required(:cl\xE9).filled(".b +
+                          type.b + ")\nend\n".b)
+        expect(result.diagnostics.map(&:message)).to include(start_with("`clé` uses `:café`, which is not"))
+      end
+    end
+
     it "does NOT fire for a Constant argument even when rigor-dry-types isn't loaded" do
       demo = <<~RUBY
         Schema = Dry::Schema.Params do

@@ -227,6 +227,9 @@ module Rigor
               # An `@extrbs` line on a member guard 1 drops is an annotation dropped with it, and says so.
               kind = def_kind(member, written || tagged)
               return [] if kind.nil?
+              if (written || tagged) && foreign_name?(node, "def #{member.name}", [member.name, *keywords(member)])
+                return []
+              end
 
               extrbs = tagged ? @extrbs.apply(member, @nesting.dup, neighbour_return: trailing) : nil
               annotations, overloads = provenance(member, extrbs&.method_type || member.method_type)
@@ -381,6 +384,8 @@ module Rigor
               annotations = typed ? [] : [Synthesizer::INFERRED_RETURN_ANNOTATION, Synthesizer::INFERRED_SIGNATURE_ANNOTATION]
               annotations += [Synthesizer::ANNOTATION_NOT_READ_ANNOTATION] if dropped_on?(member.node)
               member.names.flat_map do |name|
+                next [] if typed && foreign_name?(member.node, "#{member.node.name} #{name}", [name])
+
                 attribute_nodes(member, name, kind, member.type || ::RBS::Types::Bases::Any.new(location: nil),
                                 annotations.map { |string| ::RBS::AST::Annotation.new(string: string, location: nil) })
               end
@@ -410,6 +415,30 @@ module Rigor
             def ivar_member(member)
               @annotated = true
               [::RBS::AST::Members::InstanceVariable.new(name: member.name, type: member.type, location: nil, comment: nil)]
+            end
+
+            # True, with a notice, when a member the author annotated has a name a file that is not UTF-8 spells with other
+            # than ASCII, or stands in a class that does (#4245). The declaration's name would be the UTF-8 one, which
+            # is another name than the file's, so the annotation would bind to nothing.
+            def foreign_name?(node, spelling, names)
+              foreign = [*names, @nesting.last].compact.map(&:to_s).find { |name| !Rigor::Source::Utf8Text.utf8?(name) }
+              return false if foreign.nil?
+
+              @dropped[-1] = true unless @dropped.empty?
+              @notices << "the annotation of `#{Rigor::Source::Utf8Text.of(spelling)}` on line " \
+                          "#{node.location.start_line} was DROPPED: `#{Rigor::Source::Utf8Text.of(foreign)}` is not " \
+                          "ASCII, and the file is #{foreign.encoding}, not UTF-8 as RBS is. Save the file as UTF-8 to " \
+                          "have it read."
+              true
+            end
+
+            def keywords(member)
+              member.method_type.overloads.flat_map do |overload|
+                function = overload.method_type.type
+                next [] unless function.is_a?(::RBS::Types::Function)
+
+                function.required_keywords.keys + function.optional_keywords.keys
+              end
             end
 
             def singleton?(node)

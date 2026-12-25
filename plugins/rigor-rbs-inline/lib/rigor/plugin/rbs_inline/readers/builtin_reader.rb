@@ -7,6 +7,7 @@ require_relative "builtin_reader/scope_index"
 require_relative "builtin_reader/data_like"
 require_relative "builtin_reader/converter"
 require_relative "builtin_reader/extrbs_lines"
+require_relative "builtin_reader/foreign_annotations"
 require_relative "builtin_reader/use_directives"
 
 module Rigor
@@ -95,22 +96,23 @@ module Rigor
             source = File.read(source_file_path)
             return nil if source.empty?
 
-            source, prism = StrayCommentBytes.scrub(source, ::Rigor::Source::ProjectParse.parse(source))
+            source, prism, foreign = ForeignAnnotations.blank(source, ::Rigor::Source::ProjectParse.parse(source))
+            source, prism = StrayCommentBytes.scrub(source, prism)
             comments = prism.comments
             texts = comments.map { |comment| comment.location.slice }
             return nil if texts.any?(DISABLED_MAGIC_COMMENT)
             return nil if @require_magic_comment && texts.none?(ENABLED_MAGIC_COMMENT)
             # ADR-93 WD1's presence gate, before the parse: a file opted in by the magic comment is read whatever
             # its comments say.
-            return nil unless @require_magic_comment || texts.any?(ANNOTATION_CANDIDATE)
+            return nil unless @require_magic_comment || foreign.any? || texts.any?(ANNOTATION_CANDIDATE)
 
             uses = UseDirectives.new(comments)
             return [:ok, "", [unreadable_use_notice(*uses.unreadable)]] if uses.unreadable
 
             stand_down = stand_down_notice(comments, uses)
-            return skeleton(source_file_path, source, prism, stand_down, uses) if stand_down
+            return skeleton(source_file_path, source, prism, [stand_down, *foreign.map(&:last)], uses) if stand_down
 
-            synthesize(source_file_path, source, prism, uses)
+            synthesize(source_file_path, source, prism, uses, foreign)
           rescue ::StandardError => e
             # ADR-32 WD6 fail-soft, as on the gem path: an unknown upstream node ({Converter::UnknownNode}) lands here too.
             [:error, "#{e.class}: #{e.message.to_s.lines.first.to_s.strip}"]
@@ -118,10 +120,10 @@ module Rigor
 
           private
 
-          def synthesize(path, source, prism, uses)
+          def synthesize(path, source, prism, uses, foreign)
             parsed = ::RBS::InlineParser.parse(::RBS::Buffer.new(name: path, content: source), prism)
             extrbs = ExtrbsLines.new(prism, parsed.declarations)
-            reported = reported_diagnostics(parsed.diagnostics, prism.comments, uses.lines)
+            reported = foreign + reported_diagnostics(parsed.diagnostics, prism.comments, uses.lines)
             converter = Converter.new(parsed, ScopeIndex.new(prism.value), prism.comments, extrbs,
                                       dropped_lines: reported.to_set { |line, _| line })
             declarations = converter.call
@@ -145,12 +147,12 @@ module Rigor
           # instead of failing the build of its own class. Each is marked not read, for `rigor sig-gen`. The file's
           # imports head it, so a short name the skeleton writes (an `@rbs inherits` type argument, a generic bound, a
           # `Data.define` member's `#:` type) resolves as it does in the file.
-          def skeleton(path, source, prism, stand_down, uses)
+          def skeleton(path, source, prism, notices, uses)
             parsed = ::RBS::InlineParser.parse(::RBS::Buffer.new(name: path, content: source), prism)
             converter = Converter.new(parsed, ScopeIndex.new(prism.value), prism.comments,
                                       ExtrbsLines.new(prism, parsed.declarations), skeleton: true)
             declarations = converter.call
-            [:ok, render(declarations.empty? ? [] : uses.directives + declarations), [stand_down]]
+            [:ok, render(declarations.empty? ? [] : uses.directives + declarations), notices]
           end
 
           def render(declarations)

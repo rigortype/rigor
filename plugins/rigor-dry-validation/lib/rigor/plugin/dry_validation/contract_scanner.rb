@@ -280,8 +280,10 @@ module Rigor
           symbols = rule_arguments_or_nil(rule_node)
           return if symbols.nil?
 
-          symbols.each do |arg|
-            key = arg.unescaped.to_sym
+          keys = symbols.map { |arg| Rigor::Source::Literals.symbol(arg) }
+          return if keys.include?(nil)
+
+          symbols.zip(keys) do |arg, key|
             next if known_keys.include?(key)
 
             issues << { node: arg, key: key, contract_fqn: contract_fqn, known_keys: known_keys }

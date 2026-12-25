@@ -3,6 +3,7 @@
 require "prism"
 
 require "rigor/plugin"
+require "rigor/source/utf8_text"
 
 require_relative "dry_validation/contract_scanner"
 require_relative "dry_validation/params_shape"
@@ -79,12 +80,12 @@ module Rigor
 
         issues.map do |issue|
           hint = Rigor::Plugin::Base.suggest(issue[:key], issue[:known_keys])
-          suffix = hint ? " (did you mean `:#{hint}`?)" : ""
+          suffix = hint ? " (did you mean `:#{Rigor::Source::Utf8Text.of(hint)}`?)" : ""
           diagnostic(
             issue[:node],
             path: path,
-            message: "rule(:#{issue[:key]}) references a key not declared by " \
-                     "`#{issue[:contract_fqn]}`'s params/json schema#{suffix}",
+            message: "rule(:#{Rigor::Source::Utf8Text.of(issue[:key].name)}) references a key not declared by " \
+                     "`#{Rigor::Source::Utf8Text.of(issue[:contract_fqn])}`'s params/json schema#{suffix}",
             severity: :error,
             rule: "dry-validation.rule-key-mismatch"
           )

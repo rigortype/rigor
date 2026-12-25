@@ -19,7 +19,16 @@ module Rigor
 
       # The Symbol a Symbol literal denotes, for a reader that must keep its place in a list. Ruby makes `:"a\xB1"` in a
       # `coding: us-ascii` file a binary Symbol.
-      def of_literal(node) = of(node.unescaped) || node.unescaped.b.to_sym
+      def of_literal(node) = of(text(node)) || node.unescaped.b.to_sym
+
+      # The text a Symbol or String literal denotes. A `\u` escape makes it UTF-8 whatever the file's encoding is, and
+      # Prism says so in a flag beside `#unescaped`, which keeps the encoding of the file (#4254).
+      def text(node)
+        text = node.unescaped
+        return text if text.encoding == Encoding::UTF_8 || !node.forced_utf8_encoding?
+
+        text.dup.force_encoding(Encoding::UTF_8)
+      end
     end
   end
 end

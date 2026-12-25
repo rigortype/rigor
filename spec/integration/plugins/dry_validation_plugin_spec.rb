@@ -281,6 +281,26 @@ RSpec.describe "rigor-dry-validation integration" do
       expect(issue.message).to include("nonexistent_key").and include("NewUserContract")
     end
 
+    # Issue #4254 — the key was read as `unescaped.to_sym`.
+    it "declines a rule() call whose key's bytes its encoding cannot read" do
+      result = run_demo("# coding: us-ascii\n#{contract_with_rule(':"a\\xB1"')}")
+      expect(result.diagnostics.map(&:rule)).not_to include("dry-validation.rule-key-mismatch", "runtime-error")
+    end
+
+    it "prints a key by the name Ruby creates, in a file that is not UTF-8" do
+      messages = [':"pr\\u00E9nomz"', ":pr\xE9nomz".b].map do |key|
+        result = run_demo("# coding: iso-8859-1\n".b + contract_with_rule(key, declared: ":pr\xE9nom".b))
+        result.diagnostics.find { |d| d.rule == "dry-validation.rule-key-mismatch" }&.message
+      end
+      expect(messages).to all(start_with("rule(:prénomz) references a key"))
+      expect(messages.last).to include("did you mean `:prénom`?")
+    end
+
+    def contract_with_rule(key, declared: ":email")
+      "class NewUserContract < Dry::Validation::Contract\n  params do\n    required(".b + declared.b +
+        ").filled(:string)\n  end\n  rule(".b + key.b + ") { }\nend\n".b
+    end
+
     it "does NOT fire when every rule() key is declared" do
       demo = <<~RUBY
         class NewUserContract < Dry::Validation::Contract

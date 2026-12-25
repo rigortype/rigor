@@ -107,6 +107,14 @@ RSpec.describe "plugins/rigor-rspec-rails" do
       expect(err.message).to include(":succes")
     end
 
+    # Issue #4254 — printed in the encoding of the file, with a `\u` escape read as other characters.
+    it "prints a symbol of a file that is not UTF-8 by the name Ruby creates" do
+      [':"caf\\u00E9"', ":caf\xE9".b].each do |symbol|
+        diags = diagnostics_for("# coding: iso-8859-1\nexpect(response).to have_http_status(".b + symbol.b + ")\n".b)
+        expect(diags.map(&:message)).to include(start_with("have_http_status(:café) is not"))
+      end
+    end
+
     it "fires unknown-symbol on a misspelling (:not_fund)" do
       diags = diagnostics_for("expect(response).to have_http_status(:not_fund)\n")
       err = diags.find { |d| d.rule == "have_http_status.unknown-symbol" }

@@ -565,6 +565,41 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
         end
     end
 
+    # Issue #4244 — `new` was declared with a keyword RBS cannot spell, and the file's whole RBS did not parse.
+    it "declares by name only a class with a member that is no RBS keyword, and keeps the file's other annotations" do
+      ['"a b"', '"x-y"', '"1a"', '"a\\nb"', '""', '"a="', '"a: Integer\\n attr_reader b"', "[]"].each do |member|
+        text = text_of(synthesize("S = Struct.new(:#{member})\nclass Z\n  #: () -> Integer\n  def z = 1\nend\n"))
+
+        expect(text).to include("class S", "def z: () -> Integer")
+        expect { RBS::Parser.parse_signature(text) }.not_to raise_error
+        expect(text).not_to include("attr_accessor")
+      end
+      exact = synthesize("S = Struct.new(\n  :end, #: Integer\n  :a?, :B, :café, :_\n)\n")
+      expect(text_of(exact)).to include("attr_accessor end", "attr_accessor a?", "attr_accessor B", "café", "?_:")
+    end
+
+    # Issue #4245 — one such annotation lost the whole file, or bound to nothing without a word.
+    it "reports an annotation that involves a name of a file that is not UTF-8, and binds the others" do
+      ok = "  #: () -> Integer\n  def ok = 1\nend\n"
+      { "  #: () -> Integer\n  def th\xE9 = 1\n" => ["def thé", 4],
+        "  attr_reader :caf\xE9 #: Integer\n" => ["attr_reader café", 3],
+        "  # @rbs caf\xE9: Integer\n  def m(caf\xE9) = 1\n" => ["# @rbs café: Integer", 3],
+        "  # @rbs return: Integer\n  def k(caf\xE9:) = 1\n" => ["def k", 4],
+        "  # @rbs () ->\n  #   Th\xE9\n  def two = 1\n" => ["# @rbs () ->", 3] }.each do |member, (named, line)|
+        outcome = synthesize("# coding: iso-8859-1\nclass Y\n".b + member.b + ok.b)
+
+        expect(text_of(outcome)).to include("def ok: () -> Integer")
+        expect(text_of(outcome)).not_to include("thé", "café", "Th")
+        expect(notices_of(outcome)).to contain_exactly(include(named, "line #{line}", "DROPPED", "ISO-8859-1"))
+      end
+    end
+
+    it "reports the annotations of a class whose name a file that is not UTF-8 spells" do
+      outcome = synthesize("# coding: iso-8859-1\nclass Th\xE9\n  #: () -> Integer\n  def ok = 1\nend\n".b)
+
+      expect(notices_of(outcome)).to contain_exactly(include("def ok", "`Thé` is not ASCII"))
+    end
+
     it "declares no `Data.define` / `Struct.new` whose members are not literal symbols, and says so" do
       rows = builtin_rows(inexact_source)
 

@@ -2,6 +2,7 @@
 
 require "prism"
 require "rigor/source/literals"
+require "rigor/source/symbol_name"
 
 module Rigor
   module Plugin
@@ -141,7 +142,7 @@ module Rigor
           arg = call_node.arguments&.arguments&.first
           return unless arg.is_a?(Prism::SymbolNode)
 
-          symbol = arg.unescaped.to_sym
+          symbol = Rigor::Source::SymbolName.of_literal(arg)
           return if CANONICAL_TYPES.key?(symbol)
 
           issues << { node: call_node, key: key, symbol: symbol }
@@ -349,7 +350,7 @@ module Rigor
           arg = call_node.arguments&.arguments&.first
           case arg
           when Prism::SymbolNode
-            CANONICAL_TYPES[arg.unescaped.to_sym]
+            CANONICAL_TYPES[Rigor::Source::SymbolName.of_literal(arg)]
           when Prism::ConstantReadNode
             arg.name.to_s
           when Prism::ConstantPathNode

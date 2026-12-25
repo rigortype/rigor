@@ -348,13 +348,32 @@ module Rigor
       end
 
       def with_tempfile(bytes)
+        reclaiming_tempfiles do |tempfiles|
+          tmp = buffer_tempfile(bytes, tempfiles)
+          Thread.handle_interrupt(Object => :immediate) { yield tmp }
+        end
+      end
+
+      # Runs the block, then unlinks every tempfile it put on the list. A publish runs on a debouncer thread, and the
+      # server's exit kills it wherever it stands: a kill between the creation and the list, or inside the cleanup,
+      # left the file behind (#4258). So a kill waits, except where the caller lets it in around the analysis.
+      def reclaiming_tempfiles
+        Thread.handle_interrupt(Object => :never) do
+          tempfiles = []
+          begin
+            yield tempfiles
+          ensure
+            tempfiles.each(&:close!)
+          end
+        end
+      end
+
+      def buffer_tempfile(bytes, tempfiles)
         tmp = Tempfile.new(["rigor-lsp-buffer-", ".rb"])
+        tempfiles << tmp
         tmp.write(bytes)
         tmp.flush
-        yield tmp
-      ensure
-        tmp&.close
-        tmp&.unlink
+        tmp
       end
 
       # Plural form of `#with_tempfile` for `#publish_batch` — writes one tempfile per job up front, yields
@@ -362,20 +381,13 @@ module Rigor
       # with ITS OWN physical tempfile), and unlinks every tempfile afterward regardless of how the block
       # exits.
       def with_tempfiles(jobs)
-        tempfiles = []
-        bound_jobs = jobs.map do |job|
-          tmp = Tempfile.new(["rigor-lsp-buffer-", ".rb"])
-          tmp.write(job.fetch(:bytes))
-          tmp.flush
-          tempfiles << tmp
-          binding = Analysis::BufferBinding.new(logical_path: job.fetch(:path), physical_path: tmp.path)
-          job.merge(binding: binding)
-        end
-        yield bound_jobs
-      ensure
-        tempfiles.each do |tmp|
-          tmp.close
-          tmp.unlink
+        reclaiming_tempfiles do |tempfiles|
+          bound_jobs = jobs.map do |job|
+            tmp = buffer_tempfile(job.fetch(:bytes), tempfiles)
+            binding = Analysis::BufferBinding.new(logical_path: job.fetch(:path), physical_path: tmp.path)
+            job.merge(binding: binding)
+          end
+          Thread.handle_interrupt(Object => :immediate) { yield bound_jobs }
         end
       end
 

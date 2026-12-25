@@ -164,6 +164,18 @@ RSpec.describe Rigor::Source::Literals do
       expect(described_class.symbol_or_string_name(node.arguments.arguments.first)).to eq(node.name.to_s)
     end
 
+    # Issue #4254 — Ruby makes a literal with a `\\u` escape UTF-8, whatever the file is.
+    it "is UTF-8 when a `\\u` escape makes it so" do
+      source = "# coding: iso-8859-1\nfoo(:\"pr\\u00E9nom\", \"pr\\u00E9nom\")\n".b
+      call = Prism.parse(source).value.statements.body.first
+      args = call.arguments.arguments
+
+      expect(described_class.symbol_arguments(call)).to eq(%i[prénom prénom])
+      expect(args.map { |arg| described_class.symbol_or_string_name(arg) }).to eq(%w[prénom prénom])
+      expect(described_class.symbol_named?(args.first, "prénom")).to be(true)
+      expect(Rigor::Source::SymbolName.of_literal(args.first)).to eq(:prénom)
+    end
+
     it "reads as nil when its bytes are invalid" do
       call = Prism.parse("# coding: us-ascii\nfoo(:\"a\\xB1\", \"a\\xB1\")\n").value.statements.body.first
       args = call.arguments.arguments

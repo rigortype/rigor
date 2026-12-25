@@ -85,13 +85,13 @@ module Rigor
               bytes == text.b ? text : bytes.force_encoding(Encoding::UTF_8)
             end
 
-            # The nodes of `root`, parents first.
+            # The nodes of `root`, level by level.
             def nodes(root)
               found = []
-              waiting = [root]
-              while (node = waiting.pop)
-                found << node
-                waiting.concat(node.compact_child_nodes.reverse)
+              level = [root]
+              until level.empty?
+                found.concat(level)
+                level = level.flat_map(&:compact_child_nodes)
               end
               found
             end

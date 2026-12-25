@@ -22,7 +22,9 @@ module Rigor
 
         TRUSTED_EQUALITY_LITERAL_CLASSES = [String, Symbol, Integer, TrueClass, FalseClass, NilClass].freeze
         SINGLETON_LITERAL_CLASSES = [TrueClass, FalseClass, NilClass].freeze
-        private_constant :TRUSTED_EQUALITY_LITERAL_CLASSES, :SINGLETON_LITERAL_CLASSES
+        # A small Integer (31 bits signed) is an immediate on every platform; a larger one may be two objects.
+        IMMEDIATE_INTEGER_BITS = 30
+        private_constant :TRUSTED_EQUALITY_LITERAL_CLASSES, :SINGLETON_LITERAL_CLASSES, :IMMEDIATE_INTEGER_BITS
 
         # Complement of `Difference[base, Constant[v]]` within `current_type`. Walks the
         # current type's union members, keeps each member disjoint from `base` (those values
@@ -294,6 +296,27 @@ module Rigor
           end
         end
 
+        # Issue #4231 — `[truthy, falsey]` of `type` under `===`, `eql?` or `equal?` (`test`) against `literal`, or
+        # nil when `type` is no finite union of trusted literals or `literal` is not one. Every member and the
+        # literal are then value literals, so whichever side receives the call, core's method runs and accepts
+        # exactly the equal member: the edges are `==`'s, but for a failed `equal?`, which removes only a member
+        # that is one object (`"a".equal?("a")` is false). As `==` does, this does not look for a project that
+        # reopens one of these classes to redefine equality.
+        def literal_test_edges(type, literal, test)
+          return nil unless trusted_equality_literal?(literal) && finite_trusted_literal_domain?(type)
+
+          falsey = test == :equal? && !immediate?(literal.value) ? type : narrow_finite_not_equal(type, literal)
+          [narrow_finite_equal(type, literal), falsey]
+        end
+
+        def immediate?(value)
+          case value
+          when Symbol, TrueClass, FalseClass, NilClass then true
+          when Integer then value.bit_length <= IMMEDIATE_INTEGER_BITS
+          else false
+          end
+        end
+
         def narrow_singleton_equal(type, literal)
           case type
           when Type::Constant then type == literal ? type : Type::Combinator.bot
@@ -333,7 +356,8 @@ module Rigor
         private_class_method :base_disjoint?, :part_covers_constant?, :integer_range_complement_halves,
                              :integer_member?, :intersect_integer_part, :integer_range_meet, :integer_bound_value,
                              :numeric_to_bound, :integer_range_disjoint?, :complement_refined_part,
-                             :registered_complement_for, :narrow_singleton_equal_other, :singleton_nominal_matches?
+                             :registered_complement_for, :narrow_singleton_equal_other, :singleton_nominal_matches?,
+                             :immediate?
       end
     end
   end

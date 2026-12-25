@@ -1307,8 +1307,8 @@ module Rigor
         end
 
         def simple_dispatch_name?(name)
-          %i[nil? ! is_a? kind_of? instance_of? == != === =~ !~ match? key? has_key? include? member? empty? any?
-             none? respond_to? nan? finite?].include?(name)
+          %i[nil? ! is_a? kind_of? instance_of? == != === eql? equal? =~ !~ match? key? has_key? include? member?
+             empty? any? none? respond_to? nan? finite?].include?(name)
         end
 
         def dispatch_call_simple(node, scope, name, miss_target = nil)
@@ -1324,6 +1324,7 @@ module Rigor
           when :empty?, :any?, :none? then PresencePredicates.analyse_array_emptiness_predicate(node, scope, name)
           when :respond_to? then analyse_respond_to_predicate(node, scope)
           when :nan?, :finite? then analyse_float_class_predicate(node, scope, name)
+          else analyse_literal_test(node, scope, miss_target) # `eql?` and `equal?`, the names left
           end
         end
 
@@ -1552,6 +1553,48 @@ module Rigor
 
         def argument_free?(node)
           node.arguments.nil? || node.arguments.arguments.empty?
+        end
+
+        LOCAL_AND_IVAR = %i[local ivar].freeze
+        private_constant :LOCAL_AND_IVAR
+
+        # Issue #4231 — `lit === x`, `x === lit`, `x.eql?(lit)`, `lit.eql?(x)`, `x.equal?(lit)` and
+        # `lit.equal?(x)`, where `x` is a local or instance variable read and `lit` a literal:
+        # {Complements.literal_test_edges} says what each edge keeps of `x`. A safe-navigation call is left alone,
+        # since a `nil` receiver answers `nil` without running the test. An instance variable narrows only where the
+        # test holds: a match proves the value whoever wrote it, but a failure proves something only about a closed
+        # value set, and a subclass or `instance_variable_set` can write one its class never does. For the same
+        # reason a test no member equals says nothing about the variable, except in the miss probe of that variable
+        # ({OptimisticOrigin.keep_narrowed_marks}), where `bot` says the miss fails the test.
+        def analyse_literal_test(node, scope, miss_target = nil)
+          return nil if node.safe_navigation?
+
+          arguments = node.arguments&.arguments
+          return nil unless arguments && arguments.size == 1
+
+          slot, literal = literal_test_operands(node.receiver, arguments.first, scope)
+          return nil if slot.nil?
+
+          truthy, falsey = Complements.literal_test_edges(slot.current, literal, node.name)
+          return nil if truthy.nil?
+
+          if slot.kind == :ivar
+            falsey = slot.current
+            return nil if truthy.is_a?(Type::Bot) && miss_target != [:ivar, slot.name]
+          end
+          [narrow_guarded_slot(scope, slot, truthy), narrow_guarded_slot(scope, slot, falsey)]
+        end
+
+        # `[slot, literal type]` for the operand pair, whichever side the literal is on, or nil.
+        def literal_test_operands(left, right, scope)
+          [[left, right], [right, left]].each do |subject, other|
+            literal = static_literal_type(other, scope)
+            next if literal.nil?
+
+            slot = receiver_slot(subject, scope, kinds: LOCAL_AND_IVAR)
+            return [slot, literal] if slot
+          end
+          nil
         end
 
         def analyse_equality_predicate(node, scope, equality:)
@@ -2063,8 +2106,9 @@ module Rigor
         end
 
         # Slice 7 phase 4 — `===`-narrowing. The case-equality predicate `<receiver> === local`
-        # is the operator that backs Ruby's `case`/`when` dispatch. Three receiver shapes
-        # produce sound narrowing rules:
+        # is the operator that backs Ruby's `case`/`when` dispatch. A literal test ({.analyse_literal_test}: a value
+        # literal on either side of `===`) is read first; otherwise three receiver shapes produce sound narrowing
+        # rules:
         #
         # - **Class / Module receiver**: `Foo === x` is isomorphic to `x.is_a?(Foo)` (the
         #   default behaviour of `Module#===`). Reuse `class_predicate_scopes` so the truthy
@@ -2088,6 +2132,9 @@ module Rigor
           if miss_target && CaseMissVerdict.targets_slot?(arg, miss_target)
             return CaseMissVerdict.predicate_probe(node, scope, miss_target)
           end
+
+          literal_edges = analyse_literal_test(node, scope, miss_target)
+          return literal_edges if literal_edges
 
           case arg
           when Prism::LocalVariableReadNode

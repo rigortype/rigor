@@ -30,6 +30,7 @@ program stays exempt. The index of `each_with_index` / `with_index` has its own,
 
 ## To undo
 
-In `Inference::BlockParameterOrigin#memo_parameter`, answer `[param]` without building `ClosedBlock` (and delete
-`closed_block.rb`). The "still widens" examples for the routes in
-`spec/rigor/inference/block_element_parameter_widening_spec.rb` then fail.
+In `Inference::BlockParameterOrigin#memo_parameter`, answer `[param]` without building `ClosedBlock`. The "still
+widens" examples for the routes in `spec/rigor/inference/block_element_parameter_widening_spec.rb` then fail. The
+rest of `closed_block.rb` can go with it, except `immutable_value?` and `self_returning?`, which the same module
+reads.

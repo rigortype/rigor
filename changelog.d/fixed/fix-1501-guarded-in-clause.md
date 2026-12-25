@@ -1,0 +1,3 @@
+- **[inference]** A guarded `in` clause (`in pat if g` / `in pat unless g`) now binds its pattern's names and evaluates its guard, which removes false reports in the guard, the body and the code after it. ([#4327](https://github.com/rigortype/rigor/pull/4327))
+  - The guard is typed after the pattern's captures, so a capture that reuses a name bound before the `case` no longer reads the earlier value ([#4291](https://github.com/rigortype/rigor/issues/4291)).
+  - A write or a call in the guard now reaches the later clauses and the `else` ([#1501](https://github.com/rigortype/rigor/issues/1501)).

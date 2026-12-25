@@ -1,6 +1,6 @@
 # A name only a failing `in` guard binds reads `Dynamic[top]` in the next clause, not unbound and not `nil`
 
-- **PR:** [#0](https://github.com/rigortype/rigor/pull/0)
+- **PR:** [#4327](https://github.com/rigortype/rigor/pull/4327)
 - **Issue:** [#1501](https://github.com/rigortype/rigor/issues/1501)
 - **Class:** open-choice
 - **Precedent:** none — sets one

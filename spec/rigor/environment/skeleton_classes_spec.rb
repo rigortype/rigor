@@ -76,11 +76,23 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
   it "judges no call the Gem::Package skeleton leaves out, on the class object or an instance" do
     source = <<~RUBY
       require "rubygems/package"
-      spec = Gem::Specification.new { |s| s.name = "demo" }
-      file = Gem::Package.build(spec)
-      pkg = Gem::Package.new(file)
-      puts pkg.spec.name
-      puts pkg.contents.inspect
+      require "tmpdir"
+      Dir.mktmpdir do |dir|
+        Dir.chdir(dir) do
+          File.write("a.rb", "A = 1")
+          spec = Gem::Specification.new do |s|
+            s.name = "demo"
+            s.version = "0.0.1"
+            s.summary = "demo"
+            s.authors = ["x"]
+            s.files = ["a.rb"]
+          end
+          file = Gem::Package.build(spec)
+          pkg = Gem::Package.new(file)
+          puts pkg.spec.name
+          puts pkg.contents.inspect
+        end
+      end
     RUBY
 
     expect(messages(source)).to eq(control_messages)
@@ -90,6 +102,7 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
     expect(messages(legacy_open)).to eq(control_messages)
   end
 
+  # A type probe: modern Ruby raises `NoMethodError` on both `open` calls, as on the last line.
   it "reads Gem::Package.open and its block parameter as unknown, not as Kernel#open" do
     skip_unless_declared
 
@@ -102,7 +115,7 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
       dump_type(Integer.format("%d", 2))
     RUBY
 
-    # The last line raises in Ruby: it pins that a class outside the list keeps the answer it had.
+    # The last line pins that a class outside the list keeps the answer it had.
     expect(messages(source))
       .to eq(["dump_type: Dynamic[top]", "dump_type: Dynamic[top]", "dump_type: String", *control_messages])
   end
@@ -130,7 +143,7 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
     expect(messages(source)).to eq(control_messages)
   end
 
-  # Ruby prints "a" and nil.
+  # Ruby prints "a", "" and true, then "a".
   it "judges no call the TarHeader and Entry skeletons leave out" do
     source = <<~RUBY
       require "rubygems/package"
@@ -139,15 +152,15 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
       entry = Gem::Package::TarReader::Entry.new(header, StringIO.new)
       puts entry.full_name
       p entry.read
-      Gem::Package::TarHeader.from(StringIO.new("\\0" * 512)).empty?
-      header.name
+      p Gem::Package::TarHeader.from(StringIO.new("\\0" * 512)).empty?
+      puts header.name
     RUBY
 
     expect(messages(source)).to eq(control_messages)
   end
 
-  # Ruby prints "1": an implicit-receiver or `self.` call reaches the private Kernel methods, so they keep their
-  # declarations inside the class, `raise` its `bot`.
+  # Called, `helper` answers "1", "1" and a Binding, then raises: an implicit-receiver or `self.` call reaches the
+  # private Kernel methods, so they keep their declarations inside the class, `raise` its `bot`.
   it "keeps the private Kernel methods an implicit receiver reaches" do
     skip_unless_declared
 
@@ -170,7 +183,7 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
     )
   end
 
-  # Ruby prints 42, 43 and 44.
+  # Ruby answers 42, 43 and 44.
   it "lets the project's own definitions on a skeleton class answer" do
     skip_unless_declared
 

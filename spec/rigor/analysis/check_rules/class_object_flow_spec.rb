@@ -20,6 +20,9 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
           def err: (singleton(Errno::EAGAIN)) -> void
           def takes_int: (Integer) -> void
           def nk: () -> singleton(Numeric)
+          def pair2: (singleton(Integer), Integer) -> void
+          def pairm: (singleton(Integer), Integer) -> void
+                   | (singleton(Float), Integer) -> void
           def pair: () -> [singleton(Numeric), Integer]
           def en: () -> singleton(Errno::ENOENT)
         end
@@ -35,6 +38,8 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
           def err(klass) = print(klass, " ")
           def takes_int(int) = print(int, " ")
           def nk = Integer
+          def pair2(klass, int) = print(klass, " ", int, " ")
+          def pairm(klass, int) = print(klass, " ", int, " ")
           def pair = [Integer, 1]
           def en = Errno::ENOENT
         end
@@ -42,8 +47,8 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
     end
 
     # `[line, "got …"]` for each `call.argument-type-mismatch` of `program`, lines counted from the program's first.
-    def reports(program)
-      result = analyze(prelude + program, sig: { "q.rbs" => sig })
+    def reports(program, config: {})
+      result = analyze(prelude + program, sig: { "q.rbs" => sig }, config: config)
       rows = result.diagnostics.select { |diagnostic| diagnostic.rule == "call.argument-type-mismatch" }
       rows.map { |diagnostic| [diagnostic.line - prelude.count("\n"), diagnostic.message[/got .*\z/]] }
     end
@@ -194,7 +199,7 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
         RUBY
       end
 
-      it "in a body that calls `binding`, `eval` or `instance_eval`" do
+      it "in a body that calls `binding` or one of the `eval` methods" do
         program = <<~RUBY
           def f(source)
             c = Q.new.nk
@@ -203,9 +208,10 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
           end
           f("c = Integer") # prints: Integer
         RUBY
-        opaque = ["binding.local_variable_set(:c, Integer)", "eval(source)", "instance_eval(source)"]
+        opaque = ["binding.local_variable_set(:c, Integer)", "eval(source)", "instance_eval(source)",
+                  "String.class_eval(source)", "Kernel.module_eval(source)"]
 
-        expect(opaque.map { |call| reports(format(program, call)) }).to eq([[], [], []])
+        expect(opaque.map { |call| reports(format(program, call)) }).to eq([[]] * 5)
       end
 
       it "for two `Errno::` names, which can be one object" do
@@ -236,6 +242,111 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
           end
           f # prints: Integer
         RUBY
+      end
+
+      it "in a body a bare `super` hands its locals on from" do
+        expect(reports(<<~RUBY)).to eq([])
+          class Base
+            def run(c) = c == Integer || raise("bad")
+          end
+          class Sub < Base
+            def run(c)
+              c = Q.new.nk
+              super
+              Q.new.one(c)
+            end
+          end
+          Sub.new.run(nil) # prints: Integer
+        RUBY
+      end
+
+      it "for a choice that can be the tested variable itself" do
+        expect(reports(<<~RUBY)).to eq([])
+          def f(flag)
+            c = flag ? Integer : String
+            Q.new.one(c == String ? Integer : c)
+          end
+          f(true); f(false) # prints: Integer Integer
+        RUBY
+      end
+
+      it "for a local written from a `||` with the tested variable on one side" do
+        expect(reports(<<~RUBY)).to eq([])
+          def f(flag)
+            d = flag ? Integer : String
+            return if d == String
+
+            c = d || Float
+            Q.new.one(c)
+          end
+          f(true); f(false) # prints: Integer
+        RUBY
+      end
+
+      it "for a union of class objects and a `Dynamic` value" do
+        expect(reports(<<~RUBY)).to eq([])
+          def f(opts)
+            c = opts[:k] || String
+            Q.new.one(c) unless c == String
+          end
+          f({ k: Integer }); f({}) # prints: Integer
+        RUBY
+      end
+    end
+
+    # A withheld argument is passed over, and the next one is judged.
+    describe "the arguments after a withheld one" do
+      it "reports a later mismatch on a one-overload call" do
+        expect(reports(<<~RUBY)).to eq([[4, 'got "x"']])
+          def f
+            c = Q.new.nk
+            $stderr.puts c
+            Q.new.pair2(c, "x")
+          end
+          f # prints: Integer x
+        RUBY
+      end
+
+      it "reports a later mismatch on the multi-overload channel" do
+        expect(reports(<<~RUBY)).to eq([[4, 'got "x"']])
+          def f
+            c = Q.new.nk
+            $stderr.puts c
+            Q.new.pairm(c, "x")
+          end
+          f # prints: Integer x
+        RUBY
+      end
+
+      it "stays silent when the later argument is accepted" do
+        expect(reports(<<~RUBY)).to eq([])
+          def f
+            c = Q.new.nk
+            $stderr.puts c
+            Q.new.pair2(c, 1)
+            Q.new.pairm(c, 1)
+          end
+          f # prints: Integer 1 Integer 1
+        RUBY
+      end
+
+      it "drops the whole call when the withheld argument's verdict rests on an inferred parameter" do
+        program = <<~RUBY
+          class W
+            def go
+              operate(Integer)
+              operate(String)
+            end
+
+            def operate(klass)
+              $stderr.puts klass
+              Q.new.pair2(klass, "x")
+            end
+          end
+          W.new.go # prints: Integer x String x
+        RUBY
+
+        expect(reports(program, config: { "parameter_inference" => true })).to eq([])
       end
     end
 
@@ -269,6 +380,52 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
             Q.new.two(s)
           end
           f # prints: Integer
+        RUBY
+      end
+
+      it "for an explicit `super`, which reads only what it names" do
+        expect(reports(<<~RUBY)).to eq([[9, "got singleton(Numeric)"]])
+          class Base
+            def run(c) = c
+          end
+          class Sub < Base
+            def run(c)
+              c = Q.new.nk
+              super(nil)
+              super()
+              Q.new.one(c)
+            end
+          end
+          begin; Sub.new.run(nil); rescue ArgumentError; print "raised"; end # prints: raised
+        RUBY
+      end
+
+      it "for a choice whose every result is written at the call" do
+        expect(reports(<<~RUBY)).to eq([[2, "got singleton(Integer) | singleton(String)"]])
+          def f(flag)
+            Q.new.one(case flag when true then Integer else String end)
+          end
+          f(true); f(false) # prints: Integer String
+        RUBY
+      end
+
+      it "for a local written from a choice between constants, whatever the condition reads" do
+        expect(reports(<<~RUBY)).to eq([[3, "got singleton(Integer) | singleton(String)"]])
+          def f(flag)
+            c = if flag then Integer else String end
+            Q.new.one(c)
+          end
+          f(true); f(false) # prints: Integer String
+        RUBY
+      end
+
+      it "for a union with a `Dynamic` value on a direct flow" do
+        expect(reports(<<~RUBY)).to eq([[3, "got Dynamic[top] | singleton(String)"]])
+          def f(opts)
+            c = opts[:k] || String
+            Q.new.one(c)
+          end
+          f({ k: Integer }); f({}) # prints: Integer String
         RUBY
       end
 
@@ -357,7 +514,10 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
   describe "#direct?" do
     # Whether the first argument of the program's first `one(...)` call is a direct flow.
     def direct?(source)
-      program = Prism.parse(source).value
+      result = Prism.parse(source)
+      raise ArgumentError, "does not parse: #{source}" unless result.success?
+
+      program = result.value
       described_class.new(program).direct?(first_one_call(program).arguments.arguments.first)
     end
 
@@ -381,6 +541,38 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
                  "[K].each { |c| one(c) }", "[K].each { one(it) }", "[K].each { one(_1) }"]
 
       expect(sources.map { |source| direct?(source) }).to all(be(true))
+    end
+
+    it "takes a choice with no variable read in its result position, whatever its condition reads" do
+      sources = ["one(x ? K : L)", "one(if x then K else L end)", "one(unless x then K end)",
+                 "one(case x when y then K else L end)", "one(case x\nin Integer then K end)", "one(a.b || K)",
+                 "one((x; K))", "one(begin; x; K; ensure; y; end)", "one(begin; K; rescue; L; end)",
+                 "one((foo rescue K))", "one(f(x))", "one(c = K)", "one(h[:k] ||= K)", "one(x.k &&= K)", "one((c; K))",
+                 "c = K\np c\none((c; K))"]
+      sources = sources.map { |source| "x = y = 1\n#{source}" }
+
+      expect(sources.reject { |source| direct?(source) }).to eq([])
+    end
+
+    it "refuses a choice with a variable read in its result position" do
+      choices = ["x ? K : c", "x ? c : K", "if x then c end", "if x then K elsif y then c end", "unless x then c end",
+                 "unless x then K else c end", "case x when 1 then c end", "case x when 1 then K else c end",
+                 "case x\nin 1 then c end", "case x\nin 1 then K else c end", "c && K", "K && c", "c || K", "K || c",
+                 "begin; c; end", "begin; K; rescue; c; end", "begin; K; rescue A; L; rescue B; c; end",
+                 "begin; K; rescue; L; else; c; end", "(c rescue K)", "(K rescue c)", "(x; c)", "d = c", "h[:k] ||= c",
+                 "c ||= K", "c &&= K", "c += 1", "@c ||= K", "@c &&= K", "@c += 1", "@@c ||= K", "@@c &&= K",
+                 "@@c += 1", "$c ||= K", "$c &&= K", "$c += 1", "x ? K : (y ? L : @c)"]
+      sources = choices.map { |choice| "c = x = y = K\none(#{choice})" }
+
+      expect(sources.select { |source| direct?(source) }).to eq([])
+    end
+
+    it "refuses a written value with a variable read or a write in its result position" do
+      values = ["d || L", "L || d", "x ? d : L", "case x when 1 then d end", "begin; d; end", "(x; d)",
+                "x ? (e = K) : L", "x ? (h[1] = K) : L", "x ? (k.y = K) : L", "@k ||= K"]
+      sources = values.map { |value| "d = x = K\nc = #{value}\none(c)\nnil" }
+
+      expect(sources.select { |source| direct?(source) }).to eq([])
     end
 
     it "refuses a local with another read" do
@@ -415,9 +607,11 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
         .to all(be(false))
     end
 
-    it "refuses a local of a body that calls `binding`, `eval` or `instance_eval`, in a block too" do
+    it "refuses a local of a body that calls `binding` or an `eval` method, or holds a bare `super`" do
       sources = ["c = K\nbinding\none(c)", "c = K\neval(s)\none(c)", "c = K\no.instance_eval(s)\none(c)",
-                 "c = K\nb.eval(s)\none(c)", "c = K\n[1].each { binding }\none(c)", "c = K\nprc.binding\none(c)"]
+                 "c = K\nb.eval(s)\none(c)", "c = K\n[1].each { binding }\none(c)", "c = K\nprc.binding\none(c)",
+                 "c = K\no.class_eval(s)\none(c)", "c = K\no.module_eval(s)\none(c)",
+                 "def m\nc = K\nsuper\none(c)\nend", "def m\nc = K\nsuper { 1 }\none(c)\nend"]
 
       expect(sources.map { |source| direct?(source) }).to all(be(false))
     end
@@ -427,7 +621,10 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
                  "c = K\np c\nclass A\nc = K\none(c)\nend", "c = K\np c\nmodule A\nc = K\none(c)\nend",
                  "c = K\np c\nclass << self\nc = K\none(c)\nend", "class A\nc = K\ndef m(c) = p(c)\none(c)\nend",
                  "c = K\nclass A < one(c)\nc = L\np c\nend", "c = K\ndef (one(c)).m\nc = L\np c\nend",
-                 "c = K\nclass << one(c)\nc = L\np c\nend", "c = K\ndef m(a = (c = L)) = a\none(c)"]
+                 "c = K\nclass << one(c)\nc = L\np c\nend", "c = K\ndef m(a = (c = L)) = a\none(c)",
+                 "def m\nc = K\none(c)\nend\nbinding", "binding\ndef m\nc = K\none(c)\nend",
+                 "def m\nc = K\nsuper(c = 1)\nend\ndef n\nc = K\none(c)\nend",
+                 "[K].each { one(it) }\n[K].each { p _1 }"]
 
       expect(sources.map { |source| direct?(source) }).to all(be(true))
     end
@@ -466,6 +663,16 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
     it "proves nothing of two `Errno::` names, and proves an `Errno::` name disjoint from another class" do
       expect([partial?(%w[Errno::ENOENT], %w[Errno::EAGAIN]), partial?(%w[Errno::ENOENT], %w[Integer])])
         .to eq([true, false])
+    end
+
+    it "counts a `Dynamic` member as one the parameter may take, beside a class object" do
+      combinator = Rigor::Type::Combinator
+      actual = combinator.union(combinator.untyped, combinator.singleton_of("String"))
+      answers = [%w[Integer], []].map do |parameter_classes|
+        described_class.partial_refusal?(actual, parameter_classes, Rigor::Environment.default)
+      end
+
+      expect(answers).to eq([true, false])
     end
 
     it "proves nothing without an environment" do

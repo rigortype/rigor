@@ -26,7 +26,7 @@ module Rigor
       class ClassObjectFlow
         ERRNO = "Errno::"
         # A call under one of these names can read or write any local of its body through a `Binding` or a String.
-        OPAQUE_CALLS = %i[binding eval instance_eval].freeze
+        OPAQUE_CALLS = %i[binding eval instance_eval class_eval module_eval].freeze
         LOCAL_READS = [Prism::LocalVariableReadNode, Prism::ItLocalVariableReadNode].freeze
         VARIABLE_READS = [
           *LOCAL_READS, Prism::InstanceVariableReadNode, Prism::ClassVariableReadNode, Prism::GlobalVariableReadNode
@@ -37,20 +37,34 @@ module Rigor
           Prism::LocalVariableTargetNode, Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode,
           Prism::LocalVariableAndWriteNode
         ].freeze
+        # The operator writes of a variable, whose value is the variable's own or one computed from it.
+        VARIABLE_COMPOUND_WRITES = [
+          Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode,
+          Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableOrWriteNode,
+          Prism::InstanceVariableAndWriteNode, Prism::ClassVariableOperatorWriteNode, Prism::ClassVariableOrWriteNode,
+          Prism::ClassVariableAndWriteNode, Prism::GlobalVariableOperatorWriteNode, Prism::GlobalVariableOrWriteNode,
+          Prism::GlobalVariableAndWriteNode
+        ].freeze
         NO_WRITES = [].freeze
-        private_constant :ERRNO, :OPAQUE_CALLS, :LOCAL_READS, :VARIABLE_READS, :OTHER_WRITES, :NO_WRITES
+        private_constant :ERRNO, :OPAQUE_CALLS, :LOCAL_READS, :VARIABLE_READS, :OTHER_WRITES,
+                         :VARIABLE_COMPOUND_WRITES, :NO_WRITES
 
         # One body's locals: how many reads each name has, whether each write of it is a plain one
-        # ({ClassObjectFlow#plain_write?}), and whether the body holds an {OPAQUE_CALLS} call.
+        # ({ClassObjectFlow#plain_write?}), and whether the body holds an {OPAQUE_CALLS} call or a bare `super`.
         Body = Struct.new(:reads, :writes, :opaque)
         private_constant :Body
 
-        # True when `actual`, the refused argument's type, is made only of class objects and some member is not
-        # provably disjoint from some class in `parameter_classes`, the names of every `singleton(P)` the parameter
-        # names across its overloads. A parameter that names none refuses every class object, which is not partial.
+        # True when `actual`, the refused argument's type, is made of class objects and `Dynamic` members, at least
+        # one a class object, and some member may still be a class the parameter takes: a `Dynamic` member, or a class
+        # object not provably disjoint from some class in `parameter_classes`, the names of every `singleton(P)` the
+        # parameter names across its overloads. A parameter that names none refuses every class object, which is not
+        # partial.
         def self.partial_refusal?(actual, parameter_classes, environment)
           members = actual.is_a?(Type::Union) ? actual.members : [actual]
-          return false unless members.all?(Type::Singleton)
+          members, others = members.partition { |member| member.is_a?(Type::Singleton) }
+          return false if members.empty? || parameter_classes.empty?
+          return false unless others.all?(Type::Dynamic)
+          return true unless others.empty?
 
           loader = environment&.rbs_loader
           proof = loader && Environment::MemberConsistency::RbsProof.new(loader)
@@ -86,14 +100,15 @@ module Rigor
           @bodies = nil
         end
 
-        # Whether `argument` reaches its call by a direct flow. It does when it is not a variable read, or when it
-        # reads a local that, in the body it belongs to, has this argument as its only read and at most one write,
-        # that write being a `c = value` statement whose value is neither a variable read nor another write. An
-        # instance, class or global variable (which the census holds no body for), any other write of the local, and
-        # a body that calls `binding`, `eval` or `instance_eval` are not direct flows.
+        # Whether `argument` reaches its call by a direct flow. Read without its parentheses, an argument that is a
+        # variable read is one when it reads a local that, in the body it belongs to, has this argument as its only
+        # read and at most one write, that write being a plain one ({#plain_write?}), in a body that neither calls one
+        # of {OPAQUE_CALLS} nor holds a bare `super`. An instance, class or global variable (which the census holds no
+        # body for) is not. Any other argument is one when no variable read is in its result position
+        # ({#result_nodes}, {#variable_result?}).
         def direct?(argument)
           node = unwrap(argument)
-          return true unless VARIABLE_READS.any? { |kind| node.is_a?(kind) }
+          return result_nodes(node).none? { |result| variable_result?(result) } unless variable_read?(node)
 
           body = bodies[node]
           return false if body.nil? || body.opaque
@@ -160,18 +175,69 @@ module Rigor
           when Prism::LocalVariableWriteNode then (body.writes[node.name] ||= []) << plain_write?(node, void)
           when *OTHER_WRITES then (body.writes[node.name] ||= []) << false
           when Prism::CallNode then body.opaque = true if OPAQUE_CALLS.include?(node.name)
+          when Prism::ForwardingSuperNode then body.opaque = true
           end
         end
 
         # A `c = value` statement that hands its value to the local alone: nothing reads the statement's own value,
-        # and `value` is not another variable or a write whose target holds it too (`c = d`, `d = c = v`, `c = @k = v`).
+        # and no result of `value` is a variable read or a write whose target holds it too (`c = d`, `c = d || K`,
+        # `d = c = v`, `c = @k = v`).
         def plain_write?(node, void)
           return false unless void
 
-          value = unwrap(node.value)
-          return false if VARIABLE_READS.any? { |kind| value.is_a?(kind) }
+          result_nodes(node.value).none? { |result| variable_read?(result) || write?(result) }
+        end
 
-          !(value.class.name.end_with?("WriteNode") || (value.is_a?(Prism::CallNode) && value.attribute_write?))
+        # The nodes `node`'s own value can be: it is read through parentheses, a ternary, `if` / `unless`, `case`,
+        # `&&`, `||` and `begin` / `rescue` ({#result_positions}). A call is not read into.
+        def result_nodes(node)
+          pending = [node]
+          found = []
+          until pending.empty?
+            node = pending.pop
+            next if node.nil?
+
+            inner = result_positions(node)
+            inner ? pending.concat(inner) : found << node
+          end
+          found
+        end
+
+        # The children one of which gives `node` its value, a nil for an arm it does not have, or nil for a node
+        # whose value is its own.
+        def result_positions(node)
+          case node
+          when Prism::ParenthesesNode then [node.body]
+          when Prism::StatementsNode then [node.body.last]
+          when Prism::ElseNode then [node.statements]
+          when Prism::AndNode, Prism::OrNode then [node.left, node.right]
+          when Prism::RescueModifierNode then [node.expression, node.rescue_expression]
+          else branch_result_positions(node)
+          end
+        end
+
+        def branch_result_positions(node)
+          case node
+          when Prism::IfNode, Prism::RescueNode then [node.statements, node.subsequent]
+          when Prism::UnlessNode then [node.statements, node.else_clause]
+          when Prism::CaseNode, Prism::CaseMatchNode then [node.else_clause, *node.conditions.map(&:statements)]
+          when Prism::BeginNode then [node.statements, node.rescue_clause, node.else_clause]
+          end
+        end
+
+        # Whether `result`, one of an argument's {#result_nodes}, reads a variable: a variable read, an operator write
+        # of a variable, or another write of a value with such a result (`x = d`).
+        def variable_result?(result)
+          return true if variable_read?(result) || VARIABLE_COMPOUND_WRITES.any? { |kind| result.is_a?(kind) }
+
+          write?(result) && result.respond_to?(:value) &&
+            result_nodes(result.value).any? { |inner| variable_result?(inner) }
+        end
+
+        def variable_read?(node) = VARIABLE_READS.any? { |kind| node.is_a?(kind) }
+
+        def write?(node)
+          node.class.name.end_with?("WriteNode") || (node.is_a?(Prism::CallNode) && node.attribute_write?)
         end
 
         def local_name(node)

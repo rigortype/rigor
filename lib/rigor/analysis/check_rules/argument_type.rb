@@ -143,10 +143,17 @@ module Rigor
         # The declines `call.argument-type-mismatch` asks only once an argument mismatches.
         def argument_report_withheld?(receiver_type, class_name, call_node, mismatch, scope, lexical_sites)
           return true if inferred_param_mismatch_verdict?(call_node, mismatch, scope)
-          return true if class_object_flow_unread?(mismatch, lexical_sites)
 
           kind = receiver_type.is_a?(Type::Singleton) ? :singleton : :instance
           ReceiverPredicates.refined_redefinition_in_effect?(class_name, call_node, scope, kind, lexical_sites)
+        end
+
+        # Issue #4239 — whether the channels below go on to the next argument past `mismatch`: its argument is withheld
+        # for its flow ({#class_object_flow_unread?}). One whose verdict rests on an inferred parameter is not passed
+        # over, so {#argument_report_withheld?} drops the whole call for it.
+        def passed_over?(mismatch, call_scope, lexical_sites)
+          class_object_flow_unread?(mismatch, lexical_sites) &&
+            !ReceiverPredicates.inferred_param_argument?(mismatch[:node], call_scope)
         end
 
         # Issue #4239 — a class-object argument the parameter refuses only in part ({#mark_partial_class_object}) is
@@ -273,7 +280,7 @@ module Rigor
             mismatch = overload_argument_mismatch(arg, params, param_overrides,
                                                   argument_scope(arg, scope, scope_index), coerce_method, lexical_sites,
                                                   method_def)
-            return mismatch if mismatch
+            return mismatch if mismatch && !passed_over?(mismatch, scope, lexical_sites)
           end
           nil
         end
@@ -624,7 +631,7 @@ module Rigor
             mismatch = single_argument_mismatch(param, arg, arg_scope, param_overrides)
             mismatch ||= interface_param_mismatch(param, arg, arg_scope, param_overrides, lexical_sites) unless
               coerce_method
-            return mismatch if mismatch
+            return mismatch if mismatch && !passed_over?(mismatch, scope, lexical_sites)
           end
           nil
         end
@@ -899,7 +906,8 @@ module Rigor
         end
 
         private_class_method :argument_report_withheld?, :inferred_param_mismatch_verdict?, :argument_mismatch,
-                             :class_object_flow_unread?, :mark_partial_class_object, :singleton_class_names,
+                             :class_object_flow_unread?, :passed_over?, :mark_partial_class_object,
+                             :singleton_class_names,
                              :keyword_bearing?, :nil_tainted?, :multi_overload_argument_mismatch,
                              :overload_argument_mismatch, :checkable_overload_params, :nil_arg_overload_mismatch,
                              :project_declared_method?,

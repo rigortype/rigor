@@ -42,6 +42,24 @@ module Rigor
           !DUPLICATE_DECLARATIONS.include?(name) && !OWN_ADVICE.include?(name)
         end
 
+        # What the row calls the files the failure names: only an error with wording of its own has
+        # "conflicting" ones.
+        def files_label(error_class, unresolved)
+          quoted?(error_class, unresolved) ? "Signature file(s)" : "Conflicting signature file(s)"
+        end
+
+        # The row's closing advice for a quoted error. `message` is nil when RBS's text could not be made the
+        # same on every run, and on a four-element failure tuple.
+        def advice(error_class, message)
+          if message.nil?
+            return "RBS rejects the definition with #{error_class}; run `rbs validate` for its message and fix " \
+                   "what it reports to restore type coverage."
+          end
+
+          sentence = message.end_with?(".") ? message : "#{message}."
+          "RBS reports: #{sentence} Fix what it reports (`rbs validate`) to restore type coverage."
+        end
+
         # The first line of RBS's message without its position, or nil when it cannot be made to read the same
         # on every run. The environment cache drops positions (#696), so a kept position would differ between a
         # cold run and a warm one.

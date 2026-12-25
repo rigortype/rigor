@@ -787,19 +787,10 @@ module Rigor
             "Two signature sources declare the same member; remove the duplicate declaration " \
             "(`rbs validate`) to restore type coverage."
           else
-            unresolved ? unresolved_type_name_advice(unresolved) : rbs_message_advice(error_class, message)
-          end
-        end
+            return unresolved_type_name_advice(unresolved) if unresolved
 
-        # `message` is nil when RBS's text could not be made the same on every run, and on a four-element tuple.
-        def rbs_message_advice(error_class, message)
-          if message.nil?
-            return "RBS rejects the definition with #{error_class}; run `rbs validate` for its message and fix " \
-                   "what it reports to restore type coverage."
+            Environment::DefinitionBuildError.advice(error_class, message)
           end
-
-          sentence = message.end_with?(".") ? message : "#{message}."
-          "RBS reports: #{sentence} Fix what it reports (`rbs validate`) to restore type coverage."
         end
 
         # The sixth tuple slot ({RbsLoader#variable_mixin_count}) is set only when the failing class mixes in
@@ -904,8 +895,7 @@ module Rigor
         def signature_files_clause(failure, files, sample_size)
           return "" if files.empty?
 
-          quoted = Environment::DefinitionBuildError.quoted?(failure[1], failure[4])
-          label = quoted ? "Signature file(s)" : "Conflicting signature file(s)"
+          label = Environment::DefinitionBuildError.files_label(failure[1], failure[4])
           " #{label}: #{sampled(files, sample_size)}."
         end
 

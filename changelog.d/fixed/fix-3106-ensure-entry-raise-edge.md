@@ -1,0 +1,4 @@
+- **[engine]** An `ensure` clause is now checked for the paths that reach it by raising or jumping out of the `begin`, so a condition in it no longer reports `flow.always-falsey-condition` or `flow.always-truthy-condition` for a value the body had not written yet. ([#4350](https://github.com/rigortype/rigor/pull/4350))
+  - `h[:k] ||= 0; begin; may_raise; h[:k] += 1; ensure; puts "zero" if h[:k] == 0; end` is quiet now. A variable or slot the `begin` writes reads `Dynamic[top]` in the clause, and past the `begin` it reads what the `begin` left, as before.
+  - In a `rescue` or `ensure` clause, a slot, a reader chain or a constant that a guard narrowed and the body may have changed reads `Dynamic[top]` instead of its declared type, so `call.possible-nil-receiver` no longer fires there on a value that was never `nil`.
+  - A report in such a clause on a value the body really cleared, such as `h[:k] = nil` before the raise or a global set to `nil`, is no longer made.

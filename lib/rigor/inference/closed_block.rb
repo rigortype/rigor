@@ -51,7 +51,7 @@ module Rigor
         when Type::Union then type.members.all? { |member| immutable_value?(member) }
         when Type::Constant then IMMUTABLE_CLASSES.include?(type.value.class.name)
         when Type::Nominal then IMMUTABLE_CLASSES.include?(type.class_name)
-        when Type::IntegerRange, Type::FloatRange then true
+        when Type::IntegerRange then true
         else false
         end
       end

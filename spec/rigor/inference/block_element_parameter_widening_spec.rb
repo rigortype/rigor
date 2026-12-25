@@ -265,13 +265,30 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
       .to eq(["{ a: :x, b: :y }"])
   end
 
+  # Element types that are not literals: an Integer or a range of them is as immutable as `1`, a String is not.
+  {
+    "s.to_i" => "Array[:a | Integer]",
+    "ARGV.size" => "Array[:a | non-negative-int]"
+  }.each do |other, kept|
+    it "keeps the elements where one is #{other}" do
+      source = "xs = ARGV.map { |s| s.empty? ? :a : #{other} }\nxs.each_with_object([]) { |x, acc| acc << x }"
+      expect(local_after(source)).to eq([kept])
+    end
+  end
+
+  it "still widens where an element is a String the program may mutate" do
+    source = "xs = ARGV.map { |s| s.empty? ? :a : s.dup }\nr = xs.each_with_object([]) { |x, acc| acc << x }\n" \
+             "r.first << \"b\""
+    expect(local_after(source)).to eq(["Array[String | Symbol]"])
+  end
+
   # Conservative: a receiver bound to either of two shapes keeps both classes out of the memo.
   {
     "a union of shapes" => "xs = ARGV.empty? ? [:a] : [:b, :c]",
     "a refinement" => "xs = ARGV.map { |s| s.empty? ? :a : :b }\nreturn if xs.empty?"
   }.each do |label, setup|
     it "still widens #{label} when the block stores an Array" do
-      expect(local_after("#{setup}\nxs.each_with_object([]) { |x, acc| acc << [x] }")).to eq(["Array[Symbol]"])
+      expect(local_after("#{setup}\nxs.each_with_object([]) { |x, acc| acc << [:k] }")).to eq(["Array[Symbol]"])
     end
   end
 

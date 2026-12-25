@@ -74,8 +74,9 @@ The ratios repeated the prototype's: 0.22, 0.33, 0.24 and 0.41 for the last four
 
 The review of the change found a case these sweeps did not hit. In a cycle of mutually recursive methods, the return
 memo stores a `Dynamic[top]` computed part-way round ([ADR-84](../adr/84-cross-file-return-memo-scoping.md) WD6), so what it holds depends on which method
-of the cycle is asked first. A full index asks in source order; a skipped `def` asks nothing. A row whose receiver comes
-from such a return can move between `bound` or `foreign` and `site.untyped-receiver`, in either direction. A full index
+of the cycle is asked first. A full index asks in source order; a skipped `def` asks nothing. A row whose receiver's
+type depends on such a return, through a condition included, can move between resolved (`bound`, `foreign`) and
+unresolved, in either direction, or between two unresolved reasons. A full index
 has the same dependence: deleting an unrelated caller of the cycle moves the row too.
 
 The review indexed 458 files of this repository with a random 60% of the `def`s skipped: 108 of 162,479 nodes outside

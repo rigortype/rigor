@@ -177,12 +177,15 @@ file (#4245). The reader converts such a file to UTF-8 text for its own use (`Re
   notice.
 - **Only the annotation is dropped.** A member with an ASCII name stays declared, untyped, and a class left without an
   ancestor is marked opaque, so nothing it answers is reported as undefined. A `def` or `attr_*` whose own name is not
-  ASCII is left out. An alias and a `Data.define` class stay declared by name, because a class whose annotation names an
-  undeclared type does not build. A stood-down file follows the same rule.
+  ASCII is left out. An alias of a class the file does not declare and a `Data.define` class stay declared by name,
+  because a class whose annotation names an undeclared type does not build. A stood-down file follows the same rule.
 - **A class whose name is not ASCII keeps its members' annotations**, for RBS elsewhere that uses the UTF-8 name. The
   file's own class does not read them, which a notice says.
 - **Symbol literals are compared, not parsed by spelling.** Each literal of the converted text is checked against the same
   literal of the file, and rewritten where the two name something else, so every escape is covered at once.
+- **The converted text must be the same program.** Encodings disagree on which characters are uppercase, so a local
+  variable can become a constant, and the `/` after it a regexp. When the kinds, lines and children of the nodes of the
+  two parses differ, the file is read unconverted, as before this amendment.
 
 ## Relationship to other ADRs
 

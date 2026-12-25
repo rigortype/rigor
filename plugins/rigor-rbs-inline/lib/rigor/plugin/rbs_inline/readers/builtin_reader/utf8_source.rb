@@ -25,7 +25,9 @@ module Rigor
             module_function
 
             # `[source, prism_result, encoding]`, `encoding` being the file's own when it was converted and nil when the
-            # file is returned as it is: one that is UTF-8, one that is all ASCII, and one Ruby has no converter for.
+            # file is returned as it is: one that is UTF-8, one that is all ASCII, one Ruby has no converter for, and one
+            # that is another program in UTF-8. (`Ⅰ` starts a local variable in Windows-31J and a constant in UTF-8, so
+            # `Ⅰ /2` opens a regexp.)
             def read(source, prism)
               encoding = prism.encoding
               as_is = [source, prism, nil]
@@ -33,7 +35,11 @@ module Rigor
 
               text = utf8(source.dup.force_encoding(encoding))
               converted = parse(text)
-              spelled = respell(text, symbols(prism.value), symbols(converted.value))
+              before = nodes(prism.value)
+              after = nodes(converted.value)
+              return as_is if shape(before, prism.comments) != shape(after, converted.comments)
+
+              spelled = respell(text, before.grep(::Prism::SymbolNode), after.grep(::Prism::SymbolNode))
               [spelled, spelled.equal?(text) ? converted : parse(spelled), encoding]
             rescue ::Encoding::ConverterNotFoundError
               as_is
@@ -79,12 +85,25 @@ module Rigor
               bytes == text.b ? text : bytes.force_encoding(Encoding::UTF_8)
             end
 
-            def symbols(node)
-              return [node] if node.is_a?(::Prism::SymbolNode)
-
-              node.compact_child_nodes.flat_map { |child| symbols(child) }
+            # The nodes of `root`, parents first.
+            def nodes(root)
+              found = []
+              waiting = [root]
+              while (node = waiting.pop)
+                found << node
+                waiting.concat(node.compact_child_nodes.reverse)
+              end
+              found
             end
-            private_class_method :parse, :utf8, :utf8_character, :respell, :symbols
+
+            # What two readings of one program have in common: every node's kind, lines and number of children, and the
+            # line of every comment.
+            def shape(nodes, comments)
+              nodes.map do |node|
+                [node.class, node.location.start_line, node.location.end_line, node.compact_child_nodes.size]
+              end + comments.map { |comment| [comment.class, comment.location.start_line] }
+            end
+            private_class_method :parse, :utf8, :utf8_character, :respell, :nodes, :shape
           end
         end
       end

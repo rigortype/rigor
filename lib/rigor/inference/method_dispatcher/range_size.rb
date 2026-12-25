@@ -62,7 +62,7 @@ module Rigor
         # decides, and a chain that writes none ends at `Object`. A superclass the tables cannot read, or one the
         # environment does not know, leaves it unknown.
         def project_class_outside_numeric?(name, scope, environment)
-          return false unless scope.discovered_classes.key?(name) && !scope.discovery.declared_module?(name)
+          return false unless scope.declared_class?(name) && !scope.discovery.declared_module?(name)
 
           chain = Scope::ResolutionChain.for(scope, name, :instance, :constants)
           return false if chain.truncated?

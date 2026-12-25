@@ -77,6 +77,10 @@ RSpec.describe "Range#size at check level (#4315)" do
         def <=>(other) = 0
       end
 
+      # Neither superclass says what its class is, so both are unknown.
+      class Computed < superclass_for(:computed); end
+      class Vendored < SomeGem::Base; end
+
       class Probe
         def project
           known = !(Version.new(1)..Version.new(2)).size.nil? # false
@@ -87,6 +91,8 @@ RSpec.describe "Range#size at check level (#4315)" do
           assert_type("Dynamic[top]", (Version.new(1)..Version.new(2)).size)
           assert_type("Dynamic[top]", (Release.new(1)..Release.new(2)).size)
           assert_type("non-negative-int", (Money.new..Money.new).size)
+          assert_type("non-negative-int", (Computed.new..Computed.new).size)
+          assert_type("non-negative-int", (Vendored.new..Vendored.new).size)
         end
       end
     RUBY

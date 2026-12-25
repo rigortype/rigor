@@ -54,7 +54,7 @@ module Rigor
         rebound.with_optimistic_ivar(name, cause, miss: miss)
       end
 
-      NONE = new([].freeze).freeze
+      NONE = Ractor.make_shareable(new([].freeze))
 
       private
 

@@ -48,7 +48,7 @@ module Rigor
         end
         return continuation if breaks.empty?
 
-        marks = LoopExitMarks.new(rebound + body_first, *breaks)
+        marks = LoopExitMarks.new(rebound, *breaks)
         continuation = rebound.reduce(continuation) do |acc, name|
           current = CapturedLocals.bound_type(acc, name)
           next acc if current.nil? || Type::Combinator.untyped?(current)
@@ -58,7 +58,7 @@ module Rigor
         end
         return continuation if body_first.empty?
 
-        body_first.reduce(continuation) { |acc, name| drop_nil(acc, breaks, name, marks) }
+        body_first.reduce(continuation) { |acc, name| drop_nil(acc, breaks, name) }
       end
 
       # Every name the loop writes (local, instance, class or global variable) that `continuation` binds reads
@@ -124,11 +124,11 @@ module Rigor
         false
       end
 
-      def drop_nil(continuation, breaks, name, marks)
+      def drop_nil(continuation, breaks, name)
         current = continuation.local(name)
         return continuation unless current && breaks.all? { |scope| never_nil?(scope.local(name)) }
 
-        marks.bind(continuation, name, Narrowing.narrow_non_nil(current))
+        LoopExitMarks.new([name], *breaks).bind(continuation, name, Narrowing.narrow_non_nil(current))
       end
 
       def never_nil?(type)

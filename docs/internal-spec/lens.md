@@ -189,7 +189,7 @@ One `(owner, scope, name)` defined by a site in a requested file, sorted by `(ow
 | `state` | Fields | Meaning |
 | --- | --- | --- |
 | `typed` | `type`, `provenance`, `path`, `from_site` | Resolved type. |
-| `dynamic` | `type: "untyped"`, `provenance`, `path`, `from_site`, `cause` | Effective type is `untyped`. `cause` is an ADR-75 cause (`explicit_untyped`, `inferred_return_untyped`, `external_gem_without_rbs`, `framework_dsl_boundary`, `analyzer_budget_cutoff`, `unsupported_syntax`) or `null`. |
+| `dynamic` | `type: "untyped"`, `provenance`, `path`, `from_site`, `cause` | Effective type is `untyped`. `cause` is an ADR-75 cause (`explicit_untyped`, `inferred_return_untyped`, `external_gem_without_rbs`, `framework_dsl_boundary`, `analyzer_budget_cutoff`, `unsupported_syntax`, `untracked_loop_exit`) or `null`. |
 | `unavailable` | `reason` | `contested`, `not_computed`, or `definition_build_failed`. Never spelled `untyped`. |
 
 - **Spelling:** Inferred `type` uses `sig-gen` RBS (erasure, elaborated, alias-folded). Contract `type` uses environment spelling with absolute names (`::Integer`). Refinements read as their erasure.

@@ -155,7 +155,256 @@ def endless_break_in_ensure(c)
       break
     end
   end
-  Rigor::Testing.assert_type("1?", y)
+  Rigor::Testing.assert_type("Dynamic[top]", y)
+end
+
+# Issue #4158 — past a loop with a `break` in an `ensure`, every name the loop writes is untyped: the scope that
+# `break` carries does not say which state of the protected body the name is in. Ruby: "a" when `c.call` raises.
+def endless_break_in_ensure_rebound(c)
+  y = "a"
+  kept = "k"
+  while true
+    begin
+      c.call
+      y = 1
+    ensure
+      break
+    end
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", y)
+  Rigor::Testing.assert_type('"k"', kept)
+  puts "kept" if y == "a"
+end
+
+# Ruby: "a", for an instance variable and for a name bound outside an enclosing `begin`.
+def endless_break_in_ensure_ivar(c)
+  @y = "a"
+  while true
+    begin
+      c.call
+      @y = 1
+    ensure
+      break
+    end
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", @y)
+  puts "kept" if @y == "a"
+end
+
+def endless_break_in_ensure_nested(c)
+  y = "a"
+  begin
+    while true
+      begin
+        begin
+          c.call
+          y = 1
+        ensure
+          break
+        end
+      rescue IndexError
+      end
+    end
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", y)
+  puts "kept" if y == "a"
+end
+
+# The state at the protected body's entry, which Ruby holds when `c.call` raises.
+def endless_break_in_ensure_entry_state(c)
+  state = :init
+  while true
+    state = :running
+    begin
+      c.call
+      state = :done
+    ensure
+      break
+    end
+  end
+  puts "kept" if state == :running
+end
+
+def endless_break_in_ensure_entry_compound(c)
+  n = 0
+  while true
+    n += 10
+    begin
+      c.call
+      n += 1
+    ensure
+      break
+    end
+  end
+  puts "kept" if n == 10
+end
+
+def endless_break_in_ensure_entry_ivar(c)
+  @state = :init
+  while true
+    @state = :running
+    begin
+      c.call
+      @state = :done
+    ensure
+      break
+    end
+  end
+  puts "kept" if @state == :running
+end
+
+def endless_break_in_ensure_entry_rewrite(c)
+  y = 1
+  while true
+    y = "b"
+    begin
+      c.call
+      y = 1
+    ensure
+      break
+    end
+  end
+  puts "kept" if y == "b"
+end
+
+# A loop that writes only a global runs no rebind fixpoint. Ruby: "a".
+def endless_break_in_ensure_global(c)
+  $loop_ensure_y = "a"
+  while true
+    begin
+      c.call
+      $loop_ensure_y = 1
+    ensure
+      break
+    end
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", $loop_ensure_y)
+  puts "kept" if $loop_ensure_y == "a"
+end
+
+class LoopEnsureClassVariable
+  def self.run(c)
+    @@y = "a"
+    while true
+      begin
+        c.call
+        @@y = 1
+      ensure
+        break
+      end
+    end
+    Rigor::Testing.assert_type("Dynamic[top]", @@y)
+    puts "kept" if @@y == "a"
+  end
+end
+
+# A condition that can be falsey leaves on its natural exit too, so no floor (Ruby with `d.call` false: "a").
+def endless_break_in_ensure_of_a_conditional_loop(c, d)
+  $loop_cond_y = "a"
+  while d.call
+    begin
+      c.call
+      $loop_cond_y = 1
+    ensure
+      break
+    end
+  end
+  Rigor::Testing.assert_type("1 | Dynamic[top]", $loop_cond_y)
+end
+
+# An endless loop with no `break` in an `ensure` is left as it was (Ruby: 1).
+def endless_break_writing_only_a_global(c)
+  $loop_plain_y = "a"
+  while true
+    c.call
+    $loop_plain_y = 1
+    break
+  end
+  Rigor::Testing.assert_type('"a" | 1', $loop_plain_y)
+end
+
+# Compound and multiple writes are writes (Ruby: 0 and "a", "b" when `c.call` raises).
+def endless_break_in_ensure_compound_and_multiple(c)
+  n = 0
+  a = "a"
+  b = "b"
+  while true
+    begin
+      c.call
+      n += 1
+      a, b = 1, 2
+    ensure
+      break
+    end
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", n)
+  Rigor::Testing.assert_type("Dynamic[top]", a)
+  Rigor::Testing.assert_type("Dynamic[top]", b)
+end
+
+# A reflective write with an unnameable target may write any instance variable.
+def endless_break_in_ensure_reflective(c, name)
+  @z = "a"
+  while true
+    begin
+      c.call
+      instance_variable_set(name, 1)
+    ensure
+      break
+    end
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", @z)
+end
+
+# Ruby: 1 for each. A `break` in an `ensure` under a block, a lambda or a nested loop's body leaves that construct,
+# so the arms still decide.
+def endless_break_in_ensure_of_a_nested_construct(d)
+  y = "a"
+  w = "a"
+  v = "a"
+  u = "a"
+  while true
+    begin
+      y = 1
+    ensure
+      [1].each do
+        break
+      end
+    end
+    break
+  end
+  while true
+    begin
+      w = 1
+    ensure
+      -> { break }.call
+    end
+    break
+  end
+  while true
+    begin
+      v = 1
+    ensure
+      for item in [1]
+        break
+      end
+    end
+    break
+  end
+  while true
+    begin
+      u = 1
+    ensure
+      while d
+        break
+      end
+    end
+    break
+  end
+  Rigor::Testing.assert_type("1", y)
+  Rigor::Testing.assert_type("1", w)
+  Rigor::Testing.assert_type("1", v)
+  Rigor::Testing.assert_type("1", u)
 end
 
 # A `break` that records no scope keeps the `nil`, since nothing says what it leaves bound. Here `@stop` folds to

@@ -34,6 +34,9 @@ module Rigor
       # withheld by rule, not unknown: the floor keeps a later read from trusting evidence a mutation it could not
       # follow may have broken. Experimental vocabulary until v0.9 freezes the cause names.
       WITHHELD_MUTATION_FLOOR = :withheld_mutation_floor
+      # Issue #4158 — the engine does not track which state a loop left with: a `break` whose scope does not say what a
+      # name holds past it. Experimental vocabulary, as above.
+      UNTRACKED_LOOP_EXIT = :untracked_loop_exit
 
       CAUSES = [
         EXTERNAL_GEM_WITHOUT_RBS,
@@ -42,7 +45,8 @@ module Rigor
         EXPLICIT_UNTYPED,
         INFERRED_RETURN_UNTYPED,
         UNSUPPORTED_SYNTAX,
-        WITHHELD_MUTATION_FLOOR
+        WITHHELD_MUTATION_FLOOR,
+        UNTRACKED_LOOP_EXIT
       ].freeze
 
       # ADR-73 P6 / ADR-75 WD2 — tractability: given the cause, can a user close this `Dynamic` hole, and on
@@ -67,7 +71,8 @@ module Rigor
         ANALYZER_BUDGET_CUTOFF => ENGINE_GAP,
         INFERRED_RETURN_UNTYPED => ENGINE_GAP,
         UNSUPPORTED_SYNTAX => ENGINE_GAP,
-        WITHHELD_MUTATION_FLOOR => WITHHELD
+        WITHHELD_MUTATION_FLOOR => WITHHELD,
+        UNTRACKED_LOOP_EXIT => ENGINE_GAP
       }.freeze
 
       module_function

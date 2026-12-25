@@ -3693,10 +3693,7 @@ module Rigor
         # Fast path: a loop whose body rebinds no local skips the rebind fixpoint, but still needs the slice-C content
         # writeback (a loop may content-mutate a collection without rebinding any local — `acc << x`), so apply it to
         # the single-pass join before returning.
-        if names.empty?
-          fast = loop_content_writeback(node.statements, base_scope, pre_body: post_pred)
-          return [loop_value(node, first_values), loop_exit(node, post_pred, fast)]
-        end
+        return [loop_value(node, first_values), untracked_loop_exit(node, post_pred, base_scope)] if names.empty?
 
         post_loop, values, arms = converged_loop_scope(node, post_pred, base_scope, names, body_first, jumps)
         # A `begin … end while` / `until` body runs once before the predicate is first tested, and a `break` only that
@@ -3707,6 +3704,14 @@ module Rigor
         post_loop = endless_loop_exit(node, post_loop, arms, names, body_first)
         post_loop = loop_exit(node, post_pred, post_loop)
         [loop_value(node, first_values + values), post_loop]
+      end
+
+      # The continuation of a loop whose body rebinds no local or instance variable, which runs no fixpoint. Issue
+      # #4158 — one with a `break` in an `ensure` still floors the class and global variables it writes.
+      def untracked_loop_exit(node, post_pred, base_scope)
+        fast = loop_content_writeback(node.statements, base_scope, pre_body: post_pred)
+        fast = EndlessLoopExit.floor_ensure_rebinds(node.statements, fast) if never_falsey_predicate?(node)
+        loop_exit(node, post_pred, fast)
       end
 
       # The scope a loop's predicate leaves, which the body and the exit edge start from. Issue #1930 — the predicate

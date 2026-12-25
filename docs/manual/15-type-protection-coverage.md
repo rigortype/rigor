@@ -181,7 +181,8 @@ receiver is untyped (`dynamic_origin`) and *whether a type can close it*
 
 - **`dynamic_origin`**: `external_gem_without_rbs`, `framework_dsl_boundary`,
   `analyzer_budget_cutoff`, `explicit_untyped`, `inferred_return_untyped`,
-  `unsupported_syntax`, or `withheld_mutation_floor` (experimental).
+  `unsupported_syntax`, `untracked_loop_exit` (experimental), or
+  `withheld_mutation_floor` (experimental).
 - **`tractability`**:
   - **`add_rbs`** — closable with a type (`rbs collection install`,
     `dependencies.source_inference:`, or tightening `untyped`).

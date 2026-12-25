@@ -258,7 +258,10 @@ end
 # Issue #2691 — the same holds for a fact keyed on a receiver the body
 # calls on without rebinding it: `x.r = nil` is a call on `x`, which
 # invalidates every chain fact rooted at `x` the way any call does, so
-# `x.r` reads its declared `"s" | nil`, not the guard's `"s"`.
+# `x.r` does not read the guard's `"s"`. It reads `Dynamic[top]`, not
+# the declared `"s" | nil`: a body that only tests the reader again
+# leaves the same sources, and its clause would report a `nil` nothing
+# stored.
 class ChainBox
   def r = rand > 0.5 ? "s" : nil
   def r=(v); end
@@ -271,7 +274,7 @@ def rescue_chain_fact(x)
     x.r = nil
     raise "x"
   rescue
-    assert_type("\"s\"?", x.r)
+    assert_type("Dynamic[top]", x.r)
   end
 end
 
@@ -290,7 +293,7 @@ end
 # Review of #2910 — the same invalidation on a branch that raises and so
 # never reaches the body's fall-through exit: `eval_if` discards a
 # terminating then-branch with no else, but the rescue still runs after
-# it, so `x.r` reads its declared `"s" | nil` here too.
+# it, so `x.r` reads `Dynamic[top]` here too.
 def rescue_chain_fact_terminating_branch(x, flag)
   return unless x.is_a?(ChainBox)
   return unless x.r.is_a?(String)
@@ -300,7 +303,7 @@ def rescue_chain_fact_terminating_branch(x, flag)
       raise "x"
     end
   rescue
-    assert_type("\"s\"?", x.r)
+    assert_type("Dynamic[top]", x.r)
   end
 end
 

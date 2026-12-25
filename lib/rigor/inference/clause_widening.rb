@@ -11,8 +11,10 @@ module Rigor
     # Issues #1231 and #1839 — an `ensure` clause runs after the `begin` body, its `else` or a rescue clause raised from
     # any point, as well as after they finished, so each local or instance variable those wrote may hold any value one
     # of their writes gave it, or the one it entered with. The clause enters with such a name rebound to `Dynamic[top]`
-    # ({.widen}). A rescue clause and a rescue modifier's fallback read their raise sources instead (ADR-139 R2,
-    # `Scope#at_raise_edge`); this name list is the ensure edge's until slice E3 gives it the same rule.
+    # ({.widen}). A clause the statement evaluator enters reads its raise sources instead (ADR-139 R2,
+    # `Scope#at_raise_edge`): a rescue clause, a rescue modifier's fallback and a statement-level `ensure` clause
+    # (slice E3, #3106). This name list is what a clause in operand position enters with, which the expression typer
+    # types without evaluating its body's statements (#4037).
     #
     # Not every name the sources write: one the clause mentions, whose binding the clause reads, and one they write
     # more than once, which can hold a value neither the entry nor the body's exit binds. A name written once and never

@@ -36,7 +36,6 @@ open_issues:
   2806: A literal instance_variable_set before a raising call is not seen by the rescue clause
   2913: Constant[Set] is not widened by closure, &:sym, method(...), instance_eval or def-mutated-global escapes
   2923: Rescue/ensure raise-point set does not cover ensure entries or block-body raises
-  3106: ensure reads the body's normal-exit slot narrowing, missing the raise path
   3109: An in-place mutation of a narrowed slot's value keeps the stale slot narrowing
   3124: Shrinking or reordering mutators in a block are not ADR-56 content mutators
   3125: Element-rooted or aliased in-place mutation of a captured non-local is not seen
@@ -87,9 +86,9 @@ withheld_rules:
     reads as Dynamic[top] in the body (Inference::DeferredCaptureWrites).
   grown-floor: "#2555. A synthesised carrier under a remover nothing narrows takes the :grown floor."
   clause-entry-floor: >-
-    #1231, #1839, #3789. A binding the protected body moves enters a rescue clause or a modifier's fallback as
-    Dynamic[top] (Scope#at_raise_edge), and a local or instance variable it writes an ensure clause
-    (Inference::ClauseWidening).
+    #1231, #1839, #3789, #3106. A binding the protected body moves enters a rescue clause, a modifier's fallback or
+    a statement-level ensure clause as Dynamic[top], and so does a slot narrowing or chain fact some raise source
+    does not hold (Scope#at_raise_edge).
   untyped-attribute: >-
     A write through an attribute writer drops the reader's chain narrowing, and the reader answers its instance
     variable's census type, gradual when an unannotated parameter seeds it.

@@ -8,6 +8,8 @@ require "rigor/inference/raise_sources"
 # and the one reader that consumes them, the #2691 fact filter at a rescue clause's entry.
 RSpec.describe "Rigor::Inference::RaiseSources" do
   let(:string_nominal) { Rigor::Type::Combinator.nominal_of("String") }
+  # What a fact the edge cannot place reads: `Dynamic[top]`, not the receiver's declared type.
+  let(:floor) { Rigor::Type::Combinator.untyped }
 
   # The scope the evaluator enters the last `probe = …` write with.
   def probe_scope(source)
@@ -53,8 +55,8 @@ RSpec.describe "Rigor::Inference::RaiseSources" do
   # fact must stay kept, since dropping it for a body that never touches the receiver is a possible report on a
   # correct program.
   describe "characterisation at a rescue clause's entry" do
-    it "A: drops the fact a statement-level attribute write invalidated" do
-      expect(local_fact("o.r = 2\nInteger('x')")).to be_nil
+    it "A: floors the fact a statement-level attribute write invalidated" do
+      expect(local_fact("o.r = 2\nInteger('x')")).to eq(floor)
     end
 
     it "G1 (FP guard): keeps the fact past a block that does not touch the receiver" do
@@ -113,27 +115,28 @@ RSpec.describe "Rigor::Inference::RaiseSources" do
 
     # Master's own precision loss: the `&&` right operand re-narrows the fact to a new object, so the identity test
     # fails. E1 changes it in neither direction.
-    it "P1: drops the fact past a re-narrowing in a modifier `if`'s `&&` operand" do
-      expect(local_fact("puts(1) if o.r && o.r.size > 3\nInteger('x')")).to be_nil
+    it "P1: floors the fact past a re-narrowing in a modifier `if`'s `&&` operand" do
+      expect(local_fact("puts(1) if o.r && o.r.size > 3\nInteger('x')")).to eq(floor)
     end
   end
 
-  # The behaviour E1 changes: a write inside a call's block, before a raise there, now drops the fact. Each row
-  # kept the fact before E1 (#2923).
+  # The behaviour E1 changes: a write inside a call's block, before a raise there, now ends the fact. Each row
+  # kept the fact before E1 (#2923). The fact floors to `Dynamic[top]` rather than going absent: an absent fact hands
+  # the read to the receiver's declared type, which can report a `nil` no one stored.
   describe "a block body's raise at a rescue clause's entry" do
-    it "B1: drops the fact a block wrote before raising (the edge matrix's rescue_in_block/chain)" do
-      expect(local_fact("[1].each do\n  o.r = 2\n  raise ArgumentError\nend")).to be_nil
+    it "B1: floors the fact a block wrote before raising (the edge matrix's rescue_in_block/chain)" do
+      expect(local_fact("[1].each do\n  o.r = 2\n  raise ArgumentError\nend")).to eq(floor)
     end
 
-    it "B2: drops the fact a nested block wrote before raising" do
-      expect(local_fact("[1].each { [2].each { o.r = 2; raise ArgumentError } }")).to be_nil
+    it "B2: floors the fact a nested block wrote before raising" do
+      expect(local_fact("[1].each { [2].each { o.r = 2; raise ArgumentError } }")).to eq(floor)
     end
 
-    it "B3: drops the fact a block inside a loop wrote" do
-      expect(local_fact("i = 0\nwhile i < 2\n  [1].each { o.r = 2 }\n  i += 1\nend\nInteger('x')")).to be_nil
+    it "B3: floors the fact a block inside a loop wrote" do
+      expect(local_fact("i = 0\nwhile i < 2\n  [1].each { o.r = 2 }\n  i += 1\nend\nInteger('x')")).to eq(floor)
     end
 
-    it "B4: drops the fact a block wrote before raising, under a retry edge" do
+    it "B4: floors the fact a block wrote before raising, under a retry edge" do
       scope = probe_scope(<<~RUBY)
         def m(o, n)
           return unless o.r.is_a?(String)
@@ -146,11 +149,11 @@ RSpec.describe "Rigor::Inference::RaiseSources" do
           end
         end
       RUBY
-      expect(scope.method_chain_narrowing(:local, :o, :r)).to be_nil
+      expect(scope.method_chain_narrowing(:local, :o, :r)).to eq(floor)
     end
 
-    it "B5: drops the fact an unknown receiver's block wrote before raising" do
-      expect(local_fact("q.walk { o.r = 2; raise ArgumentError }")).to be_nil
+    it "B5: floors the fact an unknown receiver's block wrote before raising" do
+      expect(local_fact("q.walk { o.r = 2; raise ArgumentError }")).to eq(floor)
     end
   end
 
@@ -170,13 +173,13 @@ RSpec.describe "Rigor::Inference::RaiseSources" do
       end
     end
 
-    it "W2: drops the fact a block's attribute write invalidated" do
-      expect(local_fact("[1].each { |y| o.r = nil; Integer(y) }")).to be_nil
-      expect(ivar_fact("[1].each { |y| @o.r = nil; Integer(y) }")).to be_nil
+    it "W2: floors the fact a block's attribute write invalidated" do
+      expect(local_fact("[1].each { |y| o.r = nil; Integer(y) }")).to eq(floor)
+      expect(ivar_fact("[1].each { |y| @o.r = nil; Integer(y) }")).to eq(floor)
     end
 
-    it "W3: drops the fact when a block reassigns the root" do
-      expect(local_fact("[1].each { |y| o = q; Integer(y) }")).to be_nil
+    it "W3: floors the fact when a block reassigns the root" do
+      expect(local_fact("[1].each { |y| o = q; Integer(y) }")).to eq(floor)
     end
 
     it "W3: drops the `@o` fact when a block reassigns `@o`" do
@@ -199,8 +202,8 @@ RSpec.describe "Rigor::Inference::RaiseSources" do
       expect(indexed_fact("[1].each { |y| puts(@h[:k]); Integer(y) }")).to eq(string_nominal)
     end
 
-    it "W4: drops an indexed fact a block's index write invalidated" do
-      expect(indexed_fact("[1].each { |y| @h[:k] = nil; Integer(y) }")).to be_nil
+    it "W4: floors an indexed fact a block's index write invalidated" do
+      expect(indexed_fact("[1].each { |y| @h[:k] = nil; Integer(y) }")).to eq(floor)
     end
 
     # Review round 2 of #3806: `||=` writes only when the slot reads `nil` or `false`, so on a fact whose type holds
@@ -212,7 +215,7 @@ RSpec.describe "Rigor::Inference::RaiseSources" do
     end
 
     # The entry scope installs a `String | nil` fact; `scopes:` makes `o` parse as the local the scope binds.
-    it "W5: drops a chain fact that admits `nil` past a block's or-write" do
+    it "W5: floors a chain fact that admits `nil` past a block's or-write" do
       maybe = Rigor::Type::Combinator.union(string_nominal, Rigor::Type::Combinator.constant_of(nil))
       base = Rigor::Scope.empty.with_local(:o, Rigor::Type::Combinator.untyped)
                          .with_method_chain_narrowing(:local, :o, :r, maybe)
@@ -221,16 +224,16 @@ RSpec.describe "Rigor::Inference::RaiseSources" do
       source = "begin\n[1].each { |y| o.r ||= 'z'; Integer(y) }\nrescue ArgumentError\n  probe = o.r\nend\n"
       Rigor::Inference::StatementEvaluator.new(scope: base, on_enter: on_enter, widen_clauses: true)
                                           .evaluate(Prism.parse(source, scopes: [[:o]]).value)
-      expect(seen.method_chain_narrowing(:local, :o, :r)).to be_nil
+      expect(seen.method_chain_narrowing(:local, :o, :r)).to eq(floor)
     end
 
     it "W6 (FP guard): keeps a truthy indexed fact past a block's index or-write" do
       expect(indexed_fact("[1].each { |y| @h[:k] ||= 'v'; Integer(y) }")).to eq(string_nominal)
     end
 
-    it "W6: drops an indexed fact that admits `nil` past a block's index or-write" do
+    it "W6: floors an indexed fact that admits `nil` past a block's index or-write" do
       maybe = Rigor::Type::Combinator.union(string_nominal, Rigor::Type::Combinator.constant_of(nil))
-      expect(indexed_fact("[1].each { |y| @h[:k] ||= 'v'; Integer(y) }", maybe)).to be_nil
+      expect(indexed_fact("[1].each { |y| @h[:k] ||= 'v'; Integer(y) }", maybe)).to eq(floor)
     end
   end
 

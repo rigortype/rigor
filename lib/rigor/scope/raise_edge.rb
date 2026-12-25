@@ -9,10 +9,11 @@ module Rigor
   #
   # - a `binding` every source holds as the identical object keeps it; any other name reads `Dynamic[top]`, one only
   #   some of the sources bind included;
-  # - a `fact` every source holds stays. A slot narrowing or a method-chain fact that some source does not hold
-  #   identically reads `Dynamic[top]`: removing it would hand the read back to the receiver's declared type, and a
-  #   declared `V?` reports a `nil` no one stored. Only a fact this scope holds is floored; none is created. Any
-  #   other fact that fails is absent;
+  # - a `fact` every source holds stays. A slot narrowing, a method-chain fact or a guard's narrowing of a constant
+  #   that some source does not hold identically reads `Dynamic[top]`: removing it would hand the read back to the
+  #   declared type, and a declared `V?` reports a `nil` no one stored. Only a fact this scope holds is floored; none
+  #   is created. A fact of a kind with no type of its own (a `FactStore` fact, a `bot` guard's classes, a
+  #   struct-fold mark) that fails is absent;
   # - a `mark` follows its own rule in {Scope#join}, over the sources, and goes with a binding that floors;
   # - a `frame`, `side_table` or `environment` field is the entry's.
   #
@@ -64,16 +65,28 @@ module Rigor
     end
 
     # A constant has no binding, so its fact is the guard's record as well as the type: a source that only narrowed the
-    # constant further holds the entry's record still, and nothing has rebound the constant since that guard.
+    # constant further holds the entry's record still, and nothing has rebound the constant since that guard. A
+    # narrowing that fails reads `Dynamic[top]`, as a slot narrowing does.
     def keep_raised_constants(sources)
+      floor = raise_floor
       @constant_narrowings.reduce(self) do |acc, (key, type)|
+        next acc if type == floor
+
         record = @guard_records[[:constant, key]]
         held = sources.every? do |source, _view|
           source.constant_narrowings[key].equal?(type) ||
             (record && source.guard_records[[:constant, key]].equal?(record))
         end
-        held ? acc : acc.without_constant_narrowing(key)
+        held ? acc : acc.floor_raised_constant(key)
       end
+    end
+
+    # This scope with the constant reference `key` reading `Dynamic[top]` under no guard record: there is no earlier
+    # binding a later call could restore it to.
+    def floor_raised_constant(key)
+      rebuild(constant_narrowings: @constant_narrowings.merge(key => raise_floor).freeze,
+              guard_records: @guard_records.except([:constant, key]).freeze,
+              bot_guard_classes: drop_bot_guard_class(:constant, key))
     end
 
     # A slot narrowing some source does not hold identically reads the floor issue #4094 defines, as a narrowing a

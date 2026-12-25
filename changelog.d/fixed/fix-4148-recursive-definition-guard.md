@@ -1,0 +1,2 @@
+- **[rbs]** A module whose `singleton(…)` self type leads back to itself no longer crashes Rigor. ([#4348](https://github.com/rigortype/rigor/pull/4348))
+  - Commands aborted with `SystemStackError` and the language server exited; the class now reads `Dynamic[top]` and is listed by `rbs.coverage.definition-build-failed`, which names the chain.

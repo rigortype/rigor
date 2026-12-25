@@ -69,16 +69,38 @@ module Rigor
         end
       end
 
-      # A link into `singleton(T)` comes from the link itself, a module with that self type, or else from a
-      # module it mixes in. rbs has already built these ancestors on the way here.
+      # An instance build reads its own module's self types, so that link needs no note. Any other link into
+      # `singleton(T)` comes from a module the build reads, and a singleton build never reads its own.
       def mixins_between(chain)
         chain.each_cons(2).flat_map do |(side, name), (next_side, target)|
-          next [] unless next_side == :singleton && !singleton_self_type?(name, target)
+          next [] unless next_side == :singleton
+          next [] if side == :instance && singleton_self_type?(name, target)
 
-          ancestors = ancestor_builder.public_send(:"#{side}_ancestors", name).ancestors
-          mixins = ancestors.grep(::RBS::Definition::Ancestor::Instance).map(&:name)
-          mixins.select { |mixin| singleton_self_type?(mixin, target) }.map { |mixin| [mixin, target] }
+          carriers = modules_read(side, name).select { |mixin| singleton_self_type?(mixin, target) }
+          carriers.map { |mixin| [mixin, target] }
         end
+      end
+
+      # What `name` mixes in, and what each of those reaches through its instance self types.
+      def modules_read(side, name)
+        seen = Set.new
+        queue = mixed_in(ancestor_builder.public_send(:"#{side}_ancestors", name))
+        while (mixin = queue.shift)
+          next unless seen.add?(mixin)
+
+          instance_self_types(mixin).each { |type| queue.concat(mixed_in(ancestor_builder.instance_ancestors(type))) }
+        end
+        seen.to_a
+      end
+
+      def mixed_in(ancestors)
+        ancestors.ancestors.grep(::RBS::Definition::Ancestor::Instance).map(&:name)
+      end
+
+      def instance_self_types(name)
+        self_types = ancestor_builder.one_instance_ancestors(name).self_types || []
+        names = self_types.grep(::RBS::Definition::Ancestor::Instance).map(&:name)
+        names.reject(&:interface?).map { |type| env.normalize_module_name(type) }
       end
 
       # A class has no self types, so only a module answers true.

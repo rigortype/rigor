@@ -307,7 +307,7 @@ module Rigor
           # `env` rather than `resolve.call`: read the demand the harvest above just made when it built an
           # environment, and force nothing when it did not.
           @snapshots.absorb(RunLevelFacts.drain(env, demanding: false))
-          # An empty closure analyses no file, so only a deleted file's buffer can make a tuple stale here.
+          # An empty closure analyses no file: only a deleted buffer or a recursive definition is stale here.
           replayed = replayed_restored_run_level_rows?(closure: [], redemand_env: resolve)
           @snapshots.absorb(RunLevelFacts.drain(resolve.call, demanding: true)) unless replayed
           prepare_rows
@@ -356,7 +356,7 @@ module Rigor
         #
         # @param closure — the files this run analyses; see {#stale_replayed_failure?}.
         # @param redemand_env — resolves the environment {#redemand_stale_failures} re-derives a stale
-        #   failure in; nil (the empty closure, which has no stale failure) re-derives nothing.
+        #   failure in; nil re-derives nothing.
         #
         # Every replayable fact ({RunLevelFacts::Fact#replay}) is absorbed by its own merge rule; the
         # definition-build set alone is filtered for staleness first.
@@ -414,7 +414,7 @@ module Rigor
         # failure, where a full run reports what the remaining signatures give.
         #
         # Issue #4148 — a recursive definition is always stale. It names no source, and the files of its chain
-        # would not do either, since the chain omits the mixins that close the loop.
+        # would not do either, since the chain and its note omit classes and modules that mix one another in.
         def stale_replayed_failure?(failure, closure)
           return true if failure.is_a?(Array) && Environment::DefinitionBuildError.recursive_definition?(failure[1])
           return false if closure.nil?

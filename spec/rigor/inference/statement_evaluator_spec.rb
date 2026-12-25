@@ -493,7 +493,9 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
     # retry pass's re-evaluation overwrites the first pass's entry.
     def entry_bindings(source, node_class, name, base_scope: scope)
       entries = {}.compare_by_identity
-      on_enter = ->(node, s) { entries[node] = s.local(name) || s.ivar(name) if node.is_a?(node_class) }
+      on_enter = lambda do |node, s|
+        entries[node] = s.local(name) || s.ivar(name) || s.cvar(name) || s.global(name) if node.is_a?(node_class)
+      end
       described_class.new(scope: base_scope, on_enter: on_enter).evaluate(parse_program(source))
       entries.values
     end
@@ -544,6 +546,175 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       RUBY
       # One re-evaluation puts nothing new on the edge, so the literal holds.
       expect(post.local(:y)).to eq(literals.call(nil, 1))
+    end
+
+    ["$tries", "@@tries"].each do |counter|
+      describe "a `#{counter}` counter" do
+        let(:source) do
+          <<~RUBY
+            #{counter} = 0
+            begin
+              #{counter} += 1
+              raise "boom" if #{counter} < 3
+            rescue
+              retry
+            end
+          RUBY
+        end
+
+        it "widens the binding the body re-enters with" do
+          expect(entry_bindings(source, Prism::IfNode, counter.to_sym)).to eq([integer])
+        end
+
+        it "keeps the counter folded in a `begin` without `retry`" do
+          control = source.sub("  retry\n", "  nil\n")
+          expect(entry_bindings(control, Prism::IfNode, counter.to_sym)).to eq([literals.call(1)])
+        end
+      end
+
+      it "carries a `#{counter}` rebound only in the retrying arm" do
+        source = <<~RUBY
+          #{counter} = 0
+          begin
+            raise "boom" if #{counter} < 3
+          rescue
+            #{counter} += 1
+            retry
+          end
+        RUBY
+        expect(entry_bindings(source, Prism::IfNode, counter.to_sym)).to eq([integer])
+      end
+    end
+
+    it "carries what the retrying arm writes to a global the body writes too" do
+      source = <<~RUBY
+        $state = "idle"
+        begin
+          ping if $state
+          $state = "busy"
+          work
+        rescue
+          $state = fetch
+          retry
+        end
+      RUBY
+      expect(entry_bindings(source, Prism::IfNode, :$state).map(&:describe)).to eq(["\"idle\" | Dynamic[top]"])
+    end
+
+    # The first-entry value of either is whatever the rest of the program left there, so no binding states it.
+    ["$intro", "@@intro"].each do |name|
+      it "leaves a `#{name}` only the retrying arm introduces unbound" do
+        source = <<~RUBY
+          begin
+            ping if #{name}
+            work
+          rescue
+            #{name} ||= 1
+            retry
+          end
+        RUBY
+        expect(entry_bindings(source, Prism::IfNode, name.to_sym)).to eq([nil])
+      end
+    end
+
+    it "leaves `$~` reading as it does without the `retry`" do
+      source = <<~RUBY
+        return unless "ab" =~ /(a)/
+        begin
+          ping if $~
+          work
+        rescue
+          return if "c" =~ /(c)/
+          retry
+        end
+      RUBY
+      read = entry_bindings(source, Prism::IfNode, :$~).last
+      control = entry_bindings(source.sub("  retry\n", "  nil\n"), Prism::IfNode, :$~).last
+      expect([read.describe, control.describe]).to eq(%w[MatchData MatchData])
+    end
+
+    it "leaves `$!` reading the outer rescue's exception" do
+      source = <<~RUBY
+        begin
+          work
+        rescue ArgumentError
+          begin
+            ping if $!
+            work
+          rescue TypeError
+            retry
+          end
+        end
+      RUBY
+      expect(entry_bindings(source, Prism::IfNode, :$!).map(&:describe)).to eq(["ArgumentError"])
+    end
+
+    describe "as `flow.always-truthy-condition` sees it" do
+      def truthy_rows(source)
+        program = Prism.parse(source).value
+        index = Rigor::Inference::ScopeIndexer.index(program, default_scope: Rigor::Scope.empty, widen_clauses: true)
+        collector = Rigor::Analysis::CheckRules::AlwaysTruthyConditionCollector
+        collector.diagnostics("mem.rb", collector.new(index).collect(program)).map(&:line)
+      end
+
+      it "reports nothing on a global retry counter" do
+        source = <<~RUBY
+          $tries = 0
+          begin
+            $tries += 1
+            raise "boom" if $tries < 3
+          rescue
+            retry
+          end
+        RUBY
+        expect(truthy_rows(source)).to eq([])
+      end
+
+      it "reports nothing on a class-variable or rescue-arm retry counter" do
+        source = <<~RUBY
+          class Counter
+            @@tries = 0
+            begin
+              @@tries += 1
+              raise "boom" if @@tries < 3
+            rescue
+              retry
+            end
+          end
+
+          $arm = 0
+          begin
+            raise "boom" if $arm < 3
+          rescue
+            $arm += 1
+            retry
+          end
+        RUBY
+        expect(truthy_rows(source)).to eq([])
+      end
+
+      # Guard: a rescue clause keeps reading `Dynamic[top]` for a global or class variable the body moved, since a
+      # write inside a block or an operand is on no scope the retry widening reads.
+      it "reports nothing in a clause reached after a write inside a block or an operand" do
+        source = <<~RUBY
+          $a = nil
+          begin
+            [1].each { $a = 1; work; $a = nil }
+          rescue
+            puts "x" if $a
+            retry
+          end
+
+          $b = nil
+          begin
+            return ($b = 1; work)
+          rescue
+            puts "x" if $b
+            retry
+          end
+        RUBY
+        expect(truthy_rows(source)).to eq([])
+      end
     end
 
     it "does not join an arm that ends in retry into the exit" do

@@ -2879,7 +2879,7 @@ module Rigor
       # Issue #1360 — a `begin` with a rescue chain runs through {#eval_begin} with `$!` and `$@` restored as it
       # leaves ({#restoring_error_info}): Ruby restores them once the `begin` exits, however it exits, so the binding
       # its rescue clauses made ({PatternBindings.bind_rescue_reference}) never reaches the code after it. The retry
-      # edge carries locals and instance variables only, so a retried body reads them as the `begin` found them
+      # edge carries neither ({#interpreter_set_global?}), so a retried body reads them as the `begin` found them
       # already. A `begin` without a rescue chain binds neither.
       #
       # A body a `retry` re-enters runs again after the exception it raised, which may have come while a subprocess
@@ -3173,10 +3173,12 @@ module Rigor
       end
 
       # B2.1 — what one pass over a `begin` whose rescue chain retries collects: the `retry` nodes that target it, the
-      # arms holding them, the nodes of its primary body's frame and the names that frame writes, and the scopes control
+      # arms holding them, the nodes of its primary body's frame and the names that frame writes, the names those arms
+      # write, and the scopes control
       # carries back into the primary body — at each point the body can raise from (`raise_scopes`), and at each of
       # those `retry`s together with the post-scope of each arm holding one (`retry_scopes`).
-      RetryEdge = Data.define(:retries, :retrying_arms, :frame, :body_writes, :raise_scopes, :retry_scopes) do
+      RetryEdge = Data.define(:retries, :retrying_arms, :frame, :body_writes, :arm_writes, :raise_scopes,
+                              :retry_scopes) do
         def fresh = with(raise_scopes: [], retry_scopes: [])
 
         def merge(other)
@@ -3235,8 +3237,12 @@ module Rigor
         frame = Set.new.compare_by_identity
         body_writes = Set.new
         walk_primary_frame(node.statements, true, frame, body_writes) if node.statements
+        arm_writes = Set.new
+        retrying_arms.each do |arm|
+          [arm.reference, arm.statements].compact.each { |part| walk_primary_frame(part, false, frame, arm_writes) }
+        end
         RetryEdge.new(retries: retries, retrying_arms: retrying_arms, frame: frame, body_writes: body_writes,
-                      raise_scopes: [], retry_scopes: [])
+                      arm_writes: arm_writes, raise_scopes: [], retry_scopes: [])
       end
 
       # The `retry` nodes under `node` that re-enter the `begin` whose rescue arm holds it, or nil for none. A nested
@@ -3298,8 +3304,9 @@ module Rigor
          collect_rescue_chain_results(node.rescue_clause, entry, edge: edge, retried: true, sources: collector)]
       end
 
-      # B2.1 — the entry scope widened by what crosses the retry edge, or nil when nothing does. A local or ivar bound
-      # in the entry widens when a scope on the edge binds it to a type the accumulated binding does not already
+      # B2.1 — the entry scope widened by what crosses the retry edge, or nil when nothing does: the rebinds of locals,
+      # instance variables, class variables, globals ({#interpreter_set_global?} aside) and indexed slots. A variable
+      # bound in the entry widens when a scope on the edge binds it to a type the accumulated binding does not already
       # accept ({#retry_binding_accepted?}): inside `log if m == :fast` the scope holds `m: :fast`, which the entry's
       # `:fast | :slow` accepts, and widening it would turn a declared `:fast | :slow` return into `Symbol`.
       #
@@ -3414,13 +3421,15 @@ module Rigor
       def absorb_retry_rebinds(accumulator, post_scope, widening, bound_on_entry: false)
         scope_acc = absorb_retry_kind_rebinds(accumulator, post_scope, widening, :local, bound_on_entry)
         scope_acc = absorb_retry_kind_rebinds(scope_acc, post_scope, widening, :ivar, bound_on_entry)
+        scope_acc = absorb_retry_kind_rebinds(scope_acc, post_scope, widening, :cvar, bound_on_entry)
+        scope_acc = absorb_retry_kind_rebinds(scope_acc, post_scope, widening, :global, bound_on_entry)
         RetrySlotWidening.absorb(scope_acc, post_scope, widening, bound_on_entry) do |key, pre, current, post|
           retry_widened_type(current, post, :local, widening.envelope) unless
             retry_rebind_settled?(widening, key, pre, post) || retry_binding_accepted?(current, post)
         end
       end
 
-      RETRY_KIND_TABLES = { local: :locals, ivar: :ivars }.freeze
+      RETRY_KIND_TABLES = { local: :locals, ivar: :ivars, cvar: :cvars, global: :globals }.freeze
       private_constant :RETRY_KIND_TABLES
 
       # Walk every name of `kind` visible on either side (only the entry's under `bound_on_entry`), and widen a binding
@@ -3432,10 +3441,12 @@ module Rigor
         names |= post_scope.public_send(table).keys unless bound_on_entry
         names.each do |name|
           post = post_scope.public_send(getter, name)
+          next if kind == :global && interpreter_set_global?(widening.entry, name)
+          next if !bound_on_entry && retry_scope_silent?(widening.edge, kind, name)
           next if post.nil? || retry_rebind_settled?(widening, name, widening.entry.public_send(getter, name), post)
 
           current = scope_acc.public_send(getter, name)
-          if current ? retry_binding_accepted?(current, post) : widening.edge.body_writes.include?(name)
+          if current ? retry_binding_accepted?(current, post) : retry_leaves_unbound?(widening, kind, name)
             scope_acc = forget_diverged_copy(scope_acc, post_scope, kind, name)
             next
           end
@@ -3444,6 +3455,31 @@ module Rigor
                                      retry_widened_type(current, post, kind, widening.envelope))
         end
         scope_acc
+      end
+
+      # The exception being rescued and its backtrace, which the interpreter sets and restores itself
+      # ({#restoring_error_info}). With the match-data globals ({Scope#match_data_global?}) they are not rebinds a
+      # `retry` carries. `$_` and `$?` need no entry here: the entry of a retried `begin` forgets each one the
+      # `begin` may change ({#eval_begin}, {#eval_begin_node}), and an unbound global stays unbound.
+      RETRY_INTERPRETER_GLOBALS = %i[$! $@].freeze
+      private_constant :RETRY_INTERPRETER_GLOBALS
+
+      def interpreter_set_global?(scope, name)
+        RETRY_INTERPRETER_GLOBALS.include?(name) || scope.match_data_global?(name)
+      end
+
+      # Whether a `retry` scope says nothing of `name`: a class variable or global the primary body writes and no
+      # retrying arm does. The clause entered with it reading `Dynamic[top]` (`Scope#at_raise_edge` floors what the body
+      # moved), which the scope still holds, and the body's writes are on the edge's raise scopes already.
+      def retry_scope_silent?(edge, kind, name)
+        %i[cvar global].include?(kind) && edge.body_writes.include?(name) && !edge.arm_writes.include?(name)
+      end
+
+      # Whether a name the accumulated scope does not bind stays unbound ({#widen_entry_for_retry}). A class variable or
+      # global stays so however the edge came to write it: its first-entry value is whatever the rest of the program
+      # left there, which no type on this edge states, and unbound it reads `Dynamic[top]`.
+      def retry_leaves_unbound?(widening, kind, name)
+        %i[cvar global].include?(kind) || widening.edge.body_writes.include?(name)
       end
 
       # The rebind joins the binding a retry re-enters with into the accumulated one, so ADR-58's local mark stays only

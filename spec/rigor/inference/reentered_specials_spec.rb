@@ -489,6 +489,22 @@ RSpec.describe Rigor::Inference::ReenteredSpecials do
         out
       end
 
+      def for_behind_flag(s, items) # Ruby: for_behind_flag("ab", %w[z z z z]) => ["Z", "Z"]
+        s = "#{s}"
+        return if s =~ /(\d+)/
+        first = true
+        seen = 0
+        out = []
+        for item in items
+          dump_type($1)
+          out << $1.upcase if seen > 1
+          item =~ /(z)/ unless first
+          first = false
+          seen += 1
+        end
+        out
+      end
+
       def behind_predicate_write(s, items) # Ruby: behind_predicate_write("ab", %w[z z z z]) => ["Z", "Z"]
         s = "#{s}"
         return if s =~ /(\d+)/
@@ -568,7 +584,7 @@ RSpec.describe Rigor::Inference::ReenteredSpecials do
     it "finds the rebinding by evaluating the pass, from bindings no first pass holds" do
       result = analyzed(evaluated_loops)
 
-      expect(dumped_types(result)).to eq(["Dynamic[top]"] * 7)
+      expect(dumped_types(result)).to eq(["Dynamic[top]"] * 8)
       expect(reports(result)).to be_empty
     end
 

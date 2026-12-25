@@ -67,10 +67,7 @@ module Rigor
 
       # True when `head` binds `$?`, or a match global to anything but `Dynamic[top]`, which is already the floor.
       def tracked?(head)
-        globals = head.globals
-        return false if globals.empty?
-
-        globals.any? do |name, bound|
+        head.globals.any? do |name, bound|
           name == LAST_STATUS || (head.match_data_global?(name) && !Type::Combinator.untyped?(bound))
         end
       end
@@ -89,8 +86,6 @@ module Rigor
       def widened(entry, *regions)
         names = entry.ivars.keys + entry.cvars.keys + entry.globals.keys.reject { |name| special?(entry, name) }
         regions.each do |region|
-          next if region.nil?
-
           names.concat(LoopRebinds.local_writes(region, entry).first)
           names.concat(CapturedLocals.loop_content_mutations(region, entry).keys)
         end

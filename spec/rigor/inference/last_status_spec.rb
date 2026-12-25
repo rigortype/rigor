@@ -150,6 +150,14 @@ RSpec.describe Rigor::Inference::LastStatus do
       expect(described_class.block_entry(bound, block_of("3.times { }"))).to equal(bound)
       expect(described_class.block_entry(scope, block_of("3.times { run rescue nil }"))).to equal(scope)
     end
+
+    # A cost bound: every block entry comes through here, and the body is walked only where there is a `$?` to drop.
+    it "does not read the body of a block entered without `$?`" do
+      allow(described_class).to receive(:rescues?).and_call_original
+      described_class.block_entry(scope, block_of("3.times { run rescue nil }"))
+
+      expect(described_class).not_to have_received(:rescues?)
+    end
   end
 
   # The issue's gate. Ruby: with `Timeout.timeout(0.2) { system("sleep 2") }` under `rescue Timeout::Error` in the

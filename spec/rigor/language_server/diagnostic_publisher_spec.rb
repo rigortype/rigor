@@ -52,6 +52,25 @@ RSpec.describe Rigor::LanguageServer::DiagnosticPublisher do
     end
   end
 
+  it "ends a killed publish thread without waiting for its analysis" do
+    [->(&run) { publisher.send(:with_tempfile, "x", &run) },
+     ->(&run) { publisher.send(:with_tempfiles, [{ path: "a.rb", bytes: "x" }], &run) }].each do |stage|
+      entered = Queue.new
+      thread = Thread.new do
+        stage.call do
+          entered << true
+          sleep
+        end
+      end
+      entered.pop
+      thread.kill
+
+      expect(thread.join(5)).to be(thread)
+    ensure
+      thread.wakeup if thread&.alive?
+    end
+  end
+
   describe "#publish_for" do
     it "no-ops when the URI isn't a file:// scheme" do
       publisher.publish_for("untitled:foo")

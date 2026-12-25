@@ -142,10 +142,10 @@ module Rigor
           arg = call_node.arguments&.arguments&.first
           return unless arg.is_a?(Prism::SymbolNode)
 
-          symbol = Rigor::Source::SymbolName.of_literal(arg)
+          symbol = arg.unescaped.to_sym
           return if CANONICAL_TYPES.key?(symbol)
 
-          issues << { node: call_node, key: key, symbol: symbol }
+          issues << { node: call_node, key: key, symbol: Rigor::Source::SymbolName.text(arg) }
         end
         private_class_method :record_unknown_type_issue
 
@@ -350,7 +350,7 @@ module Rigor
           arg = call_node.arguments&.arguments&.first
           case arg
           when Prism::SymbolNode
-            CANONICAL_TYPES[Rigor::Source::SymbolName.of_literal(arg)]
+            CANONICAL_TYPES[arg.unescaped.to_sym]
           when Prism::ConstantReadNode
             arg.name.to_s
           when Prism::ConstantPathNode

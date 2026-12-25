@@ -3,6 +3,7 @@
 require "prism"
 
 require "rigor/plugin"
+require "rigor/source/symbol_name"
 require "rigor/source/utf8_text"
 
 require_relative "dry_validation/contract_scanner"
@@ -84,7 +85,7 @@ module Rigor
           diagnostic(
             issue[:node],
             path: path,
-            message: "rule(:#{Rigor::Source::Utf8Text.of(issue[:key].name)}) references a key not declared by " \
+            message: "rule(:#{Rigor::Source::Utf8Text.of(Rigor::Source::SymbolName.text(issue[:node]))}) references a key not declared by " \
                      "`#{Rigor::Source::Utf8Text.of(issue[:contract_fqn])}`'s params/json schema#{suffix}",
             severity: :error,
             rule: "dry-validation.rule-key-mismatch"

@@ -82,7 +82,7 @@ module Rigor
         end
 
         def symbol_violation(symbol_node)
-          sym = Rigor::Source::SymbolName.of_literal(symbol_node)
+          sym = symbol_node.unescaped.to_sym
           known = HttpStatusCodes.known_symbols
           # ADR-39: Rack unavailable → the accepted symbol set is unknowable, so decline rather than flag
           # from a guess.
@@ -91,7 +91,7 @@ module Rigor
 
           Violation.new(
             rule: "have_http_status.unknown-symbol",
-            message: "have_http_status(:#{Rigor::Source::Utf8Text.of(sym.name)}) is not a recognised HTTP status " \
+            message: "have_http_status(:#{Rigor::Source::Utf8Text.of(Rigor::Source::SymbolName.text(symbol_node))}) is not a recognised HTTP status " \
                      "symbol (see Rack::Utils::SYMBOL_TO_STATUS_CODE) or Rails status-group " \
                      "alias (:success / :successful / :missing / :redirect / :error / " \
                      ":client_error / :server_error / :informational)"

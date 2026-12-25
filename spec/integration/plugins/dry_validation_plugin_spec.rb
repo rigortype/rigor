@@ -293,7 +293,15 @@ RSpec.describe "rigor-dry-validation integration" do
         result.diagnostics.find { |d| d.rule == "dry-validation.rule-key-mismatch" }&.message
       end
       expect(messages).to all(start_with("rule(:prénomz) references a key"))
+      expect(messages).to all(include("`NewUserContract`"))
       expect(messages.last).to include("did you mean `:prénom`?")
+    end
+
+    it "prints a contract's name from a file that is not UTF-8" do
+      source = contract_with_rule(":pr\xE9nomz").sub("NewUserContract", "Cr\xE9ation".b)
+      message = run_demo("# coding: iso-8859-1\n".b + source).diagnostics
+                                                             .find { |d| d.rule == "dry-validation.rule-key-mismatch" }
+      expect(message.message).to include("rule(:prénomz)", "`Création`'s params")
     end
 
     def contract_with_rule(key, declared: ":email")

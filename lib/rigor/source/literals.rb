@@ -39,7 +39,7 @@ module Rigor
       def symbol_or_string(node)
         return nil unless node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
 
-        SymbolName.of(SymbolName.text(node))
+        SymbolName.of(node.unescaped)
       end
 
       # The String a literal `Prism::SymbolNode` / `Prism::StringNode` names, or `nil` for any other node
@@ -49,7 +49,7 @@ module Rigor
       def symbol_or_string_name(node)
         return nil unless node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
 
-        SymbolName.text(node).then { |name| name if name.valid_encoding? }
+        node.unescaped if node.unescaped.valid_encoding?
       end
 
       # The Symbol a literal `Prism::SymbolNode` names, or `nil` for any other node (including a
@@ -58,7 +58,7 @@ module Rigor
       def symbol(node)
         return nil unless node.is_a?(Prism::SymbolNode)
 
-        SymbolName.of(SymbolName.text(node))
+        SymbolName.of(node.unescaped)
       end
 
       # The String a literal `Prism::SymbolNode` names, or `nil` for any other node (including a
@@ -67,7 +67,7 @@ module Rigor
       def symbol_name(node)
         return nil unless node.is_a?(Prism::SymbolNode)
 
-        SymbolName.text(node).then { |name| name if name.valid_encoding? }
+        node.unescaped if node.unescaped.valid_encoding?
       end
 
       # Every literal Symbol/String positional argument of a call, in source order. Non-literal arguments
@@ -84,7 +84,7 @@ module Rigor
       # keyword or assoc argument positions, e.g. `el.is_a?(AssocNode) && symbol_named?(el.key, "required")`).
       # Uses `#unescaped` (not `#value`) for round-trip consistency.
       def symbol_named?(node, name)
-        node.is_a?(Prism::SymbolNode) && SymbolName.text(node) == name
+        node.is_a?(Prism::SymbolNode) && node.unescaped == name
       end
 
       # The literal Symbol/String at positional `index`, or `nil` when the call has no argument list, the

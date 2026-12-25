@@ -583,21 +583,72 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       ok = "  #: () -> Integer\n  def ok = 1\nend\n"
       { "  #: () -> Integer\n  def th\xE9 = 1\n" => ["def thé", 4],
         "  attr_reader :caf\xE9 #: Integer\n" => ["attr_reader café", 3],
-        "  # @rbs caf\xE9: Integer\n  def m(caf\xE9) = 1\n" => ["# @rbs café: Integer", 3],
+        "  attr_reader :a #: Th\xE9\n" => ["attr_reader a", 3],
         "  # @rbs return: Integer\n  def k(caf\xE9:) = 1\n" => ["def k", 4],
-        "  # @rbs () ->\n  #   Th\xE9\n  def two = 1\n" => ["# @rbs () ->", 3] }.each do |member, (named, line)|
+        "  # @rbs () ->\n  #   Th\xE9\n  def two = 1\n" => ["def two", 5],
+        "  # @rbs () ->\n  #\tTh\xE9\n  def two = 1\n" => ["def two", 5],
+        "  #: () -> 'caf\xE9'\n  def text = 1\n" => ["def text", 4],
+        "  # @extrbs return: 'caf\xE9'\n  def text = 1\n" => ["def text", 4],
+        "  # @rbs @a: Th\xE9\n\n" => ["@rbs @a", 3],
+        "  include Fo\xE9 #[Integer]\n" => ["include Foé", 3],
+        "  include Enumerable #[Fo\xE9]\n" => ["include Enumerable", 3],
+        "  CAF\xC9 = foo #: Integer\n" => ["constant CAFÉ", 3],
+        "  Th\xE9 = Foo #: class-alias\n" => ["alias Thé", 3],
+        "  Th\xE9 = Struct.new(\n    :a #: Integer\n  )\n" => ["Thé = Struct.new(…)", 3],
+        "  class A < Th\xE9 #[Integer]\n  end\n" => ["class A", 3] }.each do |member, (named, line)|
         outcome = synthesize("# coding: iso-8859-1\nclass Y\n".b + member.b + ok.b)
 
         expect(text_of(outcome)).to include("def ok: () -> Integer")
-        expect(text_of(outcome)).not_to include("thé", "café", "Th")
-        expect(notices_of(outcome)).to contain_exactly(include(named, "line #{line}", "DROPPED", "ISO-8859-1"))
+        expect(text_of(outcome)).not_to match(/thé|café|Foé|CAFÉ|Integer\]|: Thé/)
+        expect(notices_of(outcome)).to contain_exactly(include("`#{named}` on line #{line}", "DROPPED", "ISO-8859-1"))
       end
     end
 
     it "reports the annotations of a class whose name a file that is not UTF-8 spells" do
-      outcome = synthesize("# coding: iso-8859-1\nclass Th\xE9\n  #: () -> Integer\n  def ok = 1\nend\n".b)
+      outcome = synthesize("# coding: iso-8859-1\nclass Th\xE9\n  include Enumerable #[Integer]\n  " \
+                           "#: () -> Integer\n  def ok = 1\n  X = foo #: Integer\nend\n".b)
 
-      expect(notices_of(outcome)).to contain_exactly(include("def ok", "`Thé` is not ASCII"))
+      expect(notices_of(outcome))
+        .to match_array(["include Enumerable", "def ok", "constant X"].map { include(it, "Thé` is not ASCII") })
+    end
+
+    it "marks a class such an annotation was dropped from, so `rigor sig-gen` writes nothing over it" do
+      outcome = synthesize("# coding: iso-8859-1\nclass Y\n  #: () -> Integer\n  def th\xE9 = 1\nend\n".b)
+
+      expect(text_of(outcome)).to include(Rigor::Plugin::RbsInline::Synthesizer::ANNOTATION_NOT_READ_ANNOTATION)
+    end
+
+    it "reads a file that is not UTF-8 as its UTF-8 twin where the text that is not ASCII is prose" do
+      body = <<~RUBY
+        # café module
+        class Y
+          # café
+          #: () -> Integer
+          # café
+          def ok = 1 # café
+
+          attr_reader :x #: Integer
+          #   café prose
+
+          # @rbs café: Integer -- café
+          # @rbs return: String
+          def m(café) = "é"
+
+          def plain
+            y = 1 #: té
+            #['café', 1]
+            y
+          end
+        end
+      RUBY
+      twin = synthesize("# coding: utf-8\n#{body}")
+      %w[iso-8859-1 Windows-1252].each do |encoding|
+        outcome = synthesize("# -*- coding: #{encoding} -*-\n#{body}".encode(encoding).b)
+
+        expect([text_of(outcome), notices_of(outcome)]).to eq([text_of(twin), notices_of(twin)])
+      end
+      expect(text_of(twin)).to include("def ok: () -> Integer", "attr_reader x: Integer", "-> String")
+      expect(synthesize("# coding: iso-8859-1\nx = 1 #['caf\xE9']\n".b)).to eq(synthesize("x = 1 #['café']\n"))
     end
 
     it "declares no `Data.define` / `Struct.new` whose members are not literal symbols, and says so" do

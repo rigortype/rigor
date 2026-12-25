@@ -57,13 +57,14 @@ module Rigor
             # @param skeleton — declare classes and modules only, for a file guard 5 stands down.
             # @param dropped_lines — the lines of the annotations upstream reported and dropped, which mark the member
             #   they stand on or above as not read ({#dropped_on?}).
-            def initialize(parsed, scope_index, comments, extrbs, skeleton: false, dropped_lines: Set.new)
+            def initialize(parsed, scope_index, comments, extrbs, skeleton: false, dropped_lines: Set.new, encoding: nil)
               @skeleton = skeleton
               @parsed = parsed
               @index = scope_index
               @comments = comments
               @extrbs = extrbs
               @dropped_lines = dropped_lines
+              @encoding = encoding
               @nesting = []
               @dropped = []
               @notices = []
@@ -120,6 +121,12 @@ module Rigor
                 opaque = type_params.nil? || super_class == :uncertain
                 super_class = nil if opaque
               end
+              if super_class && declaration.super_class&.type_annotation && !@skeleton &&
+                 foreign?(declaration.node, "class #{declaration.class_name}",
+                          [declaration.class_name, super_class.name, *super_class.args])
+                opaque = true
+                super_class = nil
+              end
               members, dropped = nested_members(declaration)
               [::RBS::AST::Declarations::Class.new(
                 name: declaration.class_name, type_params: type_params || [], super_class: super_class,
@@ -132,8 +139,11 @@ module Rigor
 
               type_params = @skeleton ? skeleton_type_params(declaration.node) : []
               self_members = @skeleton ? [] : declaration.members.grep(ruby_ast::Members::ModuleSelfMember)
-              self_types = self_members.map do |member|
+              self_types = self_members.filter_map do |member|
                 @annotated = true
+                next if foreign?(declaration.node, "module-self #{member.name}",
+                                 [declaration.module_name, member.name, *member.args])
+
                 ::RBS::AST::Declarations::Module::Self.new(name: member.name, args: member.args, location: nil)
               end
               members, dropped = nested_members(declaration)
@@ -166,6 +176,11 @@ module Rigor
                 return data_like_declaration(declaration)
               end
               return [] if @skeleton
+              if annotated &&
+                 foreign?(declaration.node, "constant #{declaration.constant_name}",
+                          [declaration.constant_name, declaration.type])
+                return []
+              end
 
               [::RBS::AST::Declarations::Constant.new(
                 name: declaration.constant_name, type: declaration.type, location: nil, comment: nil, annotations: []
@@ -180,6 +195,9 @@ module Rigor
                 drop_notice(declaration.node, "alias #{declaration.new_name}")
                 return []
               end
+
+              names = [declaration.new_name, declaration.old_name]
+              return [] if foreign?(declaration.node, "alias #{declaration.new_name}", names)
 
               klass = if declaration.annotation.is_a?(ruby_ast::Annotations::ClassAliasAnnotation)
                         ::RBS::AST::Declarations::ClassAlias
@@ -227,12 +245,14 @@ module Rigor
               # An `@extrbs` line on a member guard 1 drops is an annotation dropped with it, and says so.
               kind = def_kind(member, written || tagged)
               return [] if kind.nil?
-              if (written || tagged) && foreign_name?(node, "def #{member.name}", [member.name, *keywords(member)])
+
+              extrbs = tagged ? @extrbs.apply(member, @nesting.dup, neighbour_return: trailing) : nil
+              method_type = extrbs&.method_type || member.method_type
+              if (written || tagged) && foreign?(node, "def #{member.name}", [member.name, *names_in(method_type)])
                 return []
               end
 
-              extrbs = tagged ? @extrbs.apply(member, @nesting.dup, neighbour_return: trailing) : nil
-              annotations, overloads = provenance(member, extrbs&.method_type || member.method_type)
+              annotations, overloads = provenance(member, method_type)
               annotations += extrbs.annotations if extrbs
               annotations += [Synthesizer::ANNOTATION_NOT_READ_ANNOTATION] if trailing || dropped_on?(node)
               visibility = @index.visibility(node)
@@ -363,6 +383,11 @@ module Rigor
                 return []
               end
 
+              if member.annotation && foreign?(member.node, "#{member.node.name} #{member.module_name}",
+                                               [member.module_name, *member.type_args])
+                return []
+              end
+
               klass = case member
                       when ruby_ast::Members::IncludeMember then ::RBS::AST::Members::Include
                       when ruby_ast::Members::ExtendMember then ::RBS::AST::Members::Extend
@@ -384,7 +409,7 @@ module Rigor
               annotations = typed ? [] : [Synthesizer::INFERRED_RETURN_ANNOTATION, Synthesizer::INFERRED_SIGNATURE_ANNOTATION]
               annotations += [Synthesizer::ANNOTATION_NOT_READ_ANNOTATION] if dropped_on?(member.node)
               member.names.flat_map do |name|
-                next [] if typed && foreign_name?(member.node, "#{member.node.name} #{name}", [name])
+                next [] if typed && foreign?(member.node, "#{member.node.name} #{name}", [name, member.type])
 
                 attribute_nodes(member, name, kind, member.type || ::RBS::Types::Bases::Any.new(location: nil),
                                 annotations.map { |string| ::RBS::AST::Annotation.new(string: string, location: nil) })
@@ -414,30 +439,35 @@ module Rigor
 
             def ivar_member(member)
               @annotated = true
+              return [] if foreign?(member.annotation, "@rbs #{member.name}", [member.name, member.type])
+
               [::RBS::AST::Members::InstanceVariable.new(name: member.name, type: member.type, location: nil, comment: nil)]
             end
 
-            # True, with a notice, when a member the author annotated has a name a file that is not UTF-8 spells with other
-            # than ASCII, or stands in a class that does (#4245). The declaration's name would be the UTF-8 one, which
-            # is another name than the file's, so the annotation would bind to nothing.
-            def foreign_name?(node, spelling, names)
-              foreign = [*names, @nesting.last].compact.map(&:to_s).find { |name| !Rigor::Source::Utf8Text.utf8?(name) }
+            # True, with a notice, when an annotation of a converted file ({Utf8Source}) involves a name or a text that is
+            # not ASCII, that of the enclosing class included (#4245). In the file it is another name than the UTF-8 one
+            # the declaration would have, so the annotation would bind to nothing, or to a class nothing is one of.
+            def foreign?(node, spelling, written)
+              return false if @encoding.nil?
+
+              # A literal type prints by `#inspect`, which escapes the character where the locale is not UTF-8.
+              foreign = [*written, @nesting.last].compact.map(&:to_s).find { !it.ascii_only? || it.match?(/\\[ux]/) }
               return false if foreign.nil?
 
               @dropped[-1] = true unless @dropped.empty?
-              @notices << "the annotation of `#{Rigor::Source::Utf8Text.of(spelling)}` on line " \
-                          "#{node.location.start_line} was DROPPED: `#{Rigor::Source::Utf8Text.of(foreign)}` is not " \
-                          "ASCII, and the file is #{foreign.encoding}, not UTF-8 as RBS is. Save the file as UTF-8 to " \
-                          "have it read."
+              @notices << "the annotation of `#{spelling}` on line #{node.location.start_line} was DROPPED: " \
+                          "`#{foreign}` is not ASCII, and the file is #{@encoding}, not UTF-8 as RBS is. Save the " \
+                          "file as UTF-8 to have it read."
               true
             end
 
-            def keywords(member)
-              member.method_type.overloads.flat_map do |overload|
-                function = overload.method_type.type
-                next [] unless function.is_a?(::RBS::Types::Function)
-
-                function.required_keywords.keys + function.optional_keywords.keys
+            # What binds by name in a method type: its types and its keywords. A positional parameter's name does not.
+            def names_in(method_type)
+              method_type.overloads.flat_map do |overload|
+                functions = [overload.method_type.type, overload.method_type.block&.type]
+                functions.grep(::RBS::Types::Function).flat_map do |function|
+                  function.required_keywords.keys + function.optional_keywords.keys
+                end + overload.method_type.each_type.to_a
               end
             end
 
@@ -497,12 +527,18 @@ module Rigor
               call = DataLike.call_of(declaration.node)
               return [] if call.nil?
 
-              data_like = DataLike.new(call, @comments)
+              data_like = DataLike.new(call, @comments, ascii: !@encoding.nil?)
               return inexact_data_like(declaration, call) unless data_like.exact?
 
               class_declaration = data_like.declaration(declaration.constant_name)
               @annotated ||= data_like.annotated?
               @notices.concat(data_like.notices)
+              if data_like.annotated? &&
+                 foreign?(declaration.node, "#{declaration.constant_name} = #{call.receiver.name}.#{call.name}(…)",
+                          [declaration.constant_name, *data_like.types])
+                return [opaque_class(declaration.constant_name, [], not_read: true)]
+              end
+
               [class_declaration]
             end
 

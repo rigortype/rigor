@@ -185,11 +185,13 @@ The initial trusted equality surface is intentionally narrow:
 `lit === x`, `x === lit`, `x.eql?(lit)`, `lit.eql?(x)`, `x.equal?(lit)` and `lit.equal?(x)` MUST narrow `x`, and their negations (`!`, `unless`) MUST swap the edges, when all of these hold ([#4231](https://github.com/rigortype/rigor/issues/4231)):
 
 - `lit` is a `String`, `Symbol`, `Integer`, `true`, `false` or `nil` literal;
-- `x` is a local or instance variable read;
+- `x` is a local or instance variable read, or a write of one in the receiver position (`(x = e).eql?(lit)` narrows `x`, `lit === (x = e)` does not);
 - every member of the type of `x` is a literal of one of those classes;
 - the call takes that one argument, no block, and is not a safe-navigation call.
 
-Each member and `lit` are then values, so core's method runs whichever side receives the call. The truthy edge keeps the member equal to `lit`. The falsey edge of `===` and `eql?` removes it, as `==` does. The falsey edge of `equal?` MUST remove it only when the value is one object wherever it appears: a `Symbol`, `true`, `false`, `nil`, or an `Integer` of at most 30 bits plus sign. A `String` member stays, since `"a".equal?("a")` is false, and so does a larger `Integer`.
+Each member and `lit` are then values, so core's method runs whichever side receives the call. The truthy edge keeps the member equal to `lit`.
+
+An instance variable MUST be narrowed only on the edge where the test itself holds, and keeps its entry type on the other, through `!`, `not`, `unless`, `&&` and `||`. A match proves the value whoever wrote it; a failure proves something only about a closed value set, and a subclass or `instance_variable_set` can write a value the class never does. A local narrows on both edges: the falsey edge of `===` and `eql?` removes it, as `==` does. The falsey edge of `equal?` MUST remove it only when the value is one object wherever it appears: a `Symbol`, `true`, `false`, `nil`, or an `Integer` of at most 30 bits plus sign. A `String` member stays, since `"a".equal?("a")` is false, and so does a larger `Integer`.
 
 Anything else leaves the type of `x` as it was under this rule: a `Float` literal or member (as under `==`), a class, `Regexp`, `Range`, nominal or untyped member, or an operand that is not a literal. A class, range or regexp receiver of `===` keeps its own rule. As with `==`, a project that reopens one of these core classes to redefine the method is not looked for.
 

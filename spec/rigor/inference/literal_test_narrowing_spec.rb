@@ -81,6 +81,13 @@ RSpec.describe "literal test narrowing", type: :runner do
       expect(edges("x.equal?(\"add\")", union_of(["add", :sub, nil])).last).to eq(union_of(["add", :sub, nil]))
     end
 
+    it "removes an Integer of 30 bits plus sign and keeps the next one past a failed `equal?`" do
+      small = (2**30) - 1
+      large = 2**30
+      expect(edges("x.equal?(#{small})", union_of([small, 1])).last).to eq(union_of([1]))
+      expect(edges("x.equal?(#{large})", union_of([large, 1])).last).to eq(union_of([large, 1]))
+    end
+
     it "keeps a large Integer past a failed `equal?`" do
       big = 2**80
       expect(big.equal?(2**80)).to be(false)
@@ -165,7 +172,47 @@ RSpec.describe "literal test narrowing", type: :runner do
         end
       end
     RUBY
-    expect(messages).to eq([":add", ":sub"] * 12)
+    locals = [":add", ":sub"] * 8
+    instance_variable = [":add", ":add | :sub"] * 4
+    expect(messages).to eq(locals + instance_variable)
+  end
+
+  it "swaps the edges of an instance variable under a negation" do
+    expect(dumps(<<~RUBY)).to eq([":add | :sub", ":add", ":add | :sub", ":add", ":add | :sub", ":add"])
+      require "rigor/testing"
+      include Rigor::Testing
+      class Box
+        def initialize = (@k = ARGV.empty? ? :add : :sub)
+        def m
+          if !@k.equal?(:add) then dump_type(@k) else dump_type(@k) end
+          if not @k.eql?(:add) then dump_type(@k) else dump_type(@k) end
+          unless :add === @k then dump_type(@k) else dump_type(@k) end
+        end
+      end
+    RUBY
+  end
+
+  it "narrows a written receiver, not a written argument" do
+    expect(dumps(<<~RUBY)).to eq([":add", ":add | :sub"])
+      require "rigor/testing"
+      include Rigor::Testing
+      o = ARGV.empty? ? :add : :sub
+      if (z = o) === :add
+        dump_type(z)
+      end
+      if :add === (w = o)
+        dump_type(w)
+      end
+    RUBY
+  end
+
+  it "leaves a constant alone, as `==` does" do
+    expect(dumps(<<~RUBY)).to eq([":add | :sub"])
+      require "rigor/testing"
+      include Rigor::Testing
+      O = ARGV.empty? ? :add : :sub
+      dump_type(O) if O.eql?(:add)
+    RUBY
   end
 
   it "leaves a global alone, as `==` does" do
@@ -206,6 +253,143 @@ RSpec.describe "literal test narrowing", type: :runner do
         dump_type(o)
       end
     RUBY
+  end
+
+  # A failed test of an instance variable removes nothing: its type is its own class's writes, which a subclass or
+  # `instance_variable_set` can extend.
+  describe "an instance variable written outside its class" do
+    # The rules reported for `source`, and what Ruby prints running it.
+    def reported_and_printed(source)
+      out, err, status = Open3.capture3(RbConfig.ruby, "-e", source)
+      [analyze(source).diagnostics.map(&:rule), out, err, status.success?]
+    end
+
+    it "reports nothing after a failed `eql?` on a String" do
+      program = <<~RUBY
+        class Base
+          def initialize
+            @mode = ARGV[0] == "a" ? "fast" : "slow"
+          end
+
+          def label
+            return "F" if @mode.eql?("fast")
+            return "S" if @mode.eql?("slow")
+
+            "other:\#{@mode}"
+          end
+        end
+
+        class Turbo < Base
+          def initialize
+            super
+            @mode = "turbo"
+          end
+        end
+        puts Turbo.new.label
+      RUBY
+      expect(reported_and_printed(program)).to eq([[], "other:turbo\n", "", true])
+    end
+
+    it "reports nothing after a failed `equal?` on a Symbol" do
+      program = <<~RUBY
+        class Calc
+          def initialize
+            @k = ARGV[0] == "a" ? :add : :sub
+          end
+
+          def name
+            return "add" if @k.equal?(:add)
+            return "sub" if @k == :sub
+
+            "other:\#{@k}"
+          end
+        end
+
+        class Sci < Calc
+          def initialize
+            super
+            @k = :pow
+          end
+        end
+        puts Sci.new.name
+      RUBY
+      expect(reported_and_printed(program)).to eq([[], "other:pow\n", "", true])
+    end
+
+    it "reports nothing after a failed `===` on an Integer" do
+      program = <<~RUBY
+        class Job
+          def initialize
+            @state = ARGV[0] == "a" ? 1 : 2
+          end
+
+          def describe
+            if 1 === @state
+              "queued"
+            elsif @state == 2
+              "running"
+            else
+              "state \#{@state}"
+            end
+          end
+        end
+        job = Job.new
+        job.instance_variable_set(:@state, 3)
+        puts job.describe
+      RUBY
+      expect(reported_and_printed(program)).to eq([[], "state 3\n", "", true])
+    end
+
+    def turbo_reading(methods)
+      <<~RUBY
+        class Base
+          def initialize
+            @mode = ARGV[0] == "a" ? "fast" : "slow"
+          end
+
+          #{methods}
+        end
+
+        class Turbo < Base
+          def initialize
+            super
+            @mode = "turbo"
+          end
+        end
+        puts Turbo.new.label
+      RUBY
+    end
+
+    {
+      "an `elsif`" => 'def label = if @mode.eql?("fast") then "F" elsif @mode.eql?("slow") then "S" else "other" end',
+      "a ternary" => 'def label = @mode.eql?("fast") ? "F" : (@mode.eql?("slow") ? "S" : "other")',
+      "a `raise ... unless a || b`" => <<~GUARD
+        def label
+          raise "bad" unless @mode.eql?("fast") || @mode.eql?("turbo") || @mode.eql?("slow")
+
+          "other"
+        end
+      GUARD
+    }.each do |shape, method|
+      it "reports nothing in #{shape}" do
+        expect(reported_and_printed(turbo_reading(method))).to eq([[], "other\n", "", true])
+      end
+    end
+  end
+
+  # As `==` does, and each row is true of the value the local holds.
+  it "reports a local's second test, as `==` does" do
+    rules = ["==", "eql?"].map do |test|
+      analyze(<<~RUBY).diagnostics.map(&:rule)
+        def m(flag)
+          k = flag ? "add" : "sub"
+          return 1 if k.#{test}("add")
+
+          puts "sub" if k.#{test}("sub")
+        end
+      RUBY
+    end
+    expect(rules).to eq([["flow.always-truthy-condition"]] * 2)
   end
 
   describe "the issue's program" do

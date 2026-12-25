@@ -52,7 +52,7 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
       signature = <<~RBS
         class A
           def m: (Range[Integer] r, Range[untyped] ru, untyped u, Float? f, Range[Float] rf, Integer? lo, Integer? hi,
-                  Range[Integer]? rnil, _Bounds duck) -> void
+                  Range[Integer]? rnil, _Bounds duck, Object obj) -> void
           def ret3: (Range[Integer?] r, untyped u) -> Range[Integer]
           def low: (Range[Integer] ri, untyped u) -> Integer
         end
@@ -72,7 +72,7 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
         include Rigor::Testing
 
         class A
-          def m(r, ru, u, f, rf, lo, hi, rnil, duck)
+          def m(r, ru, u, f, rf, lo, hi, rnil, duck, obj)
         #{body.gsub(/^/, '    ')}
           end
         #{members}
@@ -136,6 +136,12 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
           r.clamp(u).no_such_method
         RUBY
         expect(reports(result)).to be_empty
+      end
+
+      # An `Object` argument matches the range arm only in part, so the arms' order decides what it reads: with the
+      # `(untyped)` arm first, the `Range` part is lost.
+      it "keeps both one-argument answers for an argument that may or may not be a Range" do
+        expect(dumps(probe("dump_type(r.clamp(obj))"))).to eq(["Dynamic[top] | Range[Dynamic[top]]"])
       end
 
       # The two range-argument lines are guards. The two-argument lines fail if either two-argument arm is made generic.

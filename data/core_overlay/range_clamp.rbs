@@ -26,12 +26,13 @@
 # correct code that iterates it. rbs 4.4.0's own declaration still reports
 # those; the root is that a range's iteration hands `nil` to the block (#4299).
 #
-# The last arm is for an argument whose type is not known (an untyped or
-# duck-typed one), which matches both one-argument arms. Its answer is
-# `untyped` so that the result stays `Dynamic`, as it did before #4199;
-# answering `Range[untyped]` again would leave the two arms agreeing on a
-# `Range`, and a `.min` of it would then be reported where an `Integer` is
-# expected. It comes after the range arm so a typed range keeps that answer.
+# The last arm is for an argument not known to be a `Range` (untyped, or
+# typed as an interface). Its answer is `untyped` so that the result stays
+# `Dynamic`, as it did before #4199; answering `Range[untyped]` again would
+# leave the two arms agreeing on a `Range`, and a `.min` of it would then be
+# reported where an `Integer` is expected. It comes after the range arm: an
+# `Object` argument, which may or may not be a `Range`, reads the union of
+# the two only in that order.
 #
 # rbs 4.4.0 declares the method upstream, so this file loads only under rbs < 4.4.
 # Delete it once the gemspec's `rbs` floor reaches 4.4.

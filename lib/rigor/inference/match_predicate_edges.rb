@@ -5,6 +5,8 @@ require "prism"
 require_relative "../source/node_children"
 require_relative "../type"
 require_relative "captured_locals"
+require_relative "narrowing"
+require_relative "operand_chain_effects"
 
 module Rigor
   module Inference
@@ -12,7 +14,7 @@ module Rigor
     #
     # The match is typed with every name the pattern binds, and both edges of the condition were narrowed from that
     # scope, so `y` read as bound where the match had failed: `if v in Integer => y; end; y` was `Integer` where Ruby
-    # holds `nil`. {.apply} rebinds, on each edge where a match did not certainly match, the names its pattern binds.
+    # holds `nil`. {.of} rebinds, on each edge where a match did not certainly match, the names its pattern binds.
     #
     # A match is looked for only where the condition's value says whether it matched: the condition itself, reached
     # through a single-statement parenthesis, `!` / `not`, and an operand of `&&` / `||`. Any other node ends the walk
@@ -27,11 +29,14 @@ module Rigor
 
       module_function
 
-      # `edges` — the `[truthy, falsey]` scopes of the condition `node` — with the names bound by a match inside it
+      # The `[truthy, falsey]` scopes of the condition `node` — {Narrowing.predicate_scopes} of `post`, the scope it
+      # leaves, past what its operands write ({OperandChainEffects.edges}) — with the names bound by a match inside it
       # read as Ruby leaves them. `entry` is the scope the condition was entered with.
-      def apply(node, entry, edges)
-        truthy, falsey = edges
-        [rebind(node, node, true, entry, truthy), rebind(node, node, false, entry, falsey)]
+      def of(node, entry, post)
+        edges = OperandChainEffects.edges(node, Narrowing.predicate_scopes(node, post))
+        truthy = rebind(node, node, true, entry, edges[0])
+        falsey = rebind(node, node, false, entry, edges[1])
+        truthy.equal?(edges[0]) && falsey.equal?(edges[1]) ? edges : [truthy, falsey]
       end
 
       # `edge` after every match under `node`, where `value` is what `node` is known to be on it: true, false, or nil

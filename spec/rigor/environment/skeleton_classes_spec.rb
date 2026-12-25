@@ -107,6 +107,29 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
       .to eq(["dump_type: Dynamic[top]", "dump_type: Dynamic[top]", "dump_type: String", *control_messages])
   end
 
+  # Ruby prints the "modern rubygems" line and [0, 0]: both arms of `source` answer `rewind`, and the guarded `open`
+  # runs nowhere. Without the class-level rule `Kernel#open`'s arity and the union's missing `rewind` are judged.
+  it "judges neither a union of skeleton classes nor the arity of a signature one only inherits" do
+    source = <<~RUBY
+      require "rubygems/package"
+      require "stringio"
+      header = Gem::Package::TarHeader.new(name: "a", size: 0, prefix: "", mode: 0o644)
+      positions = []
+      [true, false].each do |first|
+        source = first ? Gem::Package::TarReader.new(StringIO.new(+"")) : Gem::Package::TarReader::Entry.new(header, StringIO.new)
+        positions << source.rewind
+      end
+      p positions
+      if Gem::VERSION < "2.0.0"
+        Gem::Package.open { |pkg| pkg.each }
+      else
+        puts "modern rubygems"
+      end
+    RUBY
+
+    expect(messages(source)).to eq(control_messages)
+  end
+
   # Ruby prints "a" and nil.
   it "judges no call the TarHeader and Entry skeletons leave out" do
     source = <<~RUBY
@@ -136,12 +159,13 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
         def helper
           dump_type(format("%d", 1))
           dump_type(self.format("%d", 1))
+          dump_type(self.binding)
           dump_type(raise("x"))
         end
       end
     RUBY
 
-    expect(messages(source)).to eq(['dump_type: "1"', 'dump_type: "1"', "dump_type: bot", *control_messages])
+    expect(messages(source)).to eq(['dump_type: "1"', 'dump_type: "1"', "dump_type: Binding", "dump_type: bot", *control_messages])
   end
 
   # Ruby prints 42, 43 and 44.

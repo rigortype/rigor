@@ -23,6 +23,21 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
     ["undefined method `no_such_method' for \"x\"", "undefined method `no_such_method' for [1]"]
   end
 
+  # Ruby prints the "modern rubygems" line: `Gem::Package.open` left RubyGems in 2.0, and yard keeps the old branch
+  # behind this guard. `open` must not read as `Kernel#open`, whose block parameter is an `IO`.
+  let(:legacy_open) do
+    <<~RUBY
+      require "rubygems/package"
+      if Gem::VERSION >= "2.0.0"
+        puts "modern rubygems \#{Gem::VERSION}"
+      else
+        Gem::Package.open($stdin) do |pkg|
+          pkg.each { |entry| pkg.extract_entry("/tmp", entry) }
+        end
+      end
+    RUBY
+  end
+
   # For the examples that read a declared type or name a skeleton class in a signature: without the declaration (rbs
   # 3.x and 4.2) those read as any undeclared class does.
   def skip_unless_declared
@@ -69,21 +84,6 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
     RUBY
 
     expect(messages(source)).to eq(control_messages)
-  end
-
-  # Ruby prints the "modern rubygems" line: `Gem::Package.open` left RubyGems in 2.0, and yard keeps the old branch
-  # behind this guard. `open` must not read as `Kernel#open`, whose block parameter is an `IO`.
-  let(:legacy_open) do
-    <<~RUBY
-      require "rubygems/package"
-      if Gem::VERSION >= "2.0.0"
-        puts "modern rubygems \#{Gem::VERSION}"
-      else
-        Gem::Package.open($stdin) do |pkg|
-          pkg.each { |entry| pkg.extract_entry("/tmp", entry) }
-        end
-      end
-    RUBY
   end
 
   it "judges no call in a block of Gem::Package.open" do
@@ -165,7 +165,9 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
       end
     RUBY
 
-    expect(messages(source)).to eq(['dump_type: "1"', 'dump_type: "1"', "dump_type: Binding", "dump_type: bot", *control_messages])
+    expect(messages(source)).to eq(
+      ['dump_type: "1"', 'dump_type: "1"', "dump_type: Binding", "dump_type: bot", *control_messages]
+    )
   end
 
   # Ruby prints 42, 43 and 44.

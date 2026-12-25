@@ -93,12 +93,9 @@ module Rigor
               unless kind == :interface
                 definition = MethodLookup.lookup_method(environment, class_name, kind, method_name, context.scope)
                 # Issue #4310 — as the return path does, so `Gem::Package.open { |pkg| }` binds no `Kernel#open` IO.
-                if definition && Environment::SkeletonClasses.unreachable_inherited?(definition, class_name,
-                                                                                    context.call_node)
-                  return nil
-                end
-
-                return definition
+                skeleton = definition && Environment::SkeletonClasses
+                           .unreachable_inherited?(definition, class_name, context.call_node)
+                return skeleton ? nil : definition
               end
 
               declared = ReceiverProjection.interface_method(environment, class_name, method_name)

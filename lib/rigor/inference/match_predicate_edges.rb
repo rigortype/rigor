@@ -5,6 +5,7 @@ require "prism"
 require_relative "../source/node_children"
 require_relative "../type"
 require_relative "captured_locals"
+require_relative "dynamic_origin"
 require_relative "narrowing"
 require_relative "operand_chain_effects"
 
@@ -14,7 +15,9 @@ module Rigor
     #
     # The match is typed with every name the pattern binds, and both edges of the condition were narrowed from that
     # scope, so `y` read as bound where the match had failed: `if v in Integer => y; end; y` was `Integer` where Ruby
-    # holds `nil`. {.of} rebinds, on each edge where a match did not certainly match, the names its pattern binds.
+    # holds `nil`. {.of} rebinds, on each edge where a match did not certainly match, the names its pattern binds,
+    # unless the subject's type proves the match succeeds. The rebound type is gradual (`Dynamic[Integer?]`): a
+    # `nil` the engine cannot tie to a path the program takes must not report.
     #
     # A match is looked for only where the condition's value says whether it matched: the condition itself, reached
     # through a single-statement parenthesis, `!` / `not`, and an operand of `&&` / `||`. Any other node ends the walk
@@ -72,52 +75,62 @@ module Rigor
         node.name == :! && !node.receiver.nil? && node.arguments.nil? && node.block.nil?
       end
 
-      # `edge` for a match that did not certainly match there: each name the pattern binds reads what the pattern
-      # binds or what the name read before. CRuby assigns a pattern's targets as it goes, so a failed match may have
-      # assigned any of them; the target of the outermost `pattern => name` alone is assigned after its pattern
-      # matched, so where the match certainly failed it still holds what it held.
+      # `edge` for a match that did not certainly match there. CRuby assigns a pattern's targets as it goes, so a failed
+      # match may have assigned any of them, and each name reads what the pattern binds or what it read before, as a
+      # gradual type. The target of the outermost `pattern => name` alone is assigned after its pattern matched, so
+      # where the match certainly failed a name that was bound still holds what it held.
       def unmatched(root, match, value, entry, edge)
         names = targets(match.pattern)
-        return edge if names.empty?
+        return edge if names.empty? || proven?(match, edge)
 
         capture = match.pattern.target.name if value == false && match.pattern.is_a?(Prism::CapturePatternNode)
         names.reduce(edge) do |scope, name|
           next scope unless scope.local(name) && writes(root, name) == 1
 
           before = entry.local(name)
-          if name == capture && before
-            restore_marks(scope.with_local(name, before), entry, name, nil_from_entry: true)
-          else
-            join_binding(scope, entry, name, before || Type::Combinator.constant_of(nil))
-          end
+          next held(scope, entry, name, before) if name == capture && before
+
+          gradual(scope, name, before || Type::Combinator.constant_of(nil))
         end
       end
 
-      def join_binding(scope, entry, name, before)
-        matched = scope.local(name)
-        joined = scope.with_mutated_local(name, Type::Combinator.union(matched, before))
-        restore_marks(joined, entry, name, nil_from_entry: !admits_nil?(matched))
+      # Whether the match succeeds for every value of the subject, read in the scope the condition leaves: a bare
+      # `in name`, or an array pattern of bare names over tuples of exactly that length. Nothing else is proven.
+      def proven?(match, scope)
+        case (pattern = match.pattern)
+        when Prism::LocalVariableTargetNode then true
+        when Prism::ArrayPatternNode
+          pattern.constant.nil? && pattern.rest.nil? && pattern.requireds.all?(Prism::LocalVariableTargetNode) &&
+            tuples_of?(scope.type_of(match.value), pattern.requireds.size)
+        else
+          false
+        end
       end
 
-      # The marks `name` carried into the condition, each of which only withholds a finding. A rebind drops them, and
-      # the path where the match did not run its binding still holds the marked value. The declaration-sourced marks
-      # are about a `nil`, so they stay only where the matched binding brings none of its own.
-      def restore_marks(scope, entry, name, nil_from_entry:)
-        if nil_from_entry
-          scope = scope.with_local_declaration_mark(name) if entry.declaration_sourced?(:local, name)
-          scope = scope.with_popped_element_mark(name) if entry.declaration_sourced?(:popped_element, name)
-        end
+      def tuples_of?(type, length)
+        members = type.is_a?(Type::Union) ? type.members : [type]
+        members.all? { |member| member.is_a?(Type::Tuple) && member.elements.size == length }
+      end
+
+      def gradual(scope, name, before)
+        cause = DynamicOrigin::UNSUPPORTED_SYNTAX
+        facets = [scope.local(name), before].flat_map { |type| type.is_a?(Type::Union) ? type.members : [type] }
+        facets = facets.map { |type| type.is_a?(Type::Dynamic) ? type.static_facet : type }
+        joined = DynamicOrigin.dynamic(Type::Combinator.union(*facets), cause)
+        scope.with_local(name, joined).with_local_origin(name, cause)
+      end
+
+      # `name` rebound to the value it held before, with the marks that value carried into the condition. Each only
+      # withholds a finding, and a rebind drops them.
+      def held(scope, entry, name, before)
+        scope = scope.with_local(name, before)
+        scope = scope.with_local_declaration_mark(name) if entry.declaration_sourced?(:local, name)
+        scope = scope.with_popped_element_mark(name) if entry.declaration_sourced?(:popped_element, name)
         scope = scope.with_published_constant_mark(:local, name) if entry.published_constant_sourced?(:local, name)
         cause = entry.optimistic_local(name)
         return scope unless cause
 
         scope.with_optimistic_local(name, cause, miss: entry.optimistic_local_miss(name))
-      end
-
-      def admits_nil?(type)
-        return type.members.any? { |member| admits_nil?(member) } if type.is_a?(Type::Union)
-
-        type == Type::Combinator.constant_of(nil)
       end
 
       # The names `pattern` assigns. A pinned expression is a value the pattern compares with.

@@ -6,7 +6,8 @@ require "rigor/inference/match_predicate_edges"
 require_relative "../../support/ruby_run"
 
 # Issue #4164 — on the edge of a condition where `expr in pattern` did not match, a name the pattern binds reads what
-# the pattern binds or what it read before (`nil` when it was unbound), not only what the pattern binds.
+# the pattern binds or what it read before (`nil` when it was unbound), as a gradual type, unless the subject's type
+# proves the match succeeds.
 #
 # Each example is one program. `ruby:` is what it prints under CRuby, run here with a `dump_type` that prints its
 # argument, and is the witness; `types:` is what the engine answers at each `dump_type`, in source order; `reports:`
@@ -116,8 +117,59 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
   let(:shapes_output) { %w[4 4 4 4 4 4 3 0].push('"A"', '"A"', "1") }
 
   describe "an edge the match did not certainly match" do
+    let(:typed_uses_sig) do
+      { "k.rbs" => "class K\n  @n: Integer\n  def ret: (untyped v) -> Integer\n  " \
+                   "def early: (untyped v) -> Integer\n  def use: (untyped v) -> String\n  " \
+                   "def takes: (Integer n) -> Integer\nend\n" }
+    end
+    let(:typed_uses) do
+      <<~RUBY
+        class K
+          def initialize
+            @n = 0
+          end
+
+          def ret(v)
+            if v in Integer => y
+            end
+            y
+          end
+
+          def early(v)
+            unless v in Integer => y
+              return y
+            end
+            y
+          end
+
+          def use(v)
+            if v in Integer => y
+            end
+            takes(y)
+            @n = y
+            "n=\#{y}"
+          end
+
+          def takes(n) = n
+
+          def other(v)
+            if v in [y]
+            else
+              y.succ
+            end
+          end
+
+          def disj(v)
+            (v in Integer => y) || takes(y)
+          end
+        end
+        k = K.new
+        p k.ret(1), k.early(1), k.use(1), k.other([1]), k.disj(1)
+      RUBY
+    end
+
     it "reads nil beside the binding after an `if` with no else" do
-      expect_program(<<~RUBY, ruby: %w[nil], types: ["Integer?"])
+      expect_program(<<~RUBY, ruby: %w[nil], types: ["Dynamic[Integer?] | Integer"])
         def t(c)
           v = c ? 1 : "s"
           if v in Integer => y
@@ -129,7 +181,7 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
     end
 
     it "reads nil in the body of an `unless` and the binding alone in its else" do
-      expect_program(<<~RUBY, ruby: %w[nil 1], types: ["Integer?", "Integer"])
+      expect_program(<<~RUBY, ruby: %w[nil 1], types: ["Dynamic[Integer?]", "Integer"])
         def t(c)
           v = c ? 1 : "s"
           unless v in Integer => y
@@ -144,7 +196,7 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
     end
 
     it "reads nil in the else of an array pattern, and after the `if`" do
-      expect_program(<<~RUBY, ruby: %w[nil nil 1 1], types: ["1", "1?", "1?"])
+      expect_program(<<~RUBY, ruby: %w[nil nil 1 1], types: ["1", "Dynamic[1?]", "1 | Dynamic[1?]"])
         def t(c)
           v = c ? [1] : "s"
           if v in [y]
@@ -160,7 +212,7 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
     end
 
     it "reads nil in the right operand of `||` and in a ternary" do
-      expect_program(<<~RUBY, ruby: %w[nil nil], types: ["Integer?", "Integer?"])
+      expect_program(<<~RUBY, ruby: %w[nil nil], types: ["Dynamic[Integer?]", "Dynamic[Integer?]"])
         def t(c)
           v = c ? 1 : "s"
           (v in Integer => y) || dump_type(y)
@@ -175,7 +227,7 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
     end
 
     it "reads nil in the branches of a `case` with no subject" do
-      expect_program(<<~RUBY, ruby: %w[1 nil], types: ["Integer", "Integer?"])
+      expect_program(<<~RUBY, ruby: %w[1 nil], types: ["Integer", "Dynamic[Integer?]"])
         def t(c)
           v = c ? 1 : "s"
           case
@@ -203,7 +255,7 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
     end
 
     it "keeps the earlier value beside the binding for a target CRuby may have assigned" do
-      expect_program(<<~RUBY, ruby: %w[1], types: ['"old" | 1'])
+      expect_program(<<~RUBY, ruby: %w[1], types: ['Dynamic["old" | 1]'])
         def t
           y = "old"
           if [1, "x"] in [y, Integer]
@@ -216,7 +268,7 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
     end
 
     it "joins the earlier value where the outermost capture may or may not have matched" do
-      expect_program(<<~RUBY, ruby: ['"old"', '"old"'], types: ['"old" | Integer'])
+      expect_program(<<~RUBY, ruby: ['"old"', '"old"'], types: ['Dynamic["old" | Integer]'])
         def t(c, d)
           v = c ? 1 : "s"
           y = "old"
@@ -230,8 +282,8 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
       RUBY
     end
 
-    it "reads nil for an unbound name an irrefutable pattern binds, and reports nothing" do
-      expect_program(<<~RUBY, ruby: %w[], types: ["Dynamic[top]?"])
+    it "keeps the binding of a bare name, which always matches" do
+      expect_program(<<~RUBY, ruby: %w[], types: ["Dynamic[top]"])
         def t(v)
           if v in y
             y
@@ -243,8 +295,8 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
       RUBY
     end
 
-    it "reports the nil receiver the issue asked for" do
-      expect_program(<<~RUBY, ruby: %w[], reports: ["call.possible-nil-receiver"])
+    it "reports nothing where the gradual `nil` is used" do
+      expect_program(<<~RUBY, ruby: %w[])
         def t(c)
           v = c ? 1 : "s"
           if v in Integer => y
@@ -254,11 +306,144 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
         t(true)
       RUBY
     end
+
+    it "still reports the `nil` a plain branch leaves" do
+      expect_program(<<~RUBY, ruby: %w[2], reports: ["call.possible-nil-receiver"])
+        def t(c)
+          if c
+            y = 1
+          end
+          y + 1
+        end
+        p t(true)
+      RUBY
+    end
+
+    it "decides no later condition on the gradual name" do
+      expect_program(<<~RUBY, ruby: ['"nil"', '"no"'])
+        def t(c)
+          v = c ? 1 : "s"
+          if v in Integer => y
+          end
+          p "nil" if y.nil?
+          p "no" unless y
+        end
+        t(false)
+      RUBY
+    end
+
+    it "reports nothing at a declared return, parameter, instance variable or interpolation" do
+      expect(RubyRun.stdout(typed_uses)).to eq(%(1\n1\n"n=1"\nnil\ntrue\n))
+      found = analyze(typed_uses, sig: typed_uses_sig).diagnostics
+      expect(found.reject { |d| d.severity == :info }.map(&:rule)).to eq([])
+    end
+  end
+
+  # A match the subject's type proves keeps the answer from before: the binding alone.
+  describe "a match the subject's type proves" do
+    let(:unproven_shapes) do
+      <<~RUBY
+        def t
+          if [1] in [a, *]
+          else
+            dump_type(a)
+          end
+          dump_type(a)
+          if [1] in String[b]
+          else
+            dump_type(b)
+          end
+          if { k: 1 } in { k: c }
+          else
+            dump_type(c)
+          end
+          if [1] in [d] => e
+          else
+            dump_type(d)
+          end
+          dump_type(d)
+          if [[1]] in [[f]]
+          else
+            dump_type(f)
+          end
+          dump_type(f)
+        end
+        t
+      RUBY
+    end
+
+    it "stays silent for a literal tuple, a union of tuples and a bare name" do
+      expect_program(<<~RUBY, ruby: ["1", "2", "3", '"S"'])
+        def a
+          if [1, "a"] in [x, y]
+          end
+          x + 1
+        end
+        def b(flag)
+          pair = flag ? [1, 2] : [3, 4]
+          if pair in [first, second]
+            puts first
+          end
+          first + second
+        end
+        def c
+          v = "s"
+          if v in name
+          end
+          name.upcase
+        end
+        p a, b(true), c
+      RUBY
+    end
+
+    it "keeps the binding on the falsey edge only for those shapes" do
+      expect_program(<<~RUBY, ruby: %w[], types: %w[1 1])
+        def t
+          if [1, 2] in [a, b]
+          else
+            dump_type(a)
+          end
+          if 1 in c
+          else
+            dump_type(c)
+          end
+        end
+        t
+      RUBY
+    end
+
+    it "proves no tuple of another length, and no union with one member that does not fit" do
+      expect_program(<<~RUBY, ruby: %w[nil nil], types: ["Dynamic[1?]", "Dynamic[1?]"])
+        def t
+          if [1, 2] in [a]
+          else
+            dump_type(a)
+          end
+        end
+        def u(c)
+          v = c ? [1] : [1, 2]
+          if v in [b]
+          else
+            dump_type(b)
+          end
+        end
+        t
+        u(false)
+      RUBY
+    end
+
+    it "proves no splat, constant, hash, capture or nested pattern" do
+      once = "Dynamic[1?]"
+      after = "1 | Dynamic[1?]"
+      types = [once, after, once, once, once, after, once, after]
+      expect_program(unproven_shapes, ruby: %w[1 nil 1 1], types: types)
+    end
   end
 
   describe "the value of each operator on the path to the match" do
     it "swaps the edges under `!` and `not`" do
-      expect_program(<<~RUBY, ruby: %w[nil nil], types: ["Integer?", "Integer", "Integer?", "Integer"])
+      either = ["Dynamic[Integer?]", "Integer"]
+      expect_program(<<~RUBY, ruby: %w[nil nil], types: either + either)
         def t(c)
           v = c ? 1 : "s"
           if !(v in Integer => y)
@@ -281,7 +466,7 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
     end
 
     it "knows both operands matched on the truthy edge of `&&`, and nothing on the falsey one" do
-      expect_program(<<~RUBY, ruby: %w[1 nil 2], types: ["Integer", "Integer?"])
+      expect_program(<<~RUBY, ruby: %w[1 nil 2], types: ["Integer", "Dynamic[Integer?]"])
         def t(c)
           v = c ? 1 : "s"
           if (v in Integer => y) && v == 1
@@ -301,7 +486,7 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
     end
 
     it "knows both operands failed on the falsey edge of `||`, and nothing on the truthy one" do
-      expect_program(<<~RUBY, ruby: %w[nil nil], types: ["Integer?", "Integer?", "Integer?"])
+      expect_program(<<~RUBY, ruby: %w[nil nil], types: ["Dynamic[Integer?]", "Dynamic[Integer?]", "Dynamic[Integer?]"])
         def t(c)
           v = c ? 1 : "s"
           if (v in Integer => y) || v == "s"
@@ -390,7 +575,7 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
     end
 
     it "does not count a block's own local of that name as a second write" do
-      expect_program(<<~RUBY, ruby: %w[nil], types: ["Integer?"])
+      expect_program(<<~RUBY, ruby: %w[nil], types: ["Dynamic[Integer?]"])
         def t(c)
           v = c ? 1 : "s"
           if [v].map { |x; y| y = x }.first in Integer => y
@@ -489,7 +674,7 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
       expect(found.reject { |d| d.severity == :info }.map(&:rule)).to eq([])
     end
 
-    it "reports a nil the matched binding itself can hold" do
+    it "keeps the nil a proven match binds" do
       expect_program(<<~RUBY, ruby: [], reports: ["call.possible-nil-receiver"])
         class Box
           def initialize = @name = nil
@@ -508,26 +693,6 @@ RSpec.describe Rigor::Inference::MatchPredicateEdges, type: :runner do
         end
         Box.new.t(true)
       RUBY
-    end
-
-    it "keeps the gradual mark of the class capture it joins" do
-      source = <<~RUBY
-        class Sink
-          def mode(name) = name
-        end
-
-        def t(v, d)
-          y = "r"
-          if (v in String => y) && d
-          else
-            p Sink.new.mode(y)
-          end
-        end
-        t(1, true)
-      RUBY
-      sig = { "sink.rbs" => "class Sink\n  def mode: (\"r\" | \"w\") -> String\nend\n" }
-      expect(RubyRun.stdout(source)).to eq("\"r\"\n")
-      expect(analyze(source, sig: sig).diagnostics.reject { |d| d.severity == :info }.map(&:rule)).to eq([])
     end
   end
 end

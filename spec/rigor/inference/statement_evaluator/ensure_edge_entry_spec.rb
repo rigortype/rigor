@@ -9,23 +9,25 @@ require "spec_helper"
 #
 # Each example gives what Ruby 4.0 does with the program on the path the comment names.
 RSpec.describe "the entry of an ensure clause", type: :runner do
-  SIGNATURES = { "subject.rbs" => <<~RBS }.freeze
-    class Box
-      attr_accessor r: String?
-      attr_accessor s: String
-      def initialize: () -> void
-      def clear!: () -> void
-    end
+  def signatures
+    { "subject.rbs" => <<~RBS }
+      class Box
+        attr_accessor r: String?
+        attr_accessor s: String
+        def initialize: () -> void
+        def clear!: () -> void
+      end
 
-    class Bag < Array[Integer]
-      attr_accessor r: String?
-    end
+      class Bag < Array[Integer]
+        attr_accessor r: String?
+      end
 
-    class Subject
-      @n: Hash[Symbol, Integer?]
-      def m: (Hash[Symbol, String?] h, Hash[Symbol, Integer?] n, Box o, Bag b, untyped c) -> untyped
-    end
-  RBS
+      class Subject
+        @n: Hash[Symbol, Integer?]
+        def m: (Hash[Symbol, String?] h, Hash[Symbol, Integer?] n, Box o, Bag b, untyped c) -> untyped
+      end
+    RBS
+  end
 
   def diagnostics(source, sig: {})
     analyze(files: { "code.rb" => %(require "rigor/testing"\n#{source}) }, sig: sig).diagnostics
@@ -406,6 +408,17 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
       expect(index("def m(c)\n  begin\n    c.call\n  ensure\n  end\nend\n", widen_clauses: true)).to eq(0)
     end
 
+    # The clause runs after a `begin` that finished too, so the scope it finished with is a source like any other:
+    # here the only one that holds the write.
+    it "takes the scope the begin finished with as a source" do
+      node = Prism.parse("begin\n  x = 1\nensure\n  x\nend\n").value.statements.body.first
+      entry = scope.with_local(:x, Rigor::Type::Combinator.constant_of(0))
+      finished = entry.with_local(:x, Rigor::Type::Combinator.constant_of(1))
+      sources = Rigor::Inference::RaiseSources.ensure_collector(node, entry)
+      entered = Rigor::Inference::RaiseSources.ensure_entry(node, finished, sources)
+      expect(entered&.local(:x)).to eq(Rigor::Type::Combinator.untyped)
+    end
+
     it "collects them off the check path for a clause holding a jump under a sink" do
       body = Prism.parse(plain.sub("x.to_s", "return x")).value.statements.body.first.body
       count = collections do
@@ -421,19 +434,21 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
   # the read to the receiver's declared type, and a declared `V?` reports a `nil` no one stored. Ruby prints a value
   # in every example, whether or not `c.call` raises.
   describe "a fact on a declared receiver" do
-    read_slot = "v = h[:k]\nRigor.dump_type(v)\nputs v.upcase"
-    read_count = "v = n[:k]\nRigor.dump_type(v)\nputs v.succ"
-    read_chain = "v = o.r\nRigor.dump_type(v)\nputs v.upcase"
+    let(:read_slot) { "v = h[:k]\nRigor.dump_type(v)\nputs v.upcase" }
+
+    slot = "v = h[:k]\nRigor.dump_type(v)\nputs v.upcase"
+    count = "v = n[:k]\nRigor.dump_type(v)\nputs v.succ"
+    chain = "v = o.r\nRigor.dump_type(v)\nputs v.upcase"
     rows = {
       "a slot set before the begin whose receiver the body writes at another key" =>
-        ['h[:k] ||= "d"', "h[:j] = \"j\"\nc.call", read_slot],
+        ['h[:k] ||= "d"', "h[:j] = \"j\"\nc.call", slot],
       "a slot set before the begin that the body or-writes again" =>
-        ['h[:k] ||= "d"', "c.call\nh[:k] ||= \"e\"", read_slot],
+        ['h[:k] ||= "d"', "c.call\nh[:k] ||= \"e\"", slot],
       "a slot set before the begin that the body adds to" =>
-        ["n[:k] ||= 0", "c.call\nn[:k] += 1", read_count],
+        ["n[:k] ||= 0", "c.call\nn[:k] += 1", count],
       "a chain the body tests again" =>
         ["return unless o.r.is_a?(String)", "c.call\nraise ArgumentError, \"gone\" unless o.r.is_a?(String)",
-         read_chain],
+         chain],
       "a chain the body tests again after it mutates the receiver" =>
         ["return unless b.r.is_a?(String)", "c.call\nb.push(1)\nraise ArgumentError, \"gone\" unless b.r.is_a?(String)",
          "v = b.r\nRigor.dump_type(v)\nputs v.upcase"]
@@ -441,14 +456,14 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
     rows.each do |label, (before, body, clause)|
       it "is withheld in an ensure clause for #{label}" do
         source = under("ensure", before, body, clause)
-        expect(reports(source, sig: SIGNATURES)).to eq([])
-        expect(dumps(source, sig: SIGNATURES)).to eq(["Dynamic[top]"])
+        expect(reports(source, sig: signatures)).to eq([])
+        expect(dumps(source, sig: signatures)).to eq(["Dynamic[top]"])
       end
 
       it "is withheld in a rescue clause for #{label}" do
         source = under("rescue RuntimeError", before, body, clause)
-        expect(reports(source, sig: SIGNATURES)).to eq([])
-        expect(dumps(source, sig: SIGNATURES)).to eq(["Dynamic[top]"])
+        expect(reports(source, sig: signatures)).to eq([])
+        expect(dumps(source, sig: signatures)).to eq(["Dynamic[top]"])
       end
     end
 
@@ -456,8 +471,8 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
     # from the entry, which holds no fact to floor.
     it "is withheld in an ensure clause for a slot the body first or-writes" do
       source = under("ensure", "", "h[:k] ||= \"d\"\nc.call", read_slot)
-      expect(reports(source, sig: SIGNATURES)).to eq([])
-      expect(dumps(source, sig: SIGNATURES)).to eq(["Dynamic[top]"])
+      expect(reports(source, sig: signatures)).to eq([])
+      expect(dumps(source, sig: signatures)).to eq(["Dynamic[top]"])
     end
 
     # The receiver is no local, so no content floor reaches it: the fold alone decides.
@@ -465,8 +480,8 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
       %w[ensure rescue].each do |keyword|
         source = under(keyword, "@n[:k] ||= 0", "[1].each { |y| @n[:k] = y; c.call(y) }",
                        "v = @n[:k]\nRigor.dump_type(v)\nputs v.succ")
-        expect(reports(source, sig: SIGNATURES)).to eq([])
-        expect(dumps(source, sig: SIGNATURES)).to eq(["Dynamic[top]"])
+        expect(reports(source, sig: signatures)).to eq([])
+        expect(dumps(source, sig: signatures)).to eq(["Dynamic[top]"])
       end
     end
 
@@ -474,8 +489,8 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
     it "is kept where every source holds it" do
       slot = under("ensure", 'h[:k] ||= "d"', "c.call", "Rigor.dump_type(h[:k])")
       chain = under("ensure", "return unless o.r.is_a?(String)", "c.call", "Rigor.dump_type(o.r)")
-      expect(dumps(slot, sig: SIGNATURES)).to eq(['"d" | String'])
-      expect(dumps(chain, sig: SIGNATURES)).to eq(["String"])
+      expect(dumps(slot, sig: signatures)).to eq(['"d" | String'])
+      expect(dumps(chain, sig: signatures)).to eq(["String"])
     end
 
     # No scope at the edge holds a fact for the chain or the slot, so none is made and the declared type stands.
@@ -483,16 +498,16 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
       chain = under("ensure", "", "o.clear!\nc.call", "Rigor.dump_type(o.s)")
       rescued = under("rescue RuntimeError", "", "o.clear!\nc.call", "Rigor.dump_type(o.s)")
       slot = under("ensure", "", "n[:j] = 1\nc.call", "Rigor.dump_type(n[:k])")
-      expect(dumps(chain, sig: SIGNATURES)).to eq(["String"])
-      expect(dumps(rescued, sig: SIGNATURES)).to eq(["String"])
-      expect(dumps(slot, sig: SIGNATURES)).to eq(["Integer?"])
+      expect(dumps(chain, sig: signatures)).to eq(["String"])
+      expect(dumps(rescued, sig: signatures)).to eq(["String"])
+      expect(dumps(slot, sig: signatures)).to eq(["Integer?"])
     end
 
     # Ruby raises NoMethodError in the clause: the body cleared the slot and the scope the clause starts from holds no
     # narrowing, so the declared `String?` is read and reported.
     it "still reports a slot the body cleared before the clause" do
       source = under("ensure", 'h[:k] ||= "d"', "h[:k] = nil\nc.call", read_slot)
-      expect(reports(source, sig: SIGNATURES)).to eq(["call.possible-nil-receiver"])
+      expect(reports(source, sig: signatures)).to eq(["call.possible-nil-receiver"])
     end
   end
 
@@ -555,13 +570,13 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
 
     it "reports nothing in a rescue clause on a slot the body cleared" do
       source = under("rescue RuntimeError", 'h[:k] ||= "d"', "h[:k] = nil\nc.call", "v = h[:k]\nputs v.upcase")
-      expect(reports(source, sig: SIGNATURES)).to eq([])
+      expect(reports(source, sig: signatures)).to eq([])
     end
 
     it "reports nothing in a rescue clause on a chain the body cleared" do
       source = under("rescue RuntimeError", "return unless o.r.is_a?(String)", "o.clear!\nc.call",
                      "v = o.r\nputs v.upcase")
-      expect(reports(source, sig: SIGNATURES)).to eq([])
+      expect(reports(source, sig: signatures)).to eq([])
     end
   end
 end

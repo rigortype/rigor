@@ -1,0 +1,3 @@
+- **[rigor mcp]** `rigor_references` calls after the first no longer parse every Ruby file again to look for mixin calls. ([#4371](https://github.com/rigortype/rigor/pull/4371))
+  - `rigor_definition` with `overrides` on a module reuses the same scan.
+  - `rigor lsp` scans again after an edit to `target_ruby`, and no longer keeps the scans of earlier versions of a file.

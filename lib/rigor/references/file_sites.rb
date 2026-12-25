@@ -19,8 +19,9 @@ module Rigor
     # receiver is rooted at a local that a loop, block or lambda of the same `def` writes (`site.fragile-flow`).
     class FileSites
       # One `def`: the node, the last segment of its body's header as written, its side, and whether the body is a
-      # `module`'s. `segment` and `side` are nil where no class or module body holds the `def` directly.
-      Def = Data.define(:node, :segment, :side, :module)
+      # `module`'s. `segment` and `side` are nil where no class or module body holds the `def` directly. `outer` is the
+      # `def` it is written in ({Def}), or nil.
+      Def = Data.define(:node, :segment, :side, :module, :outer)
       # One `super`: the node, its enclosing `def` ({Def}), and whether a block or lambda stands between them.
       Super = Data.define(:node, :def, :in_block)
       # One call-shaped node, the `def` it is written in ({Def}, or nil), the two lexical facts its verdict reads, and
@@ -47,6 +48,19 @@ module Rigor
         @flow_writes = {}.compare_by_identity
         walk(root, [], nil, 0, root)
         @pending.each { |pending| record_call(*pending) }
+      end
+
+      # The `DefNode`s, by identity, that hold none of `calls` ({Call}) at any depth. Read from the lexical chain, not
+      # from offsets: a heredoc's body lies outside the range of the `def` that opens it.
+      def defs_without(calls)
+        holding = Set.new.compare_by_identity
+        calls.each do |call|
+          site = call.def
+          site = site.outer while site && holding.add?(site.node)
+        end
+        @defs.each_value.with_object(Set.new.compare_by_identity) do |site, without|
+          without << site.node unless holding.include?(site.node)
+        end
       end
 
       private
@@ -87,7 +101,8 @@ module Rigor
 
       def record_def(node, frames)
         segment, side, is_module = def_body(node, frames)
-        found = Def.new(node: node, segment: segment, side: side, module: is_module)
+        found = Def.new(node: node, segment: segment, side: side, module: is_module,
+                        outer: frames.rfind { |frame| frame.first == :def }&.last)
         @defs[node.name_loc.start_offset] = found
         found
       end

@@ -4223,4 +4223,45 @@ Unrelated
       expect(census.widen(combinator.tuple_of(combinator.nominal_of("Integer")), [0])).to be_nil
     end
   end
+
+  describe "skipped_defs:" do
+    let(:program) do
+      Prism.parse(<<~RUBY).value
+        class Box
+          def quiet(a = 1) = [a, (b = 2)]
+          def loud = (c = @kept; c)
+          def fill = @kept = 1
+          TOP = [1].map { |e| e }
+        end
+        d = 3
+        d
+      RUBY
+    end
+
+    def nodes(root) = [root, *root.compact_child_nodes.flat_map { |child| nodes(child) }]
+
+    def defs(*names) = nodes(program).grep(Prism::DefNode).select { |node| names.include?(node.name) }
+
+    def index(**) = described_class.index(program, default_scope: Rigor::Scope.empty, **)
+
+    it "gives every node outside the skipped defs the scope a full index does, and nil inside them" do
+      skipped = defs(:quiet, :fill)
+      inside = skipped.flat_map { |node| nodes(node) }.to_set.compare_by_identity
+      full = index
+      scoped = index(skipped_defs: skipped.to_set.compare_by_identity)
+      seen = ->(table, node) { [table[node].locals, table[node].ivars, table[node].self_type] }
+
+      rest = nodes(program).reject { |node| inside.include?(node) }
+      expect(rest.map { |node| seen.call(scoped, node) }).to eq(rest.map { |node| seen.call(full, node) })
+      expect(inside.map { |node| scoped[node] }).to all(be_nil)
+      expect(scoped[Prism.parse("1").value]).to be_nil
+    end
+
+    it "still reads a skipped def's instance variable writes" do
+      read = nodes(defs(:loud).first).grep(Prism::InstanceVariableReadNode).first
+      scope = index(skipped_defs: defs(:quiet, :fill).to_set.compare_by_identity)[read]
+
+      expect(scope.type_of(read).describe).to eq(index[read].type_of(read).describe).and(include("1"))
+    end
+  end
 end

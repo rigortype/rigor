@@ -33,22 +33,22 @@ RSpec.describe "tool/surface_write_census/verbs.rb" do
     end
   end
 
+  def running = interpreter.fetch("version").first
+
   def methods_of(owner) = interpreter.fetch(owner).map(&:to_sym)
 
   it "was reviewed at the minor version of the Ruby that runs the suite" do
-    running = interpreter.fetch("version").first
-
-    expect(running).to start_with("#{verbs::REVIEWED_AT}."), <<~MESSAGE
-      tool/surface_write_census/verbs.rb was reviewed at Ruby #{verbs::REVIEWED_AT} and the suite runs #{running}.
+    expect(verbs::REVIEWED_AT).to include(running[/\A\d+\.\d+/]), <<~MESSAGE
+      tool/surface_write_census/verbs.rb was reviewed at Ruby #{verbs::REVIEWED_AT.join(', ')} and the suite runs #{running}.
       Run this spec: each "classifies every method" failure names a method the new Ruby added or dropped.
       Give each a class in the table (and, for a write verb, count it in the census or list it in UNCOUNTED),
-      then set REVIEWED_AT to the new minor version.
+      record the version in ADDED_IN or REMOVED_IN, then add the new minor version to REVIEWED_AT.
     MESSAGE
   end
 
   %w[Module Class main Kernel BasicObject Binding].each do |owner|
     it "classifies every method #{owner} holds, and none it does not hold" do
-      expect(verbs.names(owner)).to match_array(methods_of(owner))
+      expect(verbs.names(owner, running)).to match_array(methods_of(owner))
     end
   end
 
@@ -57,7 +57,7 @@ RSpec.describe "tool/surface_write_census/verbs.rb" do
     ENV["RUBYOPT"] = "-rjson"
 
     expect(list_methods).to eq(interpreter)
-    expect(verbs.names("Kernel")).to match_array(list_methods.fetch("Kernel").map(&:to_sym))
+    expect(verbs.names("Kernel", running)).to match_array(list_methods.fetch("Kernel").map(&:to_sym))
   ensure
     ENV["RUBYOPT"] = saved
   end

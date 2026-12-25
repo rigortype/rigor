@@ -111,6 +111,13 @@ RSpec.describe Rigor::Inference::ClassRelation do
       expect(scope.environment.class_ordering("Numeric", "P1")).to eq(:disjoint)
     end
 
+    it "reads neither edge when the source and the signature point opposite ways" do
+      scope = indexed_scope("class Up < Down; end", rbs: "class Up\nend\nclass Down < Up\nend\n")
+
+      expect(ordering("Up", "Down", scope)).to eq(:unknown)
+      expect(ordering("Down", "Up", scope)).to eq(:unknown)
+    end
+
     it "calls a class only a project signature declares apart from nothing" do
       scope = indexed_scope("", rbs: "class P1\nend\n")
 

@@ -130,7 +130,7 @@ module Rigor
               # A skeleton's superclass is one an `@rbs inherits` tag writes.
               if super_class && (@skeleton || declaration.super_class&.type_annotation) &&
                  foreign?(declaration.node, "class #{declaration.class_name}",
-                          [super_class.name, *super_class.args])
+                          [super_class.name, *super_class.args], within: declaration.class_name)
                 opaque = true
                 super_class = nil
               end
@@ -149,7 +149,8 @@ module Rigor
               opaque = type_params.nil?
               self_types = self_members.filter_map do |member|
                 @annotated = true
-                if foreign?(declaration.node, "module-self #{member.name}", [member.name, *member.args])
+                if foreign?(declaration.node, "module-self #{member.name}", [member.name, *member.args],
+                            within: declaration.module_name)
                   opaque = true
                   next
                 end
@@ -188,7 +189,7 @@ module Rigor
               return [] if @skeleton
               if annotated &&
                  foreign?(declaration.node, "constant #{declaration.constant_name}",
-                          [declaration.constant_name, declaration.type], scope: true)
+                          [declaration.constant_name, declaration.type], within: @nesting.last)
                 return []
               end
 
@@ -207,8 +208,11 @@ module Rigor
               end
 
               module_alias = !declaration.annotation.is_a?(ruby_ast::Annotations::ClassAliasAnnotation)
-              # Still declared, by name only: a class whose annotation names an undeclared alias does not build.
-              if foreign?(declaration.node, "alias #{declaration.new_name}", [declaration.new_name, declaration.old_name])
+              names = [declaration.new_name, declaration.old_name]
+              known = declared?(declaration.old_name)
+              # Still declared, by name only when the file declares no such class: a class whose annotation names an
+              # undeclared alias does not build, and neither does an alias of an undeclared class.
+              if foreign?(declaration.node, "alias #{declaration.new_name}", known ? [] : names, within: names.join(" = "))
                 return [opaque_module(declaration.new_name, [])] if module_alias
 
                 return [opaque_class(declaration.new_name, [], not_read: true)]
@@ -217,6 +221,14 @@ module Rigor
               klass = module_alias ? ::RBS::AST::Declarations::ModuleAlias : ::RBS::AST::Declarations::ClassAlias
               [klass.new(new_name: declaration.new_name, old_name: declaration.old_name, location: nil, comment: nil,
                          annotations: [])]
+            end
+
+            # True when the file declares the class or module `name` stands for where the converter is.
+            def declared?(name)
+              @declared ||= ExtrbsComments.declared_names(@parsed.declarations)
+              return @declared.include?(name.to_s.delete_prefix("::")) if name.absolute?
+
+              [nil, *@nesting].any? { |scope| @declared.include?([scope, name].compact.join("::")) }
             end
 
             # {#members} with the declaration's absolute name pushed, for the names an `@extrbs` payload resolves.
@@ -264,7 +276,8 @@ module Rigor
               method_type = extrbs&.method_type || member.method_type
               annotations, overloads = provenance(member, method_type)
               annotations += extrbs.annotations if extrbs
-              if (written || tagged) && foreign?(node, "def #{member.name}", [*names_in(method_type), *annotations], scope: true)
+              if (written || tagged) && foreign?(node, "def #{member.name}", [*names_in(method_type), *annotations],
+                                                 within: @nesting.last)
                 annotations = inferred_markers
                 overloads = [untyped_overload]
               end
@@ -402,7 +415,7 @@ module Rigor
 
               args = member.type_args
               if member.annotation && foreign?(member.node, "#{member.node.name} #{member.module_name}",
-                                               [member.module_name, *args], scope: true)
+                                               [member.module_name, *args], within: @nesting.last)
                 if foreign_text([member.module_name])
                   @dropped[-1] = :mixin
                   return []
@@ -432,7 +445,8 @@ module Rigor
               names = member.names.reject do |name|
                 foreign?(member.node, "#{member.node.name} #{name}", [name], annotated: typed)
               end
-              if names.any? && typed && foreign?(member.node, "#{member.node.name} #{names.join(', ')}", [type], scope: true)
+              if names.any? && typed && foreign?(member.node, "#{member.node.name} #{names.join(', ')}", [type],
+                                                 within: @nesting.last)
                 type = nil
               end
               annotations = type ? [] : inferred_markers
@@ -466,7 +480,8 @@ module Rigor
 
             def ivar_member(member)
               @annotated = true
-              return [] if foreign?(member.annotation, "@rbs #{member.name}", [member.name, member.type], scope: true)
+              return [] if foreign?(member.annotation, "@rbs #{member.name}", [member.name, member.type],
+                                    within: @nesting.last)
 
               [::RBS::AST::Members::InstanceVariable.new(name: member.name, type: member.type, location: nil, comment: nil)]
             end
@@ -476,13 +491,14 @@ module Rigor
             # one the declaration would have, so the annotation would bind to nothing, or to a class nothing is one of. A
             # `def` or an `attr_*` with such a name is left out, in silence with no annotation (`annotated: false`).
             #
-            # With `scope: true` an annotation that involves none itself, of a member of a class whose name does, is
-            # reported too: it is declared for a reader of the UTF-8 name, and the file's own class does not read it.
-            def foreign?(node, spelling, written, annotated: true, scope: false)
+            # With `within:`, the name of the class the annotation is on or in, an annotation that involves no such text
+            # itself is reported when that name does: it is declared for a reader of the UTF-8 name, and the file's own
+            # class does not read it.
+            def foreign?(node, spelling, written, annotated: true, within: nil)
               return false if @encoding.nil?
 
               foreign = foreign_text(written)
-              enclosing = foreign_text([@nesting.last]) if foreign.nil? && scope
+              enclosing = foreign_text([within]) if foreign.nil?
               return !foreign.nil? if !annotated || (foreign.nil? && enclosing.nil?)
 
               @dropped[-1] ||= true unless @dropped.empty?
@@ -588,7 +604,7 @@ module Rigor
               @notices.concat(data_like.notices)
               if data_like.annotated? &&
                  foreign?(declaration.node, "#{declaration.constant_name} = #{call.receiver.name}.#{call.name}(…)",
-                          [declaration.constant_name, *data_like.types], scope: true)
+                          [declaration.constant_name, *data_like.types], within: @nesting.last)
                 return [opaque_class(declaration.constant_name, [], not_read: true)]
               end
 

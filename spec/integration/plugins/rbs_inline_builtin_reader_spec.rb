@@ -640,6 +640,41 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
         .to match_array(["include Enumerable", "def ok", "constant X"].map { include(it, unread) })
     end
 
+    it "says of every kind of annotation on or in a class whose name is not ASCII that the file does not read it" do
+      { "class Th\xE9 < Array #[Integer]\nend" => "class Thé",
+        "# @rbs module-self: Object\nmodule Th\xE9\nend" => "module-self Object",
+        "class Th\xE9\n  # @rbs @a: Integer\n\nend" => "@rbs @a",
+        "class Th\xE9\n  attr_reader :a #: Integer\nend" => "attr_reader a",
+        "class Th\xE9\n  P = Data.define(\n    :a #: Integer\n  )\nend" => "P = Data.define",
+        "class Th\xE9\nend\nAl = Th\xE9 #: class-alias" => "alias Al" }.each do |source, spelling|
+        outcome = synthesize("# coding: iso-8859-1\n".b + source.b + "\n".b)
+
+        expect(notices_of(outcome)).to contain_exactly(include("`#{spelling}", "is not read in this file"))
+        expect(text_of(outcome)).not_to include(Rigor::Plugin::RbsInline::Synthesizer::OPAQUE_ANNOTATION)
+      end
+    end
+
+    it "keeps a class opaque when it drops another annotation after the ancestor" do
+      %w[class module].each do |keyword|
+        outcome = synthesize("# coding: iso-8859-1\n#{keyword} Y\n  ".b + "include Fo\xE9 #[Integer]\n  ".b +
+                             "#: () -> Th\xE9\n  def a = 1\nend\n".b)
+
+        expect(text_of(outcome)).to include("%a{rigor:v1:opaque}\n%a{rigor:v1:annotation-not-read}\n#{keyword} Y")
+      end
+    end
+
+    it "reads a file that is another program in UTF-8 as before" do
+      # `\x87\x54` is `Ⅰ`, a local variable in Windows-31J and a constant in UTF-8.
+      { "class Y\n  def h(\x87\x54) = \x87\x54 /2\n  #: () -> String\n  def value = 'a'\nend\n" \
+        "class Z\n  # and/or\n  #: () -> Integer\n  def value = 1\nend\n" =>
+          ["def value: () -> String\nend", "def value: () -> Integer\nend"],
+        "class Y\n  def h(\x87\x54, a) = \x87\x54 %i[a]\n  attr_reader :\"\\u00E9\", :r #: Integer\n  " \
+        "attr_reader :s, :t #: String\n  V = :\"\\u00EA\"\nend\n" =>
+          ["attr_reader r: Integer", "attr_reader s: String", "attr_reader t: String"] }.each do |source, kept|
+        expect(text_of(synthesize("# coding: windows-31j\n".b + source.b))).to include(*kept)
+      end
+    end
+
     it "keeps a member whose annotation it drops, untyped, and hides no method of a class it leaves incomplete" do
       { "#: () -> Th\xE9\n  def a = 1" => "def a: (?) -> untyped",
         "#: %a{rigor:v1:return: Th\xE9} () -> untyped\n  def a = 1" => "def a: (?) -> untyped",
@@ -682,12 +717,12 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       end
     end
 
-    it "keeps a name another annotation uses declared, by name only" do
+    it "keeps a name another annotation uses declared, by name only when the file declares no target" do
       text = text_of(synthesize("# coding: iso-8859-1\nclass Th\xE9\nend\nAl = Th\xE9 #: class-alias\n" \
                                 "Mo = Fo\xE9 #: module-alias\nclass A < Th\xE9 #[Integer]\nend\n".b))
       opaque = /%a\{#{Rigor::Plugin::RbsInline::Synthesizer::OPAQUE_ANNOTATION}\}\n(?:%a.*\n)?/
 
-      expect(text).to match(/#{opaque}class Al\nend/).and match(/#{opaque}module Mo\nend/)
+      expect(text).to include("class Al = Thé").and match(/#{opaque}module Mo\nend/)
         .and match(/#{opaque}class A\nend/)
     end
 

@@ -17,6 +17,9 @@ module Rigor
         {
           # Issue #1712 — `Range#%` first appears in rbs core at 3.6.
           "range_percent.rbs" => ["range.rbs", "Range", :%],
+          # Issue #4200 — arguments rbs omits; `self.` names a singleton method.
+          "ruby_vm_to_binary.rbs" => ["ruby_vm.rbs", "RubyVM::InstructionSequence", :to_binary],
+          "ruby_vm_runtime_stats.rbs" => ["ruby_vm.rbs", "RubyVM::YJIT", :"self.runtime_stats"],
           # Issue #4189 — Ruby 4.1's methods, which rbs 4.4.0 declares more narrowly than CRuby behaves.
           "io_buffer_rbs44.rbs" => ["io/buffer.rbs", "IO::Buffer", :bit_count],
           # Issue #4198 — `nil` offsets and lengths, and `hexdump`'s arguments, on every rbs line.
@@ -51,8 +54,10 @@ module Rigor
           full = namespace && !name.start_with?("::") ? "#{namespace}::#{name}" : name.delete_prefix("::")
           next declares?(decl.members, full, class_name, method_name) unless full == class_name
 
+          bare_name = method_name.to_s.delete_prefix("self.")
           decl.members.any? do |member|
-            member.is_a?(::RBS::AST::Members::MethodDefinition) && member.name == method_name && member.instance?
+            member.is_a?(::RBS::AST::Members::MethodDefinition) && member.name.to_s == bare_name &&
+              (bare_name == method_name.to_s ? member.instance? : member.singleton?)
           end
         end
       end

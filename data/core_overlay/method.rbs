@@ -1,0 +1,17 @@
+# Rigor core overlay — supplemental core signatures, every rbs line.
+#
+# --- Method#box ---
+#
+# Issue #4200. CRuby defines `Method#box` (`proc.c`), the `Ruby::Box` the method
+# was defined in or nil; no rbs release through 4.4 declares it or `Ruby::Box`,
+# so `method.box` reported `call.undefined-method`. Declared on a module so that
+# a later direct declaration overrides it (see `process.rbs`).
+module RigorCoreOverlay
+  module MethodBox
+    def box: () -> untyped
+  end
+end
+
+class Method
+  include RigorCoreOverlay::MethodBox
+end

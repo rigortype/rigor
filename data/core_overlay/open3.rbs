@@ -1,0 +1,36 @@
+# Rigor core overlay — supplemental signatures, loaded only with the `open3`
+# library (see `RbsLoader::LIBRARY_SUPPLEMENT_CORE_OVERLAYS`).
+#
+# --- Open3.popen2e and the pipeline methods ---
+#
+# Issue #4200. The `open3` library defines `popen2e`, `pipeline`, `pipeline_r`,
+# `pipeline_rw`, `pipeline_w` and `pipeline_start` (`open3.rb`); rbs declares
+# none of them, so correct code reported `call.undefined-method`. A command is
+# a String, an Array or a leading environment Hash, so the commands are
+# `untyped`. Declared on a module `Open3` includes and extends, so that a later
+# direct declaration overrides it (see `process.rbs`).
+module RigorCoreOverlay
+  module Open3Pipelines
+    def popen2e: (*untyped cmd, **untyped opts) -> [IO, IO, Process::Waiter]
+               | [T] (*untyped cmd, **untyped opts) { (IO stdin, IO stdout_and_stderr, Process::Waiter wait_thread) -> T } -> T
+
+    def pipeline: (*untyped cmds, **untyped opts) -> Array[Process::Status]
+
+    def pipeline_r: (*untyped cmds, **untyped opts) -> [IO, Array[Process::Waiter]]
+                  | [T] (*untyped cmds, **untyped opts) { (IO last_stdout, Array[Process::Waiter] wait_threads) -> T } -> T
+
+    def pipeline_w: (*untyped cmds, **untyped opts) -> [IO, Array[Process::Waiter]]
+                  | [T] (*untyped cmds, **untyped opts) { (IO first_stdin, Array[Process::Waiter] wait_threads) -> T } -> T
+
+    def pipeline_rw: (*untyped cmds, **untyped opts) -> [IO, IO, Array[Process::Waiter]]
+                   | [T] (*untyped cmds, **untyped opts) { (IO first_stdin, IO last_stdout, Array[Process::Waiter] wait_threads) -> T } -> T
+
+    def pipeline_start: (*untyped cmds, **untyped opts) -> Array[Process::Waiter]
+                      | [T] (*untyped cmds, **untyped opts) { (Array[Process::Waiter] wait_threads) -> T } -> T
+  end
+end
+
+module Open3
+  include RigorCoreOverlay::Open3Pipelines
+  extend RigorCoreOverlay::Open3Pipelines
+end

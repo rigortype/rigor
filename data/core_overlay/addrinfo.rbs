@@ -1,0 +1,21 @@
+# Rigor core overlay — supplemental signatures, loaded only with the `resolv`
+# library, whose manifest brings in `socket`, where `Addrinfo` is declared
+# (see `RbsLoader::LIBRARY_SUPPLEMENT_CORE_OVERLAYS`).
+#
+# --- Addrinfo.getaddrinfo takes six positional arguments ---
+#
+# Issue #4200. rbs declares four (`nodename, service, family, socktype`, the
+# last one named `protocol`), but CRuby reads `(node, service, family,
+# socktype, protocol, flags, timeout: nil)` (`addrinfo_s_getaddrinfo` in
+# `ext/socket/raddrinfo.c`), so a fifth or sixth argument reported
+# `call.wrong-arity`. The arm is prepended to upstream's (`| ...`), which every
+# supported rbs line declares. Its parameters spell `X | NilClass`, as the
+# other arms here do. Delete this file once upstream declares the six.
+class Addrinfo
+  def self.getaddrinfo: ((String | NilClass) nodename, (String | Integer | NilClass) service,
+                         ?(Symbol | Integer | String | NilClass) family,
+                         ?(Symbol | Integer | String | NilClass) socktype,
+                         ?(Integer | NilClass) protocol, ?(Integer | NilClass) flags,
+                         ?timeout: untyped) -> Array[Addrinfo]
+                      | ...
+end

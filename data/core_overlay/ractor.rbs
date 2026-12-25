@@ -1,0 +1,17 @@
+# Rigor core overlay — supplemental core signatures, every rbs line.
+#
+# --- Ractor#close ---
+#
+# Issue #4200. CRuby defines `Ractor#close` (`ractor.rb`), which closes the
+# default port; rbs declares only `Ractor::Port#close`, so
+# `ractor.close` reported `call.undefined-method`. Declared on a module so that
+# a later direct declaration overrides it (see `process.rbs`).
+module RigorCoreOverlay
+  module RactorClose
+    def close: () -> untyped
+  end
+end
+
+class Ractor
+  include RigorCoreOverlay::RactorClose
+end

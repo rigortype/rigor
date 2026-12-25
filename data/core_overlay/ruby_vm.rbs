@@ -1,0 +1,76 @@
+# Rigor core overlay — supplemental core signatures, every rbs line.
+#
+# --- RubyVM methods rbs does not declare ---
+#
+# Issue #4200. CRuby defines `RubyVM.stat` / `keep_script_lines(=)` (`vm.c`),
+# the `RubyVM::InstructionSequence` compile, disassemble and binary singletons
+# (`iseq.c`) and `RubyVM::AbstractSyntaxTree::Node#node_id` / `script_lines` /
+# `source` (`ast.rb`), which no rbs release through 4.4 declares, so correct
+# code reported `call.undefined-method`.
+#
+# The return of a method that answers nil only in some setups (`disasm` of a C
+# method; `script_lines` / `source` unless lines were kept) is `untyped`, so
+# that chaining on it is not reported.
+#
+# Each method is declared on a module the class includes or extends, so that a
+# later direct declaration overrides it instead of raising
+# `DuplicatedMethodDefinitionError` for the whole class (see `process.rbs`).
+module RigorCoreOverlay
+  module RubyVMSingleton
+    def stat: (Symbol key) -> Integer
+            | (?Hash[Symbol, untyped] hash) -> Hash[Symbol, untyped]
+
+    def keep_script_lines: () -> bool
+
+    def keep_script_lines=: [T] (T flag) -> T
+  end
+
+  module InstructionSequenceSingleton
+    def compile: (untyped source, ?String? file, ?String? path, ?untyped line, ?untyped options,
+                  **untyped) -> RubyVM::InstructionSequence
+
+    def compile_prism: (untyped source, ?String? file, ?String? path, ?untyped line, ?untyped options,
+                        **untyped) -> RubyVM::InstructionSequence
+
+    def compile_parsey: (untyped source, ?String? file, ?String? path, ?untyped line, ?untyped options,
+                         **untyped) -> RubyVM::InstructionSequence
+
+    def compile_file: (path file, ?untyped options, **untyped) -> RubyVM::InstructionSequence
+
+    def compile_file_prism: (path file, ?untyped options, **untyped) -> RubyVM::InstructionSequence
+
+    def compile_option: () -> Hash[Symbol, untyped]
+
+    def compile_option=: [T] (T options) -> T
+
+    def disasm: (untyped body) -> untyped
+
+    def disassemble: (untyped body) -> untyped
+
+    def load_from_binary: (String binary) -> RubyVM::InstructionSequence
+
+    def load_from_binary_extra_data: (String binary) -> String
+  end
+
+  module AbstractSyntaxTreeNode
+    def node_id: () -> Integer
+
+    def script_lines: () -> untyped
+
+    def source: () -> untyped
+  end
+end
+
+class RubyVM
+  extend RigorCoreOverlay::RubyVMSingleton
+end
+
+class RubyVM::InstructionSequence
+  extend RigorCoreOverlay::InstructionSequenceSingleton
+end
+
+module RubyVM::AbstractSyntaxTree
+  class Node
+    include RigorCoreOverlay::AbstractSyntaxTreeNode
+  end
+end

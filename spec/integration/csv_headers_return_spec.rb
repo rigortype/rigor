@@ -17,9 +17,11 @@ RSpec.describe "CSV headers: return (#4307)", type: :runner do
   end
 
   def reports(source, sig: {})
-    analyzed(source, sig: sig).diagnostics.reject { |d| d.severity == :info }.map do |d|
-      [d.qualified_rule, d.message]
+    # On rbs 3.x the preamble's top-level `include` reads as an unresolved top-level call.
+    shown = analyzed(source, sig: sig).diagnostics.reject do |d|
+      d.severity == :info || d.qualified_rule == "call.unresolved-toplevel"
     end
+    shown.map { |d| [d.qualified_rule, d.message] }
   end
 
   def table = "CSV::Table[CSV::Row]"

@@ -1,0 +1,3 @@
+- **[inference]** A parenthesised or `begin` statement list used as an operand, argument or condition no longer reads a name it wrote as its old value. ([#4253](https://github.com/rigortype/rigor/pull/4253))
+  - `c = nil; (c = 5; c) + 1` no longer reports `undefined method '+' for nil`.
+  - The value is untyped there, so a real error on it is no longer reported either.

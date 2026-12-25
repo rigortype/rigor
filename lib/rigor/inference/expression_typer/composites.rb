@@ -10,14 +10,14 @@ module Rigor
     class ExpressionTyper
       # Typers of nodes whose answer is built from the types of their children: hash, array, range, interpolation and
       # the pass-through nodes (parentheses, statements, `else`, `ensure`, `when` / `in`, `class` / `module` bodies).
-      # Reads no state; calls back {ExpressionTyper#type_of}. The entries are `type_of_statements_node`,
-      # `type_of_program`, `type_of_hash`, `type_of_interpolated_string`, `type_of_embedded_statements`,
-      # `type_of_class_or_module`, `type_of_else`, `type_of_when_or_in`, `type_of_ensure`, `statements_or_nil`,
-      # `type_of_shareable_constant`, `type_of_implicit`, `array_type_for`, `parentheses_type_for`, `type_of_range`;
-      # every other method is private to the module (ADR-116 C3). State is passed, not shared: each entry takes the
-      # values it reads from the typer as trailing positional parameters (`scope`, `tracer`) and the typer itself
-      # (`typer`) when it calls back. `NO_STATIC_HASH_KEY` is the class's private sentinel, read lexically: moving its
-      # initialiser would add a row to a gate file.
+      # Reads no state; calls back {ExpressionTyper#type_of} and `type_of_sequence`. The entries are
+      # `type_of_statements_node`, `type_of_program`, `type_of_hash`, `type_of_interpolated_string`,
+      # `type_of_embedded_statements`, `type_of_class_or_module`, `type_of_else`, `type_of_when_or_in`,
+      # `type_of_ensure`, `statements_or_nil`, `type_of_shareable_constant`, `type_of_implicit`, `array_type_for`,
+      # `parentheses_type_for`, `type_of_range`; every other method is private to the module (ADR-116 C3). State is
+      # passed, not shared: each entry takes the values it reads from the typer as trailing positional parameters
+      # (`scope`, `tracer`) and the typer itself (`typer`) when it calls back. `NO_STATIC_HASH_KEY` is the class's
+      # private sentinel, read lexically: moving its initialiser would add a row to a gate file.
       module Composites
         module_function
 
@@ -184,7 +184,7 @@ module Rigor
         end
 
         def type_of_embedded_statements(node, typer)
-          statements_type_for(node.statements, typer)
+          typer.type_of_sequence(node.statements&.body)
         end
 
         # `class Foo; body; end`, `module Foo; body; end`, and `class << x; body; end` evaluate to the value of
@@ -324,6 +324,7 @@ module Rigor
         def parentheses_type_for(node, typer)
           body = node.body
           return Type::Combinator.constant_of(nil) if body.nil?
+          return typer.type_of_sequence(body.body) if body.is_a?(Prism::StatementsNode)
 
           typer.type_of(body)
         end

@@ -1,3 +1,7 @@
 - **[inference]** A block whose only possible matches are a `===`, `when` or pin that reads a local or instance variable which cannot hold a Regexp no longer makes the match globals read `String?`, so a copy of `$1` used after the call is not reported. ([#4359](https://github.com/rigortype/rigor/pull/4359))
   - They read `Dynamic[top]` inside the block and after the call.
   - An implicit-self call such as `puts` between the block and the read still forgets them.
+  - Reading them as untyped adds three forms of report on programs Ruby runs, which master already gives when the operator is a plain statement such as `lit === 1`; accepting them is pending the maintainer's decision.
+  - A guard that cannot hold, with a method the guarded class lacks: `case $1 when Integer then $1.upcase else :no end` (Ruby: `:no`).
+  - The same guard under a declared `String?` return: `case $1 when Integer then $1 else $1 end` (Ruby: `"1"`) reports `def.return-type-mismatch`.
+  - An unknown value used as a condition: `id = $1.to_s; label = nil; label = "item #{id}" if id; label.upcase` (Ruby: `"ITEM 1"`) reports a possible `nil` receiver.

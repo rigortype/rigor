@@ -185,6 +185,17 @@ RSpec.describe Rigor::Inference::MatchRebinding do
       expect(inert_only?("items.each { |i| lit === i }", typed.with_inferred_param_mark(:lit))).to be(false)
     end
 
+    it "does not hold for a local or instance variable the block writes, in any write form" do
+      both = typed.with_ivar(:@lit, string)
+
+      ["lit", "@lit"].each do |name|
+        expect(inert_only?("items.each { |i| other = i; #{name} === i }", both)).to be(true), name
+        ["#{name} = i", "#{name} += i", "#{name} ||= i", "#{name} &&= i", "#{name}, other = i"].each do |write|
+          expect(inert_only?("items.each { |i| #{write}; #{name} === i }", both)).to be(false), write
+        end
+      end
+    end
+
     it "does not hold for a name a nested lambda writes or declares" do
       expect(inert_only?("items.each { |i| -> { lit = i }; lit === i }")).to be(false)
       expect(inert_only?("items.each { |i| ->(lit) { lit === i } }")).to be(false)
@@ -935,7 +946,7 @@ RSpec.describe Rigor::Inference::MatchRebinding do
 
     it "leaves the walk's answer past an operator that may run a match" do
       ["str =~ /z/", "str =~ re", "re =~ str", "re === str", "obj =~ n", "str.=~(n, n)", "str.=~", "str.length",
-       "[1].each { re === str }"].each do |source|
+       "[1].each { re === str }", "[1].each(&str)"].each do |source|
         expect(read(source)).to eq(string), source
         expect(read(source, after: typed)).to be_nil, source
       end

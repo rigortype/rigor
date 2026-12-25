@@ -36,10 +36,8 @@ module Rigor
 
             # @param call — {.call_of}'s answer.
             # @param comments — the file's `Prism::Comment`s.
-            # @param ascii — true for a file {Utf8Source} converted: a member that is not ASCII has another name there.
-            def initialize(call, comments, ascii: false)
+            def initialize(call, comments)
               @call = call
-              @ascii = ascii
               @by_line = comments.to_h { |comment| [comment.location.start_line, comment.location.slice] }
               @notices = []
               @annotated = false
@@ -96,7 +94,7 @@ module Rigor
             # whole file (#4244), or one that is not UTF-8, on which the parser raises (#4233).
             def member_name(arg)
               name = arg.is_a?(::Prism::SymbolNode) ? Rigor::Source::Literals.symbol(arg) : nil
-              return nil if name.nil? || (@ascii && !name.name.ascii_only?)
+              return nil if name.nil?
 
               name if Rigor::Source::Utf8Text.utf8?(name.name) && RBS_KEYWORD.match?(name.name)
             end

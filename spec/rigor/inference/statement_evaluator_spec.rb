@@ -666,7 +666,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
 
       body_changes_log = { preamble: "@log = 1", body: "@log = $thing" }
       # The receiver is a `Sink` only between two writes, so no scope on the edge types it as one.
-      sink = 'class Sink; def to_s = ($state = 2).then { "s" }; end; x = 1'
+      sink = 'class Sink; def to_s = ($state = 2).then { "s" }; end; x = 1; @sink = Sink.new'
       {
         "a call no signature answers" => ["logger_warn('x')", {}],
         "an interpolated string" => ["puts \"a\#{1}\"", {}],
@@ -692,8 +692,8 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         "an operator write of an ivar only the body changes" => ["@log += 1", body_changes_log],
         "an operator write on an untyped value" => ["a = nil; @unknown += 1", {}],
         "a call on a local the clause rebinds" => ["x = $thing; x.to_s", { preamble: "x = 1" }],
-        "a call on a local rebound only for the call" => ["x = Sink.new; x.to_s; x = 2", { preamble: sink }],
-        "a parenthesized call on such a local" => ["x = Sink.new; (x).to_s; x = 2", { preamble: sink }],
+        "a call on a local rebound only for the call" => ["x = @sink; x.to_s; x = 2", { preamble: sink }],
+        "a parenthesized call on such a local" => ["x = @sink; (x).to_s; x = 2", { preamble: sink }],
         "a call on an ivar the clause rebinds" => ["@x = $thing; @x.to_s", { preamble: "@x = 1" }],
         "an operator write of a local the clause rebinds" => ["x = $thing; x += 1", { preamble: "x = 1" }],
         "a splatted exception list" => ["", { rescue_line: "rescue *LIST" }],

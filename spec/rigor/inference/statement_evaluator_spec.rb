@@ -601,6 +601,20 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       expect(entry_bindings(source, Prism::IfNode, :$state).map(&:describe)).to eq(["\"idle\" | Dynamic[top]"])
     end
 
+    it "carries the exception a retrying `rescue => $err` leaves in a global the body writes" do
+      source = <<~RUBY
+        $err = nil
+        begin
+          ping if $err
+          $err = nil
+          work
+        rescue => $err
+          retry
+        end
+      RUBY
+      expect(entry_bindings(source, Prism::IfNode, :$err).map(&:describe)).to eq(["StandardError?"])
+    end
+
     # The first-entry value of either is whatever the rest of the program left there, so no binding states it.
     ["$intro", "@@intro"].each do |name|
       it "leaves a `#{name}` only the retrying arm introduces unbound" do
@@ -687,6 +701,24 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
             raise "boom" if $arm < 3
           rescue
             $arm += 1
+            retry
+          end
+        RUBY
+        expect(truthy_rows(source)).to eq([])
+      end
+
+      it "reports nothing on a global a method the retrying arm calls writes" do
+        source = <<~RUBY
+          def slow_down
+            $mode = :slow
+          end
+
+          $mode = :fast
+          begin
+            puts "fast" if $mode == :fast
+            raise "boom"
+          rescue
+            slow_down
             retry
           end
         RUBY

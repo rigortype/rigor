@@ -52,6 +52,23 @@ RSpec.describe Rigor::Inference::StatementEvaluator::PatternBindings do
     described_class.bind_rescue_reference(rescue_clause(source), start, evaluator)
   end
 
+  describe "a class capture of an untyped subject (#4373)" do
+    let(:bound) { scope.with_local(:x, combinator.untyped).with_local_origin(:x, :given_cause) }
+
+    def captured(source) = bound.evaluate(Prism.parse(source, scopes: [[:x]]).value).last
+
+    it "binds the subject, with its cause, under Object" do
+      after = captured("x => Object => q")
+
+      expect(after.local(:q)).to eq(combinator.untyped)
+      expect(after.local_origin(:q)).to eq(:given_cause)
+    end
+
+    it "binds the class under any other" do
+      expect(captured("x => Integer => q").local(:q)).to eq(integer)
+    end
+  end
+
   # `[subject_node, pattern]` of the first `in` branch of `source`'s `case`.
   def first_in(source)
     node = Prism.parse(source).value.statements.body.first

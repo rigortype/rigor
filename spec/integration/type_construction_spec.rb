@@ -1624,6 +1624,20 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
+  describe "fixtures/object_class_test.rb — a test against Object or BasicObject (#4373)" do
+    let(:harness) { harness_for("object_class_test") }
+
+    it "keeps an untyped value untyped, and concrete types as they were" do
+      mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
+      expect(mismatches).to be_empty
+    end
+
+    it "reports an unknown method only past a test that names a class with a method table" do
+      reported = harness.diagnostics.select { |d| d.rule == "call.undefined-method" }
+      expect(reported.map(&:line)).to eq(marked_lines(harness, "# GENUINE"))
+    end
+  end
+
   describe "fixtures/regex_global_narrowing.rb — C1 regex match-data global narrowing" do
     let(:harness) { harness_for("regex_global_narrowing") }
 

@@ -1,34 +1,30 @@
 # Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
 # `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
 #
-# --- GC.start / GC#garbage_collect `global:` and GC.stat `scope:` (Ruby 4.1) ---
+# --- GC.start / GC#garbage_collect `global:` and GC.stat `process:` (Ruby 4.1) ---
 #
 # Issue #1718. Ruby 4.1's `gc.rb` adds a `global:` keyword to the collection
-# entry points and a `scope:` keyword to `GC.stat`:
+# entry points and a `process:` keyword to `GC.stat`:
 #
 #   def self.start full_mark: true, immediate_mark: true, immediate_sweep: true, global: true
 #   def garbage_collect full_mark: true, immediate_mark: true, immediate_sweep: true, global: true
-#   def self.stat hash_or_key = nil, scope: :ractor
+#   def self.stat hash_or_key = nil, process: false
 #
-# `scope:` is `:ractor`, `:local` or `:global` and raises `ArgumentError`
-# otherwise; it is declared `Symbol` so that a scope held in a variable is
-# not reported. No rbs release through 4.3 declares either keyword. Rigor
+# No rbs release through 4.3 declares either keyword. Rigor
 # does not check keyword names today, so these entries make the signatures
 # correct for when it does.
 # `ObjectSpace.garbage_collect` takes `global:` too (`object_space.rbs`).
 #
-# `scope:` is 4.1.0-preview1's; preview2 replaced it with `process:`, which
-# rbs 4.4.0 declares along with `global:`. Issue #4191 tracks the correction
-# here.
+# 4.1.0-preview1 had `scope:` where 4.1.0 has `process:` (issue #4191).
 #
-# This file loads only under rbs < 4.4. Delete it once the gemspec's `rbs`
+# rbs 4.4.0 declares both keywords, so this file loads only under rbs < 4.4. Delete it once the gemspec's `rbs`
 # floor reaches 4.4.
 #
-# `GC.stat` with `scope:` has one arm per form, each answering what the
+# `GC.stat` with `process:` has one arm per form, each answering what the
 # upstream arm of that form does. The overload selector matches a call's
 # keyword hash against an overload's keywords (#1727), so
-# `GC.stat(:count, scope: :global)` takes the `Integer` arm and
-# `GC.stat({}, scope: :global)` the `Hash` one.
+# `GC.stat(:count, process: true)` takes the `Integer` arm and
+# `GC.stat({}, process: true)` the `Hash` one.
 #
 # Declared unconditionally, not gated on `target_ruby` (ADR-121 § Rejected
 # alternatives; false positives outrank). Each entry is an `| ...`
@@ -37,7 +33,7 @@
 # positional argument and answer the same type, so the arm changes no
 # selected return, and an arm with a REQUIRED keyword would switch
 # `call.wrong-arity` off for the whole method (`compute_arity_envelope`
-# declines any method with one), losing `GC.start(1)`. `GC.stat`'s `scope:`
+# declines any method with one), losing `GC.start(1)`. `GC.stat`'s `process:`
 # arm does require its keyword, so that a call without it still selects
 # the upstream `(Symbol) -> Integer` / `(?Hash) -> Hash` arms; the cost is
 # that `GC.stat` is not arity-checked.
@@ -45,8 +41,8 @@ module GC
   def self.start: (?immediate_sweep: boolish, ?immediate_mark: boolish, ?full_mark: boolish, ?global: boolish) -> nil
                 | ...
 
-  def self.stat: (Symbol key, scope: Symbol) -> Integer
-               | (?Hash[Symbol, untyped]? hash, scope: Symbol) -> Hash[Symbol, untyped]
+  def self.stat: (Symbol key, process: boolish) -> Integer
+               | (?Hash[Symbol, untyped]? hash, process: boolish) -> Hash[Symbol, untyped]
                | ...
 
   def garbage_collect: (?immediate_sweep: boolish, ?immediate_mark: boolish, ?full_mark: boolish, ?global: boolish) -> nil

@@ -727,8 +727,8 @@ module Rigor
           end
 
           # #414 — every worker is monitored BEFORE any file is dispatched, so a worker that dies at
-          # construction is still observed. `Ractor#monitor` posts `:exited` / `:aborted` to this
-          # Ractor's default port, which is the same mailbox the workers push their results to.
+          # construction is still observed. `Ractor#monitor` posts a termination notice to this Ractor's
+          # default port, which is the same mailbox the workers push their results to.
           pool.each { |worker| worker.monitor(Ractor.current.default_port) }
 
           # A worker that died before its turn has a closed port: `Ractor#send` raises `Ractor::ClosedError`.
@@ -746,11 +746,10 @@ module Rigor
           # Bounded by TERMINATION, not by `:done`. A worker that dies never says `:done`, and the loop
           # that counted `:done` blocked on `Ractor.receive` for as long as the process lived — the whole
           # backend hung that way once `Environment.for_project` started raising `Ractor::IsolationError`
-          # inside `WorkerSession#initialize` (#414). Monitor notices are bare Symbols; worker messages
-          # are Arrays, so the two never collide.
+          # inside `WorkerSession#initialize` (#414).
           while terminated < pool.size
             message = Ractor.receive
-            if message.is_a?(Symbol)
+            if termination_notice?(message)
               terminated += 1
               next
             end
@@ -1117,6 +1116,13 @@ module Rigor
           worker.send(message)
         rescue Ractor::ClosedError
           nil
+        end
+
+        # Whether `message` is what `Ractor#monitor` posts when a worker ends, rather than one a worker sent. Ruby 4.0
+        # posts a bare `:exited` / `:aborted`; Ruby 4.1 posts `[ractor, :exited]` / `[ractor, :aborted]`. A worker's own
+        # message is an Array led by a Symbol, so neither form collides with it.
+        def termination_notice?(message)
+          message.is_a?(Symbol) || message.first.is_a?(Ractor)
         end
 
         def reporters

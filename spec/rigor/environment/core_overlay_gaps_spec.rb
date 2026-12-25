@@ -149,8 +149,8 @@ RSpec.describe "core overlays for methods and arguments rbs omits (#4200)", type
   it "declares nothing on Open3 or Addrinfo where their libraries are not loaded" do
     loader = Rigor::Environment::RbsLoader.new(libraries: [])
 
-    expect(loader.singleton_definition("Open3")).to be_nil
-    expect(loader.singleton_definition("Addrinfo")).to be_nil
+    expect(loader.class_known?("Open3")).to be(false)
+    expect(loader.class_known?("Addrinfo")).to be(false)
   end
 
   # Known limits, not the wanted answers: CRuby raises `TypeError` for both. rbs's own arm has no positional parameter,

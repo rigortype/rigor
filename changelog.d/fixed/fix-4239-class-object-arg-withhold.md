@@ -1,0 +1,5 @@
+- **[rigor check]** `call.argument-type-mismatch` no longer reports a class-object argument that the code has already tested in a way narrowing does not read. ([#4330](https://github.com/rigortype/rigor/pull/4330))
+  - With `c = flag ? Integer : String` and a parameter `singleton(Integer)`, a call under `unless c == String`, `if c != String`, `if [Integer, Float].include?(c)`, `if c.name == "Integer"` or a stored `ok = c == Integer` was reported, though Ruby passes only `Integer`.
+  - An argument made only of class objects that the parameter refuses only in part is now reported only when it is not a variable read, or reads a local that has that argument as its only read and one plain `c = value` write. An instance, class or global variable, a local with another read or write, and a method that calls `binding`, `eval` or `instance_eval` are not reported.
+  - A class object the parameter can never take, such as `String` for `singleton(Integer)`, is reported as before, and so is `c = flag ? Integer : String; q.one(c)`.
+  - A real mismatch in a class-object local is no longer reported once the local has another read.

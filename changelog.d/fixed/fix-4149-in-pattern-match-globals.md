@@ -1,3 +1,4 @@
 - **[inference]** An `in` clause, `expr in pattern` or `expr => pattern` whose pattern holds a value that may be a Regexp no longer leaves an earlier match's `$~` and `$1` narrowed, so `flow.always-truthy-condition` no longer fires on a read after it. ([#4322](https://github.com/rigortype/rigor/pull/4322))
-  - A pinned variable or expression counts whatever its type, and so does a constant that does not resolve; the match globals then read as untyped.
+  - That covers a pinned value not proven to be `nil`, a boolean, a number, a Symbol or a String, and an unresolved all-capitals constant inside a structure; the match globals then read as untyped, and so does `Regexp.last_match`.
+  - This can add `possible nil receiver` where a value assigned under `if $1` is used after `in ^re` with `re` of unknown type.
   - A `case` whose `when` test reassigns the subject reads them as untyped too.

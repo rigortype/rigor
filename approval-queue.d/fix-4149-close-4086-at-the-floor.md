@@ -19,9 +19,10 @@ already read `Dynamic[top]`, except `in ^pat`, which this PR covers.
 
 ## Decision
 
-Close at the floor and decline both asks: nothing reports on correct code, and the group count can be filed on its own.
+Close at the floor and decline both asks. The floor itself can report a correct program: a value assigned under `if $1`
+after a floored clause may be `nil` to the analysis. The group count can be filed on its own.
 
 ## To undo
 
-File the group count as a precision issue; it would bind a value-pinned Regexp constant's `when` and `in` clause as a
-literal's in `Narrowing.apply_when_regex_globals`.
+Reopen #4086, or file the group count as a precision issue: it would bind a value-pinned Regexp constant's `when` and
+`in` clause as a literal's, from `Narrowing.apply_when_regex_globals` and `Narrowing.in_pattern_regex_scopes`.

@@ -232,6 +232,22 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
         RUBY
       end
 
+      it "resets an instance variable a call nested in the guard's operands may write" do
+        # A.new.d raises NoMethodError: `clear` leaves `@x` `nil` before the body reads it.
+        expect(dumps(<<~RUBY)).to eq(["Dynamic[top]?"])
+          class A
+            def initialize(x = "s") = @x = x
+            def clear = (@x = nil; true)
+            def d
+              return unless @x
+              case 1
+              in Integer if [clear].any? then dump_type(@x)
+              end
+            end
+          end
+        RUBY
+      end
+
       it "forgets a global a guard's call rewrites (#4140)" do
         # f => false. The one report is the guard's own line (`bump` returns `false`), none on `$g == 0`.
         source = <<~RUBY

@@ -48,7 +48,7 @@
 # any, and exits 0. An engine failure and an unmet floor still exit non-zero. It takes no adjudication file. When the
 # two revisions have identical engine trees it says so and runs neither, so a gem update alone is not compared.
 #
-# `--require-files N` holds the number of Ruby files each engine analysed, in either mode. A row floor cannot show that
+# `--require-files N` holds the number of files each engine found to analyse, in either mode. A row floor cannot show that
 # a real project was reached: a missing target and a `Gemfile.lock` without RBS each report a row of their own.
 #
 # Usage:
@@ -87,7 +87,7 @@ module EngineDiagDiff
 
   module_function
 
-  # One engine over one corpus, in THIS process: its rows, and how many Ruby files it analysed. Only ever called in a
+  # One engine over one corpus, in THIS process: its rows, and how many files it found to analyse. Only ever called in a
   # `--measure` child.
   def measure(engine_dir, corpus_dir, targets)
     $LOAD_PATH.unshift(File.join(engine_dir, "lib"))
@@ -267,7 +267,7 @@ module EngineDiagDiff
   # The files floor, held in both engines.
   def file_problems(base_files, head_files, required)
     { "base" => base_files, "head" => head_files }.filter_map do |side, files|
-      "the #{side} analysed #{files} Ruby file(s), fewer than the required #{required}" if files < required
+      "the #{side} found #{files} file(s) to analyse, fewer than the required #{required}" if files < required
     end
   end
 

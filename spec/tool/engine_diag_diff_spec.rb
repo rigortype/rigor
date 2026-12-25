@@ -92,14 +92,16 @@ RSpec.describe "tool/engine_diag_diff.rb" do
         expect(JSON.parse(out).fetch("diagnostics")).to eq([])
 
         summary = File.join(dir, "summary.md")
-        out, err, status = Open3.capture3(RbConfig.ruby, File.join(EngineDiagDiff::ROOT, "tool/engine_diag_diff.rb"),
-                                          "--base", "HEAD", "--head", "HEAD", "--corpus-dir", dir,
-                                          "--target", "lib", "--rule", "call.undefined-method",
-                                          "--require-base-rows", "1",
-                                          "--require-rows-in", "lib/:1", "--summary", summary)
+        argv = [RbConfig.ruby, File.join(EngineDiagDiff::ROOT, "tool/engine_diag_diff.rb"),
+                "--base", "HEAD", "--head", "HEAD", "--corpus-dir", dir, "--target", "lib",
+                "--rule", "call.undefined-method", "--require-base-rows", "1", "--require-rows-in", "lib/:1"]
+        out, err, status = Open3.capture3(*argv, "--require-files", "1", "--summary", summary)
         expect(status.exitstatus).to eq(0), "#{out}\n#{err}"
         expect(out).to include("Base 1 row(s), head 1: 0 removed, 0 added.")
         expect(File.read(summary)).to include("Reach before --rule filtering: base 1 row(s), head 1.")
+
+        out, _, status = Open3.capture3(*argv, "--require-files", "2")
+        expect([status.exitstatus, out]).to match([1, /the base found 1 file.*the head found 1 file/m])
       end
     end
   end
@@ -498,11 +500,11 @@ RSpec.describe "tool/engine_diag_diff.rb" do
       expect(run_stubbed.first).to eq(1)
     end
 
-    it "fails either engine that analysed fewer files than required, whatever rows it reports" do
+    it "fails either engine that found fewer files than required, whatever rows it reports" do
       [[4, 5], [5, 4]].zip(%w[base head]) do |files, side|
         status, printed, summary = run_stubbed("--advisory", "--require-files", "5", head: [row(1)], files: files)
         expect(status).to eq(1)
-        expect([printed, summary]).to all(include("**FAILED:** the #{side} analysed 4 Ruby file(s)"))
+        expect([printed, summary]).to all(include("**FAILED:** the #{side} found 4 file(s) to analyse"))
       end
       expect(run_stubbed("--advisory", "--require-files", "5").first).to eq(0)
     end

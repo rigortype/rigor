@@ -1384,7 +1384,7 @@ jobs:
   # compares a count once a week, so it misses a row that replaces another
   # and names no PR. It warns on any difference and never fails for one, so
   # it is deliberately NOT in the `required` fan-in below; it exits non-zero
-  # only when an engine run fails or an engine analysed fewer than 1000 of
+  # only when an engine run fails or an engine found fewer than 1000 of
   # the 1295 Ruby files there. No Mastodon code runs: Rigor only parses it.
   mastodon-diagnostics:
     name: Mastodon diagnostics (advisory)

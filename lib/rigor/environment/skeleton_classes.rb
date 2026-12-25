@@ -24,13 +24,12 @@ module Rigor
       def self.include?(class_name) = NAMES.include?(class_name.to_s)
 
       # Whether `method_definition`, found by looking a call on `class_name` up in RBS, is one the call cannot reach:
-      # a private method a listed class only inherits, on a receiver other than `self`. `Gem::Package.open` finds
+      # a private method of a listed class, on a receiver other than `self`. `Gem::Package.open` finds
       # `Kernel#open` that way, which is no declaration of `Gem::Package.open`. An implicit-receiver or `self.` call
       # (`raise`, `format`) reaches it and keeps it.
       def self.unreachable_inherited?(method_definition, class_name, call_node)
         return false unless include?(class_name)
         return false unless method_definition.private?
-        return false if method_definition.defined_in.to_s.delete_prefix("::") == class_name.to_s.delete_prefix("::")
 
         receiver = call_node&.receiver
         call_node.nil? || !(receiver.nil? || receiver.is_a?(Prism::SelfNode))

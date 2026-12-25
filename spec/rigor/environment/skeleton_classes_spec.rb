@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
+require "prism"
 require "rigor/analysis/runner"
+require "rigor/inference/protection_scanner"
 require_relative "../../support/runner_helpers"
 
 # Issue #4310 — rbs 4.3.0 declares `Gem::Package` and its Tar readers as skeletons, so the calls below read as
@@ -97,9 +99,12 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
       include Rigor::Testing
       Gem::Package.open($stdin) { |pkg| dump_type(pkg) }
       dump_type(Gem::Package.open($stdin))
+      dump_type(Integer.format("%d", 2))
     RUBY
 
-    expect(messages(source)).to eq(["dump_type: Dynamic[top]", "dump_type: Dynamic[top]", *control_messages])
+    # The last line raises in Ruby: it pins that a class outside the list keeps the answer it had.
+    expect(messages(source))
+      .to eq(["dump_type: Dynamic[top]", "dump_type: Dynamic[top]", "dump_type: String", *control_messages])
   end
 
   # Ruby prints "a" and nil.
@@ -195,6 +200,17 @@ RSpec.describe Rigor::Environment::SkeletonClasses do
 
     expect(messages(source))
       .to eq(["dump_type: Gem::Package::TarReader", "dump_type: String", *control_messages])
+  end
+
+  it "records why a skeleton class's undeclared call is unknown" do
+    skip_unless_declared
+
+    scanner = Rigor::Inference::ProtectionScanner.new(
+      scope: Rigor::Scope.empty(environment: Rigor::Environment.default)
+    )
+    result = scanner.scan(Prism.parse("Gem::Package.build(nil).to_s\n").value)
+
+    expect(result.sites.find { it.method_name == "to_s" }.dynamic_origin).to eq(:external_gem_without_rbs)
   end
 
   it "names the class in either spelling, and no class outside the list" do

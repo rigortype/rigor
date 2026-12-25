@@ -1316,21 +1316,15 @@ module Rigor
           when :nil?, :! then dispatch_unary_predicate(node, scope, name, miss_target)
           when :is_a?, :kind_of? then analyse_class_predicate(node, scope, exact: false)
           when :instance_of? then analyse_class_predicate(node, scope, exact: true)
-          when :==, :!=, :===, :eql?, :equal? then dispatch_equality_predicate(node, scope, name, miss_target)
+          when :==, :!= then analyse_equality_predicate(node, scope, equality: name)
+          when :=== then analyse_case_equality_predicate(node, scope, miss_target)
           when :=~, :!~ then dispatch_regex_match_predicate(node, scope, name)
           when :match? then RegexMatch.analyse_whole_regex_match_predicate(node, scope)
           when :key?, :has_key?, :include?, :member? then PresencePredicates.analyse_key_presence_predicate(node, scope)
           when :empty?, :any?, :none? then PresencePredicates.analyse_array_emptiness_predicate(node, scope, name)
           when :respond_to? then analyse_respond_to_predicate(node, scope)
           when :nan?, :finite? then analyse_float_class_predicate(node, scope, name)
-          end
-        end
-
-        def dispatch_equality_predicate(node, scope, name, miss_target)
-          case name
-          when :==, :!= then analyse_equality_predicate(node, scope, equality: name)
-          when :=== then analyse_case_equality_predicate(node, scope, miss_target)
-          else analyse_literal_test(node, scope, miss_target)
+          else analyse_literal_test(node, scope, miss_target) # `eql?` and `equal?`, the names left
           end
         end
 

@@ -59,4 +59,18 @@ RSpec.describe "IO::Buffer's nil offsets and lengths (#4198)", type: :runner do
   it "does not check the arguments of hexdump" do
     expect(errors("b.hexdump(0, 8, nil)")).to eq([])
   end
+
+  # The declared types, which no `check` example can ask of `hexdump` while its arguments go unchecked. The first arm
+  # wins the selection, so the order is part of the pin.
+  it "prepends an arm to each of the three methods" do
+    definition = Rigor::Environment::RbsLoader.new(libraries: []).instance_definition("IO::Buffer")
+    arms = %i[get_string clear hexdump].to_h { |name| [name, definition.methods[name].method_types.first.to_s] }
+    offsets = "?::Integer | ::NilClass offset, ?::Integer | ::NilClass length"
+
+    expect(arms).to eq(
+      get_string: "(#{offsets}, ?::Encoding encoding) -> ::String",
+      clear: "(?::Integer value, #{offsets}) -> self",
+      hexdump: "(#{offsets}, ?::Integer width) -> ::String"
+    )
+  end
 end

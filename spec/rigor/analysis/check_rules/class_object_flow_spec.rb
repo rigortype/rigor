@@ -441,6 +441,83 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
       end
     end
 
+    describe "two names of one class are never a total refusal" do
+      def sig
+        <<~RBS
+          class Q
+            def rd: (singleton(Errno::EWOULDBLOCK)) -> void
+            def js: (singleton(JSON::Ext::Generator::State)) -> void
+            def pk: (singleton(OpenSSL::PKey::RSAError)) -> void
+            def mx: (singleton(Thread::Mutex)) -> void
+            def al: (singleton(Mutex)) -> void
+            def waits: () -> singleton(IO::EAGAINWaitReadable)
+            def state: () -> singleton(JSON::State)
+            def dh: () -> singleton(OpenSSL::PKey::DHError)
+            def lock: () -> singleton(Mutex)
+            def thread_lock: () -> singleton(Thread::Mutex)
+          end
+        RBS
+      end
+
+      def libraries = { "libraries" => %w[openssl json] }
+
+      def prelude
+        <<~RUBY
+          require "json"
+          require "openssl"
+          class Q
+            def rd(klass) = print(klass, " ")
+            def js(klass) = print(klass, " ")
+            def pk(klass) = print(klass, " ")
+            def mx(klass) = print(klass, " ")
+            def al(klass) = print(klass, " ")
+            def waits = IO::EAGAINWaitReadable
+            def state = JSON::State
+            def dh = OpenSSL::PKey::DHError
+            def lock = Mutex
+            def thread_lock = Thread::Mutex
+          end
+        RUBY
+      end
+
+      it "stays silent on the class itself under its other name, and below it" do
+        expect(reports(<<~RUBY, config: libraries)).to eq([])
+          def f
+            a = Q.new.waits
+            b = Q.new.state
+            c = Q.new.dh
+            d = Q.new.lock
+            e = Q.new.thread_lock
+            $stderr.puts a, b, c, d, e
+            print((a <= Errno::EWOULDBLOCK), " ")
+            Q.new.rd(a)
+            Q.new.js(b)
+            Q.new.pk(c)
+            Q.new.mx(d)
+            Q.new.al(e)
+          end
+          f # prints: true IO::EAGAINWaitReadable JSON::Ext::Generator::State OpenSSL::PKey::PKeyError Thread::Mutex Thread::Mutex
+        RUBY
+      end
+
+      it "still reports a class that is really apart from a name of the listed ones" do
+        program = <<~RUBY
+          def f
+            a = String
+            $stderr.puts a
+            Q.new.rd(a)
+            Q.new.mx(a)
+            Q.new.al(a)
+            Q.new.js(a)
+            Q.new.pk(a)
+          end
+          f # prints: String String String String String
+        RUBY
+
+        expect(reports(program, config: libraries).map(&:first)).to eq([4, 5, 6, 7, 8])
+      end
+    end
+
     describe "a total refusal reports whatever read the value" do
       it "for a class object the parameter's class is provably disjoint from" do
         expect(reports(<<~RUBY)).to eq([[2, "got singleton(String)"]])
@@ -679,6 +756,36 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
     # A signature's own class names arrive rooted (`::Numeric`) on the multi-overload channel.
     it "reads a rooted class name as the class" do
       expect([partial?(%w[Integer], %w[::Numeric]), partial?(%w[String], %w[::Integer])]).to eq([true, false])
+    end
+
+    # An environment whose RBS declares the OpenSSL, JSON and `net/http` names, so that each can be proven apart.
+    def with_libraries = Rigor::Environment.for_project(libraries: %w[openssl json net-http])
+
+    it "proves nothing of two names Ruby binds to one class" do
+      environment = with_libraries
+      expect([partial?(%w[OpenSSL::PKey::DHError], %w[OpenSSL::PKey::RSAError], environment),
+              partial?(%w[OpenSSL::PKey::ECError], %w[OpenSSL::PKey::DSAError], environment),
+              partial?(%w[JSON::State], %w[JSON::Ext::Generator::State], environment)]).to all(be(true))
+    end
+
+    # rbs declares one of the two `Net` names as a class, so no proof reaches them today; the list names the pair.
+    it "lists the two names of the HTTP client exception as one object" do
+      expect(described_class.one_object?("Net::HTTPServerException", "Net::HTTPClientException")).to be(true)
+    end
+
+    it "proves nothing when an ancestor of one side may be one object with an ancestor of the other" do
+      expect([partial?(%w[IO::EAGAINWaitReadable], %w[Errno::EWOULDBLOCK]),
+              partial?(%w[Errno::EWOULDBLOCK], %w[IO::EAGAINWaitReadable])]).to all(be(true))
+    end
+
+    it "proves classes apart that share an ancestor, a listed one or an `Errno::` one" do
+      expect([partial?(%w[IO::EAGAINWaitReadable], %w[IO::EAGAINWaitWritable]),
+              partial?(%w[JSON::State], %w[OpenSSL::PKey::DHError], with_libraries)]).to all(be(false))
+    end
+
+    it "reads an RBS class alias as its target on both sides" do
+      expect([partial?(%w[Mutex], %w[Thread::Mutex]), partial?(%w[Thread::Mutex], %w[Mutex])]).to all(be(true))
+      expect([partial?(%w[Mutex], %w[String]), partial?(%w[String], %w[Mutex])]).to all(be(false))
     end
 
     it "proves nothing without an environment" do

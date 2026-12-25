@@ -3427,6 +3427,16 @@ module Rigor
         [].freeze
       end
 
+      # `class_name` without its leading `::`, or the declared name an RBS class alias of it stands for (`Mutex` is
+      # `Thread::Mutex`).
+      def unaliased_class_name(class_name)
+        key = class_name.to_s.delete_prefix("::")
+        rbs_name = env && parse_type_name(key)
+        return key if rbs_name.nil?
+
+        canonical_module_name(rbs_name).to_s.delete_prefix("::")
+      end
+
       # @return every RBS-declared constant name (top-level prefixed, e.g., `"::Math::PI"`)
       #   currently loaded into the environment. Used by the cache producer that materialises the
       #   constant-type table; ordinary callers should keep using {#constant_type} for point lookups.

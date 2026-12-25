@@ -24,6 +24,16 @@ module Rigor
       # the program; a block or lambda shares the body it is written in, and a block parameter that shadows a local
       # is counted with it.
       class ClassObjectFlow
+        # Core and stdlib names RBS declares as separate classes and Ruby binds to one object, one list per object.
+        # Two names under {ERRNO} may be one too: which share an errno, and so a class, depends on the platform
+        # (`Errno::EAGAIN` and `Errno::EWOULDBLOCK` nearly everywhere). `class_object_flow_names_spec.rb` groups the
+        # loadable names by object and fails on a pair {.one_object?} misses.
+        ONE_OBJECT_NAMES = [
+          %w[Net::HTTPServerException Net::HTTPClientException].freeze,
+          %w[OpenSSL::PKey::PKeyError OpenSSL::PKey::DHError OpenSSL::PKey::DSAError OpenSSL::PKey::ECError
+             OpenSSL::PKey::RSAError].freeze,
+          %w[JSON::State JSON::Ext::Generator::State].freeze
+        ].freeze
         ERRNO = "Errno::"
         # A call under one of these names can read or write any local of its body through a `Binding` or a String.
         OPAQUE_CALLS = %i[binding eval instance_eval class_eval module_eval].freeze
@@ -46,7 +56,7 @@ module Rigor
           Prism::GlobalVariableAndWriteNode
         ].freeze
         NO_WRITES = [].freeze
-        private_constant :ERRNO, :OPAQUE_CALLS, :LOCAL_READS, :VARIABLE_READS, :OTHER_WRITES,
+        private_constant :ONE_OBJECT_NAMES, :ERRNO, :OPAQUE_CALLS, :LOCAL_READS, :VARIABLE_READS, :OTHER_WRITES,
                          :VARIABLE_COMPOUND_WRITES, :NO_WRITES
 
         # One body's locals: how many reads each name has, whether each write of it is a plain one
@@ -69,29 +79,36 @@ module Rigor
           loader = environment&.rbs_loader
           proof = loader && Environment::MemberConsistency::RbsProof.new(loader)
           members.any? do |member|
-            parameter_classes.any? { |name| !provably_disjoint?(member.class_name, name, proof) }
+            parameter_classes.any? { |name| !provably_disjoint?(member.class_name, name, loader, proof) }
           end
         end
 
-        # No class object can be at or below both classes: each is a class Ruby core or the stdlib declares, with an
-        # RBS chain that agrees with Ruby's ({Environment::MemberConsistency::RbsProof}), and neither chain holds the
-        # other. A module, a project or gem class and an unresolved name are never proven. Two `Errno::` names are
-        # not either: RBS declares `Errno::EAGAIN` and `Errno::EWOULDBLOCK` as two classes, and they are one object.
-        #
-        # This is the proof `Inference::ClassRelation.ordering(...) == :disjoint` gives once the narrowing half of
-        # #4239 lands; the predicate moves there then.
-        def self.provably_disjoint?(left, right, proof)
+        # True when Ruby may bind the two names to one class object although RBS declares each on its own.
+        def self.one_object?(left, right)
+          return true if left.start_with?(ERRNO) && right.start_with?(ERRNO)
+
+          ONE_OBJECT_NAMES.any? { |names| names.include?(left) && names.include?(right) }
+        end
+
+        # No class object can be at or below both classes: each, an RBS class alias read as its target, is a class
+        # Ruby core or the stdlib declares, with an RBS chain that agrees with Ruby's
+        # ({Environment::MemberConsistency::RbsProof}), neither chain holds the other, and no name on one chain may
+        # be one object with another name on the other ({.one_object?}: `IO::EAGAINWaitReadable` is below
+        # `Errno::EAGAIN`, which is `Errno::EWOULDBLOCK`). A module, a project or gem class and an unresolved name
+        # are never proven.
+        def self.provably_disjoint?(left, right, loader, proof)
           return false if proof.nil?
 
-          left = left.to_s.delete_prefix("::")
-          right = right.to_s.delete_prefix("::")
-          return false if left.start_with?(ERRNO) && right.start_with?(ERRNO)
-
+          left = loader.unaliased_class_name(left)
+          right = loader.unaliased_class_name(right)
           left_ancestors = proof.class_ancestors(left)
           right_ancestors = proof.class_ancestors(right)
           return false if left_ancestors.nil? || right_ancestors.nil?
+          return false if left_ancestors.include?(right) || right_ancestors.include?(left)
 
-          !left_ancestors.include?(right) && !right_ancestors.include?(left)
+          left_ancestors.none? do |above_left|
+            right_ancestors.any? { |above_right| above_left != above_right && one_object?(above_left, above_right) }
+          end
         end
         private_class_method :provably_disjoint?
 

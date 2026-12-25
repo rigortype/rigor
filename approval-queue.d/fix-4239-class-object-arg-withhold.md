@@ -32,13 +32,17 @@ call-site report may be withheld because of how the file reads a local.
 ## Decision
 
 A `call.argument-type-mismatch` whose refused argument is made of class objects, alone or beside `Dynamic` members, and
-whose refusal is partial, is reported only on a direct flow.
+whose refusal is partial, is reported only on a direct flow. No rule earlier in the class-object narrowing work is
+needed: the rule carries its own proof of which classes are apart.
 
 - *Partial*: the parameter names a `singleton(P)`, across every overload, and a member may still be a class it takes: a
-  `Dynamic` member, or a class object not provably disjoint from some such `singleton(P)`. Provably disjoint is
-  `MemberConsistency::RbsProof`'s answer (both are core or stdlib classes with an RBS chain that agrees with Ruby's, and
-  neither chain holds the other), and never for two `Errno::` names. A total refusal, a parameter that names no
-  `singleton`, and an argument with a member that is neither a class object nor `Dynamic` report as before.
+  `Dynamic` member, or a class object not provably disjoint from some such `singleton(P)`. Provably disjoint means that
+  both names, RBS class aliases read as their targets, are core or stdlib classes with an RBS chain that agrees with
+  Ruby's (`MemberConsistency::RbsProof`), neither chain holds the other, and no name on one chain may be one object with
+  another name on the other (`Errno::`, the two `Net` HTTP exception names, the `OpenSSL::PKey` error names, the two
+  `JSON` generator state names). The list is the rule's own rather than `RbsProof`'s, so
+  `rbs.contradicting-signature` does not change. A total refusal, a parameter that names no `singleton`, and an argument
+  with a member that is neither a class object nor `Dynamic` report as before.
 - *Direct flow*: the argument reads a local that, in the innermost enclosing `def`, `class` / `module` / `class << x`
   body or program, has that argument as its only read and at most one write, a `c = value` statement with no variable
   read or write in a result position of `value`; or it is not a variable read and has none in a result position. Result
@@ -65,17 +69,17 @@ What the rule gives up: a wrong class in a class-object instance variable is nev
 since the census follows no instance variable (`@c = flag ? Integer : String` passed to `singleton(Integer)`), and the
 same holds for class and global variables. A local with another read is the same loss (`puts c; Q.new.one(c)`).
 
-Known limits, each still reporting on correct code:
+Known limits:
 
+- A call under a wrong guard (`Q.new.one(c) if c == String`), which raises in Ruby, is not reported: the guard reads
+  the local. Narrowing class objects is [#4360](https://github.com/rigortype/rigor/issues/4360).
 - A union with a `nil` or another plain value beside the class objects.
 - A `Binding` reached through `send(:binding)` or another computed call.
 - A condition correlated with the value that reads no class object, `retry` and `redo` included.
 - A value tested through a reader, a method, a constant, an element, `tap` or a block form
   ([#4358](https://github.com/rigortype/rigor/issues/4358)).
 
-Measured before the second round of changes: `tool/engine_diag_diff.rb` removed no row and added none on Rigor's own
-`lib` (1 row on each side) and on a copy of faraday's `lib` (3 rows on each side), so neither corpus holds a report the
-rule withholds, lost or false. The spec's programs are what show both.
+MEASURED
 
 ## To undo
 
@@ -91,5 +95,7 @@ rule withholds, lost or false. The spec's programs are what show both.
 - Remove the paragraph on class objects from the `call.*` row of `docs/type-specification/diagnostic-policy.md`, and the
   changelog fragment if it is unreleased.
 
-The second consult's stricter rule would replace `ClassObjectFlow#direct?` alone. #4238 (the union rule of #2851) is
-planned on top of this rule and would report on the flows it now withholds if it were removed.
+`RbsLoader#unaliased_class_name` and its line in `sig/rigor/environment.rbs`, and
+`spec/rigor/analysis/check_rules/class_object_flow_names_spec.rb`, go with it. The second consult's stricter rule would
+replace `ClassObjectFlow#direct?` alone. #4238 (the union rule of #2851) is planned on top of this rule and would report
+on the flows it now withholds if it were removed.

@@ -31,7 +31,8 @@ module DeclarationMemberShapes
   }.freeze
   # The two members the fixture cannot fill, and why.
   UNFILLED = {
-    param_inferred_types: "only `coverage --protection`'s collection pass fills it"
+    param_inferred_types: "only `coverage --protection`'s collection pass fills it",
+    signed_returns: "only `sig-gen` sets it"
   }.freeze
 
   module_function

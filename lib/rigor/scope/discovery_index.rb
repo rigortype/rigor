@@ -50,6 +50,7 @@ module Rigor
       :struct_member_layouts,
       :param_inferred_types,
       :run_generation,
+      :signed_returns,
       :patched_line_readers,
       :clears_last_status,
       :defines_case_equality,
@@ -173,7 +174,8 @@ module Rigor
           implicit_self_evidence: "where the file's implicit-self readers sit; built lazily from its tree, never seeded"
         }.freeze,
         run_state: {
-          run_generation: "the identity token of the current run"
+          run_generation: "the identity token of the current run",
+          signed_returns: "which callees a sig-gen run writes a signature for; nil in every other run"
         }.freeze,
         sibling: {
           possible_discovered_methods: "the names and sides of discovered_methods that only a possible definer gives",
@@ -691,6 +693,10 @@ module Rigor
         # never see the runner seed (single-file probes, `run_source` before the seed applies): the memo
         # falls back to today's per-file `discovered_def_nodes` identity for those.
         run_generation: nil,
+        # #4247 — which callees `SigGen::Generator` writes a signature for: `:public`, or `:all` with private and
+        # protected methods. A call of one then types as the signature will read, not as the fold of the call's own
+        # arguments ({Inference::ExpressionTyper#signed_return}). Nil in every other run.
+        signed_returns: nil,
         # Issue #1359 — the `gets` / `readline` names this file patches in through the `define_method` family
         # (`$stdin.define_singleton_method(:gets) { … }`, `IO.define_method(:gets)`, `alias_method :gets, :x`, or a
         # computed name, which may be either), which `Inference::LastLine.reads_line?` declines on, as it does on a
@@ -980,7 +986,8 @@ module Rigor
                            clears_last_status defines_case_equality in_effect_refinements implicit_self_evidence]),
 
           # -- run_state -------------------------------------------------------------------------------------
-          part(:run_generation, :run_state, "the identity token of the current run", members: %i[run_generation])
+          part(:run_generation, :run_state, "the identity token of the current run", members: %i[run_generation]),
+          part(:signed_returns, :run_state, "which callees a sig-gen run signs", members: %i[signed_returns])
         ].freeze
 
         # The members whose table a reader hands to a consumer that takes only a real `Set` or `Hash` (a C-level type

@@ -62,8 +62,10 @@ require_relative "unknown_store_widening"
 require_relative "unthreaded_rebinds"
 require_relative "version_guard"
 require_relative "expression_typer/composites"
+require_relative "expression_typer/guard_signature"
 require_relative "expression_typer/missed_clause"
 require_relative "expression_typer/per_element_assemblers"
+require_relative "expression_typer/signed_return"
 require_relative "expression_typer/writes"
 require_relative "call_ladder/user_method"
 require_relative "call_ladder/project_singleton"
@@ -2011,18 +2013,6 @@ module Rigor
       # `CallLadder::TopLevelDef.try_call` / `CallLadder::UserMethod.infer` simply return the inferred return.
       # `clamp_unroll_result` still backstops an untrustworthy unrolled value independently of adoption.
 
-      # An extended (value-keyed) guard frame is `[plain_signature, value_key]` where `plain_signature` is
-      # itself the `[receiver, method]` pair; a plain frame is that pair directly.
-      def extended_frame?(frame)
-        frame.is_a?(Array) && frame.size == 2 && frame.first.is_a?(Array)
-      end
-
-      # The plain `(receiver, method)` signature carried by a guard frame: the frame itself for a plain
-      # frame, or its first element for an extended (value-keyed) frame.
-      def plain_part(frame)
-        extended_frame?(frame) ? frame.first : frame
-      end
-
       # True when `type` is a concrete value — a `Type::Constant` or a `Type::Tuple` whose elements are
       # (recursively) all value-pinned. ADR-55 slice 1: a value-pinned self-call result is adopted even
       # inside a class/method body (where WD3 otherwise keeps non-`Bot` returns as `Dynamic[top]`). A concrete
@@ -2665,14 +2655,24 @@ module Rigor
       # ({#positional_correspondence}): `arg_types` is then the call's keyword shape alone. Such a frame reads and
       # stores the return memo under a key of its own ({#return_memo_key}), which the incremental session re-drives
       # with the same flag ({#return_type_for}), and installs no `...` forwarding list.
-      def infer_user_method_return(def_node, receiver, arg_types, self_fold_safe: false, yield_type: nil,
-                                   refinements: nil, positionals_unknown: false)
+      #
+      # Issue #4247 — `owner:` is the class the asking rung resolved the `def` to, read by {SignedReturn} alone.
+      def infer_user_method_return(def_node, receiver, arg_types, self_fold_safe: false, # rubocop:disable Metrics/ParameterLists
+                                   yield_type: nil, refinements: nil, positionals_unknown: false, owner: nil)
         return nil if def_node.body.nil?
 
         call = [def_node, receiver, arg_types, self_fold_safe, yield_type, refinements, positionals_unknown]
-        return infer_user_method_return_unguarded(*call) unless KeyPresenceGuard.forcing_off?
+        result = if KeyPresenceGuard.forcing_off?
+                   KeyPresenceGuard.without_guards { infer_user_method_return_unguarded(*call) }
+                 else
+                   infer_user_method_return_unguarded(*call)
+                 end
+        # Nothing the call supplies: the fold is the return the signature is written from.
+        return result if def_node.parameters.nil? && yield_type.nil? && !self_fold_safe
 
-        KeyPresenceGuard.without_guards { infer_user_method_return_unguarded(*call) }
+        SignedReturn.of(result, def_node, receiver, owner, self, typing_state.stack(INFERENCE_GUARD)) do
+          infer_user_method_return_unguarded(def_node, receiver, [UNKNOWN_KEYWORDS], false, nil, refinements, true)
+        end
       end
 
       def infer_user_method_return_unguarded(def_node, receiver, arg_types, self_fold_safe, yield_type,
@@ -2692,8 +2692,8 @@ module Rigor
         # types differ at each level — observed as a `SystemStackError` once implicit-self calls began
         # resolving during the main walk. `describe(:short)` keeps non-Nominal receivers (the implicit
         # `Object` carrier for top-level / DSL-block defs) printable. A `Struct` / `Data` instance is keyed
-        # without its field values ({#recursion_receiver_descriptor}).
-        plain_signature = [recursion_receiver_descriptor(receiver), def_node.name]
+        # without its field values ({GuardSignature.of}).
+        plain_signature = GuardSignature.of(receiver, def_node.name)
         stack = typing_state.stack(INFERENCE_GUARD)
 
         # WD0 (RIGOR_BUDGET_TRACE) — one entry into user-method return inference. No-op when disabled.
@@ -3042,7 +3042,7 @@ module Rigor
           # ADR-84 WD3 — the referenced frame is the consulted owner: the OUTERMOST frame carrying this
           # plain signature (the seeder whose in-flight iterate the re-entry returns).
           note_transient_fallback(BudgetTrace::RECURSION_GUARD,
-                                  stack.index { |frame| plain_part(frame) == plain_signature } || 0)
+                                  stack.index { |frame| GuardSignature.plain(frame) == plain_signature } || 0)
           # ADR-55 slice 2: in-cycle re-entries return the current assumed summary (Kleene iterate, seeded
           # `bot`) instead of bare `untyped`. The fixpoint loop below seeds the entry on the outermost frame;
           # if a re-entry beats it here the entry already exists. The WD4 composition: slice 1's clamp/fuel
@@ -3064,7 +3064,7 @@ module Rigor
         # that value wrong), so clamp it back to `untyped`.
         would_have_been_guarded =
           extended &&
-          stack.any? { |frame| plain_part(frame) == plain_signature }
+          stack.any? { |frame| GuardSignature.plain(frame) == plain_signature }
 
         context = RecursionContext.new(
           receiver: receiver, arg_types: arg_types, plain_signature: plain_signature,
@@ -3115,7 +3115,7 @@ module Rigor
       # standalone (fuel consumption without exhaustion is invisible), and
       # the blanket exclusion refused 82% of mail's body evaluations for such final results (ADR-84).
       def memo_candidate?(stack, plain_signature)
-        stack.none? { |frame| plain_part(frame) == plain_signature }
+        stack.none? { |frame| GuardSignature.plain(frame) == plain_signature }
       end
 
       # Run-scoped return-memo bucket (ADR-84 WD2): a single retained slot keyed by the identity of the
@@ -3144,7 +3144,7 @@ module Rigor
       def trace_memo_refusal(stack, plain_signature)
         return unless BudgetTrace.enabled?
 
-        if stack.any? { |frame| plain_part(frame) == plain_signature }
+        if stack.any? { |frame| GuardSignature.plain(frame) == plain_signature }
           BudgetTrace.hit(BudgetTrace::MEMO_REFUSE_ON_STACK)
         else
           BudgetTrace.hit(BudgetTrace::MEMO_REFUSE_UNROLL)
@@ -3194,7 +3194,7 @@ module Rigor
       def evaluate_guarded_user_method_body(def_node, body_scope, stack, signature, context)
         # The outermost frame for this plain signature owns the summary entry and runs the fixpoint loop.
         # ADR-55 WD2.
-        outermost = stack.none? { |frame| plain_part(frame) == context.plain_signature }
+        outermost = stack.none? { |frame| GuardSignature.plain(frame) == context.plain_signature }
         first_unpinned = first_unpinned_frame?(stack, signature, context)
         state = typing_state
         state.push(INFERENCE_GUARD, signature)
@@ -3373,7 +3373,7 @@ module Rigor
       #
       # The block is part of the frame too: `yield` answers the frame's block ({#reentry_block_covered?}).
       # So is `self` (issue #3184): a `Struct` / `Data` re-entry whose field values differ from the frame's
-      # shares its plain signature ({#recursion_receiver_descriptor}) but not its return.
+      # shares its plain signature ({GuardSignature.of}) but not its return.
       def summary_covers_reentry?(entry, def_node, locals, receiver, positionals_unknown)
         return false unless reentry_block_covered?(entry, def_node)
         return false unless binding_covers?(entry[:receiver], receiver)
@@ -3695,18 +3695,6 @@ module Rigor
         return nil if keys.sum { |_, size| size } > RECURSION_VALUE_SIZE_CAP
 
         keys.map(&:first)
-      end
-
-      # Issue #3184 — the receiver half of the guard signature. A `Struct` / `Data` instance describes its field
-      # values (`Pt(x: 1)`), so recursing on a new instance (`Pt.new(x + 1).m`) would never meet the guard. It is
-      # keyed by class and member names; pinned field values unroll under the fuel ({#recursion_value_key}).
-      def recursion_receiver_descriptor(receiver)
-        case receiver
-        when Type::StructInstance, Type::DataInstance
-          kind = receiver.is_a?(Type::StructInstance) ? "Struct" : "Data"
-          "#{receiver.class_name || kind}(#{kind}: #{receiver.member_names.join(', ')})"
-        else receiver.describe(:short)
-        end
       end
 
       # The ADR-55 slice 1 value key: the pinned argument values, after a `Struct` / `Data` receiver's pinned

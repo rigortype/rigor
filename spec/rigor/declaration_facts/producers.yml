@@ -195,6 +195,10 @@ lib/rigor/inference/expression_typer.rb:
     Rigor::Inference::ExpressionTyper#prefix_statement_jump_free?: grandfathered
     Rigor::Inference::ExpressionTyper#untraced_type_of: grandfathered
     Rigor::Inference::ExpressionTyper#yield_reachable?: grandfathered
+lib/rigor/inference/expression_typer/signed_return.rb:
+  computes: whether a sig-gen run writes a signature for a callee
+  producers:
+    Rigor::Inference::ExpressionTyper::SignedReturn#signed?: "reads the recorded visibility and compares it; records no declaration fact"
 lib/rigor/inference/global_write_census.rb:
   computes: the global write census (aliases, answer-method defines, top-level mixins)
   producers:

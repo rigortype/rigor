@@ -419,6 +419,12 @@ module Rigor
       def dynamic: () -> Trinary
     end
 
+    module RbsLiteral
+      def self?.spellable?: (String | Symbol value) -> bool
+      def self?.string: (String value) -> String
+      def self?.symbol: (Symbol value) -> String
+    end
+
     module AcceptanceRouter
       def accepts: (Type::t other, ?mode: accepts_mode) -> AcceptsResult
     end

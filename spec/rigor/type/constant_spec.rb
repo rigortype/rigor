@@ -153,6 +153,43 @@ RSpec.describe Rigor::Type::Constant do
       expect(described_class.new("\xFF\xD8").erase_to_rbs).to eq('"\xFF\xD8"')
     end
 
+    # Issue #4246 — `#inspect` escapes by the locale, and writes `\u{…}`, which RBS does not read.
+    describe "in an ASCII locale" do
+      around do |example|
+        previous = Encoding.default_external
+        silence_encoding { Encoding.default_external = Encoding::US_ASCII }
+        example.run
+      ensure
+        silence_encoding { Encoding.default_external = previous }
+      end
+
+      def silence_encoding
+        verbose = $VERBOSE
+        $VERBOSE = nil
+        yield
+      ensure
+        $VERBOSE = verbose
+      end
+
+      it "spells text so that RBS reads the same value back" do
+        texts = [*0..0x17F].map { |code| [code].pack("U") } +
+                ["\u{1F600}", "\u{10FFFF}", "\u200B", "\u2028", "\uE000", "a\#{b}", "\#$x", "\#@x", "\\n", "th\u00E9",
+                 "a b"]
+        read = ->(value) { RBS::Parser.parse_type(described_class.new(value).erase_to_rbs).literal }
+
+        expect(texts.reject { |text| read.call(text) == text }).to eq([])
+        expect(texts.map(&:to_sym).reject { |name| read.call(name) == name }).to eq([])
+      end
+
+      it "keeps printable text as it is" do
+        expect(described_class.new("\u{1F600}").erase_to_rbs).to eq("\"\u{1F600}\"")
+        expect(described_class.new(:thé).erase_to_rbs).to eq(":th\u00E9")
+        control = "a\u0085"
+        expect(described_class.new(control.to_sym).erase_to_rbs).to eq(%q(:"a\u0085"))
+        expect(described_class.new(:"a b").erase_to_rbs).to eq(':"a b"')
+      end
+    end
+
     it "widen non-RBS-literal scalars to their class name" do
       expect(described_class.new(3.14).erase_to_rbs).to eq("Float")
       expect(described_class.new(Date.new(2026, 6, 1)).erase_to_rbs).to eq("Date")

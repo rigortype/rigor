@@ -1,5 +1,4 @@
-- **[engine]** A value that is always truthy no longer survives the falsey side of `&&`, a conditional or `return x if x`. ([#4257](https://github.com/rigortype/rigor/pull/4257))
-  - This covers `Data` and `Struct` instances and class objects, and Integer and Float ranges, and also applies to `&&=` and loop exits.
+- **[engine]** An Integer or Float range, or a `Data` or `Struct` class object, no longer survives the falsey side of `&&`, a conditional or `return x if x`. ([#4257](https://github.com/rigortype/rigor/pull/4257))
+  - The same holds for an intersection such as `non-empty-string`, and for `&&=` and loop exits.
   - It removes false reports and can add true ones, such as a method called on `nil` or `false` in an `else` arm.
   - A safe-navigation predicate such as `x&.positive?` now keeps `nil` on its falsey side.
-  - `Data` and `Struct` no longer assume an instance from a `.new` or `.[]` that your code redefines, or a `.new` your signatures declare to return something else; such a `.new` reads as untyped.

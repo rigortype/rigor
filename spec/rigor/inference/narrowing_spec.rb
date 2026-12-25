@@ -149,14 +149,11 @@ RSpec.describe Rigor::Inference::Narrowing do
       expect(described_class.narrow_falsey(union)).to eq(constant_nil)
     end
 
-    # Issue #4165. Each of these inhabits only truthy Ruby values: `Data.define(:v).new(nil) && :x`,
-    # `Struct.new(:v).new(nil) && :x`, `0 && :x`, `Float::NAN && :x`, `1.method(:abs) && :x`, `Data && :x` and
-    # `Struct.new(:v) && :x` all answer `:x`.
+    # Issue #4165. Each of these inhabits only truthy Ruby values: `0 && :x`, `Float::NAN && :x`,
+    # `Data.define(:v) && :x` and `Struct.new(:v) && :x` all answer `:x`.
     {
       "IntegerRange" => -> { Rigor::Type::Combinator.integer_range(0, 5) },
       "FloatRange" => -> { Rigor::Type::Combinator.float_range(1.0, 5.0) },
-      "DataInstance" => -> { Rigor::Type::Combinator.data_instance_of(members: {}, class_name: "D") },
-      "StructInstance" => -> { Rigor::Type::Combinator.struct_instance_of(members: {}, class_name: "S") },
       "DataClass" => -> { Rigor::Type::Combinator.data_class_of(members: [:v]) },
       "StructClass" => -> { Rigor::Type::Combinator.struct_class_of(members: [:v]) }
     }.each do |carrier, build|
@@ -164,6 +161,18 @@ RSpec.describe Rigor::Inference::Narrowing do
         type = build.call
         expect(described_class.narrow_falsey(type)).to eq(Rigor::Type::Combinator.bot)
         expect(described_class.narrow_truthy(type)).to eq(type)
+      end
+    end
+
+    # The instance is never falsey either, but `K.new` answers one even where the project's `self.new` returns `nil`
+    # (#2350), so a proof here would report that correct code. #4165 stays open for it.
+    {
+      "DataInstance" => -> { Rigor::Type::Combinator.data_instance_of(members: {}, class_name: "D") },
+      "StructInstance" => -> { Rigor::Type::Combinator.struct_instance_of(members: {}, class_name: "S") }
+    }.each do |carrier, build|
+      it "keeps #{carrier}" do
+        type = build.call
+        expect(described_class.narrow_falsey(type)).to eq(type)
       end
     end
 

@@ -5,9 +5,6 @@ require "prism"
 require_relative "../../type"
 require_relative "../../source/node_children"
 require_relative "../mutation_widening"
-require_relative "../constructor_redefinition"
-require_relative "../dynamic_origin"
-require_relative "../../reflection"
 
 module Rigor
   module Inference
@@ -22,65 +19,6 @@ module Rigor
       # Both folders `extend` this module so the projections resolve as their own module functions
       # (matching their `module_function` style).
       module MemberShapeProjection
-        # Whether the project redefines `class_name.new` / `class_name.[]`: a singleton `def` through the ancestors,
-        # any other definition its source shows, or a signature that returns something other than the instance. The
-        # constructor fold answers an instance, which a redefinition need not return (`def self.new(v) = v && super`),
-        # so it does not answer then ({#redefined_constructor_answer}).
-        def constructor_redefined?(context, class_name, method_name)
-          scope = context.scope
-          return false if scope.nil? || class_name.nil?
-
-          node, = scope.singleton_def_through_ancestors(class_name, method_name)
-          return true if node
-
-          redefined_in_source?(scope, class_name, method_name) ||
-            redeclared_in_signature?(context.environment, class_name, method_name)
-        end
-
-        def redefined_in_source?(scope, class_name, method_name)
-          return true if scope.discovered_method_through_ancestors?(class_name, method_name, :singleton)
-
-          marks = scope.parameter_envelopes_of(class_name)
-          return true if marks.key?([:singleton, method_name])
-
-          method_name == :new && marks.key?(Scope::DiscoveryIndex::ENVELOPE_REDEFINES_NEW_MARK)
-        end
-
-        # `rigor sig-gen` writes `def self.new: (…) -> instance` for every `Data` / `Struct` class, so a declaration
-        # of the class's own instance is the constructor itself, not a redefinition.
-        def redeclared_in_signature?(environment, class_name, method_name)
-          definition = Rigor::Reflection.singleton_method_definition(class_name, method_name, environment: environment)
-          return false if definition.nil?
-
-          definition.defs.any? do |declared|
-            !BUILTIN_CONSTRUCTOR_OWNERS.include?(declared.defined_in.to_s.delete_prefix("::")) &&
-              !returns_instance?(declared.type.type.return_type, class_name)
-          end
-        end
-
-        def returns_instance?(return_type, class_name)
-          case return_type
-          when ::RBS::Types::Bases::Instance then true
-          when ::RBS::Types::ClassInstance then return_type.name.to_s.delete_prefix("::") == class_name
-          else false
-          end
-        end
-
-        BUILTIN_CONSTRUCTOR_OWNERS = %w[BasicObject Object Class Data Struct].freeze
-        private_constant :BUILTIN_CONSTRUCTOR_OWNERS
-
-        # What a fold answers for a redefined constructor. For `.new`, `Dynamic[top]`: declining would hand the call
-        # to the meta-introspection tier, which answers the class's instance whatever the redefinition returns
-        # (#2350), so nothing can be said (ADR-5). For `.[]`, nil: the call falls to the ordinary dispatch.
-        def redefined_constructor_answer(context)
-          unread_constructor_answer(context) if context.method_name == :new
-        end
-
-        # The cause is the redefinition's return, which the engine does not read (#2350).
-        def unread_constructor_answer(context)
-          DynamicOrigin.untyped(DynamicOrigin::INFERRED_RETURN_UNTYPED, scope: context.scope, node: context.call_node)
-        end
-
         # A value object's member holds a **reference** to whatever the constructor was handed, and an
         # EMPTY container literal's emptiness is a fact about that argument at the instant of
         # construction — never a fact about the member. The caller keeps its own alias, and "construct

@@ -537,8 +537,6 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
       [
         combinator.integer_range(0, 5),
         combinator.float_range(1.0, 5.0),
-        combinator.data_instance_of(members: {}, class_name: "D"),
-        combinator.struct_instance_of(members: {}, class_name: "S"),
         combinator.data_class_of(members: [:v]),
         combinator.struct_class_of(members: [:v]),
         combinator.non_empty_lowercase_string
@@ -549,7 +547,8 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
       combinator = Rigor::Type::Combinator
       nilable = combinator.union(combinator.nominal_of("String"), combinator.constant_of(nil))
       [
-        combinator.union(combinator.data_instance_of(members: {}), combinator.constant_of(nil)),
+        combinator.data_instance_of(members: {}, class_name: "D"),
+        combinator.struct_instance_of(members: {}, class_name: "S"),
         combinator.bound_method_of(combinator.constant_of(1), :abs),
         combinator.intersection(combinator.nominal_of("Object"), nilable),
         combinator.intersection(combinator.untyped, combinator.nominal_of("String"))

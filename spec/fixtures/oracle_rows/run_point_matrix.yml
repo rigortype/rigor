@@ -893,8 +893,8 @@ rows:
     from: [3779]
     class: global-binding
     route: "an explicit project call that assigns the global"
-    state: sound
-    dumps: ["\"s\"?"]
+    state: withheld(guarded-global-writer-floor)
+    dumps: ["\"s\" | Dynamic[top] | nil"]
     program: |
       class Chatty
         def to_s = ($g = nil; "x")

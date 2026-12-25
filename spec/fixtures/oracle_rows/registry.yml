@@ -93,3 +93,7 @@ withheld_rules:
   untyped-attribute: >-
     A write through an attribute writer drops the reader's chain narrowing, and the reader answers its instance
     variable's census type, gradual when an unannotated parameter seeds it.
+  guarded-global-writer-floor: >-
+    #4140. A global a guard tested, past a statement call that may reach a project method writing it, reads what the
+    guard's restore left, or the narrowed type where nothing restored it, joined with Dynamic[top]
+    (StatementEvaluator#forget_reached_globals).

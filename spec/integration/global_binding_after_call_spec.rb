@@ -454,6 +454,11 @@ RSpec.describe "a global's binding past a call that may reach its writer (#2314)
       expect(after("  if !$g then p 1 end\n  o.bump", type: "0 | Dynamic[top]")).to eq([])
     end
 
+    # The operand-call form of #1257, covered for a global a guard tested.
+    it "reads the same past a writer called in an operand" do
+      expect(after("  if !$g then p 1 end\n  p(bump)", type: "0 | Dynamic[top]")).to eq([])
+    end
+
     it "keeps the restored value past a call that cannot write the global" do
       expect(after("  if !$g then p 1 end\n  noop", type: "0")).to eq([])
     end

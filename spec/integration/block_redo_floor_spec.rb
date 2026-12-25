@@ -241,19 +241,19 @@ RSpec.describe "a `redo` in a block body floors what the body writes (#4139)", t
   end
 
   it "forgets the last line a `redo` body could read again" do
-    # Ruby prints "l".
+    # Ruby prints "x".
     source = <<~RUBY
-      require "stringio"
-      def f(io)
-        return unless io.gets
+      def f
+        $_ = "x"
         n = 0
         [1].each do
           assert_type("Dynamic[top]", $_)
           redo if (n += 1) < 2
         end
+        assert_type("Dynamic[top]", $_)
         puts $_
       end
-      f(StringIO.new("l\n"))
+      f
     RUBY
     expect(mismatches(source)).to eq([])
   end

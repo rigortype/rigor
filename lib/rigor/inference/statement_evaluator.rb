@@ -385,11 +385,14 @@ module Rigor
       #   other reader of the index (parameter inference, sig-gen, the scanners) keeps the clause's plain entry.
       # @param store_sites — issue #3337: an enclosing loop's table of its body's content-mutation sites
       #   ({LoopStoreSites::Pass}), or nil. {#evaluate} writes the scope it reaches such a site with.
+      # @param skipped_defs — the `DefNode`s {#eval_def} does not enter, by identity, or nil to enter every one
+      #   ({ScopeIndexer.index}'s `skipped_defs:`).
       def initialize(scope:, tracer: nil, on_enter: nil, class_context: [].freeze, # rubocop:disable Metrics/ParameterLists
                      lexical_nesting: EMPTY_NESTING, converged_loop_recording: false, next_scope_sink: nil,
                      operand_scope: nil, in_operand: false, operand_recorder: nil, operand_types: nil,
-                     opaque_class: false, widen_clauses: false, store_sites: nil)
+                     opaque_class: false, widen_clauses: false, store_sites: nil, skipped_defs: nil)
         @scope = scope
+        @skipped_defs = skipped_defs
         @store_sites = store_sites
         @widen_clauses = widen_clauses
         @opaque_class = opaque_class
@@ -5028,6 +5031,8 @@ module Rigor
       # that scope. The outer scope is left unchanged: a `def` does not introduce a binding in its enclosing scope. Ruby
       # evaluates `def` to the method's name as a Symbol, so the produced type is `Constant[:name]`.
       def eval_def(node)
+        return [Type::Combinator.constant_of(node.name), scope] if @skipped_defs&.include?(node)
+
         body_scope = build_method_entry_scope(node)
         body_scope = body_scope.with_repeated_or_writes(RepeatedOrWrites.straight_line_sites(node.body, body_scope))
         # Parameter default value expressions (e.g. `self.x` in `def copy(x: self.x)`) execute when the method is
@@ -9813,7 +9818,8 @@ module Rigor
           operand_recorder: operand_recorder,
           operand_types: operand_types,
           opaque_class: opaque_class,
-          store_sites: store_sites
+          store_sites: store_sites,
+          skipped_defs: @skipped_defs
         )
       end
 

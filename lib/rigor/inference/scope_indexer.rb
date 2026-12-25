@@ -189,8 +189,15 @@ module Rigor
       # `ivar_writer_scope:` — the scope whose project tables the #1154 declared-parameter credit reads to find the
       # ivar writers outside this file ({DeclaredParamWrites}); defaults to `default_scope`. `rigor sig-gen` indexes
       # each file under an unseeded scope, so it passes one carrying the project's tables.
+      # `skipped_defs:` — `DefNode`s of `root`, by identity, whose receiver, parameters and body the caller reads
+      # nothing of. The evaluation does not enter them, and the walk leaves out each one the evaluation reached. The
+      # file's tables are still built from every `def`, and a `def` binds nothing outside itself, so every other node
+      # keeps the scope a full index gives it, but for one thing: a method return inferred inside a recursion cycle
+      # depends on which method of the cycle is asked first (ADR-84 WD6), and a skipped `def` asks nothing, so such a
+      # return may read `Dynamic[top]` in one index and a type in the other. A node the index left out answers nil
+      # (`Hash#default` is nil), so a reader that asks for one cannot mistake the file's entry scope for it.
       def index(root, default_scope:, converged_loop_recording: false, widen_clauses: false, # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
-                declared_ivar_types: true, ivar_writer_scope: nil)
+                declared_ivar_types: true, ivar_writer_scope: nil, skipped_defs: nil)
         # Slice A-declarations. Build the declaration overrides first so every scope handed to the StatementEvaluator
         # already carries the table; structural sharing through `Scope#with_local` / `#with_fact` / `#with_self_type`
         # propagates it across every derived scope.
@@ -283,24 +290,30 @@ module Rigor
         # share.
         seeded_scope = seed_struct_fold_safe(seeded_scope, root).with_match_frame(root)
 
-        evaluate = recording_evaluator(table, converged_loop_recording, widen_clauses)
+        evaluate = recording_evaluator(table, converged_loop_recording, widen_clauses, skipped_defs)
         evaluate.call(root, seeded_scope)
+        # Only a `def` the evaluation reached is marked: the walk reads a recorded node as an entered one, and one in a
+        # construct it has yet to evaluate must stay unrecorded. A nil entry stops the walk at the
+        # node ({NodePropagation}'s `propagate_code_body`).
+        skipped_defs&.each { |node| table[node] = nil if table.key?(node) }
 
         with_unentered_evaluator(evaluate) { propagate(root, table, seeded_scope) }
+        table.default = nil if skipped_defs
         table
       end
 
       # The `(node, scope, excluded = nil) ->` evaluation that records every node it visits into `table`, except the
       # nodes in `excluded`: the file's own pass, and each construct {NodePropagation#evaluate_unentered_flow}
       # evaluates in the walk after it.
-      def recording_evaluator(table, converged_loop_recording, widen_clauses)
+      def recording_evaluator(table, converged_loop_recording, widen_clauses, skipped_defs = nil)
         lambda do |node, scope, excluded = nil, block_only: false|
           on_enter =
             if excluded.nil? || excluded.empty? then ->(visited, at) { table[visited] = at }
             else ->(visited, at) { table[visited] = at unless excluded.include?(visited) }
             end
           evaluator = StatementEvaluator.new(scope: scope, on_enter: on_enter, widen_clauses: widen_clauses,
-                                             converged_loop_recording: converged_loop_recording)
+                                             converged_loop_recording: converged_loop_recording,
+                                             skipped_defs: skipped_defs)
           block_only ? evaluator.evaluate_block_of(node) : evaluator.evaluate(node)
         end
       end

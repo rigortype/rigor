@@ -55,7 +55,7 @@ Every spelling of a method's name, grouped by verdict: the name ledger of [`lang
   - Where the first definer on the class's chain (or, where the chain holds no definer, on the implicit `Object` tail) records a `def`, the family is seeded from that definer's owner and side, as a cursor on the `def` is: `Sub#inherited` seeds from `Base`. A top-level `def` refuses `definer.unowned`, as the cursor on it does.
   - A name no `def` defines is seeded as a call on an exact receiver of the class is, over its project descendants, and refuses with the reason that call would: an `attr_*` name answers where a call binds, and a `define_method` name refuses `definer.unowned`. A name no table holds refuses with the lookup's reason.
   - An operator name (`==`, `[]`) refuses `no_target`: the ledger searches for identifiers only.
-- **Typing.** No deadline by default: every file that spells the name is typed. `--deadline SECONDS` restores the editor's cut, and the call rows of files left untyped are `world.incomplete`.
+- **Typing.** No deadline by default: every file with an open call of the name is typed, as far as the ledger's tier 2 reads it ([`language-server.md`](language-server.md) § "The ledger's tier 2"). `--deadline SECONDS` restores the editor's cut, and the call rows of files left untyped are `world.incomplete`.
 - **Disk only.** No buffer is open, so no row is `world.unsaved`.
 
 ### What is printed

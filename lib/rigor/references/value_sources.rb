@@ -57,7 +57,10 @@ module Rigor
       private
 
       # The scope gate is a guard: a value expression holds no `def` or body whose value it takes.
+      # A `def` is its name as a Symbol, whatever its body reads.
       def expression_risky?(root, frame, seen, work)
+        return false if root.is_a?(Prism::DefNode)
+
         stack = [root]
         until stack.empty?
           node = stack.pop

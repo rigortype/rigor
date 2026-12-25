@@ -197,7 +197,10 @@ module Rigor
           node.rigor_each_child { |child| propagate(child, table, current_scope) }
         end
 
+        # A `def` recorded as nil is one {ScopeIndexer.index} was told to skip: its subtree is left out.
         def propagate_code_body(node, table, current_scope)
+          return if current_scope.nil?
+
           outer_scope = current_scope.with_block_self_unknown(false)
           inner = [node.body]
           inner << node.parameters if node.is_a?(Prism::DefNode)

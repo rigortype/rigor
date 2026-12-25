@@ -131,8 +131,10 @@ module Rigor
         end
       end
 
-      # The scope index of a corpus file: the scope each node of its tree is typed in, under the fold's scope.
-      # Nil for a file the typing deadline leaves untyped.
+      # The scope index of a corpus file: the scope each node of its tree is typed in, under the fold's scope. A `def`
+      # that holds no open call-shaped row of the name is skipped, and its nodes answer nil: a verdict reads the row's
+      # own call and the local scope that holds it ({ValueSources::Frame}). Nil for a file the typing deadline leaves
+      # untyped.
       def index(rel)
         entry = file(rel)
         return entry[2] if entry[2]
@@ -140,7 +142,9 @@ module Rigor
         deadline = @context.typing_deadline
         return nil if deadline && rel != @context.cursor_rel && typing_elapsed >= deadline
 
-        entry[2] = Inference::ScopeIndexer.index(entry[0], default_scope: @context.scope)
+        entry[2] = Inference::ScopeIndexer.index(
+          entry[0], default_scope: @context.scope, skipped_defs: skipped_defs(rel)
+        )
       end
 
       def scope = @context.scope
@@ -162,6 +166,13 @@ module Rigor
       end
 
       private
+
+      def skipped_defs(rel)
+        sites = file(rel)[1]
+        @open_calls ||= @scan.rows.select { |row| row.verdict.nil? && CALL_SHAPES.include?(row.shape) }
+                             .group_by(&:path)
+        sites.defs_without(@open_calls.fetch(rel, []).filter_map { |row| sites.calls[row.range.begin] })
+      end
 
       def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 

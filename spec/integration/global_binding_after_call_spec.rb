@@ -545,8 +545,8 @@ RSpec.describe "a global's binding past a call that may reach its writer (#2314)
     {
       "writes it directly" => "def reset\n    @x = 1\n    $sep = nil\n  end",
       "writes it through another method" => "def reset = clear\n  def clear = ($sep = nil)",
-      "is prepended over by a writer" => "module Loud\n    def reset = ($sep = nil)\n  end\n  prepend Loud\n" \
-                                         "  def reset = (@x = 1)"
+      "is prepended over by a writer" => ["module Loud", "    def reset = ($sep = nil)", "  end", "  prepend Loud",
+                                          "  def reset = (@x = 1)"].join("\n")
     }.each do |shape, definition|
       it "reads the restored value or Dynamic[top] past a self-call that #{shape}" do
         expect(mismatches(<<~RUBY)).to eq([])

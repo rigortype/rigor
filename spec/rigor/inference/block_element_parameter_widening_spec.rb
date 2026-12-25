@@ -235,7 +235,7 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
       "@ops.each_with_object([]) { |op, acc| (op == :add ? 1 : []) << 2; acc << op }",
     "a core call has an effect" => "@ops.each_with_object([]) { |op, acc| acc << [1, 2].sample }"
   }.each do |label, body|
-    it "still widens when #{label}" do
+    it "leaves the block open when #{label}" do
       expect(ops_after(body)).to eq(widened_ops)
     end
   end
@@ -256,7 +256,8 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
   }.each do |label, statement|
     it "still widens a Hash receiver when the block stores #{label}" do
       source = "xs = { a: :x, b: :y }\nxs.each_with_object([]) { |(k, v), acc| #{statement} }\ndump_type(xs)\n"
-      expect(dumped_types(source, sig: { "bare.rbs" => "BARE: ::Array\nOBJECTS: ::Array[::Object]\n" })).to eq(["Hash[Symbol, Symbol]"])
+      sig = { "bare.rbs" => "BARE: ::Array\nOBJECTS: ::Array[::Object]\n" }
+      expect(dumped_types(source, sig: sig)).to eq(["Hash[Symbol, Symbol]"])
     end
   end
 

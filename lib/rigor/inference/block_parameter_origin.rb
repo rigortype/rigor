@@ -184,7 +184,7 @@ module Rigor
       def plain_link?(link)
         return false unless link.is_a?(Prism::CallNode) && link.receiver && link.block.nil?
 
-        (link.arguments&.arguments || []).all? { |argument| argument.is_a?(Prism::IntegerNode) }
+        (link.arguments&.arguments || []).all?(Prism::IntegerNode)
       end
 
       def binds_name?(node, name)

@@ -90,16 +90,22 @@ module Rigor
       def node?(node, memo_ok)
         case node
         when nil then true
-        when Prism::StatementsNode then node.body.all? { |child| node?(child, memo_ok) }
-        when Prism::ParenthesesNode then node?(node.body, memo_ok)
-        when Prism::ElseNode then node?(node.statements, memo_ok)
-        when Prism::IfNode then branch?(node, node.subsequent, memo_ok)
-        when Prism::UnlessNode then branch?(node, node.else_clause, memo_ok)
-        when Prism::AndNode, Prism::OrNode then node?(node.left, memo_ok) && node?(node.right, memo_ok)
-        when Prism::NextNode then (node.arguments&.arguments || []).all? { |child| node?(child, true) }
         when Prism::CallNode then call?(node, memo_ok)
         when Prism::LocalVariableReadNode then node.name == @memo ? memo_ok : @declared.include?(node.name)
+        when Prism::StatementsNode, Prism::ParenthesesNode, Prism::ElseNode, Prism::IfNode, Prism::UnlessNode,
+             Prism::AndNode, Prism::OrNode, Prism::NextNode
+          flow?(node, memo_ok)
         else value_node?(node)
+        end
+      end
+
+      # A node that only picks which of its children's values is the answer.
+      def flow?(node, memo_ok)
+        case node
+        when Prism::IfNode then branch?(node, node.subsequent, memo_ok)
+        when Prism::UnlessNode then branch?(node, node.else_clause, memo_ok)
+        when Prism::NextNode then (node.arguments&.arguments || []).all? { |child| node?(child, true) }
+        else node.compact_child_nodes.all? { |child| node?(child, memo_ok) }
         end
       end
 

@@ -6,6 +6,7 @@ require_relative "../../type"
 require_relative "../../source/node_children"
 require_relative "../mutation_widening"
 require_relative "../constructor_redefinition"
+require_relative "../dynamic_origin"
 require_relative "../../reflection"
 
 module Rigor
@@ -71,8 +72,13 @@ module Rigor
         # What a fold answers for a redefined constructor. For `.new`, `Dynamic[top]`: declining would hand the call
         # to the meta-introspection tier, which answers the class's instance whatever the redefinition returns
         # (#2350), so nothing can be said (ADR-5). For `.[]`, nil: the call falls to the ordinary dispatch.
-        def redefined_constructor_answer(method_name)
-          Type::Combinator.untyped if method_name == :new
+        def redefined_constructor_answer(context)
+          unread_constructor_answer(context) if context.method_name == :new
+        end
+
+        # The cause is the redefinition's return, which the engine does not read (#2350).
+        def unread_constructor_answer(context)
+          DynamicOrigin.untyped(DynamicOrigin::INFERRED_RETURN_UNTYPED, scope: context.scope, node: context.call_node)
         end
 
         # A value object's member holds a **reference** to whatever the constructor was handed, and an

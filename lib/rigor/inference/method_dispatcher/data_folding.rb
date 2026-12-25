@@ -91,7 +91,7 @@ module Rigor
           return nil unless block.is_a?(Prism::BlockNode)
           return nil if block_redefines_member_reader?(block, members)
           # No name to ask about at `.new`, so the class reads untyped from here (#4165).
-          return Type::Combinator.untyped if ConstructorRedefinition.mentions_new?(block.body)
+          return unread_constructor_answer(context) if ConstructorRedefinition.mentions_new?(block.body)
 
           Type::Combinator.data_class_of(members: members)
         end
@@ -116,7 +116,7 @@ module Rigor
           return nil unless %i[new []].include?(method_name)
 
           if constructor_redefined?(context, class_name, context.method_name)
-            return redefined_constructor_answer(context.method_name)
+            return redefined_constructor_answer(context)
           end
 
           map = member_map_for_new(members, context)

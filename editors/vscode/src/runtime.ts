@@ -6,13 +6,13 @@
 // Nothing is installed in an untrusted workspace, and nothing without a
 // click. The tiers are what the machine already has:
 //
-// - A: a Ruby 4.0 exists. `bundle install` into
+// - A: a Ruby that rigortype admits exists. `bundle install` into
 //   `globalStorageUri/runtime/<version>/`, then run
 //   `ruby <bundler> exec rigor` with that Gemfile. The Gemfile and its
 //   lockfile come from the version's GitHub release when it carries them
 //   (`releaseLock.ts`, #2754), installed frozen; otherwise a one-line
 //   Gemfile resolves its dependencies at install time.
-// - B: no Ruby 4.0, but mise. Offer `mise install ruby@4.0`, then A.
+// - B: no such Ruby, but mise. Offer `mise install ruby@4.0`, then A.
 // - C: neither. Point at the installation guide; the self-contained
 //   binary that needs no Ruby is #926.
 //
@@ -71,6 +71,15 @@ const LATEST_URL = "https://rubygems.org/api/v1/versions/rigortype/latest.json";
  * `findRuby` then skips a prerelease, which `< 4.2` admits.
  */
 const REQUIRED_RUBY = [">= 4.0.0", "< 4.2"];
+/** The first rigortype whose gem admits Ruby 4.1; the published ones before it say `< 4.1`. */
+const FIRST_ON_RUBY_4_1 = "0.5.2";
+
+/** The Ruby range of the rigortype to install; the newest range for a version not known. */
+function requiredRuby(version?: string): readonly string[] {
+  return version !== undefined && compareVersions(version, FIRST_ON_RUBY_4_1) < 0
+    ? [">= 4.0.0", "< 4.1"]
+    : REQUIRED_RUBY;
+}
 /** Installed versions kept on disk besides any a window still uses. */
 const KEEP_VERSIONS = 2;
 /** Inside each version directory; part of the rename, never written later. */
@@ -360,10 +369,10 @@ export function bundleEnv(dir: string, mode: BundleMode): NodeJS.ProcessEnv {
 }
 
 // ---------------------------------------------------------------------------
-// Ruby 4.0 detection
+// Ruby detection
 
-const RUBY_PROBE = [
-  `req = Gem::Requirement.new(${REQUIRED_RUBY.map((r) => JSON.stringify(r)).join(", ")})`,
+const rubyProbe = (required: readonly string[]): string => [
+  `req = Gem::Requirement.new(${required.map((r) => JSON.stringify(r)).join(", ")})`,
   // `bundle install` fetches over HTTPS: a Ruby whose OpenSSL does not
   // load cannot install anything.
   'ssl = begin; require "openssl"; true; rescue LoadError, StandardError; false; end',
@@ -375,25 +384,28 @@ const RUBY_PROBE = [
  * then `ruby` on PATH, then the version managers' install directories.
  * A prerelease (`4.2.0.preview1`, `4.2.0.dev`) satisfies the gemspec's
  * `< 4.2` by RubyGems' rules, so it qualifies only as the named
- * `rubyPath`. `skip` holds the real paths of Rubies already tried. The
+ * `rubyPath`. `skip` holds the real paths of Rubies already tried, and
+ * `version` is the rigortype to install, whose gem sets the range. The
  * pinned bundle uses `findRubyMatching` instead.
  */
 export async function findRuby(
   output: OutputChannel,
   skip: ReadonlySet<string> = new Set(),
+  version?: string,
 ): Promise<RubyCandidate | undefined> {
+  const required = requiredRuby(version);
   const configured = (
     workspace.getConfiguration("rigor").get<string>("runtime.rubyPath") ?? ""
   ).trim();
   if (configured && !skip.has(realPath(resolveExecutable(configured)))) {
-    const found = await probeRuby(configured, output);
+    const found = await probeRuby(configured, output, required);
     if (found && rubyQualifies(found, true)) {
       return { ...found, explicit: true };
     }
     if (skip.size === 0) {
       void window.showWarningMessage(
         `Rigor: "rigor.runtime.rubyPath" is "${configured}", which is not a ` +
-          `Ruby satisfying ${REQUIRED_RUBY.join(", ")} with Bundler and OpenSSL. Looking for another.`,
+          `Ruby satisfying ${required.join(", ")} with Bundler and OpenSSL. Looking for another.`,
       );
     }
   }
@@ -404,7 +416,7 @@ export async function findRuby(
     if (skip.has(realPath(resolveExecutable(candidate)))) {
       continue;
     }
-    const found = await probeRuby(candidate, output);
+    const found = await probeRuby(candidate, output, required);
     if (!found || skip.has(realPath(found.ruby))) {
       continue;
     }
@@ -419,7 +431,7 @@ export async function findRuby(
     }
   }
   output.appendLine(
-    `[rigor] no Ruby ${REQUIRED_RUBY.join(", ")} with Bundler and OpenSSL among: ${candidates.join(", ")}`,
+    `[rigor] no Ruby ${required.join(", ")} with Bundler and OpenSSL among: ${candidates.join(", ")}`,
   );
   return undefined;
 }
@@ -521,10 +533,11 @@ function rubyCandidates(): string[] {
 async function probeRuby(
   candidate: string,
   output: OutputChannel,
+  required: readonly string[],
 ): Promise<RubyProbe | undefined> {
   // From the home directory, so a version-manager shim on PATH answers
   // with the user's default Ruby rather than the project's.
-  const out = await run(candidate, ["-e", RUBY_PROBE], 15000, os.homedir());
+  const out = await run(candidate, ["-e", rubyProbe(required)], 15000, os.homedir());
   if (out === undefined) {
     return undefined;
   }
@@ -1064,9 +1077,9 @@ async function installNow(
     );
     return "installed";
   }
-  let ruby = await findRuby(output);
+  let ruby = await findRuby(output, undefined, version);
   if (!ruby) {
-    ruby = await offerMiseRuby(output);
+    ruby = await offerMiseRuby(output, version);
     if (!ruby) {
       return "failed";
     }
@@ -1092,7 +1105,7 @@ async function installNow(
       break;
     }
     const next =
-      attempt === 0 && !found.explicit ? await findRuby(output, tried) : undefined;
+      attempt === 0 && !found.explicit ? await findRuby(output, tried, version) : undefined;
     if (!next) {
       break;
     }
@@ -1249,7 +1262,7 @@ function failureHint(failure: BuildFailure | undefined): string {
     case "compiler":
       return " A native extension did not build: install a C compiler and build tools (on macOS, `xcode-select --install`).";
     case "ruby":
-      return " The Ruby it used cannot load a standard library it needs (such as OpenSSL); set \"rigor.runtime.rubyPath\" to a working Ruby 4.0.";
+      return " The Ruby it used cannot load a standard library it needs (such as OpenSSL); set \"rigor.runtime.rubyPath\" to a working Ruby 4.0 or 4.1.";
     case "checksum":
       return " Bundler downloaded a gem whose checksum differs from the one the release lockfile records, and refused to install it. Please report it at https://github.com/rigortype/rigor/issues.";
     default:
@@ -1628,6 +1641,7 @@ function followFile(file: string, sink: (text: string) => void): { stop(): void 
 /** Tier B when mise exists; otherwise tier C. Returns the new Ruby, if any. */
 async function offerMiseRuby(
   output: OutputChannel,
+  version: string,
 ): Promise<RubyCandidate | undefined> {
   const mise = findMise();
   if (!mise) {
@@ -1646,7 +1660,7 @@ async function offerMiseRuby(
   const install = "Install Ruby 4.0 with mise";
   const guide = "Installation guide";
   const choice = await window.showInformationMessage(
-    "Rigor needs Ruby 4.0, and none was found. Run `mise install ruby@4.0`? " +
+    "Rigor needs Ruby 4.0 or 4.1, and none was found. Run `mise install ruby@4.0`? " +
       "mise installs Ruby into its own store, and no file in this project " +
       "changes, but mise applies your own mise settings while it runs (an " +
       "auto-prune, for example, may uninstall tool versions it considers unused).",
@@ -1677,7 +1691,7 @@ async function offerMiseRuby(
         miseLogFile(),
       ),
   );
-  const ruby = ok ? await findRuby(output) : undefined;
+  const ruby = ok ? await findRuby(output, undefined, version) : undefined;
   if (!ruby) {
     void window.showErrorMessage(
       "Rigor: `mise install ruby@4.0` did not leave a usable Ruby 4.0. " +
@@ -1799,13 +1813,13 @@ function miseLogFile(): string {
   return path.join(dir, `.mise-install-${process.pid}.log`);
 }
 
-/** Tier C: no Ruby 4.0 and no mise to provide one. */
+/** Tier C: no Ruby rigortype admits and no mise to provide one. */
 function showNoRuby(): void {
   const guide = "Installation guide";
   const binary = "Single-binary issue (#926)";
   void window
     .showErrorMessage(
-      "Rigor needs Ruby 4.0, and neither a Ruby 4.0 nor mise was found to " +
+      "Rigor needs Ruby 4.0 or 4.1, and neither one nor mise was found to " +
         "install it with. The installation guide covers the ways to get one; " +
         "a self-contained Rigor that needs no Ruby is tracked in #926.",
       guide,

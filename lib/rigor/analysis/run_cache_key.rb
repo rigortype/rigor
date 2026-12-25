@@ -34,7 +34,7 @@ module Rigor
     # {Analysis::Runner}) and the boot-slimming hit path (the {RunCacheProbe}) can never drift out of key
     # agreement. The key reads the stable inputs known before analysis: the `rbs` gem version, the resolved
     # RBS library list, a digest of the whole resolved configuration, the engine + schema + `--explain`
-    # triple, and the analyzed-path SET.
+    # triple, the running Ruby, and the analyzed-path SET.
     #
     # The ONLY difference between the two callers is the `rbs_config_entries` slot: the Runner passes the
     # loader's `RbsDescriptor.config_entries` (which include a `rbs.virtual_rbs` entry when a plugin's
@@ -104,6 +104,7 @@ module Rigor
                    collection_setup_hint_entries(configuration) + template_unit_entries(template_units_digest) +
                    shadow_harness_entries + [
                      config_entry("configuration", Marshal.dump(configuration.to_h)),
+                     config_entry("ruby", running_ruby),
                      config_entry("engine",
                                   "#{Rigor::VERSION}:#{Cache::Descriptor::SCHEMA_VERSION}:#{explain}"),
                      config_entry("paths", files.sort.join("\n"))
@@ -112,6 +113,11 @@ module Rigor
       rescue StandardError
         nil
       end
+
+      # The Ruby running Rigor. {Inference::VersionGuard} decides `RUBY_VERSION >= "4.1"` by it and
+      # {Environment::RubyLibraryRoots} reads its library, so a result computed on Ruby 4.0 is not one for 4.1.
+      # Shared with {Cache::IncrementalSnapshot.fingerprint}.
+      def running_ruby = "#{RUBY_ENGINE} #{RUBY_VERSION}"
 
       # #1559 — the run-result key's analysis ROOTS, as the run was given them. The `paths` slot holds only the
       # files the roots expand to, so `check lib extra` with `extra` missing and `check lib` shared a key while

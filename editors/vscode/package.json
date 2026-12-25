@@ -121,7 +121,7 @@
           "type": "string",
           "default": "",
           "scope": "machine",
-          "markdownDescription": "Path to the Ruby 4.0 executable the managed Rigor is installed with. Leave empty to take the first that qualifies on `PATH`, then in mise, rbenv, chruby and asdf install directories; a prerelease Ruby is used only when named here."
+          "markdownDescription": "Path to the Ruby 4.0 or 4.1 executable the managed Rigor is installed with. Leave empty to take the first that qualifies on `PATH`, then in mise, rbenv, chruby and asdf install directories; a prerelease Ruby is used only when named here."
         },
         "rigor.trace.server": {
           "type": "string",

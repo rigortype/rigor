@@ -523,6 +523,40 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
       expect(described_class.resolve(guard, scope_with_mark)).to eq(described_class::IMPLICITLY_RETURNS_NIL)
     end
 
+    # Issue #4165 — an `||=` whose old value is always truthy never reaches its right-hand side, so that
+    # side's mark is not the write's.
+    def or_write_cause(old_type)
+      node = Prism.parse("d ||= v", scopes: [%i[d v]]).value.statements.body.first
+      marked = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+                    .with_optimistic_local(:v, described_class::IMPLICITLY_RETURNS_NIL)
+      described_class.resolve(node, marked.with_local(:d, old_type))
+    end
+
+    it "keeps the right-hand side's mark off an `||=` over an always-truthy old value" do
+      combinator = Rigor::Type::Combinator
+      [
+        combinator.integer_range(0, 5),
+        combinator.float_range(1.0, 5.0),
+        combinator.data_class_of(members: [:v]),
+        combinator.struct_class_of(members: [:v]),
+        combinator.non_empty_lowercase_string
+      ].each { |type| expect(or_write_cause(type)).to be_nil, type.describe }
+    end
+
+    it "keeps the right-hand side's mark on an `||=` over an old value that may be falsey" do
+      combinator = Rigor::Type::Combinator
+      nilable = combinator.union(combinator.nominal_of("String"), combinator.constant_of(nil))
+      [
+        combinator.data_instance_of(members: {}, class_name: "D"),
+        combinator.struct_instance_of(members: {}, class_name: "S"),
+        combinator.bound_method_of(combinator.constant_of(1), :abs),
+        combinator.intersection(combinator.nominal_of("Object"), nilable),
+        combinator.intersection(combinator.untyped, combinator.nominal_of("String"))
+      ].each do |type|
+        expect(or_write_cause(type)).to eq(described_class::IMPLICITLY_RETURNS_NIL), type.describe
+      end
+    end
+
     it "does not derive through a value predicate, which is not a statement about nil-ness" do
       # `empty?` folds from the carrier's *value*, and the mark is about its nil-freeness only. Deriving
       # through it would widen this channel into a general taint and silence honest verdicts.

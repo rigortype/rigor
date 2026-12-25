@@ -705,18 +705,41 @@ module Rigor
 
       # Whether `type` proves every inhabitant truthy — the empty falsey fragment of
       # `Narrowing.narrow_falsey`, mirrored carrier for carrier so this leaf module need not
-      # require `Narrowing` (which already requires this file). A `nil` binding (unbound) and
-      # every carrier the falsey fragment cannot empty (`Top`, `Dynamic`, ranges, refinements,
-      # differences) answer false: only a proof counts.
+      # require `Narrowing` (which already requires this file). A `nil` binding (unbound) and every
+      # carrier the falsey fragment cannot empty (`Top`, `Dynamic`) answer false: only a proof counts.
       def always_truthy_type?(type)
         case type
         when Type::Constant then !(type.value.nil? || type.value == false)
         when Type::Nominal then !%w[NilClass FalseClass].include?(type.class_name)
         when Type::Union then type.members.all? { |member| always_truthy_type?(member) }
-        when Type::Singleton, Type::Tuple, Type::HashShape then true
+        when Type::Singleton, Type::Tuple, Type::HashShape, Type::IntegerRange, Type::FloatRange,
+             Type::DataClass, Type::StructClass
+          true
+        when Type::Intersection then truthy_intersection?(type.members)
+        when Type::Difference, Type::Refined then always_truthy_type?(type.base)
         else type.is_a?(Type::Bot)
         end
       end
+
+      # An intersection is never falsey when a member proves it and no member is unknown. A member declared
+      # `Object`, `Kernel` or `BasicObject` proves nothing: `nil` is one (#4262).
+      def truthy_intersection?(members)
+        return false if members.any?(Type::Dynamic)
+
+        members.any? { |member| truthy_witness?(member) }
+      end
+
+      def truthy_witness?(type)
+        case type
+        when Type::Nominal then !NILABLE_CLASS_NAMES.include?(type.class_name)
+        when Type::Union then type.members.all? { |member| truthy_witness?(member) }
+        when Type::Difference, Type::Refined then truthy_witness?(type.base)
+        else always_truthy_type?(type)
+        end
+      end
+
+      NILABLE_CLASS_NAMES = (NIL_ANCESTORS + %w[FalseClass]).freeze
+      private_constant :NILABLE_CLASS_NAMES
 
       # The operand a nil-collapsing predicate restates the nil-ness of, or nil when `node` is not one. A block
       # or any argument means `nil?` / `!` is not the unary predicate it looks like (`x.!(y)` is a user-defined

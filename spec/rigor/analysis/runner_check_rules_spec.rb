@@ -414,6 +414,36 @@ RSpec.describe Rigor::Analysis::Runner, :neutral_cwd do
           expect(result.diagnostics.find { |d| d.rule == "def.return-type-mismatch" }).to be_nil
         end
 
+        # Issue #4165, still open: `hit && fin(hit)` is never the `Data` instance, yet the report stands. Reading the
+        # instance as never falsey would trust `K.new` to answer one, which a project's `self.new` need not (#2350).
+        # Flip this expectation when that is settled.
+        it "still reports `a && b` whose left side is a Data instance or nil" do
+          src = <<~RUBY
+            class Demo
+              Hit = Data.define(:v) do
+                def zero? = v.zero?
+              end
+              def look(c)
+                return nil unless c.call
+                Hit.new(v: c.call)
+              end
+              def fin(h) = h.zero? ? 0 : 1
+              def run(c)
+                hit = look(c)
+                hit && fin(hit)
+              end
+            end
+          RUBY
+          sig = <<~RBS
+            class Demo
+              def fin: (untyped h) -> (0 | 1)
+              def run: (untyped c) -> (0 | 1)?
+            end
+          RBS
+          result = analyze(src, sig: { "demo.rbs" => sig })
+          expect(result.diagnostics.find { |d| d.rule == "def.return-type-mismatch" }).not_to be_nil
+        end
+
         it "flags a body whose inferred type cannot satisfy the declared return type" do
           src = <<~RUBY
             class Demo

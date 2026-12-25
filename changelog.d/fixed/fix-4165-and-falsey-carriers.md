@@ -1,0 +1,4 @@
+- **[engine]** An Integer or Float range, or a `Data` or `Struct` class object, no longer survives the falsey side of `&&`, a conditional or `return x if x`. ([#4257](https://github.com/rigortype/rigor/pull/4257))
+  - The same holds for an intersection such as `non-empty-string`, and for `&&=` and loop exits.
+  - It removes false reports and can add true ones, such as a method called on `nil` or `false` in an `else` arm.
+  - A safe-navigation predicate such as `x&.positive?` now keeps `nil` on its falsey side.

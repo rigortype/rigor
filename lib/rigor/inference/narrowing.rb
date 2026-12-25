@@ -1246,6 +1246,29 @@ module Rigor
           analyse_rbs_extended_contribution(node, scope)
         end
 
+        # `nil&.pred` is `nil`, so a skipped safe-navigation call takes the falsey edge: a receiver that could be `nil`
+        # still can there, whatever the predicate's rule says about the value that answered it (`x&.positive?` on an
+        # Integer-range-or-nil `x`). Puts the `nil` back into the falsey edge's binding when the rule removed it.
+        def keep_skipped_call_nil(node, scope, edges)
+          return edges unless node.safe_navigation? && edges
+
+          truthy, falsey = edges
+          before = receiver_slot(node.receiver, scope)
+          after = receiver_slot(node.receiver, falsey)
+          return edges if before.nil? || after.nil?
+          return edges unless names_nil?(before.current)
+
+          [truthy, narrow_slot(falsey, after, Type::Combinator.union(after.current, Type::Combinator.constant_of(nil)))]
+        end
+
+        # Whether `type` has a `nil` arm of its own. A `Dynamic` / `Top` has a non-`nil` half too, so it does not
+        # count: adding `nil` to it would state a possibility nothing declared.
+        def names_nil?(type)
+          return type.members.any? { |member| names_nil?(member) } if type.is_a?(Type::Union)
+
+          !narrow_nil(type).is_a?(Type::Bot) && narrow_non_nil(type).is_a?(Type::Bot)
+        end
+
         # v0.1.1 Track 1 slice 4 — `String#start_with?` / `#end_with?` / `#include?` against a
         # `Constant<String>` needle attaches a relational `FactStore::Fact` to the local on
         # each edge. The receiver's type does NOT change — Rigor has no "starts-with-X" carrier
@@ -2989,6 +3012,7 @@ module Rigor
         def apply_safe_nav_non_nil(node, scope, edges)
           return edges unless node.safe_navigation? && edges
 
+          edges = keep_skipped_call_nil(node, scope, edges)
           truthy, falsey = edges
           slot = receiver_slot(node.receiver, scope)
           return edges if slot.nil?

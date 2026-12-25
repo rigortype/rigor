@@ -1,4 +1,4 @@
 - **[rigor sig-gen]** `rigor sig-gen` no longer writes signatures that RBS cannot read or that `rigor check` rejects in the cases below, and it finds the signature file of a path with `.` or `..` in it. ([#4286](https://github.com/rigortype/rigor/pull/4286))
   - A String or Symbol literal, or a record key, is written the same in every locale, without the `\u{…}` escape RBS does not read.
-  - A method that returns the result of another method in the project is written with the return that method's own signature declares, where the result for the call's arguments alone would be narrower than it. A method written that way can have a wider return than before.
+  - A method that returns the result of another method in the project is written with the return that method's own signature declares, where the result for the call's arguments alone would be narrower than it. A method written that way can have a wider return than before, or none where the wider value makes its own result unknown.
   - A path such as `./lib/a.rb` or `lib/../lib/a.rb` gives the same signature file as `lib/a.rb`.

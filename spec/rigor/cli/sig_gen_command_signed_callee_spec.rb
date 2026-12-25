@@ -24,12 +24,12 @@ RSpec.describe "rigor sig-gen --write beside a callee it signs" do
     out.string
   end
 
-  def written(files)
+  def written(files, *options)
     files.each do |path, body|
       FileUtils.mkdir_p(File.dirname(path))
       File.write(path, body)
     end
-    rigor("sig-gen", "--write", "lib")
+    rigor("sig-gen", "--write", *options, "lib")
     Dir.glob("sig/**/*.rbs").map { |path| File.read(path) }.join
   end
 
@@ -66,10 +66,40 @@ RSpec.describe "rigor sig-gen --write beside a callee it signs" do
 
   it "keeps the fold through a callee it writes no signature for" do
     rbs = written("lib/a.rb" => <<~RUBY)
-      class Q
+      def helper(f) = f ? :a : nil
+
+      class P
+        def shown = 1
+
+        private
+
+        def inherited(f) = f ? :a : nil
+      end
+
+      class Q < P
         def use = [uni(true)]
+        def through_top_level = [helper(true)]
+        def through_inherited = [inherited(true)]
         def through_identity = [same(1)]
         def same(x) = x
+        def through_mix = [mix(false, :a)]
+        def mix(f, x) = f ? 1 : x
+
+        private
+
+        def uni(f) = f ? :a : nil
+      end
+    RUBY
+    expect(rbs).to include("def use: () -> [:a]", "def through_top_level: () -> [:a]",
+                           "def through_inherited: () -> [:a]", "def through_identity: () -> [1]",
+                           "def through_mix: () -> [:a]")
+    expect(return_mismatches).to eq([])
+  end
+
+  it "reads the signature of a private callee where the run writes one" do
+    rbs = written({ "lib/a.rb" => <<~RUBY }, "--include-private")
+      class Q
+        def use = [uni(true)]
 
         private
 
@@ -77,7 +107,62 @@ RSpec.describe "rigor sig-gen --write beside a callee it signs" do
       end
     RUBY
 
-    expect(rbs).to include("def use: () -> [:a]", "def through_identity: () -> [1]")
+    expect(rbs).to include("def use: () -> [:a | nil]")
+    expect(return_mismatches).to eq([])
+  end
+
+  it "keeps the fold where it accepts the callee's return" do
+    rbs = written("lib/a.rb" => <<~RUBY)
+      class Q
+        def box(x) = [x, 1]
+        def boxed = box(:a)
+      end
+    RUBY
+
+    expect(rbs).to include("def boxed: () -> [:a, 1]")
+    expect(return_mismatches).to eq([])
+  end
+
+  it "reads a singleton callee beside a private instance method of its name" do
+    rbs = written("lib/a.rb" => <<~RUBY)
+      class Q
+        def self.build(f) = f ? :b : nil
+        def self.use = [build(true)]
+
+        private
+
+        def build(f) = f
+      end
+    RUBY
+
+    expect(rbs).to include("def self.use: () -> [:b | nil]")
+    expect(return_mismatches).to eq([])
+  end
+
+  it "writes no return through a callee a project class overrides" do
+    rbs = written("lib/a.rb" => <<~RUBY)
+      class Tag
+        def css(kind) = kind ? "tag" : nil
+        def lit(f) = f ? :a : :b
+        def row = css(true)
+        def self.kind(f) = f ? :a : nil
+        def self.kinds = kind(true)
+      end
+
+      class Special < Tag
+        def css(kind) = 7
+        def lit(f) = 8
+        def self.kind(f) = 9
+      end
+
+      class Plain < Tag
+        def inherited = lit(true)
+        def explicit = Tag.new.css(true)
+      end
+    RUBY
+
+    expect(rbs).to include("def css: ", "def self.kind: ")
+    expect(rbs).not_to match(/def (?:row|self\.kinds|inherited|explicit):/)
     expect(return_mismatches).to eq([])
   end
 end

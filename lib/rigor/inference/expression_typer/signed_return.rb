@@ -14,11 +14,19 @@ module Rigor
 
         # `folded`, or the return the block infers with every parameter unknown, which stands in for the declaration.
         # The fold is kept where it accepts that return, which is what the check asks, and where that return erases to
-        # `untyped`: such a callee gets no signature. `stack` is the recursion guard's.
-        def of(folded, def_node, receiver, scope, stack)
-          return folded if folded.nil? || !written?(def_node, receiver, scope)
-          # A frame inside its own cycle answers with a transient iterate, which stays as it is.
+        # `untyped`: such a callee gets no signature. It is kept too where a project class overrides the callee, for
+        # {ExpressionTyper#degrade_if_overridable} to turn into `Dynamic[top]`: the declared union would pass that gate.
+        # `stack` is the recursion guard's.
+        def of(folded, def_node, receiver, typer, stack)
+          return folded if folded.nil? || typer.scope.discovery.signed_returns.nil?
+
+          owner = signing_class(def_node, receiver, typer.scope)
+          return folded if owner.nil?
+          # A frame inside its own cycle stays as it is: each level of the unrolling would infer the body once more.
           return folded if stack.any? { GuardSignature.plain(it) == GuardSignature.of(receiver, def_node.name) }
+
+          kind = receiver.is_a?(Type::Singleton) ? :singleton : :instance
+          return folded if typer.overridden_value_return?(folded, owner, def_node.name, kind)
 
           signed = yield
           return folded if signed.nil? || signed.erase_to_rbs == "untyped"
@@ -26,17 +34,21 @@ module Rigor
           folded.accepts(signed).no? ? signed : folded
         end
 
-        # A top-level `def` gets no signature, nor does a private or protected one unless the run asks for them.
-        def written?(def_node, receiver, scope)
-          signed_returns = scope.discovery.signed_returns
-          return false if signed_returns.nil?
-          return false unless receiver.respond_to?(:class_name) && receiver.class_name
-          return false if scope.discovery.recorded_def_nesting(def_node) == []
-          return true if signed_returns == :all || receiver.is_a?(Type::Singleton)
+        # The class the run writes the callee's signature in, or nil when it writes none: a top-level `def` gets none,
+        # nor does a private or protected one unless the run asks for them. The visibility is the one recorded beside
+        # the `def`, which an inherited method's receiver does not have.
+        def signing_class(def_node, receiver, scope)
+          return nil unless receiver.respond_to?(:class_name) && receiver.class_name
 
-          !%i[private protected].include?(scope.discovered_method_visibility(receiver.class_name, def_node.name))
+          nesting = scope.discovery.recorded_def_nesting(def_node)
+          return nil if nesting == []
+
+          owner = nesting&.first || receiver.class_name
+          return owner if scope.discovery.signed_returns == :all || receiver.is_a?(Type::Singleton)
+
+          owner unless %i[private protected].include?(scope.discovered_method_visibility(owner, def_node.name))
         end
-        private_class_method :written?
+        private_class_method :signing_class
       end
     end
   end

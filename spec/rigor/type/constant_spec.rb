@@ -184,6 +184,8 @@ RSpec.describe Rigor::Type::Constant do
       it "keeps printable text as it is" do
         expect(described_class.new("\u{1F600}").erase_to_rbs).to eq("\"\u{1F600}\"")
         expect(described_class.new(:thé).erase_to_rbs).to eq(":th\u00E9")
+        control = "a\u0085"
+        expect(described_class.new(control.to_sym).erase_to_rbs).to eq(%q(:"a\u0085"))
         expect(described_class.new(:"a b").erase_to_rbs).to eq(':"a b"')
       end
     end

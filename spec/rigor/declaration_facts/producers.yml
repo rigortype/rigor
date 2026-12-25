@@ -198,7 +198,7 @@ lib/rigor/inference/expression_typer.rb:
 lib/rigor/inference/expression_typer/signed_return.rb:
   computes: whether a sig-gen run writes a signature for a callee
   producers:
-    Rigor::Inference::ExpressionTyper::SignedReturn#written?: "reads the recorded visibility and compares it; records no declaration fact"
+    Rigor::Inference::ExpressionTyper::SignedReturn#signing_class: "reads the recorded visibility and compares it; records no declaration fact"
 lib/rigor/inference/global_write_census.rb:
   computes: the global write census (aliases, answer-method defines, top-level mixins)
   producers:

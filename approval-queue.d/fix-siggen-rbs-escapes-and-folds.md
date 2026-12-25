@@ -15,7 +15,8 @@ written as `-> :a?`, and `rigor check` reads that declaration at the call, so it
 ## Options and trade-offs
 
 - Type the call by the callee's return with every parameter unknown, where the fold rejects it: the
-  output passes the check, and some returns are written wider than what the method really returns.
+  output passes the check, and some returns are written wider than what the method really returns, or not at all where the
+  wider value leaves the caller's own result untyped.
 - Keep the fold and make `rigor check` accept it: the written return stays narrow, but the check
   would have to look past a declared signature.
 - Write the wider return for every such call: simpler, and it loses returns the check accepts today.

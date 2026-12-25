@@ -2668,7 +2668,7 @@ module Rigor
         # Nothing the call supplies: the fold is the return the signature is written from.
         return result if def_node.parameters.nil? && yield_type.nil? && !self_fold_safe
 
-        SignedReturn.of(result, def_node, receiver, scope, typing_state.stack(INFERENCE_GUARD)) do
+        SignedReturn.of(result, def_node, receiver, self, typing_state.stack(INFERENCE_GUARD)) do
           infer_user_method_return_unguarded(def_node, receiver, [UNKNOWN_KEYWORDS], false, nil, refinements, true)
         end
       end

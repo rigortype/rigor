@@ -92,7 +92,7 @@ evidence rather than faking discrimination with a fixture that cannot fail.
 ## Diagnostic differential across commits
 
 `tool/engine_diag_diff.rb --base REV --head REV [--corpus REV | --corpus-dir DIR] [--target PATH] [--rule RULE]
-[--require-rows-in PATH:N] [--adjudication FILE]` (`--target` repeats; with none, the corpus configuration's `paths:`, falling back to `lib` only when it names none, and the run's first line says which) archives each engine whole (`lib data plugins`), runs each in a fresh process over one corpus,
+[--require-rows-in PATH:N] [--adjudication FILE | --advisory]` (`--target` repeats; with none, the corpus configuration's `paths:`, falling back to `lib` only when it names none, and the run's first line says which) archives each engine whole (`lib data plugins`), runs each in a fresh process over one corpus,
 and prints the diagnostic rows the head removed and added, keyed by path, line, column, rule and message. It exits
 non-zero when a removed or added row of `--rule` is not in the adjudication file (a YAML list of `{base, path,
 line, column, message, verdict, reason}`, `base` being the merge-base sha the run prints: `fp-silenced` or `tp-lost` for a removed row, `named-mechanism` for an added one,
@@ -108,6 +108,9 @@ CI's `Arity differential` job runs it over `spec/integration/fixtures/arity_diff
 `spec/integration/fixtures/declaration_witness/` for the `call.wrong-arity` rule (ADR-119 WD2, `SourceArity`'s
 decision point) on every PR that changes code, with the floor held by the `survivors/` shapes; the lane-2 corpus run
 is the same command with the survey checkouts.
+CI's advisory `Mastodon diagnostics` job runs it with `--advisory` over Mastodon, at the tag and configuration in
+`data/oss-sweep/`, on every ready PR that changes code: it lists each changed row in the job summary and warns, fails only when an
+engine run fails or the base reports nothing, and skips a PR whose `lib`, `data` and `plugins` are unchanged.
 
 ## Typing census across commits
 

@@ -427,4 +427,71 @@ RSpec.describe "tool/engine_diag_diff.rb" do
       expect(report([row(1), row(2), row(3)], [row(1), row(2), row(3)], require_base_rows: 3)[:ok]).to be(true)
     end
   end
+
+  describe ".advisory_report" do
+    def advisory_report(base, head, **)
+      EngineDiagDiff.advisory_report(base_rows: base, head_rows: head, rule: nil, base_sha: "abc1234def5678", **)
+    end
+
+    it "lists added and removed rows, warns with the counts, and passes" do
+      result = advisory_report([row(1), row(2)], [row(2), row(3), row(4)])
+      expect(result[:ok]).to be(true)
+      expect(result[:text]).to include("1 removed, 2 added", "- a.rb:1:1 [call.wrong-arity] m",
+                                       "- a.rb:3:1 [call.wrong-arity] m")
+      expect(result[:text]).not_to include("a.rb:2:1", "FAILED")
+      expect(result[:warning]).to start_with("::warning title=Mastodon diagnostics::This PR adds 2 and removes 1 ")
+    end
+
+    it "sees a row that replaces another, which leaves the count as it was" do
+      expect(advisory_report([row(1)], [row(2)])[:warning]).to include("adds 1 and removes 1")
+    end
+
+    it "does not warn when nothing changed" do
+      expect(advisory_report([row(1)], [row(1)])).to include(ok: true, warning: nil)
+    end
+
+    it "fails an unmet floor, so a corpus that reports nothing cannot pass" do
+      result = advisory_report([], [], require_base_rows: 1)
+      expect(result[:ok]).to be(false)
+      expect(result[:text]).to include("**FAILED:** the base has 0 diagnostic row(s)")
+    end
+
+    it "caps a long section and says how many rows it left out" do
+      text = advisory_report([row(0)], (0..(EngineDiagDiff::ADVISORY_ROW_LIMIT + 2)).map { |line| row(line) })[:text]
+      expect(text.lines.count { |line| line.start_with?("- a.rb") }).to eq(EngineDiagDiff::ADVISORY_ROW_LIMIT)
+      expect(text).to include("… and 2 more")
+    end
+  end
+
+  describe "--advisory" do
+    it "runs neither engine when the engine trees are identical, and says so in the summary" do
+      Dir.mktmpdir do |dir|
+        summary = File.join(dir, "summary.md")
+        allow(EngineDiagDiff).to receive(:run_child)
+        options = EngineDiagDiff.parse_options(["--advisory", "--base", "HEAD", "--head", "HEAD", "--summary", summary])
+        status = nil
+        expect { status = EngineDiagDiff.run(options) }.to output(/engine is unchanged/).to_stdout
+        expect([status, File.read(summary)]).to match([0, /engine is unchanged/])
+        expect(EngineDiagDiff).not_to have_received(:run_child)
+      end
+    end
+
+    it "exits 0 on a difference that fails without it" do
+      allow(EngineAllocAB).to receive_messages(materialise: nil, git: "abc1234def5678\n")
+      argv = ["--base", "b", "--head", "h", "--corpus-dir", Dir.tmpdir, "--target", "app"]
+      codes = [["--advisory"], []].map do |extra|
+        allow(EngineDiagDiff).to receive(:same_engine?).and_return(false)
+        allow(EngineDiagDiff).to receive(:run_child).and_return([row(1)], [row(2)])
+        code = nil
+        expect { code = EngineDiagDiff.run(EngineDiagDiff.parse_options(argv + extra)) }.to output.to_stdout
+        code
+      end
+      expect(codes).to eq([0, 1])
+    end
+
+    it "refuses an adjudication file, which it would ignore" do
+      expect { EngineDiagDiff.parse_options(%w[--advisory --base b --head h --adjudication f.yml]) }
+        .to raise_error(SystemExit).and output(/takes no --adjudication/).to_stderr
+    end
+  end
 end

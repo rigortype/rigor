@@ -212,10 +212,11 @@ number. The script's header has the design and its limits, including why claims 
    v0.5.0 window five lanes stopped at that gate on a move their brief could have authorised (#3912).
 6. **Review when the Draft PR lands**, with the [reviewer contract](#reviewer-contract), and triage
    per contribution-flow.md step 3. The Draft's CI is the light gate (contribution-flow.md step 1),
-   so the specs, self-check, the "Engine allocations (advisory)" summary and the acceptance gates
+   so the specs, self-check, the "Engine allocations (advisory)" and "Mastodon diagnostics
+   (advisory)" summaries and the acceptance gates
    first run at `gh pr ready`. A failure there goes back to the lane like a review finding. Read the
    advisory summaries on the full run before `bin/land-pr`; `land-when-green.sh` does so and stops
-   (exit 6) when either warns or has no verdict, naming the run: read the summary, and land by hand if accepted. A PR
+   (exit 6) when one warns or has no verdict, naming the run: read the summary, and land by hand if accepted. A PR
    whose allocation delta is above `pr_allocations_pct` (`bench/thresholds.yml`) does not land until
    you have its attribution and either the lane cuts the cost or an approval-queue entry accepts it.
    Accepting one when the release gate's measurement (`make bench-perf` against

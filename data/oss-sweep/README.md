@@ -1,7 +1,8 @@
 # OSS sweep data
 
 Files that drive the weekly Mastodon regression sweep in
-`.github/workflows/oss-sweep.yml`.
+`.github/workflows/oss-sweep.yml`. The per-PR "Mastodon diagnostics (advisory)" job in `ci.yml` reads the
+tag and the config too.
 
 | File | Purpose |
 |---|---|

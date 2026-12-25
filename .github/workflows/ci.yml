@@ -1377,6 +1377,52 @@ jobs:
             echo "::warning title=Release gate allocations::Merged onto master, this PR allocates ${pct}% over the release baseline (the release gate fails above +2%). See the job summary."
           fi
 
+  # ── Mastodon diagnostic differential (advisory) ─────────────────
+  # The merge base's engine and the PR's each run `rigor check` over
+  # Mastodon at the tag and with the configuration the weekly OSS sweep
+  # uses, and the summary lists the rows the PR adds and removes. The sweep
+  # compares a count once a week, so it misses a row that replaces another
+  # and names no PR. It warns on any difference and never fails for one, so
+  # it is deliberately NOT in the `required` fan-in below; it exits non-zero
+  # only when an engine run fails or the base reports nothing. No Mastodon
+  # code runs: Rigor only parses it.
+  mastodon-diagnostics:
+    name: Mastodon diagnostics (advisory)
+    needs: changes
+    if: needs.changes.outputs.full == 'true' && github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: false
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1.349.0
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+
+      - name: Clone Mastodon (sparse, pinned tag)
+        run: |
+          tag=$(tr -d '[:space:]' < data/oss-sweep/mastodon-sha.txt)
+          git clone --depth 1 --filter=blob:none --sparse --branch "$tag" \
+            https://github.com/mastodon/mastodon.git "$RUNNER_TEMP/mastodon"
+          git -C "$RUNNER_TEMP/mastodon" sparse-checkout set app lib config
+          cp data/oss-sweep/mastodon-rigor.yml "$RUNNER_TEMP/mastodon/.rigor.yml"
+
+      - name: Compare the merge base's diagnostics with the PR's
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          bundle exec ruby tool/engine_diag_diff.rb --advisory --base "$merge_base" --head "$HEAD_SHA" \
+            --corpus-dir "$RUNNER_TEMP/mastodon" --require-base-rows 1 --summary "$GITHUB_STEP_SUMMARY"
+
   # ── Cross-commit `call.wrong-arity` differential (ADR-119 WD2) ───
   # The merge base's engine and the PR's each analyse the arity fixtures;
   # a firing the PR removes must be adjudicated in

@@ -403,14 +403,9 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
     end
 
     describe "reads the names a guarded clause binds as `Dynamic[top]`" do
-      # Each program answers as its comment says under Ruby and is reported nowhere.
-      def silent(source)
-        expect(reports(source)).to eq([])
-      end
-
-      it "does not report a call on a capture of a range, a lambda or a literal pattern" do
-        # s1a(...) => 250, s1b(...) => 31, s1c(2) => 2, s1d(3) => 4, s1e(1.0) => 1, s1f(2.0) => 2
-        silent(<<~RUBY)
+      # s1a(...) => 250, s1b(...) => 31, s1c(2) => 2, s1d(3) => 4, s1e(1.0) => 1, s1f(2.0) => 2
+      def captures_of_narrow_patterns
+        <<~RUBY
           def s1a(h)
             case h
             in { s: 200..299 => c } if c > 200 then c
@@ -450,9 +445,9 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
         RUBY
       end
 
-      it "does not report a `nil` a failing guard wrote, in a later arm, the `else` or after the `case`" do
-        # s2a("x") => "", s2b("x") => "D", s2c("z") => "M", s2d("z") => "M", s2e(9) => "BIG"
-        silent(<<~RUBY)
+      # s2a("x") => "", s2b("x") => "D", s2c("z") => "M", s2d("z") => "M", s2e(9) => "BIG"
+      def guard_written_nils
+        <<~RUBY
           def check(v) = v > 5 ? "big" : nil
           def s2a(v)
             err = ""
@@ -495,9 +490,9 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
         RUBY
       end
 
-      it "stays silent where a loop feeds a capture back into the guard" do
-        # s3([2, 3]) => 5
-        silent(<<~RUBY)
+      # s3([2, 3]) => 5
+      def loop_fed_capture
+        <<~RUBY
           def s3(a)
             x = nil
             a.each do |v|
@@ -511,9 +506,9 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
         RUBY
       end
 
-      it "does not report a call the guard asked `respond_to?` about" do
-        # s4("a") => "A"
-        silent(<<~RUBY)
+      # s4("a") => "A"
+      def respond_to_guard
+        <<~RUBY
           def s4(o)
             case o
             in Object => n if n.respond_to?(:upcase) then n.upcase
@@ -523,9 +518,9 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
         RUBY
       end
 
-      it "does not call a clause unreachable that the guard alone narrows to nothing" do
-        # s5 => 2
-        silent(<<~RUBY)
+      # s5 => 2
+      def guard_only_narrowing
+        <<~RUBY
           def s5
             x = 1.0
             case x
@@ -536,9 +531,9 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
         RUBY
       end
 
-      it "reads the guard's condition past the pattern's bindings" do
-        # s6a("abcd") => 1, s6b(5) => 5, s6c(3) => 2
-        silent(<<~RUBY)
+      # s6a("abcd") => 1, s6b(5) => 5, s6c(3) => 2
+      def guard_past_bindings
+        <<~RUBY
           def s6a(v)
             y = ""
             case v
@@ -563,10 +558,10 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
         RUBY
       end
 
-      it "does not fold a guard on a captured name, though the fold would be true" do
-        # pin_nil => 1, pin_five => 1. `!x` and `y > 3` are truthy for these literal subjects; the capture reads
-        # `Dynamic[top]`, as it did when the clause bound nothing.
-        silent(<<~RUBY)
+      # pin_nil => 1, pin_five => 1. `!x` and `y > 3` are truthy for these literal subjects; the capture reads
+      # `Dynamic[top]`, as it did when the clause bound nothing.
+      def guards_that_would_fold
+        <<~RUBY
           def pin_nil
             case nil
             in x if !x then 1
@@ -582,10 +577,10 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
         RUBY
       end
 
-      it "gives up the report for a `nil` a failing guard wrote" do
-        # lost_nil(1) raises NoMethodError: the guard writes `nil` and the later arm reads it. Before this change
-        # the unevaluated guard left `w` as `nil`, which was reported.
-        silent(<<~RUBY)
+      # lost_nil(1) raises NoMethodError: the guard writes `nil` and the later arm reads it. Before this change
+      # the unevaluated guard left `w` as `nil`, which was reported.
+      def lost_nil_write
+        <<~RUBY
           def check(v) = v > 5 ? "big" : nil
           def lost_nil(v)
             w = nil
@@ -595,6 +590,43 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
             end
           end
         RUBY
+      end
+
+      # Each program answers as its comment says under Ruby and is reported nowhere.
+      def expect_silent(source)
+        expect(reports(source)).to eq([])
+      end
+
+      it "does not report a call on a capture of a range, a lambda or a literal pattern" do
+        expect_silent(captures_of_narrow_patterns)
+      end
+
+      it "does not report a `nil` a failing guard wrote, in a later arm, the `else` or after the `case`" do
+        expect_silent(guard_written_nils)
+      end
+
+      it "stays silent where a loop feeds a capture back into the guard" do
+        expect_silent(loop_fed_capture)
+      end
+
+      it "does not report a call the guard asked `respond_to?` about" do
+        expect_silent(respond_to_guard)
+      end
+
+      it "does not call a clause unreachable that the guard alone narrows to nothing" do
+        expect_silent(guard_only_narrowing)
+      end
+
+      it "reads the guard's condition past the pattern's bindings" do
+        expect_silent(guard_past_bindings)
+      end
+
+      it "does not fold a guard on a captured name, though the fold would be true" do
+        expect_silent(guards_that_would_fold)
+      end
+
+      it "gives up the report for a `nil` a failing guard wrote" do
+        expect_silent(lost_nil_write)
       end
 
       it "still reports on a name the pattern does not bind and the guard does not write" do

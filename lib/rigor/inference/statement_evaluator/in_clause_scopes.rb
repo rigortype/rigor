@@ -55,6 +55,15 @@ module Rigor
           [statements.body.first, node.predicate, node.is_a?(Prism::UnlessNode)]
         end
 
+        # A guarded clause whose subject reads `bot` in the body because the guard narrowed it, not the pattern or
+        # an earlier clause (#1501): `flow.unreachable-clause` leaves it alone, since its message blames the pattern.
+        def guard_narrowed_only?(clause, name, scope_index)
+          guard = split_guard(clause.pattern)[1]
+          return false if guard.nil?
+
+          !scope_index[guard]&.local(name).is_a?(Type::Bot)
+        end
+
         # `[passing, post, failing]` scopes of `guard`, evaluated as a condition from `bound`: the calls in it
         # first reset the instance variables they may write, as before a `when` test.
         def guard_edges(guard, negated, bound, evaluator)

@@ -112,11 +112,10 @@ module Rigor
         end
         private_class_method :provably_disjoint?
 
-        # `name` without its leading `::`, or the class an RBS class alias of that name stands for (`Mutex` is
-        # `Thread::Mutex`), which heads the alias's ancestors.
+        # The class `name` stands for, without a leading `::`: an RBS class alias (`Mutex` is `Thread::Mutex`) reads
+        # as its target, which heads the alias's ancestors. A name RBS has no ancestors for is kept.
         def self.unaliased(name, loader)
-          key = name.to_s.delete_prefix("::")
-          loader.ancestor_names_for(key).first || key
+          loader.ancestor_names_for(name).first || name
         end
         private_class_method :unaliased
 

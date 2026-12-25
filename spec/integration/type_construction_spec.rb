@@ -1580,8 +1580,8 @@ RSpec.describe "Rigor type construction (integration)" do
       expect(mismatches).to be_empty
     end
 
-    # A condition whose type excludes Regexp (a String-returning call, a Range, a lambda, a pinned String) or that
-    # the analyzer cannot type keeps the narrowing, so a copy of `$2` past the `case` is not reported.
+    # A condition whose type excludes Regexp (a String-returning call, a Range, a lambda), one the analyzer cannot
+    # type and a pin (#4149) forget nothing, so a copy of `$2` past the `case` is not reported.
     it "reports nothing on a read past a `case` none of whose conditions is known to be a Regexp" do
       reads = marked_lines(harness, "# KEEPS-NARROWING")
       expect(reads.size).to eq(3)
@@ -1621,6 +1621,27 @@ RSpec.describe "Rigor type construction (integration)" do
     it "reports the copied `$1` only past the String matching a Regexp" do
       reported = harness.diagnostics.select { |d| d.rule == "call.possible-nil-receiver" }.map(&:line)
       expect(reported).to eq(marked_lines(harness, "# FORGETS-NARROWING"))
+    end
+  end
+
+  # Issues #4149, #4086 — a value in an `in` / `=>` pattern that may be a Regexp leaves the match globals
+  # `Dynamic[top]`; a `when` whose test rebinds the subject does too.
+  describe "fixtures/in_pattern_match_globals.rb — match globals past a pattern value" do
+    let(:harness) { harness_for("in_pattern_match_globals") }
+
+    it "reads them as untyped past a value that may be a Regexp, and keeps the other readings" do
+      mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
+      expect(mismatches).to be_empty
+    end
+
+    it "calls a condition decided only where no pattern ran" do
+      decided = harness.diagnostics.select { |d| d.rule.start_with?("flow.always", "flow.unreachable") }
+      expect(decided.map(&:line)).to eq(marked_lines(harness, "# STILL-DECIDED"))
+    end
+
+    it "reports a nil receiver only past a literal that has no such group" do
+      reported = harness.diagnostics.select { |d| d.rule == "call.possible-nil-receiver" }
+      expect(reported.map(&:line)).to eq(marked_lines(harness, "# GENUINE-NIL"))
     end
   end
 

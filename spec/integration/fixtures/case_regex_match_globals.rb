@@ -220,11 +220,12 @@ def pinned_non_regexp(line, pair)
   value.strip # KEEPS-NARROWING
 end
 
-# Control: a one-line pattern with an untyped pin keeps the narrowing.
+# Issue #4149 — a one-line pattern with an untyped pin reads the globals untyped: the pin may be a Regexp, whose
+# `===` rebinds them.
 def untyped_pin(s, kind, obj)
   if s =~ /(\d+)/
     kind in ^obj
-    assert_type("String", $1)
+    assert_type("Dynamic[top]", $1)
   end
 end
 

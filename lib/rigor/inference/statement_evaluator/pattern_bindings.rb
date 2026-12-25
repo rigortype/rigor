@@ -493,10 +493,16 @@ module Rigor
         # Issue #1372 — the scope past `expr in pattern` / `expr => pattern` when the pattern holds a value known to be
         # a Regexp ({MatchRebinding::Operands.known_regexp_pattern?}), whose `===` rebinds `$~` whether it matched: the
         # match globals forgotten, except past `expr => /re/`, which raises unless the regex literal matched and so
-        # leaves its match edge.
+        # leaves its match edge. Issue #4149 — a value that only may be a Regexp makes them read untyped, as
+        # {Narrowing.case_clause_scopes} has an `in` clause read them.
         def match_pattern_regex_globals(node, scope)
           pattern = node.pattern
-          return scope unless MatchRebinding::Operands.known_regexp_pattern?(pattern, scope)
+          unless MatchRebinding::Operands.known_regexp_pattern?(pattern, scope)
+            return scope unless scope.match_globals_bound? &&
+                                MatchRebinding::Operands.pattern_may_rebind?(pattern, scope)
+
+            return scope.untyped_match_globals
+          end
           if node.is_a?(Prism::MatchRequiredNode) && pattern.is_a?(Prism::RegularExpressionNode)
             return Narrowing.apply_when_regex_globals([pattern], scope)
           end

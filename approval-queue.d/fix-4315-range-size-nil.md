@@ -1,4 +1,4 @@
-# `Range#size` on a range not known to be of Integers reads `Dynamic[top]`, not the RBS union
+# `Range#size` reads `Dynamic[top]` only where the element type is known to be no `Numeric`
 
 - **PR:** [#4328](https://github.com/rigortype/rigor/pull/4328)
 - **Issue:** [#4315](https://github.com/rigortype/rigor/issues/4315)
@@ -8,20 +8,18 @@
 
 ## Background
 
-The engine typed `Range#size` as `non-negative-int` for every range, but Ruby answers `nil` for a `String` or `Date` range. The issue suggested answering what core RBS declares, `Integer | Float | nil`, for a range that is not of Integers. A first version of the change did that, and two correct programs then reported:
-
-- `n = (a..b).size; n + 1` with `a` and `b` untyped, called with Integers, reported `call.possible-nil-receiver`.
-- `n = (from..to).size; n ||= (from..to).to_a.size; n` with `String` ends, declared `-> Integer`, reported `def.return-type-mismatch` on a `Float` that a `String` range never answers.
+The engine typed `Range#size` as `non-negative-int` for every range, but Ruby answers `nil` for a `String` or `Date` range. The issue suggested answering what core RBS declares, `Integer | Float | nil`, for a range that is not of Integers. The engine often does not know a range's element type, so the question is which ranges stop reading an Integer.
 
 ## Options and trade-offs
 
-- **The RBS union.** Keeps a check on an unguarded size of a `String` or `Date` range. It reports both programs above, because the element type often does not say which range it is.
-- **`Dynamic[top]`.** Removes the wrong fold and adds no report on those programs. A `nil` from a `String` or `Date` range is then not reported, and a wrong method on such a size is not reported either.
+- **RBS's union for every non-Integer element type.** Reports an unguarded size of a `String` range. It also reported `n = (a..b).size; n + 1` with `a` and `b` untyped and called with Integers.
+- **`Dynamic[top]` for every non-Integer element type, an unknown one included.** Rejected after review: it brought new reports on correct programs. With `page` a `Range[untyped]`, `0.step(total - 1, page.size) { |x| row = x + 1; out << row if row.odd? }` reported `odd?` for `Numeric`, and `bar = "-" * (page.size + 1); first = bar[0]; first.upcase` reported a possible `nil`.
+- **`Dynamic[top]` only where the element type has a member known to be no `Numeric`.** Removes the wrong fold for the ranges known not to count and changes nothing else. A nil test on a size of unknown element type still folds, as before.
 
 ## Decision
 
-`Dynamic[top]`, with the cause `inferred_return_untyped`. False positives outrank the missed check: `master` answered an Integer for these ranges, so it did not report the `nil` either.
+The third option. False positives outrank the remaining wrong fold, and every report the second option added came from a range of unknown element type.
 
 ## To undo
 
-In `lib/rigor/inference/method_dispatcher/shape_dispatch.rb`, replace the line `RangeSize.unknown_size(nominal, method_name) || Type::Combinator.non_negative_int` with `return nil if RangeSize.unknown_size(nominal, method_name)` followed by `Type::Combinator.non_negative_int`, so that the RBS tier answers. Then change the `Dynamic[top]` expectation in `shape_dispatch_spec.rb` to `be_nil`, change the `Dynamic[top]` assertion in `spec/rigor/analysis/range_size_nil_spec.rb` to `Float | Integer | nil`, delete that file's example "reports no nil and no Float on a size its range does not vouch for" (it pins this decision and fails after the revert), and update the sentence in `docs/type-specification/robustness-principle.md` and the changelog entry.
+In `lib/rigor/inference/method_dispatcher/shape_dispatch.rb`, delete the two `RangeSize.uncounted_size` lines in `try_dispatch`, and the `require_relative "range_size"` line, and delete `range_size.rb` with its class comment. That also restores nothing else: the `Range` row keeps `size` and `count`. In the specs, delete the example "reads Dynamic[top] where a member of the element type is known to be no Numeric" from `shape_dispatch_spec.rb`, and from `spec/rigor/analysis/range_size_nil_spec.rb` the examples "does not fold a nil test on the size of a range that does not count, and still reports a control" and "reads a project class that is no Numeric as one that does not count". Remove the `Range#size` sentence from `docs/type-specification/robustness-principle.md`, add `Range#size` back to the list before it, and drop the changelog entry.

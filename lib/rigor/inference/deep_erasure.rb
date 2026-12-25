@@ -52,9 +52,10 @@ module Rigor
       # (`MutationWidening::SHAPE_MUTATORS`) called on a read or an index chain rooted at it (`x << 1`,
       # `x[0].push(1)`, `x[0] = 1`), or an operator write on one (`x[0] += 1`). Every name a block or a
       # `for` inside the body binds counts as an element too (`x.each { |y| y << 1 }`, `for c in x; c << 1; end`),
-      # and so does `it` / `_1` wherever it is read, and an accumulator parameter (`inject([]) { |acc, e| acc << e }`):
-      # the rule is wider than "an element", which only loses precision. It does not follow an alias (`y = x`) or
-      # an element passed to a call (`add(x)`), which the straight-line widening does not either.
+      # and so does `it` / `_1` wherever it is read, and an accumulator parameter (`inject([]) { |acc, e| acc << e }`)
+      # unless the caller leaves it out of `names` ({BlockParameterOrigin}): the rule is wider than "an element", which
+      # only loses precision. It does not follow an alias (`y = x`) or an element passed to a call (`add(x)`), which
+      # the straight-line widening does not either.
       #
       # A Set-only mutator (`add`, `merge`, `subtract`, … — {SetMutation::MUTATORS} less `SHAPE_MUTATORS`) counts
       # only when `set_held` is given and answers true (issue #2363). The names are read without their receiver,

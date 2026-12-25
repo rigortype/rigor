@@ -18,6 +18,7 @@ require_relative "../memo_audit"
 require_relative "callee_mutation_chain"
 require_relative "toplevel_def_census"
 require_relative "callee_write_census"
+require_relative "block_parameter_origin"
 require_relative "captured_locals"
 require_relative "dynamic_origin"
 require_relative "endless_loop_exit"
@@ -5258,7 +5259,7 @@ module Rigor
         # empty `[]` as `Array[untyped]`, and read back after the fact that `untyped` is indistinguishable from a
         # declared one (issue #586 — see {#content_writeback_block_captures}).
         pre_widen_scope = post_scope
-        post_scope = MutationWidening.widen_after_block(call_node: node, outer_scope: post_scope)
+        post_scope = widen_after_block(node, post_scope)
         # ADR-56 slice C — receiver-content element-type join. Joins appended / stored element / key / value types into
         # the continuation collection so `out = [0]; arr.each { |x| out << x }` types `Array[0 | Integer]`, not
         # `Array[0]`. Same always-safe rationale (only widens).
@@ -9237,6 +9238,13 @@ module Rigor
       # Ruby's semantics — at runtime the block-local is a fresh nil-valued variable on every block invocation. Without
       # this shadow, an inner `x.even?` before the first write would type-check against the OUTER `x` (e.g. `Integer`)
       # when the runtime would actually `NoMethodError` on `nil`.
+      # {MutationWidening.widen_after_block}, handing it the block's entry scope to build only if asked. In a method
+      # of its own, so that a call without a block costs no closure and one with a block captures this frame only.
+      def widen_after_block(call_node, post_scope)
+        block_scope = (-> { build_block_entry_scope(call_node, call_node.block) } if call_node.block)
+        MutationWidening.widen_after_block(call_node: call_node, outer_scope: post_scope, block_scope: block_scope)
+      end
+
       def build_block_entry_scope(call_node, block_node)
         expected = expected_block_param_types_for(call_node)
         # Issue #316 — every block body enters with `self` unmodelled (`Scope#entering_opaque_block`); the

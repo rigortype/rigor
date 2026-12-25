@@ -49,7 +49,7 @@ module Rigor
         end
       end
 
-      def literal(node) = Source::Literals.symbol_or_string(node)&.to_sym
+      def literal(node) = Source::Literals.symbol_or_string(node)
     end
   end
 end

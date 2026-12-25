@@ -354,7 +354,7 @@ Every certainty reader (except total `case`, `Narrowing.exhausted_when_case?` [#
   - the class's bodies, or the block of its `Data.define` / `Struct.new` constant, mention a definition of `new` at any depth short of a nested `class` / `module` body (`Inference::ConstructorRedefinition`);
   - a project signature declares `self.new` on it with a return type other than `instance` or the class itself;
   - the class is an anonymous `Data.define(…) do … end` whose block mentions one (the `define` call itself reads `Dynamic[top]`).
-  `.[]` does not call `new`, so only its own definitions count: a `def` or a signature answers it through ordinary dispatch, and any other definition reads `Dynamic[top]`.
+  `.[]` does not call `new`, so only its own definitions count, and a redefined one declines to the ordinary dispatch.
 - `Prism::SelfNode` types as `scope.self_type || Dynamic[top]` (no fallback event); implicit-self `CallNode`s adopt `scope.self_type`.
 
 ### Instance-, Class-, and Global-Variable Bindings

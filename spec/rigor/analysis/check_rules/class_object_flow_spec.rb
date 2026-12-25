@@ -675,6 +675,11 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
       expect(answers).to eq([true, false])
     end
 
+    # A signature's own class names arrive rooted (`::Numeric`) on the multi-overload channel.
+    it "reads a rooted class name as the class" do
+      expect([partial?(%w[Integer], %w[::Numeric]), partial?(%w[String], %w[::Integer])]).to eq([true, false])
+    end
+
     it "proves nothing without an environment" do
       expect(partial?(%w[String], %w[Integer], nil)).to be(true)
     end

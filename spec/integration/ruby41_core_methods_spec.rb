@@ -16,13 +16,14 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
   # The harness has no `pre_eval:`, so the toplevel `assert_type` helper itself reads as unresolved; that row is the
   # harness's, not the fixture's. A toplevel `autoload_relative` that failed to resolve would report under the same
   # rule, which is why the filter names the helper rather than the rule.
-  # rbs 4.4.0 declares `Range#clamp` with generic arms alone, whose element Rigor reads as `Dynamic[top] | Integer` for
-  # a `Range[Integer]`; `data/core_overlay/range_clamp.rbs` (rbs < 4.4) keeps `Range[Integer]`. A precision loss on
-  # 4.4, so there the fixture's three assertions on it are the only rows.
+  # For two bounds of the receiver's element type, rbs 4.4.0's generic arm reads as `Dynamic[top] | Integer` on a
+  # `Range[Integer]`, where `data/core_overlay/range_clamp.rbs` (rbs < 4.4) keeps `Range[Integer]`. A precision loss on
+  # 4.4, so there the fixture's two assertions on it are the only rows. The range form answers
+  # `Range[Dynamic[top] | Integer]` on every line (#4199).
   let(:clamp_losses) do
     next [] if Gem::Version.new(RBS::VERSION) < Gem::Version.new("4.4")
 
-    Array.new(3, 'assert.type-mismatch: assert_type mismatch: expected "Range[Integer]", ' \
+    Array.new(2, 'assert.type-mismatch: assert_type mismatch: expected "Range[Integer]", ' \
                  'got "Range[Dynamic[top] | Integer]"')
   end
 
@@ -31,6 +32,64 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
       d.qualified_rule == "call.unresolved-toplevel" && d.message.include?("`assert_type`")
     end
     expect(reported.map { |d| "#{d.qualified_rule}: #{d.message}" }).to eq(clamp_losses)
+  end
+
+  # Issue #4199 — CRuby 4.1 puts the argument's bounds into the result, so the range form cannot answer the
+  # receiver's element type. The suite's interpreter (4.0) has no `Range#clamp`, so these are not run under Ruby.
+  describe "Range#clamp with a range argument (#4199)", type: :runner do
+    def probe(body)
+      signature = "class A\n  def m: (Range[Integer], Range[untyped], untyped, Float?) -> void\nend\n"
+      analyze(<<~RUBY, sig: { "a.rbs" => signature })
+        require "rigor/testing"
+        include Rigor::Testing
+
+        class A
+          def m(r, ru, u, f)
+        #{body.gsub(/^/, '    ')}
+          end
+        end
+      RUBY
+    end
+
+    def dumps(result)
+      result.diagnostics.filter_map { |d| d.message.delete_prefix("dump_type: ") if d.message.start_with?("dump_type") }
+    end
+
+    def errors(result)
+      result.diagnostics.select(&:error?).map { |d| "#{d.qualified_rule}: #{d.message}" }
+    end
+
+    it "keeps a Dynamic part in the element type of every range argument, typed or not" do
+      result = probe(<<~RUBY)
+        dump_type(r.clamp(ru))
+        dump_type(r.clamp(u..5))
+        dump_type(r.clamp(2..5))
+        dump_type(r.clamp(1.0..2.0))
+        dump_type(r.clamp(u))
+        r.clamp(ru).begin.nan?
+        r.clamp(u..5).begin.nan?
+      RUBY
+      expect(dumps(result)).to eq(Array.new(5, "Range[Dynamic[top] | Integer]"))
+      expect(errors(result)).to be_empty
+    end
+
+    # The two range-argument lines are guards. The two-argument lines fail if that arm is made generic as
+    # `[T] (T min, T max)`.
+    it "brings no nil element from a nil end of the range or a nil bound" do
+      result = probe(<<~RUBY)
+        r.clamp(f..f).each { |v| v + 1 }
+        r.clamp(nil..5).each { |v| v + 1 }
+        r.clamp(f, f).each { |v| v + 1 }
+        r.clamp(nil, 5).each { |v| v + 1 }
+      RUBY
+      expect(errors(result)).to be_empty
+    end
+
+    it "still reports a method Range does not have" do
+      expect(errors(probe("r.clamp(u).no_such_method"))).to eq(
+        ["call.undefined-method: undefined method `no_such_method' for Range[Dynamic[top] | Integer]"]
+      )
+    end
   end
 
   # The argument check over rbs 4.4's two `bit_count` arms admits any argument where the wider arm spells a

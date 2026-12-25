@@ -231,6 +231,8 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
     "a call on the memo is a statement" => "@ops.each_with_object([]) { |op, acc| acc << op; acc.size }",
     "a mutator follows a call that leaves the memo" =>
       "@ops.each_with_object({}) { |op, h| h.store(op, op.to_s) << \"x\" }",
+    "one side of a union receiver is mutated by the call" =>
+      "@ops.each_with_object([]) { |op, acc| (op == :add ? 1 : []) << 2; acc << op }",
     "a core call has an effect" => "@ops.each_with_object([]) { |op, acc| acc << [1, 2].sample }"
   }.each do |label, body|
     it "still widens when #{label}" do
@@ -247,11 +249,14 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
     "an Array of project objects" => "acc << [Object.new]",
     "a Hash of project objects" => "acc << { k: Object.new }",
     "a Hash, the receiver's class" => "acc << { k: 1 }",
-    "an Array whose contents are unknown" => "acc << BARE"
+    "an Array whose contents are unknown" => "acc << BARE",
+    "a tuple holding it" => "acc << [BARE]",
+    "a shape holding it" => "acc << { k: BARE }",
+    "an Array of project objects by its type" => "acc << OBJECTS"
   }.each do |label, statement|
     it "still widens a Hash receiver when the block stores #{label}" do
       source = "xs = { a: :x, b: :y }\nxs.each_with_object([]) { |(k, v), acc| #{statement} }\ndump_type(xs)\n"
-      expect(dumped_types(source, sig: { "bare.rbs" => "BARE: ::Array\n" })).to eq(["Hash[Symbol, Symbol]"])
+      expect(dumped_types(source, sig: { "bare.rbs" => "BARE: ::Array\nOBJECTS: ::Array[::Object]\n" })).to eq(["Hash[Symbol, Symbol]"])
     end
   end
 

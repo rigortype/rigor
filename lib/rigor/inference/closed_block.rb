@@ -189,10 +189,8 @@ module Rigor
       def value_type?(type, forbidden)
         case type
         when Type::Union then type.members.all? { |member| value_type?(member, forbidden) }
-        when Type::Difference, Type::Refined then value_type?(type.base, forbidden)
         when Type::Constant then value_class?(type.value.class.name, forbidden)
         when Type::IntegerRange then value_class?("Integer", forbidden)
-        when Type::FloatRange then value_class?("Float", forbidden)
         when Type::Tuple then value_class?("Array", forbidden) && type.elements.all? { |e| value_type?(e, forbidden) }
         when Type::HashShape then shape_type?(type, forbidden)
         when Type::Nominal then nominal_type?(type, forbidden)

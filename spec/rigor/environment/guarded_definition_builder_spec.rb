@@ -179,6 +179,54 @@ RSpec.describe Rigor::Environment::GuardedDefinitionBuilder do
       )
     end
 
+    {
+      "a module whose self type is a module" => [
+        "module M1 : M2\nend\nmodule M2 : singleton(M1)\nend\n", "M1", "(::M2 has the self type singleton(::M1))"
+      ],
+      "a mixin that reaches it through two module self types" => [
+        "module N : singleton(K)\nend\nmodule M : N\nend\nmodule P : M\nend\nclass K\n  include P\nend\n",
+        "K", "(::N has the self type singleton(::K))"
+      ],
+      "a module read by a module that has the same self type" => [
+        "module M1 : singleton(K)\n  extend M2\nend\nmodule M2 : singleton(K)\nend\nmodule P : singleton(M1)\nend\n" \
+        "class K\n  include P\nend\n",
+        "K", "(::P has the self type singleton(::M1)) (::M2 has the self type singleton(::K))"
+      ],
+      "a mixin of a class that is a self type" => [
+        "class C\n  include N\nend\nmodule N : singleton(M)\nend\nmodule M : C\nend\n",
+        "M", "(::N has the self type singleton(::M))"
+      ]
+    }.each do |shape, (signatures, name, note)|
+      it "names #{shape}", **needs_singleton_self_types do
+        builder = described_class.new(env: environment_for(signatures))
+
+        expect { builder.build_instance(type_name(name)) }.to raise_error(
+          Rigor::Environment::RecursiveDefinitionError, /#{Regexp.escape(note)}\z/
+        )
+      end
+    end
+
+    it "names a module once when two mixins lead to it", **needs_singleton_self_types do
+      builder = described_class.new(env: environment_for(<<~SIGNATURES))
+        module M : singleton(K), C
+        end
+        module N : singleton(K)
+        end
+        class C
+          include N
+        end
+        class K
+          include M
+          include N
+        end
+      SIGNATURES
+
+      expect { builder.build_instance(type_name("K")) }
+        .to raise_error(Rigor::Environment::RecursiveDefinitionError) do |e|
+        expect(e.message.scan("::N has the self type").size).to eq(1)
+      end
+    end
+
     it "trims the chain to the loop it entered from outside", **needs_singleton_self_types do
       builder = described_class.new(env: environment_for("module L : singleton(L)\nend\nclass U\n  include L\nend\n" \
                                                          "class V < U\nend\n"))

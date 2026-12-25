@@ -483,13 +483,17 @@ RSpec.describe "a global's binding past a call that may reach its writer (#2314)
       RUBY
     end
 
-    # The self-call restores only the instance variables `reset` writes, so the global's record is still there.
-    it "restores the value from before the guard past a self-call that also writes an instance variable" do
+    # `K#reset` is proven to write no global, so nothing restores the guard's record, while the writer search, which
+    # reads names, reaches `Other#reset`. The `nil` from before the guard must not come back: Ruby answers 1.
+    it "keeps the narrowed value past a self-call proven to write no global" do
       expect(reports(<<~RUBY)).to eq([])
+        class Other
+          def reset = ($sep = nil)
+        end
+
         class K
           def reset
             @x = 1
-            $sep = ","
           end
 
           def run(flag)
@@ -497,7 +501,8 @@ RSpec.describe "a global's binding past a call that may reach its writer (#2314)
             return unless $sep
 
             reset
-            assert_type('"," | Dynamic[top] | nil', $sep)
+            assert_type('"," | Dynamic[top]', $sep)
+            $sep.length
           end
         end
       RUBY

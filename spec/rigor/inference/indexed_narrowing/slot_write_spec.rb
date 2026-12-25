@@ -187,9 +187,36 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       expect(outcome("x.delete(1)", "x[0]", { "x" => "Hash[Integer, Integer?] | Array[Integer?]" })).to eq(:dropped)
     end
 
-    it "floors the slot where one carrier of a union may read nil" do
+    it "floors the slot where one member of a union may read nil" do
       union = "Hash[Symbol, Integer] | Hash[Symbol, Integer?]"
       expect(outcome("h.merge!({ z: 1 })", "h[:k]", { "h" => union })).to eq(:floored) # 1
+    end
+
+    # `Array` sorts first and its element read is never nil, so the second member decides.
+    it "floors the slot where only the second member of a union may read nil" do
+      union = "Array[Integer] | Hash[Integer, Integer?]"
+      expect(outcome("x.push(1)", "x[0]", { "x" => union })).to eq(:floored) # 1
+    end
+
+    # Asked of the invalidator directly: the evaluator forgets a union receiver's slots as it widens the receiver.
+    { "Hash" => :floored, "Array" => :dropped }.each do |second, expected|
+      it "#{expected == :dropped ? 'drops' : 'floors'} the slot at a Range store on a `Hash` | `#{second}` receiver" do
+        combinator = Rigor::Type::Combinator
+        integer = combinator.nominal_of("Integer")
+        element = combinator.union(integer, combinator.constant_of(nil))
+        hash = combinator.nominal_of("Hash", type_args: [combinator.nominal_of("Range"), element])
+        other = second == "Hash" ? combinator.nominal_of("Hash", type_args: [integer, element]) : nil
+        other ||= combinator.nominal_of("Array", type_args: [element])
+        scope = Rigor::Scope.empty.with_local(:x, combinator.union(hash, other))
+                            .with_local(:r, combinator.nominal_of("Range", type_args: [integer]))
+                            .with_indexed_narrowing(:local, :x, 0, combinator.constant_of(0))
+        call = Prism.parse("x = nil\nr = nil\nx[r] = 1\n").value.statements.body.last
+
+        post = Rigor::Inference::IndexedNarrowing.invalidate_after_call(call_node: call, current_scope: scope)
+
+        floor = Rigor::Inference::SlotNarrowingEscape.floor
+        expect(post.indexed_narrowing(:local, :x, 0)).to eq(expected == :floored ? floor : nil)
+      end
     end
   end
 

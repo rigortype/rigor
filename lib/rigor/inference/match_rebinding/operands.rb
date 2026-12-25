@@ -82,7 +82,7 @@ module Rigor
 
         # Issue #1372 — true when an `in` / `=>` pattern holds a value known to be a Regexp ({.known_regexp_operand?}):
         # a regex literal, or a constant or pinned value whose type is one. Unlike {.pattern_matches?}, an untyped pin
-        # or constant does not count, so past one the walk keeps the match globals rather than report correct code.
+        # or constant does not count: those forget nothing, and the walk reads the match globals untyped past one.
         def known_regexp_pattern?(node, scope)
           case node
           when nil then false

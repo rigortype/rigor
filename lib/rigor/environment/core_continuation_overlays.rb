@@ -11,13 +11,16 @@ module Rigor
     # Only the file upstream declares the method in is read: a core declaring it elsewhere goes without the overlay,
     # which loses the arm and breaks no class.
     module CoreContinuationOverlays
-      # Overlay basename → `[core file, class, instance method]`.
+      # Overlay basename → `[core file, class, *instance methods]`. The file loads only where the core declares
+      # every one of them: one missing base degrades the whole class.
       BASES = Ractor.make_shareable(
         {
           # Issue #1712 — `Range#%` first appears in rbs core at 3.6.
           "range_percent.rbs" => ["range.rbs", "Range", :%],
           # Issue #4189 — Ruby 4.1's methods, which rbs 4.4.0 declares more narrowly than CRuby behaves.
           "io_buffer_rbs44.rbs" => ["io/buffer.rbs", "IO::Buffer", :bit_count],
+          # Issue #4198 — `nil` offsets and lengths, and `hexdump`'s arguments, on every rbs line.
+          "io_buffer_offsets.rbs" => ["io/buffer.rbs", "IO::Buffer", :get_string, :clear, :hexdump],
           "proc_rbs44.rbs" => ["proc.rbs", "Proc", :refined]
         }
       )
@@ -27,14 +30,14 @@ module Rigor
 
       # @param path — a `data/core_overlay/` file.
       # @param core_root — the core directory the build loads, or nil when it loads none.
-      # @return true when `path` continues no core method, or `core_root` declares the one it continues.
+      # @return true when `path` continues no core method, or `core_root` declares every one it continues.
       def loads?(path, core_root)
-        file, class_name, method_name = BASES[path.basename.to_s]
+        file, class_name, *method_names = BASES[path.basename.to_s]
         return true if file.nil?
         return false if core_root.nil?
 
         parsed = RbsLoader.parse_signature_file(core_root.join(file).to_s)
-        !parsed.nil? && declares?(parsed.last, nil, class_name, method_name)
+        !parsed.nil? && method_names.all? { |method_name| declares?(parsed.last, nil, class_name, method_name) }
       end
 
       # Whether `decls` hold a `def` of `class_name#method_name`.

@@ -1,0 +1,37 @@
+# Rigor core overlay — supplemental core signatures, loaded on every rbs line
+# where the core declares all three methods below (see
+# `CoreContinuationOverlays`).
+#
+# --- IO::Buffer#get_string, #clear and #hexdump take nil offsets ---
+#
+# Issue #4198. rbs declares `get_string: (?Integer offset, ?Integer length,
+# ?Encoding encoding)`, `clear: (?Integer value, ?Integer offset,
+# ?Integer length)` and `hexdump: ()`, but CRuby reads a `nil` offset or
+# length as its default, and `hexdump` takes `(offset, length, width)`, so
+# correct code reported `call.argument-type-mismatch` or `call.wrong-arity`.
+# `get_string`'s `encoding` and `clear`'s `value` reject `nil` and keep
+# reporting it. `hexdump`'s `width` rejects it too, but no argument of
+# `hexdump` is checked, because upstream's `()` arm has no parameter (#4319).
+#
+# Each arm is prepended to upstream's (`| ...`). A method on a module the
+# class prepends would drop the upstream arm, but it replaces the class's
+# definition whole, so it would also hide an overload a project adds with
+# `| ...` and any arm a later rbs adds. A missed `TypeError` is the cheaper
+# mistake. The nullable parameters spell `Integer | NilClass`, not `Integer?`,
+# because the argument check over several arms admits any argument for an
+# optional-type parameter, which would have stopped `get_string("x")` being
+# reported.
+#
+# ruby/rbs#3448 (Draft) declares these upstream. Delete this file once the
+# lowest rbs line Rigor supports carries it; while an older line is supported,
+# gate it in `RbsLoader::RBS_LINE_CORE_OVERLAYS` to the lines below that release.
+class IO::Buffer
+  def get_string: (?(Integer | NilClass) offset, ?(Integer | NilClass) length, ?Encoding encoding) -> String
+                | ...
+
+  def clear: (?Integer value, ?(Integer | NilClass) offset, ?(Integer | NilClass) length) -> self
+           | ...
+
+  def hexdump: (?(Integer | NilClass) offset, ?(Integer | NilClass) length, ?Integer width) -> String
+             | ...
+end

@@ -11,12 +11,19 @@
 require "spec_helper"
 
 module CoreContinuationOverlaySpec
-  # `[class, method, core file, overlay file, a declaration of the method as a core would spell it]`.
+  # `[class, method, core file, overlay file, a declaration of the method as a core would spell it]`. An overlay that
+  # continues several methods has a row for each.
   CONTINUATIONS = [
     ["Proc", :refined, "proc.rbs", "proc_rbs44.rbs",
      "class Proc\n  def refined: (*Module modules) -> Proc\nend\n"],
     ["IO::Buffer", :bit_count, "io/buffer.rbs", "io_buffer_rbs44.rbs",
      "class IO\n  class Buffer\n    def bit_count: (?Integer offset, ?Integer length) -> Integer\n  end\nend\n"],
+    ["IO::Buffer", :get_string, "io/buffer.rbs", "io_buffer_offsets.rbs",
+     "class IO\n  class Buffer\n    def get_string: (?Integer offset) -> String\n  end\nend\n"],
+    ["IO::Buffer", :clear, "io/buffer.rbs", "io_buffer_offsets.rbs",
+     "class IO\n  class Buffer\n    def clear: (?Integer value) -> self\n  end\nend\n"],
+    ["IO::Buffer", :hexdump, "io/buffer.rbs", "io_buffer_offsets.rbs",
+     "class IO\n  class Buffer\n    def hexdump: () -> String\n  end\nend\n"],
     ["Range", :%, "range.rbs", "range_percent.rbs",
      "class Range[out Elem]\n  def %: (Numeric n) -> Enumerator[Elem, self]\nend\n"]
   ].freeze
@@ -62,7 +69,7 @@ RSpec.describe "core overlays that continue a core method", type: :runner do
     before { CoreContinuationOverlaySpec::CONTINUATIONS.each { |_, method_name, file, _, _| remove_method(file, method_name) } }
 
     CoreContinuationOverlaySpec::CONTINUATIONS.each do |class_name, method_name, _file, overlay, _|
-      it "builds #{class_name} without #{overlay}" do
+      it "builds #{class_name} without the #{overlay} arm of ##{method_name}" do
         definition = loader.instance_definition(class_name)
 
         expect(definition).not_to be_nil, "#{class_name} did not build"
@@ -86,6 +93,18 @@ RSpec.describe "core overlays that continue a core method", type: :runner do
       expect(result.diagnostics.select(&:error?).map { |d| [d.line, d.qualified_rule] }).to eq(
         [[1, "call.undefined-method"], [2, "call.undefined-method"], [3, "call.undefined-method"]]
       )
+    end
+  end
+
+  # One missing base degrades the whole class, so a file that continues several methods stands down for any one.
+  %i[get_string clear hexdump].each do |method_name|
+    it "leaves io_buffer_offsets.rbs out of a core that lacks only IO::Buffer##{method_name}" do
+      remove_method("io/buffer.rbs", method_name)
+      definition = loader.instance_definition("IO::Buffer")
+
+      expect(definition).not_to be_nil, "IO::Buffer did not build"
+      others = %i[get_string clear hexdump] - [method_name]
+      expect(others.flat_map { |other| sources(definition, other) }).not_to include("io_buffer_offsets.rbs")
     end
   end
 

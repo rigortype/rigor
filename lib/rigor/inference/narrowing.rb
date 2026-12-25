@@ -373,9 +373,8 @@ module Rigor
         end
       end
 
-      # Issue #4373 — true when `pattern_type`, what a pattern's class reads as, is `Object` or `BasicObject` and the
-      # value matched against it, `subject_type`, is untyped or holds a `Dynamic` member: the match says nothing about
-      # the value, so a name bound to it keeps its type.
+      # Issue #4373 — true when a pattern's class, read as `pattern_type`, says nothing about a `Dynamic` subject, so a
+      # name bound to it keeps the subject's type.
       def open_class_capture?(subject_type, pattern_type)
         pattern_type.is_a?(Type::Nominal) && OPEN_SURFACE_CLASSES.include?(pattern_type.class_name) &&
           gradual_bearing?(subject_type)
@@ -1929,8 +1928,7 @@ module Rigor
            narrow_guarded_slot(scope, slot, falsey)]
         end
 
-        # Issue #4373 — {#narrow_guarded_slot} for a class test's truthy edge. A `Dynamic` value the test left as it was
-        # (a test against `Object` or `BasicObject`) is not rebound, so it keeps its cause and marks.
+        # Issue #4373 — a class test's truthy edge does not rebind a `Dynamic` value it left as it was.
         def narrow_truthy_slot(scope, slot, type)
           return scope if kept_dynamic?(slot.current, type)
 

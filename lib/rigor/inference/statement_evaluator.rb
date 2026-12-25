@@ -7432,7 +7432,7 @@ module Rigor
       # ({#collect_repeated_block_returns}).
       def block_capture_continuation(call_node, post_scope)
         post_scope = write_back_block_captures(call_node, post_scope)
-        post_scope = BlockRedoFloor.apply(call_node.block, scope, post_scope, foreign_self: foreign_self_block?(call_node))
+        post_scope = BlockRedoFloor.apply(call_node.block, scope, post_scope, foreign: foreign_self_block?(call_node))
         post_scope.tap { collect_repeated_block_returns(call_node, post_scope) }
       end
 
@@ -8959,11 +8959,12 @@ module Rigor
       # `Scope#with_mutated_local`): a local copied from a declaration-seeded ivar stays exempt from nil-receiver
       # reports, as it does after straight-line `r << x`.
       def block_pass_entry(call_node, block, bindings)
-        capture_pass_bindings(block, bindings).reduce(build_block_entry_scope(call_node, block)) do |acc, (name, type)|
+        entry = build_block_entry_scope(call_node, block)
+        BlockRedoFloor.kept(block, scope, capture_pass_bindings(block, bindings)).reduce(entry) do |acc, (name, type)|
           next acc.with_mutated_local(name, type) unless bindings.key?(name)
 
           bind_capture(acc, name, type, optimistic: @capture_exit_marks&.[](name))
-        end.then { |bound| BlockRedoFloor.apply(block, scope, bound) }
+        end
       end
 
       # Issue #1336 — `entry` with the index `||=` sites of a repeating block marked as the generic block-return pass
@@ -9233,15 +9234,15 @@ module Rigor
       # and adds bindings for every named block parameter on top. Parameter types come from the receiving method's RBS
       # signature when one is available; the rest default to `Dynamic[Top]`.
       #
-      # `;`-prefixed block-locals (`do |i; x|`) are bound to `Constant[nil]` so the inner read shadows any outer `x`
-      # per Ruby's semantics — at runtime the block-local is a fresh nil-valued variable on every block invocation.
-      # Without this shadow, an inner `x.even?` before the first write would type-check against the OUTER `x` (e.g.
-      # `Integer`) when the runtime would actually `NoMethodError` on `nil`.
+      # `;`-prefixed block-locals (`do |i; x|`) are bound to `Constant[nil]` so the inner read shadows any outer `x` per
+      # Ruby's semantics — at runtime the block-local is a fresh nil-valued variable on every block invocation. Without
+      # this shadow, an inner `x.even?` before the first write would type-check against the OUTER `x` (e.g. `Integer`)
+      # when the runtime would actually `NoMethodError` on `nil`.
       def build_block_entry_scope(call_node, block_node)
         expected = expected_block_param_types_for(call_node)
-        # Issue #316 — every block body enters with `self` unmodelled (`Scope#entering_opaque_block`); the
-        # yielding method, not the lexical context, decides what `self` is, and Rigor does not track it.
-        # Issue #1358 — a body that may run a match reads the match globals an earlier iteration may have rebound
+        # Issue #316 — every block body enters with `self` unmodelled (`Scope#entering_opaque_block`); the yielding
+        # method, not the lexical context, decides what `self` is, and Rigor does not track it. Issue #1358 — a body
+        # that may run a match reads the match globals an earlier iteration may have rebound
         # ({MatchRebinding.block_entry}).
         entry = MatchRebinding.block_entry(block_self_entry(block_node, call_node), block_node, call_node)
         entry = BlockRedoFloor.apply(block_node, scope, entry.entering_block_without_back_edge_marks(block_node))
@@ -9264,10 +9265,9 @@ module Rigor
         end
       end
 
-      # The ADR-16 `block_as_methods:` match for `call_node`, keyed on the explicit receiver's type, or on the
-      # current `self_type` for an implicit-self DSL call (the `params do` / `namespace do` shapes, whose
-      # receiver is the enclosing `Singleton[X]`). A miss leaves the entry scope as built — the false-
-      # positive-safe direction.
+      # The ADR-16 `block_as_methods:` match for `call_node`, keyed on the explicit receiver's type, or on the current
+      # `self_type` for an implicit-self DSL call (the `params do` / `namespace do` shapes, whose receiver is the
+      # enclosing `Singleton[X]`). A miss leaves the entry scope as built — the false-positive-safe direction.
       def macro_block_match(call_node)
         receiver_type =
           if call_node.receiver

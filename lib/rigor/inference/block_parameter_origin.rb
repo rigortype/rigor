@@ -4,11 +4,9 @@ require "prism"
 
 require_relative "../source/node_walker"
 require_relative "../type"
-require_relative "content_join"
+require_relative "closed_block"
 require_relative "mutation_widening"
 require_relative "receiver_alias"
-require_relative "set_mutation"
-require_relative "string_mutation"
 
 module Rigor
   module Inference
@@ -16,12 +14,13 @@ module Rigor
     # through one leaves the receiver's literal element type alone. {DeepErasure.widen_element_aliases} otherwise
     # counts every parameter name. Two parameters qualify, on a receiver of a core collection type:
     #
-    # - the index of `each_with_index` / `with_index`, an Integer;
-    # - the memo of `each_with_object` / `with_object` / `inject` / `reduce`, when every element of the receiver is
-    #   of a class nothing mutates (so the memo may hold them and hand them back harmlessly), the memo argument is a
-    #   new object (a literal, `Set.new`, `Array.new`, … or a local only ever assigned one and not handed elsewhere),
-    #   and neither it nor the block reads the receiver's variable. `inject` / `reduce` must also answer the memo
-    #   itself or a new object on every path, which is the next memo.
+    # - the index of `each_with_index` / `with_index`, an Integer, when the two parameters have different names, the
+    #   block never rebinds it, and every mutation rooted at it goes through plain calls only (no block, and no
+    #   argument but an integer literal);
+    # - the memo of `each_with_object` / `with_object` / `inject` / `reduce`, when the memo argument is a new empty
+    #   object written at the call, every element of the receiver is of a class nothing mutates, and the block is
+    #   closed ({ClosedBlock}). `inject` / `reduce` must also answer the memo itself or a new empty object on every
+    #   path, which is the next memo.
     #
     # Syntactic, never an alias analysis: every doubt keeps the parameter, which widens, since a lost literal costs
     # less than a stale one.
@@ -31,22 +30,16 @@ module Rigor
       SECOND_MEMO_CALLS = %i[each_with_object with_object].freeze
       FIRST_MEMO_CALLS = %i[inject reduce].freeze
       CORE_COLLECTIONS = %w[Array Hash Set Range].freeze
-      IMMUTABLE_CLASSES = %w[Integer Float Symbol NilClass TrueClass FalseClass Rational Complex].freeze
-      # Mutators that answer their receiver, so a block value built from one is still the memo.
-      SELF_RETURNING = %i[<< push append concat unshift prepend insert add merge! update].freeze
-      STORES = (ContentJoin::CONTENT_ADDERS | StringMutation::MUTATORS | SetMutation::MUTATORS).freeze
       NEW_OBJECT_CLASSES = %i[Array Hash Set String].freeze
-      LITERAL_NODES = [Prism::ArrayNode, Prism::HashNode, Prism::StringNode, Prism::InterpolatedStringNode,
-                       Prism::SymbolNode, Prism::IntegerNode, Prism::FloatNode, Prism::NilNode, Prism::TrueNode,
-                       Prism::FalseNode, Prism::RationalNode, Prism::ImaginaryNode].freeze
       private_constant :NO_NAMES, :INDEX_CALLS, :SECOND_MEMO_CALLS, :FIRST_MEMO_CALLS, :CORE_COLLECTIONS,
-                       :IMMUTABLE_CLASSES, :SELF_RETURNING, :STORES, :NEW_OBJECT_CLASSES, :LITERAL_NODES
+                       :NEW_OBJECT_CLASSES
 
       module_function
 
       # The names of `call_node`'s block parameters that cannot be the receiver or one of its elements, `scope` being
-      # the one whose bindings the widening rewrites.
-      def non_elements(call_node, scope)
+      # the one whose bindings the widening rewrites, and `block_scope` answering the block's entry scope, without
+      # which no memo qualifies.
+      def non_elements(call_node, scope, block_scope: nil)
         block = call_node.block
         return NO_NAMES unless block.is_a?(Prism::BlockNode) && block.body
 
@@ -54,9 +47,9 @@ module Rigor
         if INDEX_CALLS.include?(name)
           index_parameter(call_node, block, scope)
         elsif SECOND_MEMO_CALLS.include?(name)
-          memo_parameter(call_node, block, scope, position: 1)
+          memo_parameter(call_node, block, scope, block_scope, position: 1)
         elsif FIRST_MEMO_CALLS.include?(name)
-          memo_parameter(call_node, block, scope, position: 0)
+          memo_parameter(call_node, block, scope, block_scope, position: 0)
         else
           NO_NAMES
         end
@@ -64,37 +57,24 @@ module Rigor
 
       def index_parameter(call_node, block, scope)
         param = positional_parameter(block, 1)
-        return NO_NAMES unless param && receiver_types(call_node.receiver, scope).all? { |t| core_collection?(t) }
+        return NO_NAMES unless param && distinct_names?(block) &&
+                               receiver_types(call_node.receiver, scope).all? { |type| core_collection?(type) }
 
-        binds_name?(block.body, param) ? NO_NAMES : [param]
+        binds_name?(block.body, param) || !plain_chains?(block.body, param) ? NO_NAMES : [param]
       end
 
-      def memo_parameter(call_node, block, scope, position:)
+      def memo_parameter(call_node, block, scope, block_scope, position:)
         param = positional_parameter(block, position)
         arguments = call_node.arguments&.arguments
-        return NO_NAMES unless param && arguments&.size == 1 && immutable_elements?(call_node.receiver, scope)
-        return NO_NAMES unless apart_from_receiver?(arguments.first, call_node, block, scope)
+        return NO_NAMES unless block_scope && param && distinct_names?(block) && arguments&.size == 1
+
+        memo_class = empty_object_class(arguments.first)
+        return NO_NAMES unless memo_class && immutable_elements?(call_node.receiver, scope)
         return NO_NAMES if position.zero? && !memo_stays_the_memo?(block.body, param)
 
-        [param]
-      end
-
-      # Whether the memo argument is an object the receiver is not: neither it nor the block reads a variable that
-      # may hold the receiver, and it is new, or a local that only ever holds a new one.
-      def apart_from_receiver?(memo, call_node, block, scope)
-        holders = receiver_holders(call_node.receiver, scope)
-        return false if reads_any?(block.body, holders)
-        return private_local?(memo, call_node, scope.match_frame) if memo.is_a?(Prism::LocalVariableReadNode)
-
-        new_object?(memo) && !reads_any?(memo, holders)
-      end
-
-      # The receiver's variables, and every other local or instance variable bound to the same type, which may be
-      # an alias of one (`a = @ops`).
-      def receiver_holders(receiver, scope)
-        names = ReceiverAlias.element_sources(receiver).map { |read| ReceiverAlias.read_name(read) }
-        types = receiver_types(receiver, scope)
-        names + [*scope.locals, *scope.ivars].filter_map { |name, type| name if types.include?(type) }
+        closed = ClosedBlock.new(block: block, memo: param, memo_class: memo_class,
+                                 forbidden: receiver_classes(call_node.receiver, scope), scope: block_scope.call)
+        closed.closed? ? [param] : NO_NAMES
       end
 
       # The name of the block's required parameter at `position`, when it has exactly two plain required ones.
@@ -110,10 +90,32 @@ module Rigor
         param.is_a?(Prism::RequiredParameterNode) ? param.name : nil
       end
 
+      # Whether no two parameters share a name, as `|_, _|` does, where one name is bound to either value.
+      def distinct_names?(block)
+        names = DeepErasure.parameter_names(block.parameters)
+        names.uniq.size == names.size
+      end
+
       def receiver_types(receiver, scope)
         ReceiverAlias.element_sources(receiver).map do |read|
           getter, = MutationWidening::ALIAS_ACCESSORS[read.class]
           getter && scope.public_send(getter, ReceiverAlias.read_name(read))
+        end
+      end
+
+      def receiver_classes(receiver, scope)
+        receiver_types(receiver, scope).flat_map { |type| collection_classes(type) }.uniq
+      end
+
+      def collection_classes(type)
+        case type
+        when Type::Tuple then ["Array"]
+        when Type::HashShape then ["Hash"]
+        when Type::Nominal then [type.class_name]
+        when Type::Constant then [type.value.class.name]
+        when Type::Difference then collection_classes(type.base)
+        when Type::Union then type.members.flat_map { |member| collection_classes(member) }
+        else []
         end
       end
 
@@ -151,25 +153,25 @@ module Rigor
                    else CORE_COLLECTIONS.include?(type.class_name) ? type.type_args : []
                    end
         # A nominal with no type argument says nothing about its elements.
-        (!contents.empty? || !type.is_a?(Type::Nominal)) && contents.all? { |content| immutable_value?(content) }
+        (!contents.empty? || !type.is_a?(Type::Nominal)) &&
+          contents.all? { |content| ClosedBlock.immutable_value?(content) }
       end
 
-      def immutable_value?(type)
-        case type
-        when Type::Union then type.members.all? { |member| immutable_value?(member) }
-        when Type::Constant then IMMUTABLE_CLASSES.include?(type.value.class.name)
-        when Type::Nominal then IMMUTABLE_CLASSES.include?(type.class_name)
-        when Type::IntegerRange, Type::FloatRange then true
-        else false
+      # The class of the new, empty object `node` writes (`[]`, `{}`, `""`, `Set.new`), or nil.
+      def empty_object_class(node)
+        case node
+        when Prism::ArrayNode then "Array" if node.elements.empty?
+        when Prism::HashNode then "Hash" if node.elements.empty?
+        when Prism::StringNode then "String" if node.unescaped.empty?
+        when Prism::CallNode then new_class(node)
         end
       end
 
-      def new_object?(node)
-        return true if LITERAL_NODES.include?(node.class)
-        return false unless node.is_a?(Prism::CallNode)
-        return node.receiver.is_a?(Prism::StringNode) if %i[+@ dup].include?(node.name)
+      def new_class(node)
+        return nil unless node.name == :new && node.arguments.nil? && node.block.nil?
 
-        node.name == :new && NEW_OBJECT_CLASSES.include?(top_level_constant(node.receiver))
+        name = top_level_constant(node.receiver)
+        name.to_s if NEW_OBJECT_CLASSES.include?(name)
       end
 
       def top_level_constant(node)
@@ -179,53 +181,22 @@ module Rigor
         end
       end
 
-      def reads_any?(node, names)
-        Source::NodeWalker.each(node).any? do |child|
-          ReceiverAlias::LOCAL_OR_IVAR_READS.include?(child.class) && names.include?(child.name)
+      # Whether every call a mutator reaches the index `name` through takes no block and no argument but an integer
+      # literal, so what is mutated is what the index itself answers.
+      def plain_chains?(body, name)
+        Source::NodeWalker.each(body).all? do |node|
+          next true unless DeepErasure.element_mutation_site?(node, [name], nil)
+
+          link = node.receiver
+          link = link.receiver while plain_link?(link)
+          !link.is_a?(Prism::CallNode) || link.receiver.nil?
         end
       end
 
-      # Whether every write of the local `read` reads stores a new object, and nothing hands that object on before
-      # the call: before it, each read is the receiver of a call that keeps it, and after it, no loop or block
-      # around the call can run the read again first.
-      def private_local?(read, call_node, frame)
-        return false if seeded?(read, frame)
+      def plain_link?(link)
+        return false unless link.is_a?(Prism::CallNode) && link.receiver && link.block.nil?
 
-        written = handed_on = repeats = false
-        Source::NodeWalker.each_with_ancestors(frame.body) do |node, ancestors|
-          next repeats = ancestors.any? { |ancestor| repeating?(ancestor) } if node.equal?(call_node)
-
-          case local_use(node, read, ancestors)
-          when :new_write then written = true
-          when :other then return false
-          when :hand_on
-            return false if node.location.start_offset < call_node.location.end_offset
-
-            handed_on = true
-          end
-        end
-        written && !(handed_on && repeats)
-      end
-
-      # Whether the local may hold an object before any write: a method parameter, or a frame this cannot walk.
-      def seeded?(read, frame) = frame&.body.nil? || (frame.parameters && binds_name?(frame.parameters, read.name))
-
-      # What `node` does to the local `read` reads: `:new_write` stores a new object in it, `:hand_on` is a read
-      # that may give its object to another holder, `:other` is any other write or an `eval`, else nil.
-      def local_use(node, read, ancestors)
-        return :other if node.is_a?(Prism::CallNode) && node.receiver.nil? && %i[binding eval].include?(node.name)
-
-        if binds_name_node?(node, read.name)
-          return node.is_a?(Prism::LocalVariableWriteNode) && new_object?(node.value) ? :new_write : :other
-        end
-        return nil unless node.is_a?(Prism::LocalVariableReadNode) && node.name == read.name && !node.equal?(read)
-
-        :hand_on unless confined_read?(node, ancestors)
-      end
-
-      def repeating?(node)
-        node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode) || node.is_a?(Prism::WhileNode) ||
-          node.is_a?(Prism::UntilNode) || node.is_a?(Prism::ForNode)
+        (link.arguments&.arguments || []).all? { |argument| argument.is_a?(Prism::IntegerNode) }
       end
 
       def binds_name?(node, name)
@@ -244,22 +215,8 @@ module Rigor
         end
       end
 
-      # Whether the read of a memo local hands its object to no other holder: a statement whose value is dropped, or
-      # the receiver of a store that is one.
-      def confined_read?(read, ancestors)
-        parent = ancestors.last
-        return dropped_statement?(read, parent) unless parent.respond_to?(:receiver) && parent.receiver.equal?(read)
-
-        parent.is_a?(Prism::CallNode) && parent.block.nil? && STORES.include?(parent.name) &&
-          dropped_statement?(parent, ancestors[-2])
-      end
-
-      def dropped_statement?(node, parent)
-        parent.is_a?(Prism::StatementsNode) && !parent.body.last.equal?(node)
-      end
-
-      # Whether the block of `inject` / `reduce` answers the memo itself (or a new object) on every path, so the next
-      # iteration's memo is never an element.
+      # Whether the block of `inject` / `reduce` answers the memo itself (or a new empty object) on every path, so
+      # the next iteration's memo is never an element.
       def memo_stays_the_memo?(body, name)
         memo_valued?(body, name) &&
           Source::NodeWalker.each(body).grep(Prism::NextNode).all? do |node|
@@ -276,10 +233,16 @@ module Rigor
         when Prism::ElseNode then memo_valued?(node.statements, name)
         when Prism::IfNode, Prism::UnlessNode then memo_valued_arms?(node, name)
         when Prism::LocalVariableReadNode then node.name == name
-        when Prism::CallNode
-          (SELF_RETURNING.include?(node.name) && memo_valued?(node.receiver, name)) || new_object?(node)
-        else new_object?(node)
+        when Prism::CallNode then memo_call_value?(node, name)
+        else !empty_object_class(node).nil?
         end
+      end
+
+      # A self-returning mutator on the memo answers the memo.
+      def memo_call_value?(node, name)
+        return !empty_object_class(node).nil? unless ClosedBlock.self_returning?(node.name)
+
+        memo_valued?(node.receiver, name)
       end
 
       def memo_valued_arms?(node, name)

@@ -38,8 +38,6 @@ module Rigor
       # Deep enough for any hand-written selection; a nest beyond it degrades to "names no binding".
       WALK_DEPTH_CAP = 6
 
-      LOCAL_OR_IVAR_READS = Set[Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode].freeze
-
       NON_ALIASED_READS = [Prism::ClassVariableReadNode, Prism::GlobalVariableReadNode].freeze
       private_constant :NON_ALIASED_READS
 

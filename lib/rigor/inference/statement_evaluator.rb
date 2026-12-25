@@ -5254,7 +5254,9 @@ module Rigor
         # empty `[]` as `Array[untyped]`, and read back after the fact that `untyped` is indistinguishable from a
         # declared one (issue #586 — see {#content_writeback_block_captures}).
         pre_widen_scope = post_scope
-        post_scope = MutationWidening.widen_after_block(call_node: node, outer_scope: post_scope)
+        post_scope = MutationWidening.widen_after_block(
+          call_node: node, outer_scope: post_scope, block_scope: -> { build_block_entry_scope(node, node.block) }
+        )
         # ADR-56 slice C — receiver-content element-type join. Joins appended / stored element / key / value types into
         # the continuation collection so `out = [0]; arr.each { |x| out << x }` types `Array[0 | Integer]`, not
         # `Array[0]`. Same always-safe rationale (only widens).

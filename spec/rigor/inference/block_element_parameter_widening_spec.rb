@@ -3,10 +3,11 @@
 require "spec_helper"
 
 # Issue #4226 — a block call that mutates an index or a memo kept the receiver's elements from reading as their
-# literals: `@ops.each_with_object([]) { |op, acc| acc << op }` turned `Array[:add | :sub]` into `Array[Symbol]`, and
-# the next block's lookup keyed by the element reported `call.possible-nil-receiver` on correct code. The receiver
-# widens only when the mutation can reach it or one of its elements. A "still widens" example pins a program whose
-# element or receiver Ruby does change, unless its comment says it is conservative.
+# literals: `@ops.each_with_object({}) { |op, h| h[op] = BOTH[op].upcase }` turned `Array[:add | :sub]` into
+# `Array[Symbol]`, and the next block's lookup keyed by the element reported `call.possible-nil-receiver` on correct
+# code. The receiver is left alone only where the mutation can reach neither it nor its elements: an index, or the
+# memo of a closed block. A "still widens" example either changes the receiver in Ruby or, marked conservative, is a
+# block the rule does not read as closed.
 RSpec.describe "receiver widening by a block's parameters", type: :runner do
   def diagnostics(source, sig: {})
     analyze(%(require "rigor/testing"\ninclude Rigor::Testing\n#{source}), sig: sig).diagnostics
@@ -19,9 +20,13 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
   end
 
   # `body` run in a method after `@ops` is built from the arguments, then `dump_type(@ops)`.
-  def ops_after(body)
+  def ops_after(body, prelude: "")
     dumped_types(<<~RUBY)
+      #{prelude}
       class P
+        BOTH = { add: "plus", sub: "minus" }.freeze
+        NESTED = [[:add]].freeze
+
         def initialize
           @ops = ARGV.map { |s| s == "+" ? :add : :sub }
         end
@@ -36,12 +41,24 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
     RUBY
   end
 
-  def ops_as_local_after(body)
-    dumped_types(<<~RUBY)
-      ops = ARGV.map { |s| s == "+" ? :add : :sub }
-      #{body}
-      dump_type(ops)
+  # The rules that fire on `puts "grew" if @ops.size > 2` after `body` has grown `@ops` past its two literals: a
+  # kept literal shape calls the condition always falsey.
+  def grown_rules(body)
+    diagnostics(<<~RUBY).map(&:rule).grep(/always-truthy|possible-nil/)
+      class P
+        attr_reader :ops
+
+        def run
+          @ops = [:add, :sub]
+          #{body}
+          puts "grew" if @ops.size > 2
+        end
+      end
     RUBY
+  end
+
+  def local_after(source)
+    dumped_types("#{source}\ndump_type(xs)\n")
   end
 
   let(:precise) { ["Array[:add | :sub]"] }
@@ -56,7 +73,7 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
         end
 
         def run
-          @ops.each_with_object([]) { |op, acc| l = BOTH[op]; acc << l.upcase }
+          @ops.each_with_object({}) { |op, h| h[op] = BOTH[op].upcase }
           @ops.reverse_each { |op| l = BOTH[op]; l.upcase }
         end
       end
@@ -65,17 +82,29 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
   end
 
   {
-    "a literal memo" => "@ops.each_with_object([]) { |op, acc| acc << op }",
+    "a Hash memo storing a looked-up value" => "@ops.each_with_object({}) { |op, h| h[op] = BOTH[op].upcase }",
     "a memo pushed into" => "@ops.each_with_object([]) { |op, acc| acc.push(op) }",
+    "a chain on the memo" => "@ops.each_with_object([]) { |op, acc| acc << op << op.to_s }",
+    "an enumerator memo" => "@ops.each.with_object([]) { |op, acc| acc << op }",
     "an inject memo" => "@ops.inject([]) { |acc, op| acc << op }",
-    "an inject memo stored into behind a condition" => "@ops.inject([]) { |acc, op| acc << op if acc.size < 3 }",
+    "a reduce memo" => "@ops.reduce([]) { |acc, op| acc << op }",
+    "an inject memo answered by next" => "@ops.inject([]) { |acc, op| next acc if op == :add; acc << op }",
+    "an inject block with a branch answering a new Array" =>
+      "@ops.inject([]) { |acc, op| op == :add ? acc << op : [] }",
+    "a Set memo" => "@ops.each_with_object(Set.new) { |op, acc| acc.add(op) }",
+    "a new Array memo" => "@ops.each_with_object(Array.new) { |op, acc| acc << op }",
+    "a new Hash memo" => "@ops.each_with_object(Hash.new) { |op, h| h.store(op, 1) }",
+    "a String memo" => "@ops.each_with_object(\"\") { |op, acc| acc << op.to_s }",
+    "a new String memo" => "@ops.each_with_object(String.new) { |op, acc| acc << op.to_s }",
+    "a guarded store" => "@ops.each_with_object([]) { |op, acc| acc << op unless op == :sub || !op }",
+    "a block local" => "@ops.each_with_object([]) { |op, acc| name = op.to_s; name = \"-\" if op; acc << name }",
+    "an interpolated String" => "@ops.each_with_object([]) { |op, acc| acc << \"<\#{op}>\" }",
+    "a nested block" => "@ops.each_with_object([]) { |op, acc| [1, 2].each { |i| acc << op }; next }",
+    "keyword arguments" => "@ops.each_with_object({}) { |op, h| h.merge!(last: op) }",
+    "a Range and a Hash of numbers" => "@ops.each_with_object({}) { |op, h| h[op] = (1..op.to_s.length) }",
     "an index" => "@ops.each_with_index { |op, i| i.to_s << \"x\" }",
-    "an enumerator index" => "@ops.each.with_index { |op, i| i.to_s << \"x\" }",
-    "a local memo" => "out = []; @ops.each_with_object(out) { |op, acc| acc << op }",
-    "a local memo read after the call" => "out = []; @ops.each_with_object(out) { |op, acc| acc << op }; out",
-    "a new Set" => "@ops.each_with_object(Set.new) { |op, acc| acc << op }",
-    "an unfrozen String literal" => "@ops.each_with_object(+\"\") { |op, acc| acc << op.to_s }",
-    "a grouping Hash" => "@ops.each_with_object(Hash.new { |h, k| h[k] = [] }) { |op, h| h[op] << op }"
+    "an index chain with an integer argument" => "@ops.each_with_index { |op, i| i.to_s(2) << \"x\" }",
+    "an enumerator index" => "@ops.each.with_index { |op, i| i.to_s << \"x\" }"
   }.each do |label, body|
     it "keeps the elements under a mutation of #{label}" do
       expect(ops_after(body)).to eq(precise)
@@ -83,95 +112,162 @@ RSpec.describe "receiver widening by a block's parameters", type: :runner do
   end
 
   it "keeps a local receiver's elements under a memo and an index" do
-    expect(ops_as_local_after("ops.each_with_object([]) { |op, acc| acc << op }")).to eq(precise)
-    expect(ops_as_local_after("ops.inject([]) { |acc, op| acc << op }")).to eq(precise)
-    expect(ops_as_local_after("ops.each_with_index { |op, i| i.to_s << \"x\" }")).to eq(precise)
+    source = "xs = ARGV.map { |s| s == \"+\" ? :add : :sub }\n"
+    ["xs.each_with_object([]) { |op, acc| acc << op }", "xs.each_with_index { |op, i| i.to_s << \"x\" }"].each do |body|
+      expect(local_after(source + body)).to eq(precise)
+    end
   end
 
+  # Each of these grows `@ops` in Ruby: the memo comes to hold it, or the block names it.
   {
-    "the memo argument is the receiver" =>
-      "@ops.each_with_object(@ops) { |op, acc| acc << :x if acc.size < 4 }",
-    "the memo literal holds the receiver" =>
-      "@ops.each_with_object([@ops]) { |op, acc| acc.first << :x if acc.first.size < 3 }",
-    "the block stores the receiver into the memo" =>
-      "@ops.each_with_object([]) { |op, acc| acc << @ops; acc.last << :x }",
-    "the block stores an alias of the receiver into the memo" =>
-      "a = @ops; @ops.each_with_object([]) { |op, acc| acc << a; acc.last << :x if acc.last.size < 4 }",
-    "an inject block answers another object" =>
-      "@ops.inject([]) { |acc, op| acc << :x if acc.size < 9; current }",
+    "an alias of another static type is stored" =>
+      "@same = @ops; @ops.each_with_object([]) { |op, acc| acc << @same; acc.last << :x if acc.last.size < 4 }",
+    "a narrowed alias is stored" =>
+      "a = @ops; return if a.empty?; @ops.each_with_object([]) { |op, acc| acc << a; acc.last << :x " \
+      "if acc.last.size < 4 }",
+    "a local memo was built holding the receiver" =>
+      "out = [@ops]; @ops.each_with_object(out) { |op, acc| acc.first << :x if acc.first.size < 4 }",
+    "a local Hash memo defaults to the receiver" =>
+      "out = Hash.new(@ops); @ops.each_with_object(out) { |op, acc| acc[op] << :x if acc[op].size < 4 }",
+    "a memo stored the receiver before the call" =>
+      "out = []; out << @ops; @ops.each_with_object(out) { |op, acc| acc.first << :x if acc.first.size < 4 }",
+    "a chained assignment makes the memo the receiver" =>
+      "@ops = out = [:add, :sub]; @ops.each_with_object(out) { |op, acc| acc << :x if acc.size < 4 }",
+    "a method answering the receiver is stored" =>
+      "@ops.each_with_object([]) { |op, acc| acc << ops; acc.last << :x if acc.last.size < 4 }",
+    "a method answering the receiver is the result, mutated after the call" =>
+      "r = @ops.each_with_object({}) { |op, h| h[op] = ops }; r[:add] << :x",
+    "an inject block answers a method's receiver" =>
+      "@ops.inject([]) { |acc, op| acc.first << :x if acc.first && acc.first.size < 4; [ops] }",
+    "the block rebinds the receiver to the memo" =>
+      "@ops.each_with_object([]) { |op, acc| @ops = acc; acc << :x << :y }",
+    "the block names the receiver in an or-write" =>
+      "@ops.each_with_object([]) { |op, acc| acc << (@ops ||= []); acc.last << :x if acc.last.size < 4 }"
+  }.each do |label, body|
+    it "still widens when #{label}" do
+      expect(grown_rules(body)).to eq([])
+    end
+  end
+
+  # `@same` holds the receiver, under a type the method that reads it does not know it by.
+  it "still widens when an alias set in another method is stored" do
+    dumped = dumped_types(<<~RUBY)
+      class P
+        def initialize
+          @ops = ARGV.map { |s| s == "+" ? :add : :sub }
+          @same = @ops
+        end
+
+        def run
+          @ops.each_with_object([]) { |op, acc| acc << @same; acc.last << :x if acc.last.size < 4 }
+          dump_type(@ops)
+        end
+      end
+    RUBY
+    expect(dumped).not_to eq(precise)
+  end
+
+  # Blocks the rule does not read as closed. Most are conservative: Ruby leaves `@ops` alone.
+  {
+    "it calls a method of self" => "@ops.each_with_object([]) { |op, acc| acc << current }",
+    "it calls through self" => "@ops.each_with_object([]) { |op, acc| acc << self.current }",
+    "it reads an instance variable" => "@ops.each_with_object([]) { |op, acc| acc << @other.to_s }",
+    "it writes an instance variable" => "@ops.each_with_object([]) { |op, acc| @last = op; acc << op }",
+    "it writes a global" => "@ops.each_with_object([]) { |op, acc| $last = op; acc << op }",
+    "it reads an outer local" => "n = 1; @ops.each_with_object([]) { |op, acc| acc << n }",
+    "it writes an outer local" => "n = 1; @ops.each_with_object([]) { |op, acc| n = op; acc << op }",
+    "it writes a parameter" => "@ops.each_with_object([]) { |op, acc| op = op.to_s; acc << op }",
+    "it sends" => "@ops.each_with_object([]) { |op, acc| acc << op.send(:to_s) }",
+    "it evaluates on a value" => "@ops.each_with_object([]) { |op, acc| acc << op.instance_eval(\"1\") }",
+    "it passes a block argument" => "@ops.each_with_object([]) { |op, acc| acc << op.then(&:to_s) }",
+    "it calls a Dynamic value" => "@ops.each_with_object([]) { |op, acc| acc << Unknown.name_of(op) }",
+    "it stores a project object" => "@ops.each_with_object([]) { |op, acc| acc << Object.new }",
+    "it stores a value of the receiver's class" => "@ops.each_with_object([]) { |op, acc| acc << [op] }",
+    "it stores a constant holding the receiver's class" => "@ops.each_with_object([]) { |op, acc| acc << NESTED }",
+    "it stores a container of unknown contents" => "@ops.each_with_object([]) { |op, acc| acc << Set.new }",
+    "it mutates a block local" => "@ops.each_with_object([]) { |op, acc| l = \"\"; l << \"x\"; acc << l }",
+    "it mutates a literal" => "@ops.each_with_object([]) { |op, acc| [].push(op); acc << op }",
+    "it reads through the memo" => "@ops.each_with_object([]) { |op, acc| acc << op unless acc.include?(op) }",
+    "it mutates through the memo" => "@ops.each_with_object([]) { |op, acc| acc.last.to_s; acc << op }",
+    "it groups through the memo" => "@ops.each_with_object({}) { |op, h| (h[op] ||= []) << op }",
+    "it passes the memo on" => "@ops.each_with_object([]) { |op, acc| [].include?(acc); acc << op }",
+    "it assigns the memo" => "@ops.each_with_object([]) { |op, acc| t = acc; acc << op }",
+    "it puts the memo in a literal" => "@ops.each_with_object([]) { |op, acc| acc << op; [acc] }",
+    "a nested parameter has a default" =>
+      "@ops.each_with_object([]) { |op, acc| [1].each { |i, j = current| acc << op } }",
+    "the block has a form the rule does not list" =>
+      "@ops.each_with_object([]) { |op, acc| case op when :add then acc << op end }",
+    "the memo is a local" => "out = []; @ops.each_with_object(out) { |op, acc| acc << op }",
+    "the memo is not empty" => "@ops.each_with_object([:x]) { |op, acc| acc << op }",
+    "the memo Hash is not empty" => "@ops.each_with_object({ a: 1 }) { |op, h| h[op] = 1 }",
+    "the memo String is not empty" => "@ops.each_with_object(\"-\") { |op, acc| acc << op.to_s }",
+    "the memo has a default" => "@ops.each_with_object(Hash.new(0)) { |op, h| h[op] = 1 }",
+    "the memo has a default block" =>
+      "@ops.each_with_object(Hash.new { |h, k| h[k] = [] }) { |op, h| h[op] = 1 }",
+    "the memo is another class's new" => "@ops.each_with_object(P.new) { |op, acc| acc << op }",
+    "an inject block answers another object" => "@ops.inject([]) { |acc, op| acc << op; op.to_s }",
     "an inject block passes another object to next" =>
-      "@ops.inject([]) { |acc, op| next current if op == :add; acc << :x if acc.size < 9; acc }",
-    # Conservative: `@keep` holds `out`, and nothing here mutates it.
-    "a local memo was handed to another holder" =>
-      "out = []; @keep = out; @ops.each_with_object(out) { |op, acc| acc << op }",
-    "a local memo is bound to another object too" =>
-      "out = []; out = current; @ops.each_with_object(out) { |op, acc| acc << :x if acc.size < 4 }",
-    "a local memo may be written by eval" =>
-      "out = []; eval(\"out = @ops\"); @ops.each_with_object(out) { |op, acc| acc << :x if acc.size < 4 }"
+      "@ops.inject([]) { |acc, op| next op if op == :add; acc << op }",
+    "inject takes a method name too" => "@ops.inject([], :push) { |acc, op| acc << op }"
   }.each do |label, body|
     it "still widens when #{label}" do
       expect(ops_after(body)).to eq(widened_ops)
     end
   end
 
-  it "still widens when a memo parameter default may hold the receiver" do
-    expect(dumped_types(<<~RUBY)).to eq(widened_ops)
-      class P
-        def initialize
-          @ops = ARGV.map { |s| s == "+" ? :add : :sub }
-        end
-
-        def run(flag, out = @ops)
-          out = [] if flag
-          @ops.each_with_object(out) { |op, acc| acc << :x if acc.size < 4 }
-          dump_type(@ops)
-        end
-      end
-    RUBY
+  it "still widens when it yields" do
+    expect(ops_after("@ops.each_with_object([]) { |op, acc| yield; acc << op }")).not_to eq(precise)
   end
 
-  it "still widens a local memo that is the receiver" do
-    expect(dumped_types("xs = [1, 2]\nxs.each_with_object(xs) { |x, acc| acc << 3 if acc.size < 4 }\ndump_type(xs)\n"))
-      .to eq(["Array[Integer]"])
-  end
-
-  # Conservative: a later pass of the loop reads `out` again after it was handed to `@keep`.
-  it "widens when a loop can run the call again after a local memo was handed on" do
-    expect(dumped_types(<<~RUBY)).to eq(["Array[Integer] | [1, 2]"])
-      xs = [1, 2]
-      out = []
-      i = 0
-      while i < 2
-        xs.each_with_object(out) { |x, acc| acc << 3 if acc.size < 4 }
-        @keep = out
-        i += 1
-      end
-      dump_type(xs)
-    RUBY
+  # Conservative: the project answers these core calls, so what they run is unread.
+  {
+    "a value method the project defines" =>
+      ["class Symbol\n  def upcase = self\nend", "acc << op.upcase"],
+    "a value method the project refines" =>
+      ["module R\n  refine Symbol do\n    def upcase = self\n  end\nend\nusing R", "acc << op.upcase"],
+    "a memo mutator the project defines" =>
+      ["class Array\n  def <<(item) = push(item)\nend", "acc << op"]
+  }.each do |label, (prelude, statement)|
+    it "still widens under #{label}" do
+      body = "@ops.each_with_object([]) { |op, acc| #{statement} }"
+      expect(ops_after(body, prelude: prelude)).to eq(widened_ops)
+    end
   end
 
   {
     "an element is mutated through its parameter" =>
       ["xs = [[\"a\"]]; xs.each_with_object([]) { |x, acc| x << \"y\" }", "Array[Array[String]]"],
-    "a literal String element is mutated through its parameter" =>
+    "a String element is mutated through its parameter" =>
       ["xs = [\"a\"]; xs.each_with_object([]) { |s, acc| s << \"b\" }", "Array[String]"],
-    "a mutable element read back from the memo is mutated" =>
-      ["xs = [[1]]; xs.each_with_object([]) { |x, acc| acc << x; acc.last << 1 }", "Array[Array[Integer]]"],
-    "a mutable element stored in the memo is mutated after the call" =>
-      ["xs = [[\"a\"]]; r = xs.each_with_object([]) { |x, acc| acc << x }; r.first << \"b\"",
-       "Array[Array[String]]"],
+    "a String element is stored and mutated after the call" =>
+      ["xs = [\"a\"]; r = xs.each_with_object([]) { |s, acc| acc << s }; r.first << \"b\"", "Array[String]"],
+    "one element of several is mutable" =>
+      ["xs = [1, \"a\"]; r = xs.each_with_object([]) { |x, acc| acc << x }; r.last << \"b\"",
+       "Array[Integer | String]"],
+    "a Hash value is mutable" =>
+      ["xs = { k: \"a\" }; r = xs.each_with_object([]) { |(k, v), acc| acc << v }; r.first << \"b\"",
+       "Hash[Symbol, String]"],
+    "the index slot holds an element under a repeated name" =>
+      ["xs = [\"a\"]; xs.each_with_index { |_, _| _ << \"b\" }", "Array[String]"],
+    "the index is mutated under a repeated name" =>
+      ["xs = [\"a\"]; xs.each.with_index { |_, _| _ << \"b\" }", "Array[String]"],
+    "the element of each_with_index is mutated" =>
+      ["xs = [\"a\"]; xs.each_with_index { |y, i| y << \"b\" }", "Array[String]"],
+    "a block on the index answers an element" =>
+      ["xs = [\"a\"]; xs.each_with_index { |x, i| i.then { x } << \"b\" }", "Array[String]"],
+    "a call on the index is handed an element" =>
+      ["xs = [\"a\"]; xs.each_with_index { |x, i| [x].fetch(i) << \"b\"; i.then(x) << \"c\" }", "Array[String]"],
     "an index parameter is rebound to an element" =>
       ["xs = [\"a\"]; xs.each_with_index { |x, i| i = x; i << \"b\" }", "Array[String]"]
   }.each do |label, (body, widened)|
     it "still widens the outer collection when #{label}" do
-      expect(dumped_types("#{body}\ndump_type(xs)\n")).to eq([widened])
+      expect(local_after(body)).to eq([widened])
     end
   end
 
   # Guard: the mutation is on the receiver itself, which the straight-line widening handles.
   it "still widens a receiver the block mutates by name" do
-    expect(dumped_types("xs = [1, 2]\nxs.each_with_index { |x, i| xs << x if xs.size < 4 }\ndump_type(xs)\n"))
-      .to eq(["Array[1 | 2]"])
+    expect(local_after("xs = [1, 2]\nxs.each_with_index { |x, i| xs << x if xs.size < 4 }")).to eq(["Array[1 | 2]"])
   end
 
   it "still widens under a non-core each_with_index that yields elements in the second slot" do

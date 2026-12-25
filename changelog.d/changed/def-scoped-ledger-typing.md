@@ -1,0 +1,3 @@
+- **[references]** `rigor references`, the `rigor_references` MCP tool and the editor's references request type only the methods that call the name, with the same answer as before. ([#4331](https://github.com/rigortype/rigor/pull/4331))
+  - Typing allocates 59% to 78% less on `redmine`. Specs written as RSpec blocks gain little, because their calls are not in a `def`.
+  - Under the editor's 2 s typing limit, more files are typed before it stops.

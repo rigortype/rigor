@@ -596,14 +596,29 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
         "  Th\xE9 = Foo #: class-alias\n" => ["alias Thé", 3],
         "  Th\xE9 = Struct.new(\n    :a #: Integer\n  )\n" => ["Thé = Struct.new(…)", 3],
         "  #: [T < Th\xE9] (T) -> T\n  def bound(x) = x\n" => ["def bound", 4],
-        "  attr_reader :\"caf\\xE9\" #: Integer\n  V = '\xE9'\n" => ["attr_reader café", 3],
-        "  attr_reader :\"caf\\u00E9\" #: Integer\n" => ["attr_reader café", 3],
         "  # @rbs module-self: Fo\xE9\n  module M\n  end\n" => ["module-self Foé", 4],
         "  class A < Th\xE9 #[Integer]\n  end\n" => ["class A", 3] }.each do |member, (named, line)|
         outcome = synthesize("# coding: iso-8859-1\nclass Y\n".b + member.b + ok.b)
 
         expect(text_of(outcome)).to include("def ok: () -> Integer")
         expect(text_of(outcome)).not_to match(/thé|café|Foé|CAFÉ|Integer\]|: Thé/)
+        expect(notices_of(outcome)).to contain_exactly(include("`#{named}` on line #{line}", "DROPPED", "ISO-8859-1"))
+      end
+    end
+
+    it "reports an annotation that involves a name such a file writes with escapes, and binds the others" do
+      ok = "  #: () -> Integer\n  def ok = 1\nend\n"
+      { "  attr_reader :\"caf\\xE9\" #: Integer\n  V = '\xE9'\n" => ["attr_reader café", 3],
+        "  attr_reader :\"caf\\u00E9\" #: Integer\n" => ["attr_reader café", 3],
+        "  attr_reader :\"caf\\M-i\" #: Integer\n  V = '\xE9'\n" => ["attr_reader café", 3],
+        "  V = [:\"\\xE9\\xE8\", :\"a\\xE9\", :\"b\\xE9\\\" c\", '\xE9']\n  attr_reader :\"caf\\xE9\" #: Integer\n" =>
+          ["attr_reader café", 4],
+        "  V = :\"caf\\\n\\xE9\"; W = '\xE9'\n  #: () -> Integer\n  def th\xE9 = 1\n" =>
+          ["def thé", 6] }.each do |member, (named, line)|
+        outcome = synthesize("# coding: iso-8859-1\nclass Y\n".b + member.b + ok.b)
+
+        expect(text_of(outcome)).to include("def ok: () -> Integer")
+        expect(text_of(outcome)).not_to match(/thé|café/)
         expect(notices_of(outcome)).to contain_exactly(include("`#{named}` on line #{line}", "DROPPED", "ISO-8859-1"))
       end
     end
@@ -636,6 +651,22 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
     ensure
       Encoding.default_external = external
       $VERBOSE = verbose
+    end
+
+    it "binds a literal type whose ASCII text holds a backslash" do
+      outcome = synthesize("# coding: iso-8859-1\nclass Y\n  #: ('\\\\d+\\\\x41\\\\u00E9') -> Integer\n  " \
+                           "def ok(s) = 1\nend\n")
+
+      expect(text_of(outcome)).to match(/def ok: \(".*"\) -> Integer/)
+      expect(notices_of(outcome)).to eq([])
+    end
+
+    it "reads the escapes of a US-ASCII file" do
+      outcome = synthesize("# coding: us-ascii\nclass Y\n  V = :\"\\xB1\"\n  attr_reader :\"caf\\u00E9\" #: Integer\n" \
+                           "\n  #: () -> Integer\n  def ok = 1\nend\n")
+
+      expect(text_of(outcome)).to include("def ok: () -> Integer")
+      expect(notices_of(outcome)).to contain_exactly(include("attr_reader café", "US-ASCII"))
     end
 
     it "reads every comment Ruby takes the encoding from" do

@@ -48,7 +48,11 @@ module Rigor
             GENERIC_TAG = /\A#\s*@rbs\s+generic\s+(?!\s*:)(.+?)\s*\z/
             EMBEDDED_TAG = /\A#\s*@rbs!(.*)\z/
             CONTINUATION = /\A#(?:\s{2,}\S|\s*\z)/
-            private_constant :DECLARE_IN_RBS, :INHERITS_TAG, :GENERIC_TAG, :EMBEDDED_TAG, :CONTINUATION
+            # A literal type prints by `#inspect`, which writes a character that is not ASCII as this escape where the
+            # locale is not UTF-8. A backslash of the text itself is doubled, and a control character is under 80.
+            ESCAPED_CHARACTER = /(?<!\\)(?:\\\\)*\\u(?:\{|00[89A-F]|0[1-9A-F]|[1-9A-F])/
+            private_constant :DECLARE_IN_RBS, :INHERITS_TAG, :GENERIC_TAG, :EMBEDDED_TAG, :CONTINUATION,
+                             :ESCAPED_CHARACTER
 
             # @param parsed — the `RBS::InlineParser::Result`.
             # @param scope_index — the {ScopeIndex} of the same Prism tree.
@@ -451,8 +455,8 @@ module Rigor
             def foreign?(node, spelling, written)
               return false if @encoding.nil?
 
-              # A literal type prints by `#inspect`, which escapes the character where the locale is not UTF-8.
-              foreign = [*written, @nesting.last].compact.map(&:to_s).find { !it.ascii_only? || it.match?(/\\[ux]/) }
+              foreign = [*written, @nesting.last].compact.map(&:to_s)
+                                                 .find { !it.ascii_only? || it.match?(ESCAPED_CHARACTER) }
               return false if foreign.nil?
 
               @dropped[-1] = true unless @dropped.empty?

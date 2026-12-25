@@ -18,7 +18,7 @@ module Rigor
             # leaves the file as it is, since the converted text then does not parse as UTF-8.
             ENCODING_NAME = /coding\s*[:=]\s*"?([\w.-]+)/i
             # An escape that can give an ASCII source a name that is not ASCII.
-            ESCAPE = /\\[ux0-7]/
+            ESCAPE = /\\[uxM0-7]/
             PLAIN_NAME = /\A[[:alnum:]_]+[?!=]?\z/
             private_constant :ENCODING_NAME, :ESCAPE, :PLAIN_NAME
 
@@ -29,7 +29,7 @@ module Rigor
             def read(source, prism)
               encoding = prism.encoding
               as_is = [source, prism, nil]
-              return as_is if encoding == Encoding::UTF_8 || (source.ascii_only? && !escaped_names?(source, encoding))
+              return as_is if encoding == Encoding::UTF_8 || (source.ascii_only? && !ESCAPE.match?(source.b))
 
               match = nil
               comment = prism.comments.find { |candidate| match = ENCODING_NAME.match(candidate.location.slice.b) }
@@ -38,45 +38,45 @@ module Rigor
               bytes = source.b
               bytes[comment.location.start_offset + match.begin(1), match[1].to_s.length] = "utf-8"
               converted, parsed = spell_out(bytes.force_encoding(encoding).encode(Encoding::UTF_8), encoding)
-              parsed && parsed.encoding == Encoding::UTF_8 ? [converted, parsed, encoding] : as_is
+              parsed.encoding == Encoding::UTF_8 ? [converted, parsed, encoding] : as_is
             rescue ::EncodingError
               as_is
             end
 
-            # A US-ASCII file is left out: `:"a\xB1"` there is a binary Symbol, with no text to convert.
-            def escaped_names?(source, encoding)
-              encoding != Encoding::US_ASCII && ESCAPE.match?(source.b)
-            end
-
             # `[text, prism_result]` with each Symbol whose `\xNN` escapes are bytes of the file's encoding (`:"caf\xE9"`)
-            # written as its text: they are no UTF-8 name, and upstream raises on one. Nil when one cannot be.
+            # written as its text: they are no UTF-8 name, and upstream raises on one in an `attr_*`. One that is no
+            # plain name stays as it is.
             def spell_out(text, encoding)
               parsed = ::Rigor::Source::ProjectParse.parse(text)
-              broken = ESCAPE.match?(text) ? broken_symbols(parsed.value) : []
-              return [text, parsed] if broken.empty?
-
               bytes = text.b
-              broken.sort_by { |node| -node.location.start_offset }.each do |node|
-                name = node.unescaped.dup.force_encoding(encoding).encode(Encoding::UTF_8)
+              broken_symbols(parsed.value).sort_by { |node| -node.location.start_offset }.each do |node|
+                name = plain_name(node, encoding)
                 location = node.value_loc
-                return nil unless location && PLAIN_NAME.match?(name)
+                next if name.nil? || location.nil?
 
-                bytes[location.start_offset, location.length] = name.b
+                # A line continuation for each line the literal spans keeps the later line numbers.
+                lines = "\\\n" * (location.end_line - location.start_line)
+                bytes[location.start_offset, location.length] = (name + lines).b
               end
+              return [text, parsed] if bytes == text.b
+
               text = bytes.force_encoding(Encoding::UTF_8)
               [text, ::Rigor::Source::ProjectParse.parse(text)]
             end
 
-            def broken_symbols(root)
-              found = []
-              stack = [root]
-              while (node = stack.pop)
-                found << node if node.is_a?(::Prism::SymbolNode) && !node.unescaped.valid_encoding?
-                stack.concat(node.compact_child_nodes)
-              end
-              found
+            def plain_name(node, encoding)
+              name = node.unescaped.dup.force_encoding(encoding).encode(Encoding::UTF_8)
+              name if PLAIN_NAME.match?(name)
+            rescue ::EncodingError
+              nil
             end
-            private_class_method :escaped_names?, :spell_out, :broken_symbols
+
+            def broken_symbols(root)
+              return [root] if root.is_a?(::Prism::SymbolNode) && !root.unescaped.valid_encoding?
+
+              root.compact_child_nodes.flat_map { |node| broken_symbols(node) }
+            end
+            private_class_method :spell_out, :plain_name, :broken_symbols
           end
         end
       end

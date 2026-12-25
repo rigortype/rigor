@@ -17,6 +17,7 @@ module LoopExitMarkPrograms
       def flag: () -> bool
       def int: () -> Integer
       def one: () -> Hash[Symbol, 1]
+      def ints: () -> Hash[Symbol, Integer]
     end
   RBS
 
@@ -174,6 +175,33 @@ module LoopExitMarkPrograms
         v = s.mixed[:x]
       end
       Rigor.dump_type(w ? :hit : :miss)
+    RUBY
+    "copies no type of which moves, so only the mark asks for another pass" => <<~RUBY, # :miss
+      s = Src.new
+      w = s.int
+      u = s.int
+      v = s.int
+      while s.flag
+        w = u
+        u = v
+        v = s.ints[:x]
+      end
+      Rigor.dump_type(w ? :hit : :miss)
+    RUBY
+    "four such copies, the last marked by the last pass the cap allows, up to a `break`" => <<~RUBY, # :miss
+      s = Src.new
+      a = s.int
+      w = s.int
+      u = s.int
+      v = s.int
+      while true
+        break unless s.flag
+        a = w
+        w = u
+        u = v
+        v = s.ints[:x]
+      end
+      Rigor.dump_type(a ? :hit : :miss)
     RUBY
     "a `break` that reads the mark at the entry of the widened pass" => <<~RUBY # :miss
       v = 1
@@ -341,35 +369,51 @@ RSpec.describe "optimistic-read marks across a loop's edges (#4032)", type: :run
     expect(findings(method_of(program))).to eq(["dump_type: :hit"])
   end
 
-  it "forgets a miss answer two passes disagree on" do
-    # Ruby: :miss. `v` is `false` after a pass, which `v.nil?` does not exclude, though it excludes the first miss.
-    program = <<~RUBY
-      v = Src.new.mixed[k]
-      s = Src.new
-      while s.flag
+  # Two sources that disagree on a miss keep the mark without either answer, as `Scope#join` does, so the next guard
+  # that rebinds drops it. Ruby takes `:miss` when the lookup of the first source misses, in each program below, and
+  # reads each so without this rule too.
+  it "forgets a miss answer two `break`s disagree on, as a join of two branches does" do
+    loop_form = <<~RUBY
+      v = 1
+      while true
+        if k
+          v = Src.new.mixed[:x]
+          break
+        end
         v = !Src.new.mixed[:x].nil?
+        break
       end
-      unless v.nil?
+      unless v == false
         Rigor.dump_type(v ? :hit : :miss)
       end
     RUBY
-    expect(findings(method_of(program))).to eq(["dump_type: :hit | :miss"])
+    branch_form = <<~RUBY
+      v = if k
+            Src.new.mixed[:x]
+          else
+            !Src.new.mixed[:x].nil?
+          end
+      unless v == false
+        Rigor.dump_type(v ? :hit : :miss)
+      end
+    RUBY
+    expect(findings(method_of(loop_form))).to eq(["dump_type: :hit"])
+    expect(findings(method_of(branch_form))).to eq(["dump_type: :hit"])
   end
 
-  it "joins an instance variable's own mark with the pass exits' past a `begin … end while` loop" do
-    # Ruby: never here, since the lookup misses; on a hit `@v` is truthy. The ivar keeps the mark the scope before the
-    # loop had, whose miss answer is `false`, so the two miss answers are forgotten.
+  it "forgets a miss answer an instance variable's own mark and a `break` arm disagree on" do
+    # Ruby: :miss, since `@v` is `nil` and that is no String.
     program = <<~RUBY
       @v = !Src.new.mixed[k].nil?
-      s = Src.new
-      begin
+      while true
         @v = Src.new.mixed[:x]
-      end while s.flag
-      unless @v.nil?
+        break
+      end
+      unless @v.is_a?(String)
         Rigor.dump_type(@v ? :hit : :miss)
       end
     RUBY
-    expect(findings(method_of(program))).to eq(["dump_type: :hit | :miss"])
+    expect(findings(method_of(program))).to eq(["dump_type: :hit"])
   end
 
   it "keeps a type the settled assumption covers when only a mark is still moving" do

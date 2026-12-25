@@ -297,9 +297,8 @@ module Rigor
 
             selectors = SIZE_RETURNING_NOMINALS[nominal.class_name]
             return nil unless selectors&.include?(method_name)
-            return nil if RangeSize.declines?(nominal, method_name) # #4315
 
-            Type::Combinator.non_negative_int
+            RangeSize.unknown_size(nominal, method_name) || Type::Combinator.non_negative_int
           end
 
           # Arg-/method-driven precision projections for a `Nominal` receiver, consulted ahead of the

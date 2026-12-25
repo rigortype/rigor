@@ -4,7 +4,7 @@ require "spec_helper"
 require "support/runner_helpers"
 
 # Issue #4315 — `Range#size` is `nil` for a range that does not count in Integers, so only a range of Integers may
-# read a non-nil Integer.
+# read a non-nil Integer. Every other range reads `Dynamic[top]`, which reports nothing either way.
 RSpec.describe "Range#size at check level (#4315)" do
   include RunnerHelpers
 
@@ -17,7 +17,11 @@ RSpec.describe "Range#size at check level (#4315)" do
     source = <<~RUBY
       require "date"
       class Probe
-        def dates(from, to)
+        def issue(from, to)
+          puts "sized" unless (from..to).size.nil? # prints nothing for two Dates
+        end
+
+        def known(from, to)
           known = !(from..to).size.nil? # false for two Dates
           known ? "sized" : "unsized"
         end
@@ -35,15 +39,61 @@ RSpec.describe "Range#size at check level (#4315)" do
     RUBY
     sig = <<~RBS
       class Probe
-        def dates: (Date from, Date to) -> void
+        def issue: (Date from, Date to) -> void
+        def known: (Date from, Date to) -> String
         def strings: (Range[String] range) -> String
         def control: () -> void
       end
     RBS
-    expect(messages(source, sig)).to eq(["15: call.undefined-method"])
+    expect(messages(source, sig)).to eq(["19: call.undefined-method"])
   end
 
-  it "reads the size of an Integer range as a non-nil Integer" do
+  it "reports no nil and no Float on a size its range does not vouch for" do
+    source = <<~RUBY
+      class Probe
+        def fallback(from, to)
+          n = (from..to).size
+          n ||= (from..to).to_a.size # 3 for ("a", "c")
+          n
+        end
+
+        def local(a, b)
+          n = (a..b).size
+          n + 1 # 4 for (1, 3)
+        end
+
+        def block(a, b)
+          n = (a..b).size
+          [1].map { n + 1 } # [4] for (1, 3)
+        end
+
+        def argument(a, b)
+          n = (a..b).size
+          takes(n) # 3 for (1, 3)
+        end
+
+        def takes(number) = number
+
+        def optional_end(a, b)
+          n = (a..b).size
+          n + 1 # 4 for (1, 3)
+        end
+      end
+    RUBY
+    sig = <<~RBS
+      class Probe
+        def fallback: (String from, String to) -> Integer
+        def local: (untyped a, untyped b) -> Integer
+        def block: (untyped a, untyped b) -> Array[Integer]
+        def argument: (untyped a, untyped b) -> Integer
+        def takes: (Integer number) -> Integer
+        def optional_end: (Integer? a, Integer b) -> Integer
+      end
+    RBS
+    expect(messages(source, sig)).to eq([])
+  end
+
+  it "reads the size of an Integer range as a non-nil Integer and reports a wrong method on it" do
     source = <<~RUBY
       require "rigor/testing"
       include Rigor::Testing
@@ -55,20 +105,20 @@ RSpec.describe "Range#size at check level (#4315)" do
           assert_type("non-negative-int", (1...n).size)
           assert_type("non-negative-int", range.size)
           assert_type("Infinity", (1..).size) # Infinity
+          (1..n).size.no_such_method
         end
 
-        def strings(range)
-          assert_type("Float | Integer | nil", range.size)
-          assert_type("Float | Integer | nil", (1.0..2.0).size) # raises TypeError
+        def others(range)
+          assert_type("Dynamic[top]", range.size)
         end
       end
     RUBY
     sig = <<~RBS
       class Probe
         def ints: (Integer n, Range[Integer] range) -> void
-        def strings: (Range[String] range) -> void
+        def others: (Range[String] range) -> void
       end
     RBS
-    expect(messages(source, sig)).to eq([])
+    expect(messages(source, sig)).to eq(["11: call.undefined-method"])
   end
 end

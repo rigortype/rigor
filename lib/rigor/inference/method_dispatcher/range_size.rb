@@ -1,23 +1,26 @@
 # frozen_string_literal: true
 
 require_relative "../../type"
+require_relative "../dynamic_origin"
 
 module Rigor
   module Inference
     module MethodDispatcher
       # Issue #4315 — `Range#size` answers an Integer only for a range that counts in Integers: a String or Date
-      # range answers `nil`. {ShapeDispatch}'s size tier therefore tightens `size` on a `Range` nominal only when
-      # its element type is known to be Integer; for any other range the RBS tier answers
-      # `Integer | Float | nil`. The element type does not say whether a range is endless, so a `Range[Integer]`
-      # that is endless, whose size is `Float::INFINITY`, still reads an Integer.
+      # range answers `nil`. {ShapeDispatch}'s size tier therefore reads a non-nil Integer on a `Range` nominal only
+      # when its element type is known to be Integer. Every other `Range` nominal reads `Dynamic[top]`, not the RBS
+      # union `Integer | Float | nil`: the element type often does not say which range it is, and the union would
+      # report the `nil` on code whose ranges are Integers. The element type also does not say whether a range is
+      # endless, so a `Range[Integer]` that is endless, whose size is `Float::INFINITY`, still reads an Integer.
       module RangeSize
         module_function
 
-        # Whether the size tier must leave `method_name` on `nominal` to the RBS tier.
-        def declines?(nominal, method_name)
-          return false unless nominal.class_name == "Range" && method_name == :size
+        # `Dynamic[top]` when `method_name` on `nominal` is a `size` the element type cannot vouch for, else nil.
+        def unknown_size(nominal, method_name)
+          return nil unless nominal.class_name == "Range" && method_name == :size
+          return nil if nominal.type_args.size == 1 && integer_element?(nominal.type_args.first)
 
-          nominal.type_args.size != 1 || !integer_element?(nominal.type_args.first)
+          DynamicOrigin.untyped(DynamicOrigin::INFERRED_RETURN_UNTYPED)
         end
 
         def integer_element?(element)

@@ -134,7 +134,10 @@ module LoopExitMarkPrograms
       Rigor.dump_type(z ? :hit : :miss)
     RUBY
   }.freeze
+end
 
+# The programs a later pass of the fixpoint decides, for names and instance variables.
+module LoopExitMarkPassPrograms
   # One name per pass: `w` holds the lookup only after `u` does, although no type moves after the first pass.
   CHAINS = {
     "three copies, each a pass behind the last" => <<~RUBY, # :miss
@@ -252,7 +255,8 @@ RSpec.describe "optimistic-read marks across a loop's edges (#4032)", type: :run
 
   def method_of(body) = "class Probe\n  def m(k)\n#{body.gsub(/^/, '    ')}  end\nend\n"
 
-  LoopExitMarkPrograms::RESTORED.merge(LoopExitMarkPrograms::CHAINS, LoopExitMarkPrograms::IVARS).each do |name, body|
+  LoopExitMarkPrograms::RESTORED.merge(LoopExitMarkPassPrograms::CHAINS, LoopExitMarkPassPrograms::IVARS)
+                                .each do |name, body|
     it "keeps the miss arm after #{name}" do
       expect(findings(method_of(body))).to eq(["dump_type: :hit | :miss"])
     end
@@ -397,8 +401,7 @@ RSpec.describe "optimistic-read marks across a loop's edges (#4032)", type: :run
         Rigor.dump_type(v ? :hit : :miss)
       end
     RUBY
-    expect(findings(method_of(loop_form))).to eq(["dump_type: :hit"])
-    expect(findings(method_of(branch_form))).to eq(["dump_type: :hit"])
+    expect([loop_form, branch_form].map { |form| findings(method_of(form)) }).to all(eq(["dump_type: :hit"]))
   end
 
   it "forgets a miss answer an instance variable's own mark and a `break` arm disagree on" do

@@ -42,11 +42,29 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
       Gem::Version.new(RBS::VERSION) < Gem::Version.new("4.4") ? "Range[Dynamic[top]]" : "Range[Dynamic[top] | Integer]"
     end
 
+    # The overlay keeps an argument of unknown type `Dynamic`; rbs 4.4.0 has one one-argument arm.
+    let(:untyped_form) do
+      upstream = Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.4")
+      upstream ? "Range[Dynamic[top] | Integer]" : "Dynamic[Dynamic[top] | Range[Dynamic[top]]]"
+    end
+
     def probe(body, members: "")
       signature = <<~RBS
         class A
-          def m: (Range[Integer] r, Range[untyped] ru, untyped u, Float? f, Range[Float] rf, Integer? lo, Integer? hi) -> void
+          def m: (Range[Integer] r, Range[untyped] ru, untyped u, Float? f, Range[Float] rf, Integer? lo, Integer? hi,
+                  Range[Integer]? rnil, _Bounds duck) -> void
           def ret3: (Range[Integer?] r, untyped u) -> Range[Integer]
+          def low: (Range[Integer] ri, untyped u) -> Integer
+        end
+
+        module Sink
+          def self.take_int: (Integer i) -> void
+        end
+
+        interface _Bounds
+          def begin: () -> Integer
+          def end: () -> Integer
+          def exclude_end?: () -> bool
         end
       RBS
       analyze(<<~RUBY, sig: { "a.rbs" => signature })
@@ -54,7 +72,7 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
         include Rigor::Testing
 
         class A
-          def m(r, ru, u, f, rf, lo, hi)
+          def m(r, ru, u, f, rf, lo, hi, rnil, duck)
         #{body.gsub(/^/, '    ')}
           end
         #{members}
@@ -64,6 +82,11 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
 
     def dumps(result)
       result.diagnostics.filter_map { |d| d.message.delete_prefix("dump_type: ") if d.message.start_with?("dump_type") }
+    end
+
+    # Every severity: a `def.return-type-mismatch` is a warning.
+    def reports(result)
+      result.diagnostics.map { |d| "#{d.qualified_rule}: #{d.message}" }
     end
 
     def errors(result)
@@ -80,7 +103,7 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
         r.clamp(ru).begin.nan?
         r.clamp(u..5).begin.nan?
       RUBY
-      expect(dumps(result)).to eq(Array.new(5, range_form))
+      expect(dumps(result)).to eq([*Array.new(4, range_form), untyped_form])
       expect(errors(result)).to be_empty
     end
 
@@ -92,7 +115,7 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
           (1..hi).clamp(1.0..2.0).each { |v| v + 1 }
           (lo..hi).clamp(u).to_a.map { |v| v.succ }
         RUBY
-        expect(errors(result)).to be_empty
+        expect(reports(result)).to be_empty
       end
 
       it "does not answer the receiver's element type for untyped two-argument bounds" do
@@ -101,6 +124,18 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
           r.clamp(u, 5).begin.nan?
         RUBY
         expect(errors(result)).to be_empty
+      end
+
+      it "keeps the result Dynamic for an argument of unknown type" do
+        result = probe(<<~RUBY, members: "  def low(ri, u) = ri.clamp(u).min")
+          Sink.take_int(r.clamp(u).min)
+          r.clamp(u).find { |v| v > 1 }.succ
+          r.clamp(u).minmax.first.succ
+          rnil&.clamp(u).each { |v| v + 1 }
+          Sink.take_int(r.clamp(duck).min)
+          r.clamp(u).no_such_method
+        RUBY
+        expect(reports(result)).to be_empty
       end
 
       # The two range-argument lines are guards. The two-argument lines fail if either two-argument arm is made generic.
@@ -117,7 +152,7 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
     end
 
     it "still reports a method Range does not have" do
-      expect(errors(probe("r.clamp(u).no_such_method"))).to eq(
+      expect(errors(probe("r.clamp(2..5).no_such_method"))).to eq(
         ["call.undefined-method: undefined method `no_such_method' for #{range_form}"]
       )
     end

@@ -46,6 +46,11 @@ RSpec.describe "Range#clamp with a range argument under rbs-inline (#4199)" do
     )
   end
 
+  # rbs 4.4.0 declares the method itself, and its `Range[E | T]` reads the union.
+  let(:range_form) do
+    Gem::Version.new(RBS::VERSION) < Gem::Version.new("4.4") ? "Range[Dynamic[top]]" : "Range[Dynamic[top] | Integer]"
+  end
+
   it "reports nothing on the issue's program, and still reads the inline types" do
     result = run_check(<<~RUBY)
       # rbs_inline: enabled
@@ -63,7 +68,7 @@ RSpec.describe "Range#clamp with a range argument under rbs-inline (#4199)" do
     RUBY
 
     expect(result.diagnostics.map { |d| [d.line, d.qualified_rule, d.message] }).to eq(
-      [[10, "call.undefined-method", "undefined method `no_such_method' for Range[Dynamic[top]]"]]
+      [[10, "call.undefined-method", "undefined method `no_such_method' for #{range_form}"]]
     )
   end
 end

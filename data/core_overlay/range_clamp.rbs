@@ -18,13 +18,20 @@
 # elements that CRuby never produces, which then reports
 # `call.possible-nil-receiver` on correct code that iterates the result.
 #
-# The range form has one arm and answers `Range[untyped]` (#4199). The
+# The range form of a known `Range` answers `Range[untyped]` (#4199). The
 # argument's ends go into the result, so the receiver's element type is not
 # the answer. rbs 4.4.0 declares `Range[Elem | T]`, and this differs on
 # purpose: the union carries the receiver's `nil` into the result (`(1..hi)`
 # with `hi: Integer?` is a `Range[Integer?]`) and reports a nil receiver on
 # correct code that iterates it. rbs 4.4.0's own declaration still reports
 # those; the root is that a range's iteration hands `nil` to the block (#4299).
+#
+# The last arm is for an argument whose type is not known (an untyped or
+# duck-typed one), which matches both one-argument arms. Its answer is
+# `untyped` so that the result stays `Dynamic`, as it did before #4199;
+# answering `Range[untyped]` again would leave the two arms agreeing on a
+# `Range`, and a `.min` of it would then be reported where an `Integer` is
+# expected. It comes after the range arm so a typed range keeps that answer.
 #
 # rbs 4.4.0 declares the method upstream, so this file loads only under rbs < 4.4.
 # Delete it once the gemspec's `rbs` floor reaches 4.4.
@@ -40,6 +47,7 @@ module RigorCoreOverlay
     def clamp: (Elem? min, Elem? max) -> Range[Elem]
              | (untyped min, untyped max) -> Range[untyped]
              | (Range[untyped] range) -> Range[untyped]
+             | (untyped range) -> untyped
   end
 end
 

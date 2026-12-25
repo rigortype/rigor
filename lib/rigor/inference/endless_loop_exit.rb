@@ -32,10 +32,10 @@ module Rigor
       # continuation binding.
       #
       # A name of `body_first`, a local the body binds first, keeps the values the continuation holds and loses only
-      # its `nil`, when every arm binds the name to a value that cannot be `nil`. The arms' values are not enough: a pass's
-      # entry does not carry such a local, so an arm misses what an earlier iteration stored (`y = 1 unless c; break if
-      # d; y = 2` reaches the `break` with `2` on a later pass). Such a later `nil` reaches a `break` only through a
-      # path on which the pass itself leaves the name unbound or `nil`.
+      # its `nil`, when every arm binds the name to a value that cannot be `nil`. The arms' values are not enough: a
+      # pass's entry does not carry such a local, so an arm misses what an earlier iteration stored (`y = 1 unless c;
+      # break if d; y = 2` reaches the `break` with `2` on a later pass). Such a later `nil` reaches a `break` only
+      # through a path on which the pass itself leaves the name unbound or `nil`.
       #
       # A name the continuation holds as `Dynamic[top]` (a capped fixpoint's floor) keeps it.
       def apply(statements, continuation, breaks, broke, rebound, body_first)
@@ -108,10 +108,11 @@ module Rigor
         end
       end
 
-      # A `break` with no scope in `broke` (nil when the loop lists no `break` of its own) leaves the loop with bindings no arm shows: one folded dead or typed without
-      # being evaluated, and one in a `for` collection or a `class <<` operand, which the loop does not list as its own.
-      # Only a `break` under a nested loop's body, a block or a lambda certainly targets something else (Ruby rejects
-      # one directly in a `def` or class body), so every other one must have a scope.
+      # A `break` with no scope in `broke` (nil when the loop lists no `break` of its own) leaves the loop with
+      # bindings no arm shows: one folded dead or typed without being evaluated, and one in a `for` collection or a
+      # `class <<` operand, which the loop does not list as its own. Only a `break` under a nested loop's body, a block
+      # or a lambda certainly targets something else (Ruby rejects one directly in a `def` or class body), so every
+      # other one must have a scope.
       def silent_break?(node, broke)
         return false if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
         return true if node.is_a?(Prism::BreakNode) && !broke&.key?(node)
@@ -135,9 +136,8 @@ module Rigor
       def rebind(scope, name, type)
         CapturedLocals.local_name?(name) ? scope.with_local(name, type) : CapturedLocals.bind(scope, name, type)
       end
-      private_class_method :floor_writes, :written_names, :break_in_ensure?, :nested_loop_body, :silent_break?, :drop_nil,
-                           :never_nil?,
-                           :rebind
+      private_class_method :floor_writes, :written_names, :break_in_ensure?, :nested_loop_body, :silent_break?,
+                           :drop_nil, :never_nil?, :rebind
     end
   end
 end

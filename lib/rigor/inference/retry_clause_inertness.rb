@@ -112,26 +112,45 @@ module Rigor
 
       def node_allowed?(node, scope, rebound)
         if node.is_a?(Prism::CallNode)
-          !HOOK_CALLS.include?(node.name) && receiver_typed?(node.receiver, rebound) &&
+          !HOOK_CALLS.include?(node.name) && receiver_typed?(node.receiver, scope, rebound) &&
             !GuardRebinding.call_runs_foreign_code?(node, scope)
         elsif OPERATOR_WRITES.include?(node.class)
-          !rebound.include?(node.name) && !GuardRebinding.implicit_call_may_rebind?(node, scope)
+          !rebound.include?(node.name) && !gradual?(written_type(node, scope)) &&
+            !GuardRebinding.implicit_call_may_rebind?(node, scope)
         else
           ALLOWED.include?(node.class)
         end
       end
 
-      # Whether `scope` types a call's `receiver`: none, a literal, a call (walked in turn), or a read of `self` or of
-      # a variable the clause does not rebind.
-      def receiver_typed?(receiver, rebound)
-        case receiver
-        when nil, Prism::CallNode then true
-        when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode then !rebound.include?(receiver.name)
-        else LITERALS.include?(receiver.class) || READS.include?(receiver.class)
+      # Whether `scope` types a call's `receiver`: none, or a literal, a call (walked in turn), `self` or a variable
+      # the clause does not rebind, whose type has no gradual part.
+      def receiver_typed?(receiver, scope, rebound)
+        return true if receiver.nil?
+
+        shape = case receiver
+                when Prism::CallNode then true
+                when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode then !rebound.include?(receiver.name)
+                else LITERALS.include?(receiver.class) || READS.include?(receiver.class)
+                end
+        shape && !gradual?(GuardRebinding::ScanScope.dispatch_type(receiver, scope))
+      end
+
+      def written_type(node, scope)
+        node.is_a?(Prism::LocalVariableOperatorWriteNode) ? scope.local(node.name) : scope.ivar(node.name)
+      end
+
+      # Whether a value of `type` may be anything: an unbound one, `Dynamic`, `top`, or a union holding either.
+      # {GuardRebinding} dispatches such a union on its other members alone.
+      def gradual?(type)
+        case type
+        when nil, Type::Dynamic, Type::Top then true
+        when Type::Union then type.members.any? { |member| gradual?(member) }
+        else false
         end
       end
 
-      private_class_method :arm_inert?, :collect_rebound, :node_inert?, :node_allowed?, :receiver_typed?
+      private_class_method :arm_inert?, :collect_rebound, :node_inert?, :node_allowed?, :receiver_typed?, :written_type,
+                           :gradual?
     end
   end
 end

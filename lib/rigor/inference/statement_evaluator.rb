@@ -3458,7 +3458,7 @@ module Rigor
         names.each do |name|
           post = post_scope.public_send(getter, name)
           next if kind == :global && interpreter_set_global?(widening.entry, name)
-          next if !bound_on_entry && widening.silent.include?(name)
+          next if widening.silent.include?(name)
           next if post.nil? || retry_rebind_settled?(widening, name, widening.entry.public_send(getter, name), post)
 
           current = scope_acc.public_send(getter, name)

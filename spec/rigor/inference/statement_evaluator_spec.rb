@@ -618,14 +618,14 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
     describe "what a retrying clause may hold without flooring a global the body writes" do
       # The body writes `$state`; the clause is entered with it reading `Dynamic[top]`, which crosses the `retry` edge
       # unless the clause is proven unable to write it.
-      def state_at_retry(clause, rescue_line: "rescue", preamble: "")
+      def state_at_retry(clause, rescue_line: "rescue", preamble: "", body: "work")
         source = <<~RUBY
           #{preamble}
           $state = 0
           begin
             ping if $state
             $state = 1
-            work
+            #{body}
           #{rescue_line}
             #{clause}
             retry
@@ -664,6 +664,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         expect(state_at_retry("@e", rescue_line: "rescue => @e")).to eq(kept)
       end
 
+      body_changes_log = { preamble: "@log = 1", body: "@log = $thing" }
       {
         "a call no signature answers" => ["logger_warn('x')", {}],
         "an interpolated string" => ["puts \"a\#{1}\"", {}],
@@ -679,8 +680,14 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         "`eval`" => ["eval('1')", {}],
         "`binding.eval`" => ["binding.eval('1')", {}],
         "a lambda's `call`" => ["-> {}.call", {}],
-        "`extend`" => ["extend(Comparable)", {}],
+        "`extend`" => ["extend(self)", {}],
+        "`include`" => ["@mod.include(self)", { preamble: "@mod = Comparable" }],
+        "`prepend`" => ["@mod.prepend(self)", { preamble: "@mod = Comparable" }],
         "`dup`" => ["1.dup", {}],
+        "`clone`" => ["1.clone", {}],
+        "a call on a parenthesized receiver" => ["x = $thing; (x).to_s", { preamble: "x = 1" }],
+        "a call on a receiver only the body changes" => ["@log.to_s", body_changes_log],
+        "an operator write of an ivar only the body changes" => ["@log += 1", body_changes_log],
         "an operator write on an untyped value" => ["a = nil; @unknown += 1", {}],
         "a call on a local the clause rebinds" => ["x = $thing; x.to_s", { preamble: "x = 1" }],
         "a call on an ivar the clause rebinds" => ["@x = $thing; @x.to_s", { preamble: "@x = 1" }],
@@ -726,6 +733,18 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       index = Rigor::Inference::ScopeIndexer.index(program, default_scope: Rigor::Scope.empty)
       predicate = program.statements.body.last.statements.body.first
       expect(index[predicate].global(:$state).describe).to include("Dynamic[top]")
+    end
+
+    def environment_with(write_census)
+      patched = instance_double(Rigor::Inference::ProjectPatchedMethods, write_census: write_census)
+      instance_double(Rigor::Environment, project_patched_methods: patched)
+    end
+
+    it "floors a global a `pre_eval:` file aliases" do
+      census = Set[%i[alias $state]]
+      scope = instance_double(Rigor::Scope, discovered_global_write_census: Set.new,
+                                            environment: environment_with(census))
+      expect(Rigor::Inference::RetryClauseInertness.unaliased(Set[:$state, :$other], scope)).to eq(Set[:$other])
     end
 
     # The skip is for class variables and globals: a local the body writes takes what the clause's scope holds.

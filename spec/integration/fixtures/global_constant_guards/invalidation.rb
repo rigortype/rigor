@@ -5,7 +5,8 @@ include Rigor::Testing
 # Issue #1429 — a guard's narrowing of a global holds until code may run that rebinds the global. A method the project
 # defines may (`reset_sep`, `helper_that_writes_stdout`), and so may a block such a method runs, a lambda, and an
 # unresolved callee. A core or standard-library method does not, so the narrowing survives `$sep.strip`, `puts` and
-# `$stdout.flush`. Restoring reads the union of the pre-guard binding and the narrowed one.
+# `$stdout.flush`. Restoring reads the union of the pre-guard binding and the narrowed one, and a call that may reach a
+# project method writing the global adds `Dynamic[top]` to it (issue #4140).
 #
 # Each example puts only the call under test between the guard and the read: an `assert_type` is itself a call the
 # scan cannot resolve, so it asserts after that call or in a method of its own. Ruby 4.0.5, with an argument given
@@ -86,7 +87,7 @@ def dropped_by_unresolved_callee(untyped)
   return unless $sep
 
   untyped.anything
-  assert_type('","?', $sep)
+  assert_type('"," | Dynamic[top] | nil', $sep)
 end
 
 # The issue's pair, on a guard that narrows `$stdout` to a subclass of `IO` (a `StringIO` guard reads `bot`, see
@@ -105,7 +106,7 @@ def restored_type
   return unless $stdout.is_a?(File)
 
   helper_that_writes_stdout
-  assert_type("File | IO", $stdout)
+  assert_type("Dynamic[top] | File | IO", $stdout)
 end
 
 # A constant's narrowing is restored the same way; the guard's own reading is asserted apart.

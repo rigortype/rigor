@@ -399,6 +399,111 @@ RSpec.describe "a global's binding past a call that may reach its writer (#2314)
     end
   end
 
+  # Issue #4140 — a guard's record made the statement walk keep the restored binding past a call that writes the
+  # global, so `$g = 0; if !$g then end; bump; $g == 0` with `bump` assigning nil folded `$g` to `0`. It now reads
+  # that restored union or `Dynamic[top]`.
+  describe "a global a guard narrowed (#4140)" do
+    # The `[line, rule, message]` of each non-info report over `source`.
+    def reports(source)
+      File.write("a.rb", "require \"rigor/testing\"\ninclude Rigor::Testing\n#{source}")
+      result = guarded_run(Rigor::Analysis::Runner.new(configuration: configuration(["a.rb"]), cache_store: nil),
+                           ["a.rb"])
+      result.diagnostics.reject { |d| d.severity == :info || d.rule == "call.unresolved-toplevel" }
+            .map { |d| [d.line - 2, d.rule, d.message] }
+    end
+
+    # The `assert_type` mismatches alone: a guard on `$g = 0` reports its own condition as constant, correctly.
+    def mismatches(source) = reports(source).select { |_, rule, _| rule == "assert.type-mismatch" }
+
+    # Mismatches of the type `$g` reads after `body` under `def m(o)`, `bump` assigning `$g = nil` and `noop` nothing.
+    def after(body, type:)
+      mismatches(<<~RUBY)
+        def bump = ($g = nil)
+        def noop = nil
+        def m(o)
+          $g = 0
+        #{body}
+          assert_type(#{type.inspect}, $g)
+        end
+      RUBY
+    end
+
+    it "does not fold a condition on a global a called method rewrote" do
+      # prints nothing: `$g` is nil
+      expect(reports(<<~RUBY)).to eq([])
+        def bump
+          $g = nil
+        end
+        def straight
+          $g = 0
+          if !$g
+            p 1
+          end
+          bump
+          puts "S0" if $g == 0
+        end
+        straight
+      RUBY
+    end
+
+    it "reads the restored value or Dynamic[top] past the writer" do
+      expect(after("  if !$g then p 1 end\n  bump", type: "0 | Dynamic[top]")).to eq([])
+    end
+
+    it "reads the same past a call on an unknown receiver" do
+      expect(after("  if !$g then p 1 end\n  o.bump", type: "0 | Dynamic[top]")).to eq([])
+    end
+
+    it "keeps the restored value past a call that cannot write the global" do
+      expect(after("  if !$g then p 1 end\n  noop", type: "0")).to eq([])
+    end
+
+    it "reads the same after a class guard" do
+      expect(after("  unless $g.is_a?(Integer) then p 1 end\n  bump", type: "0 | Dynamic[top]")).to eq([])
+    end
+
+    # Controls: these rows read `Dynamic[top]` before the change too.
+    ["bump", "return if $g.nil?\n  bump", "return unless $g.is_a?(Integer)\n  bump",
+     "if $g == 0 then p 1 end\n  bump"].each do |body|
+      it "reads Dynamic[top] past the writer after #{body.lines.first.strip.inspect}" do
+        expect(after("  #{body}", type: "Dynamic[top]")).to eq([])
+      end
+    end
+
+    it "reads Dynamic[top] past the writer called inside the guard's own branch" do
+      expect(mismatches(<<~RUBY)).to eq([])
+        def bump = ($g = nil)
+        def m
+          $g = 0
+          if $g
+            bump
+            assert_type("Dynamic[top]", $g)
+          end
+        end
+      RUBY
+    end
+
+    # The self-call restores only the instance variables `reset` writes, so the global's record is still there.
+    it "restores the value from before the guard past a self-call that also writes an instance variable" do
+      expect(reports(<<~RUBY)).to eq([])
+        class K
+          def reset
+            @x = 1
+            $sep = ","
+          end
+
+          def run(flag)
+            $sep = flag ? "," : nil
+            return unless $sep
+
+            reset
+            assert_type('"," | Dynamic[top] | nil', $sep)
+          end
+        end
+      RUBY
+    end
+  end
+
   # The writer census and the bodies the search reads are cross-file reads: an edit to the writer re-checks the
   # reader, which then answers as a cold run does.
   describe "an incremental recheck" do

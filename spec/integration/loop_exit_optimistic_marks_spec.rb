@@ -81,6 +81,18 @@ module LoopExitMarkPrograms
       end
       Rigor.dump_type(v ? :hit : :miss)
     RUBY
+    "a `break` only the widened pass reaches" => <<~RUBY, # :miss
+      v = 1
+      n = 0
+      while n < 100
+        n += 1
+        if n > 5
+          v = Src.new.mixed[:x]
+          break
+        end
+      end
+      Rigor.dump_type(v ? :hit : :miss)
+    RUBY
     "a local bound only by a second pass" => <<~RUBY, # :miss
       u = 1
       v = 1

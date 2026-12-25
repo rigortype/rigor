@@ -298,6 +298,50 @@ class LoopEnsureClassVariable
   end
 end
 
+# A condition that can be falsey leaves on its natural exit too, so no floor (Ruby with `d.call` false: "a").
+def endless_break_in_ensure_of_a_conditional_loop(c, d)
+  $loop_cond_y = "a"
+  while d.call
+    begin
+      c.call
+      $loop_cond_y = 1
+    ensure
+      break
+    end
+  end
+  Rigor::Testing.assert_type("1 | Dynamic[top]", $loop_cond_y)
+end
+
+# An endless loop with no `break` in an `ensure` is left as it was (Ruby: 1).
+def endless_break_writing_only_a_global(c)
+  $loop_plain_y = "a"
+  while true
+    c.call
+    $loop_plain_y = 1
+    break
+  end
+  Rigor::Testing.assert_type('"a" | 1', $loop_plain_y)
+end
+
+# Compound and multiple writes are writes (Ruby: 0 and "a", "b" when `c.call` raises).
+def endless_break_in_ensure_compound_and_multiple(c)
+  n = 0
+  a = "a"
+  b = "b"
+  while true
+    begin
+      c.call
+      n += 1
+      a, b = 1, 2
+    ensure
+      break
+    end
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", n)
+  Rigor::Testing.assert_type("Dynamic[top]", a)
+  Rigor::Testing.assert_type("Dynamic[top]", b)
+end
+
 # A reflective write with an unnameable target may write any instance variable.
 def endless_break_in_ensure_reflective(c, name)
   @z = "a"

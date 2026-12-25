@@ -21,7 +21,8 @@ RSpec.describe Rigor::Inference::DynamicOrigin do
       :explicit_untyped,
       :inferred_return_untyped,
       :unsupported_syntax,
-      :withheld_mutation_floor
+      :withheld_mutation_floor,
+      :untracked_loop_exit
     )
   end
 
@@ -39,10 +40,11 @@ RSpec.describe Rigor::Inference::DynamicOrigin do
       expect(described_class.tractability(:framework_dsl_boundary)).to eq(:enable_plugin)
     end
 
-    it "maps a budget cutoff / inferred-untyped / unsupported syntax to :engine_gap" do
+    it "maps a budget cutoff / inferred-untyped / unsupported syntax / untracked loop exit to :engine_gap" do
       expect(described_class.tractability(:analyzer_budget_cutoff)).to eq(:engine_gap)
       expect(described_class.tractability(:inferred_return_untyped)).to eq(:engine_gap)
       expect(described_class.tractability(:unsupported_syntax)).to eq(:engine_gap)
+      expect(described_class.tractability(:untracked_loop_exit)).to eq(:engine_gap)
     end
 
     it "maps a mutation floor to the :withheld family (issue #3553)" do

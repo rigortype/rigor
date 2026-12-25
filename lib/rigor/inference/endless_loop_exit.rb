@@ -6,6 +6,7 @@ require_relative "../source/node_children"
 require_relative "../source/node_walker"
 require_relative "../type"
 require_relative "captured_locals"
+require_relative "dynamic_origin"
 require_relative "narrowing"
 require_relative "reflective_ivar_write"
 
@@ -61,7 +62,7 @@ module Rigor
         written_names(statements, continuation).reduce(continuation) do |acc, name|
           next acc if CapturedLocals.bound_type(acc, name).nil?
 
-          rebind(acc, name, Type::Combinator.untyped)
+          rebind(acc, name, DynamicOrigin.untyped(DynamicOrigin::UNTRACKED_LOOP_EXIT))
         end
       end
 

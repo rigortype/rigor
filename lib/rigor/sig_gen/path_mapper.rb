@@ -83,7 +83,8 @@ module Rigor
       private
 
       def source_relative_to_root(source_path)
-        path = Pathname(source_path)
+        # `./lib/a.rb` is `lib/a.rb` (#4248).
+        path = Pathname(source_path).cleanpath
         return path unless path.absolute?
 
         # Both sides go through realpath so macOS `/tmp` vs `/private/tmp` (and any other symlinked project

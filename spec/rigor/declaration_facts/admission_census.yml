@@ -550,6 +550,11 @@ members:
     - lib/rigor/analysis/runner.rb
     - lib/rigor/inference/project_seed_tables.rb
     - lib/rigor/sig_gen/generator.rb
+  signed_returns:
+    reads:
+    - lib/rigor/inference/expression_typer.rb
+    copies:
+    - lib/rigor/sig_gen/generator.rb
   patched_line_readers:
     reads:
     - lib/rigor/inference/last_line.rb

@@ -208,11 +208,12 @@ RSpec.describe Rigor::Type::HashShape do
       expect(parsed.fields.keys).to eq([:if])
     end
 
-    # `String#inspect` escapes `#{` as `\#{`, which RBS reads back as a different Symbol, so a record
-    # holding such a key erases to `Hash[...]`, which names no key at all.
-    it "degrades a shape whose Symbol key RBS cannot spell back to Hash" do
-      key = :"\#{x}"
-      expect(described_class.new(key => int_nominal).erase_to_rbs).to eq("Hash[Symbol, Integer]")
+    # `String#inspect` escapes `#{` as `\#{`, and what it escapes depends on the locale (#4246).
+    it "spells a Symbol key that holds `\#{` or non-ASCII text so that RBS reads the same key back" do
+      [:"\#{x}", :"é 😀"].each do |key|
+        rbs = described_class.new(key => int_nominal).erase_to_rbs
+        expect(RBS::Parser.parse_type(rbs).fields.keys).to eq([key])
+      end
       expect(described_class.new("a#b": int_nominal).erase_to_rbs).to eq("{ :\"a#b\" => Integer }")
     end
   end

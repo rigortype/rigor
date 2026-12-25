@@ -70,6 +70,12 @@ RSpec.describe Rigor::SigGen::PathMapper do
     end
   end
 
+  # Issue #4248 — the first component compared with the source root was `.`.
+  it "maps a path spelled with `./` as the path without it" do
+    expect(mapper.target_for("./lib/a.rb").to_s).to eq(File.join(tmpdir, "sig/a.rbs"))
+    expect(mapper.target_for("lib/../lib/x/a.rb").to_s).to eq(File.join(tmpdir, "sig/x/a.rbs"))
+  end
+
   # Issue #4230 — the file name was stripped as if it were the source root, leaving `sig/.rbs`.
   it "keeps the name of a file listed directly in `paths:`" do
     m = mapper(paths: ["a.rb", "lib"])

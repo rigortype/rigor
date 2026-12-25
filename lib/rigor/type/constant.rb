@@ -4,6 +4,7 @@ require "date"
 require_relative "../trinary"
 require_relative "acceptance_router"
 require_relative "plain_lattice"
+require_relative "rbs_literal"
 
 module Rigor
   module Type
@@ -89,15 +90,13 @@ module Rigor
         when false then "false"
         when nil then "nil"
         when Integer then value.to_s
-        when Symbol, String then rbs_spellable? ? value.inspect : value.class.name
+        when Symbol then RbsLiteral.spellable?(value) ? RbsLiteral.symbol(value) : "Symbol"
+        when String then RbsLiteral.spellable?(value) ? RbsLiteral.string(value) : "String"
         when Range then "Range[#{range_element_rbs}]"
         when ::Set then "Set[untyped]"
         else value.class.name
         end
       end
-
-      def rbs_spellable? = value.encoding == Encoding::UTF_8 || value.to_s.ascii_only?
-      private :rbs_spellable?
 
       include Rigor::Type::PlainLattice
 

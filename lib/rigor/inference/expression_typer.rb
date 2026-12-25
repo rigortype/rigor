@@ -2670,9 +2670,44 @@ module Rigor
         return nil if def_node.body.nil?
 
         call = [def_node, receiver, arg_types, self_fold_safe, yield_type, refinements, positionals_unknown]
-        return infer_user_method_return_unguarded(*call) unless KeyPresenceGuard.forcing_off?
+        result = if KeyPresenceGuard.forcing_off?
+                   KeyPresenceGuard.without_guards { infer_user_method_return_unguarded(*call) }
+                 else
+                   infer_user_method_return_unguarded(*call)
+                 end
+        return result if result.nil? || scope.discovery.signed_returns.nil?
+        # Nothing the call supplies: the fold is the return the signature is written from.
+        return result if def_node.parameters.nil? && yield_type.nil? && !self_fold_safe
 
-        KeyPresenceGuard.without_guards { infer_user_method_return_unguarded(*call) }
+        signed_return(result, def_node, receiver, refinements)
+      end
+
+      # #4247 — in a sig-gen run (`DiscoveryIndex#signed_returns`), the return of a callee the run writes a signature
+      # for. `rigor check` reads that declaration at the call, so a fold through the call's own arguments
+      # (`uni(true)` to `:a` where `uni` returns `:a?`) would write a return the check then rejects. The return with
+      # every parameter unknown stands in for the declaration. The fold is kept where it accepts that return, which
+      # is what the check asks, and where that return erases to `untyped`: such a callee gets no signature.
+      def signed_return(folded, def_node, receiver, refinements)
+        return folded unless signature_written?(def_node, receiver)
+
+        unknown = [UNKNOWN_KEYWORDS]
+        signed = infer_user_method_return_unguarded(def_node, receiver, unknown, false, nil, refinements, true)
+        return folded if signed.nil? || signed.erase_to_rbs == "untyped"
+
+        folded.accepts(signed).no? ? signed : folded
+      end
+
+      # A top-level `def` gets no signature, nor does a private or protected one unless the run asks for them. A frame
+      # inside its own cycle answers with a transient iterate, which stays as it is.
+      def signature_written?(def_node, receiver)
+        return false unless receiver.respond_to?(:class_name) && receiver.class_name
+        return false if recorded_def_nesting(def_node) == []
+
+        signature = [recursion_receiver_descriptor(receiver), def_node.name]
+        return false unless memo_candidate?(typing_state.stack(INFERENCE_GUARD), signature)
+        return true if scope.discovery.signed_returns == :all || receiver.is_a?(Type::Singleton)
+
+        !%i[private protected].include?(scope.discovered_method_visibility(receiver.class_name, def_node.name))
       end
 
       def infer_user_method_return_unguarded(def_node, receiver, arg_types, self_fold_safe, yield_type,

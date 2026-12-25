@@ -4,6 +4,7 @@ require_relative "../trinary"
 require_relative "../value_semantics"
 require_relative "acceptance_router"
 require_relative "plain_lattice"
+require_relative "rbs_literal"
 
 module Rigor
   module Type
@@ -213,14 +214,12 @@ module Rigor
         return "#{optional}#{key.inspect} =>" unless key.is_a?(Symbol)
         return "#{optional}#{key}:" if BARE_RECORD_KEY.match?(key.to_s)
 
-        "#{optional}:#{key.to_s.inspect} =>"
+        quoted = RbsLiteral.spellable?(key) ? RbsLiteral.string(key.name) : key.name.inspect
+        "#{optional}:#{quoted} =>"
       end
 
-      # `String#inspect` escapes `#{`, `#$` and `#@` as `\#`, which RBS's parser does not read back as
-      # `#`. A key spelled that way would name a different Symbol, so the shape erases to `Hash[...]`.
-      def record_key_spellable?(key)
-        Source::Utf8Text.utf8?(key.name) && !key.name.inspect.include?("\\#")
-      end
+      # An `.rbs` file is UTF-8, so a key it cannot hold erases the shape to `Hash[...]` (#4232).
+      def record_key_spellable?(key) = RbsLiteral.spellable?(key)
 
       def hash_erasure
         return "Hash[top, top]" if open?

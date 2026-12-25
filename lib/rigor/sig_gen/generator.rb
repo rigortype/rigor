@@ -1079,7 +1079,8 @@ module Rigor
           base = Scope.empty(environment: environment)
           tables = project_tables.except(*PER_FILE_TABLES)
           tables = tables.merge(run_generation: @run_generation) if @run_generation
-          base.with_discovery(base.discovery.with(**tables))
+          signed = @include_private ? :all : :public
+          base.with_discovery(base.discovery.with(**tables, signed_returns: signed))
         end
       end
 

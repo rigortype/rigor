@@ -201,7 +201,7 @@ RSpec.describe "tool/engine_diag_diff.rb" do
 
     def run_with_no_target(base, corpus)
       summary = File.join(base, "summary.md")
-      allow(EngineDiagDiff).to receive(:run_child).and_return([])
+      allow(EngineDiagDiff).to receive(:run_child).and_return({ "rows" => [], "files" => 0 })
       options = EngineDiagDiff.parse_options(["--base", "HEAD", "--head", "HEAD", "--corpus-dir", corpus,
                                               "--summary", summary])
       [options, summary]
@@ -476,22 +476,79 @@ RSpec.describe "tool/engine_diag_diff.rb" do
       end
     end
 
-    it "exits 0 on a difference that fails without it" do
+    # `run` with both engines stubbed: the exit status, what it printed, and the summary it wrote.
+    def run_stubbed(*extra, base: [row(1)], head: [row(2)], files: [5, 5])
       allow(EngineAllocAB).to receive_messages(materialise: nil, git: "abc1234def5678\n")
-      argv = ["--base", "b", "--head", "h", "--corpus-dir", Dir.tmpdir, "--target", "app"]
-      codes = [["--advisory"], []].map do |extra|
-        allow(EngineDiagDiff).to receive(:same_engine?).and_return(false)
-        allow(EngineDiagDiff).to receive(:run_child).and_return([row(1)], [row(2)])
-        code = nil
-        expect { code = EngineDiagDiff.run(EngineDiagDiff.parse_options(argv + extra)) }.to output.to_stdout
-        code
+      allow(EngineDiagDiff).to receive(:same_engine?).and_return(false)
+      allow(EngineDiagDiff).to receive(:run_child)
+        .and_return({ "rows" => base, "files" => files[0] }, { "rows" => head, "files" => files[1] })
+      Dir.mktmpdir do |dir|
+        summary = File.join(dir, "summary.md")
+        argv = ["--base", "b", "--head", "h", "--corpus-dir", dir, "--target", "app", "--summary", summary, *extra]
+        out = StringIO.new
+        allow($stdout).to receive(:write) { |*text| out.write(*text) }
+        [EngineDiagDiff.run(EngineDiagDiff.parse_options(argv)), out.string, File.read(summary)]
       end
-      expect(codes).to eq([0, 1])
+    end
+
+    it "exits 0 on a difference that fails without it, and prints the annotation the landing script holds on" do
+      status, printed, = run_stubbed("--advisory")
+      expect(status).to eq(0)
+      expect(printed.lines).to include(start_with("::warning title=Mastodon diagnostics::This PR adds 1 and removes 1"))
+      expect(run_stubbed.first).to eq(1)
+    end
+
+    it "fails either engine that analysed fewer files than required, whatever rows it reports" do
+      [[4, 5], [5, 4]].zip(%w[base head]) do |files, side|
+        status, printed, summary = run_stubbed("--advisory", "--require-files", "5", head: [row(1)], files: files)
+        expect(status).to eq(1)
+        expect([printed, summary]).to all(include("**FAILED:** the #{side} analysed 4 Ruby file(s)"))
+      end
+      expect(run_stubbed("--advisory", "--require-files", "5").first).to eq(0)
+    end
+
+    it "holds the row floors it is given, with and without --advisory" do
+      [["--advisory"], []].product([%w[--require-base-rows 2], %w[--require-rows-in b.rb:1]]) do |mode, floor|
+        expect(run_stubbed(*mode, *floor, head: [row(1)]).first).to eq(1)
+      end
+    end
+
+    it "prints every row to the log and caps the summary" do
+      rows = (1..(EngineDiagDiff::ADVISORY_ROW_LIMIT + 3)).map { |line| row(line) }
+      _, printed, summary = run_stubbed("--advisory", base: [], head: rows)
+      expect(printed.scan(/^- a\.rb/).size).to eq(rows.size)
+      expect(summary).to include("… and 3 more")
     end
 
     it "refuses an adjudication file, which it would ignore" do
       expect { EngineDiagDiff.parse_options(%w[--advisory --base b --head h --adjudication f.yml]) }
         .to raise_error(SystemExit).and output(/takes no --adjudication/).to_stderr
+    end
+  end
+
+  describe ".same_engine?" do
+    it "is false for a change under any engine path, and true for one outside them" do
+      Dir.mktmpdir do |dir|
+        git = lambda do |*args|
+          out, status = Open3.capture2("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com",
+                                       "-c", "commit.gpgsign=false", *args)
+          raise "git #{args.first} failed" unless status.success?
+
+          out.strip
+        end
+        git.call("init", "-q")
+        stub_const("EngineDiagDiff::ROOT", dir)
+        commits = %w[docs lib data plugins docs].each_with_index.map do |path, index|
+          FileUtils.mkdir_p(File.join(dir, path))
+          File.write(File.join(dir, path, "f"), index.to_s)
+          git.call("add", ".")
+          git.call("commit", "-q", "--no-verify", "-m", path)
+          git.call("rev-parse", "HEAD")
+        end
+        expect(commits.each_cons(2).map { |base, head| EngineDiagDiff.same_engine?(base, head) })
+          .to eq([false, false, false, true])
+        expect(EngineDiagDiff.same_engine?(commits.first, "nosuchrev")).to be(false)
+      end
     end
   end
 end

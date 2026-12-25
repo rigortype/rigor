@@ -109,8 +109,9 @@ CI's `Arity differential` job runs it over `spec/integration/fixtures/arity_diff
 decision point) on every PR that changes code, with the floor held by the `survivors/` shapes; the lane-2 corpus run
 is the same command with the survey checkouts.
 CI's advisory `Mastodon diagnostics` job runs it with `--advisory` over Mastodon, at the tag and configuration in
-`data/oss-sweep/`, on every ready PR that changes code: it lists each changed row in the job summary and warns, fails only when an
-engine run fails or the base reports nothing, and skips a PR whose `lib`, `data` and `plugins` are unchanged.
+`data/oss-sweep/`, on every ready PR that changes code: it lists the changed rows in the job summary (200 of each kind at most; the log has all) and warns, fails only when an
+engine run fails or either engine analysed fewer Ruby files than `--require-files`, and skips a PR whose `lib`, `data`
+and `plugins` are unchanged. Both engines run on the PR's `Gemfile.lock`, so it never shows what a gem update changes.
 
 ## Typing census across commits
 

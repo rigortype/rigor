@@ -8,13 +8,15 @@ require_relative "plain_lattice"
 
 module Rigor
   module Type
-    # The singleton type for a Ruby class or module. Inhabitants are the class object itself (e.g. the
-    # constant `Foo`), not its instances. In RBS this corresponds to `singleton(Foo)`.
+    # The type of a Ruby class or module object, RBS's `singleton(Foo)`. It is an upper bound: its inhabitants
+    # are the class object `Foo` and the class object of every class below it, not `Foo` alone and not its
+    # instances. No carrier says "exactly `Foo`"; the one exact class object the engine reads is a constant
+    # reference, known from syntax (`Narrowing::ClassObjectGuardSite`).
     #
     # `Singleton[Foo]` and `Nominal[Foo]` share the same `class_name` but are NEVER equal; they describe
-    # disjoint values (the class object vs. instances of the class).
+    # disjoint values (class objects vs. instances of the class).
     #
-    # See docs/type-specification/rbs-compatible-types.md (singleton(T)).
+    # See docs/type-specification/rbs-compatible-types.md (`singleton(C)`).
     class Singleton
       attr_reader :class_name
 

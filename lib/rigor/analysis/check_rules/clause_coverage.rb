@@ -2,8 +2,8 @@
 
 require "prism"
 
+require_relative "../../inference/class_relation"
 require_relative "../../inference/narrowing"
-require_relative "../../environment/member_consistency"
 
 module Rigor
   module Analysis
@@ -29,8 +29,6 @@ module Rigor
         # is the single value itself.
         LITERAL_CARRIERS = [Type::Constant, Type::Tuple, Type::HashShape, Type::Singleton].freeze
         VALUE_PINNED_CLASSES = %w[NilClass TrueClass FalseClass].freeze
-
-        UNRELIABLE_ANCESTRY = Environment::MemberConsistency::RbsProof::UNRELIABLE_ANCESTRY
 
         # @param scope — the `case` node's scope, which resolves the clauses' class constants.
         # @param subject_type — the subject's type entering the `case`.
@@ -58,8 +56,7 @@ module Rigor
           return false if names.nil?
 
           names.all? do |name|
-            ancestors = ancestor_names(name)
-            !ancestors.nil? && @earlier.any? { |earlier| ancestors.any? { |ancestor| covered_by?(ancestor, earlier) } }
+            @earlier.any? { |earlier| Inference::ClassRelation.at_or_below?(name, earlier, scope: @scope) }
           end
         end
 
@@ -97,35 +94,6 @@ module Rigor
             right = pattern_alternatives(pattern.right)
             left && right && (left + right)
           when Prism::ConstantReadNode, Prism::ConstantPathNode then [pattern]
-          end
-        end
-
-        # `name` and the ancestors the project gives it: the project classes and modules on its chain, and the first
-        # candidate the environment knows of each ancestor the project does not declare (`< StandardError`,
-        # `include Enumerable`). Nil when the chain was cut, so no coverage rests on part of it.
-        def ancestor_names(name)
-          return [name] unless @scope.known_user_class?(name)
-
-          external = @scope.external_ancestor_name_candidates(name).map do |candidates|
-            candidates.find { |candidate| Reflection.class_known?(candidate, scope: @scope) }
-          end
-          chain = Scope::ResolutionChain.for(@scope, name, :instance, :methods)
-          return nil if chain.truncated?
-
-          ([name] + chain.entries.reject(&:external?).map(&:name) + external.compact).uniq
-        end
-
-        # True when every instance of `name` is an instance of `earlier` by the environment's class ordering, past no
-        # class whose RBS ancestry Ruby contradicts.
-        def covered_by?(name, earlier)
-          environment = @scope.environment
-          case environment.class_ordering(name, earlier)
-          when :equal then true
-          when :subclass
-            UNRELIABLE_ANCESTRY.none? do |unreliable|
-              unreliable != earlier && %i[equal subclass].include?(environment.class_ordering(name, unreliable))
-            end
-          else false
           end
         end
       end

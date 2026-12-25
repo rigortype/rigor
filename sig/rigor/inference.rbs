@@ -395,6 +395,11 @@ module Rigor
       def self?.rebind: (Scope scope, Symbol name, Type::t type) -> Scope
     end
 
+    module ClassRelation
+      def self?.ordering: (String lhs, String rhs, scope: Scope) -> (:disjoint | :equal | :subclass | :superclass | :unknown)
+      def self?.at_or_below?: (String name, String other, scope: Scope) -> bool
+    end
+
     module Narrowing
       def self?.narrow_truthy: (Type::t type) -> Type::t
       def self?.narrow_falsey: (Type::t type) -> Type::t
@@ -416,6 +421,16 @@ module Rigor
       module ClassDispatch
         def self?.subclass_of?: (String rigor_class_name, String target_class_name, untyped context) -> bool
         def self?.class_ordering: (String lhs, String rhs, untyped context) -> Symbol
+      end
+
+      module ClassObjectGuards
+        TABLE: Hash[Symbol, Hash[Symbol, Hash[Symbol, Symbol]]]
+
+        def self?.edges: (Type::t type, String class_name, Symbol operator) { (String) -> Symbol } -> [Type::t, Type::t]?
+      end
+
+      module ClassObjectGuardSite
+        def self?.edges: (untyped node, Scope scope) -> [Symbol, [Type::t, Type::t]]?
       end
 
       module Complements

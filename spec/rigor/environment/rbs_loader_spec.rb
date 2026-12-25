@@ -2263,6 +2263,26 @@ RSpec.describe Rigor::Environment::RbsLoader do
         expect(verdict.call("::Random::Base", "::Random")).to eq([%i[f undecided]])
       end
 
+      # Issue #4239 — two names Ruby binds to one class are not two unrelated classes, though RBS declares each
+      # on its own (`RbsProof::ALIASED_NAMES`, and any two names under `Errno::`). Before, each pair below was a
+      # `rbs.contradicting-signature` error on a pair of declarations that agree.
+      it "does not prove two names of one class disjoint" do
+        verdict = lambda do |sig_type, inline_type, libraries|
+          File.write(sig_file, "class Demo\n  def f: () -> #{sig_type}\nend\n")
+          inline = "class Demo\n  def f: () -> #{inline_type}\nend\n"
+          outcomes(described_class.new(signature_paths: [tmpdir], libraries: libraries,
+                                       virtual_rbs: [[virtual_name, inline]]))
+        end
+        expect(verdict.call("::Errno::EAGAIN", "::Errno::EWOULDBLOCK", [])).to eq([%i[f undecided]])
+        expect(verdict.call("::Net::HTTPServerException", "::Net::HTTPClientException", %w[net-http]))
+          .to eq([%i[f undecided]])
+        expect(verdict.call("::OpenSSL::PKey::RSAError", "::OpenSSL::PKey::DHError", %w[openssl]))
+          .to eq([%i[f undecided]])
+        expect(verdict.call("::JSON::State", "::JSON::Ext::Generator::State", %w[json])).to eq([%i[f undecided]])
+        # An Errno class against a class outside Errno is still two classes.
+        expect(verdict.call("::Errno::EAGAIN", "::Integer", [])).to eq([%i[f contradiction]])
+      end
+
       # A referenced name no RBS declares gets a stub class so the environment still builds; a stub
       # has no known superclass, so it proves nothing.
       it "does not prove a class RBS does not declare disjoint from anything" do

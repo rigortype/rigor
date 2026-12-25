@@ -15,6 +15,7 @@ require_relative "intervening_ivar_reset"
 require_relative "last_line"
 require_relative "match_rebinding"
 require_relative "narrowing/class_dispatch"
+require_relative "narrowing/class_object_guard_site"
 require_relative "narrowing/complements"
 require_relative "narrowing/case_literals"
 require_relative "narrowing/case_miss_verdict"
@@ -1301,9 +1302,15 @@ module Rigor
         private_constant :ZERO_CLASS_PREDICATES, :COMPARISON_OPERATORS
 
         def dispatch_call(node, scope, name, miss_target = nil)
-          return dispatch_call_simple(node, scope, name, miss_target) if simple_dispatch_name?(name)
-
-          dispatch_call_numeric(node, scope, name)
+          result =
+            if simple_dispatch_name?(name)
+              dispatch_call_simple(node, scope, name, miss_target)
+            else
+              dispatch_call_numeric(node, scope, name)
+            end
+          # Issue #4239 — a comparison the literal analysers above left alone (`c == Integer`, `c <= Numeric`,
+          # `c.equal?(Integer)`) may be a class-object guard.
+          result || analyse_class_object_guard(node, scope)
         end
 
         def simple_dispatch_name?(name)
@@ -1611,6 +1618,25 @@ module Rigor
           return nil unless right.is_a?(Prism::LocalVariableReadNode) && numeric_literal_node?(left)
 
           [right.name, REVERSE_COMPARISON_OP[comparator], left.value]
+        end
+
+        # What a `bot` edge of a class-object guard records ({#record_bot_guard}): the value that takes the edge is
+        # a class or module object, whatever the type said, so a call on it runs a `Module` method.
+        CLASS_OBJECT_GUARD_CLASSES = ["Module"].freeze
+        private_constant :CLASS_OBJECT_GUARD_CLASSES
+
+        # Issue #4239 — a comparison between a local made of class objects and the class object a constant names
+        # (`c == Integer`, `Integer >= c`, `c.equal?(Integer)`, `c < Numeric`) narrows the local on both edges.
+        # {ClassObjectGuardSite} says whether the call is one and {ClassObjectGuards} what each edge holds; anything
+        # else leaves both edges alone.
+        def analyse_class_object_guard(node, scope)
+          name, edges = ClassObjectGuardSite.edges(node, scope)
+          return nil if name.nil?
+
+          slot = ReceiverSlot.new(kind: :local, name: name, current: scope.local(name))
+          edges.map do |type|
+            record_bot_guard(narrow_guarded_slot(scope, slot, type), slot, type, CLASS_OBJECT_GUARD_CLASSES)
+          end
         end
 
         def narrow_float_comparison_dispatch(type, comparator, bound)

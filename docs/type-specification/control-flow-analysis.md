@@ -169,7 +169,7 @@ Rigor SHOULD classify equality facts by trust level:
 
 - **Identity facts from `equal?`** are value facts as long as the observed reference itself remains stable.
 - **Built-in literal-domain equality** can narrow only inside an already-compatible receiver domain with a known core dispatch target.
-- **`Module`, `Class`, `Range`, `Regexp`, and `===`-based case behavior** need explicit per-kind rules or plugin facts rather than being treated as general equality.
+- **`Module`, `Class`, `Range`, `Regexp`, and `===`-based case behavior** need explicit per-kind rules or plugin facts rather than being treated as general equality. The rule for a class object compared with a class constant is [Class-object guards](#class-object-guards).
 - **User-defined `==`, `eql?`, `===`, and coercion-sensitive comparisons** remain relational facts until RBS metadata or a plugin declares true-edge and false-edge effects.
 
 The initial trusted equality surface is intentionally narrow:
@@ -177,7 +177,7 @@ The initial trusted equality surface is intentionally narrow:
 - `equal?` produces an identity fact bound to the observed reference. The fact is invalidated by reassignment, alias-escaping mutation, unknown calls, or plugin-declared effects.
 - Built-in literal-domain equality is trusted only for finite literal sets of `String`, `Symbol`, `Integer`, booleans, and `nil`, and only when the receiver dispatch target is known and the receiver domain is already compatible.
 - `Float` literal (equality) narrowing is refused by default. Relational comparisons narrow the truthy edge to a `Float` range as above; relational facts MAY still be kept for diagnostics.
-- `Range`, `Regexp`, `Module`, `Class`, and `===`-based case behavior MUST NOT produce general value-narrowing facts on their own. They require specific narrowing rules or RBS/plugin effects before they can refine value domains.
+- `Range`, `Regexp`, `Module`, `Class`, and `===`-based case behavior MUST NOT produce general value-narrowing facts on their own. They require specific narrowing rules or RBS/plugin effects before they can refine value domains. [Class-object guards](#class-object-guards) is the specific rule for `Module#==`, `equal?`, `eql?` and the `Module` ordering operators on a class object.
 - User-defined `==`, `eql?`, and `===` are promoted from relational facts to value facts only through explicit RBS metadata, `RBS::Extended` flow effects, or plugin-declared true-edge and false-edge facts together with any required stability or purity assumptions.
 
 ### Regexp match-predicate narrowing
@@ -333,6 +333,42 @@ Such a `Nominal` may be an idiomatic expectation the program does not hold to ([
 [global-variables.md](global-variables.md#the-evidence-boundary) states which evidence may change a type Rigor reads by idiom, of which such a guard is one kind.
 
 Independently of the above, `instance_of?(C)` holds exactly the class `C`: when `C` is a class below the receiver's (`Numeric` under `instance_of?(Integer)`), the truthy edge narrows to `C`. Against a module, a superclass, an unrelated class or an unordered one the edge is `bot`. A union with a member that satisfies a guard keeps that member and drops the others: `x.is_a?(Array)` on `Array[Integer] | Hash[Symbol, Integer]` reads `Array[Integer]`. The falsey edges are unchanged.
+
+### Class-object guards
+
+A class-object guard compares a local that holds class objects with a class constant: `c == Integer`, `Integer == c`, `c != Integer`, `c.equal?(Integer)`, `c.eql?(Integer)`, and the `Module` ordering operators `c <= Numeric`, `c < Numeric`, `c >= Integer`, `c > Integer` with the constant on either side ([#4239](https://github.com/rigortype/rigor/issues/4239)). It narrows the local on both edges. `singleton(C)` is an upper bound ([rbs-compatible-types.md](rbs-compatible-types.md#singletonc)), and that decides every cell below.
+
+The guard applies only when all of the following hold. Anything else leaves both edges as they were.
+
+1. The call has one argument, no block and no `&.`, and is named `==`, `!=`, `equal?`, `eql?`, `<=`, `<`, `>=` or `>`.
+2. Exactly one operand is an exact class constant `K`: a constant reference whose lexically resolved name is the class its own type names. A constant that aliases a class (`IntAlias = Integer`), one that holds a computed class object (`KLASS = x.class`), and a value constant are not exact.
+3. The other operand reads a local variable that has a binding.
+4. Every member of the local's type is a `singleton(M)`. Under `==`, `!=`, `equal?` and `eql?`, `nil`, `true` and `false` may stand beside them. Any other member, an untyped one included, declines the guard.
+5. The comparison runs the built-in method on its receiver's side. The class of each member (when the local is the receiver) or `K` (when the constant is) MUST NOT have a singleton-side definition of the operator in project source, in RBS, or through a module it extends. `extend Comparable` counts as one for `==`, `<`, `<=`, `>` and `>=`, since `Comparable` answers them through `<=>`. `equal?` needs no check, and `!=` is checked as `!=` and `==`. Where nothing is known about a class, the built-in is assumed; a subclass no source shows may still redefine the operator.
+6. Against a module `K`, a member is read only as "is `K`" or "below `K`"; every other member's relation is unknown.
+
+Each member `singleton(M)` is read by the relation of `M` to `K`. An ordering guard is first read as "local OP `K`" (`K >= c` is `c <= K`); `!=`, `!` and `unless` swap the two edges.
+
+| Guard | Edge | `M` is `K` | `M` below `K` | `M` above `K` | disjoint (proven) | unknown |
+|---|---|---|---|---|---|---|
+| `c == K` | truthy | `singleton(K)` | drop | `singleton(K)` | drop | `singleton(K)` |
+| `c == K` | falsey | keep | keep | keep | keep | keep |
+| `c <= K` | truthy | keep | keep | `singleton(K)` | drop | keep |
+| `c <= K` | falsey | drop | drop | keep | keep | keep |
+| `c < K` | truthy | keep | keep | `singleton(K)` | drop | keep |
+| `c < K` | falsey | keep | drop | keep | keep | keep |
+| `c >= K` | truthy | keep | drop | keep | drop | keep |
+| `c >= K` | falsey | keep | keep | keep | keep | keep |
+| `c > K` | truthy | drop | drop | keep | drop | keep |
+| `c > K` | falsey | keep | keep | keep | keep | keep |
+
+`equal?` and `eql?` read the `c == K` rows. A `nil`, `true` or `false` member is dropped on the truthy edge and kept on the falsey one. The edge is the union of what the members leave, and is `bot` only when every member is dropped; that `bot` is recorded as the [class guards](#class-guards) record theirs, so it is not reported as dead code.
+
+- **The falsey edge of `c == K` keeps the member that is `K`.** A value typed `singleton(K)` that is not `K` is a class below `K`, which the type still holds. So `if k == Numeric … else … end` with `k = x.class` and `x: Numeric` reads `singleton(Numeric)` in the `else`, and an `if` / `elsif` chain of `==` tests is not exhaustive.
+- **"Disjoint" is a proof.** A member is dropped as disjoint only when RBS declares both classes, in core or a standard library, neither RBS ancestor chain holds the other, neither chain is one Ruby's own ancestry contradicts (`Tempfile`, `Random`), and the two names cannot be one class: any two names under `Errno::` may be (`Errno::EAGAIN` and `Errno::EWOULDBLOCK` are one class on most platforms), and so may the aliases `Net::HTTPServerException` / `Net::HTTPClientException`, the `OpenSSL::PKey` error classes, and `JSON::State` / `JSON::Ext::Generator::State`. A class the project or a gem defines is never proven disjoint from anything, since an RBS declaration may leave its superclass out. "Below" and "above" are read from RBS and from the ancestry the project's source declares, either one being enough.
+- **An unknown relation still narrows the truthy `==`.** The value that passed `c == K` is `K`, whatever the member was.
+
+A guard that does not apply narrows nothing: an instance variable or a method call in place of the local, `x.class == K` as a guard on `x`, `c in K`, and a class tested by membership (`[Integer, Float].include?(c)`) or by a stored result (`ok = c == Integer`).
 
 A class guard that is the whole block of `find`, `detect` or `rfind` narrows the call's answer ([#2719](https://github.com/rigortype/rigor/issues/2719)), when the call really answers "an element or nil": every member of the receiver resolves the name to core `Array` or `Enumerable` (the RBS owner of the method is one of them and the project defines no method by that name on the class, an ancestor, or the core owner), no refinement is in effect at the call, and the dispatched answer equals the receiver's element type joined with `nil`. Whatever else wins the dispatch (a project, gem or RBS-declared `find`, a refinement, a reopened `Array` or `Enumerable`) may return what its block never tested, and keeps its answer; so does a receiver whose element type cannot be read. When the block takes exactly one plain parameter, its body is one `is_a?` / `kind_of?` / `instance_of?` call on that parameter with a constant argument, and the call passes no `ifnone`, the answer is the dispatched `E?` narrowed as that guard's truthy edge narrows its receiver, with its `nil` kept: `nodes.rfind { |n| n.is_a?(Prism::DefNode) }` over `Array[Prism::Node]` reads `Prism::DefNode?`. The dispatched answer stands when it carries no `nil` (an untyped receiver's `Dynamic[top]`), when the narrowing leaves no element (the guard's `bot`, which would read the call as never matching), and when it cannot order an element's class against the tested one (a project class with no RBS, which reads `Dynamic[top]` there). Any other block (a second statement, `||` or `&&`, a numbered parameter, a test on another value) keeps the dispatched answer.
 

@@ -1,0 +1,23 @@
+---
+locals:
+  c: singleton(Integer) | singleton(String)
+  e: singleton(Errno::EAGAIN) | singleton(Errno::ENOENT) | singleton(Errno::EWOULDBLOCK)
+  k: singleton(Symbol)?
+  "n": singleton(Integer) | singleton(Numeric) | singleton(String)
+assertions:
+  '1': singleton(Integer)
+  '2': singleton(Integer) | singleton(String)
+  '3': singleton(Integer)
+  '4': singleton(String)
+  '5': singleton(Integer) | singleton(String)
+  '6': singleton(Integer)
+  '7': singleton(String)
+  '8': singleton(Integer)
+  '9': singleton(Integer)
+  '10': singleton(Integer) | singleton(String)
+  '11': singleton(Integer) | singleton(String)
+  '12': singleton(Integer)
+  '13': singleton(Numeric) | singleton(String)
+  '14': singleton(Symbol)
+  '15': singleton(Symbol)?
+  '16': singleton(Errno::EWOULDBLOCK)

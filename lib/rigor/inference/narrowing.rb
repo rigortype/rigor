@@ -1307,8 +1307,8 @@ module Rigor
         end
 
         def simple_dispatch_name?(name)
-          %i[nil? ! is_a? kind_of? instance_of? == != === =~ !~ match? key? has_key? include? member? empty? any?
-             none? respond_to? nan? finite?].include?(name)
+          %i[nil? ! is_a? kind_of? instance_of? == != === eql? equal? =~ !~ match? key? has_key? include? member?
+             empty? any? none? respond_to? nan? finite?].include?(name)
         end
 
         def dispatch_call_simple(node, scope, name, miss_target = nil)
@@ -1316,14 +1316,21 @@ module Rigor
           when :nil?, :! then dispatch_unary_predicate(node, scope, name, miss_target)
           when :is_a?, :kind_of? then analyse_class_predicate(node, scope, exact: false)
           when :instance_of? then analyse_class_predicate(node, scope, exact: true)
-          when :==, :!= then analyse_equality_predicate(node, scope, equality: name)
-          when :=== then analyse_case_equality_predicate(node, scope, miss_target)
+          when :==, :!=, :===, :eql?, :equal? then dispatch_equality_predicate(node, scope, name, miss_target)
           when :=~, :!~ then dispatch_regex_match_predicate(node, scope, name)
           when :match? then RegexMatch.analyse_whole_regex_match_predicate(node, scope)
           when :key?, :has_key?, :include?, :member? then PresencePredicates.analyse_key_presence_predicate(node, scope)
           when :empty?, :any?, :none? then PresencePredicates.analyse_array_emptiness_predicate(node, scope, name)
           when :respond_to? then analyse_respond_to_predicate(node, scope)
           when :nan?, :finite? then analyse_float_class_predicate(node, scope, name)
+          end
+        end
+
+        def dispatch_equality_predicate(node, scope, name, miss_target)
+          case name
+          when :==, :!= then analyse_equality_predicate(node, scope, equality: name)
+          when :=== then analyse_case_equality_predicate(node, scope, miss_target)
+          else analyse_literal_test(node, scope)
           end
         end
 
@@ -1552,6 +1559,38 @@ module Rigor
 
         def argument_free?(node)
           node.arguments.nil? || node.arguments.arguments.empty?
+        end
+
+        LOCAL_AND_IVAR = %i[local ivar].freeze
+        private_constant :LOCAL_AND_IVAR
+
+        # Issue #4231 — `lit === x`, `x === lit`, `x.eql?(lit)`, `lit.eql?(x)`, `x.equal?(lit)` and
+        # `lit.equal?(x)`, where `x` is a local or instance variable read and `lit` a literal:
+        # {Complements.literal_test_edges} says what each edge keeps of `x`. A safe-navigation call is left alone,
+        # since a `nil` receiver answers `nil` without running the test.
+        def analyse_literal_test(node, scope)
+          return nil if node.safe_navigation? || node.receiver.nil?
+
+          arguments = node.arguments&.arguments
+          return nil unless arguments && arguments.size == 1
+
+          slot, literal = literal_test_operands(node.receiver, arguments.first, scope)
+          return nil if slot.nil?
+
+          edges = Complements.literal_test_edges(slot.current, literal, node.name)
+          edges&.map { |type| narrow_guarded_slot(scope, slot, type) }
+        end
+
+        # `[slot, literal type]` for the operand pair, whichever side the literal is on, or nil.
+        def literal_test_operands(left, right, scope)
+          [[left, right], [right, left]].each do |subject, other|
+            literal = static_literal_type(other, scope)
+            next if literal.nil?
+
+            slot = receiver_slot(subject, scope, kinds: LOCAL_AND_IVAR)
+            return [slot, literal] if slot
+          end
+          nil
         end
 
         def analyse_equality_predicate(node, scope, equality:)
@@ -2088,6 +2127,9 @@ module Rigor
           if miss_target && CaseMissVerdict.targets_slot?(arg, miss_target)
             return CaseMissVerdict.predicate_probe(node, scope, miss_target)
           end
+
+          literal_edges = analyse_literal_test(node, scope)
+          return literal_edges if literal_edges
 
           case arg
           when Prism::LocalVariableReadNode

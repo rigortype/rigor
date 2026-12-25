@@ -114,8 +114,6 @@ module Rigor
         when Prism::BlockNode, Prism::LambdaNode then names.merge(block_node.locals)
         else names << block_node.name if NAME_WRITES.include?(block_node.class)
         end
-        return names if OWN_FRAME_NODES.include?(block_node.class)
-
         block_node.rigor_each_child { |child| written_names(child, names) }
         names
       end
@@ -433,6 +431,7 @@ module Rigor
 
       def frame_entry(scope, block_node, call_node)
         return scope unless scope.match_globals_bound?
+
         if entry_forgets?(scope, block_node, call_node)
           return scope.untyped_match_globals if inert_entry?(scope, block_node, call_node)
 

@@ -82,8 +82,8 @@ module Rigor
 
         # True when `call_node` passes a block whose matching constructs are all judged to run no match
         # ({MatchRebinding.inert_only?}) and forgets for nothing else: not by its own name, its operands or a closure
-        # of the frame (which every kept block with such a construct makes), and not the root block of a thread, fiber or
-        # ractor, whose matches are its own.
+        # of the frame (which every kept block with such a construct makes), and not the root block of a thread,
+        # fiber or ractor, whose matches are its own.
         def inert_block?(call_node, scope)
           block = call_node.block
           block.is_a?(Prism::BlockNode) && MatchRebinding.inert_only?(block, scope) &&

@@ -2927,8 +2927,30 @@ module Rigor
       # semantics: else runs only if the body raises no exception). The ensure-clause runs but does not contribute to
       # the value; its scope effects are layered on the joined exit scope so locals bound exclusively in `ensure` stay
       # observable.
-      def eval_begin(node)
+      def eval_begin(node) = node.ensure_clause ? eval_begin_ensure(node) : eval_begin_exit(node)
+
+      # `[type, scope]` of `node`, a `begin` with an `ensure` clause.
+      #
+      # Issue #1839 — the code after the `begin` runs only when the clause finished from a `begin` that did, so the
+      # scope it continues from is the clause's under the exit scope. ADR-139 E3 (issue #3106) — the clause also runs
+      # after the body, a rescue clause or the `else` raised or jumped out, from any prefix of them: what it is checked
+      # under, and what a `return`, `next` or `break` in it leaves with, is its raise-edge entry
+      # ({RaiseSources.ensure_entry}). The sources are collected only for a clause that gets that second pass: one the
+      # check path records, or one holding a jump while a sink is installed to collect it ({#jump_sinks_installed?}).
+      def eval_begin_ensure(node)
+        clause = node.ensure_clause
         jump_marks = ensure_jump_marks(node)
+        jumps = jump_sinks_installed? && clause_jumps?(clause.statements)
+        sources = RaiseSources.ensure_collector(node, scope) if clause.statements && (jumps || widening_recorded?)
+        exit_type, exit_scope = with_raise_frame(sources, nil) { eval_begin_exit(node) }
+        carry_jumps_through_ensure(clause, jump_marks)
+        widened = sources && RaiseSources.ensure_entry(node, exit_scope, sources)
+        after = widened ? eval_widened_ensure(clause, exit_scope, widened, jumps) : sub_eval(clause, exit_scope).last
+        [exit_type, after]
+      end
+
+      # `[type, scope]` of `node` as its body, `else` and rescue chain leave it, before any `ensure` clause.
+      def eval_begin_exit(node)
         edge = retry_edge_for(node)
         # Issue #1359 — `$_` is not among the bindings the retry widening below carries, so a body that runs again
         # after it, or a rescue clause, may have set `$_` enters with it forgotten; a rescue clause runs after any
@@ -2949,33 +2971,16 @@ module Rigor
         primary_type, primary_scope, rescue_chain = retried if retried
 
         live_rescues = live_rescue_results(rescue_chain)
-        if live_rescues.empty?
-          exit_type = primary_type
-          exit_scope = primary_scope
-        else
-          exit_type = Type::Combinator.union(primary_type, *live_rescues.map(&:first))
-          exit_scope = reduce_scopes_with_nil_injection([primary_scope, *live_rescues.map(&:last)])
-        end
+        return [primary_type, primary_scope] if live_rescues.empty?
 
-        [exit_type, node.ensure_clause ? eval_begin_ensure(node, exit_scope, jump_marks) : exit_scope]
+        [Type::Combinator.union(primary_type, *live_rescues.map(&:first)),
+         reduce_scopes_with_nil_injection([primary_scope, *live_rescues.map(&:last)])]
       end
 
-      # The scope past `node`'s `ensure` clause, entered with `exit_scope`, the `next` and `break` scopes recorded past
-      # `jump_marks` carried through it.
-      #
-      # Issue #1839 — the code after the `begin` runs only when the clause finished from a `begin` that did, so the
-      # scope it continues from is the clause's under `exit_scope`. A `return`, `next` or `break` in the clause can
-      # also leave from one that raised, after any prefix of the body: those jumps are taken from the pass under the
-      # widened entry ({#widen_clause_entry}), when a jump sink is installed to collect them ({#jump_sinks_installed?}).
-      def eval_begin_ensure(node, exit_scope, jump_marks)
-        clause = node.ensure_clause
-        carry_jumps_through_ensure(clause, jump_marks)
-        jumps = jump_sinks_installed? && clause_jumps?(clause.statements)
+      # The scope past the `ensure` clause `clause` entered with `exit_scope`, the clause also evaluated under
+      # `widened`: that pass is the one the check path records, and the one whose jumps are collected (`jumps`).
+      def eval_widened_ensure(clause, exit_scope, widened, jumps)
         record_widened = widening_recorded?
-        widened = clause.statements && (jumps || record_widened) &&
-                  widen_clause_entry(exit_scope, ensure_writes(node), clause.statements)
-        return sub_eval(clause, exit_scope).last unless widened
-
         record_operand_clause(clause.statements, widened.forget_error_info.forget_last_status) if record_widened
 
         widened_options = record_widened ? {} : UNRECORDED
@@ -2989,27 +2994,6 @@ module Rigor
 
         without_jump_sinks { sub_eval(clause, exit_scope, next_scope_sink: nil, **plain_options) }.last
       end
-
-      # Issue #1231 — an `ensure` clause runs after the body, its `else` or a rescue clause raised as well as after they
-      # finished, so it reads each local or instance variable those wrote at a value the scope it enters with does not
-      # hold. Each name that the clause's entry binds and those clauses write, outside a nested `def` or class body,
-      # and that the clause mentions or they write more than once ({ClauseWidening}), reads as `Dynamic[top]`, which
-      # reports nothing. A plain join would report a value no raise carries, and a `Dynamic` that keeps the join as its
-      # facet still narrows: `x.nil?` on `Dynamic[1 | 2]` leaves a `nil` member for the next call to report. A rescue
-      # clause reads its raise sources instead ({#raised_entries}); slice E3 of ADR-139 gives this edge the same rule.
-      #
-      # The names the body, its `else` and every rescue clause write:
-      def ensure_writes(node)
-        sources = [node.statements, node.else_clause]
-        current = node.rescue_clause
-        while current
-          sources << current
-          current = current.subsequent
-        end
-        clause_writes(sources)
-      end
-
-      def clause_writes(sources) = ClauseWidening.writes(sources)
 
       CLAUSE_JUMP_NODES = Set[Prism::ReturnNode, Prism::NextNode, Prism::BreakNode, Prism::RedoNode].freeze
       private_constant :CLAUSE_JUMP_NODES
@@ -3032,10 +3016,6 @@ module Rigor
         node.rigor_each_child { |child| return true if clause_jumps?(child) }
         false
       end
-
-      # `clause_scope` entering `clause` with the names of `writes` {ClauseWidening.widen} picks rebound to
-      # `Dynamic[top]`, or nil when none changes.
-      def widen_clause_entry(clause_scope, writes, clause) = ClauseWidening.widen(clause_scope, writes, clause)
 
       # Issue #1839 — an operand evaluator ({#thread_operand}) records only the later operands its walk takes, so the
       # index's walk hands a clause it evaluated the scope of the `begin`'s nearest recorded ancestor, which binds

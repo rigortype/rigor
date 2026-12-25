@@ -2,6 +2,7 @@
 
 require "prism"
 require_relative "../source/node_children"
+require_relative "clause_content_floor"
 require_relative "control_flow_edges"
 require_relative "stored_block_call"
 require_relative "indexed_narrowing"
@@ -203,6 +204,38 @@ module Rigor
       def collector(statements, entry)
         Collector.new(frame: frame(statements), entry: entry, scopes: [entry], views: [nil])
       end
+
+      # ADR-139 slice E3 (#3106): the collector of the sources the `ensure` clause of `node`, a `begin` entered with
+      # `entry`, is entered from. Its frame is the body, every rescue clause and the `else`: the clause runs after any
+      # prefix of each of them. The clause's own statements are not in it, so what the clause writes is not a source
+      # of its own entry.
+      def ensure_collector(node, entry)
+        map = {}.compare_by_identity
+        ensured_parts(node) { |part| walk(part, nil, map) }
+        Collector.new(frame: map.freeze, entry: entry, scopes: [entry], views: [nil])
+      end
+
+      # The scope the `ensure` clause of `node` is entered with on the raise and jump paths: `exit_scope`, the scope
+      # the `begin` finished with, taken as the last source of `sources` ({.ensure_collector}) and folded over them
+      # by ADR-139 R2 ({Scope#at_raise_edge}), past what an operand call may have done to the object a local holds
+      # ({ClauseContentFloor}). Nil where that is `exit_scope`'s own answer. A `begin` a `retry` re-enters gets no
+      # exemption: the retry widening's union holds members no raise carries into this clause.
+      def ensure_entry(node, exit_scope, sources)
+        sources.push(exit_scope)
+        floored = exit_scope
+        ensured_parts(node) { |part| floored = ClauseContentFloor.enter(floored, part) }
+        entry = floored.at_raise_edge(sources)
+        entry == exit_scope ? nil : entry
+      end
+
+      # Yields the parts of the `begin` `node` its `ensure` clause runs after: the body, the rescue chain (each
+      # clause is the previous one's child) and the `else`.
+      def ensured_parts(node)
+        yield node.statements if node.statements
+        yield node.rescue_clause if node.rescue_clause
+        yield node.else_clause if node.else_clause
+      end
+      private_class_method :ensured_parts
 
       # The part of a barrier node that runs where it is written: a `class`'s superclass, a `class <<`'s object, a
       # `def`'s receiver. Nil for any other node.

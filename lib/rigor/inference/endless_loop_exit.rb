@@ -83,10 +83,10 @@ module Rigor
       end
 
       # A `break` of this loop in an `ensure` clause. One under a block, a lambda or a nested loop's body targets that
-      # construct instead. One in a nested `while` / `until` predicate or a `for` collection is counted: the collection's
-      # leaves this loop, and the predicate's leaves the nested loop (Ruby 4.0.10), but the engine does not follow a
-      # `break` in a loop's own predicate (issue #4287), so what the names hold past it is not tracked. Revisit the
-      # predicate when #4287 is fixed.
+      # construct instead. One in a nested `while` / `until` predicate or a `for` collection is counted. The
+      # collection's leaves this loop. The predicate's leaves the nested loop (Ruby 4.0.10), but the engine does not
+      # follow a `break` in a loop's own predicate (issue #4287), so what the names hold past it is not tracked. Revisit
+      # the predicate when #4287 is fixed.
       def break_in_ensure?(node, in_ensure: false)
         return false if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
         return true if in_ensure && node.is_a?(Prism::BreakNode)

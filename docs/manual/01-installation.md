@@ -2,7 +2,7 @@
 
 Rigor is a tool, not a library. Like a linter or a compiler, it analyses your project without joining its runtime. **Do not add it to your application's `Gemfile`** — doing so ties your project to Rigor's Ruby version and pulls Rigor's dependencies into your app's bundle. Install Rigor separately and point it at your project.
 
-Rigor runs on Ruby 4.0, independent of the Ruby your code targets (`target_ruby:` in `.rigor.yml`). Rigor reads your source, `Gemfile.lock`, and gems' `.rbs` files as data and never loads your gems into its own process.
+Rigor runs on Ruby 4.0, and from version 0.5.2 on Ruby 4.1 too, independent of the Ruby your code targets (`target_ruby:` in `.rigor.yml`). Rigor reads your source, `Gemfile.lock`, and gems' `.rbs` files as data and never loads your gems into its own process.
 
 Already using Rigor? See [Upgrading Rigor](../UPGRADE.md).
 
@@ -32,7 +32,7 @@ Neither command alters your project's Ruby or mise config; `rigor check` writes 
 
 | Your project | Pin Rigor with |
 | --- | --- |
-| Already runs Ruby 4.0 (or you are choosing 4.0 for it) | [a runtime version manager](#recommended--a-runtime-version-manager) |
+| Already runs Ruby 4.0, or 4.1 with Rigor 0.5.2 or later (or you are choosing one of them for it) | [a runtime version manager](#recommended--a-runtime-version-manager) |
 | Runs any other Ruby | [a pinned bundle](#secondary--a-pinned-bundle) |
 | A CI job or a container | [a pinned `gem install`](#simple-alternative--gem-install) or [the image](11-ci.md#container-image) |
 

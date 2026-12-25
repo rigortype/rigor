@@ -616,12 +616,19 @@ function run(
  * probed once, for every requirement at a time. Unlike the managed
  * install, a named `rubyPath` that misses a requirement is not warned
  * about: the next requirement may take it.
+ * `version` is the published rigortype the lockfile pins. One that refuses
+ * the newest Ruby series limits every requirement to the range it admits.
  */
 export async function findRubyMatching(
   output: OutputChannel,
   requirements: readonly (readonly string[])[],
+  version?: string,
 ): Promise<RubyCandidate | undefined> {
-  const all = [...requirements, REQUIRED_RUBY];
+  const own = requiredRuby(version);
+  const all =
+    own === REQUIRED_RUBY
+      ? [...requirements, own]
+      : [...requirements.map((r) => [...r, ...own]), own];
   const script = [
     `reqs = [${all.map((r) => `Gem::Requirement.new(${r.map((x) => JSON.stringify(x)).join(", ")})`).join(", ")}]`,
     'ssl = begin; require "openssl"; true; rescue LoadError, StandardError; false; end',
@@ -670,7 +677,7 @@ export async function findRubyMatching(
     }
   }
   output.appendLine(
-    `[rigor] no Ruby ${REQUIRED_RUBY.join(", ")} with Bundler and OpenSSL among: ${candidates.join(", ")}`,
+    `[rigor] no Ruby ${own.join(", ")} with Bundler and OpenSSL among: ${candidates.join(", ")}`,
   );
   return undefined;
 }

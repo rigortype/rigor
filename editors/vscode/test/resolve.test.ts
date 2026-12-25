@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { pathExecutables, versionManagerShims } from "../src/discovery";
-import { forgetResolutions, lockMatches, pinChanged, resolveRigor } from "../src/resolve";
+import { forgetResolutions, lockedPublishedRigortype, lockMatches, pinChanged, resolveRigor } from "../src/resolve";
 import { initRuntime } from "../src/runtime";
 import { addFolder, ExtensionMode, stub } from "./vscode-stub";
 import {
@@ -64,6 +64,24 @@ describe("lockMatches", () => {
 
   it("treats no printed version as a mismatch", () => {
     assert.equal(lockMatches("0.4.7", undefined), false);
+  });
+});
+
+describe("lockedPublishedRigortype", () => {
+  const locked = (text: string) => {
+    const gemfile = write(path.join(sb.dir, "pin", "Gemfile"), "");
+    write(`${gemfile}.lock`, text);
+    return lockedPublishedRigortype(gemfile);
+  };
+  const gems = "GEM\n  remote: https://rubygems.org/\n  specs:\n    rbs (4.3.0)\n";
+
+  it("reads the version a gem server supplies", () => {
+    assert.equal(locked(`${gems}    rigortype (0.5.1)\n      rbs (>= 3.0)\n\nPLATFORMS\n  ruby\n`), "0.5.1");
+  });
+
+  it("leaves out a checkout, whose gemspec may differ, and a missing lockfile", () => {
+    assert.equal(locked(`PATH\n  remote: ../rigor\n  specs:\n    rigortype (0.5.1)\n\n${gems}\nPLATFORMS\n  ruby\n`), undefined);
+    assert.equal(lockedPublishedRigortype(path.join(sb.dir, "none", "Gemfile")), undefined);
   });
 });
 

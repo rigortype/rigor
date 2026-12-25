@@ -14,9 +14,6 @@ module Rigor
     # `singleton_class.class_eval` block or in a method body all answer alike. A nested `class` / `module` body is
     # another class's, and is not entered.
     module ConstructorRedefinition
-      SENDS = %i[send __send__ public_send].freeze
-      private_constant :SENDS
-
       module_function
 
       def mentions_new?(node)
@@ -31,21 +28,22 @@ module Rigor
         case node
         when Prism::DefNode then node.name == :new
         when Prism::AliasMethodNode then literal(node.new_name) == :new
-        when Prism::CallNode then defined_names(node.name, node.arguments&.arguments || []).include?(:new)
+        when Prism::CallNode then !node.arguments.nil? && defines_new?(node.name, node.arguments.arguments)
         else false
         end
       end
 
-      # The literal method names a definer call of this shape defines, not those it only reads
-      # (`alias_method :build, :new` defines `build`).
-      def defined_names(definer, arguments)
+      # Whether a definer call of this shape defines `new`, not merely reads it (`alias_method :build, :new`
+      # defines `build`).
+      def defines_new?(definer, arguments)
         case definer
-        when :define_method, :define_singleton_method, :alias_method then arguments.first(1).map { |a| literal(a) }
-        when :attr, :attr_reader, :attr_accessor, :delegate then arguments.map { |a| literal(a) }
-        when :def_delegator, :def_instance_delegator then arguments.drop(1).last(1).map { |a| literal(a) }
-        when :def_delegators, :def_instance_delegators then arguments.drop(1).map { |a| literal(a) }
-        when *SENDS then arguments.empty? ? [] : defined_names(literal(arguments.first), arguments.drop(1))
-        else []
+        when :define_method, :define_singleton_method, :alias_method then literal(arguments.first) == :new
+        when :attr, :attr_reader, :attr_accessor, :delegate then arguments.any? { |a| literal(a) == :new }
+        when :def_delegator, :def_instance_delegator then arguments.size > 1 && literal(arguments.last) == :new
+        when :def_delegators, :def_instance_delegators then arguments.drop(1).any? { |a| literal(a) == :new }
+        when :send, :__send__, :public_send
+          !arguments.empty? && defines_new?(literal(arguments.first), arguments.drop(1))
+        else false
         end
       end
 

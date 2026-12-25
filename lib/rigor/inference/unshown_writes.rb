@@ -31,11 +31,12 @@ module Rigor
         # Whether a write may have stored in the variable `name`.
         def name?(name) = names.include?(name) || (defaults.include?(name) && yield)
 
-        # Whether an index write or a mutator on the variable `name` may have stored under `key`, or a write replaced
-        # the object it holds.
-        def slot?(name, key, &) = names.include?(name) || hit?(slots, name, key, &)
+        # Whether an index write or a mutator on the variable `name` may have stored under `key`. A write that replaced
+        # the object floors the variable, and no slot of an unknown receiver is read.
+        def slot?(name, key, &) = hit?(slots, name, key, &)
 
-        # The same for an attribute write of `method_name`.
+        # Whether an attribute write on the variable `name` may have stored under `method_name`, or a write replaced the
+        # object it holds: a chain on an unknown receiver is read.
         def chain?(name, method_name, &) = names.include?(name) || hit?(chains, name, method_name, &)
 
         # Whether an index write or a mutator writes the object the variable `name` holds.

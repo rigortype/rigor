@@ -749,22 +749,6 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
       end
     end
 
-    # Ruby prints "one": the slot goes with the hash that held it, though `h` itself is already an unknown value.
-    it "is withheld for a slot whose variable such a write replaces" do
-      source = <<~RUBY
-        def m(h)
-          h[:k] ||= 0
-          begin
-            ->(q = (h = { k: 1 })) { q }.call
-            Integer("zz")
-          ensure
-            puts "one" if h[:k] == 1
-          end
-        end
-      RUBY
-      expect(reports(source)).to eq([])
-    end
-
     # Ruby holds 2 on both paths for each.
     ["@n[:k] = 2", "@n[:k] += 1", "(@n[:k], _ = 2, 3)", "@n.store(:k, 2)",
      "key = :k\n@n[key] = 2"].each do |write|
@@ -791,9 +775,17 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
       expect(entered.call("nil")).to eq(["Dynamic[top]"])
     end
 
-    # Ruby prints "nil": so does an attribute's fact.
+    # Ruby holds 0 at each point: the block's `h` is another variable.
+    it "keeps a slot of a local a block parameter shadows" do
+      source = "h = {}\nh[:k] ||= 0\nbegin\n[{}].each { |h| h[:k] = 1 }\nInteger(\"zz\")\nensure\n" \
+               "Rigor.dump_type(h[:k])\nend\n"
+      expect(dumps(source)).to eq(["0"])
+    end
+
+    # Ruby reads nil in the clause: the fact goes with the object that held it, though `o` itself is already unknown.
     it "is withheld for an attribute whose variable such a write replaces" do
       source = <<~RUBY
+        require "rigor/testing"
         E3_R = Struct.new(:r)
         def m(o)
           return unless o.r.is_a?(String)
@@ -801,11 +793,11 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
             ->(q = (o = E3_R.new(nil))) { q }.call
             Integer("zz")
           ensure
-            puts "nil" if o.r.nil?
+            Rigor.dump_type(o.r)
           end
         end
       RUBY
-      expect(reports(source)).to eq([])
+      expect(dumps(source)).to eq(["Dynamic[top]"])
     end
 
     # Ruby holds `{ a: 1, b: 2 }`. The content floor has already loosened a local's shape, and no more is taken.

@@ -52,7 +52,8 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
       signature = <<~RBS
         class A
           def m: (Range[Integer] r, Range[untyped] ru, untyped u, Float? f, Range[Float] rf, Integer? lo, Integer? hi,
-                  Range[Integer]? rnil, _Bounds duck, Object obj) -> void
+                  Range[Integer]? rnil, _Bounds duck, Object obj,
+                  Enumerable[Integer] en) -> void
           def ret3: (Range[Integer?] r, untyped u) -> Range[Integer]
           def low: (Range[Integer] ri, untyped u) -> Integer
         end
@@ -72,7 +73,7 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
         include Rigor::Testing
 
         class A
-          def m(r, ru, u, f, rf, lo, hi, rnil, duck, obj)
+          def m(r, ru, u, f, rf, lo, hi, rnil, duck, obj, en)
         #{body.gsub(/^/, '    ')}
           end
         #{members}
@@ -133,6 +134,7 @@ RSpec.describe "Ruby 4.1 core methods (#1691, #1718)" do
           r.clamp(u).minmax.first.succ
           rnil&.clamp(u).each { |v| v + 1 }
           Sink.take_int(r.clamp(duck).min)
+          Sink.take_int(r.clamp(en).min)
           r.clamp(u).no_such_method
         RUBY
         expect(reports(result)).to be_empty

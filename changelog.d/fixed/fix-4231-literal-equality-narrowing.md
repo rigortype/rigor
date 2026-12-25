@@ -1,0 +1,4 @@
+- **[engine]** A passed `===`, `eql?` or `equal?` test against a literal narrows a local or instance variable that holds a union of literals, as `==` does for a local. ([#4300](https://github.com/rigortype/rigor/pull/4300))
+  - A lookup such a test guards no longer reports `call.possible-nil-receiver` for a `nil` that cannot occur.
+  - A failed `equal?` keeps a `String` in the union, since two equal Strings can be two objects.
+  - A `Float` literal or member is left alone, as under `==`.

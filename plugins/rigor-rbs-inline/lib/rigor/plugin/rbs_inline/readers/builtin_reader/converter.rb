@@ -196,14 +196,15 @@ module Rigor
                 return []
               end
 
-              names = [declaration.new_name, declaration.old_name]
-              return [] if foreign?(declaration.node, "alias #{declaration.new_name}", names)
+              module_alias = !declaration.annotation.is_a?(ruby_ast::Annotations::ClassAliasAnnotation)
+              # Still declared, by name only: a class whose annotation names an undeclared alias does not build.
+              if foreign?(declaration.node, "alias #{declaration.new_name}", [declaration.new_name, declaration.old_name])
+                return [opaque_module(declaration.new_name, [])] if module_alias
 
-              klass = if declaration.annotation.is_a?(ruby_ast::Annotations::ClassAliasAnnotation)
-                        ::RBS::AST::Declarations::ClassAlias
-                      else
-                        ::RBS::AST::Declarations::ModuleAlias
-                      end
+                return [opaque_class(declaration.new_name, [], not_read: true)]
+              end
+
+              klass = module_alias ? ::RBS::AST::Declarations::ModuleAlias : ::RBS::AST::Declarations::ClassAlias
               [klass.new(new_name: declaration.new_name, old_name: declaration.old_name, location: nil, comment: nil,
                          annotations: [])]
             end
@@ -461,13 +462,14 @@ module Rigor
               true
             end
 
-            # What binds by name in a method type: its types and its keywords. A positional parameter's name does not.
+            # What binds by name in a method type: its types, its type parameters' bounds and its keywords. A positional parameter's name does not.
             def names_in(method_type)
               method_type.overloads.flat_map do |overload|
+                bounds = overload.method_type.type_params
                 functions = [overload.method_type.type, overload.method_type.block&.type]
                 functions.grep(::RBS::Types::Function).flat_map do |function|
                   function.required_keywords.keys + function.optional_keywords.keys
-                end + overload.method_type.each_type.to_a
+                end + overload.method_type.each_type.to_a + bounds
               end
             end
 
@@ -562,6 +564,14 @@ module Rigor
               ::RBS::AST::Declarations::Class.new(
                 name: name, type_params: type_params, super_class: nil, members: [], location: nil, comment: nil,
                 annotations: strings.map { |string| ::RBS::AST::Annotation.new(string: string, location: nil) }
+              )
+            end
+
+            def opaque_module(name, type_params)
+              ::RBS::AST::Declarations::Module.new(
+                name: name, type_params: type_params, self_types: [], members: [], location: nil, comment: nil,
+                annotations: [Synthesizer::OPAQUE_ANNOTATION, Synthesizer::ANNOTATION_NOT_READ_ANNOTATION]
+                             .map { |string| ::RBS::AST::Annotation.new(string: string, location: nil) }
               )
             end
 
@@ -673,12 +683,7 @@ module Rigor
             def embedded_declaration(decl)
               case decl
               when ::RBS::AST::Declarations::Class then opaque_class(decl.name, decl.type_params, not_read: true)
-              when ::RBS::AST::Declarations::Module
-                ::RBS::AST::Declarations::Module.new(
-                  name: decl.name, type_params: decl.type_params, self_types: [], members: [], location: nil,
-                  comment: nil, annotations: [Synthesizer::OPAQUE_ANNOTATION, Synthesizer::ANNOTATION_NOT_READ_ANNOTATION]
-                                             .map { |string| ::RBS::AST::Annotation.new(string: string, location: nil) }
-                )
+              when ::RBS::AST::Declarations::Module then opaque_module(decl.name, decl.type_params)
               when ::RBS::AST::Declarations::Interface
                 ::RBS::AST::Declarations::Interface.new(
                   name: decl.name, type_params: decl.type_params, members: [], annotations: [], location: nil,

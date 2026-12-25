@@ -595,6 +595,10 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
         "  CAF\xC9 = foo #: Integer\n" => ["constant CAFÉ", 3],
         "  Th\xE9 = Foo #: class-alias\n" => ["alias Thé", 3],
         "  Th\xE9 = Struct.new(\n    :a #: Integer\n  )\n" => ["Thé = Struct.new(…)", 3],
+        "  #: [T < Th\xE9] (T) -> T\n  def bound(x) = x\n" => ["def bound", 4],
+        "  attr_reader :\"caf\\xE9\" #: Integer\n  V = '\xE9'\n" => ["attr_reader café", 3],
+        "  attr_reader :\"caf\\u00E9\" #: Integer\n" => ["attr_reader café", 3],
+        "  # @rbs module-self: Fo\xE9\n  module M\n  end\n" => ["module-self Foé", 4],
         "  class A < Th\xE9 #[Integer]\n  end\n" => ["class A", 3] }.each do |member, (named, line)|
         outcome = synthesize("# coding: iso-8859-1\nclass Y\n".b + member.b + ok.b)
 
@@ -610,6 +614,43 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
 
       expect(notices_of(outcome))
         .to match_array(["include Enumerable", "def ok", "constant X"].map { include(it, "Thé` is not ASCII") })
+    end
+
+    it "keeps a name another annotation uses declared, by name only" do
+      text = text_of(synthesize("# coding: iso-8859-1\nclass Th\xE9\nend\nAl = Th\xE9 #: class-alias\n" \
+                                "Mo = Fo\xE9 #: module-alias\nclass A < Th\xE9 #[Integer]\nend\n".b))
+      opaque = /%a\{#{Rigor::Plugin::RbsInline::Synthesizer::OPAQUE_ANNOTATION}\}\n(?:%a.*\n)?/
+
+      expect(text).to match(/#{opaque}class Al\nend/).and match(/#{opaque}module Mo\nend/)
+        .and match(/#{opaque}class A\nend/)
+    end
+
+    it "drops a literal type that is not ASCII in a locale that is not UTF-8" do
+      external = Encoding.default_external
+      verbose = $VERBOSE
+      $VERBOSE = nil
+      Encoding.default_external = Encoding::US_ASCII
+      outcome = synthesize("# coding: iso-8859-1\nclass Y\n  #: () -> 'caf\xE9'\n  def text = 1\nend\n".b)
+
+      expect(notices_of(outcome)).to contain_exactly(include("def text", "DROPPED"))
+    ensure
+      Encoding.default_external = external
+      $VERBOSE = verbose
+    end
+
+    it "reads every comment Ruby takes the encoding from" do
+      ["# coding : iso-8859-1", "# -*- coding: \"iso-8859-1\" -*-", "# vim: set fileencoding=iso-8859-1 :",
+       "#!/usr/bin/env ruby\n# encoding: ISO-8859-1"].each do |comment|
+        outcome = synthesize("#{comment}\n# caf\xE9\nclass Y\n  #: () -> Integer\n  def ok = 1\nend\n".b)
+
+        expect(text_of(outcome)).to include("def ok: () -> Integer")
+      end
+    end
+
+    it "handles a file its encoding cannot read as before" do
+      outcome = synthesize("# coding: windows-1252\n# \x81\nclass Y\n  #: () -> Integer\n  def ok = 1\nend\n".b)
+
+      expect(outcome).to match([:error, start_with("ArgumentError: invalid byte sequence")])
     end
 
     it "marks a class such an annotation was dropped from, so `rigor sig-gen` writes nothing over it" do

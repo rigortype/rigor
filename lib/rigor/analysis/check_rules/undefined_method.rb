@@ -233,6 +233,8 @@ module Rigor
           return true if foreign_singleton_through_ancestors?(scope, class_name, call_node.name, kind)
           # Issue #4110 — an ancestor in a prism / rbs namespace the project locks on another major.
           return true if ReceiverPredicates.analyzer_gem_line_ancestor?(class_name, scope)
+          # Issue #4310 — a superclass upstream RBS declares as a skeleton.
+          return true if ReceiverPredicates.skeleton_ancestor?(class_name, scope)
 
           rbs_ancestor_may_answer?(class_name, call_node.name, scope, kind)
         end

@@ -40,6 +40,7 @@ require_relative "method_dispatcher/meta_introspection"
 require_relative "method_dispatcher/hkt_builtin_return"
 require_relative "method_dispatcher/static_refinement"
 require_relative "method_dispatcher/synthesized_stub"
+require_relative "method_dispatcher/skeleton_surface"
 require_relative "method_dispatcher/plugin_contribution"
 require_relative "method_dispatcher/synthetic_method_dispatch"
 require_relative "method_dispatcher/project_patched"
@@ -499,9 +500,11 @@ module Rigor
       SYNTHETIC_TIERS = Ractor.make_shareable([SyntheticMethodDispatch].freeze)
       private_constant :SYNTHETIC_TIERS
 
-      # The two answers for a receiver that has no signature of its own to read: a type Rigor invented, then a
-      # `Dynamic`.
-      STUB_AND_UNIVERSAL_TIERS = Ractor.make_shareable([SynthesizedStub, UniversalObjectDispatch].freeze)
+      # The answers for a receiver that has no signature of its own to read: a type Rigor invented, a skeleton
+      # class, then a `Dynamic`.
+      STUB_AND_UNIVERSAL_TIERS = Ractor.make_shareable(
+        [SynthesizedStub, SkeletonSurface, UniversalObjectDispatch].freeze
+      )
       private_constant :STUB_AND_UNIVERSAL_TIERS
 
       COMPOSITE_TIERS = Ractor.make_shareable([CompositeReceiver].freeze)

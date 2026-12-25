@@ -8,6 +8,7 @@ require_relative "../rbs_type_translator"
 require_relative "../external_ancestor_resolution"
 require_relative "../void_origin"
 require_relative "../optimistic_origin"
+require_relative "../../environment/skeleton_classes"
 require_relative "argument_distribution"
 require_relative "interface_shape"
 require_relative "class_keyed_block_params"
@@ -269,6 +270,10 @@ module Rigor
                                                            call_node: context.call_node)
             return nil unless method_definition
             return nil if context.public_only && method_private?(method_definition)
+            # Issue #4310 — `Gem::Package.open` found `Kernel#open`, which the call cannot reach: the class is a skeleton.
+            if Environment::SkeletonClasses.unreachable_inherited?(method_definition, class_name, context.call_node)
+              return nil
+            end
             # Issue #823 — a declaration that states the member's presence and parameters but not its
             # return (`%a{rigor:v1:inferred-return}`, written by `rigor-rbs-inline` on every type slot it
             # DEFAULTED). Declining here is the whole mechanism: this tier's product IS the return type, so

@@ -8,6 +8,7 @@ require_relative "../../inference/object_mixins"
 require_relative "../../inference/definer_resolution"
 require_relative "rbs_receiver_surface"
 require_relative "../../environment/analyzer_gem_lines"
+require_relative "../../environment/skeleton_classes"
 
 module Rigor
   module Analysis
@@ -352,7 +353,28 @@ module Rigor
           open_receiver?(class_name, scope) || synthesized_stub_receiver?(class_name, scope) ||
             CORE_OVERLAY_OPEN_RECEIVERS.include?(bare_name) ||
             (GEM_OVERLAY_OPEN_RECEIVERS.include?(bare_name) && gem_overlay_loaded?(scope)) ||
-            ruby_library_reopen?(class_name, scope) || analyzer_gem_line_mismatch?(class_name, scope)
+            ruby_library_reopen?(class_name, scope) || analyzer_gem_line_mismatch?(class_name, scope) ||
+            skeleton_receiver?(class_name, scope)
+        end
+
+        # Issue #4310 — a class upstream RBS declares as a skeleton ({Environment::SkeletonClasses}), when the loaded
+        # RBS declares it: what it leaves out is unknown, so `call.undefined-method` declines, and a signature it only
+        # inherits decides no arity or argument type ({#unauthoritative_inherited_signature?}). A method the class
+        # declares stays checked.
+        def skeleton_receiver?(class_name, scope)
+          return false unless Environment::SkeletonClasses.include?(class_name)
+
+          loader = scope.environment&.rbs_loader
+          !loader.nil? && loader.class_known?(class_name)
+        end
+
+        # Issue #4310 — a class whose RBS ancestors include a skeleton class (`class Reader < Gem::Package::TarReader`
+        # in a `sig/`), which inherits the unknown surface. Asked only after the method lookup missed.
+        def skeleton_ancestor?(class_name, scope)
+          loader = scope.environment&.rbs_loader
+          return false if loader.nil?
+
+          loader.ancestor_names_for(class_name.to_s).any? { |name| Environment::SkeletonClasses.include?(name) }
         end
 
         # Issue #4110 — `class_name` lies in the namespace of `prism` or `rbs` (`Environment::AnalyzerGemLines`), and

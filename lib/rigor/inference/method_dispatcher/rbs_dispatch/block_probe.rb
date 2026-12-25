@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../../../type"
+require_relative "../../../environment/skeleton_classes"
 require_relative "../../rbs_type_translator"
 require_relative "../../block_signature"
 require_relative "../class_keyed_block_params"
@@ -90,7 +91,14 @@ module Rigor
             # `RbsDispatch.dispatch_interface`). The lookup is not given the call node, as the return path's is (Q5).
             def probe_definition(environment, class_name, kind, method_name, args, context)
               unless kind == :interface
-                return MethodLookup.lookup_method(environment, class_name, kind, method_name, context.scope)
+                definition = MethodLookup.lookup_method(environment, class_name, kind, method_name, context.scope)
+                # Issue #4310 — as the return path does, so `Gem::Package.open { |pkg| }` binds no `Kernel#open` IO.
+                if definition && Environment::SkeletonClasses.unreachable_inherited?(definition, class_name,
+                                                                                    context.call_node)
+                  return nil
+                end
+
+                return definition
               end
 
               declared = ReceiverProjection.interface_method(environment, class_name, method_name)

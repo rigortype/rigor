@@ -74,9 +74,16 @@ module Rigor
         Prism::GlobalVariableWriteNode, Prism::GlobalVariableOperatorWriteNode, Prism::GlobalVariableOrWriteNode,
         Prism::GlobalVariableAndWriteNode, Prism::GlobalVariableTargetNode
       ].freeze
+      # The writes {.written_names} reads, of a local or an instance variable.
+      NAME_WRITES = Set[
+        Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode,
+        Prism::LocalVariableAndWriteNode, Prism::LocalVariableTargetNode, Prism::InstanceVariableWriteNode,
+        Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableOrWriteNode,
+        Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableTargetNode
+      ].freeze
       private_constant :ALWAYS_MATCHING, :REGEXP_ARGUMENT, :BLOCK_FORM_ONLY, :MATCHING_SYMBOL_PROCS, :BROAD_ARGUMENT,
                        :ADDED_NAMES, :BLOCK_INVOCATIONS,
-                       :LAST_LINE_MATCHES, :GLOBAL_WRITES
+                       :LAST_LINE_MATCHES, :GLOBAL_WRITES, :NAME_WRITES
 
       module_function
 
@@ -92,6 +99,28 @@ module Rigor
         remember(node, scope) { scan(node, scope) }
       end
 
+      # Issue #4131 — true when `block_node`'s body {.may_match?}, and every construct the block scan counts in it is
+      # judged to run no match ({Operators.judged_read?}).
+      def inert_only?(block_node, scope)
+        body = block_node.body
+        may_match?(body, scope) &&
+          remember(body, scope, :judged) { !scan(body, scope, written: written_names(block_node)) }
+      end
+
+      # Every local and instance variable `block_node` writes, and every name it or a nested block or lambda declares:
+      # the type such a name has where the block is written says nothing about what a run of the block reads.
+      def written_names(block_node, names = Set.new)
+        case block_node
+        when Prism::BlockNode, Prism::LambdaNode then names.merge(block_node.locals)
+        else names << block_node.name if NAME_WRITES.include?(block_node.class)
+        end
+        return names if OWN_FRAME_NODES.include?(block_node.class)
+
+        block_node.rigor_each_child { |child| written_names(child, names) }
+        names
+      end
+      private_class_method :written_names
+
       # The answer the block gives for `node`, kept on `scope`'s frame under `kind` ({Frame#memo}) when a body
       # stamped one.
       def remember(node, scope, kind = nil, &)
@@ -99,24 +128,25 @@ module Rigor
         frame.nil? ? yield : frame.memo(node, scope, kind, &)
       end
 
-      # `base` reads the body without {ADDED_NAMES}.
-      def scan(node, scope, base: false)
-        return true if matching_node?(node, scope, base: base)
+      # `base` reads the body without {ADDED_NAMES}. `written`, a block's {.written_names}, leaves out what is judged
+      # to run no match ({Operators.judged_read?}).
+      def scan(node, scope, base: false, written: nil)
+        return true if matching_node?(node, scope, base: base, written: written)
         return false if OWN_FRAME_NODES.include?(node.class)
 
-        FreshFrameBlocks.any_frame_child?(node, scope) { |child| scan(child, scope, base: base) }
+        FreshFrameBlocks.any_frame_child?(node, scope) { |child| scan(child, scope, base: base, written: written) }
       end
       private_class_method :scan
 
       # `broad` reads an unresolved constant as a possible Regexp ({Operands}).
-      def matching_node?(node, scope, broad: false, base: false)
+      def matching_node?(node, scope, broad: false, base: false, written: nil)
         case node
-        when Prism::CallNode then call_matches?(node, scope, broad: broad, base: base)
-        when Prism::CaseNode then case_matches?(node, scope, broad: broad)
+        when Prism::CallNode then call_matches?(node, scope, broad: broad, base: base, written: written)
+        when Prism::CaseNode then case_matches?(node, scope, broad: broad, written: written)
         when Prism::BlockArgumentNode then block_argument_may_match?(node, scope, base: base)
         # `case … in`, `expr in pat` and `expr => pat` run `===` on each value in the pattern.
         when Prism::InNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode
-          Operands.pattern_matches?(node.pattern, scope, broad: broad)
+          Operands.pattern_matches?(node.pattern, scope, broad: broad, written: written)
         else
           LAST_LINE_MATCHES.include?(node.class) || (GLOBAL_WRITES.include?(node.class) && node.name == :$~)
         end
@@ -126,14 +156,14 @@ module Rigor
       # A call that rebinds `$~` in the frame it is made in: an {ALWAYS_MATCHING} name, a {REGEXP_ARGUMENT} name
       # with a known Regexp argument, or `===` on a receiver that may be a Regexp — `a === b` is `a`'s method, so
       # `String === re` runs no match.
-      def call_matches?(node, scope, broad: false, base: false)
+      def call_matches?(node, scope, broad: false, base: false, written: nil)
         name = node.name
         return false if base && ADDED_NAMES.include?(name)
         return true if ALWAYS_MATCHING.include?(name)
 
         if name == :===
           receiver = node.receiver
-          return receiver.nil? || Operands.pattern_value?(receiver, scope, broad: broad)
+          return receiver.nil? || Operands.pattern_value?(receiver, scope, broad: broad, written: written)
         end
         arguments = node.arguments&.arguments
         return false unless arguments && REGEXP_ARGUMENT.include?(name)
@@ -144,12 +174,14 @@ module Rigor
 
       # A `case` with a subject runs `condition === subject` for each `when` condition. One without a subject tests
       # each condition for truth, which runs no `===`; a match inside a condition is scanned like any other code.
-      def case_matches?(node, scope, broad: false)
+      def case_matches?(node, scope, broad: false, written: nil)
         return false if node.predicate.nil?
 
         node.conditions.any? do |clause|
           clause.is_a?(Prism::WhenNode) &&
-            clause.conditions.any? { |condition| Operands.pattern_value?(condition, scope, broad: broad) }
+            clause.conditions.any? do |condition|
+              Operands.pattern_value?(condition, scope, broad: broad, written: written)
+            end
         end
       end
       private_class_method :call_matches?, :case_matches?
@@ -385,6 +417,9 @@ module Rigor
       #
       # Issue #3759 — a deferred body also reads a captured local its frame writes after the closure as `Dynamic[top]`
       # ({DeferredCaptureWrites.entry}).
+      #
+      # Issue #4131 — a body whose only matching constructs are judged to run no match ({.inert_only?}), and which no
+      # other rule here forgets for, enters with a narrowed global untyped.
       def block_entry(scope, block_node, call_node = nil)
         operand_scope = scope
         scope = GuardRebinding.block_entry(DeferredCaptureWrites.entry(scope, block_node, call_node), block_node,
@@ -398,7 +433,11 @@ module Rigor
 
       def frame_entry(scope, block_node, call_node)
         return scope unless scope.match_globals_bound?
-        return scope.forget_match_globals if entry_forgets?(scope, block_node, call_node)
+        if entry_forgets?(scope, block_node, call_node)
+          return scope.untyped_match_globals if inert_entry?(scope, block_node, call_node)
+
+          return scope.forget_match_globals
+        end
 
         FreshFrameBlocks.deferred_constructor?(block_node, call_node, scope) ? scope.untyped_match_globals : scope
       end
@@ -409,13 +448,20 @@ module Rigor
           (call_node.is_a?(Prism::CallNode) && operands_may_rebind?(call_node, scope))
       end
 
+      # True when the body's own constructs are the only reason {.entry_forgets?} holds, and all are judged.
+      def inert_entry?(scope, block_node, call_node)
+        !scope.match_rebinding_closure? &&
+          !(call_node.is_a?(Prism::CallNode) && operands_may_rebind?(call_node, scope)) &&
+          inert_only?(block_node, scope)
+      end
+
       def entry_may_match?(body, scope, call_node)
         return may_match?(body, scope) unless call_node.is_a?(Prism::CallNode) &&
                                               BlockCallTiming.candidate_name?(call_node.name)
 
         body.is_a?(Prism::Node) && scan(body, scope, base: true)
       end
-      private_class_method :frame_entry, :entry_forgets?, :entry_may_match?
+      private_class_method :frame_entry, :entry_forgets?, :inert_entry?, :entry_may_match?
     end
   end
 end

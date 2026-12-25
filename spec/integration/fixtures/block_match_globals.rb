@@ -1,0 +1,365 @@
+# frozen_string_literal: true
+
+require "rigor/testing"
+include Rigor::Testing
+
+# Issue #4131 — a `===`, `when` or pin inside a block that reads a local or instance variable which cannot hold a
+# Regexp runs no match: the match globals read `Dynamic[top]` inside the block and past the call. Each comment gives
+# what Ruby prints for `$1` with the argument "a1"; FORGETS marks a copy of `$1` that is still reported.
+
+# Ruby: "1"
+def case_eq_local(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [1].each { |v| lit === v }
+  n = $1
+  n.upcase
+  assert_type("Dynamic[top]", n)
+end
+
+# Ruby: "1"
+def when_local(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [1].each { |v| case v when lit then 1 end }
+  n = $1
+  n.upcase
+  assert_type("Dynamic[top]", n)
+end
+
+# Ruby: "1"
+def when_integer(s)
+  return unless s =~ /(\d+)/
+  i = 3
+  [1].each { |v| case v when i then 1 end }
+  n = $1
+  n.upcase
+  assert_type("Dynamic[top]", n)
+end
+
+# Ruby: "1"
+def pinned_local(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [1].each { |v| case v; in ^lit then 1; else 2; end }
+  n = $1
+  n.upcase
+  assert_type("Dynamic[top]", n)
+end
+
+# Ruby: "1"
+def ivar_receiver(s)
+  return unless s =~ /(\d+)/
+  @lit = "abc"
+  [1].each { |v| @lit === v }
+  n = $1
+  n.upcase
+  assert_type("Dynamic[top]", n)
+end
+
+# Ruby: "1"
+def pinned_ivar(s)
+  return unless s =~ /(\d+)/
+  @lit = "abc"
+  [1].each { |v| case v; in [^@lit] then 1; else 2; end }
+  n = $1
+  n.upcase
+  assert_type("Dynamic[top]", n)
+end
+
+# Ruby: "1"
+def nested_block(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [[1]].each { |xs| xs.each { |v| lit === v } }
+  n = $1
+  n.upcase
+  assert_type("Dynamic[top]", n)
+end
+
+# Ruby: "1"
+def numbered_parameter(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [1].each { lit === _1 }
+  n = $1
+  n.upcase
+  assert_type("Dynamic[top]", n)
+end
+
+# Ruby: "1"
+def it_parameter(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [1].each { lit === it }
+  n = $1
+  n.upcase
+  assert_type("Dynamic[top]", n)
+end
+
+# Ruby: "1"
+def next_in_block(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [1, 2].each { |v| next if lit === v; v }
+  n = $1
+  n.upcase
+  assert_type("Dynamic[top]", n)
+end
+
+# Ruby: "1"
+def each_with_object(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [1].each_with_object([]) { |v, acc| acc << (lit === v) }
+  n = $1
+  n.upcase
+  assert_type("Dynamic[top]", n)
+end
+
+# Ruby: "1"
+def call_in_an_array(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  x = [[1].map { |v| lit === v }]
+  n = $1
+  n.upcase
+  assert_type("Dynamic[top]", n)
+end
+
+# Ruby: "1"
+def then_block(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [1].then { |v| lit === v }
+  n = $1
+  n.upcase
+  assert_type("Dynamic[top]", n)
+end
+
+# Ruby: "1"
+def inside_the_block(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [1].map do |v|
+    lit === v
+    n = $1
+    n.upcase
+    assert_type("Dynamic[top]", n)
+  end
+end
+
+# What is not judged forgets as before.
+
+# Ruby: "1"
+def call_receiver(s)
+  return unless s =~ /(\d+)/
+  [1].each { |v| s.to_s === v }
+  n = $1
+  n.upcase # FORGETS
+  assert_type("String?", n)
+end
+
+# Ruby: "1"
+def block_parameter_receiver(s)
+  return unless s =~ /(\d+)/
+  [1].each { |v| v === 1 }
+  n = $1
+  n.upcase # FORGETS
+  assert_type("String?", n)
+end
+
+# Ruby: nil, given /(z)/ for `lit`
+def untyped_parameter(s, lit = "x")
+  return unless s =~ /(\d+)/
+  [1].each { |v| lit === v.to_s }
+  n = $1
+  n.upcase rescue :raised # FORGETS
+  assert_type("String?", n)
+end
+
+# Ruby: nil
+def regexp_local(s)
+  return unless s =~ /(\d+)/
+  lit = /(z)/
+  ["q"].each { |v| lit === v }
+  n = $1
+  n.upcase rescue :raised # FORGETS
+  assert_type("String?", n)
+end
+
+# Ruby: nil
+def written_in_the_block(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  ["q", "q"].each { |v| lit === v; lit = /(z)/ }
+  n = $1
+  n.upcase rescue :raised # FORGETS
+  assert_type("String?", n)
+end
+
+# Ruby: nil
+def ivar_written_in_the_block(s)
+  return unless s =~ /(\d+)/
+  @lit = "abc"
+  ["q", "q"].each { |v| @lit === v; @lit = /(z)/ }
+  n = $1
+  n.upcase rescue :raised # FORGETS
+  assert_type("String?", n)
+end
+
+# Ruby: nil
+def multiple_assignment_in_the_block(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [1].each { |v| lit, _w = /(z)/, v; lit === "q" }
+  n = $1
+  n.upcase rescue :raised # FORGETS
+  assert_type("String?", n)
+end
+
+# Ruby: nil
+def shadowing_block_parameter(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [/(z)/].each { |lit| lit === "q" }
+  n = $1
+  n.upcase rescue :raised # FORGETS
+  assert_type("String?", n)
+end
+
+# Ruby: nil
+def mixed_body(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [1].each { |v| lit === v; v.to_s =~ /(z)/ }
+  n = $1
+  n.upcase rescue :raised # FORGETS
+  assert_type("String?", n)
+end
+
+# Ruby: nil
+def matching_closure(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  f = -> { s =~ /(z)/ }
+  [1].each { |v| lit === v; f.call }
+  n = $1
+  n.upcase rescue :raised # FORGETS
+  assert_type("String?", n)
+end
+
+# Ruby: nil
+def matching_closure_inside(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  f = -> { s =~ /(z)/ }
+  f.call
+  [1].each do |v|
+    lit === v
+    n = $1
+    n.upcase rescue :raised # FORGETS
+    assert_type("String?", n)
+  end
+end
+
+# Ruby: nil
+def matching_operand(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [s.index(/(z)/)].each { |v| lit === v }
+  n = $1
+  n.upcase rescue :raised # FORGETS
+  assert_type("String?", n)
+end
+
+# Ruby: nil
+def matching_operand_inside(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [s.index(/(z)/)].each do |v|
+    lit === v
+    n = $1
+    n.upcase rescue :raised # FORGETS
+    assert_type("String?", n)
+  end
+end
+
+# Ruby: nil
+def matching_call_name(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  s.gsub(/(z)/) { lit === 1 }
+  n = $1
+  n.upcase rescue :raised # FORGETS
+  assert_type("String?", n)
+end
+
+# Ruby: "1"
+def lambda_block(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  f = lambda { lit === 1 }
+  n = $1
+  n.upcase # FORGETS
+  assert_type("String?", n)
+end
+
+# A thread's matches are its own, so the call changes nothing.
+
+# Ruby: "1"
+def root_block(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  Thread.new { lit === 1 }.join
+  n = $1
+  n.upcase
+  assert_type("String", n)
+end
+
+# A block with no such construct changes nothing either.
+
+# Ruby: "1"
+def plain_block(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [1].each { |v| lit == v }
+  n = $1
+  n.upcase
+  assert_type("String", n)
+end
+
+# The implicit-self call still forgets (the frame hands its slot to the block).
+
+# Ruby: "1"
+def implicit_self_call_after(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [1].each { |v| lit === v }
+  puts "between"
+  n = $1
+  n.upcase # FORGETS
+end
+
+# Positive control: a match the block runs.
+
+# Ruby: nil
+def match_in_the_block(s)
+  return unless s =~ /(\d+)/
+  ["q"].each { |v| v =~ /(z)/ }
+  n = $1
+  n.upcase rescue :raised # FORGETS
+  assert_type("String?", n)
+end
+
+p case_eq_local("a1"), when_local("a1"), when_integer("a1")
+p pinned_local("a1"), ivar_receiver("a1"), pinned_ivar("a1")
+p nested_block("a1"), numbered_parameter("a1"), it_parameter("a1")
+p next_in_block("a1"), each_with_object("a1"), call_in_an_array("a1")
+p then_block("a1"), inside_the_block("a1"), call_receiver("a1")
+p block_parameter_receiver("a1"), untyped_parameter("a1"), regexp_local("a1")
+p written_in_the_block("a1"), ivar_written_in_the_block("a1"), multiple_assignment_in_the_block("a1")
+p shadowing_block_parameter("a1"), mixed_body("a1"), matching_closure("a1")
+p matching_closure_inside("a1"), matching_operand("a1"), matching_operand_inside("a1")
+p matching_call_name("a1"), lambda_block("a1"), root_block("a1")
+p plain_block("a1"), implicit_self_call_after("a1"), match_in_the_block("a1")

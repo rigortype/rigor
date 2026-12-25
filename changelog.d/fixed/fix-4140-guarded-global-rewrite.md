@@ -1,0 +1,4 @@
+- **[engine]** A global that a guard tested no longer keeps its old value past a call that may write it. ([#4278](https://github.com/rigortype/rigor/pull/4278))
+  - `$g = 0; if !$g then end; bump; puts "S0" if $g == 0`, with `bump` assigning `$g`, no longer reports the condition as always truthy.
+  - The global now reads the value it held joined with `untyped`, so a `nil` it could already hold is still reported.
+  - Some reports on such a global that Ruby agrees with are no longer made, such as a comparison with a value no writer assigns ([#4284](https://github.com/rigortype/rigor/issues/4284)).

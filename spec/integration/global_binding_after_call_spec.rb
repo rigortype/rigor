@@ -399,6 +399,173 @@ RSpec.describe "a global's binding past a call that may reach its writer (#2314)
     end
   end
 
+  # Issue #4140 — a guard's record made the statement walk keep the restored binding past a call that writes the
+  # global, so `$g = 0; if !$g then end; bump; $g == 0` with `bump` assigning nil folded `$g` to `0`. It now reads
+  # that restored union or `Dynamic[top]`.
+  describe "a global a guard narrowed (#4140)" do
+    # The `[line, rule, message]` of each non-info report over `source`.
+    def reports(source)
+      File.write("a.rb", "require \"rigor/testing\"\ninclude Rigor::Testing\n#{source}")
+      result = guarded_run(Rigor::Analysis::Runner.new(configuration: configuration(["a.rb"]), cache_store: nil),
+                           ["a.rb"])
+      result.diagnostics.reject { |d| d.severity == :info || d.rule == "call.unresolved-toplevel" }
+            .map { |d| [d.line - 2, d.rule, d.message] }
+    end
+
+    # The `assert_type` mismatches alone: a guard on `$g = 0` reports its own condition as constant, correctly.
+    def mismatches(source) = reports(source).select { |_, rule, _| rule == "assert.type-mismatch" }
+
+    # Mismatches of the type `$g` reads after `body` under `def m(o)`, `bump` assigning `$g = nil` and `noop` nothing.
+    def after(body, type:)
+      mismatches(<<~RUBY)
+        def bump = ($g = nil)
+        def noop = nil
+        def m(o)
+          $g = 0
+        #{body}
+          assert_type(#{type.inspect}, $g)
+        end
+      RUBY
+    end
+
+    it "does not fold a condition on a global a called method rewrote" do
+      # prints nothing: `$g` is nil
+      expect(reports(<<~RUBY)).to eq([])
+        def bump
+          $g = nil
+        end
+        def straight
+          $g = 0
+          if !$g
+            p 1
+          end
+          bump
+          puts "S0" if $g == 0
+        end
+        straight
+      RUBY
+    end
+
+    it "reads the restored value or Dynamic[top] past the writer" do
+      expect(after("  if !$g then p 1 end\n  bump", type: "0 | Dynamic[top]")).to eq([])
+    end
+
+    it "reads the same past a call on an unknown receiver" do
+      expect(after("  if !$g then p 1 end\n  o.bump", type: "0 | Dynamic[top]")).to eq([])
+    end
+
+    # The operand-call form of #1257, covered for a global a guard tested.
+    it "reads the same past a writer called in an operand" do
+      expect(after("  if !$g then p 1 end\n  p(bump)", type: "0 | Dynamic[top]")).to eq([])
+    end
+
+    it "keeps the restored value past a call that cannot write the global" do
+      expect(after("  if !$g then p 1 end\n  noop", type: "0")).to eq([])
+    end
+
+    it "reads the same after a class guard" do
+      expect(after("  unless $g.is_a?(Integer) then p 1 end\n  bump", type: "0 | Dynamic[top]")).to eq([])
+    end
+
+    # Controls: these rows read `Dynamic[top]` before the change too.
+    ["bump", "return if $g.nil?\n  bump", "return unless $g.is_a?(Integer)\n  bump",
+     "if $g == 0 then p 1 end\n  bump"].each do |body|
+      it "reads Dynamic[top] past the writer after #{body.lines.first.strip.inspect}" do
+        expect(after("  #{body}", type: "Dynamic[top]")).to eq([])
+      end
+    end
+
+    it "reads Dynamic[top] past the writer called inside the guard's own branch" do
+      expect(mismatches(<<~RUBY)).to eq([])
+        def bump = ($g = nil)
+        def m
+          $g = 0
+          if $g
+            bump
+            assert_type("Dynamic[top]", $g)
+          end
+        end
+      RUBY
+    end
+
+    # `K#reset` is proven to write only `@x` (#1596), so it restores nothing, while the writer search, which reads
+    # names, reaches `Other#reset`. The guard's record and narrowing stay as they were.
+    describe "past a self-call proven to write only instance variables" do
+      # The reports over `body`, run in `K#run(flag, o)` after `return unless $sep`.
+      def proven(body)
+        reports(<<~RUBY)
+          class Other
+            def reset = ($sep = nil)
+          end
+
+          class Base
+            def run(flag, o) = ($sep = nil)
+          end
+
+          class K < Base
+            def reset
+              @x = 1
+            end
+
+            def run(flag, o)
+              $sep = flag ? "," : nil
+              return unless $sep
+
+          #{body.gsub(/^/, '    ')}
+            end
+          end
+        RUBY
+      end
+
+      def rules(body) = proven(body).map { |_, rule, message| [rule, message] }
+
+      it "keeps the narrowed value" do
+        # Ruby answers ","
+        expect(proven("reset\nassert_type('\",\"', $sep)")).to eq([])
+      end
+
+      it "still reports on the narrowed value" do
+        # Ruby: NoMethodError for ","; `$sep == 1` is false
+        expect(rules("reset\ncopy = $sep\ncopy.no_such_method"))
+          .to eq([["call.undefined-method", "undefined method `no_such_method' for \",\""]])
+        expect(rules("reset\nputs \"one\" if $sep == 1").map(&:first)).to eq(["flow.always-truthy-condition"])
+      end
+
+      # Each call may assign nil to `$sep`: Ruby raises NoMethodError when it does.
+      ["o.anything", "yield", "super"].each do |call|
+        it "still restores the value from before the guard at a later #{call}" do
+          ["#{call}\ncopy = $sep\ncopy.length", "reset\n#{call}\ncopy = $sep\ncopy.length"].each do |body|
+            expect(rules(body).map(&:first)).to eq(["call.possible-nil-receiver"])
+          end
+        end
+      end
+    end
+
+    # A callee that does write the global is not proven, so the self-call restores as any call does.
+    {
+      "writes it directly" => "def reset\n    @x = 1\n    $sep = nil\n  end",
+      "writes it through another method" => "def reset = clear\n  def clear = ($sep = nil)",
+      "is prepended over by a writer" => ["module Loud", "    def reset = ($sep = nil)", "  end", "  prepend Loud",
+                                          "  def reset = (@x = 1)"].join("\n")
+    }.each do |shape, definition|
+      it "reads the restored value or Dynamic[top] past a self-call that #{shape}" do
+        expect(mismatches(<<~RUBY)).to eq([])
+          class K
+            #{definition}
+
+            def run(flag)
+              $sep = flag ? "," : nil
+              return unless $sep
+
+              reset
+              assert_type('"," | Dynamic[top] | nil', $sep)
+            end
+          end
+        RUBY
+      end
+    end
+  end
+
   # The writer census and the bodies the search reads are cross-file reads: an edit to the writer re-checks the
   # reader, which then answers as a cold run does.
   describe "an incremental recheck" do

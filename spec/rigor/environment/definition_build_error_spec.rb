@@ -2,6 +2,7 @@
 
 require "rigor"
 require "rigor/environment"
+require "rigor/analysis/runner"
 
 # Issue #4147 — the text quoted from RBS must read the same on a cold and a warm run.
 RSpec.describe Rigor::Environment::DefinitionBuildError do
@@ -28,5 +29,13 @@ RSpec.describe Rigor::Environment::DefinitionBuildError do
     it "declines a message that keeps #{tail.inspect}" do
       expect(message_of("a.rbs:1:0...1:1: #{tail}")).to be_nil
     end
+  end
+
+  # Two sides of one class can differ in the message alone; the pick must not follow arrival order.
+  it "orders failure tuples by the quoted message too" do
+    one, two = %w[first second].map { |text| ["A", "RBS::RecursiveAncestorError", nil, [], nil, nil, text] }
+    merge = ->(left, right) { Rigor::Analysis::Runner::RunLevelFacts::Merge.union_by_class([left], [right]) }
+
+    expect(merge.call(one, two)).to eq(merge.call(two, one))
   end
 end

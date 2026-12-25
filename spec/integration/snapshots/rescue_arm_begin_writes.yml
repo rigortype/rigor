@@ -10,6 +10,6 @@ assertions:
   '7': '1'
   '8': Dynamic[top]
   '9': Integer
-  '10': '"s"?'
+  '10': Dynamic[top]
   '11': Dynamic[top]
-  '12': '"s"?'
+  '12': Dynamic[top]

@@ -1,0 +1,2 @@
+- **[rbs]** `JSON::Fragment["{}"]` is no longer reported as an undefined method. ([#4347](https://github.com/rigortype/rigor/issues/4347))
+  - rbs declares the class without `[]`, which Ruby defines on every `Struct` subclass.

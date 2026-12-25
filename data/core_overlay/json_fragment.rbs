@@ -1,0 +1,22 @@
+# Rigor core overlay — `JSON::Fragment.[]` (issue #4347).
+#
+# rbs declares `JSON::Fragment < Struct[String]` with `new` but without `[]`, which Ruby defines on every
+# Struct subclass, so `JSON::Fragment["{}"]` ran correctly yet reported `call.undefined-method`. `[]` is the
+# only method of the class object that rbs does not reach (CRuby 4.0.10 / json 2.18); `members` and
+# `keyword_init?` come from `Struct`. The argument type is the one rbs gives `initialize`.
+#
+# TEMPORARY: delete this file once the rbs release Rigor bundles declares the method upstream.
+#
+# The declaration sits on a module the class extends, so a later direct declaration overrides it instead of
+# raising `DuplicatedMethodDefinitionError`. Loaded only when the `json` library resolved
+# (`LIBRARY_SUPPLEMENT_CORE_OVERLAYS`) on rbs 4.3 or later (`RBS_LINE_CORE_OVERLAYS`): earlier lines declare no
+# `JSON::Fragment`, and reopening it there would declare a class of one method.
+module RigorCoreOverlay
+  module JSONFragmentClass
+    def []: (string json) -> JSON::Fragment
+  end
+end
+
+class JSON::Fragment
+  extend RigorCoreOverlay::JSONFragmentClass
+end

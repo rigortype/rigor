@@ -229,7 +229,7 @@ describe("findRuby", () => {
     ruby(mise("4.0.1"), { satisfied: false });
     const out = fakeOutput();
     assert.equal(await findRuby(out as never), undefined);
-    assert.ok(out.lines.some((l) => /no Ruby >= 4\.0\.0, < 4\.1 with Bundler and OpenSSL among/.test(l)));
+    assert.ok(out.lines.some((l) => /no Ruby >= 4\.0\.0, < 4\.2 with Bundler and OpenSSL among/.test(l)));
   });
 });
 

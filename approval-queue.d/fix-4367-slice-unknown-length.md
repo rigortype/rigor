@@ -1,26 +1,26 @@
-# A slice from 0 with a length of unknown type answers `Dynamic[top]`
+# A slice from 0 with a length of unknown type keeps its type and takes the `popped_element` mark
 
 - **PR:** [#4370](https://github.com/rigortype/rigor/pull/4370)
 - **Issue:** [#4367](https://github.com/rigortype/rigor/issues/4367)
 - **Class:** open-choice
-- **Precedent:** none — sets one
+- **Precedent:** [#3517](https://github.com/rigortype/rigor/issues/3517), which withholds the report on `v = xs.pop` and keeps its type
 - **Decided:** 2026-12-26
 
 ## Background
 
-`cols[0, rows.size]` with an untyped `rows` read as `Array[E]?`, so using it was reported. The issue asks for no report on such a slice and none on a guard of it, and does not say what type it answers, nor what a union with a `Dynamic` member does.
+`cols[0, rows.size]` with an untyped `rows` reads as `Array[E]?`, so using it was reported. The slice is `nil` only for a negative length. The issue asks for no report on such a slice and none on a guard of it, and does not say how.
 
 ## Options and trade-offs
 
-- **The receiver's type, without `nil`.** With a negative length the slice is `nil`, so a guard on it would fold.
-- **`Dynamic` over the receiver's type.** Keeps wrong-method reports. A slice of the slice reads the facet and reports `possible-nil-receiver`, and a missing method on an element reports, neither of which `master` does.
-- **`Dynamic[top]`.** Adds no report `master` lacks. A misspelt method on the slice is silent.
-- **A union such as `3 | Dynamic[top]` (`[rows.size, 3].min`):** keep the declared answer, or treat it as unknown when no member may be negative.
+- **Answer `Dynamic[top]`.** A program that guards the slice and then tests it again is reported: after `return 0 unless y`, `k = 1 if y; k + 1` reads a possible `nil`, and `y.no_such_method if y.is_a?(String)` reports a method on a branch that never runs. `master` reports neither.
+- **Answer `Dynamic` over the receiver's type.** Most of the same programs report, and a slice of the slice reports too.
+- **Answer the receiver's type without `nil`.** With a negative length the slice is `nil`, so a guard the program needs would fold.
+- **Keep the type and withhold the report on the local.** No type changes, so no guard reads differently and no report is added. Only a local is covered: a declared return is still reported.
 
 ## Decision
 
-`Dynamic[top]`, for a `Dynamic` length and for a union of `Dynamic` with non-negative Integers: no member of either says the length is negative. A literal String receiver is included, since the issue names a String.
+The mark. A local written from `recv[0, n]` or `recv.slice(0, n)` on a core `Array`, a Tuple or a String, where `n` is `Dynamic` or a union of `Dynamic` with non-negative Integers, takes `Scope#with_popped_element_mark`.
 
 ## To undo
 
-The rule is in `ZeroStartSlice` in `lib/rigor/builtins/static_return_refinements.rb`. Removing the `when Type::Union` branch of `unknown_length?` keeps the declared answer for unions. Replacing `untyped_answer` with `Type::Combinator.dynamic(non_nil_answer(receiver))` gives the facet answer. Change the zero-start slice sentence in `docs/internal-spec/inference-engine.md` with either.
+Remove the `UnknownLengthSlice.answers?` term and the `UnknownLengthSlice.shaped?` term from `lib/rigor/inference/popped_element.rb`, delete `lib/rigor/inference/unknown_length_slice.rb`, and take the #4367 sentences out of the `:popped_element` bullet in `docs/internal-spec/inference-engine.md`.

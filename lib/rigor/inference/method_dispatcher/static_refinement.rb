@@ -81,7 +81,8 @@ module Rigor
 
         # Picks the most specific override owner the receiver honours. For Kernel-owned overrides
         # the receiver simply needs to be a real-class Nominal / Singleton (i.e. not BasicObject
-        # and not a Dynamic / shape carrier — those carriers go through their own narrower tiers).
+        # and not a Dynamic / Constant / shape carrier — those carriers go through their own
+        # narrower tiers).
         def static_refinement_owner_for(receiver_type, candidates)
           receiver_class = static_refinement_class_for(receiver_type)
           return nil unless receiver_class
@@ -97,9 +98,6 @@ module Rigor
             receiver_type.class_name
           when Type::Tuple
             "Array"
-          when Type::Constant
-            # A literal String slices as a String does (#4367); only the `String` rows name it.
-            "String" if receiver_type.value.is_a?(String)
           end
         end
       end

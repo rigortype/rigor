@@ -1,2 +1,2 @@
-- **[inference]** A slice from 0 with a length of unknown type (`cols[0, rows.size]`, `str.slice(0, n)`) no longer reads as nilable, so using it is no longer reported. ([#4367](https://github.com/rigortype/rigor/issues/4367))
-  - The slice reads as an untyped value, so a misspelt method on it is not reported either.
+- **[inference]** A local holding a slice from 0 with a length of unknown type (`head = cols[0, rows.size]`) is no longer reported as a possible `nil` receiver when you use it. ([#4367](https://github.com/rigortype/rigor/issues/4367))
+  - The local keeps its `nil` in its type, so a guard on it reads as before. A use written straight on the slice is reported as before.

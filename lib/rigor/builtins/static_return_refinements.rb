@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require_relative "../type"
-require_relative "../inference/dynamic_origin"
 
 module Rigor
   module Builtins
@@ -91,10 +90,6 @@ module Rigor
       # so the read answers the receiver's own type: `[][0...-1]` is `[]`, `""[0..]` is `""`. The same
       # holds for the `(0, length)` form when the length is statically non-negative (`[][0, 2]` is `[]`,
       # but `[1][0, -1]` is nil). Any other start keeps the declared nilable answer.
-      #
-      # Issue #4367 — for `(0, length)` with a length of unknown type nothing says the length is negative, so the
-      # declared `nil` is not evidence of a mistake, and the read answers `Dynamic[top]`. The receiver's own type would
-      # fold a guard on the slice (`y || []`), and a `Dynamic` over it still reports downstream (`y[0, 1].size`).
       ZERO_START_SLICE = lambda do |arg_types, context|
         ZeroStartSlice.answer(arg_types, context)
       end
@@ -110,39 +105,12 @@ module Rigor
 
         def answer(arg_types, context)
           receiver = context&.receiver
-          unknown = unknown_length_from_zero?(arg_types)
-          # A literal String is a String here too; the non-negative forms above fold it or leave it to RBS.
-          receiver = STRING_NOMINAL if unknown && constant_string?(receiver)
           class_name = receiver_class_name(receiver)
           return nil if class_name.nil?
-          return nil unless unknown || zero_start?(arg_types, context.call_node, context.method_name)
+          return nil unless zero_start?(arg_types, context.call_node, context.method_name)
           return nil if project_patched?(context.environment, class_name, context.method_name)
 
-          unknown ? untyped_answer : non_nil_answer(receiver)
-        end
-
-        def untyped_answer
-          Rigor::Inference::DynamicOrigin.untyped(Rigor::Inference::DynamicOrigin::INFERRED_RETURN_UNTYPED)
-        end
-
-        def constant_string?(type)
-          type.is_a?(Type::Constant) && type.value.is_a?(String)
-        end
-
-        def unknown_length_from_zero?(arg_types)
-          arg_types.size == 2 && zero_integer?(arg_types.first) && unknown_length?(arg_types.last)
-        end
-
-        # `Dynamic`, or a union of `Dynamic` with non-negative Integers only (`[rows.size, 3].min`). A member that may
-        # be negative, or is not an Integer at all, keeps the declared answer.
-        def unknown_length?(type)
-          case type
-          when Type::Dynamic then true
-          when Type::Union
-            type.members.any?(Type::Dynamic) &&
-              type.members.all? { |member| member.is_a?(Type::Dynamic) || non_negative_integer?(member) }
-          else false
-          end
+          non_nil_answer(receiver)
         end
 
         # Core `Array[E]`, `String` and a `Tuple` (which reaches this table only when `ShapeDispatch`

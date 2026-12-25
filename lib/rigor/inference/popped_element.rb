@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../type"
 require_relative "operand_effects"
+require_relative "unknown_length_slice"
 require_relative "unmodelled_use"
 
 module Rigor
@@ -14,7 +15,8 @@ module Rigor
     # ({Analysis::CheckRules::DeclarationSourcedGuard.marked?}). Through a ternary or `if` / `elsif` / `else` value and
     # single-statement parentheses, every arm that may be nil must be such a `pop` and every other arm nil-free:
     # `v = c ? xs.pop : nil` writes a `nil` of the program's own and stays unmarked. A value that is `nil` and nothing
-    # else is not marked. Normative statement: `docs/internal-spec/inference-engine.md` § "Declaration-sourced
+    # else is not marked. A slice from 0 with a length of unknown type ({UnknownLengthSlice}, #4367) takes the mark
+    # by the same arms. Normative statement: `docs/internal-spec/inference-engine.md` § "Declaration-sourced
     # provenance mark (ADR-58)", the `:popped_element` bullet.
     #
     # Arms and receivers are typed in `scope`, the scope before the write, which a predicate that writes no variable
@@ -27,11 +29,11 @@ module Rigor
         new(scope, tracer).stamps?(value)
       end
 
-      # The syntactic pre-check that keeps the typing below off every other write: `value` is a `pop` call, or a
-      # parenthesis or `if` value with one somewhere in its arms.
+      # The syntactic pre-check that keeps the typing below off every other write: `value` is a `pop` or a slice
+      # call, or a parenthesis or `if` value with one somewhere in its arms.
       def self.pop_shaped?(value)
         case value
-        when Prism::CallNode then value.name == :pop
+        when Prism::CallNode then value.name == :pop || UnknownLengthSlice.shaped?(value)
         when Prism::ParenthesesNode then pop_shaped_arm?(value.body)
         when Prism::IfNode then pop_shaped_arm?(value.statements) || pop_shaped_else?(value.subsequent)
         else false
@@ -56,20 +58,19 @@ module Rigor
         @tracer = tracer
       end
 
-      # The patch check walks ancestors when the project defines any `pop`, so it is asked last.
       def stamps?(value)
-        # At the top level a call other than such a `pop` can never answer `:popped`, so it is not typed again.
-        popped = value.is_a?(Prism::CallNode) ? core_array_pop?(value) : verdict(value) == :popped
-        popped && !array_pop_patched?
+        # At the top level a call other than such a `pop` or slice can never answer `:popped`, so it is not typed
+        # again.
+        value.is_a?(Prism::CallNode) ? withheld_call?(value) : verdict(value) == :popped
       end
 
       private
 
-      # `:popped` when `value`'s every possible `nil` comes from a core `Array#pop` (and at least one arm is such a
-      # `pop`), `:nil_free` when `value` types without `nil`, and nil otherwise.
+      # `:popped` when `value`'s every possible `nil` comes from a withheld call, a core `Array#pop` or an
+      # unknown-length slice (and at least one arm is such a call), `:nil_free` when `value` types without `nil`, and nil otherwise.
       def verdict(value)
         case value
-        when Prism::CallNode then core_array_pop?(value) ? :popped : nil_free_verdict(value)
+        when Prism::CallNode then withheld_call?(value) ? :popped : nil_free_verdict(value)
         when Prism::ParenthesesNode then arm_verdict(value.body)
         when Prism::IfNode then arms_verdict(value)
         else nil_free_verdict(value)
@@ -112,6 +113,11 @@ module Rigor
         when Type::Nominal then member.class_name != "NilClass"
         else true
         end
+      end
+
+      # The patch check walks ancestors when the project defines any `pop`, so it is asked last.
+      def withheld_call?(call)
+        (core_array_pop?(call) && !array_pop_patched?) || UnknownLengthSlice.answers?(call, @scope, @tracer)
       end
 
       def core_array_pop?(call)

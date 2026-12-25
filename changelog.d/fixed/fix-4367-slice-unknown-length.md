@@ -1,0 +1,2 @@
+- **[inference]** A slice from 0 with a length of unknown type (`cols[0, rows.size]`, `str.slice(0, n)`) no longer reads as nilable, so using it is no longer reported. ([#4367](https://github.com/rigortype/rigor/issues/4367))
+  - The slice reads as an untyped value, so a misspelt method on it is not reported either.

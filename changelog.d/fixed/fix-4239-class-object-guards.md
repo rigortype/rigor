@@ -1,0 +1,4 @@
+- **[inference]** A local that holds class objects is narrowed by a comparison with a class constant (`c == Integer`, `c.equal?(Integer)`, `c.eql?(Integer)`, `c <= Integer` and the other `Module` ordering operators, with the constant on either side), so a call the guard makes safe is no longer reported as an argument type mismatch. ([#4342](https://github.com/rigortype/rigor/pull/4342))
+  - `singleton(C)` is read as an upper bound, `C` or a class below it, so the falsey edge of `==` keeps the class: `unless c == String` does not yet narrow.
+  - A class whose singleton side redefines the operator, or that extends `Comparable`, and a constant that aliases a class are left alone.
+  - `rbs.contradicting-signature` no longer reports a signature and an inline annotation that name two names of one class, such as `Errno::EAGAIN` and `Errno::EWOULDBLOCK`.

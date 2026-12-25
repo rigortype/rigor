@@ -7431,9 +7431,9 @@ module Rigor
       # The continuation {#write_back_block_captures} binds, after which the block's later-run `return`s are collected
       # ({#collect_repeated_block_returns}).
       def block_capture_continuation(call_node, post_scope)
-        post_scope = BlockRedoFloor.apply(call_node.block, scope, write_back_block_captures(call_node, post_scope))
-        collect_repeated_block_returns(call_node, post_scope)
-        post_scope
+        post_scope = write_back_block_captures(call_node, post_scope)
+        post_scope = BlockRedoFloor.apply(call_node.block, scope, post_scope, foreign_self: foreign_self_block?(call_node))
+        post_scope.tap { collect_repeated_block_returns(call_node, post_scope) }
       end
 
       # Issue #2123 — the `return`s a repeating block reaches only on a later run. Every statement pass over a block
@@ -8955,16 +8955,15 @@ module Rigor
 
       # The entry scope of one write-back pass: the block's entry with each written outer local or ivar bound to
       # `bindings`, and each captured local the body only mutates in place at its widening ({#capture_pass_bindings}).
-      # That widening describes the same object, so it keeps the marks a write drops (#1287, `#with_mutated_local`): a
-      # local copied from a declaration-seeded ivar stays exempt from nil-receiver reports, as after straight `r << x`.
+      # That widening describes the same object, so it keeps the marks a source-level write drops (issue #1287,
+      # `Scope#with_mutated_local`): a local copied from a declaration-seeded ivar stays exempt from nil-receiver
+      # reports, as it does after straight-line `r << x`.
       def block_pass_entry(call_node, block, bindings)
-        entry = capture_pass_bindings(block, bindings)
-                .reduce(build_block_entry_scope(call_node, block)) do |acc, (name, type)|
+        capture_pass_bindings(block, bindings).reduce(build_block_entry_scope(call_node, block)) do |acc, (name, type)|
           next acc.with_mutated_local(name, type) unless bindings.key?(name)
 
           bind_capture(acc, name, type, optimistic: @capture_exit_marks&.[](name))
-        end
-        BlockRedoFloor.apply(block, scope, entry)
+        end.then { |bound| BlockRedoFloor.apply(block, scope, bound) }
       end
 
       # Issue #1336 — `entry` with the index `||=` sites of a repeating block marked as the generic block-return pass
@@ -9234,15 +9233,16 @@ module Rigor
       # and adds bindings for every named block parameter on top. Parameter types come from the receiving method's RBS
       # signature when one is available; the rest default to `Dynamic[Top]`.
       #
-      # `;`-prefixed block-locals (`do |i; x|`) are bound to `Constant[nil]` so the inner read shadows any outer `x` per
-      # Ruby's semantics — at runtime the block-local is a fresh nil-valued variable on every block invocation. Without
-      # this shadow, an inner `x.even?` before the first write would type-check against the OUTER `x` (e.g. `Integer`)
-      # when the runtime would actually `NoMethodError` on `nil`.
+      # `;`-prefixed block-locals (`do |i; x|`) are bound to `Constant[nil]` so the inner read shadows any outer `x`
+      # per Ruby's semantics — at runtime the block-local is a fresh nil-valued variable on every block invocation.
+      # Without this shadow, an inner `x.even?` before the first write would type-check against the OUTER `x` (e.g.
+      # `Integer`) when the runtime would actually `NoMethodError` on `nil`.
       def build_block_entry_scope(call_node, block_node)
         expected = expected_block_param_types_for(call_node)
-        # Issue #316 — every block body enters with `self` unmodelled (`Scope#entering_opaque_block`); the yielding
-        # method, not the lexical context, decides what `self` is, and Rigor does not track it. Issue #1358 — a body
-        # that may run a match reads the match globals an earlier iteration may have rebound (`MatchRebinding`).
+        # Issue #316 — every block body enters with `self` unmodelled (`Scope#entering_opaque_block`); the
+        # yielding method, not the lexical context, decides what `self` is, and Rigor does not track it.
+        # Issue #1358 — a body that may run a match reads the match globals an earlier iteration may have rebound
+        # ({MatchRebinding.block_entry}).
         entry = MatchRebinding.block_entry(block_self_entry(block_node, call_node), block_node, call_node)
         entry = BlockRedoFloor.apply(block_node, scope, entry.entering_block_without_back_edge_marks(block_node))
         scope_with_params = BlockParameterBinder.new(expected_param_types: expected).bind_onto(block_node, entry)

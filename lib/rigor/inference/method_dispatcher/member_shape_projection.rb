@@ -5,6 +5,8 @@ require "prism"
 require_relative "../../type"
 require_relative "../../source/node_children"
 require_relative "../mutation_widening"
+require_relative "../constructor_redefinition"
+require_relative "../../reflection"
 
 module Rigor
   module Inference
@@ -19,22 +21,62 @@ module Rigor
       # Both folders `extend` this module so the projections resolve as their own module functions
       # (matching their `module_function` style).
       module MemberShapeProjection
-        # Whether the project defines its own `class_name.new` / `class_name.[]`, on the class or on an ancestor
-        # before `Data` / `Struct`. The constructor fold answers an instance, which such a method need not return
-        # (`def self.new(v) = v && super`), so it does not answer then ({#redefined_constructor_answer}).
-        def project_constructor?(scope, class_name, method_name)
-          return false if scope.nil? || class_name.nil?
+        # Who redefines `class_name.new` / `class_name.[]`, or nil when Ruby's own constructor answers. The
+        # constructor fold answers an instance, which a redefinition need not return (`def self.new(v) = v && super`),
+        # so it does not answer then ({#redefined_constructor_answer}).
+        #
+        # - `:def` — a singleton `def` through the ancestors, which the ordinary dispatch can read.
+        # - `:source` — any other definition the project's source shows: the discovered methods, `def K.new`,
+        #   and for `.new` a mention in the class's bodies ({ConstructorRedefinition}).
+        # - `:signature` — the project's RBS declares it with a return type that is not the instance.
+        def constructor_redefinition(context, class_name, method_name)
+          scope = context.scope
+          return if scope.nil? || class_name.nil?
 
           node, = scope.singleton_def_through_ancestors(class_name, method_name)
-          !node.nil?
+          return :def if node
+          return :source if redefined_in_source?(scope, class_name, method_name)
+
+          :signature if redeclared_in_signature?(context.environment, class_name, method_name)
         end
 
-        # What a fold answers for a redefined constructor. For `.new`, `Dynamic[top]`: declining would hand the call
-        # to the meta-introspection tier, which answers the class's instance whatever the project's `def` returns
-        # (#2350), so nothing can be said (ADR-5). For `.[]`, nil: the call falls to the ordinary dispatch, which
-        # reads the project's `def`.
-        def redefined_constructor_answer(method_name)
-          Type::Combinator.untyped if method_name == :new
+        def redefined_in_source?(scope, class_name, method_name)
+          return true if scope.discovered_method_through_ancestors?(class_name, method_name, :singleton)
+
+          marks = scope.parameter_envelopes_of(class_name)
+          return true if marks.key?([:singleton, method_name])
+
+          method_name == :new && marks.key?(Scope::DiscoveryIndex::ENVELOPE_REDEFINES_NEW_MARK)
+        end
+
+        # `rigor sig-gen` writes `def self.new: (…) -> instance` for every `Data` / `Struct` class, so a declaration
+        # of the class's own instance is the constructor itself, not a redefinition.
+        def redeclared_in_signature?(environment, class_name, method_name)
+          definition = Rigor::Reflection.singleton_method_definition(class_name, method_name, environment: environment)
+          return false if definition.nil?
+
+          definition.defs.any? do |declared|
+            !BUILTIN_CONSTRUCTOR_OWNERS.include?(declared.defined_in.to_s.delete_prefix("::")) &&
+              !returns_instance?(declared.type.type.return_type, class_name)
+          end
+        end
+
+        def returns_instance?(return_type, class_name)
+          case return_type
+          when ::RBS::Types::Bases::Instance then true
+          when ::RBS::Types::ClassInstance then return_type.name.to_s.delete_prefix("::") == class_name
+          else false
+          end
+        end
+
+        BUILTIN_CONSTRUCTOR_OWNERS = %w[BasicObject Object Class Data Struct].freeze
+        private_constant :BUILTIN_CONSTRUCTOR_OWNERS
+
+        # What a fold answers for a redefined constructor. `Dynamic[top]`: declining would hand the call to the
+        # meta-introspection tier, which answers the class's instance whatever the redefinition returns (#2350), so
+        # nothing can be said (ADR-5). nil for a `.[]` a `def` or a signature answers: the ordinary dispatch reads it.
+        def redefined_constructor_answer(method_name, redefinition)
+          Type::Combinator.untyped if method_name == :new || redefinition == :source
         end
 
         # A value object's member holds a **reference** to whatever the constructor was handed, and an

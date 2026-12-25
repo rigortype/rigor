@@ -90,6 +90,8 @@ module Rigor
           block = context.call_node&.block
           return nil unless block.is_a?(Prism::BlockNode)
           return nil if block_redefines_member_reader?(block, members)
+          # No name to ask about at `.new`, so the class reads untyped from here (#4165).
+          return Type::Combinator.untyped if ConstructorRedefinition.mentions_new?(block.body)
 
           Type::Combinator.data_class_of(members: members)
         end
@@ -112,9 +114,9 @@ module Rigor
         def materialize_instance(members, class_name, context)
           method_name = context.method_name
           return nil unless %i[new []].include?(method_name)
-          if project_constructor?(context.scope, class_name, context.method_name)
-            return redefined_constructor_answer(context.method_name)
-          end
+
+          redefinition = constructor_redefinition(context, class_name, context.method_name)
+          return redefined_constructor_answer(context.method_name, redefinition) if redefinition
 
           map = member_map_for_new(members, context)
           return degraded_instance(class_name) if map.nil?

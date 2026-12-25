@@ -15,19 +15,29 @@ class's instance type, as it does for any plain class ([#2350](https://github.co
 
 ## Options and trade-offs
 
-- **(a)** Decline and accept the new report as a known limit under #2350. No precision is given up, and correct
-  code is reported.
+- **(a)** Decline and accept the new report as a known limit under #2350. Declining reads the nominal `Own`, not the
+  `Own(v: 1)` the old code folded to, and correct code is reported.
 - **(b)** Answer `Dynamic[top]` for `.new` when the project redefines it. The false report goes, and a redefined
   `.new` that does return the instance loses member precision until #2350 lets its `def` answer.
 
 ## Decision
 
-(b). Nothing can be said about what a project's own `self.new` returns, so the fold fails open. `.[]` still
-declines, because the ordinary dispatch reads its `def`.
+(b). Nothing can be said about what a project's own `self.new` returns, so the fold fails open. "Redefines" means
+anything the source or a signature shows (`docs/internal-spec/inference-engine.md` lists it). A signature that
+declares `self.new` as `-> instance` does not count, because `rigor sig-gen` writes that line for every `Data` and
+`Struct` class.
+
+## Open risk
+
+A redefinition made from outside the class's bodies through an object the engine does not resolve still folds to an
+instance, and can report `flow.always-truthy-condition` on correct code: `K.singleton_class.send(:define_method, …)`,
+`K.extend(mod)` with a computed `mod`, and `k = K; k.extend(mod)` or `[K].each { |k| k.extend(mod) }`. So can a
+computed name in the class body (`define_singleton_method(name)`). The engine assumes the same of every `Foo.new`
+today (#2350).
 
 ## To undo
 
 In `MemberShapeProjection#redefined_constructor_answer`
 (`lib/rigor/inference/method_dispatcher/member_shape_projection.rb`), answer nil for `.new` too, and change the
-`Dynamic[top]` expectations of the "a redefined constructor" examples in `data_folding_spec.rb` and
-`struct_folding_spec.rb`. Nothing else depends on it.
+`Dynamic[top]` expectations of the redefined-constructor examples in `data_folding_spec.rb` and
+`struct_folding_spec.rb`. The anonymous-block case is `DataFolding#fold_define_block`'s untyped return.

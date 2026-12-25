@@ -99,8 +99,8 @@ module Rigor
         def self.provably_disjoint?(left, right, loader, proof)
           return false if proof.nil?
 
-          left = loader.unaliased_class_name(left)
-          right = loader.unaliased_class_name(right)
+          left = unaliased(left, loader)
+          right = unaliased(right, loader)
           left_ancestors = proof.class_ancestors(left)
           right_ancestors = proof.class_ancestors(right)
           return false if left_ancestors.nil? || right_ancestors.nil?
@@ -111,6 +111,14 @@ module Rigor
           end
         end
         private_class_method :provably_disjoint?
+
+        # `name` without its leading `::`, or the class an RBS class alias of that name stands for (`Mutex` is
+        # `Thread::Mutex`), which heads the alias's ancestors.
+        def self.unaliased(name, loader)
+          key = name.to_s.delete_prefix("::")
+          loader.ancestor_names_for(key).first || key
+        end
+        private_class_method :unaliased
 
         def initialize(root)
           @root = root

@@ -97,7 +97,6 @@ rule withholds, lost or false. It was not completed for the later changes. The s
 - Remove the paragraph on class objects from the `call.*` row of `docs/type-specification/diagnostic-policy.md`, and the
   changelog fragment if it is unreleased.
 
-`RbsLoader#unaliased_class_name` and
 `spec/rigor/analysis/check_rules/class_object_flow_names_spec.rb`, go with it. The second consult's stricter rule would
 replace `ClassObjectFlow#direct?` alone. #4238 (the union rule of #2851) is planned on top of this rule and would report
 on the flows it now withholds if it were removed.

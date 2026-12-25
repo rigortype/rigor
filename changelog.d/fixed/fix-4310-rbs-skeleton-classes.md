@@ -1,0 +1,2 @@
+- **[engine]** `Gem::Package` and its Tar readers no longer report `call.undefined-method` for methods rbs 4.3.0 and 4.4.0 leave out of their declarations. ([#4332](https://github.com/rigortype/rigor/pull/4332))
+  - What those declarations leave out, on an instance or on the class object, now reads `Dynamic[top]`, so `Gem::Package.open` no longer reads as `Kernel#open`.

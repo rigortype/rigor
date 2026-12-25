@@ -163,6 +163,10 @@ Notable `reader: builtin` behaviour (drops emit `source-rbs-annotation-not-honou
   with `#: T` member types (non-literal forms are declared by name only). Note:
   if `sig/` declares the same constant name (`Item: untyped`), the conflict
   drops the file's inline RBS with a stderr line.
+- **Files that are not UTF-8** (`# coding: iso-8859-1`): read, but RBS is UTF-8,
+  so an annotation that involves a non-ASCII name (the method's, a keyword's, a
+  type's, or the enclosing class's) or literal is dropped. Save the file as
+  UTF-8 to have it read.
 - **Destructuring / `...`:** `# @rbs name: T` methods with destructuring or
   `...` parameters emit `(?) -> T`.
 

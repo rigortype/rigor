@@ -578,6 +578,177 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       expect(text_of(exact)).to include("attr_accessor end", "attr_accessor a?", "attr_accessor B", "café", "?_:")
     end
 
+    # Issue #4245 — one such annotation lost the whole file, or bound to nothing without a word.
+    it "reports an annotation that involves a name of a file that is not UTF-8, and binds the others" do
+      ok = "  #: () -> Integer\n  def ok = 1\nend\n"
+      { "  #: () -> Integer\n  def th\xE9 = 1\n" => ["def thé", 4],
+        "  attr_reader :caf\xE9 #: Integer\n" => ["attr_reader café", 3],
+        "  attr_reader :a #: Th\xE9\n" => ["attr_reader a", 3],
+        "  # @rbs return: Integer\n  def k(caf\xE9:) = 1\n" => ["def k", 4],
+        "  # @rbs return: Integer\n  def k(caf\xE9: 1) = 1\n" => ["def k", 4],
+        "  #: () { (caf\xE9: Integer) -> void } -> void\n  def each = 1\n" => ["def each", 4],
+        "  # @rbs () ->\n  #   Th\xE9\n  def two = 1\n" => ["def two", 5],
+        "  # @rbs () ->\n  #\tTh\xE9\n  def two = 1\n" => ["def two", 5],
+        "  #: () -> 'caf\xE9'\n  def text = 1\n" => ["def text", 4],
+        "  # @extrbs return: 'caf\xE9'\n  def text = 1\n" => ["def text", 4],
+        "  # @rbs @a: Th\xE9\n\n" => ["@rbs @a", 3],
+        "  include Fo\xE9 #[Integer]\n" => ["include Foé", 3],
+        "  include Enumerable #[Fo\xE9]\n" => ["include Enumerable", 3],
+        "  CAF\xC9 = foo #: Integer\n" => ["constant CAFÉ", 3],
+        "  Th\xE9 = Foo #: class-alias\n" => ["alias Thé", 3],
+        "  Th\xE9 = Struct.new(\n    :a #: Integer\n  )\n" => ["Thé = Struct.new(…)", 3],
+        "  #: [T < Th\xE9] (T) -> T\n  def bound(x) = x\n" => ["def bound", 4],
+        "  # @rbs module-self: Fo\xE9\n  module M\n  end\n" => ["module-self Foé", 4],
+        "  class A < Th\xE9 #[Integer]\n  end\n" => ["class A", 3] }.each do |member, (named, line)|
+        outcome = synthesize("# coding: iso-8859-1\nclass Y\n".b + member.b + ok.b)
+
+        expect(text_of(outcome)).to include("def ok: () -> Integer")
+        expect(text_of(outcome)).not_to match(/thé|café|Foé|CAFÉ|Integer\]|: Thé/)
+        expect(notices_of(outcome)).to contain_exactly(include("`#{named}` on line #{line}", "DROPPED", "ISO-8859-1"))
+      end
+    end
+
+    it "reports an annotation that involves a name such a file writes with escapes, and binds the others" do
+      ok = "  #: () -> Integer\n  def ok = 1\nend\n"
+      { "  attr_reader :\"caf\\xE9\" #: Integer\n  V = '\xE9'\n" => ["attr_reader café", 3],
+        "  attr_reader :\"caf\\u00E9\" #: Integer\n" => ["attr_reader café", 3],
+        "  attr_reader :\"caf\\M-i\" #: Integer\n  V = '\xE9'\n" => ["attr_reader café", 3],
+        "  V = [:\"\\xE9\\xE8\", :\"a\\xE9\", :\"b\\xE9\\\" c\", '\xE9']\n  attr_reader :\"caf\\xE9\" #: Integer\n" =>
+          ["attr_reader café", 4],
+        "  V = :\"caf\\\n\\xE9\"; W = '\xE9'\n  #: () -> Integer\n  def th\xE9 = 1\n" =>
+          ["def thé", 6],
+        "  attr_reader :\"\\xB1 x\" #: Integer\n" => ["attr_reader ± x", 3],
+        "  attr_reader(*%I[\\xE9])\n  attr_reader :\"\\xC3\\xA9\" #: Integer\n" =>
+          ["attr_reader Ã©", 4] }.each do |member, (named, line)|
+        outcome = synthesize("# coding: iso-8859-1\nclass Y\n".b + member.b + ok.b)
+
+        expect(text_of(outcome)).to include("def ok: () -> Integer")
+        expect(text_of(outcome)).not_to match(/thé|café/)
+        expect(notices_of(outcome)).to contain_exactly(include("`#{named}` on line #{line}", "DROPPED", "ISO-8859-1"))
+      end
+    end
+
+    it "reports the annotations of a class whose name a file that is not UTF-8 spells" do
+      outcome = synthesize("# coding: iso-8859-1\nclass Th\xE9\n  include Enumerable #[Integer]\n  " \
+                           "#: () -> Integer\n  def ok = 1\n  X = foo #: Integer\nend\n".b)
+
+      expect(notices_of(outcome))
+        .to match_array(["include Enumerable", "def ok", "constant X"].map { include(it, "Thé` is not ASCII") })
+    end
+
+    it "keeps a name another annotation uses declared, by name only" do
+      text = text_of(synthesize("# coding: iso-8859-1\nclass Th\xE9\nend\nAl = Th\xE9 #: class-alias\n" \
+                                "Mo = Fo\xE9 #: module-alias\nclass A < Th\xE9 #[Integer]\nend\n".b))
+      opaque = /%a\{#{Rigor::Plugin::RbsInline::Synthesizer::OPAQUE_ANNOTATION}\}\n(?:%a.*\n)?/
+
+      expect(text).to match(/#{opaque}class Al\nend/).and match(/#{opaque}module Mo\nend/)
+        .and match(/#{opaque}class A\nend/)
+    end
+
+    it "drops a literal type that is not ASCII in a locale that is not UTF-8" do
+      external = Encoding.default_external
+      verbose = $VERBOSE
+      $VERBOSE = nil
+      Encoding.default_external = Encoding::US_ASCII
+      outcome = synthesize("# coding: iso-8859-1\nclass Y\n  #: () -> 'caf\xE9'\n  def text = 1\nend\n".b)
+
+      expect(notices_of(outcome)).to contain_exactly(include("def text", "DROPPED"))
+    ensure
+      Encoding.default_external = external
+      $VERBOSE = verbose
+    end
+
+    it "binds a literal type whose ASCII text holds a backslash" do
+      outcome = synthesize("# coding: iso-8859-1\nclass Y\n  #: ('\\\\d+\\\\x41\\\\u00E9') -> Integer\n  " \
+                           "def ok(s) = 1\nend\n")
+
+      expect(text_of(outcome)).to match(/def ok: \(".*"\) -> Integer/)
+      expect(notices_of(outcome)).to eq([])
+    end
+
+    it "reads a file with bytes its encoding gives no character" do
+      { "us-ascii" => "", "binary" => "  def th\xE9 = 1\n", "windows-1252" => "" }.each do |encoding, more|
+        head = "# coding: #{encoding}\n# \x81\nclass Y\n  attr_reader :\"\\x81 x\", :\"\\x8D\"\n"
+        outcome = synthesize(head.b + more.b +
+                             "  attr_writer :\"\\x81\" #: Integer\n  #: () -> Integer\n  def ok = 1\nend\n".b)
+
+        expect(text_of(outcome)).to include("def ok: () -> Integer").and(satisfy(&:ascii_only?))
+        expect(notices_of(outcome)).to contain_exactly(include("`attr_writer \\x81` on line", "`\\x81` is not ASCII"))
+      end
+    end
+
+    it "leaves out a `def` and an `attr_*` with a name that is not ASCII, and says nothing without an annotation" do
+      outcome = synthesize("# coding: iso-8859-1\nclass Y\n  attr_reader :caf\xE9, :\"\\xB1 x\", :b\n  " \
+                           "def th\xE9 = 1\n  #: () -> Integer\n  def ok = 1\nend\n".b)
+
+      expect(text_of(outcome)).to include("attr_reader b: untyped", "def ok: () -> Integer").and(satisfy(&:ascii_only?))
+      expect(notices_of(outcome)).to eq([])
+    end
+
+    it "declares a file it stands down for without the names that are not ASCII" do
+      text = text_of(synthesize("# coding: iso-8859-1\n# @rbs generic T\nclass Box\nend\n" \
+                                "D = Data.define(:th\xE9, :n)\nE = Data.define(:n)\n# @rbs generic T < Th\xE9\n" \
+                                "class Bound\nend\n# @rbs inherits Array[Th\xE9]\nclass List < Array\nend\n".b))
+      opaque = /%a\{#{Rigor::Plugin::RbsInline::Synthesizer::OPAQUE_ANNOTATION}\}\n(?:%a.*\n)?/
+
+      expect(text).to include("class Box[T]", "attr_reader n").and(satisfy(&:ascii_only?))
+      %w[D Bound List].each { |name| expect(text).to match(/#{opaque}class #{name}\nend/) }
+    end
+
+    it "reads a file with no annotation problem as a file of the same names" do
+      source = "class Y\n  #: () -> Integer\n  def ok = 1\n  A = [:\"a\\xB1\", \"\\xB1\", /\\xB1/n]\nend\n"
+
+      expect(synthesize("# coding: binary\n#{source}")).to include("def ok: () -> Integer")
+    end
+
+    it "reads every comment Ruby takes the encoding from" do
+      ["# coding : iso-8859-1", "# -*- coding: \"iso-8859-1\" -*-", "# vim: set fileencoding=iso-8859-1 :",
+       "#!/usr/bin/env ruby\n# encoding: ISO-8859-1"].each do |comment|
+        outcome = synthesize("#{comment}\n# caf\xE9\nclass Y\n  #: () -> Integer\n  def ok = 1\nend\n".b)
+
+        expect(text_of(outcome)).to include("def ok: () -> Integer")
+      end
+    end
+
+    it "marks a class such an annotation was dropped from, so `rigor sig-gen` writes nothing over it" do
+      outcome = synthesize("# coding: iso-8859-1\nclass Y\n  #: () -> Integer\n  def th\xE9 = 1\nend\n".b)
+
+      expect(text_of(outcome)).to include(Rigor::Plugin::RbsInline::Synthesizer::ANNOTATION_NOT_READ_ANNOTATION)
+    end
+
+    it "reads a file that is not UTF-8 as its UTF-8 twin where the text that is not ASCII is prose" do
+      body = <<~RUBY
+        # café module
+        class Y
+          # café
+          #: () -> Integer
+          # café
+          def ok = 1 # café
+
+          attr_reader :x #: Integer
+          #   café prose
+
+          # @rbs café: Integer -- café
+          # @rbs return: String
+          def m(café) = "é"
+
+          def plain
+            y = 1 #: té
+            #['café', 1]
+            y
+          end
+        end
+      RUBY
+      twin = synthesize("# coding: utf-8\n#{body}")
+      %w[iso-8859-1 Windows-1252].each do |encoding|
+        outcome = synthesize("# -*- coding: #{encoding} -*-\n#{body}".encode(encoding).b)
+
+        expect([text_of(outcome), notices_of(outcome)]).to eq([text_of(twin), notices_of(twin)])
+      end
+      expect(text_of(twin)).to include("def ok: () -> Integer", "attr_reader x: Integer", "-> String")
+      expect(synthesize("# coding: iso-8859-1\nx = 1 #['caf\xE9']\n".b)).to eq(synthesize("x = 1 #['café']\n"))
+    end
+
     it "declares no `Data.define` / `Struct.new` whose members are not literal symbols, and says so" do
       rows = builtin_rows(inexact_source)
 

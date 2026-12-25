@@ -539,7 +539,7 @@ module Rigor
         # alternate of `Integer | String => x`) answers the constraint's `Nominal[T]` — the pattern's own `T ===
         # subject` test is what licenses the binding even when the subject's type is opaque. A capture over an array,
         # find, hash or pinned pattern answers the subject, which is what that pattern matched; a capture over any
-        # other value is {#value_capture_type}'s.
+        # other value pattern is {#value_capture_type}'s.
         def capture_pattern_type(subject_type, value_node, scope, evaluator)
           case value_node
           when Prism::ConstantReadNode, Prism::ConstantPathNode
@@ -553,24 +553,22 @@ module Rigor
                Prism::PinnedVariableNode, Prism::PinnedExpressionNode, Prism::ImplicitNode
             subject_type || Type::Combinator.untyped
           else
-            value_capture_type(subject_type, value_node, scope, evaluator)
+            value_capture_type(value_node, scope, evaluator)
           end
         end
 
         # Issue #4344 — Ruby binds the matched value, which the pattern is only compared with by `===`. `===` is
-        # equality for `nil`, `true`, `false`, a Symbol and a String, so those bind the literal. A Range, a lambda, a
-        # Regexp, a number (`1 === 1.0`) or any other object binds what the subject has at this position, and
-        # `Dynamic[top]` when nothing is known of it.
-        def value_capture_type(subject_type, value_node, scope, evaluator)
+        # equality for `nil`, `true`, `false`, a Symbol and a String, so those read the literal, and `self` reads as it
+        # evaluates. A Range, a lambda, a Regexp, a number (`1 === 1.0`) or any other object literal reads
+        # `Dynamic[top]`, whatever the subject is known to be: the subject's type may be wider than the value matched.
+        def value_capture_type(value_node, scope, evaluator)
           # Evaluated for every node, so a lambda's body is indexed whether or not its value is used.
-          value_type = evaluator.sub_eval(value_node, scope).first
+          type = evaluator.sub_eval(value_node, scope).first
           case value_node
           when Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::SymbolNode, Prism::InterpolatedSymbolNode,
-               Prism::StringNode, Prism::InterpolatedStringNode
-            value_type
+               Prism::StringNode, Prism::InterpolatedStringNode, Prism::SourceFileNode, Prism::SelfNode
+            type.is_a?(Type::Singleton) ? singleton_to_nominal(type) : type
           else
-            return subject_type unless subject_type.nil? || Type::Combinator.untyped?(subject_type)
-
             DynamicOrigin.untyped(DynamicOrigin::INFERRED_RETURN_UNTYPED)
           end
         end

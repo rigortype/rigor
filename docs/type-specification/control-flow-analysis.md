@@ -369,8 +369,8 @@ The falsey edge is unchanged.
 A capture (`pattern => name`, in an `in` clause, `expr => pattern` or `expr in pattern`) binds the matched value, which the pattern is only compared with by `===`.
 
 - A class pattern (`Integer => i`) reads the class's instances, and an array, find, hash or pinned pattern reads the subject.
-- `nil`, `true`, `false`, a Symbol literal and a String literal read the literal, since `===` is equality there. A String literal stands for an equal String that may be another object.
-- A Range, a lambda, a Regexp, a number (`1 === 1.0`) or any other object reads what the subject has at the capture's position, and `Dynamic[top]` when nothing is known of it: `in { s: 200..299 => c }` does not read `c` as the Range ([#4344](https://github.com/rigortype/rigor/issues/4344)).
+- `nil`, `true`, `false`, a Symbol literal and a String literal read the literal, since `===` is equality there. A String literal stands for an equal String that may be another object. `self` reads as it evaluates.
+- A Range, a lambda, a Regexp, a number (`1 === 1.0`) or any other object literal reads `Dynamic[top]`, whatever the subject is known to be, since the subject's type may be wider than the matched value: `in { s: 200..299 => c }` does not read `c` as the Range ([#4344](https://github.com/rigortype/rigor/issues/4344)).
 - An alternation reads the union of its sides.
 - A constant that does not hold a class (`LIMITS = 1..9` under `in LIMITS => n`) reads `Dynamic[top]`.
 

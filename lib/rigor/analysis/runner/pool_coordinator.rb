@@ -412,7 +412,11 @@ module Rigor
         # buffers name no file this run touches still replays. A buffer whose file no longer exists is stale
         # too: deleting an inline source a tuple names would otherwise replay the deleted declaration's
         # failure, where a full run reports what the remaining signatures give.
+        #
+        # Issue #4148 — a recursive definition is always stale. It names no source, and the files of its chain
+        # would not do either, since the chain omits the mixins that close the loop.
         def stale_replayed_failure?(failure, closure)
+          return true if failure.is_a?(Array) && Environment::DefinitionBuildError.recursive_definition?(failure[1])
           return false if closure.nil?
 
           buffers = failure.is_a?(Array) ? failure[3] : nil

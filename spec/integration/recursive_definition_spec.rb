@@ -6,7 +6,9 @@ require "stringio"
 require "tmpdir"
 
 require "rigor"
+require "rigor/analysis/incremental_session"
 require "rigor/analysis/runner"
+require "rigor/cache/incremental_snapshot"
 require "rigor/cli"
 require "rigor/language_server"
 require_relative "../support/recursive_definition_cases"
@@ -61,7 +63,8 @@ RSpec.describe "a definition that depends on itself", type: :integration do
     expect(found.map(&:rule)).to eq(["rbs.coverage.definition-build-failed"])
     expect(found.first.message).to include(
       "Rigor::Environment::RecursiveDefinitionError",
-      "K1 -> singleton(::K1)",
+      "K1 -> singleton(::K1) -> ::K1",
+      "(::M1 has the self type singleton(::K1))",
       "`singleton(…)` self type leads back to that module",
       "`rbs validate` aborts on this shape"
     )
@@ -114,5 +117,78 @@ RSpec.describe "a definition that depends on itself", type: :integration do
     hover = provider.provide(uri: uri, line: 0, character: 7)
 
     expect(hover[:contents][:value]).to include("Dynamic[top]")
+  end
+
+  # The error names no source file, so a replayed row would outlive an edit that removes the loop. `M1` is in
+  # `sig/`, the `include` that closes the loop is an inline annotation in `lib/a.rb`.
+  describe "on an incremental recheck" do
+    let(:with_include) { "class K1\n  include M1\n\n  #: () -> Integer\n  def z = 1\nend\n" }
+    let(:without_include) { "class K1\n  #: () -> Integer\n  def z = 1\nend\n" }
+    let(:row) { "rbs.coverage.definition-build-failed" }
+
+    after { Rigor::Plugin.unregister! }
+
+    def write_inline_project(class_source)
+      FileUtils.mkdir_p(%w[sig lib])
+      File.write("sig/m.rbs", "module M1 : singleton(K1)\n  def x: () -> Integer\nend\n")
+      File.write("lib/m.rb", "module M1\n  def x = 1\nend\n")
+      File.write("lib/a.rb", class_source)
+      File.write("lib/b.rb", "K1.new.z\n")
+      File.write("lib/other.rb", "1 + 1\n")
+    end
+
+    def inline_configuration
+      Rigor::Configuration.new(
+        "paths" => %w[lib], "signature_paths" => %w[sig],
+        "plugins" => [{ "gem" => "rigor-rbs-inline", "id" => "rbs-inline",
+                        "config" => { "require_magic_comment" => false } }]
+      )
+    end
+
+    # One `--incremental` process: a fresh session and store over the persisted snapshot.
+    def incremental_rows
+      root = File.join(Dir.pwd, ".rigor", "cache")
+      config = inline_configuration
+      session = Rigor::Analysis::IncrementalSession.new(
+        configuration: config, paths: %w[lib], cache_store: Rigor::Cache::Store.new(root: root),
+        plugin_requirer: ->(_name) { Rigor::Plugin.register(Rigor::Plugin::RbsInline) }
+      )
+      diagnostics, warm = guarded_run_incremental(
+        session, snapshot: Rigor::Cache::IncrementalSnapshot.new(root: root),
+                 fingerprint: Rigor::Cache::IncrementalSnapshot.fingerprint(configuration: config, roots: %w[lib])
+      )
+      [diagnostics.count { |diagnostic| diagnostic.qualified_rule == row }, warm]
+    end
+
+    # `[rows of the cold run, rows after the edit, rows of one more run with no edit]`.
+    def sequence(before, path, after)
+      write_inline_project(before)
+      cold, = incremental_rows
+      File.write(path, after)
+      edited, warm = incremental_rows
+      again, = incremental_rows
+      expect(warm).to be(true)
+      [cold, edited, again]
+    end
+
+    before do
+      require File.expand_path("../../plugins/rigor-rbs-inline/lib/rigor-rbs-inline", __dir__)
+    end
+
+    it "drops the row when an edit removes the loop" do
+      expect(sequence(with_include, "lib/a.rb", without_include)).to eq([1, 0, 0])
+    end
+
+    it "adds the row when an edit makes the loop" do
+      expect(sequence(without_include, "lib/a.rb", with_include)).to eq([0, 1, 1])
+    end
+
+    it "keeps the row when an edit leaves the loop in place" do
+      expect(sequence(with_include, "lib/a.rb", "#{with_include}# edited\n")).to eq([1, 1, 1])
+    end
+
+    it "keeps the row after an edit to a file of neither class" do
+      expect(sequence(with_include, "lib/other.rb", "2 + 2\n")).to eq([1, 1, 1])
+    end
   end
 end

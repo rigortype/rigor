@@ -128,8 +128,48 @@ RSpec.describe Rigor::Environment::GuardedDefinitionBuilder do
       expect { builder.build_singleton(type_name("K1")) }.to raise_error(RBS::DefinitionError) do |error|
         expect([error.side, error.type_name.to_s]).to eq([:singleton, "::K1"])
         expect(error.message)
-          .to eq("definition of singleton(::K1) depends on itself: singleton(::K1) -> ::K1 -> singleton(::K1)")
+          .to eq("definition of singleton(::K1) depends on itself: singleton(::K1) -> ::K1 -> singleton(::K1) " \
+                 "(::M1 has the self type singleton(::K1))")
       end
+    end
+
+    it "names an extended module as well as an included one",
+       **needs_singleton_self_types do
+      builder = described_class.new(env: environment_for(<<~SIGNATURES))
+        module M1 : singleton(K2)
+        end
+        class K1
+          extend M1
+        end
+        module M2 : singleton(K1)
+        end
+        class K2
+          include M2
+        end
+      SIGNATURES
+
+      expect { builder.build_singleton(type_name("K1")) }.to raise_error(
+        Rigor::Environment::RecursiveDefinitionError,
+        "definition of singleton(::K1) depends on itself: " \
+        "singleton(::K1) -> singleton(::K2) -> ::K2 -> singleton(::K1) " \
+        "(::M1 has the self type singleton(::K2)) (::M2 has the self type singleton(::K1))"
+      )
+    end
+
+    it "trims the chain to the loop it entered from outside", **needs_singleton_self_types do
+      builder = described_class.new(env: environment_for("module L : singleton(L)\nend\nclass U\n  include L\nend\n" \
+                                                         "class V < U\nend\n"))
+
+      expect { builder.build_instance(type_name("V")) }.to raise_error(
+        Rigor::Environment::RecursiveDefinitionError,
+        "definition of singleton(::L) depends on itself: singleton(::L) -> ::L -> singleton(::L)"
+      )
+    end
+
+    it "holds no fiber's entry after a finished build" do
+      builder.build_instance(type_name("K"))
+
+      expect(builder.instance_variable_get(:@in_progress)).to be_empty
     end
   end
 

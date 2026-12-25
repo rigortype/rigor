@@ -1567,7 +1567,9 @@ module Rigor
         # Issue #4231 — `lit === x`, `x === lit`, `x.eql?(lit)`, `lit.eql?(x)`, `x.equal?(lit)` and
         # `lit.equal?(x)`, where `x` is a local or instance variable read and `lit` a literal:
         # {Complements.literal_test_edges} says what each edge keeps of `x`. A safe-navigation call is left alone,
-        # since a `nil` receiver answers `nil` without running the test.
+        # since a `nil` receiver answers `nil` without running the test. An instance variable narrows only where the
+        # test holds: a match proves the value whoever wrote it, but a failure proves something only about a closed
+        # value set, and a subclass or `instance_variable_set` can write one its class never does.
         def analyse_literal_test(node, scope)
           return nil if node.safe_navigation?
 
@@ -1577,8 +1579,11 @@ module Rigor
           slot, literal = literal_test_operands(node.receiver, arguments.first, scope)
           return nil if slot.nil?
 
-          edges = Complements.literal_test_edges(slot.current, literal, node.name)
-          edges&.map { |type| narrow_guarded_slot(scope, slot, type) }
+          truthy, falsey = Complements.literal_test_edges(slot.current, literal, node.name)
+          return nil if truthy.nil?
+
+          falsey = slot.current if slot.kind == :ivar
+          [narrow_guarded_slot(scope, slot, truthy), narrow_guarded_slot(scope, slot, falsey)]
         end
 
         # `[slot, literal type]` for the operand pair, whichever side the literal is on, or nil.
@@ -2102,8 +2107,9 @@ module Rigor
         end
 
         # Slice 7 phase 4 — `===`-narrowing. The case-equality predicate `<receiver> === local`
-        # is the operator that backs Ruby's `case`/`when` dispatch. Three receiver shapes
-        # produce sound narrowing rules:
+        # is the operator that backs Ruby's `case`/`when` dispatch. A literal test ({.analyse_literal_test}: a value
+        # literal on either side of `===`) is read first; otherwise three receiver shapes produce sound narrowing
+        # rules:
         #
         # - **Class / Module receiver**: `Foo === x` is isomorphic to `x.is_a?(Foo)` (the
         #   default behaviour of `Module#===`). Reuse `class_predicate_scopes` so the truthy

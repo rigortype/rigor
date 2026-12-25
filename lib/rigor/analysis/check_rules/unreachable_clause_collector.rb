@@ -311,7 +311,7 @@ module Rigor
 
           kind ||= in_clause_kind(clause, subject_name)
           # A literal pattern's own narrowing empties its body, which is no report either (issue #4255).
-          return if kind == :disjoint && Inference::Narrowing.literal_pattern_nodes(clause.pattern)
+          return if kind == :disjoint && Inference::Narrowing::InPatterns.literal_nodes(clause.pattern)
           return if kind == :disjoint && disjoint_nominal_pattern?(clause, subject_name)
           return if kind == :prior_exhaustion && !coverage.proven?(clause)
 

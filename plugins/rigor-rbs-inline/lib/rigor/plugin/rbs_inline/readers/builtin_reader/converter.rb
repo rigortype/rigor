@@ -48,11 +48,7 @@ module Rigor
             GENERIC_TAG = /\A#\s*@rbs\s+generic\s+(?!\s*:)(.+?)\s*\z/
             EMBEDDED_TAG = /\A#\s*@rbs!(.*)\z/
             CONTINUATION = /\A#(?:\s{2,}\S|\s*\z)/
-            # A literal type prints by `#inspect`, which writes a character that is not ASCII as this escape where the
-            # locale is not UTF-8. A backslash of the text itself is doubled, and a control character is under 80.
-            ESCAPED_CHARACTER = /(?<!\\)(?:\\\\)*\\u(?:\{|00[89A-F]|0[1-9A-F]|[1-9A-F])/
-            private_constant :DECLARE_IN_RBS, :INHERITS_TAG, :GENERIC_TAG, :EMBEDDED_TAG, :CONTINUATION,
-                             :ESCAPED_CHARACTER
+            private_constant :DECLARE_IN_RBS, :INHERITS_TAG, :GENERIC_TAG, :EMBEDDED_TAG, :CONTINUATION
 
             # @param parsed — the `RBS::InlineParser::Result`.
             # @param scope_index — the {ScopeIndex} of the same Prism tree.
@@ -129,15 +125,14 @@ module Rigor
               end
               # A skeleton's superclass is one an `@rbs inherits` tag writes.
               if super_class && (@skeleton || declaration.super_class&.type_annotation) &&
-                 foreign?(declaration.node, "class #{declaration.class_name}",
-                          [super_class.name, *super_class.args], within: declaration.class_name)
+                 foreign?(declaration.node, "class #{declaration.class_name}", [super_class.name, *super_class.args])
                 opaque = true
                 super_class = nil
               end
               members, dropped = nested_members(declaration)
               [::RBS::AST::Declarations::Class.new(
                 name: declaration.class_name, type_params: type_params || [], super_class: super_class,
-                members: members, annotations: class_annotations(opaque || dropped == :mixin, dropped), location: nil, comment: nil
+                members: members, annotations: class_annotations(opaque, dropped), location: nil, comment: nil
               )]
             end
 
@@ -149,8 +144,7 @@ module Rigor
               opaque = type_params.nil?
               self_types = self_members.filter_map do |member|
                 @annotated = true
-                if foreign?(declaration.node, "module-self #{member.name}", [member.name, *member.args],
-                            within: declaration.module_name)
+                if foreign?(declaration.node, "module-self #{member.name}", [member.name, *member.args])
                   opaque = true
                   next
                 end
@@ -160,7 +154,7 @@ module Rigor
               members, dropped = nested_members(declaration)
               [::RBS::AST::Declarations::Module.new(
                 name: declaration.module_name, type_params: type_params || [], self_types: self_types,
-                members: members, annotations: class_annotations(opaque || dropped == :mixin, dropped), location: nil, comment: nil
+                members: members, annotations: class_annotations(opaque, dropped), location: nil, comment: nil
               )]
             end
 
@@ -187,9 +181,7 @@ module Rigor
                 return data_like_declaration(declaration)
               end
               return [] if @skeleton
-              if annotated &&
-                 foreign?(declaration.node, "constant #{declaration.constant_name}",
-                          [declaration.constant_name, declaration.type], within: @nesting.last)
+              if annotated && foreign?(declaration.node, "constant #{declaration.constant_name}", [declaration.type])
                 return []
               end
 
@@ -207,29 +199,13 @@ module Rigor
                 return []
               end
 
-              module_alias = !declaration.annotation.is_a?(ruby_ast::Annotations::ClassAliasAnnotation)
-              names = [declaration.new_name, declaration.old_name]
-              known = declared?(declaration.old_name)
-              # Still declared, by name only when the file declares no such class: a class whose annotation names an
-              # undeclared alias does not build, and neither does an alias of an undeclared class.
-              if foreign?(declaration.node, "alias #{declaration.new_name}", known ? [] : names, within: names.join(" = "))
-                return [opaque_module(declaration.new_name, [])] if module_alias
-
-                return [opaque_class(declaration.new_name, [], not_read: true)]
-              end
-
-              klass = module_alias ? ::RBS::AST::Declarations::ModuleAlias : ::RBS::AST::Declarations::ClassAlias
+              klass = if declaration.annotation.is_a?(ruby_ast::Annotations::ClassAliasAnnotation)
+                        ::RBS::AST::Declarations::ClassAlias
+                      else
+                        ::RBS::AST::Declarations::ModuleAlias
+                      end
               [klass.new(new_name: declaration.new_name, old_name: declaration.old_name, location: nil, comment: nil,
                          annotations: [])]
-            end
-
-            # True when a `class` or `module` of the file has the name `name` stands for where the converter is. One in a
-            # `class <<` counts, and a class that a constant or another alias names does not.
-            def declared?(name)
-              @declared ||= ExtrbsComments.declared_names(@parsed.declarations)
-              return @declared.include?(name.to_s.delete_prefix("::")) if name.absolute?
-
-              [nil, *@nesting].any? { |scope| @declared.include?([scope, name].compact.join("::")) }
             end
 
             # {#members} with the declaration's absolute name pushed, for the names an `@extrbs` payload resolves.
@@ -262,7 +238,7 @@ module Rigor
 
             def def_member(member)
               node = member.node
-              trailing = !endless_trailing_assertion(node).nil?
+              trailing = endless_trailing_assertion?(node)
               written = !member.method_type.empty?
               @annotated ||= written
               tagged = @extrbs.tagged(member).any?
@@ -270,15 +246,11 @@ module Rigor
               kind = def_kind(member, written || tagged)
               return [] if kind.nil?
 
-              return [] if foreign?(node, "def #{member.name}", [member.name], annotated: written || tagged || trailing)
-
-              trailing_notice(node) if trailing
               extrbs = tagged ? @extrbs.apply(member, @nesting.dup, neighbour_return: trailing) : nil
               method_type = extrbs&.method_type || member.method_type
               annotations, overloads = provenance(member, method_type)
               annotations += extrbs.annotations if extrbs
-              if (written || tagged) && foreign?(node, "def #{member.name}", [*names_in(method_type), *annotations],
-                                                 within: @nesting.last)
+              if (written || tagged) && foreign?(node, "def #{member.name}", [*names_in(method_type), *annotations])
                 annotations = inferred_markers
                 overloads = [untyped_overload]
               end
@@ -384,27 +356,24 @@ module Rigor
               )
             end
 
-            # Guard 4: the unread trailing `#:` of an endless `def`, or nil. It states the return for an `@extrbs` line beside it.
-            def endless_trailing_assertion(node)
-              return nil unless node.end_keyword_loc.nil? && node.equal_loc
+            # Guard 4: reports an unread trailing `#:`. True when it did, which then states the return for an `@extrbs` line beside it.
+            def endless_trailing_assertion?(node)
+              return false unless node.end_keyword_loc.nil? && node.equal_loc
 
               comment = @comments.find do |candidate|
                 location = candidate.location
                 location.start_line == node.location.end_line && location.start_offset >= node.location.end_offset
               end
               text = comment&.location&.slice.to_s
-              return nil unless text.start_with?("#:") && !GemReader::RDOC_DIRECTIVE_COMMENT.match?(text)
+              return false unless text.start_with?("#:") && !GemReader::RDOC_DIRECTIVE_COMMENT.match?(text)
 
               @annotated = true
-              text
-            end
-
-            def trailing_notice(node)
-              written = Rigor::Source::Utf8Text.of(endless_trailing_assertion(node).to_s.strip)
+              written = Rigor::Source::Utf8Text.of(text.strip)
               @notices << "the trailing `#{written}` on line #{node.location.end_line} annotates an endless `def`, " \
                           "which the built-in inline-RBS reader does not read, so `#{Rigor::Source::Utf8Text.of(node.name.name)}` was declared without " \
                           "it. Write the type above the `def` (`#: () -> T`), or set `reader: rbs-inline` in the " \
                           "rbs-inline plugin's config."
+              true
             end
 
             def mixin_member(member)
@@ -415,12 +384,7 @@ module Rigor
               end
 
               args = member.type_args
-              if member.annotation && foreign?(member.node, "#{member.node.name} #{member.module_name}",
-                                               [member.module_name, *args], within: @nesting.last)
-                if foreign_text([member.module_name])
-                  @dropped[-1] = :mixin
-                  return []
-                end
+              if member.annotation && foreign?(member.node, "#{member.node.name} #{member.module_name}", args)
                 args = args.map { ::RBS::Types::Bases::Any.new(location: nil) }
               end
 
@@ -443,16 +407,10 @@ module Rigor
                      else :instance
                      end
               type = member.type
-              names = member.names.reject do |name|
-                foreign?(member.node, "#{member.node.name} #{name}", [name], annotated: typed)
-              end
-              if names.any? && typed && foreign?(member.node, "#{member.node.name} #{names.join(', ')}", [type],
-                                                 within: @nesting.last)
-                type = nil
-              end
+              type = nil if typed && foreign?(member.node, "#{member.node.name} #{member.names.join(', ')}", [type])
               annotations = type ? [] : inferred_markers
               annotations += [Synthesizer::ANNOTATION_NOT_READ_ANNOTATION] if dropped_on?(member.node)
-              names.flat_map do |name|
+              member.names.flat_map do |name|
                 attribute_nodes(member, name, kind, type || ::RBS::Types::Bases::Any.new(location: nil),
                                 annotations.map { |string| ::RBS::AST::Annotation.new(string: string, location: nil) })
               end
@@ -481,37 +439,26 @@ module Rigor
 
             def ivar_member(member)
               @annotated = true
-              return [] if foreign?(member.annotation, "@rbs #{member.name}", [member.name, member.type],
-                                    within: @nesting.last)
+              return [] if foreign?(member.annotation, "@rbs #{member.name}", [member.name, member.type])
 
               [::RBS::AST::Members::InstanceVariable.new(name: member.name, type: member.type, location: nil, comment: nil)]
             end
 
-            # True when a declaration of a converted file ({Utf8Source}) involves a name or a text that is not ASCII
-            # (#4245), with a notice when an annotation is dropped for it. In the file it is another name than the UTF-8
-            # one the declaration would have, so the annotation would bind to nothing, or to a class nothing is one of. A
-            # `def` or an `attr_*` with such a name is left out, in silence with no annotation (`annotated: false`).
-            #
-            # With `within:`, the name of the class the annotation is on or in, an annotation that involves no such text
-            # itself is reported when that name does: it is declared for a reader of the UTF-8 name, and the file's own
-            # class does not read it.
-            def foreign?(node, spelling, written, annotated: true, within: nil)
+            # True, with a notice, when an annotation of a converted file ({Utf8Source}) writes a name or a text that is
+            # not ASCII (#4245). The file's own code holds none, and in its encoding the text is another one than in
+            # UTF-8, so the annotation would bind to a class nothing is one of. A literal type prints by `#inspect`,
+            # which writes such a character as a `\u` escape where the locale is not UTF-8.
+            def foreign?(node, spelling, written)
               return false if @encoding.nil?
 
-              foreign = foreign_text(written)
-              enclosing = foreign_text([within]) if foreign.nil?
-              return !foreign.nil? if !annotated || (foreign.nil? && enclosing.nil?)
+              foreign = written.compact.map(&:to_s).find { |text| !text.ascii_only? || text.include?("\\u") }
+              return false if foreign.nil?
 
-              @dropped[-1] ||= true unless @dropped.empty?
-              result = foreign ? "was DROPPED" : "is not read in this file"
-              @notices << "the annotation of `#{spelling}` on line #{node.location.start_line} #{result}: " \
-                          "`#{foreign || enclosing}` is not ASCII, and the file is #{@encoding}, not UTF-8 as RBS is. " \
+              @dropped[-1] = true unless @dropped.empty?
+              @notices << "the annotation of `#{spelling}` on line #{node.location.start_line} was DROPPED: " \
+                          "`#{foreign}` is not ASCII, and the file is #{@encoding}, not UTF-8 as RBS is. " \
                           "Save the file as UTF-8 to have it read."
-              !foreign.nil?
-            end
-
-            def foreign_text(written)
-              written.compact.map(&:to_s).find { |text| !text.ascii_only? || text.match?(ESCAPED_CHARACTER) }
+              true
             end
 
             # The markers of a member no annotation types: the engine infers it from the source.
@@ -561,7 +508,7 @@ module Rigor
             # rebinding block inside one, the member is not the class's own singleton method, so `.rbs` is.
             def drop_notice(node, spelling)
               @annotated = true
-              @dropped[-1] ||= true unless @dropped.empty?
+              @dropped[-1] = true unless @dropped.empty?
               where, move = case @index.context(node)
                             when :self then ["`class << self`", "Move it out of the singleton class (`def self.x`)"]
                             when :rebound
@@ -597,7 +544,7 @@ module Rigor
               call = DataLike.call_of(declaration.node)
               return [] if call.nil?
 
-              data_like = DataLike.new(call, @comments, ascii: !@encoding.nil?)
+              data_like = DataLike.new(call, @comments)
               return inexact_data_like(declaration, call) unless data_like.exact?
 
               class_declaration = data_like.declaration(declaration.constant_name)
@@ -605,8 +552,10 @@ module Rigor
               @notices.concat(data_like.notices)
               if data_like.annotated? &&
                  foreign?(declaration.node, "#{declaration.constant_name} = #{call.receiver.name}.#{call.name}(…)",
-                          [declaration.constant_name, *data_like.types], within: @nesting.last)
-                return [opaque_class(declaration.constant_name, [], not_read: true)]
+                          data_like.types)
+                # The class of the same members with no `#:` comment. By name only, a subclass would answer nothing.
+                class_declaration = DataLike.new(call, []).declaration(declaration.constant_name)
+                class_declaration.annotations.concat(class_annotations(false, true))
               end
 
               [class_declaration]
@@ -632,14 +581,6 @@ module Rigor
               ::RBS::AST::Declarations::Class.new(
                 name: name, type_params: type_params, super_class: nil, members: [], location: nil, comment: nil,
                 annotations: strings.map { |string| ::RBS::AST::Annotation.new(string: string, location: nil) }
-              )
-            end
-
-            def opaque_module(name, type_params)
-              ::RBS::AST::Declarations::Module.new(
-                name: name, type_params: type_params, self_types: [], members: [], location: nil, comment: nil,
-                annotations: [Synthesizer::OPAQUE_ANNOTATION, Synthesizer::ANNOTATION_NOT_READ_ANNOTATION]
-                             .map { |string| ::RBS::AST::Annotation.new(string: string, location: nil) }
               )
             end
 
@@ -754,7 +695,12 @@ module Rigor
             def embedded_declaration(decl)
               case decl
               when ::RBS::AST::Declarations::Class then opaque_class(decl.name, decl.type_params, not_read: true)
-              when ::RBS::AST::Declarations::Module then opaque_module(decl.name, decl.type_params)
+              when ::RBS::AST::Declarations::Module
+                ::RBS::AST::Declarations::Module.new(
+                  name: decl.name, type_params: decl.type_params, self_types: [], members: [], location: nil,
+                  comment: nil, annotations: [Synthesizer::OPAQUE_ANNOTATION, Synthesizer::ANNOTATION_NOT_READ_ANNOTATION]
+                                             .map { |string| ::RBS::AST::Annotation.new(string: string, location: nil) }
+                )
               when ::RBS::AST::Declarations::Interface
                 ::RBS::AST::Declarations::Interface.new(
                   name: decl.name, type_params: decl.type_params, members: [], annotations: [], location: nil,

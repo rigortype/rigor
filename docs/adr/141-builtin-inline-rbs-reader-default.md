@@ -167,25 +167,19 @@ record is [#3826](https://github.com/rigortype/rigor/pull/3826).
   short name.
 - **WD6.** A `use` clause is a fact of a file that declares something, and the `@rbs use` row is now `equal`.
 
-## Amendment 2026-12-25 — a file that is not UTF-8
+## Amendment 2026-12-26 — a file that is not UTF-8
 
 Upstream's comment reader raises on a comment in another encoding, prose included, which lost every annotation of the
 file (#4245). The reader converts such a file to UTF-8 text for its own use (`Readers::BuiltinReader::Utf8Source`).
 
-- **A name that is not ASCII is another name after the conversion.** The engine reads the file itself, under the file's
-  encoding, so an annotation of the UTF-8 name binds to nothing there. An annotation that involves one is dropped with a
-  notice.
-- **Only the annotation is dropped.** A member with an ASCII name stays declared, untyped, and a class left without an
-  ancestor is marked opaque, so nothing it answers is reported as undefined. A `def` or `attr_*` whose own name is not
-  ASCII is left out. An alias of a class the file does not declare and a `Data.define` class stay declared by name,
-  because a class whose annotation names an undeclared type does not build. A stood-down file follows the same rule.
-- **A class whose name is not ASCII keeps its members' annotations**, for RBS elsewhere that uses the UTF-8 name. The
-  file's own class does not read them, which a notice says.
-- **Symbol literals are compared, not parsed by spelling.** Each literal of the converted text is checked against the same
-  literal of the file, and rewritten where the two name something else, so every escape is covered at once.
-- **The converted text must be the same program.** Encodings disagree on which characters are uppercase, so a local
-  variable can become a constant, and the `/` after it a regexp. When the kinds, lines and children of the nodes of the
-  two parses differ, the file is read unconverted, as before this amendment.
+- **Only a file whose code is all ASCII is converted.** The engine reads the file itself, under the file's encoding, where
+  a name that is not ASCII is another name than its UTF-8 one. A converted class would be declared without a method the
+  file defines, and an encoding that disagrees with UTF-8 on which characters are uppercase would make another program of
+  the text. A file with such a name, string or escape outside its comments is read as before this amendment, and so is one
+  that aliases a class with such a name (`#: class-alias`).
+- **An annotation that writes a name or a literal that is not ASCII is dropped, with a notice, and only the annotation.**
+  The member stays declared, untyped, a `Data.define` / `Struct.new` class keeps its members, and a class left without an
+  ancestor is marked opaque. A stood-down file follows the same rule.
 
 ## Relationship to other ADRs
 

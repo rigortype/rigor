@@ -1,0 +1,3 @@
+- **[rigor-rbs-inline]** The built-in reader reads the annotations of a file that is not UTF-8. ([#4313](https://github.com/rigortype/rigor/pull/4313))
+  - A comment with text that is not ASCII, prose included, lost every annotation of such a file.
+  - An annotation that involves a name or literal that is not ASCII is dropped with a notice, because RBS is UTF-8 and the name would bind to nothing.

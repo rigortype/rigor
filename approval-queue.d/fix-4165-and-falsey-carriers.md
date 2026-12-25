@@ -27,9 +27,7 @@ anything the source or a signature shows (`docs/internal-spec/inference-engine.m
 declares `self.new` as `-> instance` does not count, because `rigor sig-gen` writes that line for every `Data` and
 `Struct` class.
 
-## Open risk
-
-A redefinition made from outside the class's bodies through an object the engine does not resolve still folds to an
+The open risk: a redefinition made from outside the class's bodies through an object the engine does not resolve still folds to an
 instance, and can report `flow.always-truthy-condition` on correct code: `K.singleton_class.send(:define_method, …)`,
 `K.extend(mod)` with a computed `mod`, and `k = K; k.extend(mod)` or `[K].each { |k| k.extend(mod) }`. So can a
 computed name in the class body (`define_singleton_method(name)`). The engine assumes the same of every `Foo.new`

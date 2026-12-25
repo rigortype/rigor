@@ -13,6 +13,7 @@ import {
   classifyBuildFailure,
   dedupeCandidates,
   findRuby,
+  findRubyMatching,
   initRuntime,
   managedServer,
   miseLogActive,
@@ -233,6 +234,30 @@ describe("findRuby", () => {
     assert.equal(await chosen("0.5.10"), newer);
     assert.equal(await chosen("dev"), newer);
     assert.equal(await chosen(), newer);
+  });
+
+  it("limits the pinned bundle's Ruby to what its locked rigortype admits", async () => {
+    // Answers each `Gem::Requirement.new(...)` of the probe: not satisfied when it names `refused`.
+    const fake = (file: string, v: string, refused: string) => {
+      const js = `${file}.js`;
+      script(file, `exec "${process.execPath}" "${js}" "$2"`);
+      fs.writeFileSync(
+        js,
+        `const reqs = process.argv[2].match(/Gem::Requirement\\.new\\([^)]*\\)/g);
+const sat = reqs.map((r) => !r.includes(${JSON.stringify(refused)}));
+process.stdout.write([${JSON.stringify(v)}, ${JSON.stringify(file)}, "bundle", "false", "true", sat.join(",")].join("\\n"));`,
+      );
+    };
+    const newer = path.join(sb.bin, "ruby");
+    fake(newer, "4.1.0", '"< 4.1"');
+    fake(mise("4.0.1"), "4.0.1", "nothing");
+    const chosen = async (requirements: string[][], version?: string) =>
+      (await findRubyMatching(fakeOutput() as never, requirements, version))?.ruby;
+    const range = [[">= 4.0.0", "< 4.2"]];
+    assert.equal(await chosen([], "0.5.1"), mise("4.0.1"));
+    assert.equal(await chosen(range, "0.5.1"), mise("4.0.1"));
+    assert.equal(await chosen(range, "0.5.2"), newer);
+    assert.equal(await chosen([]), newer);
   });
 
   it("skips the Rubies already tried", async () => {

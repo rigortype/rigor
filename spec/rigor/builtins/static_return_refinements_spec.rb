@@ -172,6 +172,13 @@ RSpec.describe Rigor::Builtins::StaticReturnRefinements do
       raise if b.empty?
       nb = ENV["Q"] ? b : ARGV.map(&:size)
       ts = ENV["Q"] ? [1] : s
+      q = Marshal.load(s)
+      qn = ARGV.empty? ? q : [i, 3].min
+      qm = ARGV.empty? ? q : -1
+      qz = ARGV.empty? ? q : nil
+      one = ARGV.empty? ? 1 : 2
+      ls = "abc"
+      nes = __dir__
     RUBY
 
     define_method(:type_after_seed) do |expression, environment: Rigor::Environment.default, prelude: ""|
@@ -252,6 +259,36 @@ RSpec.describe Rigor::Builtins::StaticReturnRefinements do
     }.each do |expression, expected|
       it "keeps the declared answer of #{expression}" do
         expect(type_after_seed(expression)).to eq(expected), "#{expression} moved off its declared answer"
+      end
+    end
+
+    # Issue #4367 — from start 0, a length of unknown type is no evidence that it is negative, so nothing is said
+    # about the slice. A length that may be negative keeps the declared answer, and so does an unknown START.
+    {
+      "a[0, q]" => "Dynamic[top]",
+      "a.slice(0, q)" => "Dynamic[top]",
+      "a[z, q]" => "Dynamic[top]",
+      "a.public_send(:slice, 0, q)" => "Dynamic[top]",
+      "a[0, qn]" => "Dynamic[top]",
+      "s[0, q]" => "Dynamic[top]",
+      "s.slice(0, qn)" => "Dynamic[top]",
+      "ls[0, q]" => "Dynamic[top]",
+      "t[0, q]" => "Dynamic[top]",
+      "e.slice(0, q)" => "Dynamic[top]",
+      "a[0, qm]" => "Array[String]?",
+      "a[0, qz]" => "Array[String]?",
+      "a[0, one]" => "Array[String]?",
+      "a[0, Integer(s)]" => "Array[String]?",
+      "a[1, q]" => "Array[String]?",
+      "a[q, 1]" => "Array[String]?",
+      "a[q, q]" => "Array[String]?",
+      "s[q, q]" => "String?",
+      "ls[0, Integer(s)]" => "String?",
+      "ls[0..i]" => "String?",
+      "nes[0, q]" => "String?"
+    }.each do |expression, expected|
+      it "answers #{expected} for #{expression}" do
+        expect(type_after_seed(expression)).to eq(expected)
       end
     end
 

@@ -547,7 +547,8 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
       sources = ["one(x ? K : L)", "one(if x then K else L end)", "one(unless x then K end)",
                  "one(case x when y then K else L end)", "one(case x\nin Integer then K end)", "one(a.b || K)",
                  "one((x; K))", "one(begin; x; K; ensure; y; end)", "one(begin; K; rescue; L; end)",
-                 "one((foo rescue K))", "one(/(?<a>x)/ =~ y)", "one(f(x))", "one(c = K)", "one(h[:k] ||= K)", "one(x.k &&= K)", "one((c; K))",
+                 "one((foo rescue K))", "one(/(?<a>x)/ =~ y)",
+                 "one(f(x))", "one(c = K)", "one(h[:k] ||= K)", "one(x.k &&= K)", "one((c; K))",
                  "c = K\np c\none((c; K))"]
       sources = sources.map { |source| "x = y = 1\n#{source}" }
 

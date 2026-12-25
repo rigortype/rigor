@@ -720,9 +720,11 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
     end
 
     it "marks a class such an annotation was dropped from, so `rigor sig-gen` writes nothing over it" do
-      outcome = synthesize("# coding: iso-8859-1\nclass Y\n  #: () -> Th\xE9\n  def a = 1\nend\n".b)
+      ["class Y\n  #: () -> Th\xE9\n  def a = 1\nend\n", "Y = Struct.new(\n  :a #: Th\xE9\n)\n"].each do |source|
+        outcome = synthesize("# coding: iso-8859-1\n".b + source.b)
 
-      expect(text_of(outcome)).to include(Rigor::Plugin::RbsInline::Synthesizer::ANNOTATION_NOT_READ_ANNOTATION)
+        expect(text_of(outcome)).to include(Rigor::Plugin::RbsInline::Synthesizer::ANNOTATION_NOT_READ_ANNOTATION)
+      end
     end
 
     it "reads a file that is not UTF-8 as its UTF-8 twin where the text that is not ASCII is prose" do

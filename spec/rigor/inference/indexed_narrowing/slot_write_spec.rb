@@ -2,10 +2,10 @@
 
 require "spec_helper"
 
-# Issue #4151 — a store or mutator on the receiver floors each `receiver[key]` narrowing to `Dynamic[top]`, and drops it
-# only where the write is proven able to leave the slot empty or holding another element. Each row fills the slot with
-# `||= 0`, runs the write, reads the slot back and calls `succ` on it. The comment beside a row is what that last call
-# does under Ruby.
+# Issue #4151 — a store or mutator on the receiver drops each `receiver[key]` narrowing, and floors it to `Dynamic[top]`
+# instead where the fact cannot be `nil`, the element read may be, and the write is not proven able to leave the slot
+# empty or holding another element. Each table row fills the slot with `||= 0`, runs the write, reads the slot back and
+# calls `succ` on it. The comment beside a row is what that last call does under Ruby.
 RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
   # `:dropped` (the slot reads its declared type and the nil receiver is reported), `:floored` (`Dynamic[top]`, no
   # report), or the type the narrowing still answers.
@@ -48,6 +48,8 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       "h.delete(:z)" => :floored, # 1
       'h.delete("k")' => :floored, # 1: the String is another key
       "h.delete(:k)" => :dropped, # NoMethodError
+      "h.compact!" => :floored, # 1: `compact!` takes out `nil` values only
+      "h.upcase!" => :floored, # NoMethodError at the call itself: the table has no row for it
       "h.clear" => :dropped, # NoMethodError
       "h.replace({})" => :dropped, # NoMethodError
       "h.transform_values! { |v| v }" => :dropped, # 1: `rewrites` alone drops, a kept false positive
@@ -106,6 +108,7 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       "a.reverse!" => :dropped, # 1 here; NoMethodError when a nil element lands on the slot
       "a.replace([nil])" => :dropped, # NoMethodError
       "a.delete(5)" => :dropped, # NoMethodError when the slot holds 5
+      "a.compact!" => :dropped, # 1 here; an earlier nil moves every later element down
       "a.map! { |v| v }" => :dropped # 1: `rewrites` alone drops, a kept false positive
     }.each do |write, expected|
       it "#{expected == :dropped ? 'drops' : 'floors'} the slot after `#{write}`" do
@@ -159,6 +162,247 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       it "#{expected == :dropped ? 'drops' : 'floors'} the slot after `#{write}`" do
         expect(array_outcome(write, i: "Integer", r: "Range[Integer]", s: "[Integer, Integer]")).to eq(expected)
       end
+    end
+  end
+
+  describe "the facts and receivers it floors" do
+    it "leaves another receiver's slots alone" do
+      source = <<~RUBY
+        class S
+          def run(h, g)
+            h[:k] ||= 0
+            g[:z] ||= 0
+            h.merge!({ y: 1 })
+            x = h[:z]
+            x.succ # NoMethodError: only `g[:z]` was filled
+          end
+        end
+      RUBY
+      rbs = "  def run: (Hash[Symbol, Integer?] h, Hash[Symbol, Integer?] g) -> void\n"
+      expect(rows(source, rbs)).to eq([[7, "call.possible-nil-receiver"]])
+    end
+
+    it "drops the slot where one carrier of a union may lose it" do
+      # NoMethodError when x is [1]
+      expect(outcome("x.delete(1)", "x[0]", { "x" => "Hash[Integer, Integer?] | Array[Integer?]" })).to eq(:dropped)
+    end
+
+    it "floors the slot where one carrier of a union may read nil" do
+      union = "Hash[Symbol, Integer] | Hash[Symbol, Integer?]"
+      expect(outcome("h.merge!({ z: 1 })", "h[:k]", { "h" => union })).to eq(:floored) # 1
+    end
+  end
+
+  # The rows of the whole file, as `[line, rule]`.
+  def rows(source, rbs = nil)
+    sig = rbs ? { "s.rbs" => "class S\n#{rbs}end\n" } : {}
+    analyze(source, sig: sig).diagnostics.reject { |d| d.severity == :info }.map { |d| [d.line, d.rule.to_s] }
+  end
+
+  describe "a read the program guards or declares never nil" do
+    # Every program here prints what the comment says under Ruby and draws no row, as without the floor.
+    {
+      "a `Symbol`-literal union element (prints 2)" => [
+        "n = { low: 1, high: 2 }[h[:level]]", "Hash[Symbol, :low | :high]", ":low", ":high"
+      ],
+      "a `bool` element (prints 2)" => [
+        "n = { true => 1, false => 2 }[h[:level]]", "Hash[Symbol, bool]", "true", "false"
+      ],
+      "a constant table (prints 2)" => [
+        "n = TABLE[h[:level]]", "Hash[Symbol, :low | :high]", ":low", ":high"
+      ],
+      "`dig` (prints 2)" => [
+        "n = { low: 1, high: 2 }.dig(h[:level])", "Hash[Symbol, :low | :high]", ":low", ":high"
+      ],
+      "a `case` helper (prints 2)" => [
+        "n = conv(h[:level])", "Hash[Symbol, :low | :high]", ":low", ":high"
+      ]
+    }.each do |title, (lookup, type, first, other)|
+      it "reports nothing for #{title}" do
+        source = <<~RUBY
+          class S
+            TABLE = { low: 1, high: 2 }
+
+            def run(h)
+              h[:level] ||= #{first}
+              h.merge!({ other: #{other} })
+              #{lookup}
+              puts n.succ
+            end
+
+            def conv(level)
+              case level
+              when :low then 1
+              when :high then 2
+              end
+            end
+          end
+          S.new.run({})
+        RUBY
+        rbs = "  def run: (#{type} h) -> void\n  def conv: (:low | :high) -> Integer\n"
+        expect(rows(source, rbs)).to be_empty
+      end
+    end
+
+    it "reports nothing after `&&=` stores a value that may be nil" do
+      source = <<~RUBY
+        class S
+          def look(v) = v > 5 ? v : nil
+
+          def run(h)
+            h[:k] ||= 7
+            h.merge!({ z: 1 })
+            h[:k] &&= look(9)
+            x = h[:k]
+            puts x.succ # 10
+          end
+        end
+        S.new.run({})
+      RUBY
+      rbs = "  def look: (Integer) -> Integer?\n  def run: (Hash[Symbol, Integer] h) -> void\n"
+      expect(rows(source, rbs)).to be_empty
+    end
+
+    it "reports no return-type mismatch for a declared return" do
+      source = <<~RUBY
+        class S
+          def run(h)
+            h[:k] ||= 1
+            h.merge!({ z: 2 })
+            h[:k] # 1
+          end
+        end
+        S.new.run({})
+      RUBY
+      expect(rows(source, "  def run: (Hash[Symbol, Integer] h) -> Integer\n")).to be_empty
+    end
+  end
+
+  describe "a conditional store on a slot that may be nil" do
+    let(:spellings) do
+      <<~RUBY
+        class S
+          def run(opts)
+            opts[:port] ||= ENV["NO_SUCH_PORT"]
+            opts.merge!({ port: "80" }) unless opts[:port]
+            port = opts[:port]
+            puts port.upcase
+          end
+
+          def run2(opts, defaults)
+            opts[:port] ||= ENV["NO_SUCH_PORT"]
+            opts.update(defaults) if opts[:port].nil?
+            port = opts[:port]
+            puts port.upcase
+          end
+
+          def run3(opts)
+            opts[:port] ||= ENV["NO_SUCH_PORT"]
+            opts.store(:port, "80") unless opts[:port]
+            port = opts[:port]
+            puts port.upcase
+          end
+
+          def run4(opts, q)
+            opts[:port] ||= ENV["NO_SUCH_PORT"]
+            unless opts[:port]
+              opts[q] = "80"
+            end
+            port = opts[:port]
+            puts port.upcase
+          end
+        end
+        s = S.new
+        s.run({}); s.run2({}, { port: "80" }); s.run3({}); s.run4({}, :port)
+      RUBY
+    end
+
+    it "reports nothing on a shape without RBS" do
+      source = <<~RUBY
+        def run
+          opts = { host: "a" }
+          opts[:port] ||= ENV["NO_SUCH_PORT"]
+          opts.store(:port, "80") unless opts[:port]
+          port = opts[:port]
+          puts port.upcase # 80
+        end
+        run
+      RUBY
+      expect(rows(source)).to be_empty
+    end
+
+    # Each method prints "80". The rows left are the ones the engine already drew before the floor.
+    it "adds no report to the four conditional spellings" do
+      rbs = <<~RBS.gsub(/^/, "  ")
+        def run: (Hash[Symbol, untyped] opts) -> void
+        def run2: (Hash[Symbol, untyped] opts, Hash[Symbol, untyped] defaults) -> void
+        def run3: (Hash[Symbol, String] opts) -> void
+        def run4: (Hash[Symbol, untyped] opts, Symbol q) -> void
+      RBS
+      expect(rows(spellings, rbs)).to eq([6, 13, 29].map { |line| [line, "call.possible-nil-receiver"] })
+    end
+  end
+
+  describe "the true reports the write keeps" do
+    it "reports a wrong method on a slot whose element is never nil" do
+      source = <<~RUBY
+        class S
+          def run(h)
+            h[:k] ||= 0
+            h.merge!({ z: 1 })
+            h[:k].upcase # NoMethodError
+          end
+        end
+      RUBY
+      expect(rows(source, "  def run: (Hash[Symbol, Integer] h) -> void\n"))
+        .to eq([[5, "call.undefined-method"]])
+    end
+
+    ["h.merge!({ z: 1 })", "h.default = 3", "h.delete(:z)"].each do |write|
+      it "reports a slot filled with nil after `#{write}`" do
+        source = <<~RUBY
+          class S
+            def run(h)
+              h[:k] ||= nil
+              #{write}
+              x = h[:k]
+              x.succ # NoMethodError
+            end
+          end
+        RUBY
+        expect(rows(source, "  def run: (Hash[Symbol, Integer?] h) -> void\n").map(&:first)).to eq([6])
+      end
+    end
+  end
+
+  describe "a `[]=` call with no argument" do
+    ["h.[]=()", "h.[]=(&blk)"].each do |write|
+      # The call raises `ArgumentError`, so the read below it never runs; it answers as it did before the floor.
+      it "drops the slot at `#{write}` and keeps the file's other reports" do
+        source = <<~RUBY
+          class S
+            def run(h, &blk)
+              h[:k] ||= 0
+              #{write}
+              x = h[:k]
+              x.succ
+            end
+
+            def bad
+              nil.succ # NoMethodError
+            end
+          end
+        RUBY
+        expect(rows(source, "  def run: (Hash[Symbol, Integer?] h) ?{ () -> void } -> void\n  def bad: () -> void\n"))
+          .to eq([[4, "call.wrong-arity"], [6, "call.possible-nil-receiver"], [10, "call.undefined-method"]])
+      end
+    end
+  end
+
+  describe "a store on a Hash under a Range key" do
+    it "floors the slot, since a Hash store moves no other element" do
+      expect(outcome("h[r] = 1", "h[:k]", { "h" => "Hash[untyped, Integer?]", "r" => "Range[Integer]" }))
+        .to eq(:floored) # 1
     end
   end
 end

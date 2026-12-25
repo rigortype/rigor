@@ -5,9 +5,10 @@ include Rigor::Testing
 # replace it, drop it or floor it to `Dynamic[top]`. A compound `h[k] += v` / `h[k] &&= v` only widened `h`, and the
 # widening carries the slot narrowings across its rebind, so the slot kept reading the `||=` default (`h[:e] == 0`
 # folded to always truthy after `h[:e] += 1`). A store whose index is not one literal key — `h[k] = v` with a variable
-# `k`, a splice `s[0, 1] = …` — dropped nothing, though it may overwrite any slot. Such a store now floors the
-# narrowing, and drops it only where the value may be `nil` or the store splices (issue #4151). Each read below is the
-# value Ruby holds there, or gradual where the store may or may not have written the slot. Nothing in this file reports.
+# `k`, a splice `s[0, 1] = …` — dropped nothing, though it may overwrite any slot. Such a store now drops the narrowing,
+# or floors it where the fact cannot be `nil`, the element read may be, and the store neither splices nor may store
+# `nil` (issue #4151). Each read below is the value Ruby holds there, or gradual where the store may or may not have
+# written the slot. Nothing in this file reports.
 
 def operator_write_replaces_the_default
   h = { e: nil }
@@ -70,8 +71,7 @@ def variable_key_or_write(key)
   n[:e] ||= 0
   n[:e] &&= nil
   n[key] ||= 2
-  # A known lost report (issue #4151): for a `key` other than `:e`, Ruby still holds the `nil` `&&=` stored.
-  assert_type("Dynamic[top]", n[:e])
+  assert_type("Dynamic[top]?", n[:e])
 end
 
 def variable_key_plain_write
@@ -134,8 +134,8 @@ def project_class_receiver
   assert_type("Dynamic[top]", c[:a])
 end
 
-# On an `Array` `a[-1]` is the slot `a[0]` names here, so a store at a negative index floors every narrowing (drops it
-# where the value may be `nil`), and records none under that index.
+# On an `Array` `a[-1]` is the slot `a[0]` names here, so a store at a negative index reaches every narrowing, and records
+# none under that index.
 def negative_index_operator_write
   a = [nil]
   a[0] ||= 0

@@ -89,7 +89,7 @@ module Rigor
           members(scope.type_of(receiver_node)).any? do |member|
             read = MethodDispatcher.dispatch(receiver_type: member, method_name: :[], arg_types: arguments,
                                              environment: scope.environment, scope: scope)
-            !read.nil? && KeyPresenceGuard.value_may_be_nil?(read)
+            KeyPresenceGuard.value_may_be_nil?(read)
           end
         end
 

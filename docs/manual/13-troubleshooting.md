@@ -19,7 +19,7 @@ The project's `mise.toml` (or `.tool-versions`) has a
 these follows:
 
 - `mise install`, and then a `mise exec -- <command>` that names no
-  tool, fails with `rigortype-… requires Ruby version >= 4.0.0, < 4.1`.
+  tool, fails with `rigortype-… requires Ruby version >= 4.0.0, < 4.2`.
 - `rigor` was working and now fails inside RubyGems with
   `Checked in 'GEM_PATH=…'`. `mise prune` removed the Ruby 4.0 it was
   installed with, which no config file selects.

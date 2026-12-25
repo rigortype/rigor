@@ -2,7 +2,7 @@
 
 source "https://rubygems.org"
 
-ruby ">= 4.0.0", "< 4.1"
+ruby ">= 4.0.0", "< 4.2"
 
 # Mirror the main project's runtime dependencies so tapioca can
 # load and introspect each gem to generate accurate RBI files.

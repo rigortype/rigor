@@ -702,7 +702,7 @@ jobs:
         run: |
           cat > Gemfile.rbs-compat <<GEMFILE
           source "https://rubygems.org"
-          ruby ">= 4.0.0", "< 4.1"
+          ruby ">= 4.0.0", "< 4.2"
           gem "rigortype", path: "."
           gem "rspec", ">= 3.13", "< 4.0"
           gem "rbs", "$RBS_CONSTRAINT"
@@ -756,7 +756,7 @@ jobs:
           test -n "$RBS_LOCKED"
           cat > Gemfile.prism-compat <<GEMFILE
           source "https://rubygems.org"
-          ruby ">= 4.0.0", "< 4.1"
+          ruby ">= 4.0.0", "< 4.2"
           gem "rigortype", path: "."
           gem "rspec", ">= 3.13", "< 4.0"
           gem "prism", "~> 1.9"

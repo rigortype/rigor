@@ -10,7 +10,7 @@ Rigor collects effects once per run and exposes them three ways:
 
 | Surface | Command | Answers | Can it fail? |
 | --- | --- | --- | --- |
-| **The report** | `rigor effects` | "What does every method do, right now?" | Never — always exits 0 |
+| **The report** | `rigor effects` | "What does every method do, right now?" | Never on what it finds — an unsupported `target_ruby` exits 1 |
 | **The snapshot** | `rigor effects update` / `check` / `diff` / `explain` | "What changed since we last agreed?" | `check` exits 1 on **any** drift |
 | **Declared bounds** | `effects.envelopes:` in `.rigor.yml`, `%a{pure}` / `%a{rigor:v1:effect …}` in signatures | "Did this method's own code exceed what we said it may do?" | A `rigor check` diagnostic, on **proven** labels only |
 
@@ -173,7 +173,7 @@ Run `rigor effects explain` to see what caused this, and `rigor effects update` 
 
 `+`/`-` mark proven-lane changes, `≤+`/`≤-` mark declared-lane changes, `materialised` means a declared label became proven, `exhaustive → not` means an unresolvable call was added, and `+symbol`/`-symbol` mark added/removed methods.
 
-Run `rigor effects explain` (or `--symbol KEY` for reach + direct causes), then `rigor effects update` and commit the updated snapshot alongside the code change. `rigor effects diff` prints the same comparison and always exits `0`.
+Run `rigor effects explain` (or `--symbol KEY` for reach + direct causes), then `rigor effects update` and commit the updated snapshot alongside the code change. `rigor effects diff` prints the same comparison and never gates on it: it exits `0` whatever it finds, and `1` only for an unsupported `target_ruby`.
 
 ## In CI
 

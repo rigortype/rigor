@@ -7,9 +7,9 @@ require "tmpdir"
 require "rigor/cli"
 require "rigor/mcp/server"
 
-# Issue #4150 — a `target_ruby` the parser does not support is the configuration error `rigor check` gives, in every
-# command that reads project source: before, `sig-gen` and `unused` raised, `lens` reported a failed file, and
-# `effects` and `baseline` answered from a run that had read no file and exited 0.
+# Issue #4150 — a `target_ruby` the parser does not support is the configuration error `rigor check` gives. Before,
+# `sig-gen`, `unused` and `check --coverage` raised, and `effects`, `baseline` and `check --verify-incremental` answered
+# from a run that had read no file and exited 0. `lens` keeps its own documented answer (docs/internal-spec/lens.md).
 RSpec.describe "a command under an unsupported target_ruby" do
   def run_cli(*argv)
     out = StringIO.new
@@ -39,6 +39,11 @@ RSpec.describe "a command under an unsupported target_ruby" do
     end
   end
 
+  # Every file below the project, the cache included, with its bytes.
+  def project_files
+    Dir.glob("**/*", File::FNM_DOTMATCH).select { |path| File.file?(path) }.to_h { |path| [path, File.binread(path)] }
+  end
+
   # The line `rigor check` prints for this configuration.
   def check_error
     status, out, = run_cli("check")
@@ -56,7 +61,8 @@ RSpec.describe "a command under an unsupported target_ruby" do
     %w[sig-gen --check],
     %w[unused],
     %w[unused lib],
-    %w[lens lib/a.rb],
+    %w[check --verify-incremental],
+    %w[check --verify-incremental-edits=1],
     %w[effects],
     %w[effects lib/a.rb],
     %w[effects explain],
@@ -65,14 +71,51 @@ RSpec.describe "a command under an unsupported target_ruby" do
     it "gives `check`'s configuration error for `rigor #{argv.join(' ')}`" do
       in_project("2.7") do
         expected = check_error
+        before = project_files
 
         status, out, err = run_cli(*argv)
 
         expect(err).to eq(expected)
         expect(out).to eq("")
         expect(status).to eq(1)
-        expect(Dir.glob("sig/**/*.rbs")).to eq([])
+        expect(project_files).to eq(before)
       end
+    end
+  end
+
+  it "leaves the cache a supported run filled as it was" do
+    in_project("3.3") do
+      expect(run_cli("unused").first).to eq(0)
+      expect(Dir.glob(".rigor/cache/**/*")).not_to be_empty
+      configure("2.7")
+      before = project_files
+
+      expect(run_cli("unused").first).to eq(1)
+      expect(run_cli("sig-gen").first).to eq(1)
+      expect(project_files).to eq(before)
+    end
+  end
+
+  it "prints `check`'s own answer under `rigor check --coverage`" do
+    in_project("2.7") do
+      expected = check_error
+
+      status, out, = run_cli("check", "--coverage")
+
+      expect(status).to eq(1)
+      expect(out.lines).to include(expected)
+      expect(out).to eq(run_cli("check")[1])
+    end
+  end
+
+  it "still writes the `lens` document, with the file failed" do
+    in_project("2.7") do
+      status, out, = run_cli("lens", "--format=json", "lib/a.rb")
+      file = JSON.parse(out).fetch("files").first
+
+      expect(status).to eq(1)
+      expect(file.fetch("status")).to eq("failed")
+      expect(file.fetch("reason")).to include("2.7")
     end
   end
 
@@ -147,8 +190,7 @@ RSpec.describe "a command under an unsupported target_ruby" do
 
     {
       "rigor_sig_gen" => {},
-      "rigor_type_of" => { "file" => "lib/a.rb", "line" => 3, "col" => 7 },
-      "rigor_lens" => { "files" => ["lib/a.rb"] }
+      "rigor_type_of" => { "file" => "lib/a.rb", "line" => 3, "col" => 7 }
     }.each do |name, arguments|
       it "answers `#{name}` with the configuration error as the tool's error" do
         in_project("2.7") do
@@ -161,9 +203,29 @@ RSpec.describe "a command under an unsupported target_ruby" do
         end
       end
     end
+
+    it "keeps `rigor_lens` a document with the file failed" do
+      in_project("2.7") do
+        result = call_tool("rigor_lens", { "files" => ["lib/a.rb"] })
+        file = JSON.parse(result.fetch(:content).first.fetch(:text)).fetch("files").first
+
+        expect(result.fetch(:isError)).to be(false)
+        expect(file.fetch("status")).to eq("failed")
+      end
+    end
   end
 
   describe "a supported target_ruby" do
+    it "still adds check's coverage block and verifies the incremental run" do
+      in_project("3.3") do
+        expect(run_cli("check", "--coverage")[1]).to include("Type coverage:")
+        status, out, = run_cli("check", "--verify-incremental")
+
+        expect(status).to eq(0)
+        expect(out).to include("--verify-incremental OK")
+      end
+    end
+
     it "still generates signatures" do
       in_project("3.3") do
         status, out, = run_cli("sig-gen")

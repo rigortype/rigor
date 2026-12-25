@@ -29,15 +29,22 @@ module Rigor
       # would report or record that as the project. A `target_ruby` Prism does not support is the configuration error
       # `rigor check` gives, on stderr, and exit status 1 without running the block.
       def with_configuration(path)
-        require_relative "../source/project_parse"
         configuration = Configuration.load(path)
-        unless Source::ProjectParse.supported?(configuration.target_ruby)
-          require_relative "../analysis/runner"
-          @err.puts(Analysis::Runner.target_ruby_diagnostic(configuration).to_s)
-          return 1
-        end
+        refused = refuse_unsupported_target(configuration)
+        return refused if refused
 
         Source::ProjectParse.with_target(configuration.target_ruby) { yield configuration }
+      end
+
+      # The refusal {#with_configuration} makes, for a command that loads its configuration itself: nil when Prism
+      # supports the `target_ruby`, else exit status 1 after the configuration error on stderr.
+      def refuse_unsupported_target(configuration)
+        require_relative "../source/project_parse"
+        return nil if Source::ProjectParse.supported?(configuration.target_ruby)
+
+        require_relative "../analysis/runner"
+        @err.puts(Analysis::Runner.target_ruby_diagnostic(configuration).to_s)
+        1
       end
 
       # Expands `args` (a mix of files and directories) into a unique list of `.rb` paths, recursing into directories.

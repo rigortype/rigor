@@ -618,13 +618,12 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       end
     end
 
-    it "declares by name only what a dropped annotation leaves without its ancestor" do
+    it "keeps the superclass of a class whose arguments it drops, and marks a module without its self type opaque" do
       text = text_of(synthesize("# coding: iso-8859-1\nclass A < Array #[Th\xE9]\nend\n" \
                                 "# @rbs module-self: Fo\xE9\nmodule M\nend\n".b))
 
-      ["class A", "module M"].each do |name|
-        expect(text).to match(/%a\{#{Rigor::Plugin::RbsInline::Synthesizer::OPAQUE_ANNOTATION}\}\n(?:%a.*\n)?#{name}\nend/)
-      end
+      expect(text).to include("class A < Array[untyped]\nend")
+        .and match(/%a\{#{Rigor::Plugin::RbsInline::Synthesizer::OPAQUE_ANNOTATION}\}\n(?:%a.*\n)?module M\nend/)
     end
 
     # A class must not be declared without a method the file defines under a name that is not ASCII.
@@ -645,6 +644,8 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
        "class Fo\xE9\n  def th\xE9 = 3\nend\nA = Fo\xE9 #: class-alias\nclass Y < A\nend\nA.new.th\xE9\nY.new.th\xE9\n",
        "class Foo < Array\n  def the = 3\nend\nA = Foo #: class-alias Th\xE9\n#{sub}",
        "class A < Array #[Th\xE9]\n  def the = 3\nend\n#{sub}",
+       "P = Class.new(Array)\nclass A < P #[Th\xE9]\n  def the = 3\nend\n#{sub}",
+       "# @rbs inherits Gone::Base[Th\xE9]\nclass A < Gone::Base\n  def the = 3\nend\n#{sub}",
        "A = Struct.new(\n  :the #: Th\xE9\n)\n#{sub}",
        "# @rbs inherits Array[Th\xE9]\nclass A < Array\n  def the = 3\nend\n#{sub}",
        "module M\n  def the = 3\nend\nMo = M #: module-alias Th\xE9\nclass Y\n  include Mo\nend\nY.new.the\n",
@@ -652,8 +653,9 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
         .each do |body|
         rows = failures(builtin_rows("# coding: iso-8859-1\n# \xE9\n".b + body.b + "1.nope\n".b))
 
-        expect(rows.reject { |rule, _, _| rule == "source-rbs-synthesis-failed" }.map(&:last))
-          .to contain_exactly(include("nope"))
+        # A superclass with no RBS fails the build with a warning, as in a UTF-8 file.
+        kinds = %w[source-rbs-synthesis-failed rbs.coverage.definition-build-failed]
+        expect(rows.reject { |rule, _, _| kinds.include?(rule) }.map(&:last)).to contain_exactly(include("nope"))
       end
     end
 
@@ -707,7 +709,7 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       opaque = /%a\{#{Rigor::Plugin::RbsInline::Synthesizer::OPAQUE_ANNOTATION}\}\n(?:%a.*\n)?/
 
       expect(text).to include("class Box[T]", "attr_reader n").and(satisfy(&:ascii_only?))
-      %w[Bound List].each { |name| expect(text).to match(/#{opaque}class #{name}\nend/) }
+      expect(text).to include("class List < Array[untyped]\nend").and match(/#{opaque}class Bound\nend/)
     end
 
     it "reads every comment Ruby takes the encoding from" do

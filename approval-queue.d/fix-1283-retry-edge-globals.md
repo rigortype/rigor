@@ -27,6 +27,8 @@ The name a retrying clause introduces:
 
 The floor, and the name stays unbound. A wrong claim in either place is a false positive on correct code. Revisit when #3779 gives a total predicate.
 
+The report the floor adds (`pad = nil; pad = 2 if $st; puts(pad + 1)` in a retried body) is not part of this entry. The maintainer accepted it as a known limit on 2026-12-26, recorded on the pull request.
+
 ## To undo
 
 For the joined type, drop the floor on a retried clause's class variables and globals once a total "this code writes no global" predicate exists. For the instance-variable rule, in `lib/rigor/inference/statement_evaluator.rb`: make `retry_leaves_unbound?` return `widening.edge.body_writes.include?(name)` alone, and in `retry_widened_type` change `return rebind if current.nil? && kind == :ivar` to `kind != :local`; the "introduces unbound" and multiple-assignment examples under `retry-edge widening` then fail.

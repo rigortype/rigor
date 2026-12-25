@@ -46,8 +46,11 @@ module Rigor
         REGEXP_ANCESTORS = Set["Regexp", "Object", "BasicObject", "Kernel"].freeze
         # How a class relates to `Regexp` when every instance of it is one.
         REGEXP_CLASS_ORDERINGS = Set[:subclass, :equal].freeze
+        # The classes of a pinned value that is proven not to be a Regexp ({.proven_not_regexp?}).
+        PINNED_VALUE_CLASSES = Set[NilClass, TrueClass, FalseClass, Integer, Float, Symbol, String].freeze
+        PINNED_VALUE_CLASS_NAMES = Set["Integer", "Float", "Symbol", "String"].freeze
         private_constant :REGEX_LITERALS, :NON_REGEXP_LITERALS, :KEEP_LITERALS, :CONSTANT_NODES, :PINNED_NODES,
-                         :REGEXP_CONSTRUCTORS, :REGEXP_ANCESTORS
+                         :REGEXP_CONSTRUCTORS, :REGEXP_ANCESTORS, :PINNED_VALUE_CLASSES, :PINNED_VALUE_CLASS_NAMES
 
         module_function
 
@@ -81,8 +84,8 @@ module Rigor
         end
 
         # Issue #1372 — true when an `in` / `=>` pattern holds a value known to be a Regexp ({.known_regexp_operand?}):
-        # a regex literal, or a constant or pinned value whose type is one. Unlike {.pattern_matches?}, an untyped pin
-        # or constant does not count: those forget nothing, and the walk reads the match globals untyped past one.
+        # a regex literal, or a constant or pinned value whose type is one. An untyped pin or constant does not count:
+        # those forget nothing, and the walk reads the match globals untyped past one ({.pattern_may_rebind?}).
         def known_regexp_pattern?(node, scope)
           case node
           when nil then false
@@ -96,6 +99,43 @@ module Rigor
             found
           end
         end
+
+        # Issue #4149 — true when an `in` / `=>` pattern holds a value whose `===` may rebind `$~` without the analyzer
+        # reading it as a Regexp: a pin unless its type is proven not to be one ({.proven_not_regexp?}), or a constant
+        # that may be one ({.pattern_constant_may_be_regexp?}). An interpolated String or Symbol is never a Regexp.
+        def pattern_may_rebind?(node, scope)
+          case node
+          when nil, Prism::InterpolatedStringNode, Prism::InterpolatedSymbolNode then false
+          when Prism::PinnedVariableNode then !proven_not_regexp?(node_type(node.variable, scope))
+          when Prism::PinnedExpressionNode then !proven_not_regexp?(node_type(node.expression, scope))
+          when Prism::IfNode, Prism::UnlessNode then pattern_may_rebind?(node.statements, scope)
+          when *CONSTANT_NODES then pattern_constant_may_be_regexp?(node, scope)
+          else
+            found = false
+            node.rigor_each_child { |child| found ||= pattern_may_rebind?(child, scope) }
+            found
+          end
+        end
+
+        # True when every member of `type` is `nil`, `true`, `false`, an Integer, a Float, a Symbol or a String. Any
+        # other type, `Dynamic` included, proves nothing.
+        def proven_not_regexp?(type)
+          case type
+          when Type::Constant then PINNED_VALUE_CLASSES.include?(type.value.class)
+          when Type::Nominal then PINNED_VALUE_CLASS_NAMES.include?(type.class_name)
+          when Type::Union then type.members.all? { |member| proven_not_regexp?(member) }
+          else false
+          end
+        end
+        private_class_method :proven_not_regexp?
+
+        # A constant in a pattern that does not resolve is read as a class when its last segment has a lowercase letter
+        # (`Foreign::Body`), and as a value that may be a Regexp when it has none (`Other::PATTERN`).
+        def pattern_constant_may_be_regexp?(node, scope)
+          type = node_type(node, scope)
+          constant_regexp?(type) || (unresolved?(type) && !node.name.to_s.match?(/[[:lower:]]/))
+        end
+        private_class_method :pattern_constant_may_be_regexp?
 
         # `*args` passes each element; an anonymous `*` forwards elements nothing is known about.
         def splat_known_regexp?(expression, scope)

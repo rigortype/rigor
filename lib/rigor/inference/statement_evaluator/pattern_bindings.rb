@@ -499,7 +499,7 @@ module Rigor
           pattern = node.pattern
           unless MatchRebinding::Operands.known_regexp_pattern?(pattern, scope)
             return scope unless scope.match_globals_bound? &&
-                                MatchRebinding::Operands.pattern_matches?(pattern, scope, broad: true)
+                                MatchRebinding::Operands.pattern_may_rebind?(pattern, scope)
 
             return scope.untyped_match_globals
           end

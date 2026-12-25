@@ -77,7 +77,7 @@ def pinned_expression(s, re)
   return if s =~ /(\d+)/
 
   case s
-  in ^re then puts "pat9" if $1
+  in ^(re) then puts "pat9" if $1
   end
 end
 
@@ -104,15 +104,16 @@ def predicate_pin(s, re)
 end
 
 # Prints `inpred2`.
-def predicate_pin_guard(s, re)
+def predicate_pin_if(s, re)
   s = "#{s}"
   return if s =~ /(\d+)/
-  return unless s in ^re
 
-  puts "inpred2" if $1
+  if s in ^re
+    puts "inpred2" if $1
+  end
 end
 
-# `n` is 3: prints nothing. Every pin floors, an Integer one too.
+# A pin whose type is proven not to be a Regexp runs no match, so `$1` stays `nil`. `n` is 3: prints nothing.
 def integer_pin(s, n)
   s = "#{s}"
   return if s =~ /(\d+)/
@@ -120,10 +121,105 @@ def integer_pin(s, n)
   id = 3
   case n
   in ^id
-    assert_type("Dynamic[top]", $1)
-    puts "never" if $1
+    assert_type("nil", $1)
+    puts "never" if $1 # STILL-DECIDED
   else nil
   end
+end
+
+# Every kind such a pin may hold, value-pinned or nominal, and a union of them. Called with ("ab", 0, "1").
+def kept_pins(s, n, t)
+  s = "#{s}"
+  return if s =~ /(\d+)/
+
+  null = nil
+  yes = true
+  no = false
+  int = 3
+  float = 1.5
+  sym = :a
+  str = "a"
+  n in ^null
+  n in ^yes
+  n in ^no
+  n in ^int
+  n in ^float
+  n in ^sym
+  n in ^str
+  assert_type("nil", $1)
+  integer = "#{t}".to_i
+  number = "#{t}".to_f
+  name = "#{t}".to_sym
+  word = String(t)
+  n in ^integer
+  n in ^number
+  n in ^name
+  n in ^word
+  assert_type("nil", $1)
+  either = t ? 1 : "a"
+  n in ^either
+  assert_type("nil", $1)
+end
+
+# A union with any other member proves nothing. Called with ("ab", 0, true).
+def mixed_pin(s, n, t)
+  s = "#{s}"
+  return if s =~ /(\d+)/
+
+  either = t ? 1 : (1..2)
+  n in ^either
+  assert_type("Dynamic[top]", $1)
+end
+
+# Called with ("width=80", 3): prints 3.
+def assigned_under_integer_pin(line, n)
+  id = 3
+  return unless line =~ /^(\w+)=(\d+)$/
+
+  pad = nil
+  case n
+  in ^id
+    pad = 2 if $1
+    puts pad + 1
+  else nil
+  end
+end
+
+# Called with ("width=80", 3): prints 2.
+def ternary_under_integer_pin(line, n)
+  id = 3
+  return unless line =~ /^(\w+)=(\d+)$/
+
+  case n
+  in ^id
+    x = $1 ? 1 : nil
+    puts x + 1
+  else nil
+  end
+end
+
+# `Foreign::Body` is a class of another file, called with ("width=80", { body: Foreign::Body.new }): prints `WIDTHS`.
+def foreign_class_in_structure(line, msg)
+  return unless line =~ /^(\w+)=(\d+)$/
+
+  unit = nil
+  case msg
+  in { body: Foreign::Body }
+    assert_type("String", $1)
+    unit = "#{$1}s" if $1
+    puts unit.upcase
+  else nil
+  end
+end
+
+# An interpolated String or Symbol is not a Regexp, whatever it embeds. `Elsewhere::MAX` is 3, called with
+# ("1", ["3"], [:"3"]): `$1` is "1".
+def interpolated_values(s, v, w)
+  return unless s =~ /(\d+)/
+
+  v => ["#{Elsewhere::MAX}"]
+  w => [:"#{Elsewhere::MAX}"]
+  assert_type("String", $1)
 end
 
 # `"1x"`, `/(\d)/`: `$2` is nil.
@@ -259,6 +355,90 @@ class Resetting
       assert_type("Dynamic[top]", $1)
       puts "hit1" if $1
     end
+  end
+end
+
+# Issue #2472 — `Regexp.last_match` reads untyped where `$~` does. Each is called with ("port=80", "x"), and with
+# `"x"` for the pinned `wanted`; `Regexp.last_match(1)` is "port".
+def last_match_past_pin(line, n, wanted)
+  return unless line =~ /^(\w+)=(\d+)$/
+  return unless n in ^wanted
+
+  assert_type("Dynamic[top]", Regexp.last_match(1))
+  name = Regexp.last_match(1)
+  puts name.upcase
+end
+
+def last_match_past_case(line, kind, wanted)
+  return unless line =~ /^(?<key>\w+)=(\d+)$/
+
+  case kind
+  in ^wanted
+    assert_type("Dynamic[top]", Regexp.last_match(:key))
+    name = Regexp.last_match(:key)
+    puts name.upcase
+  else nil
+  end
+end
+
+def last_match_past_rightward(line, kind, wanted)
+  return unless line =~ /^(\w+)=(\d+)$/
+
+  kind => ^wanted
+  assert_type("Dynamic[top]", Regexp.last_match)
+  m = Regexp.last_match
+  puts m.pre_match
+end
+
+# Called with ("port=80", /x/, "x", false): `$~` may or may not have been rebound.
+def last_match_past_maybe(line, re, t, flag)
+  return unless line =~ /^(\w+)=(\d+)$/
+
+  t => ^re if flag
+  assert_type("Dynamic[top]", Regexp.last_match(1))
+  name = Regexp.last_match(1)
+  puts name.upcase
+end
+
+# Issue #4085's `when` floor is read the same way. Called with ("port=80", 3): prints `PORT`.
+def last_match_past_when(line, n)
+  return unless line =~ /^(\w+)=(\d+)$/
+
+  case n
+  when Integer
+    name = Regexp.last_match(1)
+    puts name.upcase
+  end
+end
+
+class LastMatchResetting
+  def reset! = (@x = "ab"; nil)
+
+  # Called with ("port=80"): prints `PORT`.
+  def read(line)
+    @x = "ab"
+    return unless line =~ /^(\w+)=(\d+)$/
+
+    case @x
+    when nil, reset!, String
+      name = Regexp.last_match(1)
+      puts name.upcase
+    end
+  end
+end
+
+# Past every clause of a rebound `when` too. Called with ("zz", "a", /(a)/): prints `x`.
+class Rebinding
+  def reset = (@x = "ab"; nil)
+
+  def past(s, t, re)
+    s = "#{s}"
+    return if s =~ /(\d+)/
+
+    @x = t
+    case @x when reset, re, 5 then 1 end
+    assert_type("Dynamic[top]", $1)
+    puts "x" if $1
   end
 end
 

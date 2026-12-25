@@ -598,11 +598,11 @@ module Rigor
       # Issue #1372 — `[body_scope, falsey_scope]` for an `in` clause that is not a bare class pattern. A pattern that
       # holds a value known to be a Regexp ({MatchRebinding::Operands.known_regexp_pattern?}) makes both forget the
       # match globals, except the body of a bare regex literal, which reads its match edge. Issue #4149 — any other
-      # value that may be one (a pin of any type, a constant that may be a Regexp) makes both read them untyped, since
-      # its `===` may have rebound them. A pattern with no such value leaves `scope` for both.
+      # value that may be one ({MatchRebinding::Operands.pattern_may_rebind?}) makes both read them untyped, since its
+      # `===` may have rebound them. A pattern with no such value leaves `scope` for both.
       def in_pattern_regex_scopes(pattern, scope)
         unless MatchRebinding::Operands.known_regexp_pattern?(pattern, scope)
-          if scope.match_globals_bound? && MatchRebinding::Operands.pattern_matches?(pattern, scope, broad: true)
+          if scope.match_globals_bound? && MatchRebinding::Operands.pattern_may_rebind?(pattern, scope)
             scope = scope.untyped_match_globals
           end
           return [scope, scope]

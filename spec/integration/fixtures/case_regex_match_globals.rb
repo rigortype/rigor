@@ -208,7 +208,6 @@ def typed_conditions(line, lit, sym, kind)
   value.strip # KEEPS-NARROWING
 end
 
-# Issue #4149 — every pin reads the globals `Dynamic[top]`, a String one included, so the copy is still not reported.
 def pinned_non_regexp(line, pair)
   return unless line =~ /^(\w+):\s*(.*)$/
 

@@ -84,6 +84,9 @@ module Rigor
         # * `(:name)` / `("name")` -> the group's status where the match's pattern was read (issue #3735).
         # * `(0)` and other forms defer to RBS.
         #
+        # Issue #2472 — where `$~` is `Dynamic`, or a union with a `Dynamic` member, every form answers that member, as
+        # a read of `$~` or `$1` does: a match the analysis does not read may have rebound it.
+        #
         # Declines (returns nil -> RBS) whenever `$~` is NOT proven non-nil: no match edge established it,
         # or a falsey edge bound it to `Constant[nil]`. Narrowing only on the proven edge keeps the bare
         # `m = Regexp.last_match; m[...]` (no preceding match) firing exactly as today — this never invents
@@ -93,13 +96,20 @@ module Rigor
           return nil if scope.nil?
 
           match_data = scope.global(:$~)
-          return nil unless proven_match?(match_data)
-
           args = context.args
+          return nil if args.size > 1
+
+          unread = dynamic_member(match_data)
+          return unread if unread
+          return nil unless proven_match?(match_data)
           return Type::Combinator.nominal_of("MatchData") if args.empty?
-          return nil unless args.size == 1
 
           fold_last_match_group(args.first, scope)
+        end
+
+        def dynamic_member(type)
+          members = type.is_a?(Type::Union) ? type.members : [type]
+          members.find { |member| member.is_a?(Type::Dynamic) }
         end
 
         # Narrowed `$~` is a non-nil `Nominal[MatchData]`. A bare `MatchData?` / `nil` / Dynamic binding is

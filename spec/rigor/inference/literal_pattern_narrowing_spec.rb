@@ -196,11 +196,10 @@ RSpec.describe "literal pattern narrowing", type: :runner do
   # A lookup read as never nil may still miss, so the `else` must not fold a test for that miss.
   it "keeps the doubt of an optimistic lookup on both edges" do
     program = <<~RUBY
-      OPS = [:add, :sub].freeze
+      OPS = [:add, :sub, :mul].freeze
       o = OPS[ARGV.size]
       case o
       in :add then 1
-      in :sub then 2
       else
         puts "none" if o.nil?
       end
@@ -229,6 +228,7 @@ RSpec.describe "literal pattern narrowing", type: :runner do
         in :zzz then 3
         in :sub then 4
         in :add then 5
+        in [_] then 6
         else puts "other"
         end
       RUBY

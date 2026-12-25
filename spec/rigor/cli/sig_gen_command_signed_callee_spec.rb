@@ -158,11 +158,12 @@ RSpec.describe "rigor sig-gen --write beside a callee it signs" do
       class Plain < Tag
         def inherited = lit(true)
         def explicit = Tag.new.css(true)
+        def self.sibling = kind(true)
       end
     RUBY
 
     expect(rbs).to include("def css: ", "def self.kind: ")
-    expect(rbs).not_to match(/def (?:row|self\.kinds|inherited|explicit):/)
+    expect(rbs).not_to match(/def (?:row|self\.kinds|inherited|explicit|self\.sibling):/)
     expect(return_mismatches).to eq([])
   end
 

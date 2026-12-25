@@ -143,8 +143,9 @@ module Rigor
         def materialize_instance(members, keyword_init, class_name, context)
           return nil unless %i[new []].include?(context.method_name)
 
-          redefinition = constructor_redefinition(context, class_name, context.method_name)
-          return redefined_constructor_answer(context.method_name, redefinition) if redefinition
+          if constructor_redefined?(context, class_name, context.method_name)
+            return redefined_constructor_answer(context.method_name)
+          end
 
           map = member_map_for_new(members, keyword_init, context)
           return degraded_instance if map.nil?

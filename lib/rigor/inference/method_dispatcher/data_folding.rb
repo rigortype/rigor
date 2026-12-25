@@ -115,8 +115,9 @@ module Rigor
           method_name = context.method_name
           return nil unless %i[new []].include?(method_name)
 
-          redefinition = constructor_redefinition(context, class_name, context.method_name)
-          return redefined_constructor_answer(context.method_name, redefinition) if redefinition
+          if constructor_redefined?(context, class_name, context.method_name)
+            return redefined_constructor_answer(context.method_name)
+          end
 
           map = member_map_for_new(members, context)
           return degraded_instance(class_name) if map.nil?

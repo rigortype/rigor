@@ -183,11 +183,16 @@ RSpec.describe "Data.define value folding", type: :runner do
       expect(types).to eq(["Dynamic[top]"])
     end
 
+    def dumped_with_signature(source, rbs)
+      header = "require \"rigor/testing\"\ninclude Rigor::Testing\n"
+      result = analyze(header + source, sig: { "point.rbs" => rbs })
+      result.diagnostics.select { |d| d.message.start_with?("dump_type") }
+            .map { |d| d.message.delete_prefix("dump_type: ") }
+    end
+
     # `rigor sig-gen` declares `self.new` as `-> instance` for every Data class, which is the constructor itself.
-    it "reads a signature that declares something other than the instance" do
-      result = analyze(<<~RUBY, sig: { "point.rbs" => <<~RBS })
-        require "rigor/testing"
-        include Rigor::Testing
+    it "reads a signature that declares `.new` as something other than the instance" do
+      types = dumped_with_signature(<<~RUBY, <<~RBS)
         Maybe = Data.define(:v)
         Same = Data.define(:v)
         Named = Data.define(:v)
@@ -195,12 +200,10 @@ RSpec.describe "Data.define value folding", type: :runner do
         dump_type(Maybe.new(1))
         dump_type(Same.new(1))
         dump_type(Named.new(1))
-        dump_type(Maybe[1])
         dump_type(Silent.new(1))
       RUBY
         class Maybe
           def self.new: (Integer v) -> Maybe?
-          def self.[]: (Integer v) -> Symbol
         end
         class Same
           def self.new: (Integer v) -> instance
@@ -211,10 +214,21 @@ RSpec.describe "Data.define value folding", type: :runner do
         class Silent < Data
         end
       RBS
-      types = result.diagnostics.select { |d| d.message.start_with?("dump_type") }.map(&:message)
 
-      expect(types).to eq(["dump_type: Dynamic[top]", "dump_type: Same(v: 1)", "dump_type: Named(v: 1)",
-                           "dump_type: Symbol", "dump_type: Silent(v: 1)"])
+      expect(types).to eq(["Dynamic[top]", "Same(v: 1)", "Named(v: 1)", "Silent(v: 1)"])
+    end
+
+    it "reads the declared answer of `.[]` where a signature redeclares it" do
+      types = dumped_with_signature(<<~RUBY, <<~RBS)
+        Point = Data.define(:v)
+        dump_type(Point[1])
+      RUBY
+        class Point
+          def self.[]: (Integer v) -> Symbol
+        end
+      RBS
+
+      expect(types).to eq(["Symbol"])
     end
   end
 

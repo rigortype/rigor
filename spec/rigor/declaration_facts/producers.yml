@@ -371,6 +371,11 @@ lib/rigor/inference/refine_self.rb:
   producers:
     Rigor::Inference::RefineSelf#collect_bindings: hands a class, module or singleton class to collect_declaration_bindings and descends; it keys constant writes by the lexical prefix ConstantPath.declaration_prefix spells, as ScopeIndexer.constant_receiver_candidates spells a read, and decides no declaration context
     Rigor::Inference::RefineSelf#collect_declaration_bindings: pushes the prefix ConstantPath.declaration_prefix spells for a class or module body, and one no read names for a class << body, whose constants are the singleton class's; it walks the superclass expression in the outer prefix and decides no declaration context
+lib/rigor/inference/retry_clause_inertness.rb:
+  computes: whether a retrying rescue clause is proven to write no global or class variable
+  producers:
+    Rigor::Inference::RetryClauseInertness: 'issue #1283, lists the call names that run project hooks (extend, include, prepend, dup, clone) so a retrying clause holding one is not proven inert; it derives no declaration context'
+    Rigor::Inference::RetryClauseInertness#node_allowed?: 'issue #1283, lists the call names that run project hooks (extend, include, prepend, dup, clone) so a retrying clause holding one is not proven inert; it derives no declaration context'
 lib/rigor/inference/scope_indexer.rb:
   computes: the per-file and project discovery tables (methods, def nodes, visibilities, mixins, constants, ranges)
   producers:

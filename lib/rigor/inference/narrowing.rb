@@ -1569,7 +1569,7 @@ module Rigor
         # {Complements.literal_test_edges} says what each edge keeps of `x`. A safe-navigation call is left alone,
         # since a `nil` receiver answers `nil` without running the test.
         def analyse_literal_test(node, scope)
-          return nil if node.safe_navigation? || node.receiver.nil?
+          return nil if node.safe_navigation?
 
           arguments = node.arguments&.arguments
           return nil unless arguments && arguments.size == 1

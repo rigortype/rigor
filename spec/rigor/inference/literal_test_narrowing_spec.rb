@@ -159,6 +159,33 @@ RSpec.describe "literal test narrowing", type: :runner do
     expect(messages).to eq([":add", ":sub"] * 12)
   end
 
+  it "leaves a global alone, as `==` does" do
+    expect(dumps(<<~RUBY)).to eq([":add | :sub"])
+      require "rigor/testing"
+      include Rigor::Testing
+      $o = ARGV.empty? ? :add : :sub
+      dump_type($o) if $o.eql?(:add)
+    RUBY
+  end
+
+  it "gives an instance variable its type back after a call that may rebind it" do
+    expect(dumps(<<~RUBY)).to eq([":add", ":add | :sub"])
+      require "rigor/testing"
+      include Rigor::Testing
+      class Box
+        def initialize = (@o = ARGV.empty? ? :add : :sub)
+        def flip = (@o = @o == :add ? :sub : :add)
+        def m
+          return unless @o.eql?(:add)
+
+          dump_type(@o)
+          flip
+          dump_type(@o)
+        end
+      end
+    RUBY
+  end
+
   it "narrows the falsey edge of `unless`" do
     expect(dumps(<<~RUBY)).to eq([":sub"])
       require "rigor/testing"

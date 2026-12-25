@@ -333,7 +333,10 @@ jobs:
   # the file its siblings cut. Were that output ever lost, the shard
   # would restore nothing and shard-coverage refuses the mismatch.
   #
-  # Pinned to the test matrix's one Ruby; a second one needs its own key.
+  # Both Rubies of the test matrix cut this one file, and only 4.0's
+  # measurements are saved back: it needs to be the same for the shards of
+  # one Ruby, and a file's weight relative to its peers barely depends on
+  # which Ruby measured it.
   timing-cache:
     name: Resolve the shards' timing cache
     needs: changes
@@ -377,8 +380,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby:
-          - "4.0"
+        # Every minor series rigortype.gemspec's required_ruby_version admits.
+        ruby: ["4.0", "4.1"]
         shard: [1, 2, 3]
     steps:
       - name: Checkout
@@ -487,7 +490,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: binpacker-report-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          name: binpacker-report-ruby${{ matrix.ruby }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: |
             tmp/binpacker-report-${{ matrix.shard }}.json
             tmp/binpacker-provenance-${{ matrix.shard }}.json
@@ -513,7 +516,7 @@ jobs:
   # against shard 3's 117s. As a peer job the 145s runs concurrently and
   # leaves the matrix's wall time to the matrix (run 34269150881).
   excluded-specs:
-    name: Excluded specs (pool runner + plugin integration, shard ${{ matrix.shard }}/3)
+    name: Excluded specs (Ruby ${{ matrix.ruby }}, pool runner + plugin integration, shard ${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
@@ -528,6 +531,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        ruby: ["4.0", "4.1"]
         shard: [1, 2, 3]
     steps:
       - name: Checkout
@@ -539,7 +543,7 @@ jobs:
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1.349.0
         with:
-          ruby-version: "4.0"
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
 
       - name: Run pool-runner spec
@@ -581,9 +585,15 @@ jobs:
   # chosen attempts (see the test job's restore step for why no shard
   # saves its own).
   shard-coverage:
-    name: Shard coverage (every test ran)
+    name: Shard coverage (Ruby ${{ matrix.ruby }}, every test ran)
     needs: [changes, timing-cache, test]
     runs-on: ubuntu-latest
+    # Each Ruby's shards are one split of the suite, checked on its own. The
+    # job itself runs on 4.0 either way: it only reads reports.
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ["4.0", "4.1"]
     if: always() && needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true' && needs.test.result != 'cancelled'
     steps:
       - name: Checkout
@@ -605,7 +615,7 @@ jobs:
       - name: Download shard run reports
         uses: actions/download-artifact@v8.0.2
         with:
-          pattern: binpacker-report-*
+          pattern: binpacker-report-ruby${{ matrix.ruby }}-*
           path: reports
 
       - name: Select each shard's newest report and require one timing file
@@ -623,7 +633,7 @@ jobs:
       # must not turn the coverage check above red.
       - name: Restore the timing file the shards started from
         continue-on-error: true
-        if: needs.test.result == 'success' && github.event_name != 'merge_group' && needs.timing-cache.outputs.key != ''
+        if: matrix.ruby == '4.0' && needs.test.result == 'success' && github.event_name != 'merge_group' && needs.timing-cache.outputs.key != ''
         uses: actions/cache/restore@v6.1.0
         with:
           path: tmp/binpacker.timings
@@ -632,7 +642,7 @@ jobs:
 
       - name: Merge the shards' timing files
         id: merge
-        if: needs.test.result == 'success' && github.event_name != 'merge_group'
+        if: matrix.ruby == '4.0' && needs.test.result == 'success' && github.event_name != 'merge_group'
         continue-on-error: true
         shell: bash
         run: |
@@ -645,7 +655,7 @@ jobs:
       # Not on a merge-queue ref (#2139): the queue's throwaway ref is read by no other run, and its entry counts
       # against the 10 GB cache budget. The test job's restore still reads master's timings.
       - name: Save the merged timing file
-        if: needs.test.result == 'success' && github.event_name != 'merge_group' && steps.merge.outcome == 'success'
+        if: matrix.ruby == '4.0' && needs.test.result == 'success' && github.event_name != 'merge_group' && steps.merge.outcome == 'success'
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
         with:
@@ -1040,6 +1050,32 @@ jobs:
         with:
           path: .rigor/cache
           key: ${{ steps.restore-cache.outputs.cache-primary-key }}
+
+  # ── 4a. Self-check on Ruby 4.1 ──────────────────────────────────
+  # The checks above run on 4.0, the Ruby the Flake develops on; the engine
+  # reads some answers off the Ruby running it (constant folding, reflection),
+  # so its own findings must hold on 4.1 too. A job of its own because the
+  # warm/cold pair feeds a cache and a diff that belong to one Ruby.
+  self-check-ruby:
+    name: Self-check (Ruby 4.1)
+    needs: changes
+    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1.349.0
+        with:
+          ruby-version: "4.1"
+          bundler-cache: true
+
+      - name: Run rigor self-check
+        run: make check
 
   # ── 4b. Acceptance gates over a cold analysis ───────────────────
   # Six gates that each need a full, uncached analysis and are otherwise
@@ -1510,7 +1546,7 @@ jobs:
   # merge queue always runs in full.
   required:
     name: CI required
-    needs: [changes, timing-cache, test, shard-coverage, excluded-specs, rbs-compat, prism-compat, lint, docs-check, self-check, self-check-diff, self-check-bleeding-edge, acceptance-gates, acceptance-memo-audit, acceptance-ratchets, arity-differential, nix-package]
+    needs: [changes, timing-cache, test, shard-coverage, excluded-specs, rbs-compat, prism-compat, lint, docs-check, self-check, self-check-ruby, self-check-diff, self-check-bleeding-edge, acceptance-gates, acceptance-memo-audit, acceptance-ratchets, arity-differential, nix-package]
     runs-on: ubuntu-latest
     if: always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     steps:
@@ -1528,6 +1564,7 @@ jobs:
           LINT_RESULT: ${{ needs.lint.result }}
           DOCS_CHECK_RESULT: ${{ needs.docs-check.result }}
           SELF_CHECK_RESULT: ${{ needs.self-check.result }}
+          SELF_CHECK_RUBY_RESULT: ${{ needs.self-check-ruby.result }}
           SELF_CHECK_DIFF_RESULT: ${{ needs.self-check-diff.result }}
           SELF_CHECK_BLEEDING_EDGE_RESULT: ${{ needs.self-check-bleeding-edge.result }}
           ACCEPTANCE_GATES_RESULT: ${{ needs.acceptance-gates.result }}
@@ -1554,7 +1591,7 @@ jobs:
           # PR, Docs check on a code PR, Nix package when no package input
           # changed) is acceptable;
           # only an outright failure or cancellation blocks the merge.
-          for job_result in "$TIMING_CACHE_RESULT" "$TEST_RESULT" "$SHARD_COVERAGE_RESULT" "$EXCLUDED_SPECS_RESULT" "$RBS_COMPAT_RESULT" "$PRISM_COMPAT_RESULT" "$LINT_RESULT" "$DOCS_CHECK_RESULT" "$SELF_CHECK_RESULT" "$SELF_CHECK_DIFF_RESULT" "$SELF_CHECK_BLEEDING_EDGE_RESULT" "$ACCEPTANCE_GATES_RESULT" "$ACCEPTANCE_MEMO_AUDIT_RESULT" "$ACCEPTANCE_RATCHETS_RESULT" "$ARITY_DIFFERENTIAL_RESULT" "$NIX_PACKAGE_RESULT"; do
+          for job_result in "$TIMING_CACHE_RESULT" "$TEST_RESULT" "$SHARD_COVERAGE_RESULT" "$EXCLUDED_SPECS_RESULT" "$RBS_COMPAT_RESULT" "$PRISM_COMPAT_RESULT" "$LINT_RESULT" "$DOCS_CHECK_RESULT" "$SELF_CHECK_RESULT" "$SELF_CHECK_RUBY_RESULT" "$SELF_CHECK_DIFF_RESULT" "$SELF_CHECK_BLEEDING_EDGE_RESULT" "$ACCEPTANCE_GATES_RESULT" "$ACCEPTANCE_MEMO_AUDIT_RESULT" "$ACCEPTANCE_RATCHETS_RESULT" "$ARITY_DIFFERENTIAL_RESULT" "$NIX_PACKAGE_RESULT"; do
             if [[ "$job_result" != "success" && "$job_result" != "skipped" ]]; then
               echo "A required job did not succeed (result: $job_result)"
               failed=1

@@ -221,8 +221,9 @@ revealed the hidden rows.
 
 ## Automating it
 
-**Do not gate builds on `rigor unused`.** It always exits `0` (except on usage
-errors like `--incremental`), because count spikes usually mean a plugin stopped
+**Do not gate builds on `rigor unused`.** It exits `0` whatever it finds (and non-zero
+only on a usage error like `--incremental` or an invalid configuration such as an
+unsupported `target_ruby`), because count spikes usually mean a plugin stopped
 loading. Run it as a scheduled **reporting** job and review the JSON trend.
 
 [adr-102]: ../adr/102-unused-code-reachability-report.md

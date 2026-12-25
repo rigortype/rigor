@@ -92,8 +92,8 @@ rigor annotate [options] FILE
 | `--[no-]bat` | Force or disable syntax highlighting via `bat` (default on when color is enabled and `bat` is on `PATH`). |
 
 Re-running replaces existing `#=>` (and legacy `#=> dump_type:`)
-comments in-place. Exit `0` on success, `1` on missing file or syntax
-error, `64` on usage error.
+comments in-place. Exit `0` on success, `1` on missing file, syntax
+error or an unsupported `target_ruby`, `64` on usage error.
 
 ## JSON documents
 
@@ -126,6 +126,7 @@ that line (outermost first). Accepts `--format=text|json`, `--trace`
   `rigor-actionpack`) at template `LINE:COL` when the column maps
   uniquely to verbatim compiled Ruby; otherwise exits `1` (`no
   expression found at …`).
+- **Exit codes:** an unsupported `target_ruby` in the configuration also exits `1`.
 - **Environment:** Probe commands (`type-of`, `type-scan`, `trace`,
   `annotate`) build their environment fresh without the persistent cache
   (matching `rigor check --no-cache`).
@@ -248,7 +249,8 @@ that `delegate` or `attr` make, and files outside `paths:`.
 | `--limit=N` | Print at most `N` rows (default 200). The total is still printed. |
 | `--offset=N` | Skip the first `N` rows. |
 
-Exit `0` whether or not anything matches, `64` on a usage error.
+Exit `0` whether or not anything matches, `1` on an unsupported `target_ruby`, `64`
+on a usage error.
 
 ## `rigor trace`
 
@@ -267,8 +269,8 @@ rigor trace [options] FILE
 | `--verbose` | Include every `enter` and `result` frame (default: `bind`, `union`, `dispatch` milestones). |
 | `--format=FORMAT` | `text` (default, TTY animation) or `json` (raw event array). |
 
-Exit `0` on success, `1` on missing file or syntax error, `64` on usage
-error.
+Exit `0` on success, `1` on missing file, syntax error or an unsupported
+`target_ruby`, `64` on usage error.
 
 ## `rigor type-scan`
 
@@ -288,7 +290,8 @@ rigor type-scan [options] PATH...
 | `--threshold=RATIO` | Exit `1` if `unrecognized / visited` exceeds `RATIO`. |
 
 Exit `0` within threshold with no parse errors, `1` on threshold
-breach or parse errors, `64` on missing/invalid paths or flags.
+breach, parse errors or an unsupported `target_ruby`, `64` on missing/invalid paths or
+flags.
 
 ## `rigor effects`
 
@@ -319,7 +322,7 @@ rigor effects {update,check,diff,explain}     # snapshot management
 `rigor effects update` writes `effects.snapshot.path:` (exit `64` if
 unwritable). `rigor effects check` exits `0` when fresh, `1` on drift
 per `effects.snapshot.gate:` (`symmetric` or `additions`); all other
-modes exit `0` on success.
+modes exit `0` on success. Every mode but `--list-labels` exits `1` on an unsupported `target_ruby`.
 
 ## `rigor explain`
 
@@ -385,8 +388,8 @@ rigor sig-gen [options] [paths...]
 
 `--write` and `--check` validate generated RBS with the RBS parser
 before writing and refuse unparseable files (exit `1`). Exit `0` on
-success, `1` if no paths are readable, `--check` detects drift, or
-inline/parse refusals occur, `64` on invalid `--config` or unwritable
+success, `1` if no paths are readable, `--check` detects drift,
+inline/parse refusals occur, or `target_ruby` is unsupported, `64` on invalid `--config` or unwritable
 output path.
 
 ## `rigor lsp`
@@ -421,7 +424,8 @@ rigor baseline <generate|regenerate|dump|drift|prune> [options]
 `generate` / `regenerate` accept `--output=PATH` and
 `--match-mode=rule|message`; `dump` / `drift` / `prune` accept
 `--baseline=PATH`. Positional path arguments or unwritable targets
-exit `64`.
+exit `64`. Every subcommand but `dump` exits `1`, writing nothing, on
+an unsupported `target_ruby`.
 
 ## `rigor triage`
 
@@ -456,7 +460,8 @@ rigor unused [--entry-point=GLOB...] [--limit=N] [--format=text|json] [--config=
 | `--config=PATH` | Override config discovery. |
 
 Refuses `--incremental` (exit non-zero) because reachability requires
-a whole-project scan. Exits `0` on completion, `64` on usage error.
+a whole-project scan. Exits `0` on completion, `1` on an unsupported `target_ruby`,
+`64` on usage error.
 
 ## `rigor coverage`
 
@@ -482,8 +487,9 @@ rigor coverage [options] [paths]
 | `--workers=N` | Parallelize `--protection` / `--mutation` (ignored under `--with-tests`). |
 | `--no-cache` | Ignore the per-file mutation measurement cache. |
 
-Exit `0` if within `--threshold` (or unset), `1` on threshold failure
-or clean-suite failure under `--with-tests`, `64` on usage error.
+Exit `0` if within `--threshold` (or unset), `1` on threshold failure,
+clean-suite failure under `--with-tests` or an unsupported `target_ruby`, `64` on
+usage error.
 
 ## `rigor mcp`
 
@@ -676,6 +682,6 @@ Developer-facing diagnostic variables (`RIGOR_BUDGET_TRACE`,
 | Code | Meaning |
 | --- | --- |
 | `0` | Success (no diagnostic at or above `--fail-on`, or advisory command completed). |
-| `1` | Diagnostics at/above threshold, or command failure (parse error, missing file, `diff` regression, `effects check` drift, `doctor` failure). |
+| `1` | Diagnostics at/above threshold, or command failure (parse error, missing file, an unsupported `target_ruby`, `diff` regression, `effects check` drift, `doctor` failure). |
 | `64` | Usage error (unknown command, bad flag, invalid `.rigor.yml`, unwritable output path). |
 | `70` | Internal fatal error (`SystemStackError` or `NoMemoryError`). |

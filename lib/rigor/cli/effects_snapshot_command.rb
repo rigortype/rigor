@@ -78,11 +78,13 @@ module Rigor
       private
 
       def execute(options)
-        configuration = Configuration.load(options.fetch(:config)).with_effects_enabled
-        current = build_snapshot(configuration, full: options.fetch(:full))
-        return write(configuration, current) if @verb == "update"
+        with_configuration(options.fetch(:config)) do |loaded|
+          configuration = loaded.with_effects_enabled
+          current = build_snapshot(configuration, full: options.fetch(:full))
+          next write(configuration, current) if @verb == "update"
 
-        compare(configuration, current, options)
+          compare(configuration, current, options)
+        end
       end
 
       # ---- update -------------------------------------------------

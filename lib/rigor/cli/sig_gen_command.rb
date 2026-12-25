@@ -58,7 +58,18 @@ module Rigor
         options = parse_options
         return CLI::EXIT_USAGE if options.nil?
 
-        configuration = Configuration.load(options.fetch(:config))
+        with_configuration(options.fetch(:config)) { |configuration| generate(options, configuration) }
+      end
+
+      # The parser `run` parses with, built without parsing anything (the catalogue reads it, ADR-126 WD3).
+      def option_parser(options = {})
+        build_option_parser(options)
+      end
+
+      private
+
+      # @return CLI exit status.
+      def generate(options, configuration)
         paths = @argv.empty? ? configuration.paths : @argv
 
         path_errors = path_diagnostics(paths, configuration)
@@ -94,13 +105,6 @@ module Rigor
         report_unrenderable(generator.unrenderable)
         report_unresolvable_superclasses(generator.unresolvable_superclasses, generator)
       end
-
-      # The parser `run` parses with, built without parsing anything (the catalogue reads it, ADR-126 WD3).
-      def option_parser(options = {})
-        build_option_parser(options)
-      end
-
-      private
 
       # ADR-103 WD9 — the effect table sig-gen writes annotations from, or `nil`.
       #

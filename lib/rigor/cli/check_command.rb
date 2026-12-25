@@ -349,6 +349,10 @@ module Rigor
       # incremental machinery would serve a stale — manufactured — diagnostic, the soundness failure this gate exists to
       # catch. Prints a one-line PASS (exit 0) or the differing diagnostics (exit 1).
       def run_verify_incremental(configuration, options, cache_root)
+        # Both runs it compares would read no file and agree, so it would report OK (#4150).
+        refused = refuse_unsupported_target(configuration)
+        return refused if refused
+
         paths = @argv.empty? ? nil : @argv
         # ADR-85 WD1 — thread the store so the gate also asserts the cache-served producer path stays
         # byte-identical to the uncached full run (`verify_full_diagnostics` builds a nil-store runner).
@@ -1183,6 +1187,8 @@ module Rigor
       # via {CoverageScan} — so it is opt-in to keep the default check path's cost unchanged.
       def compute_coverage(runner, configuration, options)
         return nil unless options.fetch(:coverage)
+        # The run has already reported an unsupported `target_ruby`, and the scan's own parse would raise on it (#4150).
+        return nil unless Source::ProjectParse.supported?(configuration.target_ruby)
 
         require_relative "coverage_scan"
         files = @argv.empty? ? runner.analysis_file_set : runner.analysis_file_set(@argv)

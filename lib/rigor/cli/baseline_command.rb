@@ -171,8 +171,13 @@ module Rigor
       end
 
       def write_baseline(options, verb:)
+        with_configuration(options.fetch(:config)) do |configuration|
+          record_baseline(configuration, options, verb: verb)
+        end
+      end
+
+      def record_baseline(configuration, options, verb:)
         path = options.fetch(:output)
-        configuration = Configuration.load(options.fetch(:config))
         diagnostics = collect_diagnostics(configuration, options)
 
         baseline = Analysis::Baseline.from_diagnostics(diagnostics, match_mode: options.fetch(:match_mode),
@@ -337,7 +342,12 @@ module Rigor
         baseline = load_baseline_or_exit(options.fetch(:baseline))
         return EXIT_USAGE if baseline == :error
 
-        configuration = Configuration.load(options.fetch(:config))
+        with_configuration(options.fetch(:config)) do |configuration|
+          print_drift(baseline, configuration, options)
+        end
+      end
+
+      def print_drift(baseline, configuration, options)
         diagnostics = collect_diagnostics(configuration, options)
         drift_rows = baseline.audit(diagnostics)
 
@@ -402,7 +412,12 @@ module Rigor
         baseline = load_baseline_or_exit(options.fetch(:baseline))
         return EXIT_USAGE if baseline == :error
 
-        configuration = Configuration.load(options.fetch(:config))
+        with_configuration(options.fetch(:config)) do |configuration|
+          prune_cleared(baseline, configuration, options)
+        end
+      end
+
+      def prune_cleared(baseline, configuration, options)
         diagnostics = collect_diagnostics(configuration, options)
         drift_rows = baseline.audit(diagnostics)
         cleared = drift_rows.select { |r| r.status == :cleared }

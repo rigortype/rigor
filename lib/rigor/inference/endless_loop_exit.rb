@@ -40,15 +40,15 @@ module Rigor
       #
       # A name the continuation holds as `Dynamic[top]` (a capped fixpoint's floor) keeps it.
       #
-      # Issue #4032 — a rebound or body-first local holds the ADR-101 optimistic mark an arm holds, and no other
-      # ({LoopExitMarks}).
+      # Issue #4032 — a rebound or body-first local holds the ADR-101 optimistic mark an arm holds, and no other; an
+      # instance variable holds that besides the mark `continuation` already has ({LoopExitMarks}).
       def apply(statements, continuation, breaks, broke, rebound, body_first)
         if break_in_ensure?(statements) || silent_break?(statements, broke)
           return floor_writes(statements, continuation)
         end
         return continuation if breaks.empty?
 
-        marks = LoopExitMarks.new(rebound, *breaks)
+        marks = LoopExitMarks.new(rebound + body_first, *breaks)
         continuation = rebound.reduce(continuation) do |acc, name|
           current = CapturedLocals.bound_type(acc, name)
           next acc if current.nil? || Type::Combinator.untyped?(current)
@@ -58,7 +58,7 @@ module Rigor
         end
         return continuation if body_first.empty?
 
-        body_first.reduce(continuation) { |acc, name| drop_nil(acc, breaks, name) }
+        body_first.reduce(continuation) { |acc, name| marks.remark(drop_nil(acc, breaks, name), name) }
       end
 
       # Every name the loop writes (local, instance, class or global variable) that `continuation` binds reads
@@ -128,7 +128,7 @@ module Rigor
         current = continuation.local(name)
         return continuation unless current && breaks.all? { |scope| never_nil?(scope.local(name)) }
 
-        LoopExitMarks.new([name], *breaks).bind(continuation, name, Narrowing.narrow_non_nil(current))
+        continuation.with_local(name, Narrowing.narrow_non_nil(current))
       end
 
       def never_nil?(type)

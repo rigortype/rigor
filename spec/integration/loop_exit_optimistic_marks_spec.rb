@@ -3,17 +3,20 @@
 require "spec_helper"
 
 # Issue #4032 — ADR-101's optimistic-read mark across a `while` / `until` loop's edges. A rebind through the loop's
-# fixpoint keeps the mark that the scope before the loop, or any pass's fall-through, `next` or `break` exit, holds;
-# past a loop whose condition cannot be falsey only the `break` scopes count.
+# fixpoint keeps the mark that the scope before the loop, or any pass's fall-through or `next` exit, holds, and after
+# the loop also a `break` exit's; past a loop whose condition cannot be falsey only the `break` scopes count.
 #
 # Every program declares `v` as a lookup whose miss is `nil`. The Ruby witness after each is what CRuby 4.0.10 reaches
-# when every lookup misses (`Src#mixed` answers `{}`) and `Src#flag` answers true once: `:miss` means a fold to `:hit`
-# would be a false statement about a correct program.
+# when every lookup misses (`Src#mixed` answers `{}`) and `Src#flag` answers true as often as
+# the program needs: `:miss` means a fold to `:hit` would be a false
+# statement about a correct program.
 module LoopExitMarkPrograms
   SIG = <<~RBS
     class Src
       def mixed: () -> Hash[Symbol, Integer | String]
       def flag: () -> bool
+      def int: () -> Integer
+      def one: () -> Hash[Symbol, 1]
     end
   RBS
 
@@ -131,6 +134,63 @@ module LoopExitMarkPrograms
     RUBY
   }.freeze
 
+  # One name per pass: `w` holds the lookup only after `u` does, although no type moves after the first pass.
+  CHAINS = {
+    "three copies, each a pass behind the last" => <<~RUBY, # :miss
+      s = Src.new
+      w = s.int
+      u = s.int
+      v = s.int
+      while s.flag
+        w = u
+        u = v
+        v = s.mixed[:x]
+      end
+      Rigor.dump_type(w ? :hit : :miss)
+    RUBY
+    "four copies, the first marked by the pass before the fixpoint" => <<~RUBY, # :miss
+      s = Src.new
+      a = s.int
+      w = s.int
+      u = s.int
+      v = s.int
+      while s.flag
+        a = w
+        w = u
+        u = v
+        v = s.mixed[:x]
+      end
+      Rigor.dump_type(a ? :hit : :miss)
+    RUBY
+    "copies that only the pass after the last mark carries to a `break`" => <<~RUBY, # :miss
+      s = Src.new
+      w = s.int
+      u = s.int
+      v = s.int
+      while true
+        break unless s.flag
+        w = u
+        u = v
+        v = s.mixed[:x]
+      end
+      Rigor.dump_type(w ? :hit : :miss)
+    RUBY
+    "a `break` that reads the mark at the entry of the widened pass" => <<~RUBY # :miss
+      v = 1
+      w = :a
+      n = 0
+      while n < 100
+        n += 1
+        if n > 5
+          w = v ? :a : :b
+          break
+        end
+        v = Src.new.mixed[:x]
+      end
+      Rigor.dump_type(w == :a ? :hit : :miss)
+    RUBY
+  }.freeze
+
   # An instance variable bound only by a second pass, and the mark the loop's own rebind of an ivar already kept.
   IVARS = {
     "an instance variable bound only by a second pass" => <<~RUBY, # :miss
@@ -158,13 +218,13 @@ end
 RSpec.describe "optimistic-read marks across a loop's edges (#4032)", type: :runner do
   def findings(source)
     analyze(source, sig: { "src.rbs" => LoopExitMarkPrograms::SIG })
-      .diagnostics.sort_by { |d| [d.line, d.column] }
+      .diagnostics.reject { |d| d.rule == "flow.dead-assignment" }.sort_by { |d| [d.line, d.column] }
       .map { |d| d.rule == "dump.type" ? d.message : d.rule }
   end
 
   def method_of(body) = "class Probe\n  def m(k)\n#{body.gsub(/^/, '    ')}  end\nend\n"
 
-  LoopExitMarkPrograms::RESTORED.merge(LoopExitMarkPrograms::IVARS).each do |name, body|
+  LoopExitMarkPrograms::RESTORED.merge(LoopExitMarkPrograms::CHAINS, LoopExitMarkPrograms::IVARS).each do |name, body|
     it "keeps the miss arm after #{name}" do
       expect(findings(method_of(body))).to eq(["dump_type: :hit | :miss"])
     end
@@ -222,10 +282,9 @@ RSpec.describe "optimistic-read marks across a loop's edges (#4032)", type: :run
     expect(findings(method_of(program))).to eq(["dump_type: :hit | :miss"])
   end
 
-  # The rule counts every exit of a pass, a `break` included, so a later pass's entry holds the mark although Ruby
-  # never runs another pass after a `break`. A mark only withholds a fold.
-  it "enters a later pass with the mark a `break` exit held" do
-    program = <<~RUBY
+  # No pass follows a `break`, so the mark its exit holds reaches the continuation and no pass entry.
+  it "enters no later pass with the mark a `break` exit held" do
+    program = <<~RUBY # v is 1 at every pass entry
       v = 1
       n = 0
       while n < 3
@@ -237,6 +296,134 @@ RSpec.describe "optimistic-read marks across a loop's edges (#4032)", type: :run
         end
       end
     RUBY
+    expect(findings(method_of(program))).to eq(["dump_type: :hit"])
+  end
+
+  it "keeps the scope before a `begin … end while` loop at the entry of its passes" do
+    # Ruby: :miss on the first pass, then :hit.
+    program = <<~RUBY
+      v = Src.new.mixed[k]
+      s = Src.new
+      begin
+        Rigor.dump_type(v ? :hit : :miss)
+        v = 1
+      end while s.flag
+    RUBY
     expect(findings(method_of(program))).to eq(["dump_type: :hit | :miss"])
+  end
+
+  it "drops the mark before a `begin … end while` loop whose body always overwrites it" do
+    # Ruby: :hit, and the body runs before the condition is first tested.
+    program = <<~RUBY
+      v = Src.new.mixed[k]
+      s = Src.new
+      begin
+        v = 1
+      end while s.flag
+      Rigor.dump_type(v ? :hit : :miss)
+    RUBY
+    expect(findings(method_of(program))).to eq(["dump_type: :hit"])
+  end
+
+  it "keeps an instance variable's mark no `break` arm holds past an endless loop" do
+    # Ruby: :hit, since the loop is only left once `@u` holds a value.
+    program = <<~RUBY
+      s = Src.new
+      @u = s.int
+      @v = s.int
+      while true
+        @u = @v
+        @v = s.mixed[:x]
+        break if @u && s.flag
+      end
+      Rigor.dump_type(@u ? :hit : :miss)
+    RUBY
+    expect(findings(method_of(program))).to eq(["dump_type: :hit"])
+  end
+
+  it "forgets a miss answer two passes disagree on" do
+    # Ruby: :miss. `v` is `false` after a pass, which `v.nil?` does not exclude, though it excludes the first miss.
+    program = <<~RUBY
+      v = Src.new.mixed[k]
+      s = Src.new
+      while s.flag
+        v = !Src.new.mixed[:x].nil?
+      end
+      unless v.nil?
+        Rigor.dump_type(v ? :hit : :miss)
+      end
+    RUBY
+    expect(findings(method_of(program))).to eq(["dump_type: :hit | :miss"])
+  end
+
+  it "joins an instance variable's own mark with the pass exits' past a `begin … end while` loop" do
+    # Ruby: never here, since the lookup misses; on a hit `@v` is truthy. The ivar keeps the mark the scope before the
+    # loop had, whose miss answer is `false`, so the two miss answers are forgotten.
+    program = <<~RUBY
+      @v = !Src.new.mixed[k].nil?
+      s = Src.new
+      begin
+        @v = Src.new.mixed[:x]
+      end while s.flag
+      unless @v.nil?
+        Rigor.dump_type(@v ? :hit : :miss)
+      end
+    RUBY
+    expect(findings(method_of(program))).to eq(["dump_type: :hit | :miss"])
+  end
+
+  it "keeps a type the settled assumption covers when only a mark is still moving" do
+    # Ruby: 1, or nil when the lookup misses. The last pass runs for the marks alone and widens nothing.
+    program = <<~RUBY
+      s = Src.new
+      a = 1
+      w = 1
+      u = 1
+      v = 1
+      while s.flag
+        a = w
+        w = u
+        u = v
+        v = s.one[:x]
+      end
+      Rigor.dump_type(w)
+    RUBY
+    expect(findings(method_of(program))).to eq(["dump_type: 1"])
+  end
+
+  # `v2` is marked by the last pass the cap allows, so no pass enters with it. `annotate` re-records the body with
+  # what the last pass entered with, which is what `check` reads.
+  it "shows `annotate` the entry `check` reads when the cap leaves a mark out of the passes" do
+    program = <<~RUBY
+      s = Src.new
+      v1 = s.int
+      v2 = s.int
+      v3 = s.int
+      v4 = s.int
+      v5 = s.int
+      while s.flag
+        x = v2 ? :hit : :miss
+        Rigor.dump_type(x)
+        v1 = v2
+        v2 = v3
+        v3 = v4
+        v4 = v5
+        v5 = s.mixed[:x]
+      end
+    RUBY
+    source = method_of(program)
+    expect(findings(source)).to eq(["dump_type: :hit"])
+    expect(annotated_line(source, "x = ")).to end_with("#=> :hit")
+  end
+
+  def annotated_line(source, fragment)
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "probe.rb"), source)
+      Dir.mkdir(File.join(dir, "sig"))
+      File.write(File.join(dir, "sig", "src.rbs"), LoopExitMarkPrograms::SIG)
+      out = StringIO.new
+      Dir.chdir(dir) { Rigor::CLI.new(%w[annotate probe.rb], out: out, err: StringIO.new).run }
+      out.string.lines.find { |line| line.include?(fragment) }.rstrip
+    end
   end
 end

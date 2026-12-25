@@ -6,57 +6,102 @@ require_relative "optimistic_origin"
 module Rigor
   module Inference
     # Issue #4032 — the ADR-101 optimistic marks a loop's rebinds carry across its edges. A rebind through
-    # {#bind} holds the mark that any scope given to {.new} or {#record} holds for the name, joined as
-    # `Scope#join` joins two arms' marks: a name two of them mark keeps its miss answer only when they agree.
+    # {#bind} holds the mark that any scope given to {.new}, {#record} or {#record_pass} holds for the name, joined
+    # as `Scope#join` joins two arms' marks: a name two of them mark keeps its miss answer only when they agree.
     #
-    # A `while` / `until` loop records the scope before the loop with each pass's fall-through, `next` and `break`
-    # exits ({StatementEvaluator#converged_loop_scope}); past a loop whose predicate cannot be falsey only the
-    # `break` scopes are given ({EndlessLoopExit.apply}). Class variables and globals carry no mark.
+    # The sources are {StatementEvaluator#converged_loop_scope}'s: the scope before the loop and each pass's
+    # fall-through and `next` exit enter the next pass, and the `break` scopes join those for the continuation
+    # ({#past}). A body that always runs leaves the scope before the loop out of the continuation, and past a loop
+    # whose predicate cannot be falsey only the `break` scopes are given ({EndlessLoopExit.apply}). Class variables
+    # and globals carry no mark.
     class LoopExitMarks
       # The loop's fixpoint-tracked names.
       attr_reader :names
 
       def initialize(names, *scopes)
         @names = names
-        @marks = {}
+        @marks = {}.freeze
+        @exited = @marks
         record(*scopes)
+        @entered = @marks
       end
 
-      def initialize_copy(source)
-        super
-        @marks = @marks.dup
-      end
-
+      # The table is replaced on a change, never written in place, so {#grew?} and {#as_last_entered} compare and
+      # keep whole tables.
       def record(*scopes)
-        scopes.each do |scope|
-          @names.each do |name|
-            mark = entry(scope, name)
-            @marks[name] = join(@marks[name], mark) if mark
-          end
-        end
+        marks = scopes.reduce(@marks) { |table, scope| added(table, scope) }
+        @marks = marks unless marks.equal?(@marks) # {NONE} is frozen
         self
       end
+
+      # {#record} for one pass's exit, remembering the marks that pass entered with.
+      def record_pass(exit_scope)
+        @entered = @marks
+        @exited = added(@exited, exit_scope)
+        record(exit_scope)
+      end
+
+      # The table the continuation of loop `node` binds through, before its `break` scopes are recorded: none past
+      # an endless loop ({EndlessLoopExit.apply} marks those), the pass exits' alone past a body that always runs.
+      def past(node, endless:)
+        return NONE if endless
+
+        node.begin_modifier? ? dup.from_exits : self
+      end
+
+      # Whether the last pass added a mark, so no pass has entered with the marks as they stand.
+      def grew? = !@entered.equal?(@marks)
+
+      # A copy holding the marks the last pass entered with, for the display path's re-record of that pass.
+      def as_last_entered = dup.rewind
 
       # `scope` with `name` bound to `type` for the loop's next iteration or continuation, holding the recorded mark
       # besides any mark `CapturedLocals.bind` keeps for an instance variable. A name with no recorded mark binds as
       # `StatementEvaluator#bind_capture` binds it.
       def bind(scope, name, type)
-        local = CapturedLocals.local_name?(name)
-        rebound = local ? scope.with_local(name, type) : CapturedLocals.bind(scope, name, type)
-        mark = @marks[name]
-        return rebound unless mark
+        bound = CapturedLocals.local_name?(name) ? scope.with_local(name, type) : CapturedLocals.bind(scope, name, type)
+        remark(bound, name)
+      end
 
-        mark = join(entry(rebound, name), mark)
+      # `scope` with the recorded mark of `name` added to the binding it holds.
+      def remark(scope, name)
+        mark = @marks[name]
+        return scope unless mark
+
+        mark = join(entry(scope, name), mark)
         cause = OptimisticOrigin.bound_cause(mark)
         miss = OptimisticOrigin.bound_miss(mark)
-        return rebound.with_optimistic_local(name, cause, miss: miss) if local
+        return scope.with_optimistic_local(name, cause, miss: miss) if CapturedLocals.local_name?(name)
 
-        rebound.with_optimistic_ivar(name, cause, miss: miss)
+        scope.with_optimistic_ivar(name, cause, miss: miss)
       end
 
       NONE = Ractor.make_shareable(new([].freeze))
 
+      protected
+
+      def rewind
+        @marks = @entered
+        self
+      end
+
+      def from_exits
+        @marks = @exited
+        self
+      end
+
       private
+
+      # `table` with the marks `scope` holds for the loop's names joined in; `table` itself when that adds nothing.
+      def added(table, scope)
+        @names.reduce(table) do |marks, name|
+          mark = entry(scope, name)
+          next marks unless mark
+
+          joined = join(marks[name], mark)
+          joined == marks[name] ? marks : marks.merge(name => joined).freeze
+        end
+      end
 
       # The mark table entry `scope` holds for `name`, or nil.
       def entry(scope, name)

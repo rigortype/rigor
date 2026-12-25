@@ -32,51 +32,76 @@ module Rigor
       # @param widen — value-pinned widener (Constant -> Nominal).
       # @param evaluate_body — `bindings -> exit_bindings` — evaluates the body once from `bindings`
       #   (the per-name current assumption) and returns the per-name exit binding it produced.
+      # @param again — asked after a pass that moved no binding; true runs another pass, within {CAP}, for a
+      #   caller that carries state besides the types (issue #4032's optimistic marks).
       # @return the continuation binding per name.
-      def converge(names:, seed_bindings:, widen:, evaluate_body:)
+      def converge(names:, seed_bindings:, widen:, evaluate_body:, again: nil)
         return {} if names.empty?
 
         # Running assumption per name; seeded with the pre-state binding, which stays a join constituent
         # throughout (0-iteration soundness).
         assumption = seed_bindings.dup
+        settled = false
 
         (0...CAP).each do |iteration|
           last_iteration = iteration == CAP - 1
           exit_bindings = evaluate_body.call(assumption)
+          # A pass run only for `again` whose exits the settled assumption covers widens nothing.
+          break if settled && last_iteration && covered?(assumption, names, exit_bindings)
 
-          stable = true
-          names.each do |name|
-            exit_type = exit_bindings[name]
-            next if exit_type.nil? # body did not write it this pass
+          next widen_into(assumption, names, exit_bindings, widen) if last_iteration
 
-            if last_iteration
-              # On the final permitted iteration widen BOTH the running assumption and the fresh exit type to
-              # their nominal bases before joining: Rigor's `union` keeps `Constant[1]` and `Nominal[Integer]`
-              # as distinct members, so an accumulator (`+=`/`*=`) producing a fresh constant per pass would
-              # never converge without collapsing both sides first. If the join is still wider than the
-              # widened assumption (structural compounding, `a = [a]`), the local floors to `Dynamic[top]`.
-              base = widen.call(assumption[name])
-              joined = Type::Combinator.union(base, widen.call(exit_type))
-              if joined == base
-                assumption[name] = joined
-              else
-                BudgetTrace.hit(BudgetTrace::BLOCK_WRITEBACK_CAP)
-                assumption[name] = Type::Combinator.untyped
-              end
-            else
-              joined = Type::Combinator.union(assumption[name], exit_type)
-              next if joined == assumption[name]
-
-              stable = false
-              assumption[name] = joined
-            end
-          end
-
-          break if stable
+          stable = settled = join_all(assumption, names, exit_bindings)
+          break if stable && !again&.call
         end
 
         assumption
       end
+
+      # Joins one pass's exits into the running assumption; true when no binding moved.
+      def join_all(assumption, names, exit_bindings)
+        names.reduce(true) do |stable, name|
+          exit_type = exit_bindings[name]
+          next stable if exit_type.nil? # body did not write it this pass
+
+          joined = Type::Combinator.union(assumption[name], exit_type)
+          next stable if joined == assumption[name]
+
+          assumption[name] = joined
+          false
+        end
+      end
+      private_class_method :join_all
+
+      # On the final permitted iteration widen BOTH the running assumption and the fresh exit type to their nominal
+      # bases before joining: Rigor's `union` keeps `Constant[1]` and `Nominal[Integer]` as distinct members, so an
+      # accumulator (`+=`/`*=`) producing a fresh constant per pass would never converge without collapsing both
+      # sides first. If the join is still wider than the widened assumption (structural compounding, `a = [a]`), the
+      # local floors to `Dynamic[top]`.
+      def widen_into(assumption, names, exit_bindings, widen)
+        names.each do |name|
+          exit_type = exit_bindings[name]
+          next if exit_type.nil?
+
+          base = widen.call(assumption[name])
+          joined = Type::Combinator.union(base, widen.call(exit_type))
+          if joined == base
+            assumption[name] = joined
+          else
+            BudgetTrace.hit(BudgetTrace::BLOCK_WRITEBACK_CAP)
+            assumption[name] = Type::Combinator.untyped
+          end
+        end
+      end
+      private_class_method :widen_into
+
+      def covered?(assumption, names, exit_bindings)
+        names.all? do |name|
+          exit_type = exit_bindings[name]
+          exit_type.nil? || Type::Combinator.union(assumption[name], exit_type) == assumption[name]
+        end
+      end
+      private_class_method :covered?
     end
   end
 end

@@ -122,6 +122,37 @@ RSpec.describe "core overlays for methods and arguments rbs omits (#4200)", type
       .to eq([[4, "call.undefined-method"]])
   end
 
+  # The declared types of the three arms, which no `check` example can ask where an upstream arm lacks the position.
+  # The first arm wins the selection, so the order is part of the pin.
+  it "prepends an arm to to_binary, runtime_stats and getaddrinfo" do
+    loader = Rigor::Environment::RbsLoader.new(libraries: %w[resolv])
+    arms = [
+      loader.instance_definition("RubyVM::InstructionSequence").methods[:to_binary],
+      loader.singleton_definition("RubyVM::YJIT").methods[:runtime_stats],
+      loader.singleton_definition("Addrinfo").methods[:getaddrinfo]
+    ].map { |method| method.method_types.first.to_s }
+    text = "::String | ::Integer | ::NilClass"
+    hint = "?::Symbol | ::Integer | ::String | ::NilClass"
+
+    expect(arms).to eq(
+      [
+        "(?::String | ::NilClass extra_data) -> ::String",
+        "(::Symbol | ::NilClass key) -> untyped",
+        "(::String | ::NilClass nodename, #{text} service, #{hint} family, #{hint} socktype, " \
+        "?::Integer | ::NilClass protocol, ?::Integer | ::NilClass flags, ?timeout: untyped) -> ::Array[::Addrinfo]"
+      ]
+    )
+  end
+
+  # A supplement that loaded without its library would declare a class holding these methods alone, and report every
+  # other method on it.
+  it "declares nothing on Open3 or Addrinfo where their libraries are not loaded" do
+    loader = Rigor::Environment::RbsLoader.new(libraries: [])
+
+    expect(loader.singleton_definition("Open3")).to be_nil
+    expect(loader.singleton_definition("Addrinfo")).to be_nil
+  end
+
   # Known limits, not the wanted answers: CRuby raises `TypeError` for both. rbs's own arm has no positional parameter,
   # and the argument check over several arms skips a position that one of them lacks. Flip this when the check reads
   # only the arms that can take the call, or when rbs drops those arms.

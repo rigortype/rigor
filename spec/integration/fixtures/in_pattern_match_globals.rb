@@ -242,6 +242,26 @@ def class_and_literal_values(s, v)
   assert_type("String", $1)
 end
 
+# Issue #4149 — a `when` whose test rebinds the subject. Called with "zz" and `/(a)/`: prints `hit1`.
+class Resetting
+  def reset!
+    (@x = "ab"
+     nil)
+  end
+
+  def read(s, re)
+    @x = "ab"
+    s = "#{s}"
+    return if s =~ /(\d+)/
+
+    case @x
+    when reset!, re
+      assert_type("Dynamic[top]", $1)
+      puts "hit1" if $1
+    end
+  end
+end
+
 # Positive control: no pattern runs, so `$1` stays nil. Prints nothing.
 def control(s)
   s = "#{s}"

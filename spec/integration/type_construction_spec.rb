@@ -1625,7 +1625,7 @@ RSpec.describe "Rigor type construction (integration)" do
   end
 
   # Issues #4149, #4086 — a value in an `in` / `=>` pattern that may be a Regexp leaves the match globals
-  # `Dynamic[top]`.
+  # `Dynamic[top]`; a `when` whose test rebinds the subject does too.
   describe "fixtures/in_pattern_match_globals.rb — match globals past a pattern value" do
     let(:harness) { harness_for("in_pattern_match_globals") }
 

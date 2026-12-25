@@ -202,10 +202,15 @@ module Rigor
         # For each core class and operator, the class and its ancestors up to and including the one that owns
         # the operator at runtime (`Integer#eql?` is `Numeric`'s, `nil == x` is `BasicObject`'s). A project
         # definition on any of them is the method the member runs; one above the owner is shadowed by it.
+        #
+        # Ruby 4.1 gave `nil`, `true` and `false` a `==` of their own. The project may run on an older Ruby than the
+        # one running Rigor, where a reopened `Object#==` still decides, so their `==` keeps the whole chain on both.
         OPERATOR_OWNER_CHAINS = EQUALITY_CORE_CLASSES.each_with_object({}) do |klass, chains|
           %i[== eql?].each do |operator|
             ancestors = klass.ancestors
-            owner_index = ancestors.index(klass.instance_method(operator).owner)
+            singleton_value = [NilClass, TrueClass, FalseClass].include?(klass)
+            owner = singleton_value && operator == :== ? BasicObject : klass.instance_method(operator).owner
+            owner_index = ancestors.index(owner)
             chains[[klass.name, operator]] = ancestors[0..owner_index].map(&:name).freeze
           end
         end.freeze

@@ -6,8 +6,8 @@ require "tmpdir"
 # declaration.
 #
 # No rbs release through 4.3 declares Ruby 4.1's new core methods, so `data/core_overlay/` does. rbs 4.4.0 declares
-# most of them, and there those files stand down (issue #4177, `CoreOverlayTables::RBS_LINE_CORE_OVERLAYS`). Two ways that could
-# go wrong silently, since Rigor fails soft to `Dynamic[top]` for a class whose definition does not build:
+# most of them, and there those files stand down (issue #4177, `CoreOverlayTables::RBS_LINE_CORE_OVERLAYS`). Two ways
+# that could go wrong silently, since Rigor fails soft to `Dynamic[top]` for a class whose definition does not build:
 #
 # * an overlay that does not build on one rbs line (an alias that line lacks, a `RecursiveAncestorError` from a
 #   module `Kernel` includes) takes the whole class down, with every real method and typo in it;

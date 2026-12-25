@@ -1,0 +1,3 @@
+- **[inference]** `CSV.read`, `CSV.readlines`, `CSV.parse` and `CSV.parse_line` with `headers:` written at the call now read as `CSV::Table` or `CSV::Row`, so ordinary table and row code no longer reports an undefined method or an argument type mismatch. ([#4323](https://github.com/rigortype/rigor/pull/4323))
+  - A call whose `headers:` cannot be read from its source, such as `headers: flag` or a `**` hash, now answers an untyped value, so nothing on its result is reported.
+  - `CSV.read(path, headers: true).flatten`, which raises `NoMethodError`, is now reported.

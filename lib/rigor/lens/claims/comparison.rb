@@ -68,7 +68,7 @@ module Rigor
             "literal_outside_class" unless left_ancestors.include?(right_name)
           elsif right.kind == :literal
             "literal_outside_class" unless right_ancestors.include?(left_name)
-          elsif !left_ancestors.include?(right_name) && !right_ancestors.include?(left_name)
+          elsif @proof.unrelated_classes?(left_name, right_name)
             "unrelated_classes"
           end
         end

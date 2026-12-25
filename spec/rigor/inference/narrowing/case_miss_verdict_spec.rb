@@ -71,7 +71,7 @@ RSpec.describe Rigor::Inference::Narrowing::CaseMissVerdict do
     end
 
     # Every Ruby-reopened class below is declared in RBS without `def self.===`, so `class_pattern_certainty` answers
-    # `:no` and only `custom_case_equality?` can turn each one into `:unknown`.
+    # `:no` and only `singleton_operator_overridden?` can turn each one into `:unknown`.
     describe "custom self.=== spellings" do
       let(:custom_source) do
         <<~RUBY
@@ -149,6 +149,93 @@ RSpec.describe Rigor::Inference::Narrowing::CaseMissVerdict do
           expect(described_class.condition(parse("PlainRbs"), nil, project)).to eq(:no_match)
         end
       end
+    end
+  end
+
+  # Issue #4239 — the same search, asked about the comparison a class-object guard runs.
+  describe ".singleton_operator_overridden?" do
+    let(:project) do
+      indexed_scope(<<~RUBY, rbs: <<~RBS)
+        class Own; def self.==(other) = true; end
+        class SubOwn < Own; end
+        class Ver; extend Comparable; def self.<=>(other) = 0; end
+        module Ordering; def <(other) = true; end
+        class Ordered; extend Ordering; end
+        class Plain; end
+        class Outside; end
+        def Outside.==(other) = true
+        class Aliased; def self.same?(other) = true; singleton_class.alias_method(:==, :same?); end
+        class RbsParent; def self.==(other) = true; end
+      RUBY
+        class RbsVer
+          extend Comparable
+        end
+        class RbsParent
+        end
+        class RbsChild < RbsParent
+        end
+        class RbsOwn
+          def self.<=: (untyped) -> bool
+        end
+        class PlainRbs
+        end
+      RBS
+    end
+
+    it "answers false for a class nothing redefines the operator on" do
+      %w[Integer String Plain PlainRbs].each do |name|
+        %i[== != eql? < <= > >=].each do |selector|
+          expect(described_class.singleton_operator_overridden?(name, selector, project))
+            .to be(false), "#{name} #{selector}"
+        end
+      end
+    end
+
+    it "sees a singleton definition of the operator, on the class or an ancestor" do
+      expect(described_class.singleton_operator_overridden?("Own", :==, project)).to be(true)
+      expect(described_class.singleton_operator_overridden?("SubOwn", :==, project)).to be(true)
+      expect(described_class.singleton_operator_overridden?("Own", :<=, project)).to be(false)
+    end
+
+    it "sees a definition spelled outside the class body, and an alias" do
+      expect(described_class.singleton_operator_overridden?("Outside", :==, project)).to be(true)
+      expect(described_class.singleton_operator_overridden?("Aliased", :==, project)).to be(true)
+      expect(described_class.singleton_operator_overridden?("Outside", :<, project)).to be(false)
+      expect(described_class.singleton_operator_overridden?("Aliased", :<, project)).to be(false)
+    end
+
+    it "sees a definition on an ancestor only RBS gives the class" do
+      expect(described_class.singleton_operator_overridden?("RbsChild", :==, project)).to be(true)
+      expect(described_class.singleton_operator_overridden?("RbsChild", :<, project)).to be(false)
+    end
+
+    it "counts `extend Comparable`, in source or in RBS alone, for `==` and the four ordering operators" do
+      %w[Ver RbsVer].each do |name|
+        %i[== < <= > >=].each do |selector|
+          expect(described_class.singleton_operator_overridden?(name, selector, project))
+            .to be(true), "#{name} #{selector}"
+        end
+        # Ruby: `Ver.method(:eql?).owner` is Kernel; Comparable defines neither `eql?` nor `!=`.
+        expect(described_class.singleton_operator_overridden?(name, :eql?, project)).to be(false)
+        expect(described_class.singleton_operator_overridden?(name, :!=, project)).to be(false)
+      end
+    end
+
+    it "sees the operator an extended project module defines, and only that one" do
+      expect(described_class.singleton_operator_overridden?("Ordered", :<, project)).to be(true)
+      expect(described_class.singleton_operator_overridden?("Ordered", :==, project)).to be(false)
+    end
+
+    it "sees an RBS singleton declaration of the operator" do
+      expect(described_class.singleton_operator_overridden?("RbsOwn", :<=, project)).to be(true)
+      expect(described_class.singleton_operator_overridden?("RbsOwn", :==, project)).to be(false)
+    end
+
+    it "keeps a `define_method` naming `===` to the `===` selector" do
+      project = indexed_scope("class Plain; end\nPlain.define_singleton_method(:===) { |x| x.nil? }\n")
+
+      expect(described_class.singleton_operator_overridden?("Integer", :===, project)).to be(true)
+      expect(described_class.singleton_operator_overridden?("Integer", :==, project)).to be(false)
     end
   end
 

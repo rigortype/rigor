@@ -11,7 +11,7 @@ The exhaustive erasure rules, including the hash-shape erasure algorithm, are in
 | `C`, `C[A]` | Nominal instance type | Same |
 | `_I`, `_I[A]` | Interface type | Same |
 | `alias`, `alias[A]` | Alias reference, expanded on demand | Same or expanded alias |
-| `singleton(C)` | Singleton class object type | Same |
+| `singleton(C)` | Class object type: `C` or a class below it ([below](#singletonc)) | Same |
 | string, symbol, integer, `true`, `false` literal | Literal singleton type | Same |
 | `A \| B` | Union type | Same after erased operands |
 | `A & B` | Intersection type | Same after erased operands |
@@ -51,6 +51,12 @@ If an internal type contains one of these markers in an invalid RBS context, the
 RBS records (`{ key: T }`) and tuples (`[A, B]`) are accepted as exact forms. Rigor's internal hash and array shapes (see [structural-interfaces-and-object-shapes.md](structural-interfaces-and-object-shapes.md)) extend these RBS forms with required/optional/extra-key policies and read-only markers; those extensions erase deterministically (see [rbs-erasure.md](rbs-erasure.md)).
 
 A tuple accepts another tuple of the same arity whose members it accepts position by position. It does not reject an `Array[E]` on length, which the array does not carry: it answers "maybe" unless some tuple member accepts no member of `E` (`[Integer, Integer]` against `Array[String]` is still a mismatch). A declared `[String, String]` therefore accepts an `Array[String]` argument or return value without a diagnostic, even when the array's length differs at runtime.
+
+### `singleton(C)`
+
+`singleton(C)` is an upper bound, as RBS reads it: it holds the class object `C` and the class object of every class below `C`, so `singleton(Numeric)` holds `Integer`. For a module `M` it holds `M` and every class and module that includes it.
+
+No type says "the class object `C` and no other". A value typed `singleton(Hash)` that is not `Hash` is a subclass the type cannot name: `Class.new(Hash).new.class == Hash` is false in Ruby. So a comparison of two `singleton(C)` types never proves two class objects identical, and a guard that fails against `C` does not remove `singleton(C)` from a value ([control-flow-analysis.md](control-flow-analysis.md#class-object-guards)). The one class object Rigor reads as exact is a constant reference that names the class its own type names, which is known from the source and not from a type.
 
 ### Type variables
 

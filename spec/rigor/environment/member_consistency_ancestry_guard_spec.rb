@@ -16,6 +16,11 @@ require "rigor/environment/member_consistency"
 # fails CI instead of producing false errors. Only this direction can make the proof wrong: RBS naming an
 # ancestor Ruby lacks only ever makes the proof say less.
 #
+# Issue #4239 — the same proof calls two classes unrelated when neither RBS chain holds the other, which is also
+# true of two names Ruby binds to one object (`Errno::EAGAIN` and `Errno::EWOULDBLOCK`, declared as two classes).
+# The guard groups the candidate names by the object they load as and fails on a pair `RbsProof` would not
+# withhold (`RbsProof.possibly_one_object?`).
+#
 # It runs in a subprocess because it requires every library it checks, and a class those requires define
 # would change answers elsewhere in the suite (the subtype check resolves loaded classes).
 RSpec.describe "MemberConsistency::RbsProof ancestry guard" do
@@ -43,6 +48,7 @@ RSpec.describe "MemberConsistency::RbsProof ancestry guard" do
       end
       compared = 0
       mismatches = []
+      names_by_object = Hash.new { |hash, key| hash[key] = [] }.compare_by_identity
       env.class_decls.each do |type_name, entry|
         next unless entry.is_a?(RBS::Environment::ClassEntry) && core_or_stdlib.call(entry)
 
@@ -60,6 +66,7 @@ RSpec.describe "MemberConsistency::RbsProof ancestry guard" do
           next
         end
         compared += 1
+        names_by_object[runtime] << name
         runtime.ancestors.each do |ancestor|
           next unless ancestor.instance_of?(Class) && ancestor != runtime && ancestor.name
 
@@ -83,12 +90,14 @@ RSpec.describe "MemberConsistency::RbsProof ancestry guard" do
         only = rbs.reject { |ancestor| host.include?(ancestor) || ancestor.start_with?("RBS::Unnamed") }
         rbs_only[name] = only.sort unless only.empty?
       end
-      puts JSON.generate("compared" => compared, "mismatches" => mismatches.uniq.sort, "rbs_only" => rbs_only)
+      aliases = names_by_object.values.select { |names| names.size > 1 }.map(&:sort).sort
+      puts JSON.generate("compared" => compared, "mismatches" => mismatches.uniq.sort, "rbs_only" => rbs_only,
+                         "aliases" => aliases)
     RUBY
   end
 
   let(:libraries) do
-    (Rigor::Environment::DEFAULT_LIBRARIES + %w[set weakref ostruct socket net-http zlib openssl]).uniq
+    (Rigor::Environment::DEFAULT_LIBRARIES + %w[set weakref ostruct socket net-http zlib openssl json]).uniq
   end
 
   let(:result) do
@@ -116,5 +125,19 @@ RSpec.describe "MemberConsistency::RbsProof ancestry guard" do
                           "RBS and Ruby disagree about these ancestries (class, Ruby ancestor RBS omits): " \
                           "#{unexcluded.inspect}. Add the classes to RbsProof::UNRELIABLE_ANCESTRY, or " \
                           "`rbs.contradicting-signature` reports them as disjoint on correct code."
+  end
+
+  it "finds no two names of one class outside what RbsProof withholds" do
+    proof = Rigor::Environment::MemberConsistency::RbsProof
+    groups = result.fetch("aliases")
+    # Not vacuous: the Errno names that share an errno, and the listed names rbs declares on both sides.
+    expect(groups.flatten).to include("Errno::EAGAIN", "OpenSSL::PKey::DHError", "JSON::State")
+
+    pairs = groups.flat_map { |names| names.combination(2).to_a }
+    uncovered = pairs.reject { |left, right| proof.possibly_one_object?(left, right) }
+    expect(uncovered).to be_empty,
+                         "Ruby binds these pairs of names to one class and RBS declares each on its own: " \
+                         "#{uncovered.inspect}. Add the names to RbsProof::ALIASED_NAMES, or a proof calls two " \
+                         "names of one class unrelated."
   end
 end

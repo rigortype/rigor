@@ -105,6 +105,22 @@ module Rigor
           "Tempfile" => %w[File IO Enumerable File::Constants Object Kernel PP::ObjectMixin].to_set.freeze
         }.freeze
 
+        # Issue #4239 — core and stdlib names RBS declares as separate classes and Ruby binds to one object, so no
+        # proof may call two of them unrelated: `Net::HTTPServerException` is `Net::HTTPClientException`, each
+        # `OpenSSL::PKey::*Error` is `OpenSSL::PKey::PKeyError` (openssl 4), and `JSON::State` is
+        # `JSON::Ext::Generator::State`. rbs 4.3 declares only the first of the two `Net` names, so that pair is
+        # listed ahead of a signature that declares both. Two names under `Errno::` are covered by
+        # {ALIASED_NAMESPACE} instead: which of them share an errno, and so a class, depends on the platform
+        # (`Errno::EAGAIN` and `Errno::EWOULDBLOCK` nearly everywhere). The ancestry guard spec finds the pairs
+        # afresh and fails on one missing here.
+        ALIASED_NAMES = %w[
+          Net::HTTPServerException Net::HTTPClientException
+          OpenSSL::PKey::PKeyError OpenSSL::PKey::DHError OpenSSL::PKey::DSAError OpenSSL::PKey::ECError
+          OpenSSL::PKey::RSAError
+          JSON::State JSON::Ext::Generator::State
+        ].to_set.freeze
+        ALIASED_NAMESPACE = "Errno::"
+
         # @param loader — the project's {RbsLoader}, whose built environment answers the hierarchy.
         def initialize(loader)
           @loader = loader
@@ -118,6 +134,27 @@ module Rigor
           return @ancestors[key] if @ancestors.key?(key)
 
           @ancestors[key] = core_class_ancestors(key)
+        end
+
+        # True when `left` and `right` are proven to be two classes with no instance in common: {#class_ancestors}
+        # answers for both, neither list holds the other, and the two names cannot be one object
+        # ({.possibly_one_object?}). False says only that nothing was proven.
+        def unrelated_classes?(left, right)
+          left_key = left.to_s.delete_prefix("::")
+          right_key = right.to_s.delete_prefix("::")
+          left_ancestors = class_ancestors(left_key)
+          right_ancestors = class_ancestors(right_key)
+          return false if left_ancestors.nil? || right_ancestors.nil?
+          return false if left_ancestors.include?(right_key) || right_ancestors.include?(left_key)
+
+          !self.class.possibly_one_object?(left_key, right_key)
+        end
+
+        # True when Ruby may bind the two names to one class object although RBS declares each on its own.
+        def self.possibly_one_object?(left, right)
+          return true if left.start_with?(ALIASED_NAMESPACE) && right.start_with?(ALIASED_NAMESPACE)
+
+          ALIASED_NAMES.include?(left) && ALIASED_NAMES.include?(right)
         end
 
         private

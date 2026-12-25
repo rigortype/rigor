@@ -645,11 +645,7 @@ module Rigor
         end
 
         def unrelated_classes?(left, right)
-          left_ancestors = @proof.class_ancestors(left)
-          right_ancestors = @proof.class_ancestors(right)
-          return false if left_ancestors.nil? || right_ancestors.nil?
-
-          !left_ancestors.include?(right) && !right_ancestors.include?(left)
+          @proof.unrelated_classes?(left, right)
         end
 
         # Folds per-position results into one verdict: any contradiction wins, then any undecided position,

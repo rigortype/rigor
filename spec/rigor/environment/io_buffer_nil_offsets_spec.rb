@@ -60,6 +60,15 @@ RSpec.describe "IO::Buffer's nil offsets and lengths (#4198)", type: :runner do
     expect(errors("b.hexdump(0, 8, nil)")).to eq([])
   end
 
+  # Why the arms are continuations and not a prepended module, which would replace the class's definition whole.
+  it "keeps an overload a project adds to hexdump" do
+    signature = "class IO::Buffer\n  def hexdump: (Symbol style) -> String | ...\nend\n"
+    result = analyze("b = IO::Buffer.new(16)\nb.hexdump(:x)\nb.no_such_buf\n", sig: { "buffer.rbs" => signature })
+
+    expect(result.diagnostics.select(&:error?).map { |d| [d.line, d.qualified_rule] })
+      .to eq([[3, "call.undefined-method"]])
+  end
+
   # The declared types, which no `check` example can ask of `hexdump` while its arguments go unchecked. The first arm
   # wins the selection, so the order is part of the pin.
   it "prepends an arm to each of the three methods" do

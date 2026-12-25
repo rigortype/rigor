@@ -9,13 +9,18 @@
 # ?Integer length)` and `hexdump: ()`, but CRuby reads a `nil` offset or
 # length as its default, and `hexdump` takes `(offset, length, width)`, so
 # correct code reported `call.argument-type-mismatch` or `call.wrong-arity`.
-# `encoding`, `value` and `width` reject `nil` and keep reporting it.
+# `get_string`'s `encoding` and `clear`'s `value` reject `nil` and keep
+# reporting it. `hexdump`'s `width` rejects it too, but no argument of
+# `hexdump` is checked, because upstream's `()` arm has no parameter (#4319).
 #
-# Each arm is prepended to upstream's (`| ...`): a second `def` without it
-# cannot replace upstream's. The nullable parameters spell `Integer | NilClass`,
-# not `Integer?`, because the argument check over several arms admits any
-# argument for an optional-type parameter, which would have stopped
-# `get_string("x")` being reported.
+# Each arm is prepended to upstream's (`| ...`). A method on a module the
+# class prepends would drop the upstream arm, but it replaces the class's
+# definition whole, so it would also hide an overload a project adds with
+# `| ...` and any arm a later rbs adds. A missed `TypeError` is the cheaper
+# mistake. The nullable parameters spell `Integer | NilClass`, not `Integer?`,
+# because the argument check over several arms admits any argument for an
+# optional-type parameter, which would have stopped `get_string("x")` being
+# reported.
 #
 # ruby/rbs#3448 (Draft) declares these upstream. Delete this file once the
 # lowest rbs line Rigor supports carries it; while an older line is supported,

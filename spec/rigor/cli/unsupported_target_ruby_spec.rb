@@ -122,11 +122,13 @@ RSpec.describe "a command under an unsupported target_ruby" do
   it "writes no effect snapshot" do
     in_project("2.7") do
       expected = check_error
+      before = project_files
 
       status, out, err = run_cli("effects", "update")
 
       expect([status, out, err]).to eq([1, "", expected])
       expect(File.exist?(".rigor-effects.yml")).to be(false)
+      expect(project_files).to eq(before)
     end
   end
 
@@ -137,10 +139,12 @@ RSpec.describe "a command under an unsupported target_ruby" do
       write_source
       configure("2.7")
       expected = check_error
+      before = project_files
 
       status, out, err = run_cli("effects", "check")
 
       expect([status, out, err]).to eq([1, "", expected])
+      expect(project_files).to eq(before)
     end
   end
 
@@ -156,11 +160,13 @@ RSpec.describe "a command under an unsupported target_ruby" do
   it "writes no baseline" do
     in_project("2.7") do
       expected = check_error
+      before = project_files
 
       status, out, err = run_cli("baseline", "generate")
 
       expect([status, out, err]).to eq([1, "", expected])
       expect(File.exist?(".rigor-baseline.yml")).to be(false)
+      expect(project_files).to eq(before)
     end
   end
 
@@ -171,11 +177,13 @@ RSpec.describe "a command under an unsupported target_ruby" do
         recorded = File.read(".rigor-baseline.yml")
         configure("2.7")
         expected = check_error
+        before = project_files
 
         status, out, err = run_cli(*argv)
 
         expect([status, out, err]).to eq([1, "", expected])
         expect(File.read(".rigor-baseline.yml")).to eq(recorded)
+        expect(project_files).to eq(before)
       end
     end
   end

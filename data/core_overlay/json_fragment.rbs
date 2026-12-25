@@ -3,7 +3,11 @@
 # rbs declares `JSON::Fragment < Struct[String]` with `new` but without `[]`, which Ruby defines on every
 # Struct subclass, so `JSON::Fragment["{}"]` ran correctly yet reported `call.undefined-method`. `[]` is the
 # only method of the class object that rbs does not reach (CRuby 4.0.10 / json 2.18); `members` and
-# `keyword_init?` come from `Struct`. The argument type is the one rbs gives `initialize`.
+# `keyword_init?` come from `Struct`.
+#
+# The signature is deliberately open: Rigor checks a `[]` the project defines in source, on the class or a
+# subclass, against this signature, so a precise one reports working code. A wrong argument count,
+# `JSON::Fragment[nil]` and an unknown method on the result are therefore not reported.
 #
 # TEMPORARY: delete this file once the rbs release Rigor bundles declares the method upstream.
 #
@@ -13,7 +17,7 @@
 # `JSON::Fragment`, and reopening it there would declare a class of one method.
 module RigorCoreOverlay
   module JSONFragmentClass
-    def []: (string json) -> JSON::Fragment
+    def []: (*untyped) -> untyped
   end
 end
 

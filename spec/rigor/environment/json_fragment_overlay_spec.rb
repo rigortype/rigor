@@ -37,34 +37,113 @@ RSpec.describe "core overlay for JSON::Fragment.[] (#4347)", type: :runner do
     expect(errors(source)).to eq([])
   end
 
-  # Each raises on CRuby: NoMethodError, NoMethodError, ArgumentError, ArgumentError.
-  it "still reports an unknown method and a wrong argument count" do
+  # CRuby raises NoMethodError for both.
+  it "still reports an unknown method of the class object and of an instance from new" do
     skip "rbs #{RBS::VERSION} declares no JSON::Fragment" unless declared
 
     source = <<~RUBY
       JSON::Fragment.zzz
-      f = JSON::Fragment["{}"]
+      f = JSON::Fragment.new("{}")
       f.zzz
-      JSON::Fragment["a", "b"]
-      JSON::Fragment[]
     RUBY
 
-    expect(errors(source)).to eq(
-      [
-        [2, "call.undefined-method"],
-        [4, "call.undefined-method"],
-        [5, "call.wrong-arity"],
-        [6, "call.wrong-arity"]
-      ]
-    )
+    expect(errors(source)).to eq([[2, "call.undefined-method"], [4, "call.undefined-method"]])
   end
 
-  it "answers JSON::Fragment" do
-    skip "rbs #{RBS::VERSION} declares no JSON::Fragment" unless declared
+  # Known limits, not the wanted answers: CRuby raises ArgumentError, ArgumentError, TypeError and NoMethodError.
+  # No longer reported: a wrong argument count, a `nil` argument and an unknown method on the result of `[]`.
+  it "does not check the arguments or the result of the class's []" do
+    source = <<~RUBY
+      JSON::Fragment["a", "b"]
+      JSON::Fragment[]
+      JSON::Fragment[nil]
+      JSON::Fragment["{}"].zzz
+    RUBY
 
-    result = analyze("require \"json\"\nJSON::Fragment[\"{}\"].zzz\n")
+    expect(errors(source)).to eq([])
+  end
 
-    expect(result.diagnostics.select(&:error?).map(&:message)).to eq(["undefined method `zzz' for JSON::Fragment"])
+  # Rigor checks a source `[]` against the RBS signature it finds on the class or a base (#1834). Every program
+  # below runs on CRuby; the comments are its output.
+  describe "a project's own [] under the open signature" do
+    def reports(source, sig: nil)
+      result = analyze("require \"json\"\n#{source}", sig: sig ? { "a.rbs" => sig } : {})
+      result.diagnostics.select(&:error?).map { |d| [d.line, d.qualified_rule, d.message] }
+    end
+
+    it "accepts a reopened class with two parameters, called with nil" do
+      source = <<~RUBY
+        class JSON::Fragment
+          def self.[](o, pretty = false) = new(pretty ? JSON.pretty_generate(o) : JSON.generate(o))
+        end
+        puts JSON::Fragment[[1], true].json   # "[\\n  1\\n]"
+        puts JSON::Fragment[nil].json         # null
+      RUBY
+
+      expect(reports(source)).to eq([])
+    end
+
+    it "accepts a subclass whose [] returns an Array" do
+      source = <<~RUBY
+        class K < JSON::Fragment
+          def self.[](a) = [a]
+        end
+        puts K["x"].push(1).inspect   # ["x", 1]
+        puts K["x"].first.upcase      # X
+      RUBY
+
+      expect(reports(source, sig: "class K < JSON::Fragment\nend\n")).to eq([])
+    end
+
+    it "accepts a subclass with a two-argument initialize" do
+      source = <<~'RUBY'
+        class E < JSON::Fragment
+          def initialize(key, val) = super("{\"#{key}\":#{val}}")
+        end
+        puts E["a", 1].json   # {"a":1}
+      RUBY
+      sig = <<~RBS
+        class E < JSON::Fragment
+          def self.new: (String key, Integer val) -> instance
+          def initialize: (String key, Integer val) -> void
+        end
+      RBS
+
+      expect(reports(source, sig: sig)).to eq([])
+    end
+
+    it "accepts a project that declares [] on Struct" do
+      source = <<~'RUBY'
+        class E < JSON::Fragment
+          def initialize(key, val) = super("{\"#{key}\":#{val}}")
+          def meta = json * 2
+        end
+        puts E["a", 1].meta                 # {"a":1}{"a":1}
+        puts JSON::Fragment["{}"].json      # {}
+      RUBY
+      sig = <<~RBS
+        class Struct[Elem]
+          def self.[]: (*untyped) -> instance
+        end
+        class E < JSON::Fragment
+          def self.new: (String key, Integer val) -> instance
+          def initialize: (String key, Integer val) -> void
+        end
+      RBS
+
+      expect(reports(source, sig: sig)).to eq([])
+    end
+
+    it "accepts a method on the result that only the subclass's sig/ declares" do
+      source = <<~RUBY
+        class F < JSON::Fragment
+          %w[meta].each { |n| define_method(n) { json * 2 } }
+        end
+        puts F["{}"].meta   # {}{}
+      RUBY
+
+      expect(reports(source, sig: "class F < JSON::Fragment\n  def meta: () -> String\nend\n")).to eq([])
+    end
   end
 
   # A supplement that loaded here would declare a class holding `[]` alone, and report every other method on it.

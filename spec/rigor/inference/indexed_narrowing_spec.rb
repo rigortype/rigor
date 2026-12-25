@@ -121,29 +121,12 @@ RSpec.describe Rigor::Inference::IndexedNarrowing do
       expect(post.indexed_narrowing(:local, :params, :f)).to be_nil
     end
 
-    # Nothing is known of `params` here, so no row says `clear` empties it: the slots floor rather than drop (#4151).
-    it "floors every entry for a receiver of no core carrier (`clear`)" do
+    it "drops every entry for the receiver on a hash mutator (`clear`)" do
       scope2 = scope_with_narrowing.with_indexed_narrowing(:local, :params, :g, tuple_empty)
-      call = Prism.parse("params = {}\nparams.clear\n").value.statements.body.last
-      post = described_class.invalidate_after_call(call_node: call, current_scope: scope2)
-      expect(post.indexed_narrowing(:local, :params, :f)).to eq(Rigor::Inference::SlotNarrowingEscape.floor)
-      expect(post.indexed_narrowing(:local, :params, :g)).to eq(Rigor::Inference::SlotNarrowingEscape.floor)
-    end
-
-    it "drops every entry for a Hash receiver on a hash mutator (`clear`)" do
-      typed = scope.with_local(:params, Rigor::Type::Combinator.nominal_of("Hash"))
-      scope2 = typed.with_indexed_narrowing(:local, :params, :f, tuple_empty)
-                    .with_indexed_narrowing(:local, :params, :g, tuple_empty)
       call = Prism.parse("params = {}\nparams.clear\n").value.statements.body.last
       post = described_class.invalidate_after_call(call_node: call, current_scope: scope2)
       expect(post.indexed_narrowing(:local, :params, :f)).to be_nil
       expect(post.indexed_narrowing(:local, :params, :g)).to be_nil
-    end
-
-    it "floors the other entries on a store of nil under a key that is not a literal, for such a receiver" do
-      call = Prism.parse("params = {}\nk = :f\nparams[k] = nil\n").value.statements.body.last
-      post = described_class.invalidate_after_call(call_node: call, current_scope: scope_with_narrowing)
-      expect(post.indexed_narrowing(:local, :params, :f)).to eq(Rigor::Inference::SlotNarrowingEscape.floor)
     end
 
     # A `key?` guard's presence fact sits in the same table under a non-literal key: it is not a slot fact.

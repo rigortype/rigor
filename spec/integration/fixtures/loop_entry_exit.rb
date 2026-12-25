@@ -554,8 +554,8 @@ class LoopStopFlagNonLocalOnly
   def stop = @stop = true
 end
 
-# A `break` in a nested `while` predicate leaves the nested loop (Ruby: 1), so it is not this loop's silent `break`
-# and the report on the next line stands.
+# A `break` in a nested loop's predicate leaves that loop, but the engine does not follow it (issue #4287), so the
+# enclosing endless loop floors what it writes. Ruby: 1, so the report the line below earned is lost.
 def endless_break_in_a_nested_loop_predicate(c)
   y = nil
   while true
@@ -565,8 +565,104 @@ def endless_break_in_a_nested_loop_predicate(c)
     y = 1
     break
   end
+  Rigor::Testing.assert_type("Dynamic[top]", y)
+  puts "b" if y == "b"
+end
+
+# Here the `break` skips a write of the predicate. Ruby with `c` true: "b", else 2.
+def endless_nested_predicate_break_skips_its_write(c)
+  y = nil
+  while true
+    y = "b"
+    while (break if c; y = 2; false)
+    end
+    break
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", y)
+  puts "b" if y == "b"
+end
+
+# The same in an `ensure`, `while` and `until`, writing only a global, and with a `rescue` (Ruby with `c` true: "b",
+# and 1 for the `rescue` form, whose earlier writes `c` does not undo).
+def endless_nested_predicate_break_in_ensure(c, d)
+  y = nil
+  while true
+    begin
+      y = "b"
+      d.call
+    ensure
+      while (break if c; y = 2; false)
+      end
+    end
+    break
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", y)
+  puts "b" if y == "b"
+end
+
+def endless_nested_until_predicate_break_in_ensure(c, d)
+  y = nil
+  while true
+    begin
+      y = "b"
+      d.call
+    ensure
+      until (break if c; y = 2; true)
+      end
+    end
+    break
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", y)
+  puts "b" if y == "b"
+end
+
+def endless_nested_predicate_break_in_ensure_global(c, d)
+  $nested_pred_y = "a"
+  while true
+    begin
+      $nested_pred_y = "b"
+      d.call
+    ensure
+      while (break if c; $nested_pred_y = 2; false)
+      end
+    end
+    break
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", $nested_pred_y)
+  puts "b" if $nested_pred_y == "b"
+end
+
+def endless_nested_predicate_break_in_ensure_with_rescue(c, d)
+  y = nil
+  while true
+    begin
+      y = "b"
+      raise "x" if d.call
+      y = 1
+    rescue
+      y = :r
+    ensure
+      while (break if c; y = 2; false)
+      end
+    end
+    break
+  end
+  Rigor::Testing.assert_type("Dynamic[top]", y)
+  puts "one" if y == 1
+end
+
+# A `break` under a nested `until`'s body is that loop's own (Ruby: 1).
+def endless_break_in_a_nested_until_body(d)
+  y = nil
+  while true
+    y = "b"
+    until d.call
+      break
+    end
+    y = 1
+    break
+  end
   Rigor::Testing.assert_type("1", y)
-  puts "b" if y == "b" # FIRES-flow.always-truthy-condition
 end
 
 # The only `break` is in a `for` collection, which the loop does not list as its own (Ruby with `c`: nil).

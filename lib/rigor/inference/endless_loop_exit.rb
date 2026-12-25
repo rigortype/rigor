@@ -82,14 +82,16 @@ module Rigor
         names.uniq
       end
 
-      # A `break` of this loop in an `ensure` clause. One inside a nested construct that takes its own `break`s
-      # ({#takes_own_breaks?}) or in a nested `for`'s body targets that construct instead; one in a `for` collection is
-      # counted.
+      # A `break` of this loop in an `ensure` clause. One under a block, a lambda or a nested loop's body targets that
+      # construct instead. One in a nested `while` / `until` predicate or a `for` collection is counted: the collection's
+      # leaves this loop, and the predicate's leaves the nested loop (Ruby 4.0.10), but the engine does not follow a
+      # `break` in a loop's own predicate (issue #4287), so what the names hold past it is not tracked. Revisit the
+      # predicate when #4287 is fixed.
       def break_in_ensure?(node, in_ensure: false)
-        return false if takes_own_breaks?(node)
+        return false if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
         return true if in_ensure && node.is_a?(Prism::BreakNode)
 
-        inner = for_body(node)
+        inner = nested_loop_body(node)
         in_ensure ||= node.is_a?(Prism::EnsureNode)
         node.rigor_each_child do |child|
           return true if !child.equal?(inner) && break_in_ensure?(child, in_ensure: in_ensure)
@@ -97,29 +99,22 @@ module Rigor
         false
       end
 
-      # A block, a lambda, or a nested `while` / `until`: a `break` anywhere in it, the loop's predicate included
-      # (Ruby 4.0.10: `while (break 5; true); end` is `5`), leaves that construct and not this loop.
-      def takes_own_breaks?(node)
+      def nested_loop_body(node)
         case node
-        when Prism::BlockNode, Prism::LambdaNode, Prism::WhileNode, Prism::UntilNode then true
-        else false
+        when Prism::WhileNode, Prism::UntilNode, Prism::ForNode then node.statements
         end
-      end
-
-      def for_body(node)
-        node.statements if node.is_a?(Prism::ForNode)
       end
 
       # A `break` with no scope in `broke` (nil when the loop lists no `break` of its own) leaves the loop with
       # bindings no arm shows: one folded dead or typed without being evaluated, and one in a `for` collection or a
-      # `class <<` operand, which the loop does not list as its own. Only a `break` in a nested construct
-      # ({#takes_own_breaks?}) or a nested `for`'s body certainly targets something else (Ruby rejects one directly in a
-      # `def` or class body), so every other one must have a scope.
+      # `class <<` operand, which the loop does not list as its own. Only a `break` under a block, a lambda or a nested
+      # loop's body certainly targets something else (Ruby rejects one directly in a `def` or class body), so every
+      # other one must have a scope, a nested predicate's included ({#break_in_ensure?}, issue #4287).
       def silent_break?(node, broke)
-        return false if takes_own_breaks?(node)
+        return false if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
         return true if node.is_a?(Prism::BreakNode) && !broke&.key?(node)
 
-        inner = for_body(node)
+        inner = nested_loop_body(node)
         node.rigor_each_child { |child| return true if !child.equal?(inner) && silent_break?(child, broke) }
         false
       end
@@ -138,8 +133,8 @@ module Rigor
       def rebind(scope, name, type)
         CapturedLocals.local_name?(name) ? scope.with_local(name, type) : CapturedLocals.bind(scope, name, type)
       end
-      private_class_method :floor_writes, :written_names, :break_in_ensure?, :takes_own_breaks?, :for_body,
-                           :silent_break?, :drop_nil, :never_nil?, :rebind
+      private_class_method :floor_writes, :written_names, :break_in_ensure?, :nested_loop_body, :silent_break?,
+                           :drop_nil, :never_nil?, :rebind
     end
   end
 end

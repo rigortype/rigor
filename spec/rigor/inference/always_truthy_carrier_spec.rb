@@ -4,8 +4,8 @@ require "spec_helper"
 require "prism"
 
 # Issue #4165 — `a && b` is `a` only when `a` is falsey, so a left value that is always truthy is never the
-# result. Witness: `Data.define(:v).new(nil) && :x`, `Struct.new(:v).new(nil) && :x`, `rand(1..5) && :x`,
-# `rand(1.0..5.0) && :x`, `Data.define && :x` and `Struct.new(:v) && :x` answer `:x`.
+# result. Witness: `rand(1..5) && :x`, `rand(1.0..5.0) && :x`, `Data.define(:v) && :x` and `Struct.new(:v) && :x`
+# answer `:x`.
 RSpec.describe "always-truthy carriers on a falsey edge" do
   def type_of_last(source)
     environment = Rigor::Environment.default
@@ -16,8 +16,6 @@ RSpec.describe "always-truthy carriers on a falsey edge" do
   end
 
   {
-    "Data instance" => "Data.define(:v).new(1)",
-    "Struct instance" => "Struct.new(:v).new(1)",
     "Integer range" => "rand(1..5)",
     "Float range" => "rand(1.0..5.0)",
     "Data class object" => "Data.define(:v)",
@@ -28,18 +26,12 @@ RSpec.describe "always-truthy carriers on a falsey edge" do
     end
   end
 
-  it "drops a Data instance from the falsey arm of a conditional" do
-    expect(type_of_last("h = (Data.define(:v).new(1) if rand < 0.5)\nh ? 1 : h\n")).to eq("1?")
+  it "drops a Data class object from the falsey arm of a conditional" do
+    expect(type_of_last("h = (Data.define(:v) if rand < 0.5)\nh ? 1 : h\n")).to eq("1?")
   end
 
-  it "reads only nil after a `return x if x` guard over a Data instance or nil" do
-    source = <<~RUBY
-      x = (Data.define(:v).new(1) if rand < 0.5)
-      return x if x
-      x
-    RUBY
-
-    expect(type_of_last(source)).to eq("nil")
+  it "reads only nil after a `return x if x` guard over a Struct class object or nil" do
+    expect(type_of_last("x = (Struct.new(:v) if rand < 0.5)\nreturn x if x\nx\n")).to eq("nil")
   end
 
   it "drops an Integer range from the falsey arm of a conditional" do

@@ -713,7 +713,7 @@ module Rigor
         when Type::Nominal then !%w[NilClass FalseClass].include?(type.class_name)
         when Type::Union then type.members.all? { |member| always_truthy_type?(member) }
         when Type::Singleton, Type::Tuple, Type::HashShape, Type::IntegerRange, Type::FloatRange,
-             Type::DataInstance, Type::StructInstance, Type::DataClass, Type::StructClass
+             Type::DataClass, Type::StructClass
           true
         when Type::Intersection then truthy_intersection?(type.members)
         when Type::Difference, Type::Refined then always_truthy_type?(type.base)

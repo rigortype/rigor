@@ -83,7 +83,6 @@ require_relative "scope_indexer/mixin_tables"
 require_relative "scope_indexer/census_scope"
 require_relative "scope_indexer/class_ivar_index"
 require_relative "scope_indexer/surface_writes"
-require_relative "constructor_redefinition"
 
 module Rigor
   module Inference
@@ -1457,9 +1456,6 @@ module Rigor
               record_hook_definer_calls(node, child_prefix, methods_acc)
             end
             body_prefix = child_cref ? [] : child_prefix
-            if node.is_a?(Prism::ClassNode) && !child_cref
-              record_constructor_redefinition(node.body, child_prefix, methods_acc.at(node))
-            end
             if node.body
               walk_methods_and_def_nodes(node.body, body_prefix, false, methods_acc, def_nodes_acc,
                                          source_path, nil, singleton_cref: child_cref)
@@ -1512,7 +1508,6 @@ module Rigor
                              !DeclarationWalk::Rules.meta_new_path_target_nameable?(node, def_owner_prefix)
             if child_prefix && !meta_ownerless
               record_meta_new_facts(DeclarationWalk::Rules.meta_new_rvalue(node), child_prefix, methods_acc.at(node))
-              record_constructor_redefinition(body, child_prefix, methods_acc.at(node))
             end
             enclosing.each do |part|
               walk_methods_and_def_nodes(part, qualified_prefix, in_singleton_class, methods_acc,
@@ -1735,14 +1730,6 @@ module Rigor
 
         record_surface_mark(tables, child_prefix.join("::"), Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK)
         InertModules.record_built_module(child_prefix.join("::"), tables)
-      end
-
-      # Marks `child_prefix` when `body` defines a `new` of its own, for the `Data` / `Struct` constructor
-      # fold ({ConstructorRedefinition}).
-      def record_constructor_redefinition(body, child_prefix, tables)
-        return unless ConstructorRedefinition.mentions_new?(body)
-
-        record_surface_mark(tables, child_prefix.join("::"), Scope::DiscoveryIndex::ENVELOPE_REDEFINES_NEW_MARK)
       end
 
       def record_alias_or_undef(node, qualified_prefix, in_singleton_class, tables)

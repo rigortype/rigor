@@ -217,17 +217,18 @@ module Rigor
         end
 
         # Carriers that the {.narrow_falsey} fast path does not handle by structural
-        # inspection. A class object, a shape, a numeric range and a `Data` / `Struct` instance
-        # inhabit only truthy values (Integers and Floats are never falsey), so their falsey
-        # fragment is empty; so is that of an intersection {OptimisticOrigin.always_truthy_type?}
-        # proves truthy. Everything else (Top, Dynamic, Bot, the application carriers, and any
-        # future carrier) stays conservative and is returned unchanged; so does a bound method,
-        # since the `recv.method(:name)` fold does not check who answers (#4263).
+        # inspection. A class object, a shape and a numeric range inhabit only truthy values
+        # (Integers and Floats are never falsey), so their falsey fragment is empty; so is that
+        # of an intersection {OptimisticOrigin.always_truthy_type?} proves truthy. Everything
+        # else (Top, Dynamic, Bot, the application carriers, and any future carrier) stays
+        # conservative and is returned unchanged. So does a `Data` / `Struct` instance, since
+        # `K.new` answers one even where the project redefines it (#2350, #4165), and a bound
+        # method, since the `recv.method(:name)` fold does not check who answers (#4263).
         # {OptimisticOrigin.always_truthy_type?} mirrors this list.
         def narrow_falsey_other(type)
           case type
           when Type::Singleton, Type::Tuple, Type::HashShape, Type::IntegerRange, Type::FloatRange,
-               Type::DataInstance, Type::StructInstance, Type::DataClass, Type::StructClass
+               Type::DataClass, Type::StructClass
             Type::Combinator.bot
           when Type::Intersection
             OptimisticOrigin.always_truthy_type?(type) ? Type::Combinator.bot : type

@@ -1,0 +1,3 @@
+- **[inference]** A block whose only possible matches are a `===`, `when` or pin that reads a local or instance variable which cannot hold a Regexp no longer makes the match globals read `String?`, so a copy of `$1` used after the call is not reported. ([#4359](https://github.com/rigortype/rigor/pull/4359))
+  - They read `Dynamic[top]` inside the block and after the call.
+  - An implicit-self call such as `puts` between the block and the read still forgets them.

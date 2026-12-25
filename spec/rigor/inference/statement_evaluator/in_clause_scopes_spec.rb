@@ -1,0 +1,428 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require "prism"
+
+# Issues #1501 and #4291 — a guarded `in` clause (`in pat if g` / `in pat unless g`) applied no pattern bindings and
+# never evaluated its guard. Ruby runs the pattern, then the guard, then the body. Each row's comment gives what Ruby
+# 4.0.10 answers.
+RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
+  describe ".split_guard" do
+    def node(source) = Prism.parse(source).value.statements.body.last
+
+    def split(source) = described_class.split_guard(node(source))
+
+    it "reads a one-statement `if` or `unless` without another arm as a guarded pattern" do
+      pattern, guard, negated = split("b if a")
+      expect([pattern.slice, guard.slice, negated]).to eq(["b", "a", false])
+
+      pattern, guard, negated = split("b unless a")
+      expect([pattern.slice, guard.slice, negated]).to eq(["b", "a", true])
+    end
+
+    it "reads any other node as a pattern with no guard" do
+      ["b", "if a then b else c end", "unless a then b else c end", "if a then b; c end", "if a then end",
+       "if a then b elsif c then d end"].each do |source|
+        expect(split(source)[1]).to be_nil, source
+      end
+    end
+  end
+
+  describe "a guarded clause", type: :runner do
+    def diagnostics(source)
+      analyze(%(require "rigor/testing"\ninclude Rigor::Testing\n#{source})).diagnostics
+    end
+
+    def dumps(source)
+      diagnostics(source).filter_map { |d| d.message.delete_prefix("dump_type: ") if d.rule == "dump.type" }
+    end
+
+    # Errors and `flow.` warnings, as `[rule, message]`.
+    def reports(source)
+      diagnostics(source).select { |d| d.severity == :error || d.rule.start_with?("flow.") }
+                         .map { |d| [d.rule, d.message] }
+    end
+
+    def errors(source) = diagnostics(source).select { |d| d.severity == :error }.map(&:message)
+
+    describe "types the guard and the body with the pattern's bindings" do
+      it "types the guard after the captures (#4291)" do
+        # f([1]) => 1
+        expect(errors(<<~RUBY)).to eq([])
+          def f(h)
+            a = nil
+            case h
+            in [Integer => a, *] if a > 0 then 1
+            else 0
+            end
+          end
+        RUBY
+      end
+
+      it "types the guard of an `unless`, a hash, a find pattern and two captures" do
+        # u([1]) => 1, k({ k: 2, j: 1 }) => 1, s([3]) => 1
+        expect(errors(<<~RUBY)).to eq([])
+          def u(h)
+            a = nil
+            case h
+            in [Integer => a, *] unless a < 0 then 1
+            else 0
+            end
+          end
+          def k(h)
+            a = nil
+            b = nil
+            case h
+            in { k: Integer => a, j: Integer => b } if a > b then 1
+            else 0
+            end
+          end
+          def s(h)
+            a = nil
+            case h
+            in [*, Integer => a, *] if a > 0 then 1
+            else 0
+            end
+          end
+        RUBY
+      end
+
+      it "types the body with the captures" do
+        # f([1], true) => 2
+        source = <<~RUBY
+          def f(h, g)
+            a = nil
+            case h
+            in [Integer => a, *] if g then dump_type(a); a + 1
+            else 0
+            end
+          end
+        RUBY
+        expect(dumps(source)).to eq(["Integer"])
+        expect(errors(source)).to eq([])
+      end
+
+      it "reads the guard's write in the body and in a later clause" do
+        # "S"
+        expect(errors(<<~RUBY)).to eq([])
+          def f
+            x = 1
+            case 0
+            in _ if (x = "s"; false) then 1
+            in _ then x.upcase
+            end
+          end
+        RUBY
+      end
+
+      it "narrows the body on the guard's passing edge" do
+        # f(1, "a") => "A"
+        expect(dumps(<<~RUBY)).to eq(["String"])
+          def f(v, w)
+            case v
+            in Integer if w.is_a?(String) then dump_type(w); w.upcase
+            else 0
+            end
+          end
+        RUBY
+      end
+
+      it "takes the falsey edge as the passing one for `unless`" do
+        # f(1, "a") => "A"
+        expect(dumps(<<~RUBY)).to eq(["String"])
+          def f(v, w)
+            case v
+            in Integer unless !w.is_a?(String) then dump_type(w); w.upcase
+            else 0
+            end
+          end
+        RUBY
+      end
+
+      it "keys the guard's nodes with the bound scope and the clause's pattern with the entry scope" do
+        source = <<~RUBY
+          y = nil
+          case 1
+          in Integer => y if y then 2
+          end
+        RUBY
+        root = Prism.parse(source).value
+        index = Rigor::Inference::ScopeIndexer.index(root, default_scope: Rigor::Scope.empty)
+        wrapper = root.statements.body.last.conditions.first.pattern
+
+        expect(index[wrapper].local(:y).describe).to eq("nil")
+        expect(index[wrapper.predicate].local(:y).describe).not_to eq("nil")
+      end
+    end
+
+    describe "applies the guard's effects on the next clause and the `else`" do
+      let(:swap) do
+        <<~RUBY
+          require "stringio"
+          def swap = (@io = StringIO.new; false)
+        RUBY
+      end
+
+      def io_method(clauses)
+        <<~RUBY
+          def m(io)
+            @io = io
+            return unless @io.is_a?(IO)
+            case 1
+            #{clauses}
+            end
+          end
+        RUBY
+      end
+
+      it "restores an instance variable's guard narrowing before the `else`" do
+        # m($stdout) => a StringIO
+        source = swap + io_method("in Integer if swap then :i\nelse dump_type(@io)")
+        expect(dumps(source)).to eq(["Dynamic[top] | IO"])
+      end
+
+      it "restores it before the next arm" do
+        # m($stdout) => a StringIO
+        source = swap + io_method("in Integer if swap then :i\nin Integer then dump_type(@io)")
+        expect(dumps(source)).to eq(["Dynamic[top] | IO"])
+      end
+
+      it "restores it for an `unless` guard" do
+        # m($stdout) => a StringIO
+        source = swap + io_method("in Integer unless !swap then :i\nelse dump_type(@io)")
+        expect(dumps(source)).to eq(["Dynamic[top] | IO"])
+      end
+
+      it "restores a global's guard narrowing" do
+        # f(1) => 1. The path where the pattern did not match keeps the narrowed `","`.
+        expect(dumps(<<~RUBY)).to eq(['"," | Dynamic[top]'])
+          def gswap = ($sep = 1; false)
+          def f(x)
+            $sep = ","
+            return unless $sep.is_a?(String)
+            case x
+            in Integer if gswap then :i
+            else dump_type($sep)
+            end
+          end
+        RUBY
+      end
+
+      it "joins a write of the guard into the `else`" do
+        # 2
+        expect(dumps(<<~RUBY)).to eq(["1 | 2"])
+          x = 1
+          case 0
+          in _ if (x = 2; false) then 1
+          else dump_type(x)
+          end
+        RUBY
+      end
+
+      it "drops a chain narrowing a call in the guard may undo" do
+        # f(o) => the value `reset!` leaves
+        expect(dumps(<<~RUBY)).to eq(["Dynamic[top]"])
+          def f(o)
+            return unless o.name.is_a?(String)
+            case 1
+            in Integer if o.reset! then 1
+            else dump_type(o.name)
+            end
+          end
+        RUBY
+      end
+
+      it "forgets a global a guard's call rewrites (#4140)" do
+        # f => false. The one report is the guard's own line (`bump` returns `false`), none on `$g == 0`.
+        source = <<~RUBY
+          def bump = ($g = 1; false)
+          def f
+            $g = 0
+            if !$g
+            end
+            case 1
+            in Integer if bump then 1
+            else ($g == 0)
+            end
+          end
+        RUBY
+        # `diagnostics` puts two lines before the source.
+        expect(diagnostics(source).select { |d| d.rule.start_with?("flow.") }.map(&:line)).to eq([9])
+      end
+
+      it "keeps a name bound at the clause's entry as the union with its value where the guard failed" do
+        # f(2) => 2
+        expect(dumps(<<~RUBY)).to eq(["Integer[..3]?"])
+          def f(v)
+            y = nil
+            case v
+            in Integer => y if y > 3 then :big
+            else dump_type(y)
+            end
+          end
+        RUBY
+      end
+
+      it "reports a `nil` such a name may still be" do
+        # f("a") raises NoMethodError
+        expect(errors(<<~RUBY)).to eq(["possible nil receiver: `succ' is undefined on NilClass"])
+          def f(v)
+            y = nil
+            case v
+            in Integer => y if y > 3 then 1
+            else 2
+            end
+            y.succ
+          end
+        RUBY
+      end
+
+      it "does not carry the guard's narrowing into the path where the pattern did not match" do
+        # both => 2 for ("a", "bb")
+        expect(errors(<<~RUBY)).to eq([])
+          def t1(v, w)
+            case v
+            in Integer unless w.nil? then 1
+            else w.size
+            end
+          end
+          def t2(v, w)
+            case v
+            in Integer if w.nil? then 1
+            else w.size
+            end
+          end
+        RUBY
+      end
+    end
+
+    describe "adds no `nil` for a name only the pattern or the guard binds" do
+      it "reads a capture of an always-matching pattern after the `case`" do
+        # post(false) => 2
+        source = <<~RUBY
+          def post(v)
+            case 1
+            in x if v then 1
+            else 2
+            end
+            dump_type(x)
+            x.succ
+          end
+        RUBY
+        expect(errors(source)).to eq([])
+        expect(dumps(source)).to eq(["1 | Dynamic[top]"])
+      end
+
+      it "reads a guard's write after the `case`" do
+        # post(false) => "A"
+        source = <<~RUBY
+          def post(v)
+            case 1
+            in _ if (z = "a") && v then 1
+            else 2
+            end
+            dump_type(z)
+            z.upcase
+          end
+        RUBY
+        expect(errors(source)).to eq([])
+        expect(dumps(source)).to eq(['"a" | Dynamic[top]'])
+      end
+
+      it "reads a capture of a literal subject after the `case`" do
+        # post(false) => 2
+        source = <<~RUBY
+          def post(v)
+            case [1]
+            in [Integer => a] if v then 1
+            else 2
+            end
+            dump_type(a)
+            a.succ
+          end
+        RUBY
+        expect(errors(source)).to eq([])
+        expect(dumps(source)).to eq(["Dynamic[top] | Integer"])
+      end
+
+      it "reads it where a later clause binds the same name" do
+        # post(false) => 2; reported before this fix
+        expect(errors(<<~RUBY)).to eq([])
+          def post(v)
+            case 1
+            in x if v then 1
+            in x then 2
+            end
+            x.succ
+          end
+        RUBY
+      end
+
+      it "reads it in a later arm that binds it, when the guard failed" do
+        # f(2) => 3
+        source = <<~RUBY
+          def f(v)
+            case v
+            in Integer => y if y > 3 then :big
+            in Integer then y + 1
+            else 0
+            end
+          end
+        RUBY
+        expect(errors(source)).to eq([])
+      end
+
+      it "reads a guard's write in the `else` as an unbound name" do
+        # f(1) => nil
+        expect(dumps(<<~RUBY)).to eq(["Dynamic[top]"])
+          def f(v)
+            case v
+            in Integer if (z = v + 1) > 3 then z
+            else dump_type(z)
+            end
+          end
+        RUBY
+      end
+    end
+
+    describe "leaves other verdicts as they were" do
+      it "reports a guard reading a name the pattern does not bind (#4291 control)" do
+        # f([1]) raises NoMethodError
+        expect(errors(<<~RUBY)).to eq(["undefined method `>' for nil"])
+          def f(h)
+            a = nil
+            case h
+            in [Integer => b, *] if a > 0 then 1
+            else 0
+            end
+          end
+        RUBY
+      end
+
+      it "leaves an unguarded arm's nil-injection" do
+        # f([1]) => 2; f(1) raises NoMethodError
+        expect(errors(<<~RUBY)).to eq(["possible nil receiver: `succ' is undefined on NilClass"])
+          def f(h)
+            case h
+            in [Integer => a] then 1
+            else 2
+            end
+            a.succ
+          end
+        RUBY
+      end
+
+      it "reports a guarded clause an earlier one already covered" do
+        expect(reports(<<~RUBY).map(&:first)).to include("flow.unreachable-clause")
+          def f(g)
+            x = 1
+            case x
+            in Integer then 1
+            in String if g then 2
+            end
+          end
+        RUBY
+      end
+    end
+  end
+end

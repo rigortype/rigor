@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../dynamic_origin"
 require_relative "../intervening_ivar_reset"
 require_relative "../narrowing"
 require_relative "pattern_bindings"
@@ -24,9 +25,18 @@ module Rigor
           return [bound, unmatched] if guard.nil?
 
           body, guard_failed = guard_edges(guard, negated, bound, evaluator)
-          # A plain join, never a nil-injection: a name only the pattern or the guard binds is dropped rather than
-          # read as `nil` on the path where the pattern did not match.
-          [body, unmatched.join(guard_failed)]
+          [body, after_guard_failed(entry, unmatched, guard_failed)]
+        end
+
+        # The next clause is reached where the pattern did not match, and where it matched and the guard failed. The
+        # scope joins the two without nil-injection. A local the guard's failing edge binds and the clause's entry
+        # does not is bound to `Dynamic[top]`: it reads as an unbound local does, and the join after the `case` adds
+        # no `nil` for the path on which the pattern may not have matched.
+        def after_guard_failed(entry, unmatched, guard_failed)
+          (guard_failed.locals.keys - entry.locals.keys).reduce(unmatched.join(guard_failed)) do |joined, name|
+            cause = DynamicOrigin::INFERRED_RETURN_UNTYPED
+            joined.with_local(name, DynamicOrigin.untyped(cause)).with_local_origin(name, cause)
+          end
         end
 
         # `[pattern, guard, negated]` for Prism's wrapper of a guarded pattern, an `IfNode` / `UnlessNode` with no

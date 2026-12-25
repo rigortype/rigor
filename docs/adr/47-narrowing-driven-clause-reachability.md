@@ -159,7 +159,7 @@ the same risk class:
   => x` match on `C === subject` (pure `is_a?`, no deconstruction), so
   they narrow soundly exactly like `when C`. `branch_body_and_falsey_scopes`
   routes a bare-class `in` through `Narrowing.case_when_scopes`
-  (`bare_class_pattern_node` recognises `ConstantReadNode` /
+  (`Narrowing::InPatterns.bare_class_node` recognises `ConstantReadNode` /
   `ConstantPathNode` and a `CapturePatternNode` wrapping one); the
   collector handles `CaseMatchNode` + `InNode` on the same `body_scope ==
   bot` signal. This is NOT ad-hoc exhaustiveness — it reuses the existing

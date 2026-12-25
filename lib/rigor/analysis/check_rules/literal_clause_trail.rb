@@ -66,12 +66,12 @@ module Rigor
         def literal_narrows?(clause)
           entry = @scope_index[clause.pattern]
           subject_type = entry&.local(@subject_name)
-          !subject_type.nil? && Inference::Narrowing.literal_pattern_removes?(clause.pattern, subject_type, entry)
+          !subject_type.nil? && Inference::Narrowing::InPatterns.literal_removes?(clause.pattern, subject_type, entry)
         end
 
         # `[class name, scope]` for an `in C` / `in C => x` clause, or nil.
         def class_pattern_of(clause)
-          node = Inference::Narrowing.bare_class_pattern_node(clause.pattern)
+          node = Inference::Narrowing::InPatterns.bare_class_node(clause.pattern)
           scope = @scope_index[clause.pattern]
           name = node && scope && Inference::Narrowing.lexical_class_name(node, scope)
           name && [name, scope]

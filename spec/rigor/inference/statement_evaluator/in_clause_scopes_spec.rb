@@ -98,7 +98,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
             end
           end
         RUBY
-        expect(dumps(source)).to eq(["Integer"])
+        expect(dumps(source)).to eq(["Dynamic[Integer]"])
         expect(errors(source)).to eq([])
       end
 
@@ -208,9 +208,9 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
         RUBY
       end
 
-      it "joins a write of the guard into the `else`" do
+      it "reads a local the guard wrote as untyped in the `else`" do
         # 2
-        expect(dumps(<<~RUBY)).to eq(["1 | 2"])
+        expect(dumps(<<~RUBY)).to eq(["Dynamic[top]"])
           x = 1
           case 0
           in _ if (x = 2; false) then 1
@@ -266,9 +266,9 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
         expect(diagnostics(source).select { |d| d.rule.start_with?("flow.") }.map(&:line)).to eq([9])
       end
 
-      it "keeps a name bound at the clause's entry as the union with its value where the guard failed" do
+      it "reads a local the pattern bound as untyped in the `else`, whatever it held before" do
         # f(2) => 2
-        expect(dumps(<<~RUBY)).to eq(["Integer[..3]?"])
+        expect(dumps(<<~RUBY)).to eq(["Dynamic[top]"])
           def f(v)
             y = nil
             case v
@@ -279,18 +279,19 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
         RUBY
       end
 
-      it "reports a `nil` such a name may still be" do
-        # f("a") raises NoMethodError
-        expect(errors(<<~RUBY)).to eq(["possible nil receiver: `succ' is undefined on NilClass"])
+      it "keeps the entry type of a local the guard only narrows" do
+        # f(1) => 2 or raises NoMethodError, when `y` is `nil` and the pattern did not match
+        source = <<~RUBY
           def f(v)
-            y = nil
+            y = [nil, 1].sample
             case v
-            in Integer => y if y > 3 then 1
-            else 2
+            in Integer if y.nil? then 1
+            else dump_type(y); y.succ
             end
-            y.succ
           end
         RUBY
+        expect(dumps(source)).to eq(["1?"])
+        expect(errors(source)).to eq(["possible nil receiver: `succ' is undefined on NilClass"])
       end
 
       it "does not carry the guard's narrowing into the path where the pattern did not match" do
@@ -326,7 +327,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
           end
         RUBY
         expect(errors(source)).to eq([])
-        expect(dumps(source)).to eq(["1 | Dynamic[top]"])
+        expect(dumps(source)).to eq(["Dynamic[1] | Dynamic[top]"])
       end
 
       it "reads a guard's write after the `case`" do
@@ -358,7 +359,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
           end
         RUBY
         expect(errors(source)).to eq([])
-        expect(dumps(source)).to eq(["Dynamic[top] | Integer"])
+        expect(dumps(source)).to eq(["Dynamic[Integer] | Dynamic[top]"])
       end
 
       it "reads it where a later clause binds the same name" do
@@ -395,6 +396,181 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
             case v
             in Integer if (z = v + 1) > 3 then z
             else dump_type(z)
+            end
+          end
+        RUBY
+      end
+    end
+
+    describe "reads the names a guarded clause binds as gradual" do
+      # Each program answers as its comment says under Ruby and is reported nowhere.
+      def silent(source)
+        expect(reports(source)).to eq([])
+      end
+
+      it "does not report a call on a capture of a range, a lambda or a literal pattern" do
+        # s1a(...) => 250, s1b(...) => 31, s1c(2) => 2, s1d(3) => 4, s1e(1.0) => 1, s1f(2.0) => 2
+        silent(<<~RUBY)
+          def s1a(h)
+            case h
+            in { s: 200..299 => c } if c > 200 then c
+            else 0
+            end
+          end
+          def s1b(h)
+            case h
+            in { age: 18.. => age } if age > 20 then age.succ
+            else 0
+            end
+          end
+          def s1c(x)
+            case x
+            in (1..) => n if n.even? then n
+            else 0
+            end
+          end
+          def s1d(x)
+            case x
+            in ->(v) { v > 1 } => n if n > 2 then n.succ
+            else 0
+            end
+          end
+          def s1e(x)
+            case x
+            in 1 => n if n.is_a?(Float) then n.floor
+            else 0
+            end
+          end
+          def s1f(x)
+            case x
+            in 1 | 2 => n if n.is_a?(Float) then n.floor
+            else 0
+            end
+          end
+        RUBY
+      end
+
+      it "does not report a `nil` a failing guard wrote, in a later arm, the `else` or after the `case`" do
+        # s2a("x") => "", s2b("x") => "D", s2c("z") => "M", s2d("z") => "M", s2e(9) => "BIG"
+        silent(<<~RUBY)
+          def check(v) = v > 5 ? "big" : nil
+          def s2a(v)
+            err = ""
+            case v
+            in Integer if (err = check(v)) then err
+            in String then err.upcase
+            else 0
+            end
+          end
+          def s2b(v)
+            y = "d"
+            case v
+            in { name: String | nil => y } if y && y.size > 1 then y
+            in String then y.upcase
+            else 0
+            end
+          end
+          def s2c(v)
+            msg = "m"
+            case v
+            in Integer if (msg = check(v)) then msg
+            else msg.upcase
+            end
+          end
+          def s2d(v)
+            msg = "m"
+            case v
+            in Integer if (msg = check(v)) then msg
+            else 0
+            end
+            msg.upcase
+          end
+          def s2e(v)
+            w = "x"
+            case v
+            in Integer if (w = check(v)) && v < 0 then w
+            in Integer then w.upcase
+            end
+          end
+        RUBY
+      end
+
+      it "stays silent where a loop feeds a capture back into the guard" do
+        # s3([2, 3]) => 5
+        silent(<<~RUBY)
+          def s3(a)
+            x = nil
+            a.each do |v|
+              case v
+              in Integer => n if x.nil? then x = n
+              in Integer => n if x > 1 then x += n
+              end
+            end
+            x
+          end
+        RUBY
+      end
+
+      it "does not report a call the guard asked `respond_to?` about" do
+        # s4("a") => "A"
+        silent(<<~RUBY)
+          def s4(o)
+            case o
+            in Object => n if n.respond_to?(:upcase) then n.upcase
+            else 0
+            end
+          end
+        RUBY
+      end
+
+      it "does not call a clause unreachable that the guard alone narrows to nothing" do
+        # s5 => 2
+        silent(<<~RUBY)
+          def s5
+            x = 1.0
+            case x
+            in Float if x.is_a?(Integer) then 1
+            else 2
+            end
+          end
+        RUBY
+      end
+
+      it "reads the guard's condition past the pattern's bindings" do
+        # s6a("abcd") => 1, s6b(5) => 5, s6c(3) => 2
+        silent(<<~RUBY)
+          def s6a(v)
+            y = ""
+            case v
+            in String => y if y.size > 3 then 1
+            else 2
+            end
+          end
+          def s6b(v)
+            n = 0
+            case v
+            in Integer => n if n > 0 && n < 10 then n
+            else 0
+            end
+          end
+          def s6c(v)
+            y = nil
+            case v
+            in Integer => y if !y then 1
+            else 2
+            end
+          end
+        RUBY
+      end
+
+      it "still reports on a name the pattern does not bind and the guard does not write" do
+        # f(1) raises NoMethodError
+        expect(errors(<<~RUBY)).to eq(["undefined method `upcase' for nil"])
+          def f(v)
+            a = nil
+            case v
+            in Integer => y if y > 0 then a.upcase
+            else 0
             end
           end
         RUBY

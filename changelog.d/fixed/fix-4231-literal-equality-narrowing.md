@@ -1,6 +1,6 @@
 - **[engine]** A passed `===`, `eql?` or `equal?` test against a literal narrows a local or instance variable that holds a union of literals, as a passed `==` does for a local. ([#4300](https://github.com/rigortype/rigor/pull/4300))
   - A lookup such a test guards no longer reports `call.possible-nil-receiver` for a `nil` that cannot occur.
-  - A failed test narrows a local only, since a subclass or `instance_variable_set` can give an instance variable a value its class never writes.
+  - A failed test narrows a local only, since a subclass or `instance_variable_set` can give an instance variable a value its class never writes; a passed test of such a value reads the literal.
   - As after `==`, a second test of a local that cannot pass or cannot fail now reports `flow.always-truthy-condition`.
   - A failed `equal?` keeps a `String` in the union, since two equal Strings can be two objects.
   - A `Float` literal or member is left alone, as under `==`.

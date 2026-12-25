@@ -1330,7 +1330,7 @@ module Rigor
           case name
           when :==, :!= then analyse_equality_predicate(node, scope, equality: name)
           when :=== then analyse_case_equality_predicate(node, scope, miss_target)
-          else analyse_literal_test(node, scope)
+          else analyse_literal_test(node, scope, miss_target)
           end
         end
 
@@ -1569,8 +1569,10 @@ module Rigor
         # {Complements.literal_test_edges} says what each edge keeps of `x`. A safe-navigation call is left alone,
         # since a `nil` receiver answers `nil` without running the test. An instance variable narrows only where the
         # test holds: a match proves the value whoever wrote it, but a failure proves something only about a closed
-        # value set, and a subclass or `instance_variable_set` can write one its class never does.
-        def analyse_literal_test(node, scope)
+        # value set, and a subclass or `instance_variable_set` can write one its class never does. For the same
+        # reason a match no member equals reads the literal, not `bot`, except in the miss probe of that variable
+        # ({OptimisticOrigin.keep_narrowed_marks}), where `bot` says the miss fails the test.
+        def analyse_literal_test(node, scope, miss_target = nil)
           return nil if node.safe_navigation?
 
           arguments = node.arguments&.arguments
@@ -1582,7 +1584,10 @@ module Rigor
           truthy, falsey = Complements.literal_test_edges(slot.current, literal, node.name)
           return nil if truthy.nil?
 
-          falsey = slot.current if slot.kind == :ivar
+          if slot.kind == :ivar
+            falsey = slot.current
+            truthy = literal if truthy.is_a?(Type::Bot) && miss_target != [:ivar, slot.name]
+          end
           [narrow_guarded_slot(scope, slot, truthy), narrow_guarded_slot(scope, slot, falsey)]
         end
 
@@ -2134,7 +2139,7 @@ module Rigor
             return CaseMissVerdict.predicate_probe(node, scope, miss_target)
           end
 
-          literal_edges = analyse_literal_test(node, scope)
+          literal_edges = analyse_literal_test(node, scope, miss_target)
           return literal_edges if literal_edges
 
           case arg

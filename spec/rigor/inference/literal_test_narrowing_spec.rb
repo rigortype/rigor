@@ -377,6 +377,106 @@ RSpec.describe "literal test narrowing", type: :runner do
     end
   end
 
+  # A match proves the value whoever wrote it, so an instance variable tested against a literal its class never writes
+  # reads that literal, not `bot`: a value copied from it there would otherwise join as nothing.
+  describe "a literal the class never writes, on the edge where the test holds" do
+    def reported_and_printed(source)
+      out, err, status = Open3.capture3(RbConfig.ruby, "-e", source)
+      [analyze(source).diagnostics.map(&:rule), out, err, status.success?]
+    end
+
+    def boosted(body, writes: 'ARGV[0] == "a" ? :fast : :slow', turbo: ":turbo")
+      <<~RUBY
+        class Base
+          def initialize
+            @mode = #{writes}
+          end
+
+          def boost
+            level = :none
+            #{body}
+            puts "no boost" if level == :none
+            level
+          end
+        end
+
+        class Turbo < Base
+          def initialize
+            super
+            @mode = #{turbo}
+          end
+        end
+        p Turbo.new.boost
+      RUBY
+    end
+
+    {
+      "`equal?`" => "level = @mode if @mode.equal?(:turbo)",
+      "`===`" => "level = @mode if :turbo === @mode",
+      "a ternary with `eql?`" => "level = @mode.eql?(:turbo) ? @mode : level",
+      "`unless !`" => "level = @mode unless !@mode.equal?(:turbo)",
+      "a `while` condition" => "while @mode.equal?(:turbo)\n      level = @mode\n      break\n    end",
+      "a `case` with no subject" => "case\n    when @mode.eql?(:turbo) then level = @mode\n    end",
+      "an `&&` of two tests" => "level = @mode if @mode.eql?(:turbo) && @mode.equal?(:turbo)"
+    }.each do |shape, body|
+      it "reports nothing on a value copied under #{shape}" do
+        expect(reported_and_printed(boosted(body))).to eq([[], ":turbo\n", "", true])
+      end
+    end
+
+    it "reports nothing on an Integer, `nil` or `true` the class never writes" do
+      programs = [
+        boosted("level = @mode if @mode.eql?(3)", writes: 'ARGV[0] == "a" ? 1 : 2', turbo: "3"),
+        boosted("level = @mode if @mode.equal?(nil)", turbo: "nil"),
+        boosted("level = @mode if @mode.equal?(true)", turbo: "true")
+      ]
+      expect(programs.map { |program| reported_and_printed(program) })
+        .to eq(%W[3\n nil\n true\n].map { |printed| [[], printed, "", true] })
+    end
+
+    it "reads the literal, and reports an undefined method for it" do
+      result = analyze(<<~RUBY)
+        require "rigor/testing"
+        include Rigor::Testing
+        class Box
+          def initialize = (@mode = ARGV.empty? ? :fast : :slow)
+
+          def m
+            return unless @mode.eql?(:turbo)
+
+            dump_type(@mode)
+            @mode.no_such_method
+          end
+        end
+      RUBY
+      messages = result.diagnostics.map(&:message)
+
+      expect(messages.first).to eq("dump_type: :turbo")
+      expect(messages.last).to include("no_such_method", ":turbo")
+    end
+
+    it "leaves a local `bot` there, since every write to it is in view" do
+      expect(dumps(<<~RUBY)).to eq(["bot"])
+        require "rigor/testing"
+        include Rigor::Testing
+        k = ARGV.empty? ? :fast : :slow
+        if k.eql?(:turbo)
+          dump_type(k)
+        end
+      RUBY
+    end
+
+    it "drops the optimistic mark where the miss fails the test, as `==` does for a local" do
+      mark = Rigor::Inference::OptimisticOrigin::IMPLICITLY_RETURNS_NIL
+      scope = Rigor::Scope.empty.with_ivar(:@o, union_of(%i[add sub])).with_optimistic_ivar(:@o, mark, miss: nil)
+      marked = ["@o.eql?(:add)", "@o.equal?(:add)", "@o === :add", "@o.eql?(:other)"].map do |predicate|
+        node = Prism.parse(predicate).value.statements.body.first
+        !Rigor::Inference::Narrowing.predicate_scopes(node, scope).first.optimistic_ivar(:@o).nil?
+      end
+      expect(marked).to eq([false] * 4)
+    end
+  end
+
   # As `==` does, and each row is true of the value the local holds.
   it "reports a local's second test, as `==` does" do
     rules = ["==", "eql?"].map do |test|

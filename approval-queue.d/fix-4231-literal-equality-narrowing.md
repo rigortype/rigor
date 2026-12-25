@@ -18,8 +18,8 @@ The issue asks these three tests to narrow a union of literals on a local and on
 
 ## Decision
 
-The holding edge only. It meets the issue and removes a member only where the test itself proves the value. Locals keep both edges, since every write to a local is in view. `when` is not changed.
+The holding edge only. It meets the issue and removes a member only where the test itself proves the value. Where no member equals the literal, as in `@mode.equal?(:turbo)` over `:fast | :slow`, that edge reads the literal and not `bot`, for the same reason: a subclass may have written it, and a value copied from a `bot` read joined as nothing and folded a later test. Locals keep both edges and their `bot`, since every write to a local is in view. `when` is not changed.
 
 ## To undo
 
-For both edges, delete the line in `analyse_literal_test` (`lib/rigor/inference/narrowing.rb`) that replaces the falsey type of an `:ivar` slot, and the instance-variable paragraph of "Literal tests other than `==`" in `docs/type-specification/control-flow-analysis.md`. Deleting that line alone fails eight examples of `spec/rigor/inference/literal_test_narrowing_spec.rb` (the two that read an instance variable's failed edge and the six silent programs), which would be rewritten or removed with it. For no instance variables, drop `ivar` from `LOCAL_AND_IVAR`. Nothing else depends on the choice.
+For both edges, delete the `:ivar` branch of `analyse_literal_test` (`lib/rigor/inference/narrowing.rb`), which keeps the falsey type and reads an unmatched literal, and the instance-variable paragraph of "Literal tests other than `==`" in `docs/type-specification/control-flow-analysis.md`. The examples of `spec/rigor/inference/literal_test_narrowing_spec.rb` that read an instance variable's failed edge, the six silent programs about it and the group on a literal the class never writes would be rewritten or removed with it. For no instance variables, drop `ivar` from `LOCAL_AND_IVAR`. Nothing else depends on the choice.

@@ -9,7 +9,10 @@ module Rigor
   #
   # - a `binding` every source holds as the identical object keeps it; any other name reads `Dynamic[top]`, one only
   #   some of the sources bind included;
-  # - a `fact` every source holds stays; any other is absent;
+  # - a `fact` every source holds stays. A slot narrowing or a method-chain fact that some source does not hold
+  #   identically reads `Dynamic[top]`: removing it would hand the read back to the receiver's declared type, and a
+  #   declared `V?` reports a `nil` no one stored. Only a fact this scope holds is floored; none is created. Any
+  #   other fact that fails is absent;
   # - a `mark` follows its own rule in {Scope#join}, over the sources, and goes with a binding that floors;
   # - a `frame`, `side_table` or `environment` field is the entry's.
   #
@@ -50,7 +53,7 @@ module Rigor
     # This scope with `name` of the binding table `field` reading `Dynamic[top]`: the value is withheld, because a
     # write the edge cannot place may have ended it.
     def floor_raised_binding(field, name)
-      floor = Inference::DynamicOrigin.untyped(Inference::DynamicOrigin::WITHHELD_MUTATION_FLOOR)
+      floor = raise_floor
       case field
       when :locals then with_local(name, floor)
       when :ivars then with_ivar(name, floor).without_ivar_guard(name)
@@ -73,29 +76,32 @@ module Rigor
       end
     end
 
-    # A slot floored on some path (issue #4094) keeps its `||=` proof: where every source holds a narrowing for it and
-    # one is the floor, the clause reads the floor, not the receiver's declared value type.
+    # A slot narrowing some source does not hold identically reads the floor issue #4094 defines, as a narrowing a
+    # call may have made stale does ({Inference::SlotNarrowingEscape}), whether or not that source holds one for the
+    # slot.
     def keep_raised_indexed(sources)
+      floor = Inference::SlotNarrowingEscape.floor
       @indexed_narrowings.reduce(self) do |acc, (key, type)|
+        next acc if type == floor
         next acc if sources.fact_identical?(key, type, :indexed) { |source| source.indexed_narrowings[key] }
 
-        floor = Inference::DynamicOrigin.untyped(Inference::DynamicOrigin::WITHHELD_MUTATION_FLOOR)
-        if sources.every? { |source, _view| source.indexed_narrowings.key?(key) } &&
-           (type == floor || !sources.every? { |source, _view| source.indexed_narrowings[key] != floor })
-          acc.with_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key, floor)
-        else
-          acc.without_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key)
-        end
+        acc.with_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key, floor)
       end
     end
 
+    # A method-chain fact likewise: a fact of `Dynamic[top]` on the same chain.
     def keep_raised_chains(sources)
+      floor = raise_floor
       @method_chain_narrowings.reduce(self) do |acc, (key, type)|
+        next acc if type == floor
         next acc if sources.fact_identical?(key, type, :chain) { |source| source.method_chain_narrowings[key] }
 
-        acc.without_method_chain_narrowing(key.receiver_kind, key.receiver_name, key.method_name)
+        acc.with_method_chain_narrowing(key.receiver_kind, key.receiver_name, key.method_name, floor)
       end
     end
+
+    # The value a binding or a chain fact this edge cannot place reads.
+    def raise_floor = Inference::DynamicOrigin.untyped(Inference::DynamicOrigin::WITHHELD_MUTATION_FLOOR)
 
     # The three fact sets with no type of their own.
     def keep_raised_sets(sources)

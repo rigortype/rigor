@@ -7,6 +7,7 @@ require_relative "../type"
 require_relative "alias_mutation_floor"
 require_relative "captured_locals"
 require_relative "opaque_mutation"
+require_relative "slot_narrowing_escape"
 require_relative "unknown_store_widening"
 
 module Rigor
@@ -36,15 +37,34 @@ module Rigor
       # ({CapturedLocals.may_touch_capture?}, an allocation-free scan) skips the first half, and a scope that binds no
       # literal shape the second.
       def enter(scope, body)
+        floored = scope
         if CapturedLocals.may_touch_capture?(body, scope)
-          scope = CapturedLocals.loop_content_mutations(body, scope).reduce(scope) do |acc, (name, sites)|
+          floored = CapturedLocals.loop_content_mutations(body, scope).reduce(scope) do |acc, (name, sites)|
             type = acc.local(name)
             type.nil? ? acc : acc.with_mutated_local(name, past_any_prefix(type, sites, body, name))
           end
         end
-        return scope unless AliasMutationFloor.local_besides?(scope, nil) { |t| AliasMutationFloor.literal_shape?(t) }
+        if AliasMutationFloor.local_besides?(floored, nil) { |t| AliasMutationFloor.literal_shape?(t) }
+          floored = OpaqueMutation.floor_reached(body, floored)
+        end
+        floored.equal?(scope) ? scope : floor_facts(scope, floored)
+      end
 
-        OpaqueMutation.floor_reached(body, scope)
+      # `floored` with each slot narrowing and method-chain fact `scope` held on a local whose content floored reading
+      # `Dynamic[top]` (issue #4094's floor), not gone: the fact may be stale, and without it the read answers the
+      # receiver's declared type, where a declared `V?` reports a `nil` no one stored.
+      def floor_facts(scope, floored)
+        floor = SlotNarrowingEscape.floor
+        floored = scope.indexed_narrowings.reduce(floored) do |acc, (key, _)|
+          next acc if acc.indexed_narrowings.key?(key)
+
+          acc.with_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key, floor)
+        end
+        scope.method_chain_narrowings.reduce(floored) do |acc, (key, _)|
+          next acc if acc.method_chain_narrowings.key?(key)
+
+          acc.with_method_chain_narrowing(key.receiver_kind, key.receiver_name, key.method_name, floor)
+        end
       end
 
       # A closed hash shape the body does nothing to but remove from keeps its shape with every key optional
@@ -82,7 +102,7 @@ module Rigor
         count
       end
 
-      private_class_method :past_any_prefix, :only_removed?, :own_remover?, :mentions_of
+      private_class_method :floor_facts, :past_any_prefix, :only_removed?, :own_remover?, :mentions_of
     end
   end
 end

@@ -156,6 +156,29 @@ RSpec.describe Rigor::Environment::GuardedDefinitionBuilder do
       )
     end
 
+    # `C` extends a module whose self type names `P`, but the chain goes from `singleton(C)` to `P` as its
+    # superclass, not through `M`.
+    it "names no module for a link that is no self type", **needs_singleton_self_types do
+      builder = described_class.new(env: environment_for(<<~SIGNATURES))
+        module M : singleton(P)
+        end
+        module N : singleton(C)
+        end
+        class P
+          include N
+        end
+        class C < P
+          extend M
+        end
+      SIGNATURES
+
+      expect { builder.build_singleton(type_name("C")) }.to raise_error(
+        Rigor::Environment::RecursiveDefinitionError,
+        "definition of singleton(::C) depends on itself: singleton(::C) -> ::P -> singleton(::C) " \
+        "(::N has the self type singleton(::C))"
+      )
+    end
+
     it "trims the chain to the loop it entered from outside", **needs_singleton_self_types do
       builder = described_class.new(env: environment_for("module L : singleton(L)\nend\nclass U\n  include L\nend\n" \
                                                          "class V < U\nend\n"))

@@ -166,8 +166,21 @@ module Rigor
           LITERAL_PREDICATE_NODE_CLASSES.any? { |klass| predicate.is_a?(klass) }
         end
 
-        def defensive_predicate?(predicate)
-          predicate.is_a?(Prism::CallNode) && DEFENSIVE_PREDICATES.include?(predicate.name)
+        # True when the condition's value is that of a defensive call, possibly negated or parenthesised.
+        def defensive_predicate?(node)
+          case node
+          when Prism::ParenthesesNode
+            node.body.is_a?(Prism::StatementsNode) && defensive_predicate?(node.body.body.last)
+          when Prism::CallNode
+            DEFENSIVE_PREDICATES.include?(node.name) || (negation?(node) && defensive_predicate?(node.receiver))
+          else
+            false
+          end
+        end
+
+        # `!x` and `not x` parse as a call named `!` on the operand, with no arguments.
+        def negation?(node)
+          node.name == :! && node.arguments.nil?
         end
       end
     end

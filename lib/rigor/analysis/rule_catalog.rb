@@ -415,8 +415,8 @@ module Rigor
             "Rigor's mutation tracking through loop bodies is incomplete enough that an inferred " \
             "`Constant<bool>` can be a false positive.",
             "Predicate is a defensive `.nil?` / `.empty?` / `.zero?` / `.any?` / `.none?` / `.all?` / " \
-            "`.respond_to?` call — these typically fire when the user is being more cautious than the " \
-            "RBS strict-on-returns sig admits.",
+            "`.respond_to?` call, also inside parentheses or under `!` / `not` — these typically fire when " \
+            "the user is being more cautious than the RBS strict-on-returns sig admits.",
             "Predicate folds to a non-Constant type (Union / Nominal / Dynamic / etc.)."
           ],
           suppression: "`# rigor:disable always-truthy-condition` on the predicate line.",

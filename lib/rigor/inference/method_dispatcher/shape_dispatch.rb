@@ -229,6 +229,9 @@ module Rigor
           # `CONST = [...].freeze; CONST.any? { … }`; fixing it at the fold (not the rule) unblocks that
           # preservation.
           return nil unless context.block_type.nil?
+
+          uncounted = RangeSize.uncounted_size(context) # #4315
+          return uncounted if uncounted
           return constant_set_first(context) if method_name == :first && receiver.is_a?(Type::Constant)
 
           handler = RECEIVER_HANDLERS[receiver.class]
@@ -298,7 +301,7 @@ module Rigor
             selectors = SIZE_RETURNING_NOMINALS[nominal.class_name]
             return nil unless selectors&.include?(method_name)
 
-            RangeSize.unknown_size(nominal, method_name) || Type::Combinator.non_negative_int
+            Type::Combinator.non_negative_int
           end
 
           # Arg-/method-driven precision projections for a `Nominal` receiver, consulted ahead of the

@@ -22,9 +22,7 @@ A guarded `in` clause bound none of its pattern's names and never evaluated its 
 
 `Dynamic[top]` in both places. A patch release should correct the stale reading and not state a type the engine did not state before. A local the guard only narrows keeps its entry type.
 
-## Revisit when
-
-A capture can take the pattern's type, which needs [#4344](https://github.com/rigortype/rigor/issues/4344) and [#4345](https://github.com/rigortype/rigor/issues/4345).
+Revisit when a capture can take the pattern's type. That needs [#4344](https://github.com/rigortype/rigor/issues/4344) and [#4345](https://github.com/rigortype/rigor/issues/4345).
 
 ## To undo
 

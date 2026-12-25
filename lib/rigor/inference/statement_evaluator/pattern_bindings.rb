@@ -10,6 +10,7 @@ require_relative "../method_dispatcher"
 require_relative "../multi_target_binder"
 require_relative "../array_conversion"
 require_relative "../narrowing"
+require_relative "../origin_lookup"
 
 module Rigor
   module Inference
@@ -74,7 +75,19 @@ module Rigor
           bindings = collect_in_pattern_bindings(subject_type, pattern, scope, evaluator, subject_node: subject_node)
           bound = bindings.reduce(scope) { |s, (name, type)| s.with_local(name, type) }
           marked = subject_node.is_a?(Prism::LocalVariableReadNode) && scope.gradual_narrowing?(subject_node.name)
+          bound = keep_captured_cause(subject_node, pattern, bound, scope)
           mark_gradual_class_capture(subject_type, pattern, bound, marked: marked)
+        end
+
+        # Issue #4373 — a name captured by a class that says nothing about an untyped subject
+        # ({Narrowing.open_class_capture?}) holds the subject's value, so it keeps the subject's cause.
+        def keep_captured_cause(subject_node, pattern, bound, scope)
+          return bound unless pattern.is_a?(Prism::CapturePatternNode) && class_capture_value?(pattern.value)
+
+          name = pattern.target.name
+          return bound unless bound.local(name).is_a?(Type::Dynamic)
+
+          bound.with_local_origin(name, OriginLookup.origin_for(scope, subject_node))
         end
 
         # Issue #2656 — `in C => y` over a `Dynamic` subject binds `y` to `C`'s `Nominal`, as a class guard's edge binds
@@ -542,7 +555,8 @@ module Rigor
         def capture_pattern_type(subject_type, value_node, scope, evaluator)
           case value_node
           when Prism::ConstantReadNode, Prism::ConstantPathNode
-            singleton_to_nominal(evaluator.sub_eval(value_node, scope).first)
+            nominal = singleton_to_nominal(evaluator.sub_eval(value_node, scope).first)
+            Narrowing.open_class_capture?(subject_type, nominal) ? subject_type : nominal
           when Prism::AlternationPatternNode
             Type::Combinator.union(
               capture_pattern_type(subject_type, value_node.left, scope, evaluator),
@@ -577,7 +591,8 @@ module Rigor
           merged.to_a
         end
 
-        private_class_method :rescue_exception_type, :mark_gradual_class_capture, :class_capture_value?,
+        private_class_method :rescue_exception_type, :keep_captured_cause, :mark_gradual_class_capture,
+                             :class_capture_value?,
                              :collect_in_pattern_bindings, :collect_capture_pattern_bindings,
                              :collect_array_pattern_bindings, :pattern_slot_types, :positional_pattern_view,
                              :deconstruct_projection, :source_decomposition_projection, :own_definer_node,

@@ -1418,6 +1418,50 @@ RSpec.describe Rigor::Inference::Narrowing do
     end
   end
 
+  describe "a test against Object or BasicObject (#4373)" do
+    let(:untyped) { Rigor::Type::Combinator.untyped }
+    let(:bound) { scope.with_local(:x, untyped).with_local_origin(:x, :given_cause) }
+
+    %w[x.is_a?(Object) x.kind_of?(BasicObject) Object===x].each do |source|
+      it "keeps the cause of an untyped value past `#{source}`" do
+        truthy, = described_class.predicate_scopes(parse_predicate(source), bound)
+
+        expect(truthy.local(:x)).to eq(untyped)
+        expect(truthy.local_origin(:x)).to eq(:given_cause)
+      end
+    end
+
+    it "keeps the cause past `when Object`" do
+      node = parse_predicate("case x\nwhen Object then 1\nend")
+      body, = described_class.case_when_scopes(node.predicate, node.conditions.first.conditions, bound)
+
+      expect(body.local(:x)).to eq(untyped)
+      expect(body.local_origin(:x)).to eq(:given_cause)
+    end
+
+    %w[x.name.is_a?(Object) Object===x.name].each do |source|
+      it "records no narrowing for the method chain `#{source}` leaves untyped" do
+        with_chain = scope.with_local(:x, untyped)
+        truthy, = described_class.predicate_scopes(parse_predicate(source), with_chain)
+
+        expect(truthy).to equal(with_chain)
+      end
+    end
+
+    it "still records one for a method chain that was concrete" do
+      concrete = scope.with_local(:x, Rigor::Type::Combinator.nominal_of("String"))
+      truthy, = described_class.predicate_scopes(parse_predicate("x.upcase.is_a?(String)"), concrete)
+
+      expect(truthy).not_to equal(concrete)
+    end
+
+    it "narrows an exact test" do
+      truthy, = described_class.predicate_scopes(parse_predicate("x.instance_of?(Object)"), bound)
+
+      expect(truthy.local(:x)).to eq(Rigor::Type::Combinator.nominal_of("Object"))
+    end
+  end
+
   describe ".case_when_scopes (Slice 7 phase 5)" do
     let(:union_int_str) do
       Rigor::Type::Combinator.union(

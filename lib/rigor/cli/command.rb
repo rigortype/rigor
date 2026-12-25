@@ -24,8 +24,10 @@ module Rigor
 
       # Loads the configuration at `path` and runs the block with it, with its `target_ruby` as the version every parse
       # of project source reads ({Source::ProjectParse}). For a command that reads sources outside
-      # {Analysis::Runner}, which installs the target for its own run. A `target_ruby` Prism does not support is the
-      # configuration error `rigor check` gives, on stderr, and exit status 1 without running the block.
+      # {Analysis::Runner}, which installs the target for its own run, and for one whose answer or written file comes
+      # from a run without being its diagnostics (`effects`, `baseline`): such a run reads no file and the command
+      # would report or record that as the project. A `target_ruby` Prism does not support is the configuration error
+      # `rigor check` gives, on stderr, and exit status 1 without running the block.
       def with_configuration(path)
         require_relative "../source/project_parse"
         configuration = Configuration.load(path)

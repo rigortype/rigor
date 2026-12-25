@@ -53,23 +53,7 @@ module Rigor
         options = parse_options
         return CLI::EXIT_USAGE if options == :usage_error
 
-        configuration = Configuration.load(options.fetch(:config))
-        paths = @argv.empty? ? configuration.paths : @argv
-        establish_root(configuration)
-        scan_cache = open_scan_cache(configuration)
-        declarations, references, dynamic_uses, shadows, ancestries, aliases = scan(paths, configuration, scan_cache)
-        references.concat(signature_references(configuration))
-        dynamic_uses.concat(template_mentions(declarations, scan_cache))
-
-        contribution = Analysis::Reachability::PluginRoots.collect(configuration: configuration,
-                                                                   cache_store: cache_store(configuration))
-        references.concat(plugin_references(contribution.references))
-        graph = build_graph(configuration, options, contribution,
-                            declarations: declarations, references: references, dynamic_uses: dynamic_uses,
-                            shadows: shadows, ancestries: ancestries, aliases: aliases)
-        emit(graph.report, options, supply: root_supply(contribution.roots, declarations))
-        scan_cache.save
-        0
+        with_configuration(options.fetch(:config)) { |configuration| report_unused(options, configuration) }
       end
 
       # The parser this command parses with, built without parsing anything: the catalogue reads the
@@ -90,6 +74,25 @@ module Rigor
       end
 
       private
+
+      def report_unused(options, configuration)
+        paths = @argv.empty? ? configuration.paths : @argv
+        establish_root(configuration)
+        scan_cache = open_scan_cache(configuration)
+        declarations, references, dynamic_uses, shadows, ancestries, aliases = scan(paths, configuration, scan_cache)
+        references.concat(signature_references(configuration))
+        dynamic_uses.concat(template_mentions(declarations, scan_cache))
+
+        contribution = Analysis::Reachability::PluginRoots.collect(configuration: configuration,
+                                                                   cache_store: cache_store(configuration))
+        references.concat(plugin_references(contribution.references))
+        graph = build_graph(configuration, options, contribution,
+                            declarations: declarations, references: references, dynamic_uses: dynamic_uses,
+                            shadows: shadows, ancestries: ancestries, aliases: aliases)
+        emit(graph.report, options, supply: root_supply(contribution.roots, declarations))
+        scan_cache.save
+        0
+      end
 
       # A scan's role and the spelling it records depend on the root and the working directory (#1760): a role
       # reads every spelling below either ({#role_of}), and a relative path argument is recorded as written

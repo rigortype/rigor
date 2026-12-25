@@ -21,21 +21,7 @@ module Rigor
         options = parse_options
         return CLI::EXIT_USAGE if options.nil?
 
-        config = options.fetch(:config)
-        configuration = Configuration.load(config)
-        config_path = options.fetch(:config) || Configuration.discover
-        # The working directory: Rigor auto-detects sig/ and the lockfiles there (lens.md § Serialization).
-        root = Dir.pwd
-        request = options[:claims] && Lens::Claims::Request.read(options[:claims], root: root, arguments: @argv)
-        workers = CheckRunnerFactory.resolve_workers(options, configuration)
-        run = Lens::Run.new(configuration: configuration, root: root, arguments: @argv, workers: workers)
-        outcome = run.call
-        document = Lens::Document.new(outcome: outcome, configuration: configuration, root: root,
-                                      config_path: config_path).to_h
-        attach_claims(document, request, outcome, run)
-        @err.puts("rigor lens: #{outcome.warm ? 'warm' : 'cold'} — #{@argv.size} target(s)")
-        render(document, options.fetch(:format))
-        outcome.targets.any? { |target| target.status == "ok" } ? 0 : 1
+        with_configuration(options.fetch(:config)) { |configuration| answer(options, configuration) }
       rescue Lens::Claims::IntegrityError => e
         usage_error(e.message)
         CLI::EXIT_USAGE
@@ -56,6 +42,22 @@ module Rigor
       end
 
       private
+
+      def answer(options, configuration)
+        config_path = options.fetch(:config) || Configuration.discover
+        # The working directory: Rigor auto-detects sig/ and the lockfiles there (lens.md § Serialization).
+        root = Dir.pwd
+        request = options[:claims] && Lens::Claims::Request.read(options[:claims], root: root, arguments: @argv)
+        workers = CheckRunnerFactory.resolve_workers(options, configuration)
+        run = Lens::Run.new(configuration: configuration, root: root, arguments: @argv, workers: workers)
+        outcome = run.call
+        document = Lens::Document.new(outcome: outcome, configuration: configuration, root: root,
+                                      config_path: config_path).to_h
+        attach_claims(document, request, outcome, run)
+        @err.puts("rigor lens: #{outcome.warm ? 'warm' : 'cold'} — #{@argv.size} target(s)")
+        render(document, options.fetch(:format))
+        outcome.targets.any? { |target| target.status == "ok" } ? 0 : 1
+      end
 
       def attach_claims(document, request, outcome, run)
         document["claims"] = Lens::Claims.new(request: request, outcome: outcome, run: run).call if request

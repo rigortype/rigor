@@ -126,9 +126,17 @@ module Rigor
         options = parse_options
         return CLI::EXIT_USAGE if misspelled_verb?
 
-        configuration = Configuration.load(options.fetch(:config)).with_effects_enabled
-        return list_labels(configuration) if options.fetch(:list_labels)
+        # The vocabulary reads no project source, so it is answered for any `target_ruby`.
+        if options.fetch(:list_labels)
+          return list_labels(Configuration.load(options.fetch(:config)).with_effects_enabled)
+        end
 
+        with_configuration(options.fetch(:config)) do |configuration|
+          print_report(options, configuration.with_effects_enabled)
+        end
+      end
+
+      def print_report(options, configuration)
         scope = @argv.dup
         table, sources = resolve_table(configuration, scope)
         report = EffectsReport.build(

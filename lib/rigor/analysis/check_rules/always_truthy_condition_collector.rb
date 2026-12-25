@@ -53,12 +53,14 @@ module Rigor
         # context gate under which the walk suppresses it (loop / block bodies — see the envelope above). The
         # legacy walk's `!in_loop_or_block` guard is now the walk's `:loop_or_block` gate, applied before
         # `#visit`.
-        NODE_CLASSES = [Prism::IfNode, Prism::UnlessNode].freeze
+        # An `InNode` is read only to know which `if` / `unless` is the wrapper of its guarded pattern.
+        NODE_CLASSES = [Prism::IfNode, Prism::UnlessNode, Prism::InNode].freeze
         RULE_WALK_GATES = [:loop_or_block].freeze
 
         def initialize(scope_index)
           @scope_index = scope_index
           @results = []
+          @guard_wrappers = Set.new.compare_by_identity
         end
 
         # Legacy single-collector walk — kept as the oracle the ADR-53 Track B equivalence harness compares
@@ -72,7 +74,7 @@ module Rigor
         # contract. The `context` is unused — the loop / block suppression this collector relied on is the
         # walk's `:loop_or_block` gate now.
         def visit(node, _context = nil)
-          collect_predicate(node)
+          node.is_a?(Prism::InNode) ? @guard_wrappers.add(node.pattern) : collect_predicate(node)
         end
 
         def results
@@ -119,7 +121,7 @@ module Rigor
         end
 
         def conditional_node?(node)
-          node.is_a?(Prism::IfNode) || node.is_a?(Prism::UnlessNode)
+          node.is_a?(Prism::IfNode) || node.is_a?(Prism::UnlessNode) || node.is_a?(Prism::InNode)
         end
 
         def enters_loop_or_block?(node)
@@ -131,7 +133,9 @@ module Rigor
           return if literal_predicate?(predicate)
           return if defensive_predicate?(predicate)
 
-          scope = @scope_index[node]
+          # Issue #1501 — a guard is read in its own scope, past the pattern's bindings; the wrapper's is the scope
+          # entering the clause.
+          scope = @scope_index[@guard_wrappers.include?(node) ? predicate : node]
           return if scope.nil?
 
           # ADR-67 WD6b — a predicate rooted at an inferred parameter (`opts.key?(:x)`) folds to a constant only

@@ -21,21 +21,23 @@ module Rigor
         def of(subject_type, subject, branch, entry, evaluator)
           matched, unmatched = Narrowing.case_clause_scopes(subject, branch, entry)
           pattern, guard, negated = split_guard(branch.pattern)
-          bound = PatternBindings.apply_in_pattern_bindings(subject_type, subject, pattern, matched, evaluator)
+          bound = PatternBindings.apply_in_pattern_bindings(subject_type, subject, pattern, matched, evaluator,
+                                                            gradual: !guard.nil?)
           return [bound, unmatched] if guard.nil?
 
-          body, guard_failed = guard_edges(guard, negated, bound, evaluator)
-          [body, after_guard_failed(entry, unmatched, guard_failed)]
+          body, post, failed = guard_edges(guard, negated, bound, evaluator)
+          [body, after_guard_failed(entry, unmatched, post, failed)]
         end
 
         # The next clause is reached where the pattern did not match, and where it matched and the guard failed. The
-        # scope joins the two without nil-injection. A local the guard's failing edge binds and the clause's entry
-        # does not is bound to `Dynamic[top]`: it reads as an unbound local does, and the join after the `case` adds
-        # no `nil` for the path on which the pattern may not have matched.
-        def after_guard_failed(entry, unmatched, guard_failed)
-          (guard_failed.locals.keys - entry.locals.keys).reduce(unmatched.join(guard_failed)) do |joined, name|
-            cause = DynamicOrigin::INFERRED_RETURN_UNTYPED
-            joined.with_local(name, DynamicOrigin.untyped(cause)).with_local_origin(name, cause)
+        # scope joins the two without nil-injection, and reads `Dynamic[top]` for each local the pattern bound or the
+        # guard wrote: one whose binding in the scope the guard leaves (`post`) is not its binding at the clause's
+        # entry. A guard that only narrows a local leaves `post` with the entry binding, so the join keeps the
+        # entry type.
+        def after_guard_failed(entry, unmatched, post, failed)
+          changed = (post.locals.keys | failed.locals.keys).reject { |name| post.local(name) == entry.local(name) }
+          changed.reduce(unmatched.join(failed)) do |joined, name|
+            joined.with_local(name, DynamicOrigin.untyped(DynamicOrigin::INFERRED_RETURN_UNTYPED))
           end
         end
 
@@ -53,12 +55,12 @@ module Rigor
           [statements.body.first, node.predicate, node.is_a?(Prism::UnlessNode)]
         end
 
-        # `[passing, failing]` edges of `guard`, evaluated as a condition from `bound`: the calls in it first reset
-        # the instance variables they may write, as before a `when` test.
+        # `[passing, post, failing]` scopes of `guard`, evaluated as a condition from `bound`: the calls in it
+        # first reset the instance variables they may write, as before a `when` test.
         def guard_edges(guard, negated, bound, evaluator)
           before = InterveningIvarReset.after_operand(guard, bound)
-          _type, _post, truthy, falsey = evaluator.eval_with_edges(guard, before)
-          negated ? [falsey, truthy] : [truthy, falsey]
+          _type, post, truthy, falsey = evaluator.eval_with_edges(guard, before)
+          negated ? [falsey, post, truthy] : [truthy, post, falsey]
         end
       end
     end

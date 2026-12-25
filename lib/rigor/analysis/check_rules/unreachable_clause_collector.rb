@@ -305,6 +305,7 @@ module Rigor
           scope = @scope_index[clause]
           return if scope.nil?
           return unless scope.local(subject_name).is_a?(Type::Bot)
+          return if guard_narrowed_only?(clause, subject_name)
 
           kind = in_clause_kind(clause, subject_name)
           return if kind == :disjoint && disjoint_nominal_pattern?(clause, subject_name)
@@ -315,6 +316,15 @@ module Rigor
             condition_source: clause.pattern.slice,
             kind: kind, keyword: "in"
           )
+        end
+
+        # Issue #1501 — a guarded clause whose subject reads `bot` in the body because the guard narrowed it, not the
+        # pattern or an earlier clause, is left alone: the rule's message blames the pattern.
+        def guard_narrowed_only?(clause, subject_name)
+          guard = Inference::StatementEvaluator::InClauseScopes.split_guard(clause.pattern)[1]
+          return false if guard.nil?
+
+          !@scope_index[guard]&.local(subject_name).is_a?(Type::Bot)
         end
 
         # {#disjoint_nominal_subject?} for a bare class pattern, `in C` or `in C => x`.

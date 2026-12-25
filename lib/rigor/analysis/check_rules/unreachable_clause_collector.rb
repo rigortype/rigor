@@ -7,6 +7,7 @@ require_relative "../../inference/certainty_gate"
 require_relative "../../inference/narrowing"
 require_relative "inferred_param_guard"
 require_relative "clause_coverage"
+require_relative "literal_clause_trail"
 require_relative "../diagnostic"
 require_relative "rule_ids"
 
@@ -182,14 +183,15 @@ module Rigor
 
           keyword = node.is_a?(Prism::CaseMatchNode) ? "in" : "when"
           coverage = ClauseCoverage.new(scope, entry_type)
+          trail = LiteralClauseTrail.new(@scope_index, subject.name, entry_type)
           node.conditions.each do |clause|
             case clause
             when Prism::WhenNode then collect_when(clause, subject.name, coverage)
-            when Prism::InNode then collect_in(clause, subject.name, coverage)
+            when Prism::InNode then collect_in(clause, subject.name, coverage, trail)
             end
             coverage.record(clause)
           end
-          return if stand_in_reaches_else?(node, entry_type)
+          return if trail.silences_else? || stand_in_reaches_else?(node, entry_type)
 
           collect_else(node.else_clause, subject.name, keyword)
         end
@@ -299,14 +301,17 @@ module Rigor
         # (prior-exhaustion — true for ANY pattern downstream of a covering set). Non-bare patterns are not
         # narrowed, so their body is `bot` ONLY under prior-exhaustion; they never produce a spurious
         # `:disjoint`.
-        def collect_in(clause, subject_name, coverage)
-          return if clause.statements.nil?
+        def collect_in(clause, subject_name, coverage, trail)
+          judged, kind = trail.step(clause)
+          return if !judged || clause.statements.nil?
 
           scope = @scope_index[clause]
           return if scope.nil?
           return unless scope.local(subject_name).is_a?(Type::Bot)
 
-          kind = in_clause_kind(clause, subject_name)
+          kind ||= in_clause_kind(clause, subject_name)
+          # A literal pattern's own narrowing empties its body, which is no report either (issue #4255).
+          return if kind == :disjoint && Inference::Narrowing.literal_pattern_nodes(clause.pattern)
           return if kind == :disjoint && disjoint_nominal_pattern?(clause, subject_name)
           return if kind == :prior_exhaustion && !coverage.proven?(clause)
 

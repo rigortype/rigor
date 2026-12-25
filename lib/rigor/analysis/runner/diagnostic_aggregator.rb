@@ -41,7 +41,8 @@ module Rigor
         #   - `vendored_standdowns` (#1713) — `Environment::RbsLoader#vendored_standdowns`;
         #   - `env_build_failure` — `[error_class, first_error_line, conflicting_buffer_names]`, or nil;
         #   - `definition_build_failures` (#696) — `[class_name, error_class, member,
-        #     conflicting_buffer_names, unresolved_type_name_detail, mixin_count]` tuples (#997 added the fifth
+        #     conflicting_buffer_names, unresolved_type_name_detail, mixin_count, rbs_message]` tuples (#4147 added
+        #     the seventh, RBS's own message without its position; #997 added the fifth
         #     element — `[token, location, refinement_hint]`, `nil` unless `error_class` is
         #     `RBS::NoTypeFoundError`; #2440 the sixth, {Environment::RbsLoader#variable_mixin_count});
         #   - `hkt_scan_failure` (#784) — `[error_class_name, first_message_line, raw_frame_or_nil, stage]`,
@@ -733,7 +734,8 @@ module Rigor
             column: 1,
             message: "#{failures.size} RBS class definition(s) failed to build: " \
                      "#{sampled(failures.map(&:first), sample_size)}." \
-                     "#{first_failure_clause(failures.first)}#{conflicting_files_clause(files, sample_size)} " \
+                     "#{first_failure_clause(failures.first)}" \
+                     "#{signature_files_clause(failures.first, files, sample_size)} " \
                      "Rigor still treats each class as KNOWN, so calls into it — real methods and typos " \
                      "alike — silently read `Dynamic[top]` instead of resolving, and this run is quieter " \
                      "than it should be rather than cleaner. #{definition_build_advice(failures.first)}",
@@ -765,10 +767,11 @@ module Rigor
         # duplicated instance variable, a superclass mismatch, a missing superclass and a type applied to
         # the wrong arguments each get their own sentence, and when a `virtual:` (inline RBS) buffer is
         # among the colliding sources the advice never tells the reader to remove it as if it were a file.
-        # Every other error class (the two duplicated-definition errors, `RecursiveAncestorError`, …) keeps
-        # the duplicate-declaration wording, which is accurate for them.
+        # Issue #4147 — the duplicate-declaration wording is for the closed list in
+        # {Environment::DefinitionBuildError::DUPLICATE_DECLARATIONS}. Every other error class, known or not
+        # (`RecursiveAncestorError`, `NoMixinFoundError`, …), quotes RBS's own message.
         def definition_build_advice(failure)
-          _, error_class, member, buffers, unresolved = failure
+          _, error_class, member, buffers, unresolved, _, message = failure
           inline = Array(buffers).any? { |name| name.to_s.start_with?("virtual:") }
           case error_class.to_s.split("::").last
           when "GenericParameterMismatchError"
@@ -780,11 +783,13 @@ module Rigor
           when "SuperclassMismatchError" then superclass_mismatch_advice(inline)
           when "NoSuperclassFoundError" then no_superclass_advice(member)
           when "InvalidTypeApplicationError" then invalid_type_application_advice(member)
+          when *Environment::DefinitionBuildError::DUPLICATE_DECLARATIONS
+            "Two signature sources declare the same member; remove the duplicate declaration " \
+            "(`rbs validate`) to restore type coverage."
           else
             return unresolved_type_name_advice(unresolved) if unresolved
 
-            "Two signature sources declare the same member; remove the duplicate declaration " \
-              "(`rbs validate`) to restore type coverage."
+            Environment::DefinitionBuildError.advice(error_class, message, buffers)
           end
         end
 
@@ -873,7 +878,7 @@ module Rigor
           end
         end
 
-        # `[class_name, error_class, member, buffers, unresolved_type_name_detail]`. The member is nil for
+        # `[class_name, error_class, member, buffers, unresolved_type_name_detail, …]`. The member is nil for
         # the error classes that carry no name at all (`RecursiveAncestorError`), and the clause then names
         # the error class alone rather than inventing a member.
         def first_failure_clause(failure)
@@ -887,10 +892,11 @@ module Rigor
         # NAME, so a warm run names the same files a cold one does. Where a name is absent anyway, the
         # reconstructed {RbsLoader::CACHED_LOCATION_BUFFER_NAME} sentinel is filtered out and the clause is
         # omitted, rather than naming `<cached>` as if it were a path.
-        def conflicting_files_clause(files, sample_size)
+        def signature_files_clause(failure, files, sample_size)
           return "" if files.empty?
 
-          " Conflicting signature file(s): #{sampled(files, sample_size)}."
+          label = Environment::DefinitionBuildError.files_label(failure[1], failure[4])
+          " #{label}: #{sampled(files, sample_size)}."
         end
 
         # "a, b, c, and N more" — the sampling shape every `rbs.coverage.*` message above uses.

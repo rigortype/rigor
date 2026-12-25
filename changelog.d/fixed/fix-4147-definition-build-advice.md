@@ -1,0 +1,3 @@
+- **[rbs]** `rbs.coverage.definition-build-failed` now blames a duplicate declaration only when RBS reports one. ([#4301](https://github.com/rigortype/rigor/pull/4301))
+  - An ancestor cycle, an unknown alias, a missing mixin or a variance error was answered with "remove the duplicate declaration"; the row now quotes RBS's message and points at `rbs validate`, and the stderr note no longer calls the files colliding.
+  - The row's wording changed, so regenerate a `--match-mode=message` baseline entry for it; the default rule-mode baseline is unaffected.

@@ -23,6 +23,7 @@ require_relative "ruby_library_roots"
 require_relative "core_continuation_overlays"
 require_relative "core_root"
 require_relative "definition_build_clock"
+require_relative "definition_build_error"
 require_relative "unreadable_signature"
 require_relative "../rooted_glob"
 require_relative "../typing_state"
@@ -111,8 +112,8 @@ module Rigor
         # {Analysis::Runner::PoolCoordinator}. Content-only (the tuple carries no side), so both places choose
         # the same tuple from the same candidates, whatever order those candidates arrived in.
         def definition_build_detail_order(detail)
-          _, error_class, member, buffers, unresolved = detail
-          [error_class.to_s, member.to_s, Array(buffers).map(&:to_s), Array(unresolved).map(&:to_s)]
+          _, error_class, member, buffers, unresolved, _, message = detail
+          [error_class.to_s, member.to_s, Array(buffers).map(&:to_s), Array(unresolved).map(&:to_s), message.to_s]
         end
 
         def default
@@ -2692,9 +2693,10 @@ module Rigor
       # that raised — so the rescue is the only place that ever knows.
       #
       # @return `[class_name, error_class_name, member, conflicting_buffer_names,
-      #   unresolved_type_name_detail]`, one per class, in first-failure order (issue #997 added the fifth
-      #   slot; see {#unresolved_type_name_detail} — `nil` there for every failure kind but an unresolvable
-      #   type name). Empty for a healthy sig set, which is the common case.
+      #   unresolved_type_name_detail, mixin_count, rbs_message]`, one per class, in first-failure order (issue
+      #   #997 added the fifth slot; see {#unresolved_type_name_detail} — `nil` there for every failure kind but
+      #   an unresolvable type name. Issue #4147 added the seventh, set only for the errors
+      #   {DefinitionBuildError.quoted?} names). Empty for a healthy sig set, which is the common case.
       def definition_build_failures
         (@state[:definition_build_failures] || []).dup.freeze
       end
@@ -3944,9 +3946,15 @@ module Rigor
       def store_definition_build_detail(class_name, error)
         key = class_name.to_s.delete_prefix("::")
         details = ((@state[:definition_build_details] ||= {})[key] ||= [])
+        unresolved = unresolved_type_name_detail(error)
+        message = DefinitionBuildError.stable_message(error) if quoted_definition_error?(error, unresolved)
         details << [key, error.class.name.to_s, definition_build_member(error),
-                    definition_build_conflict_buffers(error, key), unresolved_type_name_detail(error),
-                    variable_mixin_count(error, key)].freeze
+                    definition_build_conflict_buffers(error, key), unresolved,
+                    variable_mixin_count(error, key), message].freeze
+      end
+
+      def quoted_definition_error?(error, unresolved)
+        DefinitionBuildError.quoted?(error.class.name, unresolved)
       end
 
       # Issue #997 — the `RBS::NoTypeFoundError` twin of {#definition_build_member}: `nil` for every other
@@ -4135,6 +4143,8 @@ module Rigor
       def definition_build_failure_warning(class_name, error)
         first_line = error.message.to_s.lines.first.to_s.strip
         buffers = definition_build_conflict_buffers(error, class_name)
+        # Issue #4147 — only a duplicate declaration (or an error with its own advice) has "colliding" sources.
+        quoted = quoted_definition_error?(error, unresolved_type_name_detail(error))
         collisions =
           if buffers.empty?
             ""
@@ -4143,8 +4153,9 @@ module Rigor
             more = buffers.size - listed.size
             lines = listed.map { |name| "    - #{signature_source_label(name)}" }
             lines << "    … and #{more} more" if more.positive?
-            "\n  Colliding declaration(s):\n#{lines.join("\n")}"
+            "\n  #{quoted ? 'Signature file(s)' : 'Colliding declaration(s)'}:\n#{lines.join("\n")}"
           end
+        collisions += DefinitionBuildError.validate_pointer(buffers) if quoted
         "rigor: RBS definition build failed for `#{class_name}`: #{error.class}: #{first_line}\n  " \
           "Rigor still treats the class as known, so calls into it now silently degrade to\n  " \
           "`Dynamic[top]` — real methods and typos alike — instead of resolving normally.#{collisions}"

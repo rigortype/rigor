@@ -249,7 +249,10 @@ module Rigor
       # 59: issue #4193 — a seed bundle's `parameter_envelopes` mark a `def` that declares `&nil` with a fourth
       # element, which `call.block-not-accepted` reads. A pre-59 bundle holds the three-element envelope for an
       # unchanged file, so a warm run would stay silent where a cold run fires; the bump rebuilds it cold instead.
-      SCHEMA = 59
+      # 60: issue #4147 — a replayed `definition_build_failures` tuple gains a seventh slot, RBS's own message,
+      # which the row quotes. A pre-60 tuple holds none, so a warm run would word the row differently from a cold
+      # one; the bump rebuilds it cold instead.
+      SCHEMA = 60
 
       # The persisted per-file state.
       # `cache` maps an analyzed file to its diagnostics.

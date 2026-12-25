@@ -1203,6 +1203,42 @@ RSpec.describe Rigor::Analysis::Runner::DiagnosticAggregator do
       expect(message).to include("remove the duplicate declaration")
     end
 
+    %w[DuplicatedInterfaceMethodDefinitionError DuplicatedDeclarationError].each do |name|
+      it "keeps the duplicate-member advice for a #{name}" do
+        message = advice_for("RBS::#{name}", "::Acme#label", ["#{Dir.pwd}/sig/a.rbs"])
+
+        expect(message).to include("remove the duplicate declaration", "Conflicting signature file(s): sig/a.rbs.")
+      end
+    end
+
+    %w[GenericParameterMismatchError InstanceVariableDuplicationError ClassInstanceVariableDuplicationError
+       SuperclassMismatchError NoSuperclassFoundError InvalidTypeApplicationError].each do |name|
+      it "keeps its own wording, unquoted, for a #{name}" do
+        message = advice_for("RBS::#{name}", "::Acme", ["#{Dir.pwd}/sig/a.rbs"])
+
+        expect(message).to include("Conflicting signature file(s): sig/a.rbs.")
+        expect(message).not_to include("RBS rejects the definition")
+      end
+    end
+
+    # Issue #4147 — the duplicate advice is a closed list, so a class this code has never seen is quoted.
+    it "quotes RBS's message for an error class it has never seen" do
+      failures = [["Acme", "RBS::BrandNewError", "::Acme", ["#{Dir.pwd}/sig/a.rbs"], nil, nil,
+                   "Something new: ::Acme"]]
+      message = build_aggregator(definition_build_failures_snapshot: failures)
+                .rbs_definition_build_failed_diagnostics.first.message
+
+      expect(message).to include("Signature file(s): sig/a.rbs.", "RBS reports: Something new: ::Acme. Fix")
+      expect(message).not_to include("duplicate", "Conflicting")
+    end
+
+    it "names the error class and `rbs validate` when there is no stable message to quote" do
+      message = advice_for("RBS::BrandNewError", "::Acme", [])
+
+      expect(message).to include("RBS rejects the definition with RBS::BrandNewError; run `rbs validate`")
+      expect(message).not_to include("duplicate", "RBS reports:")
+    end
+
     # Issue #997 — a four-element failure tuple (every existing producer, and every cached blob written
     # before the fifth slot existed) destructures `unresolved` as `nil` and keeps the duplicate-declaration
     # wording rather than raising.

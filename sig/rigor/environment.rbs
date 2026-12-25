@@ -96,7 +96,7 @@ module Rigor
       def global_type: (String | Symbol name) -> Type::t?
       def each_known_class_name: () { (String name) -> void } -> void
                               | () -> ::Enumerator[String, void]
-      def self.definition_build_detail_order: (untyped) -> [untyped, untyped, untyped, untyped]
+      def self.definition_build_detail_order: (untyped) -> [untyped, untyped, untyped, untyped, untyped]
       def self.planned_env_attempt: (untyped, untyped, untyped, untyped, ?untyped, ?untyped, ?untyped, ?gated_plan: untyped, ?vendored_excluded: untyped) -> [untyped, untyped, untyped]
       def self.bundled_env: (untyped, untyped, untyped, untyped, untyped) -> [RBS::Environment, untyped]
       def self.library_loader: (untyped) -> [RBS::EnvironmentLoader, untyped]

@@ -46,9 +46,9 @@ module Rigor
         REGEXP_ANCESTORS = Set["Regexp", "Object", "BasicObject", "Kernel"].freeze
         # How a class relates to `Regexp` when every instance of it is one.
         REGEXP_CLASS_ORDERINGS = Set[:subclass, :equal].freeze
-        # The classes of a pinned value that is proven not to be a Regexp ({.proven_not_regexp?}).
-        PINNED_VALUE_CLASSES = Set[NilClass, TrueClass, FalseClass, Integer, Float, Symbol, String].freeze
-        PINNED_VALUE_CLASS_NAMES = Set["Integer", "Float", "Symbol", "String"].freeze
+        # The classes of a pinned value whose `===` runs no match ({.proven_not_regexp?}).
+        PINNED_VALUE_CLASSES = Set[NilClass, TrueClass, FalseClass, Integer, Float, Symbol, String, Range].freeze
+        PINNED_VALUE_CLASS_NAMES = Set["Integer", "Float", "Symbol", "String", "Array", "Hash", "Range"].freeze
         private_constant :REGEX_LITERALS, :NON_REGEXP_LITERALS, :KEEP_LITERALS, :CONSTANT_NODES, :PINNED_NODES,
                          :REGEXP_CONSTRUCTORS, :REGEXP_ANCESTORS, :PINNED_VALUE_CLASSES, :PINNED_VALUE_CLASS_NAMES
 
@@ -107,7 +107,7 @@ module Rigor
           case node
           when nil, Prism::InterpolatedStringNode, Prism::InterpolatedSymbolNode then false
           when Prism::PinnedVariableNode then !proven_not_regexp?(node_type(node.variable, scope))
-          when Prism::PinnedExpressionNode then !proven_not_regexp?(node_type(node.expression, scope))
+          when Prism::PinnedExpressionNode then pinned_expression_may_rebind?(node.expression, scope)
           when Prism::IfNode, Prism::UnlessNode then pattern_may_rebind?(node.statements, scope)
           when *CONSTANT_NODES then pattern_constant_may_be_regexp?(node, scope)
           else
@@ -117,12 +117,22 @@ module Rigor
           end
         end
 
-        # True when every member of `type` is `nil`, `true`, `false`, an Integer, a Float, a Symbol or a String. Any
-        # other type, `Dynamic` included, proves nothing.
+        # A `^(expr)` pin rebinds through its value's `===`, or through a match the expression itself runs
+        # (`^(path[/\.(\w+)\z/, 1])`, {MatchRebinding.may_match?}), whatever its value's type.
+        def pinned_expression_may_rebind?(expression, scope)
+          MatchRebinding.may_match?(expression, scope) || !proven_not_regexp?(node_type(expression, scope))
+        end
+        private_class_method :pinned_expression_may_rebind?
+
+        # True when the `===` of every value of `type` runs no match in the caller's frame: `nil`, `true`, `false`, an
+        # Integer (a range of them included), a Float, a Symbol, a String, an Array, a Hash, a Range, a class object,
+        # or a refinement of one of those. Any other type, `Dynamic`, `Proc` and `Method` included, proves nothing.
         def proven_not_regexp?(type)
           case type
           when Type::Constant then PINNED_VALUE_CLASSES.include?(type.value.class)
           when Type::Nominal then PINNED_VALUE_CLASS_NAMES.include?(type.class_name)
+          when Type::IntegerRange, Type::Tuple, Type::HashShape, Type::Singleton then true
+          when Type::Difference, Type::Refined then proven_not_regexp?(type.base)
           when Type::Union then type.members.all? { |member| proven_not_regexp?(member) }
           else false
           end

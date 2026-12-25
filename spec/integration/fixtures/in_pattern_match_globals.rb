@@ -8,6 +8,7 @@ include Rigor::Testing
 
 PRE = /(\w)/
 WRE = /(\w+)!/
+WIDE = Object.new
 
 # Prints `pat2`.
 def pinned_variable(s, re)
@@ -161,14 +162,136 @@ def kept_pins(s, n, t)
   assert_type("nil", $1)
 end
 
+# A container, a class object or a refinement runs no match in this frame either. Called with ("ab", "1,2"): prints
+# nothing.
+def kept_containers(s, t)
+  s = "#{s}"
+  return if s =~ /(\d+)/
+
+  size = "#{t}".length
+  digits = "#{t}".to_i.to_s
+  parts = "#{t}".split(",")
+  return if parts.empty?
+
+  tuple = [1]
+  shape = { a: 1 }
+  tally = "#{t}".chars.tally
+  literal_range = (1..2)
+  built_range = (1.."#{t}".length)
+  klass = String
+  assert_type("non-negative-int", size)
+  assert_type("decimal-int-string", digits)
+  assert_type("non-empty-array[String]", parts)
+  s in ^size
+  s in ^digits
+  s in ^parts
+  s in ^tuple
+  s in ^shape
+  s in ^tally
+  s in ^literal_range
+  s in ^built_range
+  s in ^klass
+  assert_type("nil", $1)
+  puts "never" if $1 # STILL-DECIDED
+end
+
 # A union with any other member proves nothing. Called with ("ab", 0, true).
 def mixed_pin(s, n, t)
   s = "#{s}"
   return if s =~ /(\d+)/
 
-  either = t ? 1 : (1..2)
+  either = t ? 1 : Object.new
   n in ^either
   assert_type("Dynamic[top]", $1)
+end
+
+# `Object`, `Proc` and `Method` prove nothing: a lambda or a bound method can match in this frame. Each prints nothing.
+def object_pin(s)
+  s = "#{s}"
+  return if s =~ /(\d+)/
+
+  any = Object.new
+  s in ^any
+  assert_type("Dynamic[top]", $1)
+end
+
+def proc_pin(s)
+  s = "#{s}"
+  return if s =~ /(\d+)/
+
+  test = ->(value) { value.empty? }
+  s in ^test
+  assert_type("Dynamic[top]", $1)
+end
+
+def method_pin(s)
+  s = "#{s}"
+  return if s =~ /(\d+)/
+
+  test = s.method(:==)
+  s in ^test
+  assert_type("Dynamic[top]", $1)
+end
+
+# A union with a Regexp member is a value known to be one, so it forgets as a Regexp does. Called with ("ab", false):
+# prints nothing.
+def array_or_regexp_pin(s, t)
+  s = "#{s}"
+  return if s =~ /(\d+)/
+
+  either = t ? [1] : /x/
+  s in ^either
+  assert_type("String?", $1)
+end
+
+# A constant that is no String, Array or class may still be a Regexp. Called with "ab": prints nothing.
+def wide_constant(s)
+  s = "#{s}"
+  return if s =~ /(\d+)/
+
+  s in [WIDE]
+  assert_type("Dynamic[top]", $1)
+end
+
+# A guard is not a pattern value. `Elsewhere::MAX` is 3: prints nothing.
+def guard_constant(s, n)
+  s = "#{s}"
+  return if s =~ /(\d+)/
+
+  case n
+  in Integer if Elsewhere::MAX
+    assert_type("nil", $1)
+  else nil
+  end
+
+  case n
+  in Integer unless Elsewhere::MAX
+    1
+  else
+    assert_type("nil", $1)
+  end
+end
+
+# A pin expression that runs a match rebinds `$~` whatever its value's type. Called with ("ab", "a.rb") and ("zz", "ab"):
+# prints `pe-lookup` and `pe-sub`.
+def matching_pin_expression(s, path)
+  s = "#{s}"
+  path = "#{path}"
+  return if s =~ /(\d+)/
+
+  case "rb"
+  in ^(path[/\.(\w+)\z/, 1]) then puts "pe-lookup" if $1
+  end
+end
+
+def substituting_pin_expression(s, path)
+  s = "#{s}"
+  path = "#{path}"
+  return if s =~ /(\d+)/
+
+  case "xb"
+  in ^(path.sub(/(a)/, "x")) then puts "pe-sub" if $1
+  end
 end
 
 # Called with ("width=80", 3): prints 3.
@@ -409,6 +532,64 @@ def last_match_past_when(line, n)
     name = Regexp.last_match(1)
     puts name.upcase
   end
+end
+
+# A test of `$~` itself narrows it back to `MatchData` while the groups stay unread, so each form reads what `$1` does.
+# Each is called with ("port=80", "x", "x") and prints `PORT`, `PORT=80` for index 0.
+def last_match_past_is_a(line, kind, wanted)
+  return unless line =~ /^(\w+)=(\d+)$/
+  return unless kind in ^wanted
+
+  if $~.is_a?(MatchData)
+    assert_type("Dynamic[top]", Regexp.last_match(1))
+    puts Regexp.last_match(1).upcase
+  end
+end
+
+def last_match_name_past_is_a(line, kind, wanted)
+  return unless line =~ /^(?<key>\w+)=(\d+)$/
+  return unless kind in ^wanted
+
+  if $~.is_a?(MatchData)
+    assert_type("Dynamic[top]", Regexp.last_match(:key))
+    puts Regexp.last_match(:key).upcase
+  end
+end
+
+def last_match_zero_past_is_a(line, kind, wanted)
+  return unless line =~ /^(\w+)=(\d+)$/
+  return unless kind in ^wanted
+
+  if $~.is_a?(MatchData)
+    assert_type("Dynamic[top]", Regexp.last_match(0))
+    puts Regexp.last_match(0).upcase
+  end
+end
+
+def last_match_past_case_when(line, kind, wanted)
+  return unless line =~ /^(\w+)=(\d+)$/
+  return unless kind in ^wanted
+
+  case $~
+  when MatchData then puts Regexp.last_match(1).upcase
+  end
+end
+
+def last_match_past_case_in(line, kind, wanted)
+  return unless line =~ /^(\w+)=(\d+)$/
+  return unless kind in ^wanted
+
+  case $~
+  in MatchData then puts Regexp.last_match(1).upcase
+  end
+end
+
+def last_match_past_case_equality(line, kind, wanted)
+  return unless line =~ /^(\w+)=(\d+)$/
+  return unless kind in ^wanted
+  return unless MatchData === $~
+
+  puts Regexp.last_match(1).upcase
 end
 
 class LastMatchResetting

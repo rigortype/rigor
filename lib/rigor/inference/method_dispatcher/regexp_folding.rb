@@ -85,7 +85,9 @@ module Rigor
         # * `(0)` and other forms defer to RBS.
         #
         # Issue #2472 — where `$~` is `Dynamic`, or a union with a `Dynamic` member, every form answers that member, as
-        # a read of `$~` or `$1` does: a match the analysis does not read may have rebound it.
+        # a read of `$~` does: a match the analysis does not read may have rebound it. A test of `$~` itself may narrow
+        # it back to `MatchData` while the groups stay unread, so `(N)` answers the `Dynamic` `$N`
+        # holds, and a name the one the group count holds.
         #
         # Declines (returns nil -> RBS) whenever `$~` is NOT proven non-nil: no match edge established it,
         # or a falsey edge bound it to `Constant[nil]`. Narrowing only on the proven edge keeps the bare
@@ -104,7 +106,22 @@ module Rigor
           return nil unless proven_match?(match_data)
           return Type::Combinator.nominal_of("MatchData") if args.empty?
 
+          unread = unread_group(args.first, scope)
+          return unread if unread
+
           fold_last_match_group(args.first, scope)
+        end
+
+        # The `Dynamic` member of the slot `Regexp.last_match(arg)` reads, or nil: `$&` for 0, `$N` for another
+        # Integer, and for a name the group count a read pattern bound.
+        def unread_group(arg, scope)
+          return nil unless arg.is_a?(Type::Constant)
+
+          key = arg.value
+          slot = if name_key?(key) then Narrowing::RegexMatch::PATTERN_READ_GLOBAL
+                 elsif key.is_a?(Integer) then key.zero? ? :$& : :"$#{key}"
+                 end
+          slot && dynamic_member(scope.global(slot))
         end
 
         def dynamic_member(type)

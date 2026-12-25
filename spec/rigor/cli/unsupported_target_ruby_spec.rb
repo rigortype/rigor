@@ -39,9 +39,11 @@ RSpec.describe "a command under an unsupported target_ruby" do
     end
   end
 
-  # Every file below the project, the cache included, with its bytes.
+  # Every file below the project, the cache included, with its bytes and its modification time: a seeding run can
+  # leave a file that a refusal then rewrites with the same bytes.
   def project_files
-    Dir.glob("**/*", File::FNM_DOTMATCH).select { |path| File.file?(path) }.to_h { |path| [path, File.binread(path)] }
+    Dir.glob("**/*", File::FNM_DOTMATCH).select { |path| File.file?(path) }
+       .to_h { |path| [path, [File.mtime(path), File.binread(path)]] }
   end
 
   # The line `rigor check` prints for this configuration.

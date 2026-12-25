@@ -8,7 +8,6 @@ require_relative "builtin_reader/data_like"
 require_relative "builtin_reader/converter"
 require_relative "builtin_reader/extrbs_lines"
 require_relative "builtin_reader/use_directives"
-require_relative "builtin_reader/utf8_source"
 
 module Rigor
   module Plugin
@@ -96,8 +95,7 @@ module Rigor
             source = File.read(source_file_path)
             return nil if source.empty?
 
-            source, prism, encoding = Utf8Source.read(source, ::Rigor::Source::ProjectParse.parse(source))
-            source, prism = StrayCommentBytes.scrub(source, prism)
+            source, prism = StrayCommentBytes.scrub(source, ::Rigor::Source::ProjectParse.parse(source))
             comments = prism.comments
             texts = comments.map { |comment| comment.location.slice }
             return nil if texts.any?(DISABLED_MAGIC_COMMENT)
@@ -112,7 +110,7 @@ module Rigor
             stand_down = stand_down_notice(comments, uses)
             return skeleton(source_file_path, source, prism, stand_down, uses) if stand_down
 
-            synthesize(source_file_path, source, prism, uses, encoding)
+            synthesize(source_file_path, source, prism, uses)
           rescue ::StandardError => e
             # ADR-32 WD6 fail-soft, as on the gem path: an unknown upstream node ({Converter::UnknownNode}) lands here too.
             [:error, "#{e.class}: #{e.message.to_s.lines.first.to_s.strip}"]
@@ -120,12 +118,12 @@ module Rigor
 
           private
 
-          def synthesize(path, source, prism, uses, encoding)
+          def synthesize(path, source, prism, uses)
             parsed = ::RBS::InlineParser.parse(::RBS::Buffer.new(name: path, content: source), prism)
             extrbs = ExtrbsLines.new(prism, parsed.declarations)
             reported = reported_diagnostics(parsed.diagnostics, prism.comments, uses.lines)
             converter = Converter.new(parsed, ScopeIndex.new(prism.value), prism.comments, extrbs,
-                                      dropped_lines: reported.to_set { |line, _| line }, encoding: encoding)
+                                      dropped_lines: reported.to_set { |line, _| line })
             declarations = converter.call
             diagnostic_notices = reported.map(&:last)
             # ADR-112's `@extrbs` lines opt a file in (ADR-93 WD1), by the gem reader's ruling ({ExtrbsLines#present?}),

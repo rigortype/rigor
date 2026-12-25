@@ -37,10 +37,7 @@ module Rigor
           return answer if answer.nil? || receiver_type.class_name != "CSV"
 
           # Issue #4307 — the CSV rows are the no-headers shapes, so the call's `headers:` option is read here.
-          Rigor::Builtins::CsvHeaders.answer(
-            answer, args: arg_types, call_node: context.call_node, block_type: context.block_type,
-                    method_name: method_name, environment: environment
-          )
+          Rigor::Builtins::CsvHeaders.answer(answer, args: arg_types, call_node: context.call_node)
         end
       end
     end

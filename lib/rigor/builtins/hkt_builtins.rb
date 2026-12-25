@@ -42,7 +42,8 @@ module Rigor
       # Array of optionally-nil cell values). With `headers:`
       # the runtime returns a `CSV::Table` / `CSV::Row`
       # instead; {CsvHeaders} reads the option and answers
-      # those calls, so this URI is the no-headers shape only.
+      # those calls `Dynamic[top]`, so this URI is the
+      # no-headers shape only.
       CSV_PARSED_BODY = "Array[Array[K | nil]]"
       private_constant :CSV_PARSED_BODY
 

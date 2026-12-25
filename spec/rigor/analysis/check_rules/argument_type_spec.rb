@@ -944,6 +944,20 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
 
         expect([fired(guarded % "take_mode"), fired(guarded % "take_num").size]).to eq([[], 1])
       end
+
+      # Issue #4239 — `spec/rigor/analysis/check_rules/class_object_flow_spec.rb` holds the rule; this pins its mark
+      # on this channel: a direct flow, the same value once the flow has read it, and a refusal that is total.
+      it "reports a class-object union refused in part on a direct flow alone, and a total refusal anywhere" do
+        program = "def t(flag)\n  c = flag ? %s : Integer\n  Sink.new.take_cls(c)%s\nend\n"
+        read = ' if c.name == "String"'
+
+        expect([fired(format(program, "String", "")), fired(format(program, "String", read)),
+                fired(format(program, "Symbol", read))]).to eq(
+                  [[msg(3, "value", "singleton(String)", "singleton(Integer) | singleton(String)", method: "take_cls")],
+                   [],
+                   [msg(3, "value", "singleton(String)", "singleton(Integer) | singleton(Symbol)", method: "take_cls")]]
+                )
+      end
     end
 
     describe "the multi-overload channels" do
@@ -964,6 +978,19 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
                 fired(%(#{sink}s.pick_cls("x")\n))])
           .to eq([[msg(2, nil, "singleton(String) | singleton(Symbol)", "singleton(Integer)", method: "pick_cls")], [],
                   []])
+      end
+
+      # Issue #4239 — the mark on this channel: `Object` is above `String`, so its refusal is partial.
+      it "reports a class object refused in part on a direct flow alone, and a total refusal anywhere" do
+        program = "#{sink}c = %s\ns.pick_cls(c)%s\n"
+        read = ' if c.name == "String"'
+        expected = "singleton(String) | singleton(Symbol)"
+
+        expect([fired(format(program, "Object", "")), fired(format(program, "Object", read)),
+                fired(format(program, "Integer", read))]).to eq(
+                  [[msg(3, nil, expected, "singleton(Object)", method: "pick_cls")], [],
+                   [msg(3, nil, expected, "singleton(Integer)", method: "pick_cls")]]
+                )
       end
 
       it "decides an interface-alias parameter on what the argument's class implements" do

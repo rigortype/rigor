@@ -10,6 +10,7 @@ require_relative "../../inference/rbs_type_translator"
 require_relative "../../inference/method_dispatcher/singleton_type_params"
 require_relative "../../environment/project_authored_interfaces"
 require_relative "../diagnostic"
+require_relative "class_object_flow"
 require_relative "declaration_sourced_guard"
 require_relative "nil_receiver"
 require_relative "receiver_predicates"
@@ -26,8 +27,8 @@ module Rigor
       #
       # The entry point is {.diagnostic}, called by `CheckRules.call_node_diagnostics`. It reads
       # {ReceiverPredicates}, {DeclarationSourcedGuard}, {NilReceiver} (`union_contains_nil?`,
-      # `nil_class_has_method?`) and {WrongArity} (`plain_positional_call?`), and calls nothing in
-      # `CheckRules`.
+      # `nil_class_has_method?`), {WrongArity} (`plain_positional_call?`) and {ClassObjectFlow}, and calls
+      # nothing in `CheckRules`.
       # rubocop:disable-next Metrics/ModuleLength
       module ArgumentType
         module_function
@@ -142,9 +143,34 @@ module Rigor
         # The declines `call.argument-type-mismatch` asks only once an argument mismatches.
         def argument_report_withheld?(receiver_type, class_name, call_node, mismatch, scope, lexical_sites)
           return true if inferred_param_mismatch_verdict?(call_node, mismatch, scope)
+          return true if class_object_flow_unread?(mismatch, lexical_sites)
 
           kind = receiver_type.is_a?(Type::Singleton) ? :singleton : :instance
           ReceiverPredicates.refined_redefinition_in_effect?(class_name, call_node, scope, kind, lexical_sites)
+        end
+
+        # Issue #4239 — a class-object argument the parameter refuses only in part ({#mark_partial_class_object}) is
+        # reported on a direct flow alone ({ClassObjectFlow#direct?}): the flow of any other may have tested the value
+        # in a way narrowing does not read. With no file to ask, only an argument that is not a variable read is one.
+        def class_object_flow_unread?(mismatch, lexical_sites)
+          return false unless mismatch[:partial_class_object]
+
+          flow = lexical_sites ? lexical_sites.class_object_flow : ClassObjectFlow.new(nil)
+          !flow.direct?(mismatch[:node])
+        end
+
+        # Marks `mismatch` when its argument is made only of class objects and `parameter_classes`, the classes of
+        # the `singleton(P)` types the parameter names, do not provably refuse every class each member can hold
+        # ({ClassObjectFlow.partial_refusal?}).
+        def mark_partial_class_object(mismatch, parameter_classes, scope)
+          partial = ClassObjectFlow.partial_refusal?(mismatch[:actual], parameter_classes, scope.environment)
+          partial ? mismatch.merge(partial_class_object: true) : mismatch
+        end
+
+        # The class names of the `singleton(P)` types a translated parameter type names, alone or in a union.
+        def singleton_class_names(param_type)
+          members = param_type.is_a?(Type::Union) ? param_type.members : [param_type]
+          members.grep(Type::Singleton).map(&:class_name)
         end
 
         # ADR-67 WD6b — an argument-type-mismatch verdict resting on an open-call-site lower bound, on
@@ -315,7 +341,8 @@ module Rigor
           return nil unless params.all? { |param| class_singleton_refuses?(param.type, arg_type, scope) }
 
           expected = params.map { |param| param.type.to_s.sub("singleton(::", "singleton(") }.uniq.join(" | ")
-          { node: arg, name: nil, expected: expected, actual: arg_type }
+          mark_partial_class_object({ node: arg, name: nil, expected: expected, actual: arg_type },
+                                    params.map { |param| param.type.name.to_s }, scope)
         end
 
         def class_singleton_refuses?(rbs_type, arg_type, scope)
@@ -699,7 +726,8 @@ module Rigor
             !plain_argument_rejects?(param, stripped, scope, param_overrides)
           end
 
-          { node: arg, name: param.name, expected: param_type, actual: arg_type }
+          mark_partial_class_object({ node: arg, name: param.name, expected: param_type, actual: arg_type },
+                                    singleton_class_names(param_type), scope)
         end
 
         # The mismatch for an argument judged by `written`, the file's writes to the builtin globals it reads the
@@ -871,6 +899,7 @@ module Rigor
         end
 
         private_class_method :argument_report_withheld?, :inferred_param_mismatch_verdict?, :argument_mismatch,
+                             :class_object_flow_unread?, :mark_partial_class_object, :singleton_class_names,
                              :keyword_bearing?, :nil_tainted?, :multi_overload_argument_mismatch,
                              :overload_argument_mismatch, :checkable_overload_params, :nil_arg_overload_mismatch,
                              :project_declared_method?,

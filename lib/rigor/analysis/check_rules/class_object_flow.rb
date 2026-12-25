@@ -1,0 +1,192 @@
+# frozen_string_literal: true
+
+require "prism"
+
+require_relative "../../environment/member_consistency"
+require_relative "../../source/node_children"
+require_relative "../../type"
+
+module Rigor
+  module Analysis
+    module CheckRules
+      # Issue #4239 — when `call.argument-type-mismatch` may report an argument made only of class objects that its
+      # parameter refuses in part.
+      #
+      # A class-object type is an upper bound: `singleton(Numeric)` holds `Integer` too, and narrowing does not read
+      # every test a program makes of such a value (`unless c == String`, `[Integer, Float].include?(c)`,
+      # `c.name == "Integer"`, a stored `ok = c == Integer`). So where some member of the argument may still be a
+      # class the parameter takes ({.partial_refusal?}), the report is made only on a **direct flow** ({#direct?}),
+      # where the file's syntax shows that nothing but the call read the value. Everything else is withheld. A
+      # refusal no class at or below any member can escape is reported wherever it is.
+      #
+      # The census is per file and by name: one walk, run the first time such a mismatch asks, counts each local's
+      # reads and writes in the body it belongs to. A body is a `def`, a `class` / `module` / `class << x` body or
+      # the program; a block or lambda shares the body it is written in, and a block parameter that shadows a local
+      # is counted with it.
+      class ClassObjectFlow
+        ERRNO = "Errno::"
+        # A call under one of these names can read or write any local of its body through a `Binding` or a String.
+        OPAQUE_CALLS = %i[binding eval instance_eval].freeze
+        LOCAL_READS = [Prism::LocalVariableReadNode, Prism::ItLocalVariableReadNode].freeze
+        VARIABLE_READS = [
+          *LOCAL_READS, Prism::InstanceVariableReadNode, Prism::ClassVariableReadNode, Prism::GlobalVariableReadNode
+        ].freeze
+        # The writes of a local that are not a `c = value` statement: a multiple-assignment, `for`, `rescue =>` or
+        # pattern target, and the operator writes, which read the local too.
+        OTHER_WRITES = [
+          Prism::LocalVariableTargetNode, Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode,
+          Prism::LocalVariableAndWriteNode
+        ].freeze
+        NO_WRITES = [].freeze
+        private_constant :ERRNO, :OPAQUE_CALLS, :LOCAL_READS, :VARIABLE_READS, :OTHER_WRITES, :NO_WRITES
+
+        # One body's locals: how many reads each name has, whether each write of it is a plain one
+        # ({ClassObjectFlow#plain_write?}), and whether the body holds an {OPAQUE_CALLS} call.
+        Body = Struct.new(:reads, :writes, :opaque)
+        private_constant :Body
+
+        # True when `actual`, the refused argument's type, is made only of class objects and some member is not
+        # provably disjoint from some class in `parameter_classes`, the names of every `singleton(P)` the parameter
+        # names across its overloads. A parameter that names none refuses every class object, which is not partial.
+        def self.partial_refusal?(actual, parameter_classes, environment)
+          members = actual.is_a?(Type::Union) ? actual.members : [actual]
+          return false unless members.all?(Type::Singleton)
+
+          loader = environment&.rbs_loader
+          proof = loader && Environment::MemberConsistency::RbsProof.new(loader)
+          members.any? do |member|
+            parameter_classes.any? { |name| !provably_disjoint?(member.class_name, name, proof) }
+          end
+        end
+
+        # No class object can be at or below both classes: each is a class Ruby core or the stdlib declares, with an
+        # RBS chain that agrees with Ruby's ({Environment::MemberConsistency::RbsProof}), and neither chain holds the
+        # other. A module, a project or gem class and an unresolved name are never proven. Two `Errno::` names are
+        # not either: RBS declares `Errno::EAGAIN` and `Errno::EWOULDBLOCK` as two classes, and they are one object.
+        #
+        # This is the proof `Inference::ClassRelation.ordering(...) == :disjoint` gives once the narrowing half of
+        # #4239 lands; the predicate moves there then.
+        def self.provably_disjoint?(left, right, proof)
+          return false if proof.nil?
+
+          left = left.to_s.delete_prefix("::")
+          right = right.to_s.delete_prefix("::")
+          return false if left.start_with?(ERRNO) && right.start_with?(ERRNO)
+
+          left_ancestors = proof.class_ancestors(left)
+          right_ancestors = proof.class_ancestors(right)
+          return false if left_ancestors.nil? || right_ancestors.nil?
+
+          !left_ancestors.include?(right) && !right_ancestors.include?(left)
+        end
+        private_class_method :provably_disjoint?
+
+        def initialize(root)
+          @root = root
+          @bodies = nil
+        end
+
+        # Whether `argument` reaches its call by a direct flow. It does when it is not a variable read, or when it
+        # reads a local that, in the body it belongs to, has this argument as its only read and at most one write,
+        # that write being a `c = value` statement whose value is neither a variable read nor another write. An
+        # instance, class or global variable, any other write of the local, and a body that calls `binding`, `eval`
+        # or `instance_eval` are not direct flows.
+        def direct?(argument)
+          node = unwrap(argument)
+          return true unless VARIABLE_READS.any? { |kind| node.is_a?(kind) }
+          return false unless LOCAL_READS.any? { |kind| node.is_a?(kind) }
+
+          body = bodies[node]
+          return false if body.nil? || body.opaque
+
+          name = local_name(node)
+          writes = body.writes.fetch(name, NO_WRITES)
+          body.reads[name] == 1 && writes.size <= 1 && writes.all?
+        end
+
+        private
+
+        # Each local read of the file, by identity, with the {Body} it is counted in.
+        def bodies
+          return @bodies if @bodies
+
+          @bodies = {}.compare_by_identity
+          walk(@root) unless @root.nil?
+          @bodies
+        end
+
+        # Each pending entry is a node, the {Body} it is counted in, and `void`: true for a statement another
+        # statement follows, whose value nothing reads.
+        def walk(root)
+          pending = [[root, new_body, false]]
+          until pending.empty?
+            node, body, void = pending.pop
+            record(node, body, void)
+            queue_children(node, body, pending)
+          end
+        end
+
+        def queue_children(node, body, pending)
+          outer, inner = opened_body(node)
+          if outer
+            opened = new_body
+            outer.each { |child| pending << [child, body, false] if child }
+            inner.each { |child| pending << [child, opened, false] if child }
+          elsif node.is_a?(Prism::StatementsNode)
+            last = node.body.size - 1
+            node.body.each_with_index { |child, index| pending << [child, body, index < last] }
+          else
+            node.rigor_each_child { |child| pending << [child, body, false] }
+          end
+        end
+
+        def new_body = Body.new(Hash.new(0), {}, false)
+
+        # For a node that opens a body, its children evaluated in the body it is written in (a `def`'s receiver, a
+        # class's superclass, the object of a `class << x`), then those of the body it opens. Nil for any other.
+        def opened_body(node)
+          case node
+          when Prism::DefNode then [[node.receiver], [node.parameters, node.body]]
+          when Prism::ClassNode then [[node.constant_path, node.superclass], [node.body]]
+          when Prism::ModuleNode then [[node.constant_path], [node.body]]
+          when Prism::SingletonClassNode then [[node.expression], [node.body]]
+          end
+        end
+
+        def record(node, body, void)
+          case node
+          when *LOCAL_READS
+            body.reads[local_name(node)] += 1
+            @bodies[node] = body
+          when Prism::LocalVariableWriteNode then (body.writes[node.name] ||= []) << plain_write?(node, void)
+          when *OTHER_WRITES then (body.writes[node.name] ||= []) << false
+          when Prism::CallNode then body.opaque = true if OPAQUE_CALLS.include?(node.name)
+          end
+        end
+
+        # A `c = value` statement that hands its value to the local alone: nothing reads the statement's own value,
+        # and `value` is not another variable or a write whose target holds it too (`c = d`, `d = c = v`, `c = @k = v`).
+        def plain_write?(node, void)
+          return false unless void
+
+          value = unwrap(node.value)
+          return false if VARIABLE_READS.any? { |kind| value.is_a?(kind) }
+
+          !(value.class.name.end_with?("WriteNode") || (value.is_a?(Prism::CallNode) && value.attribute_write?))
+        end
+
+        def local_name(node)
+          node.is_a?(Prism::ItLocalVariableReadNode) ? :it : node.name
+        end
+
+        # `node` without the parentheses around one expression.
+        def unwrap(node)
+          while node.is_a?(Prism::ParenthesesNode) && node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1
+            node = node.body.body.first
+          end
+          node
+        end
+      end
+    end
+  end
+end

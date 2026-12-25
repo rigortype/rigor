@@ -1,0 +1,1 @@
+- **[inference]** A test against `Object` or `BasicObject` (`is_a?`, `kind_of?`, `===`, `case ... when` or `in`) no longer types an untyped value as that class, so the calls that follow no longer report `undefined method`. ([#4373](https://github.com/rigortype/rigor/issues/4373))

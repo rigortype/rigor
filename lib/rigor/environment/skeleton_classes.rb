@@ -27,7 +27,7 @@ module Rigor
       # Whether `class_name` is a listed class the loaded RBS declares, or inherits from one. It walks the class's
       # RBS ancestors, so ask it after the cheaper tests.
       def self.family?(class_name, loader)
-        !loader.nil? && loader.ancestors_include_any?(class_name, self)
+        !loader.nil? && loader.skeleton_family?(class_name)
       end
 
       # Whether `method_definition`, found by looking a call on `class_name` up in RBS, is no answer for the call:
@@ -52,6 +52,17 @@ module Rigor
         method_definition.method_types.none? { |type| type.type.return_type.is_a?(RBS::Types::Bases::Bottom) }
       end
       private_class_method :shadowable_kernel?
+
+      # {RbsLoader}'s side of {.family?}. Memoised per name, so the answer a call site asks again and again walks
+      # the class's ancestors once.
+      module Ancestry
+        def skeleton_family?(class_name)
+          memo = (@state[:skeleton_family] ||= {})
+          memo.fetch(class_name) do
+            memo[class_name] = ancestor_names_for(class_name).any? { |name| SkeletonClasses.include?(name) }
+          end
+        end
+      end
     end
   end
 end

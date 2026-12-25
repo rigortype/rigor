@@ -28,6 +28,7 @@ require_relative "definition_build_error"
 require_relative "unreadable_signature"
 require_relative "../rooted_glob"
 require_relative "../typing_state"
+require_relative "skeleton_classes"
 
 module Rigor
   class Environment
@@ -49,6 +50,7 @@ module Rigor
     # rubocop:disable-next Metrics/ClassLength
     class RbsLoader
       include ReceiverSurface
+      include SkeletonClasses::Ancestry
       prepend DefinitionBuildClock
 
       # ADR-129 G4 — keyed on the class name, answered from the loader's RBS environment (or, for `class_known?`, the
@@ -3369,15 +3371,6 @@ module Rigor
         end
       rescue ::RBS::BaseError, StandardError
         [].freeze
-      end
-
-      # Whether `class_name` or an ancestor RBS gives it is in `names`. Memoised per name, so the answer a call site
-      # asks again and again ({SkeletonClasses.family?}) walks the ancestors once.
-      def ancestors_include_any?(class_name, names)
-        memo = (@state[:ancestors_include_any] ||= {}.compare_by_identity)[names] ||= {}
-        memo.fetch(class_name) do
-          memo[class_name] = ancestor_names_for(class_name).any? { |name| names.include?(name) }
-        end
       end
 
       # @return every RBS-declared constant name (top-level prefixed, e.g., `"::Math::PI"`)

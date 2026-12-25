@@ -154,6 +154,10 @@ lib/rigor/inference/clause_widening.rb:
     Rigor::Inference::ClauseWidening: 'lists the nested def, class, module and singleton class nodes its searches stop at (#1231, #1839); it derives no declaration context'
     Rigor::Inference::ClauseWidening#count_writes: 'stops a search for the local and instance variable names a begin body, its else clause or its rescue clauses write at a nested def, class, module or singleton class (#1231, #1839); it derives no declaration context'
     Rigor::Inference::ClauseWidening#mentions: 'stops a search for the names an ensure clause mentions at a nested def, class, module or singleton class (#1231, #1839); it derives no declaration context'
+lib/rigor/inference/constructor_redefinition.rb:
+  computes: whether a class body or a Data.define block names new in a definition of its own
+  producers:
+    Rigor::Inference::ConstructorRedefinition#mentions_new?: 'issue #4165, stops a lexical search for a definition of new at a nested class or module body; the class it marks is named by the ScopeIndexer walk that calls it, so it derives no declaration context'
 lib/rigor/inference/declaration_walk/rules.rb:
   computes: the declaration-context rules the shared walk and ScopeIndexer's hand-written walkers both ask (what a class or module header, a meta-new constant write and an eval-family block make of self and the cref), and the per-file set of declared constant names an eval receiver is resolved against; the entries below are the walk that builds that set
   producers:

@@ -1828,7 +1828,6 @@ module Rigor
           "range_clamp.rbs" => "< 4.4",
           "source_range.rbs" => "< 4.4",
           "string.rbs" => "< 4.4",
-          # Issue #4347 — the other direction: it reopens a class that rbs declares from 4.3.0 on.
           "json_fragment.rbs" => ">= 4.3"
         }.freeze
         private_constant :RBS_LINE_CORE_OVERLAYS

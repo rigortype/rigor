@@ -98,7 +98,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
             end
           end
         RUBY
-        expect(dumps(source)).to eq(["Dynamic[Integer]"])
+        expect(dumps(source)).to eq(["Dynamic[top]"])
         expect(errors(source)).to eq([])
       end
 
@@ -327,7 +327,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
           end
         RUBY
         expect(errors(source)).to eq([])
-        expect(dumps(source)).to eq(["Dynamic[1] | Dynamic[top]"])
+        expect(dumps(source)).to eq(["Dynamic[top]"])
       end
 
       it "reads a guard's write after the `case`" do
@@ -359,7 +359,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
           end
         RUBY
         expect(errors(source)).to eq([])
-        expect(dumps(source)).to eq(["Dynamic[Integer] | Dynamic[top]"])
+        expect(dumps(source)).to eq(["Dynamic[top]"])
       end
 
       it "reads it where a later clause binds the same name" do
@@ -402,7 +402,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
       end
     end
 
-    describe "reads the names a guarded clause binds as gradual" do
+    describe "reads the names a guarded clause binds as `Dynamic[top]`" do
       # Each program answers as its comment says under Ruby and is reported nowhere.
       def silent(source)
         expect(reports(source)).to eq([])
@@ -558,6 +558,40 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
             case v
             in Integer => y if !y then 1
             else 2
+            end
+          end
+        RUBY
+      end
+
+      it "does not fold a guard on a captured name, though the fold would be true" do
+        # pin_nil => 1, pin_five => 1. `!x` and `y > 3` are truthy for these literal subjects; the capture reads
+        # `Dynamic[top]`, as it did when the clause bound nothing.
+        silent(<<~RUBY)
+          def pin_nil
+            case nil
+            in x if !x then 1
+            else 0
+            end
+          end
+          def pin_five
+            case 5
+            in Integer => y if y > 3 then 1
+            else 0
+            end
+          end
+        RUBY
+      end
+
+      it "gives up the report for a `nil` a failing guard wrote" do
+        # lost_nil(1) raises NoMethodError: the guard writes `nil` and the later arm reads it. Before this change
+        # the unevaluated guard left `w` as `nil`, which was reported.
+        silent(<<~RUBY)
+          def check(v) = v > 5 ? "big" : nil
+          def lost_nil(v)
+            w = nil
+            case v
+            in Integer if (w = check(v)) then w
+            in Integer then w.upcase
             end
           end
         RUBY

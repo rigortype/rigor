@@ -22,7 +22,7 @@ module Rigor
           matched, unmatched = Narrowing.case_clause_scopes(subject, branch, entry)
           pattern, guard, negated = split_guard(branch.pattern)
           bound = PatternBindings.apply_in_pattern_bindings(subject_type, subject, pattern, matched, evaluator,
-                                                            gradual: !guard.nil?)
+                                                            guarded: !guard.nil?)
           return [bound, unmatched] if guard.nil?
 
           body, post, failed = guard_edges(guard, negated, bound, evaluator)

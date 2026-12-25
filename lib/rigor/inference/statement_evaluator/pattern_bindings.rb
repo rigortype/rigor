@@ -71,19 +71,20 @@ module Rigor
         # binding. `subject_type` is the type of the `case` subject — nil when the `case` carries no predicate, which
         # leaves every binding at the `Dynamic[top]` floor — and `subject_node` the subject expression, which the
         # `deconstruct` / `deconstruct_keys` dispatch reads for its freshness gate.
-        # With `gradual:`, for a guarded clause (issue #1501), each name reads `Dynamic` over what the pattern gives.
-        def apply_in_pattern_bindings(subject_type, subject_node, pattern, scope, evaluator, gradual: false)
+        # With `guarded:`, for a guarded clause (issue #1501), each name reads `Dynamic[top]`, as it did before the
+        # clause bound it.
+        def apply_in_pattern_bindings(subject_type, subject_node, pattern, scope, evaluator, guarded: false)
           bindings = collect_in_pattern_bindings(subject_type, pattern, scope, evaluator, subject_node: subject_node)
-          return bind_gradually(bindings, scope) if gradual
+          return bind_as_untyped(bindings, scope) if guarded
 
           bound = bindings.reduce(scope) { |s, (name, type)| s.with_local(name, type) }
           marked = subject_node.is_a?(Prism::LocalVariableReadNode) && scope.gradual_narrowing?(subject_node.name)
           mark_gradual_class_capture(subject_type, pattern, bound, marked: marked)
         end
 
-        def bind_gradually(bindings, scope)
-          bindings.reduce(scope) do |bound, (name, type)|
-            bound.with_local(name, DynamicOrigin.dynamic(type, DynamicOrigin::INFERRED_RETURN_UNTYPED))
+        def bind_as_untyped(bindings, scope)
+          bindings.reduce(scope) do |bound, (name, _type)|
+            bound.with_local(name, DynamicOrigin.untyped(DynamicOrigin::INFERRED_RETURN_UNTYPED))
           end
         end
 

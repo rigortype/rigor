@@ -100,7 +100,7 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
       gated = %w[env.rbs gc.rbs integer.rbs io_buffer.rbs kernel.rbs match_data.rbs module.rbs proc.rbs range_clamp.rbs
                  source_range.rbs string.rbs]
 
-      expect(loaded).to include("class.rbs", "object_space.rbs", "range.rbs")
+      expect(loaded).to include("class.rbs", "object_space.rbs", "range.rbs", "io_buffer_offsets.rbs")
       expect(loaded & gated).to eq(rbs_declares_additions? ? Set[] : gated.to_set)
       arms = %w[io_buffer_rbs44.rbs proc_rbs44.rbs]
       expect(loaded & arms).to eq(rbs_declares_additions? ? arms.to_set : Set[])

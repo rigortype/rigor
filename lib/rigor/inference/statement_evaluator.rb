@@ -5330,9 +5330,11 @@ module Rigor
           next acc if guard_narrowed_global?(post_scope, name)
           next acc unless GlobalWriterReach.may_write?(node, name, operand_scope)
 
-          type = Type::Combinator.untyped
-          type = Type::Combinator.union(acc.global(name), type) if guard_narrowed_global?(operand_scope, name)
-          acc.with_global(name, type)
+          rebound_type = Type::Combinator.untyped
+          if guard_narrowed_global?(operand_scope, name)
+            rebound_type = Type::Combinator.union(acc.global(name), rebound_type)
+          end
+          acc.with_global(name, rebound_type)
         end
       end
 

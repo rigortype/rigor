@@ -37,7 +37,7 @@ module Rigor
       # `scope` floored for `block_node`, or `scope` itself when `block_node` is not a block or lambda body that a
       # `redo` targets. `base_scope` is the call-site scope the body closes over, which decides what is captured.
       # `foreign` says the block runs on an object provably not `self` (issue #1402), so no instance variable is
-      # the caller's to floor. The match globals are forgotten only when the body may run a match; the full reading
+      # the caller's to floor. The match globals read `untyped` only when the body may run a match; the full reading
       # counts, since a later run a `redo` starts may reach any of them.
       def apply(block_node, base_scope, scope, foreign: false)
         return scope unless targeted?(block_node)
@@ -46,7 +46,7 @@ module Rigor
         floored = captured_names(block_node, base_scope, foreign).reduce(scope) do |acc, name|
           CapturedLocals.bind(acc, name, untyped)
         end
-        floored = floored.forget_match_globals if MatchRebinding.may_match?(block_node.body, scope)
+        floored = floored.untyped_match_globals if MatchRebinding.may_match?(block_node.body, scope)
         floored.forget_last_line.forget_last_status
       end
 

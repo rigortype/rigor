@@ -1,4 +1,4 @@
-# A class variable or global only a retrying rescue clause introduces stays unbound
+# A class variable or global crosses the retry edge floored, and one only the clause introduces stays unbound
 
 - **PR:** [#4296](https://github.com/rigortype/rigor/pull/4296)
 - **Issue:** [#1283](https://github.com/rigortype/rigor/issues/1283)
@@ -25,12 +25,8 @@ The name a retrying clause introduces:
 
 ## Decision
 
-The floor, and the name stays unbound. A wrong claim in either place is a false positive on correct code.
+The floor, and the name stays unbound. A wrong claim in either place is a false positive on correct code. Revisit when #3779 gives a total predicate.
 
 ## To undo
 
 For the joined type, drop the floor on a retried clause's class variables and globals once a total "this code writes no global" predicate exists. For the instance-variable rule, in `lib/rigor/inference/statement_evaluator.rb`: make `retry_leaves_unbound?` return `widening.edge.body_writes.include?(name)` alone, and in `retry_widened_type` change `return rebind if current.nil? && kind == :ivar` to `kind != :local`; the "introduces unbound" and multiple-assignment examples under `retry-edge widening` then fail.
-
-## Revisit when
-
-#3779 gives a total predicate.

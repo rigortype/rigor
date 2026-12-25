@@ -18,13 +18,13 @@
 # elements that CRuby never produces, which then reports
 # `call.possible-nil-receiver` on correct code that iterates the result.
 #
-# The range form answers `Range[Elem | T]`, as rbs 4.4.0 does (#4199). It
-# spells the argument `Range[T?]` as upstream does: under `Range[T]`,
-# `r.clamp(u..5)` for an untyped `u` answers the receiver's element type
-# again. A non-generic `(Range[Elem?]) -> Range[Elem]` arm accepts a
-# `Range[untyped]` argument gradually and answers the receiver's element type,
-# which the argument's bounds need not have. The cost: a typed range argument
-# reads `Range[Dynamic[top] | Integer]` on a `Range[Integer]`.
+# The range form has one arm and answers `Range[untyped]` (#4199). The
+# argument's ends go into the result, so the receiver's element type is not
+# the answer. rbs 4.4.0 declares `Range[Elem | T]`, and this differs on
+# purpose: the union carries the receiver's `nil` into the result (`(1..hi)`
+# with `hi: Integer?` is a `Range[Integer?]`) and reports a nil receiver on
+# correct code that iterates it. rbs 4.4.0's own declaration still reports
+# those; the root is that a range's iteration hands `nil` to the block (#4299).
 #
 # rbs 4.4.0 declares the method upstream, so this file loads only under rbs < 4.4.
 # Delete it once the gemspec's `rbs` floor reaches 4.4.
@@ -37,9 +37,9 @@
 # reads it in parameter position.
 module RigorCoreOverlay
   module Ruby41Range[unchecked out Elem]
-    def clamp: [T] (Range[T?] range) -> Range[Elem | T]
-             | (Elem? min, Elem? max) -> Range[Elem]
+    def clamp: (Elem? min, Elem? max) -> Range[Elem]
              | (untyped min, untyped max) -> Range[untyped]
+             | (Range[untyped] range) -> Range[untyped]
   end
 end
 

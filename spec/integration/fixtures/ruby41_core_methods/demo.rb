@@ -64,7 +64,7 @@ class Ruby41Demo
   def clamp_range(range, lower, fraction)
     assert_type("Range[Integer]", range.clamp(2, 5))
     assert_type("Range[Integer]", range.clamp(lower, 5))
-    assert_type("Range[Dynamic[top] | Integer]", range.clamp(3..7))
+    assert_type("Range[Dynamic[top]]", range.clamp(3..7))
     # A nil bound leaves that end as it is, so no element of the result is nil.
     range.clamp(fraction, 5).each { |value| value + 1 }
     range.clamp(nil, fraction).each { |value| value + 1 }

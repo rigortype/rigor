@@ -15,7 +15,7 @@ assertions:
   '10': Integer
   '11': Range[Integer]
   '12': Range[Integer]
-  '13': Range[Dynamic[top] | Integer]
+  '13': Range[Dynamic[top]]
   '14': Integer?
   '15': Ruby::SourceRange
   '16': String?

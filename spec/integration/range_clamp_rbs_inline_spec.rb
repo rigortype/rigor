@@ -63,7 +63,7 @@ RSpec.describe "Range#clamp with a range argument under rbs-inline (#4199)" do
     RUBY
 
     expect(result.diagnostics.map { |d| [d.line, d.qualified_rule, d.message] }).to eq(
-      [[10, "call.undefined-method", "undefined method `no_such_method' for Range[Dynamic[top] | Integer]"]]
+      [[10, "call.undefined-method", "undefined method `no_such_method' for Range[Dynamic[top]]"]]
     )
   end
 end

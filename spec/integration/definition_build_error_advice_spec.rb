@@ -10,13 +10,8 @@ require "rigor/cache/incremental_snapshot"
 require "rigor/configuration"
 require "rigor/environment"
 
-# Issue #4147 — `rbs.coverage.definition-build-failed` blamed a duplicate declaration for every RBS build
-# error. Only a duplicate is called one now; every other error without wording of its own is explained by
-# RBS's message. Each row asserts the failure happened before it asserts what the text does not say.
-RSpec.describe "definition build failure advice" do
-  duplicate_advice = "Two signature sources declare the same member; remove the duplicate declaration"
-
-  quoted = {
+module DefinitionBuildAdviceCases
+  QUOTED = {
     "a superclass cycle" => [
       "RecursiveAncestorError", "Detected recursive ancestors: ::A < ::B < ::A",
       "class A < B\n  def x: () -> Integer\nend\nclass B < A\nend\n"
@@ -44,15 +39,21 @@ RSpec.describe "definition build failure advice" do
       "Type parameter variance error: T is covariant but used as incompatible variance",
       "class A[out T]\n  def x: (?T) -> Integer\nend\n"
     ]
-  }
+  }.freeze
+end
+
+# Issue #4147 — `rbs.coverage.definition-build-failed` blamed a duplicate declaration for every RBS build
+# error. Only a duplicate is called one now; every other error without wording of its own is explained by
+# RBS's message. Each row asserts the failure happened before it asserts what the text does not say.
+RSpec.describe "definition build failure advice" do
+  let(:duplicate_advice) { "Two signature sources declare the same member; remove the duplicate declaration" }
+  let(:notes) { [] }
 
   around do |example|
     Dir.mktmpdir("rigor-definition-build-advice-") do |dir|
       Dir.chdir(dir) { example.run }
     end
   end
-
-  let(:notes) { [] }
 
   before do
     collected = notes
@@ -80,7 +81,7 @@ RSpec.describe "definition build failure advice" do
            .diagnostics)
   end
 
-  quoted.each do |label, (error_class, rbs_message, rbs)|
+  DefinitionBuildAdviceCases::QUOTED.each do |label, (error_class, rbs_message, rbs)|
     it "quotes RBS for #{label}" do
       write_project(rbs)
       row = run_rows.fetch(0)
@@ -124,7 +125,7 @@ RSpec.describe "definition build failure advice" do
 
   it "carries the same message out of a cached environment for every quoted class" do
     FileUtils.mkdir_p("sig")
-    names = quoted.values.each_with_index.map do |(_, _, rbs), index|
+    names = DefinitionBuildAdviceCases::QUOTED.values.each_with_index.map do |(_, _, rbs), index|
       prefixed = rbs.gsub(/\b(A|B|M|N)\b/) { "#{Regexp.last_match(1)}#{index}" }
       File.write(File.join("sig", "case#{index}.rbs"), prefixed)
       "A#{index}"
@@ -138,16 +139,17 @@ RSpec.describe "definition build failure advice" do
     end
 
     cold = failures.call
-    expect(Rigor::Environment::RbsLoader).not_to receive(:build_env_for)
+    allow(Rigor::Environment::RbsLoader).to receive(:build_env_for).and_call_original
     warm = failures.call
+    expect(Rigor::Environment::RbsLoader).not_to have_received(:build_env_for)
 
     expect(cold.map { |failure| failure[6] }).to all(be_a(String))
-    expect(cold.size).to eq(quoted.size)
+    expect(cold.size).to eq(DefinitionBuildAdviceCases::QUOTED.size)
     expect(warm.map { |failure| failure.values_at(0, 1, 6) }).to eq(cold.map { |failure| failure.values_at(0, 1, 6) })
   end
 
   it "writes one row whether the run is cold, warm or incremental" do
-    write_project(quoted.fetch("a superclass cycle").last)
+    write_project(DefinitionBuildAdviceCases::QUOTED.fetch("a superclass cycle").last)
     cache_root = File.join(Dir.pwd, ".rigor", "cache")
     store = -> { Rigor::Cache::Store.new(root: cache_root) }
     snapshot = Rigor::Cache::IncrementalSnapshot.new(root: cache_root)

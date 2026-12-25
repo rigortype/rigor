@@ -785,7 +785,7 @@ module Rigor
           when "InvalidTypeApplicationError" then invalid_type_application_advice(member)
           when *Environment::DefinitionBuildError::DUPLICATE_DECLARATIONS
             "Two signature sources declare the same member; remove the duplicate declaration " \
-              "(`rbs validate`) to restore type coverage."
+            "(`rbs validate`) to restore type coverage."
           else
             unresolved ? unresolved_type_name_advice(unresolved) : rbs_message_advice(error_class, message)
           end

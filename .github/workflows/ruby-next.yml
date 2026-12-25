@@ -45,10 +45,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "hang", id: hang, run: "xargs -P4 -n1 tool/probe/one.sh < tool/probe/files.txt; tail -n 90 tmp/probe/*.gdb; grep -l '^== #' tmp/probe/*.log | xargs -r tail -n 120; true" }
-          - { name: "leak", id: leak, run: "bundle exec rspec tool/probe/leak.rb; for i in 1 2 3; do bundle exec rspec 'spec/rigor/run_scoped_slots_spec.rb'; done; true" }
-          - { name: "box", id: box, run: "for f in spec/rigor/plugin/box_probe_spec.rb spec/rigor/plugin/box_spec.rb spec/rigor/plugin/isolation_spec.rb spec/rigor/cli/check_command_spec.rb; do echo \"## $f\"; bundle exec rspec --format documentation $f | tail -60; done; true" }
-          - { name: "tables", id: tables, run: "bundle exec rspec spec/tool/surface_write_verbs_spec.rb spec/rigor/effects/object_effects_oracle_spec.rb spec/integration/resolution_chain_witness_spec.rb; RIGOR_INCLUDE_INTEGRATION_PLUGINS=1 bundle exec rspec spec/integration/plugins/rspec_plugin_spec.rb:512 spec/integration/plugins/rspec_plugin_spec.rb:522" }
+          - { name: "leak", id: leak, run: "bundle exec rspec tool/probe/leak.rb; true" }
+          - { name: "fixed", id: fixed, run: "for f in spec/rigor/plugin/box_probe_spec.rb spec/rigor/typing_state_reachability_spec.rb 'spec/rigor/analysis/parse_error_filter_spec.rb spec/integration/plugin_parse_source_spec.rb'; do bundle exec rspec $f || bad=1; done; exit ${bad:-0}" }
     env:
       BUNDLE_VERSION: system
     steps:
@@ -97,6 +95,7 @@ jobs:
       - name: Install gems
         run: |
           set -o pipefail
+          bundle config set --local path vendor/bundle
           bundle install --jobs 4 --retry 3 2>&1 | tee tmp/ruby-next.txt
 
       - name: Run ${{ matrix.name }}

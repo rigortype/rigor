@@ -14,7 +14,7 @@
 # shards-check passed "3 shards cover all 506 tests", and a deterministic spec failure that the rerun's
 # new bin no longer held went green.
 #
-# So each shard now uploads `binpacker-report-<shard>-attempt-<n>` holding its run report plus a
+# So each shard now uploads `binpacker-report-ruby<x.y>-<shard>-attempt-<n>` holding its run report plus a
 # provenance record: the shard, the attempt, the cache key it restored, and the SHA-256 of the timing
 # file it restored before it ran. This script takes the newest attempt per shard — the report of the
 # attempt that actually ran it — and fails unless every chosen shard restored the same timing file.

@@ -27,12 +27,12 @@ Bumping every marker to the exact patch couples the **development Ruby** to the 
 
 **Supported-range markers** — express what Ruby the *gem* supports, not the dev patch. A **patch** bump MUST NOT touch these.
 
-- `rigortype.gemspec` — `required_ruby_version` (`[">= 4.0.0", "< 4.1"]`) — the binding contract for end users.
-- `Gemfile` — the `ruby` directive — a **range** mirroring the gemspec (`ruby ">= 4.0.0", "< 4.1"`), never an exact patch.
+- `rigortype.gemspec` — `required_ruby_version` (`[">= 4.0.0", "< 4.2"]`) — the binding contract for end users.
+- `Gemfile` — the `ruby` directive — a **range** mirroring the gemspec (`ruby ">= 4.0.0", "< 4.2"`), never an exact patch.
 - `Gemfile.lock` — the `RUBY VERSION` block — held at the supported **floor** (`ruby 4.0.0`), not the dev patch.
-- `.github/workflows/ci.yml` — the `ruby:` matrix — a minor series (`"4.0"`); `ruby/setup-ruby` resolves the patch.
+- `.github/workflows/ci.yml` — the `ruby:` matrices — every minor series the gemspec admits (`["4.0", "4.1"]`); `ruby/setup-ruby` resolves the patch.
 
-**Why the `Gemfile` directive must be a range, not an exact patch.** Bundler treats `ruby "x.y.z"` as an *exact* match and aborts every `bundle` command when the running Ruby differs by even a patch. CI's `setup-ruby` installs whatever patch it currently ships (often a step behind the newest release), so an exact pin newer than that breaks CI; contributors not yet on the exact patch are likewise force-upgraded. A range — `ruby ">= 4.0.0", "< 4.1"` — accepts any `4.0.x` and keeps the gemspec as the single source of truth for the supported range. Note that an exact `ruby "4.0.0"` is **not** a fix either: it would reject the Flake's own newer Ruby and break the dev shell.
+**Why the `Gemfile` directive must be a range, not an exact patch.** Bundler treats `ruby "x.y.z"` as an *exact* match and aborts every `bundle` command when the running Ruby differs by even a patch. CI's `setup-ruby` installs whatever patch it currently ships (often a step behind the newest release), so an exact pin newer than that breaks CI; contributors not yet on the exact patch are likewise force-upgraded. A range — `ruby ">= 4.0.0", "< 4.2"` — accepts any `4.0.x` and keeps the gemspec as the single source of truth for the supported range. Note that an exact `ruby "4.0.0"` is **not** a fix either: it would reject the Flake's own newer Ruby and break the dev shell.
 
 ## Step 0 — Classify the bump
 
@@ -127,7 +127,7 @@ Body — note what changed and why the supported-range markers were left alone, 
 ```
 Only the development markers move on a patch bump: flake.nix,
 .ruby-version, .tool-versions, and the AGENTS.md Flake Ruby version. The Gemfile `ruby`
-directive (a >= 4.0.0, < 4.1 range), Gemfile.lock's RUBY VERSION
+directive (a >= 4.0.0, < 4.2 range), Gemfile.lock's RUBY VERSION
 (held at the 4.0.0 floor), the gemspec range, and the ci.yml
 "4.0" minor series are supported-range markers and deliberately
 unchanged. flake.lock is unchanged (it pins only the nixpkgs
@@ -141,7 +141,8 @@ A **minor** bump is the only time the supported-range markers move. They move to
 - **`rigortype.gemspec`** — re-evaluate the `required_ruby_version` range. The ceiling/floor change only when deliberately changing the *supported* range — a separate decision from the development Ruby.
 - **`Gemfile`** — the `ruby` directive is a range mirroring the gemspec. If the gemspec range changed, update the directive to match. Keep it a range; never an exact patch.
 - **`Gemfile.lock`** — the `RUBY VERSION` block is held at the supported **floor**. Update it only if the floor moved. Hand-edit it; do **not** regenerate it from the running Ruby (see below).
-- **`.github/workflows/ci.yml`** — the `ruby:` matrix uses a minor series (`"4.0"`); `ruby/setup-ruby` resolves it to the latest patch automatically, so a *patch* bump needs no change. A *minor* bump updates the entry (`"4.0"` → `"4.1"`).
+- **`.github/workflows/ci.yml`** — the `ruby:` matrices of `test`, `excluded-specs` and `shard-coverage` list every minor series the gemspec admits, and `self-check-ruby` runs the newest; `ruby/setup-ruby` resolves each to its latest patch, so a *patch* bump needs no change. Supporting a new minor adds its series to each. A series resolves only once `ruby/setup-ruby` lists its first stable release, hours to days after ruby-lang.org announces it.
+- **Every copy of the range** — the gemspec's range is repeated in Gemfiles, docs, the playground and the VS Code extension. Find them with `git grep -nE '>= 4\.0\.0"?, "?< 4\.' -- ':!docs/adr' ':!docs/notes' ':!CHANGELOG.md'`; leave the released-lockfile fixtures (`editors/vscode/test/`, `spec/tool/release_lockfile_spec.rb`), which record what a published gem said.
 
 ### `Gemfile.lock`'s `RUBY VERSION` is not regenerated per bump
 
@@ -173,5 +174,6 @@ Bundler writes the `RUBY VERSION` block from the *running* Ruby whenever `bundle
 - `rigortype.gemspec` `required_ruby_version` range re-evaluated.
 - `Gemfile` `ruby` directive range updated to mirror the gemspec (still a range).
 - `Gemfile.lock` `RUBY VERSION` updated to the new floor (hand-edited, not regenerated).
-- `ci.yml` `ruby:` matrix entry bumped.
+- `ci.yml` `ruby:` matrices list the new series, and `self-check-ruby` runs it.
+- Every copy of the range moved (the grep in Step 6).
 - `references/ruby` submodule branch repointed if required.

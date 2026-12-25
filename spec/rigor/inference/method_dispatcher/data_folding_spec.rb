@@ -191,10 +191,12 @@ RSpec.describe "Data.define value folding", type: :runner do
         Maybe = Data.define(:v)
         Same = Data.define(:v)
         Named = Data.define(:v)
+        Silent = Data.define(:v)
         dump_type(Maybe.new(1))
         dump_type(Same.new(1))
         dump_type(Named.new(1))
         dump_type(Maybe[1])
+        dump_type(Silent.new(1))
       RUBY
         class Maybe
           def self.new: (Integer v) -> Maybe?
@@ -206,11 +208,13 @@ RSpec.describe "Data.define value folding", type: :runner do
         class Named
           def self.new: (Integer v) -> Named
         end
+        class Silent < Data
+        end
       RBS
       types = result.diagnostics.select { |d| d.message.start_with?("dump_type") }.map(&:message)
 
       expect(types).to eq(["dump_type: Dynamic[top]", "dump_type: Same(v: 1)", "dump_type: Named(v: 1)",
-                           "dump_type: Symbol"])
+                           "dump_type: Symbol", "dump_type: Silent(v: 1)"])
     end
   end
 

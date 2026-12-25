@@ -31,18 +31,24 @@ call-site report may be withheld because of how the file reads a local.
 
 ## Decision
 
-A `call.argument-type-mismatch` whose refused argument is made only of class objects, and whose refusal is partial, is
-reported only on a direct flow.
+A `call.argument-type-mismatch` whose refused argument is made of class objects, alone or beside `Dynamic` members, and
+whose refusal is partial, is reported only on a direct flow.
 
-- *Partial*: some member is not provably disjoint from some `singleton(P)` the parameter names, across every overload.
-  Provably disjoint is `MemberConsistency::RbsProof`'s answer (both are core or stdlib classes with an RBS chain that
-  agrees with Ruby's, and neither chain holds the other), and never for two `Errno::` names. A total refusal, a
-  parameter that names no `singleton`, and an argument with a member that is not a class object report as before.
-- *Direct flow*: the argument is not a variable read; or it reads a local that, in the innermost enclosing `def`,
-  `class` / `module` / `class << x` body or program, has that argument as its only read and at most one write, a `c =
-  value` statement whose value is neither a variable read nor another write. An instance, class or global variable, a
-  multiple-assignment or other target, an operator write, and a `binding`, `eval` or `instance_eval` call in the body
-  withhold.
+- *Partial*: the parameter names a `singleton(P)`, across every overload, and a member may still be a class it takes: a
+  `Dynamic` member, or a class object not provably disjoint from some such `singleton(P)`. Provably disjoint is
+  `MemberConsistency::RbsProof`'s answer (both are core or stdlib classes with an RBS chain that agrees with Ruby's, and
+  neither chain holds the other), and never for two `Errno::` names. A total refusal, a parameter that names no
+  `singleton`, and an argument with a member that is neither a class object nor `Dynamic` report as before.
+- *Direct flow*: the argument reads a local that, in the innermost enclosing `def`, `class` / `module` / `class << x`
+  body or program, has that argument as its only read and at most one write, a `c = value` statement with no variable
+  read or write in a result position of `value`; or it is not a variable read and has none in a result position. Result
+  positions are found through parentheses, a ternary, `if` / `unless`, `case`, `&&`, `||` and `begin` / `rescue`, and
+  not into a call. An instance, class or global variable, a multiple-assignment or other target, an operator write, and
+  a bare `super` or a `binding`, `eval`, `instance_eval`, `class_eval` or `module_eval` call in the body withhold.
+- *Later arguments*: a withheld argument is passed over and the next one is judged, so a definite mismatch after it is
+  still reported (`pair2(c, "x")` reports the `"x"`). This is the one report the rule can add at a line that reported
+  before, on the same call and another argument. An argument whose verdict rests on an inferred parameter is not passed
+  over, and drops the whole call as it did; so do the other declines.
 
 Readings made while building it, each toward withholding except the last:
 
@@ -50,18 +56,40 @@ Readings made while building it, each toward withholding except the last:
   writes.
 - Locals are counted by name within a body, so a block parameter that shadows a local, and the same parameter name in
   two blocks, count together.
-- Parentheses around the argument or the written value are read through.
+- Parentheses around the argument are read through.
 - `it` and a numbered parameter are locals.
-- The three opaque calls are matched by name with any receiver, the block form of `instance_eval` included.
+- The opaque calls are matched by name with any receiver, their block forms included.
 - A parameter is not a write, an optional one included.
 
-Measured: `tool/engine_diag_diff.rb` removed no row and added none on Rigor's own `lib` (1 row on each side) and on a
-copy of faraday's `lib` (3 rows on each side), so neither corpus holds a report the rule withholds, lost or false. The
-spec's programs are what show both: 17 reports that go, and the report on `puts c; Q.new.one(c)` that goes with them.
+What the rule gives up: a wrong class in a class-object instance variable is never reported when the refusal is partial,
+since the census follows no instance variable (`@c = flag ? Integer : String` passed to `singleton(Integer)`), and the
+same holds for class and global variables. A local with another read is the same loss (`puts c; Q.new.one(c)`).
+
+Known limits, each still reporting on correct code:
+
+- A union with a `nil` or another plain value beside the class objects.
+- A `Binding` reached through `send(:binding)` or another computed call.
+- A condition correlated with the value that reads no class object, `retry` and `redo` included.
+- A value tested through a reader, a method, a constant, an element, `tap` or a block form
+  ([#4358](https://github.com/rigortype/rigor/issues/4358)).
+
+Measured before the second round of changes: `tool/engine_diag_diff.rb` removed no row and added none on Rigor's own
+`lib` (1 row on each side) and on a copy of faraday's `lib` (3 rows on each side), so neither corpus holds a report the
+rule withholds, lost or false. The spec's programs are what show both.
 
 ## To undo
 
-Delete the `class_object_flow_unread?` line in `lib/rigor/analysis/check_rules/argument_type.rb`; `ClassObjectFlow`, its
-reader on `LexicalMethodSites`, the mark and the paragraph in `docs/type-specification/diagnostic-policy.md` then go
-with it. The second consult's stricter rule would replace `ClassObjectFlow#direct?` alone. #4238 (the union rule of
-#2851) is planned on top of this rule and would report on the flows it now withholds if it were removed.
+- In `lib/rigor/analysis/check_rules/argument_type.rb`: remove the two `&& !passed_over?(...)` conditions, `passed_over?`,
+  `class_object_flow_unread?`, `mark_partial_class_object` and `singleton_class_names`, restore the two mismatch hashes
+  the mark wraps, and drop their `private_class_method` names, the `require_relative` and the header's mention.
+- Delete `lib/rigor/analysis/check_rules/class_object_flow.rb`, and its `require_relative` and `class_object_flow`
+  reader in `lexical_method_sites.rb`.
+- Delete the `lib/rigor/analysis/check_rules/class_object_flow.rb` entry from
+  `spec/rigor/declaration_facts/producers.yml`.
+- Delete `spec/rigor/analysis/check_rules/class_object_flow_spec.rb`, and the three examples of
+  `spec/rigor/analysis/check_rules/argument_type_spec.rb` that name Issue #4239's mark or "no file to ask".
+- Remove the paragraph on class objects from the `call.*` row of `docs/type-specification/diagnostic-policy.md`, and the
+  changelog fragment if it is unreleased.
+
+The second consult's stricter rule would replace `ClassObjectFlow#direct?` alone. #4238 (the union rule of #2851) is
+planned on top of this rule and would report on the flows it now withholds if it were removed.

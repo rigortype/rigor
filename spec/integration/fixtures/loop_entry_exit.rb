@@ -500,6 +500,75 @@ class LoopStopFlagMidBody
   def done? = false
 end
 
+# A loop that writes only a global or a class variable runs no fixpoint; a silent `break` floors it too.
+# Ruby: "b" with `flag` false (the stop flag's `break`), 1 with it true — never "a".
+class LoopStopFlagNonLocalOnly
+  def initialize
+    @stop = false
+  end
+
+  def global_only(flag)
+    @stop = false
+    $stop_only_y = "a"
+    while true
+      $stop_only_y = "b"
+      break if @stop
+      stop
+      $stop_only_y = 1
+      break if flag
+    end
+    Rigor::Testing.assert_type("Dynamic[top]", $stop_only_y)
+    puts "b" if $stop_only_y == "b"
+  end
+
+  # Ruby: "b" with `flag` false, 1 with it true.
+  def class_variable_only(flag)
+    @stop = false
+    @@stop_only_y = "a"
+    while true
+      @@stop_only_y = "b"
+      break if @stop
+      stop
+      @@stop_only_y = 1
+      break if flag
+    end
+    Rigor::Testing.assert_type("Dynamic[top]", @@stop_only_y)
+    puts "b" if @@stop_only_y == "b"
+  end
+
+  # Ruby: "b" with `finished` false. The loop's locals are written before it, not by it.
+  def class_variable_written_mid_body(finished)
+    @stop = false
+    @@stop_mid_y = nil
+    while true
+      @@stop_mid_y = "b"
+      break if @stop
+      stop
+      @@stop_mid_y = 1
+      break if finished
+    end
+    Rigor::Testing.assert_type("Dynamic[top]", @@stop_mid_y)
+    puts "b" if @@stop_mid_y == "b"
+  end
+
+  def stop = @stop = true
+end
+
+# A `break` in a nested `while` predicate leaves the nested loop (Ruby: 1), so it is not this loop's silent `break`
+# and the report on the next line stands.
+def endless_break_in_a_nested_loop_predicate(c)
+  y = nil
+  while true
+    y = "b"
+    while (break if c; false)
+    end
+    y = 1
+    break
+  end
+  Rigor::Testing.assert_type("1", y)
+  puts "b" if y == "b" # FIRES-flow.always-truthy-condition
+end
+
 # The only `break` is in a `for` collection, which the loop does not list as its own (Ruby with `c`: nil).
 def endless_only_break_in_for_collection(c)
   y = nil

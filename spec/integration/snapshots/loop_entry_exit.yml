@@ -36,20 +36,24 @@ assertions:
   '33': Dynamic[top]
   '34': Dynamic[top]
   '35': Dynamic[top]
-  '36': Dynamic[top]
+  '36': '1'
   '37': Dynamic[top]
-  '38': '1'
-  '39': 1 | 2 | nil
-  '40': bool?
-  '41': ":a | :b | nil"
-  '42': ":body | :header | nil"
-  '43': 1 | 2 | Dynamic[top]
-  '44': '"s"'
-  '45': '"s"?'
-  '46': Dynamic[top]
-  '47': String
-  '48': '"s"?'
+  '38': Dynamic[top]
+  '39': Dynamic[top]
+  '40': Dynamic[top]
+  '41': Dynamic[top]
+  '42': '1'
+  '43': 1 | 2 | nil
+  '44': bool?
+  '45': ":a | :b | nil"
+  '46': ":body | :header | nil"
+  '47': 1 | 2 | Dynamic[top]
+  '48': '"s"'
   '49': '"s"?'
-  '50': '"s"?'
-  '51': '"s"?'
+  '50': Dynamic[top]
+  '51': String
   '52': '"s"?'
+  '53': '"s"?'
+  '54': '"s"?'
+  '55': '"s"?'
+  '56': '"s"?'

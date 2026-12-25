@@ -31,10 +31,9 @@ answer is the model: #4098 keeps its floor past a `break`. Precision returns wit
 
 ## To undo
 
-Delete the `return floor_ensure_rebinds(...)` line of `EndlessLoopExit.apply` and the
-`EndlessLoopExit.floor_ensure_rebinds` line of `StatementEvaluator#untracked_loop_exit`, then run
+Delete the `break_in_ensure?(statements) ||` operand in `EndlessLoopExit.apply`, then run
 `UPDATE_SNAPSHOTS=loop_entry_exit bundle exec rspec spec/integration/precision_snapshot_spec.rb` and move the
 `Dynamic[top]` assertions of `spec/integration/fixtures/loop_entry_exit.rb` back to what the engine answers.
 Done on the branch: the snapshot spec passes after the re-record, and the fixture reports the issue's
-`condition is always falsey` rows again. The `untracked_loop_exit` cause, `floor_ensure_rebinds` and
-`break_in_ensure?` can then be removed.
+`condition is always falsey` rows again. `break_in_ensure?` can then be removed; the `untracked_loop_exit`
+cause stays while the floor for a `break` with no scope does.

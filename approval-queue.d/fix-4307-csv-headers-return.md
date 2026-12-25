@@ -15,7 +15,7 @@ The bundled return override answered `Array[Array[String?]]` for `CSV.read`, `re
 - **The concrete `CSV::Table[CSV::Row]` / `CSV::Row`.** Catches a misspelt method on a table, and adds the reports above.
 - **`Dynamic` over that shape.** A method on `Dynamic[CSV::Table[CSV::Row]]` still reads the facet, so fields and destructured rows still report.
 - **`Dynamic` over both shapes, `Array | CSV::Table`.** Silent today, because nothing downstream reads a two-class facet. It keeps the reading of which calls name the headers, for a facet that changes no report.
-- **`Dynamic[top]`.** Silent whatever reads a facet, and the override only has to tell whether headers are off. A misspelt method on the result of a headers call is not reported.
+- **`Dynamic[top]`.** No method called on the result is reported, and the override only has to tell whether headers are off. It has two costs. A truthiness, `nil?` or comparison test on the result keeps both arms, so `x = 1 if t; x + 1`, `x = t ? 1 : nil; x + 1` and the same under `if t.size >= 0` or `if t.nil?` report where `master` did not. And true reports are lost: a misspelt method on the result, and a `nil` that comes from the program's own `if` (`t = CSV.read(path, headers: true) if x; t.size`).
 
 ## Decision
 

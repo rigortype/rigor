@@ -261,6 +261,23 @@ RSpec.describe "CSV headers: return (#4307)", type: :runner do
     end
   end
 
+  # A count or an index from a headers result is untyped, and a slice from 0 with such a length is not reported
+  # (#4367). Ruby prints ["ID", "NAME"] twice and "ID".
+  it "reports nothing on a slice sized by a headers result" do
+    expect(reports(<<~RUBY)).to eq([])
+      COLS = "id,name,mail".split(",")
+      def f(src)
+        rows = CSV.parse(src, headers: true)
+        used = COLS[0, rows.size]
+        used.map(&:upcase)                                      # ["ID", "NAME"]
+        last = 0
+        rows.each_with_index { |_row, i| last = i }
+        COLS[0, last + 1].map(&:upcase)                         # ["ID", "NAME"]
+        COLS[0, [rows.size, 1].min].map(&:upcase)               # ["ID"]
+      end
+    RUBY
+  end
+
   describe "CSV::Row's conversions (no rbs line declares them)" do
     it "reports nothing on to_ary, deconstruct and deconstruct_keys of a row the program builds" do
       expect(reports(<<~RUBY)).to eq([])

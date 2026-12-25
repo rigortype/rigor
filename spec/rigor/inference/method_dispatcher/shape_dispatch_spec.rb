@@ -1171,9 +1171,50 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
       end
     end
 
-    it "tightens Hash / Set / Range #size to non_negative_int" do
-      %w[Hash Set Range].each do |klass|
+    it "tightens Hash / Set #size to non_negative_int" do
+      %w[Hash Set].each do |klass|
         expect(dispatch(receiver: nominal(klass), method_name: :size)).to eq(non_negative_int)
+      end
+    end
+
+    # #4315 — Ruby: `(1..3).size # => 3`, `("a".."c").size # => nil`.
+    describe "Range#size" do
+      def range_of(*args) = Rigor::Type::Combinator.nominal_of("Range", type_args: args)
+      def union(*members) = Rigor::Type::Combinator.union(*members)
+
+      def size_of(receiver) = dispatch(receiver: receiver, method_name: :size)
+
+      it "tightens to non_negative_int for an Integer element type" do
+        expect(size_of(range_of(nominal("Integer")))).to eq(non_negative_int)
+      end
+
+      it "tightens for Integer literal, integer-range and non-zero-int element types" do
+        [union(constant(1), constant(2)),
+         Rigor::Type::Combinator.integer_range(0, 5),
+         Rigor::Type::Combinator.non_zero_int].each do |element|
+          expect(size_of(range_of(element))).to eq(non_negative_int)
+        end
+      end
+
+      it "leaves a range of any other element type to RBS" do
+        [nil,
+         nominal("String"),
+         nominal("Float"),
+         Rigor::Type::Combinator.untyped,
+         constant("a"),
+         union(nominal("Integer"), constant(nil)),
+         union(nominal("Integer"), nominal("Float"))].each do |element|
+          receiver = element ? range_of(element) : nominal("Range")
+          expect(size_of(receiver)).to be_nil
+        end
+      end
+
+      it "keeps #count, which Ruby answers for a non-numeric range too" do
+        expect(dispatch(receiver: range_of(nominal("String")), method_name: :count)).to eq(non_negative_int)
+      end
+
+      it "has no #length tier, as Range has no #length" do
+        expect(dispatch(receiver: range_of(nominal("Integer")), method_name: :length)).to be_nil
       end
     end
 

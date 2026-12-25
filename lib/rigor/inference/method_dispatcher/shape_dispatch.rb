@@ -245,7 +245,7 @@ module Rigor
                                                           "String" => %i[length size bytesize],
                                                           "Hash" => %i[size length count],
                                                           "Set" => %i[size length count],
-                                                          "Range" => %i[size length count]
+                                                          "Range" => %i[size count]
                                                         })
         private_constant :SIZE_RETURNING_NOMINALS
 
@@ -294,10 +294,31 @@ module Rigor
 
             return nil unless args.empty?
 
-            selectors = SIZE_RETURNING_NOMINALS[nominal.class_name]
-            return nil unless selectors&.include?(method_name)
+            return nil unless size_selector?(nominal, method_name)
 
             Type::Combinator.non_negative_int
+          end
+
+          # Whether `method_name` on this nominal answers an Integer. `Range#size` answers one only for a range
+          # whose element type is known to be Integer (#4315); for any other range the RBS tier answers
+          # `Integer | Float | nil`. The element type does not say whether a range is endless, so a
+          # `Range[Integer]` that is endless, whose size is `Float::INFINITY`, still reads an Integer here.
+          def size_selector?(nominal, method_name)
+            return false unless SIZE_RETURNING_NOMINALS[nominal.class_name]&.include?(method_name)
+            return true unless nominal.class_name == "Range" && method_name == :size
+
+            nominal.type_args.size == 1 && integer_element?(nominal.type_args.first)
+          end
+
+          def integer_element?(element)
+            case element
+            when Type::Constant then element.value.is_a?(Integer)
+            when Type::Nominal then element.class_name == "Integer"
+            when Type::IntegerRange then true
+            when Type::Union then element.members.all? { |member| integer_element?(member) }
+            when Type::Difference then integer_element?(element.base)
+            else false
+            end
           end
 
           # Arg-/method-driven precision projections for a `Nominal` receiver, consulted ahead of the
@@ -709,8 +730,7 @@ module Rigor
           def size_returning_for_empty_removal(base, method_name)
             return nil if base.class_name == "Integer" # Integer has no size method on Difference
 
-            selectors = SIZE_RETURNING_NOMINALS[base.class_name]
-            return nil unless selectors&.include?(method_name)
+            return nil unless size_selector?(base, method_name)
 
             Type::Combinator.positive_int
           end

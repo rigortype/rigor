@@ -574,7 +574,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         end
       end
 
-      it "carries a `#{counter}` rebound only in the retrying arm" do
+      it "carries a `#{counter}` rebound only in the retrying arm, floored at the edge" do
         source = <<~RUBY
           #{counter} = 0
           begin
@@ -584,7 +584,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
             retry
           end
         RUBY
-        expect(entry_bindings(source, Prism::IfNode, counter.to_sym)).to eq([integer])
+        expect(entry_bindings(source, Prism::IfNode, counter.to_sym).map(&:describe)).to eq(["0 | 1 | Dynamic[top]"])
       end
     end
 
@@ -614,7 +614,8 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
           retry
         end
       RUBY
-      expect(entry_bindings(source, Prism::IfNode, :$err).map(&:describe)).to eq(["StandardError?"])
+      bindings = entry_bindings(source, Prism::IfNode, :$err)
+      expect(bindings.map(&:describe)).to eq(["Dynamic[top] | StandardError | nil"])
     end
 
     # The first-entry value of either is whatever the rest of the program left there, so no binding states it.
@@ -846,6 +847,100 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
             end
           rescue
             $q.push(0)
+            retry
+          end
+        RUBY
+        expect(truthy_rows(source)).to eq([])
+      end
+
+      def reported(source)
+        configuration = Rigor::Configuration.new(Rigor::Configuration::DEFAULTS.merge("workers" => 0))
+        runner = Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil)
+        diagnostics = runner.run_source(source: source, path: "mem.rb").diagnostics
+        diagnostics.map { |d| [d.qualified_rule, d.line] }.grep_v(->((rule, _)) { rule.start_with?("rbs.") })
+      end
+
+      # A guard narrows what the clause left in `$st`, and code the engine does not see writes it again before the body
+      # reads it. Ruby takes `if $st` both ways. The other rows of these programs, on `$k`, are not the clause's.
+      {
+        "a `class` body" => <<~RUBY,
+          QUEUE = [nil, :on]
+          $st = nil
+          begin
+            raise "a" if $st.nil?
+            class Reset; $st = QUEUE.shift; end
+            puts "on" if $st
+            raise "b" if $st.nil?
+          rescue
+            $st = :on
+            retry
+          end
+        RUBY
+        "a project `sleep`" => <<~RUBY,
+          def sleep(*) = ($st = nil if ($k += 1) == 1)
+          $k = 0
+          $st = nil
+          begin
+            raise "a" if $st.nil?
+            sleep 0
+            puts "on" if $st
+            raise "b" if $k < 2
+          rescue
+            $st = :on
+            retry
+          end
+        RUBY
+        "a `$stdout` sink" => <<~RUBY
+          class Sink
+            def initialize(io) = @io = io
+            def write(*args) = ($st = nil if ($k += 1) == 1; @io.write(*args))
+          end
+          $k = 0
+          $stdout = Sink.new($stdout)
+          $st = nil
+          begin
+            raise "a" if $st.nil?
+            puts "work"
+            puts "on" if $st
+            raise "b" if $k < 4
+          rescue
+            $st = :on
+            retry
+          end
+        RUBY
+      }.each do |label, source|
+        it "reports nothing on a guarded flag only the clause writes, rewritten through #{label}" do
+          test_line = source.lines.index { |line| line.include?('puts "on"') } + 1
+          expect(reported(source).map(&:last)).not_to include(test_line)
+        end
+      end
+
+      it "reports no possible `nil` on a search of a global only the clause writes" do
+        source = <<~RUBY
+          $path = "a/b"
+          tries = 0
+          begin
+            tries += 1
+            i = $path.index("/")
+            puts i + 1
+            raise "boom" if tries < 3
+          rescue
+            $path += "/c"
+            retry
+          end
+        RUBY
+        expect(reported(source)).to eq([])
+      end
+
+      # `$,` is punctuation like the match data, and an ordinary global.
+      it "carries a `$,` the retrying clause writes" do
+        source = <<~RUBY
+          $, = nil
+          begin
+            puts "sep" if $,
+            raise "a" unless $,
+          rescue
+            $, = "-"
             retry
           end
         RUBY

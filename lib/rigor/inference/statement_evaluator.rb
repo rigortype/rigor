@@ -3438,6 +3438,7 @@ module Rigor
           next if kind == :global && interpreter_set_global?(widening.entry, name)
           next if post.nil? || retry_rebind_settled?(widening, name, widening.entry.public_send(getter, name), post)
 
+          post = retry_floored(post) if %i[cvar global].include?(kind)
           current = scope_acc.public_send(getter, name)
           if current ? retry_binding_accepted?(current, post) : retry_leaves_unbound?(widening, kind, name)
             scope_acc = forget_diverged_copy(scope_acc, post_scope, kind, name)
@@ -3456,6 +3457,13 @@ module Rigor
       # and an unbound global stays unbound.
       def interpreter_set_global?(scope, name)
         name == :$! || scope.match_data_global?(name)
+      end
+
+      # A class variable or global that crosses the edge with a value the entry does not hold reads it joined with
+      # `Dynamic[top]`: a guard may narrow what is left, and code the engine does not see can write either one before
+      # the body reads it again, so no concrete type is claimed for it.
+      def retry_floored(post)
+        Type::Combinator.union(post, DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR))
       end
 
       # Whether a name the accumulated scope does not bind stays unbound ({#widen_entry_for_retry}). A class variable or

@@ -663,7 +663,45 @@ module Rigor
         return case_when_scopes(subject, clause.conditions, scope) if clause.is_a?(Prism::WhenNode)
 
         class_node = bare_class_pattern_node(clause.pattern)
-        class_node ? case_when_scopes(subject, [class_node], scope) : in_pattern_regex_scopes(clause.pattern, scope)
+        return case_when_scopes(subject, [class_node], scope) if class_node
+
+        literal_pattern_scopes(subject, clause.pattern, scope) || in_pattern_regex_scopes(clause.pattern, scope)
+      end
+
+      # The `[body_scope, falsey_scope]` of a literal `in` clause, or nil where it narrows nothing; the marks are kept
+      # as {.case_when_scopes} and {.predicate_scopes} keep them.
+      def literal_pattern_scopes(subject, pattern, scope)
+        edges = analyse_literal_pattern(subject, pattern, scope)
+        return nil if edges.nil?
+
+        edges = keep_gradual_marks(pattern, scope, edges)
+        OptimisticOrigin.keep_narrowed_marks(scope, edges) do |probe, kind, name|
+          analyse_literal_pattern(subject, pattern, probe, [kind, name])
+        end
+      end
+      private_class_method :literal_pattern_scopes
+
+      # Whether the unmatched edge of a literal pattern removes a member of `type`.
+      def literal_pattern_removes?(pattern, type, scope)
+        nodes = literal_pattern_nodes(pattern)
+        return false if nodes.nil?
+
+        _, falsey = literal_pattern_types(type, nodes.map { |node| scope.type_of(node) })
+        !falsey.nil? && falsey != type
+      end
+
+      # The literal nodes of a pattern made of literals alone (`lit`, `lit | lit`, `(lit)`, `lit => x`), or nil.
+      def literal_pattern_nodes(pattern)
+        case pattern
+        when Prism::ParenthesesNode then literal_pattern_nodes(pattern.body)
+        when Prism::IntegerNode, Prism::StringNode, Prism::SymbolNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode
+          [pattern]
+        when Prism::CapturePatternNode then literal_pattern_nodes(pattern.value)
+        when Prism::AlternationPatternNode
+          left = literal_pattern_nodes(pattern.left)
+          right = literal_pattern_nodes(pattern.right)
+          left && right && (left + right)
+        end
       end
 
       # ADR-47 WD3a — the class-constant node of a `in C` / `in C => x` pattern (the only `in` shapes whose match is
@@ -854,7 +892,7 @@ module Rigor
         when Prism::CallNode then analyse_call(write_receiver_as_read(node) || node, scope, miss_target)
         when Prism::AndNode, Prism::OrNode, Prism::IfNode, Prism::UnlessNode
           analyse_composition(node, scope, miss_target)
-        when Prism::MatchWriteNode then analyse_match_write(node, scope)
+        when Prism::MatchWriteNode, Prism::MatchPredicateNode then analyse_match(node, scope, miss_target)
         end
       end
       private_class_method :analyse_shape
@@ -1578,11 +1616,51 @@ module Rigor
           truthy, falsey = Complements.literal_test_edges(slot.current, literal, node.name)
           return nil if truthy.nil?
 
+          literal_slot_edges(scope, slot, truthy, falsey, miss_target)
+        end
+
+        # The `[truthy, falsey]` scopes of a literal test of `slot`, under {#analyse_literal_test}'s rule for an
+        # instance variable.
+        def literal_slot_edges(scope, slot, truthy, falsey, miss_target)
           if slot.kind == :ivar
             falsey = slot.current
             return nil if truthy.is_a?(Type::Bot) && miss_target != [:ivar, slot.name]
           end
           [narrow_guarded_slot(scope, slot, truthy), narrow_guarded_slot(scope, slot, falsey)]
+        end
+
+        # `/(?<name>…)/ =~ s`, or `subject in pattern` used as a condition (issue #4255, a pattern of literals).
+        def analyse_match(node, scope, miss_target)
+          return analyse_match_write(node, scope) if node.is_a?(Prism::MatchWriteNode)
+
+          analyse_literal_pattern(node.value, node.pattern, scope, miss_target)
+        end
+
+        # Issue #4255 — a value pattern of literals (`in :add`, `in 1 | 2`, `in nil => x`) runs `literal === subject`,
+        # so it narrows a local or instance variable as {#analyse_literal_test} does for the call. Any other pattern,
+        # a guarded one included, answers nil, and so does one that binds the subject's own name.
+        def analyse_literal_pattern(subject, pattern, scope, miss_target = nil)
+          literals = literal_pattern_nodes(pattern)
+          return nil if literals.nil?
+
+          slot = case_subject_slot(subject, scope)
+          return nil unless slot && LOCAL_AND_IVAR.include?(slot.kind)
+          return nil if OperandEffects.written_variables(pattern).map(&:to_sym).include?(slot.name)
+
+          truthy, falsey = literal_pattern_types(slot.current, literals.map { |node| static_literal_type(node, scope) })
+          return nil if truthy.nil?
+
+          literal_slot_edges(scope, slot, truthy, falsey, miss_target)
+        end
+
+        def literal_pattern_types(current, literals)
+          edges = literals.map { |literal| Complements.literal_test_edges(current, literal, :===) }
+          return nil if edges.any?(&:nil?)
+
+          falsey = literals.reduce(current) do |rest, literal|
+            Complements.literal_test_edges(rest, literal, :===).last
+          end
+          [Type::Combinator.union(*edges.map(&:first)), falsey]
         end
 
         # `[slot, literal type]` for the operand pair, whichever side the literal is on, or nil.

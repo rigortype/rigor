@@ -92,14 +92,16 @@ RSpec.describe "tool/engine_diag_diff.rb" do
         expect(JSON.parse(out).fetch("diagnostics")).to eq([])
 
         summary = File.join(dir, "summary.md")
-        out, err, status = Open3.capture3(RbConfig.ruby, File.join(EngineDiagDiff::ROOT, "tool/engine_diag_diff.rb"),
-                                          "--base", "HEAD", "--head", "HEAD", "--corpus-dir", dir,
-                                          "--target", "lib", "--rule", "call.undefined-method",
-                                          "--require-base-rows", "1",
-                                          "--require-rows-in", "lib/:1", "--summary", summary)
+        argv = [RbConfig.ruby, File.join(EngineDiagDiff::ROOT, "tool/engine_diag_diff.rb"),
+                "--base", "HEAD", "--head", "HEAD", "--corpus-dir", dir, "--target", "lib",
+                "--rule", "call.undefined-method", "--require-base-rows", "1", "--require-rows-in", "lib/:1"]
+        out, err, status = Open3.capture3(*argv, "--require-files", "1", "--summary", summary)
         expect(status.exitstatus).to eq(0), "#{out}\n#{err}"
         expect(out).to include("Base 1 row(s), head 1: 0 removed, 0 added.")
         expect(File.read(summary)).to include("Reach before --rule filtering: base 1 row(s), head 1.")
+
+        out, _, status = Open3.capture3(*argv, "--require-files", "2")
+        expect([status.exitstatus, out]).to match([1, /the base found 1 file.*the head found 1 file/m])
       end
     end
   end
@@ -201,7 +203,7 @@ RSpec.describe "tool/engine_diag_diff.rb" do
 
     def run_with_no_target(base, corpus)
       summary = File.join(base, "summary.md")
-      allow(EngineDiagDiff).to receive(:run_child).and_return([])
+      allow(EngineDiagDiff).to receive(:run_child).and_return({ "rows" => [], "files" => 0 })
       options = EngineDiagDiff.parse_options(["--base", "HEAD", "--head", "HEAD", "--corpus-dir", corpus,
                                               "--summary", summary])
       [options, summary]
@@ -425,6 +427,130 @@ RSpec.describe "tool/engine_diag_diff.rb" do
     it "fails when the base has fewer rows than required, so an empty corpus cannot pass" do
       expect(report([], [], require_base_rows: 3)[:ok]).to be(false)
       expect(report([row(1), row(2), row(3)], [row(1), row(2), row(3)], require_base_rows: 3)[:ok]).to be(true)
+    end
+  end
+
+  describe ".advisory_report" do
+    def advisory_report(base, head, **)
+      EngineDiagDiff.advisory_report(base_rows: base, head_rows: head, rule: nil, base_sha: "abc1234def5678", **)
+    end
+
+    it "lists added and removed rows, warns with the counts, and passes" do
+      result = advisory_report([row(1), row(2)], [row(2), row(3), row(4)])
+      expect(result[:ok]).to be(true)
+      expect(result[:text]).to include("1 removed, 2 added", "- a.rb:1:1 [call.wrong-arity] m",
+                                       "- a.rb:3:1 [call.wrong-arity] m")
+      expect(result[:text]).not_to include("a.rb:2:1", "FAILED")
+      expect(result[:warning]).to start_with("::warning title=Mastodon diagnostics::This PR adds 2 and removes 1 ")
+    end
+
+    it "sees a row that replaces another, which leaves the count as it was" do
+      expect(advisory_report([row(1)], [row(2)])[:warning]).to include("adds 1 and removes 1")
+    end
+
+    it "does not warn when nothing changed" do
+      expect(advisory_report([row(1)], [row(1)])).to include(ok: true, warning: nil)
+    end
+
+    it "fails an unmet floor, so a corpus that reports nothing cannot pass" do
+      result = advisory_report([], [], require_base_rows: 1)
+      expect(result[:ok]).to be(false)
+      expect(result[:text]).to include("**FAILED:** the base has 0 diagnostic row(s)")
+    end
+
+    it "caps a long section and says how many rows it left out" do
+      text = advisory_report([row(0)], (0..(EngineDiagDiff::ADVISORY_ROW_LIMIT + 2)).map { |line| row(line) })[:text]
+      expect(text.lines.count { |line| line.start_with?("- a.rb") }).to eq(EngineDiagDiff::ADVISORY_ROW_LIMIT)
+      expect(text).to include("… and 2 more")
+    end
+  end
+
+  describe "--advisory" do
+    it "runs neither engine when the engine trees are identical, and says so in the summary" do
+      Dir.mktmpdir do |dir|
+        summary = File.join(dir, "summary.md")
+        allow(EngineDiagDiff).to receive(:run_child)
+        options = EngineDiagDiff.parse_options(["--advisory", "--base", "HEAD", "--head", "HEAD", "--summary", summary])
+        status = nil
+        expect { status = EngineDiagDiff.run(options) }.to output(/engine is unchanged/).to_stdout
+        expect([status, File.read(summary)]).to match([0, /engine is unchanged/])
+        expect(EngineDiagDiff).not_to have_received(:run_child)
+      end
+    end
+
+    # `run` with both engines stubbed: the exit status, what it printed, and the summary it wrote.
+    def run_stubbed(*extra, base: [row(1)], head: [row(2)], files: [5, 5])
+      allow(EngineAllocAB).to receive_messages(materialise: nil, git: "abc1234def5678\n")
+      allow(EngineDiagDiff).to receive(:same_engine?).and_return(false)
+      allow(EngineDiagDiff).to receive(:run_child)
+        .and_return({ "rows" => base, "files" => files[0] }, { "rows" => head, "files" => files[1] })
+      Dir.mktmpdir do |dir|
+        summary = File.join(dir, "summary.md")
+        argv = ["--base", "b", "--head", "h", "--corpus-dir", dir, "--target", "app", "--summary", summary, *extra]
+        out = StringIO.new
+        allow($stdout).to receive(:write) { |*text| out.write(*text) }
+        [EngineDiagDiff.run(EngineDiagDiff.parse_options(argv)), out.string, File.read(summary)]
+      end
+    end
+
+    it "exits 0 on a difference that fails without it, and prints the annotation the landing script holds on" do
+      status, printed, = run_stubbed("--advisory")
+      expect(status).to eq(0)
+      expect(printed.lines).to include(start_with("::warning title=Mastodon diagnostics::This PR adds 1 and removes 1"))
+      expect(run_stubbed.first).to eq(1)
+    end
+
+    it "fails either engine that found fewer files than required, whatever rows it reports" do
+      [[4, 5], [5, 4]].zip(%w[base head]) do |files, side|
+        status, printed, summary = run_stubbed("--advisory", "--require-files", "5", head: [row(1)], files: files)
+        expect(status).to eq(1)
+        expect([printed, summary]).to all(include("**FAILED:** the #{side} found 4 file(s) to analyse"))
+      end
+      expect(run_stubbed("--advisory", "--require-files", "5").first).to eq(0)
+    end
+
+    it "holds the row floors it is given, with and without --advisory" do
+      [["--advisory"], []].product([%w[--require-base-rows 2], %w[--require-rows-in b.rb:1]]) do |mode, floor|
+        expect(run_stubbed(*mode, *floor, head: [row(1)]).first).to eq(1)
+      end
+    end
+
+    it "prints every row to the log and caps the summary" do
+      rows = (1..(EngineDiagDiff::ADVISORY_ROW_LIMIT + 3)).map { |line| row(line) }
+      _, printed, summary = run_stubbed("--advisory", base: [], head: rows)
+      expect(printed.scan(/^- a\.rb/).size).to eq(rows.size)
+      expect(summary).to include("… and 3 more")
+    end
+
+    it "refuses an adjudication file, which it would ignore" do
+      expect { EngineDiagDiff.parse_options(%w[--advisory --base b --head h --adjudication f.yml]) }
+        .to raise_error(SystemExit).and output(/takes no --adjudication/).to_stderr
+    end
+  end
+
+  describe ".same_engine?" do
+    it "is false for a change under any engine path, and true for one outside them" do
+      Dir.mktmpdir do |dir|
+        git = lambda do |*args|
+          out, status = Open3.capture2("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com",
+                                       "-c", "commit.gpgsign=false", *args)
+          raise "git #{args.first} failed" unless status.success?
+
+          out.strip
+        end
+        git.call("init", "-q")
+        stub_const("EngineDiagDiff::ROOT", dir)
+        commits = %w[docs lib data plugins docs].each_with_index.map do |path, index|
+          FileUtils.mkdir_p(File.join(dir, path))
+          File.write(File.join(dir, path, "f"), index.to_s)
+          git.call("add", ".")
+          git.call("commit", "-q", "--no-verify", "-m", path)
+          git.call("rev-parse", "HEAD")
+        end
+        expect(commits.each_cons(2).map { |base, head| EngineDiagDiff.same_engine?(base, head) })
+          .to eq([false, false, false, true])
+        expect(EngineDiagDiff.same_engine?(commits.first, "nosuchrev")).to be(false)
+      end
     end
   end
 end

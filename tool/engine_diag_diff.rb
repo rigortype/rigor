@@ -40,10 +40,21 @@
 # dependency or configuration change in the head can make the base engine fail loudly; the run then fails rather
 # than compare.
 #
+# ## Advisory mode
+#
+# `--advisory` is what CI's "Mastodon diagnostics (advisory)" job runs, and its heading and warning name Mastodon
+# whatever the corpus. A changed row there is something to read and not a failure: it lists the added and removed rows
+# (the summary at most ADVISORY_ROW_LIMIT of each, stdout all of them), prints a `::warning` annotation when there are
+# any, and exits 0. An engine failure and an unmet floor still exit non-zero. It takes no adjudication file. When the
+# two revisions have identical engine trees it says so and runs neither, so a gem update alone is not compared.
+#
+# `--require-files N` holds the number of files each engine found to analyse, in either mode. A row floor cannot show that
+# a real project was reached: a missing target and a `Gemfile.lock` without RBS each report a row of their own.
+#
 # Usage:
 #   ruby tool/engine_diag_diff.rb --base REV --head REV [--corpus REV | --corpus-dir DIR] [--target PATH]...
 #                                 [--rule RULE] [--adjudication FILE] [--require-base-rows N]
-#                                 [--require-rows-in PATH:N]... [--summary FILE]
+#                                 [--require-rows-in PATH:N]... [--require-files N] [--summary FILE] [--advisory]
 #   ruby tool/engine_diag_diff.rb --measure ENGINE_DIR CORPUS_DIR TARGET...   # internal: one fresh-process run
 #   ruby tool/engine_diag_diff.rb --corpus-paths ENGINE_DIR CORPUS_DIR        # internal: the corpus config's paths:
 #
@@ -70,10 +81,14 @@ module EngineDiagDiff
   ADJUDICATION_KEY = %w[path line column message].freeze
   REMOVED_VERDICTS = %w[fp-silenced tp-lost].freeze
   ADDED_VERDICT = "named-mechanism"
+  ADVISORY_HEADING = "### Mastodon diagnostics (advisory)"
+  # Rows listed per section in advisory mode: a job summary past 1 MiB is dropped whole.
+  ADVISORY_ROW_LIMIT = 200
 
   module_function
 
-  # One engine over one corpus, in THIS process. Only ever called in a `--measure` child.
+  # One engine over one corpus, in THIS process: its rows, and how many files it found to analyse. Only ever called in a
+  # `--measure` child.
   def measure(engine_dir, corpus_dir, targets)
     $LOAD_PATH.unshift(File.join(engine_dir, "lib"))
     require "rigor/cli"
@@ -88,12 +103,12 @@ module EngineDiagDiff
               "under #{engine_dir}:\n#{err.string}")
       end
       EngineAllocAB.assert_engine_loads(engine_dir)
-      rows(document, engine_dir)
+      { "rows" => rows(document, engine_dir), "files" => document.dig("stats", "target_files").to_i }
     end
   end
 
   def run_check(targets, out, err)
-    argv = ["check", "--no-cache", "--no-baseline", "--no-stats", "--format", "json", *targets]
+    argv = ["check", "--no-cache", "--no-baseline", "--format", "json", *targets]
     Rigor::CLI.new(argv, out: out, err: err).run
   rescue SystemExit => e
     e.status
@@ -226,14 +241,7 @@ module EngineDiagDiff
 
   def problems_for(base, head, verdicts, rule, require_base_rows, floors)
     name = rule || "diagnostic"
-    problems = []
-    problems << "the base has #{base.size} #{name} row(s), fewer than the required #{require_base_rows}" if base.size < require_base_rows
-    floors.each do |path, count|
-      { "base" => base, "head" => head }.each do |side, rows|
-        held = rows.count { |row| row[0].to_s.start_with?(path) }
-        problems << "the #{side} has #{held} #{name} row(s) under #{path}, fewer than the required #{count}" if held < count
-      end
-    end
+    problems = floor_problems(base, head, name, require_base_rows, floors)
     unless verdicts[:unadjudicated_removed].empty?
       problems << "#{verdicts[:unadjudicated_removed].size} removed row(s) without an fp-silenced or tp-lost adjudication"
     end
@@ -242,6 +250,25 @@ module EngineDiagDiff
     end
     problems << "#{verdicts[:stale].size} adjudication entr(ies) match no removed or added row" unless verdicts[:stale].empty?
     problems
+  end
+
+  def floor_problems(base, head, name, require_base_rows, floors)
+    problems = []
+    problems << "the base has #{base.size} #{name} row(s), fewer than the required #{require_base_rows}" if base.size < require_base_rows
+    floors.each do |path, count|
+      { "base" => base, "head" => head }.each do |side, rows|
+        held = rows.count { |row| row[0].to_s.start_with?(path) }
+        problems << "the #{side} has #{held} #{name} row(s) under #{path}, fewer than the required #{count}" if held < count
+      end
+    end
+    problems
+  end
+
+  # The files floor, held in both engines.
+  def file_problems(base_files, head_files, required)
+    { "base" => base_files, "head" => head_files }.filter_map do |side, files|
+      "the #{side} found #{files} file(s) to analyse, fewer than the required #{required}" if files < required
+    end
   end
 
   def render(base, head, changes, verdicts, rule, problems, base_sha:, ignored:, reach:)
@@ -267,6 +294,39 @@ module EngineDiagDiff
              "#{verdicts[:added].size} #{ADDED_VERDICT}." << ""
     problems.each { |problem| lines << "**FAILED:** #{problem}." }
     lines.join("\n")
+  end
+
+  # The advisory report: every difference listed, none a failure. `ok` is false only for an unmet floor. `text` is
+  # capped for the job summary and `full_text` is not. Pure.
+  def advisory_report(base_rows:, head_rows:, rule:, base_sha:, require_base_rows: 0, floors: [])
+    base = filter(base_rows, rule)
+    head = filter(head_rows, rule)
+    changes = diff(base, head)
+    problems = floor_problems(base, head, rule || "diagnostic", require_base_rows, floors)
+    text, full_text = [ADVISORY_ROW_LIMIT, nil].map do |limit|
+      lines = [ADVISORY_HEADING, "",
+               "Base #{base.size} row(s), head #{head.size}: #{changes[:removed].size} removed, " \
+               "#{changes[:added].size} added. Merge base `#{base_sha}`.", ""]
+      section(lines, "Added: is each one right about the code it names?", listed(changes[:added], limit))
+      section(lines, "Removed: was each one a false positive?", listed(changes[:removed], limit))
+      problems.each { |problem| lines << "**FAILED:** #{problem}." }
+      lines.join("\n")
+    end
+    { text: text, full_text: full_text, ok: problems.empty?, warning: advisory_warning(changes) }
+  end
+
+  def listed(rows, limit)
+    return rows.map { |row| format_row(row) } if limit.nil? || rows.size <= limit
+
+    rows.first(limit).map { |row| format_row(row) } << "… and #{rows.size - limit} more, in the job log"
+  end
+
+  # The annotation `land-when-green.sh` holds on, or nil. Counts only: a row carries corpus text.
+  def advisory_warning(changes)
+    return if changes.values.all?(&:empty?)
+
+    "::warning title=Mastodon diagnostics::This PR adds #{changes[:added].size} and removes " \
+      "#{changes[:removed].size} diagnostic row(s) on Mastodon. See the job summary."
   end
 
   def section(lines, title, items)
@@ -352,7 +412,7 @@ module EngineDiagDiff
 
   # The command line as a run's options. An empty `--target` list is kept, not defaulted: {resolve_targets} decides.
   def parse_options(argv)
-    options = { targets: [], require_base_rows: 0, floors: [] }
+    options = { targets: [], require_base_rows: 0, require_files: 0, floors: [] }
     OptionParser.new do |parser|
       parser.on("--base REV") { |v| options[:base] = v }
       parser.on("--head REV") { |v| options[:head] = v }
@@ -363,14 +423,19 @@ module EngineDiagDiff
       parser.on("--adjudication FILE") { |v| options[:adjudication] = v }
       parser.on("--require-base-rows N", Integer) { |v| options[:require_base_rows] = v }
       parser.on("--require-rows-in PATH:N") { |v| options[:floors] << EngineDiagDiff.parse_floor(v) }
+      parser.on("--require-files N", Integer) { |v| options[:require_files] = v }
       parser.on("--summary PATH") { |v| options[:summary] = v }
+      parser.on("--advisory") { options[:advisory] = true }
     end.parse!(argv)
     abort("--base and --head are required") unless options[:base] && options[:head]
     abort("--corpus and --corpus-dir are exclusive") if options[:corpus] && options[:corpus_dir]
+    abort("--advisory takes no --adjudication") if options[:advisory] && options[:adjudication]
     options
   end
 
   def run(options)
+    return report_unchanged(options) if options[:advisory] && same_engine?(options.fetch(:base), options.fetch(:head))
+
     entries = load_adjudication(options[:adjudication])
     Dir.mktmpdir("rigor-diag-diff") do |scratch|
       tmp = File.realpath(scratch)
@@ -386,13 +451,33 @@ module EngineDiagDiff
       puts targets_line
       targets = resolved.fetch(:targets)
       base_sha = EngineAllocAB.git("rev-parse", options.fetch(:base)).strip
-      result = report(base_sha: base_sha, base_rows: run_child(base_dir, corpus, targets), head_rows: run_child(head_dir, corpus, targets),
-                      rule: options[:rule], entries: entries, require_base_rows: options.fetch(:require_base_rows),
-                      floors: options.fetch(:floors))
-      puts result[:text]
-      File.write(options[:summary], "#{targets_line}\n#{result[:text]}\n", mode: "a") if options[:summary]
-      result[:ok] ? 0 : 1
+      base = run_child(base_dir, corpus, targets)
+      head = run_child(head_dir, corpus, targets)
+      common = { base_sha: base_sha, base_rows: base.fetch("rows"), head_rows: head.fetch("rows"), rule: options[:rule],
+                 require_base_rows: options.fetch(:require_base_rows), floors: options.fetch(:floors) }
+      result = options[:advisory] ? advisory_report(**common) : report(entries: entries, **common)
+      unreached = file_problems(base.fetch("files"), head.fetch("files"), options.fetch(:require_files))
+                  .map { |problem| "\n**FAILED:** #{problem}." }.join
+      puts "#{result[:full_text] || result[:text]}#{unreached}"
+      puts result[:warning] if result[:warning]
+      File.write(options[:summary], "#{targets_line}\n#{result[:text]}#{unreached}\n", mode: "a") if options[:summary]
+      result[:ok] && unreached.empty? ? 0 : 1
     end
+  end
+
+  # Whether both arms would unpack the same engine. All of `plugins/` counts, unlike `EngineAllocAB.engine_changed?`,
+  # because the corpus configuration may load any of them. A git failure reads as different, so both arms run.
+  def same_engine?(base, head)
+    _, status = Open3.capture2("git", "-C", ROOT, "diff", "--quiet", base, head, "--", *EngineAllocAB::ENGINE_PATHS)
+    status.success?
+  end
+
+  def report_unchanged(options)
+    text = "#{ADVISORY_HEADING}\n\nThe engine is unchanged between the two revisions, so nothing ran. " \
+           "A gem update in `Gemfile.lock` is not compared here.\n"
+    puts text
+    File.write(options[:summary], text, mode: "a") if options[:summary]
+    0
   end
 end
 

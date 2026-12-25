@@ -20,6 +20,7 @@ RSpec.describe "agents/pi-harness/scripts/land-when-green.sh" do
   let(:sha) { "a" * 40 }
   let(:alloc_job) { "Engine allocations (advisory)" }
   let(:shadow_job) { "Acceptance gates (cold analysis)" }
+  let(:mastodon_job) { "Mastodon diagnostics (advisory)" }
 
   after { FileUtils.rm_rf(root) }
 
@@ -106,11 +107,12 @@ RSpec.describe "agents/pi-harness/scripts/land-when-green.sh" do
   # The head's check runs as the advisory read lists them (suite, id, status, conclusion, url, name, tab-separated),
   # then one annotation-title reply per advisory job that ran to a conclusion. The same names in an older suite
   # (1, failed) must be ignored.
-  def advisory(alloc: %w[completed success], shadow: %w[completed success], titles: {}, jobs: [alloc_job, shadow_job])
-    verdicts = { alloc_job => alloc, shadow_job => shadow }
-    ids = { alloc_job => 31, shadow_job => 32 }
+  def advisory(alloc: %w[completed success], shadow: %w[completed success], mastodon: %w[completed success],
+               titles: {}, jobs: [alloc_job, shadow_job, mastodon_job])
+    verdicts = { alloc_job => alloc, shadow_job => shadow, mastodon_job => mastodon }
+    ids = { alloc_job => 31, shadow_job => 32, mastodon_job => 34 }
     rows = jobs.map { |job| ["2", ids[job], *verdicts[job], "https://example.test/job/#{ids[job]}", job].join("\t") }
-    rows += [alloc_job, shadow_job].map { |job| ["1", 9, "completed", "failure", "https://example.test/old", job].join("\t") }
+    rows += [alloc_job, shadow_job, mastodon_job].map { |job| ["1", 9, "completed", "failure", "https://example.test/old", job].join("\t") }
     rows << ["2", 33, "completed", "success", "https://example.test/job/33", "Lint"].join("\t")
     [[rows.join("\n"), 0]] +
       jobs.select { |job| ran?(*verdicts[job]) }.map { |job| [titles.fetch(job, ""), 0] }
@@ -201,14 +203,16 @@ RSpec.describe "agents/pi-harness/scripts/land-when-green.sh" do
   end
 
   it "holds with exit 6, naming the run, when an advisory job of the passing run warns" do
-    { alloc_job => ["Engine allocations", 31], shadow_job => ["type_of shadow (ADR-129 G1)", 32] }
+    { alloc_job => ["Engine allocations", 31], shadow_job => ["type_of shadow (ADR-129 G1)", 32],
+      mastodon_job => ["Mastodon diagnostics", 34] }
       .each do |job, (title, id)|
       FileUtils.rm_f(Dir.glob(File.join(root, "*")))
       replies = start + poll("12 success 2") + advisory(titles: { job => "Ubuntu notice\n#{title}" })
       out, code = run_script(replies: replies)
       expect([title, code, enqueued?]).to eq([title, 6, false])
       expect(out).to include("advisory job holds", %(#{job} warns "#{title}": https://example.test/job/#{id}))
-      expect(calls).to include("check-runs/31/annotations", "check-runs/32/annotations")
+      expect(calls).to include("check-runs/31/annotations", "check-runs/32/annotations",
+                               "check-runs/34/annotations")
     end
   end
 
@@ -219,16 +223,18 @@ RSpec.describe "agents/pi-harness/scripts/land-when-green.sh" do
     expect([code, enqueued?]).to eq([0, true])
   end
 
-  it "lands when both advisory jobs were skipped, as on a no-code PR" do
+  it "lands when every advisory job was skipped, as on a no-code PR" do
     replies = start + poll("12 success 2") +
-              advisory(alloc: %w[completed skipped], shadow: %w[completed skipped]) + land("12 success 2")
+              advisory(alloc: %w[completed skipped], shadow: %w[completed skipped], mastodon: %w[completed skipped]) +
+              land("12 success 2")
     _, code = run_script(replies: replies)
     expect([code, enqueued?]).to eq([0, true])
   end
 
   it "holds with exit 6 when an advisory job of the passing run has no verdict" do
     [{ alloc: %w[completed failure] }, { alloc: %w[completed timed_out] }, { shadow: %w[completed cancelled] },
-     { jobs: [shadow_job] }].each do |shape|
+     { mastodon: %w[completed failure] }, { jobs: [shadow_job, mastodon_job] },
+     { jobs: [alloc_job, shadow_job] }].each do |shape|
       FileUtils.rm_f(Dir.glob(File.join(root, "*")))
       out, code = run_script(replies: start + poll("12 success 2") + advisory(**shape))
       expect([shape, code, enqueued?]).to eq([shape, 6, false])
@@ -253,7 +259,8 @@ RSpec.describe "agents/pi-harness/scripts/land-when-green.sh" do
   # runs in the suite, and they held the landing of a passing rerun.
   it "judges a rerun by each advisory job's newest check run, in whatever order they are listed" do
     listed = attempts([alloc_job, 41, "skipped"], [alloc_job, 31, "cancelled"],
-                      [shadow_job, 32, "cancelled"], [shadow_job, 42, "skipped"], titles: ["", ""])
+                      [shadow_job, 32, "cancelled"], [shadow_job, 42, "skipped"],
+                      [mastodon_job, 34, "skipped"], titles: ["", ""])
     out, code = run_script(replies: start + poll("12 success 2") + listed + land("12 success 2"))
 
     expect([code, enqueued?]).to eq([0, true]), out
@@ -261,7 +268,7 @@ RSpec.describe "agents/pi-harness/scripts/land-when-green.sh" do
 
   it "holds when the newest attempt of an advisory job has no verdict, whatever an earlier one said" do
     listed = attempts([alloc_job, 41, "cancelled"], [alloc_job, 31, "success"], [shadow_job, 32, "skipped"],
-                      titles: ["", ""])
+                      [mastodon_job, 34, "skipped"], titles: ["", ""])
     out, code = run_script(replies: start + poll("12 success 2") + listed)
 
     expect([code, enqueued?]).to eq([6, false])
@@ -276,7 +283,7 @@ RSpec.describe "agents/pi-harness/scripts/land-when-green.sh" do
       [newest_first, newest_first.reverse].each do |runs|
         FileUtils.rm_f(Dir.glob(File.join(root, "*")))
         titles = runs.map { |_, id, _| id == 31 ? "Engine allocations" : "" }
-        listed = attempts(*runs, [shadow_job, 32, "skipped"], titles: titles)
+        listed = attempts(*runs, [shadow_job, 32, "skipped"], [mastodon_job, 34, "skipped"], titles: titles)
         out, code = run_script(replies: start + poll("12 success 2") + listed)
 
         expect([earlier, runs.first[1], code, enqueued?]).to eq([earlier, runs.first[1], 6, false])
@@ -292,10 +299,13 @@ RSpec.describe "agents/pi-harness/scripts/land-when-green.sh" do
     literal = ->(var) { source[/^#{var}="([^"]+)"$/, 1] }
     ci = File.read(File.expand_path("../../.github/workflows/ci.yml", __dir__))
     alloc_ab = File.read(File.expand_path("../../tool/engine_alloc_ab.rb", __dir__))
-    expect(ci).to include("    name: #{literal['ALLOC_JOB']}\n", "    name: #{literal['SHADOW_JOB']}\n")
+    expect(ci).to include("    name: #{literal['ALLOC_JOB']}\n", "    name: #{literal['SHADOW_JOB']}\n",
+                          "    name: #{literal['MASTODON_JOB']}\n")
     expect(alloc_ab).to include("::warning title=#{literal['ALLOC_TITLE']}::")
+    diag_diff = File.read(File.expand_path("../../tool/engine_diag_diff.rb", __dir__))
+    expect(diag_diff).to include("::warning title=#{literal['MASTODON_TITLE']}::")
     expect(ci).to match(/::warning title=#{Regexp.escape(literal['SHADOW_TITLE_PREFIX'])}[^:]*::/)
-    expect([literal["ALLOC_JOB"], literal["SHADOW_JOB"]]).to eq([alloc_job, shadow_job])
+    expect(%w[ALLOC_JOB SHADOW_JOB MASTODON_JOB].map(&literal)).to eq([alloc_job, shadow_job, mastodon_job])
   end
 
   it "holds with exit 6 when the advisory results cannot be read" do

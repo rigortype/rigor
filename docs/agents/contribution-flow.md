@@ -239,10 +239,12 @@ through that script needs no separate run):
    A PR that changes a skill also runs the `waza` review in [`skill-authoring.md`](skill-authoring.md)
    at the same time; its findings join this triage.
 3. **Triage.** For a PR that changes the engine, read the "Engine allocations (advisory)" job's
-   summary too, and the "Acceptance gates (cold analysis)" job's type_of shadow section (ADR-129
-   stage 3), on the full run that `gh pr ready` starts (the Draft's light run skips both): both stay
+   summary too, the "Acceptance gates (cold analysis)" job's type_of shadow section (ADR-129
+   stage 3), and the "Mastodon diagnostics (advisory)" job's list of the rows the PR adds and removes
+   there, on the full run that `gh pr ready` starts (the Draft's light run skips all three): they stay
    green when they warn, so `gh pr checks` does not show them. A shadow FAIL is a finding like a
-   failing spec. A warning is a
+   failing spec. An added Mastodon row on correct code is a false positive, and a removed one that was
+   right is a lost report. A warning is a
    finding, fixed or answered with the reason in a PR comment like any other; a delta above
    `pr_allocations_pct` (`bench/thresholds.yml`) holds the PR until it is cut or the session landing
    it accepts it in an approval-queue entry; accepting one past the release gate's band is serious

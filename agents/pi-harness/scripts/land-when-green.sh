@@ -27,12 +27,13 @@
 # check appears.
 #
 # Once it passes, the advisory jobs of that same run are read before landing.
-# Both stay green when they warn, run only in the full run, and are not among
+# They stay green when they warn, run only in the full run, and are not among
 # "CI required"'s needs, so it can pass before they finish: a job still going
 # keeps this waiting. It stops with exit 6 and the run's link when "Engine
 # allocations (advisory)" warns that the PR passes `pr_allocations_pct`, when
-# "Acceptance gates (cold analysis)" warns that the type_of shadow failed, and
-# whenever either has no verdict: missing from the run, ending other than
+# "Acceptance gates (cold analysis)" warns that the type_of shadow failed, when
+# "Mastodon diagnostics (advisory)" warns that a diagnostic row changed, and
+# whenever one of them has no verdict: missing from the run, ending other than
 # success or skipped, unreadable, or still pending when the wait runs out. The
 # cumulative "Release gate allocations" warning is not a hold. A rerun leaves the
 # earlier attempt's check runs in the suite, so a job's verdict is its newest one
@@ -57,7 +58,9 @@ cd "$REPO" || exit 1
 # its source.
 ALLOC_JOB="Engine allocations (advisory)"
 SHADOW_JOB="Acceptance gates (cold analysis)"
+MASTODON_JOB="Mastodon diagnostics (advisory)"
 ALLOC_TITLE="Engine allocations"
+MASTODON_TITLE="Mastodon diagnostics"
 SHADOW_TITLE_PREFIX="type_of shadow"
 
 head_of() {
@@ -66,7 +69,7 @@ head_of() {
 
 # Whether annotation title $1 holds the landing.
 holding_title() {
-  [[ "$1" == "$ALLOC_TITLE" || "$1" == "$SHADOW_TITLE_PREFIX"* ]]
+  [[ "$1" == "$ALLOC_TITLE" || "$1" == "$MASTODON_TITLE" || "$1" == "$SHADOW_TITLE_PREFIX"* ]]
 }
 
 # Read the advisory jobs of check suite $1. Print one line per reason to hold;
@@ -77,7 +80,7 @@ advisory_state() {
   rows="$(gh api --paginate "repos/rigortype/rigor/commits/$sha/check-runs?filter=all&per_page=100" \
     --jq '.check_runs[] | "\(.check_suite.id)\t\(.id)\t\(.status)\t\(.conclusion)\t\(.html_url)\t\(.name)"')" ||
     return 1
-  for job in "$ALLOC_JOB" "$SHADOW_JOB"; do
+  for job in "$ALLOC_JOB" "$SHADOW_JOB" "$MASTODON_JOB"; do
     newest=0
     while IFS=$'\t' read -r row_suite id status conclusion url name; do
       [[ "$row_suite" == "$1" && "$name" == "$job" ]] || continue

@@ -13,8 +13,8 @@ RSpec.describe "Range#size at check level (#4315)" do
     result.diagnostics.reject { |d| d.rule.start_with?("rbs.coverage") }.map { |d| "#{d.line}: #{d.rule}" }
   end
 
-  it "does not fold a nil test on the size of a non-numeric range, and still reports a control" do
-    source = <<~RUBY
+  let(:nil_test_source) do
+    <<~RUBY
       require "date"
       class Probe
         def issue(from, to)
@@ -37,7 +37,10 @@ RSpec.describe "Range#size at check level (#4315)" do
         end
       end
     RUBY
-    sig = <<~RBS
+  end
+
+  let(:nil_test_sig) do
+    <<~RBS
       class Probe
         def issue: (Date from, Date to) -> void
         def known: (Date from, Date to) -> String
@@ -45,11 +48,10 @@ RSpec.describe "Range#size at check level (#4315)" do
         def control: () -> void
       end
     RBS
-    expect(messages(source, sig)).to eq(["19: call.undefined-method"])
   end
 
-  it "reports no nil and no Float on a size its range does not vouch for" do
-    source = <<~RUBY
+  let(:unvouched_source) do
+    <<~RUBY
       class Probe
         def fallback(from, to)
           n = (from..to).size
@@ -80,7 +82,10 @@ RSpec.describe "Range#size at check level (#4315)" do
         end
       end
     RUBY
-    sig = <<~RBS
+  end
+
+  let(:unvouched_sig) do
+    <<~RBS
       class Probe
         def fallback: (String from, String to) -> Integer
         def local: (untyped a, untyped b) -> Integer
@@ -90,11 +95,10 @@ RSpec.describe "Range#size at check level (#4315)" do
         def optional_end: (Integer? a, Integer b) -> Integer
       end
     RBS
-    expect(messages(source, sig)).to eq([])
   end
 
-  it "reads the size of an Integer range as a non-nil Integer and reports a wrong method on it" do
-    source = <<~RUBY
+  let(:integer_source) do
+    <<~RUBY
       require "rigor/testing"
       include Rigor::Testing
 
@@ -113,12 +117,26 @@ RSpec.describe "Range#size at check level (#4315)" do
         end
       end
     RUBY
-    sig = <<~RBS
+  end
+
+  let(:integer_sig) do
+    <<~RBS
       class Probe
         def ints: (Integer n, Range[Integer] range) -> void
         def others: (Range[String] range) -> void
       end
     RBS
-    expect(messages(source, sig)).to eq(["11: call.undefined-method"])
+  end
+
+  it "does not fold a nil test on the size of a non-numeric range, and still reports a control" do
+    expect(messages(nil_test_source, nil_test_sig)).to eq(["19: call.undefined-method"])
+  end
+
+  it "reports no nil and no Float on a size its range does not vouch for" do
+    expect(messages(unvouched_source, unvouched_sig)).to eq([])
+  end
+
+  it "reads the size of an Integer range as a non-nil Integer and reports a wrong method on it" do
+    expect(messages(integer_source, integer_sig)).to eq(["11: call.undefined-method"])
   end
 end

@@ -868,16 +868,33 @@ RSpec.describe "the entry of an ensure clause", type: :runner do
       expect(reports(source)).to eq(["call.undefined-method"])
     end
 
-    # Ruby prints "unset" where `q` is true: a guard moved the binding, and one source holds the `nil` it took away.
+    # Ruby holds nil in the clause where `q` is true: a guard moved the binding, and one source holds the `nil` it took
+    # away.
     it "withholds a local a guard narrowed" do
-      expect(reports(<<~RUBY)).to eq([])
+      expect(dumps(<<~RUBY)).to eq(["Dynamic[top]"])
+        require "rigor/testing"
         def guarded(q)
           xs = q ? nil : []
           begin
             return unless xs
             xs << 1
           ensure
-            puts "unset" if xs.nil?
+            Rigor.dump_type(xs)
+          end
+        end
+      RUBY
+    end
+
+    # Ruby prints "a" where `q` is true: a literal is a claim on the contents, though every source holds a String.
+    it "withholds a local a guard narrowed to one of its literals" do
+      expect(reports(<<~RUBY)).to eq([])
+        def guarded(q)
+          s = q ? "a" : "b"
+          begin
+            return if s == "a"
+            q.call
+          ensure
+            puts "a" if s == "a"
           end
         end
       RUBY

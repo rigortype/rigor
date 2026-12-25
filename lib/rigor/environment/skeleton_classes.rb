@@ -15,12 +15,11 @@ module Rigor
     # (rbs 3.10 and 4.2) is unaffected.
     module SkeletonClasses
       # Both spellings of each listed name, so {.include?} allocates nothing.
-      LIST = File.expand_path("../../../data/builtins/skeleton_classes.yml", __dir__)
-      NAMES = Array(YAML.safe_load_file(LIST))
+      NAMES = Array(YAML.safe_load_file(File.join(__dir__, "../../../data/builtins/skeleton_classes.yml")))
               .flat_map { |name| [name.freeze, "::#{name}".freeze] }
               .to_set
               .freeze
-      private_constant :LIST, :NAMES
+      private_constant :NAMES
 
       def self.include?(class_name) = NAMES.include?(class_name.to_s)
 

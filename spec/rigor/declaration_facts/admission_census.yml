@@ -333,6 +333,7 @@ members:
     - lib/rigor/inference/call_ladder/top_level_def.rb
     - lib/rigor/inference/last_line/implicit_self.rb
     - lib/rigor/inference/macro_block_self_type.rb
+    - lib/rigor/inference/method_dispatcher/range_size.rb
     - lib/rigor/inference/method_dispatcher/rbs_dispatch/method_lookup.rb
     - lib/rigor/inference/refined_dispatch/class_object.rb
     - lib/rigor/inference/refined_dispatch/constructed_class.rb

@@ -271,7 +271,7 @@ RSpec.describe "a `redo` in a block body floors what the body writes (#4139)", t
       end
       p f("a=b")
     RUBY
-    "inside the block" => <<~'RUBY',
+    "inside the block" => <<~RUBY,
       def f(s)
         return unless s =~ /(a)/
         n = 0
@@ -282,7 +282,7 @@ RSpec.describe "a `redo` in a block body floors what the body writes (#4139)", t
       end
       f("a")
     RUBY
-    "after a `tap`" => <<~'RUBY',
+    "after a `tap`" => <<~RUBY,
       def f(s)
         return unless s =~ /(a)/
         n = 0
@@ -291,7 +291,7 @@ RSpec.describe "a `redo` in a block body floors what the body writes (#4139)", t
       end
       f("a")
     RUBY
-    "in a method declared to return `String`" => <<~'RUBY'
+    "in a method declared to return `String`" => <<~RUBY
       class C
         #: (String) -> String
         def f(s)
@@ -362,11 +362,10 @@ RSpec.describe "a `redo` in a block body floors what the body writes (#4139)", t
           @a = []
           n = 0
           Other.class_eval do
-            (@a ||= []) << 1
             @a << 1
             redo if (n += 1) < 2
           end
-          assert_type("[]", @a)
+          assert_type("Array[Dynamic[top]]", @a)
           puts @a.size
         end
       end

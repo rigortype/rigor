@@ -1,0 +1,1 @@
+- **[inference]** `flow.always-truthy-condition` is no longer reported for a defensive predicate such as `.nil?` or `.empty?` written inside parentheses or under `!` / `not`. ([#4352](https://github.com/rigortype/rigor/pull/4352))

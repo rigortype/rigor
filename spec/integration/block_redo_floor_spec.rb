@@ -215,6 +215,166 @@ RSpec.describe "a `redo` in a block body floors what the body writes (#4139)", t
     expect(mismatches(source)).to eq([])
   end
 
+  it "floors an instance variable, class variable and global the body only changes in place" do
+    # Ruby prints "three".
+    source = <<~RUBY
+      class R
+        def run
+          @a = []
+          @@b = []
+          $c = []
+          [1].each do
+            @a << 1
+            @@b << 1
+            $c << 1
+            redo if $c.size < 3
+          end
+          assert_type("Dynamic[top]", @a)
+          assert_type("Dynamic[top]", @@b)
+          assert_type("Dynamic[top]", $c)
+          puts "three" if @a.size == 3 && @@b.size == 3 && $c.size == 3
+        end
+      end
+      R.new.run
+    RUBY
+    expect(diagnostics(source)).to eq([])
+  end
+
+  it "forgets the last line a `redo` body could read again" do
+    # Ruby prints "l".
+    source = <<~RUBY
+      require "stringio"
+      def f(io)
+        return unless io.gets
+        n = 0
+        [1].each do
+          assert_type("Dynamic[top]", $_)
+          redo if (n += 1) < 2
+        end
+        puts $_
+      end
+      f(StringIO.new("l\n"))
+    RUBY
+    expect(mismatches(source)).to eq([])
+  end
+
+  {
+    "after a `when` arm, past the call" => <<~'RUBY',
+      def f(line)
+        case line
+        when /\A(\w+)=(\w+)\z/
+          tries = 0
+          2.times { tries += 1; redo if tries == 1 }
+          key = $1
+          [key.to_sym, $2.upcase]
+        end
+      end
+      p f("a=b")
+    RUBY
+    "inside the block" => <<~'RUBY',
+      def f(s)
+        return unless s =~ /(a)/
+        n = 0
+        [1].each do
+          puts $1.upcase
+          redo if (n += 1) < 2
+        end
+      end
+      f("a")
+    RUBY
+    "after a `tap`" => <<~'RUBY',
+      def f(s)
+        return unless s =~ /(a)/
+        n = 0
+        s.tap { redo if (n += 1) < 2 }
+        puts $1.upcase
+      end
+      f("a")
+    RUBY
+    "in a method declared to return `String`" => <<~'RUBY'
+      class C
+        #: (String) -> String
+        def f(s)
+          return "" unless s =~ /(a)/
+          n = 0
+          [1].each { redo if (n += 1) < 2 }
+          $1
+        end
+      end
+      puts C.new.f("a")
+    RUBY
+  }.each do |place, source|
+    it "keeps the caller's match data #{place} when the body runs no match" do
+      # Ruby runs each program without error.
+      expect(diagnostics(source)).to eq([])
+    end
+  end
+
+  it "forgets the match data when only a later run of the body reaches the match" do
+    # Ruby prints "gone" and "gone after": the third run reads what the second run's failed match left.
+    source = <<~RUBY
+      def f(s)
+        return unless s =~ /(a)/
+        n = 0
+        s.tap do
+          assert_type("String?", $1)
+          puts "gone" if $1.nil?
+          n += 1
+          redo if n == 1
+          "b".start_with?(/(z)/)
+          redo if n == 2
+        end
+        assert_type("String?", $1)
+        puts "gone after" if $1.nil?
+      end
+      f("a")
+    RUBY
+    expect(diagnostics(source)).to eq([])
+  end
+
+  it "keeps the caller's instance variable when the block runs on another object, and reports the true fold" do
+    # Ruby prints "never set".
+    source = <<~RUBY
+      class Other; end
+      class R
+        def run
+          @x = 0
+          n = 0
+          Other.class_eval do
+            @x = 1
+            redo if (n += 1) < 2
+          end
+          assert_type("0", @x)
+          puts "never set" if @x == 0
+        end
+      end
+      R.new.run
+    RUBY
+    expect(diagnostics(source).map(&:first)).to eq(["flow.always-truthy-condition"])
+  end
+
+  it "keeps the caller's instance variable the foreign block only changes in place" do
+    # Ruby prints 0.
+    source = <<~RUBY
+      class Other; end
+      class R
+        def run
+          @a = []
+          n = 0
+          Other.class_eval do
+            (@a ||= []) << 1
+            @a << 1
+            redo if (n += 1) < 2
+          end
+          assert_type("[]", @a)
+          puts @a.size
+        end
+      end
+      R.new.run
+    RUBY
+    expect(mismatches(source)).to eq([])
+  end
+
   it "keeps the names the block introduces" do
     # Ruby prints 1, nil, 2 and 2.
     source = <<~RUBY

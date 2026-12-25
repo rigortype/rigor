@@ -8955,12 +8955,11 @@ module Rigor
 
       # The entry scope of one write-back pass: the block's entry with each written outer local or ivar bound to
       # `bindings`, and each captured local the body only mutates in place at its widening ({#capture_pass_bindings}).
-      # That widening describes the same object, so it keeps the marks a source-level write drops (issue #1287,
-      # `Scope#with_mutated_local`): a local copied from a declaration-seeded ivar stays exempt from nil-receiver
-      # reports, as it does after straight-line `r << x`.
+      # That widening describes the same object, so it keeps the marks a write drops (#1287, `#with_mutated_local`): a
+      # local copied from a declaration-seeded ivar stays exempt from nil-receiver reports, as after straight `r << x`.
       def block_pass_entry(call_node, block, bindings)
-        entry = build_block_entry_scope(call_node, block)
-        entry = capture_pass_bindings(block, bindings).reduce(entry) do |acc, (name, type)|
+        entry = capture_pass_bindings(block, bindings)
+                .reduce(build_block_entry_scope(call_node, block)) do |acc, (name, type)|
           next acc.with_mutated_local(name, type) unless bindings.key?(name)
 
           bind_capture(acc, name, type, optimistic: @capture_exit_marks&.[](name))
@@ -9241,12 +9240,11 @@ module Rigor
       # when the runtime would actually `NoMethodError` on `nil`.
       def build_block_entry_scope(call_node, block_node)
         expected = expected_block_param_types_for(call_node)
-        # Issue #316 — every block body enters with `self` unmodelled (`Scope#entering_opaque_block`); the
-        # yielding method, not the lexical context, decides what `self` is, and Rigor does not track it.
-        # Issue #1358 — a body that may run a match reads the match globals an earlier iteration may have rebound
-        # ({MatchRebinding.block_entry}).
+        # Issue #316 — every block body enters with `self` unmodelled (`Scope#entering_opaque_block`); the yielding
+        # method, not the lexical context, decides what `self` is, and Rigor does not track it. Issue #1358 — a body
+        # that may run a match reads the match globals an earlier iteration may have rebound (`MatchRebinding`).
         entry = MatchRebinding.block_entry(block_self_entry(block_node, call_node), block_node, call_node)
-        entry = entry.entering_block_without_back_edge_marks(block_node)
+        entry = BlockRedoFloor.apply(block_node, scope, entry.entering_block_without_back_edge_marks(block_node))
         scope_with_params = BlockParameterBinder.new(expected_param_types: expected).bind_onto(block_node, entry)
         # ADR-16 Tier A — a plugin `block_as_methods:` entry that matches `(receiver, name)` narrows the
         # body's `self` to the object the DSL `instance_eval`s the block on (`params` on
@@ -9261,10 +9259,9 @@ module Rigor
           keeps_unknown = scope.block_self_narrowing_unknown?(call_node)
           scope_with_params = MacroBlockSelfType.apply(scope_with_params, match, keeps_unknown: keeps_unknown)
         end
-        scope_with_params = block_local_names(block_node).reduce(scope_with_params) do |acc, name|
+        block_local_names(block_node).reduce(scope_with_params) do |acc, name|
           acc.with_local(name, Type::Combinator.constant_of(nil))
         end
-        BlockRedoFloor.apply(block_node, scope, scope_with_params)
       end
 
       # The ADR-16 `block_as_methods:` match for `call_node`, keyed on the explicit receiver's type, or on the

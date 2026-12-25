@@ -35,8 +35,22 @@ module Rigor
         LITERAL_KEYS = [Symbol, String, Integer].freeze
         EMPTYING_WRITES = %w[removes reorders replaces].freeze
         private_constant :LITERAL_KEYS, :EMPTYING_WRITES
+        # The receiver kind under which {Scope}'s slot table remembers a slot a write left filled.
+        FILLED = { local: :filled_local, ivar: :filled_ivar }.freeze
 
         module_function
+
+        # Whether `value` reads a literal slot remembered as filled.
+        def filled_read?(value, scope)
+          return false if scope.indexed_narrowings.empty?
+          return false unless value.is_a?(Prism::CallNode) && value.name == :[] && value.block.nil?
+
+          arguments = value.arguments&.arguments
+          return false unless arguments&.size == 1
+
+          kind, name, key = IndexedNarrowing.stable_address(value.receiver, arguments.first)
+          !kind.nil? && !scope.indexed_narrowing(FILLED.fetch(kind), name, key).nil?
+        end
 
         def mutator(scope, receiver, receiver_node, selector, arguments)
           return scope unless slots?(scope, receiver)
@@ -63,7 +77,9 @@ module Rigor
           table = scope.indexed_narrowings
           return false if table.empty?
 
-          table.each_key { |slot| return true if slot.receiver_kind == kind && slot.receiver_name == name }
+          table.each_key do |slot|
+            return true if slot.receiver_name == name && [kind, FILLED.fetch(kind)].include?(slot.receiver_kind)
+          end
           false
         end
 
@@ -71,11 +87,16 @@ module Rigor
         # element read may be `nil`; dropped otherwise.
         def settle(scope, (kind, name), receiver_node)
           scope.indexed_narrowings.reduce(scope) do |acc, (slot, fact)|
-            next acc unless slot.receiver_kind == kind && slot.receiver_name == name
+            next acc unless slot.receiver_name == name
+            if slot.receiver_kind == FILLED.fetch(kind)
+              next yield(slot.key) ? acc.without_indexed_narrowing(slot.receiver_kind, name, slot.key) : acc
+            end
+            next acc unless slot.receiver_kind == kind
 
             if LITERAL_KEYS.include?(slot.key.class) && !KeyPresenceGuard.value_may_be_nil?(fact) &&
                !yield(slot.key) && element_may_be_nil?(scope, receiver_node, slot.key)
-              acc.with_indexed_narrowing(kind, name, slot.key, SlotNarrowingEscape.floor)
+              acc.without_indexed_narrowing(kind, name, slot.key)
+                 .with_indexed_narrowing(FILLED.fetch(kind), name, slot.key, fact)
             else
               acc.without_indexed_narrowing(kind, name, slot.key)
             end

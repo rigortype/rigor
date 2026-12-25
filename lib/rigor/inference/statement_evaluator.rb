@@ -1536,7 +1536,7 @@ module Rigor
       end
 
       def withheld_nil?(value, rhs_type, post_rhs)
-        UnmatchedCase.marked_value?(value, post_rhs) || PoppedElement.stamps?(value, rhs_type, scope, tracer)
+        UnmatchedCase.marked_value?(value, post_rhs) || PoppedElement.stamps?(value, rhs_type, scope, tracer) || IndexedNarrowing::SlotWrite.filled_read?(value, post_rhs)
       end
 
       # Issue #667 — true when this write copies a value whose constancy rests on a foreign published

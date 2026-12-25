@@ -7,6 +7,7 @@ require_relative "../source/node_walker"
 require_relative "../type"
 require_relative "captured_locals"
 require_relative "dynamic_origin"
+require_relative "loop_exit_marks"
 require_relative "narrowing"
 require_relative "reflective_ivar_write"
 
@@ -38,22 +39,26 @@ module Rigor
       # through a path on which the pass itself leaves the name unbound or `nil`.
       #
       # A name the continuation holds as `Dynamic[top]` (a capped fixpoint's floor) keeps it.
+      #
+      # Issue #4032 — a rebound or body-first local holds the ADR-101 optimistic mark an arm holds, and no other
+      # ({LoopExitMarks}).
       def apply(statements, continuation, breaks, broke, rebound, body_first)
         if break_in_ensure?(statements) || silent_break?(statements, broke)
           return floor_writes(statements, continuation)
         end
         return continuation if breaks.empty?
 
+        marks = LoopExitMarks.new(rebound + body_first, *breaks)
         continuation = rebound.reduce(continuation) do |acc, name|
           current = CapturedLocals.bound_type(acc, name)
           next acc if current.nil? || Type::Combinator.untyped?(current)
 
           arms = breaks.map { |scope| CapturedLocals.bound_type(scope, name) || current }
-          rebind(acc, name, Type::Combinator.union(*arms))
+          marks.bind(acc, name, Type::Combinator.union(*arms))
         end
         return continuation if body_first.empty?
 
-        body_first.reduce(continuation) { |acc, name| drop_nil(acc, breaks, name) }
+        body_first.reduce(continuation) { |acc, name| drop_nil(acc, breaks, name, marks) }
       end
 
       # Every name the loop writes (local, instance, class or global variable) that `continuation` binds reads
@@ -119,11 +124,11 @@ module Rigor
         false
       end
 
-      def drop_nil(continuation, breaks, name)
+      def drop_nil(continuation, breaks, name, marks)
         current = continuation.local(name)
         return continuation unless current && breaks.all? { |scope| never_nil?(scope.local(name)) }
 
-        continuation.with_local(name, Narrowing.narrow_non_nil(current))
+        marks.bind(continuation, name, Narrowing.narrow_non_nil(current))
       end
 
       def never_nil?(type)

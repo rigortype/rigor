@@ -3223,12 +3223,14 @@ module Rigor
       def retry_edge_for(node)
         retries = nil
         retrying_arms = nil
+        arm_writes = nil
         current = node.rescue_clause
         while current
           found = collect_retries(current.statements)
           if found
             (retries ||= Set.new.compare_by_identity).merge(found)
             (retrying_arms ||= Set.new.compare_by_identity) << current
+            collect_arm_writes(current, arm_writes ||= Set.new)
           end
           current = current.subsequent
         end
@@ -3237,12 +3239,14 @@ module Rigor
         frame = Set.new.compare_by_identity
         body_writes = Set.new
         walk_primary_frame(node.statements, true, frame, body_writes) if node.statements
-        arm_writes = Set.new
-        retrying_arms.each do |arm|
-          [arm.reference, arm.statements].compact.each { |part| walk_primary_frame(part, false, frame, arm_writes) }
-        end
         RetryEdge.new(retries: retries, retrying_arms: retrying_arms, frame: frame, body_writes: body_writes,
                       arm_writes: arm_writes, raise_scopes: [], retry_scopes: [])
+      end
+
+      # Collects into `writes` every variable name the rescue clause `arm` writes, its `=> ref` included; a later clause
+      # of the chain is not part of it.
+      def collect_arm_writes(arm, writes)
+        [arm.reference, arm.statements].compact.each { |part| walk_primary_frame(part, false, nil, writes) }
       end
 
       # The `retry` nodes under `node` that re-enter the `begin` whose rescue arm holds it, or nil for none. A nested

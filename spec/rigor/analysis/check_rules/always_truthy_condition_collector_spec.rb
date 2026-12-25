@@ -85,7 +85,7 @@ RSpec.describe Rigor::Analysis::CheckRules::AlwaysTruthyConditionCollector do
       "(begin; n.nil?; end)" => 1, # nothing
       "(true ? n.nil? : false)" => 1, # nothing
       "n.nil?.!(1)" => 1, # raises ArgumentError: a `!` with an argument is not a negation
-      "(x = 5; x == 5)" => 0 # y; `x` is unbound where the rule reads the predicate
+      "n.nil?.to_s" => 1 # y
     }.each do |condition, count|
       it "keeps its answer for `#{condition}`" do
         expect(rows("n = 1.to_s\nputs 'y' if #{condition}\n").size).to eq(count)

@@ -30,7 +30,9 @@ module Rigor
       #   system already proves can't happen — Rigor's strict-on-returns RBS often disagrees with the user's
       #   defensive check (e.g. `Module#name` returns `String` per RBS but anonymous classes really do return
       #   `nil`). Skipping these forms keeps the rule useful for genuine logic errors without faulting defensive
-      #   code.
+      #   code. The skip also holds when the condition's value is that of such a call seen through parentheses
+      #   (their last statement) or through `!` / `not`, in any nesting. Nothing else is peeled (`&&`, `||`, a
+      #   ternary, `begin`, a local that holds the result).
       #
       # Also skipped (so the literal-only `unreachable-branch` rule doesn't double-fire alongside this one):
       #

@@ -79,7 +79,9 @@ Known limits:
 - A value tested through a reader, a method, a constant, an element, `tap` or a block form
   ([#4358](https://github.com/rigortype/rigor/issues/4358)).
 
-MEASURED
+Measured on the first version of the rule: `tool/engine_diag_diff.rb` removed no row and added none on Rigor's own
+`lib` (1 row on each side) and on a copy of faraday's `lib` (3 rows on each side), so neither corpus holds a report the
+rule withholds, lost or false. It was not completed for the later changes. The spec's programs are what show the rule.
 
 ## To undo
 

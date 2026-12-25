@@ -2,6 +2,6 @@
 
 source "https://rubygems.org"
 
-ruby ">= 4.0.0", "< 4.1"
+ruby ">= 4.0.0", "< 4.2"
 
 gemspec

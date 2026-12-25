@@ -11,7 +11,7 @@ Gem::Specification.new do |spec|
                      "Run `rigor playground` to open the editor with real-time diagnostics, " \
                      "type annotations, and inline type-of hover. Implements ADR-29."
   spec.license = "MPL-2.0"
-  spec.required_ruby_version = [">= 4.0.0", "< 4.1"]
+  spec.required_ruby_version = [">= 4.0.0", "< 4.2"]
   spec.metadata = { "rubygems_mfa_required" => "true" }
 
   spec.files         = Dir.glob(%w[README.md lib/**/*.rb frontend/**/*])

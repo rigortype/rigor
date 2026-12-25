@@ -613,11 +613,11 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
       Rigor::Inference::ScopeIndexer.index(program, default_scope: Rigor::Scope.empty(environment: environment))
     end
 
-    # `[line, message]` for each call of `source` the rule reports.
-    def fired(source, sig = nil)
+    # `[line, message]` for each call of `source` the rule reports; `lexical: false` gives the rule no file to ask.
+    def fired(source, sig = nil, lexical: true)
       program = Prism.parse(source).value
       scope_index = indexed(program, sig)
-      sites = Rigor::Analysis::CheckRules::LexicalMethodSites.new(program)
+      sites = lexical ? Rigor::Analysis::CheckRules::LexicalMethodSites.new(program) : nil
       calls_in(program).filter_map do |call|
         facts = Rigor::Analysis::CheckRules::CallFacts.new(call, scope_index)
         row = described_class.diagnostic("mem.rb", call, facts, sites)
@@ -957,6 +957,15 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
                    [],
                    [msg(3, "value", "singleton(String)", "singleton(Integer) | singleton(Symbol)", method: "take_cls")]]
                 )
+      end
+
+      it "with no file to ask, takes only an argument that is not a variable read as a direct flow" do
+        local = "def t(flag)\n  c = flag ? String : Integer\n  Sink.new.take_cls(c)\nend\n"
+        inline = "def t(flag)\n  Sink.new.take_cls(flag ? String : Integer)\nend\n"
+
+        expect([fired(local, lexical: false), fired(inline, lexical: false)]).to eq(
+          [[], [msg(2, "value", "singleton(String)", "singleton(Integer) | singleton(String)", method: "take_cls")]]
+        )
       end
     end
 

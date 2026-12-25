@@ -89,12 +89,11 @@ module Rigor
         # Whether `argument` reaches its call by a direct flow. It does when it is not a variable read, or when it
         # reads a local that, in the body it belongs to, has this argument as its only read and at most one write,
         # that write being a `c = value` statement whose value is neither a variable read nor another write. An
-        # instance, class or global variable, any other write of the local, and a body that calls `binding`, `eval`
-        # or `instance_eval` are not direct flows.
+        # instance, class or global variable (which the census holds no body for), any other write of the local, and
+        # a body that calls `binding`, `eval` or `instance_eval` are not direct flows.
         def direct?(argument)
           node = unwrap(argument)
           return true unless VARIABLE_READS.any? { |kind| node.is_a?(kind) }
-          return false unless LOCAL_READS.any? { |kind| node.is_a?(kind) }
 
           body = bodies[node]
           return false if body.nil? || body.opaque

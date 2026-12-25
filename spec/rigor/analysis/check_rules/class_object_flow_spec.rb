@@ -416,7 +416,7 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
                  "c = K\np c\nclass A\nc = K\none(c)\nend", "c = K\np c\nmodule A\nc = K\none(c)\nend",
                  "c = K\np c\nclass << self\nc = K\none(c)\nend", "class A\nc = K\ndef m(c) = p(c)\none(c)\nend",
                  "c = K\nclass A < one(c)\nc = L\np c\nend", "c = K\ndef (one(c)).m\nc = L\np c\nend",
-                 "c = K\nclass << one(c)\nc = L\np c\nend"]
+                 "c = K\nclass << one(c)\nc = L\np c\nend", "c = K\ndef m(a = (c = L)) = a\none(c)"]
 
       expect(sources.map { |source| direct?(source) }).to all(be(true))
     end

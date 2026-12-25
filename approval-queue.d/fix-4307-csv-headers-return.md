@@ -1,32 +1,26 @@
-# A CSV call whose `headers:` cannot be read from its source answers `Dynamic`, and `parse_line` with headers answers a non-nil `CSV::Row`
+# A CSV call that may turn headers on answers `Dynamic[top]`, not a `CSV::Table` or `CSV::Row` type
 
 - **PR:** [#4323](https://github.com/rigortype/rigor/pull/4323)
 - **Issue:** [#4307](https://github.com/rigortype/rigor/issues/4307)
 - **Class:** open-choice
 - **Precedent:** none — sets one
-- **Decided:** 2026-12-25
+- **Decided:** 2026-12-26
 
 ## Background
 
-The bundled return override answered `Array[Array[String?]]` for `CSV.read`, `readlines`, `parse` and `parse_line` whatever `headers:` said, so ordinary `CSV::Table` code reported. Reading the option leaves two choices the issue does not settle: what a call answers when its source does not say what `headers:` holds (a variable, a constant, a `**` hash, a forwarded call), and whether `parse_line` with headers includes `nil`, which Ruby answers for an empty line and for `headers: true` on a single line.
+The bundled return override answered `Array[Array[String?]]` for `CSV.read`, `readlines`, `parse` and `parse_line` whatever `headers:` said, so ordinary `CSV::Table` code reported. The issue does not settle what a headers call answers instead. A first version answered `CSV::Table[CSV::Row]`, and its review found five kinds of report on programs Ruby runs: fields and headers that converters change (rbs types them `String`), a block that destructures a row, a table read by column, a project's own `CSV.parse`, and an instance variable that also holds an Array.
 
 ## Options and trade-offs
 
-For an unreadable `headers:`:
-
-- **`Dynamic[off | on]`.** Nothing on the result reports, so a misspelt method on such a result is no longer caught.
-- **The plain union.** `.headers` on it reports `call.undefined-method` for the `Array` member, on a program Ruby runs.
-- **The `Array` shape, as before.** It keeps the false positive this change removes.
-
-For `parse_line` with headers:
-
-- **`CSV::Row`.** `row["x"]` after `CSV.parse_line(line, headers: true)` on one line raises in Ruby and is not reported.
-- **`CSV::Row?`.** Every `row["x"]` without a nil check reports `call.possible-nil-receiver`, including the common `headers: %w[x y]` on a non-empty line. The no-headers answer `Array[String?]` is non-nil already.
+- **The concrete `CSV::Table[CSV::Row]` / `CSV::Row`.** Catches a misspelt method on a table, and adds the reports above.
+- **`Dynamic` over that shape.** A method on `Dynamic[CSV::Table[CSV::Row]]` still reads the facet, so fields and destructured rows still report.
+- **`Dynamic` over both shapes, `Array | CSV::Table`.** Silent today, because nothing downstream reads a two-class facet. It keeps the reading of which calls name the headers, for a facet that changes no report.
+- **`Dynamic[top]`.** Silent whatever reads a facet, and the override only has to tell whether headers are off. A misspelt method on the result of a headers call is not reported.
 
 ## Decision
 
-`Dynamic[off | on]`, and the non-nil `CSV::Row`. A false positive on a correct program costs more than a missed report, and the `parse_line` answer follows the non-nil row the override already gives without headers.
+`Dynamic[top]` for every call that is not read as off. A false positive on a correct program costs more than a missed report, and master reported a misspelt method there only because it read the result as an `Array`. Whether `parse_line` with headers includes `nil` no longer matters, since nothing on the result is reported. The concrete type is [#4341](https://github.com/rigortype/rigor/issues/4341).
 
 ## To undo
 
-Both are in `lib/rigor/builtins/csv_headers.rb`. For the union, replace the `DynamicOrigin.dynamic(...)` line in `CsvHeaders.answer` with the union itself; for the nil, union `constant_of(nil)` into the `parse_line` row in `CsvHeaders.headers_type`. Each was tried: the first turns six examples of `spec/integration/csv_headers_return_spec.rb` red and the second four, all of them assertions of the answer being changed. Change the "Bundled CSV returns" text in `docs/type-specification/rbs-extended.md` with it.
+The answer is one line of `CsvHeaders.answer` in `lib/rigor/builtins/csv_headers.rb`. Replacing its `return off_type if off?(...)` line with `return off_type` restores master's answer and turns ten examples of the new specs red. Replacing the `DynamicOrigin.untyped(...)` line with `Rigor::Type::Combinator.nominal_of("CSV::Table")` is the start of a concrete answer and turns seven red. Change the "Bundled CSV returns" text in `docs/type-specification/rbs-extended.md` with either.

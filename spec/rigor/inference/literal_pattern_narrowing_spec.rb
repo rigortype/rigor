@@ -176,6 +176,24 @@ RSpec.describe "literal pattern narrowing", type: :runner do
     RUBY
   end
 
+  # A lookup read as never nil may still miss, so the `else` must not fold a test for that miss.
+  it "keeps the doubt of an optimistic lookup on both edges" do
+    program = <<~RUBY
+      OPS = { "a" => :add, "s" => :sub }.freeze
+      o = OPS[ARGV.first]
+      case o
+      in :add then 1
+      else
+        puts "none" if o.nil?
+      end
+      q = OPS[ARGV.last]
+      unless q in :add
+        puts "none" unless q
+      end
+    RUBY
+    expect(analyze(program).diagnostics.map(&:rule)).to eq([])
+  end
+
   # The `else` and the clauses a literal pattern empties are typed as dead and not reported: `when` reports them, and
   # a report here would be new on a program that was silent.
   describe "flow.unreachable-clause" do

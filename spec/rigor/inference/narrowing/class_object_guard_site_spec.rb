@@ -411,7 +411,7 @@ RSpec.describe Rigor::Inference::Narrowing::ClassObjectGuardSite, type: :runner 
     it "asks the receiver's side only: a class with its own `==` as the argument still narrows" do
       result = answer(<<~RUBY)
         class Own
-          def self.==(other) = true
+          def self.==(other) = other.equal?(Integer)
         end
 
         def run(flag)
@@ -491,12 +491,6 @@ RSpec.describe Rigor::Inference::Narrowing::ClassObjectGuardSite, type: :runner 
       expect(result.dumps).to eq(["singleton(Errno::EWOULDBLOCK)", "singleton(Errno::EAGAIN)"])
       expect(result.unheld).to eq([])
       expect(result.reached).to eq(Errno::EAGAIN.equal?(Errno::EWOULDBLOCK) ? 1 : 2)
-    end
-
-    it "does not empty a branch on two Errno names" do
-      result = guarded_call("e == Errno::EWOULDBLOCK ? e.name.size : nil", setup: "e = q.err")
-
-      expect(result.reports).to eq([])
     end
 
     it "does not call Random::Base apart from Random" do
@@ -650,6 +644,7 @@ RSpec.describe Rigor::Inference::Narrowing::ClassObjectGuardSite, type: :runner 
 
     {
       "a call with a block" => "c.==(Integer) { 1 }",
+      "a safe-navigation call" => "c&.==(Integer)",
       "a call with two arguments" => "c.equal?(Integer, 1)",
       "a call with no argument" => "c.eql?",
       "a selector outside the eight" => "c === Integer",

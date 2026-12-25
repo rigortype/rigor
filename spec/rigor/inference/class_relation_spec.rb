@@ -60,8 +60,12 @@ RSpec.describe Rigor::Inference::ClassRelation do
 
     it "reads no edge past a class whose RBS ancestry Ruby contradicts" do
       # rbs: `Tempfile < File`. Ruby: `Tempfile <= File` is nil.
-      expect(ordering("Tempfile", "File")).to eq(:unknown)
-      expect(ordering("Tempfile", "Integer")).to eq(:unknown)
+      scope = Rigor::Scope.empty(environment: Rigor::Environment.for_project(signature_paths: []))
+
+      expect(scope.environment.class_ordering("Tempfile", "File")).to eq(:subclass)
+      expect(ordering("Tempfile", "File", scope)).to eq(:unknown)
+      expect(ordering("File", "Tempfile", scope)).to eq(:unknown)
+      expect(ordering("Tempfile", "Integer", scope)).to eq(:unknown)
     end
 
     it "does not call two names of one object apart" do

@@ -162,9 +162,17 @@ RSpec.describe Rigor::Inference::Narrowing::CaseMissVerdict do
         module Ordering; def <(other) = true; end
         class Ordered; extend Ordering; end
         class Plain; end
+        class Outside; end
+        def Outside.==(other) = true
+        class Aliased; def self.same?(other) = true; singleton_class.alias_method(:==, :same?); end
+        class RbsParent; def self.==(other) = true; end
       RUBY
         class RbsVer
           extend Comparable
+        end
+        class RbsParent
+        end
+        class RbsChild < RbsParent
         end
         class RbsOwn
           def self.<=: (untyped) -> bool
@@ -187,6 +195,18 @@ RSpec.describe Rigor::Inference::Narrowing::CaseMissVerdict do
       expect(described_class.singleton_operator_overridden?("Own", :==, project)).to be(true)
       expect(described_class.singleton_operator_overridden?("SubOwn", :==, project)).to be(true)
       expect(described_class.singleton_operator_overridden?("Own", :<=, project)).to be(false)
+    end
+
+    it "sees a definition spelled outside the class body, and an alias" do
+      expect(described_class.singleton_operator_overridden?("Outside", :==, project)).to be(true)
+      expect(described_class.singleton_operator_overridden?("Aliased", :==, project)).to be(true)
+      expect(described_class.singleton_operator_overridden?("Outside", :<, project)).to be(false)
+      expect(described_class.singleton_operator_overridden?("Aliased", :<, project)).to be(false)
+    end
+
+    it "sees a definition on an ancestor only RBS gives the class" do
+      expect(described_class.singleton_operator_overridden?("RbsChild", :==, project)).to be(true)
+      expect(described_class.singleton_operator_overridden?("RbsChild", :<, project)).to be(false)
     end
 
     it "counts `extend Comparable`, in source or in RBS alone, for `==` and the four ordering operators" do

@@ -485,6 +485,14 @@ As of this writing three bindings do not carry it, and a condition on them can s
 
 A report of another kind that follows from the stale type stays: an undefined method on the class the slot had, a possible `nil` on it, or a report in or after an arm the stale value chose.
 
+The same holds in an `ensure` clause ([#3106](https://github.com/rigortype/rigor/issues/3106)). The clause also runs after its `begin` raised or jumped, but what it reads has the type the `begin` leaves when it finishes, a known deviation that issue tracks. With the exception named below, Rigor MUST NOT report `flow.always-truthy-condition` or `flow.unreachable-clause` there on a condition computed from a variable, slot, reader or constant that the `begin` may have moved, nor on what a `break`, `next` or `redo` in the clause carries out of a loop or block. A binding may have moved where:
+
+- the body, a rescue clause or the `else` writes it, or into it, outside a nested `def`;
+- it differs between the start and the end of the `begin`, a narrowing included;
+- those parts call something, and the program also gives this instance, class or global variable another value.
+
+Past the `begin` the rule does not apply, since the code there runs only when nothing raised. As of this writing it does not hold in the clause of a `begin` in an operand position either (`report(begin … ensure … end)`), which is typed from the scope around the `begin` unless a name in it floors ([#4037](https://github.com/rigortype/rigor/issues/4037)).
+
 ### Empty seeds of heap slots
 
 A heap slot (an instance, class or global variable, or a constant) written with an empty literal is usually an accumulator: code the analyzer may not see fills it later, such as a subclass, a mixin, another file, a memoised accessor's caller or an `attr_reader` caller ([#2499](https://github.com/rigortype/rigor/issues/2499)). An empty seed is therefore never proof that the slot is still empty. When the program-wide census seeds such a slot from `""`, `+""`, `[]` or `{}`, from a `.dup` of one (`"".dup`), from a chained write whose innermost value is one (`@a = @b = ""`), or from the matching element of a multiple assignment for a flat (non-nested) target before any splat (`@a, @b = {}, []`), it records the write's nominal (`String`, `Array[untyped]`, `Hash[untyped, untyped]`) and not the empty value, so a read of the slot in another method MUST NOT fold `length > 0`, `size > 0`, `empty?` or `== ""` from that seed. `String.new`, `Array.new` and `Hash.new` already type as their nominal. A frozen spelling (`[].freeze`, and `[].freeze.dup` with it), a nested multiple-assignment target (`(@a, @b), @c = [[], ""], {}`) and an empty value reached any other way (`@s = some_method`) are not empty seeds.

@@ -655,8 +655,8 @@ module Rigor
         subject
       end
 
-      # `[body_scope, falsey_scope]` for a clause of a `case` with a subject. An `in` clause narrows for a bare class or
-      # literals alone ({InPatterns}): another pattern can fail where a class test passes. Bindings are the caller's.
+      # `[body_scope, falsey_scope]` for a clause of a `case` with a subject: `in` narrows for a bare class or literals
+      # alone ({InPatterns}), since another pattern can fail where a class test passes. Bindings are the caller's.
       def case_clause_scopes(subject, clause, scope)
         return case_when_scopes(subject, clause.conditions, scope) if clause.is_a?(Prism::WhenNode)
 
@@ -1587,15 +1587,15 @@ module Rigor
         def analyse_match(node, scope, miss_target)
           return analyse_match_write(node, scope) if node.is_a?(Prism::MatchWriteNode)
 
-          analyse_literal_pattern(node.value, node.pattern, scope, miss_target)
+          analyse_literal_pattern(node.value, node.pattern, scope, miss_target, InPatterns.chain_written(node))
         end
 
         # Issue #4255 — `literal === subject`, for a local or instance variable the pattern does not itself bind.
-        def analyse_literal_pattern(subject, pattern, scope, miss_target = nil)
+        def analyse_literal_pattern(subject, pattern, scope, miss_target = nil, rewritten = [])
           literals = InPatterns.literal_nodes(pattern)
           slot = literals && case_subject_slot(subject, scope)
           return nil unless literals && slot && LOCAL_AND_IVAR.include?(slot.kind)
-          return nil if OperandEffects.written_variables(pattern).map(&:to_sym).include?(slot.name)
+          return nil if (rewritten | OperandEffects.written_variables(pattern)).map(&:to_sym).include?(slot.name)
 
           truthy, falsey = InPatterns.literal_types(slot.current, literals.map { |n| static_literal_type(n, scope) })
           truthy && literal_slot_edges(scope, slot, truthy, falsey, miss_target)
@@ -3062,9 +3062,9 @@ module Rigor
           [narrow_slot(truthy, slot, non_nil), falsey]
         end
 
-        # The predicates composed from other predicates, whose edges are built from their
-        # operands' edges.
+        # The predicates composed from other predicates, whose edges are built from their operands' edges.
         def analyse_composition(node, scope, miss_target = nil)
+          InPatterns.mark_chain(node)
           case node
           when Prism::AndNode then analyse_and(node, scope, miss_target)
           when Prism::OrNode then analyse_or(node, scope, miss_target)

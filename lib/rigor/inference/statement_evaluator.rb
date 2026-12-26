@@ -2642,7 +2642,7 @@ module Rigor
         # Issue #1963 — set once a `when` test may have rebound the subject variable, which from there on no longer
         # holds the value the later tests match ({#subject_when_scopes}).
         rebound = false
-        rebinding = in_rebinding_clause(subject, conditions, entry_scope)
+        opaque = first_opaque_in_clause(conditions)
         conditions.each_with_index do |branch, index|
           # Issue #1359 — a clause's conditions, or its pattern's pins and guard, run before its body and before
           # every later clause, and the walk types them without evaluating them, so a reader there forgets `$_` here.
@@ -2657,7 +2657,7 @@ module Rigor
             body_scope, falsey_scope, rebound = subject_when_scopes(subject, branch.conditions, falsey_scope, rebound)
           else
             body_scope, falsey_scope = branch_body_and_falsey_scopes(
-              subject_type, subject, branch, falsey_scope, rebinding && (index <=> rebinding)
+              subject_type, subject, branch, falsey_scope, opaque && (index <=> opaque)
             )
           end
           results << sub_eval(branch, body_scope)
@@ -2665,14 +2665,12 @@ module Rigor
         [results, falsey_scope]
       end
 
-      # Issue #4255 — the index of the first `in` clause whose pattern, its pins and guard included, may rebind the
-      # subject ({#when_test_rebinds_subject?}), or nil. An `in` test is not evaluated here (#1501), so the scopes past
-      # it still hold the value the subject had.
-      def in_rebinding_clause(subject, conditions, entry)
-        return nil unless subject
-
+      # Issue #4255 — the index of the first `in` clause with a guard or a pin that runs code
+      # ({Narrowing::InPatterns.guarded_or_pinned?}), or nil. An `in` test is not evaluated here (#1501), so what such
+      # code does to the subject does not show, and no search of the node finds every way it can.
+      def first_opaque_in_clause(conditions)
         conditions.index do |branch|
-          branch.is_a?(Prism::InNode) && when_test_rebinds_subject?(subject, branch.pattern, entry, entry)
+          branch.is_a?(Prism::InNode) && Narrowing::InPatterns.guarded_or_pinned?(branch.pattern)
         end
       end
 
@@ -2700,9 +2698,9 @@ module Rigor
       # ({Narrowing::InPatterns}); every other pattern keeps the conservative "body = entry + bindings, falsey
       # unchanged" shape. `subject_type` is the predicate's
       # type, which an `in` branch's pattern decomposes to type the names it binds.
-      def branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope, rebinding = nil)
+      def branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope, opaque = nil)
         if branch.is_a?(Prism::InNode)
-          in_branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope, rebinding)
+          in_branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope, opaque)
         elsif subject.nil?
           subjectless_when_scopes(branch.conditions, falsey_scope)
         else
@@ -2874,13 +2872,13 @@ module Rigor
       # arity, hash keys, ...), so removing anything from the falsey scope would be unsound — they keep the conservative
       # shape, except a pattern of literals, which matches by `===` alone.
       #
-      # `rebinding` places the clause against the first one that may rebind the subject ({#in_rebinding_clause}): nil
-      # when there is none, -1 before it, 0 or 1 at or past it. A clause of literals (issue #4255) then leaves the
-      # unmatched edge as it was, which that test would carry the narrowing past, and from that test on its body too.
-      def in_branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope, rebinding)
+      # `opaque` places the clause against the first guarded or pinned one ({#first_opaque_in_clause}): nil when there
+      # is none, -1 before it, 0 or 1 at or past it. A clause of literals (issue #4255) then leaves the unmatched edge
+      # as it was, which that clause's code would carry the narrowing past, and from that clause on its body too.
+      def in_branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope, opaque)
         truthy_scope, narrowed_falsey = Narrowing.case_clause_scopes(subject, branch, falsey_scope)
-        if rebinding && Narrowing::InPatterns.literal_nodes(branch.pattern)
-          truthy_scope = falsey_scope unless rebinding.negative?
+        if opaque && Narrowing::InPatterns.literal_nodes(branch.pattern)
+          truthy_scope = falsey_scope unless opaque.negative?
           narrowed_falsey = falsey_scope
         end
         [PatternBindings.apply_in_pattern_bindings(subject_type, subject, branch.pattern, truthy_scope, self),
@@ -4609,6 +4607,7 @@ module Rigor
       # {#eval_and_or}, and with `edges:` also the operator's truthy and falsey edge scopes as a predicate
       # ({#eval_with_edges}), read off the scopes its operands left rather than off the joined result.
       def and_or_with_edges(node, edges:)
+        Narrowing::InPatterns.mark_chain(node)
         and_node = node.is_a?(Prism::AndNode)
         left_type, left_scope, truthy_left, falsey_left = eval_with_edges(node.left, scope)
         right_entry = and_node ? truthy_left : falsey_left

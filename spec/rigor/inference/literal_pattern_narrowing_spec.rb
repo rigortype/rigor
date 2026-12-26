@@ -219,9 +219,10 @@ RSpec.describe "literal pattern narrowing", type: :runner do
     expect(analyze(program).diagnostics.map(&:rule)).to eq([])
   end
 
-  # An `in` test runs before every later clause and may give the variable another value, which the scopes past it do
-  # not show: there a literal clause narrows nothing, and no clause removes a member from the `else`.
-  describe "a clause whose pattern rebinds the subject" do
+  # A guard or a pin runs code that may give the variable another value, through a closure or another object too,
+  # which the scopes past it do not show: from such a clause on a literal clause narrows nothing, and no literal clause
+  # removes a member from a later one or from the `else`.
+  describe "a case with a guarded or pinned clause" do
     def reported(source)
       analyze(source).diagnostics.map { |d| [d.line, d.rule] }
     end
@@ -292,6 +293,125 @@ RSpec.describe "literal pattern narrowing", type: :runner do
       RUBY
     end
 
+    it "is silent past a guard that hands `self` to another object" do
+      expect(reported(<<~RUBY)).to eq([])
+        class Loader
+          def fill(store) = (store.set(3); ARGV.empty?)
+        end
+        class Store
+          def initialize = (@v = nil)
+          def set(x) = (@v = x)
+          def fetch(loader)
+            case @v
+            in nil if loader.fill(self) then puts "filled"
+            in nil then puts @v + 1; puts "loaded" if @v
+            in Integer then puts @v
+            end
+          end
+        end
+      RUBY
+    end
+
+    it "is silent past a guard that calls a stored closure" do
+      expect(reported(<<~RUBY)).to eq([])
+        class Conn
+          def initialize
+            @state = :idle
+            @on_open = -> { @state = :open; false }
+          end
+          def step
+            case @state
+            in :idle if @on_open.call then puts "never"
+            in :idle then puts "opened" if @state == :open
+            in :open then puts "open"
+            end
+          end
+        end
+        def walk(first)
+          state = :start
+          advance = -> { state = :middle; false }
+          state = first ? :start : :middle
+          case state
+          in :start if advance.call then puts "never"
+          in :start then puts "moved" if state == :middle
+          in :middle then puts "mid"
+          end
+        end
+      RUBY
+    end
+
+    # The first such clause counts, not the last.
+    it "is silent between two guarded clauses" do
+      expect(reported(<<~RUBY)).to eq([])
+        class Box
+          def initialize = (@v = nil)
+          def load = (@v = 3; false)
+          def m
+            case @v
+            in nil if load then puts "never"
+            in nil then puts @v + 1
+            in Integer if load then puts "never"
+            in Integer then puts 1
+            end
+          end
+        end
+      RUBY
+    end
+
+    it "narrows nothing in a guarded clause's own body, and nothing after it" do
+      expect(dumps(<<~RUBY)).to eq([":add | :sub", ":add | :sub", ":add | :sub"])
+        require "rigor/testing"
+        include Rigor::Testing
+        o = [:add, :sub].sample
+        case o
+        in :add if ARGV.empty? then dump_type(o)
+        in :sub then dump_type(o)
+        else dump_type(o)
+        end
+      RUBY
+    end
+
+    it "narrows past a pin of a literal or a constant" do
+      expect(dumps(<<~RUBY)).to eq([":sub"])
+        require "rigor/testing"
+        include Rigor::Testing
+        LIMIT = 3
+        o = [:add, :sub].sample
+        case o
+        in ^(3) then 1
+        in ^(LIMIT) then 2
+        in :add then 3
+        else dump_type(o)
+        end
+      RUBY
+    end
+
+    # Class patterns there are #1501: they narrow as before, and the report they draw past a guard stays.
+    it "leaves class patterns as they were" do
+      expect(dumps(<<~RUBY)).to eq([":a"])
+        require "rigor/testing"
+        include Rigor::Testing
+        o = [1, :a].sample
+        case o
+        in :zz if ARGV.empty? then 1
+        in Symbol then dump_type(o)
+        end
+      RUBY
+      expect(reported(<<~RUBY)).to eq([[7, "call.undefined-method"]])
+        class Box
+          def initialize = (@v = nil)
+          def load = (@v = 3; false)
+          def m
+            case @v
+            in NilClass if load then puts "never"
+            in NilClass then puts @v + 1
+            in Integer then puts @v
+            end
+          end
+        end
+      RUBY
+    end
+
     it "still narrows the body of a literal clause before the guard" do
       expect(dumps(<<~RUBY)).to eq([":add", ":add | :sub"])
         require "rigor/testing"
@@ -303,6 +423,38 @@ RSpec.describe "literal pattern narrowing", type: :runner do
         else dump_type(o)
         end
       RUBY
+    end
+  end
+
+  # An operand of an `&&` / `||` chain that writes the variable, or captures into it, leaves the other operands' edges
+  # speaking of another value, so no literal pattern in that chain narrows it.
+  describe "an `&&` or `||` chain that writes the variable" do
+    it "narrows nothing where a class capture binds it on the failing edge" do
+      expect(analyze(<<~RUBY).diagnostics.map(&:line)).to eq([])
+        v = [nil, 1, "s"].sample
+        if (v in nil) || !(v in Integer => v)
+          puts v.upcase unless v.nil?
+        end
+      RUBY
+    end
+
+    it "narrows nothing in a three-part chain that writes it" do
+      program = <<~RUBY
+        require "rigor/testing"
+        include Rigor::Testing
+        o = ARGV.empty? ? 2 : false
+        if (o in 2) && ((!(o in "b")) && ((o = ARGV.empty? ? "b" : false) in "b" | "b"))
+          dump_type(o)
+          puts "c1" if o == "b"
+        end
+        o = ARGV.empty? ? 2 : false
+        if (o in 2) && ((!(o in "b")) && ((o = ARGV.empty? ? "b" : false) in "b"))
+          dump_type(o)
+          puts "c2" if o == "b"
+        end
+      RUBY
+      expect(dumps(program)).to eq(['"b" | 2 | false', '"b" | 2 | false'])
+      expect(analyze(program).diagnostics.map(&:rule).uniq).to eq(["dump.type"])
     end
   end
 

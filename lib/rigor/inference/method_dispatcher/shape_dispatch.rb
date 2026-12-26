@@ -230,8 +230,7 @@ module Rigor
           # preservation.
           return nil unless context.block_type.nil?
 
-          uncounted = RangeSize.uncounted_size(context) # #4315
-          return uncounted if uncounted
+          RangeSize.mark_uncounted(context) # #4315
           return constant_set_first(context) if method_name == :first && receiver.is_a?(Type::Constant)
 
           handler = RECEIVER_HANDLERS[receiver.class]
@@ -249,7 +248,7 @@ module Rigor
                                                           "String" => %i[length size bytesize],
                                                           "Hash" => %i[size length count],
                                                           "Set" => %i[size length count],
-                                                          "Range" => %i[size count]
+                                                          "Range" => %i[size length count]
                                                         })
         private_constant :SIZE_RETURNING_NOMINALS
 

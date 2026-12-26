@@ -41,6 +41,9 @@ module Rigor
         # Issue #4177 — rbs 4.4.0 core declares these Ruby 4.1 additions itself. A `RigorCoreOverlay`
         # module's method would only be overridden there, but an `| ...` continuation would repeat an overload.
         "env.rbs" => "< 4.4",
+        # Issue #4394 — rbs 4.4.0 core declares Ruby 4.1's `AbstractMethodError`; the overlay stands down
+        # there the way the other 4.1 files do (#4177).
+        "errors.rbs" => "< 4.4",
         "gc.rbs" => "< 4.4",
         "integer.rbs" => "< 4.4",
         "io_buffer.rbs" => "< 4.4",

@@ -227,6 +227,20 @@ RSpec.describe Rigor::SigGen::Generator do
       expect(outcome(row(candidates, "Plugin", :name))).to eq(:abstract_method)
     end
 
+    # Issue #4394 — Ruby 4.1's `AbstractMethodError` reads as abstract by name (`ABSTRACT_ERROR`), whether or
+    # not the running rbs declares the class. A labelled guard: this survives removing the overlay.
+    it "skips an AbstractMethodError body with the abstract-method reason" do
+      path = write_fixture("lib/shape.rb", <<~RUBY)
+        class Shape
+          def area = raise(AbstractMethodError)
+        end
+      RUBY
+
+      candidates = run_over([path])
+
+      expect(outcome(row(candidates, "Shape", :area))).to eq(:abstract_method)
+    end
+
     it "skips a raise whose message asks the reader to implement the method" do
       path = write_fixture("lib/plugin.rb", <<~RUBY)
         class Plugin

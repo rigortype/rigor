@@ -236,6 +236,46 @@ RSpec.describe Rigor::Inference::ReenteredSpecials do
     end
   end
 
+  # The frame keeps what its scans answered, and a pass's scans read the types the pass floored, so the pass asks on a
+  # frame of its own and leaves the walk's as it found it, whichever cache a scan fills.
+  describe "the match frame of a pass" do
+    let(:body) { statements("cl = -> { s.index(@pat) }; helper(&cl); for x in xs; x; end") }
+    let(:regexp) { combinator.constant_of(/k/) }
+    let(:head) do
+      scope.with_match_frame(body).with_local(:s, string_t).with_ivar(:@pat, regexp).with_global(:$1, string_t)
+    end
+
+    # Each answer a scope gives through its frame: the closures, a node's scan and the self-call fallback.
+    def answers(from)
+      lambda_body = body.body.first.value.body
+      [from.match_rebinding_closure?, Rigor::Inference::MatchRebinding.may_match?(lambda_body, from),
+       from.match_frame.self_call_fallback?(from)]
+    end
+
+    def entries_of_two_passes
+      seen = []
+      pass = lambda do |_part, from, _body|
+        seen << [from, answers(from)]
+        from.global(:$?) ? from.forget_last_status : from
+      end
+      described_class.for_head(head.with_global(:$?, status_t), body.body.last, pass)
+      seen
+    end
+
+    it "is another frame of the same body, new for each pass" do
+      frames = entries_of_two_passes.map { |entry, _| entry.match_frame }
+
+      expect(frames.map(&:body)).to eq([body, body])
+      expect([head.match_frame, *frames].uniq(&:object_id).size).to eq(3)
+    end
+
+    it "keeps the pass's answers from the walk, and the walk's from the pass" do
+      expect(entries_of_two_passes.map(&:last)).to eq([[false, false, true]] * 2)
+      expect(answers(head)).to eq([true, true, true])
+      expect(entries_of_two_passes.map(&:last)).to eq([[false, false, true]] * 2)
+    end
+  end
+
   describe "a loop read through the analyzer", type: :runner do
     def analyzed(source)
       analyze(%(require "rigor/testing"\ninclude Rigor::Testing\n#{source}))
@@ -1001,6 +1041,63 @@ RSpec.describe Rigor::Inference::ReenteredSpecials do
 
       expect(dumped_types(result)).to eq(["String", "Dynamic[top]", "Dynamic[top]", "Process::Status"])
       expect(reports(result)).to be_empty
+    end
+
+    # What the pass reads as `Dynamic[top]` the walk reads as a Regexp: `@unit`, `@pat` and `@@pat`. An answer the pass
+    # left on the frame said that these match nothing, so `$1` stayed bound and the arm Ruby takes was folded away.
+    def scans_the_pass_asks_first = <<~'RUBY'
+      class Sizes
+        def o3_total(line, cells) # Ruby: Sizes.new.o3_total("ab:c", %w[12 13]) => [4, "NONE"]
+          @unit ||= /([a-z]+)$/
+          unit_of = ->(cell) { cell[@unit] }
+          return unless line =~ /^(\w+):/
+          size = 0
+          for cell in cells
+            size += cell.size
+          end
+          unit_of.call("12")
+          width = $1 ? 4 : "none"
+          [size, width.upcase]
+        end
+
+        def o3_while(line, cells) # Ruby: Sizes.new.o3_while("ab:c", %w[12 13]) => "NONE"
+          @unit ||= /([a-z]+)$/
+          unit_of = ->(cell) { cell[@unit] }
+          return unless line =~ /^(\w+):/
+          size = 0
+          size += 1 while size < cells.size
+          unit_of.call("12")
+          width = "none"
+          width = 4 if $1
+          width.upcase
+        end
+
+        def m_clos_ivar_after(line, s, items) # Ruby: Sizes.new.m_clos_ivar_after("ab:c", "zq", %w[1 2]) => "S"
+          @pat = /(k)/
+          cl = -> { s.index(@pat) }
+          return unless line =~ /^(\w+):/
+          for q in items
+            q.size
+          end
+          cl.call
+          v = "s"
+          v = 5 if $1
+          v.upcase
+        end
+
+        def gv_cvar(line, s, items) # Ruby: Sizes.new.gv_cvar("ab:c", "zq", %w[1 2]) prints NONE twice
+          @@pat = /(k)/
+          return unless line =~ /^(\w+):/
+          for q in items
+            [s.slice(@@pat)].size
+            puts(($1 ? 4 : "none").upcase)
+          end
+        end
+      end
+    RUBY
+
+    it "reads a scan the pass asked first as if no pass had asked it" do
+      expect(analyzed(scans_the_pass_asks_first).diagnostics.map(&:message)).to be_empty
     end
 
     describe "the recorders" do

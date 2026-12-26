@@ -110,17 +110,27 @@ module Rigor
         end
       end
 
-      # The scope a pass over `regions` starts from: {.widened}, on side tables of its own, but a local the regions only
-      # mutate in place, never rebind, stays the Array or Hash it is proven to be
-      # ({MatchRebinding::ContainerLookups.widest}), so that `items[i] = x; items[j]` runs no match in the pass either.
+      # The scope a pass over `regions` starts from: {.widened}, on side tables and a match frame of its own
+      # ({.own_frame}), but a local the regions only mutate in place, never rebind, stays the Array or Hash it is proven
+      # to be ({MatchRebinding::ContainerLookups.widest}), so that `items[i] = x; items[j]` runs no match in the pass
+      # either.
       def pass_entry(entry, *regions)
         rebound = regions.flat_map { |region| LoopRebinds.local_writes(region, entry).first }
         mutated = regions.flat_map { |region| CapturedLocals.loop_content_mutations(region, entry).keys }
-        from = widened(entry, *regions).with_isolated_side_tables
+        from = own_frame(widened(entry, *regions).with_isolated_side_tables)
         (mutated - rebound).uniq.reduce(from) do |acc, name|
           widest = MatchRebinding::ContainerLookups.widest(entry.local(name), acc.local(name))
           widest ? acc.with_local(name, widest) : acc
         end
+      end
+
+      # `scope` in a match frame of the same body and parameters that holds no answer yet. A frame keeps what its scans
+      # answered ({MatchRebinding::Frame}), and a scan reads the types a lookup's argument has in the asking scope,
+      # which the pass floors: with `@unit` read as `Dynamic[top]`, `cell[@unit]` is no known match, where the walk
+      # reads a Regexp and finds one. On one frame the first to ask would answer for both.
+      def own_frame(scope)
+        frame = scope.match_frame
+        frame.nil? ? scope : scope.with_match_frame(frame.body, frame.parameters)
       end
 
       # `entry` with what a pass over `regions` (a loop's body and predicate) may change unknown: every instance
@@ -149,7 +159,8 @@ module Rigor
       def redo_bound(statements, entry)
         widened(entry, statements).forget_match_globals.forget_last_line.forget_last_status
       end
-      private_class_method :body_pass, :unrecorded, :same_match_globals?, :pass_entry, :special?
+      private_class_method :body_pass, :unrecorded, :same_match_globals?, :pass_entry, :own_frame,
+                           :special?
     end
   end
 end

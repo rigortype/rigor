@@ -4201,8 +4201,8 @@ module Rigor
       # the block write-back widens it ({#capture_pass_bindings}); a name `entry` does not bind is left alone. The
       # widening keeps the binding's issue #1287 marks, as {#block_pass_entry} keeps them.
       def loop_content_entry(statements, base, entry)
+        entry = IndexedNarrowing::SlotWrite.repeated(entry, statements)
         stores = loop_content_mutations(statements, base)
-        return entry if stores.empty?
 
         stores.reduce(entry) do |acc, (name, sites)|
           type = acc.local(name)
@@ -9020,15 +9020,15 @@ module Rigor
       # gate reads the one receiver type and escape class the rest of {#eval_call} reads.
       def repeating_block_entry(call_node, block)
         body = block.body
-        return build_block_entry_scope(call_node, block) if body.nil? || !CapturedLocals.may_touch_capture?(body, scope)
+        return build_block_entry_scope(call_node, block) unless IndexedNarrowing::SlotWrite.reentry?(body, scope)
 
         classification = repeating_block_class(call_node) || BlockCallTiming.loop_class(call_node)
         return build_block_entry_scope(call_node, block) if classification.nil?
 
         bindings = unproven_rebind_bindings(call_node, block, classification)
-        return build_block_entry_scope(call_node, block) if bindings.empty? && block_content_mutations(block).empty?
-
-        block_pass_entry(call_node, block, bindings)
+        unchanged = bindings.empty? && block_content_mutations(block).empty?
+        entry = unchanged ? build_block_entry_scope(call_node, block) : block_pass_entry(call_node, block, bindings)
+        IndexedNarrowing::SlotWrite.repeated(entry, body)
       end
 
       # The call's {ClosureEscapeAnalyzer} class when {BlockRepetition.may_repeat?} holds for it, else nil. The

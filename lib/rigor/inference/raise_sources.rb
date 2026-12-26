@@ -164,8 +164,7 @@ module Rigor
         def abstains?(scope, view, key, table, type)
           return false if view.nil?
 
-          # A filled slot entry (issue #4151) is moved by the writes that move its receiver's narrowings.
-          kind = IndexedNarrowing::SlotWrite.receiver_kind(key.receiver_kind)
+          kind = key.receiver_kind
           name = key.receiver_name
           return true if silent?(kind, name, scope, view)
 

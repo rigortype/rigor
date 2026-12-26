@@ -49,8 +49,9 @@ module Rigor
           next if current.nil?
 
           post = post_table[key]
+          # A filled entry (issue #4151) has no type to widen: a scope on the edge without it drops it.
           if IndexedNarrowing::SlotWrite.filled?(key.receiver_kind)
-            scope_acc = absorb_filled(scope_acc, post, arms, key)
+            scope_acc = scope_acc.without_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key) if post.nil?
             next
           end
 
@@ -67,18 +68,10 @@ module Rigor
         scope_acc
       end
 
-      # A filled entry (issue #4151) has no type to widen: a retried path that may have moved the slot without it
-      # drops it.
-      def absorb_filled(scope_acc, post, arms, key)
-        return scope_acc unless post.nil? && (arms.nil? || arms_may_move?(arms, key))
-
-        scope_acc.without_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key)
-      end
-
       # Whether a retrying arm may have moved the slot `key`: its receiver is an instance variable (a call in the arm
       # may write it), or a local some node of an arm names.
       def arms_may_move?(arms, key)
-        return true unless IndexedNarrowing::SlotWrite.receiver_kind(key.receiver_kind) == :local
+        return true unless key.receiver_kind == :local
 
         arms.any? { |arm| names?(arm, key.receiver_name) }
       end

@@ -110,7 +110,7 @@ module Rigor
             next table unless filled?(slot.receiver_kind)
 
             fact = narrowed[slot.with(receiver_kind: receiver_kind(slot.receiver_kind))]
-            fact && !KeyPresenceGuard.value_may_be_nil?(fact) ? table.merge(slot => mark).freeze : table
+            fact && proof?(fact) ? table.merge(slot => mark).freeze : table
           end
         end
 
@@ -162,12 +162,39 @@ module Rigor
           settle(scope, receiver) { dropped }
         end
 
+        # Whether `key` is a `key?` guard's key read from the variable `kind`/`name`, which a write on it may change
+        # ({Scope#without_indexed_narrowings_for}).
+        def guard_rooted?(key, kind, name)
+          key.is_a?(KeyPresenceGuard::KeyExpr) && key.root[0] == kind && key.root[1] == name
+        end
+
+        # Whether the entry of a repeating block over `body` may differ from its plain entry.
+        def reentry?(body, scope)
+          !body.nil? && (any_filled?(scope.indexed_narrowings) || CapturedLocals.may_touch_capture?(body, scope))
+        end
+
+        # `scope`, the entry of a loop or repeating block over `body`, without the filled entries an earlier run of
+        # the body may have made false: every one on an instance variable, and every one on a local the body names.
+        def repeated(scope, body)
+          return scope if body.nil? || !any_filled?(scope.indexed_narrowings)
+
+          scope.indexed_narrowings.each_key do |slot|
+            kind = slot.receiver_kind
+            next unless filled?(kind)
+            next if kind == :filled_local && !RetrySlotWidening.names?(body, slot.receiver_name)
+
+            scope = scope.without_indexed_narrowing(kind, slot.receiver_name, slot.key)
+          end
+          scope
+        end
+
         def slots?(scope, (kind, name))
           table = scope.indexed_narrowings
           return false if table.empty?
 
           table.each_key do |slot|
             return true if slot.receiver_name == name && receiver_kind(slot.receiver_kind) == kind
+            return true if guard_rooted?(slot.key, kind, name)
           end
           false
         end
@@ -175,6 +202,9 @@ module Rigor
         # Each entry of `receiver`, where the block answers whether the write may empty or replace the slot at a key.
         def settle(scope, (kind, name))
           scope.indexed_narrowings.reduce(scope) do |acc, (slot, fact)|
+            if guard_rooted?(slot.key, kind, name)
+              next acc.without_indexed_narrowing(slot.receiver_kind, slot.receiver_name, slot.key)
+            end
             next acc unless slot.receiver_name == name && receiver_kind(slot.receiver_kind) == kind
 
             if filled?(slot.receiver_kind)
@@ -188,7 +218,11 @@ module Rigor
         end
 
         # Whether the narrowing `fact` under `key` says a literal slot holds a value.
-        def leaves_filled?(key, fact) = LITERAL_KEYS.include?(key.class) && !KeyPresenceGuard.value_may_be_nil?(fact)
+        def leaves_filled?(key, fact) = LITERAL_KEYS.include?(key.class) && proof?(fact)
+
+        # Whether `fact` says its slot holds a value: not one that may be `nil`, and not the floor a call that may
+        # have written the slot left ({SlotNarrowingEscape.floor}), which equals any other `Dynamic[top]`.
+        def proof?(fact) = !SlotNarrowingEscape.floored?(fact) && !KeyPresenceGuard.value_may_be_nil?(fact)
 
         def members(type) = type.is_a?(Type::Union) ? type.members : [type]
 

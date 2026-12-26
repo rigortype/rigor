@@ -29,10 +29,11 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
         def work = nil
         def take(*) = nil
         def reset = @h = {}
+        def wipe = @h.clear
       end
     RUBY
     signature = params.map { |name, type| "#{type} #{name}" }.join(", ")
-    helpers = ["drop: (Hash[Symbol, Integer?])", "work: ()", "reset: ()", "take: (*untyped)"]
+    helpers = ["drop: (Hash[Symbol, Integer?])", "work: ()", "reset: ()", "wipe: ()", "take: (*untyped)"]
     rbs = ["run: (#{signature})", *helpers].map { |method| "  def #{method} -> void\n" }.join
     rows(source, rbs).any? { |_, rule| rule == "call.possible-nil-receiver" } ? :reported : :withheld
   end
@@ -67,7 +68,7 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       "h.replace({})" => :reported, # NoMethodError
       "h.transform_values! { |v| v }" => :reported, # 1: `rewrites` alone, a kept false positive
       "h.transform_values! { nil }" => :reported, # NoMethodError
-      "h.upcase!" => :withheld, # NoMethodError at the call itself: the table has no row for it
+      "h.upcase!" => :reported, # NoMethodError: the table has no row, so the call floors the slot first
       # Known lost reports: a keyed or filling store is remembered whatever it writes (#4321).
       "h.merge!({ k: nil })" => :withheld, # NoMethodError
       "h.store(:k, nil)" => :withheld # NoMethodError
@@ -238,6 +239,57 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
     it "is dropped by a block's back edge that may empty the slot" do
       body = "#{merged}\n    3.times do\n      x = h[:k]\n      x.succ\n      h.delete(:k)\n    end"
       expect(outcome(body, read: false)).to eq(:reported) # NoMethodError on the second pass
+    end
+
+    it "is dropped at a loop's entry for an instance variable" do
+      body = "@h = h\n    @h[:k] ||= 0\n    @h.merge!({ z: 1 })\n    while c\n      x = @h[:k]\n      x.succ\n      " \
+             "reset\n    end"
+      expect(outcome(body, read: false, c: "bool")).to eq(:reported) # NoMethodError on the second pass
+    end
+
+    it "is dropped at a repeating block's entry for an instance variable" do
+      body = "@h = h\n    @h[:k] ||= 0\n    @h.merge!({ z: 1 })\n    3.times do\n      x = @h[:k]\n      x.succ\n      " \
+             "reset\n    end"
+      expect(outcome(body, read: false)).to eq(:reported) # NoMethodError on the second pass
+    end
+
+    it "is not recorded for a slot a call has floored" do
+      source = <<~RUBY
+        class S
+          def initialize = @h = {}
+          def wipe = @h.clear
+
+          def run
+            @h[:k] ||= 0
+            wipe
+            @h.store(:z, 1)
+            x = @h[:k]
+            x.succ # NoMethodError
+          end
+        end
+      RUBY
+      signature = "  @h: Hash[Symbol, Integer?]\n  def initialize: () -> void\n  def wipe: () -> void\n  " \
+                  "def run: () -> void\n"
+
+      expect(rows(source, signature)).to eq([[10, "call.possible-nil-receiver"]])
+    end
+
+    it "takes with it a `key?` guard whose key is the written variable" do
+      source = <<~RUBY
+        MAP = { "a" => "x", "b" => "y" }.freeze
+
+        class S
+          def run(name)
+            if MAP.key?(name)
+              name[0, 1] += "z"
+              v = MAP[name]
+              v.upcase # NoMethodError: "z" names no key
+            end
+          end
+        end
+      RUBY
+
+      expect(rows(source, "  def run: (String) -> void\n")).to eq([[8, "call.possible-nil-receiver"]])
     end
 
     it "is dropped by a raise edge that not every way into holds" do

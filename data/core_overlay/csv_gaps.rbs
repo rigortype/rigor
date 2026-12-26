@@ -1,5 +1,5 @@
 # Rigor core overlay — supplemental `csv` signatures. Loaded only when `csv` resolves
-# (`RbsLoader::LIBRARY_SUPPLEMENT_CORE_OVERLAYS`).
+# (`CoreOverlayTables::LIBRARY_SUPPLEMENT_CORE_OVERLAYS`).
 #
 # --- CSV::Row#to_ary / #deconstruct / #deconstruct_keys ---
 #

@@ -261,8 +261,9 @@ RSpec.describe "CSV headers: return (#4307)", type: :runner do
     end
   end
 
-  # A count or an index from a headers result is untyped, and a slice from 0 with such a length is not reported
-  # (#4367). Ruby prints ["ID", "NAME"] twice and "ID".
+  # A count or an index from a headers result is untyped. A use of a slice from 0 with such a length is not reported
+  # where the slice is written to a local or used at once (#4367); copied, joined, rewritten, tested or returned it
+  # still is (#4392, #4388). Ruby prints ["ID", "NAME"] twice and "ID".
   it "reports nothing on a slice sized by a headers result" do
     expect(reports(<<~RUBY)).to eq([])
       COLS = "id,name,mail".split(",")

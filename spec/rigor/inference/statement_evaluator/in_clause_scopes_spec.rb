@@ -151,7 +151,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
         wrapper = root.statements.body.last.conditions.first.pattern
 
         expect(index[wrapper].local(:y).describe).to eq("nil")
-        expect(index[wrapper.predicate].local(:y).describe).not_to eq("nil")
+        expect(index[wrapper.predicate].local(:y)).to be_nil
       end
     end
 
@@ -343,7 +343,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
           end
         RUBY
         expect(errors(source)).to eq([])
-        expect(dumps(source)).to eq(['"a" | Dynamic[top]'])
+        expect(dumps(source)).to eq(["Dynamic[top]"])
       end
 
       it "reads a capture of a literal subject after the `case`" do
@@ -396,6 +396,100 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
             case v
             in Integer if (z = v + 1) > 3 then z
             else dump_type(z)
+            end
+          end
+        RUBY
+      end
+    end
+
+    describe "leaves the unknown names out of the scope, so no guard narrows them" do
+      # s1("a") => 0. The base left `code`, `e`, `n` and `m` unbound.
+      def narrowing_guards
+        <<~RUBY
+          def s1(v)
+            case v
+            in { s: code } if (200..299) === code then code.succ
+            in e if e.is_a?(StandardError) && e.message == "x" then e.key
+            in n if n.is_a?(Object) && n.respond_to?(:foo) then n.foo
+            in m if Numeric === m then case m when 200..299 then m.succ end
+            else 0
+            end
+          end
+        RUBY
+      end
+
+      # f(2) => 8, and `n` is bound before the `case`.
+      def bound_before
+        <<~RUBY
+          def f(v)
+            n = 7
+            case v
+            in Integer => n if (1..3) === n then n.succ
+            in String if n.is_a?(String) then n.upcase
+            else n.succ
+            end
+            n.succ
+          end
+        RUBY
+      end
+
+      def loop_exits
+        <<~RUBY
+          require "rigor/testing"
+          def f(v)
+            n = 7
+            loop do
+              case v
+              in Integer => n if v then break
+              else break
+              end
+            end
+            dump_type(n)
+            n + 1
+          end
+          def g(v)
+            n = 7
+            [1].each do |e|
+              case e
+              in Integer => n if v then n.succ
+              else 1
+              end
+            end
+            dump_type(n)
+            n + 1
+          end
+        RUBY
+      end
+
+      it "narrows nothing through a guard on a captured name" do
+        expect(errors(narrowing_guards)).to eq([])
+      end
+
+      it "narrows nothing through a guard on a captured name bound before the `case`" do
+        expect(reports(bound_before)).to eq([])
+      end
+
+      it "adds no `nil` past a `break` or a block that holds the clause" do
+        expect(errors(loop_exits)).to eq([])
+        expect(dumps(loop_exits)).to eq(["Dynamic[top]", "7 | Dynamic[top]"])
+      end
+
+      it "leaves out a local that only the scope after the guard holds" do
+        # `w` is written on neither every passing nor every failing path: f(1, false) => nil
+        expect(dumps(<<~RUBY)).to eq(["Dynamic[top]"])
+          def f(v, x)
+            case v
+            in Integer if x && (w = "s") then dump_type(w)
+            end
+          end
+        RUBY
+      end
+
+      it "leaves a local the guard writes out of the body" do
+        expect(dumps(<<~RUBY)).to eq(["Dynamic[top]"])
+          def f(v)
+            case v
+            in Integer if (z = v + 1) > 3 then dump_type(z)
             end
           end
         RUBY

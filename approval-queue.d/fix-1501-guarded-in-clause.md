@@ -1,4 +1,4 @@
-# A guarded `in` clause reads its captures, and each local its guard changes, as `Dynamic[top]`
+# A guarded `in` clause leaves the names its pattern binds, and the locals its guard changes, out of the scope
 
 - **PR:** [#4327](https://github.com/rigortype/rigor/pull/4327)
 - **Issue:** [#1501](https://github.com/rigortype/rigor/issues/1501)
@@ -14,35 +14,18 @@ A guarded `in` clause bound none of its pattern's names and never evaluated its 
 
 - **The pattern's own type for a capture.** The most precise. It added errors on correct programs: a capture over a range, lambda or literal pattern takes the pattern's type ([#4344](https://github.com/rigortype/rigor/issues/4344)), and `respond_to?` does not narrow it ([#4345](https://github.com/rigortype/rigor/issues/4345)).
 - **`Dynamic` over the pattern's type.** Tried. Some operators read through the wrapper, so `case nil; in x if !x` gained a `flow.always-truthy-condition` report.
-- **`Dynamic[top]`.** What an unbound name read as before. No report on a capture, right or wrong.
+- **A capture bound to `Dynamic[top]`.** Tried. A guard narrows a bound name, so `in code if (200..299) === code then code.succ` was reported.
+- **The name left out of the scope.** No guard narrows it and no call on it is reported. It has to be bound again where the clauses meet, or the join adds `nil`.
 - **Past the guard, the union of the entry value and the value on the failing edge.** Carries a `nil` a failing guard wrote into later clauses, and reported correct programs.
-- **Past the guard, `Dynamic[top]` for each local the pattern bound or the guard wrote.** Reports nothing on them.
 
 ## Decision
 
-`Dynamic[top]` in both places. A patch release should correct the stale reading and not state a type the engine did not state before. A local the guard only narrows keeps its entry type.
+The names are left out of the guard, the body, the next clause and the `else`, and read `Dynamic[top]` after the `case`. A patch release should correct the stale reading and not state a type the engine did not state before. A local the guard only narrows keeps its binding.
+
+One kind of report is left and is not decided here: an unknown name used as a condition lets a possible `nil` through, as in `n = 5; case v; in Integer => n if n > 0 then k = 1 if n; k + 1; else 0; end`.
 
 Revisit when a capture can take the pattern's type. That needs [#4344](https://github.com/rigortype/rigor/issues/4344) and [#4345](https://github.com/rigortype/rigor/issues/4345).
 
 ## To undo
 
-For the captures: pass `guarded: false` in `InClauseScopes.of`, and drop the first bullet of the rule in `docs/type-specification/control-flow-analysis.md` and the `guarded:` sentence in `docs/internal-spec/inference-engine.md`. For the next clause: remove the fold over `changed` in `InClauseScopes.after_guard_failed`, and the matching sentences in both documents. Each revert was applied to a scratch copy of the tree and the spec run.
-
-Passing `guarded: false` fails these examples of `spec/rigor/inference/statement_evaluator/in_clause_scopes_spec.rb`:
-
-- "types the body with the captures"
-- "reads a capture of an always-matching pattern after the `case`"
-- "reads a capture of a literal subject after the `case`"
-- "does not report a call on a capture of a range, a lambda or a literal pattern"
-- "does not report a call the guard asked `respond_to?` about"
-- "does not fold a guard on a captured name, though the fold would be true"
-
-Removing the fold fails these:
-
-- "reads a local the guard wrote as untyped in the `else`"
-- "reads a local the pattern bound as untyped in the `else`, whatever it held before"
-- "reads a capture of an always-matching pattern after the `case`"
-- "reads a guard's write after the `case`"
-- "reads a capture of a literal subject after the `case`"
-- "does not report a `nil` a failing guard wrote, in a later arm, the `else` or after the `case`"
-- "gives up the report for a `nil` a failing guard wrote"
+For the captures: in `InClauseScopes.of`, treat a guarded clause as the unguarded one up to the guard, by binding with `PatternBindings.apply_in_pattern_bindings` in place of `without(matched, captured)` and taking `captured` out of `unknown`; then drop the first bullet of the rule in `docs/type-specification/control-flow-analysis.md` and the unbinding sentence in `docs/internal-spec/inference-engine.md`. For the next clause: take `changed_by_guard` out of `unknown`, and drop the second bullet of the rule. `Scope#without_local` and `InClauseScopes.rebind_unknown` go when both do. Each revert was applied to a scratch copy of the tree and the spec run.

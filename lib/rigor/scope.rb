@@ -628,13 +628,19 @@ module Rigor
       bind_local(name, type, keep_marks: false)
     end
 
+    # Issue #1501 — this scope with no binding for `name`, so a read of it is `Dynamic[top]` and no guard narrows
+    # it. Drops what a write drops.
+    def without_local(name)
+      @locals.key?(name.to_sym) ? bind_local(name, nil, keep_marks: false) : self
+    end
+
     # The one body behind {#with_local} and {#with_mutated_local}, which differ only in whether the marks a
     # write drops (construction facts, declaration-sourced, optimistic) survive. Passing the kept sets through
     # unchanged, rather than dropping and re-adding them, keeps a mutation's rebind to the one `rebuild` a write costs.
     def bind_local(name, type, keep_marks:)
-      # `rigor trace` — the moment a local enters the scope.
-      Inference::FlowTracer.bind(name, type) if Inference::FlowTracer.active?
-      new_locals = @locals.merge(name.to_sym => type).freeze
+      # `rigor trace` — the moment a local enters the scope. A nil `type` unbinds it ({#without_local}).
+      Inference::FlowTracer.bind(name, type) if type && Inference::FlowTracer.active?
+      new_locals = (type ? @locals.merge(name.to_sym => type) : @locals.except(name.to_sym)).freeze
       new_fact_store = fact_store.invalidate_target(Analysis::FactStore::Target.local(name))
       # Rebinding `name` invalidates every "after `receiver[key] ||= default`" narrowing keyed on it — the slot at
       # `name[*]` is reachable through the old binding only, so the next read against the new binding does not

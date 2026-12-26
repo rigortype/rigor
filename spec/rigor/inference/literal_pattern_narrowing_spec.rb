@@ -56,6 +56,13 @@ RSpec.describe "literal pattern narrowing", type: :runner do
       end
     end
 
+    it "leaves a subject alone in a chain that writes it" do
+      type = union_of([nil, 1])
+      expect(edges("(x in 1) && [x = 2]", type).first).to eq(type)
+      expect(edges("(x in nil) || [x = 2]", type).last).to eq(type)
+      expect(edges("(x in 1) && [y]", type).first).to eq(union_of([1]))
+    end
+
     it "leaves a subject alone when the pattern binds its name" do
       type = union_of(%i[add sub])
       expect(edges("x in :add => x", type).last).to eq(type)
@@ -361,15 +368,17 @@ RSpec.describe "literal pattern narrowing", type: :runner do
     it "is silent past a lambda or an interpolation in a pattern" do
       expect(reported(<<~'RUBY')).to eq([])
         def walk(first)
-          state = first ? :start : :middle
+          state = :start
           advance = -> { state = :middle; false }
+          state = first ? :start : :middle
           case state
           in ->(_) { advance.call } then puts "never"
           in :start then puts "moved" if state == :middle
           in :middle then puts "mid"
           end
-          word = first ? "start" : "middle"
+          word = "start"
           shift = -> { word = "middle"; "x" }
+          word = first ? "start" : "middle"
           case word
           in "#{shift.call}" then puts "never"
           in "start" then puts "moved" if word == "middle"

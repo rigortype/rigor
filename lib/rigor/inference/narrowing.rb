@@ -16,6 +16,7 @@ require_relative "last_line"
 require_relative "match_rebinding"
 require_relative "narrowing/class_dispatch"
 require_relative "narrowing/complements"
+require_relative "narrowing/in_patterns"
 require_relative "narrowing/case_literals"
 require_relative "narrowing/case_miss_verdict"
 require_relative "narrowing/presence_predicates"
@@ -595,7 +596,7 @@ module Rigor
       end
       private_class_method :known_regexp_condition?
 
-      # Issue #1372 — `[body_scope, falsey_scope]` for an `in` clause that is not a bare class pattern: `scope` for both
+      # Issue #1372 — `[body_scope, falsey_scope]` for an `in` clause whose pattern narrows no subject: `scope` for both
       # unless the pattern holds a value known to be a Regexp ({MatchRebinding::Operands.known_regexp_pattern?}). Then
       # both forget the match globals, except the body of a bare regex literal, which reads its match edge.
       def in_pattern_regex_scopes(pattern, scope)
@@ -654,29 +655,22 @@ module Rigor
         subject
       end
 
-      # Returns `[body_scope, falsey_scope]` for one clause of a `case` with a subject: a `when` clause narrows
-      # through {.case_when_scopes}, and an `in` clause only for a bare class pattern ({.bare_class_pattern_node}),
-      # which matches exactly when `subject.is_a?(C)`. Every other pattern can fail to match where a class test
-      # passes (deconstruction arity, hash keys, a guard), so it narrows neither edge. The pattern's bindings are
-      # the caller's to apply.
+      # `[body_scope, falsey_scope]` for a clause of a `case` with a subject: `in` narrows for a bare class or literals
+      # alone ({InPatterns}), since another pattern can fail where a class test passes. Bindings are the caller's.
       def case_clause_scopes(subject, clause, scope)
         return case_when_scopes(subject, clause.conditions, scope) if clause.is_a?(Prism::WhenNode)
 
-        class_node = bare_class_pattern_node(clause.pattern)
-        class_node ? case_when_scopes(subject, [class_node], scope) : in_pattern_regex_scopes(clause.pattern, scope)
+        class_node = InPatterns.bare_class_node(clause.pattern)
+        return case_when_scopes(subject, [class_node], scope) if class_node
+
+        literal_pattern_scopes(subject, clause.pattern, scope) || in_pattern_regex_scopes(clause.pattern, scope)
       end
 
-      # ADR-47 WD3a — the class-constant node of a `in C` / `in C => x` pattern (the only `in` shapes whose match is
-      # pure `is_a?`), or nil for any pattern that deconstructs, binds, or matches a value.
-      def bare_class_pattern_node(pattern)
-        case pattern
-        when Prism::ConstantReadNode, Prism::ConstantPathNode
-          pattern
-        when Prism::CapturePatternNode
-          value = pattern.value
-          value if value.is_a?(Prism::ConstantReadNode) || value.is_a?(Prism::ConstantPathNode)
-        end
+      def literal_pattern_scopes(subject, pattern, scope)
+        edges = keep_gradual_marks(pattern, scope, analyse_literal_pattern(subject, pattern, scope))
+        OptimisticOrigin.keep_narrowed_marks(scope, edges) { |p, *at| analyse_literal_pattern(subject, pattern, p, at) }
       end
+      private_class_method :literal_pattern_scopes
 
       # When every condition is a `RegularExpressionNode` literal, the body edge narrows the
       # match-data globals as `RegexMatch.analyse_regex_match_predicate`'s truthy edge does. With multiple
@@ -854,7 +848,7 @@ module Rigor
         when Prism::CallNode then analyse_call(write_receiver_as_read(node) || node, scope, miss_target)
         when Prism::AndNode, Prism::OrNode, Prism::IfNode, Prism::UnlessNode
           analyse_composition(node, scope, miss_target)
-        when Prism::MatchWriteNode then analyse_match_write(node, scope)
+        when Prism::MatchWriteNode, Prism::MatchPredicateNode then analyse_match(node, scope, miss_target)
         end
       end
       private_class_method :analyse_shape
@@ -1578,11 +1572,33 @@ module Rigor
           truthy, falsey = Complements.literal_test_edges(slot.current, literal, node.name)
           return nil if truthy.nil?
 
+          literal_slot_edges(scope, slot, truthy, falsey, miss_target)
+        end
+
+        # `[truthy, falsey]` of a literal test of `slot`, by {#analyse_literal_test}'s instance-variable rule.
+        def literal_slot_edges(scope, slot, truthy, falsey, miss_target)
           if slot.kind == :ivar
             falsey = slot.current
             return nil if truthy.is_a?(Type::Bot) && miss_target != [:ivar, slot.name]
           end
           [narrow_guarded_slot(scope, slot, truthy), narrow_guarded_slot(scope, slot, falsey)]
+        end
+
+        def analyse_match(node, scope, miss_target)
+          return analyse_match_write(node, scope) if node.is_a?(Prism::MatchWriteNode)
+
+          analyse_literal_pattern(node.value, node.pattern, scope, miss_target, InPatterns.chain_written(node))
+        end
+
+        # Issue #4255 — `literal === subject`, for a local or instance variable the pattern does not itself bind.
+        def analyse_literal_pattern(subject, pattern, scope, miss_target = nil, rewritten = [])
+          literals = InPatterns.literal_nodes(pattern)
+          slot = literals && case_subject_slot(subject, scope)
+          return nil unless literals && slot && LOCAL_AND_IVAR.include?(slot.kind)
+          return nil if (rewritten | OperandEffects.written_variables(pattern)).map(&:to_sym).include?(slot.name)
+
+          truthy, falsey = InPatterns.literal_types(slot.current, literals.map { |n| static_literal_type(n, scope) })
+          truthy && literal_slot_edges(scope, slot, truthy, falsey, miss_target)
         end
 
         # `[slot, literal type]` for the operand pair, whichever side the literal is on, or nil.
@@ -3046,9 +3062,9 @@ module Rigor
           [narrow_slot(truthy, slot, non_nil), falsey]
         end
 
-        # The predicates composed from other predicates, whose edges are built from their
-        # operands' edges.
+        # The predicates composed from other predicates, whose edges are built from their operands' edges.
         def analyse_composition(node, scope, miss_target = nil)
+          InPatterns.mark_chain(node)
           case node
           when Prism::AndNode then analyse_and(node, scope, miss_target)
           when Prism::OrNode then analyse_or(node, scope, miss_target)

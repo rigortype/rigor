@@ -7,6 +7,7 @@ require_relative "../../inference/certainty_gate"
 require_relative "../../inference/narrowing"
 require_relative "inferred_param_guard"
 require_relative "clause_coverage"
+require_relative "literal_clause_trail"
 require_relative "../diagnostic"
 require_relative "rule_ids"
 
@@ -182,14 +183,15 @@ module Rigor
 
           keyword = node.is_a?(Prism::CaseMatchNode) ? "in" : "when"
           coverage = ClauseCoverage.new(scope, entry_type)
+          trail = LiteralClauseTrail.new(@scope_index, subject.name, entry_type)
           node.conditions.each do |clause|
             case clause
             when Prism::WhenNode then collect_when(clause, subject.name, coverage)
-            when Prism::InNode then collect_in(clause, subject.name, coverage)
+            when Prism::InNode then collect_in(clause, subject.name, coverage, trail)
             end
             coverage.record(clause)
           end
-          return if stand_in_reaches_else?(node, entry_type)
+          return if trail.silences_else? || stand_in_reaches_else?(node, entry_type)
 
           collect_else(node.else_clause, subject.name, keyword)
         end
@@ -296,17 +298,20 @@ module Rigor
         # ADR-47 WD3a — a dead `case/in` clause. The body scope reaches `bot` either because a bare class
         # pattern (`in C` / `in C => x`) is disjoint from the still-possible subject (the engine narrows
         # those soundly, like `when C`), or because an earlier clause already exhausted the subject
-        # (prior-exhaustion — true for ANY pattern downstream of a covering set). Non-bare patterns are not
-        # narrowed, so their body is `bot` ONLY under prior-exhaustion; they never produce a spurious
-        # `:disjoint`.
-        def collect_in(clause, subject_name, coverage)
-          return if clause.statements.nil?
+        # (prior-exhaustion — true for ANY pattern downstream of a covering set). A pattern of literals
+        # narrows too (issue #4255), and reports no `:disjoint` of its own; any other pattern is not
+        # narrowed, so its body is `bot` ONLY under prior-exhaustion.
+        def collect_in(clause, subject_name, coverage, trail)
+          judged, kind = trail.step(clause)
+          return if !judged || clause.statements.nil?
 
           scope = @scope_index[clause]
           return if scope.nil?
           return unless scope.local(subject_name).is_a?(Type::Bot)
 
-          kind = in_clause_kind(clause, subject_name)
+          kind ||= in_clause_kind(clause, subject_name)
+          # A literal pattern's own narrowing empties its body, which is no report either (issue #4255).
+          return if kind == :disjoint && Inference::Narrowing::InPatterns.literal_nodes(clause.pattern)
           return if kind == :disjoint && disjoint_nominal_pattern?(clause, subject_name)
           return if kind == :prior_exhaustion && !coverage.proven?(clause)
 

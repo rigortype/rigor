@@ -98,6 +98,7 @@ def marked_again(p, q)
 
   p = q
   return unless p.is_a?(Object)
+  return if p.nil?
 
   p.upcase
 end

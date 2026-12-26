@@ -21,6 +21,7 @@ require_relative "deferred_signature_plan"
 require_relative "vendored_signature_plan"
 require_relative "ruby_library_roots"
 require_relative "core_continuation_overlays"
+require_relative "core_overlay_tables"
 require_relative "core_root"
 require_relative "definition_build_clock"
 require_relative "definition_build_error"
@@ -1783,55 +1784,6 @@ module Rigor
         PRISM_LINE_VENDORED_DIRS = { "prism" => "< 2.0" }.freeze
         private_constant :PRISM_LINE_VENDORED_DIRS
 
-        # Keyed by `data/core_overlay/` file basename. Files not listed here re-open Ruby-core classes (or
-        # add self-contained declarations) and stay unconditional.
-        LIBRARY_SUPPLEMENT_CORE_OVERLAYS = {
-          "resolv.rbs" => "resolv",
-          "string_scanner.rbs" => "strscan",
-          "bigdecimal.rbs" => "bigdecimal",
-          "uri.rbs" => "uri",
-          "json.rbs" => "json",
-          "json_fragment.rbs" => "json",
-          # Issue #4200.
-          "open3.rbs" => "open3",
-          # `socket` is not requested by name: it comes in as `resolv`'s manifest dependency.
-          "addrinfo.rbs" => "resolv"
-        }.freeze
-        private_constant :LIBRARY_SUPPLEMENT_CORE_OVERLAYS
-
-        # `data/core_overlay/` files that fill a hole only some `rbs` release lines have, keyed by file basename
-        # to the `rbs` version requirement they load under: under `<`, each declares methods or overloads a later
-        # line declares upstream. The env-cache key already carries `RBS::VERSION` ({Cache::RbsDescriptor.rbs_gem_entry}),
-        # so switching lines re-keys.
-        # The requirement is a String, not a `Gem::Requirement`, so the constant stays `Ractor.shareable?`.
-        RBS_LINE_CORE_OVERLAYS = {
-          "hash_rbs3.rbs" => "< 4.0",
-          # Issue #3954 — rbs 4.3.0 core declares `Enumerator::Lazy`'s chaining methods (aliases
-          # included) and stdlib `psych` declares `Psych.parse` / `parse_stream`; the full overlays
-          # would duplicate them (`DuplicatedMethodDefinitionError` degrades the whole class).
-          "enumerator.rbs" => "< 4.3",
-          "psych.rbs" => "< 4.3",
-          # Issue #3244 - upstream rbs declares the blockless `minmax_by` with the block-taking
-          # answer (`() -> [ E?, E? ]`); 4.4.0.pre.1 answers an `Enumerator` (ruby/rbs#3360), so
-          # the overlay's second copy must not load there.
-          "enumerable_minmax_by.rbs" => "< 4.4",
-          # Issue #4177 — rbs 4.4.0 core declares these Ruby 4.1 additions itself. A `RigorCoreOverlay`
-          # module's method would only be overridden there, but an `| ...` continuation would repeat an overload.
-          "env.rbs" => "< 4.4",
-          "gc.rbs" => "< 4.4",
-          "integer.rbs" => "< 4.4",
-          "io_buffer.rbs" => "< 4.4",
-          "kernel.rbs" => "< 4.4",
-          "match_data.rbs" => "< 4.4",
-          "module.rbs" => "< 4.4",
-          "proc.rbs" => "< 4.4",
-          "range_clamp.rbs" => "< 4.4",
-          "source_range.rbs" => "< 4.4",
-          "string.rbs" => "< 4.4",
-          "json_fragment.rbs" => ">= 4.3"
-        }.freeze
-        private_constant :RBS_LINE_CORE_OVERLAYS
-
         # Issue #3954 — true on the rbs lines whose `DefinitionBuilder` resolves member types lazily
         # (4.3+): no eager `NoTypeFoundError` for an unresolvable member type, so the post-build check
         # in {#reject_unresolved_definition} must supply what the builder stopped doing. A constant,
@@ -1844,8 +1796,8 @@ module Rigor
         # `to_i`/`to_r`, which upstream RBS declares on the concrete subclasses but not on the abstract `Numeric`
         # that Rigor's arithmetic-chain widening produces). Load order does not settle a conflict: a method
         # both sides declare directly raises `DuplicatedMethodDefinitionError` for the whole class. The
-        # overlay is added per-file, not per-directory, because the `LIBRARY_SUPPLEMENT_CORE_OVERLAYS` and
-        # `RBS_LINE_CORE_OVERLAYS` files must be gated individually.
+        # overlay is added per-file, not per-directory, because the {CoreOverlayTables} and
+        # {CoreContinuationOverlays} files must be gated individually.
         #
         # A directory {RequiredFeatures} gates loads only when the library list activated it (issue #1700).
         #
@@ -1864,8 +1816,7 @@ module Rigor
 
             dir.children.sort.each do |file|
               next unless file.file? && file.extname == ".rbs"
-              next unless supplement_dependency_loaded?(LIBRARY_SUPPLEMENT_CORE_OVERLAYS, file, loaded_library_names)
-              next unless rbs_line_matches?(file)
+              next unless CoreOverlayTables.loads?(file, loaded_library_names)
               next unless CoreContinuationOverlays.loads?(file, rbs_loader.core_root)
 
               rbs_loader.add(path: file)
@@ -1925,13 +1876,6 @@ module Rigor
         def prism_line_matches?(path)
           requirement = PRISM_LINE_VENDORED_DIRS[path.basename.to_s]
           requirement.nil? || Gem::Requirement.new(requirement).satisfied_by?(Gem::Version.new(::Prism::VERSION))
-        end
-
-        # @param path — a `data/core_overlay/` file.
-        # @return true when `path` is not tied to an `rbs` release line, or the running `rbs` is on its line.
-        def rbs_line_matches?(path)
-          requirement = RBS_LINE_CORE_OVERLAYS[path.basename.to_s]
-          requirement.nil? || Gem::Requirement.new(requirement).satisfied_by?(Gem::Version.new(::RBS::VERSION))
         end
 
         # Rigor-owned per-gem RBS overlays (`data/gem_overlay/<gem>/`), ADR-72. Unlike the unconditional

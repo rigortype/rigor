@@ -33,7 +33,7 @@ RSpec.describe "Enumerable#minmax_by blockless overload" do
     # The first overload tried must answer an `Enumerator`: on rbs < 4.4 that is the
     # overlay's blockless arm (rbs unshifts a `| ...` continuation's overloads, so it is tried
     # first); on 4.4+ upstream declares it itself (ruby/rbs#3360) and the overlay stands down
-    # (`RbsLoader::RBS_LINE_CORE_OVERLAYS`).
+    # (`CoreOverlayTables::RBS_LINE_CORE_OVERLAYS`).
     it "tries a blockless Enumerator overload before the pair answer" do
       first = loader.instance_method(class_name: "Enumerable", method_name: :minmax_by).defs.first
       expect(first.type.type.return_type.to_s).to include("Enumerator")

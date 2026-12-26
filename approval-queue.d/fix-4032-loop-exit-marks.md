@@ -34,3 +34,5 @@ The loop keeps the mark, by the rule in the control-flow specification's "Loop e
 ## To undo
 
 Revert the PR's commits. That removes `lib/rigor/inference/loop_exit_marks.rb`, the calls to it in `statement_evaluator.rb` and `endless_loop_exit.rb`, the `again:` argument of `BodyFixpoint.converge` with its `join_all` / `widen_into` split, the specs, the specification paragraph and the changelog fragment, and this entry.
+
+Tested on a scratch clone of the branch: `git revert` of every commit since the merge base leaves the tree identical to master's, and `statement_evaluator_spec.rb`, `body_fixpoint_spec.rb`, `approval_queue_spec.rb` and `changelog_fragments_spec.rb` pass there (467 examples).

@@ -1594,7 +1594,7 @@ module Rigor
         def analyse_literal_pattern(subject, pattern, scope, miss_target = nil)
           literals = InPatterns.literal_nodes(pattern)
           slot = literals && case_subject_slot(subject, scope)
-          return nil unless slot && LOCAL_AND_IVAR.include?(slot.kind)
+          return nil unless literals && slot && LOCAL_AND_IVAR.include?(slot.kind)
           return nil if OperandEffects.written_variables(pattern).map(&:to_sym).include?(slot.name)
 
           truthy, falsey = InPatterns.literal_types(slot.current, literals.map { |n| static_literal_type(n, scope) })

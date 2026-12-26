@@ -17,7 +17,8 @@
 # every correct 4.1 call under the default target (ADR-121 § Rejected
 # alternatives; false positives outrank).
 #
-# The surface mirrors stdlib `monitor`'s `Monitor` (rbs 4.3.0), which is the
+# The surface mirrors stdlib `monitor`'s `Monitor` as vendored (rbs 4.3.0
+# gem; the pinned `references/` copy is older), which is the
 # same class under its historical spelling, except for the two positions that
 # name `::MonitorMixin::ConditionVariable`: that type lives in the `monitor`
 # library, which an env may not load (notably the `libraries: []` env), and an

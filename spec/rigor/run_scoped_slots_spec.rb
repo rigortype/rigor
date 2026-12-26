@@ -89,9 +89,26 @@ RSpec.describe Rigor::RunScopedSlots do
     filled
   end
 
-  def settled_environments
+  # The environments `count` runs of `entry_point` on one thread leave alive while that thread's slots are still held.
+  # The slots are read off the thread and the thread ends before anything is collected: the collector reads a live
+  # stack conservatively, and on Ruby 4.1 a stale stack value keeps a finished run's environment alive, which no slot
+  # holds. Compared by identity, so an older environment that goes away meanwhile cannot hide a new one.
+  def environments_left_by(entry_point, count: 1)
+    before = environment_ids
+    held = Thread.new do
+      count.times { send(entry_point) }
+      thread = Thread.current
+      thread.keys.map { |key| thread[key] } +
+        thread.thread_variables.map { |key| thread.thread_variable_get(key) }
+    end.value
+    left = environment_ids - before
+    expect(held).not_to be_empty
+    left
+  end
+
+  def environment_ids
     4.times { GC.start(full_mark: true, immediate_sweep: true) }
-    ObjectSpace.each_object(Rigor::Environment).count
+    ObjectSpace.each_object(Rigor::Environment).map(&:object_id)
   end
 
   { "Runner#run" => :check_run, "SigGen::Generator#run" => :sig_gen_run }.each do |entry_point, run|
@@ -106,12 +123,7 @@ RSpec.describe Rigor::RunScopedSlots do
       end
 
       it "leaves no environment of its own behind" do
-        # An earlier example's run may still be held by a slot nothing has released yet; start from none.
-        Thread.current.keys.grep(/rigor/).each { |key| Thread.current[key] = nil }
-        before = settled_environments
-        send(run)
-
-        expect(settled_environments).to eq(before)
+        expect(environments_left_by(run)).to be_empty
       end
 
       # A slot a new owner adds is caught here until it is run-scoped: the run fills it and nothing empties it.
@@ -126,12 +138,8 @@ RSpec.describe Rigor::RunScopedSlots do
         expect(run_scoped_holding).to be_empty
       end
 
-      it "retains no more environments after the third run than after the first" do
-        send(run)
-        after_first = settled_environments
-        2.times { send(run) }
-
-        expect(settled_environments).to eq(after_first)
+      it "leaves none behind after three runs on one thread" do
+        expect(environments_left_by(run, count: 3)).to be_empty
       end
     end
   end

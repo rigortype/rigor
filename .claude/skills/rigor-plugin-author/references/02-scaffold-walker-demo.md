@@ -50,7 +50,7 @@ Gem::Specification.new do |spec|
   spec.summary = "Rigor plugin example: <one-line description>."
   spec.description = "<two-sentence description that names the user-facing API the plugin types>."
   spec.license = "MPL-2.0"
-  spec.required_ruby_version = [">= 4.0.0", "< 4.1"]
+  spec.required_ruby_version = [">= 4.0.0", "< 4.2"]
   spec.metadata = { "rubygems_mfa_required" => "true" }
 
   spec.files = Dir.glob(%w[README.md lib/**/*.rb])

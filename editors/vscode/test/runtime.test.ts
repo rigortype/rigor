@@ -13,6 +13,7 @@ import {
   classifyBuildFailure,
   dedupeCandidates,
   findRuby,
+  findRubyMatching,
   initRuntime,
   managedServer,
   miseLogActive,
@@ -218,6 +219,47 @@ describe("findRuby", () => {
     assert.equal(probes.length, 1, probes.join("\n"));
   });
 
+  it("takes Ruby 4.1 only for a rigortype whose gem admits it", async () => {
+    // Answers the requirement in the probe it is given, as Ruby 4.1.0 would.
+    const newer = path.join(sb.bin, "ruby");
+    script(
+      newer,
+      `case "$2" in *'< 4.1'*) ok=false;; *) ok=true;; esac\nprintf "4.1.0\\n$ok\\n${newer}\\n${newer}.bundle\\nfalse\\ntrue"`,
+    );
+    ruby(mise("4.0.1"));
+    const chosen = async (version?: string) =>
+      (await findRuby(fakeOutput() as never, undefined, version))?.ruby;
+    assert.equal(await chosen("0.5.1"), mise("4.0.1"));
+    assert.equal(await chosen("0.5.2"), newer);
+    assert.equal(await chosen("0.5.10"), newer);
+    assert.equal(await chosen("dev"), newer);
+    assert.equal(await chosen(), newer);
+  });
+
+  it("limits the pinned bundle's Ruby to what its locked rigortype admits", async () => {
+    // Answers each `Gem::Requirement.new(...)` of the probe: not satisfied when it names `refused`.
+    const fake = (file: string, v: string, refused: string) => {
+      const js = `${file}.js`;
+      script(file, `exec "${process.execPath}" "${js}" "$2"`);
+      fs.writeFileSync(
+        js,
+        `const reqs = process.argv[2].match(/Gem::Requirement\\.new\\([^)]*\\)/g);
+const sat = reqs.map((r) => !r.includes(${JSON.stringify(refused)}));
+process.stdout.write([${JSON.stringify(v)}, ${JSON.stringify(file)}, "bundle", "false", "true", sat.join(",")].join("\\n"));`,
+      );
+    };
+    const newer = path.join(sb.bin, "ruby");
+    fake(newer, "4.1.0", '"< 4.1"');
+    fake(mise("4.0.1"), "4.0.1", "nothing");
+    const chosen = async (requirements: string[][], version?: string) =>
+      (await findRubyMatching(fakeOutput() as never, requirements, version))?.ruby;
+    const range = [[">= 4.0.0", "< 4.2"]];
+    assert.equal(await chosen([], "0.5.1"), mise("4.0.1"));
+    assert.equal(await chosen(range, "0.5.1"), mise("4.0.1"));
+    assert.equal(await chosen(range, "0.5.2"), newer);
+    assert.equal(await chosen([]), newer);
+  });
+
   it("skips the Rubies already tried", async () => {
     ruby(mise("4.0.2"));
     ruby(mise("4.0.1"));
@@ -229,7 +271,7 @@ describe("findRuby", () => {
     ruby(mise("4.0.1"), { satisfied: false });
     const out = fakeOutput();
     assert.equal(await findRuby(out as never), undefined);
-    assert.ok(out.lines.some((l) => /no Ruby >= 4\.0\.0, < 4\.1 with Bundler and OpenSSL among/.test(l)));
+    assert.ok(out.lines.some((l) => /no Ruby >= 4\.0\.0, < 4\.2 with Bundler and OpenSSL among/.test(l)));
   });
 });
 

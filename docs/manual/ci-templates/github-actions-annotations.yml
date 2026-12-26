@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Rigor needs Ruby 4.0; this is why it runs in its own job (a second
+      # Rigor needs Ruby 4.0 or 4.1; this is why it runs in its own job (a second
       # setup-ruby would clobber your test job's Ruby). See ADR-27 / ch.11.
       - uses: ruby/setup-ruby@v1
         with:

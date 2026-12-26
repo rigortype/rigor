@@ -25,7 +25,7 @@ RSpec.describe "tool/shard_report_select.rb" do
   # Lays out one artifact the way download-artifact does without `merge-multiple`.
   # `alone:` is the layout it uses when only one artifact matched: the files at the top level.
   def artifact(shard:, attempt:, timings:, report: { "selected_tests" => 1 }, alone: false)
-    dir = alone ? downloads : File.join(downloads, "binpacker-report-#{shard}-attempt-#{attempt}")
+    dir = alone ? downloads : File.join(downloads, "binpacker-report-ruby4.0-#{shard}-attempt-#{attempt}")
     FileUtils.mkdir_p(dir)
     provenance = { "shard" => shard, "run_attempt" => attempt, "timings_sha256" => timings,
                    "timings_key" => "binpacker-timings-v2-Linux-ruby4.0-#{timings}" }

@@ -1,0 +1,5 @@
+- **[engine]** Rigor no longer reports correct Ruby 4.1 code that uses the core methods Ruby 4.1.0 changed after its first preview. ([#4349](https://github.com/rigortype/rigor/pull/4349))
+  - `String#bit_get` takes an offset with a length, or a range, instead of reporting a wrong number of arguments.
+  - `String#bit_put` and `String#bit_index` no longer report as undefined, and `bit_put` counts as a method that changes its receiver.
+  - `GC.stat` takes `process:` in place of the first preview's `scope:`, so `GC.stat({}, process: true)` is a Hash.
+  - A result cached under one Ruby is no longer served to a Rigor running on another.

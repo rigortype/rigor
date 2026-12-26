@@ -117,7 +117,7 @@ RSpec.describe "run-result cache invalidation on an engine-source edit" do
     end
   end
 
-  it "leaves a released gem's key composition exactly as it was" do
+  it "keys a released gem on every slot but the engine source" do
     configuration = Rigor::Configuration.new({})
     args = { configuration: configuration, files: ["a.rb"], explain: false, rbs_config_entries: [] }
 
@@ -128,9 +128,9 @@ RSpec.describe "run-result cache invalidation on an engine-source edit" do
 
     # The pin is the whole composition, not just the absence: a released gem keeps every other slot and loses
     # only `engine-source`. `bundler.lockfile` / `rbs_collection.lockfile` are issue #564's lockfile-identity
-    # slots, present in both builds.
+    # slots, and `ruby` the Ruby running Rigor; all are present in both builds.
     expect(released.configs.map(&:key)).to contain_exactly(
-      "bundler.lockfile", "configuration", "engine", "paths", "rbs_collection.lockfile"
+      "bundler.lockfile", "configuration", "engine", "paths", "rbs_collection.lockfile", "ruby"
     )
     expect(checkout.configs.map(&:key)).to include("engine-source")
     expect(released.to_canonical_hash).not_to eq(checkout.to_canonical_hash)

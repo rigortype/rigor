@@ -966,7 +966,7 @@ function reportProbeFailure(resolution: Resolution, label: string): void {
         (repair
           ? " The managed Rigor did not run either; repairing reinstalls it."
           : offerManaged
-            ? " Or let the extension install a Rigor of its own (needs Ruby 4.0)."
+            ? " Or let the extension install a Rigor of its own (needs Ruby 4.0 or 4.1)."
             : ""),
       ...choices,
     )

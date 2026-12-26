@@ -139,7 +139,7 @@ for this editor** (also **Rigor: Install Managed Rigor**). The
 extension then installs `rigortype` into its own storage, outside
 every project:
 
-- **A Ruby 4.0 is on the machine** — the first that qualifies of
+- **A Ruby 4.0 or 4.1 is on the machine** — the first that qualifies of
   `rigor.runtime.rubyPath`, `ruby` on `PATH`, and the mise, rbenv,
   chruby and asdf install directories. It must carry Bundler and load
   OpenSSL; a preview or dev build is used only when
@@ -172,7 +172,7 @@ every project:
   lockfile's `BUNDLED WITH` does not make it download another. Progress and
   Bundler's output appear in the Rigor output channel. **Rigor: Show
   Server Version** reports the kind as `managed`.
-- **No Ruby 4.0, but `mise`** — the extension offers to run
+- **Neither, but `mise`** — the extension offers to run
   `mise install ruby@4.0` first. That installs Ruby into mise's own
   store, and no file in the project changes, but mise applies your
   own mise settings while it runs (an auto-prune, for example). It is
@@ -254,7 +254,7 @@ Use an absolute path — the setting is not `~`-expanded.
 | `rigor.runtime.version` | `latest` | `rigortype` version of the managed Rigor; `latest` resolves the newest release on rubygems.org. |
 | `rigor.runtime.autoUpdate` | `true` | Background update checks for the managed Rigor while `rigor.runtime.version` is `latest`. |
 | `rigor.runtime.updateCheckIntervalHours` | `24` | Hours between those checks (1–168). |
-| `rigor.runtime.rubyPath` | `""` | Ruby 4.0 the managed Rigor is installed with. Empty searches `PATH` and the version managers' install directories, in that order; a prerelease Ruby is used only when named here. |
+| `rigor.runtime.rubyPath` | `""` | Ruby 4.0 or 4.1 the managed Rigor is installed with (4.1 from rigortype 0.5.2). Empty searches `PATH` and the version managers' install directories, in that order; a prerelease Ruby is used only when named here. |
 | `rigor.trace.server` | `off` | JSON-RPC trace into the output channel. |
 | `rigor.diagnostics.minimumSeverity` | `hint` | The least severe diagnostic shown: `error`, `warning`, `info` or `hint`. Hides the rest in this editor only; `rigor check` still reports them. |
 | `rigor.inlayHints.variableTypes` | `true` | The inferred type after a local where it is first assigned (`home = ENV["HOME"]` → `home: String?`). None for a literal or `X.new` right-hand side, or an `untyped` value. |

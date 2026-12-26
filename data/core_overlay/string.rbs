@@ -11,10 +11,18 @@
 # CRuby call-seqs:
 #
 #   bit_get(offset, lsb_first: true) -> 0, 1, or nil
+#   bit_get(offset, length, lsb_first: true) -> integer or nil
+#   bit_get(range, lsb_first: true) -> integer or nil
 #   bit_set?(offset, lsb_first: true) -> true, false, or nil
 #   bit_set / bit_clear / bit_flip(offset, lsb_first: true) -> self
 #                                 (offset, length, lsb_first: true) -> self
 #                                 (range, lsb_first: true) -> self
+#   bit_put(offset, value, lsb_first: true) -> self
+#                       (offset, length, value, lsb_first: true) -> self
+#                       (range, value, lsb_first: true) -> self
+#   bit_index(bit, offset = 0, lsb_first: true) -> integer or nil
+#            (bit, offset, length, lsb_first: true) -> integer or nil
+#            (bit, range, lsb_first: true) -> integer or nil
 #   bit_count -> integer
 #   bit_count(offset, length, lsb_first: true) -> integer
 #   bit_count(range, lsb_first: true) -> integer
@@ -37,7 +45,17 @@
 # the upstream declaration, which every supported rbs release carries.
 module RigorCoreOverlay
   module Ruby41StringBits
-    def bit_get: (int offset, ?lsb_first: bool) -> (0 | 1)?
+    def bit_get: (int offset, ?lsb_first: bool) -> Integer?
+               | (int offset, int length, ?lsb_first: bool) -> Integer?
+               | (Range[Integer?] range, ?lsb_first: bool) -> Integer?
+
+    def bit_index: (int bit, ?int offset, ?lsb_first: bool) -> Integer?
+                 | (int bit, int offset, int length, ?lsb_first: bool) -> Integer?
+                 | (int bit, Range[Integer?] range, ?lsb_first: bool) -> Integer?
+
+    def bit_put: (int offset, int value, ?lsb_first: bool) -> self
+               | (int offset, int length, int value, ?lsb_first: bool) -> self
+               | (Range[Integer?] range, int value, ?lsb_first: bool) -> self
 
     def bit_set?: (int offset, ?lsb_first: bool) -> bool?
 

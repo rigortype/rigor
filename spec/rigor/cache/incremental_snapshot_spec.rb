@@ -276,6 +276,16 @@ RSpec.describe Rigor::Cache::IncrementalSnapshot do
       expect(described_class.fingerprint(configuration: conf, roots: [bad_root])).to be_nil
     end
 
+    # A snapshot's rows fold `RUBY_VERSION` guards by the Ruby that ran Rigor.
+    it "changes with the running Ruby's version" do
+      conf = Rigor::Configuration.new("paths" => [])
+      stub_const("RUBY_VERSION", "4.0.10")
+      on_ruby40 = described_class.fingerprint(configuration: conf, roots: ["lib"])
+      stub_const("RUBY_VERSION", "4.1.0")
+
+      expect(described_class.fingerprint(configuration: conf, roots: ["lib"])).not_to eq(on_ruby40)
+    end
+
     # #1585 — a `pre_eval:` file is read by the run but may sit outside the analysed paths, so its content
     # belongs to the fingerprint (its path already does, through the configuration).
     it "changes when the content of a pre_eval: file changes (#1585)" do

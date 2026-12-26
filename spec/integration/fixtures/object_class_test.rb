@@ -54,12 +54,13 @@ end
 
 def by_conjunction(p) = p.is_a?(Object) && !p.nil? ? p.upcase : "a"
 
-# A union with a `Dynamic` member: the arm the guard only calls an object may have the method. Called with nil: `STR`.
+# A union with a `Dynamic` member: the arm the guard only calls an object may have the method. Called with an object
+# whose `foo` is "x".
 def by_union(x)
-  s = x ? x.foo : "str"
+  s = x ? x.foo : 1
   return unless s.is_a?(Object)
 
-  assert_type("\"str\" | Object", s)
+  assert_type("1 | Object", s)
   s.upcase
 end
 

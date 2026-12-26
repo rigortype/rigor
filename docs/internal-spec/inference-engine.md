@@ -290,7 +290,7 @@ try_dispatch(context) #=> Rigor::Type or nil to defer
 
 ### Optimistic Nil-Free Lookup & `OptimisticOrigin`
 
-Core RBS spells `Hash#[]` / `Array#[]` without `?` (`%a{implicitly-returns-nil}`). `RbsDispatch` ignores that annotation to avoid `call.possible-nil-receiver` false positives on `Hash.new(0)` / `default_proc`, marking the result `OptimisticOrigin` instead (`PLUGIN_NIL_FREE` for plugins [#3322](https://github.com/rigortype/rigor/issues/3322); never applied by `ShapeDispatch`). `rigor sig-gen` (`DefReturnTyper.call(..., keep_lookup_nil: true)`) restores `nil` for lookup marks (ranked over plugin/derived causes [#2197](https://github.com/rigortype/rigor/issues/2197)).
+Core RBS spells `Hash#[]` / `Array#[]` without `?` (`%a{implicitly-returns-nil}`). `RbsDispatch` ignores that annotation to avoid `call.possible-nil-receiver` false positives on `Hash.new(0)` / `default_proc`, marking the result `OptimisticOrigin` instead (`PLUGIN_NIL_FREE` for plugins [#3322](https://github.com/rigortype/rigor/issues/3322)). `ShapeDispatch` marks one call, `Range#size` ([#4315](https://github.com/rigortype/rigor/issues/4315)), by what the element type says of every member but `nil`: each no `Numeric`, the lookup's cause; each a `Numeric`, none; anything else, a raw `Range` included, `DERIVED`. `rigor sig-gen` (`DefReturnTyper.call(..., keep_lookup_nil: true)`) restores `nil` for lookup marks (ranked over plugin/derived causes [#2197](https://github.com/rigortype/rigor/issues/2197)).
 
 Every certainty reader (except total `case`, `Narrowing.exhausted_when_case?` [#3445](https://github.com/rigortype/rigor/issues/3445)) MUST consult `Rigor::Inference::CertaintyGate` (`truthiness`, `doubtful?`, `old_value_proven?`) with `declines_on:`:
 

@@ -81,7 +81,8 @@ module Rigor
           environment = context.environment || context.scope.environment
           return false if environment.nil?
 
-          name = external_superclass(name, context.scope, environment) if context.scope.discovered_superclasses.key?(name)
+          written = context.scope.discovered_superclasses.key?(name)
+          name = external_superclass(name, context.scope, environment) if written
           !name.nil? && %i[equal subclass].include?(environment.class_ordering(name, "Numeric"))
         end
 

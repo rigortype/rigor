@@ -1,2 +1,3 @@
-- **[engine]** A nil test on the size of a `String`, `Symbol`, `Date` or project-class range is no longer folded. ([#4328](https://github.com/rigortype/rigor/pull/4328))
-  - Where the element type is known to be no `Numeric`, `Range#size` reads `Dynamic[top]`.
+- **[engine]** A nil test on `Range#size` is no longer reported as always true where the range may not count, as for `String`, `Date` or untyped ends. ([#4328](https://github.com/rigortype/rigor/pull/4328))
+  - The size still reads `non-negative-int`, so no calculation with it changes.
+  - `rigor sig-gen` now adds `nil` where the ends are known to be no `Numeric`: `def span(a, b) = (a..b).size` over two `Date`s is generated as `-> (nil | Integer)`.

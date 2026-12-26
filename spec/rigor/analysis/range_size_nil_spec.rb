@@ -3,14 +3,23 @@
 require "spec_helper"
 require "support/runner_helpers"
 
-# Issue #4315 — `Range#size` is `nil` for a range that does not count, so where the element type is known to be no
-# `Numeric` it reads `Dynamic[top]`. Every other element type, an unknown one included, keeps `non-negative-int`.
+# Issue #4315 — `Range#size` is `nil` for a range that does not count. The size keeps the type `non-negative-int` and
+# takes an optimistic mark unless the element type is known to be a `Numeric`, so a nil test on it is not reported.
 RSpec.describe "Range#size at check level (#4315)" do
   include RunnerHelpers
 
   def messages(source, sig)
     result = analyze(source, sig: { "probe.rbs" => sig })
     result.diagnostics.reject { |d| d.rule.start_with?("rbs.coverage") }.map { |d| "#{d.line}: #{d.rule}" }
+  end
+
+  # A return mismatch on each line a source comments "mismatch", a condition report on each it comments "folds".
+  def expected(source)
+    rules = { "# mismatch" => "def.return-type-mismatch", "# folds" => "flow.always-truthy-condition" }
+    source.lines.each_with_index.filter_map do |line, index|
+      tag = rules.keys.find { |comment| line.include?(comment) }
+      "#{index + 1}: #{rules[tag]}" if tag
+    end
   end
 
   let(:uncounted_source) do
@@ -57,107 +66,217 @@ RSpec.describe "Range#size at check level (#4315)" do
     RBS
   end
 
-  let(:project_source) do
-    <<~RUBY
-      require "rigor/testing"
-      include Rigor::Testing
-
-      class Version
-        include Comparable
-        attr_reader :n
-
-        def initialize(n) = @n = n
-        def <=>(other) = n <=> other.n
-        def succ = Version.new(n + 1)
-      end
-
-      class Release < Version; end
-
-      class Money < Numeric
-        def <=>(other) = 0
-      end
-
-      # Neither superclass says what its class is, so both are unknown.
-      class Computed < superclass_for(:computed); end
-      class Vendored < SomeGem::Base; end
-
-      class Probe
-        def project
-          known = !(Version.new(1)..Version.new(2)).size.nil? # false
-          known ? "sized" : "unsized"
-        end
-
-        def classes
-          assert_type("Dynamic[top]", (Version.new(1)..Version.new(2)).size)
-          assert_type("Dynamic[top]", (Release.new(1)..Release.new(2)).size)
-          assert_type("non-negative-int", (Money.new..Money.new).size)
-          assert_type("non-negative-int", (Computed.new..Computed.new).size)
-          assert_type("non-negative-int", (Vendored.new..Vendored.new).size)
-        end
-      end
-    RUBY
-  end
-
-  let(:project_sig) do
-    <<~RBS
-      class Probe
-        def project: () -> String
-        def classes: () -> void
-      end
-    RBS
-  end
-
-  let(:unknown_source) do
+  # Each runs under Ruby with the range named: a range that counts beside one that does not, a `nil` size with a
+  # fallback, and `length` on an Array.
+  let(:calculation_source) do
     <<~RUBY
       class Probe
-        def step(page, total)
+        def union(page, total)
+          bar = "-" * (page.size + 1) # 1..3
+          first = bar[0]
+          first.upcase # "-"
           out = []
           0.step(total - 1, page.size) do |x|
             row = x + 1
-            out << row if row.odd? # [1, 3] for (1..2), 4
+            out << row if row.odd? # [1]
           end
           out
         end
 
-        def bar(page)
-          first = ("-" * (page.size + 1))[0]
-          first.upcase # "-"
+        def fallbacks(from, to)
+          a = "-" * (((from..to).size || 0) + 1) # "-" for "a", "c"
+          b = "-" * ((from..to).size.to_i + 1) # "-"
+          n = (from..to).size || (from..to).count # 3
+          a[0].upcase + b[0].upcase + ("-" * n)[0].upcase # "---"
+        end
+
+        def early(from, to)
+          n = (from..to).size
+          return "" unless n # "" for "a", "c"
+
+          ("-" * n)[0].upcase
+        end
+
+        def lengths(items)
+          ("-" * (items.length + 1))[0].upcase # "-" for [1]
         end
       end
     RUBY
   end
 
-  let(:unknown_sig) do
+  let(:calculation_sig) do
     <<~RBS
       class Probe
-        def step: (Range[untyped] page, Integer total) -> Array[Integer]
-        def bar: (Range[untyped] page) -> String
+        def union: (Range[Integer | String] page, Integer total) -> Array[Integer]
+        def fallbacks: (String from, String to) -> String
+        def early: (String from, String to) -> String
+        def lengths: (Range[String] | Array[Integer] items) -> String
       end
     RBS
   end
 
-  let(:integer_source) do
+  # Every method is declared `-> Integer`, so the mark its size takes shows in two places. The lookup's keeps the
+  # `"a"` arm (a return mismatch, true under Ruby) and reports no condition; no mark drops the arm and reports
+  # `known`; a derived one drops the arm and reports nothing. `Meters`, `Marker` and `Stubbed` are named in the
+  # signature and declared in no RBS.
+  let(:kinds_source) do
+    deep = (1..105).map { |i| "class Deep#{i} < Deep#{i - 1}; end" }.join("\n")
     <<~RUBY
-      require "rigor/testing"
-      include Rigor::Testing
+      class Version
+        include Comparable
+        def <=>(other) = 0
+        def succ = Version.new
+      end
+      class Release < Version; end
+      class Plain < Object; end
+      class Meters < Numeric; end
+      class Money < Numeric; end
+      module Marker; end
+      class Computed < Kernel.const_get(:Object); end
+      class Vendored < SomeGem::Base; end
+      class Stubbed < SomeGem::Base; end
+      class Deep0; end
+      #{deep}
 
       class Probe
-        def ints(n, range, raw)
-          assert_type("3", (1..3).size) # 3
-          assert_type("non-negative-int", (1..n).size)
-          assert_type("non-negative-int", range.size)
-          assert_type("non-negative-int", raw.size)
-          assert_type("Infinity", (1..).size) # Infinity
-          raw.size.no_such_method
+        def version # mismatch
+          n = (Version.new..Version.new).size
+          known = !n.nil?
+          known ? 1 : 2
+          n.nil? ? "a" : 3
+        end
+
+        def release # mismatch
+          n = (Release.new..Release.new).size
+          known = !n.nil?
+          known ? 1 : 2
+          n.nil? ? "a" : 3
+        end
+
+        def plain # mismatch
+          n = (Plain.new..Plain.new).size
+          known = !n.nil?
+          known ? 1 : 2
+          n.nil? ? "a" : 3
+        end
+
+        def meters(r)
+          n = r.size
+          known = !n.nil?
+          known ? 1 : 2 # folds
+          n.nil? ? "a" : 3
+        end
+
+        def money
+          n = (Money.new..Money.new).size
+          known = !n.nil?
+          known ? 1 : 2 # folds
+          n.nil? ? "a" : 3
+        end
+
+        def marker(r)
+          n = r.size
+          known = !n.nil?
+          known ? 1 : 2
+          n.nil? ? "a" : 3
+        end
+
+        def computed
+          n = (Computed.new..Computed.new).size
+          known = !n.nil?
+          known ? 1 : 2
+          n.nil? ? "a" : 3
+        end
+
+        def vendored
+          n = (Vendored.new..Vendored.new).size
+          known = !n.nil?
+          known ? 1 : 2
+          n.nil? ? "a" : 3
+        end
+
+        def stubbed(r)
+          n = r.size
+          known = !n.nil?
+          known ? 1 : 2
+          n.nil? ? "a" : 3
+        end
+
+        def deep
+          n = (Deep105.new..Deep105.new).size
+          known = !n.nil?
+          known ? 1 : 2
+          n.nil? ? "a" : 3
         end
       end
     RUBY
   end
 
-  let(:integer_sig) do
+  let(:kinds_sig) do
     <<~RBS
       class Probe
-        def ints: (Integer n, Range[Integer] range, Range[untyped] raw) -> void
+        def version: () -> Integer
+        def release: () -> Integer
+        def plain: () -> Integer
+        def meters: (Range[Meters] r) -> Integer
+        def money: () -> Integer
+        def marker: (Range[Marker] r) -> Integer
+        def computed: () -> Integer
+        def vendored: () -> Integer
+        def stubbed: (Range[Stubbed] r) -> Integer
+        def deep: () -> Integer
+      end
+    RBS
+  end
+
+  # Ruby answers an Integer or `nil` for each of these by what it is called with.
+  let(:open_source) do
+    <<~RUBY
+      class Probe
+        def raw(r)
+          n = r.size
+          n.nil? ? "a" : 3
+        end
+
+        def untyped_ends(r)
+          known = !r.size.nil?
+          known ? 1 : 2
+        end
+
+        def some(r)
+          n = r.size
+          n.nil? ? "a" : 3
+        end
+
+        def literal(from, to)
+          known = !(from.to_s..to.to_s).size.nil? # false for two Strings
+          known ? 1 : 2
+        end
+
+        def local(from, to)
+          r = from.to_s..to.to_s
+          known = !r.size.nil?
+          known ? 1 : 2
+        end
+
+        def guarded(r)
+          n = r.size
+          y = (1 unless n.nil?)
+          y.succ # 2
+        end
+      end
+    RUBY
+  end
+
+  let(:open_sig) do
+    <<~RBS
+      class Probe
+        def raw: (Range r) -> Integer
+        def untyped_ends: (Range[untyped] r) -> Integer
+        def some: (Range[Integer | String] r) -> Integer
+        def literal: (untyped from, untyped to) -> Integer
+        def local: (untyped from, untyped to) -> Integer
+        def guarded: (Range[untyped] r) -> Integer
       end
     RBS
   end
@@ -166,15 +285,15 @@ RSpec.describe "Range#size at check level (#4315)" do
     expect(messages(uncounted_source, uncounted_sig)).to eq(["25: call.undefined-method"])
   end
 
-  it "reads a project class that is no Numeric as one that does not count" do
-    expect(messages(project_source, project_sig)).to eq([])
+  it "adds no report to a calculation with the size" do
+    expect(messages(calculation_source, calculation_sig)).to eq([])
   end
 
-  it "adds no report where the element type is unknown" do
-    expect(messages(unknown_source, unknown_sig)).to eq([])
+  it "keeps the nil arm for a project class that is no Numeric, folds for a Numeric, and doubts the rest" do
+    expect(messages(kinds_source, kinds_sig)).to match_array(expected(kinds_source))
   end
 
-  it "keeps a non-nil Integer for a range that may count and reports a wrong method on it" do
-    expect(messages(integer_source, integer_sig)).to eq(["11: call.undefined-method"])
+  it "keeps the nil arm dead and reports no condition where the element type does not settle it" do
+    expect(messages(open_source, open_sig)).to eq([])
   end
 end

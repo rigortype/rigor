@@ -1180,41 +1180,51 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
     # #4315 — Ruby: `(1..3).size # => 3`, `("a".."c").size # => nil`.
     describe "Range#size" do
       let(:environment) { Rigor::Environment.default }
+      let(:scope) { Rigor::Scope.empty(environment: environment) }
 
       def range_of(*args) = Rigor::Type::Combinator.nominal_of("Range", type_args: args)
       def union(*members) = Rigor::Type::Combinator.union(*members)
 
+      # The tier's answer for `receiver.method_name`, and the optimistic mark the call took.
       def read(receiver, method_name = :size)
-        described_class.try_dispatch(
-          cc(receiver: receiver, method_name: method_name, args: [], environment: environment)
-        )
+        node = Prism.parse("r.#{method_name}").value.statements.body.first
+        context = cc(receiver: receiver, method_name: method_name, args: [], environment: environment,
+                     scope: scope, call_node: node)
+        [described_class.try_dispatch(context), scope.optimistic_origin(node)]
       end
 
-      it "keeps non_negative_int where no member of the element type is known to be no Numeric" do
-        elements = %w[Integer Numeric Float Rational Object BasicObject Comparable Enumerable NoSuchClass]
-                   .map { |name| nominal(name) }
-        elements += [Rigor::Type::Combinator.untyped, constant(nil), Rigor::Type::Combinator.integer_range(0, 5),
+      def reads(elements) = elements.map { |element| read(range_of(element)) }
+
+      it "takes no mark where every member of the element type but nil is a Numeric" do
+        elements = %w[Integer Numeric Float Rational].map { |name| nominal(name) }
+        elements += [constant(nil), constant(1), Rigor::Type::Combinator.integer_range(0, 5),
                      union(nominal("Integer"), constant(nil)), union(nominal("Integer"), nominal("Float"))]
+        elements += [Rigor::Type::Combinator.non_zero_int, Rigor::Type::Combinator.float_range(0.0, 1.0)]
 
-        expect(elements.map { |element| read(range_of(element)) }).to all(eq(non_negative_int))
-        expect(read(nominal("Range"))).to eq(non_negative_int)
+        expect(reads(elements)).to all(eq([non_negative_int, nil]))
       end
 
-      it "reads Dynamic[top] where a member of the element type is known to be no Numeric" do
+      it "takes the lookup's mark where every member of the element type but nil is no Numeric" do
         elements = %w[String Symbol Regexp Time].map { |name| nominal(name) }
         elements += [constant("a"), Rigor::Type::Combinator.non_empty_string,
                      Rigor::Type::Combinator.lowercase_string, tuple(constant(1)),
-                     union(nominal("Integer"), nominal("String")), union(nominal("String"), constant(nil))]
+                     union(nominal("String"), nominal("Symbol")), union(nominal("String"), constant(nil))]
 
-        expect(elements.map { |element| read(range_of(element)) }).to all(eq(Rigor::Type::Combinator.untyped))
+        expect(reads(elements)).to all(eq([non_negative_int, :implicitly_returns_nil]))
       end
 
-      it "keeps #count, which Ruby answers for a non-numeric range too" do
-        expect(read(range_of(nominal("String")), :count)).to eq(non_negative_int)
+      it "takes a derived mark where the element type does not settle it" do
+        elements = %w[Object BasicObject Comparable Enumerable NoSuchClass].map { |name| nominal(name) }
+        elements += [Rigor::Type::Combinator.untyped, union(nominal("Integer"), nominal("String")),
+                     union(nominal("String"), Rigor::Type::Combinator.untyped)]
+
+        expect(reads(elements)).to all(eq([non_negative_int, :derived]))
+        expect(read(nominal("Range"))).to eq([non_negative_int, :derived])
       end
 
-      it "has no #length tier, as Range has no #length" do
-        expect(read(range_of(nominal("Integer")), :length)).to be_nil
+      it "marks neither #count nor #length" do
+        expect(read(range_of(nominal("String")), :count)).to eq([non_negative_int, nil])
+        expect(read(range_of(nominal("String")), :length)).to eq([non_negative_int, nil])
       end
     end
 

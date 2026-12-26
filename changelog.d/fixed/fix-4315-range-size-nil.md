@@ -1,3 +1,2 @@
-- **[engine]** A nil test on `Range#size` is no longer reported as always true where the range may not count, as for `String`, `Date` or untyped ends. ([#4328](https://github.com/rigortype/rigor/pull/4328))
-  - The size still reads `non-negative-int`, so no calculation with it changes.
-  - `rigor sig-gen` now adds `nil` where the ends are known to be no `Numeric`: `def span(a, b) = (a..b).size` over two `Date`s is generated as `-> (nil | Integer)`.
+- **[engine]** A condition over `Range#size` is no longer reported as always true or false where the range may not count, as for `String`, `Date` or untyped ends. ([#4328](https://github.com/rigortype/rigor/pull/4328))
+  - The size still reads `non-negative-int`, so no type and no other report changes.

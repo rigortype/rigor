@@ -1200,7 +1200,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
       it "takes no mark where every member of the element type but nil is a Numeric" do
         elements = %w[Integer Numeric Float Rational].map { |name| nominal(name) }
         elements += [constant(nil), constant(1), Rigor::Type::Combinator.integer_range(0, 5),
-                     union(nominal("Integer"), constant(nil)), union(nominal("Integer"), nominal("Float"))]
+                     union(nominal("Integer"), constant(nil)), union(nominal("Integer"), nominal("Float")),
+                     union(nominal("Integer"), nominal("NilClass"))]
         elements += [Rigor::Type::Combinator.non_zero_int, Rigor::Type::Combinator.float_range(0.0, 1.0)]
 
         expect(reads(elements)).to all(eq([non_negative_int, nil, nil]))

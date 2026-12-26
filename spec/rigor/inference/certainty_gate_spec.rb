@@ -65,6 +65,9 @@ RSpec.describe Rigor::Inference::CertaintyGate do
     end
 
     it "leaves a reporting reader answering what :any_doubt answers, for every other cause" do
+      derived = parse("v.succ")
+      expect(described_class.doubtful?(derived, marked(causes::DERIVED), declines_on: :report)).to be(true)
+
       [nil, causes::IMPLICITLY_RETURNS_NIL, causes::PLUGIN_NIL_FREE, causes::COPIED, causes::DERIVED].each do |cause|
         expect(described_class.doubtful?(node, marked(cause), declines_on: :report))
           .to be(described_class.doubtful?(node, marked(cause), declines_on: :any_doubt))

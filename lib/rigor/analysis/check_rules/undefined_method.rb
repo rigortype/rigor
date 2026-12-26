@@ -73,7 +73,7 @@ module Rigor
         # The `[rendered receiver, definition site, class name]` of the call the scalar rule reports, or nil where
         # it reports nothing. Yields the receiver type where it has no single concrete class, for the caller's
         # union reading.
-        def finding_for(call_node, receiver_type, scope, lexical_sites) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+        def finding_for(call_node, receiver_type, scope, lexical_sites) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
           # The exemptions that hold whatever shape the receiver has. Ahead of the receiver-shape
           # branch below because a plugin is consulted ONCE for the whole receiver, union included, so the
           # gate belongs where that one consult is rather than duplicated into each shape's path.

@@ -31,9 +31,9 @@ The report the floor adds (`pad = nil; pad = 2 if $st; puts(pad + 1)` in a retri
 
 Two further kinds of added report are not decided here. They are before the maintainer, with the same question for other pull requests:
 
-- **A guard that cannot hold.** `$g = 0; begin; case $g when String then $g.shout; end; $g += 1; raise "boom" if $g < 3; rescue; retry; end` reports `shout`, and a method declared to return `Integer` whose `when String` arm returns `$g` reports its return type.
+- **A guard that cannot hold.** `$g = 0; begin; case $g when String then $g.shout; end; $g += 1; raise "boom" if $g < 3; rescue; retry; end` reports `shout`, and a method declared to return `Integer` that answers `r`, after `r = 1; r = $s if $s.is_a?(String)`, reports its return type.
 - **An unknown value as the argument of a search.** `i = [1, 2, 3].find { |v| v == $want }; puts i + 1` in a retried body reports a possible `nil`, and so does `"a/b-c".index($sep)`.
 
 ## To undo
 
-For the joined type, drop the floor on a retried clause's class variables and globals once a total "this code writes no global" predicate exists. For the instance-variable rule, in `lib/rigor/inference/statement_evaluator.rb`: make `retry_leaves_unbound?` return `widening.edge.body_writes.include?(name)` alone, and in `retry_widened_type` change `return rebind if current.nil? && kind == :ivar` to `kind != :local`; the "introduces unbound" and multiple-assignment examples under `retry-edge widening` then fail.
+For the joined type, once a total "this code writes no global" predicate exists, remove the `retry_floored` call in `absorb_retry_kind_rebinds` and stop a retried clause's floored class variables and globals from joining the entry. For the instance-variable rule, in `lib/rigor/inference/statement_evaluator.rb`: make `retry_leaves_unbound?` return `widening.edge.body_writes.include?(name)` alone, and in `retry_widened_type` change `return rebind if current.nil? && kind == :ivar` to `kind != :local`; the "introduces unbound" and multiple-assignment examples under `retry-edge widening` then fail.

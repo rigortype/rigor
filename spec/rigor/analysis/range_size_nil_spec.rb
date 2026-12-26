@@ -3,8 +3,8 @@
 require "spec_helper"
 require "support/runner_helpers"
 
-# Issue #4315 — `Range#size` is `nil` for a range that does not count. The size keeps the type `non-negative-int` and
-# takes an optimistic mark unless the element type is known to be a `Numeric`, so a nil test on it is not reported.
+# Issue #4315 — `Range#size` is `nil` for a range that does not count. The size keeps the type `non-negative-int`, and
+# unless the element type is known to be a `Numeric` the call takes a mark that only the two condition reports read.
 RSpec.describe "Range#size at check level (#4315)" do
   include RunnerHelpers
 
@@ -13,55 +13,159 @@ RSpec.describe "Range#size at check level (#4315)" do
     result.diagnostics.reject { |d| d.rule.start_with?("rbs.coverage") }.map { |d| "#{d.line}: #{d.rule}" }
   end
 
-  # A return mismatch on each line a source comments "mismatch", a condition report on each it comments "folds".
+  # A report on each line a source comments "folds" or "unreachable".
   def expected(source)
-    rules = { "# mismatch" => "def.return-type-mismatch", "# folds" => "flow.always-truthy-condition" }
+    rules = { "# folds" => "flow.always-truthy-condition", "# unreachable" => "flow.unreachable-clause" }
     source.lines.each_with_index.filter_map do |line, index|
       tag = rules.keys.find { |comment| line.include?(comment) }
       "#{index + 1}: #{rules[tag]}" if tag
     end
   end
 
-  let(:uncounted_source) do
+  # Ruby answers `nil` for the size of each of these ranges but the Integer ones.
+  let(:condition_source) do
     <<~RUBY
       require "date"
       class Probe
-        def issue(from, to)
-          known = !(from..to).size.nil? # false for two Dates
+        def dates(from, to)
+          known = !(from..to).size.nil? # false
           known ? "sized" : "unsized"
         end
 
-        def guard(from, to)
-          n = (from..to).size # nil for two Dates
-          known = n && true
+        def local(from, to)
+          n = (from..to).size
+          known = n.nil?
+          known ? "unsized" : "sized"
+        end
+
+        def copy(from, to)
+          n = (from..to).size
+          m = n
+          known = !m.nil?
           known ? "sized" : "unsized"
         end
 
-        def strings(from, to)
-          known = !(from..to).size.nil? # false for "a", "c"
+        def instance(from, to)
+          @n = (from..to).size
+          known = !@n.nil?
           known ? "sized" : "unsized"
         end
 
-        def symbols(from, to)
-          known = !(from..to).size.nil? # false for :a, :c
+        def written(from, to)
+          known = !(n = (from..to).size).nil?
+          known ? n : 0
+        end
+
+        def written_instance(from, to)
+          known = !(@w = (from..to).size).nil?
+          known ? @w : 0
+        end
+
+        def parenthesised(from, to)
+          n = (from..to).size
+          known = !(n).nil?
           known ? "sized" : "unsized"
+        end
+
+        def joined(flag, from, to)
+          n = flag ? nil : 0
+          n = (from..to).size if flag
+          known = !n.nil?
+          known ? "sized" : "unsized"
+        end
+
+        def clauses(from, to)
+          n = (from..to).size
+          known = !n.nil?
+          case known
+          when true then "sized"
+          else "unsized"
+          end
+        end
+
+        def counted(from, to)
+          n = (from..to).size
+          known = !n.nil?
+          known ? 1 : 2 # folds
+        end
+
+        def counted_clauses(from, to)
+          n = (from..to).size
+          known = !n.nil?
+          case known
+          when true then "sized"
+          else "unsized" # unreachable
+          end
         end
 
         def control
-          "x".no_such_method
+          known = !"x".size.nil?
+          known ? 1 : 2 # folds
         end
       end
     RUBY
   end
 
-  let(:uncounted_sig) do
+  let(:condition_sig) do
+    uncounted = %w[dates local copy instance written written_instance parenthesised clauses]
     <<~RBS
       class Probe
-        def issue: (Date from, Date to) -> String
-        def guard: (Date from, Date to) -> String
-        def strings: (String from, String to) -> String
-        def symbols: (Symbol from, Symbol to) -> String
-        def control: () -> void
+      #{uncounted.map { |name| "  def #{name}: (Date from, Date to) -> (String | Integer)" }.join("\n")}
+        def joined: (bool flag, Date from, Date to) -> String
+        def counted: (Integer from, Integer to) -> Integer
+        def counted_clauses: (Integer from, Integer to) -> String
+        def control: () -> Integer
+      end
+    RBS
+  end
+
+  # Each method returns what Ruby returns for String ends, whose size is `nil`, or for a range of `Cents`, which
+  # counts. No type and no live arm may move from what an unmarked size gives, so none of these reports.
+  let(:typing_source) do
+    <<~RUBY
+      Base = Numeric
+      class Cents < Base; end
+
+      class Probe
+        def arm(from, to)
+          (from..to).size.nil? ? "a" : 5
+        end
+
+        def local_arm(from, to)
+          n = (from..to).size
+          n.nil? ? "a" : 5
+        end
+
+        def conjunction(from, to)
+          (from..to).size.nil? && "x"
+        end
+
+        def local_conjunction(from, to)
+          n = (from..to).size
+          n.nil? && "x"
+        end
+
+        def disjunction(from, to)
+          n = (from..to).size
+          !n.nil? || "x"
+        end
+
+        def aliased(r)
+          r.size.nil? ? "a" : 5
+        end
+      end
+    RUBY
+  end
+
+  let(:typing_sig) do
+    <<~RBS
+      class Probe
+        def arm: (String from, String to) -> Integer
+        def local_arm: (String from, String to) -> Integer
+        def conjunction: (String from, String to) -> bool
+        def local_conjunction: (String from, String to) -> bool
+        def disjunction: (String from, String to) -> bool
+        def aliased: (Range[Cents] r) -> Integer
       end
     RBS
   end
@@ -115,185 +219,15 @@ RSpec.describe "Range#size at check level (#4315)" do
     RBS
   end
 
-  # Every method is declared `-> Integer`, so the mark its size takes shows in two places. The lookup's keeps the
-  # `"a"` arm (a return mismatch, true under Ruby) and reports no condition; no mark drops the arm and reports
-  # `known`; a derived one drops the arm and reports nothing. `Meters`, `Marker` and `Stubbed` are named in the
-  # signature and declared in no RBS.
-  let(:kinds_source) do
-    deep = (1..105).map { |i| "class Deep#{i} < Deep#{i - 1}; end" }.join("\n")
-    <<~RUBY
-      class Version
-        include Comparable
-        def <=>(other) = 0
-        def succ = Version.new
-      end
-      class Release < Version; end
-      class Plain < Object; end
-      class Meters < Numeric; end
-      class Money < Numeric; end
-      module Marker; end
-      class Computed < Kernel.const_get(:Object); end
-      class Vendored < SomeGem::Base; end
-      class Stubbed < SomeGem::Base; end
-      class Deep0; end
-      #{deep}
-
-      class Probe
-        def version # mismatch
-          n = (Version.new..Version.new).size
-          known = !n.nil?
-          known ? 1 : 2
-          n.nil? ? "a" : 3
-        end
-
-        def release # mismatch
-          n = (Release.new..Release.new).size
-          known = !n.nil?
-          known ? 1 : 2
-          n.nil? ? "a" : 3
-        end
-
-        def plain # mismatch
-          n = (Plain.new..Plain.new).size
-          known = !n.nil?
-          known ? 1 : 2
-          n.nil? ? "a" : 3
-        end
-
-        def meters(r)
-          n = r.size
-          known = !n.nil?
-          known ? 1 : 2 # folds
-          n.nil? ? "a" : 3
-        end
-
-        def money
-          n = (Money.new..Money.new).size
-          known = !n.nil?
-          known ? 1 : 2 # folds
-          n.nil? ? "a" : 3
-        end
-
-        def marker(r)
-          n = r.size
-          known = !n.nil?
-          known ? 1 : 2
-          n.nil? ? "a" : 3
-        end
-
-        def computed
-          n = (Computed.new..Computed.new).size
-          known = !n.nil?
-          known ? 1 : 2
-          n.nil? ? "a" : 3
-        end
-
-        def vendored
-          n = (Vendored.new..Vendored.new).size
-          known = !n.nil?
-          known ? 1 : 2
-          n.nil? ? "a" : 3
-        end
-
-        def stubbed(r)
-          n = r.size
-          known = !n.nil?
-          known ? 1 : 2
-          n.nil? ? "a" : 3
-        end
-
-        def deep
-          n = (Deep105.new..Deep105.new).size
-          known = !n.nil?
-          known ? 1 : 2
-          n.nil? ? "a" : 3
-        end
-      end
-    RUBY
+  it "reports no condition on the size of a range that may not count, and still reports one that counts" do
+    expect(messages(condition_source, condition_sig)).to match_array(expected(condition_source))
   end
 
-  let(:kinds_sig) do
-    <<~RBS
-      class Probe
-        def version: () -> Integer
-        def release: () -> Integer
-        def plain: () -> Integer
-        def meters: (Range[Meters] r) -> Integer
-        def money: () -> Integer
-        def marker: (Range[Marker] r) -> Integer
-        def computed: () -> Integer
-        def vendored: () -> Integer
-        def stubbed: (Range[Stubbed] r) -> Integer
-        def deep: () -> Integer
-      end
-    RBS
-  end
-
-  # Ruby answers an Integer or `nil` for each of these by what it is called with.
-  let(:open_source) do
-    <<~RUBY
-      class Probe
-        def raw(r)
-          n = r.size
-          n.nil? ? "a" : 3
-        end
-
-        def untyped_ends(r)
-          known = !r.size.nil?
-          known ? 1 : 2
-        end
-
-        def some(r)
-          n = r.size
-          n.nil? ? "a" : 3
-        end
-
-        def literal(from, to)
-          known = !(from.to_s..to.to_s).size.nil? # false for two Strings
-          known ? 1 : 2
-        end
-
-        def local(from, to)
-          r = from.to_s..to.to_s
-          known = !r.size.nil?
-          known ? 1 : 2
-        end
-
-        def guarded(r)
-          n = r.size
-          y = (1 unless n.nil?)
-          y.succ # 2
-        end
-      end
-    RUBY
-  end
-
-  let(:open_sig) do
-    <<~RBS
-      class Probe
-        def raw: (Range r) -> Integer
-        def untyped_ends: (Range[untyped] r) -> Integer
-        def some: (Range[Integer | String] r) -> Integer
-        def literal: (untyped from, untyped to) -> Integer
-        def local: (untyped from, untyped to) -> Integer
-        def guarded: (Range[untyped] r) -> Integer
-      end
-    RBS
-  end
-
-  it "does not fold a nil test on the size of a range that does not count, and still reports a control" do
-    expect(messages(uncounted_source, uncounted_sig)).to eq(["25: call.undefined-method"])
+  it "moves no type and no live arm" do
+    expect(messages(typing_source, typing_sig)).to eq([])
   end
 
   it "adds no report to a calculation with the size" do
     expect(messages(calculation_source, calculation_sig)).to eq([])
-  end
-
-  it "keeps the nil arm for a project class that is no Numeric, folds for a Numeric, and doubts the rest" do
-    expect(messages(kinds_source, kinds_sig)).to match_array(expected(kinds_source))
-  end
-
-  it "keeps the nil arm dead and reports no condition where the element type does not settle it" do
-    expect(messages(open_source, open_sig)).to eq([])
   end
 end

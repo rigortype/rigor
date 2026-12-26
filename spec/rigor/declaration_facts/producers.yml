@@ -6,6 +6,10 @@
 # why; `RIGOR_REGENERATE_GATES=1` adds new entries as TODO, which the spec fails on.
 # A reason containing a space and a hash must be quoted, or folded with `>-`, or YAML reads the rest as a comment.
 
+lib/rigor/analysis/check_rules/class_object_flow.rb:
+  computes: how many reads and which writes each local of one local scope has, for call.argument-type-mismatch's class-object rule (#4239)
+  producers:
+    Rigor::Analysis::CheckRules::ClassObjectFlow#opened_body: 'issue #4239, counts the reads and writes of each local of one local scope (a def, a class or module body, or the program), a def, class, module or class << node being the scope gate; it names no class, computes no Module.nesting and derives no declaration context'
 lib/rigor/analysis/check_rules/ivar_write_collector.rb:
   computes: the instance-variable writes in each class's instance-method bodies, keyed by qualified name
   producers:

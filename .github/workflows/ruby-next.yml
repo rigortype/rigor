@@ -73,7 +73,7 @@ jobs:
       # Bundler is the one its users will have. BUNDLE_VERSION=system stops that Bundler re-executing the
       # locked version.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: ${{ inputs.ruby || 'head' }}
           bundler: default

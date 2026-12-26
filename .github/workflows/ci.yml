@@ -391,7 +391,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby ${{ matrix.ruby }}
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
@@ -541,7 +541,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
@@ -603,7 +603,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: "4.0"
           bundler-cache: true
@@ -686,7 +686,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: "4.0"
 
@@ -754,7 +754,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: "4.0"
 
@@ -836,7 +836,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: "4.0"
           bundler-cache: true
@@ -887,7 +887,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: "4.0"
           bundler-cache: true
@@ -932,7 +932,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: "4.0"
           bundler-cache: true
@@ -1069,7 +1069,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: "4.1"
           bundler-cache: true
@@ -1115,7 +1115,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: "4.0"
           bundler-cache: true
@@ -1180,7 +1180,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: "4.0"
           bundler-cache: true
@@ -1208,7 +1208,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: "4.0"
           bundler-cache: true
@@ -1312,7 +1312,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: "4.0"
           bundler-cache: true
@@ -1350,7 +1350,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: "4.0"
           bundler-cache: true
@@ -1437,7 +1437,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: "4.0"
           bundler-cache: true
@@ -1484,7 +1484,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.351.0
         with:
           ruby-version: "4.0"
           bundler-cache: true

@@ -236,6 +236,15 @@ end
 
 The bundled `json::value` registration backs `JSON.parse` / `YAML.safe_load`'s return discrimination; see handbook chapter 12 for the worked authoring walkthrough.
 
+**Bundled CSV returns.** `CSV.read`, `CSV.readlines`, `CSV.parse` and `CSV.parse_line`, called on the class `CSV` itself, are answered by the bundled override. The call is **off** when its argument list writes no `*` splat and no `...` forward, and either it has exactly one argument, or it has exactly two and the second is typed as a closed hash shape with no optional key, every key a Symbol, that has no `headers` key or whose `headers` value is the literal `false` or `nil`.
+
+| Method | off | every other call |
+| --- | --- | --- |
+| `read`, `readlines`, `parse` | `Array[Array[String?]]` | `Dynamic[top]` |
+| `parse_line` | `Array[String?]` | `Dynamic[top]` |
+
+A call that is not off may turn headers on, where Ruby answers a `CSV::Table` or `CSV::Row`. The override does not name them: the pinned signatures type a row's fields as `String`, which `converters:` and `header_converters:` change, so a concrete answer reports on programs Ruby runs.
+
 A directive the parser declines — an un-namespaced `uri=`, a non-positive `arity=`, a `variance=` list that does not match the arity, a missing `params=` or `body=`, an unparseable body, an unrecognised `bound=` — never aborts the scan and never fails the run. The constructor stays unregistered, every other directive in the file still applies, and an `App[<uri>, ...]` naming the missing constructor reads its bound. Because that degradation is otherwise indistinguishable from a signature that never carried the directive, the decline MUST be reported: exactly one `dynamic.rbs-extended.hkt-directive-invalid` `:info` diagnostic at the annotation's line, normative in [diagnostic-policy.md](diagnostic-policy.md) § `rbs_extended.*`.
 
 ## Flow effects and extension contributions

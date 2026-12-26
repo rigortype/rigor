@@ -48,7 +48,7 @@ Nine stdlib methods route through this:
 
 Even though upstream RBS declares `JSON.parse: (string, ?options) -> untyped`, Rigor returns the reduced union. `YAML.load` / `YAML.unsafe_load` deliberately stay out — they can return any Ruby object and have no useful envelope.
 
-The second bundled registration, **`csv::parsed[K]`**, models `CSV.parse` / `CSV.read` as `Array[Array[K | nil]]` (the no-headers shape). Calls passing `headers: true` (which return a `CSV::Table`) and `CSV.foreach` (which yields rather than returns) fall through to the upstream RBS type.
+The second bundled registration, **`csv::parsed[K]`**, models `CSV.parse` / `CSV.read` as `Array[Array[K | nil]]` (the no-headers shape). A call that may turn headers on (`headers: true`, an unreadable `headers:` value, a splatted argument list) answers `Dynamic`, so nothing on its result is reported; the exact rule is in [`rbs-extended.md`](../type-specification/rbs-extended.md). `CSV.foreach` (which yields rather than returns) falls through to the upstream RBS type.
 
 ## Call-site discrimination
 

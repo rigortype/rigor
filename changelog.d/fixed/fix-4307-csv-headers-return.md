@@ -1,0 +1,3 @@
+- **[inference]** `CSV.read`, `CSV.readlines`, `CSV.parse` and `CSV.parse_line` with `headers:` no longer read as arrays of strings, so table and row code after them is no longer reported. ([#4323](https://github.com/rigortype/rigor/pull/4323))
+  - Such a call, and one whose `headers:` cannot be read (`headers: flag`, a `**` hash, a splatted argument list), now answers an untyped value, so nothing called on its result is reported, a misspelt method included, while a truthiness or `nil?` test on it keeps both arms.
+  - `CSV::Row#to_ary`, `#deconstruct` and `#deconstruct_keys` are declared, so calling them on a row is no longer reported.

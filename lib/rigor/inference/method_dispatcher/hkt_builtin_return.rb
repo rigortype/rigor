@@ -2,6 +2,7 @@
 
 require_relative "../../type"
 require_relative "../../builtins/hkt_builtins"
+require_relative "../../builtins/csv_headers"
 
 module Rigor
   module Inference
@@ -26,13 +27,17 @@ module Rigor
           return nil if environment.nil?
           return nil unless receiver_type.is_a?(Type::Singleton)
 
-          Rigor::Builtins::HktBuiltins.method_return_override(
+          answer = Rigor::Builtins::HktBuiltins.method_return_override(
             class_name: receiver_type.class_name,
             method_name: method_name,
             kind: :singleton,
             arg_types: arg_types,
             hkt_registry: environment.hkt_registry
           )
+          return answer if answer.nil? || receiver_type.class_name != "CSV"
+
+          # Issue #4307 — the CSV rows are the no-headers shapes, so the call's `headers:` option is read here.
+          Rigor::Builtins::CsvHeaders.answer(answer, args: arg_types, call_node: context.call_node)
         end
       end
     end

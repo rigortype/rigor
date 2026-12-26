@@ -45,7 +45,7 @@ RSpec.describe "the shipped core effect catalogue" do
   # Issue #3907 — `Thread::Mutex` and friends are the same classes as their top-level spellings, so a
   # receiver typed through either spelling reads the same row; the two spellings must not drift apart.
   it "reads the Thread::-spelled aliases of the thread primitives as the same rows" do
-    %w[Mutex Queue SizedQueue ConditionVariable].each do |base|
+    %w[Mutex Queue SizedQueue ConditionVariable Monitor].each do |base|
       aliased = "Thread::#{base}"
       base_entry = catalog.class_entry(base)
       expect(catalog.class_entry(aliased)).not_to be_nil

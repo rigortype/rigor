@@ -42,13 +42,16 @@ module Rigor
           end
         end
 
-        # Whether `pattern` holds a guard, or a pin of anything but a literal or a constant: code that may give the
-        # subject another value, through a closure or another object as well as by a write it shows.
-        def guarded_or_pinned?(pattern)
+        # Whether `pattern` holds code of its own — a guard, a pin of anything but a literal or a constant, a lambda, an
+        # interpolation or a command literal — that may give the subject another value, through a closure or another
+        # object as well as by a write it shows.
+        def holds_code?(pattern)
           case pattern
-          when Prism::IfNode, Prism::UnlessNode, Prism::PinnedVariableNode then true
+          when Prism::IfNode, Prism::UnlessNode, Prism::PinnedVariableNode, Prism::LambdaNode,
+               Prism::EmbeddedStatementsNode, Prism::XStringNode
+            true
           when Prism::PinnedExpressionNode then !constant_or_literal?(pattern.expression)
-          else pattern.compact_child_nodes.any? { |child| guarded_or_pinned?(child) }
+          else pattern.compact_child_nodes.any? { |child| holds_code?(child) }
           end
         end
 

@@ -777,8 +777,6 @@ module Rigor
             return false
           end
           return true if rest.empty?
-          # Issue #4373 — `is_a?(Object)` leaves the value as unknown as it was.
-          return true if rest.all? { |member| DeclarationSourcedGuard.open_guard_narrowed?(arg, member, scope) }
 
           widened = Type::Combinator.widen_value_pinned(param_type)
           !Inference::Acceptance.accepts(widened, Type::Combinator.union(*rest), mode: :gradual).no?

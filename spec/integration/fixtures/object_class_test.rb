@@ -77,6 +77,7 @@ end
 def index_after(p)
   return 0 unless p.is_a?(Object)
 
+  "ab".slice(p)
   [1, 2][p] + 1
 end
 

@@ -9,13 +9,18 @@ require_relative "../unknown_store_widening"
 module Rigor
   module Inference
     module IndexedNarrowing
-      # Issue #4151 — what a store or mutator the evaluator ran on a receiver leaves of each slot fact of it. The write
-      # drops the fact, so the slot reads the receiver's element type, unless all of these hold, and then the fact is
-      # floored to `Dynamic[top]` ({SlotNarrowingEscape.floor}):
+      # Issue #4151 — what a store or mutator the evaluator ran on a receiver leaves of its slot entries, and the entry
+      # that remembers a slot left filled. No type changes: the write drops the slot narrowing, so the slot reads the
+      # receiver's element type, and a local written from a remembered slot (`x = h[:k]`, {.filled_read?}) takes the
+      # popped-element mark, which only withholds the `nil` as diagnostic fuel.
       #
-      # - the recorded fact cannot be `nil`;
-      # - the receiver's element read at that key may be `nil`, so that dropping the fact would report a slot the `||=`
-      #   filled;
+      # **Entry kinds.** {Scope}'s slot table holds, beside the narrowings under `:local` and `:ivar` (and the `key?`
+      # guards' presence facts), a **filled entry** under `:filled_local` or `:filled_ivar` ({FILLED}). Its value is
+      # {MARK}: it says nothing about the slot's type.
+      #
+      # **Recorded** by a write on the whole receiver that drops a slot narrowing under a literal key, where
+      #
+      # - the recorded fact cannot be `nil`, and
       # - the write is not proven able to leave the slot empty or holding another element:
       #   - **a mutator** ({.mutator}) is so proven where the {Effects::ObjectEffects} row of a carrier class and
       #     selector lists `removes`, `reorders` or `replaces` under `receiver`, or `rewrites` without `adds` (a `Hash`
@@ -23,11 +28,27 @@ module Rigor
       #     the selector as moving later indexes ({POSITION_SHIFTING_ADDERS});
       #   - **an index store** ({.store}) where the stored value may be `nil` or is absent, or the store splices.
       #
-      # A presence guard's fact (a non-literal key) is not a slot fact and is dropped.
+      # **Kept** across a later write on the receiver that records it again by the same test, and across a store under
+      # another literal key.
       #
-      # The constants {.mutator} and {.store} reach at run time, {SlotNarrowingEscape}, {KeyPresenceGuard} and
-      # {MethodDispatcher}, load this module's namespace, so none is required here.
+      # **Dropped**, wherever a slot narrowing is dropped or floored:
+      #
+      # - a store into the slot (`h[:k] = v`, a compound write there) and an emptying or splicing write on the receiver;
+      # - a rebind of the receiver ({Scope#with_local}, {Scope#with_ivar});
+      # - a call that receives the receiver without borrowing it, or may write it unseen, a block or closure that
+      #   captures it, and a write through an alias ({SlotNarrowingEscape}, which floors a narrowing there and drops
+      #   a filled entry);
+      # - a loop back edge, a raise edge and a `retry` edge unless every way in holds it
+      #   ({Scope::RaiseEdge}, {RetrySlotWidening});
+      # - a join ({.join}) unless each arm holds it or still narrows the slot to a value that cannot be `nil`.
+      #
+      # The constants {.mutator} and {.store} reach at run time, {SlotNarrowingEscape} and {KeyPresenceGuard}, load
+      # this module's namespace, so none is required here.
       module SlotWrite
+        # The kind of a filled entry, by the kind of the receiver.
+        FILLED = { local: :filled_local, ivar: :filled_ivar }.freeze
+        # The value every filled entry holds.
+        MARK = Type::Combinator.constant_of(true)
         # By carrier class, the adders that move every later index.
         POSITION_SHIFTING_ADDERS = Ractor.make_shareable(
           Effects::ObjectEffects.sets_by_class(:position_shifting_adders)
@@ -35,12 +56,15 @@ module Rigor
         LITERAL_KEYS = [Symbol, String, Integer].freeze
         EMPTYING_WRITES = %w[removes reorders replaces].freeze
         private_constant :LITERAL_KEYS, :EMPTYING_WRITES
-        # The receiver kind under which {Scope}'s slot table remembers a slot a write left filled.
-        FILLED = { local: :filled_local, ivar: :filled_ivar }.freeze
 
         module_function
 
-        # Whether `value` reads a literal slot remembered as filled.
+        def filled?(kind) = FILLED.value?(kind)
+
+        # The receiver's kind for an entry of `kind`, filled or not.
+        def receiver_kind(kind) = FILLED.key(kind) || kind
+
+        # Whether `value` is a read of a literal slot remembered as filled.
         def filled_read?(value, scope)
           return false if scope.indexed_narrowings.empty?
           return false unless value.is_a?(Prism::CallNode) && value.name == :[] && value.block.nil?
@@ -52,11 +76,61 @@ module Rigor
           !kind.nil? && !scope.indexed_narrowing(FILLED.fetch(kind), name, key).nil?
         end
 
+        # `joined`, the entries both arms hold, with each filled entry one arm holds where the other still narrows the
+        # slot to a value that cannot be `nil`. Every join of two scopes asks, so a table with no filled entry costs
+        # no allocation.
+        def join(joined, mine, theirs)
+          joined = join_one_side(joined, mine, theirs) if any_filled?(mine)
+          any_filled?(theirs) ? join_one_side(joined, theirs, mine) : joined
+        end
+
+        def any_filled?(table)
+          return false if table.empty?
+
+          table.each_key { |slot| return true if filled?(slot.receiver_kind) }
+          false
+        end
+
+        def join_one_side(joined, filled, narrowed)
+          filled.reduce(joined) do |table, (slot, mark)|
+            next table unless filled?(slot.receiver_kind)
+
+            fact = narrowed[slot.with(receiver_kind: receiver_kind(slot.receiver_kind))]
+            fact && !KeyPresenceGuard.value_may_be_nil?(fact) ? table.merge(slot => mark).freeze : table
+          end
+        end
+
+        # `scope` after {SlotNarrowingEscape} visited `node` for the entry `slot`, `stale` where `node` may write the
+        # receiver unseen: a narrowing floors there, and a filled entry, which says only that no write may have emptied
+        # the slot, goes.
+        def after_visit(scope, slot, node, nesting, stale)
+          kind = slot.receiver_kind
+          return scope unless stale || emptied_in_closure?(scope, slot, node, nesting)
+          return scope.without_indexed_narrowing(kind, slot.receiver_name, slot.key) if filled?(kind)
+
+          scope.with_indexed_narrowing(kind, slot.receiver_name, slot.key, SlotNarrowingEscape.floor)
+        end
+
+        # Whether `node`, inside a block or lambda, is a mutator on the receiver of the filled entry `slot` that may
+        # empty its slot. The evaluator runs it on the closure's own scope, so a narrowing outside keeps its proof
+        # (ADR-138's limit) and a filled entry must not. A store there already drops both.
+        def emptied_in_closure?(scope, slot, node, nesting)
+          return false unless filled?(slot.receiver_kind) && nesting.positive? && node.instance_of?(Prism::CallNode)
+
+          kind = receiver_kind(slot.receiver_kind)
+          name = slot.receiver_name
+          return false unless SlotNarrowingEscape.reads?(node.receiver, kind, name, nesting)
+
+          type = kind == :local ? scope.local(name) : scope.ivar(name)
+          arguments = node.arguments&.arguments || []
+          !type.nil? && carrier_classes(type).any? { |klass| drops?(klass, node.name, arguments, slot.key) }
+        end
+
         def mutator(scope, receiver, receiver_node, selector, arguments)
           return scope unless slots?(scope, receiver)
 
           classes = carrier_classes(scope.type_of(receiver_node))
-          settle(scope, receiver, receiver_node) do |key|
+          settle(scope, receiver) do |key|
             classes.any? { |klass| drops?(klass, selector, arguments, key) }
           end
         end
@@ -70,7 +144,7 @@ module Rigor
           stored ||= node.arguments && scope.type_of(node.arguments.arguments.last)
           dropped = stored.nil? || KeyPresenceGuard.value_may_be_nil?(stored) ||
                     classes.any? { |klass| splices?(klass, indexes, scope) }
-          settle(scope, receiver, node.receiver) { dropped }
+          settle(scope, receiver) { dropped }
         end
 
         def slots?(scope, (kind, name))
@@ -78,41 +152,28 @@ module Rigor
           return false if table.empty?
 
           table.each_key do |slot|
-            return true if slot.receiver_name == name && [kind, FILLED.fetch(kind)].include?(slot.receiver_kind)
+            return true if slot.receiver_name == name && receiver_kind(slot.receiver_kind) == kind
           end
           false
         end
 
-        # Each fact of `receiver`: floored where it cannot be `nil`, the block answers false for its literal key and the
-        # element read may be `nil`; dropped otherwise.
-        def settle(scope, (kind, name), receiver_node)
+        # Each entry of `receiver`, where the block answers whether the write may empty or replace the slot at a key.
+        def settle(scope, (kind, name))
           scope.indexed_narrowings.reduce(scope) do |acc, (slot, fact)|
-            next acc unless slot.receiver_name == name
-            if slot.receiver_kind == FILLED.fetch(kind)
-              next yield(slot.key) ? acc.without_indexed_narrowing(slot.receiver_kind, name, slot.key) : acc
-            end
-            next acc unless slot.receiver_kind == kind
+            next acc unless slot.receiver_name == name && receiver_kind(slot.receiver_kind) == kind
 
-            if LITERAL_KEYS.include?(slot.key.class) && !KeyPresenceGuard.value_may_be_nil?(fact) &&
-               !yield(slot.key) && element_may_be_nil?(scope, receiver_node, slot.key)
-              acc.without_indexed_narrowing(kind, name, slot.key)
-                 .with_indexed_narrowing(FILLED.fetch(kind), name, slot.key, fact)
+            if filled?(slot.receiver_kind)
+              yield(slot.key) ? acc.without_indexed_narrowing(slot.receiver_kind, name, slot.key) : acc
             else
-              acc.without_indexed_narrowing(kind, name, slot.key)
+              keep = leaves_filled?(slot.key, fact) && !yield(slot.key)
+              dropped = acc.without_indexed_narrowing(kind, name, slot.key)
+              keep ? dropped.with_indexed_narrowing(FILLED.fetch(kind), name, slot.key, MARK) : dropped
             end
           end
         end
 
-        # Whether `receiver[key]`, read without its narrowing, may be `nil`. A read the engine does not type, and a
-        # `Dynamic` one, is not.
-        def element_may_be_nil?(scope, receiver_node, key)
-          arguments = [Type::Combinator.constant_of(key)]
-          members(scope.type_of(receiver_node)).any? do |member|
-            read = MethodDispatcher.dispatch(receiver_type: member, method_name: :[], arg_types: arguments,
-                                             environment: scope.environment, scope: scope)
-            KeyPresenceGuard.value_may_be_nil?(read)
-          end
-        end
+        # Whether the narrowing `fact` under `key` says a literal slot holds a value.
+        def leaves_filled?(key, fact) = LITERAL_KEYS.include?(key.class) && !KeyPresenceGuard.value_may_be_nil?(fact)
 
         def members(type) = type.is_a?(Type::Union) ? type.members : [type]
 

@@ -409,7 +409,7 @@ module Rigor
       # content mutation really can move.
       def carry_slot_narrowings(rebound, pre_scope, kind, name)
         pre_scope.indexed_narrowings.reduce(rebound) do |acc, (key, type)|
-          next acc unless [kind, IndexedNarrowing::SlotWrite::FILLED[kind]].include?(key.receiver_kind) &&
+          next acc unless IndexedNarrowing::SlotWrite.receiver_kind(key.receiver_kind) == kind &&
                           key.receiver_name == name.to_sym
 
           acc.with_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key, type)

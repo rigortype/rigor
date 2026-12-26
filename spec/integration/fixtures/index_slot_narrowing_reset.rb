@@ -2,13 +2,11 @@ require "rigor/testing"
 include Rigor::Testing
 
 # Issue #1218 — `h[k] ||= default` records a narrowing on the `(h, k)` slot, and a later store into the slot must
-# replace it, drop it or floor it to `Dynamic[top]`. A compound `h[k] += v` / `h[k] &&= v` only widened `h`, and the
-# widening carries the slot narrowings across its rebind, so the slot kept reading the `||=` default (`h[:e] == 0`
-# folded to always truthy after `h[:e] += 1`). A store whose index is not one literal key — `h[k] = v` with a variable
-# `k`, a splice `s[0, 1] = …` — dropped nothing, though it may overwrite any slot. Such a store now drops the narrowing,
-# or floors it where the fact cannot be `nil`, the element read may be, and the store neither splices nor may store
-# `nil` (issue #4151). Each read below is the value Ruby holds there, or gradual where the store may or may not have
-# written the slot. Nothing in this file reports.
+# replace or drop it. A compound `h[k] += v` / `h[k] &&= v` only widened `h`, and the widening carries the slot
+# narrowings across its rebind, so the slot kept reading the `||=` default (`h[:e] == 0` folded to always truthy
+# after `h[:e] += 1`). A store whose index is not one literal key — `h[k] = v` with a variable `k`, a splice
+# `s[0, 1] = …` — dropped nothing, though it may overwrite any slot. Each read below is the value Ruby holds there.
+# Nothing in this file reports.
 
 def operator_write_replaces_the_default
   h = { e: nil }
@@ -63,7 +61,7 @@ def variable_key_operator_write(key)
   n = { e: nil }
   n[:e] ||= 0
   n[key] += 1
-  assert_type("Dynamic[top]", n[:e])
+  assert_type("Dynamic[top]?", n[:e])
 end
 
 def variable_key_or_write(key)
@@ -79,7 +77,7 @@ def variable_key_plain_write
   n[:e] ||= 0
   k = :e
   n[k] = 1
-  assert_type("Dynamic[top]", n[:e])
+  assert_type("Dynamic[top]?", n[:e])
 end
 
 def splice_plain_write
@@ -134,20 +132,19 @@ def project_class_receiver
   assert_type("Dynamic[top]", c[:a])
 end
 
-# On an `Array` `a[-1]` is the slot `a[0]` names here, so a store at a negative index reaches every narrowing, and records
-# none under that index.
+# On an `Array` `a[-1]` is the slot `a[0]` names here, so a negative index drops every narrowing and records none.
 def negative_index_operator_write
   a = [nil]
   a[0] ||= 0
   a[-1] += 1
-  assert_type("Dynamic[top]", a[0])
+  assert_type("Dynamic[top]?", a[0])
 end
 
 def negative_index_plain_write
   b = [nil]
   b[0] ||= 0
   b[-1] = 7
-  assert_type("Dynamic[top]", b[0])
+  assert_type("Dynamic[top]?", b[0])
 end
 
 def negative_index_or_write

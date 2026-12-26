@@ -6,7 +6,6 @@
 # Issues a `stale(#N)` row may name. Each was open when its row was pinned.
 open_issues:
   601: "Aliasing optimism: mutation and escape evidence updates exactly one binding (umbrella)"
-  1240: "Slice A does not see a local written in a block parameter's default"
   1282: A lambda that rebinds a captured local is invisible after it is called
   1283: Carry global and class-variable rebinds across the retry edge
   1298: Escaping-closure content floor drops the Array member of a mixed Array | Hash seed
@@ -88,7 +87,8 @@ withheld_rules:
   clause-entry-floor: >-
     #1231, #1839, #3789, #3106. A binding the protected body moves enters a rescue clause, a modifier's fallback or
     a statement-level ensure clause as Dynamic[top], and so does a slot narrowing or chain fact some raise source
-    does not hold (Scope#at_raise_edge).
+    does not hold (Scope#at_raise_edge), or that the code before the clause writes where no source shows it
+    (UnshownWrites).
   untyped-attribute: >-
     A write through an attribute writer drops the reader's chain narrowing, and the reader answers its instance
     variable's census type, gradual when an unannotated parameter seeds it.

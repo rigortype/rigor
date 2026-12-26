@@ -358,6 +358,27 @@ RSpec.describe "literal pattern narrowing", type: :runner do
       RUBY
     end
 
+    it "is silent past a lambda or an interpolation in a pattern" do
+      expect(reported(<<~'RUBY')).to eq([])
+        def walk(first)
+          state = first ? :start : :middle
+          advance = -> { state = :middle; false }
+          case state
+          in ->(_) { advance.call } then puts "never"
+          in :start then puts "moved" if state == :middle
+          in :middle then puts "mid"
+          end
+          word = first ? "start" : "middle"
+          shift = -> { word = "middle"; "x" }
+          case word
+          in "#{shift.call}" then puts "never"
+          in "start" then puts "moved" if word == "middle"
+          in "middle" then puts "mid"
+          end
+        end
+      RUBY
+    end
+
     it "narrows nothing in a guarded clause's own body, and nothing after it" do
       expect(dumps(<<~RUBY)).to eq([":add | :sub", ":add | :sub", ":add | :sub"])
         require "rigor/testing"

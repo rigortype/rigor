@@ -2665,12 +2665,12 @@ module Rigor
         [results, falsey_scope]
       end
 
-      # Issue #4255 — the index of the first `in` clause with a guard or a pin that runs code
-      # ({Narrowing::InPatterns.guarded_or_pinned?}), or nil. An `in` test is not evaluated here (#1501), so what such
+      # Issue #4255 — the index of the first `in` clause whose pattern holds code, a guard or a pin among it
+      # ({Narrowing::InPatterns.holds_code?}), or nil. An `in` test is not evaluated here (#1501), so what such
       # code does to the subject does not show, and no search of the node finds every way it can.
       def first_opaque_in_clause(conditions)
         conditions.index do |branch|
-          branch.is_a?(Prism::InNode) && Narrowing::InPatterns.guarded_or_pinned?(branch.pattern)
+          branch.is_a?(Prism::InNode) && Narrowing::InPatterns.holds_code?(branch.pattern)
         end
       end
 
@@ -2872,7 +2872,7 @@ module Rigor
       # arity, hash keys, ...), so removing anything from the falsey scope would be unsound — they keep the conservative
       # shape, except a pattern of literals, which matches by `===` alone.
       #
-      # `opaque` places the clause against the first guarded or pinned one ({#first_opaque_in_clause}): nil when there
+      # `opaque` places the clause against the first one that holds code ({#first_opaque_in_clause}): nil when there
       # is none, -1 before it, 0 or 1 at or past it. A clause of literals (issue #4255) then leaves the unmatched edge
       # as it was, which that clause's code would carry the narrowing past, and from that clause on its body too.
       def in_branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope, opaque)

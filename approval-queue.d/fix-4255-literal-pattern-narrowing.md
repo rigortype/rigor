@@ -13,7 +13,7 @@ A literal value pattern (`in :add`) now narrows a union of literals as `when :ad
 ## Options and trade-offs
 
 - **Report it, as the brief asks.** `in` and `when` answer alike, and a user learns of an `else` that cannot run under the inferred type. A patch release then adds rows to programs that run.
-- **Do not report it.** No program gains a row. `in` and `when` differ, and a dead `else` or a repeated literal clause goes unreported.
+- **Do not report it.** The `case` that narrowed gains no row of this kind, though the rows the Decision lists stay. `in` and `when` differ, and a dead `else` or a repeated literal clause goes unreported.
 
 ## Decision
 
@@ -48,6 +48,8 @@ class Turbo < Mode
 end
 Turbo.new.show   # prints nothing: m is :turbo, so the reported test is false
 ```
+
+The narrowing is also given up wherever it could outlive the value it speaks of: from the first clause of a `case` that holds a guard, a non-literal pin, a lambda or an interpolation on, and in an `&&` / `||` chain that writes the variable. A `case` with a guard early on therefore reads as it did before this change from there on. Looking for the rebinding instead missed stored closures and other objects.
 
 ## To undo
 

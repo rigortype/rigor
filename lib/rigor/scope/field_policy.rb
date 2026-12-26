@@ -126,6 +126,11 @@ module Rigor
                   "(`DeferredCaptureWrites.entry`) rebinds it through `Scope#with_local`, which drops the local's " \
                   "mark."
         },
+        report_doubts: {
+          class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
+          reason: "The mark only withholds a report ({Inference::ReportDoubt}), and no code at a run point makes a " \
+                  "stale value fresh."
+        },
         optimistic_ivars: {
           class: :mark, fail_closed: :own_join, run_point: :keep, deferred_entry: :keep,
           reason: "ADR-101's mark is kept on a binding a restore leaves alone."

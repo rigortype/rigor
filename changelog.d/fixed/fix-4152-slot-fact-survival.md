@@ -1,0 +1,3 @@
+- **[inference]** A condition on a `h[k] ||= default` slot, or on a value computed from one, is no longer reported as constant after code that may have changed the slot without naming the receiver as such. ([#4353](https://github.com/rigortype/rigor/pull/4353))
+  - This covers a hand-off of or a write through an expression that may evaluate to the receiver (`f(c ? h : {})`, `f(h.to_h)`, `h.each { }[:k] = 1`, a bare `super`), a write through the container it was read out of (`h = o[:a]; o[:a][:k] = 1`), and a loop or block body that does either.
+  - The inferred type of the slot does not change. After a hand-off of a copy (`f(h.dup)`), a true `flow.always-truthy-condition` report is lost too.

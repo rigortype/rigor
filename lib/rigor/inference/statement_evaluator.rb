@@ -8958,7 +8958,7 @@ module Rigor
       # `Scope#with_mutated_local`): a local copied from a declaration-seeded ivar stays exempt from nil-receiver
       # reports, as it does after straight-line `r << x`.
       def block_pass_entry(call_node, block, bindings)
-        entry = build_block_entry_scope(call_node, block)
+        entry = IndexedNarrowing::SlotWrite.repeated(build_block_entry_scope(call_node, block), block.body)
         capture_pass_bindings(block, bindings).reduce(entry) do |acc, (name, type)|
           next acc.with_mutated_local(name, type) unless bindings.key?(name)
 

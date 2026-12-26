@@ -457,7 +457,7 @@ A slot narrowing (`h[:k]` after `h[:k] ||= 0`, under a literal key) is a content
 
 A store or mutator on the receiver itself drops its slot narrowings, so a slot reads the declared value type again, except that a plain store into one literal slot replaces that narrowing alone and a store under another literal key keeps the others. The drop changes no type, and it does not by itself say the slot is empty, so the scope keeps a **filled entry** for a dropped slot ([#4151](https://github.com/rigortype/rigor/issues/4151)) where both hold:
 
-- the recorded fact cannot be `nil` (an untyped fact counts as one that cannot);
+- the recorded fact cannot be `nil` and is not `Dynamic[top]`, which is also what a call that may have written the slot leaves;
 - the write is not proven able to leave the slot empty or holding another element.
 
 A write is proven so in two cases:
@@ -465,7 +465,7 @@ A write is proven so in two cases:
 - **a mutator**, whose [object-effects](../internal-spec/effect-summaries.md) row for a carrier class of the receiver lists `removes`, `reorders` or `replaces` under `receiver`, or `rewrites` without `adds` (other than a `Hash` removal of `nil` values alone, `compact!`, or a `Hash` `delete` whose arguments are all literal keys other than the slot's), or which the table's `position_shifting_adders` projection names (`Array#unshift`, `#prepend`, `#insert`);
 - **an index store** (`[]=`, a compound write, an index target) whose stored value may be `nil` or is absent, or which splices (on an `Array`, a start and a length, a splat or a `Range`).
 
-A local written from a bare read of such a slot (`x = h[:k]`) takes the `:popped_element` provenance mark ([inference-engine.md](../internal-spec/inference-engine.md) § "Declaration-sourced provenance mark (ADR-58)"): it keeps its type, and only the `nil` is withheld as diagnostic fuel. A filled entry MUST be dropped wherever the narrowing would have been dropped or floored: by a store into the slot or an emptying write (inside a block or lambda too), by a rebind of the receiver, by a call, closure or alias that may write the receiver, at a loop back edge, a raise edge or a `retry` edge unless every way in holds it, and at a join unless each arm holds it or still narrows the slot to a value that cannot be `nil`. A read in any other position (`h[:k].succ`, `@x = h[:k]`, a ternary value, a return) is unaffected by the entry.
+A local written from a bare read of such a slot (`x = h[:k]`) takes the `:popped_element` provenance mark ([inference-engine.md](../internal-spec/inference-engine.md) § "Declaration-sourced provenance mark (ADR-58)"): it keeps its type, and only the `nil` is withheld as diagnostic fuel. A filled entry MUST be dropped by a store into the slot or a write that may empty it (inside a block or lambda too), by a rebind of the receiver, and by a call, closure or alias that is read as writing the receiver. At the entry of a loop body or a block that may run more than once, every filled entry on an instance variable and each one on a local the body names MUST be dropped. A raise edge keeps one only where every way in holds it, a `retry` edge drops one that a scope on the edge does not hold, and a join keeps one only where each arm holds it or still narrows the slot to a value that cannot be `nil`. A read in any other position (`h[:k].succ`, `@x = h[:k]`, a ternary value, a return) is unaffected by the entry.
 
 ### Empty seeds of heap slots
 

@@ -253,6 +253,12 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       expect(outcome(body, read: false)).to eq(:reported) # NoMethodError on the second pass
     end
 
+    it "is dropped at the entry of a repeating block that rebinds an outer local" do
+      body = "@h = h\n    @h[:k] ||= 0\n    @h.merge!({ z: 1 })\n    x = 1\n    3.times do\n      x = @h[:k]\n      " \
+             "x.succ\n      reset\n    end"
+      expect(outcome(body, read: false)).to eq(:reported) # NoMethodError on the second pass
+    end
+
     it "is not recorded for a slot a call has floored" do
       source = <<~RUBY
         class S

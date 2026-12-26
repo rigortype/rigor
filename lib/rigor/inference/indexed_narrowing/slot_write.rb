@@ -20,7 +20,8 @@ module Rigor
       #
       # **Recorded** by a write on the whole receiver that drops a slot narrowing under a literal key, where
       #
-      # - the recorded fact cannot be `nil`, and
+      # - the recorded fact cannot be `nil` and is not `Dynamic[top]`, which is what a call that may have written the slot
+      #   leaves ({SlotNarrowingEscape.floor}), and
       # - the write is not proven able to leave the slot empty or holding another element:
       #   - **a mutator** ({.mutator}) is so proven where the {Effects::ObjectEffects} row of a carrier class and
       #     selector lists `removes`, `reorders` or `replaces` under `receiver`, or `rewrites` without `adds` (a `Hash`
@@ -38,12 +39,15 @@ module Rigor
       # - a call that receives the receiver without borrowing it, or may write it unseen, a block or closure that
       #   captures it, and a write through an alias ({SlotNarrowingEscape}, which floors a narrowing there and drops
       #   a filled entry);
-      # - a loop back edge, a raise edge and a `retry` edge unless every way in holds it
-      #   ({Scope::RaiseEdge}, {RetrySlotWidening});
+      # - the entry of a loop or a block that may run more than once ({.repeated}): every entry on an instance variable, and each on a
+      #   local the body names, since an earlier run may have written it;
+      # - a raise edge unless every way in holds it ({Scope::RaiseEdge}), and a `retry` edge where a scope on it does
+      #   not hold it ({RetrySlotWidening});
       # - a join ({.join}) unless each arm holds it or still narrows the slot to a value that cannot be `nil`.
       #
-      # The constants {.mutator} and {.store} reach at run time, {SlotNarrowingEscape} and {KeyPresenceGuard}, load
-      # this module's namespace, so none is required here.
+      # The constants the functions here reach at run time ({SlotNarrowingEscape}, {KeyPresenceGuard},
+      # {RetrySlotWidening}, {CapturedLocals}) load this module's namespace or are loaded by the evaluator that calls
+      # in, so none is required here.
       module SlotWrite
         # The kind of a filled entry, by the kind of the receiver.
         FILLED = { local: :filled_local, ivar: :filled_ivar }.freeze

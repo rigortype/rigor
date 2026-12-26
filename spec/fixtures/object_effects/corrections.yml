@@ -76,3 +76,11 @@ Rigor::Inference::ClosureEscapeAnalyzer::LAZY_NON_ESCAPING:
     why: >-
       The Enumerator::Lazy entry of the non-escaping catalogue, which read ENUMERABLE_NON_ESCAPING whole: the eleven
       methods a lazy enumerator chains (map, select, ...) run their block when the result is forced, not in the call.
+Rigor::Inference::StringMutation::MUTATORS:
+  - issue: 4395
+    added: [":bit_put"]
+    why: Ruby 4.1's in-place bit writer, declared by data/core_overlay/string.rbs; rewrites bytes without changing the byte length.
+Rigor::Inference::StringMutation::EMPTY_PRESERVING:
+  - issue: 4395
+    added: [":bit_put"]
+    why: Rewrites bits in place and never changes the byte length, so a non-empty buffer stays non-empty.

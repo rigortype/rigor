@@ -24,4 +24,4 @@ Revisit when the engine removes a union member a value pattern cannot match.
 
 ## To undo
 
-In `PatternBindings.value_capture_type`, answer the subject's type where it is known in place of `Dynamic[top]`, and drop the matching bullet from `docs/type-specification/control-flow-analysis.md` and the sentence from `docs/internal-spec/inference-engine.md`. The examples in `spec/rigor/inference/statement_evaluator/pattern_bindings_value_capture_spec.rb` pin the current reading.
+In `PatternBindings`, pass `capture_pattern_type`'s subject type on to `value_capture_type` and answer it where it is known in place of `Dynamic[top]`, and drop the matching bullet from `docs/type-specification/control-flow-analysis.md` and the sentence from `docs/internal-spec/inference-engine.md`. The examples in `spec/rigor/inference/statement_evaluator/pattern_bindings_value_capture_spec.rb` pin the current reading.

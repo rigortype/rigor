@@ -67,9 +67,6 @@ module Rigor
       # (`Scope#forget_last_line`, `Scope#forget_match_globals`), and `$!` / `$@` read the rescue clause that is
       # running, which a call that returns leaves as it was.
       UNRECORDED_GUARD_GLOBALS = %i[$_ $~ $! $@].freeze
-      # The classes every object is an instance of: membership says nothing about which methods a value has.
-      OPEN_SURFACE_CLASSES = %w[Object BasicObject].freeze
-      private_constant :OPEN_SURFACE_CLASSES
       # Issue #1429 — the value-pinned classes: a `Nominal` of one of them is the single value itself, which no
       # program replaces with another class's instance, so it counts with the literal carriers
       # ({.disjoint_nominal_guard?}, `respond_to?`'s edge).
@@ -373,13 +370,6 @@ module Rigor
         end
       end
 
-      # Issue #4373 — true when a pattern's class, read as `pattern_type`, says nothing about a `Dynamic` subject, so a
-      # name bound to it keeps the subject's type.
-      def open_class_capture?(subject_type, pattern_type)
-        pattern_type.is_a?(Type::Nominal) && OPEN_SURFACE_CLASSES.include?(pattern_type.class_name) &&
-          gradual_bearing?(subject_type)
-      end
-
       # Mirror of {.narrow_class} for the falsey edge of `is_a?`/`kind_of?`/`instance_of?`.
       # Inhabitants that DO satisfy the predicate are removed; inhabitants that do not are
       # preserved. Conservative on Top/Dynamic/Bot (preserved unchanged) because the analyzer
@@ -558,7 +548,7 @@ module Rigor
         classes = conditions.map do |condition|
           lexical_class_name(condition, scope) || case_equality_target_class(condition)
         end
-        body_scope = record_bot_guard(narrow_truthy_slot(body_scope, slot, truthy_type), slot, truthy_type, classes)
+        body_scope = record_bot_guard(narrow_guarded_slot(body_scope, slot, truthy_type), slot, truthy_type, classes)
         marked = unwrap_case_subject(subject).is_a?(Prism::LocalVariableReadNode) && scope.gradual_narrowing?(slot.name)
         # A marked subject keeps its mark under any `when` (`when "r"` narrows it without writing it); an unmarked one
         # is stamped only under class conditions.
@@ -1419,6 +1409,9 @@ module Rigor
           targets.all? { |class_name, kind| class_lacks_method?(class_name, method_name, kind, scope) }
         end
 
+        OPEN_SURFACE_CLASSES = %w[Object BasicObject].freeze
+        private_constant :OPEN_SURFACE_CLASSES
+
         def class_lacks_method?(class_name, method_name, kind, scope)
           return false if kind == :instance && OPEN_SURFACE_CLASSES.include?(class_name)
           return false unless Rigor::Reflection.rbs_class_known?(class_name, scope: scope)
@@ -1921,21 +1914,15 @@ module Rigor
           environment = scope.environment
           truthy = narrow_class(slot.current, class_name, exact: exact, environment: environment, scope: scope)
           falsey = narrow_not_class(slot.current, class_name, exact: exact, environment: environment, scope: scope)
-          truthy_scope = record_bot_guard(narrow_truthy_slot(scope, slot, truthy), slot, truthy, [class_name])
+          truthy_scope = record_bot_guard(narrow_guarded_slot(scope, slot, truthy), slot, truthy, [class_name])
           static = gradual_union_slot?(slot) ? gradual_static_part(slot.current) : nil
           static &&= narrow_class(static, class_name, exact: exact, environment: environment, scope: scope)
-          [mark_gradual_narrowing(truthy_scope, slot, truthy, narrowed_static: static),
-           narrow_guarded_slot(scope, slot, falsey)]
+          # Issue #4373 — `instance_of?(Object)` is exact: the value is a plain `Object`, so no mark excuses it.
+          unless exact && truthy.is_a?(Type::Nominal) && OPEN_SURFACE_CLASSES.include?(truthy.class_name)
+            truthy_scope = mark_gradual_narrowing(truthy_scope, slot, truthy, narrowed_static: static)
+          end
+          [truthy_scope, narrow_guarded_slot(scope, slot, falsey)]
         end
-
-        # Issue #4373 — a class test's truthy edge does not rebind a `Dynamic` value it left as it was.
-        def narrow_truthy_slot(scope, slot, type)
-          return scope if kept_dynamic?(slot.current, type)
-
-          narrow_guarded_slot(scope, slot, type)
-        end
-
-        def kept_dynamic?(current, narrowed) = narrowed == current && gradual_bearing?(narrowed)
 
         # Issue #2656 — a class guard's truthy edge over a local that held a `Dynamic` value marks the narrowed binding
         # ({Scope#with_gradual_narrowing_mark}): the binding keeps the asked class's `Nominal`, which dispatch and the
@@ -2031,7 +2018,7 @@ module Rigor
                                                               scope: scope)
 
           [
-            kept_dynamic?(current, truthy_type) ? scope : scope.with_method_chain_narrowing(*address, truthy_type),
+            scope.with_method_chain_narrowing(*address, truthy_type),
             scope.with_method_chain_narrowing(*address, falsey_type)
           ]
         end
@@ -2198,7 +2185,7 @@ module Rigor
           falsey_type = narrow_not_class(current, class_name, exact: false, environment: scope.environment,
                                                               scope: scope)
           [
-            kept_dynamic?(current, truthy_type) ? scope : scope.with_method_chain_narrowing(*address, truthy_type),
+            scope.with_method_chain_narrowing(*address, truthy_type),
             scope.with_method_chain_narrowing(*address, falsey_type)
           ]
         end

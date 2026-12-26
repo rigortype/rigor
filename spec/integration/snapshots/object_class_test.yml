@@ -1,14 +1,7 @@
 ---
 locals: {}
 assertions:
-  '1': Dynamic[top]
-  '2': Dynamic[top]
-  '3': Dynamic[top]
-  '4': Dynamic[top]
-  '5': Dynamic[top]
-  '6': Dynamic[top]
-  '7': Dynamic[top]
-  '8': Dynamic[top]
-  '9': '"str" | Dynamic[top]'
-  '10': '"a"?'
-  '11': Object
+  '1': BasicObject
+  '2': Object
+  '3': Object
+  '4': '"str" | Object'

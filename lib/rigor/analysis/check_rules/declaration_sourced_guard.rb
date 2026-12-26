@@ -43,6 +43,9 @@ module Rigor
       module DeclarationSourcedGuard
         NO_GLOBALS = [].freeze
         private_constant :NO_GLOBALS
+        # The classes every object is an instance of.
+        OPEN_SURFACE_CLASSES = %w[Object BasicObject].freeze
+        private_constant :OPEN_SURFACE_CLASSES
 
         module_function
 
@@ -65,10 +68,18 @@ module Rigor
 
         # Issue #2656 — true when `node` reads a local a class guard narrowed from a `Dynamic` value
         # ({Scope#with_gradual_narrowing_mark}). `call.argument-type-mismatch` judges such an argument by its class
-        # rather than against the parameter's literals (`ArgumentType.gradual_narrowing_accepted?`); the other rules
+        # rather than against the parameter's literals (`ArgumentType.gradual_narrowing_accepted?`), and
+        # `call.undefined-method` reads it for a guard that names no surface ({.open_guard_narrowed?}); the other rules
         # read the narrowed `Nominal` as before.
         def gradual_narrowed?(node, scope)
           node.is_a?(Prism::LocalVariableReadNode) && scope.gradual_narrowing?(node.name)
+        end
+
+        # Issue #4373 — true when `type`, the type of `node` or one arm of it, is the `Object` or `BasicObject` a class
+        # guard narrowed a `Dynamic` value to. Every object is an instance of both, so the guard says nothing about which
+        # methods the value has, and no rule may take the class's method table as the value's.
+        def open_guard_narrowed?(node, type, scope)
+          type.is_a?(Type::Nominal) && OPEN_SURFACE_CLASSES.include?(type.class_name) && gradual_narrowed?(node, scope)
         end
 
         # The globals whose declared seeds `node` still reads, empty for none: a read of a marked global, or of a

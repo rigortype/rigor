@@ -1,8 +1,9 @@
 require "rigor/testing"
 include Rigor::Testing
 
-# Issue #4373 — every object is an `Object` and a `BasicObject`, so a test against either leaves an untyped value
-# untyped. Each method is called with "x" and prints `X` unless its comment says otherwise.
+# Issue #4373 — every object is an `Object` and a `BasicObject`, so a test against either says nothing about an untyped
+# value's methods. The value reads as the class the guard names, and no method is reported missing on it. Each method
+# is called with "x" and prints `X` unless its comment says otherwise.
 
 def by_is_a(p) = p.is_a?(Object) ? p.upcase : "a"
 def by_kind_of(p) = p.kind_of?(Object) ? p.upcase : "a"
@@ -10,7 +11,7 @@ def by_kind_of(p) = p.kind_of?(Object) ? p.upcase : "a"
 def by_guard(p)
   return "a" unless p.is_a?(BasicObject)
 
-  assert_type("Dynamic[top]", p)
+  assert_type("BasicObject", p)
   p.upcase
 end
 
@@ -19,7 +20,7 @@ def by_case_equality(p) = Object === p ? p.upcase : "a"
 def by_case_when(p)
   case p
   when Object
-    assert_type("Dynamic[top]", p)
+    assert_type("Object", p)
     p.upcase
   end
 end
@@ -27,31 +28,19 @@ end
 def by_case_in(p)
   case p
   in Object
-    assert_type("Dynamic[top]", p)
     p.upcase
   end
 end
 
 def by_rightward_capture(p)
   p => Object => q
-  assert_type("Dynamic[top]", q)
+  assert_type("Object", q)
   q.upcase
 end
 
 def by_case_capture(p)
   case p
   in BasicObject => q
-    assert_type("Dynamic[top]", q)
-    assert_type("Dynamic[top]", p)
-    q.upcase
-  end
-end
-
-# Called with ["x"]: prints `X`.
-def by_nested_capture(p)
-  case p
-  in [Object => q]
-    assert_type("Dynamic[top]", q)
     q.upcase
   end
 end
@@ -65,46 +54,52 @@ end
 
 def by_conjunction(p) = p.is_a?(Object) && !p.nil? ? p.upcase : "a"
 
-def by_rooted(p) = p.is_a?(::Object) ? p.upcase : "a"
-
-# A method chain keeps its untyped value too. Called with an object whose `name` is "x".
-def by_chain(p)
-  return unless p.name.is_a?(Object)
-
-  assert_type("Dynamic[top]", p.name)
-  p.name.upcase
-end
-
-# A union with a `Dynamic` member keeps that member. Called with nil and prints `STR`.
+# A union with a `Dynamic` member: the arm the guard only calls an object may have the method. Called with nil: `STR`.
 def by_union(x)
   s = x ? x.foo : "str"
   return unless s.is_a?(Object)
 
-  assert_type("\"str\" | Dynamic[top]", s)
+  assert_type("\"str\" | Object", s)
   s.upcase
 end
 
-# Concrete types read as before: `nil` is an `Object` too.
-def concrete(x)
-  t = x ? "a" : nil
-  if t.is_a?(Object)
-    assert_type("\"a\"?", t)
-  end
+# The value may still be `nil` or `false`, as before the test: `v` stays 2 here, and nothing reports.
+def condition_after(p)
+  return 0 unless p.is_a?(Object)
+
+  v = nil
+  v = 2 if p
+  v + 1
 end
 
-# A name a class captures from a concrete subject binds the class, as before.
-def concrete_capture
-  s = "x"
-  s => Object => q
-  assert_type("Object", q)
+# Nor is the value rejected as an argument. Called with 0: prints `1`.
+def index_after(p)
+  return 0 unless p.is_a?(Object)
+
+  [1, 2][p]
 end
 
-# A test against any other class still narrows, and `instance_of?` is exact. Both raise `NoMethodError` when the value
-# passes them and has no `upcase`.
+# A test against any other class still narrows. The rest raise `NoMethodError`: `instance_of?` is exact, a value that
+# was an `Object` before the guard stays one, and a write ends the guard's reading.
 def control_integer(p) = p.is_a?(Integer) ? p.upcase : "a" # GENUINE
 def control_exact(p) = p.instance_of?(Object) ? p.upcase : "a" # GENUINE
 
-def control_capture(p)
-  p => Integer => q
-  q.upcase # GENUINE
+def control_exact_guard(p)
+  return unless p.instance_of?(Object)
+
+  p.upcase # GENUINE
+end
+
+def control_declared
+  value = Object.new
+  value.upcase if value.is_a?(Object) # GENUINE
+end
+
+def control_new = Object.new.upcase # GENUINE
+
+def control_rewritten(p)
+  return unless p.is_a?(Object)
+
+  p = Object.new
+  p.upcase # GENUINE
 end

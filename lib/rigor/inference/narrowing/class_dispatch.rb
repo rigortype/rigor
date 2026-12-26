@@ -72,7 +72,7 @@ module Rigor
         end
 
         def narrow_other_class(type, class_name, context)
-          context.polarity == :positive ? narrow_class_other(type, class_name, context) : type
+          context.polarity == :positive ? narrow_class_other(type, class_name) : type
         end
 
         # Issue #657 — `Bot` is the assertion "this can never match", and only a KNOWN-disjoint ordering
@@ -244,16 +244,10 @@ module Rigor
         end
 
         # Top/Dynamic narrow to `Nominal[class_name]` so dispatch can resolve through the asked
-        # class; Bot stays Bot. Issue #4373 — but every object is an `Object` and a `BasicObject`, so `is_a?` against
-        # either says nothing about a `Dynamic` value, and reading its nominal would report every method call on it.
-        # `instance_of?` is exact and narrows.
-        def narrow_class_other(type, class_name, context)
+        # class; Bot stays Bot.
+        def narrow_class_other(type, class_name)
           case type
-          when Type::Dynamic
-            return type if !context.exact && OPEN_SURFACE_CLASSES.include?(class_name)
-
-            Type::Combinator.nominal_of(class_name)
-          when Type::Top then Type::Combinator.nominal_of(class_name)
+          when Type::Dynamic, Type::Top then Type::Combinator.nominal_of(class_name)
           else type
           end
         end

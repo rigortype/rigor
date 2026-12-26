@@ -1,0 +1,1 @@
+- **[engine]** An untyped local matched by a number Range in `when` or `===` is no longer reported for calling `times`, `even?` or another method of Integer or Float alone. ([#4389](https://github.com/rigortype/rigor/pull/4389))

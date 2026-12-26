@@ -1,0 +1,2 @@
+- **[engine]** A `case/in` without `else` used as a value no longer includes a `nil` that Ruby never returns. ([#4389](https://github.com/rigortype/rigor/pull/4389))
+  - Its arms are also typed with the names their patterns bind.

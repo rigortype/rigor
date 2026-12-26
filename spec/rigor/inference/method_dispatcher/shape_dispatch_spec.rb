@@ -1171,9 +1171,55 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
       end
     end
 
-    it "tightens Hash / Set / Range #size to non_negative_int" do
-      %w[Hash Set Range].each do |klass|
+    it "tightens Hash / Set #size to non_negative_int" do
+      %w[Hash Set].each do |klass|
         expect(dispatch(receiver: nominal(klass), method_name: :size)).to eq(non_negative_int)
+      end
+    end
+
+    # #4315 — Ruby: `(1..3).size # => 3`, `("a".."c").size # => nil`.
+    describe "Range#size" do
+      let(:environment) { Rigor::Environment.default }
+      let(:scope) { Rigor::Scope.empty(environment: environment) }
+
+      def range_of(*args) = Rigor::Type::Combinator.nominal_of("Range", type_args: args)
+      def union(*members) = Rigor::Type::Combinator.union(*members)
+
+      # The tier's answer for `receiver.method_name`, the mark a typing reader sees on the call, and the one a reader
+      # that reports sees.
+      def read(receiver, method_name = :size)
+        node = Prism.parse("r.#{method_name}").value.statements.body.first
+        context = cc(receiver: receiver, method_name: method_name, args: [], environment: environment,
+                     scope: scope, call_node: node)
+        [described_class.try_dispatch(context), scope.optimistic_origin(node),
+         scope.optimistic_origin(node, report: true)]
+      end
+
+      def reads(elements) = elements.map { |element| read(range_of(element)) }
+
+      it "takes no mark where every member of the element type but nil is a Numeric" do
+        elements = %w[Integer Numeric Float Rational].map { |name| nominal(name) }
+        elements += [constant(nil), constant(1), Rigor::Type::Combinator.integer_range(0, 5),
+                     union(nominal("Integer"), constant(nil)), union(nominal("Integer"), nominal("Float")),
+                     union(nominal("Integer"), nominal("NilClass"))]
+        elements += [Rigor::Type::Combinator.non_zero_int, Rigor::Type::Combinator.float_range(0.0, 1.0)]
+
+        expect(reads(elements)).to all(eq([non_negative_int, nil, nil]))
+      end
+
+      it "takes a mark only a reader that reports sees for every other range" do
+        elements = %w[String Symbol Time Object Comparable NoSuchClass].map { |name| nominal(name) }
+        elements += [constant("a"), Rigor::Type::Combinator.non_empty_string, tuple(constant(1)),
+                     Rigor::Type::Combinator.untyped, union(nominal("Integer"), nominal("String")),
+                     union(nominal("String"), constant(nil))]
+
+        expect(reads(elements)).to all(eq([non_negative_int, nil, :derived]))
+        expect(read(nominal("Range"))).to eq([non_negative_int, nil, :derived])
+      end
+
+      it "marks neither #count nor #length" do
+        expect(read(range_of(nominal("String")), :count)).to eq([non_negative_int, nil, nil])
+        expect(read(range_of(nominal("String")), :length)).to eq([non_negative_int, nil, nil])
       end
     end
 

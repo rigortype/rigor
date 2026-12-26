@@ -1,0 +1,2 @@
+- **[engine]** A condition over `Range#size` is no longer reported as always true or false where the range may not count, as for `String`, `Date` or untyped ends. ([#4328](https://github.com/rigortype/rigor/pull/4328))
+  - The size still reads `non-negative-int`, so no type and no other report changes.

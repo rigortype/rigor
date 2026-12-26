@@ -1556,7 +1556,8 @@ module Rigor
       # carriers, which is the whole point. And it resolves a bare local read through its binding, so
       # `w = v` keeps the mark — the same propagation `OriginLookup` performs for the Dynamic channel.
       def optimistic_rhs_origin(value_node, scope_after_rhs)
-        optimistic_origin_for(value_node, scope_after_rhs)
+        optimistic_origin_for(value_node, scope_after_rhs) ||
+          Inference::OptimisticOrigin.report_mark(value_node, scope_after_rhs) # #4315
       end
 
       # Issue #1302 — what the value a marked write binds answers on a miss, recorded beside the mark so a predicate

@@ -3,8 +3,8 @@
 require "spec_helper"
 
 # Issue #4375 — a `when` or `===` on a Range with a number endpoint reads a value Rigor knew nothing about as `Numeric`,
-# which the program never wrote. The binding stays `Numeric` and the local is marked, so `call.undefined-method` does
-# not judge `n.times` against it. Every silent program runs in Ruby with a number that matches.
+# which the program never wrote. The binding stays `Numeric` and the local is marked, so the call rules do not judge
+# `n.times` or `n.to_s(16)` against it. Every silent program runs in Ruby with a number that matches.
 RSpec.describe "Rigor::Inference::Narrowing on a number Range" do
   def diagnostics(source, signature_paths: nil)
     settings = { "paths" => [], "signature_paths" => signature_paths }.compact
@@ -29,11 +29,20 @@ RSpec.describe "Rigor::Inference::Narrowing on a number Range" do
       "a guard that takes the `nil` out" => "case o\nwhen 1..9, nil then o.succ if o\nend",
       "an inner Range clause and its `else`" =>
         "case o\nwhen 1..3\ncase o\nwhen 2..3 then o.even?\nelse o.succ\nend\nend",
-      "a block that does not write the local" => "case o\nwhen 1..9 then [1].map { o.succ }\nend"
+      "a block that does not write the local" => "case o\nwhen 1..9 then [1].map { o.succ }\nend",
+      "a receiver in parentheses" => "case o\nwhen 1..9 then (o).even?\nend",
+      "an arity only the matched class takes" => "case o\nwhen 0..255 then o.to_s(16)\nend",
+      "an argument `Numeric` declares narrower" => %(case o\nwhen 1..9 then o.coerce("2")\nend)
     }.each do |label, body|
       it "is not reported under #{label}" do
         expect(reported(body)).to eq([])
       end
+    end
+
+    it "is not reported for a method the project gives a number class" do
+      source = "class Float\n  def half = self / 2\nend\ndef a(o)\n  case o\n  when 1.0..9.0 then o.half\n  end\nend\n"
+
+      expect(diagnostics(source)).to eq([])
     end
 
     it "is not reported on a value declared `top`" do
@@ -52,6 +61,9 @@ RSpec.describe "Rigor::Inference::Narrowing on a number Range" do
 
   describe "a report that stays" do
     {
+      "a method no number has" => ["case o\nwhen 1..9 then o.upcase\nend", "`upcase' for Numeric"],
+      "a misspelled method" => ["case o\nwhen 1..9 then o.lenght\nend", "`lenght' for Numeric"],
+      "an arity on a known subject" => ["n = Object.new\ncase n\nwhen 1..9 then n.to_s(16)\nend", "wrong number"],
       "a known subject a Range narrows to `Numeric`" =>
         ["n = Object.new\ncase n\nwhen 1..9 then n.times\nend", "`times' for Numeric"],
       "`when Numeric`, which the program wrote" => ["case o\nwhen Numeric then o.times\nend", "`times' for Numeric"],

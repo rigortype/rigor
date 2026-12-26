@@ -119,6 +119,7 @@ module Rigor
           class_name = ReceiverPredicates.concrete_class_name(receiver_type)
           return nil if class_name.nil?
           return nil if DeclarationSourcedGuard.open_guard_narrowed?(call_node.receiver, receiver_type, scope)
+          return nil if DeclarationSourcedGuard.range_numeric?(call_node.receiver, scope)
 
           # NOTE: unlike the undefined-method / wrong-arity
           # rules, we deliberately do NOT skip when

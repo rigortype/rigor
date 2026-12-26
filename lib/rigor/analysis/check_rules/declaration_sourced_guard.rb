@@ -84,10 +84,12 @@ module Rigor
             gradual_narrowed?(node, scope) && !scope.declaration_sourced?(:exact_surface, node.name)
         end
 
-        # Issue #4375 — true when `node` reads a local whose `Numeric` is only Rigor's reading of a number Range it
-        # matched ({Scope#with_range_narrowing_mark}). The value may be an Integer or a Float, so
-        # `call.undefined-method` does not judge a call on it against `Numeric`.
+        # Issue #4375 — true when `node` reads a local, bare or in parentheses, whose `Numeric` is only Rigor's reading
+        # of a number Range it matched ({Scope#with_range_narrowing_mark}). The value may be an Integer or a Float, so
+        # `call.wrong-arity`, `call.argument-type-mismatch` and, for a method one of the number classes may answer,
+        # `call.undefined-method` do not judge a call on it against `Numeric`.
         def range_numeric?(node, scope)
+          node = unparenthesised(node)
           node.is_a?(Prism::LocalVariableReadNode) && scope.declaration_sourced?(:range_narrowing, node.name)
         end
 

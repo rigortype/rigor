@@ -8,6 +8,7 @@ require_relative "../type"
 require_relative "../reflection"
 require_relative "../ast"
 require_relative "clause_widening"
+require_relative "case_in_arms"
 require_relative "../source/constant_path"
 require_relative "../source/reflective_call"
 require_relative "../source/node_children"
@@ -852,11 +853,9 @@ module Rigor
       #
       # The `case ... in` pattern-matching form (`CaseMatchNode`) and the predicate-less form (`case; when
       # c1; ...`) bypass the `===` analysis: pattern matching has richer semantics, and a predicate-less
-      # `case` reduces to a `if c1; ...; elsif c2` chain. Issue #1495 — like {#type_of_conditional}, both
-      # delegate to the statement evaluator, which narrows each arm by its conditions' edges, so
+      # `case` reduces to a `if c1; ...; elsif c2` chain. Issue #1495 — like {#type_of_conditional}, that
+      # chain delegates to the statement evaluator, which narrows each arm by its conditions' edges, so
       # `[case; when x.nil? then "n"; else x end]` reads `"n" | String` as the statement form does.
-      # Issue #4376 — the evaluator also binds a pattern's names for its arm, and reads a `case ... in` with no
-      # `else` as the union of its arms: an unmatched one raises `NoMatchingPatternError` and answers no `nil`.
       # Issue #1429 — each arm is typed under the subject's clause narrowing (`Narrowing.case_when_scopes`), the
       # scope the statement evaluator runs the arm in: `when Symbol then n` on `n: Integer | Symbol` answers
       # `Symbol`, and the `else` arm reads the subject every earlier clause has ruled out.
@@ -864,7 +863,8 @@ module Rigor
       # #1177 — over a subject {CertaintyGate} doubts, the arm a miss surely takes ({MissedClause.arm}) is typed beside
       # the arms the subject's type can take. With no such arm the `case` keeps the verdict of its type.
       def type_of_case(node)
-        return scope.evaluate(node, tracer: tracer).first if node.is_a?(Prism::CaseMatchNode) || node.predicate.nil?
+        return type_of_case_simple_union(node) if node.is_a?(Prism::CaseMatchNode)
+        return scope.evaluate(node, tracer: tracer).first if node.predicate.nil?
 
         type_of_case_clauses(node, type_of(node.predicate))
       end
@@ -902,6 +902,13 @@ module Rigor
         return Type::Combinator.constant_of(nil) if arm.nil?
 
         arm_scope.equal?(scope) ? type_of(arm) : arm_scope.type_of(arm, tracer: tracer)
+      end
+
+      # Issue #4376 — a `case ... in` with no `else` answers no `nil` where {CaseInArms} can trust its arms' reading.
+      def type_of_case_simple_union(node)
+        types = node.conditions.map { |branch| type_of(branch) }
+        types << case_arm_type(node.else_clause, scope) if node.else_clause || !CaseInArms.nil_free?(node, scope)
+        Type::Combinator.union(*types)
       end
 
       # The certainty of a `when` clause over a subject of type `subject_type`.

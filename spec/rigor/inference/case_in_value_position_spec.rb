@@ -2,8 +2,9 @@
 
 require "spec_helper"
 
-# Issue #4376 — a `case ... in` in value position reads as the statement form does: no `nil` without an `else`, since an
-# unmatched one raises `NoMatchingPatternError`, and each arm typed with the names its pattern binds.
+# Issue #4376 — a `case ... in` in value position answers no `nil` without an `else`, since an unmatched one raises
+# `NoMatchingPatternError`. Its arms are typed under the enclosing scope, so the `nil` stays where a clause writes a
+# local bound there.
 RSpec.describe "a case/in in value position" do
   def calls_in(node, found = [])
     found << node if node.is_a?(Prism::CallNode)
@@ -48,8 +49,27 @@ RSpec.describe "a case/in in value position" do
       expect(probed("probe(case v\n  when Integer then 4\n  end)")).to eq("4?")
     end
 
-    it "types an arm with the name its pattern binds, not the outer one" do
-      expect(probed("x = 1\nprobe(case v\n  in String => x then x\n  end)")).to eq("String")
+    it "drops the `nil` where a pattern captures a name that is not bound outside" do
+      expect(probed("probe(case v\n  in String => s then 4\n  end)")).to eq("4")
+    end
+
+    it "keeps the `nil` where a pattern captures a name bound outside" do
+      expect(probed("x = 1\nprobe(case v\n  in String => x then x\n  end)")).to eq("1?")
+    end
+
+    it "drops the `nil` over arms that are one plain expression each" do
+      expect(probed("probe(case v\n  in Integer then v.to_s\n  in Symbol then \"s\#{v}\"\n  in nil\n  end)"))
+        .not_to end_with("| nil?")
+      expect(probed("probe(case v\n  in Integer then [v.abs, 1].size\n  in Symbol then 3 || 4\n  end)"))
+        .to eq("2 | 3")
+    end
+
+    # Each of these can leave a narrowed binding stale when the arm's value is read.
+    it "keeps the `nil` where a clause holds more than one plain expression" do
+      ["in 2 then @a = \"s\"\n    1", "in 2 then (v.clear\n    1)", "in 2 then v.each { 1 }\n    1",
+       "in 2 then @a ||= 1", "in 2 if v.odd? then 1"].each do |clause|
+        expect(probed("probe(case v\n  #{clause}\n  end)")).to end_with("?").or(end_with("nil")), clause
+      end
     end
   end
 
@@ -72,8 +92,7 @@ RSpec.describe "a case/in in value position" do
       expect(diagnostics(source, signature_paths: [sig])).to eq([])
     end
 
-    # A guard: with the old `nil` in the union this read `1 | nil` and was silent, and dropping only the `nil` would
-    # report `upcase` for 1.
+    # A guard: without the `nil` this would report `upcase` for the outer `1`.
     it "reports nothing for a method call on an arm that rebinds an outer name" do
       source = <<~RUBY
         def a(v) # a("a") #=> "A"
@@ -81,6 +100,34 @@ RSpec.describe "a case/in in value position" do
           (case v
            in String => x then x
            end).upcase
+        end
+      RUBY
+
+      expect(diagnostics(source)).to eq([])
+    end
+
+    # Guards: each is silent with and without the fix. Evaluating the arms with their captures reports both.
+    it "reports nothing on a capture over a Range pattern" do
+      source = <<~RUBY
+        def a(v) # a(200) #=> 201
+          (case v
+           in 200..299 => code then code
+           end) + 1
+        end
+      RUBY
+
+      expect(diagnostics(source)).to eq([])
+    end
+
+    it "reports nothing on a capture after an `in nil` arm" do
+      source = <<~RUBY
+        def a(f) # a(true) #=> "A"
+          k = f ? "a" : nil
+          r = [case k
+               in nil then raise ArgumentError
+               in s then s
+               end].first
+          r.upcase
         end
       RUBY
 

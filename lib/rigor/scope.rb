@@ -1090,8 +1090,8 @@ module Rigor
     end
 
     # Issue #4375 — stamp the number-Range mark on the local `name`: a Range `when` or `===` with a number endpoint read
-    # a value Rigor knew nothing about as `Numeric`, which the program never wrote. The binding stays `Numeric`; only
-    # `call.undefined-method` consults the mark ({Analysis::CheckRules::DeclarationSourcedGuard.range_numeric?}). Like
+    # a value Rigor knew nothing about as `Numeric`, which the program never wrote. The binding stays `Numeric`; the
+    # call rules consult the mark ({Analysis::CheckRules::DeclarationSourcedGuard.range_numeric?}). Like
     # the gradual-narrowing mark it is dropped by `with_local` and intersected by `join`. Applied after the binding.
     def with_range_narrowing_mark(name)
       marks = add_declaration_sourced(:range_narrowing, name)

@@ -1,0 +1,3 @@
+- **[inference]** A `redo` in a block or lambda body no longer leaves a captured variable on its old value, so a later test of it is not reported as always falsey. ([#4338](https://github.com/rigortype/rigor/pull/4338))
+  - Every captured local, instance variable, class variable and global that the body writes or mutates in place now reads `untyped` in the body and after the call.
+  - When such a body may run a regex match, a bound `$~` or `$1` reads `untyped` too.

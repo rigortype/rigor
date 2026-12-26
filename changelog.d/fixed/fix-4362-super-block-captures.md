@@ -1,0 +1,1 @@
+- **[inference]** A local variable written by a block given to `super`, or by the default value of a lambda parameter, no longer keeps its old value afterwards, so a later test of it is no longer reported as always true or always false. ([#4380](https://github.com/rigortype/rigor/pull/4380))

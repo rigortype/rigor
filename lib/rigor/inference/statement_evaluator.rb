@@ -11,6 +11,7 @@ require_relative "../source/constant_path"
 require_relative "anonymous_meta_class"
 require_relative "definer_resolution"
 require_relative "block_call_timing"
+require_relative "block_redo_floor"
 require_relative "block_repetition"
 require_relative "block_parameter_binder"
 require_relative "body_fixpoint"
@@ -173,6 +174,8 @@ module Rigor
         Prism::CallNode => :eval_call,
         Prism::BlockNode => :eval_block,
         Prism::LambdaNode => :eval_lambda,
+        Prism::SuperNode => :eval_super,
+        Prism::ForwardingSuperNode => :eval_super,
         Prism::ReturnNode => :eval_return,
         Prism::NextNode => :eval_next,
         Prism::BreakNode => :eval_break,
@@ -7431,8 +7434,8 @@ module Rigor
       # ({#collect_repeated_block_returns}).
       def block_capture_continuation(call_node, post_scope)
         post_scope = write_back_block_captures(call_node, post_scope)
-        collect_repeated_block_returns(call_node, post_scope)
-        post_scope
+        post_scope = BlockRedoFloor.apply(call_node.block, scope, post_scope, foreign: foreign_self_block?(call_node))
+        post_scope.tap { collect_repeated_block_returns(call_node, post_scope) }
       end
 
       # Issue #2123 — the `return`s a repeating block reaches only on a later run. Every statement pass over a block
@@ -8959,7 +8962,7 @@ module Rigor
       # reports, as it does after straight-line `r << x`.
       def block_pass_entry(call_node, block, bindings)
         entry = build_block_entry_scope(call_node, block)
-        capture_pass_bindings(block, bindings).reduce(entry) do |acc, (name, type)|
+        BlockRedoFloor.kept(block, scope, capture_pass_bindings(block, bindings)).reduce(entry) do |acc, (name, type)|
           next acc.with_mutated_local(name, type) unless bindings.key?(name)
 
           bind_capture(acc, name, type, optimistic: @capture_exit_marks&.[](name))
@@ -9184,9 +9187,36 @@ module Rigor
       # enclosing call's operands, where it used to be typed as a value only.
       def eval_lambda(node)
         lambda_type = scope.type_of(node, tracer: tracer)
-        without_return_sink { sub_eval(node.body, build_block_entry_scope(nil, node)) } unless node.body.nil?
+        entry = default_captures(node, build_block_entry_scope(nil, node))
+        without_return_sink { sub_eval(node.body, entry) } unless node.body.nil?
 
-        [lambda_type, MutationWidening.walk_for_outer_mutations(node.body, escaping_closure_captures(node, scope))]
+        after = default_captures(node, escaping_closure_captures(node, scope))
+        [lambda_type, MutationWidening.walk_for_outer_mutations(node.body, after)]
+      end
+
+      # Issue #4362 — a parameter default runs when the lambda is called, so what it writes is captured as the body's
+      # writes are: the default values are read as a second body of the same lambda.
+      def default_captures(node, post_scope)
+        params = node.parameters
+        return post_scope unless params && OperandEffects.any?(params)
+
+        escaping_closure_captures(node.copy(body: params), post_scope)
+      end
+
+      # Issue #4362 — `super` and its block. Which method yields to the block is not known here, so what the block
+      # captures is floored as on any escaping call, and then for a `redo` ({BlockRedoFloor}). The body is not entered
+      # (#2870).
+      def eval_super(node)
+        record_operand_raises(node)
+        after = reset_ivars_past_unknown_code(node, forget_rebound_specials(scope, node))
+        if (block = node.block).is_a?(Prism::BlockNode)
+          # An ordinary call also rebinds the globals its block writes ({#forget_reached_globals}), so they join here.
+          globals = CapturedLocals.writes(block, scope, non_locals: true).grep(/\A\$/)
+          withheld = DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR)
+          after = globals.reduce(after) { |acc, name| bind_capture(acc, name, withheld) }
+          after = BlockRedoFloor.apply(block, scope, escaping_closure_captures(block, after))
+        end
+        [scope.type_of(node, tracer: tracer), after]
       end
 
       # The continuation effects of an escaping closure body: the outer locals it can rebind drop their narrowing, and
@@ -9239,12 +9269,12 @@ module Rigor
       # when the runtime would actually `NoMethodError` on `nil`.
       def build_block_entry_scope(call_node, block_node)
         expected = expected_block_param_types_for(call_node)
-        # Issue #316 — every block body enters with `self` unmodelled (`Scope#entering_opaque_block`); the
-        # yielding method, not the lexical context, decides what `self` is, and Rigor does not track it.
-        # Issue #1358 — a body that may run a match reads the match globals an earlier iteration may have rebound
+        # Issue #316 — every block body enters with `self` unmodelled (`Scope#entering_opaque_block`); the yielding
+        # method, not the lexical context, decides what `self` is, and Rigor does not track it. Issue #1358 — a body
+        # that may run a match reads the match globals an earlier iteration may have rebound
         # ({MatchRebinding.block_entry}).
         entry = MatchRebinding.block_entry(block_self_entry(block_node, call_node), block_node, call_node)
-        entry = entry.entering_block_without_back_edge_marks(block_node)
+        entry = BlockRedoFloor.apply(block_node, scope, entry.entering_block_without_back_edge_marks(block_node))
         scope_with_params = BlockParameterBinder.new(expected_param_types: expected).bind_onto(block_node, entry)
         # ADR-16 Tier A — a plugin `block_as_methods:` entry that matches `(receiver, name)` narrows the
         # body's `self` to the object the DSL `instance_eval`s the block on (`params` on
@@ -9264,10 +9294,9 @@ module Rigor
         end
       end
 
-      # The ADR-16 `block_as_methods:` match for `call_node`, keyed on the explicit receiver's type, or on the
-      # current `self_type` for an implicit-self DSL call (the `params do` / `namespace do` shapes, whose
-      # receiver is the enclosing `Singleton[X]`). A miss leaves the entry scope as built — the false-
-      # positive-safe direction.
+      # The ADR-16 `block_as_methods:` match for `call_node`, keyed on the explicit receiver's type, or on the current
+      # `self_type` for an implicit-self DSL call (the `params do` / `namespace do` shapes, whose receiver is the
+      # enclosing `Singleton[X]`). A miss leaves the entry scope as built — the false-positive-safe direction.
       def macro_block_match(call_node)
         receiver_type =
           if call_node.receiver

@@ -86,6 +86,12 @@ RSpec.describe "Ruby 4.1 AbstractMethodError overlay (#4394)" do
     it "contains, rather than raises, a polyfill with a different superclass" do
       polyfill_loader = loader_with("class AbstractMethodError < StandardError\nend\n")
       expect(polyfill_loader.instance_definition("AbstractMethodError")).to be_nil
+
+      failure = polyfill_loader.definition_build_failures.find { |row| row.first == "AbstractMethodError" }
+      expect(failure).not_to be_nil, "no definition-build-failure row for AbstractMethodError"
+      expect(failure[1]).to eq("RBS::SuperclassMismatchError")
+      expect(failure[3].map(&:to_s)).to include(end_with("data/core_overlay/errors.rbs"),
+                                                end_with(File.join(sig_dir, "abstract.rbs")))
     end
   end
 

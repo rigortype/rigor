@@ -71,6 +71,13 @@ module Rigor
           node.is_a?(Prism::LocalVariableReadNode) && scope.gradual_narrowing?(node.name)
         end
 
+        # Issue #4375 — true when `node` reads a local whose `Numeric` is only Rigor's reading of a number Range it
+        # matched ({Scope#with_range_narrowing_mark}). The value may be an Integer or a Float, so
+        # `call.undefined-method` does not judge a call on it against `Numeric`.
+        def range_numeric?(node, scope)
+          node.is_a?(Prism::LocalVariableReadNode) && scope.declaration_sourced?(:range_narrowing, node.name)
+        end
+
         # The globals whose declared seeds `node` still reads, empty for none: a read of a marked global, or of a
         # local copied from one or more (`sep = $/`, `Scope#declaration_sourced_global_copies`), bare or in
         # parentheses (`($stdout)`).

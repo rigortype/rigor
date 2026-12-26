@@ -90,7 +90,12 @@ RSpec.describe "Ruby 4.1 AbstractMethodError overlay (#4394)" do
       failure = polyfill_loader.definition_build_failures.find { |row| row.first == "AbstractMethodError" }
       expect(failure).not_to be_nil, "no definition-build-failure row for AbstractMethodError"
       expect(failure[1]).to eq("RBS::SuperclassMismatchError")
-      expect(failure[3].map(&:to_s)).to include(end_with("data/core_overlay/errors.rbs"),
+      expected_overlay = if upstream_declares?
+                           a_string_matching(%r{/rbs-[^/]+/core/errors\.rbs})
+                         else
+                           end_with("/data/core_overlay/errors.rbs")
+                         end
+      expect(failure[3].map(&:to_s)).to include(expected_overlay,
                                                 end_with(File.join(sig_dir, "abstract.rbs")))
     end
   end

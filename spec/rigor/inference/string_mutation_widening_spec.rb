@@ -104,6 +104,33 @@ RSpec.describe "String mutation widening", type: :runner do
     end
   end
 
+  # Issue #4395 — Ruby 4.1's `bit_put` rewrites bits in place. The suite's interpreter (4.0) has no `bit_put`, so
+  # these examples are not run under Ruby; the reader `bit_get` is the control that keeps the literal.
+  describe "`bit_put`" do
+    it "widens a Constant literal to String on the straight-line seam, and keeps one the reader only reads" do
+      expect(dumped_types(<<~RUBY)).to eq(["String", '"ab"'])
+        s = +"ab"
+        s.bit_put(0, 1)
+        dump_type(s)
+        t = +"ab"
+        t.bit_get(0)
+        dump_type(t)
+      RUBY
+    end
+
+    it "keeps the non-empty-string witness, since rewriting bits cannot empty the buffer" do
+      sig = {
+        "label.rbs" => <<~RBS
+          class Label
+            %a{rigor:v1:return: non-empty-string}
+            def text: () -> String
+          end
+        RBS
+      }
+      expect(dumped_types("s = Label.new.text\ns.bit_put(0, 1)\ndump_type(s)", sig: sig)).to eq(["non-empty-string"])
+    end
+  end
+
   # ADR-58: a literal ivar seed is widened at every method entry when some method in the class mutates the ivar. The
   # census had no String arm, so even `<<` — a name the table always listed — left the seed pinned.
   describe "the class-level ivar census" do

@@ -1063,15 +1063,28 @@ module Rigor
     # Issue #2656 — stamp the gradual-narrowing mark on the local `name`: a class guard narrowed it from a `Dynamic`
     # value, so its `Nominal` reading is the guard's, not a contract the value was checked against. Rides the ADR-58
     # side-mark machinery under a distinct `:gradual_narrowing` kind, as `:inferred_param` does: the displayed type
-    # stays the narrowed `Nominal` (dispatch, `call.undefined-method` and `call.wrong-arity` read it), and only
-    # `call.argument-type-mismatch` consults the mark ({Analysis::CheckRules::DeclarationSourcedGuard.gradual_narrowed?}).
+    # stays the narrowed `Nominal`, which dispatch reads. `call.argument-type-mismatch` consults the mark
+    # ({Analysis::CheckRules::DeclarationSourcedGuard.gradual_narrowed?}), and so do the three call rules for a receiver
+    # it narrowed to `Object` or `BasicObject` ({Analysis::CheckRules::DeclarationSourcedGuard.open_guard_narrowed?}).
     # Like the `:local` mark it is dropped by `with_local` and intersected by `join`. Applied after the binding.
     def with_gradual_narrowing_mark(name)
-      marks = add_declaration_sourced(:gradual_narrowing, name)
+      marks = drop_local_kind_mark(add_declaration_sourced(:gradual_narrowing, name), :exact_surface, name)
       return self if marks.equal?(@declaration_sourced)
 
       marks = (marks.dup << GRADUAL_HINT).freeze unless marks.include?(GRADUAL_HINT)
       rebuild(declaration_sourced: marks)
+    end
+
+    # Issue #4373 — the local `name` passed an exact test against `Object` or `BasicObject` (`instance_of?`): its class
+    # is known, so it loses the gradual-narrowing mark, and no later predicate over the same edge restores it
+    # ({Inference::Narrowing.keep_gradual_marks}). A later class guard that marks the local again ends this.
+    def with_exact_surface(name)
+      marks = drop_gradual_narrowing_mark(add_declaration_sourced(:exact_surface, name), name)
+      marks.equal?(@declaration_sourced) ? self : rebuild(declaration_sourced: marks)
+    end
+
+    def exact_surface?(name)
+      @declaration_sourced.include?([:exact_surface, name.to_sym])
     end
 
     # Issue #2656 — a ref stamped beside every gradual-narrowing mark, so {#gradual_narrowing_names} can answer "none"

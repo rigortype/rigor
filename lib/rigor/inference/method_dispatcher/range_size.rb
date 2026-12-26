@@ -7,38 +7,57 @@ module Rigor
   module Inference
     module MethodDispatcher
       # Issue #4315 — `Range#size` answers `nil` for a range that does not count, as a String or Date range, or
-      # raises. {ShapeDispatch}'s size tier reads `non-negative-int` for every `Range`; where every member of the
-      # element type but `nil` is known to be no `Numeric`, this marks the call {OptimisticOrigin}, so a nil test on
-      # the size does not fold. The type stays. Every other element type gets no mark: an unknown one, `nil` alone
-      # (an open end), and any member that is a `Numeric`, a class below it or a class or module above it.
+      # raises. {ShapeDispatch}'s size tier reads `non-negative-int` for every `Range`, and the type stays; this
+      # marks the call {OptimisticOrigin} by what the element type says of every member but `nil` (an open end):
+      #
+      # - each known to be a `Numeric`: no mark, the range counts;
+      # - each known to be no `Numeric`: {OptimisticOrigin::IMPLICITLY_RETURNS_NIL}, so a nil test on the size
+      #   neither reports nor drops an arm, and `rigor sig-gen` adds the `nil`;
+      # - anything else, a raw `Range` and an unknown element type included: {OptimisticOrigin::DERIVED}, so a nil
+      #   test on the size is not reported, while the engine types the program as before.
       module RangeSize
         module_function
 
-        # Records the mark on a `size` call whose `Range` receiver does not count, and answers nil.
+        # Records the mark on a `size` call whose `Range` receiver may not count, and answers nil.
         def mark_uncounted(context)
           return unless context.method_name == :size && context.call_node.is_a?(Prism::CallNode)
 
           receiver = context.receiver
-          return unless receiver.is_a?(Type::Nominal) && receiver.class_name == "Range"
-          return unless receiver.type_args.size == 1 && context.scope
-          return unless uncounted?(receiver.type_args.first, context)
+          return unless receiver.is_a?(Type::Nominal) && receiver.class_name == "Range" && context.scope
 
-          context.scope.record_optimistic_origin(context.call_node, OptimisticOrigin::IMPLICITLY_RETURNS_NIL)
+          cause = cause_for(receiver.type_args, context)
+          context.scope.record_optimistic_origin(context.call_node, cause) if cause
           nil
         end
 
-        # Whether some member of `element` is not `nil`, and every such member is known to be no `Numeric`.
-        def uncounted?(element, context)
+        def cause_for(type_args, context)
+          return OptimisticOrigin::DERIVED unless type_args.size == 1
+
+          element = type_args.first
           members = element.is_a?(Type::Union) ? element.members : [element]
           members = members.reject { |member| nil_member?(member) }
-          !members.empty? && members.all? { |member| no_numeric?(member, context) }
+          return if members.all? { |member| numeric?(member, context) }
+          return OptimisticOrigin::IMPLICITLY_RETURNS_NIL if members.all? { |member| no_numeric?(member, context) }
+
+          OptimisticOrigin::DERIVED
         end
 
         def nil_member?(member) = class_name_of(member) == "NilClass"
 
+        # Whether `member` is known to be a `Numeric`.
+        def numeric?(member, context)
+          case member
+          when Type::Difference, Type::Refined then numeric?(member.base, context)
+          when Type::IntegerRange, Type::FloatRange then true
+          else
+            name = class_name_of(member)
+            !name.nil? && numeric_class?(name, context)
+          end
+        end
+
+        # Whether `member` is known to be no `Numeric`.
         def no_numeric?(member, context)
           case member
-          when Type::Union then uncounted?(member, context)
           when Type::Difference, Type::Refined then no_numeric?(member.base, context)
           else
             name = class_name_of(member)
@@ -56,11 +75,21 @@ module Rigor
           end
         end
 
-        # Whether `name` is a known class that is neither `Numeric`, below it nor above it. A superclass the source
-        # writes is read before the environment, which may hold only a stub for the name.
-        def outside_numeric?(name, context)
+        # Whether the class `name` is `Numeric` or below it. A superclass the source writes is read before the
+        # environment, which may hold only a stub for the name.
+        def numeric_class?(name, context)
           environment = context.environment || context.scope.environment
           return false if environment.nil?
+
+          name = external_superclass(name, context.scope, environment) if context.scope.discovered_superclasses.key?(name)
+          !name.nil? && %i[equal subclass].include?(environment.class_ordering(name, "Numeric"))
+        end
+
+        # Whether `name` is a known class that is neither `Numeric`, below it nor above it, read as {#numeric_class?}
+        # reads it. A module is beside `Numeric`, so never known.
+        def outside_numeric?(name, context)
+          environment = context.environment || context.scope.environment
+          return false if environment.nil? || context.scope.discovery.declared_module?(name)
 
           if environment.class_known?(name) && !context.scope.discovered_superclasses.key?(name)
             !environment.rbs_module?(name) && environment.class_ordering(name, "Numeric") == :disjoint
@@ -73,7 +102,7 @@ module Rigor
         # decides, and a chain that writes none ends at `Object`. A superclass the tables cannot read, or one the
         # environment does not know, leaves it unknown.
         def project_class_outside_numeric?(name, scope, environment)
-          return false unless scope.declared_class?(name) && !scope.discovery.declared_module?(name)
+          return false unless scope.declared_class?(name)
 
           chain = Scope::ResolutionChain.for(scope, name, :instance, :constants)
           return false if chain.truncated?
@@ -82,9 +111,20 @@ module Rigor
           external = chain.entries.find { |entry| entry.external? && entry.superclass_edge }
           return written_superclass_readable?(chain.level_classes.compact.last, scope) if external.nil?
 
-          parent = external.candidates.find { |candidate| environment.class_known?(candidate) }
+          parent = environment_class(external, environment)
           !parent.nil? && %i[disjoint superclass].include?(environment.class_ordering(parent, "Numeric"))
         end
+
+        # The first superclass outside the project of a class its source declares, or nil where the chain has none
+        # the environment knows.
+        def external_superclass(name, scope, environment)
+          chain = Scope::ResolutionChain.for(scope, name, :instance, :constants)
+          chain.record(scope)
+          external = chain.entries.find { |entry| entry.external? && entry.superclass_edge }
+          external && environment_class(external, environment)
+        end
+
+        def environment_class(entry, environment) = entry.candidates.find { |name| environment.class_known?(name) }
 
         def written_superclass_readable?(class_name, scope)
           !scope.discovered_superclasses.key?(class_name) || !scope.superclass_of(class_name).nil?

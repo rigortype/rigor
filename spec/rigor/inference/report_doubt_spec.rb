@@ -96,6 +96,16 @@ RSpec.describe Rigor::Inference::ReportDoubt do
     expect(marked_at_probe?("@y = h[:k]\ny = @y\nseen", marks: [slot])).to be(true)
   end
 
+  { "a class variable" => %i[cvar @@y], "a global" => %i[global $y] }.each do |kind, (ref_kind, name)|
+    ["N = h[:k]", "N, _z = h[:k], 1", "N ||= h[:k]", "N &&= h[:k]", "N += h[:k]"].each do |form|
+      it "marks #{kind} at `#{form.sub('N', name.to_s)}`, and drops its mark at a plain write" do
+        write = form.sub("N", name.to_s)
+        expect(marked_at_probe?("#{name} = 1\n#{write}\nseen", [ref_kind, name])).to be(true)
+        expect(marked_at_probe?("#{name} = 1\n#{write}\n#{name} = 1\nseen", [ref_kind, name])).to be(false)
+      end
+    end
+  end
+
   it "keeps a slot's mark at a compound write of it, and drops it where the slot is stored fresh" do
     ["h[:k] += 1", "h[:k] ||= 1", "h[:k] &&= 1"].each do |write|
       expect(marked_at_probe?("#{write}\nseen", slot)).to be(true)
@@ -109,6 +119,20 @@ RSpec.describe Rigor::Inference::ReportDoubt do
     scope = scope_at_probe("seen")
     expect(described_class.doubtful?(read, scope)).to be(true)
     expect(described_class.doubtful?(read, scope.without_indexed_narrowing(:local, :h, :k))).to be(false)
+  end
+
+  it "reads a reader's and a constant's mark only beside the narrowing, and a reader's only for a bare call" do
+    one = Rigor::Type::Combinator.constant_of(1)
+    marked = Rigor::Scope.empty.with_report_doubt(%i[chain local o r]).with_report_doubt([:constant, "A::B"])
+    narrowed = marked.with_method_chain_narrowing(:local, :o, :r, one).with_constant_narrowing("A::B", one, nil)
+    asked = lambda do |source, scope|
+      described_class.doubtful?(Prism.parse("o = 1\n#{source}").value.statements.body.last, scope)
+    end
+    ["o.r", "A::B"].each do |read|
+      expect(asked.call(read, narrowed)).to be(true)
+      expect(asked.call(read, marked)).to be(false)
+    end
+    ["o.r(1)", "o.r { 1 }", "o.s", "A::C"].each { |read| expect(asked.call(read, narrowed)).to be(false) }
   end
 
   it "keeps a mark either arm of a join holds" do

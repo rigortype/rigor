@@ -19,11 +19,12 @@ module Rigor
     # asks {.declines?}. Where two marks meet (a join, a write of a value computed from both) the reasons are united, so
     # no order among them decides what a rule says. A write that replaces the value replaces the reasons too.
     #
-    # `Scope#report_doubts` holds the marks, each under a ref: `[kind, name]` for a variable and `[kind, name, key]` for
-    # the slot `name[key]` of one. A slot's mark speaks of the slot's narrowing (`Scope#indexed_narrowing`) and is read
-    # only while there is one. This module owns the read side and what a write does to a mark; what sets one is the
-    # caller's rule. {SlotNarrowingEscape::DoubtTrigger} is the one there is, for slots, and {.bind} carries its marks
-    # to the variables bound from them.
+    # `Scope#report_doubts` holds the marks, each under a ref: `[kind, name]` for a variable, `[kind, name, key]` for
+    # the slot `name[key]` of one, `[:chain, kind, name, reader]` for `name.reader`, and `[:constant, name]`. All but a
+    # variable's speak of a narrowing, and are read only while there is one. This module owns the read side and what a
+    # write does to a mark; what sets one is the caller's rule: {SlotNarrowingEscape::DoubtTrigger} for slots,
+    # {BlockRedoDoubt} for a write no pass follows, and {EnsureEntryDoubt} for what an `ensure` clause reads. {.bind}
+    # carries the marks to the variables bound from them.
     module ReportDoubt
       # The rules that report on a call for what one name holds.
       CALL_RULES = Set["call.undefined-method", "call.possible-nil-receiver", "call.argument-type-mismatch"].freeze
@@ -38,16 +39,26 @@ module Rigor
         unfollowed: CALL_RULES
       }.freeze
 
-      # The variable kinds a mark is kept for. A global or a class variable takes a row in each table here when a rule
-      # marks one.
-      READS = { Prism::LocalVariableReadNode => :local, Prism::InstanceVariableReadNode => :ivar }.freeze
-      TARGETS = { Prism::LocalVariableTargetNode => :local, Prism::InstanceVariableTargetNode => :ivar }.freeze
-      PLAIN_WRITES = { Prism::LocalVariableWriteNode => :local, Prism::InstanceVariableWriteNode => :ivar }.freeze
+      READS = {
+        Prism::LocalVariableReadNode => :local, Prism::InstanceVariableReadNode => :ivar,
+        Prism::ClassVariableReadNode => :cvar, Prism::GlobalVariableReadNode => :global
+      }.freeze
+      TARGETS = {
+        Prism::LocalVariableTargetNode => :local, Prism::InstanceVariableTargetNode => :ivar,
+        Prism::ClassVariableTargetNode => :cvar, Prism::GlobalVariableTargetNode => :global
+      }.freeze
+      PLAIN_WRITES = {
+        Prism::LocalVariableWriteNode => :local, Prism::InstanceVariableWriteNode => :ivar,
+        Prism::ClassVariableWriteNode => :cvar, Prism::GlobalVariableWriteNode => :global
+      }.freeze
       # The writes that compute from the old value, or may keep it.
       COMPOUND_WRITES = {
         Prism::LocalVariableOrWriteNode => :local, Prism::LocalVariableAndWriteNode => :local,
         Prism::LocalVariableOperatorWriteNode => :local, Prism::InstanceVariableOrWriteNode => :ivar,
-        Prism::InstanceVariableAndWriteNode => :ivar, Prism::InstanceVariableOperatorWriteNode => :ivar
+        Prism::InstanceVariableAndWriteNode => :ivar, Prism::InstanceVariableOperatorWriteNode => :ivar,
+        Prism::ClassVariableOrWriteNode => :cvar, Prism::ClassVariableAndWriteNode => :cvar,
+        Prism::ClassVariableOperatorWriteNode => :cvar, Prism::GlobalVariableOrWriteNode => :global,
+        Prism::GlobalVariableAndWriteNode => :global, Prism::GlobalVariableOperatorWriteNode => :global
       }.freeze
       SLOT_WRITES = Set[
         Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexOperatorWriteNode
@@ -103,7 +114,22 @@ module Rigor
         return scope.report_doubts[[kind, node.name]] if kind
 
         slot = slot_ref(node)
-        scope.report_doubts[slot] unless slot.nil? || scope.indexed_narrowing(*slot).nil?
+        return (scope.report_doubts[slot] unless scope.indexed_narrowing(*slot).nil?) if slot
+
+        fact = fact_ref(node, scope)
+        scope.report_doubts[fact] if fact
+      end
+
+      # The ref of the narrowing `scope` holds for `node`, a constant or a reader called on a variable (`o.r`), or nil.
+      def fact_ref(node, scope)
+        case node
+        when Prism::ConstantReadNode, Prism::ConstantPathNode
+          key = Narrowing.constant_key(node)
+          [:constant, key] unless scope.constant_narrowing(key).nil?
+        when Prism::CallNode
+          root = IndexedNarrowing.stable_receiver(node.receiver) unless node.arguments || node.block
+          [:chain, *root, node.name] if root && scope.method_chain_narrowing(*root, node.name)
+        end
       end
 
       def wrapper?(node)

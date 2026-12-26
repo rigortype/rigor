@@ -22,6 +22,7 @@ require_relative "callee_write_census"
 require_relative "captured_locals"
 require_relative "dynamic_origin"
 require_relative "endless_loop_exit"
+require_relative "ensure_entry_doubt"
 require_relative "error_info"
 require_relative "jump_targets"
 require_relative "loop_jumps"
@@ -1414,12 +1415,15 @@ module Rigor
         result_type = Type::Combinator.constant_of(nil)
         current = scope
         raising = typing_state[RETRY_FRAMES]
+        exports = EnsureEntryDoubt.exports(node)
         node.body.each do |stmt|
+          current = EnsureEntryDoubt.carry(exports, stmt, current)
           entered = current = SlotNarrowingEscape.before_statement(stmt, current, self)
           result_type, current = sub_eval(stmt, current)
           # ADR-135 S3 (#3541, #3578, #3558) — the unmodelled uses the statement holds where no post-call effect runs.
           current = UnmodelledUse.after_statement(stmt, current, self, entered)
           current = SlotNarrowingEscape.after_statement(stmt, current, self, entered)
+          current = EnsureEntryDoubt.carry(exports, stmt, current)
           record_raise_points(raising, stmt, current) if raising
         end
         [result_type, current]
@@ -2961,7 +2965,7 @@ module Rigor
           exit_scope = reduce_scopes_with_nil_injection([primary_scope, *live_rescues.map(&:last)])
         end
 
-        [exit_type, node.ensure_clause ? eval_begin_ensure(node, exit_scope, jump_marks) : exit_scope]
+        [exit_type, node.ensure_clause ? eval_begin_ensure(node, entry, exit_scope, jump_marks) : exit_scope]
       end
 
       # The scope past `node`'s `ensure` clause, entered with `exit_scope`, the `next` and `break` scopes recorded past
@@ -2969,18 +2973,15 @@ module Rigor
       #
       # Issue #1839 — the code after the `begin` runs only when the clause finished from a `begin` that did, so the
       # scope it continues from is the clause's under `exit_scope`. A `return`, `next` or `break` in the clause can
-      # also leave from one that raised, after any prefix of the body: those jumps are taken from the pass under the
-      # widened entry ({#widen_clause_entry}), when a jump sink is installed to collect them ({#jump_sinks_installed?}).
-      def eval_begin_ensure(node, exit_scope, jump_marks)
+      # also leave from one that raised, after any prefix of the body: those jumps are taken from the pass under
+      # {#enter_raised_clause}, when a jump sink is installed to collect them ({#jump_sinks_installed?}).
+      def eval_begin_ensure(node, entry, exit_scope, jump_marks)
         clause = node.ensure_clause
         carry_jumps_through_ensure(clause, jump_marks)
         jumps = jump_sinks_installed? && clause_jumps?(clause.statements)
         record_widened = widening_recorded?
-        widened = clause.statements && (jumps || record_widened) &&
-                  widen_clause_entry(exit_scope, ensure_writes(node), clause.statements)
+        widened = clause.statements && (jumps || record_widened) && enter_raised_clause(node, entry, exit_scope)
         return sub_eval(clause, exit_scope).last unless widened
-
-        record_operand_clause(clause.statements, widened.forget_error_info.forget_last_status) if record_widened
 
         widened_options = record_widened ? {} : UNRECORDED
         if jumps
@@ -3037,9 +3038,18 @@ module Rigor
         false
       end
 
-      # `clause_scope` entering `clause` with the names of `writes` {ClauseWidening.widen} picks rebound to
-      # `Dynamic[top]`, or nil when none changes.
-      def widen_clause_entry(clause_scope, writes, clause) = ClauseWidening.widen(clause_scope, writes, clause)
+      # The scope `node`'s `ensure` clause is checked under, where a `begin` that raised may have led: `exit_scope` with
+      # the names {ClauseWidening.widen} picks rebound to `Dynamic[top]` and the rest of what the `begin` may have moved
+      # marked ({EnsureEntryDoubt.mark}), or nil when neither changes it. Only an entry with a rebound name is recorded
+      # for an operand ({#record_operand_clause}): any other clause there is typed from the scope around the `begin`,
+      # which types it differently, so a mark alone would change types and add reports.
+      def enter_raised_clause(node, entry, exit_scope)
+        statements = node.ensure_clause.statements
+        floored = ClauseWidening.widen(exit_scope, ensure_writes(node), statements)
+        marked = EnsureEntryDoubt.mark(node, floored || exit_scope, entry, exit_scope)
+        record_operand_clause(statements, marked.forget_error_info.forget_last_status) if floored
+        marked unless marked.equal?(exit_scope)
+      end
 
       # Issue #1839 — an operand evaluator ({#thread_operand}) records only the later operands its walk takes, so the
       # index's walk hands a clause it evaluated the scope of the `begin`'s nearest recorded ancestor, which binds

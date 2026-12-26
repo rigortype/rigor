@@ -2679,8 +2679,8 @@ module Rigor
       @indexed_narrowings[indexed_key(receiver_kind, receiver_name, key)]
     end
 
-    # The {Inference::ReportDoubt} marks, by ref (`[kind, name]`, `[kind, name, key]`), each the set of its reasons.
-    # `reasons` are added to the ones the mark has.
+    # The {Inference::ReportDoubt} marks, by ref (`[kind, name]`, `[kind, name, key]`; the rest are listed there), each
+    # the set of its reasons. `reasons` are added to the ones the mark has.
     def with_report_doubt(ref, *reasons)
       current = @report_doubts[ref]
       return self if current && reasons.all? { |reason| current.include?(reason) }

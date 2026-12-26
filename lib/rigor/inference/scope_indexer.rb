@@ -41,6 +41,7 @@ require_relative "mutation_widening"
 require_relative "narrowing"
 require_relative "operand_effects"
 require_relative "statement_evaluator"
+require_relative "ensure_entry_doubt"
 require_relative "reentrant_branches"
 require_relative "struct_fold_safety"
 require_relative "unknown_store_widening"
@@ -197,7 +198,7 @@ module Rigor
       # depends on which method of the cycle is asked first (ADR-84 WD6), and a skipped `def` asks nothing, so such a
       # return may read `Dynamic[top]` in one index and a type in the other. A node the index left out answers nil
       # (`Hash#default` is nil), so a reader that asks for one cannot mistake the file's entry scope for it.
-      def index(root, default_scope:, converged_loop_recording: false, widen_clauses: false,
+      def index(root, default_scope:, converged_loop_recording: false, widen_clauses: false, # rubocop:disable Metrics/AbcSize
                 declared_ivar_types: true, ivar_writer_scope: nil, skipped_defs: nil)
         # Slice A-declarations. Build the declaration overrides first so every scope handed to the StatementEvaluator
         # already carries the table; structural sharing through `Scope#with_local` / `#with_fact` / `#with_self_type`
@@ -209,6 +210,7 @@ module Rigor
         declared_types, discovered_classes =
           DeclarationArtifacts.build_declaration_artifacts(root, default_scope.header_anchors)
         ReentrantBranches.prime(root)
+        EnsureEntryDoubt.prime(root)
         # Merge the indexer's findings on top of whatever the base scope already carries so callers that seed cross-file
         # class knowledge (e.g. the ADR-14 `SigGen::ObservationCollector` pre-walking project `lib/` before scanning
         # `spec/`) keep their seeds alongside the per-file declarations the indexer itself discovers. Indexer-found

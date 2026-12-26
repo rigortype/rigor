@@ -44,6 +44,7 @@ module Rigor
 
           scope = facts.scope
           return nil if scope.nil?
+          return nil if DeclarationSourcedGuard.range_numeric?(call_node.receiver, scope)
 
           finding = finding_for(call_node, facts.receiver_type, scope, lexical_sites) do |union_type|
             return union_undefined_method_diagnostic(path, call_node, union_type, scope, lexical_sites)

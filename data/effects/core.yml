@@ -783,6 +783,12 @@ classes:
     why: "a reentrant Mutex; the same reading"
     methods:
       synchronize: { effects: [], why: "no label; the block joins by containment (WD14)" }
+  # `Thread::Monitor` is the same class as `Monitor`, spelled through its defining namespace (#4396).
+  Thread::Monitor:
+    posture: value
+    why: "a reentrant Mutex; the same reading"
+    methods:
+      synchronize: { effects: [], why: "no label; the block joins by containment (WD14)" }
 
   Queue:
     posture: value

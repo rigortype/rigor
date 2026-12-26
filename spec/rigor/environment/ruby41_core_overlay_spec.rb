@@ -45,6 +45,9 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
     ["Method", :instance, %i[source_range], "source_range.rbs"],
     ["UnboundMethod", :instance, %i[source_range], "source_range.rbs"],
     ["IO::Buffer", :instance, %i[bit_count], "io_buffer.rbs"],
+    ["Thread::Monitor", :instance,
+     %i[enter exit mon_check_owner mon_locked? mon_owned?
+        new_cond synchronize try_enter wait_for_cond], "monitor.rbs"],
     ["Ruby::SourceRange", :instance,
      %i[path absolute_path start_line start_column end_line end_column], "source_range.rbs"]
   ].map do |row|
@@ -97,13 +100,38 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
         Rigor::Environment::RbsLoader.entry_declarations(entry).map { |decl| decl.location.buffer.name.to_s }
       end
       loaded = buffers.grep(%r{/data/core_overlay/}).to_set { |name| File.basename(name) }
-      gated = %w[env.rbs gc.rbs integer.rbs io_buffer.rbs kernel.rbs match_data.rbs module.rbs proc.rbs range_clamp.rbs
-                 source_range.rbs string.rbs]
+      gated = %w[env.rbs gc.rbs integer.rbs io_buffer.rbs kernel.rbs match_data.rbs module.rbs monitor.rbs proc.rbs
+                 range_clamp.rbs source_range.rbs string.rbs]
 
       expect(loaded).to include("class.rbs", "object_space.rbs", "range.rbs", "io_buffer_offsets.rbs")
       expect(loaded & gated).to eq(rbs_declares_additions? ? Set[] : gated.to_set)
       arms = %w[io_buffer_rbs44.rbs proc_rbs44.rbs]
       expect(loaded & arms).to eq(rbs_declares_additions? ? arms.to_set : Set[])
+    end
+
+    # Issue #4396 — rbs 4.4.0 declares the nine core methods itself. The five `monitor`-library aliases
+    # (`mon_enter`, `mon_exit`, `mon_synchronize`, `mon_try_enter`, `try_mon_enter`) come from the overlay
+    # on older lines and from stdlib `monitor` once it loads, so under `libraries: []` they resolve only
+    # where the overlay loads.
+    unless upstream_line
+      it "declares the monitor-library aliases from the overlay on rbs < 4.4" do
+        methods = loader.instance_definition("Thread::Monitor")&.methods
+        expect(methods).not_to be_nil, "Thread::Monitor did not build"
+
+        %i[mon_enter mon_exit mon_synchronize mon_try_enter try_mon_enter].each do |name|
+          expect(methods[name]).not_to be_nil, "Thread::Monitor##{name} is not declared"
+          expect(declaring_files(methods[name])).to all(end_with("/data/core_overlay/monitor.rbs"))
+        end
+      end
+    end
+
+    it "leaves the monitor-library aliases unknown without the library on rbs 4.4", if: upstream_line do
+      methods = loader.instance_definition("Thread::Monitor")&.methods
+      expect(methods).not_to be_nil, "Thread::Monitor did not build"
+
+      %i[mon_enter mon_exit mon_synchronize mon_try_enter try_mon_enter].each do |name|
+        expect(methods[name]).to be_nil, "Thread::Monitor##{name} should come from stdlib monitor, not core"
+      end
     end
 
     # Issue #4189 — the arm prepended to rbs 4.4.0's declaration. The first one wins the selection, so the order is
@@ -181,7 +209,9 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
       ["Ruby::SourceRange", :instance, :path, "source_range.rbs",
        "module Ruby\n  class SourceRange < Object\n    def path: () -> String\n  end\nend\n"],
       ["IO::Buffer", :instance, :bit_count, "io_buffer.rbs",
-       "class IO::Buffer\n  def bit_count: () -> Integer\nend\n"]
+       "class IO::Buffer\n  def bit_count: () -> Integer\nend\n"],
+      ["Thread::Monitor", :instance, :synchronize, "monitor.rbs",
+       "class Thread::Monitor\n  def synchronize: [T] () { () -> T } -> T\nend\n"]
     ].each do |class_name, kind, name, file, signature|
       next if upstream_line && !every_line.include?(file)
 

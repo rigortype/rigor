@@ -1,0 +1,1 @@
+- **[rigor check]** `rigor check` understands Ruby 4.1's core `Thread::Monitor` with `Monitor` as its alias, typing `synchronize` and reporting typos on the class. ([#4402](https://github.com/rigortype/rigor/pull/4402))

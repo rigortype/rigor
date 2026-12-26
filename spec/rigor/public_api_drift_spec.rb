@@ -104,7 +104,6 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     environment()
     eql?(req:other)
     evaluate(req:node,key:tracer)
-    exact_surface?(req:name)
     external_ancestor_name_candidates(req:class_name,key:name_memo,key:mixins)
     fact_store()
     facts_for(key:target,key:bucket)

@@ -69,8 +69,8 @@ module Rigor
         # Issue #2656 — true when `node` reads a local a class guard narrowed from a `Dynamic` value
         # ({Scope#with_gradual_narrowing_mark}). `call.argument-type-mismatch` judges such an argument by its class
         # rather than against the parameter's literals (`ArgumentType.gradual_narrowing_accepted?`), and
-        # `call.undefined-method` reads it for a guard that names no surface ({.open_guard_narrowed?}); the other rules
-        # read the narrowed `Nominal` as before.
+        # `call.undefined-method`, `call.wrong-arity` and `call.argument-type-mismatch` read it for a receiver whose
+        # guard names no surface ({.open_guard_narrowed?}); elsewhere the narrowed `Nominal` is read as before.
         def gradual_narrowed?(node, scope)
           node.is_a?(Prism::LocalVariableReadNode) && scope.gradual_narrowing?(node.name)
         end
@@ -80,7 +80,8 @@ module Rigor
         # which methods the value has: `call.undefined-method`, `call.wrong-arity` and `call.argument-type-mismatch`
         # do not judge a call on such a receiver against the class's method table.
         def open_guard_narrowed?(node, type, scope)
-          type.is_a?(Type::Nominal) && OPEN_SURFACE_CLASSES.include?(type.class_name) && gradual_narrowed?(node, scope)
+          type.is_a?(Type::Nominal) && OPEN_SURFACE_CLASSES.include?(type.class_name) && gradual_narrowed?(node, scope) &&
+            !scope.declaration_sourced?(:exact_surface, node.name)
         end
 
         # The globals whose declared seeds `node` still reads, empty for none: a read of a marked global, or of a

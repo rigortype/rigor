@@ -821,8 +821,10 @@ module Rigor
 
         edges.map do |edge|
           names.reduce(edge) do |acc, name|
-            keep = !(acc.gradual_narrowing?(name) || acc.exact_surface?(name) || acc.local(name).nil?)
-            keep ? acc.with_gradual_narrowing_mark(name) : acc
+            next acc if acc.local(name).nil?
+
+            acc = acc.with_gradual_narrowing_mark(name)
+            scope.declaration_sourced?(:exact_surface, name) ? acc.with_exact_surface(name) : acc
           end
         end
       end

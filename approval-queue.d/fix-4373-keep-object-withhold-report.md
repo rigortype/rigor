@@ -25,6 +25,4 @@ The second. A false report weighs more than a remaining one, and the remaining o
 
 ## To undo
 
-Remove `DeclarationSourcedGuard.open_guard_narrowed?` and its calls in `undefined_method.rb`, `wrong_arity.rb` and
-`argument_type.rb`, `Scope#with_exact_surface` and its use in `narrowing.rb`, and the fixture
-`spec/integration/fixtures/object_class_test.rb` with its snapshot and examples.
+Revert the pull request.

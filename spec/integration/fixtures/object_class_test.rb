@@ -110,6 +110,25 @@ def not_exact(p)
   p.upcase
 end
 
+# An exact test that only one path passed leaves the earlier guard standing past the join. Each prints "A".
+def exact_on_the_side(p)
+  return unless p.is_a?(Object)
+
+  puts "plain" if p.instance_of?(Object)
+  p.upcase
+end
+
+def exact_both_arms(p)
+  return unless p.is_a?(Object)
+
+  if p.instance_of?(Object)
+    puts "x"
+  else
+    puts "y"
+  end
+  p.select { |x| x }.size rescue p.upcase
+end
+
 # A test against any other class still narrows. The rest raise `NoMethodError`: `instance_of?` is exact, a value that
 # was an `Object` before the guard stays one, and a write ends the guard's reading.
 def control_integer(p) = p.is_a?(Integer) ? p.upcase : "a" # GENUINE

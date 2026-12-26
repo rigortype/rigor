@@ -493,7 +493,9 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
     # retry pass's re-evaluation overwrites the first pass's entry.
     def entry_bindings(source, node_class, name, base_scope: scope)
       entries = {}.compare_by_identity
-      on_enter = ->(node, s) { entries[node] = s.local(name) || s.ivar(name) if node.is_a?(node_class) }
+      on_enter = lambda do |node, s|
+        entries[node] = s.local(name) || s.ivar(name) || s.cvar(name) || s.global(name) if node.is_a?(node_class)
+      end
       described_class.new(scope: base_scope, on_enter: on_enter).evaluate(parse_program(source))
       entries.values
     end
@@ -544,6 +546,442 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       RUBY
       # One re-evaluation puts nothing new on the edge, so the literal holds.
       expect(post.local(:y)).to eq(literals.call(nil, 1))
+    end
+
+    ["$tries", "@@tries"].each do |counter|
+      describe "a `#{counter}` counter" do
+        let(:source) do
+          <<~RUBY
+            #{counter} = 0
+            begin
+              #{counter} += 1
+              raise "boom" if #{counter} < 3
+            rescue
+              retry
+            end
+          RUBY
+        end
+
+        it "widens the binding the body re-enters with, floored as the retried clause reads it" do
+          before_the_write = source.sub("  #{counter} += 1\n", "  ping if #{counter}\n  #{counter} += 1\n")
+          bindings = entry_bindings(before_the_write, Prism::IfNode, counter.to_sym)
+          expect(bindings.first.describe).to eq("0 | Dynamic[top]")
+        end
+
+        it "keeps the counter folded in a `begin` without `retry`" do
+          control = source.sub("  retry\n", "  nil\n")
+          expect(entry_bindings(control, Prism::IfNode, counter.to_sym)).to eq([literals.call(1)])
+        end
+      end
+
+      it "carries a `#{counter}` rebound only in the retrying arm, floored at the edge" do
+        source = <<~RUBY
+          #{counter} = 0
+          begin
+            raise "boom" if #{counter} < 3
+          rescue
+            #{counter} += 1
+            retry
+          end
+        RUBY
+        expect(entry_bindings(source, Prism::IfNode, counter.to_sym).map(&:describe)).to eq(["0 | 1 | Dynamic[top]"])
+      end
+    end
+
+    it "carries what the retrying arm writes to a global the body writes too" do
+      source = <<~RUBY
+        $state = "idle"
+        begin
+          ping if $state
+          $state = "busy"
+          work
+        rescue
+          $state = fetch
+          retry
+        end
+      RUBY
+      expect(entry_bindings(source, Prism::IfNode, :$state).map(&:describe)).to eq(["\"idle\" | Dynamic[top]"])
+    end
+
+    it "carries the exception a retrying `rescue => $err` leaves in a global the body writes" do
+      source = <<~RUBY
+        $err = nil
+        begin
+          ping if $err
+          $err = nil
+          work
+        rescue => $err
+          retry
+        end
+      RUBY
+      bindings = entry_bindings(source, Prism::IfNode, :$err)
+      expect(bindings.map(&:describe)).to eq(["Dynamic[top] | StandardError | nil"])
+    end
+
+    # The first-entry value of either is whatever the rest of the program left there, so no binding states it.
+    ["$intro", "@@intro"].each do |name|
+      it "leaves a `#{name}` only the retrying arm introduces unbound" do
+        source = <<~RUBY
+          begin
+            ping if #{name}
+            work
+          rescue
+            #{name} ||= 1
+            retry
+          end
+        RUBY
+        expect(entry_bindings(source, Prism::IfNode, name.to_sym)).to eq([nil])
+      end
+    end
+
+    it "leaves `$~` reading as it does without the `retry`" do
+      source = <<~RUBY
+        return unless "ab" =~ /(a)/
+        begin
+          ping if $~
+          work
+        rescue
+          return if "c" =~ /(c)/
+          retry
+        end
+      RUBY
+      read = entry_bindings(source, Prism::IfNode, :$~).last
+      control = entry_bindings(source.sub("  retry\n", "  nil\n"), Prism::IfNode, :$~).last
+      expect([read.describe, control.describe]).to eq(%w[MatchData MatchData])
+    end
+
+    it "leaves `$!` reading the outer rescue's exception" do
+      source = <<~RUBY
+        begin
+          work
+        rescue ArgumentError
+          begin
+            ping if $!
+            work
+          rescue TypeError
+            retry
+          end
+        end
+      RUBY
+      expect(entry_bindings(source, Prism::IfNode, :$!).map(&:describe)).to eq(["ArgumentError"])
+    end
+
+    describe "as `flow.always-truthy-condition` sees it" do
+      def truthy_rows(source)
+        program = Prism.parse(source).value
+        with_rbs = Rigor::Scope.empty(environment: Rigor::Environment.default)
+        index = Rigor::Inference::ScopeIndexer.index(program, default_scope: with_rbs, widen_clauses: true)
+        collector = Rigor::Analysis::CheckRules::AlwaysTruthyConditionCollector
+        collector.diagnostics("mem.rb", collector.new(index).collect(program)).map(&:line)
+      end
+
+      it "reports nothing on a global retry counter" do
+        source = <<~RUBY
+          $tries = 0
+          begin
+            $tries += 1
+            raise "boom" if $tries < 3
+          rescue
+            retry
+          end
+        RUBY
+        expect(truthy_rows(source)).to eq([])
+      end
+
+      it "reports nothing on a class-variable or rescue-arm retry counter" do
+        source = <<~RUBY
+          class Counter
+            @@tries = 0
+            begin
+              @@tries += 1
+              raise "boom" if @@tries < 3
+            rescue
+              retry
+            end
+          end
+
+          $arm = 0
+          begin
+            raise "boom" if $arm < 3
+          rescue
+            $arm += 1
+            retry
+          end
+        RUBY
+        expect(truthy_rows(source)).to eq([])
+      end
+
+      it "reports nothing on a global a method the retrying arm calls writes" do
+        source = <<~RUBY
+          def slow_down
+            $mode = :slow
+          end
+
+          $mode = :fast
+          begin
+            puts "fast" if $mode == :fast
+            raise "boom"
+          rescue
+            slow_down
+            retry
+          end
+        RUBY
+        expect(truthy_rows(source)).to eq([])
+      end
+
+      # The body writes `$st`; each clause changes it by something the engine does not see as a write of the name.
+      {
+        "a direct call" => "bump",
+        "a helper" => "via_helper",
+        "a call on a project object" => "Bumper.new.bump",
+        "a call in an operand" => "x = [bump]",
+        "a call in a condition" => "nil if bump",
+        "`send`" => "send(:bump)",
+        "`eval`" => "eval('$st = :two')",
+        "`binding.eval`" => "binding.eval('$st = :two')",
+        "a lambda's `call`" => "-> { $st = :two }.call",
+        "a `def`" => "def late = 1; bump",
+        "a `class` body" => "class Held; $st = :two; end",
+        "a `module` body" => "module Kept; $st = :two; end",
+        "an `alias`" => "$alt = :two",
+        "a write of its own" => "$st = :two",
+        "a block" => "[1].each { $st = :two }"
+      }.each do |label, clause|
+        it "reports nothing when the retrying clause changes a global through #{label}" do
+          alias_line = label == "an `alias`" ? "alias $alt $st" : ""
+          source = <<~RUBY
+            #{alias_line}
+            def bump
+              $st = :two
+              rand < 0.5
+            end
+            def via_helper = bump
+            class Bumper
+              def bump = ($st = :two)
+            end
+            $st = nil
+            begin
+              if $st.nil?
+                $st = :one
+                raise "boom"
+              else
+                puts "one" if $st == :one
+                raise "again"
+              end
+            rescue
+              #{clause}
+              retry
+            end
+          RUBY
+          expect(truthy_rows(source)).to eq([])
+        end
+      end
+
+      # Project code the engine does not read as a write runs from these clauses. Ruby takes the marked branch both
+      # ways: each program prints "one" once.
+      {
+        "a `rescue` matcher's `===`" => [<<~DEFS, "rescue Flaky", "nil"],
+          module Flaky
+            def self.===(_error)
+              bump
+              true
+            end
+          end
+        DEFS
+        "a project `to_s` under `puts`" => [<<~DEFS, "rescue", "puts Note.new"],
+          class Note
+            def to_s
+              bump
+              "note"
+            end
+          end
+        DEFS
+        "a top-level `def sleep`" => ["def sleep(*) = bump\n", "rescue", "sleep 0"],
+        "a project exception's `message`" => [<<~DEFS, "rescue Boom => e", "e.message"]
+          class Boom < StandardError
+            def message
+              bump
+              "boom"
+            end
+          end
+        DEFS
+      }.each do |label, (definitions, rescue_line, clause)|
+        it "reports nothing when project code the engine cannot see changes a global: #{label}" do
+          source = <<~RUBY
+            STATES = %i[one two two].freeze
+            def bump
+              $st = STATES[$hid]
+              $hid += 1
+            end
+            #{definitions}
+            $hid = 0
+            $st = nil
+            begin
+              if $st.nil?
+                $st = :one
+                raise defined?(Boom) ? Boom : "boom"
+              else
+                puts "one" if $st == :one
+                raise defined?(Boom) ? Boom : "again" if $hid < 3
+              end
+            #{rescue_line}
+              #{clause}
+              retry
+            end
+          RUBY
+          expect(truthy_rows(source)).to eq([])
+        end
+      end
+
+      # The clause grows the array in place, so `$q.size == 2` is false after the `retry` and "two" is never printed.
+      it "reports nothing on a global array the retrying clause changes in place" do
+        source = <<~RUBY
+          $q = [1]
+          begin
+            if $q.size == 1
+              $q = [1, 2]
+              raise "boom"
+            else
+              puts "two" if $q.size == 2
+              raise "again" if $q.size < 5
+            end
+          rescue
+            $q.push(0)
+            retry
+          end
+        RUBY
+        expect(truthy_rows(source)).to eq([])
+      end
+
+      def reported(source)
+        configuration = Rigor::Configuration.new(Rigor::Configuration::DEFAULTS.merge("workers" => 0))
+        runner = Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil)
+        diagnostics = guarded_run_source(runner, source: source, path: "mem.rb").diagnostics
+        diagnostics.map { |d| [d.qualified_rule, d.line] }.grep_v(->((rule, _)) { rule.start_with?("rbs.") })
+      end
+
+      # A guard narrows what the clause left in `$st`, and code the engine does not see writes it again before the body
+      # reads it. Ruby takes `if $st` both ways. The other rows of these programs, on `$k`, are not the clause's.
+      {
+        "a `class` body" => <<~RUBY,
+          QUEUE = [nil, :on]
+          $st = nil
+          begin
+            raise "a" if $st.nil?
+            class Reset; $st = QUEUE.shift; end
+            puts "on" if $st
+            raise "b" if $st.nil?
+          rescue
+            $st = :on
+            retry
+          end
+        RUBY
+        "a project `sleep`" => <<~RUBY,
+          def sleep(*) = ($st = nil if ($k += 1) == 1)
+          $k = 0
+          $st = nil
+          begin
+            raise "a" if $st.nil?
+            sleep 0
+            puts "on" if $st
+            raise "b" if $k < 2
+          rescue
+            $st = :on
+            retry
+          end
+        RUBY
+        "a `$stdout` sink" => <<~RUBY
+          class Sink
+            def initialize(io) = @io = io
+            def write(*args) = ($st = nil if ($k += 1) == 1; @io.write(*args))
+          end
+          $k = 0
+          $stdout = Sink.new($stdout)
+          $st = nil
+          begin
+            raise "a" if $st.nil?
+            puts "work"
+            puts "on" if $st
+            raise "b" if $k < 4
+          rescue
+            $st = :on
+            retry
+          end
+        RUBY
+      }.each do |label, source|
+        it "reports nothing on a guarded flag only the clause writes, rewritten through #{label}" do
+          test_line = source.lines.index { |line| line.include?('puts "on"') } + 1
+          expect(reported(source).map(&:last)).not_to include(test_line)
+        end
+      end
+
+      it "reports no possible `nil` on a search of a global only the clause writes" do
+        source = <<~RUBY
+          $path = "a/b"
+          tries = 0
+          begin
+            tries += 1
+            i = $path.index("/")
+            puts i + 1
+            raise "boom" if tries < 3
+          rescue
+            $path += "/c"
+            retry
+          end
+        RUBY
+        expect(reported(source)).to eq([])
+      end
+
+      # `$,` is punctuation like the match data, and an ordinary global.
+      it "carries a `$,` the retrying clause writes" do
+        source = <<~RUBY
+          $, = nil
+          begin
+            puts "sep" if $,
+            raise "a" unless $,
+          rescue
+            $, = "-"
+            retry
+          end
+        RUBY
+        expect(truthy_rows(source)).to eq([])
+      end
+
+      it "reports nothing on a multiple assignment's global only the retrying arm introduces" do
+        source = <<~RUBY
+          begin
+            puts "y" if $intro36
+            work
+          rescue
+            $intro36, $x36 = 1, 2
+            retry
+          end
+        RUBY
+        expect(truthy_rows(source)).to eq([])
+      end
+
+      # Guard: a rescue clause keeps reading `Dynamic[top]` for a global or class variable the body moved, since a
+      # write inside a block or an operand is on no scope the retry widening reads.
+      it "reports nothing in a clause reached after a write inside a block or an operand" do
+        source = <<~RUBY
+          $a = nil
+          begin
+            [1].each { $a = 1; work; $a = nil }
+          rescue
+            puts "x" if $a
+            retry
+          end
+
+          $b = nil
+          begin
+            return ($b = 1; work)
+          rescue
+            puts "x" if $b
+            retry
+          end
+        RUBY
+        expect(truthy_rows(source)).to eq([])
+      end
     end
 
     it "does not join an arm that ends in retry into the exit" do

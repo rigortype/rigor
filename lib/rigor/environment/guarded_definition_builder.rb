@@ -52,16 +52,39 @@ module Rigor
       # rbs caches its definitions by the normalised name, so an alias and its target are one build, and a
       # cached one is answered without entering the record.
       def build_instance(type_name)
+        return super unless loop_possible?
+
         name = env.normalize_module_name(type_name)
         instance_cache[name] || guarded(:instance, name) { super }
       end
 
       def build_singleton(type_name)
+        return super unless loop_possible?
+
         name = env.normalize_module_name(type_name)
         singleton_cache[name] || guarded(:singleton, name) { super }
       end
 
       private
+
+      # rbs rejects every other way a build can ask for itself, so only a module's `singleton(T)` self type closes a
+      # loop, and an env that declares none needs no record. A push refuses every open `type_of` capture (ADR-129's
+      # `any` rule), and typing builds definitions, so the record is kept only where it can be read.
+      def loop_possible?
+        return @loop_possible unless @loop_possible.nil?
+
+        @loop_possible = declares_singleton_self_type?
+      end
+
+      def declares_singleton_self_type?
+        # rbs 3.x cannot parse a `singleton(…)` self type and has no class for one.
+        return false unless defined?(::RBS::AST::Declarations::Module::SingletonSelf)
+
+        env.class_decls.each_value.any? do |entry|
+          entry.is_a?(::RBS::Environment::ModuleEntry) &&
+            entry.self_types.any?(::RBS::AST::Declarations::Module::SingletonSelf)
+        end
+      end
 
       def guarded(side, name)
         state = TypingState.current

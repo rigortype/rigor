@@ -77,8 +77,32 @@ RSpec.describe Rigor::Environment::GuardedDefinitionBuilder do
   end
 
   describe "the in-progress record" do
-    let(:env) { environment_for("class K\n  def x: () -> Integer\nend\n") }
+    let(:plain_class) { "class K\n  def x: () -> Integer\nend\n" }
+    # A record is kept only in an env where a loop is possible, so one unrelated module has a singleton self type.
+    let(:marker) { RecursiveDefinitionCases::SINGLETON_SELF_TYPES ? "module Marker : singleton(Object)\nend\n" : "" }
+    let(:env) { environment_for(plain_class + marker) }
     let(:builder) { described_class.new(env: env) }
+
+    def refused_by_a_build(builder)
+      state = Rigor::TypingState.current
+      state.open_capture
+      begin
+        builder.build_instance(type_name("K"))
+      ensure
+        refused, = state.close_capture
+      end
+      refused
+    end
+
+    # A push refuses every open capture (ADR-129), and typing builds definitions: with a push for every build the
+    # `type_of` memo stored no entry whose typing met a class first.
+    it "leaves a type_of capture alone in an env where no singleton self type can close a loop" do
+      expect(refused_by_a_build(described_class.new(env: environment_for(plain_class)))).to be(false)
+    end
+
+    it "refuses a type_of capture where it keeps a record", **needs_singleton_self_types do
+      expect(refused_by_a_build(builder)).to be(true)
+    end
 
     it "forgets a build that raised, so the class builds afterwards" do
       allow(builder.ancestor_builder).to receive(:instance_ancestors).and_raise(SystemStackError)

@@ -3,7 +3,7 @@
 - **PR:** [#4370](https://github.com/rigortype/rigor/pull/4370)
 - **Issue:** [#4367](https://github.com/rigortype/rigor/issues/4367)
 - **Class:** open-choice
-- **Precedent:** [#3517](https://github.com/rigortype/rigor/issues/3517), which withholds the report on `v = xs.pop` and keeps its type
+- **Precedent:** [#3770](https://github.com/rigortype/rigor/pull/3770)
 - **Decided:** 2026-12-26
 
 ## Background
@@ -19,7 +19,7 @@
 
 ## Decision
 
-The mark. A local written from `recv[0, n]` or `recv.slice(0, n)` on a core `Array`, a Tuple or a String, where `n` is `Dynamic` or a union of `Dynamic` with non-negative Integers, takes `Scope#with_popped_element_mark`.
+The mark. A local written from `recv[0, n]` or `recv.slice(0, n)` on a core `Array`, a Tuple or a String, where `n` is `Dynamic` or a union of `Dynamic` with non-negative Integers, takes `Scope#with_popped_element_mark`. This follows #3770, ratified, which withholds the report on `v = xs.pop` and keeps its type.
 
 ## To undo
 

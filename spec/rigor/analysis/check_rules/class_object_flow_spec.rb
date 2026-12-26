@@ -294,10 +294,34 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
       end
     end
 
-    # A withheld argument is passed over, and the next one is judged.
-    describe "the arguments after a withheld one" do
-      it "reports a later mismatch on a one-overload call" do
-        expect(reports(<<~RUBY)).to eq([[4, 'got "x"']])
+    # Judging the argument after a withheld one would report on values the same condition makes safe.
+    describe "a withheld argument drops the whole call" do
+      it "where the later value is correlated with the class object" do
+        expect(reports(<<~RUBY)).to eq([])
+          def f(flag)
+            c = flag ? Integer : String
+            v = flag ? 1 : "s"
+            Q.new.pair2(c, v) if c == Integer
+            Q.new.pairm(c, v) if c == Integer
+          end
+          f(true); f(false) # prints: Integer 1 Integer 1
+        RUBY
+      end
+
+      it "where the later value is `nil` only when the call is skipped" do
+        expect(reports(<<~RUBY)).to eq([])
+          def f(flag)
+            c = flag ? Integer : String
+            size = flag ? 4 : nil
+            Q.new.pair2(c, size) if c == Integer
+          end
+          f(true); f(false) # prints: Integer 4
+        RUBY
+      end
+
+      # Known limit: the `"x"` is wrong on every run that reaches the call, and goes unreported.
+      it "also where the later value is wrong whatever the class object is (a known limit)" do
+        expect(reports(<<~RUBY)).to eq([])
           def f
             c = Q.new.nk
             $stderr.puts c
@@ -307,46 +331,13 @@ RSpec.describe Rigor::Analysis::CheckRules::ClassObjectFlow do
         RUBY
       end
 
-      it "reports a later mismatch on the multi-overload channel" do
-        expect(reports(<<~RUBY)).to eq([[4, 'got "x"']])
+      it "reports the later value when the class object is accepted" do
+        expect(reports(<<~RUBY)).to eq([[2, 'got "x"']])
           def f
-            c = Q.new.nk
-            $stderr.puts c
-            Q.new.pairm(c, "x")
+            Q.new.pair2(Integer, "x")
           end
           f # prints: Integer x
         RUBY
-      end
-
-      it "stays silent when the later argument is accepted" do
-        expect(reports(<<~RUBY)).to eq([])
-          def f
-            c = Q.new.nk
-            $stderr.puts c
-            Q.new.pair2(c, 1)
-            Q.new.pairm(c, 1)
-          end
-          f # prints: Integer 1 Integer 1
-        RUBY
-      end
-
-      it "drops the whole call when the withheld argument's verdict rests on an inferred parameter" do
-        program = <<~RUBY
-          class W
-            def go
-              operate(Integer)
-              operate(String)
-            end
-
-            def operate(klass)
-              $stderr.puts klass
-              Q.new.pair2(klass, "x")
-            end
-          end
-          W.new.go # prints: Integer x String x
-        RUBY
-
-        expect(reports(program, config: { "parameter_inference" => true })).to eq([])
       end
     end
 

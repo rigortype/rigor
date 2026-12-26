@@ -49,10 +49,9 @@ needed: the rule carries its own proof of which classes are apart.
   positions are found through parentheses, a ternary, `if` / `unless`, `case`, `&&`, `||` and `begin` / `rescue`, and
   not into a call. An instance, class or global variable, a multiple-assignment or other target, an operator write, and
   a bare `super` or a `binding`, `eval`, `instance_eval`, `class_eval` or `module_eval` call in the body withhold.
-- *Later arguments*: a withheld argument is passed over and the next one is judged, so a definite mismatch after it is
-  still reported (`pair2(c, "x")` reports the `"x"`). This is the one report the rule can add at a line that reported
-  before, on the same call and another argument. An argument whose verdict rests on an inferred parameter is not passed
-  over, and drops the whole call as it did; so do the other declines.
+- *The rest of the call*: a withheld argument drops the report for the whole call, as the other declines do. Judging the
+  next argument was tried and reported on programs Ruby runs, since the condition that makes the class object safe
+  usually makes the value passed with it safe too (`Q.new.pair2(c, v) if c == Integer`).
 
 Readings made while building it, each toward withholding except the last:
 
@@ -65,18 +64,26 @@ Readings made while building it, each toward withholding except the last:
 - The opaque calls are matched by name with any receiver, their block forms included.
 - A parameter is not a write, an optional one included.
 
-What the rule gives up: a wrong class in a class-object instance variable is never reported when the refusal is partial,
-since the census follows no instance variable (`@c = flag ? Integer : String` passed to `singleton(Integer)`), and the
-same holds for class and global variables. A local with another read is the same loss (`puts c; Q.new.one(c)`).
+What goes quiet: a wrong class in a local with another read (`puts c; Q.new.one(c)`), and in a class, instance or global
+variable, which the census does not follow, so `@c = flag ? Integer : String` passed to `singleton(Integer)` is never
+reported. The same holds for a single wrong class that the proof never holds apart from the parameter's: two `Errno::`
+classes, or a pair naming `KeyError`, `NameError` or `LoadError`.
 
 Known limits:
 
 - A call under a wrong guard (`Q.new.one(c) if c == String`), which raises in Ruby, is not reported: the guard reads
   the local. Narrowing class objects is [#4360](https://github.com/rigortype/rigor/issues/4360).
-- A union with a `nil` or another plain value beside the class objects.
-- A `Binding` reached through `send(:binding)` or another computed call.
-- A condition correlated with the value that reads no class object, `retry` and `redo` included.
-- A value tested through a reader, a method, a constant, an element, `tap` or a block form
+- A definite mismatch after a withheld argument goes unreported: with `pair2: (singleton(Integer), Integer) -> void`,
+  `puts c; Q.new.pair2(c, "x")` says nothing about the `"x"`.
+- Two `Errno::` classes are never proven apart, since which names share an errno depends on the platform:
+  `k = Errno::EPERM; puts k; Q.new.enoent(k)`, for `enoent: (singleton(Errno::ENOENT)) -> void`, is not reported.
+- `KeyError`, `NameError` and `LoadError` are never proven apart from another class where the `did_you_mean`
+  signatures are loaded: they prepend a module, so `RbsProof#class_ancestors` answers nothing. Changing it would add
+  `rbs.contradicting-signature` rows, so it is left.
+- A union with a `nil` or another plain value beside the class objects still reports.
+- A `Binding` reached through `send(:binding)` or another computed call still reports.
+- A condition correlated with the value that reads no class object, `retry` and `redo` included, still reports.
+- A value tested through a reader, a method, a constant, an element, `tap` or a block form still reports
   ([#4358](https://github.com/rigortype/rigor/issues/4358)).
 
 Measured on the first version of the rule: `tool/engine_diag_diff.rb` removed no row and added none on Rigor's own
@@ -85,18 +92,19 @@ rule withholds, lost or false. It was not completed for the later changes. The s
 
 ## To undo
 
-- In `lib/rigor/analysis/check_rules/argument_type.rb`: remove the two `&& !passed_over?(...)` conditions, `passed_over?`,
-  `class_object_flow_unread?`, `mark_partial_class_object` and `singleton_class_names`, restore the two mismatch hashes
-  the mark wraps, and drop their `private_class_method` names, the `require_relative` and the header's mention.
+- In `lib/rigor/analysis/check_rules/argument_type.rb`: remove the `class_object_flow_unread?` line of
+  `argument_report_withheld?`, `class_object_flow_unread?`, `mark_partial_class_object` and `singleton_class_names`,
+  restore the two mismatch hashes the mark wraps, and drop their `private_class_method` names, the `require_relative`
+  and the header's mention.
 - Delete `lib/rigor/analysis/check_rules/class_object_flow.rb`, and its `require_relative` and `class_object_flow`
   reader in `lexical_method_sites.rb`.
 - Delete the `lib/rigor/analysis/check_rules/class_object_flow.rb` entry from
   `spec/rigor/declaration_facts/producers.yml`.
-- Delete `spec/rigor/analysis/check_rules/class_object_flow_spec.rb`, and the three examples of
+- Delete `spec/rigor/analysis/check_rules/class_object_flow_spec.rb`,
+  `spec/rigor/analysis/check_rules/class_object_flow_names_spec.rb`, and the three examples of
   `spec/rigor/analysis/check_rules/argument_type_spec.rb` that name Issue #4239's mark or "no file to ask".
 - Remove the paragraph on class objects from the `call.*` row of `docs/type-specification/diagnostic-policy.md`, and the
   changelog fragment if it is unreleased.
 
-`spec/rigor/analysis/check_rules/class_object_flow_names_spec.rb`, go with it. The second consult's stricter rule would
-replace `ClassObjectFlow#direct?` alone. #4238 (the union rule of #2851) is planned on top of this rule and would report
-on the flows it now withholds if it were removed.
+The second consult's stricter rule would replace `ClassObjectFlow#direct?` alone. #4238 (the union rule of #2851) is
+planned on top of this rule and would report on the flows it now withholds if it were removed.

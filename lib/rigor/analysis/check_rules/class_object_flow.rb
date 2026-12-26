@@ -9,8 +9,8 @@ require_relative "../../type"
 module Rigor
   module Analysis
     module CheckRules
-      # Issue #4239 — when `call.argument-type-mismatch` may report an argument made only of class objects that its
-      # parameter refuses in part.
+      # Issue #4239 — when `call.argument-type-mismatch` may report an argument made of class objects, alone or
+      # beside `Dynamic` members, that its parameter refuses in part.
       #
       # A class-object type is an upper bound: `singleton(Numeric)` holds `Integer` too, and narrowing does not read
       # every test a program makes of such a value (`unless c == String`, `[Integer, Float].include?(c)`,
@@ -113,7 +113,9 @@ module Rigor
         private_class_method :provably_disjoint?
 
         # The class `name` stands for, without a leading `::`: an RBS class alias (`Mutex` is `Thread::Mutex`) reads
-        # as its target, which heads the alias's ancestors. A name RBS has no ancestors for is kept.
+        # as its target, which heads the alias's ancestors. A name RBS has no ancestors for is kept. Where a signature
+        # prepends a module (`did_you_mean` on `KeyError`, `NameError`, `LoadError`) the module heads them, and
+        # {.provably_disjoint?} proves nothing of the class.
         def self.unaliased(name, loader)
           loader.ancestor_names_for(name).first || name
         end

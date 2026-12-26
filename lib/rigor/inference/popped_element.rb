@@ -67,7 +67,8 @@ module Rigor
       private
 
       # `:popped` when `value`'s every possible `nil` comes from a withheld call, a core `Array#pop` or an
-      # unknown-length slice (and at least one arm is such a call), `:nil_free` when `value` types without `nil`, and nil otherwise.
+      # unknown-length slice (and at least one arm is such a call), `:nil_free` when `value` types without `nil`, and
+      # nil otherwise.
       def verdict(value)
         case value
         when Prism::CallNode then withheld_call?(value) ? :popped : nil_free_verdict(value)

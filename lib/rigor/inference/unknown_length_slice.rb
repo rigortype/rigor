@@ -19,7 +19,7 @@ module Rigor
       # The syntactic pre-check, asked of every local write: `[]` or `slice` with a written `0` and a second argument
       # that is not an Integer literal.
       def shaped?(call)
-        return false unless call.name == :[] || call.name == :slice
+        return false unless %i[[] slice].include?(call.name)
 
         arguments = call.arguments&.arguments
         return false if arguments.nil? || arguments.size != 2 || call.block || call.safe_navigation?

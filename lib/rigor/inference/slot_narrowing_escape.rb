@@ -124,13 +124,13 @@ module Rigor
           next if block_given? && !yield(key)
           next if exempt.include?([key.receiver_kind, key.receiver_name, key.key])
 
-          kind = key.receiver_kind
+          kind = IndexedNarrowing::SlotWrite.receiver_kind(key.receiver_kind)
           name = key.receiver_name
           stale = verdicts.fetch(name) do
             verdicts[name] =
               hand_off ? call_stales?(node, kind, name, scope, walk) : write_stales?(node, kind, name, walk)
           end
-          scope = scope.with_indexed_narrowing(kind, name, key.key, floor) if stale
+          scope = IndexedNarrowing::SlotWrite.after_visit(scope, key, node, walk.nesting, stale)
         end
         scope
       end

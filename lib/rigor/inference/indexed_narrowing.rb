@@ -40,9 +40,8 @@ module Rigor
     #   `receiver[key] op= value` / `&&=` (issue #1218) — replaces it: the narrowing is dropped, and the
     #   evaluator may record the stored value. A store under another literal key keeps it.
     # - Any other store, and a mutator from {MutationWidening::SHAPE_MUTATORS} (e.g. `params.merge!(x)`,
-    #   `params.default = 0`), drops it, except that a fact that cannot be `nil`, on a slot whose read may be, is
-    #   floored to `Dynamic[top]` where the write is not proven able to empty or replace the slot: see
-    #   {SlotWrite} (issue #4151).
+    #   `params.default = 0`), drops it. Where the write is not proven able to empty or replace the slot, the scope
+    #   remembers it as filled: see {SlotWrite} (issue #4151).
     #
     # The last two are implemented in `StatementEvaluator#eval_call`'s post-dispatch path through
     # {.invalidate_after_call}.
@@ -120,8 +119,8 @@ module Rigor
       # Removes recorded narrowings invalidated by `call_node`. Two patterns:
       #
       # - `receiver[key] = value` (a `:[]=` against a stable receiver): {.invalidate_indexed_write}.
-      # - Any mutator from `SHAPE_MUTATORS` against a stable receiver: {SlotWrite.mutator} floors or
-      #   drops EVERY entry rooted at that receiver.
+      # - Any mutator from `SHAPE_MUTATORS` against a stable receiver: {SlotWrite.mutator} drops EVERY
+      #   narrowing rooted at that receiver.
       #
       # Returns the updated scope. Always-safe (only forgets; never invents).
       def invalidate_after_call(call_node:, current_scope:)
@@ -148,8 +147,8 @@ module Rigor
       #
       # Issue #1218 — a literal single index drops that one slot and leaves the others. Any other index list on a
       # stable receiver — a key that is not a literal (`h[k] = 1` may be `h[:e] = 1`), a multi-index splice
-      # (`s[0, 1] = [1, 2]` shifts every later slot), a splat — may write any slot, so {SlotWrite.store} floors or
-      # drops every narrowing on the receiver. So does a negative Integer index on a receiver not shown to be a
+      # (`s[0, 1] = [1, 2]` shifts every later slot), a splat — may write any slot, so {SlotWrite.store} drops
+      # every narrowing on the receiver. So does a negative Integer index on a receiver not shown to be a
       # `Hash`: on an `Array` `a[-1]` is the slot some non-negative index also names. An unstable receiver records
       # no narrowing.
       def invalidate_indexed_write(node, current_scope, stored: nil)

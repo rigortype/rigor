@@ -1026,8 +1026,8 @@ projections:
   position_shifting_adders:
     constant: Rigor::Inference::IndexedNarrowing::SlotWrite::POSITION_SHIFTING_ADDERS
     why: >-
-      The adders that can place an element before an existing index and so move every later one, which ends a slot
-      narrowing (#4151). `<<`, `push`, `append` and `concat` add at the end only.
+      The adders that can place an element before an existing index and so move every later one, so the slot a
+      `||=` filled is no longer known to be at its index (#4151). `<<`, `push`, `append` and `concat` add at the end only.
     shape: by_class_set
     of: [Array]
     names: { Array: [insert, prepend, unshift] }

@@ -1517,11 +1517,10 @@ module Rigor
         return copied if copied
 
         bound = post_rhs.with_local(node.name, rhs_type)
-        # ADR-67 WD6b — a local whose RHS is (transitively) rooted at an inferred parameter inherits the
-        # "inferred, not declared" mark, so a subsequent use of the local declines the negative rules for the
-        # same lower-bound reason (`vindex = codepoints[i] - x; vindex < y`). The mark is STICKY across
-        # narrowing/joins (see `Scope#without_inferred_param_mark`), so a genuine rewrite from a non-param RHS
-        # must clear it here. No-op unless the `parameter_inference:` gate seeded a parameter this RHS reaches.
+        # ADR-67 WD6b — a local whose RHS is (transitively) rooted at an inferred parameter inherits the "inferred, not
+        # declared" mark, so its later uses decline the negative rules too (`vindex = codepoints[i] - x; vindex < y`).
+        # The mark is STICKY across narrowing/joins (`Scope#without_inferred_param_mark`), so a rewrite from a
+        # non-param RHS clears it here. No-op unless the `parameter_inference:` gate seeded a parameter it reaches.
         return bound.with_inferred_param_mark(node.name) if
           Analysis::CheckRules::InferredParamGuard.rooted?(node.value, scope)
 
@@ -1536,7 +1535,8 @@ module Rigor
       end
 
       def withheld_nil?(value, rhs_type, post_rhs)
-        UnmatchedCase.marked_value?(value, post_rhs) || PoppedElement.stamps?(value, rhs_type, scope, tracer) || IndexedNarrowing::SlotWrite.filled_read?(value, post_rhs)
+        UnmatchedCase.marked_value?(value, post_rhs) || IndexedNarrowing::SlotWrite.filled_read?(value, post_rhs) ||
+          PoppedElement.stamps?(value, rhs_type, scope, tracer)
       end
 
       # Issue #667 — true when this write copies a value whose constancy rests on a foreign published

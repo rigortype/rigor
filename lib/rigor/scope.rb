@@ -915,7 +915,7 @@ module Rigor
         self_type: self_type,
         block_self_unknown: block_self_unknown,
         ivars: EMPTY_VAR_BINDINGS,
-        indexed_narrowings: reject_kept(@indexed_narrowings) { |k, _| ivar_indexed_key?(k) || k.receiver_kind == :filled_ivar },
+        indexed_narrowings: reject_kept(@indexed_narrowings) { |k, _| ivar_indexed_key?(k) },
         method_chain_narrowings: reject_kept(@method_chain_narrowings) { |k, _| k.receiver_kind == :ivar },
         declaration_sourced: reject_kept(@declaration_sourced) { |ref| ref[0] == :ivar },
         published_constant_sourced: reject_kept(@published_constant_sourced) { |ref| ref[0] == :ivar },
@@ -938,7 +938,7 @@ module Rigor
 
     # An indexed narrowing of an ivar, or of a `key?` guard's key read from one ({#key_guard_rooted_at?}).
     def ivar_indexed_key?(indexed_key)
-      return true if indexed_key.receiver_kind == :ivar
+      return true if Inference::IndexedNarrowing::SlotWrite.receiver_kind(indexed_key.receiver_kind) == :ivar
 
       key = indexed_key.key
       key.is_a?(Inference::KeyPresenceGuard::KeyExpr) && key.root[0] == :ivar
@@ -2655,6 +2655,7 @@ module Rigor
 
       lookup = indexed_key(receiver_kind, receiver_name, key)
       filled = Inference::IndexedNarrowing::SlotWrite::FILLED[lookup.receiver_kind]
+      # The filled entry of the slot goes with its narrowing.
       filled &&= indexed_key(filled, receiver_name, key)
       return self unless @indexed_narrowings.key?(lookup) || (filled && @indexed_narrowings.key?(filled))
 
@@ -2918,7 +2919,9 @@ module Rigor
         cvars: joined_cvars,
         globals: joined_globals,
         discovery: @discovery,
-        indexed_narrowings: join_slot_table(other.indexed_narrowings),
+        indexed_narrowings: Inference::IndexedNarrowing::SlotWrite.join(
+          join_bindings(@indexed_narrowings, other.indexed_narrowings), @indexed_narrowings, other.indexed_narrowings
+        ),
         method_chain_narrowings: join_bindings(@method_chain_narrowings, other.method_chain_narrowings),
         # ADR-58 WD1 — a ref is declaration-sourced after a join only when BOTH branches agree it is. If either
         # path made the binding flow-live (a method-local nil write / failed-guard narrowing), the merge is
@@ -3160,19 +3163,6 @@ module Rigor
       refs.each_with_object({}) { |ref, acc| (acc[ref[1]] ||= []) << ref if ref[0] == :global_copy }
     end
 
-    # An arm that still narrows a slot has filled it too, so a mark survives its join with such an arm.
-    def join_slot_table(theirs)
-      joined = join_bindings(@indexed_narrowings, theirs)
-      [[@indexed_narrowings, theirs], [theirs, @indexed_narrowings]].reduce(joined) do |acc, (marked, narrowed)|
-        marked.reduce(acc) do |table, (slot, fact)|
-          kind = Inference::IndexedNarrowing::SlotWrite::FILLED.key(slot.receiver_kind)
-          next table unless kind && narrowed.key?(indexed_key(kind, slot.receiver_name, slot.key))
-
-          table.merge(slot => fact).freeze
-        end
-      end
-    end
-
     def indexed_key(receiver_kind, receiver_name, key)
       # Positional `new` (field-definition order) skips the keyword hash a keyword `new` allocates.
       IndexedKey.new(receiver_kind.to_sym, receiver_name.to_sym, key)
@@ -3189,7 +3179,7 @@ module Rigor
       sym_name = receiver_name.to_sym
       filled = Inference::IndexedNarrowing::SlotWrite::FILLED[sym_kind]
       filtered = @indexed_narrowings.reject do |k, _|
-        ((k.receiver_kind == sym_kind || k.receiver_kind == filled) && k.receiver_name == sym_name) ||
+        (k.receiver_name == sym_name && (k.receiver_kind == sym_kind || k.receiver_kind.equal?(filled))) ||
           key_guard_rooted_at?(k.key, sym_kind, sym_name)
       end
       filtered.size == @indexed_narrowings.size ? @indexed_narrowings : filtered.freeze

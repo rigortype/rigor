@@ -8,6 +8,7 @@ require_relative "../rbs_type_translator"
 require_relative "../external_ancestor_resolution"
 require_relative "../void_origin"
 require_relative "../optimistic_origin"
+require_relative "../../environment/skeleton_classes"
 require_relative "argument_distribution"
 require_relative "interface_shape"
 require_relative "class_keyed_block_params"
@@ -268,7 +269,7 @@ module Rigor
             method_definition = MethodLookup.lookup_method(environment, class_name, kind, method_name, context.scope,
                                                            call_node: context.call_node)
             return nil unless method_definition
-            return nil if context.public_only && method_private?(method_definition)
+            return nil if beyond_call?(method_definition, class_name, context)
             # Issue #823 — a declaration that states the member's presence and parameters but not its
             # return (`%a{rigor:v1:inferred-return}`, written by `rigor-rbs-inline` on every type slot it
             # DEFAULTED). Declining here is the whole mechanism: this tier's product IS the return type, so
@@ -292,6 +293,14 @@ module Rigor
             # Defensive: if RBS' definition builder raises on a broken hierarchy (e.g., partially loaded
             # user signatures), the dispatcher MUST stay fail-soft.
             nil
+          end
+
+          # A private method that does not answer the call: one found for an explicit receiver by `public_only`, or
+          # one a skeleton class or its subclass only inherits (#4310 — `Gem::Package.open` found `Kernel#open`).
+          def beyond_call?(method_definition, class_name, context)
+            (context.public_only && method_private?(method_definition)) ||
+              Environment::SkeletonClasses.unreachable_inherited?(method_definition, class_name, context.call_node,
+                                                                  context.environment.rbs_loader)
           end
 
           # The `self` a call on a sequence's element keeps: the sequence (#1794), unless the caller already set one.

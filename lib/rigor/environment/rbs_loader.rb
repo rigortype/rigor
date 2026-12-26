@@ -28,6 +28,7 @@ require_relative "definition_build_error"
 require_relative "unreadable_signature"
 require_relative "../rooted_glob"
 require_relative "../typing_state"
+require_relative "skeleton_classes"
 
 module Rigor
   class Environment
@@ -49,6 +50,7 @@ module Rigor
     # rubocop:disable-next Metrics/ClassLength
     class RbsLoader
       include ReceiverSurface
+      include SkeletonClasses::Ancestry
       prepend DefinitionBuildClock
 
       # ADR-129 G4 — keyed on the class name, answered from the loader's RBS environment (or, for `class_known?`, the

@@ -1,0 +1,12 @@
+# Classes whose upstream RBS is a skeleton: it declares the class, and little or nothing of what the class answers
+# (issue #4310). Loaded by `Rigor::Environment::SkeletonClasses`; docs/type-specification/rbs-compatible-types.md
+# § "Skeleton declarations" states what a listed class means.
+#
+# The list is of classes, never of method names, so a method the library adds later is covered too. A class belongs
+# here when the loaded RBS declares it and leaves out most of its public methods.
+#
+# rbs 4.3.0 and 4.4.0 `core/rubygems/package.rbs`: a constructor on three of these four classes and nothing else.
+- Gem::Package
+- Gem::Package::TarHeader
+- Gem::Package::TarReader
+- Gem::Package::TarReader::Entry

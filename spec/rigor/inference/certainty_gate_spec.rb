@@ -29,6 +29,49 @@ RSpec.describe Rigor::Inference::CertaintyGate do
     end
   end
 
+  describe "a report-only mark (#4315)" do
+    let(:causes) { Rigor::Inference::OptimisticOrigin }
+
+    let(:marked_scope) { marked(causes::REPORT_ONLY) }
+
+    def parse(source) = Prism.parse(source, scopes: [%i[v w]]).value.statements.body.first
+
+    it "is not there for a typing reader, on a binding or on a node" do
+      marked_scope.record_optimistic_origin(node, causes::REPORT_ONLY)
+      %i[carrier any_doubt].each do |mode|
+        expect(described_class.truthiness(node, type, marked_scope, declines_on: mode)).to eq(:truthy)
+      end
+      expect([marked_scope.optimistic_local(:v), marked_scope.optimistic_origin(node)]).to eq([nil, nil])
+    end
+
+    ["v", "w = v", "(v)", "v && true", "true || v", "v.nil?", "!v", "v == nil"].each do |source|
+      it "reaches a reader that reports through #{source}" do
+        expect(described_class.truthiness(parse(source), type, marked_scope, declines_on: :report)).to be_nil
+      end
+    end
+
+    it "does not reach a call that asks no nil question, or a value the mark is not bound to" do
+      ["v.succ", "w"].each do |source|
+        expect(described_class.doubtful?(parse(source), marked_scope, declines_on: :report)).to be(false)
+      end
+    end
+
+    it "leaves the other side of a join as it was" do
+      lookup = marked(causes::IMPLICITLY_RETURNS_NIL)
+      [marked_scope.join(lookup), lookup.join(marked_scope)].each do |joined|
+        expect(joined.optimistic_local(:v)).to eq(causes::IMPLICITLY_RETURNS_NIL)
+      end
+      expect(marked_scope.join(scope).optimistic_local(:v, report: true)).to eq(causes::DERIVED)
+    end
+
+    it "leaves a reporting reader answering what :any_doubt answers, for every other cause" do
+      [nil, causes::IMPLICITLY_RETURNS_NIL, causes::PLUGIN_NIL_FREE, causes::COPIED, causes::DERIVED].each do |cause|
+        expect(described_class.doubtful?(node, marked(cause), declines_on: :report))
+          .to be(described_class.doubtful?(node, marked(cause), declines_on: :any_doubt))
+      end
+    end
+  end
+
   it "answers what the type proves, and nil where it proves nothing" do
     combinator = Rigor::Type::Combinator
     { combinator.constant_of(nil) => :falsey, combinator.constant_of(1) => :truthy,
@@ -96,7 +139,7 @@ RSpec.describe Rigor::Inference::CertaintyGate do
       {
         "certainty_gate.rb" => [%i[truthiness predicate_certainty], %i[old_value_proven? optimistic_local],
                                 %i[old_value_proven? optimistic_ivar], %i[doubtful? typing_cause],
-                                %i[doubtful? resolve]],
+                                %i[doubtful? resolve], %i[doubtful? report_doubt?]],
         # What a miss answers at each clause of a `case` the gate doubts, and the arm it takes, beside the hits.
         "expression_typer/missed_clause.rb" => [%i[arm miss_answer]],
         # Keeps the declared type of the read that carries the mark itself, and reads which boolean a miss adds.
@@ -105,7 +148,8 @@ RSpec.describe Rigor::Inference::CertaintyGate do
                                   %i[widen_optimistic_predicate_constant miss_answer]],
         # The write sites and the loop rebind carry a mark on and judge nothing. `proof_carrying_call?` asks whether a
         # call's method can answer `nil` at all, which no mark records (the `&&` / `||` rule's case iii).
-        "statement_evaluator.rb" => [%i[optimistic_rhs_miss miss_answer], %i[optimistic_origin_for resolve],
+        "statement_evaluator.rb" => [%i[optimistic_rhs_origin report_mark], %i[optimistic_rhs_miss miss_answer],
+                                     %i[optimistic_origin_for resolve],
                                      %i[eval_multi_write destructuring_marks],
                                      %i[eval_multi_write destructuring_slot_mark],
                                      %i[proof_carrying_call? nil_answers?]],

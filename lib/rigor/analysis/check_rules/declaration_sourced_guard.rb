@@ -76,8 +76,8 @@ module Rigor
         end
 
         # Issue #4373 — true when `type`, the type of `node` or one arm of it, is the `Object` or `BasicObject` a class
-        # guard narrowed a `Dynamic` value to. Every object is an instance of both, so the guard says nothing about which
-        # methods the value has, and no rule may take the class's method table as the value's.
+        # guard narrowed a `Dynamic` value to. Every object is an instance of both, so the guard says nothing about
+        # which methods the value has, and no rule may take the class's method table as the value's.
         def open_guard_narrowed?(node, type, scope)
           type.is_a?(Type::Nominal) && OPEN_SURFACE_CLASSES.include?(type.class_name) && gradual_narrowed?(node, scope)
         end

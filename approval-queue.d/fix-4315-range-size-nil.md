@@ -3,7 +3,7 @@
 - **PR:** [#4328](https://github.com/rigortype/rigor/pull/4328)
 - **Issue:** [#4315](https://github.com/rigortype/rigor/issues/4315)
 - **Class:** open-choice
-- **Precedent:** `Hash#[]` and `Array#first` read nil-free and take an `OptimisticOrigin` mark
+- **Precedent:** none — sets one
 - **Decided:** 2026-12-26
 
 ## Background
@@ -19,7 +19,7 @@ The engine typed `Range#size` as `non-negative-int` for every range, but Ruby an
 
 ## Decision
 
-The fourth option. The type never changes, an arm comes alive only where the range does not count, and a doubt that is not settled removes a report and adds none.
+The fourth option. It follows `Hash#[]` and `Array#first`, which read nil-free and take an `OptimisticOrigin` mark. The type never changes, an arm comes alive only where the range does not count, and a doubt that is not settled removes a report and adds none.
 
 `rigor sig-gen` adds a `nil` with the lookup's mark only: `def span(a, b) = (a..b).size` with `Date` ends is generated as `(Date a, Date b) -> (nil | Integer)`, and with a `Range[untyped]` as `Integer`.
 

@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../../type"
+require_relative "../operand_effects"
 require_relative "complements"
 
 module Rigor
@@ -39,6 +40,48 @@ module Rigor
             right = literal_nodes(pattern.right)
             left && right && (left + right)
           end
+        end
+
+        # Whether `pattern` holds a guard, or a pin of anything but a literal or a constant: code that may give the
+        # subject another value, through a closure or another object as well as by a write it shows.
+        def guarded_or_pinned?(pattern)
+          case pattern
+          when Prism::IfNode, Prism::UnlessNode, Prism::PinnedVariableNode then true
+          when Prism::PinnedExpressionNode then !constant_or_literal?(pattern.expression)
+          else pattern.compact_child_nodes.any? { |child| guarded_or_pinned?(child) }
+          end
+        end
+
+        def constant_or_literal?(node)
+          case node
+          when Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::IntegerNode, Prism::FloatNode,
+               Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode, Prism::SymbolNode,
+               Prism::RegularExpressionNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode
+            true
+          else false
+          end
+        end
+
+        # Notes on every `expr in pat` of an `&&` / `||` chain the variables the chain writes or captures into, by any
+        # operand: a literal pattern on one of them narrows nothing ({.chain_written}), since the edges of one operand
+        # are laid over the value another one left. The outermost chain is read first, and it covers the inner ones.
+        def mark_chain(node)
+          return unless node.is_a?(Prism::AndNode) || node.is_a?(Prism::OrNode)
+
+          written = OperandEffects.written_variables(node)
+          mark_matches(node, written) unless written.empty?
+        end
+
+        def mark_matches(node, written)
+          if node.is_a?(Prism::MatchPredicateNode) && !node.frozen?
+            node.instance_variable_set(:@rigor_chain_written, chain_written(node) | written)
+          end
+          node.compact_child_nodes.each { |child| mark_matches(child, written) }
+        end
+
+        # The names {.mark_chain} noted on the match `node`.
+        def chain_written(node)
+          node.instance_variable_get(:@rigor_chain_written) || []
         end
 
         # `[matched, unmatched]` of `current` under `literal === current` for each of `literals` in turn, or nil where

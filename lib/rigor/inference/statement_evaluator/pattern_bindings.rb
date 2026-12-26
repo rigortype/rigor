@@ -603,7 +603,8 @@ module Rigor
                              :append_array_splat_binding, :floor_pattern_slots, :pattern_class_constraint,
                              :opaque_pattern_subject?, :collect_union_pattern_bindings, :pattern_match_impossible?,
                              :decomposable_as_array?, :decomposable_as_hash?, :merge_pattern_bindings,
-                             :singleton_to_nominal, :capture_pattern_type, :alternation_capture_type, :value_capture_type,
+                             :singleton_to_nominal, :capture_pattern_type, :value_capture_type,
+                             :alternation_capture_type,
                              :collect_alternation_pattern_bindings
       end
     end

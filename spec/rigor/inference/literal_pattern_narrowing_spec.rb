@@ -468,6 +468,16 @@ RSpec.describe "literal pattern narrowing", type: :runner do
       RUBY
     end
 
+    it "carries the names to an inner chain on the right" do
+      expect(dumps(<<~RUBY)).to eq(["1?"])
+        require "rigor/testing"
+        include Rigor::Testing
+        if (v = [nil, 1].sample).class && ((v in 1) && (w = 2))
+          dump_type(v)
+        end
+      RUBY
+    end
+
     it "narrows nothing in a three-part chain that writes it" do
       program = <<~RUBY
         require "rigor/testing"

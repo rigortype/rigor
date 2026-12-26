@@ -65,26 +65,13 @@ module Rigor
           end
         end
 
-        # Notes on every `expr in pat` of an `&&` / `||` chain the variables the chain writes or captures into, by any
-        # operand: a literal pattern on one of them narrows nothing ({.chain_written}), since the edges of one operand
-        # are laid over the value another one left. The outermost chain is read first, and it covers the inner ones.
-        def mark_chain(node)
-          return unless node.is_a?(Prism::AndNode) || node.is_a?(Prism::OrNode)
+        # `outer`, and the variables `node` writes or captures into when it is an `&&` / `||` chain. A literal pattern
+        # on one of them narrows nothing anywhere in the chain, whose edges lay one operand's over the value another
+        # left.
+        def chain_names(node, outer)
+          return outer unless node.is_a?(Prism::AndNode) || node.is_a?(Prism::OrNode)
 
-          written = OperandEffects.written_variables(node)
-          mark_matches(node, written) unless written.empty?
-        end
-
-        def mark_matches(node, written)
-          if node.is_a?(Prism::MatchPredicateNode) && !node.frozen?
-            node.instance_variable_set(:@rigor_chain_written, chain_written(node) | written)
-          end
-          node.compact_child_nodes.each { |child| mark_matches(child, written) }
-        end
-
-        # The names {.mark_chain} noted on the match `node`.
-        def chain_written(node)
-          node.instance_variable_get(:@rigor_chain_written) || []
+          outer | OperandEffects.written_variables(node)
         end
 
         # `[matched, unmatched]` of `current` under `literal === current` for each of `literals` in turn, or nil where

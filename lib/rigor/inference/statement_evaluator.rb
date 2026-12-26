@@ -4612,19 +4612,22 @@ module Rigor
 
       # {#eval_and_or}, and with `edges:` also the operator's truthy and falsey edge scopes as a predicate
       # ({#eval_with_edges}), read off the scopes its operands left rather than off the joined result.
-      def and_or_with_edges(node, edges:)
-        Narrowing::InPatterns.mark_chain(node)
+      #
+      # `rewritten:` is what the enclosing chains write or capture into ({Narrowing::InPatterns.chain_names}): the edges
+      # here are built from the operands' own, so each takes those names down.
+      def and_or_with_edges(node, edges:, rewritten: [])
+        rewritten = Narrowing::InPatterns.chain_names(node, rewritten)
         and_node = node.is_a?(Prism::AndNode)
-        left_type, left_scope, truthy_left, falsey_left = eval_with_edges(node.left, scope)
+        left_type, left_scope, truthy_left, falsey_left = eval_with_edges(node.left, scope, rewritten)
         right_entry = and_node ? truthy_left : falsey_left
         right_type, right_scope, truthy_right, falsey_right =
-          edges ? eval_with_edges(node.right, right_entry) : sub_eval(node.right, right_entry)
+          edges ? eval_with_edges(node.right, right_entry, rewritten) : sub_eval(node.right, right_entry)
         skipped_type = and_node ? Narrowing.narrow_falsey(left_type) : Narrowing.narrow_truthy(left_type)
 
         # Control never reaches any statement after `a or raise` via the RHS edge — the RHS scope is discarded.
         if branch_terminates?(node.right, right_type)
           skipped_scope = and_node ? falsey_left : truthy_left
-          return [skipped_type, skipped_scope, *(Narrowing.predicate_scopes(node, skipped_scope) if edges)]
+          return [skipped_type, skipped_scope, *(Narrowing.predicate_scopes(node, skipped_scope, rewritten) if edges)]
         end
 
         # A dead RHS is still evaluated and its scope still joins, so a write inside it nil-injects exactly as
@@ -4673,14 +4676,14 @@ module Rigor
       # Integer` in the body and reported `n + 1`. Those edges are built from the scopes the operands left instead —
       # the right operand's edge under the left operand's, and the join where either path reaches the edge. Issue
       # #1223 threads such a write for every operand, not only for a statement-position one.
-      def eval_with_edges(node, entry)
+      def eval_with_edges(node, entry, rewritten = [])
         unless and_or_right_effects?(node)
           type, post = sub_eval(node, entry)
-          return [type, post, *OperandChainEffects.edges(node, Narrowing.predicate_scopes(node, post))]
+          return [type, post, *OperandChainEffects.edges(node, Narrowing.predicate_scopes(node, post, rewritten))]
         end
 
         @on_enter&.call(node, entry)
-        evaluator_at(entry).send(:and_or_with_edges, node, edges: true)
+        evaluator_at(entry).send(:and_or_with_edges, node, edges: true, rewritten: rewritten)
       end
 
       def and_or_right_effects?(node)

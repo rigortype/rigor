@@ -1,4 +1,4 @@
-- **[engine]** A literal value pattern (`in :add`, `expr in 1 | 2`) narrows a local or instance variable that holds a union of literals, as `===` does. ([#4255](https://github.com/rigortype/rigor/issues/4255))
+- **[engine]** A literal value pattern (`in :add`, `expr in 1 | 2`) narrows a local or instance variable that holds a union of literals, as `===` does. ([#4383](https://github.com/rigortype/rigor/pull/4383))
   - A lookup such a pattern guards no longer reports `call.possible-nil-receiver` for a `nil` that cannot occur.
   - A second test of a variable inside a clause that now cannot pass or cannot fail reports `flow.always-truthy-condition`, as after `when`.
   - A pattern that does not match narrows a local only, since a subclass or `instance_variable_set` can give an instance variable a value its class never writes.

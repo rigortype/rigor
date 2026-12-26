@@ -15,6 +15,22 @@ The bundled return override answered `Array[Array[String?]]` for `CSV.read`, `re
 - **The concrete `CSV::Table[CSV::Row]` / `CSV::Row`.** Catches a misspelt method on a table, and adds the reports above.
 - **`Dynamic` over that shape.** A method on `Dynamic[CSV::Table[CSV::Row]]` still reads the facet, so fields and destructured rows still report.
 - **`Dynamic` over both shapes, `Array | CSV::Table`.** Silent today, because nothing downstream reads a two-class facet. It keeps the reading of which calls name the headers, for a facet that changes no report.
+- **A union in place of `Dynamic[top]`.** A call is undefined only where every arm lacks it, and a union is never `nil`. Measured against `master` as rows added / rows removed; "specs" are this change's 25 programs, "review" the review programs, "matrix" 224 generated uses, "GitLab" the 49 files that make one of the four calls. "Table" is a bare `CSV::Table` (`CSV::Row` for `parse_line`).
+
+  | `headers:` true / unknown | specs | review | matrix | GitLab |
+  | --- | --- | --- | --- | --- |
+  | `Dynamic` / `Dynamic` (taken) | 0 / 13 | 5 / 576 | 17 / 159 | 0 / 57 |
+  | `Dynamic` / Table or Array | 0 / 13 | 6 / 574 | 14 / 154 | 0 / 57 |
+  | Table or `Dynamic` / Table or Array | 0 / 13 | 10 / 569 | 14 / 154 | not run |
+  | Table / Table or Array | 7 / 13 | 16 / 528 | 10 / 147 | 0 / 57 |
+  | Table / Table or `Array[untyped]` | 7 / 13 | 16 / 528 | 8 / 147 | 0 / 57 |
+  | `CSV::Table[CSV::Row]` / that or Array | 14 / 13 | 103 / 505 | 16 / 147 | not run |
+
+  Why each stays above 0 on programs Ruby runs:
+  - Every one: `x = 1 if rows.size >= 0; x + 1` is reported, since `CSV::Table#size` is `Integer` where `Array#size` folds the test.
+  - A union for unknown calls only: calls with a true `headers:` stay `Dynamic`, so `n = 1 if rows; n.succ` stays reported there. With the unknown union, `row = rows.first; row["a"].strip` is reported too (only the `Array[untyped]` form avoids that).
+  - Any choice that reads a Table: `@rows = []` and then the result is `def.ivar-write-mismatch`; ActiveSupport methods (`pluck`, `index_by`) are missing on a Table or Row; a project's own `CSV` class is overridden ([#4340](https://github.com/rigortype/rigor/issues/4340)); converted fields read as `String`.
+  - `CSV::Table` or `Dynamic[top]` as the unknown answer counted the same as `Dynamic[top]` in the specs and the matrix.
 - **`Dynamic[top]`.** No method called on the result is reported, and the override only has to tell whether headers are off. It has two costs. A truthiness, `nil?` or comparison test on the result keeps both arms, so `x = 1 if t; x + 1`, `x = t ? 1 : nil; x + 1` and the same under `if t.size >= 0` or `if t.nil?` report where `master` did not. And true reports are lost: a misspelt method on the result, and a `nil` that comes from the program's own `if` (`t = CSV.read(path, headers: true) if x; t.size`).
 
 ## Decision

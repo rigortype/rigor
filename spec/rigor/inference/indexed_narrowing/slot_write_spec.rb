@@ -37,6 +37,13 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
     rows(source, rbs).any? { |_, rule| rule == "call.possible-nil-receiver" } ? :reported : :withheld
   end
 
+  def dumped_after(write)
+    source = "class S\n  def run(h)\n    h[:k] ||= 0\n    #{write}\n    x = h[:k]\n    Rigor.dump_type(x)\n  end\nend\n"
+    signature = "class S\n  def run: (Hash[Symbol, Integer?] h) -> void\nend\n"
+    diagnostics = analyze(source, sig: { "s.rbs" => signature }).diagnostics
+    diagnostics.filter_map { |d| d.message[/\Adump_type: (.*)/, 1] }.fetch(0)
+  end
+
   def after(write, **params) = outcome("h[:k] ||= 0\n    #{write}", **params)
 
   def after_on_array(write, **params)
@@ -60,14 +67,20 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       "h.replace({})" => :reported, # NoMethodError
       "h.transform_values! { |v| v }" => :reported, # 1: `rewrites` alone, a kept false positive
       "h.transform_values! { nil }" => :reported, # NoMethodError
-      "h.default ||= 3" => :withheld, # 1: a writer no call spells
-      "h.default, y = 3, 1" => :withheld, # 1: an attribute target
+      "h.upcase!" => :withheld, # NoMethodError at the call itself: the table has no row for it
       # Known lost reports: a keyed or filling store is remembered whatever it writes (#4321).
       "h.merge!({ k: nil })" => :withheld, # NoMethodError
       "h.store(:k, nil)" => :withheld # NoMethodError
     }.each do |write, expected|
       it "#{title(expected)} after `#{write}`" do
         expect(after(write)).to eq(expected)
+      end
+    end
+
+    # Under a writer no call spells, the slot reads the declared type again, not the value `||=` left.
+    ["h.default ||= 3", "h.default, y = 3, 1"].each do |write|
+      it "reads the declared type after `#{write}`" do
+        expect(dumped_after(write)).to eq("Integer?")
       end
     end
 
@@ -102,6 +115,7 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       "h[q] = 1" => :withheld, # 1
       "h[q] ||= 1" => :withheld, # 1
       "h[q] += 1" => :withheld, # 1
+      "h[q] ||= v" => :reported, # 1: the stored type may be nil
       "h[q], y = 2, 1" => :withheld, # 1 or 3
       "h[q] = nil" => :reported, # NoMethodError when q is :k
       "h[q] = v" => :reported, # NoMethodError when q is :k and v is nil
@@ -124,6 +138,7 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       "a[i] = nil" => :reported, # NoMethodError when i is 0
       "a[0, 2] = [1]" => :reported, # 2, but the splice moves every later element
       "a[r] = 1" => :reported, # as above
+      "a[0..1] = 1" => :reported, # as above
       "a[*s] = 1" => :reported # as above
     }.each do |write, expected|
       it "#{title(expected)} after an Array store `#{write}`" do
@@ -180,6 +195,39 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
     it "is dropped by a call of a closure that captures the receiver" do
       body = "f = -> { h.delete(:k) }\n    #{merged}\n    f.call"
       expect(outcome(body)).to eq(:reported) # NoMethodError
+    end
+
+    it "is kept across a block that empties another object" do
+      body = "#{merged}\n    [1].each { g.clear }"
+      expect(outcome(body, g: "Hash[Symbol, Integer?]")).to eq(:withheld) # 1
+    end
+
+    it "is kept across a mutator that widens the receiver again" do
+      body = "h[:k] ||= 0\n    h.merge!({ z: 1 })\n    h.store(\"y\", \"s\")"
+      expect(outcome(body)).to eq(:withheld) # 1
+    end
+
+    it "is kept across a `retry` whose arm does not name the receiver" do
+      body = "#{merged}\n    begin\n      x = h[:k]\n      x.succ\n      work\n    rescue StandardError\n      " \
+             "retry\n    end"
+      expect(outcome(body, read: false)).to eq(:withheld) # 1
+    end
+
+    it "is kept by a join where only the `else` arm wrote the receiver" do
+      body = "h[:k] ||= 0\n    if c\n    else\n      h.merge!({ z: 1 })\n    end"
+      expect(outcome(body, c: "bool")).to eq(:withheld) # 1
+    end
+
+    it "is dropped by a join with an arm that fills the slot with a value that may be nil" do
+      body = "if c\n      h[:k] ||= 0\n      h.merge!({ z: 1 })\n    else\n      h[:k] ||= v\n    end"
+      expect(outcome(body, c: "bool", v: "Integer?")).to eq(:reported) # NoMethodError when v is nil
+    end
+
+    it "goes with the instance variables when a block rebinds `self`" do
+      nominal = Rigor::Type::Combinator.nominal_of("Integer")
+      scope = Rigor::Scope.empty.with_indexed_narrowing(:filled_ivar, :@h, :k, described_class::MARK)
+
+      expect(scope.with_block_self_type(nominal).indexed_narrowing(:filled_ivar, :@h, :k)).to be_nil
     end
 
     it "is dropped by a write through an alias" do
@@ -274,7 +322,12 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
     it "reports where the project defines `Hash#[]`, whose `nil` is its own" do
       source = <<~RUBY
         class Hash
-          def [](key) = key == :gone ? nil : fetch(key, nil)
+          alias_method :raw_get, :[]
+          def [](key)
+            return raw_get(key) unless key == :deep
+
+            nil
+          end
         end
 
         class S
@@ -287,7 +340,23 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
         end
       RUBY
       expect(rows(source, "  def run: (Hash[Symbol, Integer?] h) -> void\n"))
-        .to include([10, "call.possible-nil-receiver"])
+        .to include([15, "call.possible-nil-receiver"])
+    end
+
+    it "reports under a `pre_eval:` reopen of `Hash#[]` (ADR-17)" do
+      patches = Rigor::Inference::ProjectPatchedMethods
+      entry = patches::Entry.new(class_name: "Hash", method_name: :[], kind: :instance,
+                                 source_path: "patch.rb", source_line: 1)
+      registry = patches.new(entries: [entry])
+      nominal = Rigor::Type::Combinator.nominal_of("Hash")
+      environment = Rigor::Environment.for_project(project_patched_methods: registry)
+      scope = Rigor::Scope.empty(environment: environment).with_local(:h, nominal)
+                          .with_indexed_narrowing(:filled_local, :h, :k, described_class::MARK)
+      read = Prism.parse("h = nil\nh[:k]\n").value.statements.body.last
+
+      expect(described_class.filled_read?(read, scope)).to be(false)
+      expect(described_class.filled_read?(read, Rigor::Scope.empty.with_local(:h, nominal)
+                                                            .with_indexed_narrowing(:filled_local, :h, :k, described_class::MARK))).to be(true)
     end
 
     it "leaves another receiver's slots alone" do

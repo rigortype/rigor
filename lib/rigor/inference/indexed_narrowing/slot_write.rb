@@ -123,17 +123,18 @@ module Rigor
         # the slot, goes.
         def after_visit(scope, slot, node, nesting, stale)
           kind = slot.receiver_kind
-          return scope unless stale || emptied_in_closure?(scope, slot, node, nesting)
+          return scope unless stale || emptying_call?(scope, slot, node, nesting)
           return scope.without_indexed_narrowing(kind, slot.receiver_name, slot.key) if filled?(kind)
 
           scope.with_indexed_narrowing(kind, slot.receiver_name, slot.key, SlotNarrowingEscape.floor)
         end
 
-        # Whether `node`, inside a block or lambda, is a mutator on the receiver of the filled entry `slot` that may
-        # empty its slot. The evaluator runs it on the closure's own scope, so a narrowing outside keeps its proof
-        # (ADR-138's limit) and a filled entry must not. A store there already drops both.
-        def emptied_in_closure?(scope, slot, node, nesting)
-          return false unless filled?(slot.receiver_kind) && nesting.positive? && node.instance_of?(Prism::CallNode)
+        # Whether `node` is a mutator on the receiver of the filled entry `slot` that may empty its slot. One the
+        # statement runs has dropped the entry in {.mutator} already. One inside a block or lambda runs on the closure's
+        # own scope, where a narrowing outside keeps its proof (ADR-138's limit) and a filled entry must not. A store
+        # there already drops both.
+        def emptying_call?(scope, slot, node, nesting)
+          return false unless filled?(slot.receiver_kind) && node.instance_of?(Prism::CallNode)
 
           kind = receiver_kind(slot.receiver_kind)
           name = slot.receiver_name

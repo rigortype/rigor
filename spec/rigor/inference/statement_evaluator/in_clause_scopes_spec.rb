@@ -474,6 +474,19 @@ RSpec.describe Rigor::Inference::StatementEvaluator::InClauseScopes do
         expect(dumps(loop_exits)).to eq(["Dynamic[top]", "7 | Dynamic[top]"])
       end
 
+      it "keeps what a branch writes to a captured name" do
+        # f(5, true) => 3, f(5, false) => 4
+        expect(dumps(<<~RUBY)).to eq(["3 | 4"])
+          def f(v, x)
+            case v
+            in Integer => y if x then y = 3
+            else y = 4
+            end
+            dump_type(y)
+          end
+        RUBY
+      end
+
       it "leaves out a local that only the scope after the guard holds" do
         # `w` is written on neither every passing nor every failing path: f(1, false) => nil
         expect(dumps(<<~RUBY)).to eq(["Dynamic[top]"])

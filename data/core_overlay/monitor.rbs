@@ -9,8 +9,14 @@
 # `Monitor` — so `Thread::Monitor.new` read as `Dynamic[top]` and a typo such
 # as `Thread::Monitor.new.bogus` stayed silent on correct 4.1 code.
 #
-# rbs 4.4.0 declares the addition upstream, so this file loads only under rbs
-# < 4.4. Delete it once the gemspec's `rbs` floor reaches 4.4.
+# rbs 4.4.0 declares the nine core methods upstream (matching CRuby 4.1's
+# `thread_sync.rb`), so this file loads only under rbs < 4.4. Delete it once
+# the gemspec's `rbs` floor reaches 4.4.
+#
+# The other five methods this file declares (`mon_enter`, `mon_exit`,
+# `mon_synchronize`, `mon_try_enter`, `try_mon_enter`) are `lib/monitor.rb`
+# aliases, not core methods: on rbs 4.4 they resolve from stdlib `monitor`
+# once it loads, and stay unknown under `libraries: []`, as on CRuby.
 #
 # Declared unconditionally, not gated on `target_ruby`: a 4.0-targeted
 # project calling it is an error Rigor then misses, but gating would report

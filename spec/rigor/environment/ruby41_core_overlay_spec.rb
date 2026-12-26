@@ -46,8 +46,8 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
     ["UnboundMethod", :instance, %i[source_range], "source_range.rbs"],
     ["IO::Buffer", :instance, %i[bit_count], "io_buffer.rbs"],
     ["Thread::Monitor", :instance,
-     %i[enter exit mon_check_owner mon_enter mon_exit mon_locked? mon_owned? mon_synchronize mon_try_enter
-        new_cond synchronize try_enter try_mon_enter wait_for_cond], "monitor.rbs"],
+     %i[enter exit mon_check_owner mon_locked? mon_owned?
+        new_cond synchronize try_enter wait_for_cond], "monitor.rbs"],
     ["Ruby::SourceRange", :instance,
      %i[path absolute_path start_line start_column end_line end_column], "source_range.rbs"]
   ].map do |row|
@@ -107,6 +107,31 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
       expect(loaded & gated).to eq(rbs_declares_additions? ? Set[] : gated.to_set)
       arms = %w[io_buffer_rbs44.rbs proc_rbs44.rbs]
       expect(loaded & arms).to eq(rbs_declares_additions? ? arms.to_set : Set[])
+    end
+
+    # Issue #4396 — rbs 4.4.0 declares the nine core methods itself. The five `monitor`-library aliases
+    # (`mon_enter`, `mon_exit`, `mon_synchronize`, `mon_try_enter`, `try_mon_enter`) come from the overlay
+    # on older lines and from stdlib `monitor` once it loads, so under `libraries: []` they resolve only
+    # where the overlay loads.
+    unless upstream_line
+      it "declares the monitor-library aliases from the overlay on rbs < 4.4" do
+        methods = loader.instance_definition("Thread::Monitor")&.methods
+        expect(methods).not_to be_nil, "Thread::Monitor did not build"
+
+        %i[mon_enter mon_exit mon_synchronize mon_try_enter try_mon_enter].each do |name|
+          expect(methods[name]).not_to be_nil, "Thread::Monitor##{name} is not declared"
+          expect(declaring_files(methods[name])).to all(end_with("/data/core_overlay/monitor.rbs"))
+        end
+      end
+    end
+
+    it "leaves the monitor-library aliases unknown without the library on rbs 4.4", if: upstream_line do
+      methods = loader.instance_definition("Thread::Monitor")&.methods
+      expect(methods).not_to be_nil, "Thread::Monitor did not build"
+
+      %i[mon_enter mon_exit mon_synchronize mon_try_enter try_mon_enter].each do |name|
+        expect(methods[name]).to be_nil, "Thread::Monitor##{name} should come from stdlib monitor, not core"
+      end
     end
 
     # Issue #4189 — the arm prepended to rbs 4.4.0's declaration. The first one wins the selection, so the order is

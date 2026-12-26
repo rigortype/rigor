@@ -1693,8 +1693,8 @@ rows:
     from: [1240]
     class: captured-binding
     route: "the parameter default of a `->` literal writes a captured local, and a rescue clause reads it"
-    state: stale(#1240)
-    dumps: ["nil"]
+    state: withheld(escaping-closure-floor)
+    dumps: ["Dynamic[top]"]
     program: |
       def probe(s)
         x = nil

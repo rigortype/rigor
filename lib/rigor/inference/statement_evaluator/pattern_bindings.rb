@@ -545,16 +545,22 @@ module Rigor
           when Prism::ConstantReadNode, Prism::ConstantPathNode
             singleton_to_nominal(evaluator.sub_eval(value_node, scope).first)
           when Prism::AlternationPatternNode
-            Type::Combinator.union(
-              capture_pattern_type(subject_type, value_node.left, scope, evaluator),
-              capture_pattern_type(subject_type, value_node.right, scope, evaluator)
-            )
+            alternation_capture_type(subject_type, value_node, scope, evaluator)
           when Prism::ArrayPatternNode, Prism::FindPatternNode, Prism::HashPatternNode,
                Prism::PinnedVariableNode, Prism::PinnedExpressionNode, Prism::ImplicitNode
             subject_type || Type::Combinator.untyped
           else
             value_capture_type(value_node, scope, evaluator)
           end
+        end
+
+        # The union of the sides, unless one side is unknown: `Dynamic[top] | nil` would still report a possible
+        # `nil`, so the whole capture is unknown then (#4344).
+        def alternation_capture_type(subject_type, node, scope, evaluator)
+          sides = [node.left, node.right].map { |side| capture_pattern_type(subject_type, side, scope, evaluator) }
+          return Type::Combinator.union(*sides) if sides.none?(Type::Dynamic)
+
+          DynamicOrigin.untyped(DynamicOrigin::INFERRED_RETURN_UNTYPED)
         end
 
         # Issue #4344 — Ruby binds the matched value, which the pattern is only compared with by `===`. `===` is
@@ -593,11 +599,11 @@ module Rigor
                              :struct_instance_projection, :pattern_decomposition_dispatch,
                              :collect_find_pattern_bindings, :find_pattern_slots, :find_pattern_surround_type,
                              :collect_hash_pattern_bindings, :hash_pattern_view, :hash_pattern_value_type,
-                             :hash_pattern_key, :hash_pattern_rest_type, :hash_value_type, :union_of_types,
+                             :hash_pattern_key, :alternation_capture_type, :hash_pattern_rest_type, :hash_value_type, :union_of_types,
                              :append_array_splat_binding, :floor_pattern_slots, :pattern_class_constraint,
                              :opaque_pattern_subject?, :collect_union_pattern_bindings, :pattern_match_impossible?,
                              :decomposable_as_array?, :decomposable_as_hash?, :merge_pattern_bindings,
-                             :singleton_to_nominal, :capture_pattern_type, :value_capture_type,
+                             :singleton_to_nominal, :capture_pattern_type, :alternation_capture_type, :value_capture_type,
                              :collect_alternation_pattern_bindings
       end
     end

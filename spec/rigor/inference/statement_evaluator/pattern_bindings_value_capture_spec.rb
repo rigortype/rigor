@@ -111,11 +111,11 @@ RSpec.describe Rigor::Inference::StatementEvaluator::PatternBindings, type: :run
     RUBY
   end
 
-  it "reads an alternation as the union of its sides" do
+  it "reads an alternation as the union of its sides, or as unknown when one side is" do
     expect(unknown("1 | 2")).to eq(["Dynamic[top]"])
     expect(unknown(":a | :b")).to eq([":a | :b"])
-    expect(unknown("1.. | nil")).to eq(["Dynamic[top]?"])
-    expect(unknown("Integer | 1.0")).to eq(["Dynamic[top] | Integer"])
+    expect(unknown("1.. | nil")).to eq(["Dynamic[top]"])
+    expect(unknown("Integer | 1.0")).to eq(["Dynamic[top]"])
   end
 
   it "reports no possible `nil` on an alternation with a `nil` side" do
@@ -144,7 +144,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator::PatternBindings, type: :run
   end
 
   it "reads `self`, `__FILE__` and an interpolated String or Symbol as they evaluate" do
-    expect(types(other_literals)).to eq(%w[Sample String String Symbol])
+    expect(types(other_literals)).to eq(%w[Sample non-empty-string String Symbol])
   end
 
   def positions

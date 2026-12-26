@@ -73,11 +73,11 @@ def condition_after(p)
   v + 1
 end
 
-# Nor is the value rejected as an argument. Called with 0: prints `1`.
+# Nor is the value rejected as an argument. Called with 0: returns 2.
 def index_after(p)
   return 0 unless p.is_a?(Object)
 
-  [1, 2][p]
+  [1, 2][p] + 1
 end
 
 # A test against any other class still narrows. The rest raise `NoMethodError`: `instance_of?` is exact, a value that

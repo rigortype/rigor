@@ -52,6 +52,34 @@ RSpec.describe Rigor::Inference::BodyFixpoint do
       expect(result).to eq(seed)
     end
 
+    # One body evaluation per exit, in order, over a seed of `1`.
+    def converge_over(exits, carried: nil)
+      queue = exits.dup
+      described_class.converge(
+        names: [:a], seed_bindings: { a: constant(1) }, widen: widen, carried: carried,
+        evaluate_body: ->(_bindings) { { a: constant(queue.shift) } }
+      )[:a]
+    end
+
+    def carried(any:, grew: false) = instance_double(Rigor::Inference::LoopExitMarks, any?: any, grew?: grew)
+
+    it "widens at the last pass when nothing is carried, although the assumption covers its exits" do
+      expect([nil, carried(any: false)].map { |state| converge_over([2, 3, 1], carried: state) })
+        .to all(eq(nominal("Integer")))
+    end
+
+    it "widens nothing at a last pass the assumption covers when state is carried" do
+      expect(converge_over([2, 3, 1], carried: carried(any: true)).describe(:short)).to eq("1 | 2 | 3")
+    end
+
+    it "still widens at a last pass the assumption does not cover when state is carried" do
+      expect(converge_over([2, 3, 4], carried: carried(any: true))).to eq(nominal("Integer"))
+    end
+
+    it "runs another pass after a stable one when the carried state grew" do
+      expect(converge_over([1, 2, 1], carried: carried(any: true, grew: true)).describe(:short)).to eq("1 | 2")
+    end
+
     it "breaks early once a single pass is already stable" do
       seed = { a: nominal("Integer") }
       calls = 0

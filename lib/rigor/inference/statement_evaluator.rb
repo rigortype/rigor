@@ -3703,7 +3703,10 @@ module Rigor
         # iteration can take (`if state == :idle` under `end while state != :idle`) is dead on the predicate's edge.
         # Every pass joins the scope before the loop into its entry ({#post_condition_entry}); the single pass's arms
         # are joined as well, since it alone enters with the pre-loop bindings rather than the fixpoint's assumption.
-        post_loop = join_break_scopes(post_loop, first_breaks, names) if node.begin_modifier?
+        if node.begin_modifier?
+          first = LoopExitMarks.new(names, post_loop, *first_breaks)
+          post_loop = join_break_scopes(post_loop, first_breaks, names, first)
+        end
         post_loop = endless_loop_exit(node, post_loop, arms, names, body_first)
         post_loop = loop_exit(node, post_pred, post_loop)
         [loop_value(node, first_values + values), post_loop]
@@ -3807,31 +3810,23 @@ module Rigor
       # dropped (`flag = true; break` -> `flag` is `false | true`, not the stale `false`). Returns `[scope, values]`,
       # `values` being what the converged pass's `break`s carry ({#loop_value}).
       def converged_loop_scope(node, post_pred, base_scope, names, body_first, jumps)
-        # ADR-56 slice B — loop-body fixpoint. The body runs 0..N times and may compound (`d *= 2`), so the historical
-        # single body pass joined with the pre-loop scope kept stale folded constants (`d = 1; while …; d *= 2; end` →
-        # `1 | 2`, never reaching `4, 8`). Fold each body-written local's continuation binding through the same capped
-        # fixpoint slice A uses for non-escaping block captures. Seed: a pre-existing local seeds with its
-        # post-predicate binding; a local FIRST assigned inside the body seeds with `nil` so the 0-iteration path
-        # degrades it to `T | nil`, matching the nil-injection treatment.
+        # ADR-56 slice B — loop-body fixpoint: a body runs 0..N times and may compound (`d *= 2`), so each body-written
+        # local's continuation binding goes through the capped fixpoint slice A uses ({#loop_rebind_fixpoint}).
         break_pass = { entry: nil, arms: [], values: [] } if jumps.breaks || later_pass_returns?(node.statements)
         sites = loop_store_sites(node.statements)
         site_pass = LoopStoreSites::Pass.new(sites, @store_sites) unless sites.assigned.empty?
-        result = loop_rebind_fixpoint(node, post_pred, names, body_first, jumps, break_pass, site_pass)
-        # Display-path re-record: the fixpoint's body re-evaluations fire `on_enter` with the cap-N INTERMEDIATE
-        # assumptions, so the last-visit-wins scope index would annotate loop-body lines with stale pre-convergence
-        # constants. One extra pass from the converged bindings (result discarded) re-records the body's entry scopes.
-        record_converged_loop_body(node, post_pred, result, names, body_first, jumps, break_pass)
-        post_loop = result.reduce(base_scope) { |acc, (name, type)| bind_capture(acc, name, type) }
-        # ADR-56 slice C — loop-body receiver-content element-type join. A loop that content-mutates a collection (`acc
-        # << n`) keeps only the seed's element types after the single-pass widen; join the appended/stored types into
-        # the continuation collection. Pre-state comes from `post_pred` for a name the loop only content-mutates and
-        # from `post_loop` for one it also rebinds, so composition still works — see {#loop_content_writeback}.
-        # Issue #3337 — each store's arguments are typed with the rebound locals as the last pass reached the store.
+        marks = LoopExitMarks.new(names, base_scope) # entry marks; {LoopExitMarks#past} has the rest
+        result = loop_rebind_fixpoint(node, post_pred, marks, body_first, jumps, break_pass, site_pass)
+        # Display path: re-record the body's entry scopes, which the last-visit-wins index holds from earlier passes.
+        record_converged_loop_body(node, post_pred, result, marks.as_last_entered, body_first, jumps, break_pass)
+        past = marks.past(node, endless: never_falsey_predicate?(node))
+        post_loop = result.reduce(base_scope) { |acc, (name, type)| past.bind(acc, name, type) }
+        # ADR-56 slice C and #3337 — join what the loop's stores add, arguments typed as the last pass reached them.
         site_scopes = LoopStoreSites.argument_scopes(sites, site_pass, post_loop, result)
         post_loop = loop_content_writeback(node.statements, post_loop, pre_body: post_pred, rebound: names,
                                                                        stores: sites.stores, site_scopes: site_scopes)
-        arms, values, broke = loop_break_arms(node, post_pred, result, body_first, jumps, break_pass)
-        [join_break_scopes(post_loop, arms, names), values, [arms, broke]]
+        arms, values, broke = loop_break_arms(node, post_pred, result, body_first, jumps, break_pass, marks)
+        [join_break_scopes(post_loop, arms, names, past.record(*arms)), values, [arms, broke]]
       end
 
       # Issues #1458 and #4090 — {EndlessLoopExit.apply} for a loop whose predicate cannot be falsey.
@@ -4010,11 +4005,13 @@ module Rigor
       #
       # Returns `[arms, values, broke]`, `values` being what the same pass's `break`s carry ({#loop_value}) and
       # `broke` keyed by the jump nodes that left a scope there ({EndlessLoopExit.apply}).
-      def loop_break_arms(node, post_pred, converged, body_first, jumps, break_pass)
+      def loop_break_arms(node, post_pred, converged, body_first, jumps, break_pass, marks)
         return [NO_BREAK_ARMS, NO_BREAK_ARMS] if break_pass.nil?
-        return break_pass.values_at(:arms, :values, :broke) if break_pass[:entry] == converged.except(*body_first)
 
-        entry = loop_pass_entry(node, post_pred, converged, body_first)
+        entered = !marks.grew? && break_pass[:entry] == converged.except(*body_first)
+        return break_pass.values_at(:arms, :values, :broke) if entered
+
+        entry = loop_pass_entry(node, post_pred, converged, body_first, marks)
         loop_iteration(node.statements, entry, jumps, recorded: false).drop(1)
       end
 
@@ -4034,7 +4031,7 @@ module Rigor
       # present via the fixpoint / nil-injection seed, so the union reflects its break value. A name whose continuation
       # binding is `Dynamic[top]` — the fixpoint's floor on non-convergence, or a local that was untyped already —
       # keeps it: a precise arm unioned into it would read as knowledge the analysis does not have.
-      def join_break_scopes(continuation, breaks, names)
+      def join_break_scopes(continuation, breaks, names, marks = LoopExitMarks::NONE)
         return continuation if breaks.empty? || names.empty?
 
         breaks.reduce(continuation) do |cont, break_scope|
@@ -4043,7 +4040,7 @@ module Rigor
             current = CapturedLocals.bound_type(acc, name)
             next acc if break_value.nil? || Type::Combinator.untyped?(current)
 
-            bind_capture(acc, name, current ? Type::Combinator.union(current, break_value) : break_value)
+            marks.bind(acc, name, current ? Type::Combinator.union(current, break_value) : break_value)
           end
         end
       end
@@ -4106,10 +4103,10 @@ module Rigor
       # re-recording the body's per-node entry scopes. Gated behind the display-path-only `converged_loop_recording`
       # flag so the check path neither pays the extra body evaluation nor risks any diagnostic drift. The pass leaves
       # its `break` arms in `break_pass`, which {#loop_break_arms} then reuses instead of running a pass of its own.
-      def record_converged_loop_body(node, post_pred, bindings, names, body_first, jumps, break_pass)
+      def record_converged_loop_body(node, post_pred, bindings, marks, body_first, jumps, break_pass)
         return unless @converged_loop_recording && @on_enter
 
-        loop_body_exit_bindings(node, post_pred, bindings, names, body_first, jumps, break_pass)
+        loop_body_exit_bindings(node, post_pred, bindings, marks, body_first, jumps, break_pass)
         nil
       end
 
@@ -4117,17 +4114,19 @@ module Rigor
       # local seeds with its post-predicate binding; a local FIRST assigned inside the body seeds with `nil` so the
       # 0-iteration path (the body may never run) degrades it to `T | nil`, matching the historical nil-injection
       # treatment. `break_pass` rides along so every pass leaves its `break` arms for {#loop_break_arms}.
-      def loop_rebind_fixpoint(node, post_pred, names, body_first, jumps, break_pass, site_pass = nil)
+      def loop_rebind_fixpoint(node, post_pred, marks, body_first, jumps, break_pass, site_pass = nil)
+        names = marks.names
         nil_const = Type::Combinator.constant_of(nil)
         seed = names.to_h { |name| [name, CapturedLocals.bound_type(post_pred, name) || nil_const] }
         evaluate_body = lambda do |bindings|
-          loop_body_exit_bindings(node, post_pred, bindings, names, body_first, jumps, break_pass, site_pass)
+          loop_body_exit_bindings(node, post_pred, bindings, marks, body_first, jumps, break_pass, site_pass)
         end
         BodyFixpoint.converge(
           names: names,
           seed_bindings: seed,
           widen: Type::Combinator.method(:widen_value_pinned),
-          evaluate_body: evaluate_body
+          evaluate_body: evaluate_body,
+          carried: marks
         )
       end
 
@@ -4155,19 +4154,20 @@ module Rigor
       #
       # Only a fixpoint pass is given a `site_pass` ({LoopStoreSites::Pass}) to leave its store sites' scopes and its
       # assumption in. The display path's re-record pass is given none, so both paths type a store from the same pass.
-      def loop_body_exit_bindings(node, post_pred, bindings, names, body_first, jumps, break_pass = nil, # rubocop:disable Metrics/ParameterLists
+      def loop_body_exit_bindings(node, post_pred, bindings, marks, body_first, jumps, break_pass = nil, # rubocop:disable Metrics/ParameterLists
                                   site_pass = nil)
-        entry = loop_pass_entry(node, post_pred, bindings, body_first)
+        entry = loop_pass_entry(node, post_pred, bindings, body_first, marks)
         site_pass&.start(bindings)
         sites = site_pass&.scopes
         exit_scope, breaks, values, broke = loop_iteration(node.statements, entry, jumps, store_sites: sites)
+        marks.record_pass(exit_scope)
         if break_pass
           break_pass[:entry] = bindings.except(*body_first)
           break_pass[:arms] = breaks
           break_pass[:values] = values
           break_pass[:broke] = broke
         end
-        names.to_h { |name| [name, CapturedLocals.bound_type(exit_scope, name)] }
+        marks.names.to_h { |name| [name, CapturedLocals.bound_type(exit_scope, name)] }
       end
 
       # The scope one fixpoint pass enters the body with: `post_pred` overlaid with the pre-existing names' running
@@ -4175,9 +4175,9 @@ module Rigor
       #
       # Issue #1497 — a `begin … end while` / `until` body is entered once from the scope before the loop, unguarded,
       # and after that on the predicate's continue edge, so its entry joins the two ({#post_condition_entry}).
-      def loop_pass_entry(node, post_pred, bindings, body_first)
+      def loop_pass_entry(node, post_pred, bindings, body_first, marks = LoopExitMarks::NONE)
         overlaid = bindings.except(*body_first)
-        entry = overlaid.reduce(post_pred) { |acc, (name, type)| bind_capture(acc, name, type) }
+        entry = overlaid.reduce(post_pred) { |acc, (name, type)| marks.bind(acc, name, type) }
         entry = loop_content_entry(node.statements, post_pred, entry)
         truthy_scope, falsey_scope = Narrowing.predicate_scopes(node.predicate, entry)
         edge = node.is_a?(Prism::UntilNode) ? falsey_scope : truthy_scope

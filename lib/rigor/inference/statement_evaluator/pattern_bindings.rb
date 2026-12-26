@@ -5,6 +5,7 @@ require "prism"
 require_relative "../../reflection"
 require_relative "../../type"
 require_relative "../definer_resolution"
+require_relative "../dynamic_origin"
 require_relative "../error_info"
 require_relative "../method_dispatcher"
 require_relative "../multi_target_binder"
@@ -536,32 +537,46 @@ module Rigor
 
         # Returns the type to bind for a `CapturePatternNode`'s target. A class reference (`Integer => x`, and every
         # alternate of `Integer | String => x`) answers the constraint's `Nominal[T]` — the pattern's own `T ===
-        # subject` test is what licenses the binding even when the subject's type is opaque. A value pattern (`1 => x`)
-        # answers the literal's own type. A capture over any other pattern (`[a, b] => whole`, `^(x) => y`) answers the
-        # subject, which is what that pattern matched.
+        # subject` test is what licenses the binding even when the subject's type is opaque. A capture over an array,
+        # find, hash or pinned pattern answers the subject, which is what that pattern matched; a capture over any
+        # other value pattern is {#value_capture_type}'s.
         def capture_pattern_type(subject_type, value_node, scope, evaluator)
           case value_node
           when Prism::ConstantReadNode, Prism::ConstantPathNode
             singleton_to_nominal(evaluator.sub_eval(value_node, scope).first)
           when Prism::AlternationPatternNode
-            Type::Combinator.union(
-              capture_pattern_type(subject_type, value_node.left, scope, evaluator),
-              capture_pattern_type(subject_type, value_node.right, scope, evaluator)
-            )
+            alternation_capture_type(subject_type, value_node, scope, evaluator)
           when Prism::ArrayPatternNode, Prism::FindPatternNode, Prism::HashPatternNode,
                Prism::PinnedVariableNode, Prism::PinnedExpressionNode, Prism::ImplicitNode
             subject_type || Type::Combinator.untyped
           else
-            literal_pattern_type(value_node, scope, evaluator)
+            value_capture_type(value_node, scope, evaluator)
           end
         end
 
-        # The type a non-class pattern node evaluates to: `Constant[1]` for `1 => x`, the nominal for `/re/ => x`,
-        # the range for `1..5 => x`. A class reference is the one carrier that must convert (`Singleton[C]` is the
-        # class object; the binding holds an instance), which the caller's constant arm does.
-        def literal_pattern_type(value_node, scope, evaluator)
+        # The union of the sides, unless one side is unknown: `Dynamic[top] | nil` would still report a possible
+        # `nil`, so the whole capture is unknown then (#4344).
+        def alternation_capture_type(subject_type, node, scope, evaluator)
+          sides = [node.left, node.right].map { |side| capture_pattern_type(subject_type, side, scope, evaluator) }
+          return Type::Combinator.union(*sides) if sides.none?(Type::Dynamic)
+
+          DynamicOrigin.untyped(DynamicOrigin::INFERRED_RETURN_UNTYPED)
+        end
+
+        # Issue #4344 — Ruby binds the matched value, which the pattern is only compared with by `===`. `===` is
+        # equality for `nil`, `true`, `false`, a Symbol and a String, so those read the literal, and `self` reads as it
+        # evaluates. A Range, a lambda, a Regexp, a number (`1 === 1.0`) or any other object literal reads
+        # `Dynamic[top]`, whatever the subject is known to be: the subject's type may be wider than the value matched.
+        def value_capture_type(value_node, scope, evaluator)
+          # Evaluated for every node, so a lambda's body is indexed whether or not its value is used.
           type = evaluator.sub_eval(value_node, scope).first
-          type.is_a?(Type::Singleton) ? singleton_to_nominal(type) : type
+          case value_node
+          when Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::SymbolNode, Prism::InterpolatedSymbolNode,
+               Prism::StringNode, Prism::InterpolatedStringNode, Prism::SourceFileNode, Prism::SelfNode
+            type.is_a?(Type::Singleton) ? singleton_to_nominal(type) : type
+          else
+            DynamicOrigin.untyped(DynamicOrigin::INFERRED_RETURN_UNTYPED)
+          end
         end
 
         # `in PatternA | PatternB` — Ruby rejects a named capture inside an alternative pattern (only `_`-prefixed names
@@ -588,7 +603,8 @@ module Rigor
                              :append_array_splat_binding, :floor_pattern_slots, :pattern_class_constraint,
                              :opaque_pattern_subject?, :collect_union_pattern_bindings, :pattern_match_impossible?,
                              :decomposable_as_array?, :decomposable_as_hash?, :merge_pattern_bindings,
-                             :singleton_to_nominal, :capture_pattern_type, :literal_pattern_type,
+                             :singleton_to_nominal, :capture_pattern_type, :value_capture_type,
+                             :alternation_capture_type,
                              :collect_alternation_pattern_bindings
       end
     end

@@ -1,0 +1,1 @@
+- **[inference]** A capture over a range, lambda, regexp or number pattern (`in 200..299 => code`) now reads as untyped instead of taking the pattern's type, so a call on it is no longer reported as undefined for a Range or a Proc. ([#4382](https://github.com/rigortype/rigor/pull/4382))

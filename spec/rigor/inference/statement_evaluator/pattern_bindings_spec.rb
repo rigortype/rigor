@@ -164,8 +164,9 @@ RSpec.describe Rigor::Inference::StatementEvaluator::PatternBindings do
       expect(bound.local(:n)).to eq(integer)
     end
 
-    it "binds a value capture to the literal's own type" do
-      expect(bind_in(nil, "case v\nin 1 => n\nend").local(:n)).to eq(const(1))
+    it "binds a numeric value capture as `Dynamic[top]`, not as the literal (#4344)" do
+      expect(bind_in(nil, "case v\nin 1 => n\nend").local(:n)).to eq(combinator.untyped)
+      expect(bind_in(const(1.0), "case v\nin 1 => n\nend").local(:n)).to eq(combinator.untyped)
     end
 
     it "binds hash-pattern keys against a hash shape's values" do

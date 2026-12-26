@@ -1,6 +1,8 @@
 - **[engine]** A literal value pattern (`in :add`, `expr in 1 | 2`) narrows a local or instance variable that holds a union of literals, as `===` does. ([#4383](https://github.com/rigortype/rigor/pull/4383))
   - A lookup such a pattern guards no longer reports `call.possible-nil-receiver` for a `nil` that cannot occur.
-  - A second test of a variable inside a clause that now cannot pass or cannot fail reports `flow.always-truthy-condition`, as after `when`.
+  - A second test of a variable that now cannot pass or cannot fail reports `flow.always-truthy-condition`, as after `when`.
+  - A later `case` or test that a literal pattern leaves dead is reported, as after `==`: after `raise "no" if o in :sub`, the `else` of `case o when :add … else … end` reports `flow.unreachable-clause`.
+  - Past a clause whose pin or guard may rebind the subject, a literal clause narrows nothing.
   - A pattern that does not match narrows a local only, since a subclass or `instance_variable_set` can give an instance variable a value its class never writes.
   - A guarded clause narrows nothing.
-  - A `case … in` whose literals cover the subject gets no `flow.unreachable-clause` report for its `else` or for a repeated literal, although `case … when` reports the same `else`.
+  - A `case … in` whose literals cover the subject gets no `flow.unreachable-clause` report for its own `else` or for a repeated literal, although `case … when` reports the same `else`.

@@ -298,9 +298,9 @@ module Rigor
         # ADR-47 WD3a — a dead `case/in` clause. The body scope reaches `bot` either because a bare class
         # pattern (`in C` / `in C => x`) is disjoint from the still-possible subject (the engine narrows
         # those soundly, like `when C`), or because an earlier clause already exhausted the subject
-        # (prior-exhaustion — true for ANY pattern downstream of a covering set). Non-bare patterns are not
-        # narrowed, so their body is `bot` ONLY under prior-exhaustion; they never produce a spurious
-        # `:disjoint`.
+        # (prior-exhaustion — true for ANY pattern downstream of a covering set). A pattern of literals
+        # narrows too (issue #4255), and reports no `:disjoint` of its own; any other pattern is not
+        # narrowed, so its body is `bot` ONLY under prior-exhaustion.
         def collect_in(clause, subject_name, coverage, trail)
           judged, kind = trail.step(clause)
           return if !judged || clause.statements.nil?

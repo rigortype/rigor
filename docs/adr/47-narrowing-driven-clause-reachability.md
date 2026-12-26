@@ -172,6 +172,12 @@ the same risk class:
   is the neighbour). Do **not** ship it by inferring exhaustiveness ad
   hoc; today these keep the conservative falsey-unchanged shape, so they
   fire only when a prior bare-class clause already exhausted the subject.
+
+> **Note, 2026-12-26** ([#4383](https://github.com/rigortype/rigor/pull/4383)). A value pattern of
+> literals alone (`in :add`, `in 1 | 2`) now narrows both edges; the normative rule is
+> [control-flow-analysis.md](../type-specification/control-flow-analysis.md) § "Literal value patterns".
+> A clause or `else` that only that narrowing leaves dead is not reported. The decision above on
+> deconstructing and catch-all patterns is unchanged.
 - **WD4 — corpus FP gate (run, v0.1.17; balanced stays `:info`).** Swept
   16 OSS corpora (Mastodon + Redmine `app lib`; parser, rubocop-ast,
   kramdown, mail, liquid, haml, hamlit, herb, slim, oj, ox, protobuf,

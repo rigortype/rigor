@@ -596,7 +596,7 @@ module Rigor
       end
       private_class_method :known_regexp_condition?
 
-      # Issue #1372 — `[body_scope, falsey_scope]` for an `in` clause that is not a bare class pattern: `scope` for both
+      # Issue #1372 — `[body_scope, falsey_scope]` for an `in` clause whose pattern narrows no subject: `scope` for both
       # unless the pattern holds a value known to be a Regexp ({MatchRebinding::Operands.known_regexp_pattern?}). Then
       # both forget the match globals, except the body of a bare regex literal, which reads its match edge.
       def in_pattern_regex_scopes(pattern, scope)

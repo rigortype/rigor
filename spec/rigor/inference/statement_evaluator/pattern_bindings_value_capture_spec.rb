@@ -127,6 +127,26 @@ RSpec.describe Rigor::Inference::StatementEvaluator::PatternBindings, type: :run
     RUBY
   end
 
+  def other_literals
+    <<~'RUBY'
+      require "rigor/testing"
+      class Sample
+        def self.check(v)
+          case v
+          in self => a then dump_type(a)
+          in __FILE__ => b then dump_type(b)
+          in "x#{1}" => c then dump_type(c)
+          in :"y#{1}" => d then dump_type(d)
+          end
+        end
+      end
+    RUBY
+  end
+
+  it "reads `self`, `__FILE__` and an interpolated String or Symbol as they evaluate" do
+    expect(types(other_literals)).to eq(%w[Sample String String Symbol])
+  end
+
   def positions
     <<~RUBY
       require "rigor/testing"

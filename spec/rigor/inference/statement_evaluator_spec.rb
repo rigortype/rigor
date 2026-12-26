@@ -856,7 +856,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       def reported(source)
         configuration = Rigor::Configuration.new(Rigor::Configuration::DEFAULTS.merge("workers" => 0))
         runner = Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil)
-        diagnostics = runner.run_source(source: source, path: "mem.rb").diagnostics
+        diagnostics = guarded_run_source(runner, source: source, path: "mem.rb").diagnostics
         diagnostics.map { |d| [d.qualified_rule, d.line] }.grep_v(->((rule, _)) { rule.start_with?("rbs.") })
       end
 

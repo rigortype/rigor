@@ -76,6 +76,7 @@ require_relative "loop_value_record"
 require_relative "project_yielder"
 require_relative "return_barrier"
 require_relative "repeated_or_writes"
+require_relative "report_doubt"
 require_relative "rewrite_mutation"
 require_relative "unknown_store_widening"
 require_relative "unmodelled_use"
@@ -497,7 +498,7 @@ module Rigor
         handler = HANDLERS[node.class]
         record_operand_raises(node) if handler.nil? || TYPED_OPERAND_NODES.include?(node.class)
         result = forget_aliased_key_guards(node, forget_implicit_call_guards(node, send(handler, node))) if handler
-        return MatchRebinding::Operators.past(node, @scope, result) if handler
+        return MatchRebinding::Operators.past(node, @scope, ReportDoubt.past(node, @scope, result)) if handler
 
         # Default: the node is treated as a pure expression. Type it through the existing expression typer (which
         # observes the current scope's locals) and leave the scope unchanged, but for the match globals a call in it
@@ -1412,7 +1413,7 @@ module Rigor
         current = scope
         raising = typing_state[RETRY_FRAMES]
         node.body.each do |stmt|
-          entered = current
+          entered = current = SlotNarrowingEscape.before_statement(stmt, current, self)
           result_type, current = sub_eval(stmt, current)
           # ADR-135 S3 (#3541, #3578, #3558) — the unmodelled uses the statement holds where no post-call effect runs.
           current = UnmodelledUse.after_statement(stmt, current, self, entered)
@@ -2860,8 +2861,8 @@ module Rigor
       # shape.
       def in_branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope)
         truthy_scope, narrowed_falsey = Narrowing.case_clause_scopes(subject, branch, falsey_scope)
-        [PatternBindings.apply_in_pattern_bindings(subject_type, subject, branch.pattern, truthy_scope, self),
-         narrowed_falsey]
+        bound = PatternBindings.apply_in_pattern_bindings(subject_type, subject, branch.pattern, truthy_scope, self)
+        [ReportDoubt.rebind(branch.pattern, subject, bound), narrowed_falsey]
       end
 
       def eval_case_else(else_clause, falsey_scope)
@@ -4388,6 +4389,7 @@ module Rigor
           else
             bind_for_index(node.index, element_type, post_coll)
           end
+        bound = ReportDoubt.rebind(node.index, node.collection, bound)
         body_entry = LastLine.forget_if_set(bound, node.statements)
         body_entry = forget_guard_for_body(node, post_coll, body_entry)
         loop_content_entry(node.statements, post_coll, body_entry)

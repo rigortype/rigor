@@ -11,6 +11,7 @@ require_relative "indexed_narrowing"
 require_relative "intervening_ivar_reset"
 require_relative "mutation_widening"
 require_relative "receiver_alias"
+require_relative "slot_narrowing_escape/doubt_trigger"
 require_relative "slot_narrowing_escape/kernel_calls"
 require_relative "unmodelled_use"
 
@@ -37,9 +38,11 @@ module Rigor
     # touches only output (`puts h`), and a core reader of a value class (`h.size`, `h.key?(:k)`).
     #
     # Only narrowings under a literal key are read. A `key?` guard's presence fact has its own rules
-    # ({KeyPresenceGuard}). Not covered: a write through the container the receiver came out of (#4144), an object a
-    # callee kept at an earlier hand-off and writes later, a parameter or other object the caller still holds, a write
-    # through a second instance variable bound to the same object, and a mutator named by a variable (`&op`).
+    # ({KeyPresenceGuard}). Not covered: an object a callee kept at an earlier hand-off and writes later, a parameter or
+    # other object the caller still holds, a write through a second instance variable bound to the same object, and a
+    # mutator named by a variable (`&op`).
+    #
+    # Code that may reach the object in a way none of these name leaves the type and marks the slot ({DoubtTrigger}).
     module SlotNarrowingEscape
       WRITE_NODES = Set[
         Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexOperatorWriteNode, Prism::IndexTargetNode,
@@ -68,14 +71,19 @@ module Rigor
         return scope if scope.indexed_narrowings.empty?
 
         # The operands too: a condition's `a < write(h)` floors before the branches read the slot.
-        sweep(node, scope, Walk.new(evaluator, before, 0), false, NO_EXEMPT)
+        scope = sweep(node, scope, Walk.new(evaluator, before, 0), false, NO_EXEMPT)
+        DoubtTrigger.after(node, scope, evaluator, before, false)
       end
+
+      # `scope`, which the statement `node` is entered with, with what a loop body in it may make stale marked.
+      def before_statement(node, scope, evaluator) = DoubtTrigger.before_statement(node, scope, evaluator)
 
       # `scope` after the statement `node`, with each narrowing floored that a call or write anywhere in it may have
       # made stale. Only a narrowing the statement was entered with is asked: one the statement records itself is
       # recorded after its operands ran. The walk is {UnmodelledUse.sweep}'s: a statement list the evaluator runs
       # statement by statement is left to that run.
       def after_statement(node, scope, evaluator, before)
+        scope = DoubtTrigger.after(node, scope, evaluator, before, true)
         return scope if scope.indexed_narrowings.empty? || before.indexed_narrowings.empty?
 
         entered = before.indexed_narrowings

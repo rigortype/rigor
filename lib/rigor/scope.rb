@@ -39,7 +39,7 @@ module Rigor
                 :opaque_block_self, :block_self_unknown, :singleton_class_body, :lexical_nesting,
                 :dynamic_origins, :local_origins, :ivar_origins,
                 :void_origins, :plugin_typed_calls,
-                :optimistic_origins, :optimistic_locals, :optimistic_ivars, :construction_facts,
+                :optimistic_origins, :optimistic_locals, :optimistic_ivars, :construction_facts, :report_doubts,
                 :repeated_or_writes, :match_frame,
                 :constant_narrowings, :guard_records, :bot_guard_classes, :declared_refinements
 
@@ -447,7 +447,7 @@ module Rigor
       published_constant_sourced: EMPTY_PUBLISHED_CONSTANT_SOURCED,
       source_path: nil,
       struct_fold_safe_locals: EMPTY_FOLD_SAFE,
-      singleton_class_body: false,
+      report_doubts: EMPTY_ORIGINS,
       lexical_nesting: nil,
       dynamic_origins: {}.compare_by_identity,
       local_origins: EMPTY_ORIGINS,
@@ -466,7 +466,8 @@ module Rigor
       declared_refinements: Inference::InEffectRefinements::EMPTY,
       # Literal defaults only from here on; see the note above.
       opaque_block_self: false,
-      block_self_unknown: false
+      block_self_unknown: false,
+      singleton_class_body: false
     )
       @environment = environment
       @locals = locals
@@ -477,6 +478,7 @@ module Rigor
       @globals = globals
       @discovery = discovery
       @indexed_narrowings = indexed_narrowings
+      @report_doubts = report_doubts
       @method_chain_narrowings = method_chain_narrowings
       @declaration_sourced = declaration_sourced
       @published_constant_sourced = published_constant_sourced
@@ -2643,6 +2645,15 @@ module Rigor
       @indexed_narrowings[indexed_key(receiver_kind, receiver_name, key)]
     end
 
+    # The {Inference::ReportDoubt} marks, by ref (`[kind, name]`, `[kind, name, key]`).
+    def with_report_doubt(ref)
+      @report_doubts.key?(ref) ? self : rebuild(@construction_facts, @report_doubts.merge(ref.freeze => true).freeze)
+    end
+
+    def without_report_doubt(ref)
+      @report_doubts.key?(ref) ? rebuild(@construction_facts, @report_doubts.except(ref).freeze) : self
+    end
+
     def with_indexed_narrowing(receiver_kind, receiver_name, key, type)
       new_table = @indexed_narrowings.merge(
         indexed_key(receiver_kind, receiver_name, key) => type
@@ -2814,8 +2825,8 @@ module Rigor
         @bot_guard_classes == other.bot_guard_classes
     end
 
-    # `construction_facts` is the one positional parameter. CRuby records which keywords a call left out in a bit
-    # field indexed by each keyword's position among ALL the method's keywords, required and optional
+    # `construction_facts` and `report_doubts` are the positional parameters. CRuby records which keywords a call left
+    # out in a bit field indexed by each keyword's position among ALL the method's keywords, required and optional
     # (`VM_KW_SPECIFIED_BITS_MAX`, 31); a keyword past that index whose default is not a literal makes every call that
     # omits it allocate the record instead. A 32nd keyword here did that on every scope transition, about 1% of an
     # analysis's allocations (issue #2555). On CRuby 4.0 that allocation is also unsafe: a GC it starts frees the
@@ -2824,6 +2835,7 @@ module Rigor
     # needs a positional slot or a restructuring, not a 32nd keyword.
     def rebuild(
       construction_facts = @construction_facts,
+      report_doubts = @report_doubts,
       locals: @locals, fact_store: @fact_store, self_type: @self_type,
       ivars: @ivars, cvars: @cvars, globals: @globals,
       discovery: @discovery,
@@ -2874,7 +2886,7 @@ module Rigor
         plugin_typed_calls: plugin_typed_calls,
         optimistic_origins: optimistic_origins,
         optimistic_locals: optimistic_locals,
-        optimistic_ivars: optimistic_ivars, construction_facts: construction_facts,
+        optimistic_ivars: optimistic_ivars, construction_facts: construction_facts, report_doubts: report_doubts,
         repeated_or_writes: repeated_or_writes,
         match_frame: match_frame,
         constant_narrowings: constant_narrowings,
@@ -2974,6 +2986,9 @@ module Rigor
         optimistic_origins: @optimistic_origins,
         optimistic_locals: join_optimistic_marks(@optimistic_locals, other.optimistic_locals),
         optimistic_ivars: join_optimistic_marks(@optimistic_ivars, other.optimistic_ivars),
+        # UNION: past the merge the value may be either arm's, so the arm whose value may be stale is enough for the
+        # doubt. Keeping a mark only withholds a report.
+        report_doubts: join_origins(@report_doubts, other.report_doubts),
         # Issue #2555 L3 — INTERSECTION: a construction fact holds after a merge only when both arms established it.
         construction_facts: join_construction_facts(@construction_facts, other.construction_facts),
         # UNION, the published-constant mark's direction: the mark only withholds the memoizing `||=`

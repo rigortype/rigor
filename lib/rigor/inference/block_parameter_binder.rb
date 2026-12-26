@@ -7,6 +7,7 @@ require_relative "../type"
 require_relative "block_auto_splat"
 require_relative "block_signature"
 require_relative "multi_target_binder"
+require_relative "report_doubt"
 require_relative "slot_demand"
 require_relative "slot_landing"
 
@@ -73,7 +74,8 @@ module Rigor
       # {MultiTargetBinder.apply_bindings} directly rather than through a `Result`, which every block entry
       # built only to apply at once ([#1504](https://github.com/rigortype/rigor/issues/1504)).
       def bind_onto(block_node, scope)
-        MultiTargetBinder.apply_bindings(scope, bind(block_node, scope: scope), @optimistic)
+        bindings = bind(block_node, scope: scope)
+        MultiTargetBinder.apply_bindings(ReportDoubt.shadow(bindings.keys, scope), bindings, @optimistic)
       end
 
       # @return ordered map from parameter name to bound type. Anonymous

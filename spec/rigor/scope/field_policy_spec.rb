@@ -18,6 +18,7 @@ RSpec.describe Rigor::Scope::FieldPolicy do
       struct_fold_safe_locals: %i[fact absent],
       declaration_sourced: %i[mark own_join], published_constant_sourced: %i[mark own_join],
       repeated_or_writes: %i[mark own_join], optimistic_locals: %i[mark own_join], optimistic_ivars: %i[mark own_join],
+      report_doubts: %i[mark own_join],
       local_origins: %i[mark own_join], ivar_origins: %i[mark own_join], guard_records: %i[mark own_join],
       construction_facts: %i[mark own_join],
       self_type: %i[frame entry], source_path: %i[frame entry], lexical_nesting: %i[frame entry],

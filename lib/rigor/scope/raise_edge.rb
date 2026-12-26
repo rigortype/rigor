@@ -136,7 +136,7 @@ module Rigor
     def same_raise_marks?(other)
       @declaration_sourced.equal?(other.declaration_sourced) &&
         @published_constant_sourced.equal?(other.published_constant_sourced) &&
-        @repeated_or_writes.equal?(other.repeated_or_writes) &&
+        @repeated_or_writes.equal?(other.repeated_or_writes) && @report_doubts.equal?(other.report_doubts) &&
         @optimistic_locals.equal?(other.optimistic_locals) && @optimistic_ivars.equal?(other.optimistic_ivars) &&
         @local_origins.equal?(other.local_origins) && @ivar_origins.equal?(other.ivar_origins) &&
         @guard_records.equal?(other.guard_records) && @construction_facts.equal?(other.construction_facts)
@@ -145,6 +145,7 @@ module Rigor
     def join_raise_marks(other)
       rebuild(
         join_construction_facts(@construction_facts, other.construction_facts),
+        join_origins(@report_doubts, other.report_doubts),
         declaration_sourced: join_declaration_sourced(other),
         published_constant_sourced: join_published_constant_sourced(other),
         repeated_or_writes: join_repeated_or_writes(other),

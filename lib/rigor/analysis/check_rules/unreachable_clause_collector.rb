@@ -208,7 +208,7 @@ module Rigor
           # Issue #3753 — a subject whose nil-freeness is a bet ({Inference::OptimisticOrigin}) may be the `nil` its
           # type omits, which any clause or the `else` may take: read no clause of it as dead, as
           # `flow.always-truthy-condition` folds no predicate over it.
-          return if Inference::CertaintyGate.doubtful?(subject, scope, declines_on: :any_doubt)
+          return if Inference::CertaintyGate.doubtful?(subject, scope, declines_on: :report)
 
           entry_type
         end

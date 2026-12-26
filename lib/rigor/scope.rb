@@ -394,8 +394,8 @@ module Rigor
     end
 
     # The {Inference::OptimisticOrigin} cause recorded at `node`, or nil (ADR-129: a logged Table read).
-    def optimistic_origin(node)
-      log_advisory_read(OPTIMISTIC_ORIGINS, @optimistic_origins, node)
+    def optimistic_origin(node, report: false)
+      Inference::OptimisticOrigin.read(log_advisory_read(OPTIMISTIC_ORIGINS, @optimistic_origins, node), report)
     end
 
     # ADR-100 WD3 — records that the value introduced at `node` (a call node) is a `top` recovered from an
@@ -532,8 +532,13 @@ module Rigor
               plugin_typed_calls: @plugin_typed_calls.dup, optimistic_origins: @optimistic_origins.dup)
     end
 
-    def optimistic_local(name) = Inference::OptimisticOrigin.bound_cause(@optimistic_locals[name.to_sym])
-    def optimistic_ivar(name) = Inference::OptimisticOrigin.bound_cause(@optimistic_ivars[name.to_sym])
+    def optimistic_local(name, report: false) = read_mark(@optimistic_locals[name.to_sym], report)
+    def optimistic_ivar(name, report: false) = read_mark(@optimistic_ivars[name.to_sym], report)
+
+    def read_mark(mark, report)
+      Inference::OptimisticOrigin.read(Inference::OptimisticOrigin.bound_cause(mark), report)
+    end
+    private :read_mark
 
     # Issue #1302 — what the value a marked local / ivar is bound to answers on a miss, as its binding recorded
     # it beside the mark, or {Inference::OptimisticOrigin::UNKNOWN_MISS}. The answer lives in the mark's own

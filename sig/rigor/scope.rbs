@@ -107,7 +107,7 @@ module Rigor
     # sig-gen gap: #2840 — the reader returns through a sentinel `equal?` guard over `Hash#fetch`; sig-gen emits nothing.
     def dynamic_origin: (untyped node) -> Symbol?
     # sig-gen gap: #2840 — the reader returns through a sentinel `equal?` guard over `Hash#fetch`; sig-gen emits nothing.
-    def optimistic_origin: (untyped node) -> Symbol?
+    def optimistic_origin: (untyped node, ?report: bool) -> Symbol?
     # sig-gen gap: #2840 — the reader returns through a sentinel `equal?` guard over `Hash#fetch`; sig-gen emits nothing.
     def void_origin: (untyped node) -> Inference::VoidOrigin?
 
@@ -263,9 +263,9 @@ module Rigor
     def local_origin: (String | Symbol name) -> Symbol?
     def ivar_origin: (String | Symbol name) -> Symbol?
     # sig-gen gap: #2403 — the `Hash#[]` miss in `bound_cause` is lost across the call; sig-gen says `Symbol`.
-    def optimistic_local: (String | Symbol name) -> Symbol?
+    def optimistic_local: (String | Symbol name, ?report: bool) -> Symbol?
     # sig-gen gap: #2403 — the `Hash#[]` miss in `bound_cause` is lost across the call; sig-gen says `Symbol`.
-    def optimistic_ivar: (String | Symbol name) -> Symbol?
+    def optimistic_ivar: (String | Symbol name, ?report: bool) -> Symbol?
     def optimistic_local_miss: (String | Symbol name) -> Object?
     def optimistic_ivar_miss: (String | Symbol name) -> Object?
     def construction_fact?: (String | Symbol name, ?Symbol fact) -> bool

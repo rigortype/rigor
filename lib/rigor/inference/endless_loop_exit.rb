@@ -9,6 +9,7 @@ require_relative "captured_locals"
 require_relative "dynamic_origin"
 require_relative "narrowing"
 require_relative "reflective_ivar_write"
+require_relative "report_doubt"
 
 module Rigor
   module Inference
@@ -49,7 +50,7 @@ module Rigor
           next acc if current.nil? || Type::Combinator.untyped?(current)
 
           arms = breaks.map { |scope| CapturedLocals.bound_type(scope, name) || current }
-          rebind(acc, name, Type::Combinator.union(*arms))
+          ReportDoubt.left_by(breaks, name, rebind(acc, name, Type::Combinator.union(*arms)))
         end
         return continuation if body_first.empty?
 

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "optimistic_origin"
+require_relative "report_doubt"
 
 module Rigor
   module Inference
@@ -15,8 +16,10 @@ module Rigor
     # - `:carrier`: the value may be the carrier itself, a read or a copy of one. A reader that types the program
     #   asks this. On a value computed from a carrier the miss answer is unknown, and declining there would type the
     #   other arm into the program, so such a reader keeps the type's verdict until miss agreement (#3773 S8).
-    # - `:any_doubt`: the value may also be computed from a carrier. A reader that reports asks this, since
-    #   withholding a report costs recall only, and so does one that drops an `&&` / `||` operand.
+    # - `:any_doubt`: the value may also be computed from a carrier. One that drops an `&&` / `||` operand asks this.
+    # - `:report`: any of these, or the type itself may be stale ({ReportDoubt}). Only a reader that reports may ask
+    #   this, since withholding a report costs recall only: a stale type types the program as any other does, and a
+    #   reader that declined on it would type the other arm into the program.
     module CertaintyGate
       module_function
 
@@ -48,6 +51,8 @@ module Rigor
         case declines_on
         when :carrier then !OptimisticOrigin.typing_cause(node, scope).nil?
         when :any_doubt then !OptimisticOrigin.resolve(node, scope).nil?
+        when :report
+          ReportDoubt.doubtful?(node, scope) || !OptimisticOrigin.resolve(node, scope).nil?
         else raise ArgumentError, "declines_on: #{declines_on.inspect}"
         end
       end

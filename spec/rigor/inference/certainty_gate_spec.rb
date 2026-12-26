@@ -24,9 +24,19 @@ RSpec.describe Rigor::Inference::CertaintyGate do
     it "over #{cause.inspect} answers a typing reader #{carrier.inspect} and a reporting one #{any_doubt.inspect}" do
       expect(described_class.truthiness(node, type, marked(cause), declines_on: :carrier)).to eq(carrier)
       expect(described_class.truthiness(node, type, marked(cause), declines_on: :any_doubt)).to eq(any_doubt)
+      expect(described_class.truthiness(node, type, marked(cause), declines_on: :report)).to eq(any_doubt)
       expect(described_class.doubtful?(node, marked(cause), declines_on: :carrier)).to be(carrier.nil?)
       expect(described_class.doubtful?(node, marked(cause), declines_on: :any_doubt)).to be(any_doubt.nil?)
     end
+  end
+
+  # The type stands for every reader that types the program, whatever the mark says (#4152).
+  it "answers a reader that reports nothing over a type that may be stale, and any other what the type proves" do
+    stale = scope.with_report_doubt(%i[local v])
+    answers = %i[carrier any_doubt report].to_h do |doubt|
+      [doubt, described_class.truthiness(node, type, stale, declines_on: doubt)]
+    end
+    expect(answers).to eq(carrier: :truthy, any_doubt: :truthy, report: nil)
   end
 
   it "answers what the type proves, and nil where it proves nothing" do
@@ -66,7 +76,7 @@ RSpec.describe Rigor::Inference::CertaintyGate do
     # removed one shows; and the arm a miss takes. `join` combines a clause's certainties and reads no doubt.
     missed = Rigor::Inference::ExpressionTyper::MissedClause.singleton_methods(false) - %i[join]
     tables = %i[optimistic_origin optimistic_local optimistic_ivar optimistic_origins optimistic_locals
-                optimistic_ivars optimistic_local_miss optimistic_ivar_miss]
+                optimistic_ivars optimistic_local_miss optimistic_ivar_miss report_doubts]
 
     # `Narrowing.predicate_certainty(type)`, also receiverless inside `Narrowing` (`InferredParamGuard` has a
     # two-argument method of that name); any call on `OptimisticOrigin`; a mark table read off a scope.
@@ -114,12 +124,11 @@ RSpec.describe Rigor::Inference::CertaintyGate do
                                  %i[optimistic_mark optimistic_ivar], %i[optimistic_mark optimistic_local]],
         # A raise source's marks are compared by identity, joined and hidden at a rescue entry; they are carried on, and
         # no verdict reads them there (ADR-139 R2).
-        "lib/rigor/scope/raise_edge.rb" => [%i[same_raise_marks? optimistic_locals],
-                                            %i[same_raise_marks? optimistic_ivars],
-                                            %i[join_raise_marks optimistic_locals],
-                                            %i[join_raise_marks optimistic_ivars],
-                                            %i[hiding_raise_marks optimistic_locals],
-                                            %i[hiding_raise_marks optimistic_ivars]],
+        "lib/rigor/scope/raise_edge.rb" => %i[same_raise_marks? join_raise_marks].flat_map do |reader|
+          [[reader, :report_doubts], [reader, :optimistic_locals], [reader, :optimistic_ivars]]
+        end + [%i[hiding_raise_marks optimistic_locals], %i[hiding_raise_marks optimistic_ivars]],
+        # Asks which slots are marked already, and marks more.
+        "slot_narrowing_escape/doubt_trigger.rb" => [%i[after report_doubts], %i[mark_slots report_doubts]],
         # A narrowed edge rebinds a name and carries its mark on: the falsey edge of a truthiness test, and every edge
         # the binding's miss answer does not fail (#3773 slice S5).
         "narrowing.rb" => [%i[predicate_scopes keep_narrowed_marks], %i[case_when_scopes keep_narrowed_marks],
@@ -135,7 +144,7 @@ RSpec.describe Rigor::Inference::CertaintyGate do
     end
 
     it "finds no other caller in lib" do
-      owners = %w[lib/rigor/inference/optimistic_origin.rb lib/rigor/scope.rb]
+      owners = %w[lib/rigor/inference/optimistic_origin.rb lib/rigor/inference/report_doubt.rb lib/rigor/scope.rb]
       root = File.expand_path("../../..", __dir__)
       found = (Dir.glob("lib/**/*.rb", base: root) - owners).to_h do |path|
         [path.delete_prefix("lib/rigor/inference/"),

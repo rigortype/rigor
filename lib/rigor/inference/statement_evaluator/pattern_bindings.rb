@@ -10,6 +10,7 @@ require_relative "../method_dispatcher"
 require_relative "../multi_target_binder"
 require_relative "../array_conversion"
 require_relative "../narrowing"
+require_relative "../report_doubt"
 
 module Rigor
   module Inference
@@ -33,6 +34,7 @@ module Rigor
           ref = rescue_node.reference
           reference = ref.name if ref.is_a?(Prism::LocalVariableTargetNode)
           scope = ErrorInfo.rescue_entry(scope, exception_type, rescue_node.statements, reference)
+          scope = ReportDoubt.rebind(ref, nil, scope)
           case ref
           when Prism::LocalVariableTargetNode
             scope.with_local(ref.name, exception_type)

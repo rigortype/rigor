@@ -782,7 +782,7 @@ RSpec.describe Rigor::Scope do
           published_constant_sourced
           struct_fold_safe_locals opaque_block_self block_self_unknown singleton_class_body
           local_origins ivar_origins optimistic_locals optimistic_ivars construction_facts repeated_or_writes
-          match_frame constant_narrowings guard_records bot_guard_classes declared_refinements
+          match_frame constant_narrowings guard_records bot_guard_classes declared_refinements report_doubts
         ],
         receiver: %i[
           discovery source_path lexical_nesting
@@ -833,6 +833,7 @@ RSpec.describe Rigor::Scope do
         optimistic_ivars: { :@i => :cause }.freeze,
         construction_facts: { x: Set[:synthesised].freeze }.freeze,
         repeated_or_writes: { node => true }.compare_by_identity.freeze,
+        report_doubts: { %i[local x].freeze => true }.freeze,
         match_frame: Rigor::Inference::MatchRebinding::Frame.new(node),
         constant_narrowings: { "C" => type }.freeze,
         guard_records: { %i[global $g] => type, [:constant, "C"] => type, %i[ivar @i] => type }.freeze,

@@ -53,6 +53,7 @@ RSpec.describe "ADR-129 G3: typing state outside a declared slot" do
       lib/rigor/analysis/self_call_resolution_recorder.rb
       lib/rigor/cache/file_digest.rb
       lib/rigor/effects/collector.rb
+      lib/rigor/environment/guarded_definition_builder.rb
       lib/rigor/environment/rbs_loader.rb
     ]
   end

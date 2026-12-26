@@ -112,6 +112,18 @@ RSpec.describe Rigor::Environment::GuardedDefinitionBuilder do
       expect(held.value).to be(true)
     end
 
+    it "does not read a build under another builder as a loop" do
+      other = described_class.new(env: env)
+      nested = nil
+      allow(builder.ancestor_builder).to receive(:instance_ancestors).and_wrap_original do |original, name|
+        nested ||= other.build_instance(type_name("K"))
+        original.call(name)
+      end
+
+      expect(builder.build_instance(type_name("K")).methods).to include(:x)
+      expect(nested.methods).to include(:x)
+    end
+
     it "counts an alias and its target as one build", **needs_singleton_self_types do
       builder = described_class.new(env: environment_for("module M1 : singleton(M1)\nend\nmodule Also = M1\n"))
 
@@ -237,10 +249,11 @@ RSpec.describe Rigor::Environment::GuardedDefinitionBuilder do
       )
     end
 
-    it "holds no fiber's entry after a finished build" do
+    it "leaves no record after a finished build" do
       builder.build_instance(type_name("K"))
 
-      expect(builder.instance_variable_get(:@in_progress)).to be_empty
+      slot = Rigor::TypingState.slot(:definition_builds_in_progress)
+      expect(Rigor::TypingState.current.stack(slot.index)).to be_empty
     end
   end
 

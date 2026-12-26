@@ -2,6 +2,8 @@
 
 require "rbs"
 
+require_relative "../typing_state"
+
 module Rigor
   class Environment
     # Issue #4148 — a definition whose build asks for itself. A module's `singleton(T)` self type makes rbs build
@@ -25,47 +27,59 @@ module Rigor
       end
     end
 
-    # The `RBS::DefinitionBuilder` every definition in Rigor is built through. It records which
-    # `(side, class name)` builds are in progress and raises {RecursiveDefinitionError} for a build requested
-    # while the same one is in progress. Every recursion in rbs's builder passes through {#build_instance} or
-    # {#build_singleton}, and a finished build is cached, so a re-entry is exactly a build that cannot finish.
+    # The guard every definition in Rigor is built under: {.new} answers an `RBS::DefinitionBuilder` extended
+    # with it. It records which `(side, class name)` builds are in progress and raises
+    # {RecursiveDefinitionError} for a build requested while the same one is in progress. Every recursion in
+    # rbs's builder passes through {#build_instance} or {#build_singleton}, and a finished build is cached, so a
+    # re-entry is exactly a build that cannot finish.
     #
-    # The record is per fiber: the language server builds through one loader from several threads, and two of
-    # them building one class is not a loop.
-    class GuardedDefinitionBuilder < ::RBS::DefinitionBuilder
-      def initialize(...)
-        super
-        @in_progress = {}.compare_by_identity
-      end
+    # The record is a {TypingState} Resource, so it is per fiber: the language server builds through one loader
+    # from several threads, and two of them building one class is not a loop.
+    #
+    # A module rather than a subclass, so the object stays rbs's builder: its caches are rbs's state, which
+    # ADR-129's G4 does not walk, and the guard itself holds none.
+    module GuardedDefinitionBuilder
+      def self.new(env:) = ::RBS::DefinitionBuilder.new(env: env).extend(self)
 
+      # The builds in progress, innermost last, each a frozen `[builder, side, type_name]`.
+      IN_PROGRESS = TypingState.resource(
+        :definition_builds_in_progress,
+        read_exemption: :id_determined,
+        reason: "the re-entry guard of rbs's definition builder, pushed and popped in place around each uncached build"
+      )
+      private_constant :IN_PROGRESS
+
+      # rbs caches its definitions by the normalised name, so an alias and its target are one build, and a
+      # cached one is answered without entering the record.
       def build_instance(type_name)
-        guarded(:instance, type_name) { super }
+        name = env.normalize_module_name(type_name)
+        instance_cache[name] || guarded(:instance, name) { super }
       end
 
       def build_singleton(type_name)
-        guarded(:singleton, type_name) { super }
+        name = env.normalize_module_name(type_name)
+        singleton_cache[name] || guarded(:singleton, name) { super }
       end
 
       private
 
-      def guarded(side, type_name)
-        # rbs keys its caches by the normalised name, so an alias and its target are one build.
-        build = [side, env.normalize_module_name(type_name)]
-        fiber = Fiber.current
-        stack = (@in_progress[fiber] ||= [])
-        start = stack.index(build)
+      def guarded(side, name)
+        state = TypingState.current
+        stack = state.stack(IN_PROGRESS)
+        # Another builder's entry is another build: its caches are not this one's.
+        start = stack.index { |builder, *build| builder.equal?(self) && build == [side, name] }
         if start
-          chain = stack[start..] + [build]
+          own = stack.drop(start).filter_map { |builder, *build| build if builder.equal?(self) }
+          chain = own + [[side, name]]
           raise RecursiveDefinitionError.new(chain, mixins_between(chain))
         end
 
-        stack.push(build)
+        state.push(IN_PROGRESS, [self, side, name].freeze)
         begin
           yield
         ensure
           # An exception must leave no mark, or the next build of this class reads as a loop.
-          stack.pop
-          @in_progress.delete(fiber) if stack.empty?
+          state.pop(IN_PROGRESS)
         end
       end
 

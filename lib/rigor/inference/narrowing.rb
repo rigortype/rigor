@@ -821,7 +821,8 @@ module Rigor
 
         edges.map do |edge|
           names.reduce(edge) do |acc, name|
-            acc.gradual_narrowing?(name) || acc.local(name).nil? ? acc : acc.with_gradual_narrowing_mark(name)
+            keep = !(acc.gradual_narrowing?(name) || acc.exact_surface?(name) || acc.local(name).nil?)
+            keep ? acc.with_gradual_narrowing_mark(name) : acc
           end
         end
       end
@@ -1918,11 +1919,15 @@ module Rigor
           static = gradual_union_slot?(slot) ? gradual_static_part(slot.current) : nil
           static &&= narrow_class(static, class_name, exact: exact, environment: environment, scope: scope)
           # Issue #4373 — `instance_of?(Object)` is exact: the value is a plain `Object`, so no mark excuses it.
-          unless exact && truthy.is_a?(Type::Nominal) && OPEN_SURFACE_CLASSES.include?(truthy.class_name)
-            truthy_scope = mark_gradual_narrowing(truthy_scope, slot, truthy, narrowed_static: static)
-          end
+          truthy_scope = if exact && slot.kind == :local && open_surface_nominal?(truthy)
+                           truthy_scope.with_exact_surface(slot.name)
+                         else
+                           mark_gradual_narrowing(truthy_scope, slot, truthy, narrowed_static: static)
+                         end
           [truthy_scope, narrow_guarded_slot(scope, slot, falsey)]
         end
+
+        def open_surface_nominal?(type) = type.is_a?(Type::Nominal) && OPEN_SURFACE_CLASSES.include?(type.class_name)
 
         # Issue #2656 — a class guard's truthy edge over a local that held a `Dynamic` value marks the narrowed binding
         # ({Scope#with_gradual_narrowing_mark}): the binding keeps the asked class's `Nominal`, which dispatch and the

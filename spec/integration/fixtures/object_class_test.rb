@@ -81,6 +81,34 @@ def index_after(p)
   [1, 2][p] + 1
 end
 
+# The other two call rules leave `Object`'s methods alone too. `by_select` is called with [3] and returns 4.
+def by_select(p) = p.is_a?(Object) ? p.select { |x| x > 1 }.first + 1 : 0
+def by_arity(p) = p.is_a?(Object) ? p.display(1, 2) : 0
+def by_argument(p) = p.is_a?(Object) ? p.open(3) : 0
+
+def by_when_select(p)
+  case p
+  when Object then p.select { |x| x > 1 }
+  end
+end
+
+# A guard that is not exact marks a local again, and the edge an exact test fails on keeps the mark.
+def marked_again(p, q)
+  return unless p.instance_of?(Object)
+
+  p = q
+  return unless p.is_a?(Object)
+
+  p.upcase
+end
+
+def not_exact(p)
+  return unless p.is_a?(Object)
+  return if p.instance_of?(Object)
+
+  p.upcase
+end
+
 # A test against any other class still narrows. The rest raise `NoMethodError`: `instance_of?` is exact, a value that
 # was an `Object` before the guard stays one, and a write ends the guard's reading.
 def control_integer(p) = p.is_a?(Integer) ? p.upcase : "a" # GENUINE
@@ -88,6 +116,13 @@ def control_exact(p) = p.instance_of?(Object) ? p.upcase : "a" # GENUINE
 
 def control_exact_guard(p)
   return unless p.instance_of?(Object)
+
+  p.upcase # GENUINE
+end
+
+def control_exact_after(p)
+  return unless p.is_a?(Object)
+  return unless p.instance_of?(Object) && !p.nil?
 
   p.upcase # GENUINE
 end

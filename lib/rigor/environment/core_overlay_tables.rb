@@ -40,11 +40,14 @@ module Rigor
         "enumerable_minmax_by.rbs" => "< 4.4",
         # Issue #4177 — rbs 4.4.0 core declares these Ruby 4.1 additions itself. A `RigorCoreOverlay`
         # module's method would only be overridden there, but an `| ...` continuation would repeat an overload.
+        "dir.rbs" => "< 4.4",
+        "enumerator_lazy_tap_each.rbs" => "< 4.4",
         "env.rbs" => "< 4.4",
         # Issue #4394 — rbs 4.4.0 core declares Ruby 4.1's `AbstractMethodError`; the overlay stands down
         # there the way the other 4.1 files do (#4177).
         "errors.rbs" => "< 4.4",
         "gc.rbs" => "< 4.4",
+        "gc_profiler.rbs" => "< 4.4",
         "integer.rbs" => "< 4.4",
         "io_buffer.rbs" => "< 4.4",
         "kernel.rbs" => "< 4.4",
@@ -53,7 +56,10 @@ module Rigor
         # Issue #4396 — Ruby 4.1 promotes `Monitor` to core `Thread::Monitor`; rbs 4.4.0 declares it upstream.
         "monitor.rbs" => "< 4.4",
         "proc.rbs" => "< 4.4",
+        "ractor_port_timeout.rbs" => "< 4.4",
+        "ractor_ruby41.rbs" => "< 4.4",
         "range_clamp.rbs" => "< 4.4",
+        "ruby_vm_yjit.rbs" => "< 4.4",
         "source_range.rbs" => "< 4.4",
         "string.rbs" => "< 4.4",
         "json_fragment.rbs" => ">= 4.3"

@@ -1,0 +1,31 @@
+# Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
+# `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
+#
+# --- RubyVM::YJIT compile time limit methods (Ruby 4.1) ---
+#
+# Feature #22236. Ruby 4.1 adds `RubyVM::YJIT.max_compile_time_ns`,
+# `max_compile_time_ns=`, and `total_compile_time_ns` (`yjit.rb`). No rbs
+# release through 4.3 declares them, so valid calls reported
+# `call.undefined-method`. Kept separate from `ruby_vm.rbs` (#4200, every rbs
+# line).
+#
+# rbs 4.4.0 declares all three upstream, so this file loads only under rbs < 4.4.
+# Delete it once the gemspec's `rbs` floor reaches 4.4.
+#
+# Declared unconditionally, not gated on `target_ruby` (ADR-121 § Rejected
+# alternatives; false positives outrank), and on a module `RubyVM::YJIT`
+# extends so that a later direct declaration overrides them instead of raising
+# `DuplicatedMethodDefinitionError` for the whole module (see `process.rbs`).
+module RigorCoreOverlay
+  module Ruby41YJIT
+    def max_compile_time_ns: () -> Integer
+
+    def max_compile_time_ns=: (int max_compile_time_ns) -> int
+
+    def total_compile_time_ns: () -> Integer
+  end
+end
+
+module RubyVM::YJIT
+  extend RigorCoreOverlay::Ruby41YJIT
+end

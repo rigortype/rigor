@@ -30,7 +30,13 @@ module CoreContinuationOverlaySpec
      "class IO\n  class Buffer\n    def hexdump: () -> String\n  end\nend\n"],
     ["Range", :%, "range.rbs", "range_percent.rbs",
      "class Range[out Elem]\n  def %: (Numeric n) -> Enumerator[Elem, self]\nend\n"]
-  ].freeze
+  ].then do |rows|
+    if Gem::Version.new(RBS::VERSION) < Gem::Version.new("4.4")
+      rows << ["Ractor::Port", :receive, "ractor.rbs", "ractor_port_timeout.rbs",
+               "class Ractor\n  class Port[T = untyped]\n    def receive: () -> T\n  end\nend\n"]
+    end
+    rows
+  end.freeze
 end
 
 RSpec.describe "core overlays that continue a core method", type: :runner do
@@ -41,22 +47,32 @@ RSpec.describe "core overlays that continue a core method", type: :runner do
 
   after { FileUtils.remove_entry(tmp) }
 
-  # Cuts every `def` of `method_name` out of one file of the copy.
-  def remove_method(relative, method_name)
+  # Cuts every `def` of `method_name` on `class_name` out of one file of the copy.
+  def remove_method(relative, class_name, method_name)
     path = File.join(core, relative)
     content = File.read(path, encoding: "UTF-8")
     _, _, decls = RBS::Parser.parse_signature(RBS::Buffer.new(name: path, content: content))
-    ranges = method_locations(decls, method_name).map { |location| location.start_pos...location.end_pos }
+    ranges = method_locations(decls, nil, class_name, method_name).map do |location|
+      location.start_pos...location.end_pos
+    end
     ranges.sort_by(&:begin).reverse_each { |range| content[range] = "" }
     File.write(path, content)
   end
 
-  def method_locations(decls, method_name)
+  def method_locations(decls, namespace, class_name, method_name)
     decls.flat_map do |decl|
       next [] unless decl.respond_to?(:members)
 
-      own = decl.members.grep(RBS::AST::Members::MethodDefinition).select { |member| member.name == method_name }
-      own.map(&:location) + method_locations(decl.members, method_name)
+      name = decl.name.to_s
+      full = namespace && !name.start_with?("::") ? "#{namespace}::#{name}" : name.delete_prefix("::")
+      own = if full == class_name
+              decl.members.grep(RBS::AST::Members::MethodDefinition)
+                  .select { |member| member.name == method_name }
+                  .map(&:location)
+            else
+              []
+            end
+      own + method_locations(decl.members, full, class_name, method_name)
     end
   end
 
@@ -75,7 +91,11 @@ RSpec.describe "core overlays that continue a core method", type: :runner do
   end
 
   describe "on a core that lacks the methods" do
-    before { CoreContinuationOverlaySpec::CONTINUATIONS.each { |_, method_name, file, _, _| remove_method(file, method_name) } }
+    before do
+      CoreContinuationOverlaySpec::CONTINUATIONS.each do |class_name, method_name, file, _, _|
+        remove_method(file, class_name, method_name)
+      end
+    end
 
     CoreContinuationOverlaySpec::CONTINUATIONS.each do |class_name, method_name, _file, overlay, _|
       it "builds #{class_name} without the #{overlay} arm of ##{method_name}" do
@@ -117,7 +137,7 @@ RSpec.describe "core overlays that continue a core method", type: :runner do
   # One missing base degrades the whole class, so a file that continues several methods stands down for any one.
   %i[get_string clear hexdump].each do |method_name|
     it "leaves io_buffer_offsets.rbs out of a core that lacks only IO::Buffer##{method_name}" do
-      remove_method("io/buffer.rbs", method_name)
+      remove_method("io/buffer.rbs", "IO::Buffer", method_name)
       definition = loader.instance_definition("IO::Buffer")
 
       expect(definition).not_to be_nil, "IO::Buffer did not build"
@@ -128,8 +148,8 @@ RSpec.describe "core overlays that continue a core method", type: :runner do
 
   describe "on a core that declares the methods" do
     before do
-      CoreContinuationOverlaySpec::CONTINUATIONS.each do |_, method_name, file, _, declaration|
-        remove_method(file, method_name)
+      CoreContinuationOverlaySpec::CONTINUATIONS.each do |class_name, method_name, file, _, declaration|
+        remove_method(file, class_name, method_name)
         File.write(File.join(core, file), "\n#{declaration}", mode: "a")
       end
     end
@@ -146,7 +166,7 @@ RSpec.describe "core overlays that continue a core method", type: :runner do
     # The env cache is keyed on the core's files, so the answer cannot outlive an edit to them.
     it "keys the env cache differently once a method leaves the same core" do
       before_edit = Rigor::Cache::RbsDescriptor.build(loader)
-      remove_method("proc.rbs", :refined)
+      remove_method("proc.rbs", "Proc", :refined)
 
       expect(Rigor::Cache::RbsDescriptor.build(loader)).not_to eq(before_edit)
     end

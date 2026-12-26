@@ -24,7 +24,9 @@ module Rigor
           "io_buffer_rbs44.rbs" => ["io/buffer.rbs", "IO::Buffer", :bit_count],
           # Issue #4198 — `nil` offsets and lengths, and `hexdump`'s arguments, on every rbs line.
           "io_buffer_offsets.rbs" => ["io/buffer.rbs", "IO::Buffer", :get_string, :clear, :hexdump],
-          "proc_rbs44.rbs" => ["proc.rbs", "Proc", :refined]
+          "proc_rbs44.rbs" => ["proc.rbs", "Proc", :refined],
+          # Issue #4399 — `Ractor::Port#receive` `timeout:` on rbs < 4.4 where core declares `Ractor::Port`.
+          "ractor_port_timeout.rbs" => ["ractor.rbs", "Ractor::Port", :receive]
         }
       )
       private_constant :BASES

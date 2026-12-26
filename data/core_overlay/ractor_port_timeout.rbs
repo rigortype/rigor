@@ -1,0 +1,24 @@
+# Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
+# `RbsLoader::RBS_LINE_CORE_OVERLAYS`) and only where core declares
+# `Ractor::Port#receive` (see `CoreContinuationOverlays`).
+#
+# --- Ractor::Port#receive and Ractor.select `timeout:` (Ruby 4.1) ---
+#
+# Feature #22255. Ruby 4.1 adds `timeout:` to `Ractor::Port#receive` and
+# `Ractor.select`. Without `timeout:`, `Ractor::Port#receive` still returns `T`;
+# with `timeout:`, it returns `T?`. Similarly `Ractor.select(..., timeout:)`
+# returns `[Ractor | Ractor::Port[untyped], untyped]?`, whereas without
+# `timeout:` it returns `[Ractor | Ractor::Port[untyped], untyped]`.
+#
+# rbs 4.4.0 declares both upstream, so this file loads only under rbs < 4.4.
+# Delete it once the gemspec's `rbs` floor reaches 4.4.
+class Ractor
+  def self.select: (*Ractor | Ractor::Port[untyped] ports, timeout: Time::_Timeout?) -> [Ractor | Ractor::Port[untyped], untyped]?
+                 | (*Ractor | Ractor::Port[untyped] ports) -> [Ractor | Ractor::Port[untyped], untyped]
+                 | ...
+
+  class Port[T = untyped]
+    def receive: (timeout: Time::_Timeout?) -> T?
+               | ...
+  end
+end

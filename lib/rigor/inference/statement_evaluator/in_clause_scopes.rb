@@ -31,7 +31,7 @@ module Rigor
 
           captured = captured_names(pattern)
           body, post, failed = guard_edges(guard, negated, without(matched, captured), evaluator)
-          unknown = captured | changed_by_guard(entry, post, failed)
+          unknown = captured | changed_by_guard(entry, post)
           # The next clause is reached where the pattern did not match, and where it matched and the guard failed.
           [without(body, unknown), without(unmatched.join(failed), unknown), unknown]
         end
@@ -61,9 +61,9 @@ module Rigor
         end
 
         # The locals whose binding after the guard is not their binding at the clause's entry. A guard that only
-        # narrows a local leaves `post` with the entry binding.
-        def changed_by_guard(entry, post, failed)
-          (post.locals.keys | failed.locals.keys).reject { |name| post.local(name) == entry.local(name) }
+        # narrows a local leaves `post` with the entry binding. `post` binds every name either edge binds.
+        def changed_by_guard(entry, post)
+          post.locals.keys.reject { |name| post.local(name) == entry.local(name) }
         end
 
         def without(scope, names) = names.reduce(scope) { |acc, name| acc.without_local(name) }

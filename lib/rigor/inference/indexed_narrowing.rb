@@ -7,6 +7,7 @@ require_relative "dynamic_origin"
 require_relative "mutation_widening"
 require_relative "unknown_store_widening"
 require_relative "chain_read_stability"
+require_relative "indexed_narrowing/slot_write"
 
 module Rigor
   module Inference
@@ -33,14 +34,14 @@ module Rigor
     # `IntegerNode`. Local-variable keys (`params[field]`) are excluded for the same
     # invent-a-fact reason: the local could be rebound between the `||=` and the read.
     #
-    # **Invalidation.** Three conditions drop a recorded narrowing:
-    # - The receiver variable is rebound (handled inside `Scope#with_local` / `Scope#with_ivar`).
-    # - An intervening store writes the same slot — `receiver[key] = value`, an index target, or a
-    #   compound `receiver[key] op= value` / `&&=` (issue #1218) — since it could rebind the slot to
-    #   nil; conservative drop. A store whose index is not one literal key drops every narrowing
-    #   on the receiver.
-    # - An intervening mutator from {MutationWidening::SHAPE_MUTATORS} runs against the receiver
-    #   (e.g. `params.delete(:f)`, `params.clear`, `params.default = 0`, `buf.delete_prefix!("x")`).
+    # **Invalidation.** What an intervening write on the receiver leaves of its slot narrowings:
+    # - Rebinding the receiver variable drops them (handled inside `Scope#with_local` / `Scope#with_ivar`).
+    # - A store into the same literal slot — `receiver[key] = value`, an index target, or a compound
+    #   `receiver[key] op= value` / `&&=` (issue #1218) — replaces it: the narrowing is dropped, and the
+    #   evaluator may record the stored value. A store under another literal key keeps it.
+    # - Any other store, and a mutator from {MutationWidening::SHAPE_MUTATORS} (e.g. `params.merge!(x)`,
+    #   `params.default = 0`), drops it. Where the write is not proven able to empty or replace the slot, the scope
+    #   remembers it as filled: see {SlotWrite} (issue #4151).
     #
     # The last two are implemented in `StatementEvaluator#eval_call`'s post-dispatch path through
     # {.invalidate_after_call}.
@@ -117,12 +118,9 @@ module Rigor
 
       # Removes recorded narrowings invalidated by `call_node`. Two patterns:
       #
-      # - `receiver[key] = value` (a `:[]=` against a stable address): drop the specific
-      #   `(receiver, key)` entry.
-      # - Any mutator from `SHAPE_MUTATORS` against a stable receiver: drop EVERY entry rooted at
-      #   that receiver, because the mutator could rebind any slot. A {HashLookupMutation} name
-      #   rebinds none, but it changes what a read of one answers — a missing slot's default, or
-      #   whether a literal key still finds its pair — so it drops them too.
+      # - `receiver[key] = value` (a `:[]=` against a stable receiver): {.invalidate_indexed_write}.
+      # - Any mutator from `SHAPE_MUTATORS` against a stable receiver: {SlotWrite.mutator} drops EVERY
+      #   narrowing rooted at that receiver.
       #
       # Returns the updated scope. Always-safe (only forgets; never invents).
       def invalidate_after_call(call_node:, current_scope:)
@@ -142,28 +140,27 @@ module Rigor
         MutationWidening::SHAPE_MUTATORS.include?(method_name)
       end
 
-      # Drops the narrowing on the slot a store through `[]=` overwrote. `node` is the `[]=` call, an index target
+      # What a store through `[]=` leaves of the receiver's narrowings. `node` is the `[]=` call, an index target
       # (a multi-assign slot, a `for` index, a rescue reference) or a compound index write (`h[k] += v`,
       # `h[k] &&= v`, `h[k] ||= v`); every form reads only `receiver` and `arguments`, and only a `[]=` call's last
-      # argument is the stored value rather than an index.
+      # argument is the stored value rather than an index; a compound write or a target passes it as `stored`.
       #
       # Issue #1218 — a literal single index drops that one slot and leaves the others. Any other index list on a
       # stable receiver — a key that is not a literal (`h[k] = 1` may be `h[:e] = 1`), a multi-index splice
-      # (`s[0, 1] = [1, 2]` shifts every later slot), a splat — may write any slot, so it drops every narrowing on
-      # the receiver, as {.invalidate_mutator} does. So does a negative Integer index on a receiver not shown to be a
+      # (`s[0, 1] = [1, 2]` shifts every later slot), a splat — may write any slot, so {SlotWrite.store} drops
+      # every narrowing on the receiver. So does a negative Integer index on a receiver not shown to be a
       # `Hash`: on an `Array` `a[-1]` is the slot some non-negative index also names. An unstable receiver records
-      # no narrowing to drop.
-      def invalidate_indexed_write(node, current_scope)
+      # no narrowing.
+      def invalidate_indexed_write(node, current_scope, stored: nil)
         receiver = stable_receiver(node.receiver)
         return current_scope if receiver.nil?
 
         indexes = index_arguments(node)
         address = indexes.size == 1 ? stable_address(node.receiver, indexes.first) : nil
-        if address && !(negative_index?(address.last) && !hash_receiver?(current_scope.type_of(node.receiver)))
-          return current_scope.without_indexed_narrowing(*address)
-        end
+        post = address ? current_scope.without_indexed_narrowing(*address) : current_scope
+        return post if address && !(negative_index?(address.last) && !hash_receiver?(post.type_of(node.receiver)))
 
-        current_scope.without_indexed_narrowings_for(*receiver)
+        SlotWrite.store(post, receiver, node, indexes, stored)
       end
 
       # Whether the literal `key` may name the same slot as another literal key: a negative Integer, unless the
@@ -203,7 +200,16 @@ module Rigor
         receiver = stable_receiver(call_node.receiver)
         return widen_mutated_slot(call_node, current_scope) if receiver.nil?
 
-        current_scope.without_indexed_narrowings_for(*receiver)
+        SlotWrite.mutator(current_scope, receiver, call_node.receiver, call_node.name,
+                          call_node.arguments&.arguments || [])
+      end
+
+      # {.invalidate_mutator} for a writer no `CallNode` spells (`h.default ||= 0`, an attribute target).
+      def invalidate_writer(receiver_node, writer, current_scope)
+        receiver = stable_receiver(receiver_node)
+        return current_scope unless receiver && mutator?(writer)
+
+        SlotWrite.mutator(current_scope, receiver, receiver_node, writer, [])
       end
 
       # A mutator whose receiver is the element a `(receiver, key)` narrowing records — `h[k] << x`,

@@ -129,6 +129,14 @@ RSpec.describe Rigor::Inference::IndexedNarrowing do
       expect(post.indexed_narrowing(:local, :params, :g)).to be_nil
     end
 
+    # A `key?` guard's presence fact sits in the same table under a non-literal key: it is not a slot fact.
+    it "records no filled entry for an entry under a non-literal key" do
+      scope2 = scope.with_indexed_narrowing(:local, :params, Object.new, tuple_empty)
+      call = Prism.parse("params = {}\nparams.clear\n").value.statements.body.last
+      post = described_class.invalidate_after_call(call_node: call, current_scope: scope2)
+      expect(post.indexed_narrowings).to be_empty
+    end
+
     it "does NOT invalidate on a non-mutator call (`keys`)" do
       call = Prism.parse("params = {}\nparams.keys\n").value.statements.body.last
       post = described_class.invalidate_after_call(call_node: call, current_scope: scope_with_narrowing)

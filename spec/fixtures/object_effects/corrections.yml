@@ -76,3 +76,9 @@ Rigor::Inference::ClosureEscapeAnalyzer::LAZY_NON_ESCAPING:
     why: >-
       The Enumerator::Lazy entry of the non-escaping catalogue, which read ENUMERABLE_NON_ESCAPING whole: the eleven
       methods a lazy enumerator chains (map, select, ...) run their block when the result is forced, not in the call.
+Rigor::Inference::IndexedNarrowing::SlotWrite::POSITION_SHIFTING_ADDERS:
+  - issue: 4151
+    new: { hash: { '"Array"': { set: [":insert", ":prepend", ":unshift"] } } }
+    why: >-
+      The Array adders that move later indexes, so a `receiver[key]` narrowing no longer names its element. Their rows
+      state `receiver: [adds]` like push's.

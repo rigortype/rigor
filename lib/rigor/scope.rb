@@ -938,7 +938,7 @@ module Rigor
 
     # An indexed narrowing of an ivar, or of a `key?` guard's key read from one ({#key_guard_rooted_at?}).
     def ivar_indexed_key?(indexed_key)
-      return true if indexed_key.receiver_kind == :ivar
+      return true if Inference::IndexedNarrowing::SlotWrite.receiver_kind(indexed_key.receiver_kind) == :ivar
 
       key = indexed_key.key
       key.is_a?(Inference::KeyPresenceGuard::KeyExpr) && key.root[0] == :ivar
@@ -2654,9 +2654,12 @@ module Rigor
       return self if @indexed_narrowings.empty?
 
       lookup = indexed_key(receiver_kind, receiver_name, key)
-      return self unless @indexed_narrowings.key?(lookup)
+      filled = Inference::IndexedNarrowing::SlotWrite::FILLED[lookup.receiver_kind]
+      # The filled entry of the slot goes with its narrowing.
+      filled &&= indexed_key(filled, receiver_name, key)
+      return self unless @indexed_narrowings.key?(lookup) || (filled && @indexed_narrowings.key?(filled))
 
-      new_table = @indexed_narrowings.reject { |k, _| k == lookup }.freeze
+      new_table = @indexed_narrowings.reject { |k, _| k == lookup || k == filled }.freeze
       rebuild(indexed_narrowings: new_table)
     end
 
@@ -2916,7 +2919,9 @@ module Rigor
         cvars: joined_cvars,
         globals: joined_globals,
         discovery: @discovery,
-        indexed_narrowings: join_bindings(@indexed_narrowings, other.indexed_narrowings),
+        indexed_narrowings: Inference::IndexedNarrowing::SlotWrite.join(
+          join_bindings(@indexed_narrowings, other.indexed_narrowings), @indexed_narrowings, other.indexed_narrowings
+        ),
         method_chain_narrowings: join_bindings(@method_chain_narrowings, other.method_chain_narrowings),
         # ADR-58 WD1 — a ref is declaration-sourced after a join only when BOTH branches agree it is. If either
         # path made the binding flow-live (a method-local nil write / failed-guard narrowing), the merge is
@@ -3172,8 +3177,10 @@ module Rigor
 
       sym_kind = receiver_kind.to_sym
       sym_name = receiver_name.to_sym
+      filled = Inference::IndexedNarrowing::SlotWrite::FILLED[sym_kind]
       filtered = @indexed_narrowings.reject do |k, _|
-        (k.receiver_kind == sym_kind && k.receiver_name == sym_name) || key_guard_rooted_at?(k.key, sym_kind, sym_name)
+        (k.receiver_name == sym_name && (k.receiver_kind == sym_kind || k.receiver_kind.equal?(filled))) ||
+          key_guard_rooted_at?(k.key, sym_kind, sym_name)
       end
       filtered.size == @indexed_narrowings.size ? @indexed_narrowings : filtered.freeze
     end

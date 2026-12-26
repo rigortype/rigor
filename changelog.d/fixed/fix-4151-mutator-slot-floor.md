@@ -1,0 +1,3 @@
+- **[check]** `call.possible-nil-receiver` no longer fires on a local read from a `receiver[key]` slot that `||=` filled, after a write on the whole receiver that does not empty the slot. ([#4329](https://github.com/rigortype/rigor/pull/4329))
+  - This covers `h[:k] ||= 0; h.merge!({ z: 1 }); x = h[:k]`, and likewise `store`, `push`, `default=`, `compare_by_identity`, `compact!` on a `Hash` and a non-`nil` `h[q] = v`; no type changes, and a slot read in place, returned or assigned to an instance variable reports as before.
+  - Some reports on code that does raise go quiet, such as after `h.store(:k, nil)`.

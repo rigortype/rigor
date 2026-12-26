@@ -80,7 +80,7 @@ module Rigor
         def self?.fold_safe_call_receiver?: (untyped call_node, Scope scope) -> bool
         def self?.materialization_call?: (untyped node, Scope scope) -> bool
         def self?.resolve_typing_def_with_owner: (String class_name, Symbol method_name, ExpressionTyper typer) -> untyped
-        def self?.compute_typing_def_with_owner: (String class_name, Symbol method_name, Scope scope) -> ([untyped, untyped] | [nil, nil, Array[untyped]?] | [nil, nil] | nil)
+        def self?.compute_typing_def_with_owner: (String class_name, Symbol method_name, Scope scope) -> ([untyped, untyped] | [nil, nil, Array[untyped]?] | [nil, nil])
         def self?.every_definer_raises_type: (Array[untyped]? defs, Type::t receiver, untyped call_node, Array[Type::t] arg_types, Type::t? block_type, ExpressionTyper typer) -> Type::Bot?
         def self?.every_project_definer: (String class_name, Symbol method_name, Scope scope) -> Array[untyped]?
         def self?.definer_without_single_body?: (String owner, Symbol method_name, untyped node, Scope scope) -> untyped

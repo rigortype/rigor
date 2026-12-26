@@ -4,21 +4,23 @@ locals:
   buffer: IO::Buffer
 assertions:
   '1': Integer
-  '2': Integer
-  '3': String
-  '4': Array[Module]
-  '5': Array[Class]
-  '6': Integer
-  '7': Hash[Symbol, Dynamic[top]]
-  '8': Hash[Symbol, Dynamic[top]]
-  '9': Integer
-  '10': Integer
-  '11': Range[Integer]
-  '12': Range[Integer]
-  '13': Range[Dynamic[top]]
-  '14': Integer?
-  '15': Ruby::SourceRange
-  '16': String?
-  '17': Ruby::SourceRange?
-  '18': Ruby::SourceRange?
+  '2': String
+  '3': Integer?
+  '4': Integer
+  '5': String
+  '6': Array[Module]
+  '7': Array[Class]
+  '8': Integer
+  '9': Hash[Symbol, Dynamic[top]]
+  '10': Hash[Symbol, Dynamic[top]]
+  '11': Integer
+  '12': Integer
+  '13': Range[Integer]
+  '14': Range[Integer]
+  '15': Range[Dynamic[top]]
+  '16': Integer?
+  '17': Ruby::SourceRange
+  '18': String?
   '19': Ruby::SourceRange?
+  '20': Ruby::SourceRange?
+  '21': Ruby::SourceRange?

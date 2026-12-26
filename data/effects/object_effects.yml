@@ -289,6 +289,7 @@ rows:
     append_as_bytes: { receiver: [adds], empties: false, result: [self] }
     bit_clear: { receiver: [rewrites], empties: false, why: "Ruby 4.1, as bit_set." }
     bit_flip: { receiver: [rewrites], empties: false, why: "Ruby 4.1, as bit_set." }
+    bit_put: { receiver: [rewrites], empties: false, why: "Ruby 4.1, as bit_set." }
     bit_set: { receiver: [rewrites], empties: false, why: "Ruby 4.1's bit operations, declared by data/core_overlay/string.rbs; absent from the Flake's Ruby." }
     bitwise_and!: { receiver: [rewrites], empties: false, why: "Ruby 4.1, as bit_set." }
     bitwise_not!: { receiver: [rewrites], empties: false, why: "Ruby 4.1, as bit_set." }

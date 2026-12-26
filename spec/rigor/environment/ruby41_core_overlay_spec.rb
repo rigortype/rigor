@@ -31,8 +31,8 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
   declarations = [
     ["Integer", :instance, %i[bit_count], "integer.rbs"],
     ["String", :instance,
-     %i[bit_get bit_set? bit_set bit_clear bit_flip bit_count bitwise_not bitwise_not! bitwise_and bitwise_and!
-        bitwise_or bitwise_or! bitwise_xor bitwise_xor!], "string.rbs"],
+     %i[bit_get bit_set? bit_set bit_clear bit_flip bit_put bit_index bit_count bitwise_not bitwise_not!
+        bitwise_and bitwise_and! bitwise_or bitwise_or! bitwise_xor bitwise_xor!], "string.rbs"],
     ["Range", :instance, %i[clamp], "range_clamp.rbs"],
     ["MatchData", :instance, %i[integer_at], "match_data.rbs"],
     ["Module", :instance, %i[descendants autoload_relative], "module.rbs"],

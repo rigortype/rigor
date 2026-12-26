@@ -1,0 +1,2 @@
+- **[rbs]** Calls to `String#bit_put` and `String#bit_index` no longer report `call.undefined-method`. ([#4401](https://github.com/rigortype/rigor/pull/4401))
+  - Both are declared in the core overlay in the same three region forms as `bit_set`, and `bit_put` is registered as a mutator that keeps the byte length.

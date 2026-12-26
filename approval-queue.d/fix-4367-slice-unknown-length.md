@@ -8,7 +8,7 @@
 
 ## Background
 
-`cols[0, rows.size]` with an untyped `rows` reads as `Array[E]?`, so using it was reported. The slice is `nil` only for a negative length. The issue asks for no report on such a slice and none on a guard of it, and does not say how.
+`cols[0, rows.size]` with an untyped `rows` reads as `Array[E]?`, so using it was reported. The slice is `nil` only for a negative length. The issue asks for no report on such a slice and none on a guard of it, and does not say how. It also asks for no return mismatch on the slice, and that half is not met here: a declared return is still reported.
 
 ## Options and trade-offs
 
@@ -23,4 +23,7 @@ The mark. A local written from `recv[0, n]` or `recv.slice(0, n)` on a core `Arr
 
 ## To undo
 
-Remove the `UnknownLengthSlice.answers?` term and the `UnknownLengthSlice.shaped?` term from `lib/rigor/inference/popped_element.rb`, delete `lib/rigor/inference/unknown_length_slice.rb`, and take the #4367 sentences out of the `:popped_element` bullet in `docs/internal-spec/inference-engine.md`.
+1. In `lib/rigor/inference/popped_element.rb`, remove `require_relative "unknown_length_slice"`, the `UnknownLengthSlice.answers?` term and the `UnknownLengthSlice.shaped?` term.
+2. Delete `lib/rigor/inference/unknown_length_slice.rb`, `spec/rigor/inference/unknown_length_slice_spec.rb` and `spec/integration/unknown_length_slice_spec.rb`.
+3. Delete the `rigor/inference/unknown_length_slice.rb#shaped?` row and its `SLICE_READ` reason from `spec/support/object_effects_ratchet_rows.rb`.
+4. Take the #4367 sentences out of the `:popped_element` bullet in `docs/internal-spec/inference-engine.md`, and delete the changelog fragment.

@@ -19,9 +19,7 @@ module Rigor
       # The syntactic pre-check, asked of every local write: `[]` or `slice` with a written `0` and a second argument
       # that is not an Integer literal.
       def shaped?(call)
-        # The two names of one read, compared rather than listed: a literal list here counts in the object-effects
-        # source ratchet (ADR-135 I3), and this asks nothing about effects.
-        return false unless call.name == :[] || call.name == :slice # rubocop:disable Style/MultipleComparison
+        return false unless %i[[] slice].include?(call.name)
 
         arguments = call.arguments&.arguments
         return false if arguments.nil? || arguments.size != 2 || call.block || call.safe_navigation?

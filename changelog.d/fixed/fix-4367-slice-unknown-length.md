@@ -1,2 +1,2 @@
-- **[inference]** A local holding a slice from 0 with a length of unknown type (`head = cols[0, rows.size]`) is no longer reported as a possible `nil` receiver when you use it. ([#4367](https://github.com/rigortype/rigor/issues/4367))
-  - The local keeps its `nil` in its type, so a guard on it reads as before. A use written straight on the slice is reported as before.
+- **[inference]** A local holding a slice from 0 with a length of unknown type (`head = cols[0, rows.size]`) is usually no longer reported as a possible `nil` receiver when you use it. ([#4367](https://github.com/rigortype/rigor/issues/4367))
+  - The local keeps its `nil` in its type, so a guard on it reads as before. A copy of the local, or a branch that may leave it holding another value, can still be reported.

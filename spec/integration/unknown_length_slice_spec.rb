@@ -130,7 +130,7 @@ RSpec.describe "a slice from 0 with a length of unknown type", type: :runner do
     end
   end
 
-  # Known limit: only the local is marked, so a declared return and a use with no local read as before.
+  # Known limit: only the local is marked, so a declared return is reported as before.
   it "still reports a declared return" do
     sig = { "c.rbs" => "class C\n  def a: (untyped) -> Array[String]\nend\n" }
     expect(reports("class C\n  def a(n) = %w[a b][0, n]\nend\n", sig: sig).map(&:first))

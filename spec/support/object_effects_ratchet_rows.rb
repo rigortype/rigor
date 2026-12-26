@@ -19,6 +19,8 @@ module ObjectEffectsRatchet # rubocop:disable Metrics/ModuleLength -- a generate
   MIXIN = "mixin and singleton calls (`prepend`, `extend`): declaration discovery, which shares a spelling with " \
           "`Array#prepend`"
   PREDICATE = "class, nil and emptiness tests every object answers: a narrowing rule, not an effect"
+  SLICE_READ = "the two names of one read (`[]`, `slice`): which writes take the `popped_element` mark, a list over " \
+               "another vocabulary than effects"
   PROTOCOL = "conversion and protocol names a project class answers for itself"
   SYNTAX = "the methods a syntax form calls implicitly (`a[0]` calls `[]`), for references"
   TYPING = "a typing rule for what a block-taking call answers, not an effect"
@@ -224,6 +226,7 @@ module ObjectEffectsRatchet # rubocop:disable Metrics/ModuleLength -- a generate
     "rigor/inference/struct_fold_safety.rb#FIXED_READS" => [1, DISPATCH],
     "rigor/inference/struct_fold_safety.rb#struct_materialization_members" => [1, DISPATCH],
     "rigor/inference/unmodelled_use.rb#PER_OBJECT_DEFINERS" => [1, EVAL],
+    "rigor/inference/unknown_length_slice.rb#shaped?" => [1, SLICE_READ],
     "rigor/inference/unmatched_case.rb#TESTS" => [1, PREDICATE],
     "rigor/inference/version_guard.rb#EQUALITY" => [1, EQUALITY],
     "rigor/language_server/definition_provider/corpus_facts.rb#EVALS" => [1, EVAL],

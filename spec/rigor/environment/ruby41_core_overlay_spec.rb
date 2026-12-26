@@ -97,8 +97,8 @@ RSpec.describe "Ruby 4.1 core overlay (#1691, #1718)" do
         Rigor::Environment::RbsLoader.entry_declarations(entry).map { |decl| decl.location.buffer.name.to_s }
       end
       loaded = buffers.grep(%r{/data/core_overlay/}).to_set { |name| File.basename(name) }
-      gated = %w[env.rbs gc.rbs integer.rbs io_buffer.rbs kernel.rbs match_data.rbs module.rbs proc.rbs range_clamp.rbs
-                 source_range.rbs string.rbs]
+      gated = %w[env.rbs errors.rbs gc.rbs integer.rbs io_buffer.rbs kernel.rbs match_data.rbs module.rbs proc.rbs
+                 range_clamp.rbs source_range.rbs string.rbs]
 
       expect(loaded).to include("class.rbs", "object_space.rbs", "range.rbs", "io_buffer_offsets.rbs")
       expect(loaded & gated).to eq(rbs_declares_additions? ? Set[] : gated.to_set)

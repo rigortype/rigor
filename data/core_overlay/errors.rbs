@@ -1,0 +1,38 @@
+# Rigor core overlay — Ruby 4.1's AbstractMethodError, rbs < 4.4 only (see
+# `CoreOverlayTables::RBS_LINE_CORE_OVERLAYS`).
+#
+# --- AbstractMethodError < ScriptError (Ruby 4.1) ---
+#
+# Issue #4394. Ruby 4.1 adds the `AbstractMethodError` class (`error.c`,
+# Feature #18915), raised when an abstract method is called without being
+# implemented by a subclass:
+#
+#   class AbstractMethodError < ScriptError
+#   end
+#
+# No rbs release through 4.3 declares it (neither rbs 4.3.0's
+# `core/errors.rbs` nor `references/rbs` at the pinned revision names it),
+# so `AbstractMethodError.new` read as `Dynamic[top]`, `call.undefined-method`
+# stayed silent on it, and a `rescue ScriptError` arm did not shadow a later
+# `rescue AbstractMethodError` arm (`flow.shadowed-rescue-clause`). A `sig/`
+# referencing the class left it unresolved for the same reason.
+#
+# rbs 4.4.0 declares the class upstream, so this file loads only under rbs < 4.4.
+# Delete it once the gemspec's `rbs` floor reaches 4.4.
+#
+# Declared unconditionally, not gated on `target_ruby` (ADR-121 § Rejected
+# alternatives; false positives outrank). The class carries no members —
+# upstream declares none — but still sits behind a `RigorCoreOverlay` module
+# the class includes, so that a later direct declaration from rbs or a
+# project `sig/` overrides it instead of raising
+# `DuplicatedMethodDefinitionError` for the whole class (see `process.rbs`).
+# A project `sig/` that reopens the class with the same superclass merges
+# cleanly; with no superclass of its own it inherits this one.
+module RigorCoreOverlay
+  module Ruby41AbstractMethodError
+  end
+end
+
+class AbstractMethodError < ScriptError
+  include RigorCoreOverlay::Ruby41AbstractMethodError
+end

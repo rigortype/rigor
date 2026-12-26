@@ -145,6 +145,11 @@ RSpec.describe "Range#size at check level (#4315)" do
           n.nil? && "x"
         end
 
+        def instance_arm(from, to)
+          @n = (from..to).size
+          @n.nil? ? "a" : 5
+        end
+
         def disjunction(from, to)
           n = (from..to).size
           !n.nil? || "x"
@@ -164,6 +169,7 @@ RSpec.describe "Range#size at check level (#4315)" do
         def local_arm: (String from, String to) -> Integer
         def conjunction: (String from, String to) -> bool
         def local_conjunction: (String from, String to) -> bool
+        def instance_arm: (String from, String to) -> Integer
         def disjunction: (String from, String to) -> bool
         def aliased: (Range[Cents] r) -> Integer
       end

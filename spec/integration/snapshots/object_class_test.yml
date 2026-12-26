@@ -1,0 +1,7 @@
+---
+locals: {}
+assertions:
+  '1': BasicObject
+  '2': Object
+  '3': Object
+  '4': 1 | Object

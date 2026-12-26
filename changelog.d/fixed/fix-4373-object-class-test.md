@@ -1,0 +1,1 @@
+- **[inference]** A test against `Object` or `BasicObject` (`is_a?`, `kind_of?`, `===`, `case ... when` or `in`) on a local holding an untyped value no longer makes the calls that follow report `undefined method`, a wrong number of arguments or an argument mismatch. ([#4379](https://github.com/rigortype/rigor/pull/4379))

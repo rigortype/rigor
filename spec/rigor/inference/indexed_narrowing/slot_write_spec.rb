@@ -102,6 +102,7 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       "a.reverse!" => :reported, # 1 here; NoMethodError when a nil element lands on the slot
       "a.delete(5)" => :reported, # NoMethodError when the slot holds 5
       "a.compact!" => :reported, # 1 here; an earlier nil moves every later element down
+      "a.push(1)\n    a.push(\"s\")\n    a.push(:t)" => :withheld, # 1: each widening rebinds `a`
       "a.fill(nil)" => :withheld # NoMethodError: a known lost report
     }.each do |write, expected|
       it "#{title(expected)} on an Array after `#{write}`" do
@@ -200,11 +201,6 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
     it "is kept across a block that empties another object" do
       body = "#{merged}\n    [1].each { g.clear }"
       expect(outcome(body, g: "Hash[Symbol, Integer?]")).to eq(:withheld) # 1
-    end
-
-    it "is kept across a mutator that widens the receiver again" do
-      body = "h[:k] ||= 0\n    h.merge!({ z: 1 })\n    h.store(\"y\", \"s\")"
-      expect(outcome(body)).to eq(:withheld) # 1
     end
 
     it "is kept across a `retry` whose arm does not name the receiver" do
@@ -319,14 +315,19 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       expect(diagnostics.map(&:message)).to eq(["dump_type: Integer?"])
     end
 
-    it "reports where the project defines `Hash#[]`, whose `nil` is its own" do
+    it "reports where the project defines `Hash#[]`, whose read is a call nothing models" do
       source = <<~RUBY
         class Hash
           alias_method :raw_get, :[]
           def [](key)
             return raw_get(key) unless key == :deep
 
-            nil
+            h = {}
+            h[:k] ||= 0
+            h.merge!({ z: 1 })
+            return raw_get(key) if h.raw_get(:k) == 0
+
+            h[:k]
           end
         end
 
@@ -340,7 +341,7 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
         end
       RUBY
       expect(rows(source, "  def run: (Hash[Symbol, Integer?] h) -> void\n"))
-        .to include([15, "call.possible-nil-receiver"])
+        .to include([20, "call.possible-nil-receiver"])
     end
 
     it "reports under a `pre_eval:` reopen of `Hash#[]` (ADR-17)" do
@@ -354,9 +355,11 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
                           .with_indexed_narrowing(:filled_local, :h, :k, described_class::MARK)
       read = Prism.parse("h = nil\nh[:k]\n").value.statements.body.last
 
+      unpatched = Rigor::Scope.empty.with_local(:h, nominal)
+                              .with_indexed_narrowing(:filled_local, :h, :k, described_class::MARK)
+
       expect(described_class.filled_read?(read, scope)).to be(false)
-      expect(described_class.filled_read?(read, Rigor::Scope.empty.with_local(:h, nominal)
-                                                            .with_indexed_narrowing(:filled_local, :h, :k, described_class::MARK))).to be(true)
+      expect(described_class.filled_read?(read, unpatched)).to be(true)
     end
 
     it "leaves another receiver's slots alone" do

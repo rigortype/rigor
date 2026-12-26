@@ -5,7 +5,6 @@ require "prism"
 require_relative "../../type"
 require_relative "../../effects/object_effects"
 require_relative "../unknown_store_widening"
-require_relative "../unmodelled_use"
 
 module Rigor
   module Inference
@@ -79,19 +78,16 @@ module Rigor
           !element_read_patched?(value.receiver, scope)
         end
 
-        # A project source that defines `[]` on the receiver's class, or a `pre_eval:` reopen of it (ADR-17), may answer
-        # `nil` for its own reasons, as {PoppedElement} reads a patched `pop`.
+        # Whether a `pre_eval:` file reopens `[]` on the receiver's class (ADR-17), whose `nil` is then its own, as
+        # {PoppedElement} reads a patched `pop`. A project source that defines `[]` needs no test here: the read is then
+        # a call nothing models, which has dropped the entry ({SlotNarrowingEscape}).
         def element_read_patched?(receiver_node, scope)
           registry = scope.environment&.project_patched_methods
-          carrier_classes(scope.type_of(receiver_node)).any? do |klass|
-            UnmodelledUse.project_definer?(scope, klass, :[]) || pre_eval_patch?(registry, klass)
-          end
-        end
-
-        def pre_eval_patch?(registry, class_name)
           return false if registry.nil? || registry.empty?
 
-          !registry.lookup(class_name: class_name, method_name: :[], kind: :instance).nil?
+          carrier_classes(scope.type_of(receiver_node)).any? do |klass|
+            !registry.lookup(class_name: klass, method_name: :[], kind: :instance).nil?
+          end
         end
 
         # `joined`, the entries both arms hold, with each filled entry one arm holds where the other still narrows the

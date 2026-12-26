@@ -12,10 +12,10 @@ Two choices the issue leaves open. It suggests carrying a class variable's or gl
 
 ## Options and trade-offs
 
-The body's writes at the re-entry:
+A class variable or global that crosses the edge, from the body or a retrying clause:
 
 - **A joined type** (`Integer` for a counter). Needs a proof that the retrying clause writes no global. A clause can run project code the engine does not see (a `===`, a conversion of an argument, a replaced core method), and each such route gave a false `flow.always-truthy-condition`.
-- **The floor** (`0 | Dynamic[top]`). No proof needed. The counter's `Integer` is lost, and a true report on it with it.
+- **The floor** (`0 | Dynamic[top]`). No proof needed. The `Integer` of a counter is lost, whether the body or only the clause writes it, and a true report on it with it.
 
 The name a retrying clause introduces:
 
@@ -28,6 +28,11 @@ The name a retrying clause introduces:
 The floor, and the name stays unbound. A wrong claim in either place is a false positive on correct code. Revisit when #3779 gives a total predicate.
 
 The report the floor adds (`pad = nil; pad = 2 if $st; puts(pad + 1)` in a retried body) is not part of this entry. The maintainer accepted it as a known limit on 2026-12-26, recorded on the pull request.
+
+Two further kinds of added report are not decided here. They are before the maintainer, with the same question for other pull requests:
+
+- **A guard that cannot hold.** `$g = 0; begin; case $g when String then $g.shout; end; $g += 1; raise "boom" if $g < 3; rescue; retry; end` reports `shout`, and a method declared to return `Integer` whose `when String` arm returns `$g` reports its return type.
+- **An unknown value as the argument of a search.** `i = [1, 2, 3].find { |v| v == $want }; puts i + 1` in a retried body reports a possible `nil`, and so does `"a/b-c".index($sep)`.
 
 ## To undo
 

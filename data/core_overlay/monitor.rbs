@@ -1,0 +1,68 @@
+# Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
+# `CoreOverlayTables::RBS_LINE_CORE_OVERLAYS`).
+#
+# --- Thread::Monitor (Ruby 4.1) ---
+#
+# Issue #4396. Ruby 4.1 promotes `Monitor` to a core class spelled
+# `Thread::Monitor` (with `Monitor` as its alias). No rbs release through 4.3
+# declares it in core — stdlib `monitor` declares only the top-level
+# `Monitor` — so `Thread::Monitor.new` read as `Dynamic[top]` and a typo such
+# as `Thread::Monitor.new.bogus` stayed silent on correct 4.1 code.
+#
+# rbs 4.4.0 declares the addition upstream, so this file loads only under rbs
+# < 4.4. Delete it once the gemspec's `rbs` floor reaches 4.4.
+#
+# Declared unconditionally, not gated on `target_ruby`: a 4.0-targeted
+# project calling it is an error Rigor then misses, but gating would report
+# every correct 4.1 call under the default target (ADR-121 § Rejected
+# alternatives; false positives outrank).
+#
+# The surface mirrors stdlib `monitor`'s `Monitor` as vendored (rbs 4.3.0
+# gem; the pinned `references/` copy is older), which is the
+# same class under its historical spelling, except for the two positions that
+# name `::MonitorMixin::ConditionVariable`: that type lives in the `monitor`
+# library, which an env may not load (notably the `libraries: []` env), and an
+# unresolvable member type takes the whole class down to `Dynamic[top]` on
+# rbs 3.x's eager builder. `untyped` there keeps the class buildable on every
+# line and library set; the methods themselves stay callable.
+#
+# Declared on a module `Thread::Monitor` includes, not as direct `def`s: a
+# second direct `def` from a later rbs or a project `sig/` is a
+# `DuplicatedMethodDefinitionError` that takes all of `Thread::Monitor` down
+# to `Dynamic[top]`, while a direct `def` from either source simply overrides
+# a method the class gets through `include` (see `process.rbs`).
+module RigorCoreOverlay
+  module Ruby41ThreadMonitor
+    def enter: () -> nil
+
+    def exit: () -> nil
+
+    def mon_check_owner: () -> nil
+
+    alias mon_enter enter
+
+    alias mon_exit exit
+
+    def mon_locked?: () -> bool
+
+    def mon_owned?: () -> bool
+
+    alias mon_synchronize synchronize
+
+    alias mon_try_enter try_enter
+
+    def new_cond: () -> untyped
+
+    def synchronize: [T] () { () -> T } -> T
+
+    def try_enter: () -> bool
+
+    alias try_mon_enter try_enter
+
+    def wait_for_cond: (untyped cond, Numeric? timeout) -> bool
+  end
+end
+
+class Thread::Monitor
+  include RigorCoreOverlay::Ruby41ThreadMonitor
+end

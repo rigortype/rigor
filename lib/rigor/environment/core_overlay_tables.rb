@@ -47,6 +47,8 @@ module Rigor
         "kernel.rbs" => "< 4.4",
         "match_data.rbs" => "< 4.4",
         "module.rbs" => "< 4.4",
+        # Issue #4396 — Ruby 4.1 promotes `Monitor` to core `Thread::Monitor`; rbs 4.4.0 declares it upstream.
+        "monitor.rbs" => "< 4.4",
         "proc.rbs" => "< 4.4",
         "range_clamp.rbs" => "< 4.4",
         "source_range.rbs" => "< 4.4",

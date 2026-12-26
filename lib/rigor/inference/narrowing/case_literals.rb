@@ -48,6 +48,49 @@ module Rigor
           Narrowing.narrow_integer_not_equal(member, tested)
         end
 
+        # Issue #4375 — `body`, the match edge of a `when` clause or a `===`, with the number-Range mark on the subject
+        # local of `slot` ({Scope#with_range_narrowing_mark}) when one of `conditions` is a Range with a number endpoint
+        # and the value it tested was one Rigor knew nothing about: untyped, `top`, or a union with such a part. A known
+        # type narrows as `is_a?(Numeric)` narrows it and is not marked.
+        def mark_range_numeric(body, slot, conditions)
+          return body unless slot.kind == :local
+          return body unless unknown_part?(slot.current) && conditions.any? { |condition| number_range?(condition) }
+
+          body.with_range_narrowing_mark(slot.name)
+        end
+
+        # Issue #4375 — a later predicate or `when` clause binds a local through `with_local`, which drops the
+        # number-Range mark. An edge that leaves a marked local with no type it did not hold in `scope` keeps
+        # it (`n.times if n`, the `else` of an inner `case`); one that reads it as anything else does not.
+        def keep_range_marks(scope, edges)
+          names = scope.range_narrowing_names
+          return edges if names.empty?
+
+          edges.map do |edge|
+            names.reduce(edge) do |acc, name|
+              within?(acc.local(name), scope.local(name)) ? acc.with_range_narrowing_mark(name) : acc
+            end
+          end
+        end
+
+        def within?(narrowed, held)
+          held_members = held.is_a?(Type::Union) ? held.members : [held]
+          members = narrowed.is_a?(Type::Union) ? narrowed.members : [narrowed]
+          members.all? { |member| held_members.include?(member) }
+        end
+
+        def number_range?(node)
+          node = node.body.body.first while node.is_a?(Prism::ParenthesesNode) && node.body.is_a?(Prism::StatementsNode)
+          return false unless node.is_a?(Prism::RangeNode)
+
+          [node.left, node.right].any? { |end_| end_.is_a?(Prism::IntegerNode) || end_.is_a?(Prism::FloatNode) }
+        end
+
+        def unknown_part?(type)
+          members = type.is_a?(Type::Union) ? type.members : [type]
+          members.any? { |member| member.is_a?(Type::Dynamic) || member.is_a?(Type::Top) }
+        end
+
         # A class-guard result for a `when` condition. A Range that missed the Integer rule reads as a guard on its
         # endpoints' class (`Numeric`, `String`), which holds on its truthy edge, but a failed `(a..b) === v` proves
         # only that `v` is outside `[a, b]`, not that it is no `String`: its falsey edge keeps `falsey_acc` and the

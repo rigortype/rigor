@@ -1074,6 +1074,18 @@ module Rigor
       rebuild(declaration_sourced: marks)
     end
 
+    # Issue #4375 — stamp the number-Range mark on the local `name`: a Range `when` or `===` with a number endpoint read
+    # a value Rigor knew nothing about as `Numeric`, which the program never wrote. The binding stays `Numeric`; only
+    # `call.undefined-method` consults the mark ({Analysis::CheckRules::DeclarationSourcedGuard.range_numeric?}). Like
+    # the gradual-narrowing mark it is dropped by `with_local` and intersected by `join`. Applied after the binding.
+    def with_range_narrowing_mark(name)
+      marks = add_declaration_sourced(:range_narrowing, name)
+      return self if marks.equal?(@declaration_sourced)
+
+      marks = (marks.dup << GRADUAL_HINT).freeze unless marks.include?(GRADUAL_HINT)
+      rebuild(declaration_sourced: marks)
+    end
+
     # Issue #2656 — a ref stamped beside every gradual-narrowing mark, so {#gradual_narrowing_names} can answer "none"
     # with one hash lookup instead of a walk of the set, which the ADR-67 marks keep non-empty in most bodies. It is a
     # hint: a drop leaves it, and the walk then finds no mark; a join keeps it only where both arms carry it.
@@ -1108,6 +1120,13 @@ module Rigor
     end
     EMPTY_GRADUAL_NAMES = [].freeze
     private_constant :EMPTY_GRADUAL_NAMES
+
+    # Issue #4375 — the locals carrying the number-Range mark, empty when none does. Read behind the same hint.
+    def range_narrowing_names
+      return EMPTY_GRADUAL_NAMES unless @declaration_sourced.include?(GRADUAL_HINT)
+
+      @declaration_sourced.filter_map { |ref| ref[1] if ref[0] == :range_narrowing }
+    end
 
     # Issue #2656 — true when the local `name`'s binding is a class guard's narrowing of a `Dynamic` value.
     def gradual_narrowing?(name)
@@ -3247,6 +3266,7 @@ module Rigor
     def drop_local_declaration_marks(name)
       dropped = drop_declaration_sourced_for(:local, name)
       dropped = drop_gradual_narrowing_mark(dropped, name)
+      dropped = drop_local_kind_mark(dropped, :range_narrowing, name) if @declaration_sourced.include?(GRADUAL_HINT)
       dropped = drop_local_kind_mark(dropped, :popped_element, name) if @declaration_sourced.include?(POPPED_HINT)
       return dropped if dropped.equal?(@declaration_sourced)
 

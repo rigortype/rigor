@@ -549,6 +549,7 @@ module Rigor
           lexical_class_name(condition, scope) || case_equality_target_class(condition)
         end
         body_scope = record_bot_guard(narrow_guarded_slot(body_scope, slot, truthy_type), slot, truthy_type, classes)
+        body_scope = CaseLiterals.mark_range_numeric(body_scope, slot, conditions)
         marked = unwrap_case_subject(subject).is_a?(Prism::LocalVariableReadNode) && scope.gradual_narrowing?(slot.name)
         # A marked subject keeps its mark under any `when` (`when "r"` narrows it without writing it); an unmarked one
         # is stamped only under class conditions.
@@ -557,7 +558,8 @@ module Rigor
           static &&= case_when_types(scope, static, conditions).first
           body_scope = mark_gradual_narrowing(body_scope, slot, truthy_type, marked: marked, narrowed_static: static)
         end
-        [body_scope, case_when_falsey_scope(tested, slot, falsey_type, marked)]
+        falsey_scope = case_when_falsey_scope(tested, slot, falsey_type, marked)
+        CaseLiterals.keep_range_marks(scope, [body_scope, falsey_scope])
       end
 
       # The scope past a `when` clause none of whose conditions matched: `tested` with the subject narrowed to
@@ -811,6 +813,7 @@ module Rigor
       def keep_gradual_marks(node, scope, edges)
         return edges if edges.nil? || (edges[0].equal?(scope) && edges[1].equal?(scope))
 
+        edges = CaseLiterals.keep_range_marks(scope, edges)
         names = scope.gradual_narrowing_names
         return edges if names.empty?
 
@@ -2200,8 +2203,10 @@ module Rigor
 
           narrowed = narrow_class(current, target_class, exact: false, environment: scope.environment,
                                                          scope: scope)
+          slot = ReceiverSlot.new(kind: :local, name: local_name, current: current)
+          matched = scope.with_local(local_name, narrowed)
           [
-            scope.with_local(local_name, narrowed),
+            CaseLiterals.mark_range_numeric(matched, slot, [receiver]),
             scope.with_local(local_name, current)
           ]
         end

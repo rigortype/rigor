@@ -118,6 +118,10 @@ module Rigor
         end
       end
 
+      # Runs the block with no accumulator installed, so a walk from bindings the program may never hold
+      # ({Inference::ReenteredSpecials}) records no miss.
+      def suspended(&) = TypingState.current.with(RECORDER, nil, &)
+
       # Plain integer read (GVL-atomic) — no `Thread.current` lookup on the disabled fast path.
       def active?
         @active_count.positive?

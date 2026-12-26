@@ -2512,7 +2512,7 @@ module Rigor
       # suppression (#2782) and Acceptance's unread-shape refusal (#2866).
       RETURN_MEMO_KEY_AUDIT = MemoAudit.key_declaration(
         forced: %i[forwarded_call_arg_types reflective_ivar_write_repeating key_presence_walk next_sink break_sink
-                   break_value_sink retry_frames in_redo_loop],
+                   break_value_sink retry_frames in_redo_loop in_loop_pass],
         carried: {
           interface_erasure: "installed around a whole run; the bucket keys on the run generation",
           interface_dispatch_off: "installed around a whole run; the bucket keys on the run generation"

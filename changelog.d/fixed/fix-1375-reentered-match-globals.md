@@ -1,0 +1,8 @@
+- **[inference]** A `while`, `until` or `for` loop whose body runs a match, or may leave a rescue, no longer reads `$1` and the other match globals, or `$?`, at the top of its body as the code before the loop left them. ([#4346](https://github.com/rigortype/rigor/pull/4346))
+  - A loop that reads its own match on the next pass (`out << $1.upcase if i > 0; items[i] =~ /(z)/`) is no longer reported as calling a method on `nil`.
+  - The top of such a loop reads the match globals as untyped, so `$1.upcase` there, and a call on a copy of `$1`, is not reported, even where the first pass does raise on `nil`.
+  - A test of such a `$1`, `$~` or `$?` keeps both branches, so `name = $1 ? "k" : nil; name.upcase` in the loop is now reported.
+  - A guard on a copy of such a `$1` that can never hold is no longer read as dead, so `group = $1; group.upcase if group.is_a?(Integer)` in the loop is now reported, and so is returning `name` from the test above in a method declared to return `String`.
+  - A loop that contains another loop reads them this way whatever the inner loop does.
+  - A block that holds a `rescue` reads `$?` as unset from its first statement, since an earlier run of it may have rescued while a subprocess waited.
+  - A `begin` body that `retry` re-enters still reads the match globals from before it.

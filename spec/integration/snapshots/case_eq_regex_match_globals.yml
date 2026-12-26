@@ -33,12 +33,12 @@ assertions:
   '30': Dynamic[top] | String
   '31': Dynamic[top]
   '32': Dynamic[top] | String
-  '33': Dynamic[top] | String
-  '34': Dynamic[top] | String
+  '33': Dynamic[top]
+  '34': Dynamic[top]
   '35': Dynamic[top]
-  '36': Dynamic[top] | String
+  '36': Dynamic[top]
   '37': Dynamic[top] | String
-  '38': Dynamic[top] | String
+  '38': Dynamic[top]
   '39': Dynamic[top] | String
   '40': Dynamic[top] | String
   '41': Dynamic[top]

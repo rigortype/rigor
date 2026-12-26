@@ -111,6 +111,156 @@ RSpec.describe Rigor::Inference::LastStatus do
     end
   end
 
+  describe ".rescues?" do
+    def rescues?(source) = described_class.rescues?(last_statement(source))
+
+    it "names a rescue clause or a rescue modifier anywhere `node` runs it, a block it passes included" do
+      ["begin; a; rescue; b; end", "a rescue nil", "x = (a rescue raise)", "log((a rescue nil))",
+       "items.each { |i| i.run rescue nil }", "items.each do |i| i.run; rescue Timeout::Error; nil; end",
+       "if ok then (a rescue nil) end"].each do |source|
+        expect(rescues?(source)).to be(true), source
+      end
+    end
+
+    it "does not name one in a `def`, a lambda or a block a call keeps to run later, nor a body without one" do
+      ["def run = (a rescue nil)", "f = -> { a rescue nil }", "g = proc { a rescue nil }",
+       "Thread.new { a rescue nil }", "items.each { |i| i.run }", "begin; a; ensure; b; end"].each do |source|
+        expect(rescues?(source)).to be(false), source
+      end
+      expect(described_class.rescues?(nil)).to be(false)
+    end
+  end
+
+  # Issue #1439 — a block body runs again after it ran, and an earlier run may have left a rescue whose exception came
+  # while a subprocess waited.
+  describe ".block_entry" do
+    let(:bound) { scope.with_global(:$?, status_t) }
+
+    def block_of(source) = last_statement(source).block
+
+    it "leaves `$?` unbound for a body that holds a rescue" do
+      expect(described_class.block_entry(bound, block_of("3.times { system('x') rescue nil }")).global(:$?)).to be_nil
+      expect(described_class.block_entry(bound, block_of("3.times do; run; rescue Interrupt; end")).global(:$?))
+        .to be_nil
+    end
+
+    it "keeps the scope for a body without one, an empty body, and a scope that does not bind `$?`" do
+      expect(described_class.block_entry(bound, block_of("3.times { $?.success? }"))).to equal(bound)
+      expect(described_class.block_entry(bound, block_of("3.times { f = -> { run rescue nil } }"))).to equal(bound)
+      expect(described_class.block_entry(bound, block_of("3.times { }"))).to equal(bound)
+      expect(described_class.block_entry(scope, block_of("3.times { run rescue nil }"))).to equal(scope)
+    end
+
+    # A cost bound: every block entry comes through here, and the body is walked only where there is a `$?` to drop.
+    it "does not read the body of a block entered without `$?`" do
+      allow(described_class).to receive(:rescues?).and_call_original
+      described_class.block_entry(scope, block_of("3.times { run rescue nil }"))
+
+      expect(described_class).not_to have_received(:rescues?)
+    end
+  end
+
+  # The issue's gate. Ruby: with `Timeout.timeout(0.2) { system("sleep 2") }` under `rescue Timeout::Error` in the
+  # body, `$?.class` is `Process::Status` on the first pass and `NilClass` on the second, in the block and in the loop.
+  describe "a body that runs again after a rescue", type: :runner do
+    def dumped_types(source)
+      analyze(%(require "rigor/testing"\ninclude Rigor::Testing\n#{source})).diagnostics.filter_map do |diagnostic|
+        diagnostic.message.delete_prefix("dump_type: ") if diagnostic.message.start_with?("dump_type")
+      end
+    end
+
+    def rescuing_bodies = <<~RUBY
+      def with_times
+        system("a")
+        3.times do
+          dump_type($?)
+          begin
+            system("b")
+          rescue Interrupt
+          end
+          dump_type($?)
+        end
+      end
+
+      def with_while(n)
+        system("a")
+        while n > 0
+          dump_type($?)
+          begin
+            system("b")
+          rescue Interrupt
+          end
+          n -= 1
+        end
+        dump_type($?)
+      end
+
+      def with_modifier
+        system("a")
+        3.times { dump_type($?); (system("b") rescue nil) }
+      end
+    RUBY
+
+    it "reads `$?` unbound at the start of a block or loop body that holds a rescue" do
+      expect(dumped_types(rescuing_bodies)).to eq(["Dynamic[top]"] * 5)
+    end
+
+    # Ruby: `[true, true, true]` for the first, and `[true, true]` for each of the others: the rescue in a lambda or
+    # a kept block runs where that is called.
+    it "keeps `Process::Status` in a body that holds none, or holds one only in a lambda or a kept block" do
+      expect(dumped_types(<<~RUBY)).to eq(["Process::Status"] * 4)
+        def no_rescue
+          system("a")
+          3.times { dump_type($?); $?.success? }
+        end
+
+        def subprocess_only
+          system("a")
+          3.times { dump_type($?); system("b") }
+        end
+
+        def rescue_in_lambda
+          system("a")
+          2.times { f = -> { system("b") rescue nil }; dump_type($?); f }
+        end
+
+        def rescue_in_kept_block
+          system("a")
+          2.times { g = proc { system("b") rescue nil }; dump_type($?); g }
+        end
+      RUBY
+    end
+
+    # The block-return pass of the typer enters through the same chain as the statement walk. Ruby:
+    # `[Process::Status, Process::Status]` for `value_position`, whose command is never interrupted.
+    it "reads the same entry where the block's value is typed" do
+      expect(dumped_types(<<~RUBY)).to eq(["[Dynamic[top], Dynamic[top]]", "[Process::Status, Process::Status]"])
+        def value_position
+          system("a")
+          [1, 2].map { v = $?; (system("b") rescue nil); v }
+        end
+        dump_type(value_position)
+
+        def value_position_plain
+          system("a")
+          [1, 2].map { v = $?; system("b"); v }
+        end
+        dump_type(value_position_plain)
+      RUBY
+    end
+
+    it "still reports a method `Process::Status` lacks where `$?` is bound" do
+      result = analyze(<<~RUBY)
+        def after_system # Ruby: raises NoMethodError
+          system("a")
+          $?.no_such_method
+        end
+      RUBY
+
+      expect(result.diagnostics.map { |d| d.rule.to_s }).to eq(["call.undefined-method"])
+    end
+  end
+
   describe ".restore_unless_set" do
     it "keeps what an `ensure` clause bound, and otherwise takes what it entered with" do
       bound = scope.with_global(:$?, status_t)

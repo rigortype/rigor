@@ -106,6 +106,7 @@ module ObjectEffectsRatchet # rubocop:disable Metrics/ModuleLength -- a generate
     "rigor/inference/match_rebinding/calls.rb#ALWAYS_MATCHING" => [1, MATCH],
     "rigor/inference/match_rebinding/calls.rb#BLOCK_FORM_LOOKUPS" => [1, MATCH],
     "rigor/inference/match_rebinding/calls.rb#LOOKUPS" => [1, MATCH],
+    "rigor/inference/match_rebinding/container_lookups.rb#NAMES" => [1, MATCH],
     "rigor/inference/match_rebinding/self_calls.rb#MATCH_CAPABLE_METHODS" => [1, MATCH],
     "rigor/inference/match_rebinding/self_calls.rb#PATTERN_PREDICATES" => [1, MATCH],
     "rigor/inference/match_rebinding/yielding_match.rb#GREP_NAMES" => [1, MATCH],

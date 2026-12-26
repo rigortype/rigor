@@ -24,7 +24,7 @@ module Rigor
       private_constant :CLASSES
 
       # Installed around the passes over a body a `redo` targets, so that such a loop inside one bounds its own edge
-      # ({StatementEvaluator#redo_widened_entry}).
+      # ({ReenteredSpecials.redo_bound}).
       IN_REDO_LOOP = TypingState.frame(
         :in_redo_loop, reason: "a flag installed around the passes over a body a `redo` targets",
                        witness: "spec/fixtures/typing_state_witnesses/redo_loop.rb"

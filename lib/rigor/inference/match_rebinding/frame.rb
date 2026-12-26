@@ -10,7 +10,8 @@ module Rigor
   module Inference
     module MatchRebinding
       # The frame a body runs in, stamped on its entry scope ({Scope#with_match_frame}) and shared by every scope
-      # derived from it, blocks included, since they run in the same frame. Each answer is computed on the first
+      # derived from it, blocks included, since they run in the same frame, but the pass that settles a loop's head,
+      # which has a frame of its own: it reads other types ({ReenteredSpecials}). Each answer is computed on the first
       # ask — only code run while a match global is narrowed asks — and kept for the rest of the body: whether the
       # body makes a matching closure, whether its implicit-self calls keep the reset ({#self_call_fallback?}), the
       # method's forwarded `&block` name, and {MatchRebinding.may_match?} per node ({#memo}). The same slot holds
@@ -18,12 +19,14 @@ module Rigor
       # too, asked only while `$_` is narrowed.
       class Frame
         # ADR-129 G4 — the frame's extensional caches. A scan is keyed on its node (and reading kind) and on the scope's
-        # local and instance-variable tables by identity, the inputs a lookup argument's answer reads; the rest of what
-        # it reads through the scope (constant resolution over the lexical nesting, discovery and environment) is fixed
-        # for the body the frame runs. The other three read the body and the parameters alone.
+        # local and instance-variable tables by identity. A lookup argument's answer reads those, and class variables
+        # and globals too, which the key leaves out: the first ask answers for them. The rest of what it reads through
+        # the scope (constant resolution over the lexical nesting, discovery and environment) is fixed for the body the
+        # frame runs. The other three read the body and the parameters alone.
         TypingState.memo_field(self, :@scans, :@kind_scans, :@self_call_fallback,
-                               reason: "keyed on the node and the scope's locals and ivars tables by identity; the " \
-                                       "other scope inputs a scan reads are fixed for the frame's body")
+                               reason: "keyed on the node and the scope's locals and ivars tables by identity; class " \
+                                       "variables and globals are read as the first ask has them, and a pass that " \
+                                       "floors them asks on a frame of its own")
         TypingState.memo_field(self, :@forwarded_block, :@body_locals, :@parameter_names,
                                reason: "functions of the frame's body and parameters alone")
 

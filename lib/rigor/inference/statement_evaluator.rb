@@ -26,6 +26,7 @@ require_relative "jump_targets"
 require_relative "loop_jumps"
 require_relative "loop_rebinds"
 require_relative "last_status"
+require_relative "reentered_specials"
 require_relative "../analysis/check_rules/declaration_sourced_guard"
 require_relative "../analysis/check_rules/inferred_param_guard"
 require_relative "../analysis/check_rules/published_constant_guard"
@@ -3213,7 +3214,9 @@ module Rigor
 
       # The sinks a caller's construct installs and a callee's body must not record into: a `next`, `break` or raise
       # point in the callee belongs to the callee's own constructs, never to the caller's block, loop or retrying body.
-      CALLER_SINKS = [NEXT_SINK, BREAK_SINK, BREAK_VALUE_SINK, RETRY_FRAMES, LoopJumps::IN_REDO_LOOP].freeze
+      CALLER_SINKS = [
+        NEXT_SINK, BREAK_SINK, BREAK_VALUE_SINK, RETRY_FRAMES, LoopJumps::IN_REDO_LOOP, ReenteredSpecials::IN_PASS
+      ].freeze
       private_constant :CALLER_SINKS
 
       # The retry edge of `node`, or nil when no `retry` in its rescue chain targets it. Allocation-free for a `begin`
@@ -3757,8 +3760,23 @@ module Rigor
       #
       # Issue #1429 — nor a guard's narrowing of a global or constant, when the body or the predicate, which run again
       # after each iteration, may rebind it by a write or a call ({#forget_guard_if_rebinds}).
+      #
+      # Issue #1375, #1439 — nor a match global or a `$?` that one pass over the loop does not return to the head
+      # unchanged ({ReenteredSpecials.loop_head}). A `begin … end while` asks again on each pass, so the answer is kept.
       def loop_entry_scope(node)
-        forget_guard_if_rebinds(LastLine.forget_if_set(scope, node.statements), node.statements, node.predicate)
+        head = forget_guard_if_rebinds(LastLine.forget_if_set(scope, node.statements), node.statements, node.predicate)
+        (@loop_heads ||= {}.compare_by_identity)[node] ||= ReenteredSpecials.loop_head(head, node, method(:probe_pass))
+      end
+
+      # One pass over a loop's statements (`body`) or its predicate for {ReenteredSpecials}: the scope it ends with, a
+      # body's `next`s joined. Unrecorded and out of reach of every jump sink, it reports nothing and its `return`s
+      # join no method's return type.
+      def probe_pass(part, from, body)
+        without_jump_sinks do
+          next sub_eval(part, from, next_scope_sink: nil, **UNRECORDED).last unless body
+
+          loop_iteration(part, from, LoopJumps.of(part), recorded: false).first
+        end
       end
 
       # Issue #1429 — `entry` with its guard narrowings restored when any of `nodes` may rebind a global or constant
@@ -3935,7 +3953,7 @@ module Rigor
         return loop_pass(statements, entry, jumps, recording) unless jumps.redoes
 
         if typing_state[LoopJumps::IN_REDO_LOOP]
-          return loop_pass(statements, redo_widened_entry(statements, entry), jumps, recording)
+          return loop_pass(statements, ReenteredSpecials.redo_bound(statements, entry), jumps, recording)
         end
 
         TypingState.current.with(LoopJumps::IN_REDO_LOOP, true) do
@@ -3953,19 +3971,6 @@ module Rigor
           loop_pass(statements, from, jumps, UNRECORDED, redos)
           redos.map { |redo_scope| forget_guard_if_rebinds(redo_scope, statements) }
         end
-      end
-
-      # The bound of {#redo_back_edge} for a `redo` loop inside another: iterating at every level multiplies the passes,
-      # so no `redo` scope is collected. Such loops are rare, so the bound is blunt and asks nothing of the body about
-      # what it calls: every bound instance variable, class variable and global, and every local the body writes or
-      # mutates, enters as `Dynamic[top]`, and `$~`, `$_` and `$?` are forgotten.
-      def redo_widened_entry(statements, entry)
-        names = entry.ivars.keys + entry.cvars.keys + entry.globals.keys +
-                LoopRebinds.local_writes(statements, entry).first +
-                CapturedLocals.loop_content_mutations(statements, entry).keys
-        untyped = DynamicOrigin.untyped(DynamicOrigin::ANALYZER_BUDGET_CUTOFF)
-        widened = names.uniq.reduce(entry) { |acc, name| bind_capture(acc, name, untyped) }
-        widened.forget_match_globals.forget_last_line.forget_last_status
       end
 
       # One walk of a loop body ({#loop_iteration}), which appends the scope at each `redo` to `redos` when given.
@@ -4380,7 +4385,7 @@ module Rigor
       end
 
       # The scope a `for` body enters with: the index bound to the element. Issue #1359 — a body that may set `$_` runs
-      # again after it ran, as a `while` body does ({#eval_loop}).
+      # again after it ran, as a `while` body does ({#eval_loop}), so its head is settled the same way (issue #1375).
       def for_body_entry(node, element_type, post_coll)
         bound =
           if ForYieldSlots.signature?(element_type)
@@ -4390,7 +4395,8 @@ module Rigor
           end
         body_entry = LastLine.forget_if_set(bound, node.statements)
         body_entry = forget_guard_for_body(node, post_coll, body_entry)
-        loop_content_entry(node.statements, post_coll, body_entry)
+        body_entry = loop_content_entry(node.statements, post_coll, body_entry)
+        ReenteredSpecials.for_head(body_entry, node, method(:probe_pass))
       end
 
       # Issue #1429 — a `for` body runs after the collection's `each`, which may be a project method, and after itself.

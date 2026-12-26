@@ -74,7 +74,6 @@ edges:
     template: "I\nbegin\nbegin\nW\nInteger('x')\nensure\nR\nend\nrescue ArgumentError\nend"
   ensure_raised_before_write:
     kind: raise
-    issues: { "*": 3106 }
     template: "I\nbegin\nbegin\nInteger('x')\nW\nensure\nR\nend\nrescue ArgumentError\nend"
   retry:
     kind: back
@@ -142,7 +141,7 @@ rows:
   - { id: rescue/cvar, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue/global, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue/slot, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
-  - { id: rescue/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
+  - { id: rescue/slot_op, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue/chain, state: withheld(untyped-attribute), dump: "Dynamic[top]" }
   - { id: rescue_exiting_branch/local, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue_exiting_branch/ivar, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
@@ -150,7 +149,7 @@ rows:
   - { id: rescue_exiting_branch/cvar, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue_exiting_branch/global, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue_exiting_branch/slot, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
-  - { id: rescue_exiting_branch/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
+  - { id: rescue_exiting_branch/slot_op, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue_exiting_branch/chain, state: withheld(untyped-attribute), dump: "Dynamic[top]" }
   - { id: rescue_in_block/local, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue_in_block/ivar, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
@@ -168,7 +167,7 @@ rows:
   - { id: rescue_modifier/cvar, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue_modifier/global, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue_modifier/slot, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
-  - { id: rescue_modifier/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
+  - { id: rescue_modifier/slot_op, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue_modifier/chain, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: after_rescue/local, state: withheld(clause-entry-floor), dump: "2 | Dynamic[top]" }
   - { id: after_rescue/ivar, state: withheld(clause-entry-floor), dump: "2 | Dynamic[top]" }
@@ -176,7 +175,7 @@ rows:
   - { id: after_rescue/cvar, state: withheld(clause-entry-floor), dump: "2 | Dynamic[top]" }
   - { id: after_rescue/global, state: withheld(clause-entry-floor), dump: "2 | Dynamic[top]" }
   - { id: after_rescue/slot, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
-  - { id: after_rescue/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
+  - { id: after_rescue/slot_op, state: withheld(clause-entry-floor), dump: "\"ab\" | Dynamic[top]" }
   - { id: after_rescue/chain, state: withheld(untyped-attribute), dump: "Dynamic[top]" }
   - { id: after_rescue_returning_body/local, state: withheld(clause-entry-floor), dump: "2 | Dynamic[top]" }
   - { id: after_rescue_returning_body/ivar, state: withheld(clause-entry-floor), dump: "2 | Dynamic[top]" }
@@ -184,23 +183,23 @@ rows:
   - { id: after_rescue_returning_body/cvar, state: withheld(clause-entry-floor), dump: "2 | Dynamic[top]" }
   - { id: after_rescue_returning_body/global, state: withheld(clause-entry-floor), dump: "2 | Dynamic[top]" }
   - { id: after_rescue_returning_body/slot, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
-  - { id: after_rescue_returning_body/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
+  - { id: after_rescue_returning_body/slot_op, state: withheld(clause-entry-floor), dump: "\"ab\" | Dynamic[top]" }
   - { id: after_rescue_returning_body/chain, state: withheld(untyped-attribute), dump: "Dynamic[top]" }
   - { id: ensure_raised/local, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: ensure_raised/ivar, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
-  - { id: ensure_raised/ivar_set, state: sound, dump: "2" }
-  - { id: ensure_raised/cvar, state: sound, dump: "2" }
-  - { id: ensure_raised/global, state: sound, dump: "2" }
+  - { id: ensure_raised/ivar_set, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
+  - { id: ensure_raised/cvar, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
+  - { id: ensure_raised/global, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: ensure_raised/slot, state: withheld(unknown-store-floor), dump: "Dynamic[top] | Integer | String" }
-  - { id: ensure_raised/slot_op, state: sound, dump: "\"ab\"" }
+  - { id: ensure_raised/slot_op, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: ensure_raised/chain, state: withheld(untyped-attribute), dump: "Dynamic[top]" }
   - { id: ensure_raised_before_write/local, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: ensure_raised_before_write/ivar, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
-  - { id: ensure_raised_before_write/ivar_set, state: stale(#3106), dump: "2" }
-  - { id: ensure_raised_before_write/cvar, state: stale(#3106), dump: "2" }
-  - { id: ensure_raised_before_write/global, state: stale(#3106), dump: "2" }
+  - { id: ensure_raised_before_write/ivar_set, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
+  - { id: ensure_raised_before_write/cvar, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
+  - { id: ensure_raised_before_write/global, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: ensure_raised_before_write/slot, state: withheld(unknown-store-floor), dump: "Dynamic[top] | Integer | String" }
-  - { id: ensure_raised_before_write/slot_op, state: stale(#3106), dump: "\"ab\"" }
+  - { id: ensure_raised_before_write/slot_op, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: ensure_raised_before_write/chain, state: withheld(untyped-attribute), dump: "Dynamic[top]" }
   - { id: retry/local, state: sound, dump: "Integer | String" }
   - { id: retry/ivar, state: sound, dump: "Integer | String" }

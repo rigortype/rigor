@@ -39,7 +39,7 @@
 # receiver (`return unless @io; other.poke(self); @io`) stays narrowed by design, and a union restore there measured
 # as false positives; threads, signals and hooks are not read. #3124 is a slot and belongs to 135-M0's rows.
 harness: run-point-matrix
-required_sources: [3755, 1282, 1240, 3779]
+required_sources: [3755, 1282, 3779]
 classes: [local-content, ivar-content, global-binding, constant-binding, ivar-binding, captured-binding,
   captured-content, block-timing]
 preludes:
@@ -1676,8 +1676,8 @@ rows:
     from: [1240]
     class: captured-binding
     route: "the parameter default of `lambda { }` writes a captured local, and a rescue clause reads it"
-    state: stale(#1240)
-    dumps: ["nil"]
+    state: withheld(clause-entry-floor)
+    dumps: ["Dynamic[top]"]
     program: |
       def probe(s)
         x = nil
@@ -1693,8 +1693,8 @@ rows:
     from: [1240]
     class: captured-binding
     route: "the parameter default of a `->` literal writes a captured local, and a rescue clause reads it"
-    state: stale(#1240)
-    dumps: ["nil"]
+    state: withheld(clause-entry-floor)
+    dumps: ["Dynamic[top]"]
     program: |
       def probe(s)
         x = nil

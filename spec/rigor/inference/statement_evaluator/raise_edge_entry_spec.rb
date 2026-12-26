@@ -223,11 +223,13 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       expect(at_clause(entry.with_constant_narrowing("LIMIT", narrower, before_guard))).to equal(string)
     end
 
-    it "is dropped where a source holds it under another guard's record" do
+    # It reads `Dynamic[top]`, not the constant's own type: that one holds the `nil` the guard ruled out, and a body
+    # that only tests the constant again after a call leaves these sources.
+    it "is withheld where a source holds it under another guard's record" do
       rebound = entry.without_constant_narrowing("LIMIT")
       other = Rigor::Type::Combinator.constant_of("a")
-      expect(at_clause(rebound.with_constant_narrowing("LIMIT", other, other))).to be_nil
-      expect(at_clause(rebound)).to be_nil
+      expect(at_clause(rebound.with_constant_narrowing("LIMIT", other, other))).to eq(Rigor::Type::Combinator.untyped)
+      expect(at_clause(rebound)).to eq(Rigor::Type::Combinator.untyped)
     end
   end
 
@@ -777,10 +779,12 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     RUBY
   end
 
-  # Issue #2691's chain facts: Ruby reads nil in the clause. Both are guards: master dropped the `is_a?`
-  # narrowing too, and a bare truthiness test narrows no attribute read today.
-  { "a truthiness" => "o.r", "an `is_a?`" => "o.r.is_a?(String)" }.each do |label, guard|
-    it "drops #{label} chain fact the body writes" do
+  # Issue #2691's chain facts: Ruby reads nil in the clause. The `is_a?` fact the entry holds floors rather than
+  # handing the read back to the declared `String?`, which a correct program that only re-narrows would report on.
+  # A bare truthiness test narrows no attribute read today, so the entry holds no fact and none is made.
+  { "a truthiness" => ["o.r", "String?"], "an `is_a?`" => ["o.r.is_a?(String)", "Dynamic[top]"] }
+    .each do |label, (guard, read)|
+    it "does not keep #{label} chain fact the body writes" do
       source = <<~RUBY
         require "rigor/testing"
         class Holder
@@ -801,7 +805,7 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       RUBY
       result = analyze(files: { "code.rb" => source },
                        sig: { "holder.rbs" => "class Holder\n  attr_accessor r: String?\nend\n" })
-      expect(result.diagnostics.map(&:message)).to eq(["dump_type: String?"])
+      expect(result.diagnostics.map(&:message)).to eq(["dump_type: #{read}"])
     end
   end
 

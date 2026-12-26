@@ -11,6 +11,9 @@ module Rigor
     # - `binding` — a variable table. Fail-closed is `:dynamic_top`: a binding the edge cannot prove floors to
     #   `Dynamic[top]`.
     # - `fact` — a narrowing or a grant that licenses a precise answer. Fail-closed is `:absent`: the fact is dropped.
+    #   A raise edge is narrower for three of them: a slot narrowing, a method-chain fact and a guard's narrowing of a
+    #   constant stay on their key reading `Dynamic[top]` ({Scope#at_raise_edge_facts}), because the read an absent
+    #   one falls back to is a declared type, which can report a `nil` nothing stored.
     # - `mark` — a mark or record set that joins in a direction of its own. Either direction can withhold: a
     #   union-joined mark withholds a finding or floors a carrier where any source holds it, an intersection-joined one
     #   (`declaration_sourced`'s :ivar/:local refs) only where every source does. Fail-closed is `:own_join`: the

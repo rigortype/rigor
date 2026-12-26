@@ -2,11 +2,13 @@
 
 require "prism"
 require_relative "../source/node_children"
+require_relative "clause_content_floor"
 require_relative "control_flow_edges"
 require_relative "stored_block_call"
 require_relative "indexed_narrowing"
 require_relative "mutation_widening"
 require_relative "narrowing"
+require_relative "unshown_writes"
 
 module Rigor
   module Inference
@@ -41,7 +43,7 @@ module Rigor
       ABSENT = Object.new.freeze
       NONE = [].freeze
       BINDING_KINDS = { locals: :local, ivars: :ivar, cvars: :cvar, globals: :global }.freeze
-      private_constant :ABSENT, :NONE, :BINDING_KINDS
+      private_constant :ABSENT, :NONE
 
       # The view of a node inside a block: `locals`, the names the enclosing blocks declare, and `writes`, the chains
       # the outermost enclosing block writes — `[:attr, kind, name, method]`, `[:index, kind, name]` and
@@ -64,8 +66,12 @@ module Rigor
       private_constant :ROOT_WRITE_NODES, :ATTR_COMPOUND_NODES, :INDEX_WRITE_NODES, :ATTR_WRITER_NAME
 
       # The sources one evaluation of a `begin` body records, in order: `scopes` and `views` are parallel, seeded with
-      # the body's entry under a nil view.
-      Collector = Data.define(:frame, :entry, :scopes, :views) do
+      # the body's entry under a nil view. `parts` are the nodes the clause runs after, whose writes no source may show
+      # ({#written}).
+      Collector = Data.define(:parts, :frame, :entry, :scopes, :views) do
+        # The {UnshownWrites::Writes} of the parts. One walk per call: an edge asks once and hands the answer on.
+        def written = UnshownWrites.of(parts)
+
         # Records `scope` as the source entered at `node` when `node` is in the frame and the last source is not the
         # identical scope under the identical view. Returns whether it recorded.
         def record(node, scope) # rubocop:disable Naming/PredicateMethod -- it records; the answer says whether it did
@@ -201,7 +207,31 @@ module Rigor
       end
 
       def collector(statements, entry)
-        Collector.new(frame: frame(statements), entry: entry, scopes: [entry], views: [nil])
+        Collector.new(parts: [statements].freeze, frame: frame(statements), entry: entry, scopes: [entry], views: [nil])
+      end
+
+      # ADR-139 slice E3 (#3106): the collector of the sources the `ensure` clause of `node`, a `begin` entered with
+      # `entry`, is entered from. Its parts are the body, the rescue chain (each clause is the previous one's child) and
+      # the `else`: the clause runs after any prefix of each of them. The clause's own statements are not in its frame,
+      # so what the clause writes is not a source of its own entry.
+      def ensure_collector(node, entry)
+        parts = [node.statements, node.rescue_clause, node.else_clause].compact.freeze
+        map = {}.compare_by_identity
+        parts.each { |part| walk(part, nil, map) }
+        Collector.new(parts: parts, frame: map.freeze, entry: entry, scopes: [entry], views: [nil])
+      end
+
+      # The scope the `ensure` clause is entered with on the raise and jump paths: `exit_scope`, the scope
+      # the `begin` finished with, taken as the last source of `sources` ({.ensure_collector}) and folded over them
+      # by ADR-139 R2 ({Scope#at_raise_edge}), past what an operand call may have done to the object a local holds
+      # ({ClauseContentFloor}). Nil where that is `exit_scope`'s own answer. A `begin` a `retry` re-enters gets no
+      # exemption: the retry widening's union holds members no raise carries into this clause. A local the parts only
+      # mutate keeps `exit_scope`'s answer where that says nothing a raise makes stale ({Scope#at_raise_edge}).
+      def ensure_entry(exit_scope, sources)
+        sources.push(exit_scope)
+        floored = sources.parts.reduce(exit_scope) { |acc, part| ClauseContentFloor.enter(acc, part) }
+        entry = floored.at_raise_edge(sources, keep_mutated: true)
+        entry == exit_scope ? nil : entry
       end
 
       # The part of a barrier node that runs where it is written: a `class`'s superclass, a `class <<`'s object, a

@@ -473,4 +473,71 @@ RSpec.describe "optimistic-read marks across a loop's edges (#4032)", type: :run
       out.string.lines.find { |line| line.include?(fragment) }.rstrip
     end
   end
+
+  # `mode` takes both its values on the second pass, and the pass that the marks alone ask for is the last one: it
+  # covers nothing new, so it widens nothing. `v` is a lookup stored every pass, and `u` its copy, tested in the body.
+  def modes(open, close)
+    <<~RUBY
+      s = Src.new
+      mode = :a
+      u = s.int
+      v = s.int
+      tag = 1
+      #{open}
+        tag = u.nil? ? 2 : 1
+        u = v
+        v = s.ints[:x]
+        mode = s.flag ? :a : :b
+      #{close}
+      puts tag
+    RUBY
+  end
+
+  def mode_case
+    <<~RUBY
+      r = case mode
+          when :a then 1
+          when :b then 2
+          end
+      r.succ
+    RUBY
+  end
+
+  it "keeps a `case` over a literal union exhaustive when a mark alone asks for the last pass" do
+    # Ruby: 2 or 3.
+    expect(findings(method_of("#{modes('while s.flag', 'end')}#{mode_case}"))).to eq([])
+  end
+
+  it "keeps it exhaustive for the loop inside an `each`" do
+    program = "#{modes("[1].each do\n  while s.flag", "  end\nend")}#{mode_case}"
+    expect(findings(method_of(program))).to eq([])
+  end
+
+  it "keeps a declared literal return when a mark alone asks for the last pass" do
+    sig = "#{LoopExitMarkPrograms::SIG}class Probe\n  def m: (untyped) -> (:a | :b)\nend\n"
+    program = method_of("#{modes('while s.flag', 'end')}mode\n")
+    expect(analyze(program, sig: { "src.rbs" => sig }).diagnostics.map(&:rule))
+      .not_to include("def.return-type-mismatch")
+  end
+
+  # An instance variable's own mark stays: joining an arm's mark into it would forget its miss answer, and the guard
+  # would then drop the mark, so the fold below would report on the `String` arm Ruby never reaches.
+  { "`h[k] || 0`" => "s.mixed[:x] || 0", "a ternary" => "s.flag ? s.mixed[:x] : 3" }.each do |form, value|
+    it "keeps an instance variable's own mark when a `break` arm stores #{form}" do
+      program = <<~RUBY # Ruby: -2
+        s = Src.new
+        @a = s.mixed[:zzz]
+        while s.flag
+          if s.flag
+            @a = #{value}
+            break
+          end
+        end
+        return 0 if @a.is_a?(String)
+        r = @a ? "hit" : :miss
+        r.to_proc.arity
+      RUBY
+      expect(findings(method_of(program))).to eq([])
+    end
+  end
 end

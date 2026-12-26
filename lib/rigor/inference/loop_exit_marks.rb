@@ -55,20 +55,22 @@ module Rigor
       # A copy holding the marks the last pass entered with, for the display path's re-record of that pass.
       def as_last_entered = dup.rewind
 
-      # `scope` with `name` bound to `type` for the loop's next iteration or continuation, holding the recorded mark
-      # besides any mark `CapturedLocals.bind` keeps for an instance variable. A name with no recorded mark binds as
-      # `StatementEvaluator#bind_capture` binds it.
+      # `scope` with `name` bound to `type` for the loop's next iteration or continuation, holding the mark
+      # `CapturedLocals.bind` keeps for an instance variable, or else the recorded one. A name with no recorded mark
+      # binds as `StatementEvaluator#bind_capture` binds it.
       def bind(scope, name, type)
         bound = CapturedLocals.local_name?(name) ? scope.with_local(name, type) : CapturedLocals.bind(scope, name, type)
         remark(bound, name)
       end
 
-      # `scope` with the recorded mark of `name` added to the binding it holds.
+      # `scope` with the recorded mark of `name` added to the binding it holds. A mark the binding already holds (an
+      # instance variable's, which `CapturedLocals.bind` keeps) stays as it is: joining the recorded one in could drop
+      # its miss answer, and with it the mark at the next guard.
       def remark(scope, name)
-        mark = @marks[name]
-        return scope unless mark
+        recorded = @marks[name]
+        return scope unless recorded
 
-        mark = join(entry(scope, name), mark)
+        mark = entry(scope, name) || recorded
         cause = OptimisticOrigin.bound_cause(mark)
         miss = OptimisticOrigin.bound_miss(mark)
         return scope.with_optimistic_local(name, cause, miss: miss) if CapturedLocals.local_name?(name)

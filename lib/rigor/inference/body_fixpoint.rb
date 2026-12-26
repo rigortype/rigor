@@ -41,17 +41,17 @@ module Rigor
         # Running assumption per name; seeded with the pre-state binding, which stays a join constituent
         # throughout (0-iteration soundness).
         assumption = seed_bindings.dup
-        settled = false
 
         (0...CAP).each do |iteration|
           last_iteration = iteration == CAP - 1
           exit_bindings = evaluate_body.call(assumption)
-          # A pass run only for `again` whose exits the settled assumption covers widens nothing.
-          break if settled && last_iteration && covered?(assumption, names, exit_bindings)
+          # With `again`, a last pass whose every exit the assumption covers widens nothing: the body run from the
+          # assumption yields nothing outside it, so it holds for every later pass too.
+          break if again && last_iteration && covered?(assumption, names, exit_bindings)
 
           next widen_into(assumption, names, exit_bindings, widen) if last_iteration
 
-          stable = settled = join_all(assumption, names, exit_bindings)
+          stable = join_all(assumption, names, exit_bindings)
           break if stable && !again&.call
         end
 

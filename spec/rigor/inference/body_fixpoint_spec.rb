@@ -52,6 +52,31 @@ RSpec.describe Rigor::Inference::BodyFixpoint do
       expect(result).to eq(seed)
     end
 
+    # One body evaluation per exit, in order, over a seed of `1`.
+    def converge_over(exits, again: nil)
+      queue = exits.dup
+      described_class.converge(
+        names: [:a], seed_bindings: { a: constant(1) }, widen: widen, again: again,
+        evaluate_body: ->(_bindings) { { a: constant(queue.shift) } }
+      )[:a]
+    end
+
+    it "widens at the last pass without `again`, although the assumption covers its exits" do
+      expect(converge_over([2, 3, 1])).to eq(nominal("Integer"))
+    end
+
+    it "widens nothing at a last pass the assumption covers when `again` is given" do
+      expect(converge_over([2, 3, 1], again: -> { false }).describe(:short)).to eq("1 | 2 | 3")
+    end
+
+    it "still widens at a last pass the assumption does not cover when `again` is given" do
+      expect(converge_over([2, 3, 4], again: -> { false })).to eq(nominal("Integer"))
+    end
+
+    it "runs another pass after a stable one when `again` answers true" do
+      expect(converge_over([1, 2, 1], again: -> { true }).describe(:short)).to eq("1 | 2")
+    end
+
     it "breaks early once a single pass is already stable" do
       seed = { a: nominal("Integer") }
       calls = 0

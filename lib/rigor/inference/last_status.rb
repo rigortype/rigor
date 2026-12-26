@@ -110,7 +110,8 @@ module Rigor
       # or a rescue modifier ({.rescues?}). The body runs again after it ran, and an earlier run may have left a rescue
       # whose exception was raised while a subprocess waited, which leaves `$?` nil. The test is syntactic, since every
       # pass that enters a block body must agree ({MatchRebinding.block_entry}), and counts a modifier whose fallback
-      # cannot fall through too: an unbound `$?` reads `Dynamic[top]`, so counting one more reports nothing.
+      # cannot fall through too. An unbound `$?` reads `Dynamic[top]`, so a call on it is quiet, but a test of it keeps
+      # both arms: `state = $? ? "ran" : nil; state.upcase` in such a block is reported.
       def block_entry(scope, block_node)
         return scope unless scope.global(LAST_STATUS) && rescues?(block_node.body)
 

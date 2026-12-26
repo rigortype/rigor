@@ -3214,7 +3214,9 @@ module Rigor
 
       # The sinks a caller's construct installs and a callee's body must not record into: a `next`, `break` or raise
       # point in the callee belongs to the callee's own constructs, never to the caller's block, loop or retrying body.
-      CALLER_SINKS = [NEXT_SINK, BREAK_SINK, BREAK_VALUE_SINK, RETRY_FRAMES, LoopJumps::IN_REDO_LOOP].freeze
+      CALLER_SINKS = [
+        NEXT_SINK, BREAK_SINK, BREAK_VALUE_SINK, RETRY_FRAMES, LoopJumps::IN_REDO_LOOP, ReenteredSpecials::IN_PASS
+      ].freeze
       private_constant :CALLER_SINKS
 
       # The retry edge of `node`, or nil when no `retry` in its rescue chain targets it. Allocation-free for a `begin`

@@ -3210,8 +3210,8 @@ def guard_rematched
 end
 
 # Issue #1375 — a loop's predicate and body run again after they ran, so a match global the body rebinds reads
-# untyped at the head: `String` held on the first pass only, and `String?` would report a loop that carries its own
-# match from one pass to the next (Ruby: `loop_head_while("a1", %w[q q])` collects "1" on the first pass and nil on
+# untyped at the head: `String` held on the first pass only, and `String?` would report a copy of it in a loop that
+# carries its own match from one pass to the next, `loop_head_carried` below (Ruby: `loop_head_while("a1", %w[q q])` collects "1" on the first pass and nil on
 # the second, and so do the `until`, `for` and `begin … end while` forms).
 def loop_head_while(str, items)
   out = []
@@ -3296,7 +3296,8 @@ def loop_head_carried(str, rest)
   out = []
   while ok
     assert_type("Dynamic[top]", $1)
-    out << $1.upcase # LOOP-HEAD-1375
+    group = $1
+    out << group.upcase # LOOP-HEAD-1375
     ok = rest.shift =~ /(\d+)/
   end
   out

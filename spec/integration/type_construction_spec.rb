@@ -1662,8 +1662,8 @@ RSpec.describe "Rigor type construction (integration)" do
     end
 
     # Issue #1375 — the head of a loop whose body rebinds the match globals reads them untyped, so the `upcase` a later
-    # pass runs on the body's own match is not flagged; and a loop no pass of which rebinds them keeps the guard's
-    # `String`, so neither is the one it runs on that.
+    # pass runs on the body's own match is not flagged, directly or through a local (which `String?` would flag); and a
+    # loop no pass of which rebinds them keeps the guard's `String`, so neither is the one it runs on that.
     it "reports nothing on a `$1` read at the head of a loop" do
       reads = marked_lines(harness, "# LOOP-HEAD-1375")
       expect(reads.size).to eq(4)

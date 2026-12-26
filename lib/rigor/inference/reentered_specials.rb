@@ -2,11 +2,15 @@
 
 require "prism"
 
+require_relative "../analysis/self_call_resolution_recorder"
 require_relative "../type"
+require_relative "../typing_state"
 require_relative "captured_locals"
 require_relative "dynamic_origin"
 require_relative "loop_rebinds"
+require_relative "match_rebinding/container_lookups"
 require_relative "narrowing"
+require_relative "optimistic_origin"
 
 module Rigor
   module Inference
@@ -15,11 +19,12 @@ module Rigor
     # the scope before it narrowed, or a bound `$?`, only when one pass over the region returns to the head with that
     # binding unchanged ({.settle}). Otherwise every pass enters with each bound match global reading `Dynamic[top]`
     # and with `$?` unbound: the narrowing held on the first pass only, and neither it nor the `String?` an unbound
-    # match global reads is claimed for the later ones, so nothing is reported either way.
+    # match global reads is claimed for the later ones. A test of such an unknown value keeps both arms, so
+    # `name = $1 ? "k" : nil; name.upcase` past it is reported, as it is for any other unknown value.
     #
     # The pass is evaluated, not scanned: what rebinds a match global or `$?` is whatever the statement rules say
     # ({MatchRebinding}, {LastStatus}), with no second list of spellings here. The evaluator runs each part of it
-    # (`StatementEvaluator#probe_pass`) from {.widened}, recording nothing and reaching no jump sink.
+    # (`StatementEvaluator#probe_pass`) from {.pass_entry}, recording nothing ({.unrecorded}) and reaching no jump sink.
     module ReenteredSpecials
       LAST_STATUS = :$?
       # The specials {.widened} leaves as the head binds them: the ones the pass is asked about, and `$_`, which the
@@ -27,16 +32,24 @@ module Rigor
       KEPT = %i[$? $_].freeze
       private_constant :LAST_STATUS, :KEPT
 
+      # Installed around a pass, so that a loop inside it floors its head and asks for no pass of its own ({.settle}):
+      # one at every level would multiply the walks of a nest. A callee's body runs without it
+      # ({StatementEvaluator::CALLER_SINKS}), since its loops are read the same way from every call.
+      IN_PASS = TypingState.frame(
+        :in_loop_pass, reason: "a flag installed around the unrecorded pass that settles a loop's head",
+                       witness: "spec/fixtures/typing_state_witnesses/loop_pass.rb"
+      )
+
       module_function
 
-      # The head of the `while` / `until` loop `node`, settled ({.settle}) over one pass from {.widened}. `pass`
+      # The head of the `while` / `until` loop `node`, settled ({.settle}) over a pass from {.pass_entry}. `pass`
       # evaluates one part of the loop from a scope and answers the scope it ends with: `pass.call(part, from, body)`,
       # where `body` says `part` is the loop's statements, whose `next`s return to the head as its end does, and not
       # its predicate. A `begin … end while` runs its body before the predicate, so it returns on the predicate's
       # continue edge; any other loop returns from the end of its body.
       def loop_head(head, node, pass)
-        settle(head) do
-          from = widened(head, node.statements, node.predicate)
+        settle(head) do |entry|
+          from = pass_entry(entry, node.statements, node.predicate)
           from = body_pass(node, from, pass) if node.begin_modifier?
           truthy, falsey = Narrowing.predicate_scopes(node.predicate, pass.call(node.predicate, from, false))
           edge = node.is_a?(Prism::UntilNode) ? falsey : truthy
@@ -44,25 +57,42 @@ module Rigor
         end
       end
 
-      # The scope the `for` loop `node` enters its body with, settled over one pass of the body.
+      # The scope the `for` loop `node` enters its body with, settled over a pass of the body.
       def for_head(head, node, pass)
-        settle(head) { [body_pass(node, widened(head, node.statements), pass)] }
+        settle(head) { |entry| [body_pass(node, pass_entry(entry, node.statements), pass)] }
       end
 
       def body_pass(node, from, pass)
         node.statements ? pass.call(node.statements, from, true) : from
       end
 
-      # `head` with the bindings no pass can rely on floored. The block runs one pass over the region and answers an
-      # Array of the scopes that return to the head; it is asked only when `head` holds something a pass could change
-      # ({.tracked?}), so a region entered with no narrowed match global and no `$?` costs nothing.
+      # `head` with the bindings no pass can rely on floored. The block runs one pass over the region from the head it
+      # is given and answers an Array of the scopes that return to it. It is asked only when `head` holds something a
+      # pass could change ({.tracked?}), so a region entered with no narrowed match global and no `$?` costs nothing.
+      # A pass that keeps the match globals but not `$?` read a `$?` the later passes do not have, and a match behind a
+      # test of it may not have run, so the match globals are asked for once more from the head without it. Inside a
+      # pass ({IN_PASS}) the head is floored unasked.
       def settle(head)
         return head unless tracked?(head)
+        return head.untyped_match_globals.forget_last_status if TypingState.current[IN_PASS]
 
-        back = yield
-        settled = back.all? { |scope| same_match_globals?(head, scope) } ? head : head.untyped_match_globals
-        status = head.global(LAST_STATUS)
-        back.all? { |scope| scope.global(LAST_STATUS) == status } ? settled : settled.forget_last_status
+        back = unrecorded { yield(head) }
+        kept = same_match_globals?(head, back)
+        unless back.all? { |scope| scope.global(LAST_STATUS) == head.global(LAST_STATUS) }
+          head = head.forget_last_status
+          kept &&= !tracked?(head) || same_match_globals?(head, unrecorded { yield(head) })
+        end
+        kept ? head : head.untyped_match_globals
+      end
+
+      # Runs a pass with every recorder of what typing decided suspended, since a pass types code from bindings the
+      # program may never hold: the effect collection and `rigor trace` ({OptimisticOrigin.unobserved}), and the
+      # unresolved self-calls. The origin tables are private to it ({.pass_entry}). The dependency recorder is not
+      # suspended: what the pass read decided the head, so an edit to it must re-check this file.
+      def unrecorded(&)
+        OptimisticOrigin.unobserved do
+          Analysis::SelfCallResolutionRecorder.suspended { TypingState.current.with(IN_PASS, true, &) }
+        end
       end
 
       # True when `head` binds `$?`, or a match global to anything but `Dynamic[top]`, which is already the floor.
@@ -72,13 +102,28 @@ module Rigor
         end
       end
 
-      # Whether `back` binds every match global `head` binds, to an equal type. Types are value objects and a pass
-      # rebuilds them, so they are compared with `==`.
+      # Whether each scope in `back` binds every match global `head` binds, to an equal type. Types are value objects
+      # and a pass rebuilds them, so they are compared with `==`.
       def same_match_globals?(head, back)
-        head.globals.all? { |name, bound| !head.match_data_global?(name) || back.global(name) == bound }
+        head.globals.all? do |name, bound|
+          !head.match_data_global?(name) || back.all? { |scope| scope.global(name) == bound }
+        end
       end
 
-      # The scope a pass over `regions` (a loop's body and predicate) starts from: `entry` with every instance
+      # The scope a pass over `regions` starts from: {.widened}, on side tables of its own, but a local the regions only
+      # mutate in place, never rebind, stays the Array or Hash it is proven to be
+      # ({MatchRebinding::ContainerLookups.widest}), so that `items[i] = x; items[j]` runs no match in the pass either.
+      def pass_entry(entry, *regions)
+        rebound = regions.flat_map { |region| LoopRebinds.local_writes(region, entry).first }
+        mutated = regions.flat_map { |region| CapturedLocals.loop_content_mutations(region, entry).keys }
+        from = widened(entry, *regions).with_isolated_side_tables
+        (mutated - rebound).uniq.reduce(from) do |acc, name|
+          widest = MatchRebinding::ContainerLookups.widest(entry.local(name), acc.local(name))
+          widest ? acc.with_local(name, widest) : acc
+        end
+      end
+
+      # `entry` with what a pass over `regions` (a loop's body and predicate) may change unknown: every instance
       # variable, class variable and global it binds, and every local a region writes or mutates in place, read as
       # `Dynamic[top]`. From the bindings of the first pass a branch a later pass takes is dead (`m =~ re unless
       # first` under `first = true`), and so is one a called method's write opens, which is why the variables are
@@ -104,7 +149,7 @@ module Rigor
       def redo_bound(statements, entry)
         widened(entry, statements).forget_match_globals.forget_last_line.forget_last_status
       end
-      private_class_method :body_pass, :same_match_globals?, :special?
+      private_class_method :body_pass, :unrecorded, :same_match_globals?, :pass_entry, :special?
     end
   end
 end

@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require "prism"
+require "tmpdir"
 
 # Issue #1375, #1439 — a loop's predicate and body run again after they ran, so the head of the loop reads a match
 # global the scope before it narrowed, or a bound `$?`, only when one pass over the loop returns to the head with that
@@ -52,6 +53,42 @@ RSpec.describe Rigor::Inference::ReenteredSpecials do
 
       expect(settled.global(:$?)).to be_nil
       expect(settled.global(:$1)).to eq(string_t)
+    end
+
+    # The first pass runs with `$?` bound, so a match behind a test of it has not run there.
+    it "asks for the match globals once more, from the head without `$?`, when only `$?` is dropped" do
+      entries = []
+      settled = described_class.settle(head) do |entry|
+        entries << entry
+        [entry.global(:$?) ? entry.forget_last_status : entry.forget_match_globals]
+      end
+
+      expect(entries).to eq([head, head.forget_last_status])
+      expect([settled.global(:$1), settled.global(:$?)]).to eq([floor_t, nil])
+    end
+
+    it "asks for one pass alone when `$?` is kept, when both are dropped, or when no match global is narrowed" do
+      count = lambda do |from, &pass|
+        asked = 0
+        described_class.settle(from) { |entry| (asked += 1) && [pass.call(entry)] }
+        asked
+      end
+
+      expect(count.call(head, &:itself)).to eq(1)
+      expect(count.call(head, &:forget_match_globals)).to eq(1)
+      expect(count.call(head) { |entry| entry.forget_match_globals.forget_last_status }).to eq(1)
+      expect(count.call(scope.with_global(:$?, status_t), &:forget_last_status)).to eq(1)
+    end
+
+    it "floors the head of a loop inside a pass, and asks for no pass of its own" do
+      inner = nil
+      described_class.settle(head) do |entry|
+        expect { |pass| inner = described_class.settle(entry, &pass) }.not_to yield_control
+        [entry]
+      end
+
+      expect([inner.global(:$1), inner.global(:$?)]).to eq([floor_t, nil])
+      expect(described_class.settle(head) { [head] }).to equal(head)
     end
 
     # The gate is a cost bound: the pass a region is asked for is an evaluation of its body.
@@ -375,18 +412,6 @@ RSpec.describe Rigor::Inference::ReenteredSpecials do
         out
       end
 
-      def nested(s, items) # Ruby: nested("a1", %w[q q]) => ["1", "1", "1", "1"]
-        return [] unless s =~ /(\d+)/
-        out = []
-        for a in items
-          for b in items
-            dump_type($1)
-            out << $1.upcase
-          end
-        end
-        out
-      end
-
       def rematched(s, items) # Ruby: rematched("a1", %w[b2 c3 x d4]) => ["1", "2", "3"]
         return [] unless s =~ /(\d+)/
         i = 0
@@ -430,12 +455,175 @@ RSpec.describe Rigor::Inference::ReenteredSpecials do
       end
     RUBY
 
-    # `String?` at these heads would report each `upcase` as a possible nil receiver, on programs Ruby runs.
     it "keeps the narrowing where no pass returns to the head without it" do
       result = analyzed(keeping_loops)
 
-      expect(dumped_types(result)).to eq(["String"] * 6)
+      expect(dumped_types(result)).to eq(["String"] * 5)
       expect(reports(result)).to be_empty
+    end
+
+    def loops_beside_and_inside = <<~'RUBY'
+      def nested(s, items) # Ruby: nested("a1", %w[q q]) => ["1", "1", "1", "1"]
+        return [] unless s =~ /(\d+)/
+        out = []
+        for a in items
+          dump_type($1)
+          for b in items
+            dump_type($1)
+            out << $1.upcase
+          end
+        end
+        out
+      end
+
+      def in_block(s, items) # Ruby: in_block("a1", %w[q q]) => ["1", "1"]
+        return [] unless s =~ /(\d+)/
+        items.flat_map do |item|
+          out = []
+          until out.any?
+            dump_type($1)
+            out << $1.upcase
+          end
+          out
+        end
+      end
+    RUBY
+
+    # The cost bound of a nest: inside the outer loop's pass the inner head is floored, so the outer head is given up
+    # although nothing here rebinds `$1`. A loop beside another, or in a block, keeps it.
+    it "gives up the head of a loop that holds another loop, whatever that one does" do
+      result = analyzed(loops_beside_and_inside)
+
+      expect(dumped_types(result)).to eq(["Dynamic[top]", "Dynamic[top]", "String"])
+      expect(reports(result)).to be_empty
+    end
+
+    # A callee's loop is its own: typed first from inside a pass, it keeps the head it has anywhere else.
+    it "reads the loops of a method a pass calls as from any other call" do
+      result = analyzed(<<~'RUBY')
+        def outer(s, items) # Ruby: outer("a1", %w[b2]) => ["b2"]
+          return unless s =~ /(\d+)/
+          for item in items
+            last_group("c3")
+          end
+        end
+
+        def last_group(s) # Ruby: last_group("c3") => "3"
+          return :none unless s =~ /(\d+)/
+          group = nil
+          while group.nil?
+            group = $1
+          end
+          group
+        end
+        dump_type(last_group("c3"))
+      RUBY
+
+      expect(dumped_types(result)).to eq([":none | String"])
+    end
+
+    def lookup_loops = <<~'RUBY'
+      def index_loop(line) # Ruby: index_loop("ab:") => ["k", "k"]
+        return [] unless line =~ /^(\w+):/
+        items = %w[a b]
+        out = []
+        i = 0
+        while i < items.size
+          name = $1 ? "k" : nil
+          out << name.upcase.downcase
+          puts items[i]
+          i += 1
+        end
+        out
+      end
+
+      def key_loop(line, keys) # Ruby: key_loop("ab:", %w[a b]) => ["K", "K"]
+        return [] unless line =~ /^(\w+):/
+        table = { "a" => 1 }
+        out = []
+        for key in keys
+          name = $1 ? "k" : nil
+          out << name.upcase
+          puts table[key]
+        end
+        out
+      end
+
+      def mutating_loop(line, n) # Ruby: mutating_loop("ab:", 2) => ["K", "K"]
+        return [] unless line =~ /^(\w+):/
+        items = %w[a b]
+        seen = { "x" => 1 }
+        out = []
+        i = 0
+        while i < n
+          name = $1 ? "k" : nil
+          out << name.upcase
+          items << "c"
+          seen["y"] = 2
+          puts items[i], seen[i]
+          i += 1
+        end
+        out
+      end
+    RUBY
+
+    # The pass reads a local the loop writes as `Dynamic[top]`, but one it only mutates in place as the
+    # Array or Hash it stays.
+    it "keeps the head of a loop whose only candidates are lookups on an Array or a Hash" do
+      expect(reports(analyzed(lookup_loops))).to be_empty
+    end
+
+    def unproven_lookup_loops = <<~'RUBY'
+      class Lines
+        def initialize = (@items = %w[a b])
+
+        def by_ivar(line) # Ruby: Lines.new.by_ivar("ab:") => 2
+          return unless line =~ /^(\w+):/
+          for i in [0, 1]
+            name = $1 ? "k" : nil
+            name.upcase
+            puts @items[i]
+          end
+          2
+        end
+      end
+
+      def by_rebound(line) # Ruby: by_rebound("ab:") => nil
+        return unless line =~ /^(\w+):/
+        items = %w[a b]
+        i = 0
+        while i < 1
+          name = $1 ? "k" : nil
+          name.upcase
+          puts items[i]
+          items = items.drop(1)
+          i += 1
+        end
+      end
+
+      def by_rebound_and_mutated(line) # Ruby: by_rebound_and_mutated("ab:") => ["ab", "ab", "z"]
+        return unless line =~ /^(\w+):/
+        items = %w[a b]
+        out = []
+        while out.size < 3
+          dump_type($1)
+          out << $1
+          items << "c"
+          items[out.size > 1 ? /(z)/ : 0]
+          items = "z" + ""
+        end
+        out
+      end
+    RUBY
+
+    # What the pass cannot prove, each of which Ruby runs without a `nil`: `@items`, which a method the body calls may
+    # rebind, and a local the body rebinds, whether or not it also mutates it (the third one's Array becomes a String,
+    # whose lookup does match).
+    it "gives up the head where the pass cannot prove the receiver, and then reports a test of `$1`" do
+      result = analyzed(unproven_lookup_loops)
+
+      expect(dumped_types(result)).to eq(["Dynamic[top]"])
+      expect(reports(result)).to eq(["call.possible-nil-receiver"] * 2)
     end
 
     it "reads the predicate's own match in the body, whatever the head read" do
@@ -573,14 +761,16 @@ RSpec.describe Rigor::Inference::ReenteredSpecials do
         out = []
         while ok
           dump_type($1)
-          out << $1.upcase
+          group = $1
+          out << group.upcase
           ok = rest.shift =~ /(\d+)/
         end
         out
       end
     RUBY
 
-    # What a second scan of the body for matchers would miss, each reported before the fix.
+    # What a second scan of the body for matchers would miss, each but `carried` reported before the fix. `carried` pins
+    # the reading itself: `String?` at its head reports the copy `group`, on a program whose `$1` is never nil.
     it "finds the rebinding by evaluating the pass, from bindings no first pass holds" do
       result = analyzed(evaluated_loops)
 
@@ -632,6 +822,48 @@ RSpec.describe Rigor::Inference::ReenteredSpecials do
 
       expect(reports(result)).to eq(["call.undefined-method"])
       expect(dumped_types(result)).to eq(["String?"])
+    end
+
+    def tests_of_a_floored_global = <<~'RUBY'
+      def in_loop(s, items) # Ruby: in_loop("a1", %w[b2]) => ["K"]
+        return [] unless s =~ /(\d+)/
+        out = []
+        for item in items
+          name = $~ ? "k" : nil
+          out << name.upcase
+          item =~ /(\d+)/
+        end
+        out
+      end
+
+      def in_carried_loop(s, rest) # Ruby: in_carried_loop("a1", %w[b2 x]) => ["K", "K"]
+        return [] unless s =~ /(\d+)/
+        ok = true
+        out = []
+        while ok
+          name = $1 ? "k" : nil
+          out << name.upcase
+          ok = rest.shift =~ /(\d+)/
+        end
+        out
+      end
+
+      def in_block(items) # Ruby: in_block(%w[1 z]) => ["RAN", "RAN"]
+        system("true")
+        items.map do |item|
+          state = $? ? "ran" : nil
+          Integer(item) rescue 0
+          state.upcase
+        end
+      end
+    RUBY
+
+    # The other cost of the floor, a known limit: a test of an unknown value keeps both arms, as it does on a method
+    # parameter, so the `nil` arm is reported although `$1`, `$~` and `$?` are set on every pass.
+    it "reports a use of what a test of a floored global made `nil`, in a loop, a carried loop and a block" do
+      result = analyzed(tests_of_a_floored_global)
+
+      expect(reports(result)).to eq(["call.possible-nil-receiver"] * 3)
     end
 
     # The cost of the floor: Ruby raises `NoMethodError` on the first pass here, and before the fix this was reported.
@@ -735,11 +967,143 @@ RSpec.describe Rigor::Inference::ReenteredSpecials do
       end
     RUBY
 
+    # Ruby: the program printed `["Z"]` for `after_status("a")`: the `sleep` is interrupted, so `$?` is nil on the
+    # second pass, which runs the match the third reads. Before, `$1` was compared under a bound `$?` and reported.
+    it "finds a match that runs only once `$?` is gone" do
+      result = analyzed(<<~'RUBY')
+        def after_status(s)
+          s = "#{s}"
+          return if s =~ /(\d+)/
+          system("true")
+          out = []
+          i = 0
+          while i < 3
+            dump_type($1)
+            out << $1.upcase if i > 1
+            "z" =~ /(z)/ unless $?
+            begin
+              Timeout.timeout(0.1) { system("sleep 1") }
+            rescue Timeout::Error
+              nil
+            end
+            i += 1
+          end
+          out
+        end
+      RUBY
+
+      expect(dumped_types(result)).to eq(["Dynamic[top]"])
+      expect(reports(result)).to be_empty
+    end
+
     it "settles the match globals and `$?` apart" do
       result = analyzed(mixed_loops)
 
       expect(dumped_types(result)).to eq(["String", "Dynamic[top]", "Dynamic[top]", "Process::Status"])
       expect(reports(result)).to be_empty
+    end
+
+    describe "the recorders" do
+      def run_dir(files, record: false, **config)
+        Dir.mktmpdir do |dir|
+          files.each { |name, source| File.write(File.join(dir, name), source) }
+          runner = Rigor::Analysis::Runner.new(
+            configuration: Rigor::Configuration.new({ "paths" => [dir], **config }), cache_store: nil,
+            record_dependencies: record
+          )
+          yield runner, guarded_run(runner), dir
+        end
+      end
+
+      # The collection keeps the first record of a call site, and the pass reads `@store` as `Dynamic[top]`, which names
+      # no class, so a recorded pass would lose the label.
+      it "keeps the effects of a `while` and a `for` body, which the pass types first" do
+        source = <<~'RUBY'
+          class Store
+            def put(x) = File.write("/tmp/out", x.to_s)
+          end
+
+          class Shipper
+            def initialize = (@store = Store.new)
+
+            def while_status(cmd, n)
+              system(cmd)
+              while n > 0
+                @store.put(n)
+                n -= 1
+              end
+            end
+
+            def for_match(line, items)
+              return unless line =~ /(\d+)/
+              for item in items
+                @store.put(item)
+              end
+            end
+          end
+        RUBY
+
+        run_dir({ "ship.rb" => source }, "effects" => {}) do |runner, _result, _dir|
+          labels = %w[while_status for_match].map { |name| runner.effect_table["Shipper##{name}"].proven.to_a.sort }
+
+          expect(labels).to eq([%w[io.files.write io.process], %w[io.files.write]])
+        end
+      end
+
+      # `@debug` is false wherever the walk reads it, so the call is dead there; the pass reads it as `Dynamic[top]`.
+      it "records no unresolved self-call the walk does not reach" do
+        source = <<~'RUBY'
+          class Shipper
+            def ship(line, items)
+              @debug = false
+              return unless line =~ /(\d)/
+              for item in items
+                trace_item(item) if @debug
+              end
+            end
+          end
+        RUBY
+
+        run_dir({ "ship.rb" => source },
+                "severity_overrides" => { "call.self-undefined-method" => "warning" }) do |_runner, result, _dir|
+          rules = result.diagnostics.map { |diagnostic| diagnostic.rule.to_s }
+          expect(rules).not_to include("call.self-undefined-method")
+        end
+      end
+
+      # What the pass reads decides the head: a file that came to define `Array#[]` would make `Source.list[i]` give it
+      # up. Only the pass types that call, so only the pass asks whether one does.
+      it "keeps the dependency on a definition only the pass asks for" do
+        walk = <<~'RUBY'
+          class Walk
+            def on! = (@on = true)
+
+            def run(line, items)
+              return unless line =~ /^(\w+):/
+              @on = false
+              for i in items
+                Source.list[i] if @on
+                on!
+              end
+            end
+          end
+        RUBY
+
+        run_dir({ "walk.rb" => walk, "source.rb" => "class Source\n  def self.list = %w[a b]\nend\n" },
+                record: true) do |runner, _result, dir|
+          expect(runner.file_dependencies[File.join(dir, "walk.rb")].missing).to include("method:Array#[]")
+        end
+      end
+
+      it "keeps what the pass records of a node out of the tables the walk reads" do
+        head = scope.with_global(:$1, string_t)
+        loop_node = first_statement("while s; s; end")
+        node = loop_node.predicate
+        pass = ->(_part, from, _body) { from.record_dynamic_origin(node, :unsupported_syntax) }
+
+        expect(described_class.loop_head(head, loop_node, pass)).to equal(head)
+        expect(head.dynamic_origin(node)).to be_nil
+      end
     end
 
     # A `begin … end while` asks for its head on every pass ({StatementEvaluator#post_condition_entry}); the settled

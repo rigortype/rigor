@@ -599,7 +599,7 @@ module Rigor
                              :struct_instance_projection, :pattern_decomposition_dispatch,
                              :collect_find_pattern_bindings, :find_pattern_slots, :find_pattern_surround_type,
                              :collect_hash_pattern_bindings, :hash_pattern_view, :hash_pattern_value_type,
-                             :hash_pattern_key, :alternation_capture_type, :hash_pattern_rest_type, :hash_value_type, :union_of_types,
+                             :hash_pattern_key, :hash_pattern_rest_type, :hash_value_type, :union_of_types,
                              :append_array_splat_binding, :floor_pattern_slots, :pattern_class_constraint,
                              :opaque_pattern_subject?, :collect_union_pattern_bindings, :pattern_match_impossible?,
                              :decomposable_as_array?, :decomposable_as_hash?, :merge_pattern_bindings,

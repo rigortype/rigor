@@ -55,6 +55,11 @@ module Rigor
       # ({.typing_cause}), but `rigor sig-gen` adds no `nil` for it, as for {DERIVED}.
       COPIED = :copied
 
+      # Issue #4315 — a doubt only a reader that reports may see, as that `Range#size` may be `nil`. A mark read
+      # ({.read}) answers nothing for it unless the reader reports, so nothing that types the program sees it: every
+      # other rule in this file, and every typing reader, computes what it would without the mark.
+      REPORT_ONLY = :report_only
+
       # The order {.stronger_cause} keeps a cause in: a lookup's over a plugin's over a derived one.
       CAUSE_RANK = { IMPLICITLY_RETURNS_NIL => 3, PLUGIN_NIL_FREE => 2, COPIED => 1, DERIVED => 0 }.freeze
 
@@ -100,7 +105,7 @@ module Rigor
 
       # What `Scope` stores for a binding marked with `cause` whose value answers `miss` on a miss.
       def bound_mark(cause, miss)
-        return cause if miss.equal?(UNKNOWN_MISS)
+        return cause if miss.equal?(UNKNOWN_MISS) || cause == REPORT_ONLY
 
         (cause == IMPLICITLY_RETURNS_NIL && INTERNED_BOUND_MARKS[miss]) || BoundMark.new(cause: cause, miss: miss)
       end
@@ -111,7 +116,43 @@ module Rigor
 
       # The entry a control-flow join keeps for a name both arms mark: the answer survives only when the arms
       # agree on it, since otherwise a miss can take either arm's.
-      def join_bound_marks(mine, other) = mine == other ? mine : stronger_cause(bound_cause(mine), bound_cause(other))
+      # A report-only mark leaves the other arm's entry as it was, recorded answer and all.
+      def join_bound_marks(mine, other)
+        return mine if mine == other || other == REPORT_ONLY
+        return other if mine == REPORT_ONLY
+
+        stronger_cause(bound_cause(mine), bound_cause(other))
+      end
+
+      # The one reading of a recorded mark, a node's or a binding's. A reader that reports passes `report: true` and
+      # sees a report-only mark as {DERIVED}; for every other reader, which the default makes anyone who does not
+      # ask, it is not there.
+      def read(cause, report)
+        return cause unless cause == REPORT_ONLY
+
+        report ? DERIVED : nil
+      end
+
+      # Whether a report-only mark reaches `node`: the marked call, a local or instance variable that holds it, a
+      # plain write or parentheses around one, a nil question about one (`n.nil?`, `!n`, `n == nil`), and either
+      # operand of an `&&` / `||`.
+      def report_doubt?(node, scope)
+        return false if node.nil?
+        return true if scope.optimistic_origin(node, report: true)
+
+        case node
+        when Prism::LocalVariableReadNode then !scope.optimistic_local(node.name, report: true).nil?
+        when Prism::InstanceVariableReadNode then !scope.optimistic_ivar(node.name, report: true).nil?
+        when Prism::LocalVariableWriteNode, Prism::InstanceVariableWriteNode then report_doubt?(node.value, scope)
+        when Prism::ParenthesesNode then report_doubt?(single_statement(node.body), scope)
+        when Prism::AndNode, Prism::OrNode then report_doubt?(node.left, scope) || report_doubt?(node.right, scope)
+        when Prism::CallNode then report_doubt?(nil_question_operand(node, scope), scope)
+        else false
+        end
+      end
+
+      # The cause a write stores for its right-hand side when typing finds none: {REPORT_ONLY} or nil.
+      def report_mark(node, scope) = report_doubt?(node, scope) ? REPORT_ONLY : nil
 
       # #3322 — the cause kept where two marks combine (a join, either operand of `&&` / `||`, a write's right-hand
       # side and old binding). A lookup's cause outranks a plugin's: both stop the certainty consumers, but only the

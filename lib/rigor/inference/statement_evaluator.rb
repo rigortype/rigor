@@ -9212,7 +9212,8 @@ module Rigor
         if (block = node.block).is_a?(Prism::BlockNode)
           # An ordinary call also rebinds the globals its block writes ({#forget_reached_globals}), so they join here.
           globals = CapturedLocals.writes(block, scope, non_locals: true).grep(/\A\$/)
-          after = globals.reduce(after) { |acc, name| bind_capture(acc, name, Type::Combinator.untyped) }
+          withheld = DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR)
+          after = globals.reduce(after) { |acc, name| bind_capture(acc, name, withheld) }
           after = BlockRedoFloor.apply(block, scope, escaping_closure_captures(block, after))
         end
         [scope.type_of(node, tracer: tracer), after]

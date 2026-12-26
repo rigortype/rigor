@@ -305,6 +305,8 @@ module Rigor
           scope = @scope_index[clause]
           return if scope.nil?
           return unless scope.local(subject_name).is_a?(Type::Bot)
+          return if Inference::StatementEvaluator::InClauseScopes.guard_narrowed_only?(clause, subject_name,
+                                                                                       @scope_index)
 
           kind = in_clause_kind(clause, subject_name)
           return if kind == :disjoint && disjoint_nominal_pattern?(clause, subject_name)

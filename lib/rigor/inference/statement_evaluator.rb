@@ -32,6 +32,7 @@ require_relative "../analysis/check_rules/published_constant_guard"
 require_relative "struct_fold_safety"
 require_relative "statement_evaluator/def_arguments_and_assertions"
 require_relative "statement_evaluator/pattern_bindings"
+require_relative "statement_evaluator/in_clause_scopes"
 require_relative "clause_content_floor"
 require_relative "retry_slot_widening"
 require_relative "closure_escape_analyzer"
@@ -2582,14 +2583,15 @@ module Rigor
       # nil-injection so half-bound names degrade to `T | nil`.
       def eval_case(node)
         subject_type, post_pred = node.predicate ? sub_eval(node.predicate, scope) : [nil, scope]
-        branch_results, falsey_scope = eval_case_when_branches(subject_type, node.predicate, node.conditions, post_pred)
+        branch_results, falsey_scope, unknown =
+          eval_case_when_branches(subject_type, node.predicate, node.conditions, post_pred)
         if pattern_case_matches_every_path?(node, branch_results) || Narrowing.exhausted_when_case?(node, falsey_scope)
-          return unmatched_pattern_result(node, branch_results, post_pred)
+          return unmatched_pattern_result(node, InClauseScopes.rebind_unknown(branch_results, unknown), post_pred)
         end
 
         else_result = eval_case_else(node.else_clause, falsey_scope)
 
-        all_results = [*branch_results, else_result]
+        all_results = InClauseScopes.rebind_unknown([*branch_results, else_result], unknown)
         joined = join_case_branch_scopes(node, all_results, [*node.conditions, node.else_clause], post_pred)
         [Type::Combinator.union(*all_results.map(&:first)),
          UnmatchedCase.mark(node, subject_type, branch_results, falsey_scope, joined)]
@@ -2638,6 +2640,7 @@ module Rigor
 
       def eval_case_when_branches(subject_type, subject, conditions, entry_scope)
         results = []
+        unknown = []
         falsey_scope = entry_scope
         # Issue #1963 — set once a `when` test may have rebound the subject variable, which from there on no longer
         # holds the value the later tests match ({#subject_when_scopes}).
@@ -2655,11 +2658,12 @@ module Rigor
           if subject && branch.is_a?(Prism::WhenNode)
             body_scope, falsey_scope, rebound = subject_when_scopes(subject, branch.conditions, falsey_scope, rebound)
           else
-            body_scope, falsey_scope = branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope)
+            body_scope, falsey_scope, names = branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope)
+            unknown |= names if names
           end
           results << sub_eval(branch, body_scope)
         end
-        [results, falsey_scope]
+        [results, falsey_scope, unknown]
       end
 
       # What a `when` / `in` clause runs to decide whether it matches, without its body: the `when` conditions, or the
@@ -2859,9 +2863,7 @@ module Rigor
       # arity, hash keys, ...), so removing anything from the falsey scope would be unsound — they keep the conservative
       # shape.
       def in_branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope)
-        truthy_scope, narrowed_falsey = Narrowing.case_clause_scopes(subject, branch, falsey_scope)
-        [PatternBindings.apply_in_pattern_bindings(subject_type, subject, branch.pattern, truthy_scope, self),
-         narrowed_falsey]
+        InClauseScopes.of(subject_type, subject, branch, falsey_scope, self)
       end
 
       def eval_case_else(else_clause, falsey_scope)
@@ -4654,6 +4656,7 @@ module Rigor
         @on_enter&.call(node, entry)
         evaluator_at(entry).send(:and_or_with_edges, node, edges: true)
       end
+      public :eval_with_edges
 
       def and_or_right_effects?(node)
         return false unless node.is_a?(Prism::AndNode) || node.is_a?(Prism::OrNode)

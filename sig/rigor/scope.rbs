@@ -272,6 +272,7 @@ module Rigor
     def project_method_name?: (untyped) -> (false | true)
     def with_construction_fact: (untyped, untyped) -> Rigor::Scope
     def with_local: (String | Symbol name, Type::t type) -> Scope
+    def without_local: (String | Symbol name) -> Scope
     def with_rejoined_locals: (untyped) -> Rigor::Scope
     def with_ivar: (String | Symbol name, Type::t type) -> Scope
     def with_local_origin: (String | Symbol name, Symbol? cause) -> Scope

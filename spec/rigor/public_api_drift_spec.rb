@@ -264,6 +264,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     without_indexed_narrowings_for(req:receiver_kind,req:receiver_name)
     without_inferred_param_mark(req:name)
     without_ivar_guard(req:name)
+    without_local(req:name)
     without_local_declaration_marks(req:name)
     without_method_chain_narrowing(req:receiver_kind,req:receiver_name,req:method_name)
     without_method_chain_narrowings_for(req:receiver_kind,req:receiver_name)

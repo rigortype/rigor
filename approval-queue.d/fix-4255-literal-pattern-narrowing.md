@@ -19,6 +19,36 @@ A literal value pattern (`in :add`) now narrows a union of literals as `when :ad
 
 Do not report it, nor a literal clause that the narrowing empties. The rule the release is under is the later and narrower instruction. What class patterns alone leave dead is reported as before, and the type specification states the difference.
 
+The quiet covers only the `case` whose literal patterns did the narrowing. A narrowing made outside it still reaches it, and those rows are kept, since they are true and `==` gives them:
+
+```ruby
+o = ARGV.empty? ? :add : :sub
+raise "no" if o in :sub
+case o
+when :add then 1
+else puts "other"   # flow.unreachable-clause: unreachable `else'
+end
+```
+
+One false row is kept too, by the precedent of [#4300](https://github.com/rigortype/rigor/pull/4300): a local copied from an instance variable narrows on both edges, though a subclass may write a value the class never does. `==`, `===` and `when` report it already.
+
+```ruby
+class Mode
+  def initialize = (@m = ARGV.empty? ? :a : :b)
+  def show
+    m = @m
+    unless m in :a
+      puts "is b" if m == :b   # flow.always-truthy-condition
+    end
+  end
+end
+
+class Turbo < Mode
+  def initialize = (@m = :turbo)
+end
+Turbo.new.show   # prints nothing: m is :turbo, so the reported test is false
+```
+
 ## To undo
 
 Delete `lib/rigor/analysis/check_rules/literal_clause_trail.rb` and its two uses in `UnreachableClauseCollector`, the literal-pattern line in `collect_in`, the specification's sentence on `flow.unreachable-clause`, the changelog child item, and the examples under `describe "flow.unreachable-clause"` in `spec/rigor/inference/literal_pattern_narrowing_spec.rb`. That is a minor-release change.

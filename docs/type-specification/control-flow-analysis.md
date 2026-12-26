@@ -199,9 +199,11 @@ Anything else leaves the type of `x` as it was under this rule: a `Float` litera
 
 A `case … in` clause or an `expr in pattern` predicate whose pattern is literals alone MUST narrow the subject as `literal === x` does above, on both edges ([#4255](https://github.com/rigortype/rigor/issues/4255)). Literals alone means a `String`, `Symbol`, `Integer`, `true`, `false` or `nil` literal, an alternation of them (`in :add | :sub`), and either of those in parentheses or bound by `=> name`. The matched edge keeps the members some literal equals; the unmatched edge, and every later clause and the `else`, removes them. The conditions on the subject, its members and an instance variable are those of the literal tests above.
 
+A clause of literals MUST NOT narrow past a clause of the same `case` whose pattern, pin or guard may rebind the subject, as a `when` test does ([#1963](https://github.com/rigortype/rigor/issues/1963)): from that clause on neither edge narrows, and before it only the matched edge does.
+
 The pattern narrows nothing when any part of it is something else (a pin, a range, a regexp, a class, an array, hash or find pattern), when the clause is guarded, or when `=> name` rebinds the subject itself. Names the pattern binds are not narrowed by it, and `expr => pattern` is not covered by this rule.
 
-A `case … in` whose literals cover the subject types its `else` under a subject of `bot`, as `case … when` does. The `else` still contributes its value, and `flow.unreachable-clause` MUST NOT report a clause or an `else` that is dead only by this narrowing; what class patterns leave dead is reported as before.
+A `case … in` whose literals cover the subject types its `else` under a subject of `bot`, as `case … when` does. The `else` still contributes its value, and `flow.unreachable-clause` MUST NOT report a clause or an `else` of the same `case` that is dead only by this narrowing; what class patterns leave dead is reported as before. A narrowing that comes from outside the judged `case` is not held back: after `raise "no" if o in :sub`, the `else` of `case o when :add … else … end` over `:add | :sub` is reported, as after `raise "no" if o == :sub`.
 
 ### Regexp match-predicate narrowing
 

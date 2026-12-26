@@ -219,6 +219,130 @@ RSpec.describe "literal pattern narrowing", type: :runner do
     expect(analyze(program).diagnostics.map(&:rule)).to eq([])
   end
 
+  # An `in` test runs before every later clause and may give the variable another value, which the scopes past it do
+  # not show: there a literal clause narrows nothing, and no clause removes a member from the `else`.
+  describe "a clause whose pattern rebinds the subject" do
+    def reported(source)
+      analyze(source).diagnostics.map { |d| [d.line, d.rule] }
+    end
+
+    it "is silent past a guard whose call writes the instance variable" do
+      expect(reported(<<~RUBY)).to eq([])
+        class Box
+          def initialize = (@v = nil)
+          def load = (@v = 3; false)
+          def m
+            case @v
+            in nil if load then puts "never"
+            in nil then puts @v + 1; puts "loaded" if @v
+            in Integer then puts @v
+            end
+          end
+        end
+      RUBY
+    end
+
+    it "is silent past a pin whose call writes the instance variable" do
+      expect(reported(<<~RUBY)).to eq([])
+        class Box
+          def initialize = (@o = ARGV.empty? ? :sub : :add)
+          def advance = (@o = :add; :zzz)
+          def m
+            case @o
+            in ^(advance) then puts "never"
+            in :sub
+              puts "changed" if @o == :add
+            else puts "else"
+            end
+          end
+        end
+      RUBY
+    end
+
+    it "is silent past a guard that writes the local" do
+      expect(reported(<<~RUBY)).to eq([])
+        o = ARGV.empty? ? :sub : :add
+        case o
+        in Symbol if (o = :add) && ARGV.empty? then puts "never"
+        in :sub
+          puts "changed" if o == :add
+        end
+      RUBY
+    end
+
+    it "is silent past a block in a pin that writes the local" do
+      expect(reported(<<~RUBY)).to eq([])
+        o = ARGV.empty? ? 1 : 2
+        case o
+        in ^([5].each { |x| o = 2 }.first) then puts "never"
+        in 1
+          puts "two" if o == 2
+        end
+      RUBY
+    end
+
+    it "is silent in the `else`, after a literal clause before the guard" do
+      expect(reported(<<~RUBY)).to eq([])
+        o = ARGV.empty? ? :sub : :add
+        case o
+        in :add then puts "a"
+        in Symbol if (o = :add) && ARGV.empty? then puts "never"
+        else puts "x" if o == :add
+        end
+      RUBY
+    end
+
+    it "still narrows the body of a literal clause before the guard" do
+      expect(dumps(<<~RUBY)).to eq([":add", ":add | :sub"])
+        require "rigor/testing"
+        include Rigor::Testing
+        o = [:add, :sub].sample
+        case o
+        in :add then dump_type(o)
+        in Symbol if (o = [:add, :sub].sample) == :zzz then 2
+        else dump_type(o)
+        end
+      RUBY
+    end
+  end
+
+  # The class patterns alone decide what is reported past a literal clause: `in Symbol` is dead here only because
+  # `in :a` took the one Symbol.
+  it "does not report a class pattern that only a literal's narrowing leaves dead" do
+    program = <<~RUBY
+      o = ARGV.empty? ? :a : 1
+      case o
+      in :a then 1
+      in Symbol then 2
+      in Integer then 3
+      end
+    RUBY
+    expect(analyze(program).diagnostics.map(&:rule)).to eq([])
+  end
+
+  # A literal pattern's miss probe drops the doubt of an optimistic instance variable where it cannot be the miss, as
+  # the literal tests do, so a second test past it folds.
+  it "reads an optimistic instance variable as proven where a miss cannot match" do
+    program = <<~RUBY
+      class Box
+        OPS = [:add, :sub].freeze
+        def clause
+          @o = OPS[ARGV.size]
+          case @o
+          in :add then p 1 if @o == :add
+          end
+        end
+        def predicate
+          @o = OPS[ARGV.size]
+          if @o in :add
+            p 1 if @o == :add
+          end
+        end
+      end
+    RUBY
+    expect(analyze(program).diagnostics.map(&:line)).to eq([6, 12])
+  end
+
   # The `else` and the clauses a literal pattern empties are typed as dead and not reported: `when` reports them, and
   # a report here would be new on a program that was silent.
   describe "flow.unreachable-clause" do

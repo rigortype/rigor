@@ -32,10 +32,11 @@ module Rigor
       # @param widen — value-pinned widener (Constant -> Nominal).
       # @param evaluate_body — `bindings -> exit_bindings` — evaluates the body once from `bindings`
       #   (the per-name current assumption) and returns the per-name exit binding it produced.
-      # @param again — asked after a pass that moved no binding; true runs another pass, within {CAP}, for a
-      #   caller that carries state besides the types (issue #4032's optimistic marks).
+      # @param carried — state a caller carries besides the types (issue #4032's optimistic marks), or nil. After a
+      #   pass that moved no binding, `grew?` runs another within {CAP}; at the last pass `any?` leaves covered
+      #   bindings unwidened.
       # @return the continuation binding per name.
-      def converge(names:, seed_bindings:, widen:, evaluate_body:, again: nil)
+      def converge(names:, seed_bindings:, widen:, evaluate_body:, carried: nil)
         return {} if names.empty?
 
         # Running assumption per name; seeded with the pre-state binding, which stays a join constituent
@@ -45,14 +46,14 @@ module Rigor
         (0...CAP).each do |iteration|
           last_iteration = iteration == CAP - 1
           exit_bindings = evaluate_body.call(assumption)
-          # With `again`, a last pass whose every exit the assumption covers widens nothing: the body run from the
-          # assumption yields nothing outside it, so it holds for every later pass too.
-          break if again && last_iteration && covered?(assumption, names, exit_bindings)
+          # Where `carried` holds state, a last pass whose every exit the assumption covers widens nothing: the body
+          # run from the assumption yields nothing outside it, so it holds for every later pass too.
+          break if last_iteration && carried&.any? && covered?(assumption, names, exit_bindings)
 
           next widen_into(assumption, names, exit_bindings, widen) if last_iteration
 
           stable = join_all(assumption, names, exit_bindings)
-          break if stable && !again&.call
+          break if stable && !carried&.grew?
         end
 
         assumption

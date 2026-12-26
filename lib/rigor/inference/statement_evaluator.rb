@@ -4126,7 +4126,7 @@ module Rigor
           seed_bindings: seed,
           widen: Type::Combinator.method(:widen_value_pinned),
           evaluate_body: evaluate_body,
-          again: marks.method(:grew?)
+          carried: marks
         )
       end
 

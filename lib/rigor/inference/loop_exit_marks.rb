@@ -52,6 +52,8 @@ module Rigor
       # Whether the last pass added a mark, so no pass has entered with the marks as they stand.
       def grew? = !@entered.equal?(@marks)
 
+      def any? = !@marks.empty?
+
       # A copy holding the marks the last pass entered with, for the display path's re-record of that pass.
       def as_last_entered = dup.rewind
 

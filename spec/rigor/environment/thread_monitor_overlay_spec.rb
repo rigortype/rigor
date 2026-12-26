@@ -117,6 +117,5 @@ RSpec.describe "Thread::Monitor (#4396)" do
         dump_type(m.synchronize { Time.now.to_i })
       RUBY
     end
-
   end
 end

@@ -459,7 +459,9 @@ export function bundleRubyRequirements(gemfile: string): string[][] {
 export function lockedPublishedRigortype(gemfile: string): string | undefined {
   try {
     const lock = fs.readFileSync(lockfileFor(gemfile), "utf8");
-    return /^GEM\r?\n(?:[ \t]+.*\r?\n)*?[ ]{4}rigortype \(([^)\s]+)\)/m.exec(lock)?.[1];
+    // One `[ \t]` before `.*`: with `[ \t]+` a line can match in many ways,
+    // and a GEM section without rigortype takes exponential time.
+    return /^GEM\r?\n(?:[ \t].*\r?\n)*?[ ]{4}rigortype \(([^)\s]+)\)/m.exec(lock)?.[1];
   } catch {
     return undefined;
   }

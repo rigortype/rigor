@@ -79,6 +79,16 @@ describe("lockedPublishedRigortype", () => {
     assert.equal(locked(`${gems}    rigortype (0.5.1)\n      rbs (>= 3.0)\n\nPLATFORMS\n  ruby\n`), "0.5.1");
   });
 
+  it("reads past long sections without rigortype, in no time", () => {
+    const long = `GEM\n  remote: https://a.example/\n  specs:\n${Array.from({ length: 200 }, (_, i) => `    gem${i} (1.0)\n      dep (>= 1)\n`).join("")}\n`;
+    const git = `GIT\n  remote: https://example.com/rigor\n  specs:\n    rigortype (0.5.1)\n\n`;
+    const started = Date.now();
+    assert.equal(locked(`${git}${long}PLATFORMS\n  ruby\n`), undefined);
+    assert.equal(locked(`${long}${gems}    rigortype (0.5.1)\n\n`), "0.5.1");
+    assert.equal(locked(`${long}${gems}    rigortype (0.5.1)\n\n`.replace(/\n/g, "\r\n")), "0.5.1");
+    assert.ok(Date.now() - started < 5000);
+  });
+
   it("leaves out a checkout, whose gemspec may differ, and a missing lockfile", () => {
     assert.equal(locked(`PATH\n  remote: ../rigor\n  specs:\n    rigortype (0.5.1)\n\n${gems}\nPLATFORMS\n  ruby\n`), undefined);
     assert.equal(lockedPublishedRigortype(path.join(sb.dir, "none", "Gemfile")), undefined);
@@ -250,6 +260,20 @@ describe("pinned bundle", () => {
     assert.equal(res.server.command, ruby);
     assert.deepEqual(res.server.prefixArgs, [bundler, "exec", "rigor"]);
     assert.equal(res.probe.ok, true);
+  });
+
+  it("asks for a Ruby the locked rigortype admits", async () => {
+    write(pinnedLock(), lockfile("0.5.1"));
+    write(path.join(sb.project, ".github", "rigor", "Gemfile"), "source 'https://rubygems.org'\n");
+    const bundler = script(path.join(sb.dir, "r", "bundle"), "true");
+    const ruby = path.join(sb.dir, "r", "ruby");
+    // Satisfies the one requirement only when the probe asks for `< 4.1`.
+    script(
+      ruby,
+      `if [ "$1" != "-e" ]; then echo "rigor 0.5.1"; exit; fi\ncase "$2" in *'"< 4.1"'*) ok=true;; *) ok=false;; esac\nprintf "4.0.1\\n${ruby}\\n${bundler}\\nfalse\\ntrue\\n$ok\\n"`,
+    );
+    stub.set("rigor.runtime.rubyPath", ruby);
+    assert.equal((await walk()).server.command, ruby);
   });
 });
 

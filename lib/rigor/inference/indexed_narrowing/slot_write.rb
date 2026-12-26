@@ -5,6 +5,7 @@ require "prism"
 require_relative "../../type"
 require_relative "../../effects/object_effects"
 require_relative "../unknown_store_widening"
+require_relative "../unmodelled_use"
 
 module Rigor
   module Inference
@@ -73,7 +74,24 @@ module Rigor
           return false unless arguments&.size == 1
 
           kind, name, key = IndexedNarrowing.stable_address(value.receiver, arguments.first)
-          !kind.nil? && !scope.indexed_narrowing(FILLED.fetch(kind), name, key).nil?
+          return false if kind.nil? || scope.indexed_narrowing(FILLED.fetch(kind), name, key).nil?
+
+          !element_read_patched?(value.receiver, scope)
+        end
+
+        # A project source that defines `[]` on the receiver's class, or a `pre_eval:` reopen of it (ADR-17), may answer
+        # `nil` for its own reasons, as {PoppedElement} reads a patched `pop`.
+        def element_read_patched?(receiver_node, scope)
+          registry = scope.environment&.project_patched_methods
+          carrier_classes(scope.type_of(receiver_node)).any? do |klass|
+            UnmodelledUse.project_definer?(scope, klass, :[]) || pre_eval_patch?(registry, klass)
+          end
+        end
+
+        def pre_eval_patch?(registry, class_name)
+          return false if registry.nil? || registry.empty?
+
+          !registry.lookup(class_name: class_name, method_name: :[], kind: :instance).nil?
         end
 
         # `joined`, the entries both arms hold, with each filled entry one arm holds where the other still narrows the

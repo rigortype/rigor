@@ -271,6 +271,25 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       expect(diagnostics.map(&:message)).to eq(["dump_type: Integer?"])
     end
 
+    it "reports where the project defines `Hash#[]`, whose `nil` is its own" do
+      source = <<~RUBY
+        class Hash
+          def [](key) = key == :gone ? nil : fetch(key, nil)
+        end
+
+        class S
+          def run(h)
+            h[:k] ||= 0
+            h.merge!({ z: 1 })
+            x = h[:k]
+            x.succ
+          end
+        end
+      RUBY
+      expect(rows(source, "  def run: (Hash[Symbol, Integer?] h) -> void\n"))
+        .to include([10, "call.possible-nil-receiver"])
+    end
+
     it "leaves another receiver's slots alone" do
       body = "h[:k] ||= 0\n    g[:z] ||= 0\n    h.merge!({ y: 1 })"
       # NoMethodError: only `g[:z]` was filled

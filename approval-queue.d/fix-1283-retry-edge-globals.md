@@ -21,7 +21,7 @@ The name a retrying clause introduces:
 
 - **Unbound**, reading `Dynamic[top]`, as before the change. No type is stated.
 - **`nil | rebind`**, the local's rule. Claims the variable was never set before the `begin`.
-- **The rebind alone**, the instance-variable rule. Claims the variable already holds that value, and reports on `puts "y" if $intro` in `begin; puts "y" if $intro; work; rescue; $intro, $x = 1, 2; retry; end`, which Ruby takes both ways.
+- **The rebind alone**, the instance-variable rule. Claims the variable already holds that value and omits the `nil` of the first entry. Without the floor it reports on `puts "y" if $intro` in `begin; puts "y" if $intro; work; rescue; $intro, $x = 1, 2; retry; end`, which Ruby takes both ways; the floor silences that report.
 
 ## Decision
 
@@ -36,4 +36,4 @@ Two further kinds of added report are not decided here. They are before the main
 
 ## To undo
 
-For the joined type, once a total "this code writes no global" predicate exists, remove the `retry_floored` call in `absorb_retry_kind_rebinds` and stop a retried clause's floored class variables and globals from joining the entry. For the instance-variable rule, in `lib/rigor/inference/statement_evaluator.rb`: make `retry_leaves_unbound?` return `widening.edge.body_writes.include?(name)` alone, and in `retry_widened_type` change `return rebind if current.nil? && kind == :ivar` to `kind != :local`; the "introduces unbound" and multiple-assignment examples under `retry-edge widening` then fail.
+For the joined type, once a total "this code writes no global" predicate exists, remove the `retry_floored` call in `absorb_retry_kind_rebinds` and stop a retried clause's floored class variables and globals from joining the entry. For the instance-variable rule, in `lib/rigor/inference/statement_evaluator.rb`: make `retry_leaves_unbound?` return `widening.edge.body_writes.include?(name)` alone, and in `retry_widened_type` change `return rebind if current.nil? && kind == :ivar` to `kind != :local`; the two "introduces unbound" examples under `retry-edge widening` then fail.

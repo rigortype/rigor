@@ -1,0 +1,2 @@
+- **[rbs]** Ruby 4.1's `AbstractMethodError` is now declared, so its instances type nominally and `rescue ScriptError` shadows a later `rescue AbstractMethodError`. ([#4403](https://github.com/rigortype/rigor/pull/4403))
+  - The overlay loads only under rbs 4.4, where upstream rbs declares the class itself.

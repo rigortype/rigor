@@ -42,6 +42,7 @@ module Rigor
         "enumerable_minmax_by.rbs" => "< 4.4",
         # Issue #4177 — rbs 4.4.0 core declares these Ruby 4.1 additions itself. A `RigorCoreOverlay`
         # module's method would only be overridden there, but an `| ...` continuation would repeat an overload.
+        "array_index_offset.rbs" => "< 4.4",
         "dir.rbs" => "< 4.4",
         "enumerator_lazy_tap_each.rbs" => "< 4.4",
         "enumerator_lazy_tap_each_rbs35.rbs" => "< 4.4",

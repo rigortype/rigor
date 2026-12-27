@@ -1,0 +1,35 @@
+# Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
+# `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
+#
+# --- Array#find_index, Array#index and Array#rindex offset: keyword (Ruby 4.1) ---
+#
+# Issue #4393 / #1691. Ruby 4.1 (Feature #17056) adds an optional `offset: int`
+# keyword argument to `Array#find_index`, `Array#index` (an alias of
+# `find_index`), and `Array#rindex`. No rbs release through 4.3 declares
+# `offset:` on these arms, so `arr.index(offset: 1)` matched the
+# `(untyped object) -> Integer?` value-search arm and
+# `arr.index(offset: 1) { ... }` matched no overload (leaving the block
+# parameter `Dynamic[top]`).
+#
+# Each method's three arms (value, block, enumerator) are prepended to
+# upstream's (`| ...`). Upstream `core/array.rbs` declares `alias index
+# find_index`, so continuing `find_index` updates `index` too; adding a
+# separate `def index` continuation would duplicate the overloads on `index`.
+#
+# rbs 4.4.0 declares `?offset: int` on all three arms upstream, so this file
+# loads only under rbs < 4.4 (`CoreOverlayTables::RBS_LINE_CORE_OVERLAYS`).
+# Delete it once the gemspec's `rbs` floor reaches 4.4.
+#
+# Declared unconditionally, not gated on `target_ruby` (ADR-121 § Rejected
+# alternatives; false positives outrank).
+class Array[unchecked out Elem]
+  def find_index: (untyped object, ?offset: int) -> Integer?
+                | (?offset: int) { (Elem element) -> boolish } -> Integer?
+                | (?offset: int) -> Enumerator[Elem, Integer?]
+                | ...
+
+  def rindex: (untyped object, ?offset: int) -> Integer?
+            | (?offset: int) { (Elem element) -> boolish } -> Integer?
+            | (?offset: int) -> Enumerator[Elem, Integer?]
+            | ...
+end

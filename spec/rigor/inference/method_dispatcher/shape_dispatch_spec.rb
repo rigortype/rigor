@@ -13,9 +13,9 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
     Rigor::Type::Combinator.hash_shape_of(pairs)
   end
 
-  def dispatch(receiver:, method_name:, args: [], block_type: nil)
+  def dispatch(receiver:, method_name:, args: [], block_type: nil, call_node: nil)
     described_class.try_dispatch(
-      cc(receiver: receiver, method_name: method_name, args: args, block_type: block_type)
+      cc(receiver: receiver, method_name: method_name, args: args, block_type: block_type, call_node: call_node)
     )
   end
 
@@ -500,6 +500,22 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
 
       it "falls through for the block form (no argument)" do
         expect(dispatch(receiver: t, method_name: :index, args: [])).to be_nil
+      end
+
+      it "declines when the argument is a Prism::KeywordHashNode, while folding a braced Prism::HashNode" do
+        entry_shape = hash_shape(offset: constant(1))
+        receiver = tuple(entry_shape)
+        keyword_call = Prism.parse("[{ offset: 1 }].index(offset: 1)").value.statements.body.first
+        braced_call = Prism.parse("[{ offset: 1 }].index({ offset: 1 })").value.statements.body.first
+
+        %i[index find_index rindex].each do |selector|
+          expect(
+            dispatch(receiver: receiver, method_name: selector, args: [entry_shape], call_node: keyword_call)
+          ).to be_nil
+          expect(
+            dispatch(receiver: receiver, method_name: selector, args: [entry_shape], call_node: braced_call)
+          ).to eq(constant(0))
+        end
       end
     end
 

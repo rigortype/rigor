@@ -31,6 +31,9 @@ module Rigor
       #
       # The list is hard-coded for the MVP because it tracks rigor's bundled coverage 1:1. When a new gem is
       # vendored under `data/vendored_gem_sigs/` or added to `DEFAULT_LIBRARIES`, add its name here.
+      # `tsort` stays skipped while `DEFAULT_LIBRARIES` loads its stdlib RBS (issue #1693; on Ruby 4.1 the
+      # library name may fail-soft while the bundled gem's `sig/` is skipped — guarded by
+      # `spec/integration/tsort_resolves_spec.rb` on each supported host).
       SKIPPED_GEMS_BY_DEFAULT = Set[
         # DEFAULT_LIBRARIES (lib/rigor/environment/default_libraries.rb)
         "pathname", "optparse", "json", "yaml", "fileutils",

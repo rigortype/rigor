@@ -32,6 +32,12 @@ on:
   push:
     branches: ["release/**"]
   workflow_dispatch:
+    inputs:
+      oss_sweep_ruby:
+        description: "ruby/setup-ruby series for the OSS sweep job (e.g. 4.0 or 4.1 for #1693 comparisons)"
+        required: false
+        default: "4.0"
+        type: string
 
 permissions:
   contents: read
@@ -117,6 +123,8 @@ jobs:
   oss-sweep:
     name: OSS corpus sweep (advisory)
     uses: ./.github/workflows/oss-sweep.yml
+    with:
+      ruby_version: ${{ inputs.oss_sweep_ruby || '4.0' }}
 
   # ── Gate summary ─────────────────────────────────────────────────
   release-gate-summary:

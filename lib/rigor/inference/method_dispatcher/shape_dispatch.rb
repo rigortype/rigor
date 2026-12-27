@@ -230,8 +230,8 @@ module Rigor
           # preservation.
           return nil unless context.block_type.nil?
           return constant_set_first(context) if method_name == :first && receiver.is_a?(Type::Constant)
-          return nil if receiver.is_a?(Type::Tuple) && %i[index find_index rindex].include?(method_name) &&
-                        ArgumentNodes.keyword_hash_last?(context.call_node, args)
+          return nil if receiver.is_a?(Type::Tuple) && ArgumentNodes.keyword_hash_last?(context.call_node, args) &&
+                        %i[tuple_find_index tuple_rindex].include?(TUPLE_HANDLERS[method_name])
 
           handler = RECEIVER_HANDLERS[receiver.class]
           return nil unless handler

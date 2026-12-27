@@ -44,6 +44,7 @@ module Rigor
           # rule takes the slot of the rules that report working-but-wrong code: `flow.unreachable-branch`'s
           # info / warning / error. It runs only under an explicit `target_ruby` of 4.1 or later.
           "call.deprecated-ruby2-keywords" => :info,
+          "call.deprecated-string-crypt" => :info,
           "flow.always-raises" => :warning,
           "flow.unreachable-branch" => :info,
           "flow.dead-assignment" => :info,
@@ -111,6 +112,7 @@ module Rigor
           "call.possible-nil-receiver" => :error,
           "call.raise-non-exception" => :error,
           "call.deprecated-ruby2-keywords" => :warning,
+          "call.deprecated-string-crypt" => :warning,
           "flow.always-raises" => :error,
           "flow.unreachable-branch" => :warning,
           "flow.dead-assignment" => :warning,
@@ -155,6 +157,7 @@ module Rigor
           "call.possible-nil-receiver" => :error,
           "call.raise-non-exception" => :error,
           "call.deprecated-ruby2-keywords" => :error,
+          "call.deprecated-string-crypt" => :error,
           "flow.always-raises" => :error,
           "flow.unreachable-branch" => :error,
           "flow.dead-assignment" => :error,

@@ -45,7 +45,7 @@ cache:
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `target_ruby` | String | `"4.0"` | Lowest Ruby version your project runs on (`"X.Y"`, `"X.Y.Z"`, or `"latest"`). Selects parsed syntax; explicit `"4.1"+` also enables Ruby-deprecation rules ([`call.deprecated-ruby2-keywords`](04-diagnostics.md#rule-call-deprecated-ruby2-keywords)). Does not affect `RUBY_VERSION` guards, which follow the Ruby running Rigor (so 4.0 and 4.1 hosts can differ); run Rigor on the matching Ruby and pin Rigor's Ruby in CI ([Running Rigor in CI](11-ci.md)) when identical diagnostics are required. |
+| `target_ruby` | String | `"4.0"` | Lowest Ruby version your project runs on (`"X.Y"`, `"X.Y.Z"`, or `"latest"`). Selects parsed syntax; explicit `"4.1"+` also enables Ruby-deprecation rules ([`call.deprecated-ruby2-keywords`](04-diagnostics.md#rule-call-deprecated-ruby2-keywords), [`call.deprecated-string-crypt`](04-diagnostics.md#rule-call-deprecated-string-crypt)). Does not affect `RUBY_VERSION` guards, which follow the Ruby running Rigor (so 4.0 and 4.1 hosts can differ); run Rigor on the matching Ruby and pin Rigor's Ruby in CI ([Running Rigor in CI](11-ci.md)) when identical diagnostics are required. |
 | `paths` | Array | `["lib"]` | Directories or files to analyse. |
 | `exclude` | Array | `[]` | Glob patterns to skip, matched relative to the config file's directory (`*` and `**` cross `/`; `vendor/bundle`, `.bundle`, and `node_modules` are always excluded). |
 | `test_paths` | Array | `nil` | Test roots for `rigor sig-gen --params=observed`. Unset auto-detects `spec/` and `test/`; `[]` declares none. Not analysed unless also in `paths:`. |

@@ -85,6 +85,9 @@ module Rigor
       # Issue #1692 (the ADR-47 WD5 amendment) — a call to the `ruby2_keywords` family Ruby 4.1 deprecates. Runs only
       # under an explicit `target_ruby` of 4.1 or later; see {RubyDeprecations}.
       RULE_DEPRECATED_RUBY2_KEYWORDS = "call.deprecated-ruby2-keywords"
+      # Issue #4397 — a call to `String#crypt`, which Ruby 4.1 deprecates (removed in Ruby 4.2). Runs only under an
+      # explicit `target_ruby` of 4.1 or later; see {RubyDeprecations}.
+      RULE_DEPRECATED_STRING_CRYPT = "call.deprecated-string-crypt"
       # ADR-128 WD6 / ADR-130 slice 2 (#2686) — a call in plugin source on a `Rigor::Plugin` interface value to a
       # member the interface does not declare. Authored `:warning`, resolved `:off` by every profile and promoted
       # only by the `plugin-api-surface` bleeding-edge feature. The one built-in id under `plugin.`, the prefix a
@@ -102,6 +105,7 @@ module Rigor
         RULE_NIL_RECEIVER,
         RULE_RAISE_NON_EXCEPTION,
         RULE_DEPRECATED_RUBY2_KEYWORDS,
+        RULE_DEPRECATED_STRING_CRYPT,
         RULE_DUMP_TYPE,
         RULE_ASSERT_TYPE,
         RULE_ALWAYS_RAISES,

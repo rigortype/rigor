@@ -112,9 +112,10 @@ RSpec.describe Rigor::Analysis::CheckRules::UnusedSuppression do
       expect(inactive("severity_overrides" => { "call.wrong-arity" => "off" })).to include("call.wrong-arity")
     end
 
-    it "holds the deprecation rule unless a stated Ruby runs it" do
-      expect(inactive({})).to include("call.deprecated-ruby2-keywords")
-      expect(inactive("target_ruby" => "4.1")).not_to include("call.deprecated-ruby2-keywords")
+    it "holds the deprecation rules unless a stated Ruby runs them" do
+      expect(inactive({})).to include("call.deprecated-ruby2-keywords", "call.deprecated-string-crypt")
+      expect(inactive("target_ruby" => "4.1"))
+        .not_to include("call.deprecated-ruby2-keywords", "call.deprecated-string-crypt")
     end
   end
 end

@@ -7,16 +7,21 @@ require_relative "../dependency_recorder"
 require_relative "../diagnostic"
 require_relative "../../inference/version_guard"
 require_relative "../../source/constant_path"
+require_relative "../../source/reflective_call"
 
 module Rigor
   module Analysis
     module CheckRules
-      # Issue #1692 (the ADR-47 WD5 amendment) — `call.deprecated-ruby2-keywords`: a call to a method of the
-      # `ruby2_keywords` family, which Ruby 4.1 deprecates (Feature #22205). `Module#ruby2_keywords`, top-level
-      # `ruby2_keywords` and `Proc#ruby2_keywords` are removed in Ruby 4.4, `Hash.ruby2_keywords_hash?` and
-      # `Hash.ruby2_keywords_hash` in Ruby 4.5.
+      # Issue #1692 (the ADR-47 WD5 amendment) and Issue #4397 — Ruby 4.1 deprecation rules:
       #
-      # The rule runs only when `.rigor.yml` states the runtime: `target_ruby` set explicitly to 4.1 or later
+      # - `call.deprecated-ruby2-keywords`: a call to a method of the `ruby2_keywords` family, which Ruby 4.1
+      #   deprecates (Feature #22205). `Module#ruby2_keywords`, top-level `ruby2_keywords` and
+      #   `Proc#ruby2_keywords` are removed in Ruby 4.4, `Hash.ruby2_keywords_hash?` and
+      #   `Hash.ruby2_keywords_hash` in Ruby 4.5.
+      # - `call.deprecated-string-crypt`: a call to `String#crypt`, which Ruby 4.1 deprecates and schedules for
+      #   removal in Ruby 4.2 (Feature #22611).
+      #
+      # The pass runs only when `.rigor.yml` states the runtime: `target_ruby` set explicitly to 4.1 or later
       # ({Configuration#stated_runtime_ruby}). On Ruby 4.0 the same calls are correct and silent, so the default
       # `target_ruby` fires nothing. The file walk is paid only by a project that states such a target.
       #
@@ -29,8 +34,13 @@ module Rigor
       # - `ruby2_keywords` on a receiver typed `Proc`.
       # - `ruby2_keywords_hash?` / `ruby2_keywords_hash` on `Hash` or a class RBS knows as its subclass, or with
       #   no receiver where `self` is one.
-      # - The same names through `send` / `__send__` with a literal Symbol, which also reach the private
-      #   `Module#ruby2_keywords` on an explicit Module receiver.
+      # - The `ruby2_keywords` family names through `send` / `__send__` with a literal Symbol, which also reach
+      #   the private `Module#ruby2_keywords` on an explicit Module receiver.
+      # - `crypt` on a receiver typed `String` (`Type::Constant` String, `Type::Nominal` `String` or a subclass
+      #   RBS knows, `Type::Refined` over a String type, or a `Type::Union` whose every member is a String type),
+      #   with no receiver or `self` where `self` is an instance `Type::Nominal` `String` (or RBS-known subclass)
+      #   outside any `instance_eval` / `instance_exec` block, or through `send` / `__send__` / `public_send` with
+      #   a literal Symbol.
       #
       # A project or `pre_eval:` file that defines a method by the same name anywhere silences that name, since
       # the call may then reach the project's method. A call in an arm of a version guard that cannot run on the
@@ -42,18 +52,20 @@ module Rigor
         # The first Ruby that deprecates the family.
         DEPRECATED_SINCE = "4.1"
 
-        MODULE_FORM = ["Module#ruby2_keywords", "4.4"].freeze
-        TOPLEVEL_FORM = ["top-level ruby2_keywords", "4.4"].freeze
-        PROC_FORM = ["Proc#ruby2_keywords", "4.4"].freeze
+        MODULE_FORM = ["Module#ruby2_keywords", "4.4", RULE_DEPRECATED_RUBY2_KEYWORDS].freeze
+        TOPLEVEL_FORM = ["top-level ruby2_keywords", "4.4", RULE_DEPRECATED_RUBY2_KEYWORDS].freeze
+        PROC_FORM = ["Proc#ruby2_keywords", "4.4", RULE_DEPRECATED_RUBY2_KEYWORDS].freeze
         HASH_FORMS = {
-          ruby2_keywords_hash?: ["Hash.ruby2_keywords_hash?", "4.5"].freeze,
-          ruby2_keywords_hash: ["Hash.ruby2_keywords_hash", "4.5"].freeze
+          ruby2_keywords_hash?: ["Hash.ruby2_keywords_hash?", "4.5", RULE_DEPRECATED_RUBY2_KEYWORDS].freeze,
+          ruby2_keywords_hash: ["Hash.ruby2_keywords_hash", "4.5", RULE_DEPRECATED_RUBY2_KEYWORDS].freeze
         }.freeze
-        NAMES = (%i[ruby2_keywords] + HASH_FORMS.keys).freeze
+        STRING_CRYPT_FORM = ["String#crypt", "4.2", RULE_DEPRECATED_STRING_CRYPT].freeze
+        KEYWORD_NAMES = (%i[ruby2_keywords] + HASH_FORMS.keys).freeze
+        NAMES = (KEYWORD_NAMES + %i[crypt]).freeze
         SEND_NAMES = %i[send __send__].freeze
         INSTANCE_EVAL_NAMES = %i[instance_eval instance_exec].freeze
-        private_constant :MODULE_FORM, :TOPLEVEL_FORM, :PROC_FORM, :HASH_FORMS, :NAMES, :SEND_NAMES,
-                         :INSTANCE_EVAL_NAMES
+        private_constant :MODULE_FORM, :TOPLEVEL_FORM, :PROC_FORM, :HASH_FORMS, :STRING_CRYPT_FORM,
+                         :KEYWORD_NAMES, :NAMES, :SEND_NAMES, :INSTANCE_EVAL_NAMES
 
         # The walk's lexical context: whether a block hides `self`, and whether a version guard makes the node
         # unreportable.
@@ -104,11 +116,7 @@ module Rigor
           end
         end
 
-        def candidate?(call)
-          return true if NAMES.include?(call.name)
-
-          SEND_NAMES.include?(call.name) && NAMES.include?(send_target(call))
-        end
+        def candidate?(call) = !target_name(call).nil?
 
         # The Symbol a `send` names as its first argument, or nil.
         def send_target(call)
@@ -189,13 +197,14 @@ module Rigor
           found
         end
 
-        # @return `[display, removal]` for a call that reaches a deprecated method, or nil
+        # @return `[display, removal, rule]` for a call that reaches a deprecated method, or nil
         def deprecated_form(call, context, scope_index, shadowed)
           scope = scope_index[call]
           return nil if scope.nil?
 
-          via_send = SEND_NAMES.include?(call.name)
-          name = via_send ? send_target(call) : call.name
+          name, via_send = target_name(call)
+          return nil if name.nil?
+
           shadowed[name] = project_defines?(scope, name) unless shadowed.key?(name)
           return nil if shadowed[name]
 
@@ -207,19 +216,37 @@ module Rigor
           end
         end
 
+        def target_name(call)
+          return [call.name, false] if NAMES.include?(call.name)
+
+          if SEND_NAMES.include?(call.name)
+            target = send_target(call)
+            return [target, true] if KEYWORD_NAMES.include?(target)
+          end
+          sent_crypt_symbol?(call) ? [:crypt, true] : nil
+        end
+
+        def sent_crypt_symbol?(call)
+          Source::ReflectiveCall.sent_literal_name(call) == :crypt &&
+            call.arguments&.arguments&.first.is_a?(Prism::SymbolNode)
+        end
+
         def self_form(name, scope, context)
           self_type = scope.self_type
-          if self_type.nil?
-            return nil if context.in_block || name != :ruby2_keywords
+          if name == :crypt
+            return STRING_CRYPT_FORM if !context.in_instance_eval && nominal_string?(self_type, scope)
 
-            return TOPLEVEL_FORM
+            return nil
           end
+          return (!context.in_block && name == :ruby2_keywords ? TOPLEVEL_FORM : nil) if self_type.nil?
           return nil if context.in_instance_eval || !self_type.is_a?(Type::Singleton)
 
           name == :ruby2_keywords ? MODULE_FORM : hash_form(name, self_type, scope)
         end
 
         def receiver_form(name, type, scope, via_send)
+          return string_type?(type, scope) ? STRING_CRYPT_FORM : nil if name == :crypt
+
           if name == :ruby2_keywords
             return PROC_FORM if type.is_a?(Type::Nominal) && class_at_or_below?(type.class_name, "Proc", scope)
 
@@ -227,6 +254,20 @@ module Rigor
             return via_send && type.is_a?(Type::Singleton) ? MODULE_FORM : nil
           end
           type.is_a?(Type::Singleton) ? hash_form(name, type, scope) : nil
+        end
+
+        def string_type?(type, scope)
+          case type
+          when Type::Constant then type.value.is_a?(String)
+          when Type::Nominal then class_at_or_below?(type.class_name, "String", scope)
+          when Type::Refined then string_type?(type.base, scope)
+          when Type::Union then type.members.all? { |member| string_type?(member, scope) }
+          else false
+          end
+        end
+
+        def nominal_string?(type, scope)
+          type.is_a?(Type::Nominal) && class_at_or_below?(type.class_name, "String", scope)
         end
 
         def hash_form(name, singleton, scope)
@@ -261,7 +302,7 @@ module Rigor
         end
 
         def build(path, call, form, stated_ruby)
-          display, removal = form
+          display, removal, rule = form
           tail = if ::Gem::Version.new(stated_ruby) >= ::Gem::Version.new(removal)
                    "was removed in Ruby #{removal}"
                  else
@@ -269,7 +310,7 @@ module Rigor
                  end
           Diagnostic.from_message_loc(
             call,
-            rule: RULE_DEPRECATED_RUBY2_KEYWORDS,
+            rule: rule,
             path: path,
             message: "`#{display}' #{tail} (target_ruby: #{stated_ruby.inspect})",
             severity: :warning,

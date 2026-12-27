@@ -49,6 +49,7 @@ no `documentation_url`).
 | <a id="rule-call-possible-nil-receiver"></a>`call.possible-nil-receiver` | The receiver is `T \| nil` and the method is not defined on `NilClass`. | high |
 | <a id="rule-call-raise-non-exception"></a>`call.raise-non-exception` | A `raise` / `fail` argument's concrete type is provably not an Exception class/instance, String, or `#exception` object. | high |
 | <a id="rule-call-deprecated-ruby2-keywords"></a>`call.deprecated-ruby2-keywords` | A call to Ruby 4.1-deprecated `ruby2_keywords` helpers when `target_ruby` is explicitly `"4.1"` or later (`info` under `lenient`, `warning` under `balanced`, `error` under `strict`). | high |
+| <a id="rule-call-deprecated-string-crypt"></a>`call.deprecated-string-crypt` | A call to Ruby 4.1-deprecated `String#crypt` (removed in Ruby 4.2) when `target_ruby` is explicitly `"4.1"` or later (`info` under `lenient`, `warning` under `balanced`, `error` under `strict`). | high |
 | <a id="rule-call-unresolved-toplevel"></a>`call.unresolved-toplevel` | A top-level implicit-self call resolves against no same-file `def`, `pre_eval:` patch, or `Kernel` / `Object` method. | low |
 | <a id="rule-flow-always-raises"></a>`flow.always-raises` | The expression provably raises on every reachable path. | high |
 | <a id="rule-flow-unreachable-branch"></a>`flow.unreachable-branch` | An `if` / `unless` / ternary branch is statically dead. | high |
@@ -120,7 +121,7 @@ Under `balanced`, non-`error` rules are:
 
 | Severity | Rules |
 | --- | --- |
-| `warning` | `call.unresolved-toplevel`, `call.deprecated-ruby2-keywords`, `def.ivar-write-mismatch`, `def.return-type-mismatch`, `def.override-visibility-reduced`, `def.override-return-widened`, `def.override-param-narrowed`, `flow.unreachable-branch`, `flow.always-truthy-condition`, `flow.dead-assignment`, `flow.duplicate-hash-key`, `flow.return-in-ensure`, `flow.shadowed-rescue-clause`, `suppression.unknown-rule`, `suppression.empty`, `suppression.unknown-marker`, `rbs_extended.unsatisfied-conformance`, `effect.envelope-exceeded`, `effect.liskov-widened` |
+| `warning` | `call.unresolved-toplevel`, `call.deprecated-ruby2-keywords`, `call.deprecated-string-crypt`, `def.ivar-write-mismatch`, `def.return-type-mismatch`, `def.override-visibility-reduced`, `def.override-return-widened`, `def.override-param-narrowed`, `flow.unreachable-branch`, `flow.always-truthy-condition`, `flow.dead-assignment`, `flow.duplicate-hash-key`, `flow.return-in-ensure`, `flow.shadowed-rescue-clause`, `suppression.unknown-rule`, `suppression.empty`, `suppression.unknown-marker`, `rbs_extended.unsatisfied-conformance`, `effect.envelope-exceeded`, `effect.liskov-widened` |
 | `info` | `flow.unreachable-clause`, `dump.type`, `suppression.unused`, `effect.unknown-label`, `effect.annotations-unchecked` |
 | `off` | `call.self-undefined-method`, `static.value-use.void`, `plugin.api-surface` |
 

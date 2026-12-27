@@ -189,7 +189,18 @@ module Rigor
       # `process` — run the call in a forked worker so a crash (even a C extension `SIGSEGV`) is contained:
       # the parent detects the dead worker (broken pipe / EOF) and declines instead of dying. A single
       # persistent worker handles all calls over a Marshal pipe pair.
+      #
+      # The worker is owned by the pid that spawned it (`owner_pid`): a forked child (pool workers,
+      # `ForkMap`, `BufferPoolDispatcher`) closes the inherited pipe ends without signalling or reaping
+      # the parent's worker and spawns its own. Requests are serialised by a per-pid `Mutex` so
+      # concurrent threads (e.g. the language server) cannot interleave writes and reads on the same
+      # pipe pair, and a forked child allocates a fresh `Mutex` rather than touching one inherited from
+      # another pid.
       module Process
+        @lock = ::Mutex.new
+        @lock_pid = ::Process.pid
+        @worker = nil
+
         module_function
 
         # Whether fork-based isolation can run on this platform.
@@ -208,9 +219,8 @@ module Rigor
           raise
         rescue ::StandardError => e
           # A dead worker surfaces as EOFError (Marshal.load) or Errno::EPIPE (Marshal.dump) — both
-          # StandardError. The crash is contained: the parent resets the worker (respawn next call) and
-          # declines.
-          @worker = nil
+          # StandardError. The crash is contained: `exchange` already closed and reaped the dead worker
+          # under the lock (respawn next call), and we decline cleanly.
           raise Unavailable, "process isolation worker failed (#{e.class})"
         end
 
@@ -218,23 +228,102 @@ module Rigor
         # target-bundle root so the fallback require (see {Isolation.require_with_target_bundle}) happens
         # inside the worker — the parent's gem environment is never touched.
         def exchange(request)
-          w = worker
-          Marshal.dump(request, w[:req])
-          w[:req].flush
-          Marshal.load(w[:res]) # rubocop:disable Security/MarshalLoad -- worker output, not untrusted input
+          synchronize do
+            w = worker
+            ok = false
+            begin
+              Marshal.dump(request, w[:req])
+              w[:req].flush
+              reply = Marshal.load(w[:res]) # rubocop:disable Security/MarshalLoad -- worker output, not untrusted input
+              ok = true
+              reply
+            ensure
+              reset_worker(w) unless ok
+            end
+          end
+        end
+
+        def synchronize(&)
+          lock.synchronize(&)
+        end
+
+        # Reset `@lock` synchronously inside `::Process._fork` in each forked child (while still
+        # single-threaded) so concurrent post-fork threads never race to create two Mutexes.
+        module ForkHook
+          def _fork
+            pid = super
+            ::Rigor::Plugin::Isolation::Process.reset_lock_after_fork if pid&.zero?
+            pid
+          end
+        end
+
+        def install_fork_hook
+          ::Process.singleton_class.prepend(ForkHook) if ::Process.respond_to?(:_fork)
+        end
+
+        def reset_lock_after_fork
+          @lock = ::Mutex.new
+          @lock_pid = ::Process.pid
+          @lock
+        end
+
+        def lock
+          pid = ::Process.pid
+          current = @lock
+          return current if @lock_pid == pid && current
+
+          reset_lock_after_fork
         end
 
         def worker
-          @worker ||= spawn_worker
+          current = @worker
+          if current && current[:owner_pid] != ::Process.pid
+            reset_worker(current)
+            current = nil
+          end
+          current || (@worker = spawn_worker)
+        end
+
+        def reset_worker(current = @worker)
+          @worker = nil if current.equal?(@worker)
+          return unless current
+
+          close_io(current[:req])
+          close_io(current[:res])
+          reap_worker(current[:pid]) if current[:owner_pid] == ::Process.pid
+        end
+
+        def close_io(io)
+          io&.close
+        rescue ::IOError
+          nil
+        end
+
+        def reap_worker(pid)
+          ::Process.detach(pid) if ::Process.waitpid(pid, ::Process::WNOHANG).nil?
+        rescue ::Errno::ECHILD
+          nil
         end
 
         def spawn_worker
+          req_r = req_w = res_r = res_w = pid = nil
+          ok = false
           req_r, req_w = IO.pipe
           res_r, res_w = IO.pipe
           pid = fork_worker(req_r, req_w, res_r, res_w)
           req_r.close
           res_w.close
-          { pid: pid, req: req_w, res: res_r }
+          result = { pid: pid, owner_pid: ::Process.pid, req: req_w, res: res_r }
+          ok = true
+          result
+        ensure
+          unless ok
+            close_io(req_r)
+            close_io(req_w)
+            close_io(res_r)
+            close_io(res_w)
+            reap_worker(pid) if pid
+          end
         end
 
         def fork_worker(req_r, req_w, res_r, res_w)
@@ -242,6 +331,8 @@ module Rigor
             req_w.close
             res_r.close
             run_worker_loop(req_r, res_w)
+          ensure
+            exit!(0)
           end
         end
 
@@ -269,6 +360,9 @@ module Rigor
         ensure
           exit!(0)
         end
+
+        reset_lock_after_fork
+        install_fork_hook
       end
     end
   end

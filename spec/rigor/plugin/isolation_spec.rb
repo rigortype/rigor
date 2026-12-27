@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require "fileutils"
+require "timeout"
 require "tmpdir"
 
 # ADR-39 slice 5 — the selectable isolation strategy for target-library invocation (none / ruby_box / process). The
@@ -15,13 +16,13 @@ RSpec.describe Rigor::Plugin::Isolation do
     original = ENV.fetch("RIGOR_PLUGIN_ISOLATION", nil)
     original_bundle_root = described_class.target_bundle_root
     original_configured = described_class.configured_strategy
-    described_class::Process.instance_variable_set(:@worker, nil)
+    described_class::Process.reset_worker
     example.run
   ensure
     original.nil? ? ENV.delete("RIGOR_PLUGIN_ISOLATION") : (ENV["RIGOR_PLUGIN_ISOLATION"] = original)
     described_class.target_bundle_root = original_bundle_root
     described_class.configured_strategy = original_configured
-    described_class::Process.instance_variable_set(:@worker, nil)
+    described_class::Process.reset_worker
   end
 
   def with_strategy(name)
@@ -167,6 +168,222 @@ RSpec.describe Rigor::Plugin::Isolation do
         # The parent is alive and respawns a fresh worker on the next call.
         expect(described_class.call(feature: feature, receiver: inflector, method: :pluralize, args: ["post"]))
           .to eq("posts")
+      end
+    end
+
+    # #4387 — when the parent warmed the worker before forking pool children, every child inherited the
+    # same pipe pair and raced on reads/writes, producing wrong answers or hanging forever. Each forked
+    # child must close the inherited ends, spawn its own worker, and leave the parent's worker intact.
+    describe "fork and thread safety (#4387)" do
+      def ask_basename(token)
+        described_class::Process.call(feature: "json", receiver: "File", method: :basename, args: [token])
+      end
+
+      def close_sibling_pipes(pipes, keep_idx)
+        pipes.each_with_index do |(other_r, other_w), other_idx|
+          other_r.close unless other_r.closed?
+          other_w.close if other_idx != keep_idx && !other_w.closed?
+        end
+      end
+
+      def run_forked_children(child_count:, calls_per_child:)
+        pipes = Array.new(child_count) { IO.pipe }
+        pids = pipes.each_with_index.map do |(_r, w), child_idx|
+          fork do
+            close_sibling_pipes(pipes, child_idx)
+            inherited = described_class::Process.instance_variable_get(:@worker)
+            wrong = calls_per_child.times.count { |i| ask_basename("c#{child_idx}-#{i}") != "c#{child_idx}-#{i}" }
+            current = described_class::Process.instance_variable_get(:@worker)
+            Marshal.dump(
+              {
+                child_pid: Process.pid, wrong: wrong,
+                worker_pid: current.fetch(:pid), owner_pid: current.fetch(:owner_pid),
+                inherited_req_closed: inherited.fetch(:req).closed?,
+                inherited_res_closed: inherited.fetch(:res).closed?
+              }, w
+            )
+            w.close
+            exit!(0)
+          end
+        end
+        wait_and_read_children(pids, pipes)
+      end
+
+      def wait_and_read_children(pids, pipes)
+        pipes.each { |pair| pair[1].close }
+        Timeout.timeout(15) do
+          results = pipes.map { |pair| Marshal.load(pair[0]).tap { pair[0].close } } # rubocop:disable Security/MarshalLoad
+          statuses = pids.map { |pid| Process.waitpid2(pid).last }
+          [results, statuses]
+        end
+      rescue Timeout::Error
+        pids.each { |pid| kill_and_reap(pid) }
+        pipes.each { |pair| pair[0].close unless pair[0].closed? }
+        raise
+      end
+
+      def kill_and_reap(pid)
+        Process.kill("KILL", pid)
+        Process.waitpid(pid)
+      rescue Errno::ESRCH, Errno::ECHILD
+        nil
+      end
+
+      it "gives each forked child its own worker with zero wrong answers and leaves the parent worker intact" do
+        expect(ask_basename("warm")).to eq("warm")
+        parent_worker = described_class::Process.instance_variable_get(:@worker)
+        expect(parent_worker.fetch(:owner_pid)).to eq(Process.pid)
+
+        results, statuses = run_forked_children(child_count: 3, calls_per_child: 300)
+
+        expect(statuses).to all(be_success)
+        expect(results.map { |r| r.fetch(:wrong) }).to eq([0, 0, 0])
+        expect(results.map { |r| r.fetch(:inherited_req_closed) }).to eq([true, true, true])
+        expect(results.map { |r| r.fetch(:inherited_res_closed) }).to eq([true, true, true])
+        expect(results.all? { |r| r.fetch(:owner_pid) == r.fetch(:child_pid) }).to be(true)
+        worker_pids = results.map { |r| r.fetch(:worker_pid) }
+        expect(worker_pids.uniq.size).to eq(3)
+        expect(worker_pids).not_to include(parent_worker.fetch(:pid))
+
+        expect(ask_basename("parent-after-fork")).to eq("parent-after-fork")
+        expect(described_class::Process.instance_variable_get(:@worker).fetch(:pid))
+          .to eq(parent_worker.fetch(:pid))
+      end
+
+      def wait_until_reaped(pid, timeout: 2.0)
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
+        loop do
+          begin
+            Process.kill(0, pid)
+          rescue Errno::ESRCH
+            return true
+          end
+          return false if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+          sleep 0.01
+        end
+      end
+
+      it "closes pipes and reaps a dead worker on failure without leaking zombies or FDs" do
+        expect(ask_basename("warm")).to eq("warm")
+        worker = described_class::Process.instance_variable_get(:@worker)
+        pid = worker.fetch(:pid)
+        Process.kill("KILL", pid)
+        worker.fetch(:res).wait_readable(2)
+
+        expect { ask_basename("after-kill") }.to raise_error(described_class::Unavailable)
+        expect(described_class::Process.instance_variable_get(:@worker)).to be_nil
+        expect(worker.fetch(:req)).to be_closed
+        expect(worker.fetch(:res)).to be_closed
+        expect(wait_until_reaped(pid)).to be(true)
+
+        expect(ask_basename("recovered")).to eq("recovered")
+        expect(described_class::Process.instance_variable_get(:@worker).fetch(:pid)).not_to eq(pid)
+      end
+
+      it "reaps a still-running worker when reset_worker is called" do
+        expect(ask_basename("warm")).to eq("warm")
+        pid = described_class::Process.instance_variable_get(:@worker).fetch(:pid)
+
+        described_class::Process.reset_worker
+
+        expect(wait_until_reaped(pid)).to be(true)
+      end
+
+      it "returns a Mutex from lock when @lock_pid is stale" do
+        described_class::Process.instance_variable_set(:@lock_pid, -1)
+        expect(described_class::Process.synchronize { :ok }).to eq(:ok)
+        expect(described_class::Process.instance_variable_get(:@lock_pid)).to eq(Process.pid)
+      end
+
+      it "hands concurrent post-fork threads the same Mutex instance" do
+        expect(ask_basename("warm")).to eq("warm")
+        r, w = IO.pipe
+        child_pid = fork do
+          r.close
+          orig_new = Mutex.method(:new)
+          Mutex.define_singleton_method(:new) do
+            m = orig_new.call
+            sleep 0.02
+            m
+          end
+          t1 = Thread.new { described_class::Process.lock }
+          t2 = Thread.new { described_class::Process.lock }
+          Marshal.dump(t1.value.equal?(t2.value), w)
+          w.close
+          exit!(0)
+        end
+        w.close
+        same = Marshal.load(r).tap { r.close } # rubocop:disable Security/MarshalLoad
+        _, status = Process.waitpid2(child_pid)
+
+        expect(status).to be_success
+        expect(same).to be(true)
+      end
+
+      it "does not reap a worker owned by another pid when resetting it" do
+        r1, w1 = IO.pipe
+        r2, w2 = IO.pipe
+        foreign = { pid: 999_999, owner_pid: Process.pid + 1, req: w1, res: r2 }
+        described_class::Process.instance_variable_set(:@worker, foreign)
+        allow(Process).to receive(:waitpid).and_call_original
+
+        described_class::Process.reset_worker(foreign)
+
+        expect(w1).to be_closed
+        expect(r2).to be_closed
+        expect(Process).not_to have_received(:waitpid)
+      ensure
+        r1&.close unless r1&.closed?
+        w2&.close unless w2&.closed?
+      end
+
+      it "closes newly opened pipes when fork_worker raises during spawn" do
+        opened = []
+        allow(IO).to receive(:pipe).and_wrap_original do |orig|
+          orig.call.tap { |pair| opened.concat(pair) }
+        end
+        allow(described_class::Process).to receive(:fork_worker).and_raise(Errno::EAGAIN)
+
+        expect { ask_basename("spawn-fail") }.to raise_error(described_class::Unavailable, /EAGAIN/)
+        expect(opened.size).to eq(4)
+        expect(opened).to all(be_closed)
+        expect(described_class::Process.instance_variable_get(:@worker)).to be_nil
+      end
+
+      it "serializes concurrent threads over the shared worker without interleaving replies" do
+        expect(ask_basename("warm")).to eq("warm")
+        worker_pid = described_class::Process.instance_variable_get(:@worker).fetch(:pid)
+
+        threads = Array.new(4) do |tid|
+          Thread.new do
+            150.times.count { |i| ask_basename("t#{tid}-#{i}") != "t#{tid}-#{i}" }
+          end
+        end
+
+        expect(threads.map(&:value)).to eq([0, 0, 0, 0])
+        expect(described_class::Process.instance_variable_get(:@worker).fetch(:pid)).to eq(worker_pid)
+      end
+
+      it "re-creates the mutex after fork even when the parent held the lock across fork" do
+        expect(ask_basename("warm")).to eq("warm")
+        r, w = IO.pipe
+        child_pid = described_class::Process.synchronize do
+          fork do
+            r.close
+            reply = ask_basename("post-fork-lock")
+            Marshal.dump([reply, described_class::Process.instance_variable_get(:@lock_pid)], w)
+            w.close
+            exit!(0)
+          end
+        end
+        w.close
+        reply, child_lock_pid = Marshal.load(r).tap { r.close } # rubocop:disable Security/MarshalLoad
+        _, status = Process.waitpid2(child_pid)
+
+        expect(status).to be_success
+        expect(reply).to eq("post-fork-lock")
+        expect(child_lock_pid).to eq(child_pid)
       end
     end
   end

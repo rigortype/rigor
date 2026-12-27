@@ -1,0 +1,1 @@
+- **[plugins]** Process isolation workers are now owned by spawning PID and pipe exchanges are mutex-serialized so forked pool children no longer share pipes, return wrong inflections, or hang. ([#4406](https://github.com/rigortype/rigor/pull/4406))

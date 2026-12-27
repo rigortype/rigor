@@ -35,17 +35,21 @@ module Rigor
           RULE_EFFECT_ANNOTATIONS_UNCHECKED, RULE_CONTRADICTING_SIGNATURE, RULE_SELF_UNDEFINED_METHOD,
           RULE_SUPPRESSION_UNUSED
         ].to_set.freeze
-        private_constant :UNUSED_UNKNOWABLE_RULES
+        DEPRECATED_RULES = [
+          RULE_DEPRECATED_RUBY2_KEYWORDS, RULE_DEPRECATED_STRING_CRYPT
+        ].to_set.freeze
+        private_constant :UNUSED_UNKNOWABLE_RULES, :DEPRECATED_RULES
 
         # Issue #2545 — the catalogue ids that cannot report in a run under `configuration`: in `disable:`, resolved
         # `:off` by the severity profile, `severity_overrides:` or the bleeding-edge overlay, or (the deprecation
-        # rule) not run for the stated Ruby. Every input is in {Configuration#to_h}, so the run cache and the
+        # rules) not run for the stated Ruby. Every input is in {Configuration#to_h}, so the run cache and the
         # incremental fingerprint already tell two such sets apart.
         def inactive_rules(configuration)
           disabled = CheckRules.expand_rule_tokens(configuration.disabled_rules)
+          deprecations_inactive = !RubyDeprecations.active?(configuration.stated_runtime_ruby)
           ALL_RULES.select do |rule|
             CheckRules.config_disabled?(rule, disabled) || resolved_off?(rule, configuration) ||
-              (rule == RULE_DEPRECATED_RUBY2_KEYWORDS && !RubyDeprecations.active?(configuration.stated_runtime_ruby))
+              (deprecations_inactive && DEPRECATED_RULES.include?(rule))
           end.to_set.freeze
         end
 

@@ -362,6 +362,30 @@ module Rigor
           since: "0.4.2"
         ),
 
+        CheckRules::RULE_DEPRECATED_STRING_CRYPT => Entry.new(
+          id: CheckRules::RULE_DEPRECATED_STRING_CRYPT,
+          summary: "A call to String#crypt (deprecated in Ruby 4.1), under target_ruby >= 4.1.",
+          fires_when: [
+            "`.rigor.yml` sets `target_ruby` explicitly to \"4.1\" or later.",
+            "The call reaches `String#crypt` on a `String` receiver (literal, `String`, RBS-known subclass, " \
+            "`String` refinement, or all-`String` union) or `self` in a `String` instance context (removed in 4.2).",
+            "The same name through `send` / `__send__` / `public_send` with a literal Symbol."
+          ],
+          does_not_fire_when: [
+            "`target_ruby` is absent, default, below 4.1, or \"latest\" (which names a parser, not a runtime).",
+            "A project or `pre_eval:` file defines a `crypt` method anywhere.",
+            "The receiver is `Dynamic`, non-`String`, a partial-`String` union (`String?`, `String | Custom`), " \
+            "a class object (`class << self` / `def self.`), or `self` in `instance_eval` / `instance_exec`.",
+            "The call sits in a dead or undecided `RUBY_VERSION` guard arm, or after a jumping `RUBY_VERSION` guard."
+          ],
+          suppression: "`# rigor:disable call.deprecated-string-crypt` on the call line, or migrate to " \
+                       "`bcrypt`, `argon2`, or the `string-crypt` gem.",
+          severity_authored: :warning,
+          severity_by_profile: { lenient: :info, balanced: :warning, strict: :error },
+          evidence_tier: :high,
+          since: "0.5.2"
+        ),
+
         CheckRules::RULE_ALWAYS_RAISES => Entry.new(
           id: CheckRules::RULE_ALWAYS_RAISES,
           summary: "Call provably raises (today: Integer division-by-zero).",
@@ -898,8 +922,8 @@ module Rigor
           ],
           does_not_fire_when: [
             "The rule cannot report in this run: it is in `disable:`, resolved `:off` by the severity " \
-            "profile, `severity_overrides:` or `bleeding_edge:`, or (`call.deprecated-ruby2-keywords`) " \
-            "not run for the stated `target_ruby`.",
+            "profile, `severity_overrides:` or `bleeding_edge:`, or (`call.deprecated-ruby2-keywords`, " \
+            "`call.deprecated-string-crypt`) not run for the stated `target_ruby`.",
             "The token is `all`, `pre-eval`, any `plugin.`-prefixed id, or a non-catalogue engine id, or a " \
             "family with a member that cannot be judged per file: the `effect.*` and " \
             "`rbs.contradicting-signature` rows (produced after per-file analysis), " \

@@ -247,14 +247,31 @@ module Rigor
           lock.synchronize(&)
         end
 
+        # Reset `@lock` synchronously inside `::Process._fork` in each forked child (while still
+        # single-threaded) so concurrent post-fork threads never race to create two Mutexes.
+        module ForkHook
+          def _fork
+            pid = super
+            ::Rigor::Plugin::Isolation::Process.reset_lock_after_fork if pid&.zero?
+            pid
+          end
+        end
+
+        def install_fork_hook
+          ::Process.singleton_class.prepend(ForkHook) if ::Process.respond_to?(:_fork)
+        end
+
+        def reset_lock_after_fork
+          @lock = ::Mutex.new
+          @lock_pid = ::Process.pid
+        end
+
         def lock
           pid = ::Process.pid
           current = @lock
           return current if @lock_pid == pid && current
 
-          @lock = ::Mutex.new
-          @lock_pid = pid
-          @lock
+          reset_lock_after_fork
         end
 
         def worker
@@ -282,7 +299,7 @@ module Rigor
         end
 
         def reap_worker(pid)
-          ::Process.waitpid(pid, ::Process::WNOHANG)
+          ::Process.detach(pid) if ::Process.waitpid(pid, ::Process::WNOHANG).nil?
         rescue ::Errno::ECHILD
           nil
         end
@@ -342,6 +359,9 @@ module Rigor
         ensure
           exit!(0)
         end
+
+        reset_lock_after_fork
+        install_fork_hook
       end
     end
   end

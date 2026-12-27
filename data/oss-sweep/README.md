@@ -53,5 +53,7 @@ regression by itself.
 
 From **Release gate** dispatch, set `oss_sweep_ruby` (for example `4.1`) to
 forward that series to the reusable OSS sweep; perf-bench and gem-build remain
-on 4.0. Other advisory workflows (`engine-wall.yml`, release-gate perf-bench,
-most `ci.yml` acceptance jobs) still pin 4.0 only by design.
+on 4.0. The weekly Mastodon sweep, per-PR Mastodon diagnostics (advisory), and
+most other advisory `ci.yml` jobs still pin the Rigor runtime to 4.0 only
+(`engine-wall.yml`, release-gate perf-bench, and the like); that is separate
+from the required test matrices on 4.0 and 4.1 above.

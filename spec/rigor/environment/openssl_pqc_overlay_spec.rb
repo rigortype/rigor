@@ -89,6 +89,16 @@ RSpec.describe "core overlay — Ruby 4.1 OpenSSL PQC and HPKE (#4400)" do
           .to all(end_with("data/core_overlay/openssl.rbs"))
       end
     end
+
+    it "stands down under rbs 4.4+ in CoreOverlayTables and loaded env" do
+      expect(loader(["openssl"]).class_known?("RigorCoreOverlay::Ruby41OpenSSLPKey")).to be(!upstream_declares?)
+      tables = Rigor::Environment::CoreOverlayTables
+      overlay = Pathname.new(File.expand_path("../../../data/core_overlay/openssl.rbs", __dir__))
+      stub_const("::RBS::VERSION", "4.3.0")
+      expect(tables.loads?(overlay, Set["openssl"])).to be(true)
+      stub_const("::RBS::VERSION", "4.4.0")
+      expect(tables.loads?(overlay, Set["openssl"])).to be(false)
+    end
   end
 
   describe "a project sig/ that declares the same methods directly" do

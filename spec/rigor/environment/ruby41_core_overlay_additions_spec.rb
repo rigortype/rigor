@@ -28,10 +28,15 @@ RSpec.describe "Ruby 4.1 core overlay additions (#4399)", type: :runner do
   describe "the bundled environment" do
     let(:loader) { Rigor::Environment::RbsLoader.new(libraries: []) }
 
+    lazy_overlay = if Gem::Version.new(RBS::VERSION) >= Gem::Version.new("3.6")
+                     "enumerator_lazy_tap_each.rbs"
+                   else
+                     "enumerator_lazy_tap_each_rbs35.rbs"
+                   end
     [
       ["Dir", :singleton, %i[scan], "dir.rbs"],
       ["Dir", :instance, %i[scan], "dir.rbs"],
-      ["Enumerator::Lazy", :instance, %i[tap_each], "enumerator_lazy_tap_each.rbs"],
+      ["Enumerator::Lazy", :instance, %i[tap_each], lazy_overlay],
       ["GC::Profiler", :singleton, %i[configure raw_data], "gc_profiler.rbs"],
       ["IO::Buffer", :instance, %i[advance source], "io_buffer.rbs"],
       ["Ractor", :instance, %i[alive? receive], "ractor_ruby41.rbs"],
@@ -84,13 +89,29 @@ RSpec.describe "Ruby 4.1 core overlay additions (#4399)", type: :runner do
       end
     end
 
-    it "builds Enumerator::Lazy#tap_each when core lacks a default Return parameter", unless: upstream_line? do
+    it "builds Enumerator::Lazy#tap_each when core lacks a default Return parameter",
+       unless: upstream_line? do
       Dir.mktmpdir("rigor-rbs35-core-") do |tmp|
         core = File.join(tmp, "core")
         FileUtils.cp_r(RBS::EnvironmentLoader::DEFAULT_CORE_ROOT.to_s, core)
         enum_path = File.join(core, "enumerator.rbs")
         patched = File.read(enum_path).sub(/^(class Enumerator::Lazy\[out \w+, out \w+)\s*=\s*void\]/, '\1]')
         File.write(enum_path, patched)
+
+        # On rbs < 4.3 the pre-existing `data/core_overlay/enumerator.rbs` overlay also declares
+        # `Enumerator::Lazy[out E, out R = void]`, so check the overlay selection directly there and
+        # build the full loader on rbs 4.3 where only the #4399 twin applies.
+        overlay_dir = Pathname(File.expand_path("../../../data/core_overlay", __dir__))
+        expect(
+          Rigor::Environment::CoreContinuationOverlays.loads?(overlay_dir.join("enumerator_lazy_tap_each.rbs"),
+                                                              Pathname(core))
+        ).to be(false)
+        expect(
+          Rigor::Environment::CoreContinuationOverlays.loads?(overlay_dir.join("enumerator_lazy_tap_each_rbs35.rbs"),
+                                                              Pathname(core))
+        ).to be(true)
+
+        next if Gem::Version.new(RBS::VERSION) < Gem::Version.new("4.3")
 
         rbs35_loader = Rigor::Environment::RbsLoader.new(libraries: [], core_root: core)
         lazy_methods = rbs35_loader.instance_definition("Enumerator::Lazy")&.methods
@@ -270,11 +291,16 @@ RSpec.describe "Ruby 4.1 core overlay additions (#4399)", type: :runner do
       Rigor::Environment::RbsLoader.new(libraries: [], signature_paths: [sig_dir])
     end
 
+    lazy_header = if Gem::Version.new(RBS::VERSION) >= Gem::Version.new("3.6")
+                    "class Enumerator::Lazy[out E, out R = void]"
+                  else
+                    "class Enumerator::Lazy[out E, out R]"
+                  end
     [
       ["Dir", :singleton, :scan, "class Dir\n  def self.scan: (String d) -> Array[untyped]\nend\n"],
       ["Dir", :instance, :scan, "class Dir\n  def scan: () -> Array[untyped]\nend\n"],
       ["Enumerator::Lazy", :instance, :tap_each,
-       "class Enumerator::Lazy[out E, out R = void]\n  def tap_each: () { (E) -> void } -> Enumerator::Lazy[E]\nend\n"],
+       "#{lazy_header}\n  def tap_each: () { (E) -> void } -> Enumerator::Lazy[E]\nend\n"],
       ["GC::Profiler", :singleton, :configure,
        "module GC\n  module Profiler\n    def self.configure: () -> nil\n  end\nend\n"],
       ["IO::Buffer", :instance, :advance, "class IO::Buffer\n  def advance: (Integer n) -> self\nend\n"],

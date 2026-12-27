@@ -256,7 +256,8 @@ the same risk class:
   the inference layer).
   The [2026-10-10 amendment](#amendment-2026-10-10--an-explicit-target_ruby-is-a-stated-runtime)
   threads an explicit `target_ruby` to the deprecation rules, and to nothing
-  else.
+  else; the [2026-12-27 amendment](#amendment-2026-12-27--running-ruby-stays-the-reference-across-40-and-41-hosts)
+  reaffirms the running Ruby across 4.0 and 4.1 hosts.
 
 ## Amendment 2026-10-10 — an explicit `target_ruby` is a stated runtime
 
@@ -305,6 +306,42 @@ the day the default reached `"4.1"` every new project would report deprecations.
 with `"latest"` and with a `"4.1"` that was not written; reports with a written `"4.1"`. The two `alias` rules are
 [#1776](https://github.com/rigortype/rigor/issues/1776): the probe #1692 required found that Rigor cannot
 yet tell "found only through the `Object` fallback" or "defined in a prepended module" reliably.
+
+## Amendment 2026-12-27 — running Ruby stays the reference across 4.0 and 4.1 hosts
+
+Archetype: deliberative. Stakes: mid. Reversible, and it introduces no new engine rule, but it
+decides whether two supported host Rubies may report different diagnostics on the same `target_ruby`.
+
+**Context.** Admitting Ruby 4.1 alongside 4.0 as a host interpreter
+([#4349](https://github.com/rigortype/rigor/pull/4349)) means two supported hosts disagree on a
+`RUBY_VERSION` guard that splits between them, even when `.rigor.yml` sets `target_ruby: "4.0"`:
+`x = RUBY_VERSION < "4.1" ? "s" : nil; x.upcase` is silent on a 4.0 host and reports
+`call.undefined-method` on `nil` on a 4.1 host
+([#4372](https://github.com/rigortype/rigor/issues/4372)).
+
+**Decision.** Keep the running Ruby as the reference for `Inference::VersionGuard`, narrowing and
+`DeadVersionGuardArms` across Ruby 4.0 and 4.1 hosts, regardless of `target_ruby`. Document that
+4.0 and 4.1 hosts can differ on `RUBY_VERSION` guards, advise running Rigor on the matching Ruby and
+pinning Rigor's Ruby in CI when identical diagnostics are required, and pin the `#4372` example in
+`spec/rigor/analysis/check_rules/dead_version_guard_arms_spec.rb`. Keying the run cache and incremental snapshot on the running Ruby shipped in
+[#4349](https://github.com/rigortype/rigor/pull/4349).
+
+**Rejected.**
+
+- *Fold `RUBY_VERSION` by an explicit `target_ruby` (falling back to the running Ruby when omitted or
+  `"latest"`)* — rejected: core and stdlib RBS still belong to the host Ruby (unless `core_root:`
+  replaces core), so folding for an older `target_ruby` pairs old-Ruby arms with 4.x signatures (for
+  example, `target_ruby: "3.4"` makes the `else` arm live in
+  `if RUBY_VERSION >= "4.0"; ractor.value; else; ractor.take; end` and reports `call.undefined-method`
+  on `Ractor#take` against 4.x RBS) and mis-folds patch-level guards when a minor `target_ruby: "4.1"`
+  is padded to `"4.1.0"` (`RUBY_VERSION >= "4.1.2"` folds to falsey even on a 4.1.2 host). Nor does it
+  remove host disagreement when `target_ruby` is omitted (`rigor init`'s default) or `"latest"`.
+- *Read an explicit `target_ruby` as a lower-bound interval `[target_ruby, ∞)` and leave splitting
+  guards undecided* — rejected: keeping both arms live on a splitting guard (such as
+  `target_ruby: "3.4"` with `RUBY_VERSION >= "4.0"`, or `target_ruby: "4.0"` with
+  `RUBY_VERSION >= "4.2"`) reintroduces the signature–arm mismatch false positives WD5
+  ([#627](https://github.com/rigortype/rigor/issues/627)) was built to prevent, and likewise leaves
+  host disagreement when `target_ruby` is omitted or `"latest"`.
 
 ## Rejected / deferred alternatives
 

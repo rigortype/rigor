@@ -33,9 +33,15 @@ module Rigor
     # Prism *parse* version (it decides which syntax is accepted), it is not threaded to the inference
     # layer, and its default (`"4.0"`) is a default rather than a user statement about the runtime.
     #
-    # The one exception is the Ruby-deprecation rule (the ADR-47 WD5 amendment, #1692). An explicit
-    # `target_ruby` is a user statement about the runtime, and that rule passes it as `stated_ruby:` to ask
-    # whether a deprecated call can run on the stated Ruby. Narrowing and the dead-arm filter never pass it.
+    # The one exception is the Ruby-deprecation rule (the 2026-10-10 ADR-47 WD5 amendment, #1692). An
+    # explicit `target_ruby` is a user statement about the runtime, and that rule passes it as
+    # `stated_ruby:` to ask whether a deprecated call can run on the stated Ruby. Narrowing and the
+    # dead-arm filter never pass it.
+    #
+    # That premise holds across multiple supported host Rubies (Ruby 4.0 and 4.1; the 2026-12-27 ADR-47
+    # WD5 amendment, #4372): two hosts disagree on a `RUBY_VERSION` guard that splits between them even
+    # under an explicit `target_ruby: "4.0"`, rather than pairing an older target's arm with the host
+    # Ruby's core / stdlib RBS.
     #
     # ## What is folded (and what is deliberately not)
     #

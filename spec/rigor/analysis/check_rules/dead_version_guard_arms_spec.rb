@@ -12,8 +12,9 @@ require "rigor/inference/version_guard"
 # {Rigor::Analysis::CheckRules::DeadVersionGuardArms} (the diagnostic half — the rule walk visits every
 # node whether or not the evaluator typed it).
 RSpec.describe "dead version-guard arms" do
-  def diagnostics_for(source)
-    runner = Rigor::Analysis::Runner.new(configuration: Rigor::Configuration.new("paths" => []), cache_store: nil)
+  def diagnostics_for(source, extra_config = {})
+    config = Rigor::Configuration.new({ "paths" => [] }.merge(extra_config))
+    runner = Rigor::Analysis::Runner.new(configuration: config, cache_store: nil)
     guarded_run_source(runner, source: source, path: "mem.rb").diagnostics
   end
 
@@ -295,6 +296,46 @@ RSpec.describe "dead version-guard arms" do
 
     it "leaves the analyzer's own reading untouched without one" do
       expect(verdict_for("RUBY_VERSION == #{RUBY_VERSION.dump}")).to eq(:truthy)
+    end
+  end
+
+  # The 2026-12-27 ADR-47 WD5 amendment (#4372) — `RUBY_VERSION` guards keep the running Ruby even under an
+  # explicit `target_ruby: "4.0"`, so Ruby 4.0 and 4.1 hosts select opposite arms of a splitting guard.
+  describe "the host-Ruby disagreement repro (#4372)" do
+    let(:source) do
+      <<~RUBY
+        class A
+          def pick
+            x = RUBY_VERSION < "4.1" ? "s" : nil
+            x.upcase
+          end
+        end
+      RUBY
+    end
+
+    def assert_follows_running_ruby(source)
+      diags = diagnostics_for(source, "target_ruby" => "4.0")
+      expect(diags.select { |d| d.rule == "call.possible-nil-receiver" }).to be_empty
+
+      undefined = diags.select { |d| d.rule == "call.undefined-method" }
+      if RUBY_VERSION < "4.1"
+        expect(undefined).to be_empty
+      else
+        expect(undefined.map { |d| [d.receiver_type, d.method_name, d.line] })
+          .to eq([["nil", "upcase", 4]])
+      end
+    end
+
+    it "decides the guard by the running RUBY_VERSION rather than an explicit target_ruby: '4.0'" do
+      assert_follows_running_ruby(source)
+    end
+
+    it "reports 0 undefined-method diagnostics on Ruby < 4.1 and nil#upcase on Ruby >= 4.1" do
+      stub_const("RUBY_VERSION", "4.0.10")
+      assert_follows_running_ruby(source)
+
+      stub_const("RUBY_VERSION", "4.1.0")
+      assert_follows_running_ruby(source)
     end
   end
 end

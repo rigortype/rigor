@@ -154,12 +154,12 @@ RSpec.describe "call.deprecated-string-crypt", type: :runner do
     it "stays silent on String?, mixed Unions, Dynamic, non-String Constants, and unrelated classes" do
       source = <<~RUBY
         class Vault
-          def crypt(salt) = salt
+          def encode(salt) = salt
         end
 
         module Scoped
           class String
-            def crypt(salt) = salt
+            def encode(salt) = salt
           end
           String.new.crypt("ab")
         end
@@ -173,8 +173,9 @@ RSpec.describe "call.deprecated-string-crypt", type: :runner do
           Vault.new.crypt("ab")
           :secret.send(:crypt, "ab")
         end
+        "secret".crypt("ab")
       RUBY
-      expect(fired(source)).to be_empty
+      expect(fired(source)).to eq([21])
     end
 
     it "stays silent on class-object contexts, singleton methods, top-level self, and instance_eval blocks" do

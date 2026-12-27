@@ -82,10 +82,17 @@ no `documentation_url`).
 | <a id="rule-dump-type"></a>`dump.type` | A `dump_type` call — informational, prints the inferred type. | — |
 
 Run `rigor explain <rule>` for full firing conditions and exemptions.
-`flow.unreachable-branch` and `flow.always-truthy-condition` fold
-`RUBY_VERSION` / `RUBY_ENGINE` / default-gem `X::VERSION` guards
-against the **running** Ruby interpreter, never `target_ruby` (see
+`RUBY_VERSION` / `RUBY_ENGINE` / default-gem `X::VERSION` guards fold
+against the **running** Ruby interpreter, never `target_ruby`: their
+dead arm is elided without firing `flow.unreachable-branch` or
+`flow.always-truthy-condition` (except Ruby-deprecation rules such as
+[`call.deprecated-ruby2-keywords`](#rule-call-deprecated-ruby2-keywords),
+which read an explicit `target_ruby`; see
 [Version-guard condition folding](../type-specification/control-flow-analysis.md#version-guard-condition-folding)).
+Because Ruby 4.0 and 4.1 hosts can therefore differ on `RUBY_VERSION`
+guards, run Rigor on the matching Ruby and pin Rigor's Ruby in CI
+([Running Rigor in CI](11-ci.md)) when identical diagnostics are
+required.
 
 ## Evidence tier
 

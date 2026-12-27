@@ -40,10 +40,18 @@ To record that comparison without changing the committed thresholds:
 1. Dispatch **OSS sweep** with `ruby_version: 4.0` (or accept the default) and
    note `Total:` / precision from the job log or artifact.
 2. Dispatch again with `ruby_version: 4.1` on the same ref.
-3. Diff the two runs. Thresholds in `mastodon-thresholds.json` stay calibrated
-   on 4.0 until a maintainer explicitly recalibrates on a chosen host.
+3. Diff the two runs (artifacts and job logs). Thresholds in
+   `mastodon-thresholds.json` stay calibrated on 4.0 until a maintainer
+   explicitly recalibrates on a chosen host.
 
-The same `ruby_version` input is available when dispatching **Release gate**
-(`oss_sweep_ruby`; perf-bench and gem-build remain on 4.0). Other advisory
-workflows (`engine-wall.yml`, `release-gate.yml` perf-bench, most `ci.yml`
-acceptance jobs) still pin 4.0 only by design.
+Step 2 may mark the workflow run **failed** even when the comparison is still
+valid: `tool/oss_sweep_compare.rb` gates against the committed 4.0-calibrated
+thresholds, so a host-Ruby delta on 4.1 can fail the compare step without
+implying a Mastodon regression on 4.1. Read the uploaded diagnostics JSON and
+summary lines; do not treat job red on a 4.1 comparison dispatch as a product
+regression by itself.
+
+From **Release gate** dispatch, set `oss_sweep_ruby` (for example `4.1`) to
+forward that series to the reusable OSS sweep; perf-bench and gem-build remain
+on 4.0. Other advisory workflows (`engine-wall.yml`, release-gate perf-bench,
+most `ci.yml` acceptance jobs) still pin 4.0 only by design.

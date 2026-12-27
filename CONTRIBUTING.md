@@ -27,7 +27,7 @@ patch.
   after `nix`, or export
   `NIX_CONFIG='extra-experimental-features = nix-command flakes'`
   for the session.
-- **Or, without Nix:** Ruby `>= 4.0.0, < 4.1` and a matching
+- **Or, without Nix:** Ruby `>= 4.0.0, < 4.2` and a matching
   Bundler 4.x on `PATH`. CI runs through
   [`ruby/setup-ruby`](https://github.com/ruby/setup-ruby) and
   proves this path works; just be aware that you are then

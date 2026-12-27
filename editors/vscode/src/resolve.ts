@@ -452,6 +452,22 @@ export function bundleRubyRequirements(gemfile: string): string[][] {
 }
 
 /**
+ * The rigortype version the pinned bundle's lockfile takes from a gem
+ * server, or undefined. A `PATH` or `GIT` one is left out: its gemspec may
+ * admit other Rubies than the published gem of that version.
+ */
+export function lockedPublishedRigortype(gemfile: string): string | undefined {
+  try {
+    const lock = fs.readFileSync(lockfileFor(gemfile), "utf8");
+    // One `[ \t]` before `.*`: with `[ \t]+` a line can match in many ways,
+    // and a GEM section without rigortype takes exponential time.
+    return /^GEM\r?\n(?:[ \t].*\r?\n)*?[ ]{4}rigortype \(([^)\s]+)\)/m.exec(lock)?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * The pinned bundle's candidates: `<ruby> <bundle> exec rigor` under the
  * first Ruby that satisfies the bundle's own Ruby requirement (lockfile
  * `RUBY VERSION`, then the Gemfile's `ruby` line), else rigortype's
@@ -466,7 +482,11 @@ async function pinnedBundleServers(
   const env = pinnedBundleEnv(gemfile);
   const servers: ResolvedServer[] = [];
   if (fs.existsSync(gemfile)) {
-    const ruby = await findRubyMatching(output, bundleRubyRequirements(gemfile));
+    const ruby = await findRubyMatching(
+      output,
+      bundleRubyRequirements(gemfile),
+      lockedPublishedRigortype(gemfile),
+    );
     if (ruby) {
       servers.push({
         kind: "pinned-bundle",

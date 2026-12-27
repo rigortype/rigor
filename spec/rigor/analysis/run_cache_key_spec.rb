@@ -135,6 +135,15 @@ RSpec.describe Rigor::Analysis::RunCacheKey do
       expect(key).not_to eq(key)
     end
 
+    # `Inference::VersionGuard` folds a `RUBY_VERSION` guard by the Ruby running Rigor.
+    it "the running Ruby's version" do
+      stub_const("RUBY_VERSION", "4.0.10")
+      on_ruby40 = key
+      stub_const("RUBY_VERSION", "4.1.0")
+
+      expect(key).not_to eq(on_ruby40)
+    end
+
     it "a configuration key other than `target_ruby:`" do
       expect(key(configuration: Rigor::Configuration.new({ "disable" => ["call.undefined-method"] }))).not_to eq(base)
       expect(key(configuration: Rigor::Configuration.new({ "libraries" => ["set"] }))).not_to eq(base)

@@ -41,9 +41,9 @@ copy — just proceed. If `rigor` is not on `PATH`, this task needs it: run
 
 ## The one hard rule: Rigor gets its own job
 
-Rigor runs on **Ruby 4.0**. `ruby/setup-ruby` sets the *job's* active Ruby,
+Rigor runs on **Ruby 4.0 or 4.1**. `ruby/setup-ruby` sets the *job's* active Ruby,
 so a job that provisions the project's test Ruby (often 3.x, or a matrix)
-**cannot** also provision Rigor's 4.0 — the second `setup-ruby` clobbers the
+**cannot** also provision Rigor's — the second `setup-ruby` clobbers the
 first. Always give Rigor a **separate job** (better: a separate workflow
 file, for its own triggers, concurrency, and status badge). Every template
 in `rigor docs ci` does this.

@@ -16,13 +16,13 @@ Gem::Specification.new do |spec|
   spec.description = "Rigor is a CLI-first static analyzer for Ruby applications that prioritizes type inference, " \
                      "clean application code, and zero runtime dependencies. Rigor is a standalone tool, not a " \
                      "library: install it independently rather than adding it to your application's Gemfile. It " \
-                     "runs on Ruby 4.0 while your project keeps its own Ruby, and it reads your project as data " \
+                     "runs on Ruby 4.0 or 4.1 while your project keeps its own Ruby, and it reads your project as data " \
                      "rather than loading it, so a Gemfile entry only constrains your application's Ruby and " \
                      "dependency resolution. Installation channels (mise, asdf, gem install, container, Nix): " \
                      "https://github.com/rigortype/rigor/blob/master/docs/install.md"
   spec.homepage = "https://github.com/rigortype/rigor"
   spec.license = "MPL-2.0"
-  spec.required_ruby_version = [">= 4.0.0", "< 4.1"]
+  spec.required_ruby_version = [">= 4.0.0", "< 4.2"]
 
   # Shown by both `gem install rigortype` (a supported channel, ADR-27 WD6) and `bundle add rigortype`
   # (not one), so the Gemfile half is phrased conditionally rather than as an accusation. This is the

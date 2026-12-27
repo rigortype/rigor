@@ -118,6 +118,7 @@ RSpec.describe "Plugin::Base#parse_source" do
   end
 
   it "filters an unsupported target's parse as the running Ruby, whatever this thread has installed" do
+    stub_const("RUBY_VERSION", "4.0.10")
     node = Rigor::Source::ProjectParse.with_target("4.1") { instance("2.7").parse_source(const_write) }
     expect(node).to be_a(Prism::ProgramNode)
   end

@@ -30,7 +30,9 @@ First find the Ruby **the project** uses: read `.ruby-version`,
 `ruby` line and any `ruby-version:` in `.github/workflows/`. This
 decides how Rigor is pinned:
 
-- **The project already uses Ruby 4.0** → Case A, B or C below.
+- **The project already uses Ruby 4.0** → Case A, B or C below. The
+  same goes for Ruby 4.1 when the Rigor you install is 0.5.2 or later;
+  write `4.1` for `4.0` in those cases.
 - **The project uses any other Ruby** → Case P. Do not run `mise use
   ruby@4.0` or anything else that changes the project's Ruby
   selection. If the user wants that anyway, tell them first which
@@ -120,7 +122,7 @@ version):
 
 ```ruby
 source "https://rubygems.org"
-ruby ">= 4.0.0", "< 4.1"
+ruby ">= 4.0.0", "< 4.2"
 gem "rigortype", "~> 0.5"
 ```
 

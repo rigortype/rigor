@@ -10,6 +10,8 @@ assert_type("Integer", 5.bit_count)
 bits = +"\xAA"
 bits.bit_get(0)
 bits.bit_get(0, lsb_first: false)
+assert_type("Integer?", bits.bit_get(0, 8))
+assert_type("Integer?", bits.bit_get(0..7))
 bits.bit_set?(1)
 bits.bit_set(1)
 bits.bit_set(4, 8, lsb_first: false)
@@ -48,13 +50,13 @@ String.method_defined?(:upcase, true, true)
 ENV.fetch_values("HOME", "PATH")
 ENV.fetch_values("HOME") { |name| name.size }
 
-# #1718 — the `global:`, `process:` and `scope:` keywords, and `IO::Buffer#bit_count`. `scope:` is 4.1.0-preview1's (#4191).
+# #1718 — the `global:` and `process:` keywords, and `IO::Buffer#bit_count`.
 GC.start(global: false)
 GC.start(full_mark: false, global: false)
 ObjectSpace.garbage_collect(global: false)
 assert_type("Integer", GC.stat(:count, process: true))
-assert_type("Hash[Symbol, Dynamic[top]]", GC.stat({}, scope: :local))
-assert_type("Hash[Symbol, Dynamic[top]]", GC.stat(scope: :global))
+assert_type("Hash[Symbol, Dynamic[top]]", GC.stat({}, process: true))
+assert_type("Hash[Symbol, Dynamic[top]]", GC.stat(process: true))
 assert_type("Integer", GC.stat(:count))
 buffer = IO::Buffer.new(8)
 assert_type("Integer", buffer.bit_count)

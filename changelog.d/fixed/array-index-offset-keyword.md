@@ -1,0 +1,2 @@
+- **[rbs]** Ruby 4.1's `offset:` keyword argument on `Array#index`, `Array#find_index`, and `Array#rindex` is now accepted on the value, block, and enumerator arms, and tuple shape folds decline when a call ends with a keyword hash. ([#4407](https://github.com/rigortype/rigor/pull/4407))
+  - The overlay loads only under rbs < 4.4, standing down where upstream rbs declares `?offset: int` itself.

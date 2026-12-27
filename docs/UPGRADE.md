@@ -21,11 +21,11 @@ run `which -a rigor`.
 | `rigortype` in the application's `Gemfile` | Run `bundle remove rigortype` under the project's Ruby, so `Gemfile.lock` drops it too, then pin (below). |
 | A `gem:rigortype` line, and the project's Ruby is not 4.0 or 4.1 | Delete the line and use a [pinned bundle](manual/01-installation.md#secondary--a-pinned-bundle). |
 | Only a global install (`mise use -g`, `gem install` on your machine) | Pin per project, check that the pin works, then remove the global one. |
-| `nix run` or `nix profile install` without a release tag | Name it: `nix run github:rigortype/rigor/v0.5.2#rigor -- check`. |
-| CI runs `gem install rigortype` or uses an image tag without a version | Name the version: `gem install rigortype -v 0.5.2`. |
+| `nix run` or `nix profile install` without a release tag | Name it: `nix run github:rigortype/rigor/v0.5.1#rigor -- check`. |
+| CI runs `gem install rigortype` or uses an image tag without a version | Name the version: `gem install rigortype -v 0.5.1`. |
 | `.github/rigor/Gemfile.lock`, or a pinned `gem:rigortype` in a project on Ruby 4.0 or 4.1 | Nothing to change. |
 
-To pin: in a project on Ruby 4.0 or 4.1 with mise, `mise use --pin gem:rigortype@0.5.2` (Ruby 4.1 needs rigortype 0.5.2 or later); otherwise, create the
+To pin: in a project on Ruby 4.0 or 4.1 with mise, `mise use --pin gem:rigortype@0.5.1` (Ruby 4.1 as host needs rigortype 0.5.2 or later — bump the pin when that release ships); otherwise, create the
 [pinned bundle](manual/01-installation.md#secondary--a-pinned-bundle).
 
 ## Change these habits

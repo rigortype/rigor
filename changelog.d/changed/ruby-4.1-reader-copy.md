@@ -1,1 +1,1 @@
-- **[docs]** README, upgrade guide, and `rigor-next-steps` skill now describe Ruby 4.1 host support from rigortype 0.5.2 alongside Ruby 4.0, and use 0.5.2 in worked examples. ([#4410](https://github.com/rigortype/rigor/pull/4410))
+- **[docs]** README, upgrade guide, and `rigor-next-steps` skill now describe Ruby 4.1 host support (rigortype 0.5.2 or later) alongside Ruby 4.0; exact version pins stay on the current release until release prep bumps them. ([#4410](https://github.com/rigortype/rigor/pull/4410))

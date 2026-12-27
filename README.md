@@ -14,7 +14,7 @@ and trust every line of output.
 ```sh
 # try it in your project, with mise installed
 mise install ruby@4.0
-MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.5.2 -- rigor check app lib
+MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.5.1 -- rigor check app lib
 ```
 
 The first line puts a supported Ruby (4.0 or 4.1) in mise's own store; the second runs Rigor on it without changing your project's Ruby or your mise config (`rigor check` keeps its cache under `.rigor/`). Use `ruby@4.1` instead of `ruby@4.0` when you want Rigor's Ruby 4.1 host (rigortype 0.5.2 or later). To keep Rigor in a project, see [Get started](#get-started-in-one-prompt).

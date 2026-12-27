@@ -254,8 +254,8 @@ RSpec.describe Rigor::Plugin::Isolation do
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
         loop do
           begin
-            Process.waitpid(pid, Process::WNOHANG)
-          rescue Errno::ECHILD
+            Process.kill(0, pid)
+          rescue Errno::ESRCH
             return true
           end
           return false if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
@@ -288,6 +288,12 @@ RSpec.describe Rigor::Plugin::Isolation do
         described_class::Process.reset_worker
 
         expect(wait_until_reaped(pid)).to be(true)
+      end
+
+      it "returns a Mutex from lock when @lock_pid is stale" do
+        described_class::Process.instance_variable_set(:@lock_pid, -1)
+        expect(described_class::Process.synchronize { :ok }).to eq(:ok)
+        expect(described_class::Process.instance_variable_get(:@lock_pid)).to eq(Process.pid)
       end
 
       it "hands concurrent post-fork threads the same Mutex instance" do

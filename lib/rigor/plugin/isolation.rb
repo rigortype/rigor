@@ -264,6 +264,7 @@ module Rigor
         def reset_lock_after_fork
           @lock = ::Mutex.new
           @lock_pid = ::Process.pid
+          @lock
         end
 
         def lock

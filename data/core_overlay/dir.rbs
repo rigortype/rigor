@@ -1,0 +1,38 @@
+# Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
+# `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
+#
+# --- Dir.scan and Dir#scan (Ruby 4.1) ---
+#
+# Feature #21800. Ruby 4.1 adds `Dir.scan(dirname, encoding: nil)` and
+# `Dir#scan` (`dir.c`), which return `Array[[String, entry_type]]` or yield
+# `(String, entry_type)` and return `nil`. No rbs release through 4.3
+# declares them, so correct 4.1 code reported `call.undefined-method`.
+#
+# rbs 4.4.0 declares both upstream, so this file loads only under rbs < 4.4.
+# Delete it once the gemspec's `rbs` floor reaches 4.4.
+#
+# Declared unconditionally, not gated on `target_ruby` (ADR-121 § Rejected
+# alternatives; false positives outrank), and on modules `Dir` extends and
+# includes so that a later direct declaration overrides them instead of
+# raising `DuplicatedMethodDefinitionError` for the whole class (see
+# `process.rbs`). `path` and `encoding` are spelled out because rbs 3.0-3.2
+# predate those aliases (`module.rbs`).
+module RigorCoreOverlay
+  type dir_entry_type = :file | :directory | :characterSpecial | :blockSpecial
+                      | :fifo | :link | :socket | :unknown
+
+  module Ruby41DirSingleton
+    def scan: (string | _ToPath dirname, ?encoding: (Encoding | string)?) -> Array[[String, dir_entry_type]]
+            | (string | _ToPath dirname, ?encoding: (Encoding | string)?) { (String entry_name, dir_entry_type entry_type) -> void } -> nil
+  end
+
+  module Ruby41Dir
+    def scan: () -> Array[[String, dir_entry_type]]
+            | () { (String entry_name, dir_entry_type entry_type) -> void } -> nil
+  end
+end
+
+class Dir
+  extend RigorCoreOverlay::Ruby41DirSingleton
+  include RigorCoreOverlay::Ruby41Dir
+end

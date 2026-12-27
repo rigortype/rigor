@@ -1,0 +1,45 @@
+# Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
+# `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
+#
+# --- Ractor#alive? and Ractor.receive / #receive `timeout:` (Ruby 4.1) ---
+#
+# Features #22441 and #22255. Ruby 4.1 adds `Ractor#alive?` (`ractor.rb`) and
+# `timeout:` on `Ractor.receive` and private `Ractor#receive`. No rbs release
+# through 4.3 declares them, so `ractor.alive?` reported `call.undefined-method`.
+# Kept separate from `ractor.rbs` (#4200, every rbs line) and
+# `ractor_port_timeout.rbs` (`CoreContinuationOverlays`).
+#
+# rbs 4.4.0 declares all three upstream, so this file loads only under rbs < 4.4.
+# Delete it once the gemspec's `rbs` floor reaches 4.4.
+#
+# Declared unconditionally, not gated on `target_ruby` (ADR-121 § Rejected
+# alternatives; false positives outrank). `alive?` sits on a module `Ractor`
+# includes so that a later direct declaration overrides it instead of raising
+# `DuplicatedMethodDefinitionError` for the whole class (see `process.rbs`).
+# `Ractor.receive` and `Ractor#receive` are `| ...` continuations of the
+# upstream declarations, which every supported rbs release carries.
+# `_RactorTimeout` mirrors `Time::_Timeout` (added in rbs 3.5.0) so rbs 3.0-3.4
+# cores without `Time::_Timeout` still build `Ractor`.
+module RigorCoreOverlay
+  interface _RactorTimeoutNSecs
+    def *: (1_000_000_000) -> int
+  end
+
+  interface _RactorTimeout
+    def divmod: (1) -> [int, _RactorTimeoutNSecs]
+  end
+
+  module Ruby41Ractor
+    def alive?: () -> bool
+  end
+end
+
+class Ractor
+  include RigorCoreOverlay::Ruby41Ractor
+
+  def self.receive: (?timeout: RigorCoreOverlay::_RactorTimeout?) -> untyped
+                  | ...
+
+  private def receive: (?timeout: RigorCoreOverlay::_RactorTimeout?) -> untyped
+                     | ...
+end

@@ -1,0 +1,31 @@
+# Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
+# `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
+#
+# --- GC::Profiler.configure and GC::Profiler.raw_data keywords (Ruby 4.1) ---
+#
+# ruby/ruby#17502 and ruby/ruby#17431. Ruby 4.1 adds `GC::Profiler.configure(max_records: nil)`
+# and `limit:` / `since:` keywords to `GC::Profiler.raw_data`. No rbs release
+# through 4.3 declares `configure` or those keywords, so `GC::Profiler.configure`
+# reported `call.undefined-method`.
+#
+# rbs 4.4.0 declares both upstream, so this file loads only under rbs < 4.4.
+# Delete it once the gemspec's `rbs` floor reaches 4.4.
+#
+# Declared unconditionally, not gated on `target_ruby` (ADR-121 § Rejected
+# alternatives; false positives outrank). `configure` sits on a module
+# `GC::Profiler` extends so that a later direct declaration overrides it
+# instead of raising `DuplicatedMethodDefinitionError`; `raw_data` is an `| ...`
+# continuation of the upstream declaration, which every supported rbs
+# release carries, with optional keywords so positional arity checking stays active.
+module RigorCoreOverlay
+  module Ruby41GCProfiler
+    def configure: (?max_records: int?) -> nil
+  end
+end
+
+module GC::Profiler
+  extend RigorCoreOverlay::Ruby41GCProfiler
+
+  def self.raw_data: (?limit: int?, ?since: int?) -> Array[Hash[Symbol, untyped]]?
+                   | ...
+end

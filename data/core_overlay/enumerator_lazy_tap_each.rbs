@@ -1,0 +1,27 @@
+# Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
+# `RbsLoader::RBS_LINE_CORE_OVERLAYS`).
+#
+# --- Enumerator::Lazy#tap_each (Ruby 4.1) ---
+#
+# Feature #21520. Ruby 4.1 adds `Enumerator::Lazy#tap_each` (`enumerator.c`),
+# which runs a side-effect block for each yielded element and returns a new
+# `Enumerator::Lazy[E]`. Like the other lazy chaining methods (`enumerator.rbs`),
+# calling `tap_each` without a block raises `ArgumentError`, so no blockless
+# arm is declared. Kept out of `enumerator.rbs`, which is gated `< 4.3`.
+#
+# rbs 4.4.0 declares the method upstream, so this file loads only under rbs < 4.4.
+# Delete it once the gemspec's `rbs` floor reaches 4.4.
+#
+# Declared unconditionally, not gated on `target_ruby` (ADR-121 § Rejected
+# alternatives; false positives outrank), and on a module `Enumerator::Lazy`
+# includes so that a later direct declaration overrides it instead of raising
+# `DuplicatedMethodDefinitionError` for the whole class (see `process.rbs`).
+module RigorCoreOverlay
+  module Ruby41EnumeratorLazy[unchecked out E]
+    def tap_each: () { (E item) -> void } -> Enumerator::Lazy[E]
+  end
+end
+
+class Enumerator::Lazy[out E, out R = void]
+  include RigorCoreOverlay::Ruby41EnumeratorLazy[E]
+end

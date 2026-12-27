@@ -18,7 +18,17 @@
 # `DuplicatedMethodDefinitionError` for the whole class (see `process.rbs`).
 # `Ractor.receive` and `Ractor#receive` are `| ...` continuations of the
 # upstream declarations, which every supported rbs release carries.
+# `_RactorTimeout` mirrors `Time::_Timeout` (added in rbs 3.5.0) so rbs 3.0-3.4
+# cores without `Time::_Timeout` still build `Ractor`.
 module RigorCoreOverlay
+  interface _RactorTimeoutNSecs
+    def *: (1_000_000_000) -> int
+  end
+
+  interface _RactorTimeout
+    def divmod: (1) -> [int, _RactorTimeoutNSecs]
+  end
+
   module Ruby41Ractor
     def alive?: () -> bool
   end
@@ -27,9 +37,9 @@ end
 class Ractor
   include RigorCoreOverlay::Ruby41Ractor
 
-  def self.receive: (?timeout: Time::_Timeout?) -> untyped
+  def self.receive: (?timeout: RigorCoreOverlay::_RactorTimeout?) -> untyped
                   | ...
 
-  private def receive: (?timeout: Time::_Timeout?) -> untyped
+  private def receive: (?timeout: RigorCoreOverlay::_RactorTimeout?) -> untyped
                      | ...
 end

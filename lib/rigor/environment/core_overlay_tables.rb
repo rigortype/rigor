@@ -42,6 +42,7 @@ module Rigor
         # module's method would only be overridden there, but an `| ...` continuation would repeat an overload.
         "dir.rbs" => "< 4.4",
         "enumerator_lazy_tap_each.rbs" => "< 4.4",
+        "enumerator_lazy_tap_each_rbs35.rbs" => "< 4.4",
         "env.rbs" => "< 4.4",
         # Issue #4394 — rbs 4.4.0 core declares Ruby 4.1's `AbstractMethodError`; the overlay stands down
         # there the way the other 4.1 files do (#4177).

@@ -31,19 +31,62 @@ module Rigor
       )
       private_constant :BASES
 
+      # Issue #4399 — `Enumerator::Lazy` gained `= void` on its second type parameter in rbs 3.6.0. Reopening
+      # with a mismatched parameter default raises `GenericParameterMismatchError`, so each twin loads only where
+      # `core/enumerator.rbs` matches (`:default` = `Return = void`, `:required` = no default).
+      LAZY_OVERLAYS = Ractor.make_shareable(
+        {
+          "enumerator_lazy_tap_each.rbs" => :default,
+          "enumerator_lazy_tap_each_rbs35.rbs" => :required
+        }
+      )
+      private_constant :LAZY_OVERLAYS
+
       module_function
 
       # @param path — a `data/core_overlay/` file.
       # @param core_root — the core directory the build loads, or nil when it loads none.
       # @return true when `path` continues no core method, or `core_root` declares every one it continues.
       def loads?(path, core_root)
-        file, class_name, *method_names = BASES[path.basename.to_s]
+        basename = path.basename.to_s
+        expected_state = LAZY_OVERLAYS[basename]
+        return lazy_return_default_state(core_root) == expected_state unless expected_state.nil?
+
+        file, class_name, *method_names = BASES[basename]
         return true if file.nil?
         return false if core_root.nil?
 
         parsed = RbsLoader.parse_signature_file(core_root.join(file).to_s)
         !parsed.nil? && method_names.all? { |method_name| declares?(parsed.last, nil, class_name, method_name) }
       end
+
+      def lazy_return_default_state(core_root)
+        return nil if core_root.nil?
+
+        parsed = RbsLoader.parse_signature_file(core_root.join("enumerator.rbs").to_s)
+        return nil if parsed.nil?
+
+        decl = find_class_decl(parsed.last, nil, "Enumerator::Lazy")
+        return nil if decl.nil?
+
+        decl.type_params[1]&.default_type.nil? ? :required : :default
+      end
+      private_class_method :lazy_return_default_state
+
+      def find_class_decl(decls, namespace, class_name)
+        decls.each do |decl|
+          next unless decl.respond_to?(:members)
+
+          name = decl.name.to_s
+          full = namespace && !name.start_with?("::") ? "#{namespace}::#{name}" : name.delete_prefix("::")
+          return decl if full == class_name
+
+          nested = find_class_decl(decl.members, full, class_name)
+          return nested unless nested.nil?
+        end
+        nil
+      end
+      private_class_method :find_class_decl
 
       # Whether `decls` hold a `def` of `class_name#method_name`.
       #

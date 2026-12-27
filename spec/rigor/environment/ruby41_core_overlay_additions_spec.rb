@@ -63,10 +63,42 @@ RSpec.describe "Ruby 4.1 core overlay additions (#4399)", type: :runner do
         Rigor::Environment::RbsLoader.entry_declarations(entry).map { |decl| decl.location.buffer.name.to_s }
       end
       loaded = buffers.grep(%r{/data/core_overlay/}).to_set { |name| File.basename(name) }
-      gated = %w[dir.rbs enumerator_lazy_tap_each.rbs gc_profiler.rbs io_buffer.rbs ractor_port_timeout.rbs
-                 ractor_ruby41.rbs ruby_vm_yjit.rbs]
+      lazy_file = if Gem::Version.new(RBS::VERSION) >= Gem::Version.new("3.6")
+                    "enumerator_lazy_tap_each.rbs"
+                  else
+                    "enumerator_lazy_tap_each_rbs35.rbs"
+                  end
+      gated = ["dir.rbs", lazy_file, "gc_profiler.rbs", "io_buffer.rbs", "ractor_port_timeout.rbs",
+               "ractor_ruby41.rbs", "ruby_vm_yjit.rbs"]
+      overlay_files = gated + %w[enumerator_lazy_tap_each.rbs enumerator_lazy_tap_each_rbs35.rbs]
 
-      expect(loaded & gated).to eq(upstream_line ? Set[] : gated.to_set)
+      expect(loaded & overlay_files.to_set).to eq(upstream_line ? Set[] : gated.to_set)
+    end
+
+    it "does not depend on Time::_Timeout in ractor overlays" do
+      %w[ractor_ruby41.rbs ractor_port_timeout.rbs].each do |name|
+        body = File.readlines(File.expand_path("../../../data/core_overlay/#{name}", __dir__))
+                   .reject { |line| line.lstrip.start_with?("#") }
+                   .join
+        expect(body).not_to include("Time::_Timeout")
+      end
+    end
+
+    it "builds Enumerator::Lazy#tap_each when core lacks a default Return parameter", unless: upstream_line? do
+      Dir.mktmpdir("rigor-rbs35-core-") do |tmp|
+        core = File.join(tmp, "core")
+        FileUtils.cp_r(RBS::EnvironmentLoader::DEFAULT_CORE_ROOT.to_s, core)
+        enum_path = File.join(core, "enumerator.rbs")
+        patched = File.read(enum_path).sub(/^(class Enumerator::Lazy\[out \w+, out \w+)\s*=\s*void\]/, '\1]')
+        File.write(enum_path, patched)
+
+        rbs35_loader = Rigor::Environment::RbsLoader.new(libraries: [], core_root: core)
+        lazy_methods = rbs35_loader.instance_definition("Enumerator::Lazy")&.methods
+        expect(lazy_methods).to include(:tap_each, :force)
+        expect(declaring_files(lazy_methods[:tap_each])).to contain_exactly(
+          end_with("/data/core_overlay/enumerator_lazy_tap_each_rbs35.rbs")
+        )
+      end
     end
 
     it "preserves private visibility on Ractor#receive" do

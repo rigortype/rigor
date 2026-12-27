@@ -12,13 +12,23 @@
 #
 # rbs 4.4.0 declares both upstream, so this file loads only under rbs < 4.4.
 # Delete it once the gemspec's `rbs` floor reaches 4.4.
+module RigorCoreOverlay
+  interface _RactorPortTimeoutNSecs
+    def *: (1_000_000_000) -> int
+  end
+
+  interface _RactorPortTimeout
+    def divmod: (1) -> [int, _RactorPortTimeoutNSecs]
+  end
+end
+
 class Ractor
-  def self.select: (*Ractor | Ractor::Port[untyped] ports, timeout: Time::_Timeout?) -> [Ractor | Ractor::Port[untyped], untyped]?
+  def self.select: (*Ractor | Ractor::Port[untyped] ports, timeout: RigorCoreOverlay::_RactorPortTimeout?) -> [Ractor | Ractor::Port[untyped], untyped]?
                  | (*Ractor | Ractor::Port[untyped] ports) -> [Ractor | Ractor::Port[untyped], untyped]
                  | ...
 
   class Port[T = untyped]
-    def receive: (timeout: Time::_Timeout?) -> T?
+    def receive: (timeout: RigorCoreOverlay::_RactorPortTimeout?) -> T?
                | ...
   end
 end

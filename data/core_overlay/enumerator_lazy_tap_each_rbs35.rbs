@@ -1,0 +1,19 @@
+# Rigor core overlay — supplemental core signatures, rbs < 4.4 only (see
+# `RbsLoader::RBS_LINE_CORE_OVERLAYS`) and only where `core/enumerator.rbs`
+# declares `Enumerator::Lazy[out Elem, out Return]` without a default `= void`
+# (rbs 3.0-3.5; see `CoreContinuationOverlays`).
+#
+# --- Enumerator::Lazy#tap_each (Ruby 4.1, rbs < 3.6 header) ---
+#
+# Feature #21520. Twin of `enumerator_lazy_tap_each.rbs` for cores whose
+# `Enumerator::Lazy` has two required type parameters (`rbs` 3.0-3.5),
+# avoiding `GenericParameterMismatchError`.
+module RigorCoreOverlay
+  module Ruby41EnumeratorLazy35[unchecked out E]
+    def tap_each: () { (E item) -> void } -> Enumerator::Lazy[E, void]
+  end
+end
+
+class Enumerator::Lazy[out E, out R]
+  include RigorCoreOverlay::Ruby41EnumeratorLazy35[E]
+end

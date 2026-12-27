@@ -17,6 +17,8 @@ module Rigor
         "json_fragment.rbs" => "json",
         # Issue #4200.
         "open3.rbs" => "open3",
+        # Issue #4400.
+        "openssl.rbs" => "openssl",
         # `socket` is not requested by name: it comes in as `resolv`'s manifest dependency.
         "addrinfo.rbs" => "resolv"
       }.freeze
@@ -52,6 +54,9 @@ module Rigor
         "module.rbs" => "< 4.4",
         # Issue #4396 — Ruby 4.1 promotes `Monitor` to core `Thread::Monitor`; rbs 4.4.0 declares it upstream.
         "monitor.rbs" => "< 4.4",
+        # Issue #4400 — rbs 4.4.0 declares `OpenSSL::PKey::PKey#encapsulate`/`#decapsulate` and `OpenSSL::HPKE`
+        # upstream in `stdlib/openssl/0/openssl.rbs`.
+        "openssl.rbs" => "< 4.4",
         "proc.rbs" => "< 4.4",
         "range_clamp.rbs" => "< 4.4",
         "source_range.rbs" => "< 4.4",

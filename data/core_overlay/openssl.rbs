@@ -1,0 +1,107 @@
+# Rigor core overlay — supplemental stdlib signatures, loaded only with the
+# `openssl` library and only on rbs < 4.4 (see
+# `CoreOverlayTables::LIBRARY_SUPPLEMENT_CORE_OVERLAYS` and
+# `CoreOverlayTables::RBS_LINE_CORE_OVERLAYS`).
+#
+# --- OpenSSL::PKey::PKey#encapsulate / #decapsulate and OpenSSL::HPKE (Ruby 4.1) ---
+#
+# Issue #4400. Ruby 4.1's `openssl` update adds key encapsulation operations
+# (`OpenSSL::PKey::PKey#encapsulate` and `#decapsulate`, `ruby/openssl#1062`,
+# `ext/openssl/ossl_pkey.c`) and RFC 9180 Hybrid Public Key Encryption
+# (`OpenSSL::HPKE`, `ruby/openssl#1061`, `ext/openssl/ossl_hpke.c`). No rbs
+# release through 4.3 declares them in `stdlib/openssl/0/openssl.rbs`, so
+# projects loading `openssl` hit `call.undefined-method` on
+# `OpenSSL::PKey::PKey` subclasses and typed `OpenSSL::HPKE` as `Dynamic[top]`.
+#
+# rbs 4.4.0 declares all of these upstream, so this file loads only under
+# rbs < 4.4. Delete it once the gemspec's `rbs` floor reaches 4.4.
+#
+# Declared unconditionally, not gated on `target_ruby` (ADR-121 § Rejected
+# alternatives; false positives outrank). Every method sits on a module the
+# class or module includes or extends, so a later direct declaration from rbs
+# or a project `sig/` overrides it instead of raising
+# `DuplicatedMethodDefinitionError` for the whole class (see `process.rbs`).
+module RigorCoreOverlay
+  module Ruby41OpenSSLPKey
+    def encapsulate: () -> [ String, String ]
+
+    def decapsulate: (string ciphertext) -> String
+  end
+
+  module Ruby41OpenSSLHPKESingleton
+    def keygen: (OpenSSL::HPKE::Suite suite) -> OpenSSL::PKey::PKey
+  end
+
+  module Ruby41OpenSSLHPKEPrivate
+    private
+
+    def keygen: (OpenSSL::HPKE::Suite suite) -> OpenSSL::PKey::PKey
+  end
+
+  module Ruby41OpenSSLHPKEContext
+    def export: (int secretlen, string label) -> String
+  end
+
+  module Ruby41OpenSSLHPKEContextReceiver
+    def decap: (string enc, OpenSSL::PKey::PKey priv, string info) -> true
+
+    def open: (string aad, string ciphertext) -> String
+
+    private
+
+    def initialize: (OpenSSL::HPKE::Suite suite) -> void
+  end
+
+  module Ruby41OpenSSLHPKEContextSender
+    def encap: (string pub, string info) -> String
+
+    def seal: (string aad, string plaintext) -> String
+
+    private
+
+    def initialize: (OpenSSL::HPKE::Suite suite) -> void
+  end
+
+  module Ruby41OpenSSLHPKESuite
+    def aead_id: () -> Integer
+
+    def kdf_id: () -> Integer
+
+    def kem_id: () -> Integer
+
+    private
+
+    def initialize: (String kem, String kdf, String aead) -> void
+                  | (Integer kem, Integer kdf, Integer aead) -> void
+  end
+end
+
+class OpenSSL::PKey::PKey
+  include RigorCoreOverlay::Ruby41OpenSSLPKey
+end
+
+module OpenSSL
+  module HPKE
+    include RigorCoreOverlay::Ruby41OpenSSLHPKEPrivate
+    extend RigorCoreOverlay::Ruby41OpenSSLHPKESingleton
+
+    class Context
+      include RigorCoreOverlay::Ruby41OpenSSLHPKEContext
+
+      class Receiver < Context
+        include RigorCoreOverlay::Ruby41OpenSSLHPKEContextReceiver
+      end
+
+      class Sender < Context
+        include RigorCoreOverlay::Ruby41OpenSSLHPKEContextSender
+      end
+    end
+
+    class HPKEError < OpenSSL::OpenSSLError
+    end
+
+    class Suite
+      include RigorCoreOverlay::Ruby41OpenSSLHPKESuite
+    end
+  end
+end

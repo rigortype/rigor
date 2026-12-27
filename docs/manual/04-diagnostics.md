@@ -83,11 +83,11 @@ no `documentation_url`).
 
 Run `rigor explain <rule>` for full firing conditions and exemptions.
 `RUBY_VERSION` / `RUBY_ENGINE` / default-gem `X::VERSION` guards fold
-against the **running** Ruby interpreter, never `target_ruby`: their
-dead arm is elided without firing `flow.unreachable-branch` or
-`flow.always-truthy-condition` (except Ruby-deprecation rules such as
+against the **running** Ruby interpreter, never `target_ruby` (except
+Ruby-deprecation rules such as
 [`call.deprecated-ruby2-keywords`](#rule-call-deprecated-ruby2-keywords),
-which read an explicit `target_ruby`; see
+which read an explicit `target_ruby`): their dead arm is elided without
+firing `flow.unreachable-branch` or `flow.always-truthy-condition` (see
 [Version-guard condition folding](../type-specification/control-flow-analysis.md#version-guard-condition-folding)).
 Because Ruby 4.0 and 4.1 hosts can therefore differ on `RUBY_VERSION`
 guards, run Rigor on the matching Ruby and pin Rigor's Ruby in CI

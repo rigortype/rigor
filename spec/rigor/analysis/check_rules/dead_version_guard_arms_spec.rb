@@ -318,7 +318,7 @@ RSpec.describe "dead version-guard arms" do
       expect(diags.select { |d| d.rule == "call.possible-nil-receiver" }).to be_empty
 
       undefined = diags.select { |d| d.rule == "call.undefined-method" }
-      if Gem::Version.new(RUBY_VERSION) < Gem::Version.new("4.1")
+      if RUBY_VERSION < "4.1"
         expect(undefined).to be_empty
       else
         expect(undefined.map { |d| [d.receiver_type, d.method_name, d.line] })

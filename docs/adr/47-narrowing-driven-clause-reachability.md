@@ -323,8 +323,7 @@ decides whether two supported host Rubies may report different diagnostics on th
 `DeadVersionGuardArms` across Ruby 4.0 and 4.1 hosts, regardless of `target_ruby`. Document that
 4.0 and 4.1 hosts can differ on `RUBY_VERSION` guards, advise running Rigor on the matching Ruby and
 pinning Rigor's Ruby in CI when identical diagnostics are required, and pin the `#4372` example in
-`spec/rigor/analysis/check_rules/dead_version_guard_arms_spec.rb`. Keying the run cache and
-incremental snapshot on the running Ruby is tracked in
+`spec/rigor/analysis/check_rules/dead_version_guard_arms_spec.rb`. Keying the run cache and incremental snapshot on the running Ruby shipped in
 [#4349](https://github.com/rigortype/rigor/pull/4349).
 
 **Rejected.**

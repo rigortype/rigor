@@ -14,10 +14,10 @@ and trust every line of output.
 ```sh
 # try it in your project, with mise installed
 mise install ruby@4.0
-MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.5.1 -- rigor check app lib
+MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.5.2 -- rigor check app lib
 ```
 
-The first line puts Ruby 4.0 in mise's own store; the second runs Rigor on it without changing your project's Ruby or your mise config (`rigor check` keeps its cache under `.rigor/`). To keep Rigor in a project, see [Get started](#get-started-in-one-prompt).
+The first line puts a supported Ruby (4.0 or 4.1) in mise's own store; the second runs Rigor on it without changing your project's Ruby or your mise config (`rigor check` keeps its cache under `.rigor/`). Use `ruby@4.1` instead of `ruby@4.0` when you want Rigor's Ruby 4.1 host (rigortype 0.5.2 or later). To keep Rigor in a project, see [Get started](#get-started-in-one-prompt).
 
 No annotations required, no runtime dependency, no changes to your
 code — and any RBS you do add, Rigor reads and uses. Rigor parses Ruby
@@ -109,12 +109,12 @@ See the [installation guide](https://rigor.typedduck.fail/manual/01-installation
 **Manual install** — Rigor is a tool, not a library: it stays **out of your project's `Gemfile`**, and its version is pinned beside the project. Which pin depends on the Ruby your project selects:
 
 ```sh
-# the project already runs Ruby 4.0
-mise use ruby@4.0              # records the project's Ruby; skip if it already selects a 4.0
+# the project already runs Ruby 4.0 or 4.1 (4.1 needs rigortype 0.5.2+)
+mise use ruby@4.0              # or ruby@4.1; skip if the project already selects one
 mise use --pin gem:rigortype
 ```
 
-A project on any other Ruby commits a Rigor-only [pinned bundle](https://rigor.typedduck.fail/manual/01-installation/#secondary--a-pinned-bundle) instead, because `mise use ruby@4.0` would replace its Ruby. Global installs (`mise use -g`, a bare `gem install`) are for disposable environments such as CI jobs and containers.
+A project on any other Ruby commits a Rigor-only [pinned bundle](https://rigor.typedduck.fail/manual/01-installation/#secondary--a-pinned-bundle) instead, because `mise use ruby@4.0` (or `ruby@4.1`) would replace its Ruby. Global installs (`mise use -g`, a bare `gem install`) are for disposable environments such as CI jobs and containers.
 
 Already using Rigor? [`docs/UPGRADE.md`](https://github.com/rigortype/rigor/blob/master/docs/UPGRADE.md) lists what to do and which habits to change.
 

@@ -19,13 +19,13 @@ run `which -a rigor`.
 | What you find | What to do |
 | --- | --- |
 | `rigortype` in the application's `Gemfile` | Run `bundle remove rigortype` under the project's Ruby, so `Gemfile.lock` drops it too, then pin (below). |
-| A `gem:rigortype` line, and the project's Ruby is not 4.0 | Delete the line and use a [pinned bundle](manual/01-installation.md#secondary--a-pinned-bundle). |
+| A `gem:rigortype` line, and the project's Ruby is not 4.0 or 4.1 | Delete the line and use a [pinned bundle](manual/01-installation.md#secondary--a-pinned-bundle). |
 | Only a global install (`mise use -g`, `gem install` on your machine) | Pin per project, check that the pin works, then remove the global one. |
-| `nix run` or `nix profile install` without a release tag | Name it: `nix run github:rigortype/rigor/v0.5.1#rigor -- check`. |
-| CI runs `gem install rigortype` or uses an image tag without a version | Name the version: `gem install rigortype -v 0.5.1`. |
-| `.github/rigor/Gemfile.lock`, or a pinned `gem:rigortype` in a project on Ruby 4.0 | Nothing to change. |
+| `nix run` or `nix profile install` without a release tag | Name it: `nix run github:rigortype/rigor/v0.5.2#rigor -- check`. |
+| CI runs `gem install rigortype` or uses an image tag without a version | Name the version: `gem install rigortype -v 0.5.2`. |
+| `.github/rigor/Gemfile.lock`, or a pinned `gem:rigortype` in a project on Ruby 4.0 or 4.1 | Nothing to change. |
 
-To pin: in a project on Ruby 4.0 with mise, `mise use --pin gem:rigortype@0.5.1`; otherwise, create the
+To pin: in a project on Ruby 4.0 or 4.1 with mise, `mise use --pin gem:rigortype@0.5.2` (Ruby 4.1 needs rigortype 0.5.2 or later); otherwise, create the
 [pinned bundle](manual/01-installation.md#secondary--a-pinned-bundle).
 
 ## Change these habits
@@ -53,12 +53,12 @@ mise install ruby@4.0
 BUNDLE_GEMFILE=.github/rigor/Gemfile mise exec ruby@4.0 -- bundle install
 ```
 
-In a project on Ruby 4.0 pinned with mise, run `rigor check`; where mise is not activated, as in most
+In a project on Ruby 4.0 or 4.1 pinned with mise, run `rigor check`; where mise is not activated, as in most
 agent shells, run `mise exec -- rigor check`.
 
-With asdf or rbenv, write `ASDF_RUBY_VERSION=<a 4.0.x>` or `RBENV_VERSION=<a 4.0.x>` in place of
-`mise exec ruby@4.0 --` in the commands on this page, and install that Ruby with `asdf install ruby <a 4.0.x>`
-or `rbenv install <a 4.0.x>` in place of `mise install ruby@4.0`.
+With asdf or rbenv, write `ASDF_RUBY_VERSION=<a 4.0.x or 4.1.x>` or `RBENV_VERSION=<a 4.0.x or 4.1.x>` in place of
+`mise exec ruby@4.0 --` (or `ruby@4.1 --` on 4.1) in the commands on this page, and install that Ruby with `asdf install ruby <version>`
+or `rbenv install <version>` in place of `mise install ruby@4.0` (or `ruby@4.1`).
 
 ## Upgrade the pinned version
 
@@ -77,7 +77,7 @@ or `rbenv install <a 4.0.x>` in place of `mise install ruby@4.0`.
    `Gemfile.lock` and `SHA256SUMS`, check them, replace the two files and run `bundle install` with
    `BUNDLE_FROZEN=true`.
 
-   With a mise pin in a project on Ruby 4.0, replace `X.Y.Z` with the new version:
+   With a mise pin in a project on Ruby 4.0 or 4.1, replace `X.Y.Z` with the new version:
 
    ```sh
    mise use --pin gem:rigortype@X.Y.Z

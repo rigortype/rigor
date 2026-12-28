@@ -189,15 +189,14 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
       expect(fold(4, :lcm, [6]).value).to eq(12)
     end
 
-    it "folds Float#div / #remainder and Integer / Rational #eql?" do
+    it "folds Float#div / #remainder" do
       expect(fold(5.0, :div, [2]).value).to eq(2)
       expect(fold(5.0, :remainder, [2]).value).to eq(1.0)
       # Float#div(0) raises ZeroDivisionError at fold time; the invoke rescues to nil.
       expect(fold(5.0, :div, [0])).to be_nil
-      expect(fold(1, :eql?, [1]).value).to be(true)
-      expect(fold(1, :eql?, [1.0]).value).to be(false)
-      expect(fold(Rational(1, 2), :eql?, [Rational(1, 2)]).value).to be(true)
-      expect(fold(Rational(1, 2), :eql?, [0.5]).value).to be(false)
+      # `eql?` is deliberately NOT folded: collapsing it on union receivers trips
+      # `flow.always-truthy-condition` where literal_test_narrowing_spec.rb pins silence.
+      expect(fold(1, :eql?, [1])).to be_nil
     end
 
     it "folds Float#next_float / #prev_float" do
@@ -283,12 +282,13 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
       expect(fold(:foo, :next).value).to eq(:fop)
     end
 
-    it "folds Symbol#=== / #casecmp / #casecmp?" do
-      expect(fold(:a, :===, [:a]).value).to be(true)
-      expect(fold(:a, :===, [:b]).value).to be(false)
+    it "folds Symbol#casecmp / #casecmp?" do
       expect(fold(:abc, :casecmp, [:ABD]).value).to eq(-1)
       expect(fold(:abc, :casecmp?, [:ABD]).value).to be(false)
       expect(fold(:abc, :casecmp?, [:ABC]).value).to be(true)
+      # `===` is deliberately NOT folded: collapsing it on union receivers trips
+      # `flow.always-truthy-condition` where literal_test_narrowing_spec.rb pins silence.
+      expect(fold(:a, :===, [:a])).to be_nil
     end
 
     it "folds Rational arithmetic and projections" do
@@ -319,13 +319,6 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
       g = fold(12, :gcdlcm, [8])
       expect(g).to be_a(Rigor::Type::Tuple)
       expect(g.elements.map(&:value)).to eq([4, 24])
-    end
-
-    it "folds Integer#bit_count (Ruby 4.1+) to the population count", if: Integer.method_defined?(:bit_count) do
-      expect(fold(0b1010, :bit_count).value).to eq(2)
-      expect(fold(0, :bit_count).value).to eq(0)
-      # A negative receiver raises ArgumentError at fold time; the invoke rescues to nil.
-      expect(fold(-1, :bit_count)).to be_nil
     end
 
     it "lifts String#partition / #rpartition to a 3-slot Tuple" do

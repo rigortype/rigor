@@ -47,10 +47,6 @@ module Rigor
         NUMERIC_BINARY = Set[
           :+, :-, :*, :/, :%, :**, :&, :|, :^, :<<, :>>,
           :<, :<=, :>, :>=, :==, :!=, :<=>,
-          # `eql?` is the strict-equality sibling of `==` — deterministic on literals
-          # (`1.eql?(1.0)` is `false`). The catalog already folds it for Float (`flo_eql` leaf);
-          # the hand entry closes the Integer gap, where it inherits `Numeric#eql?` (`dispatch`).
-          :eql?,
           :gcd, :lcm, :fdiv, :quo, :ceildiv, :[],
           # `div` / `remainder` are catalog-`leaf` on Integer but reach the `dispatch`-classified
           # `Numeric` body (`num_div` / `num_remainder`, which coerce) on Float. On concrete
@@ -78,11 +74,12 @@ module Rigor
           # `casecmp?` → bool/nil.
           :casecmp, :casecmp?
         ].freeze
-        # `===` on Symbol is plain equality (no case/`=~` semantics), and `casecmp` / `casecmp?`
-        # are the Symbol twins of the already-folded String forms — deterministic, no locale read.
-        # The catalog classifies all three `dispatch`; on concrete literal operands none reaches
-        # user code.
-        SYMBOL_BINARY  = Set[:==, :!=, :<=>, :<, :<=, :>, :>=, :===, :casecmp, :casecmp?].freeze
+        # (`===` is deliberately NOT here: folding it collapses literal `===` tests on union
+        # receivers into always-true constants, tripping `flow.always-truthy-condition` where
+        # `literal_test_narrowing_spec.rb` pins silence. `eql?` stays out for the same reason —
+        # see `RATIONAL_BINARY`. `casecmp` / `casecmp?` need no entry either: unlike their String
+        # twins (`dispatch` in the catalog) the Symbol ones are catalog-`leaf` and already fold.)
+        SYMBOL_BINARY  = Set[:==, :!=, :<=>, :<, :<=, :>, :>=].freeze
         BOOL_BINARY    = Set[:&, :|, :^, :==, :!=, :===].freeze
         NIL_BINARY     = Set[:==, :!=].freeze
         # Rational arithmetic / ordering are exact and pure. Division (`/`) and `**` may return a
@@ -90,13 +87,13 @@ module Rigor
         # `!=` are deliberately EXCLUDED: `Rational#==` (`nurat_eqeq_p`) routes through `rb_funcall(:==)` on
         # the operands — user-redefinable — so the catalog classifies it `:dispatch` and the equality stays
         # the RBS `bool`. (The set would otherwise bypass that gate.)
+        # `eql?` is deliberately NOT folded (unlike the catalog-`leaf` Complex `eql?`): folding it
+        # collapses literal `eql?` tests on union receivers into per-member constants, tripping
+        # `flow.always-truthy-condition` where `literal_test_narrowing_spec.rb` pins silence — the
+        # same reason `Symbol#===` stays out of `SYMBOL_BINARY`.
         RATIONAL_BINARY = Set[
           :+, :-, :*, :/, :**, :<=>, :<, :<=, :>, :>=,
-          :div, :modulo, :%, :remainder, :fdiv, :quo,
-          # `eql?` (strict equality) is NOT excluded like `==` above: `Numeric#eql?` on core
-          # literals is deterministic (`Rational(1, 2).eql?(0.5)` is `false`), and Complex already
-          # folds it through the catalog (`nucomp_eql_p` leaf).
-          :eql?
+          :div, :modulo, :%, :remainder, :fdiv, :quo
         ].freeze
         # Complex arithmetic. `ops_for` gains a `Complex` branch so these reach the binary fold path
         # (Complex was previously unary-only). `/` and `**` stay foldable (Complex result). `==` / `!=` are
@@ -150,11 +147,11 @@ module Rigor
           # the RBS tier exactly as it does today — this only closes the 0-arg gap.
           # `abs2` (`self * self`, always a non-negative Integer) is the Integer sibling of the
           # already-folded `Rational#abs2` / `Complex#abs2`.
-          # `bit_count` (Ruby 4.1+, `rb_int_bit_count`) is the `bit_length` sibling — the population
-          # count of the receiver's binary representation. A negative receiver raises `ArgumentError`,
-          # declined by the invoke's own rescue; on Rubies without the method the same rescue
-          # declines the fold, so the entry is safe to carry unconditionally.
-          :rationalize, :abs2, :bit_count
+          # (`bit_count`, Ruby 4.1+, is deliberately NOT here although it is pure: folding it to a
+          # per-version `Constant` breaks the cross-version `ruby41_core_methods` fixture and its
+          # shared precision snapshot, which pin the declared `Integer` return on every supported
+          # Ruby. Revisit with version-conditional goldens if that machinery ever exists.)
+          :rationalize, :abs2
         ].freeze
         FLOAT_UNARY = Set[
           :zero?, :positive?, :negative?, :nonzero?,

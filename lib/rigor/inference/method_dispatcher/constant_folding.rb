@@ -47,7 +47,18 @@ module Rigor
         NUMERIC_BINARY = Set[
           :+, :-, :*, :/, :%, :**, :&, :|, :^, :<<, :>>,
           :<, :<=, :>, :>=, :==, :!=, :<=>,
+          # `eql?` is the strict-equality sibling of `==` — deterministic on literals
+          # (`1.eql?(1.0)` is `false`). The catalog already folds it for Float (`flo_eql` leaf);
+          # the hand entry closes the Integer gap, where it inherits `Numeric#eql?` (`dispatch`).
+          :eql?,
           :gcd, :lcm, :fdiv, :quo, :ceildiv, :[],
+          # `div` / `remainder` are catalog-`leaf` on Integer but reach the `dispatch`-classified
+          # `Numeric` body (`num_div` / `num_remainder`, which coerce) on Float. On concrete
+          # literal operands neither dispatches to user code — `coerce` on core literals is closed
+          # — so the fold is pure here, the same argument the bit-test predicates below already
+          # rely on. `Float#div(0)` raises (`ZeroDivisionError`), declined by the invoke's own rescue,
+          # and a NaN `remainder` is declined by `foldable_constant_value?`.
+          :div, :remainder,
           # Integer bit-test predicates (`(self & mask) <=> mask|0`). The catalog marks them `:dispatch` only
           # because a non-Integer mask would route through `to_int`; a concrete Integer literal never does,
           # so the fold is pure here — the sibling of the already-folded bit-reference `:[]`. Integer-only,
@@ -67,7 +78,11 @@ module Rigor
           # `casecmp?` → bool/nil.
           :casecmp, :casecmp?
         ].freeze
-        SYMBOL_BINARY  = Set[:==, :!=, :<=>, :<, :<=, :>, :>=].freeze
+        # `===` on Symbol is plain equality (no case/`=~` semantics), and `casecmp` / `casecmp?`
+        # are the Symbol twins of the already-folded String forms — deterministic, no locale read.
+        # The catalog classifies all three `dispatch`; on concrete literal operands none reaches
+        # user code.
+        SYMBOL_BINARY  = Set[:==, :!=, :<=>, :<, :<=, :>, :>=, :===, :casecmp, :casecmp?].freeze
         BOOL_BINARY    = Set[:&, :|, :^, :==, :!=, :===].freeze
         NIL_BINARY     = Set[:==, :!=].freeze
         # Rational arithmetic / ordering are exact and pure. Division (`/`) and `**` may return a
@@ -77,7 +92,11 @@ module Rigor
         # the RBS `bool`. (The set would otherwise bypass that gate.)
         RATIONAL_BINARY = Set[
           :+, :-, :*, :/, :**, :<=>, :<, :<=, :>, :>=,
-          :div, :modulo, :%, :remainder, :fdiv, :quo
+          :div, :modulo, :%, :remainder, :fdiv, :quo,
+          # `eql?` (strict equality) is NOT excluded like `==` above: `Numeric#eql?` on core
+          # literals is deterministic (`Rational(1, 2).eql?(0.5)` is `false`), and Complex already
+          # folds it through the catalog (`nucomp_eql_p` leaf).
+          :eql?
         ].freeze
         # Complex arithmetic. `ops_for` gains a `Complex` branch so these reach the binary fold path
         # (Complex was previously unary-only). `/` and `**` stay foldable (Complex result). `==` / `!=` are
@@ -91,7 +110,10 @@ module Rigor
         # catalog tier declines and the intersection alone fails to fold. A concrete Set argument's `each`
         # is the pure core method, so the fold is sound; the hand-rolled allow-list is the right tool,
         # mirroring the bit-test predicates. (The other binary set ops keep folding through the catalog.)
-        SET_BINARY = Set[:&, :intersection].freeze
+        # `intersect?` is the predicate twin of `&` / `intersection` — pure over two concrete sets.
+        # The catalog flags it `dispatch` (it drives Set's own internal iterator, like `&` before
+        # it), so the hand list carries it for the same reason.
+        SET_BINARY = Set[:&, :intersection, :intersect?].freeze
 
         # v0.0.3 C — pure unary catalogue. Each method must:
         # - take zero arguments,
@@ -128,7 +150,11 @@ module Rigor
           # the RBS tier exactly as it does today — this only closes the 0-arg gap.
           # `abs2` (`self * self`, always a non-negative Integer) is the Integer sibling of the
           # already-folded `Rational#abs2` / `Complex#abs2`.
-          :rationalize, :abs2
+          # `bit_count` (Ruby 4.1+, `rb_int_bit_count`) is the `bit_length` sibling — the population
+          # count of the receiver's binary representation. A negative receiver raises `ArgumentError`,
+          # declined by the invoke's own rescue; on Rubies without the method the same rescue
+          # declines the fold, so the entry is safe to carry unconditionally.
+          :rationalize, :abs2, :bit_count
         ].freeze
         FLOAT_UNARY = Set[
           :zero?, :positive?, :negative?, :nonzero?,
@@ -187,7 +213,11 @@ module Rigor
           :zero?, :nonzero?,
           :abs, :magnitude, :abs2, :arg, :angle, :phase,
           :conjugate, :conj, :real, :imaginary, :imag,
-          :to_c, :-@, :+@
+          :to_c, :-@, :+@,
+          # `rationalize` is the Complex twin of the already-folded `Rational#rationalize` — pure
+          # for a zero imaginary part; a non-zero one raises `RangeError`, declined by the invoke's
+          # own rescue. The catalog classifies it `dispatch`, so the hand entry carries it.
+          :rationalize
         ].freeze
 
         STRING_FOLD_BYTE_LIMIT = 4096
@@ -673,8 +703,16 @@ module Rigor
         # per-position `Tuple[Constant[Integer]…]`. The no-arg `first` / `last` / `min` / `max` stay on the
         # unary path (single Integer endpoint).
         RANGE_FOLD_BINARY_METHODS = Set[:first, :last, :take, :min, :max].freeze
+        # The 1-arg Range predicates. `overlap?(other)` reads only the endpoints (O(1) — no
+        # enumeration, so endless ranges fold too); `count(x)` with an Integer argument is
+        # `cover? ? 1 : 0` on an integer range (every element is a distinct Integer), so it never
+        # materialises either. A non-Integer `count` argument declines: `(1..3).count(2.0)` is 1 at
+        # run time (`2.0 == 2`), but fractional and non-numeric spellings stay with the RBS tier
+        # rather than risk a subtle mismatch.
+        RANGE_PREDICATE_BINARY_METHODS = Set[:overlap?, :count].freeze
         RANGE_TO_A_LIMIT = 16
-        private_constant :RANGE_FOLD_METHODS, :RANGE_FOLD_BINARY_METHODS, :RANGE_TO_A_LIMIT
+        private_constant :RANGE_FOLD_METHODS, :RANGE_FOLD_BINARY_METHODS, :RANGE_PREDICATE_BINARY_METHODS,
+                         :RANGE_TO_A_LIMIT
 
         def try_fold_range_constant_unary(receiver_values, method_name)
           return nil unless RANGE_FOLD_METHODS.include?(method_name)
@@ -759,6 +797,34 @@ module Rigor
           Type::Combinator.tuple_of(*values.map { |v| Type::Combinator.constant_of(v) })
         end
 
+        def try_fold_range_predicate_binary(receiver_values, method_name, arg_values)
+          return nil unless RANGE_PREDICATE_BINARY_METHODS.include?(method_name)
+          return nil unless receiver_values.size == 1 && arg_values.size == 1
+
+          range = receiver_values.first
+          return nil unless range.is_a?(Range)
+
+          case method_name
+          when :overlap? then range_overlap_constant(range, arg_values.first)
+          when :count then range_count_constant(range, arg_values.first)
+          end
+        rescue StandardError
+          nil
+        end
+
+        def range_overlap_constant(range, other)
+          return nil unless other.is_a?(Range)
+
+          Type::Combinator.constant_of(range.overlap?(other))
+        end
+
+        def range_count_constant(range, arg)
+          return nil unless range.begin.is_a?(Integer) && range.end.is_a?(Integer)
+          return nil unless arg.is_a?(Integer)
+
+          Type::Combinator.constant_of(range.cover?(arg) ? 1 : 0)
+        end
+
         # The n elements a head/tail projection selects, in Ruby's order. For an ascending integer range
         # `min(n)` is the leading `n` (`first(n)`) and `max(n)` the trailing `n` reversed (descending), so
         # neither needs the full sort `Array#min`/`#max` would do.
@@ -773,6 +839,9 @@ module Rigor
         def try_fold_binary_set(receiver_values, method_name, arg_values)
           range_lift = try_fold_range_constant_binary(receiver_values, method_name, arg_values)
           return range_lift if range_lift
+
+          range_predicate = try_fold_range_predicate_binary(receiver_values, method_name, arg_values)
+          return range_predicate if range_predicate
 
           string_lift = try_fold_string_array_binary(receiver_values, method_name, arg_values)
           return string_lift if string_lift
@@ -806,7 +875,9 @@ module Rigor
         # `partition` / `rpartition` always return a fixed 3-element `[head, separator, tail]` Array whose
         # members are substrings of the receiver (bounded by the input), so they lift to a precise 3-slot
         # `Tuple[Constant…]`.
-        STRING_ARRAY_BINARY_METHODS = Set[:split, :scan, :partition, :rpartition].freeze
+        # `lines(separator)` is the 1-arg sibling of the already-lifted no-arg `lines` — the result
+        # partitions the receiver, so its bytes never exceed the input's.
+        STRING_ARRAY_BINARY_METHODS = Set[:split, :scan, :partition, :rpartition, :lines].freeze
         STRING_ARRAY_LIFT_LIMIT = 32
         private_constant :STRING_ARRAY_UNARY_METHODS,
                          :STRING_ARRAY_BINARY_METHODS,

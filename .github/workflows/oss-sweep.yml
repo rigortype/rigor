@@ -27,6 +27,11 @@ on:
     - cron: "0 3 * * 1"
   workflow_dispatch:
     inputs:
+      ruby_version:
+        description: "ruby/setup-ruby series for the Rigor runtime (e.g. 4.0, 4.1); issue #1693 comparison runs"
+        required: false
+        default: "4.0"
+        type: string
       recalibrate:
         description: "Recalibrate thresholds from this run (deletes stored values)"
         type: boolean
@@ -35,15 +40,23 @@ on:
   # (.github/workflows/release-gate.yml). The release gate calls it
   # advisory-only during the v0.2.0 trial (ADR-50).
   workflow_call:
+    inputs:
+      ruby_version:
+        description: "ruby/setup-ruby series for the Rigor runtime (default 4.0)"
+        required: false
+        type: string
+        default: "4.0"
 
 permissions:
   contents: read
 
 jobs:
   sweep:
-    name: Mastodon sweep
+    name: Mastodon sweep (Ruby ${{ inputs.ruby_version || '4.0' }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      RIGOR_HOST_RUBY: ${{ inputs.ruby_version || '4.0' }}
 
     # Cache validation runs in digest mode here without any env: the
     # `cache.validation: auto` default (#190) detects CI and switches from the
@@ -61,7 +74,7 @@ jobs:
       - name: Set up Ruby (Rigor runtime)
         uses: ruby/setup-ruby@v1.351.0
         with:
-          ruby-version: "4.0"
+          ruby-version: ${{ env.RIGOR_HOST_RUBY }}
           bundler-cache: true
 
       # Read the pinned tag/SHA from the data file.
@@ -89,8 +102,8 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: /tmp/mastodon/.rigor/cache
-          key: rigor-oss-mastodon-${{ steps.mastodon_tag.outputs.tag }}-${{ hashFiles('lib/**/*.rb', 'data/builtins/**/*.yml', 'Gemfile.lock') }}
-          restore-keys: rigor-oss-mastodon-${{ steps.mastodon_tag.outputs.tag }}-
+          key: rigor-oss-mastodon-ruby${{ env.RIGOR_HOST_RUBY }}-${{ steps.mastodon_tag.outputs.tag }}-${{ hashFiles('lib/**/*.rb', 'data/builtins/**/*.yml', 'Gemfile.lock') }}
+          restore-keys: rigor-oss-mastodon-ruby${{ env.RIGOR_HOST_RUBY }}-${{ steps.mastodon_tag.outputs.tag }}-
 
       - name: Copy Rigor config into Mastodon checkout
         run: cp data/oss-sweep/mastodon-rigor.yml /tmp/mastodon/.rigor.yml

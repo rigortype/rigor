@@ -341,6 +341,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
       l = fold("a\nb\n", :lines, ["\n"])
       expect(l).to be_a(Rigor::Type::Tuple)
       expect(l.elements.map(&:value)).to eq(%W[a\n b\n])
+      # A non-String/Regexp separator raises TypeError at fold time.
+      expect(fold("a\nb\n", :lines, [5])).to be_nil
     end
 
     it "folds a finite integer Range#sum (closed-form)" do
@@ -465,6 +467,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
     it "folds Set#intersect? to a Constant boolean" do
       expect(fold(Set[1, 2, 3], :intersect?, [Set[2, 4]]).value).to be(true)
       expect(fold(Set[1, 2, 3], :intersect?, [Set[9]]).value).to be(false)
+      # A non-Set argument raises ArgumentError at fold time; the invoke rescues to nil.
+      expect(fold(Set[1, 2, 3], :intersect?, [5])).to be_nil
     end
 
     it "declines Set#& on a non-enumerable argument" do

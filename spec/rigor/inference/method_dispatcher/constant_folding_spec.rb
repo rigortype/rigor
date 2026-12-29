@@ -161,8 +161,12 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
 
       it "declines the nil converters to keep (elem | nil) unions widened" do
         # `nil.to_i` to `Constant[0]` narrows `(elem | nil).to_i` per member where
-        # `forwarded_block_yield_type_spec.rb` pins the widened `Integer`.
+        # `forwarded_block_yield_type_spec.rb` pins the widened `Integer`. Every cut
+        # converter is pinned, so re-adding any one of them fails this spec.
         expect(fold(nil, :to_i)).to be_nil
+        expect(fold(nil, :to_f)).to be_nil
+        expect(fold(nil, :to_r)).to be_nil
+        expect(fold(nil, :to_c)).to be_nil
         expect(fold(nil, :rationalize)).to be_nil
       end
 

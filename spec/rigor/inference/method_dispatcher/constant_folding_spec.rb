@@ -189,6 +189,16 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
       expect(fold(4, :lcm, [6]).value).to eq(12)
     end
 
+    it "folds Float#div / #remainder" do
+      expect(fold(5.0, :div, [2]).value).to eq(2)
+      expect(fold(5.0, :remainder, [2]).value).to eq(1.0)
+      # Float#div(0) raises ZeroDivisionError at fold time; the invoke rescues to nil.
+      expect(fold(5.0, :div, [0])).to be_nil
+      # `eql?` is deliberately NOT folded: collapsing it on union receivers trips
+      # `flow.always-truthy-condition` where literal_test_narrowing_spec.rb pins silence.
+      expect(fold(1, :eql?, [1])).to be_nil
+    end
+
     it "folds Float#next_float / #prev_float" do
       expect(fold(1.0, :next_float).value).to be > 1.0
       expect(fold(1.0, :prev_float).value).to be < 1.0
@@ -272,6 +282,15 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
       expect(fold(:foo, :next).value).to eq(:fop)
     end
 
+    it "folds Symbol#casecmp / #casecmp?" do
+      expect(fold(:abc, :casecmp, [:ABD]).value).to eq(-1)
+      expect(fold(:abc, :casecmp?, [:ABD]).value).to be(false)
+      expect(fold(:abc, :casecmp?, [:ABC]).value).to be(true)
+      # `===` is deliberately NOT folded: collapsing it on union receivers trips
+      # `flow.always-truthy-condition` where literal_test_narrowing_spec.rb pins silence.
+      expect(fold(:a, :===, [:a])).to be_nil
+    end
+
     it "folds Rational arithmetic and projections" do
       expect(fold(Rational(1, 2), :+, [Rational(1, 3)]).value).to eq(Rational(5, 6))
       expect(fold(Rational(1, 2), :**, [2]).value).to eq(Rational(1, 4))
@@ -284,6 +303,12 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
       expect(fold(Complex(1, 2), :*, [Complex(3, 4)]).value).to eq(Complex(-5, 10))
       expect(fold(Complex(3, 4), :abs).value).to eq(5.0)
       expect(fold(Complex(1, 2), :conjugate).value).to eq(Complex(1, -2))
+    end
+
+    it "folds Complex#rationalize with a zero imaginary part, declines otherwise" do
+      expect(fold(Complex(3, 0), :rationalize).value).to eq(Rational(3, 1))
+      # A non-zero imaginary part raises RangeError at fold time.
+      expect(fold(Complex(3, 1), :rationalize)).to be_nil
     end
 
     it "lifts Integer#digits(base) / #gcdlcm to a Tuple" do
@@ -303,6 +328,14 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
 
       rp = fold("a-b-c", :rpartition, ["-"])
       expect(rp.elements.map(&:value)).to eq(["a-b", "-", "c"])
+    end
+
+    it "lifts String#lines(separator) to a per-line Tuple" do
+      l = fold("a\nb\n", :lines, ["\n"])
+      expect(l).to be_a(Rigor::Type::Tuple)
+      expect(l.elements.map(&:value)).to eq(%W[a\n b\n])
+      # A non-String/Regexp separator raises TypeError at fold time.
+      expect(fold("a\nb\n", :lines, [5])).to be_nil
     end
 
     it "folds a finite integer Range#sum (closed-form)" do
@@ -360,6 +393,24 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
       expect(fold(1..10, :first, [-1])).to be_nil
     end
 
+    it "folds Range#overlap? without enumerating (endless ranges too)" do
+      expect(fold(1..5, :overlap?, [(3..7)]).value).to be(true)
+      expect(fold(1..5, :overlap?, [(6..9)]).value).to be(false)
+      expect(fold(1.., :overlap?, [(5..)]).value).to be(true)
+      # A non-Range argument declines to the RBS tier.
+      expect(fold(1..5, :overlap?, [3])).to be_nil
+    end
+
+    it "folds Range#count(x) with an Integer argument in O(1)" do
+      expect(fold(1..3, :count, [2]).value).to eq(1)
+      expect(fold(1..3, :count, [9]).value).to eq(0)
+      # Exclusive end — 3 is not an element of 1...3.
+      expect(fold(1...3, :count, [3]).value).to eq(0)
+      # A non-Integer argument declines even though Ruby would answer 0 or 1.
+      expect(fold(1..3, :count, [2.0])).to be_nil
+      expect(fold(1..3, :count, ["a"])).to be_nil
+    end
+
     it "does not fold a NaN-producing result into a Constant" do
       # 0.0 / 0.0 == NaN, which is non-reflexive under ==; the fold must decline so it never produces a Constant[NaN].
       expect(fold(0.0, :/, [0.0])).to be_nil
@@ -404,6 +455,13 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
       # The siblings | / - / ^ fold through the catalog; & alone was the gap.
       expect(fold(Set[1, 2, 3], :&, [Set[2, 4]]).value).to eq(Set[2])
       expect(fold(Set[1, 2, 3], :intersection, [Set[2, 4]]).value).to eq(Set[2])
+    end
+
+    it "folds Set#intersect? to a Constant boolean" do
+      expect(fold(Set[1, 2, 3], :intersect?, [Set[2, 4]]).value).to be(true)
+      expect(fold(Set[1, 2, 3], :intersect?, [Set[9]]).value).to be(false)
+      # A non-Set argument raises ArgumentError at fold time; the invoke rescues to nil.
+      expect(fold(Set[1, 2, 3], :intersect?, [5])).to be_nil
     end
 
     it "declines Set#& on a non-enumerable argument" do

@@ -153,7 +153,9 @@ RSpec.describe "ADR-72 ActiveSupport overlay — deep_dup, the Hash aliases and 
     RUBY
 
     expect(call_rules(result)).to be_empty
-    expect(dumps(result)).to eq(["bool", "bool", "String", "String", "Enumerator[Array[Dynamic[top]], Range]"])
+    # Core `overlap?` folds the literal ranges to `Constant[true]`; ActiveSupport's own
+    # `overlaps?` keeps the declared `bool`.
+    expect(dumps(result)).to eq(["bool", "true", "String", "String", "Enumerator[Array[Dynamic[top]], Range]"])
   end
 
   # The must-still-fire sibling. `Range` is newly reopened by the overlay and `Object` reaches every

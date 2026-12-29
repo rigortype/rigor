@@ -1,1 +1,0 @@
-- **[inference]** Fold ten more deterministic literal calls in constant folding: `Integer#bit_count`, `Symbol#===` / `#casecmp` / `#casecmp?`, `Float#div` / `#remainder`, `Integer` / `Rational` `#eql?`, `Complex#rationalize`, `Set#intersect?`, `String#lines(separator)`, `Range#overlap?` and `Range#count(x)`. ([#4416](https://github.com/rigortype/rigor/pull/4416))

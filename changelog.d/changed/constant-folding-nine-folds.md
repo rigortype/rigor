@@ -1,0 +1,1 @@
+- **[inference]** Fold nine more deterministic literal calls in constant folding: `Symbol#casecmp` / `#casecmp?`, `Float#div` / `#remainder`, `Complex#rationalize`, `Set#intersect?`, `String#lines(separator)`, `Range#overlap?` and `Range#count(x)`. ([#4416](https://github.com/rigortype/rigor/pull/4416))

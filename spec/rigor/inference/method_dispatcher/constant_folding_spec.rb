@@ -158,6 +158,24 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
         expect(fold(false, :===, [false]).value).to be(true)
         expect(fold(false, :===, [true]).value).to be(false)
       end
+
+      it "declines the nil converters to keep (elem | nil) unions widened" do
+        # `nil.to_i` to `Constant[0]` narrows `(elem | nil).to_i` per member where
+        # `forwarded_block_yield_type_spec.rb` pins the widened `Integer`. Every cut
+        # converter is pinned, so re-adding any one of them fails this spec.
+        expect(fold(nil, :to_i)).to be_nil
+        expect(fold(nil, :to_f)).to be_nil
+        expect(fold(nil, :to_r)).to be_nil
+        expect(fold(nil, :to_c)).to be_nil
+        expect(fold(nil, :rationalize)).to be_nil
+      end
+
+      it "folds nil.& / #| / #^ over a literal argument" do
+        expect(fold(nil, :&, [true]).value).to be(false)
+        expect(fold(nil, :|, [1]).value).to be(true)
+        expect(fold(nil, :|, [false]).value).to be(false)
+        expect(fold(nil, :^, [false]).value).to be(false)
+      end
     end
 
     it "returns nil when the method is not in the unary catalogue" do
@@ -1845,6 +1863,14 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
       it "folds <=> against another Constant<Pathname>" do
         expect(fold_types(p, :<=>, [constant_of(Pathname.new("/usr/bin/ruby"))]))
           .to eq(constant_of(0))
+      end
+
+      it "folds fnmatch / fnmatch? with a String pattern" do
+        q = constant_of(Pathname.new("src/main.rb"))
+        expect(fold_types(q, :fnmatch, [constant_of("*.rb")])).to eq(constant_of(true))
+        expect(fold_types(q, :fnmatch?, [constant_of("*.c")])).to eq(constant_of(false))
+        # A non-String/Regexp operand is not a pattern; the pathname binary gate declines.
+        expect(fold_types(q, :fnmatch, [constant_of(5)])).to be_nil
       end
 
       it "lifts #split to a Tuple[dirname, basename] of Pathname constants" do

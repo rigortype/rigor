@@ -81,7 +81,11 @@ module Rigor
         # twins (`dispatch` in the catalog) the Symbol ones are catalog-`leaf` and already fold.)
         SYMBOL_BINARY  = Set[:==, :!=, :<=>, :<, :<=, :>, :>=].freeze
         BOOL_BINARY    = Set[:&, :|, :^, :==, :!=, :===].freeze
-        NIL_BINARY     = Set[:==, :!=].freeze
+        # `&` / `|` / `^` are pure boolean logic on a nil receiver (`nil & x` is always false,
+        # `nil | x` / `nil ^ x` follow the argument's truthiness) — the `nil` twins of the
+        # already-folded `true` / `false` forms. There is no NilClass catalog, so the hand lists
+        # are the only gate for nil; every entry here executes `nil`'s own core body.
+        NIL_BINARY     = Set[:==, :!=, :&, :|, :^].freeze
         # Rational arithmetic / ordering are exact and pure. Division (`/`) and `**` may return a
         # `Float`/`Complex` for some operands, all of which are foldable `Constant` value classes. `==` /
         # `!=` are deliberately EXCLUDED: `Rational#==` (`nurat_eqeq_p`) routes through `rb_funcall(:==)` on
@@ -197,6 +201,12 @@ module Rigor
           :name, :id2name, :intern
         ].freeze
         BOOL_UNARY = Set[:!, :to_s, :inspect, :&, :|, :^].freeze
+        # (`to_i` / `to_f` / `to_r` / `to_c` / `rationalize` are deliberately NOT here although
+        # `nilclass.rb` defines them as constant bodies: folding `nil.to_i` to `Constant[0]`
+        # narrows `(elem | nil).to_i` unions to per-member constants where
+        # `forwarded_block_yield_type_spec.rb` pins the widened `Integer` — the same
+        # collapse-into-constants collision that kept `Symbol#===` and `eql?` out. Revisit only
+        # with that pin's owner.)
         NIL_UNARY  = Set[:nil?, :!, :to_s, :to_a, :to_h, :inspect].freeze
         RATIONAL_UNARY = Set[
           :zero?, :integer?, :real, :abs2,
@@ -924,6 +934,10 @@ module Rigor
         PATHNAME_PURE_BINARY = Set[
           :+, :join, :sub_ext, :<=>, :==, :eql?, :===,
           :relative_path_from,
+          # `fnmatch` / `fnmatch?` delegate to `File.fnmatch` (C, no filesystem read) — a pure
+          # pattern predicate over `@path`. Only the 1-arg form folds here; a flags argument
+          # reaches the catalog-only ternary gate, which declines (`dispatch`).
+          :fnmatch, :fnmatch?,
           # `/` is the exact alias of `+` (`def /(other) = self + other`), the idiomatic path-join operator
           # (`dir / "file"`). `basename`'s 1-arg suffix-stripping form (`path.basename(".rb")` → the stem)
           # is the binary sibling of the already-folded no-arg `basename` — both are pure `@path` string

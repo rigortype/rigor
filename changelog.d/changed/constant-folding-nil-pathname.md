@@ -1,1 +1,1 @@
-- **[inference]** Fold `NilClass#to_i` / `#to_f` / `#to_r` / `#to_c` / `#rationalize`, `NilClass#&` / `#|` / `#^`, and `Pathname#fnmatch` / `#fnmatch?` with a `String` pattern. ([#4423](https://github.com/rigortype/rigor/pull/4423))
+- **[inference]** Fold `NilClass#&` / `#|` / `#^` over a literal argument, and `Pathname#fnmatch` / `#fnmatch?` with a `String` pattern. ([#4423](https://github.com/rigortype/rigor/pull/4423))

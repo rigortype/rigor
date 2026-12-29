@@ -159,14 +159,11 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ConstantFolding do
         expect(fold(false, :===, [true]).value).to be(false)
       end
 
-      it "folds the nil converters to zero" do
-        # Ruby-defined in nilclass.rb as constant bodies; there is no NilClass catalog, so the
-        # hand list is the only gate.
-        expect(fold(nil, :to_i).value).to eq(0)
-        expect(fold(nil, :to_f).value).to eq(0.0)
-        expect(fold(nil, :to_r).value).to eq(Rational(0, 1))
-        expect(fold(nil, :to_c).value).to eq(Complex(0, 0))
-        expect(fold(nil, :rationalize).value).to eq(Rational(0, 1))
+      it "declines the nil converters to keep (elem | nil) unions widened" do
+        # `nil.to_i` to `Constant[0]` narrows `(elem | nil).to_i` per member where
+        # `forwarded_block_yield_type_spec.rb` pins the widened `Integer`.
+        expect(fold(nil, :to_i)).to be_nil
+        expect(fold(nil, :rationalize)).to be_nil
       end
 
       it "folds nil.& / #| / #^ over a literal argument" do

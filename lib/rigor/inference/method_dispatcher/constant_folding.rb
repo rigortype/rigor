@@ -201,12 +201,13 @@ module Rigor
           :name, :id2name, :intern
         ].freeze
         BOOL_UNARY = Set[:!, :to_s, :inspect, :&, :|, :^].freeze
-        # `to_i` / `to_f` / `to_r` / `to_c` / `rationalize` are Ruby-defined in `nilclass.rb` as
-        # constant bodies (`0`, `0.0`, `0r`, `0i`) — total over nil, and every result is a foldable
-        # `Constant` value class. The 1-arg `rationalize(eps)` form stays declined (its `eps` is
-        # ignored at runtime, but the file's convention keeps 1-arg rationalize out everywhere —
-        # see `Integer#rationalize`).
-        NIL_UNARY  = Set[:nil?, :!, :to_s, :to_a, :to_h, :inspect, :to_i, :to_f, :to_r, :to_c, :rationalize].freeze
+        # (`to_i` / `to_f` / `to_r` / `to_c` / `rationalize` are deliberately NOT here although
+        # `nilclass.rb` defines them as constant bodies: folding `nil.to_i` to `Constant[0]`
+        # narrows `(elem | nil).to_i` unions to per-member constants where
+        # `forwarded_block_yield_type_spec.rb` pins the widened `Integer` — the same
+        # collapse-into-constants collision that kept `Symbol#===` and `eql?` out. Revisit only
+        # with that pin's owner.)
+        NIL_UNARY  = Set[:nil?, :!, :to_s, :to_a, :to_h, :inspect].freeze
         RATIONAL_UNARY = Set[
           :zero?, :integer?, :real, :abs2,
           :conj, :conjugate, :nonzero?,

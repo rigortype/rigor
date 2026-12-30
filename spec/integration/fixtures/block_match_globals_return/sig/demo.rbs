@@ -1,0 +1,8 @@
+class BlockMatchGlobalsReturn
+  def direct: (String s) -> String
+  def copy: (String s) -> String
+  def whole_match: (String s) -> String
+  def rescued: (String s) -> String
+  def later_match: (String s) -> String
+  def branch: (String s, bool flag) -> String
+end

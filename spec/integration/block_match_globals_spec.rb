@@ -26,4 +26,15 @@ RSpec.describe "fixtures/block_match_globals.rb — match globals past a block j
     end
     expect(others.map { |d| [d.line, d.rule] }).to be_empty
   end
+
+  context "with a declared return" do
+    let(:harness) { Rigor::IntegrationSupport::FixtureHarness.new("block_match_globals_return") }
+
+    it "reports the return type only on the marked methods" do
+      marked = harness.source.lines.each_with_index.filter_map { |line, i| i + 1 if line.include?("# REPORTED") }
+      reported = harness.diagnostics.select { |d| d.rule == "def.return-type-mismatch" }.map(&:line)
+      expect(marked).not_to be_empty
+      expect(reported).to eq(marked)
+    end
+  end
 end

@@ -22,8 +22,8 @@ open what the match globals read afterwards.
 
 ## Decision
 
-The mark. It added no row, and of the reports that running the programs bore out it loses 775 where the other option
-loses 1,073. Which values count as a possible Regexp is the same under both.
+The mark. It added no row, and in the trial (both built on `3a2f4606a`) it lost 775 of the reports that running the
+programs bore out where the other option lost 1,073. Which values count as a possible Regexp is the same under both.
 
 ## To undo
 

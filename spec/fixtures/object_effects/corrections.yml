@@ -84,3 +84,9 @@ Rigor::Inference::StringMutation::EMPTY_PRESERVING:
   - issue: 4395
     added: [":bit_put"]
     why: Rewrites bits in place and never changes the byte length, so a non-empty buffer stays non-empty.
+Rigor::Inference::IndexedNarrowing::SlotWrite::POSITION_SHIFTING_ADDERS:
+  - issue: 4151
+    new: { hash: { '"Array"': { set: [":insert", ":prepend", ":unshift"] } } }
+    why: >-
+      The Array adders that move later indexes, so a `receiver[key]` narrowing no longer names its element. Their rows
+      state `receiver: [adds]` like push's.

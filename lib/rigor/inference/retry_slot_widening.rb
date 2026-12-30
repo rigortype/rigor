@@ -49,6 +49,12 @@ module Rigor
           next if current.nil?
 
           post = post_table[key]
+          # A filled entry (issue #4151) has no type to widen: a scope on the edge without it drops it.
+          if IndexedNarrowing::SlotWrite.filled?(key.receiver_kind)
+            scope_acc = scope_acc.without_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key) if post.nil?
+            next
+          end
+
           if post.nil?
             next if arms && !arms_may_move?(arms, key)
 

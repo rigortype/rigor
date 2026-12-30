@@ -813,7 +813,7 @@ RSpec.describe Rigor::Scope do
         cvars: { :@@c => type }.freeze,
         globals: { :$g => type }.freeze,
         discovery: Rigor::Scope::DiscoveryIndex::EMPTY.with(discovered_classes: { "C" => :class }.freeze),
-        indexed_narrowings: { %i[local h k] => type }.freeze,
+        indexed_narrowings: { described_class::IndexedKey.new(:local, :h, :k) => type }.freeze,
         method_chain_narrowings: { %i[local r m] => type }.freeze,
         declaration_sourced: Set[%i[local x]].freeze,
         published_constant_sourced: Set[%i[local x]].freeze,

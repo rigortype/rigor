@@ -1517,11 +1517,10 @@ module Rigor
         return copied if copied
 
         bound = post_rhs.with_local(node.name, rhs_type)
-        # ADR-67 WD6b — a local whose RHS is (transitively) rooted at an inferred parameter inherits the
-        # "inferred, not declared" mark, so a subsequent use of the local declines the negative rules for the
-        # same lower-bound reason (`vindex = codepoints[i] - x; vindex < y`). The mark is STICKY across
-        # narrowing/joins (see `Scope#without_inferred_param_mark`), so a genuine rewrite from a non-param RHS
-        # must clear it here. No-op unless the `parameter_inference:` gate seeded a parameter this RHS reaches.
+        # ADR-67 WD6b — a local whose RHS is (transitively) rooted at an inferred parameter inherits the "inferred, not
+        # declared" mark, so its later uses decline the negative rules too (`vindex = codepoints[i] - x; vindex < y`).
+        # The mark is STICKY across narrowing/joins (`Scope#without_inferred_param_mark`), so a rewrite from a
+        # non-param RHS clears it here. No-op unless the `parameter_inference:` gate seeded a parameter it reaches.
         return bound.with_inferred_param_mark(node.name) if
           Analysis::CheckRules::InferredParamGuard.rooted?(node.value, scope)
 
@@ -1536,7 +1535,8 @@ module Rigor
       end
 
       def withheld_nil?(value, rhs_type, post_rhs)
-        UnmatchedCase.marked_value?(value, post_rhs) || PoppedElement.stamps?(value, rhs_type, scope, tracer)
+        UnmatchedCase.marked_value?(value, post_rhs) || IndexedNarrowing::SlotWrite.filled_read?(value, post_rhs) ||
+          PoppedElement.stamps?(value, rhs_type, scope, tracer)
       end
 
       # Issue #667 — true when this write copies a value whose constancy rests on a foreign published
@@ -1928,7 +1928,7 @@ module Rigor
         post = IndexWriteWidening.widen(node: node, current_scope: post,
                                         arg_types: index_write_arg_types(node, result_type, join_scope: operands))
         # Issue #1218 — a key that is not a literal (`h[k] ||= v`) may name a slot another `||=` narrowed.
-        post = IndexedNarrowing.invalidate_indexed_write(node, post)
+        post = IndexedNarrowing.invalidate_indexed_write(node, post, stored: result_type)
         post = post.with_indexed_narrowing(*address, result_type) if address
 
         # The value the expression yields takes the memoizing reading ({#index_compound_write_value}, #1155) for a
@@ -2007,7 +2007,7 @@ module Rigor
         stored = index_write_stored_type(node, scope)
         widened = IndexWriteWidening.widen(node: node, current_scope: post_rhs,
                                            arg_types: index_write_arg_types(node, stored, join_scope: operands))
-        widened = IndexedNarrowing.invalidate_indexed_write(node, widened)
+        widened = IndexedNarrowing.invalidate_indexed_write(node, widened, stored: stored)
         address = recordable_slot_address(node)
         widened = widened.with_indexed_narrowing(*address, stored) if address && scope.indexed_narrowing(*address)
         [stored, forget_rebound_specials(widened, node)]
@@ -2365,15 +2365,15 @@ module Rigor
       #
       # The scope effect of calling the writer `writer` on `receiver` outside a `CallNode`: the receiver widening, the
       # drop of every method-chain narrowing rooted at the receiver that `eval_call` makes after any call on it (issue
-      # #2693: `x.r ||= v`, `x.r, y = …` and `for x.r in …` call `r=`), and the receiver-wide drop of recorded
-      # `receiver[key]` narrowings `IndexedNarrowing` makes after a mutator call.
+      # #2693: `x.r ||= v`, `x.r, y = …` and `for x.r in …` call `r=`), and what `IndexedNarrowing` does to recorded
+      # `receiver[key]` narrowings after a mutator call.
       def widen_attribute_write(receiver, writer, current_scope)
         widened = MutationWidening.widen_receiver_aliases(receiver, writer, current_scope)
         stable = IndexedNarrowing.stable_receiver(receiver)
         return widened unless stable
 
         widened = widened.without_method_chain_narrowings_for(*stable)
-        IndexedNarrowing.mutator?(writer) ? widened.without_indexed_narrowings_for(*stable) : widened
+        IndexedNarrowing.invalidate_writer(receiver, writer, widened)
       end
       public :widen_attribute_write
 
@@ -2411,7 +2411,7 @@ module Rigor
       def widen_index_target(target, stored, current_scope, type_scope:)
         widened = IndexWriteWidening.widen(node: target, current_scope: current_scope,
                                            arg_types: index_write_arg_types(target, stored, type_scope: type_scope))
-        IndexedNarrowing.invalidate_indexed_write(target, widened)
+        IndexedNarrowing.invalidate_indexed_write(target, widened, stored: stored)
       end
       public :widen_index_target
 
@@ -4202,8 +4202,8 @@ module Rigor
       # the block write-back widens it ({#capture_pass_bindings}); a name `entry` does not bind is left alone. The
       # widening keeps the binding's issue #1287 marks, as {#block_pass_entry} keeps them.
       def loop_content_entry(statements, base, entry)
+        entry = IndexedNarrowing::SlotWrite.repeated(entry, statements)
         stores = loop_content_mutations(statements, base)
-        return entry if stores.empty?
 
         stores.reduce(entry) do |acc, (name, sites)|
           type = acc.local(name)
@@ -8959,7 +8959,7 @@ module Rigor
       # `Scope#with_mutated_local`): a local copied from a declaration-seeded ivar stays exempt from nil-receiver
       # reports, as it does after straight-line `r << x`.
       def block_pass_entry(call_node, block, bindings)
-        entry = build_block_entry_scope(call_node, block)
+        entry = IndexedNarrowing::SlotWrite.repeated(build_block_entry_scope(call_node, block), block.body)
         capture_pass_bindings(block, bindings).reduce(entry) do |acc, (name, type)|
           next acc.with_mutated_local(name, type) unless bindings.key?(name)
 
@@ -9021,15 +9021,15 @@ module Rigor
       # gate reads the one receiver type and escape class the rest of {#eval_call} reads.
       def repeating_block_entry(call_node, block)
         body = block.body
-        return build_block_entry_scope(call_node, block) if body.nil? || !CapturedLocals.may_touch_capture?(body, scope)
+        return build_block_entry_scope(call_node, block) unless IndexedNarrowing::SlotWrite.reentry?(body, scope)
 
         classification = repeating_block_class(call_node) || BlockCallTiming.loop_class(call_node)
         return build_block_entry_scope(call_node, block) if classification.nil?
 
         bindings = unproven_rebind_bindings(call_node, block, classification)
-        return build_block_entry_scope(call_node, block) if bindings.empty? && block_content_mutations(block).empty?
-
-        block_pass_entry(call_node, block, bindings)
+        unchanged = bindings.empty? && block_content_mutations(block).empty?
+        entry = unchanged ? build_block_entry_scope(call_node, block) : block_pass_entry(call_node, block, bindings)
+        IndexedNarrowing::SlotWrite.repeated(entry, body)
       end
 
       # The call's {ClosureEscapeAnalyzer} class when {BlockRepetition.may_repeat?} holds for it, else nil. The

@@ -93,7 +93,10 @@ module Rigor
 
         scope = visit(node, scope, walk, exempt, &)
         exempt = exempting(node, exempt)
-        walk = walk.deeper if node.instance_of?(Prism::BlockNode) || node.instance_of?(Prism::LambdaNode)
+        if node.instance_of?(Prism::BlockNode) || node.instance_of?(Prism::LambdaNode)
+          scope = IndexedNarrowing::SlotWrite.after_closure(scope, node)
+          walk = walk.deeper
+        end
         flowing &&= UnmodelledUse.flow_node?(node)
         node.rigor_each_child do |child|
           next if flowing && child.instance_of?(Prism::StatementsNode)
@@ -124,13 +127,13 @@ module Rigor
           next if block_given? && !yield(key)
           next if exempt.include?([key.receiver_kind, key.receiver_name, key.key])
 
-          kind = key.receiver_kind
+          kind = IndexedNarrowing::SlotWrite.receiver_kind(key.receiver_kind)
           name = key.receiver_name
           stale = verdicts.fetch(name) do
             verdicts[name] =
               hand_off ? call_stales?(node, kind, name, scope, walk) : write_stales?(node, kind, name, walk)
           end
-          scope = scope.with_indexed_narrowing(kind, name, key.key, floor) if stale
+          scope = IndexedNarrowing::SlotWrite.after_visit(scope, key, node, walk.nesting, stale)
         end
         scope
       end

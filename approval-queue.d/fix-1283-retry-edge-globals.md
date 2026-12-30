@@ -34,7 +34,7 @@ What it gives up:
 - A true report where Ruby raises on the first entry and the clause repairs the value: `$conn.query` with `$conn = nil`.
 - An ordinary true report on a marked name, whatever the `retry` does: a misspelt call (`$base_url.chmop("/")` in a retried body), and a condition such as `probe if $tries` or `exit unless $n`.
 
-Two false reports stay: a write through an alias (`alias $m $n`) marks only the name written, and a value that reaches a name through a chain of copies only on a third pass is not followed.
+Two false reports stay: a write through an alias (`alias $m $n`) marks only the name written, and a value that reaches a name through a chain of copies only on a third pass is not followed. Apart from the mark, a global written inside a block keeps its old type past the block, with or without a `retry`, so a report over that type stays as before.
 
 It also carries the slot marks of #4152: a global or class variable written from a marked slot takes the mark as a local does, so a condition on it is not reported.
 

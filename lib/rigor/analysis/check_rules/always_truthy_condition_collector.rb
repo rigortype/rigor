@@ -144,7 +144,7 @@ module Rigor
           # positives than the miss it would model, so `MAP[key].nil?` folding to `false` says nothing about
           # whether the key was there. The spec forbids this rule concluding from such a value; the derivation
           # is what carries the mark across `.nil?`, `!` and `&&` / `||` to the predicate the rule reads.
-          return if Inference::CertaintyGate.doubtful?(predicate, scope, declines_on: :any_doubt)
+          return if Inference::CertaintyGate.doubtful?(predicate, scope, declines_on: :report)
 
           predicate_type = scope.type_of(predicate)
           return unless predicate_type.is_a?(Type::Constant)

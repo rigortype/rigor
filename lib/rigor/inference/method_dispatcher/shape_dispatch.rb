@@ -3,6 +3,7 @@
 require_relative "../../type"
 require_relative "argument_nodes"
 require_relative "call_context"
+require_relative "range_size"
 
 module Rigor
   module Inference
@@ -229,6 +230,8 @@ module Rigor
           # `CONST = [...].freeze; CONST.any? { … }`; fixing it at the fold (not the rule) unblocks that
           # preservation.
           return nil unless context.block_type.nil?
+
+          RangeSize.mark_uncounted(context) # #4315
           return constant_set_first(context) if method_name == :first && receiver.is_a?(Type::Constant)
           return nil if receiver.is_a?(Type::Tuple) && ArgumentNodes.keyword_hash_last?(context.call_node, args) &&
                         %i[tuple_find_index tuple_rindex].include?(TUPLE_HANDLERS[method_name])

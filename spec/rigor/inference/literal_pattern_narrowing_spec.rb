@@ -416,6 +416,46 @@ RSpec.describe "literal pattern narrowing", type: :runner do
       RUBY
     end
 
+    it "narrows past a class or module that answers === as core does" do
+      expect(dumps(<<~RUBY)).to eq([":sub"])
+        require "rigor/testing"
+        include Rigor::Testing
+        class Plain; end
+        module Marker; end
+        o = [:add, :sub].sample
+        case o
+        in Integer then 1
+        in Plain | Marker then 2
+        in [Plain, x] then x
+        in :add then 3
+        else dump_type(o)
+        end
+      RUBY
+    end
+
+    {
+      "a class with its own ===" => ["class Hook; def self.===(_) = false; end", "Hook"],
+      "a subclass of such a class" => ["class Base; def self.===(_) = false; end\nclass Hook < Base; end", "Hook"],
+      "a constant holding an object" => ["Hook = Object.new", "Hook"],
+      "an array pattern over such a constant" => ["Hook = Object.new", "[Hook]"],
+      "a pin of such a constant" => ["Hook = Object.new", "^(Hook)"],
+      "a pin of a variable not known as a literal" => ["hook = Object.new", "^hook"]
+    }.each do |title, (definition, pattern)|
+      it "narrows no literal clause past #{title}" do
+        expect(dumps(<<~RUBY)).to eq([":add | :sub"])
+          require "rigor/testing"
+          include Rigor::Testing
+          #{definition}
+          o = [:add, :sub].sample
+          case o
+          in #{pattern} then 1
+          in :add then 2
+          else dump_type(o)
+          end
+        RUBY
+      end
+    end
+
     # Class patterns there are #1501: they narrow as before, and the report they draw past a guard stays.
     it "leaves class patterns as they were" do
       expect(dumps(<<~RUBY)).to eq([":a"])

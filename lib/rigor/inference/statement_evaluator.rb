@@ -2644,7 +2644,7 @@ module Rigor
         # Issue #1963 — set once a `when` test may have rebound the subject variable, which from there on no longer
         # holds the value the later tests match ({#subject_when_scopes}).
         rebound = false
-        opaque = first_opaque_in_clause(conditions)
+        opaque = first_opaque_in_clause(conditions, entry_scope)
         conditions.each_with_index do |branch, index|
           # Issue #1359 — a clause's conditions, or its pattern's pins and guard, run before its body and before
           # every later clause, and the walk types them without evaluating them, so a reader there forgets `$_` here.
@@ -2667,12 +2667,12 @@ module Rigor
         [results, falsey_scope]
       end
 
-      # Issue #4255 — the index of the first `in` clause whose pattern holds code, a guard or a pin among it
-      # ({Narrowing::InPatterns.holds_code?}), or nil. An `in` test is not evaluated here (#1501), so what such
-      # code does to the subject does not show, and no search of the node finds every way it can.
-      def first_opaque_in_clause(conditions)
+      # Issue #4255 — the index of the first `in` clause whose pattern may run code of the program's
+      # ({Narrowing::InPatterns.may_run_code?}), or nil. An `in` test is not evaluated here (#1501), so what such code
+      # does to the subject does not show, and no search of the node finds every way it can.
+      def first_opaque_in_clause(conditions, scope)
         conditions.index do |branch|
-          branch.is_a?(Prism::InNode) && Narrowing::InPatterns.holds_code?(branch.pattern)
+          branch.is_a?(Prism::InNode) && Narrowing::InPatterns.may_run_code?(branch.pattern, scope)
         end
       end
 
@@ -2874,7 +2874,7 @@ module Rigor
       # arity, hash keys, ...), so removing anything from the falsey scope would be unsound — they keep the conservative
       # shape, except a pattern of literals, which matches by `===` alone.
       #
-      # `opaque` places the clause against the first one that holds code ({#first_opaque_in_clause}): nil when there
+      # `opaque` places the clause against the first one that may run code ({#first_opaque_in_clause}): nil when there
       # is none, -1 before it, 0 or 1 at or past it. A clause of literals (issue #4255) then leaves the unmatched edge
       # as it was, which that clause's code would carry the narrowing past, and from that clause on its body too.
       def in_branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope, opaque)

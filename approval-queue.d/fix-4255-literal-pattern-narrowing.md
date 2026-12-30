@@ -49,7 +49,29 @@ end
 Turbo.new.show   # prints nothing: m is :turbo, so the reported test is false
 ```
 
-The narrowing is also given up wherever it could outlive the value it speaks of: from the first clause of a `case` that holds a guard, a non-literal pin, a lambda or an interpolation on, and in an `&&` / `||` chain that writes the variable. A `case` with a guard early on therefore reads as it did before this change from there on. Looking for the rebinding instead missed stored closures and other objects.
+The narrowing is also given up wherever it could outlive the value it speaks of: from the first clause of a `case` that holds a guard, a lambda, an interpolation, a constant that is not a class or module with core's `===`, or a pin of a value not known as a literal on, and in an `&&` / `||` chain that writes the variable. A `case` with a guard early on therefore reads as it did before this change from there on. Looking for the rebinding instead missed stored closures and other objects.
+
+One case is left open as a known limit. An array, hash or find pattern calls `deconstruct` or `deconstruct_keys` on the subject, and no class of a literal has either unless the program adds it. One that does, and that gives the variable another value, leaves a later literal clause reporting a false row:
+
+```ruby
+class NilClass
+  def deconstruct = ($job.fill; [1])
+end
+
+class Job
+  def initialize = (@v = nil)
+  def fill = (@v = 3)
+  def run
+    case @v
+    in [9] then puts "never"
+    in nil then puts @v + 1   # call.undefined-method: `+' for nil
+    end
+  end
+end
+
+$job = Job.new
+$job.run   # prints 4
+```
 
 ## To undo
 

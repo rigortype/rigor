@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../../type"
 require_relative "../operand_effects"
+require_relative "case_miss_verdict"
 require_relative "complements"
 
 module Rigor
@@ -42,25 +43,31 @@ module Rigor
           end
         end
 
-        # Whether `pattern` holds code of its own — a guard, a pin of anything but a literal or a constant, a lambda, an
-        # interpolation or a command literal — that may give the subject another value, through a closure or another
-        # object as well as by a write it shows.
-        def holds_code?(pattern)
+        # Whether trying `pattern` against the subject may run code that gives the subject another value, through a
+        # closure or another object as well as by a write it shows: a guard, a lambda, an interpolation, a command
+        # literal, `self`, a constant that is not a class or module with core's `===`
+        # ({CaseMissVerdict.core_case_equality?}), or a pin of a value not known as a literal. A `deconstruct` a
+        # program adds to the class of a literal is not looked for.
+        def may_run_code?(pattern, scope)
           case pattern
-          when Prism::IfNode, Prism::UnlessNode, Prism::PinnedVariableNode, Prism::LambdaNode,
-               Prism::EmbeddedStatementsNode, Prism::XStringNode
+          when Prism::IfNode, Prism::UnlessNode, Prism::LambdaNode, Prism::EmbeddedStatementsNode,
+               Prism::EmbeddedVariableNode, Prism::XStringNode, Prism::InterpolatedXStringNode, Prism::SelfNode
             true
-          when Prism::PinnedExpressionNode then !constant_or_literal?(pattern.expression)
-          else pattern.compact_child_nodes.any? { |child| holds_code?(child) }
+          when Prism::ConstantReadNode, Prism::ConstantPathNode
+            !CaseMissVerdict.core_case_equality?(pattern, scope)
+          when Prism::PinnedVariableNode then !scope.type_of(pattern.variable).is_a?(Type::Constant)
+          when Prism::PinnedExpressionNode then !literal_value?(pattern.expression, scope)
+          else pattern.compact_child_nodes.any? { |child| may_run_code?(child, scope) }
           end
         end
 
-        def constant_or_literal?(node)
+        # Whether `node` is a literal, or a constant the engine knows as one.
+        def literal_value?(node, scope)
           case node
-          when Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::IntegerNode, Prism::FloatNode,
-               Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode, Prism::SymbolNode,
-               Prism::RegularExpressionNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode
+          when Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode,
+               Prism::SymbolNode, Prism::RegularExpressionNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode
             true
+          when Prism::ConstantReadNode, Prism::ConstantPathNode then scope.type_of(node).is_a?(Type::Constant)
           else false
           end
         end

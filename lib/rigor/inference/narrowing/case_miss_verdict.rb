@@ -138,15 +138,28 @@ module Rigor
           end
         end
 
-        def class_verdict(node, miss, scope)
+        # Issue #4255 — whether the constant `node` names a class or module that answers `===` as core does: neither
+        # the project nor its RBS gives it, or an ancestor of it, a `===` of its own.
+        def core_case_equality?(node, scope)
+          class_name = known_class_name(node, scope)
+          !class_name.nil? && !custom_case_equality?(class_name, scope)
+        end
+
+        # The class or module the constant `node` names, or nil for a value constant or one nothing declares.
+        def known_class_name(node, scope)
           node_type = scope.type_of(node)
-          return :unknown if node_type && !node_type.is_a?(Type::Singleton)
+          return nil if node_type && !node_type.is_a?(Type::Singleton)
 
           class_name =
             node_type.is_a?(Type::Singleton) ? node_type.class_name : Narrowing.lexical_class_name(node, scope)
-          return :unknown if class_name.nil?
-          return :unknown unless scope.environment.class_known?(class_name) || scope.declared_class?(class_name)
-          return :unknown if custom_case_equality?(class_name, scope)
+          return nil if class_name.nil?
+
+          class_name if scope.environment.class_known?(class_name) || scope.declared_class?(class_name)
+        end
+
+        def class_verdict(node, miss, scope)
+          class_name = known_class_name(node, scope)
+          return :unknown if class_name.nil? || custom_case_equality?(class_name, scope)
 
           certainty = Narrowing.class_pattern_certainty(Type::Combinator.constant_of(miss), class_name,
                                                         environment: scope.environment, scope: scope)
@@ -247,7 +260,7 @@ module Rigor
           kind == :local ? probe.with_local(name, bot) : probe.with_ivar(name, bot)
         end
 
-        private_class_method :read_slot, :unwrap_parens, :refusing_literal?, :class_verdict,
+        private_class_method :read_slot, :unwrap_parens, :refusing_literal?, :class_verdict, :known_class_name,
                              :custom_case_equality?, :ruby_singleton_case_equality?, :ruby_instance_case_equality?,
                              :rbs_ancestors_case_equality_overridden?, :rbs_ancestor_overrides_eq?,
                              :chain_case_equality_overridden?, :envelope_defines_eq?, :rbs_case_equality_on?,

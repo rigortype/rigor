@@ -38,13 +38,16 @@ RSpec.describe Rigor::Analysis::CheckRules::AlwaysTruthyConditionCollector do
   # #4324 — the defensive-predicate skip holds through parentheses and negation. Each row is paired with the same
   # program over `n == nil`, a comparison that is not on the list, so the silence is not a missing fold.
   describe "a defensive predicate behind parentheses or a negation" do
-    # [condition, whether Ruby takes it as true with `n = "1"`]
+    # [condition, whether Ruby takes it as true with `n = "1"`, the reports of its control where that is not 1]
     conditions = [
       ["(n.nil?)", false],
       ["((n.nil?))", false],
       ["!n.nil?", true],
       ["not n.nil?", true],
-      ["(n = 1.to_s; n.nil?)", false],
+      # The control is a list that writes what its last statement reads, so the type of the list may be stale and no
+      # rule reports on it (#4145). `n == nil` is false in Ruby too: that true report is given up on purpose. The
+      # examples after these pin the same control without the write, which is reported.
+      ["(n = 1.to_s; n.nil?)", false, 0],
       ["!(n.nil?)", true],
       ["(!n.nil?)", true],
       ["!!n.nil?", false],
@@ -60,7 +63,7 @@ RSpec.describe Rigor::Analysis::CheckRules::AlwaysTruthyConditionCollector do
       "a modifier unless" => ["puts 'y' unless %s", "", "y\n"]
     }
 
-    conditions.each do |condition, truth|
+    conditions.each do |condition, truth, control_rows = 1|
       forms.each do |form, (template, when_true, when_false)|
         it "is silent for `#{condition}` in #{form}" do
           source = "n = 1.to_s\n#{format(template, condition)}\n"
@@ -68,8 +71,17 @@ RSpec.describe Rigor::Analysis::CheckRules::AlwaysTruthyConditionCollector do
 
           expect { Module.new.module_eval(source) }.to output(truth ? when_true : when_false).to_stdout
           expect(rows(source)).to eq([])
-          expect(rows(control).size).to eq(1)
+          expect(rows(control).size).to eq(control_rows)
         end
+      end
+    end
+
+    forms.each do |form, (template, _when_true, when_false)|
+      it "reports `(n == nil)`, a list without a write, in #{form}" do
+        source = "n = 1.to_s\n#{format(template, '(n == nil)')}\n"
+
+        expect { Module.new.module_eval(source) }.to output(when_false).to_stdout
+        expect(rows(source).size).to eq(1)
       end
     end
 

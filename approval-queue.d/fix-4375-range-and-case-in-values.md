@@ -25,7 +25,7 @@ Keep `Numeric` and mark the local. A report that is new on correct code costs mo
 - `Scope#with_range_narrowing_mark`, `Scope#range_narrowing_names` and the `:range_narrowing` line in the method that drops a local's marks, with their rows in `sig/rigor/scope.rbs` and their two names in `spec/rigor/public_api_drift_spec.rb`.
 - In `narrowing/case_literals.rb`: `mark_range_numeric`, `keep_range_marks`, `within?`, `number_range?` and `unknown_part?`.
 - In `narrowing.rb`: the two calls in `case_clause_edges`, the one in `keep_gradual_marks`, and the marked first edge in `analyse_case_equality_receiver`.
-- In `check_rules`: `DeclarationSourcedGuard.range_numeric?`; in `undefined_method.rb` its test, `number_may_answer?` and `RANGE_MEMBER_CLASSES`; its test in `wrong_arity.rb` and in `argument_type.rb`.
+- In `check_rules`: `DeclarationSourcedGuard.range_numeric?`; in `undefined_method.rb` its test, `number_may_answer?` and `RANGE_MEMBER_CLASSES`; and `DeclarationSourcedGuard.receiver_class_unproven?`, with `open_guard_narrowed?` put back in its place in `wrong_arity.rb` and in `argument_type.rb`, so that #4379's decline stays.
 - `spec/rigor/inference/narrowing/range_match_mark_spec.rb`.
-- The documents: the Range paragraph in `control-flow-analysis.md`; in `inference-engine.md` the `:range_narrowing` transition (the count goes back to five) and its three consumer rows.
+- The documents: the Range paragraph in `control-flow-analysis.md`; in `inference-engine.md` the `:range_narrowing` transition (the count goes back to five) and its three consumer rows; the `call.wrong-arity` and `call.argument-type-mismatch` rows of the gradual-narrowing table name `open_guard_narrowed?` alone again.
 - `changelog.d/fixed/fix-4375-range-narrowing.md` and this entry.

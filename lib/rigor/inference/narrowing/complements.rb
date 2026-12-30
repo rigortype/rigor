@@ -229,10 +229,9 @@ module Rigor
         # {OptimisticOrigin.always_truthy_type?} mirrors this list.
         def narrow_falsey_other(type)
           case type
-          when Type::Singleton, Type::Tuple, Type::HashShape, Type::IntegerRange, Type::FloatRange,
-               Type::DataClass, Type::StructClass
+          when Type::Singleton, Type::Tuple, Type::HashShape, Type::FloatRange, Type::DataClass, Type::StructClass
             Type::Combinator.bot
-          when Type::Intersection
+          when Type::IntegerRange, Type::Intersection
             OptimisticOrigin.always_truthy_type?(type) ? Type::Combinator.bot : type
           # A refinement (`Difference[String, ""]`) inhabits only its base's values, so its falsey
           # fragment is the base's falsey fragment minus the removed witness (`Bot` exactly when the

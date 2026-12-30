@@ -444,6 +444,27 @@ RSpec.describe Rigor::Analysis::Runner, :neutral_cwd do
           expect(result.diagnostics.find { |d| d.rule == "def.return-type-mismatch" }).not_to be_nil
         end
 
+        # Issue #4315 — `("a".."c").size` is `nil`. The type stays `non-negative-int` and only the direct read is marked,
+        # so a falsey edge must not treat that range as truthy.
+        it "stays silent on a condition over a Range size the mark does not follow" do
+          src = <<~RUBY
+            class Demo
+              def size_of(r)
+                @n ||= r.size
+                @n ? 1 : 2
+              end
+            end
+          RUBY
+          sig = <<~RBS
+            class Demo
+              @n: Integer?
+              def size_of: (Range[String] r) -> Integer
+            end
+          RBS
+          result = analyze(src, sig: { "demo.rbs" => sig })
+          expect(result.diagnostics.map(&:rule)).not_to include("flow.always-truthy-condition")
+        end
+
         it "flags a body whose inferred type cannot satisfy the declared return type" do
           src = <<~RUBY
             class Demo

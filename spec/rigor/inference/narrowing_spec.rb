@@ -164,6 +164,13 @@ RSpec.describe Rigor::Inference::Narrowing do
       end
     end
 
+    # Every size call is typed `non-negative-int`, and `("a".."c").size` is `nil` (#4315).
+    it "keeps non_negative_int and drops positive_int" do
+      size = Rigor::Type::Combinator.non_negative_int
+      expect(described_class.narrow_falsey(size)).to eq(size)
+      expect(described_class.narrow_falsey(Rigor::Type::Combinator.positive_int)).to eq(Rigor::Type::Combinator.bot)
+    end
+
     # The instance is never falsey either, but `K.new` answers one even where the project's `self.new` returns `nil`
     # (#2350), so a proof here would report that correct code. #4165 stays open for it.
     {

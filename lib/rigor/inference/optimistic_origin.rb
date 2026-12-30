@@ -753,14 +753,18 @@ module Rigor
         when Type::Constant then !(type.value.nil? || type.value == false)
         when Type::Nominal then !%w[NilClass FalseClass].include?(type.class_name)
         when Type::Union then type.members.all? { |member| always_truthy_type?(member) }
-        when Type::Singleton, Type::Tuple, Type::HashShape, Type::IntegerRange, Type::FloatRange,
-             Type::DataClass, Type::StructClass
+        when Type::Singleton, Type::Tuple, Type::HashShape, Type::FloatRange, Type::DataClass, Type::StructClass
           true
+        when Type::IntegerRange then !size_bound?(type)
         when Type::Intersection then truthy_intersection?(type.members)
         when Type::Difference, Type::Refined then always_truthy_type?(type.base)
         else type.is_a?(Type::Bot)
         end
       end
+
+      # `non-negative-int` is the type of every size call, and `Range#size` answers `nil` for a range that does not
+      # count (#4315). {REPORT_ONLY} marks that read, but not every way its value travels, so the range proves nothing.
+      def size_bound?(range) = range.min.zero? && range.max == Type::IntegerRange::POS_INFINITY
 
       # An intersection is never falsey when a member proves it and no member is unknown. A member declared
       # `Object`, `Kernel` or `BasicObject` proves nothing: `nil` is one (#4262).

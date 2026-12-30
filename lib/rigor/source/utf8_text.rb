@@ -20,6 +20,15 @@ module Rigor
         transcoded(text) || text.dup.force_encoding(Encoding::UTF_8).scrub { |bytes| escape(bytes) }
       end
 
+      # A name that is about to be joined with other text: `text` itself when it is all ASCII or already UTF-8, so a
+      # UTF-8 project pays nothing for it, else its {.of} copy.
+      #
+      # @param name — a String or a Symbol.
+      def joinable(name)
+        text = name.to_s
+        text.ascii_only? ? text : of(text)
+      end
+
       # Whether `text` can stand in UTF-8 text as it is, with no change of its bytes.
       def utf8?(text)
         text.valid_encoding? && (text.encoding == Encoding::UTF_8 || text.ascii_only?)

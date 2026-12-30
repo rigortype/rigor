@@ -207,12 +207,14 @@ module Rigor
         end
 
         def self.build_ivar_write_mismatch_diagnostic(path, node, class_name, ivar_name, first_class, other_class)
+          name = Source::Utf8Text.joinable(ivar_name)
+          receiver = Source::Utf8Text.joinable(class_name)
           Diagnostic.from_name_loc(
             node,
             rule: RULE_IVAR_WRITE_MISMATCH,
             path: path,
-            message: "instance variable `#{ivar_name}' on #{class_name} was previously assigned " \
-                     "#{first_class}; this write assigns #{other_class}",
+            message: "instance variable `#{name}' on #{receiver} was previously assigned " \
+                     "#{Source::Utf8Text.joinable(first_class)}; this write assigns #{Source::Utf8Text.joinable(other_class)}",
             severity: :error
           )
         end

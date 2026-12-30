@@ -893,7 +893,7 @@ module Rigor
 
         def build_undefined_method_diagnostic(path, call_node, receiver_type, definition_site = nil, class_name = nil)
           rendered_receiver = receiver_type.describe
-          message = "undefined method `#{call_node.name}' for #{rendered_receiver}"
+          message = "undefined method `#{Source::Utf8Text.joinable(call_node.name)}' for #{rendered_receiver}"
           # ADR-17 — when the project itself defines this method on the
           # receiver class somewhere in the file set, name the site and
           # point at `pre_eval:`. Rigor does not apply project monkey-
@@ -902,9 +902,11 @@ module Rigor
           # `rigor triage` keys on the structured `project_definition_site`
           # field to recommend `pre_eval:` with high confidence).
           if definition_site
-            def_owner = class_name || rendered_receiver
-            message += "; the project defines `#{def_owner}##{call_node.name}' at " \
-                       "#{definition_site} — Rigor does not apply project monkey-patches " \
+            def_owner = Source::Utf8Text.joinable(class_name || rendered_receiver)
+            def_name = Source::Utf8Text.joinable(call_node.name)
+            site = Source::Utf8Text.joinable(definition_site)
+            message += "; the project defines `#{def_owner}##{def_name}' at " \
+                       "#{site} — Rigor does not apply project monkey-patches " \
                        "cross-file; list that file in `.rigor.yml`'s `pre_eval:` (ADR-17)"
           end
           Diagnostic.from_message_loc(

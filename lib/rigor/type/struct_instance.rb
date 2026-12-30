@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../trinary"
+require_relative "../source/utf8_text"
 require_relative "../value_semantics"
 require_relative "acceptance_router"
 require_relative "plain_lattice"
@@ -59,8 +60,8 @@ module Rigor
       end
 
       def describe(verbosity = :short)
-        rendered = members.map { |name, type| "#{name}: #{type.describe(verbosity)}" }
-        "#{class_name || 'Struct'}(#{rendered.join(', ')})"
+        rendered = members.map { |name, type| "#{Source::Utf8Text.joinable(name)}: #{type.describe(verbosity)}" }
+        "#{Source::Utf8Text.joinable(class_name || 'Struct')}(#{rendered.join(', ')})"
       end
 
       # Erases to the tagging class nominal (conservative: the structural members are not RBS-expressible

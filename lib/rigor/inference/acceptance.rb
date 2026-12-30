@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../type"
+require_relative "../source/utf8_text"
 require_relative "range_constant"
 require_relative "content_join"
 require_relative "../typing_state"
@@ -473,16 +474,18 @@ module Rigor
         public :class_or_module_nominal?
 
         def accepts_nominal_from_singleton(self_type, other_type, mode)
+          class_name = Source::Utf8Text.joinable(self_type.class_name)
+          other_name = Source::Utf8Text.joinable(other_type.class_name)
           if CLASS_OBJECT_NOMINALS.include?(self_type.class_name)
             return Type::AcceptsResult.yes(
               mode: mode,
-              reasons: "Singleton[#{other_type.class_name}] is-a #{self_type.class_name}"
+              reasons: "Singleton[#{other_name}] is-a #{class_name}"
             )
           end
 
           Type::AcceptsResult.no(
             mode: mode,
-            reasons: "Nominal[#{self_type.class_name}] rejects Singleton[#{other_type.class_name}]"
+            reasons: "Nominal[#{class_name}] rejects Singleton[#{other_name}]"
           )
         end
 
@@ -490,7 +493,7 @@ module Rigor
           if CLASS_OBJECT_NOMINALS.include?(self_type.class_name) && self_type.type_args.empty?
             return Type::AcceptsResult.yes(
               mode: mode,
-              reasons: "#{other_type.describe} is-a #{self_type.class_name}"
+              reasons: "#{other_type.describe} is-a #{Source::Utf8Text.joinable(self_type.class_name)}"
             )
           end
 
@@ -1315,7 +1318,8 @@ module Rigor
           # `class Tempfile < File`. A `:no` here would report a `Tempfile` passed where `IO` is declared.
           Type::AcceptsResult.maybe(
             mode: mode,
-            reasons: "RBS declares #{target_name} an ancestor of #{actual_name}; the host hierarchy does not (#{kind})"
+            reasons: "RBS declares #{Source::Utf8Text.joinable(target_name)} an ancestor of " \
+                     "#{Source::Utf8Text.joinable(actual_name)}; the host hierarchy does not (#{kind})"
           )
         end
 
@@ -1335,22 +1339,25 @@ module Rigor
           # anything — the unloaded `actual` could be an unrelated class or a subclass of `target` we can't
           # see, so we still answer `:maybe` there.
           return subtype_result_via_ancestors(actual_class, target_name, mode) if target_class.nil? && actual_class
+
+          actual = Source::Utf8Text.joinable(actual_name)
+          target = Source::Utf8Text.joinable(target_name)
           if target_class.nil? || actual_class.nil?
             return Type::AcceptsResult.maybe(
               mode: mode,
-              reasons: "subtype check unresolved (#{kind}: #{actual_name} <= #{target_name})"
+              reasons: "subtype check unresolved (#{kind}: #{actual} <= #{target})"
             )
           end
 
           if actual_class <= target_class
             Type::AcceptsResult.yes(
               mode: mode,
-              reasons: "#{actual_name} <= #{target_name} via Ruby hierarchy"
+              reasons: "#{actual} <= #{target} via Ruby hierarchy"
             )
           else
             Type::AcceptsResult.no(
               mode: mode,
-              reasons: "#{actual_name} is not a subclass of #{target_name}"
+              reasons: "#{actual} is not a subclass of #{target}"
             )
           end
         end

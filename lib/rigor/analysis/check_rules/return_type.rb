@@ -208,7 +208,7 @@ module Rigor
             def_node,
             rule: RULE_RETURN_TYPE,
             path: path,
-            message: "return-type mismatch on `#{def_node.name}': " \
+            message: "return-type mismatch on `#{Source::Utf8Text.joinable(def_node.name)}': " \
                      "declared #{declared.describe(:short)}, inferred #{inferred.describe(:short)}",
             severity: severity,
             method_name: def_node.name.to_s

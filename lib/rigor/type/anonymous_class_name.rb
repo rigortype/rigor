@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../source/utf8_text"
+
 module Rigor
   module Type
     # #319 — the spelling of a class that Ruby created without a name: the `Class.new do ... end` /
@@ -29,9 +31,10 @@ module Rigor
         class_name.is_a?(String) && class_name.start_with?(PREFIX)
       end
 
-      # The display form: the label alone, key dropped.
+      # The display form: the label alone, key dropped. A name from a file in another encoding answers in UTF-8, so
+      # a description can join it with another file's name (#4318).
       def display(class_name)
-        return class_name unless match?(class_name)
+        return Source::Utf8Text.joinable(class_name) unless match?(class_name)
 
         "#{PREFIX}#{class_name.delete_prefix(PREFIX).split(':', 2).first}>"
       end

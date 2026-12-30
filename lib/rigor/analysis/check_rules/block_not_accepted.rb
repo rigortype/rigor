@@ -89,11 +89,13 @@ module Rigor
         end
 
         def build_diagnostic(path, call_node, class_name)
+          name = Source::Utf8Text.joinable(call_node.name)
+          receiver = Source::Utf8Text.joinable(class_name)
           Diagnostic.from_message_loc(
             call_node,
             rule: RULE_BLOCK_NOT_ACCEPTED,
             path: path,
-            message: "block passed to `#{call_node.name}' on #{class_name}, which accepts no block (`&nil`)",
+            message: "block passed to `#{name}' on #{receiver}, which accepts no block (`&nil`)",
             severity: :error,
             receiver_type: class_name,
             method_name: call_node.name.to_s

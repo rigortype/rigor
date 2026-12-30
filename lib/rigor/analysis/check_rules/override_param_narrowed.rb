@@ -91,13 +91,15 @@ module Rigor
         end
 
         def build_override_param_narrowed_diagnostic(path, def_node, parent_class, index, parent_param, override_param)
+          name = Source::Utf8Text.joinable(def_node.name)
+          parent_label = Source::Utf8Text.joinable(parent_class)
           Diagnostic.from_name_loc(
             def_node,
             rule: RULE_OVERRIDE_PARAM_NARROWED,
             path: path,
-            message: "parameter #{index + 1} of `#{def_node.name}' narrowed from " \
+            message: "parameter #{index + 1} of `#{name}' narrowed from " \
                      "#{parent_param.describe(:short)} to #{override_param.describe(:short)} " \
-                     "(overrides #{parent_class}##{def_node.name}); breaks substitutability",
+                     "(overrides #{parent_label}##{name}); breaks substitutability",
             severity: :warning,
             method_name: def_node.name.to_s
           )

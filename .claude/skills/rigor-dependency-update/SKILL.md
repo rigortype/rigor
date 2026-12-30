@@ -109,6 +109,15 @@ A spec never hard-codes a value from one side of the range; it reads
 the installed version through a helper, as
 `spec/support/rbs_core_type_params.rb` does.
 
+Regenerate the builtin catalogs, which quote the gem's signatures and
+record its version as `generated_from.rbs_version`: run
+`nix develop --command make extract-builtin-catalogs`, which needs
+`references/ruby` checked out. Only `rbs`, `rbs_at` and
+`generated_from` may change. The run also drops ten hand-corrected
+`raises` entries from `c_effects`
+([#4438](https://github.com/rigortype/rigor/issues/4438)); put them back
+before committing.
+
 Re-audit `lib/rigor/cache/rbs_environment_marshal_patch.rb` on every
 `rbs` bump; a green CI run does not cover it:
 

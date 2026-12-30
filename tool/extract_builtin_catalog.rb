@@ -42,6 +42,10 @@
 #   rb_equal, rb_Float, num_funcall*, etc).
 # - `unknown` — C body not located in indexed C files.
 
+# Without Bundler, `require "rbs"` activates the newest installed gem, and the catalogs would quote that version.
+ENV["BUNDLE_GEMFILE"] = File.expand_path("../Gemfile", __dir__)
+require "bundler/setup"
+
 require "prism"
 require "rbs"
 require "yaml"

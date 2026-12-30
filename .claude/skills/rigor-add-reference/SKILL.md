@@ -20,7 +20,7 @@ The standing rule is in `AGENTS.md`: these submodules are **read-only reference 
 | --- | --- | --- |
 | `references/ruby` | `https://github.com/ruby/ruby.git` (branch `ruby_4_0`) | Ruby interpreter source. Parsed offline to derive the PHPStan-functionMap-style catalog of built-in methods: argument / return types plus per-method effect facets (pure, self-mutating, block-dependent). Never link Rigor runtime code against it. |
 
-Unpinned reference material (docs sites, other type checkers) does **not** go here: it belongs in the separate `rigor-references` repository (`references.conf` + `bin/sync`, latest of each upstream, sparse where only a subdirectory matters). Add a submodule only when a Rigor gate must read the tree at a fixed revision, as `ruby` is. RBS signatures and the RBS implementation come from the locked `rbs` gem (`bundle show rbs`), not from here.
+Unpinned reference material (docs sites, other type checkers) does **not** go here: it belongs in the separate `rigor-references` repository (`references.conf` + `bin/sync`, latest of each upstream, sparse where only a subdirectory matters). Add a submodule only when a Rigor gate must read the tree at a fixed revision, as `ruby` is. RBS signatures and the RBS implementation come from the locked `rbs` gem (`nix develop --command bundle show rbs`), not from here.
 
 The tree is large, so the root `.ignore` lists `/references/` to keep `rg` out by default (git is unaffected). Search one intentionally, and **scope the path** so you do not pull in `vendor/`:
 

@@ -2460,6 +2460,17 @@ RSpec.describe "plugins/rigor-sorbet" do
       expect(result.diagnostics.select { |d| d.rule == "call.undefined-method" }).to be_empty
     end
 
+    it "accepts a `method(:sym)` value asserted to be a Method (#4424)" do
+      source = <<~RUBY
+        # typed: true
+        T.assert_type!("x".method(:upcase), Method)
+      RUBY
+
+      rules = run_plugin(source: source).diagnostics.map(&:rule)
+
+      expect(rules).not_to include("assert-type-mismatch")
+    end
+
     it "emits `plugin.sorbet.assert-type-mismatch` when the inferred type is provably incompatible" do
       # Per-call-site assertion gating (ADR-11 deferred follow-up): the `T.assert_type!` mismatch check only
       # fires at files Sorbet itself would enforce.

@@ -65,6 +65,20 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
                       | (Method value) -> :method
           def either: (Proc | Method value) -> :either
                     | (untyped value) -> :untyped
+          def take_tostr: (_ToStr value) -> void
+          def take_opt_kw: (Integer value, ?name: String) -> void
+          def take_kwsplat: (Integer value, **untyped opts) -> void
+          def take_req_kw: (Integer value, name: String) -> void
+          def take_rest: (Integer value, *Integer more) -> void
+          def plain_pick: (String value) -> void
+                        | (Integer value) -> void
+          %a{rigor:v1:param: value is non-empty-string}
+          def pick: (String value) -> void
+                  | (Integer value) -> void
+          %a{rigor:v1:param: value is non-empty-array[Integer]}
+          def take_ids: (Array[Integer] value) -> void
+          %a{rigor:v1:param: value is non-empty-hash[Symbol, Integer]}
+          def take_attrs: (Hash[Symbol, Integer] value) -> void
         end
 
         class Nums

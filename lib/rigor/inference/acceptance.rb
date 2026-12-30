@@ -31,11 +31,14 @@ module Rigor
     module Acceptance
       module_function
 
+      MODES = %i[gradual declared].freeze
+      private_constant :MODES
+
       # @param mode — `:gradual` (default), or `:declared` for a reader that reports a value against a declared type.
       #   `:declared` answers as `:gradual` does, except that a `method(:sym)` value is a `Method` there (#4424).
       #   Overload selection and the container readers ask `:gradual`, so the binding does not move them.
       def accepts(self_type, other_type, mode: :gradual)
-        raise ArgumentError, "Acceptance mode #{mode.inspect} is not implemented yet" unless mode == :gradual || mode == :declared
+        raise ArgumentError, "Acceptance mode #{mode.inspect} is not implemented yet" unless MODES.include?(mode)
 
         return Type::AcceptsResult.yes(mode: mode, reasons: "Bot is the empty type") if other_type.is_a?(Type::Bot)
         if other_type.is_a?(Type::Dynamic)
@@ -359,12 +362,12 @@ module Rigor
         end
 
         def accepts_nominal_from_bound_method(self_type, other_type, mode)
-          unless mode == :declared
-            return Type::AcceptsResult.no(mode: mode, reasons: "Nominal[#{self_type.class_name}] rejects #{other_type.class}")
+          if mode == :declared
+            method = Type::Combinator.nominal_of("Method")
+            return accepts(self_type, method, mode: mode).with_reason("projected BoundMethod to Nominal[Method]")
           end
 
-          accepts(self_type, Type::Combinator.nominal_of("Method"), mode: mode)
-            .with_reason("projected BoundMethod to Nominal[Method]")
+          Type::AcceptsResult.no(mode: mode, reasons: "Nominal[#{self_type.class_name}] rejects #{other_type.class}")
         end
 
         def accepts_nominal_from_monad(self_type, other_type, mode)

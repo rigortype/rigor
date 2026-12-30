@@ -158,7 +158,7 @@ module Rigor
           return false if declared_only.empty?
 
           members = type.is_a?(Type::Union) ? type.members : [type]
-          rejected = members.select { |member| Inference::Acceptance.accepts(expected, member, mode: :declared).no? }
+          rejected = members.select { |member| Inference::Acceptance.accepts(expected, member, mode: :gradual).no? }
           return false if rejected.empty?
           return true if rejected.all? { |member| declared_only.include?(member) }
 

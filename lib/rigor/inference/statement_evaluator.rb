@@ -34,6 +34,7 @@ require_relative "../analysis/check_rules/inferred_param_guard"
 require_relative "../analysis/check_rules/published_constant_guard"
 require_relative "struct_fold_safety"
 require_relative "statement_evaluator/def_arguments_and_assertions"
+require_relative "statement_evaluator/guard_doubt"
 require_relative "statement_evaluator/pattern_bindings"
 require_relative "clause_content_floor"
 require_relative "retry_slot_widening"
@@ -2661,6 +2662,7 @@ module Rigor
           # already `bot`) from a per-clause-disjoint one (entry concrete, this clause disjoint). `on_enter`-only (no
           # recursion) so no condition sub-expression is newly typed; `propagate` preserves the entry because it already
           # keys the node.
+          falsey_scope = GuardDoubt.apply(branch, falsey_scope) if branch.is_a?(Prism::InNode)
           record_clause_entry_scope(branch, falsey_scope)
           if subject && branch.is_a?(Prism::WhenNode)
             body_scope, falsey_scope, rebound = subject_when_scopes(subject, branch.conditions, falsey_scope, rebound)
@@ -2874,7 +2876,7 @@ module Rigor
       def in_branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope, index, opaque)
         truthy_scope, narrowed_falsey = Narrowing.case_clause_scopes(subject, branch, falsey_scope, index, opaque)
         bound = PatternBindings.apply_in_pattern_bindings(subject_type, subject, branch.pattern, truthy_scope, self)
-        [ReportDoubt.rebind(branch.pattern, subject, bound), narrowed_falsey]
+        [GuardDoubt.apply(branch, ReportDoubt.rebind(branch.pattern, subject, bound)), narrowed_falsey]
       end
 
       def eval_case_else(else_clause, falsey_scope)

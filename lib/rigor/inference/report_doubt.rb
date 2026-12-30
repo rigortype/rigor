@@ -25,7 +25,9 @@ module Rigor
     # variable's speak of a narrowing, and are read only while there is one. This module owns the read side and what a
     # write does to a mark; what sets one is the caller's rule: {SlotNarrowingEscape::DoubtTrigger} for slots,
     # {BlockRedoDoubt} for a write no pass follows, {EnsureEntryDoubt} for what an `ensure` clause reads,
-    # {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops, and the retry edge of a `begin`
+    # {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops,
+    # {StatementEvaluator::GuardDoubt} for what a guarded `in` clause may rebind or change,
+    # and the retry edge of a `begin`
     # (`StatementEvaluator`) for class variables and globals. {.bind} carries the marks to the
     # variables bound from them.
     #
@@ -47,7 +49,9 @@ module Rigor
         sequence: CALL_RULES,
         # A `retry` may have left a class variable or global holding what the type does not describe (#1283). The `nil`
         # `call.possible-nil-receiver` reports is one the type already holds, so that rule still reports.
-        retry: Set["call.undefined-method", "call.argument-type-mismatch"].freeze
+        retry: Set["call.undefined-method", "call.argument-type-mismatch"].freeze,
+        # A guarded `in` clause may have rebound or changed the variable (#4291).
+        guard: CALL_RULES
       }.freeze
 
       READS = {

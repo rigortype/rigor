@@ -34,9 +34,9 @@ module Rigor
         # arguments and its block's parameters.
         TIES = Set[Prism::MultiWriteNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode].freeze
         NONE = [].freeze
-        OPERATOR = /\A\W/
-        STORES = %i[<< []=].freeze
-        private_constant :VARIABLES, :TIES, :NONE, :OPERATOR, :STORES
+        # An operator that keeps nothing of its argument: each one but `<<` and `[]=`.
+        KEEPS_NOTHING = /\A(?!<<\z|\[\]=\z)[^[:word:]]/
+        private_constant :VARIABLES, :TIES, :NONE, :KEEPS_NOTHING
 
         def self.of(scope)
           body = scope.match_frame&.body
@@ -136,7 +136,7 @@ module Rigor
         def binding?(node) = VARIABLES.include?(node.class) && node.respond_to?(:value)
 
         def tie_call(node)
-          operator = OPERATOR.match?(node.name) && !STORES.include?(node.name)
+          operator = KEEPS_NOTHING.match?(node.name)
           held = names(node.receiver)
           held |= names(node.arguments) unless operator || held.empty?
           tie(held) unless operator

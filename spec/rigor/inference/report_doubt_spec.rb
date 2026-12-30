@@ -196,6 +196,14 @@ RSpec.describe Rigor::Inference::ReportDoubt do
       expect(reasons_at_probe("while true\n  break if foo\n  y = 1\nend\nseen", marks: marks)).to contain_exactly(:redo)
     end
 
+    it "drops the old ones past an endless loop whose every arm bound the name" do
+      empty = Rigor::Scope.empty.with_local(:y, Rigor::Type::Combinator.constant_of(1))
+      old = empty.with_report_doubt(local, :redo)
+      expect(described_class.left_by([empty], :y, old).report_doubts).not_to have_key(local)
+      expect(described_class.left_by([empty.with_report_doubt(local)], :y, old).report_doubts[local].to_a).to eq([])
+      expect(described_class.left_by([Rigor::Scope.empty], :y, old).report_doubts[local]).to contain_exactly(:redo)
+    end
+
     it "keeps them where a loop's break or a retry carries the mark" do
       empty = Rigor::Scope.empty
       marked = empty.with_report_doubt(local, :redo)

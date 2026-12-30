@@ -190,12 +190,8 @@ module Rigor
       def left_by(arms, name, scope)
         ref = [CapturedLocals.variable_kind(name), name]
         marks = arms.filter_map { |arm| arm.report_doubts[ref] }
-        if marks.empty? && arms.none? { |arm| CapturedLocals.bound_type(arm, name).nil? }
-          return scope.without_report_doubt(ref)
-        end
-
-        reasons = marks.flat_map(&:to_a)
-        reasons.empty? ? scope : scope.with_report_doubt(ref, *reasons)
+        scope = scope.without_report_doubt(ref) if arms.none? { |arm| CapturedLocals.bound_type(arm, name).nil? }
+        marks.empty? ? scope : scope.with_report_doubt(ref, *marks.flat_map(&:to_a))
       end
 
       # Adds the mark a block's write-back pass left on `name` in `exit_scope` to those `marks` collects, under

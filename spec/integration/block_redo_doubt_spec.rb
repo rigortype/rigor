@@ -261,6 +261,26 @@ RSpec.describe "a `redo` in a block body withholds reports on what the body writ
     expect(reported(source)).to eq([])
   end
 
+  it "carries a mark out of a block at its `break`" do
+    # Ruby raises nothing.
+    source = <<~RUBY
+      x = nil
+      [1].each do
+        if x.nil?
+          [1].each do
+            if x.nil?
+              x = "s"
+              redo
+            end
+          end
+          break
+        end
+      end
+      x.upcase
+    RUBY
+    expect(reported(source)).to eq([])
+  end
+
   it "reports no argument mismatch over a marked receiver" do
     # Ruby raises nothing: `x` is a Hash.
     body = redone(before: "x = [1, 2]\n  n = 0", after: "x.fetch(\"a\")", write: "x = { \"a\" => 1 }")

@@ -7531,7 +7531,8 @@ module Rigor
         break_pass = block_break_pass(block)
         marks = {}
         result = with_capture_exit_marks(marks) { converge_captures_by_kind(call_node, block, names, break_pass) }
-        result = kernel_loop ? {} : join_block_break_bindings(call_node, block, result, break_pass) # #2925: floor kept
+        # #2925: a `Kernel#loop` keeps the floor.
+        result = kernel_loop ? {} : join_block_break_bindings(call_node, block, result, break_pass, marks)
         bound = result.reduce(post_scope) { |acc, (name, type)| bind_capture(acc, name, type, optimistic: marks[name]) }
         ReportDoubt.carry_exits(marks, names, bound)
       end
@@ -7630,7 +7631,7 @@ module Rigor
       # pass, which the check path's diagnostics read, exactly as the loop fixpoint's converged re-record is
       # display-only ({#record_converged_loop_body}). A name the fixpoint floored to `Dynamic[top]` keeps the floor; a
       # precise arm unioned into it would read as knowledge the analysis does not have.
-      def join_block_break_bindings(call_node, block, converged, break_pass)
+      def join_block_break_bindings(call_node, block, converged, break_pass, marks)
         return converged if break_pass.nil?
 
         arms =
@@ -7641,6 +7642,7 @@ module Rigor
           end
         return converged if arms.empty?
 
+        converged.each_key { |name| arms.each { |arm| ReportDoubt.collect_exit(marks, arm, name) } }
         converged.to_h do |name, type|
           next [name, type] if Type::Combinator.untyped?(type)
 

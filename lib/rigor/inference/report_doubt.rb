@@ -25,11 +25,17 @@ module Rigor
     # caller's rule. {SlotNarrowingEscape::DoubtTrigger} is the one there is, for slots, and {.bind} carries its marks
     # to the variables bound from them.
     module ReportDoubt
+      # The rules that report on a call for what one name holds.
+      CALL_RULES = Set["call.undefined-method", "call.possible-nil-receiver", "call.argument-type-mismatch"].freeze
+      private_constant :CALL_RULES
+
       # By reason, the rules that decline on it besides the `:report` readers. A rule a row leaves out still reports
       # over a mark that carries only that reason.
       DECLINING_RULES = {
         # A `redo` pass may have rewritten the variable (#4139).
-        redo: Set["call.undefined-method", "call.possible-nil-receiver", "call.argument-type-mismatch"].freeze
+        redo: CALL_RULES,
+        # A `super` block or a lambda parameter default writes it, and no pass follows either (#4362).
+        unfollowed: CALL_RULES
       }.freeze
 
       # The variable kinds a mark is kept for. A global or a class variable takes a row in each table here when a rule

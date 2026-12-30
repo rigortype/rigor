@@ -505,6 +505,7 @@ module Rigor
         # observes the current scope's locals) and leave the scope unchanged, but for the match globals a call in it
         # may rebind (`super(line.sub(re, ""))`, issue #1365).
         after = reset_ivars_past_unknown_code(node, forget_rebound_specials(@scope, node))
+        after = BlockRedoDoubt.super_block(node, @scope, after)
         MatchRebinding::Operators.past(node, @scope, [@scope.type_of(node, tracer: @tracer), after])
       end
 
@@ -5181,7 +5182,7 @@ module Rigor
 
         unless HANDLERS.key?(node.class)
           operand.send(:record_operand_raises, node)
-          return entry
+          return BlockRedoDoubt.super_block(node, entry, entry)
         end
 
         # The handler types the operand from `entry`, which is the value a later operand takes.
@@ -9195,9 +9196,11 @@ module Rigor
       # enclosing call's operands, where it used to be typed as a value only.
       def eval_lambda(node)
         lambda_type = scope.type_of(node, tracer: tracer)
-        without_return_sink { sub_eval(node.body, build_block_entry_scope(nil, node)) } unless node.body.nil?
+        entry = BlockRedoDoubt.parameter_defaults(node, scope, build_block_entry_scope(nil, node))
+        without_return_sink { sub_eval(node.body, entry) } unless node.body.nil?
 
-        [lambda_type, MutationWidening.walk_for_outer_mutations(node.body, escaping_closure_captures(node, scope))]
+        after = BlockRedoDoubt.parameter_defaults(node, scope, escaping_closure_captures(node, scope))
+        [lambda_type, MutationWidening.walk_for_outer_mutations(node.body, after)]
       end
 
       # The continuation effects of an escaping closure body: the outer locals it can rebind drop their narrowing, and

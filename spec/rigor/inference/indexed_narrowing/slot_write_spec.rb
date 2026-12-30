@@ -120,6 +120,27 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       expect(outcome("a[0] = 1", slot: "a[0]", a: "Array[Integer?]")).to eq(:withheld) # 2
     end
 
+    it "withholds the `nil` after a store to an instance variable, until a call may have emptied it" do
+      body = "@h = h\n    @h[:k] = 1"
+
+      expect(outcome(body, slot: "@h[:k]")).to eq(:withheld) # 2
+      expect(outcome("#{body}\n    wipe", slot: "@h[:k]")).to eq(:reported) # NoMethodError
+    end
+
+    it "remembers nothing for a receiver whose `[]=` may keep something else" do
+      combinator = Rigor::Type::Combinator
+      element = combinator.union(combinator.nominal_of("Integer"), combinator.constant_of(nil))
+      node = Prism.parse("h = nil\nh[:k] = 1\n").value.statements.body.last
+      stored = lambda do |carrier|
+        receiver = combinator.nominal_of(carrier, type_args: [combinator.nominal_of("Symbol"), element])
+        scope = Rigor::Scope.empty.with_local(:h, receiver)
+        described_class.stored_slot(scope, scope, [:local, :h, :k], node, combinator.constant_of(1))
+      end
+
+      expect(stored.call("Hash").indexed_narrowing(:filled_local, :h, :k)).to eq(described_class::MARK)
+      expect(stored.call("Box").indexed_narrowing(:filled_local, :h, :k)).to be_nil
+    end
+
     it "reads the declared type, not the stored one" do
       source = "class S\n  def run(h)\n    h[:k] = 1\n    x = h[:k]\n    Rigor.dump_type(x)\n  end\nend\n"
       signature = "class S\n  def run: (Hash[Symbol, Integer?] h) -> void\nend\n"
@@ -487,6 +508,19 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
 
       expect(described_class.filled_read?(read, scope)).to be(false)
       expect(described_class.filled_read?(read, unpatched)).to be(true)
+    end
+
+    it "remembers no stored slot under a `pre_eval:` reopen of `Hash#[]=` (ADR-17)" do
+      patches = Rigor::Inference::ProjectPatchedMethods
+      entry = patches::Entry.new(class_name: "Hash", method_name: :[]=, kind: :instance,
+                                 source_path: "patch.rb", source_line: 1)
+      environment = Rigor::Environment.for_project(project_patched_methods: patches.new(entries: [entry]))
+      nominal = Rigor::Type::Combinator.nominal_of("Hash")
+      patched = Rigor::Scope.empty(environment: environment).with_local(:h, nominal)
+                            .with_indexed_narrowing(:filled_local, :h, :k, described_class::MARK)
+      read = Prism.parse("h = nil\nh[:k]\n").value.statements.body.last
+
+      expect(described_class.filled_read?(read, patched)).to be(false)
     end
 
     it "leaves another receiver's slots alone" do

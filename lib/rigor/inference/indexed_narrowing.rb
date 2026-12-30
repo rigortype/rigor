@@ -38,7 +38,8 @@ module Rigor
     # - Rebinding the receiver variable drops them (handled inside `Scope#with_local` / `Scope#with_ivar`).
     # - A store into the same literal slot — `receiver[key] = value`, an index target, or a compound
     #   `receiver[key] op= value` / `&&=` (issue #1218) — replaces it: the narrowing is dropped, and the
-    #   evaluator may record the stored value. A store under another literal key keeps it.
+    #   evaluator may record the stored value. A store under another literal key keeps it. A plain store or an index
+    #   target of a value that cannot be `nil` also remembers the slot as filled ({SlotWrite.stored_slot}, issue #4356).
     # - Any other store, and a mutator from {MutationWidening::SHAPE_MUTATORS} (e.g. `params.merge!(x)`,
     #   `params.default = 0`), drops it. Where the write is not proven able to empty or replace the slot, the scope
     #   remembers it as filled: see {SlotWrite} (issue #4151).

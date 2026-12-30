@@ -179,8 +179,11 @@ module Rigor
           found || chain.truncated?
         end
 
+        # Presence is the question, so the def is not resolved: its site table mirrors the def-node table and files
+        # the same edge, and resolving an unchanged file's handle reads the run's `DefNodeResolver` Frame, which a memo
+        # asking this (`Inference::SourceDefiners`) does not key on.
         def project_defines?(scope, owner, method_name)
-          !scope.user_def_for(owner, method_name).nil? || scope.discovered_method?(owner, method_name, :instance)
+          !scope.user_def_site_for(owner, method_name).nil? || scope.discovered_method?(owner, method_name, :instance)
         end
 
         # ADR-17 — a `def` the project writes on a class or module RBS declares (`class String; def x`, `module

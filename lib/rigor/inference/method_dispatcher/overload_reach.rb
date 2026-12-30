@@ -29,13 +29,14 @@ module Rigor
       #
       # Position decides nothing else: an arm is left out only by a proof or by a {Priors} row.
       #
-      # No production code calls it until the second half of slice S2; only specs load it.
+      # The block-parameter probe calls it for a call with neither a keyword hash nor a splat (slice S2); the return
+      # path does from S3 and the rest from S7.
       module OverloadReach
         # What a call site knows beside the declaration and its arguments. `self_type`, `instance_type` and
         # `type_vars` are the receiver substitution of the return path, whichever path asks (WD2).
         # `block_given` is whether the call engages a block. `keywords_last` says the last argument is the call's
         # keyword hash, and `splats` holds the indices of its splat arguments, or nil. `source_definers` is
-        # {ParamOverlap::Context}'s reader, or nil.
+        # {ParamOverlap::Context}'s reader ({SourceDefiners}), or nil.
         Call = Data.define(:environment, :self_type, :instance_type, :type_vars, :block_given, :keywords_last, :splats,
                            :source_definers) do
           def oracle_context
@@ -67,6 +68,10 @@ module Rigor
           complete = lists.zip(walks).all? { |list, steps| Coverage.proven?(list, steps) }
           Reached.of(arms, lists.zip(walks), sole, args, complete)
         end
+
+        # The one overload a call with a block and no arguments reaches, read without building a {Reached}; nil where
+        # only {.reach} can say. Most block calls are of this kind (`xs.each { |x| }`).
+        def sole_without_arguments(definition) = CallShape.sole_engaging(definition.defs)
 
         # The {Step}s one argument list takes, in declared order.
         def walk(arms, list, reading)
@@ -122,7 +127,7 @@ module Rigor
           return ParamOverlap.carrier_verdict(override, read) if override
 
           type_params = arm.type_params
-          verdict = ParamOverlap.verdict(param.type, read, reading.context, type_params)
+          verdict = ParamOverlap.verdict(param.type, read, reading.context, type_params, arm.overloads.first)
           return verdict unless verdict == :part
 
           # `rand(n)`: an Integer is part of `(?0)` only for one value, so the reach is no proof of an overlap a plain

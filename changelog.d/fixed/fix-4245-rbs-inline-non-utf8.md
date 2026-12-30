@@ -1,1 +1,2 @@
-- **[rigor-rbs-inline]** The built-in reader reads the annotations of a file that is not UTF-8 when its only text that is not ASCII is prose in comments. One such comment lost every annotation of the file. ([#4313](https://github.com/rigortype/rigor/pull/4313))
+- **[rigor-rbs-inline]** The built-in reader reads the annotations of a file that is not UTF-8 when its only text that is not ASCII is prose in comments. ([#4313](https://github.com/rigortype/rigor/pull/4313))
+  - One such comment lost every annotation of the file.

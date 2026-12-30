@@ -3,7 +3,7 @@ name: rigor-dependency-update
 description: >-
   Update Rigor's bundled gems and/or Nix Flake development environment while preserving version
   constraints. Use for dependency, `Gemfile.lock`, `flake.lock`, or nixpkgs updates; not for Ruby-version
-  bumps or `references/` submodule updates.
+  bumps or the `references/ruby` pin.
 metadata:
   internal: true
 ---
@@ -257,7 +257,7 @@ APPROVE cannot exist on a one-developer repository, so it is not the trigger).
   major) is a deliberate decision, made in `rigortype.gemspec` and verified
   on its own, not folded into a lockfile refresh.
 - **The Ruby version** — `rigor-ruby-version-bump`.
-- **`references/` submodules** — `rigor-add-reference`.
+- **The `references/ruby` pin** — `rigor-add-reference`.
 - **The in-flake `git` / `waza` pins** — explicit overrides, bumped
   individually with fresh hashes.
 

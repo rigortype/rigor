@@ -40,24 +40,22 @@ git clone https://github.com/rigortype/rigor.git
 cd rigor
 
 # With Nix (recommended). Single-command setup that installs
-# gems, applies safe submodule defaults, and pulls the
-# read-only references the engine ships against.
+# gems and checks out the read-only CRuby source the
+# builtin-catalog extraction reads.
 nix develop --command make setup
 
 # Without Nix. Equivalent commands run directly:
 bundle install
-make init-git-config
-make init-submodules
+make sync-references
 ```
 
 If `nix` is not on `PATH`, substitute
 `/nix/var/nix/profiles/default/bin/nix`.
 
-`make init-submodules` clones the read-only upstream source
-under `references/` (ruby/ruby on the `ruby_4_0` branch, which the
-builtin-catalog extraction and its gates read). The submodule is large;
-`init-submodules` already passes `--filter=blob:none` so first-
-clone bandwidth stays reasonable.
+`make sync-references` checks out the CRuby files the
+builtin-catalog extraction and its gates read, at the commit
+`tool/ruby_reference.pin` names, under the git-ignored
+`references/` (about 7 MB).
 
 ## Run the tests
 
@@ -98,7 +96,7 @@ bundle exec rspec spec/rigor/type/refined_spec.rb  # one file
 
 - [`AGENTS.md`](AGENTS.md) — the binding development contract:
   Flake mandate, target Ruby, common commands, directory
-  layout, references / submodule rules, commit-message style,
+  layout, the read-only `references/` rule, commit-message style,
   verification protocol.
 - [`CLAUDE.md`](CLAUDE.md) — agent-readable navigation index
   pointing at the spec / ADR documents that bind any change to

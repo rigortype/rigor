@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Check out the CRuby source the builtin-catalog extraction and its gates read, at references/ruby.
+#
+# The revision is the `commit` in tool/ruby_reference.pin, fetched at depth 1. By default only the files
+# tool/extract_builtin_catalog.rb names are checked out (about 7 MB with git data, against 235 MB for a
+# full clone). references/ is git-ignored and read-only: nothing there is Rigor code.
+#
+# Usage:
+#   bin/sync-references [path...]   the extractor's files, plus any extra CRuby path (`string.c`, `lib/set/`)
+#   bin/sync-references --full      the whole tree
+#
+# Each run resets the checkout to what its arguments ask for. With nothing to change it does not touch the
+# network. To read one more file without checking it out: git -C references/ruby show HEAD:<path>
+#
+# Exit code: 0 when every requested file is present, unmodified, at the pinned commit; non-zero otherwise.
+
+set -euo pipefail
+
+prog=${0##*/}
+die() { echo "$prog: $*" >&2; exit 1; }
+
+# A git hook exports these for its own repository, and they would redirect every command below to it.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_CONFIG
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+pin=$root/tool/ruby_reference.pin
+extractor=$root/tool/extract_builtin_catalog.rb
+dest=$root/references/ruby
+
+full=0
+wanted=()
+for a in "$@"; do
+  case "$a" in
+    --full)    full=1 ;;
+    -h|--help) sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*)        die "unknown option: $a (see --help)" ;;
+    *)         wanted+=("${a#./}") ;;
+  esac
+done
+
+pin_value() { awk -v key="$1" '$1 == key { print $2; exit }' "$pin"; }
+url=$(pin_value url)
+commit=$(pin_value commit)
+[ -n "$url" ] || die "no url in $pin"
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "the commit in $pin is not a full 40-digit SHA: '$commit'"
+
+# The extractor's topic table is the one list of files, so a new topic needs no second edit here.
+listed=$(grep -oE 'references/ruby/[A-Za-z0-9_./-]+\.(c|rb)' "$extractor" | sed 's#^references/ruby/##' | sort -u) || true
+[ -n "$listed" ] || die "found no references/ruby/ path in $extractor"
+while IFS= read -r path; do wanted+=("$path"); done <<<"$listed"
+
+# Every command names the checkout's own repository. `git -C references/ruby` alone would walk up to the Rigor
+# clone when references/ruby/.git is missing or damaged, and then re-point and check out THAT.
+git_ref() { (cd "$dest" && git --git-dir="$dest/.git" --work-tree="$dest" "$@"); }
+another_run="another run is making references/ruby; run $prog again when it has finished"
+start_over="It holds only upstream source: delete references/ruby and run $prog again."
+
+# Through a link, the commands below would re-point and check out another worktree's or project's repository.
+for link in "$root/references" "$dest" "$dest/.git"; do
+  [ ! -L "$link" ] || die "${link#"$root/"} is a symbolic link; remove the link and run $prog again"
+done
+if [ -f "$dest/.git" ]; then
+  die "references/ruby is the submodule checkout this script replaced. $start_over
+The submodule's shared data under .git/modules is not touched; .claude/skills/rigor-add-reference/SKILL.md
+says when it can go."
+fi
+if [ -d "$dest" ] && [ -n "$(ls -A "$dest")" ]; then
+  [ -d "$dest/.git" ] || die "references/ruby exists and is not a git checkout; move it away first"
+  git_ref rev-parse --git-dir >/dev/null 2>&1 || die "references/ruby/.git is damaged. $start_over"
+else
+  # Built aside and renamed into place, so an interrupted run never leaves a half-made repository at $dest.
+  mkdir -p "$root/references"
+  building=$(mktemp -d "$root/references/.building.XXXXXX")
+  trap 'rm -rf "$building"' EXIT
+  chmod 755 "$building" # mktemp makes it private to this user
+  git init --quiet "$building"
+  git --git-dir="$building/.git" config remote.origin.promisor true
+  git --git-dir="$building/.git" config remote.origin.partialclonefilter blob:none
+  if [ -d "$dest" ]; then rmdir "$dest" 2>/dev/null || die "$another_run"; fi
+  mv "$building" "$dest"
+  # When another run put its checkout there first, mv moved this one inside it.
+  if [ -d "$dest/${building##*/}" ]; then
+    rm -rf "$dest/${building##*/}"
+    die "$another_run"
+  fi
+fi
+
+[ -z "$(git_ref status --porcelain --untracked-files=no)" ] || \
+  die "references/ruby has local changes, and it is read-only here. $start_over"
+git_ref config remote.origin.url "$url"
+
+if [ "$full" -eq 1 ]; then
+  git_ref sparse-checkout disable
+else
+  # Anchored patterns: a bare `set.rb` would also match lib/set.rb.
+  for path in "${wanted[@]}"; do printf '/%s\n' "${path#/}"; done | git_ref sparse-checkout set --no-cone --stdin
+fi
+
+if [ "$(git_ref rev-parse --verify --quiet HEAD || true)" != "$commit" ]; then
+  echo "Fetching ruby/ruby at $commit"
+  git_ref fetch --quiet --depth 1 --filter=blob:none origin "$commit"
+  git_ref -c advice.detachedHead=false checkout --quiet --detach "$commit"
+fi
+
+missing=0
+for path in "${wanted[@]}"; do
+  # Asked of the commit too: an untracked file at the path is not upstream's.
+  if [ -z "$(git_ref ls-tree --name-only HEAD -- "${path#/}")" ] || [ ! -e "$dest/${path#/}" ]; then
+    echo "$prog: not in ruby/ruby at $commit: $path" >&2
+    missing=1
+  fi
+done
+[ "$missing" -eq 0 ] || exit 1
+
+echo "references/ruby is at $commit"

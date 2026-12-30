@@ -13,9 +13,8 @@
 #
 #   <branch>            existing branch -> checked out; otherwise created from
 #                       <start-point> (default: origin/master).
-#   --with-references   also CoW-clone the populated references/ submodule
-#                       checkouts (read-only here) so a reference-reading gate
-#                       does not silently SKIP in the worktree.
+#   --with-references   also run the worktree's bin/sync-references, so a
+#                       reference-reading gate does not silently SKIP there.
 #   --with-tools        also CoW-clone the tool/steep and tool/sorbet bundles.
 #
 # The worktree is created at $RIGOR_WT_ROOT/<slug> (default: <main>/../rigor-wt/<slug>),
@@ -34,7 +33,7 @@ usage: $prog [--with-references] [--with-tools] <branch> [start-point]
 
   <branch>           existing branch is checked out; a new one is created from
                      <start-point> (default: origin/master)
-  --with-references  also CoW-clone the populated references/ submodule checkouts
+  --with-references  also check out references/ruby (bin/sync-references)
   --with-tools       also CoW-clone the tool/steep and tool/sorbet bundles
 
 The worktree lands at \$RIGOR_WT_ROOT/<slug> (default: <main>/../rigor-wt/<slug>).
@@ -93,8 +92,7 @@ cow_cp() {
 }
 
 # `cp -R SRC DST` with DST an EXISTING directory copies INTO it, so any copy
-# destination must be cleared first or the payload lands one level too deep
-# (references/ruby/ruby). Guarded: this can only ever remove a path inside $wt.
+# destination must be cleared first or the payload lands one level too deep. Guarded: this can only ever remove a path inside $wt.
 rm_wt_path() { # rm_wt_path ABS
   local target=$1
   case "$target" in
@@ -108,43 +106,6 @@ rm_wt_path() { # rm_wt_path ABS
     ../*|*/../*|*/..) die "internal error: refusing to remove '$target' (traverses '..')" ;;
   esac
   rm -rf "$target"
-}
-
-# `git rev-parse HEAD` is NOT a verification of a reference clone: the `.git`
-# pointer written below sits at the right level and resolves against the shared
-# module store even when the CONTENTS landed one directory deeper, which is
-# exactly the failure this catches. So compare the copy's top-level entries
-# against the source's — a nested copy has a single directory named after the
-# submodule where the source has its whole checkout, and
-# `references/ruby/object.c` (the file spec/docs/c_effects_raises_gate_spec.rb
-# opens) is absent. Comparing entries rather than probing a name out of
-# `git ls-tree HEAD` is also what holds for a SPARSE checkout, whose working
-# tree deliberately materializes only part of HEAD.
-reference_entries() { # reference_entries DIR -> top-level names, `.git` excluded
-  local dir=$1 f out=""
-  for f in "$dir"/* "$dir"/.[!.]*; do
-    [ -e "$f" ] || [ -L "$f" ] || continue
-    case "${f##*/}" in .git) continue ;; esac
-    out+="${f##*/}"$'\n'
-  done
-  printf '%s' "$out"
-}
-
-verify_reference_clone() { # verify_reference_clone SRC DST
-  local src=$1 dst=$2 name
-  name=$(basename "$dst")
-  if [ "$(reference_entries "$src")" != "$(reference_entries "$dst")" ]; then
-    echo "  ERROR: references/$name: the copy at $dst does not have the same contents as" >&2
-    echo "         $src. A nested or partial copy still answers 'git rev-parse HEAD' and" >&2
-    echo "         still lists under 'ls references/', so it looks correct while a" >&2
-    echo "         reference-reading gate SKIPs on it." >&2
-    return 1
-  fi
-  if ! git -C "$dst" rev-parse --verify --quiet HEAD >/dev/null; then
-    echo "  ERROR: references/$name: git linkage does not resolve" >&2
-    return 1
-  fi
-  return 0
 }
 
 clone_into_wt() { # clone_into_wt REL   (REL is relative to the repo root)
@@ -191,40 +152,14 @@ if [ "$with_tools" -eq 1 ]; then
 fi
 
 if [ "$with_references" -eq 1 ]; then
-  echo "==> cloning references/ submodule checkouts (read-only)"
-  ref_failures=0
-  # Only the submodules THIS branch registers. A clone that had a since-removed submodule keeps its
-  # directory (and `.git` file) under references/ after a pull; copying it would hand every new worktree
-  # a stale, untracked tree, or fail verification once its gitdir is gone.
-  registered=$(git -C "$wt" config -f .gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/null | awk '{print $2}' || true)
-  for d in "$main"/references/*/; do
-    name=$(basename "$d")
-    case $'\n'"$registered"$'\n' in
-      *$'\n'"references/$name"$'\n'*) ;;
-      *) echo "  skip references/$name (not a submodule of this branch; leftover from a removed one?)"; continue ;;
-    esac
-    if [ ! -e "${d}.git" ]; then echo "  skip references/$name (not initialized in main)"; continue; fi
-    # `git worktree add` has already created an EMPTY placeholder directory for
-    # every registered submodule path. Copying onto it would nest the checkout
-    # (references/ruby/ruby), which every cheap look — `ls references/`,
-    # `git -C references/ruby rev-parse HEAD` — reports as correct while a
-    # reference-reading gate SKIPs. Clear it so the copy lands at the path.
-    rm_wt_path "$wt/references/$name"
-    cow_cp "${d%/}" "$wt/references/$name"
-    # A submodule `.git` file is relative to the main clone; re-point the copy
-    # at the shared module store so read-only git commands resolve.
-    printf 'gitdir: %s/.git/modules/references/%s\n' "$main" "$name" > "$wt/references/$name/.git"
-    if verify_reference_clone "${d%/}" "$wt/references/$name"; then
-      echo "  cloned references/$name"
-    else
-      ref_failures=$((ref_failures + 1))
-    fi
-  done
-  if [ "$ref_failures" -ne 0 ]; then
-    die "$ref_failures references/ checkout(s) did not land correctly in $wt. The worktree
-exists, but a reference-reading gate would SKIP there and \`make docs-check\` would
-still report green. Re-create the worktree rather than trusting a gate run in it."
+  echo "==> checking out references/ruby (read-only)"
+  # Fetched rather than copied from the main clone: this branch may pin another commit.
+  if [ ! -x "$wt/bin/sync-references" ]; then
+    die "$wt exists, but this branch predates bin/sync-references: rebase it onto origin/master,
+then run bin/sync-references there."
   fi
+  "$wt/bin/sync-references" || die "$wt exists, but references/ruby is not usable there and a
+reference-reading gate would SKIP. Fix the cause and run bin/sync-references in it."
 fi
 
 echo
@@ -233,8 +168,8 @@ echo "  branch:  $(git -C "$wt" rev-parse --abbrev-ref HEAD)"
 echo "  bundle:  vendor/bundle — CoW clone of the main clone, isolated and writable"
 if [ "$with_references" -eq 0 ]; then
   echo "  refs:    references/ is NOT populated — a reference-reading gate will"
-  echo "           silently SKIP here. Re-run with --with-references, or run"
-  echo "           'make init-submodules' in the worktree, if a gate needs one."
+  echo "           silently SKIP here. Run bin/sync-references in the worktree"
+  echo "           if a gate needs one."
 fi
 echo
 echo "Work inside the Flake as usual. If this branch changes Gemfile.lock, run"

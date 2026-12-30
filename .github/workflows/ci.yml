@@ -298,7 +298,7 @@ jobs:
           skip_re="$skip_re|^apps/rigor-playground/(frontend/[^/]*\.html$|frontend/_(headers|redirects)$|wasm/.*\.(html|mjs|json)$|fly\.toml$|Dockerfile$)"
           skip_re="$skip_re|^\.github/workflows/(vscode-extension|playground-wasm|container|oss-sweep|ruby-next|engine-warm|engine-wall|release-gate|gem-rbs-collection-nightly)\.yml$"
           skip_re="$skip_re|^\.(takt|pi|devin)/|^agents/pi-harness/package\.json$|^flake\.(nix|lock)$"
-          skip_re="$skip_re|^bin/(ci-required|doctor-submodules|land-pr|lane-push|muse-lane|rigor-claim|rigor-worktree|verify-changed)$"
+          skip_re="$skip_re|^bin/(ci-required|land-pr|lane-push|muse-lane|rigor-claim|rigor-worktree|sync-references|verify-changed)$"
           non_code=$(printf '%s\n' "$changed" | grep -vE "$skip_re" || true)
           if [ -n "$non_code" ]; then
             echo "Files the Ruby suite reads changed — running the full suite."

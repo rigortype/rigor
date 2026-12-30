@@ -21,7 +21,7 @@ bullet under Set up, which no brief loosens.
 - **Read-only.** Make no edits, pushes or comments on the PR. Every command goes through `nix develop
   --command`, and rspec and `rigor` get stdin from `/dev/null`. `references/` is read-only. Never run
   `make verify`, `make check` or the whole suite. Fixtures and scratch files go under the review
-  worktree's `tmp/`. No `git stash`, no `git submodule deinit`, no `pkill`/`killall`; stop only
+  worktree's `tmp/`. No `git stash`, no `pkill`/`killall`; stop only
   processes you started. A survey target gets a private copy (`docs/agents/measurement.md`), and you
   run one heavy job (a corpus `rigor check`) at a time.
 - **Worktree.** Review in a detached worktree at the PR's head SHA with its bundle cloned:

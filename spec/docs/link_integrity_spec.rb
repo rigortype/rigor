@@ -68,8 +68,8 @@ LINK_INTEGRITY_SKILL_FLOORS = {
   ".takt" => { files: 3, links: 3 }
 }.freeze
 
-# The `references/` git submodules hold vendored upstream sources. Contributors check them out, but CI
-# does not (the test job runs without submodules), so a link into `references/` is legitimately present
+# The git-ignored `references/` holds upstream sources. Contributors check them out
+# (`make sync-references`), but CI does not, so a link into `references/` is legitimately present
 # locally yet absent in CI — never gate it here. Some ADR and design-note links also point at trees that
 # were removed from `references/` (PHPStan, TypeProf, Tapioca, …) and now live in the separate
 # `rigor-references` repository; they are historical citations and cannot resolve in any checkout.
@@ -136,7 +136,7 @@ module LinkIntegrityHelpers
       next if path.nil? || path.empty?
 
       resolved = File.expand_path(path, base_dir)
-      # Links into the `references/` submodules are not gated (see LINK_INTEGRITY_REFERENCES_ROOT).
+      # Links into `references/` are not gated (see LINK_INTEGRITY_REFERENCES_ROOT).
       next if resolved.start_with?("#{LINK_INTEGRITY_REFERENCES_ROOT}/")
 
       resolved

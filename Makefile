@@ -1,33 +1,13 @@
-.PHONY: setup install init-git-config init-submodules pull-submodules doctor-submodules test test-binpacker test-ractor-pool lint check check-plugins check-incremental check-mutation-cache docs-check script-check verify verify-changed verify-quick verify-parallel check-json extract-builtin-catalogs catalog-diff steep-install steep-check steep cache-clean
+.PHONY: setup install sync-references test test-binpacker test-ractor-pool lint check check-plugins check-incremental check-mutation-cache docs-check script-check verify verify-changed verify-quick verify-parallel check-json extract-builtin-catalogs catalog-diff steep-install steep-check steep cache-clean
 
-REFERENCE_SUBMODULES := \
-	references/ruby
-
-setup: install init-git-config init-submodules
+setup: install sync-references
 
 install:
 	bundle install
 
-init-git-config:
-	@# Local-only safety defaults for this clone. Idempotent.
-	@# Why: submodule.recurse=true on a parent operation amplifies any submodule
-	@# breakage into a parent-side fatal. We disable recursion and instead drive
-	@# submodule updates explicitly via `make init-submodules` / `make pull-submodules`.
-	git config submodule.recurse false
-	git config fetch.recurseSubmodules on-demand
-	git config status.submoduleSummary true
-	git config diff.submodule log
-	git config push.recurseSubmodules check
-	@echo "Local git submodule-safety config applied."
-
-init-submodules:
-	git submodule update --init --filter=blob:none references/ruby
-
-pull-submodules: init-submodules
-	git submodule update --remote --merge $(REFERENCE_SUBMODULES)
-
-doctor-submodules:
-	@bin/doctor-submodules
+# references/ruby at the commit tool/ruby_reference.pin names; the script documents the options.
+sync-references:
+	@bin/sync-references
 
 test:
 	bundle exec rspec

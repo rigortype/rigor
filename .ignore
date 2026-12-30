@@ -1,5 +1,5 @@
-# Upstream spec submodules (RBS, Python typing, etc.). Omitted from default
-# `rg` searches; the rigor-add-reference skill says how to search them explicitly.
+# Upstream source `bin/sync-references` checks out. Omitted from default `rg`
+# searches; the rigor-add-reference skill says how to search it explicitly.
 /references/
 
 # BEGIN historical

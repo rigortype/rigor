@@ -37,6 +37,14 @@ Stage 0 scaffolds most of the flow. Stages 1–4 are mechanical, stages 5 and 6 
 
 `tool/scaffold_builtin_catalog.rb` automates the mechanical 70 % of stages 1–4 and 7. Run it once and the manual work that remains is just the per-class judgement calls — blocklist curation, fixture body, and the changelog fragment.
 
+`references/ruby` holds only the files the `TOPICS` table names, so check the new topic's sources out first. The script reports a path CRuby does not have, such as an absent prelude:
+
+```sh
+bin/sync-references <topic>.c <topic>.rb
+```
+
+Then scaffold. Drop `--rb-prelude` when the class has no prelude, because a missing path written into `TOPICS` breaks both the extraction and every later `bin/sync-references`:
+
 ```sh
 nix develop --command \
   bundle exec ruby tool/scaffold_builtin_catalog.rb <topic> <ClassName> \
@@ -79,7 +87,7 @@ grep -n "^Init_<Topic>" references/ruby/<topic>.c
 
 The `<topic>.rb` prelude is OPTIONAL — many classes do not have one (string.c, file.c, …). If the C file lacks an `Init_<Topic>(void)` block at module scope, the extractor cannot find it; either point to the actual init function (e.g. `Init_HashImpl`) or fall back to a hand-rolled catalogue.
 
-If `references/ruby` is not the version the user expects, run `make pull-submodules` before continuing. The signatures follow `Gemfile.lock`; a class the gem keeps under `stdlib/` (`date`, `pathname`) uses its `stdlib/<name>/0/` path.
+If a file is absent, check it out as in Stage 0. If the pinned commit is not the version the user expects, move the pin (`rigor-add-reference`) before continuing. The signatures follow `Gemfile.lock`; a class the gem keeps under `stdlib/` (`date`, `pathname`) uses its `stdlib/<name>/0/` path.
 
 ### Stage 2 — Add the topic to the extractor
 
@@ -111,14 +119,9 @@ nix develop --command \
 
 The output prints a per-purity histogram; treat it as the first sanity check (e.g. `mutates_self: 0` on a class that obviously mutates means the classifier missed something).
 
-### Stage 3 — Regenerate the catalogue + commit the YAML
+### Stage 3 — Commit the new catalogue
 
-```sh
-nix develop --command \
-  make extract-builtin-catalogs
-```
-
-The Make target regenerates every topic in `TOPICS` so the YAMLs stay coherent. Commit `data/builtins/ruby_core/<topic>.yml` alongside the extractor change so downstream readers see the same view.
+Commit the `data/builtins/ruby_core/<topic>.yml` that Stage 2 wrote alongside the extractor change, so downstream readers see the same view. Do not commit what `make extract-builtin-catalogs` writes: it regenerates every topic and drops the `raises` entries corrected by hand in the others. If you ran it, restore those files with `git checkout`.
 
 The YAML is documentation-grade: humans MAY read it. Skim the `instance_methods` map for surprises before moving on.
 
@@ -147,7 +150,7 @@ This is the first decision-heavy step. The static classifier in the extractor ha
 Walk the new YAML and curate:
 
 ```sh
-grep -A1 "purity: leaf" data/builtins/ruby_core/<topic>.yml | less
+grep -B12 "purity: leaf" data/builtins/ruby_core/<topic>.yml | less
 ```
 
 Add any false-positive `:leaf`s to the topic's blocklist. Conservatism wins: a blocked-but-safe method is a missed fold opportunity (small loss); an allowed-but-mutating method is a soundness bug (large loss).
@@ -212,7 +215,7 @@ These are the non-mechanical judgement calls. The skill records the *question* a
 ### When to import a class vs. expand the hand-rolled allow list
 
 - *Catalog (preferred)*: the class has a stable Init function in CRuby, the method count is large (>15), and the catalogue can be regenerated without per-method curation.
-- *Hand-rolled*: the class is a thin wrapper (e.g. `Pathname` mostly delegates to `File`), or the method count is small (<10), or the project does not vendor the upstream source.
+- *Hand-rolled*: the class is a thin wrapper over another class, or the method count is small (<10), or the project does not vendor the upstream source.
 
 ### When to add a `mutating_selectors` blocklist entry
 
@@ -253,7 +256,7 @@ When in doubt, blocklist. The cost of a missed fold is one method's loss; the co
 Before declaring an import done:
 
 - [ ] `tool/extract_builtin_catalog.rb` `TOPICS` entry present.
-- [ ] `make extract-builtin-catalogs` regenerated every YAML cleanly.
+- [ ] Only the new topic's YAML changed; the hand-corrected `raises` entries in the other catalogs are intact.
 - [ ] The new YAML committed under `data/builtins/ruby_core/`.
 - [ ] Per-topic blocklist (`MethodCatalog.new(mutating_selectors: …)`) curated for false-positive `:leaf`s.
 - [ ] `MethodDispatcher::ConstantFolding#catalog_for` routes the new receiver class.

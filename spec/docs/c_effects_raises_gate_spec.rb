@@ -10,7 +10,7 @@
 # domain and names this facet as the source, so an under-claimed `raises` is exactly the false positive
 # that gate exists to avoid (`hash.fetch(:k)`-shaped code).
 #
-# `references/ruby` is an optional submodule (AGENTS.md) that CI does not check out, so the main example
+# `references/ruby` is an optional checkout (`make sync-references`) that CI does not make, so the main example
 # below SKIPS — not fails — when it is absent, following the established `skip "<reason>" unless
 # <condition>` pattern (spec/rigor/runtime/jit_spec.rb, spec/rigor/inference/fork_map_spec.rb, …) rather
 # than spec/docs/link_integrity_spec.rb's "exclude without checking" treatment: that file's `references/`
@@ -64,10 +64,8 @@ module CEffectsRaisesAudit
 
   module_function
 
-  # A file used by every row's `c_body_at` — its presence stands in for "the references/ruby submodule
-  # is checked out at `root`" without hard-coding the sparse/full-checkout question (`make init-submodules`
-  # takes references/ruby full, not sparse — see the Makefile — so any perennial top-level source file
-  # works as the marker).
+  # Its presence stands in for "references/ruby is checked out at `root`": `bin/sync-references` always
+  # includes `object.c`, because the extractor's topic table names it.
   def ruby_reference_checked_out?(root)
     File.file?(File.join(root, "references/ruby/object.c"))
   end
@@ -189,7 +187,7 @@ C_EFFECTS_RAISES_GATE_FIXTURE_ROOT = File.join(__dir__, "..", "fixtures", "c_eff
 RSpec.describe "builtin catalogue c_effects raises facet" do
   it "matches every row's raises facet against the C body its own c_body_at cites" do
     unless CEffectsRaisesAudit.ruby_reference_checked_out?(C_EFFECTS_RAISES_GATE_REPO_ROOT)
-      skip "references/ruby is an optional submodule (AGENTS.md) and is not checked out here"
+      skip "references/ruby is not checked out here (make sync-references)"
     end
 
     violations = CEffectsRaisesAudit.violations(
@@ -211,7 +209,7 @@ RSpec.describe "builtin catalogue c_effects raises facet" do
   # resolve today, and the corpus grows as the catalogue is extended.
   it "resolves a plausible number of C bodies, so the audit above is not vacuous" do
     unless CEffectsRaisesAudit.ruby_reference_checked_out?(C_EFFECTS_RAISES_GATE_REPO_ROOT)
-      skip "references/ruby is an optional submodule (AGENTS.md) and is not checked out here"
+      skip "references/ruby is not checked out here (make sync-references)"
     end
 
     resolved = CEffectsRaisesAudit.resolved_bodies(

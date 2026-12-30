@@ -240,7 +240,7 @@ The same failure inside the suite: a green example that would stay green with th
   `bin/verify-changed` checks whitespace on untracked files, so that a new `docs/` page with a dead
   link is caught before the commit rather than after. Two more that answer differently by design and
   are not defects: the `references/ruby` examples in `spec/docs/c_effects_raises_gate_spec.rb`, which
-  execute on a clone that has the optional submodule and `skip` in every CI job, and the Nix devShell,
+  execute on a clone that has run `make sync-references` and `skip` in every CI job, and the Nix devShell,
   which CI never runs at all (it builds the package instead) — `AGENTS.md` § "Validation" answers
   that one with a local `make verify`. Shell scripts have no linter on either side: nothing runs
   `shellcheck`, and `ci.yml`'s `skip_re` puts `.sh` and `bin/`'s bash scripts outside code detection.

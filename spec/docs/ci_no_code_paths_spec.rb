@@ -60,7 +60,7 @@ CI_NO_CODE_UNREAD = [
   /\Aflake\.(?:nix|lock)\z/,
   # Bash scripts. Only the specs of binpacker.yml's `scripts` profile execute or read them, and the docs-check job runs
   # those when a script changed (checked below). Named one by one, because `console` and `setup` there are Ruby.
-  %r{\Abin/(?:ci-required|doctor-submodules|land-pr|lane-push|muse-lane|rigor-claim|rigor-worktree|verify-changed)\z}
+  %r{\Abin/(?:ci-required|land-pr|lane-push|muse-lane|rigor-claim|rigor-worktree|sync-references|verify-changed)\z}
 ].freeze
 
 RSpec.describe "CI no-code path list (ci.yml `skip_re`)" do

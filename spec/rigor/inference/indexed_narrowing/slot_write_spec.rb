@@ -90,6 +90,81 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
     end
   end
 
+  # Issue #4356 — a plain store into a literal slot drops its narrowing; the slot is remembered as filled.
+  describe "a store into a literal slot" do
+    {
+      "h[:k] = 1" => :withheld, # 2
+      "h[:k] ||= 0\n    h[:k] = 1" => :withheld, # 2
+      "h = h.dup\n    h[:k] = 1" => :withheld, # 2
+      "h[:k], y = 1, 2" => :withheld, # 2
+      "h[:k] = 1\n    h[:j] = nil" => :withheld, # 2
+      "h[:k] = 1\n    h.merge!({ z: 1 })\n    h[:k] &&= 5" => :withheld, # 6
+      "h[:k] &&= 5" => :reported, # NoMethodError
+      "h[:k], y = nil, 2" => :reported, # NoMethodError
+      "h[:k], y = v, 2" => :reported, # NoMethodError when v is nil
+      "h[:k], y = (c ? 1 : nil), 1" => :reported, # NoMethodError when c is false
+      "h[:k], y = s.index('q'), 1" => :reported, # NoMethodError when s has no q
+      "h[:k], y = xs.pop, 1" => :reported, # NoMethodError when xs is empty
+      "y, h[:k] = [1, v]" => :reported, # NoMethodError when v is nil
+      "h[:k], h[:j] = h[:j], h[:k]" => :reported, # NoMethodError when :j is missing
+      "for y, h[:k] in [[1]] do end" => :reported, # NoMethodError
+      "h[:k] = nil" => :reported, # NoMethodError
+      "h[:k] = v" => :reported, # NoMethodError when v is nil
+      "h[:j] = 1" => :reported, # NoMethodError
+      "h[:k] = 1\n    h[:k] = nil" => :reported, # NoMethodError
+      "h[:k] = 1\n    h.delete(:k)" => :reported, # NoMethodError
+      "h[:k] = 1\n    h[q] = nil" => :reported, # NoMethodError when q is :k
+      "h[:k] = 1\n    [1].each { h.clear }" => :reported, # NoMethodError
+      "h[:k] = 1\n    h = other" => :reported, # NoMethodError when `other` lacks the key
+      "h[:k] = 1 if c" => :reported # NoMethodError when c is false
+    }.each do |write, expected|
+      it "#{title(expected)} after `#{write}`" do
+        params = { q: "Symbol", v: "Integer?", c: "bool", s: "String", xs: "Array[Integer]",
+                   other: "Hash[Symbol, Integer?]" }
+        expect(outcome(write, **params)).to eq(expected)
+      end
+    end
+
+    it "reports after a swap of Array slots, one of which may be `nil`" do
+      body = "a[0] = 1\n    a[0], a[1] = a[1], a[0]"
+
+      expect(outcome(body, slot: "a[0]", a: "Array[Integer?]")).to eq(:reported) # NoMethodError on a one-element `a`
+    end
+
+    it "withholds the `nil` of an Array slot stored to" do
+      expect(outcome("a[0] = 1", slot: "a[0]", a: "Array[Integer?]")).to eq(:withheld) # 2
+    end
+
+    it "withholds the `nil` after a store to an instance variable, until a call may have emptied it" do
+      body = "@h = h\n    @h[:k] = 1"
+
+      expect(outcome(body, slot: "@h[:k]")).to eq(:withheld) # 2
+      expect(outcome("#{body}\n    wipe", slot: "@h[:k]")).to eq(:reported) # NoMethodError
+    end
+
+    it "remembers nothing for a receiver whose `[]=` may keep something else" do
+      combinator = Rigor::Type::Combinator
+      element = combinator.union(combinator.nominal_of("Integer"), combinator.constant_of(nil))
+      node = Prism.parse("h = nil\nh[:k] = 1\n").value.statements.body.last
+      stored = lambda do |carrier|
+        receiver = combinator.nominal_of(carrier, type_args: [combinator.nominal_of("Symbol"), element])
+        scope = Rigor::Scope.empty.with_local(:h, receiver)
+        described_class.stored_slot(scope, scope, %i[local h k], node, combinator.constant_of(1))
+      end
+
+      expect(stored.call("Hash").indexed_narrowing(:filled_local, :h, :k)).to eq(described_class::MARK)
+      expect(stored.call("Box").indexed_narrowing(:filled_local, :h, :k)).to be_nil
+    end
+
+    it "reads the declared type, not the stored one" do
+      source = "class S\n  def run(h)\n    h[:k] = 1\n    x = h[:k]\n    Rigor.dump_type(x)\n  end\nend\n"
+      signature = "class S\n  def run: (Hash[Symbol, Integer?] h) -> void\nend\n"
+      messages = analyze(source, sig: { "s.rbs" => signature }).diagnostics.map(&:message)
+
+      expect(messages).to include("dump_type: Integer?")
+    end
+  end
+
   describe "a mutator on an Array" do
     {
       "a.push(1)" => :withheld, # 1
@@ -448,6 +523,19 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
 
       expect(described_class.filled_read?(read, scope)).to be(false)
       expect(described_class.filled_read?(read, unpatched)).to be(true)
+    end
+
+    it "remembers no stored slot under a `pre_eval:` reopen of `Hash#[]=` (ADR-17)" do
+      patches = Rigor::Inference::ProjectPatchedMethods
+      entry = patches::Entry.new(class_name: "Hash", method_name: :[]=, kind: :instance,
+                                 source_path: "patch.rb", source_line: 1)
+      environment = Rigor::Environment.for_project(project_patched_methods: patches.new(entries: [entry]))
+      nominal = Rigor::Type::Combinator.nominal_of("Hash")
+      patched = Rigor::Scope.empty(environment: environment).with_local(:h, nominal)
+                            .with_indexed_narrowing(:filled_local, :h, :k, described_class::MARK)
+      read = Prism.parse("h = nil\nh[:k]\n").value.statements.body.last
+
+      expect(described_class.filled_read?(read, patched)).to be(false)
     end
 
     it "leaves another receiver's slots alone" do

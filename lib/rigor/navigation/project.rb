@@ -233,11 +233,8 @@ module Rigor
 
       def unplaced_mixin?(class_name, scope)
         version = @context.configuration.target_ruby
-        found = []
-        References::OccurrenceScan.new(real(@context.configuration.exclude_base), ruby_version: version)
-                                  .each_ruby_file do |_rel, bytes|
-          found << References::MixinScan.scan(bytes, ruby_version: version)
-        end
+        scanner = References::OccurrenceScan.new(real(@context.configuration.exclude_base), ruby_version: version)
+        found = @context.mixin_scans.of(scanner, ruby_version: version)
         References::ReverseAncestry.new(scope, found).open?(class_name)
       end
 

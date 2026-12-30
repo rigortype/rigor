@@ -186,6 +186,25 @@ RSpec.describe Rigor::LanguageServer::ReferencesProvider do
     expect(references("lib/b.rb", "label")).to eq(["lib/a.rb:0:9", "lib/b.rb:0:9"])
   end
 
+  # A line that starts with `&&` continues the one before it from Ruby 4.0 on and is a syntax error before, and a file
+  # that does not parse may mix any module in: the kept scan of one grammar must not answer for the other.
+  it "reads the kept mixin scans for the target Ruby the configuration now names" do
+    mixing = "ok = y\n  && x.include(3)\n"
+    write("lib/item.rb" => item, "lib/use.rb" => "Item.new.label\n", "other/mix.rb" => mixing)
+    opened = []
+    allow(Rigor::References::MixinScan).to receive(:scan).and_wrap_original do |original, bytes, **options|
+      original.call(bytes, **options).tap { |found| opened << found.anywhere if bytes == mixing }
+    end
+
+    %w[4.0 3.4].each do |version|
+      File.write(File.join(dir, ".rigor.yml"), "target_ruby: '#{version}'\npaths:\n  - lib\n")
+      configuration = Rigor::Configuration.load(File.join(dir, ".rigor.yml"))
+      Rigor::LanguageServer::RequestScope.run(configuration) { context.catch_up(configuration) }
+      expect(references("lib/use.rb", "label")).to eq(["lib/use.rb:0:9"])
+    end
+    expect(opened).to eq([[], [0]])
+  end
+
   # Issue #3723 — a cold mixin memo scans every Ruby file once; that scan is the context's build, not typing time.
   it "does not count a cold mixin scan against the typing deadline" do
     stub_const("#{described_class}::TYPING_DEADLINE", 1.0)

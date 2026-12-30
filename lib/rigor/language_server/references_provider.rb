@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "digest"
-
 require_relative "uri"
 require_relative "buffer_resolution"
 require_relative "line_index"
@@ -29,9 +27,6 @@ module Rigor
       MESSAGE_INFO = 3
       MESSAGE_LOG = 4
 
-      # How many Ruby files' mixin scans the provider keeps across requests, keyed by content digest.
-      MIXIN_MEMO_LIMIT = 50_000
-
       # Seconds from the request's start past which it types no file but the cursor's: the files left untyped keep their
       # call rows out as `world.incomplete`, so a name every file spells (`to_s`) answers in seconds rather than
       # minutes. Building the request's context (its fold view, where a cold or reset world builds its RBS environment
@@ -49,7 +44,6 @@ module Rigor
         @buffer_table = buffer_table
         @project_context = project_context
         @log = log
-        @mixin_memo = {}
         @shown_token = nil
         @shown = Set.new
       end
@@ -94,7 +88,7 @@ module Rigor
       end
 
       # @api private — the parts of a request {Request} reads.
-      attr_reader :buffer_table, :project_context, :mixin_memo
+      attr_reader :buffer_table, :project_context
 
       private
 
@@ -307,16 +301,7 @@ module Rigor
           nil
         end
 
-        def mixins
-          memo = @provider.mixin_memo
-          memo.clear if memo.size > MIXIN_MEMO_LIMIT
-          found = []
-          scanner.each_ruby_file do |_rel, bytes|
-            found << (memo[Digest::SHA256.digest(bytes)] ||= References::MixinScan.scan(bytes,
-                                                                                        ruby_version: ruby_version))
-          end
-          found
-        end
+        def mixins = @provider.project_context.mixin_scans.of(scanner, ruby_version: ruby_version)
 
         # The open documents other than the request's whose buffer is not their file's bytes.
         def unsaved

@@ -1,0 +1,4 @@
+- **[inference]** A name a one-line `in` pattern binds no longer reads as bound where the match may have failed. ([#4366](https://github.com/rigortype/rigor/pull/4366))
+  - After `if v in Integer => y; end`, `y` was `Integer` where Ruby may hold `nil`; it now reads `Dynamic[Integer?]`, so `y.nil?` and `unless y` are not decided and nothing is reported from the `nil`.
+  - A match the value's type proves, a bare name or an array of names over a tuple of that length, keeps the binding.
+  - A report on the name past such a condition, such as a misspelled method, is no longer made.

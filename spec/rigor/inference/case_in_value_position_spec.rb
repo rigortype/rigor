@@ -6,6 +6,175 @@ require "spec_helper"
 # `NoMatchingPatternError`. Its arms are typed under the enclosing scope, so the `nil` stays where a clause writes a
 # local bound there.
 RSpec.describe "a case/in in value position" do
+  # Issue #4376 — the arm reads what the subject, the pattern or the arm changed, or the subject its class pattern
+  # does not narrow there.
+  stale_arms = {
+    "a local the subject writes" => <<~BODY,
+      def go(v)
+        m = 1
+        (case (m = v)
+         in String then m
+         end).upcase
+      end
+    BODY
+    "a global a call in the subject writes" => <<~BODY,
+      def go(v)
+        $zz = 1
+        (case gset(v)
+         in Integer then $zz
+         end).upcase
+      end
+      def gset(v) = ($zz = "s"; v)
+    BODY
+    "a local the subject's call mutates" => <<~BODY,
+      def go(v)
+        a = []
+        if (case fill(a, v)
+            in Integer then a.empty?
+            end)
+          1
+        else 2 end
+      end
+      def fill(a, v) = (a << v if v > 1; v)
+    BODY
+    "a string the subject mutates" => <<~BODY,
+      def go(v)
+        s = +"a"
+        if (case s.concat(v)
+            in String then s == "a"
+            end) then 1 else 2 end
+      end
+    BODY
+    "a local a block in the subject writes" => <<~BODY,
+      def go(v)
+        x = 1
+        (case v.tap { x = "s" }
+         in Integer then x
+         end).upcase
+      end
+    BODY
+    "a local the subject's array writes" => <<~BODY,
+      def go(v)
+        x = 1
+        (case [v, x = "s"]
+         in [Integer, String] then x
+         end).upcase
+      end
+    BODY
+    "a compound write in the subject" => <<~BODY,
+      def go(v)
+        n = 0
+        if (case (n += v)
+            in Integer then n == 0
+            end) then 1 else 2 end
+      end
+    BODY
+    "an instance variable a call in the subject writes" => <<~BODY,
+      def go(v)
+        @ok = true
+        if (case check(v)
+            in Symbol then @ok
+            end)
+          1
+        else
+          2
+        end
+      end
+      def check(v) = (@ok = false if v == :b; v)
+    BODY
+    "an instance variable read after a call" => <<~BODY,
+      def go(v)
+        @a = 1
+        (case load_it(v)
+         in Integer then @a
+         end).upcase
+      end
+      def load_it(v) = (@a = "s"; v)
+    BODY
+    "a lambda pattern that writes" => <<~BODY,
+      def go(v)
+        @a = 1
+        (case v
+         in ->(x) { @a = "s"; true } then @a
+         end).upcase
+      end
+    BODY
+    "a call in the arm's array" => <<~BODY,
+      def go(v)
+        @a = 1
+        (case v
+         in Integer then [set_it, @a].last
+         end).upcase
+      end
+      def set_it = @a = "s"
+    BODY
+    "a validity flag" => <<~BODY,
+      def go(v)
+        @valid = true
+        return 1 if (case validate(v)
+                     in Integer then @valid
+                     end)
+        2
+      end
+      def validate(v)
+        @valid = false if v < 0
+        v
+      end
+    BODY
+    "an array the subject's call fills" => <<~BODY,
+      def go(v)
+        errors = []
+        return 1 if (case parse(v, errors)
+                     in Integer then errors.empty?
+                     end)
+        2
+      end
+      def parse(v, errors)
+        errors << "neg" if v < 0
+        v
+      end
+    BODY
+    "a declared `Numeric` under `in Integer`" => <<~BODY,
+      def go(v)
+        (case v
+         in Integer then v
+         end).succ
+      end
+    BODY
+    "a declared `StandardError` under `in KeyError`" => <<~BODY,
+      def go(v)
+        (case v
+         in KeyError then v
+         end).key.to_s
+      end
+    BODY
+    "a rescued error under `in KeyError`" => <<~BODY,
+      def go(v)
+        {}.fetch(v)
+      rescue StandardError => e
+        (case e
+         in KeyError then e
+         end).key.to_s
+      end
+    BODY
+    "a rescued error as an array element" => <<~BODY,
+      def go(v)
+        {}.fetch(v)
+      rescue StandardError => e
+        [case e
+         in KeyError then e
+         end].first.receiver.size
+      end
+    BODY
+    "a declared `Object` under a hash pattern" => <<~BODY
+      def go(v)
+        (case v
+         in {name: String} then v
+         end)[:name].upcase
+      end
+    BODY
+  }
+
   def calls_in(node, found = [])
     found << node if node.is_a?(Prism::CallNode)
     node.compact_child_nodes.each { |child| calls_in(child, found) }
@@ -58,16 +227,17 @@ RSpec.describe "a case/in in value position" do
     end
 
     it "drops the `nil` over arms that are one plain expression each" do
-      expect(probed("probe(case v\n  in Integer then v.to_s\n  in Symbol then \"s\#{v}\"\n  in nil\n  end)"))
-        .not_to end_with("| nil?")
-      expect(probed("probe(case v\n  in Integer then [v.abs, 1].size\n  in Symbol then 3 || 4\n  end)"))
-        .to eq("2 | 3")
+      expect(probed("probe(case v\n  in 1 then [1.abs, \"a\#{2}\"]\n  end)")).to eq("[1, String]")
+      expect(probed("probe(case v\n  in String => s then s.size\n  in Integer then 3 || 4\n  end)"))
+        .not_to end_with("?")
     end
 
-    # Each of these can leave a narrowed binding stale when the arm's value is read.
-    it "keeps the `nil` where a clause holds more than one plain expression" do
-      ["in 2 then @a = \"s\"\n    1", "in 2 then (v.clear\n    1)", "in 2 then v.each { 1 }\n    1",
-       "in 2 then @a ||= 1", "in 2 if v.odd? then 1"].each do |clause|
+    # Each of these can leave a stale reading behind the arm's value.
+    it "keeps the `nil` where a clause holds anything that is not a plain expression" do
+      ["in 2 then 1\n    2", "in 2 then (v.clear\n    1)", "in 2 then [1].each { 1 }", "in 2 then @a ||= 1",
+       "in 2 if v.odd? then 1", "in 2 then v", "in 2 then v.to_s", "in 2 then [v, 1]", "in 2 then \"s\#{v}\"",
+       "in 2 then self", "in 2 then @a", "in 2 then @@a", "in 2 then $a", "in 2 then A", "in 2 then A.size",
+       "in 2 then now", "in 2 then $1", "in 2 then $~", "in 2 then yield", "in 2 then super"].each do |clause|
         expect(probed("probe(case v\n  #{clause}\n  end)")).to end_with("?").or(end_with("nil")), clause
       end
     end
@@ -132,6 +302,29 @@ RSpec.describe "a case/in in value position" do
       RUBY
 
       expect(diagnostics(source)).to eq([])
+    end
+
+    stale_arms.each do |label, body|
+      it "reports nothing on #{label}" do
+        sig = RunnerHelpers.materialise_sig("a.rbs" => <<~RBS)
+          class Numbers
+            def go: (Numeric) -> untyped
+          end
+          class Errors
+            def go: (StandardError) -> untyped
+          end
+          class Named
+            def go: (Object) -> untyped
+          end
+        RBS
+        name = { "a declared `Numeric` under `in Integer`" => "Numbers",
+                 "a declared `StandardError` under `in KeyError`" => "Errors",
+                 "a declared `Object` under a hash pattern" => "Named" }.fetch(label, "Arms")
+
+        found = diagnostics("class #{name}\n#{body}end\n", signature_paths: [sig])
+
+        expect(found.grep_v(/previously assigned/)).to eq([])
+      end
     end
 
     it "still reports an undefined method on the value (positive control)" do

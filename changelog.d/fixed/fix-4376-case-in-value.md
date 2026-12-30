@@ -1,1 +1,1 @@
-- **[engine]** A `case/in` without `else` used as a value no longer includes a `nil` that Ruby never returns, where its arms are single simple expressions. ([#4389](https://github.com/rigortype/rigor/pull/4389))
+- **[engine]** A `case/in` without `else` used as a value no longer includes a `nil` that Ruby never returns, where each arm is a simple expression over literals and the names its pattern captures. ([#4389](https://github.com/rigortype/rigor/pull/4389))

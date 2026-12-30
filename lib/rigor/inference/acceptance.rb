@@ -337,8 +337,11 @@ module Rigor
             # one value of its tagging class (the anonymous form projects to `Struct` itself).
             accepts(self_type, project_struct_instance_to_nominal(other_type), mode: mode)
               .with_reason("projected StructInstance to Nominal[#{other_type.class_name || 'Struct'}]")
-          when Type::BoundMethod, Type::App
-            accepts_nominal_from_opaque(self_type, other_type, mode)
+          when Type::BoundMethod
+            # `method(:sym)` keeps its binding for `MethodFolding`; to a parameter or a declared return it is a
+            # `Method`.
+            accepts(self_type, Type::Combinator.nominal_of("Method"), mode: mode)
+              .with_reason("projected BoundMethod to Nominal[Method]")
           when Type::Difference, Type::Refined
             # A refinement carrier's value set is a subset of its base. So if `self` (Nominal) accepts the
             # base, it also accepts the refinement; if it rejects the base, it cannot accept any subset of
@@ -354,14 +357,6 @@ module Rigor
               reasons: "Nominal[#{self_type.class_name}] rejects #{other_type.class}"
             )
           end
-        end
-
-        # `method(:sym)` keeps its binding for `MethodFolding`, and to a parameter or a declared return it is a
-        # `Method`. An unreduced `App` (ADR-20) is opaque: its `bound` answers for it, as in `Type::App#accepts`.
-        def accepts_nominal_from_opaque(self_type, other_type, mode)
-          stand_in = other_type.is_a?(Type::App) ? other_type.bound : Type::Combinator.nominal_of("Method")
-          accepts(self_type, stand_in, mode: mode)
-            .with_reason("projected #{other_type.class.name.split('::').last} to #{stand_in.describe}")
         end
 
         def accepts_nominal_from_monad(self_type, other_type, mode)

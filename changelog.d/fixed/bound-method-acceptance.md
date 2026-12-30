@@ -1,2 +1,1 @@
 - **[types]** A `method(:name)` value is no longer reported as a mismatch where `Method` or `Object` is declared. ([#4429](https://github.com/rigortype/rigor/pull/4429))
-  - A `JSON.parse` element passed to a typed parameter is no longer reported either, and an overloaded call given one now answers with every overload it could reach.

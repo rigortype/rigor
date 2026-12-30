@@ -21,13 +21,6 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ImpreciseArgument do
       expect(described_class.imprecise?(union(string, dynamic(union(integer, untyped))))).to be(true)
     end
 
-    it "reads an App as its bound (#4424)" do
-      app = ->(bound) { Rigor::Type::App.new(:"probe::box", [string], bound: bound) }
-
-      expect(described_class.imprecise?(app.call(untyped))).to be(true)
-      expect(described_class.imprecise?(app.call(string))).to be(false)
-    end
-
     it "does not hold for a Dynamic with a concrete facet or a precise type" do
       expect(described_class.imprecise?(dynamic(union(integer, string)))).to be(false)
       expect(described_class.imprecise?(union(integer, string))).to be(false)

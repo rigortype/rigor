@@ -29,6 +29,14 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
           def to_s: () -> String
         end
 
+        interface _Caller
+          def call: (*untyped) -> untyped
+        end
+
+        interface _Unsatisfied
+          def lines_of: () -> String
+        end
+
         class Sink
           def take_int: (Integer value) -> void
           def take_string: (String value) -> void
@@ -43,8 +51,16 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
           def take_array_or_method: (Array[Integer] | Method value) -> void
           def take_object: (Object value) -> void
           def take_unbound: (UnboundMethod value) -> void
-          def pick_method: (Method value) -> :method
-                         | (untyped value) -> :other
+          def pick_method: (String value) -> :string
+                         | (Method value) -> :method
+          def untyped_first: (untyped value) -> :untyped
+                           | (Method value) -> :method
+          def callable_first: (_Caller value) -> :caller
+                            | (Method value) -> :method
+          def unmet_first: (_Unsatisfied value) -> :unmet
+                         | (Method value) -> :method
+          def proc_first: (Proc | Method value) -> :either
+                        | (untyped value) -> :untyped
           def take_tostr: (_ToStr value) -> void
           def take_opt_kw: (Integer value, ?name: String) -> void
           def take_kwsplat: (Integer value, **untyped opts) -> void
@@ -131,28 +147,30 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
         expect(arg_mismatches(source).map(&:line)).to eq([1])
       end
 
-      it "selects the overload that declares Method" do
+      def selected(method_name)
         source = "require \"rigor/testing\"\ninclude Rigor::Testing\n" \
-                 "assert_type(\":method\", Sink.new.pick_method(\"x\".method(:upcase)))\n"
+                 "assert_type(\"?\", Sink.new.#{method_name}(\"x\".method(:upcase)))\n"
+        diagnostics_for(source).find { |d| d.rule == "assert.type-mismatch" }.message[/got "(.*)"/, 1]
+      end
 
-        expect(diagnostics_for(source).map(&:rule)).not_to include("assert.type-mismatch")
+      it "keeps the earlier overload that takes it through `untyped` or an interface it satisfies" do
+        expect([selected(:untyped_first), selected(:callable_first)]).to eq([":untyped", ":caller"])
+      end
+
+      it "selects the overload that declares Method where the earlier one does not take it" do
+        expect([selected(:pick_method), selected(:unmet_first), selected(:proc_first)])
+          .to eq([":method", ":method", ":either"])
       end
     end
 
-    describe "a recursive type-alias application as the argument (#4424)" do
-      def source(call)
-        "require \"json\"\nx = JSON.parse(File.read(\"a.json\"))\nif x.is_a?(Array)\n  e = x.first\n  #{call}\nend\n"
-      end
+    describe "a JSON element pushed into an Array[String] (#4432)" do
+      it "keeps the element type unknown" do
+        source = "require \"json\"\nrequire \"rigor/testing\"\ninclude Rigor::Testing\n" \
+                 "x = JSON.parse(File.read(\"a.json\"))\nexit unless x.is_a?(Array)\n" \
+                 "rows = File.read(\"w.txt\").lines.map(&:chomp)\nrows << x.first\nassert_type(\"?\", rows)\n"
+        message = diagnostics_for(source).find { |d| d.rule == "assert.type-mismatch" }.message
 
-      it "is silent for a JSON element, whose bound is untyped" do
-        expect(arg_mismatches(source("Sink.new.take_string(e)"))).to be_empty
-      end
-
-      it "joins the overloads it cannot choose between" do
-        program = source("assert_type(\"Dynamic[:method | :other]\", Sink.new.pick_method(e))")
-
-        expect(diagnostics_for("require \"rigor/testing\"\ninclude Rigor::Testing\n#{program}").map(&:rule))
-          .not_to include("assert.type-mismatch")
+        expect(message[/got "(.*)"/, 1]).to eq("Array[Dynamic[top] | String]")
       end
     end
 

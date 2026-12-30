@@ -65,7 +65,7 @@ module Rigor
       # answers, so a later file that declares it re-checks the asker (ADR-46).
       def declares?(name)
         Analysis::DependencyRecorder.read_last_segment(:class, name) if Analysis::DependencyRecorder.active?
-        @scope.discovered_classes.key?(name) || @scope.known_user_class?(name)
+        @scope.declared_class?(name) || @scope.known_user_class?(name)
       end
 
       private

@@ -25,7 +25,7 @@ module Rigor
             module_function
 
             # `[text, prism_result]`, or nil for a file to read as it is: one that is UTF-8, one that is all ASCII, one
-            # whose code is not, and one Ruby has no converter for.
+            # whose code is not, one that holds an {ESCAPE}, and one Ruby has no converter for.
             def convert(source, prism)
               if prism.encoding == Encoding::UTF_8 || source.ascii_only? || !ascii_code?(source, prism.comments)
                 return nil
@@ -39,10 +39,11 @@ module Rigor
             end
 
             # True when the RBS of `result`, what {BuiltinReader#read} answers, holds no text that is not ASCII. A literal
-            # type prints by `#inspect`, as a `\u` escape where the locale is not UTF-8.
+            # type prints by `#inspect`, as a `\u` escape where the locale is not UTF-8. A file the reader stands down for
+            # does not count: it reads no annotation, and a class it declares by name only hides what the file defines.
             def sound?(result)
-              text = result.is_a?(Array) ? result[1] : result.to_s
-              text.ascii_only? && !text.include?("\\u")
+              _, text, notices = result.is_a?(Array) ? result : [:ok, result.to_s, []]
+              text.ascii_only? && !text.include?("\\u") && notices.to_a.none?(STAND_DOWN_NOTICE)
             end
 
             # `result` with each byte {.utf8} mapped shown in a notice as the byte it is.

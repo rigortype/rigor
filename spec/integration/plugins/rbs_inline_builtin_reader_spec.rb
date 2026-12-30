@@ -685,6 +685,16 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
         end
       end
 
+      it "gives none on what a file the reader stands down for leaves out" do
+        { "class Q\n  # @rbs!\n  #   def dyn: () -> Integer\n  def real = 1\nend\n" => "Q.new.dyn\n1.nope\n",
+          "# @rbs generic T\nclass Box\nend\nclass A < SomeGem::Base\nend\n" =>
+            "class Y < A\n  #: () -> Integer\n  def ok = 1\nend\nY.gclass\n1.nope\n" }.each do |body, user|
+          rows = failures(builtin_rows(user, files: { "a.rb" => "# coding: iso-8859-1\n# caf\xE9\n".b + body.b }))
+
+          expect(rows.select { |rule, _, _| rule.start_with?("call.") }.map(&:last)).to contain_exactly(include("nope"))
+        end
+      end
+
       it "agrees with a signature that writes the name in UTF-8" do
         signature = "class Thé\nend\nclass A < Array[Thé]\n  def sg: () -> Integer\nend\n"
         source = "# coding: iso-8859-1\n# \xE9\nclass A < Array #[Th\xE9]\nend\nA.new.sg.nope\n".b

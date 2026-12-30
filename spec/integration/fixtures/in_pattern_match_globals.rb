@@ -632,7 +632,7 @@ end
 # rubocop:enable Style/PerlBackrefs
 
 # The mark travels with a value copied out, and `$~[n]` and `Regexp.last_match` read it. Each is called with
-# ("1x", /(\w)/) and prints nothing.
+# ("1x", /(\w)/) and runs.
 def copied_group(s, re)
   return unless s =~ /(\d+)/
 
@@ -650,7 +650,7 @@ def match_data_index(s, re)
 
   case s
   in ^re
-    puts $~[0].upcase if $~.nil?
+    puts $~[1].upcase
   else :no
   end
 end
@@ -661,7 +661,19 @@ def last_match_receiver(s, re)
 
   case s
   in ^re
-    puts Regexp.last_match.pre_match.upcase if Regexp.last_match
+    puts Regexp.last_match(1).upcase
+  else :no
+  end
+end
+
+def last_match_copy(s, re)
+  s = "#{s}"
+  return if s =~ /(q)/
+
+  case s
+  in ^re
+    w = Regexp.last_match(1)
+    w.upcase
   else :no
   end
 end

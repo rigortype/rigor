@@ -1,0 +1,1 @@
+- **[inference]** An `in` clause, `expr in pattern` or `expr => pattern` whose pattern holds a value that may be a Regexp no longer reports on an earlier match's `$~`, `$1` or `Regexp.last_match` after it. ([#4322](https://github.com/rigortype/rigor/pull/4322))

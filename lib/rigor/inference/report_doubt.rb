@@ -52,6 +52,8 @@ module Rigor
         match: CALL_RULES
       }.freeze
 
+      # The ref a call that reads the match data itself answers from.
+      MATCH_DATA_REF = %i[global $~].freeze
       READS = {
         Prism::LocalVariableReadNode => :local, Prism::InstanceVariableReadNode => :ivar,
         Prism::ClassVariableReadNode => :cvar, Prism::GlobalVariableReadNode => :global,
@@ -82,7 +84,7 @@ module Rigor
       DESTRUCTURING = Set[Prism::MultiWriteNode, Prism::MatchRequiredNode, Prism::MatchPredicateNode].freeze
       BINDERS = Set[*PLAIN_WRITES.keys, *COMPOUND_WRITES.keys, *SLOT_WRITES, *DESTRUCTURING].freeze
       SEQUENCE = Set[:sequence].freeze
-      private_constant :SEQUENCE, :READS, :TARGETS, :PLAIN_WRITES, :COMPOUND_WRITES, :SLOT_WRITES, :DESTRUCTURING,
+      private_constant :SEQUENCE, :MATCH_DATA_REF, :READS, :TARGETS, :PLAIN_WRITES, :COMPOUND_WRITES, :SLOT_WRITES, :DESTRUCTURING,
                        :BINDERS
 
       module_function
@@ -126,6 +128,9 @@ module Rigor
         kind = READS[node.class]
         return variable_mark(kind, node, scope) if kind
 
+        match = match_data_mark(node, scope)
+        return match if match
+
         slot = slot_ref(node)
         return (scope.report_doubts[slot] unless scope.indexed_narrowing(*slot).nil?) if slot
 
@@ -150,6 +155,25 @@ module Rigor
         when Prism::CallNode
           root = IndexedNarrowing.stable_receiver(node.receiver) unless node.arguments || node.block
           [:chain, *root, node.name] if root && scope.method_chain_narrowing(*root, node.name)
+        end
+      end
+
+      # The mark of `$~`, where `node` is a call that answers from it and it is bound.
+      def match_data_mark(node, scope)
+        return nil unless node.instance_of?(Prism::CallNode) && match_data_read?(node) && !scope.global(:$~).nil?
+
+        scope.report_doubts[MATCH_DATA_REF]
+      end
+
+      # Whether `node` is `$~[...]`, `Regexp.last_match` or `Regexp.last_match(n)`, each of which answers from `$~`.
+      def match_data_read?(node)
+        receiver = node.receiver
+        case node.name
+        when :[] then receiver.is_a?(Prism::GlobalVariableReadNode) && receiver.name == :$~
+        when :last_match
+          (receiver.is_a?(Prism::ConstantReadNode) || (receiver.is_a?(Prism::ConstantPathNode) && !receiver.parent)) &&
+            receiver.name == :Regexp
+        else false
         end
       end
 

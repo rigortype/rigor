@@ -598,11 +598,18 @@ module Rigor
       end
       private_class_method :known_regexp_condition?
 
-      # Issue #1372 — `[body_scope, falsey_scope]` for an `in` clause whose pattern narrows no subject: `scope` for both
-      # unless the pattern holds a value known to be a Regexp ({MatchRebinding::Operands.known_regexp_pattern?}). Then
-      # both forget the match globals, except the body of a bare regex literal, which reads its match edge.
+      # Issue #1372 — `[body_scope, falsey_scope]` for an `in` clause whose pattern narrows no subject. A pattern that
+      # holds a value known to be a Regexp ({MatchRebinding::Operands.known_regexp_pattern?}) makes both forget the
+      # match globals, except the body of a bare regex literal, which reads its match edge. Issue #4149 — any other
+      # value that may be one ({MatchRebinding::Operands.pattern_may_rebind?}) makes both mark them, since its `===` may
+      # have rebound them: the types stay and no report rests on them ({Scope#doubt_match_globals}).
       def in_pattern_regex_scopes(pattern, scope)
-        return [scope, scope] unless MatchRebinding::Operands.known_regexp_pattern?(pattern, scope)
+        unless MatchRebinding::Operands.known_regexp_pattern?(pattern, scope)
+          if scope.match_globals_bound? && MatchRebinding::Operands.pattern_may_rebind?(pattern, scope)
+            scope = scope.doubt_match_globals
+          end
+          return [scope, scope]
+        end
 
         forgotten = scope.forget_match_globals
         body = pattern.is_a?(Prism::RegularExpressionNode) ? apply_when_regex_globals([pattern], scope) : forgotten

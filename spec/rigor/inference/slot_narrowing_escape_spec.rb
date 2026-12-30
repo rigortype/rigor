@@ -192,7 +192,8 @@ RSpec.describe Rigor::Inference::SlotNarrowingEscape, type: :runner do
     it "withholds past a write through another name the container was given or gave" do
       ["o = { a: 1 }.merge(a: i)\n  h = o[:a]", "o = {}\n  o[:a] ||= i\n  h = o[:a]",
        "o = { a: {} }\n  [1].each { o.store(:a, i) }\n  h = o[:a]",
-       "o = { a: {} }\n  [1].each { o[:a] = i }\n  h = o[:a]"].each do |setup|
+       "o = { a: {} }\n  [1].each { o[:a] = i }\n  h = o[:a]",
+       "o = []\n  [1].each { o << i }\n  h = o.first"].each do |setup|
         expect_withheld(["i[:k] = 1"], setup: "i = {}\n  #{setup}")
       end
       ["o.each { |x| g = x }", "o.each { g = it }", "o.each { g = _1 }", "for g in o do end"].each do |out|

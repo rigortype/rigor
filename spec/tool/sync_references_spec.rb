@@ -184,7 +184,8 @@ RSpec.describe "bin/sync-references" do
   it "refuses a symbolic link at references or references/ruby, leaving its target alone" do
     head = git(upstream, "rev-parse", "--abbrev-ref", "HEAD")
     config = File.read(File.join(upstream, ".git/config"))
-    { checkout => upstream, File.join(root, "references") => tmp }.each do |link, target|
+    { checkout => upstream, File.join(root, "references") => tmp,
+      File.join(checkout, ".git") => File.join(upstream, ".git") }.each do |link, target|
       FileUtils.rm_rf(File.join(root, "references"))
       FileUtils.mkdir_p(File.dirname(link))
       File.symlink(target, link)
@@ -199,8 +200,9 @@ RSpec.describe "bin/sync-references" do
   # The `mv` stand-in lets another run finish between this run's check for references/ruby and its rename.
   it "leaves nothing inside a checkout that another run finished first" do
     shim = File.join(tmp, "shim")
+    real_mv = Open3.capture2("sh", "-c", "command -v mv").first.strip
     FileUtils.mkdir_p(shim)
-    File.write(File.join(shim, "mv"), "#!/bin/sh\nmkdir -p \"$2/.git\"\nexec /bin/mv \"$@\"\n", perm: 0o755)
+    File.write(File.join(shim, "mv"), "#!/bin/sh\nmkdir -p \"$2/.git\"\nexec #{real_mv} \"$@\"\n", perm: 0o755)
     out, status = sync(with: { "PATH" => "#{shim}:#{ENV.fetch('PATH')}" })
     expect(status).not_to be_success
     expect(out).to include("another run")

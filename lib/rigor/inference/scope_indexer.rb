@@ -13,6 +13,7 @@ require_relative "../source/node_children"
 require_relative "../source/node_walker"
 require_relative "../source/parameter_envelope"
 require_relative "../cache/file_digest"
+require_relative "../effects/collector"
 require_relative "../effects/object_effects"
 require_relative "../typing_state"
 require_relative "../memo_audit"
@@ -196,7 +197,7 @@ module Rigor
       # depends on which method of the cycle is asked first (ADR-84 WD6), and a skipped `def` asks nothing, so such a
       # return may read `Dynamic[top]` in one index and a type in the other. A node the index left out answers nil
       # (`Hash#default` is nil), so a reader that asks for one cannot mistake the file's entry scope for it.
-      def index(root, default_scope:, converged_loop_recording: false, widen_clauses: false, # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
+      def index(root, default_scope:, converged_loop_recording: false, widen_clauses: false,
                 declared_ivar_types: true, ivar_writer_scope: nil, skipped_defs: nil)
         # Slice A-declarations. Build the declaration overrides first so every scope handed to the StatementEvaluator
         # already carries the table; structural sharing through `Scope#with_local` / `#with_fact` / `#with_self_type`
@@ -218,45 +219,11 @@ module Rigor
                                        discovered_classes: merged_classes)
         )
 
-        # Slice 7 phase 2. Pre-pass over every class/module body to collect the per-class ivar accumulator. Seeded after
-        # declared_types so the rvalue typer in the pre-pass can see declaration overrides.
-        class_ivars = DeclaredParamWrites.with_writer_scope(ivar_writer_scope) do
-          ClassIvarIndex.build_class_ivar_index(root, seeded_scope, declared_ivar_types: declared_ivar_types)
+        # These pre-passes type written values before any local is bound, so the effect collector takes what they
+        # decide about a call site only where the evaluation at the end records nothing (issue #4431).
+        seeded_scope = Effects::Collector.provisionally do
+          seed_written_value_tables(root, seeded_scope, default_scope, declared_ivar_types, ivar_writer_scope)
         end
-        seeded_scope = seeded_scope.with_discovery(seeded_scope.discovery.with(class_ivars: class_ivars))
-
-        # Slice 7 phase 6. Same pre-pass shape for cvars (per class) and globals (program-wide). Globals are also
-        # materialised into the top-level scope's `globals` map so reads at the top level (and in CLI probes that do not
-        # enter a method body) observe the precise type without consulting the accumulator on every lookup.
-        # Issue #540 — a literal-shape carrier assigned to a constant or class variable is only as good as
-        # the file's OWN mutations of it: `ISPELL_STATUS = {}` with a sibling method writing
-        # `ISPELL_STATUS[:key] = param` must not fold reads through the closed empty shape. One census walk
-        # collects the mutated names; the two accumulators below widen their entries to the Dynamic-wrapped
-        # form, contents unpinned ({MutatedCarrierWidening.census_mutated_type}), so reads stay honest without
-        # licensing the negative rules.
-        mutations = LiteralReceiverMutations.collect_literal_receiver_mutations(root)
-
-        class_cvars = MutatedCarrierWidening.widen_mutated_cvars(
-          ClassCvarCensus.build_class_cvar_index(root, seeded_scope), *mutations.values_at(:cvars, :cvar_elements)
-        )
-        seeded_scope = seeded_scope.with_discovery(seeded_scope.discovery.with(class_cvars: class_cvars))
-        seeded_scope = ProgramGlobals.seed_program_globals(root, seeded_scope)
-
-        # Slice 7 phase 9. In-source constant value tracking. Walks every ConstantWriteNode/ConstantPathWriteNode in the
-        # program and types its rvalue under a scope that carries the surrounding qualified prefix as `self_type`, so
-        # the rvalue typer sees in-class references resolve correctly. Multiple writes to the same qualified name union
-        # via `Type::Combinator.union`.
-        # Issue #352 — the per-file table merges OVER whatever the base scope already published (the
-        # `pre_eval:` constant seed `Runner#project_scope_seed_tables` applies). Same-file declarations are the
-        # most specific authority, exactly as `merged_classes` above resolves the same collision. Without the
-        # merge, the assignment below would silently drop the project seed on every file.
-        in_source_constants = MutatedCarrierWidening.widen_mutated_constants(
-          ConstantTables.build_in_source_constants(root, seeded_scope),
-          *mutations.values_at(:constants, :constant_elements)
-        )
-        seeded_scope = seed_constant_tables(seeded_scope, default_scope, in_source_constants, root)
-        seeded_scope = PublishedConstantIvars.seed_published_constant_ivars(seeded_scope, root)
-        seeded_scope = PublishedConstantCvars.seed_published_constant_cvars(seeded_scope, root)
 
         # Slice 7 phase 12. In-source method discovery. Walks every class/module body for `Prism::DefNode` and
         # recognised `define_method` calls and records the introduced method names. `rigor check` consults the table to
@@ -300,6 +267,50 @@ module Rigor
         with_unentered_evaluator(evaluate) { propagate(root, table, seeded_scope) }
         table.default = nil if skipped_defs
         table
+      end
+
+      # Seeds the tables of what the file writes to instance, class and global variables and to constants, each typed
+      # from its right-hand side, and returns the scope that carries them.
+      def seed_written_value_tables(root, seeded_scope, default_scope, declared_ivar_types, ivar_writer_scope)
+        # Slice 7 phase 2. Pre-pass over every class/module body to collect the per-class ivar accumulator. Seeded after
+        # declared_types so the rvalue typer in the pre-pass can see declaration overrides.
+        class_ivars = DeclaredParamWrites.with_writer_scope(ivar_writer_scope) do
+          ClassIvarIndex.build_class_ivar_index(root, seeded_scope, declared_ivar_types: declared_ivar_types)
+        end
+        seeded_scope = seeded_scope.with_discovery(seeded_scope.discovery.with(class_ivars: class_ivars))
+
+        # Slice 7 phase 6. Same pre-pass shape for cvars (per class) and globals (program-wide). Globals are also
+        # materialised into the top-level scope's `globals` map so reads at the top level (and in CLI probes that do not
+        # enter a method body) observe the precise type without consulting the accumulator on every lookup.
+        # Issue #540 — a literal-shape carrier assigned to a constant or class variable is only as good as
+        # the file's OWN mutations of it: `ISPELL_STATUS = {}` with a sibling method writing
+        # `ISPELL_STATUS[:key] = param` must not fold reads through the closed empty shape. One census walk
+        # collects the mutated names; the two accumulators below widen their entries to the Dynamic-wrapped
+        # form, contents unpinned ({MutatedCarrierWidening.census_mutated_type}), so reads stay honest without
+        # licensing the negative rules.
+        mutations = LiteralReceiverMutations.collect_literal_receiver_mutations(root)
+
+        class_cvars = MutatedCarrierWidening.widen_mutated_cvars(
+          ClassCvarCensus.build_class_cvar_index(root, seeded_scope), *mutations.values_at(:cvars, :cvar_elements)
+        )
+        seeded_scope = seeded_scope.with_discovery(seeded_scope.discovery.with(class_cvars: class_cvars))
+        seeded_scope = ProgramGlobals.seed_program_globals(root, seeded_scope)
+
+        # Slice 7 phase 9. In-source constant value tracking. Walks every ConstantWriteNode/ConstantPathWriteNode in the
+        # program and types its rvalue under a scope that carries the surrounding qualified prefix as `self_type`, so
+        # the rvalue typer sees in-class references resolve correctly. Multiple writes to the same qualified name union
+        # via `Type::Combinator.union`.
+        # Issue #352 — the per-file table merges OVER whatever the base scope already published (the
+        # `pre_eval:` constant seed `Runner#project_scope_seed_tables` applies). Same-file declarations are the
+        # most specific authority, exactly as `merged_classes` above resolves the same collision. Without the
+        # merge, the assignment below would silently drop the project seed on every file.
+        in_source_constants = MutatedCarrierWidening.widen_mutated_constants(
+          ConstantTables.build_in_source_constants(root, seeded_scope),
+          *mutations.values_at(:constants, :constant_elements)
+        )
+        seeded_scope = seed_constant_tables(seeded_scope, default_scope, in_source_constants, root)
+        seeded_scope = PublishedConstantIvars.seed_published_constant_ivars(seeded_scope, root)
+        PublishedConstantCvars.seed_published_constant_cvars(seeded_scope, root)
       end
 
       # The `(node, scope, excluded = nil) ->` evaluation that records every node it visits into `table`, except the

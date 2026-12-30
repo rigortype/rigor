@@ -1,0 +1,2 @@
+- **[engine]** `rigor effects` no longer loses the effects of a call on a local when the call's value is written to an instance variable, a class variable, a global or a constant (`@a = file.read`). ([#4431](https://github.com/rigortype/rigor/issues/4431))
+  - A committed snapshot or an envelope may report new entries.

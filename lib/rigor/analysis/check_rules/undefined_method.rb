@@ -47,9 +47,12 @@ module Rigor
           return nil if scope.nil?
           return nil if DeclarationSourcedGuard.range_numeric?(call_node.receiver, scope) &&
                         number_may_answer?(call_node, scope)
+
+          receiver_type = facts.receiver_type
+          # Asked once the receiver is typed: that is what marks a doubtful list in it.
           return nil if Inference::ReportDoubt.declines?(call_node.receiver, scope, RULE_UNDEFINED_METHOD)
 
-          finding = finding_for(call_node, facts.receiver_type, scope, lexical_sites) do |union_type|
+          finding = finding_for(call_node, receiver_type, scope, lexical_sites) do |union_type|
             return union_undefined_method_diagnostic(path, call_node, union_type, scope, lexical_sites)
           end
           finding && build_undefined_method_diagnostic(path, call_node, *finding)

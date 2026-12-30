@@ -51,6 +51,7 @@ require_relative "narrowing"
 require_relative "certainty_gate"
 require_relative "optimistic_origin"
 require_relative "receiver_alias"
+require_relative "sequence_doubt"
 require_relative "recursion_rebinding"
 require_relative "repeated_or_writes"
 require_relative "singleton_object_constant"
@@ -976,6 +977,7 @@ module Rigor
           else
             Type::Combinator.constant_of(nil)
           end
+        SequenceDoubt.record(node, primary_type, scope)
 
         rescue_types = rescue_chain_types(rescue_clause, node.statements)
         Type::Combinator.union(primary_type, *rescue_types)

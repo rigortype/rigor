@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "captured_locals"
 require_relative "indexed_narrowing"
+require_relative "sequence_doubt"
 require_relative "../source/node_children"
 
 module Rigor
@@ -26,6 +27,9 @@ module Rigor
     # {BlockRedoDoubt} for a write no pass follows, {EnsureEntryDoubt} for what an `ensure` clause reads, and
     # {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops. {.bind} carries the marks to the
     # variables bound from them.
+    #
+    # One doubt is a node's and needs no mark in the scope: the value of a statement list ({SequenceDoubt}). Every
+    # question here answers for it with the reason `:sequence`, and {.bind} marks the variables written from it.
     module ReportDoubt
       # The rules that report on a call for what one name holds.
       CALL_RULES = Set["call.undefined-method", "call.possible-nil-receiver", "call.argument-type-mismatch"].freeze
@@ -37,7 +41,9 @@ module Rigor
         # A `redo` pass may have rewritten the variable (#4139).
         redo: CALL_RULES,
         # A `super` block or a lambda parameter default writes it, and no pass follows either (#4362).
-        unfollowed: CALL_RULES
+        unfollowed: CALL_RULES,
+        # The type is that of a statement list that may have written what it reads (#4145).
+        sequence: CALL_RULES
       }.freeze
 
       READS = {
@@ -67,19 +73,14 @@ module Rigor
       # The nodes that bind the targets in one part to the value of another.
       DESTRUCTURING = Set[Prism::MultiWriteNode, Prism::MatchRequiredNode, Prism::MatchPredicateNode].freeze
       BINDERS = Set[*PLAIN_WRITES.keys, *COMPOUND_WRITES.keys, *SLOT_WRITES, *DESTRUCTURING].freeze
-      private_constant :READS, :TARGETS, :PLAIN_WRITES, :COMPOUND_WRITES, :SLOT_WRITES, :DESTRUCTURING, :BINDERS
+      SEQUENCE = Set[:sequence].freeze
+      private_constant :SEQUENCE, :READS, :TARGETS, :PLAIN_WRITES, :COMPOUND_WRITES, :SLOT_WRITES, :DESTRUCTURING,
+                       :BINDERS
 
       module_function
 
-      # Whether the value of `node` is computed from a marked variable or slot.
-      def doubtful?(node, scope)
-        return false if node.nil? || scope.report_doubts.empty? || node.instance_of?(Prism::DefNode)
-        return true if marked?(node, scope)
-
-        found = false
-        node.rigor_each_child { |child| found ||= doubtful?(child, scope) }
-        found
-      end
+      # Whether the value of `node` is computed from a marked variable or slot, or from a doubtful list.
+      def doubtful?(node, scope) = !reasons_of(node, scope).nil?
 
       # {.doubtful?} with each read under `node` asked in the scope `scopes` (a scope index) holds for it, so a mark an
       # earlier operand of the same condition set counts (`wr((h)) && h[:k] == 1`). For a reader that only reports, as
@@ -99,12 +100,15 @@ module Rigor
       def marked?(node, scope) = !mark_of(node, scope).nil?
 
       # Whether `rule` says nothing over `node`: `node` itself reads a variable or slot whose mark has a reason that
-      # rule declines on. A value computed from a marked one is not asked.
+      # rule declines on. A value computed from a marked one is not asked, except for the reason `:sequence`: a list is
+      # an expression, so the report is as often on what is built from it (`[(c = 5; c)].last + 1`).
       def declines?(node, scope, rule)
-        return false if node.nil? || scope.report_doubts.empty?
+        return false if node.nil? || !any?(scope)
 
         reasons = mark_of(node, scope)
-        !reasons.nil? && reasons.any? { |reason| DECLINING_RULES.fetch(reason).include?(rule) }
+        return true if reasons&.any? { |reason| DECLINING_RULES.fetch(reason).include?(rule) }
+
+        DECLINING_RULES.fetch(:sequence).include?(rule) && reasons_of(node, scope)&.include?(:sequence) == true
       end
 
       # The reasons of the mark `node` itself reads, or nil where it reads none. Parentheses around one expression are
@@ -138,16 +142,25 @@ module Rigor
           node.body.body.size == 1
       end
 
-      # The reasons of every mark the value of `node` is computed from, united, or nil where it rests on none.
-      def reasons_of(node, scope)
-        return nil if node.nil? || scope.report_doubts.empty? || node.instance_of?(Prism::DefNode)
+      # The reasons of every mark the value of `node` is computed from, and of every doubtful list in it, united, or nil
+      # where it rests on none. `lists` is false in a part no list decides the value from.
+      def reasons_of(node, scope, lists: true)
+        return nil if node.nil? || node.instance_of?(Prism::DefNode) || !any?(scope)
 
+        lists &&= !SequenceDoubt::UNREAD.include?(node.class)
         found = mark_of(node, scope)
-        node.rigor_each_child do |child|
-          inner = reasons_of(child, scope)
-          found = found ? found | inner : inner if inner
-        end
+        found = unite(found, SEQUENCE) if lists && scope.sequence_doubt?(node)
+        node.rigor_each_child { |child| found = unite(found, reasons_of(child, scope, lists: lists)) }
         found
+      end
+
+      # Whether `scope` holds a mark, or its file a doubtful list.
+      def any?(scope) = !scope.report_doubts.empty? || scope.sequence_doubts?
+
+      def unite(mine, theirs)
+        return mine || theirs if mine.nil? || theirs.nil?
+
+        mine | theirs
       end
 
       # The ref of the slot `node` reads (`h[:k]`, `h[:k] ||= v`), or nil.
@@ -161,7 +174,7 @@ module Rigor
       # The evaluator's `[type, scope]` for the write `node`, run from `entry`, with the marks of what it wrote.
       def past(node, entry, result)
         type, post = result
-        return result if post.report_doubts.empty? || !BINDERS.include?(node.class)
+        return result if !BINDERS.include?(node.class) || !any?(post)
 
         bound = bind(node, entry, post)
         bound.equal?(post) ? result : [type, bound]
@@ -193,7 +206,7 @@ module Rigor
       # `scope` with each variable target in `targets` (a pattern, a `for` index, a `rescue` reference) bound to parts
       # of `value`, or to a value nothing in the program spells where that is nil.
       def rebind(targets, value, scope, replace: true)
-        return scope if targets.nil? || scope.report_doubts.empty?
+        return scope if targets.nil? || !any?(scope)
 
         reasons = reasons_of(value, scope)
         target_refs(targets).reduce(scope) do |acc, ref|

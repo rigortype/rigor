@@ -139,17 +139,18 @@ module Rigor
           # the precision-additive contract.
           return if InferredParamGuard.rooted?(predicate, scope)
 
+          predicate_type = scope.type_of(predicate)
+          return unless predicate_type.is_a?(Type::Constant)
+
           # Issue #313 — a predicate whose constancy rests on an optimistically nil-free carrier is a bet, not
           # proof: `MAP[key]` omits `nil` because pessimising the defaulted-Hash idiom costs more false
           # positives than the miss it would model, so `MAP[key].nil?` folding to `false` says nothing about
           # whether the key was there. The spec forbids this rule concluding from such a value; the derivation
           # is what carries the mark across `.nil?`, `!` and `&&` / `||` to the predicate the rule reads.
+          # Asked once the predicate is typed: that is what marks a doubtful list in it (#4145).
           return if Inference::CertaintyGate.doubtful?(predicate, scope, declines_on: :report)
           # Issue #4152 — an operand may itself run what makes a later one stale (`if wr((h)) && h[:k] == 1`).
           return if Inference::ReportDoubt.doubtful_within?(predicate, @scope_index)
-
-          predicate_type = scope.type_of(predicate)
-          return unless predicate_type.is_a?(Type::Constant)
 
           # Issue #644 — a predicate whose constancy rests on a value constant declared in ANOTHER file is
           # not a logic error the reader's author can see: `if MODE == :production` folds only because the

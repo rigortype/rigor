@@ -4,8 +4,9 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/io.c
   ruby_prelude: references/ruby/io.rb
+  rbs_version: 4.3.0
   rbs:
-  - references/rbs/core/io.rbs
+  - rbs/core/io.rbs
 purity_levels:
   leaf: Prelude :leaf marker (VM-enforced) or C body uses no dispatch/yield/mutation.
   trivial: Prelude method body is a literal return (self/true/false/nil/Integer).
@@ -88,11 +89,11 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(int fd, ?string | int mode, ?path: string?, ?external_encoding: String
-          | Encoding | nil, ?internal_encoding: String | Encoding | nil, ?encoding:
-          String | Encoding | nil, ?textmode: boolish, ?binmode: boolish, ?autoclose:
-          boolish, ?mode: String) -> void"
-        rbs_at: references/rbs/core/io.rbs:1191
+        - "(int fd, ?string | int | nil mode, ?path: string?, ?external_encoding:
+          encoding?, ?internal_encoding: encoding?, ?encoding: encoding?, ?textmode:
+          boolish, ?binmode: boolish, ?autoclose: boolish, ?mode: string | int | nil,
+          ?flags: int) -> void"
+        rbs_at: rbs/core/io.rbs:1202
       initialize_copy:
         source: c
         cfunc: rb_io_init_copy
@@ -114,7 +115,7 @@ classes:
         rbs:
         - "(IO other_IO_or_path) -> IO"
         - "(String other_IO_or_path, ?String mode_str) -> IO"
-        rbs_at: references/rbs/core/io.rbs:1882
+        rbs_at: rbs/core/io.rbs:1896
       print:
         source: c
         cfunc: rb_io_print
@@ -125,7 +126,7 @@ classes:
         purity: leaf
         rbs:
         - "(*untyped objects) -> nil"
-        rbs_at: references/rbs/core/io.rbs:1389
+        rbs_at: rbs/core/io.rbs:1400
       putc:
         source: c
         cfunc: rb_io_putc
@@ -135,8 +136,9 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(Numeric | String object) -> (Numeric | String)"
-        rbs_at: references/rbs/core/io.rbs:1420
+        - "(real) -> real"
+        - "(String) -> String"
+        rbs_at: rbs/core/io.rbs:1431
       puts:
         source: c
         cfunc: rb_io_puts
@@ -148,7 +150,7 @@ classes:
         purity: dispatch
         rbs:
         - "(*untyped objects) -> nil"
-        rbs_at: references/rbs/core/io.rbs:1466
+        rbs_at: rbs/core/io.rbs:1478
       printf:
         source: c
         cfunc: rb_io_printf
@@ -159,7 +161,7 @@ classes:
         purity: leaf
         rbs:
         - "(String format_string, *untyped objects) -> nil"
-        rbs_at: references/rbs/core/io.rbs:1400
+        rbs_at: rbs/core/io.rbs:1411
       each:
         source: c
         cfunc: rb_io_each_line
@@ -181,10 +183,12 @@ classes:
         - raises
         purity: block_dependent
         rbs:
-        - "(?string sep, ?int limit, ?chomp: boolish) { (String line) -> void } ->
+        - "(string? sep, ?int? limit, ?chomp: boolish) { (String line) -> void } ->
           self"
-        - "(?string sep, ?int limit, ?chomp: boolish) -> ::Enumerator[String, self]"
-        rbs_at: references/rbs/core/io.rbs:3166
+        - "(?int limit, ?chomp: boolish) { (String line) -> void } -> self"
+        - "(string? sep, ?int? limit, ?chomp: boolish) -> ::Enumerator[String, self]"
+        - "(?int limit, ?chomp: boolish) -> ::Enumerator[String, self]"
+        rbs_at: rbs/core/io.rbs:3193
       each_byte:
         source: c
         cfunc: rb_io_each_byte
@@ -197,7 +201,7 @@ classes:
         rbs:
         - "() { (Integer byte) -> void } -> self"
         - "() -> ::Enumerator[Integer, self]"
-        rbs_at: references/rbs/core/io.rbs:895
+        rbs_at: rbs/core/io.rbs:895
       each_char:
         source: c
         cfunc: rb_io_each_char
@@ -210,7 +214,7 @@ classes:
         rbs:
         - "() { (String c) -> void } -> self"
         - "() -> ::Enumerator[String, self]"
-        rbs_at: references/rbs/core/io.rbs:916
+        rbs_at: rbs/core/io.rbs:916
       each_codepoint:
         source: c
         cfunc: rb_io_each_codepoint
@@ -224,7 +228,7 @@ classes:
         rbs:
         - "() { (Integer c) -> void } -> self"
         - "() -> ::Enumerator[Integer, self]"
-        rbs_at: references/rbs/core/io.rbs:936
+        rbs_at: rbs/core/io.rbs:936
       syswrite:
         source: c
         cfunc: rb_io_syswrite
@@ -236,7 +240,7 @@ classes:
         purity: leaf
         rbs:
         - "(_ToS object) -> Integer"
-        rbs_at: references/rbs/core/io.rbs:2099
+        rbs_at: rbs/core/io.rbs:2112
       sysread:
         source: c
         cfunc: rb_io_sysread
@@ -248,7 +252,7 @@ classes:
         purity: leaf
         rbs:
         - "(Integer maxlen, ?String? outbuf) -> String"
-        rbs_at: references/rbs/core/io.rbs:2070
+        rbs_at: rbs/core/io.rbs:2083
       pread:
         source: c
         cfunc: rb_io_pread
@@ -260,7 +264,7 @@ classes:
         purity: leaf
         rbs:
         - "(int maxlen, int offset, ?string? out_string) -> String"
-        rbs_at: references/rbs/core/io.rbs:1495
+        rbs_at: rbs/core/io.rbs:1507
       pwrite:
         source: c
         cfunc: rb_io_pwrite
@@ -272,7 +276,7 @@ classes:
         purity: leaf
         rbs:
         - "(_ToS object, int offset) -> Integer"
-        rbs_at: references/rbs/core/io.rbs:1521
+        rbs_at: rbs/core/io.rbs:1533
       fileno:
         source: c
         cfunc: rb_io_fileno
@@ -283,7 +287,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/io.rbs:1013
+        rbs_at: rbs/core/io.rbs:1024
       to_io:
         source: c
         cfunc: rb_io_to_io
@@ -294,7 +298,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/io.rbs:2176
+        rbs_at: rbs/core/io.rbs:2189
       timeout:
         source: c
         cfunc: rb_io_timeout
@@ -305,7 +309,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> io_timeout"
-        rbs_at: references/rbs/core/io.rbs:2138
+        rbs_at: rbs/core/io.rbs:2151
       timeout=:
         source: c
         cfunc: rb_io_set_timeout
@@ -316,7 +320,7 @@ classes:
         purity: leaf
         rbs:
         - "(io_timeout duration) -> void"
-        rbs_at: references/rbs/core/io.rbs:2168
+        rbs_at: rbs/core/io.rbs:2181
       fsync:
         source: c
         cfunc: rb_io_fsync
@@ -326,7 +330,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "() -> Integer?"
-        rbs_at: references/rbs/core/io.rbs:1045
+        rbs_at: rbs/core/io.rbs:1056
       fdatasync:
         source: c
         cfunc: rb_io_fdatasync
@@ -336,7 +340,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "() -> Integer?"
-        rbs_at: references/rbs/core/io.rbs:999
+        rbs_at: rbs/core/io.rbs:1010
       sync:
         source: c
         cfunc: rb_io_sync
@@ -346,7 +350,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/io.rbs:2034
+        rbs_at: rbs/core/io.rbs:2047
       sync=:
         source: c
         cfunc: rb_io_set_sync
@@ -357,7 +361,7 @@ classes:
         purity: leaf
         rbs:
         - "(boolish boolean) -> boolish"
-        rbs_at: references/rbs/core/io.rbs:2059
+        rbs_at: rbs/core/io.rbs:2072
       lineno:
         source: c
         cfunc: rb_io_lineno
@@ -368,7 +372,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/io.rbs:1272
+        rbs_at: rbs/core/io.rbs:1283
       lineno=:
         source: c
         cfunc: rb_io_set_lineno
@@ -378,8 +382,8 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(Integer integer) -> Integer"
-        rbs_at: references/rbs/core/io.rbs:1281
+        - "[T < _ToInt] (T integer) -> T"
+        rbs_at: rbs/core/io.rbs:1292
       readlines:
         source: c
         cfunc: rb_io_readlines
@@ -389,8 +393,9 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(?String sep, ?Integer limit, ?chomp: boolish) -> ::Array[String]"
-        rbs_at: references/rbs/core/io.rbs:1758
+        - "(string? sep, ?int? limit, ?chomp: boolish) -> ::Array[String]"
+        - "(?int limit, ?chomp: boolish) -> ::Array[String]"
+        rbs_at: rbs/core/io.rbs:1771
       readpartial:
         source: c
         cfunc: io_readpartial
@@ -402,7 +407,7 @@ classes:
         purity: leaf
         rbs:
         - "(int maxlen, ?string? outbuf) -> String"
-        rbs_at: references/rbs/core/io.rbs:1849
+        rbs_at: rbs/core/io.rbs:1863
       read:
         source: c
         cfunc: io_read
@@ -415,7 +420,7 @@ classes:
         rbs:
         - "(?nil, ?string? outbuf) -> String"
         - "(int? length, ?string? outbuf) -> String?"
-        rbs_at: references/rbs/core/io.rbs:1592
+        rbs_at: rbs/core/io.rbs:1604
       write:
         source: c
         cfunc: io_write_m
@@ -426,7 +431,7 @@ classes:
         purity: leaf
         rbs:
         - "(*_ToS string) -> Integer"
-        rbs_at: references/rbs/core/io.rbs:2289
+        rbs_at: rbs/core/io.rbs:2313
       gets:
         source: c
         cfunc: rb_io_gets_m
@@ -436,9 +441,9 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(string? sep, ?int limit, ?chomp: boolish) -> String?"
+        - "(string? sep, ?int? limit, ?chomp: boolish) -> String?"
         - "(?int limit, ?chomp: boolish) -> String?"
-        rbs_at: references/rbs/core/io.rbs:1149
+        rbs_at: rbs/core/io.rbs:1160
       getc:
         source: c
         cfunc: rb_io_getc
@@ -449,7 +454,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String?"
-        rbs_at: references/rbs/core/io.rbs:1081
+        rbs_at: rbs/core/io.rbs:1092
       getbyte:
         source: c
         cfunc: rb_io_getbyte
@@ -460,7 +465,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer?"
-        rbs_at: references/rbs/core/io.rbs:1063
+        rbs_at: rbs/core/io.rbs:1074
       readchar:
         source: c
         cfunc: rb_io_readchar
@@ -472,7 +477,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/io.rbs:1685
+        rbs_at: rbs/core/io.rbs:1697
       readbyte:
         source: c
         cfunc: rb_io_readbyte
@@ -484,7 +489,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/io.rbs:1667
+        rbs_at: rbs/core/io.rbs:1679
       ungetbyte:
         source: c
         cfunc: rb_io_ungetbyte
@@ -494,8 +499,8 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(String | Integer object) -> nil"
-        rbs_at: references/rbs/core/io.rbs:2226
+        - "(String | Integer | nil object) -> nil"
+        rbs_at: rbs/core/io.rbs:2250
       ungetc:
         source: c
         cfunc: rb_io_ungetc
@@ -506,8 +511,8 @@ classes:
         - raises
         purity: leaf
         rbs:
-        - "(String object) -> nil"
-        rbs_at: references/rbs/core/io.rbs:2268
+        - "(Integer | string object) -> nil"
+        rbs_at: rbs/core/io.rbs:2292
       !!str '<<':
         source: c
         cfunc: rb_io_addstr
@@ -518,7 +523,7 @@ classes:
         purity: leaf
         rbs:
         - "(_ToS obj) -> self"
-        rbs_at: references/rbs/core/io.rbs:636
+        rbs_at: rbs/core/io.rbs:636
       flush:
         source: c
         cfunc: rb_io_flush
@@ -529,7 +534,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/io.rbs:1025
+        rbs_at: rbs/core/io.rbs:1036
       tell:
         source: c
         cfunc: rb_io_tell
@@ -541,7 +546,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/io.rbs:2116
+        rbs_at: rbs/core/io.rbs:2129
       seek:
         source: c
         cfunc: rb_io_seek_m
@@ -551,8 +556,9 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(Integer amount, ?Integer whence) -> Integer"
-        rbs_at: references/rbs/core/io.rbs:1953
+        - "(Integer amount, ?Integer | :SET | :CUR | :END | :DATA | :HOLE whence)
+          -> Integer"
+        rbs_at: rbs/core/io.rbs:1967
       rewind:
         source: c
         cfunc: rb_io_rewind
@@ -564,7 +570,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/io.rbs:1907
+        rbs_at: rbs/core/io.rbs:1921
       pos:
         source: c
         cfunc: rb_io_tell
@@ -585,7 +591,7 @@ classes:
         purity: leaf
         rbs:
         - "(Integer new_position) -> Integer"
-        rbs_at: references/rbs/core/io.rbs:1334
+        rbs_at: rbs/core/io.rbs:1345
       eof:
         source: c
         cfunc: rb_io_eof
@@ -596,7 +602,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/io.rbs:973
+        rbs_at: rbs/core/io.rbs:973
       eof?:
         source: c
         cfunc: rb_io_eof
@@ -614,7 +620,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/io.rbs:786
+        rbs_at: rbs/core/io.rbs:786
       close_on_exec=:
         source: c
         cfunc: rb_io_set_close_on_exec
@@ -624,7 +630,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "(boolish bool) -> nil"
-        rbs_at: references/rbs/core/io.rbs:772
+        rbs_at: rbs/core/io.rbs:772
       close:
         source: c
         cfunc: rb_io_close_m
@@ -635,7 +641,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> nil"
-        rbs_at: references/rbs/core/io.rbs:753
+        rbs_at: rbs/core/io.rbs:753
       closed?:
         source: c
         cfunc: rb_io_closed_p
@@ -646,7 +652,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/io.rbs:875
+        rbs_at: rbs/core/io.rbs:875
       close_read:
         source: c
         cfunc: rb_io_close_read
@@ -658,7 +664,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> nil"
-        rbs_at: references/rbs/core/io.rbs:818
+        rbs_at: rbs/core/io.rbs:818
       close_write:
         source: c
         cfunc: rb_io_close_write
@@ -670,7 +676,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> nil"
-        rbs_at: references/rbs/core/io.rbs:850
+        rbs_at: rbs/core/io.rbs:850
       isatty:
         source: c
         cfunc: rb_io_isatty
@@ -681,7 +687,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/io.rbs:1263
+        rbs_at: rbs/core/io.rbs:1274
       tty?:
         source: c
         cfunc: rb_io_isatty
@@ -700,7 +706,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/io.rbs:708
+        rbs_at: rbs/core/io.rbs:708
       binmode?:
         source: c
         cfunc: rb_io_binmode_p
@@ -711,7 +717,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/io.rbs:717
+        rbs_at: rbs/core/io.rbs:717
       sysseek:
         source: c
         cfunc: rb_io_sysseek
@@ -722,8 +728,9 @@ classes:
         - raises
         purity: leaf
         rbs:
-        - "(Integer amount, ?Integer whence) -> Integer"
-        rbs_at: references/rbs/core/io.rbs:2081
+        - "(Integer amount, ?Integer | :SET | :CUR | :END | :DATA | :HOLE whence)
+          -> Integer"
+        rbs_at: rbs/core/io.rbs:2094
       advise:
         source: c
         cfunc: rb_io_advise
@@ -735,7 +742,7 @@ classes:
         rbs:
         - "(:normal | :sequential | :random | :willneed | :dontneed | :noreuse advise,
           ?Integer offset, ?Integer len) -> nil"
-        rbs_at: references/rbs/core/io.rbs:670
+        rbs_at: rbs/core/io.rbs:670
       ioctl:
         source: c
         cfunc: rb_io_ioctl
@@ -745,7 +752,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "(Integer integer_cmd, String | Integer argument) -> Integer"
-        rbs_at: references/rbs/core/io.rbs:1231
+        rbs_at: rbs/core/io.rbs:1242
       fcntl:
         source: c
         cfunc: rb_io_fcntl
@@ -754,8 +761,8 @@ classes:
         purity: unknown
         c_body_at: not_found
         rbs:
-        - "(Integer integer_cmd, String | Integer argument) -> Integer"
-        rbs_at: references/rbs/core/io.rbs:989
+        - "(Integer integer_cmd, ?String | Integer argument) -> Integer"
+        rbs_at: rbs/core/io.rbs:1000
       pid:
         source: c
         cfunc: rb_io_pid
@@ -765,8 +772,8 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "() -> Integer"
-        rbs_at: references/rbs/core/io.rbs:1317
+        - "() -> Integer?"
+        rbs_at: rbs/core/io.rbs:1328
       path:
         source: c
         cfunc: rb_io_path
@@ -777,7 +784,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String?"
-        rbs_at: references/rbs/core/io.rbs:1295
+        rbs_at: rbs/core/io.rbs:1306
       to_path:
         source: c
         cfunc: rb_io_path
@@ -796,7 +803,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/io.rbs:1203
+        rbs_at: rbs/core/io.rbs:1214
       external_encoding:
         source: c
         cfunc: rb_io_external_encoding
@@ -805,6 +812,9 @@ classes:
         c_body_at: references/ruby/io.c:13465
         c_effects: []
         purity: leaf
+        rbs:
+        - "() -> Encoding?"
+        rbs_at: rbs/core/io.rbs:984
       internal_encoding:
         source: c
         cfunc: rb_io_internal_encoding
@@ -814,8 +824,8 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "() -> Encoding"
-        rbs_at: references/rbs/core/io.rbs:1214
+        - "() -> Encoding?"
+        rbs_at: rbs/core/io.rbs:1225
       set_encoding:
         source: c
         cfunc: rb_io_set_encoding
@@ -825,10 +835,12 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(?String | Encoding ext_or_ext_int_enc) -> self"
-        - "(?String | Encoding ext_or_ext_int_enc, ?String | Encoding int_enc) ->
-          self"
-        rbs_at: references/rbs/core/io.rbs:1979
+        - "(?encoding? ext_or_ext_int_enc, ?encoding? int_enc, ?invalid: :replace
+          ?, ?undef: :replace ?, ?replace: string?, ?xml: (:text | :attr)?, ?newline:
+          (:universal | :crlf | :cr | :lf)?, ?universal_newline: boolish, ?cr_newline:
+          boolish, ?crlf_newline: boolish, ?lf_newline: boolish, ?fallback: ^(String)
+          -> string? | Method | String::_EncodeFallbackAref) -> self"
+        rbs_at: rbs/core/io.rbs:1993
       set_encoding_by_bom:
         source: c
         cfunc: rb_io_set_encoding_by_bom
@@ -840,7 +852,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Encoding?"
-        rbs_at: references/rbs/core/io.rbs:2004
+        rbs_at: rbs/core/io.rbs:2017
       autoclose?:
         source: c
         cfunc: rb_io_autoclose_p
@@ -851,7 +863,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/io.rbs:697
+        rbs_at: rbs/core/io.rbs:697
       autoclose=:
         source: c
         cfunc: rb_io_set_autoclose
@@ -862,7 +874,7 @@ classes:
         purity: leaf
         rbs:
         - "(boolish bool) -> boolish"
-        rbs_at: references/rbs/core/io.rbs:688
+        rbs_at: rbs/core/io.rbs:688
       wait:
         source: c
         cfunc: io_wait
@@ -910,7 +922,7 @@ classes:
         - "(int len, ?string? buf, ?exception: true) -> String"
         - "(int len, ?string? buf, exception: false) -> (String | :wait_readable |
           nil)"
-        rbs_at: references/rbs/core/io.rbs:1648
+        rbs_at: rbs/core/io.rbs:1660
       write_nonblock:
         source: prelude
         prelude_attrs: []
@@ -924,7 +936,7 @@ classes:
         rbs:
         - "(_ToS s, ?exception: true) -> Integer"
         - "(_ToS s, exception: false) -> (Integer | :wait_writable | nil)"
-        rbs_at: references/rbs/core/io.rbs:2345
+        rbs_at: rbs/core/io.rbs:2369
       readline:
         source: prelude
         prelude_attrs: []
@@ -936,8 +948,9 @@ classes:
         cfunc:
         defined_at: references/ruby/io.rb:133
         rbs:
-        - "(?String sep, ?Integer limit, ?chomp: boolish) -> String"
-        rbs_at: references/rbs/core/io.rbs:1698
+        - "(string? sep, ?int? limit, ?chomp: boolish) -> String"
+        - "(?int limit, ?chomp: boolish) -> String"
+        rbs_at: rbs/core/io.rbs:1710
     singleton_methods:
       new:
         source: c
@@ -958,15 +971,15 @@ classes:
         - block
         purity: block_dependent
         rbs:
-        - "(int fd, ?string | int mode, ?path: string?, ?external_encoding: String
-          | Encoding | nil, ?internal_encoding: String | Encoding | nil, ?encoding:
-          String | Encoding | nil, ?textmode: boolish, ?binmode: boolish, ?autoclose:
-          boolish, ?mode: String) -> instance"
-        - "[X] (int fd, ?string | int mode, ?path: string?, ?external_encoding: String
-          | Encoding | nil, ?internal_encoding: String | Encoding | nil, ?encoding:
-          String | Encoding | nil, ?textmode: boolish, ?binmode: boolish, ?autoclose:
-          boolish, ?mode: String) { (instance) -> X } -> X"
-        rbs_at: references/rbs/core/io.rbs:3069
+        - "(int fd, ?string | int | nil mode, ?path: string?, ?external_encoding:
+          encoding?, ?internal_encoding: encoding?, ?encoding: encoding?, ?textmode:
+          boolish, ?binmode: boolish, ?autoclose: boolish, ?mode: string | int | nil,
+          ?flags: int) -> instance"
+        - "[X] (int fd, ?string | int | nil mode, ?path: string?, ?external_encoding:
+          encoding?, ?internal_encoding: encoding?, ?encoding: encoding?, ?textmode:
+          boolish, ?binmode: boolish, ?autoclose: boolish, ?mode: string | int | nil,
+          ?flags: int) { (instance) -> X } -> X"
+        rbs_at: rbs/core/io.rbs:3096
       sysopen:
         source: c
         cfunc: rb_io_s_sysopen
@@ -976,8 +989,8 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(String path, ?String mode, ?String perm) -> Integer"
-        rbs_at: references/rbs/core/io.rbs:2992
+        - "(path path, ?string | int | nil mode, ?int? perm) -> Integer"
+        rbs_at: rbs/core/io.rbs:3019
       for_fd:
         source: c
         cfunc: rb_io_s_for_fd
@@ -997,33 +1010,31 @@ classes:
         purity: leaf
         rbs:
         - "(string | cmd_array cmd, ?string | int mode, ?path: string?, ?external_encoding:
-          String | Encoding | nil, ?internal_encoding: String | Encoding | nil, ?encoding:
-          String | Encoding | nil, ?textmode: boolish, ?binmode: boolish, ?autoclose:
-          boolish, ?mode: String, ?unsetenv_others: bool, ?pgroup: true | Integer,
-          ?umask: Integer, ?in: Kernel::redirect_fd, ?out: Kernel::redirect_fd, ?err:
-          Kernel::redirect_fd, ?close_others: bool, ?chdir: String) -> instance"
+          encoding?, ?internal_encoding: encoding?, ?encoding: encoding?, ?textmode:
+          boolish, ?binmode: boolish, ?autoclose: boolish, ?mode: String, ?unsetenv_others:
+          bool, ?pgroup: true | Integer, ?umask: Integer, ?in: Kernel::redirect_fd,
+          ?out: Kernel::redirect_fd, ?err: Kernel::redirect_fd, ?close_others: bool,
+          ?chdir: path) -> instance"
         - "(Hash[string, string?] env, string | cmd_array cmd, ?string | int mode,
-          ?path: string?, ?external_encoding: String | Encoding | nil, ?internal_encoding:
-          String | Encoding | nil, ?encoding: String | Encoding | nil, ?textmode:
-          boolish, ?binmode: boolish, ?autoclose: boolish, ?mode: String, ?unsetenv_others:
-          bool, ?pgroup: true | Integer, ?umask: Integer, ?in: Kernel::redirect_fd,
-          ?out: Kernel::redirect_fd, ?err: Kernel::redirect_fd, ?close_others: bool,
-          ?chdir: String) -> instance"
-        - "[X] (string | cmd_array cmd, ?string | int mode, ?path: string?, ?external_encoding:
-          String | Encoding | nil, ?internal_encoding: String | Encoding | nil, ?encoding:
-          String | Encoding | nil, ?textmode: boolish, ?binmode: boolish, ?autoclose:
+          ?path: string?, ?external_encoding: encoding?, ?internal_encoding: encoding?,
+          ?encoding: encoding?, ?textmode: boolish, ?binmode: boolish, ?autoclose:
           boolish, ?mode: String, ?unsetenv_others: bool, ?pgroup: true | Integer,
           ?umask: Integer, ?in: Kernel::redirect_fd, ?out: Kernel::redirect_fd, ?err:
-          Kernel::redirect_fd, ?close_others: bool, ?chdir: String) { (instance) ->
-          X } -> X"
-        - "[X] (Hash[string, string?] env, string | cmd_array cmd, ?string | int mode,
-          ?path: string?, ?external_encoding: String | Encoding | nil, ?internal_encoding:
-          String | Encoding | nil, ?encoding: String | Encoding | nil, ?textmode:
+          Kernel::redirect_fd, ?close_others: bool, ?chdir: path) -> instance"
+        - "[X] (string | cmd_array cmd, ?string | int mode, ?path: string?, ?external_encoding:
+          encoding?, ?internal_encoding: encoding?, ?encoding: encoding?, ?textmode:
           boolish, ?binmode: boolish, ?autoclose: boolish, ?mode: String, ?unsetenv_others:
           bool, ?pgroup: true | Integer, ?umask: Integer, ?in: Kernel::redirect_fd,
           ?out: Kernel::redirect_fd, ?err: Kernel::redirect_fd, ?close_others: bool,
-          ?chdir: String) { (instance) -> X } -> X"
-        rbs_at: references/rbs/core/io.rbs:2578
+          ?chdir: path) { (instance) -> X } -> X"
+        - "[X] (Hash[string, string?] env, string | cmd_array cmd, ?string | int mode,
+          ?path: string?, ?external_encoding: encoding?, ?internal_encoding: encoding?,
+          ?encoding: encoding?, ?textmode: boolish, ?binmode: boolish, ?autoclose:
+          boolish, ?mode: String, ?unsetenv_others: bool, ?pgroup: true | Integer,
+          ?umask: Integer, ?in: Kernel::redirect_fd, ?out: Kernel::redirect_fd, ?err:
+          Kernel::redirect_fd, ?close_others: bool, ?chdir: path) { (instance) ->
+          X } -> X"
+        rbs_at: rbs/core/io.rbs:2602
       foreach:
         source: c
         cfunc: rb_io_s_foreach
@@ -1033,15 +1044,23 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(path path, ?String sep, ?Integer limit, ?external_encoding: String | Encoding
-          | nil, ?internal_encoding: String | Encoding | nil, ?encoding: String |
-          Encoding | nil, ?textmode: boolish, ?binmode: boolish, ?autoclose: boolish,
-          ?mode: String, ?chomp: boolish) { (String line) -> void } -> nil"
-        - "(path path, ?String sep, ?Integer limit, ?external_encoding: String | Encoding
-          | nil, ?internal_encoding: String | Encoding | nil, ?encoding: String |
-          Encoding | nil, ?textmode: boolish, ?binmode: boolish, ?autoclose: boolish,
-          ?mode: String, ?chomp: boolish) -> ::Enumerator[String, nil]"
-        rbs_at: references/rbs/core/io.rbs:2665
+        - "(path path, string? sep, ?int? limit, ?external_encoding: encoding?, ?internal_encoding:
+          encoding?, ?encoding: encoding?, ?textmode: boolish, ?binmode: boolish,
+          ?autoclose: boolish, ?mode: String, ?chomp: boolish) { (String line) ->
+          void } -> nil"
+        - "(path path, ?int limit, ?external_encoding: encoding?, ?internal_encoding:
+          encoding?, ?encoding: encoding?, ?textmode: boolish, ?binmode: boolish,
+          ?autoclose: boolish, ?mode: String, ?chomp: boolish) { (String line) ->
+          void } -> nil"
+        - "(path path, string? sep, ?int? limit, ?external_encoding: encoding?, ?internal_encoding:
+          encoding?, ?encoding: encoding?, ?textmode: boolish, ?binmode: boolish,
+          ?autoclose: boolish, ?mode: String, ?chomp: boolish) -> ::Enumerator[String,
+          nil]"
+        - "(path path, ?int limit, ?external_encoding: encoding?, ?internal_encoding:
+          encoding?, ?encoding: encoding?, ?textmode: boolish, ?binmode: boolish,
+          ?autoclose: boolish, ?mode: String, ?chomp: boolish) -> ::Enumerator[String,
+          nil]"
+        rbs_at: rbs/core/io.rbs:2689
       readlines:
         source: c
         cfunc: rb_io_s_readlines
@@ -1051,11 +1070,13 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(path name, ?String sep, ?Integer limit, ?external_encoding: String | Encoding
-          | nil, ?internal_encoding: String | Encoding | nil, ?encoding: String |
-          Encoding | nil, ?textmode: boolish, ?binmode: boolish, ?autoclose: boolish,
-          ?mode: String, ?chomp: boolish) -> ::Array[String]"
-        rbs_at: references/rbs/core/io.rbs:2832
+        - "(path name, string? sep, ?int? limit, ?external_encoding: encoding?, ?internal_encoding:
+          encoding?, ?encoding: encoding?, ?textmode: boolish, ?binmode: boolish,
+          ?autoclose: boolish, ?mode: String, ?chomp: boolish) -> ::Array[String]"
+        - "(path name, ?int limit, ?external_encoding: encoding?, ?internal_encoding:
+          encoding?, ?encoding: encoding?, ?textmode: boolish, ?binmode: boolish,
+          ?autoclose: boolish, ?mode: String, ?chomp: boolish) -> ::Array[String]"
+        rbs_at: rbs/core/io.rbs:2858
       read:
         source: c
         cfunc: rb_io_s_read
@@ -1066,11 +1087,11 @@ classes:
         - raises
         purity: leaf
         rbs:
-        - "(path name, ?Integer? length, ?Integer offset, ?external_encoding: String
-          | Encoding | nil, ?internal_encoding: String | Encoding | nil, ?encoding:
-          String | Encoding | nil, ?textmode: boolish, ?binmode: boolish, ?autoclose:
-          boolish, ?mode: String) -> String"
-        rbs_at: references/rbs/core/io.rbs:2783
+        - "(path name, ?Integer? length, ?Integer? offset, ?external_encoding: encoding?,
+          ?internal_encoding: encoding?, ?encoding: encoding?, ?textmode: boolish,
+          ?binmode: boolish, ?autoclose: boolish, ?mode: String, ?open_args: array[untyped])
+          -> String"
+        rbs_at: rbs/core/io.rbs:2809
       binread:
         source: c
         cfunc: rb_io_s_binread
@@ -1081,7 +1102,7 @@ classes:
         purity: leaf
         rbs:
         - "(path name, ?Integer? length, ?Integer offset) -> String"
-        rbs_at: references/rbs/core/io.rbs:2355
+        rbs_at: rbs/core/io.rbs:2379
       write:
         source: c
         cfunc: rb_io_s_write
@@ -1091,11 +1112,11 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(path path, _ToS data, ?Integer offset, ?external_encoding: String | Encoding
-          | nil, ?internal_encoding: String | Encoding | nil, ?encoding: String |
-          Encoding | nil, ?textmode: boolish, ?binmode: boolish, ?autoclose: boolish,
-          ?mode: String) -> Integer"
-        rbs_at: references/rbs/core/io.rbs:3047
+        - "(path path, _ToS data, ?Integer offset, ?external_encoding: encoding?,
+          ?internal_encoding: encoding?, ?encoding: encoding?, ?textmode: boolish,
+          ?binmode: boolish, ?autoclose: boolish, ?mode: String, ?flags: int, ?perm:
+          int, ?open_args: array[untyped]) -> Integer"
+        rbs_at: rbs/core/io.rbs:3074
       binwrite:
         source: c
         cfunc: rb_io_s_binwrite
@@ -1105,8 +1126,9 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(path name, _ToS string, ?Integer offset, ?mode: String mode) -> Integer"
-        rbs_at: references/rbs/core/io.rbs:2364
+        - "(path name, _ToS string, ?Integer offset, ?mode: String mode, ?flags: int,
+          ?perm: int, ?open_args: array[untyped]) -> Integer"
+        rbs_at: rbs/core/io.rbs:2388
       select:
         source: c
         cfunc: rb_f_select
@@ -1121,7 +1143,7 @@ classes:
         - "[X, Y, Z] (::Array[X & io]? read_array, ?::Array[Y & io]? write_array,
           ?::Array[Z & io]? error_array, Time::_Timeout? timeout) -> [ Array[X], Array[Y],
           Array[Z] ]?"
-        rbs_at: references/rbs/core/io.rbs:2975
+        rbs_at: rbs/core/io.rbs:3002
       pipe:
         source: c
         cfunc: rb_io_s_pipe
@@ -1133,17 +1155,23 @@ classes:
         - raises
         purity: block_dependent
         rbs:
-        - "(?String | Encoding | nil ext_or_ext_int_enc, ?String | Encoding | nil
-          int_enc, ?external_encoding: String | Encoding | nil, ?internal_encoding:
-          String | Encoding | nil, ?encoding: String | Encoding | nil, ?textmode:
+        - "(?encoding? ext_or_ext_int_enc, ?encoding? int_enc, ?external_encoding:
+          encoding?, ?internal_encoding: encoding?, ?encoding: encoding?, ?textmode:
           boolish, ?binmode: boolish, ?autoclose: boolish, ?mode: String, ?chomp:
-          boolish) -> [ IO, IO ]"
-        - "[X] (?String | Encoding | nil ext_or_ext_int_enc, ?String | Encoding |
-          nil int_enc, ?external_encoding: String | Encoding | nil, ?internal_encoding:
-          String | Encoding | nil, ?encoding: String | Encoding | nil, ?textmode:
+          boolish, ?invalid: :replace ?, ?undef: :replace ?, ?replace: string?, ?xml:
+          (:text | :attr)?, ?newline: (:universal | :crlf | :cr | :lf)?, ?universal_newline:
+          boolish, ?cr_newline: boolish, ?crlf_newline: boolish, ?lf_newline: boolish,
+          ?fallback: ^(String) -> string? | Method | String::_EncodeFallbackAref)
+          -> [ IO, IO ]"
+        - "[X] (?encoding? ext_or_ext_int_enc, ?encoding? int_enc, ?external_encoding:
+          encoding?, ?internal_encoding: encoding?, ?encoding: encoding?, ?textmode:
           boolish, ?binmode: boolish, ?autoclose: boolish, ?mode: String, ?chomp:
-          boolish) { (IO read_io, IO write_io) -> X } -> X"
-        rbs_at: references/rbs/core/io.rbs:2744
+          boolish, ?invalid: :replace ?, ?undef: :replace ?, ?replace: string?, ?xml:
+          (:text | :attr)?, ?newline: (:universal | :crlf | :cr | :lf)?, ?universal_newline:
+          boolish, ?cr_newline: boolish, ?crlf_newline: boolish, ?lf_newline: boolish,
+          ?fallback: ^(String) -> string? | Method | String::_EncodeFallbackAref)
+          { ([ IO, IO ] pipe) -> X } -> X"
+        rbs_at: rbs/core/io.rbs:2770
       try_convert:
         source: c
         cfunc: rb_io_s_try_convert
@@ -1155,7 +1183,7 @@ classes:
         rbs:
         - "(_ToIO obj) -> IO"
         - "(untyped obj) -> IO?"
-        rbs_at: references/rbs/core/io.rbs:3005
+        rbs_at: rbs/core/io.rbs:3032
       copy_stream:
         source: c
         cfunc: rb_io_s_copy_stream
@@ -1165,9 +1193,9 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(String | _Reader | _ReaderPartial src, String | _Writer dst, ?Integer?
-          copy_length, ?Integer src_offset) -> Integer"
-        rbs_at: references/rbs/core/io.rbs:2416
+        - "(String | _CopyStreamReader | _CopyStreamReaderPartial src, String | _CopyStreamWriter
+          dst, ?Integer? copy_length, ?Integer src_offset) -> Integer"
+        rbs_at: rbs/core/io.rbs:2440
     undefined: []
   ARGF:
     parent: Object

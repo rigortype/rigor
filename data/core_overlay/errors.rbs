@@ -10,8 +10,8 @@
 #   class AbstractMethodError < ScriptError
 #   end
 #
-# No rbs release through 4.3 declares it (neither rbs 4.3.0's
-# `core/errors.rbs` nor `references/rbs` at the pinned revision names it),
+# No rbs release through 4.3 declares it (rbs 4.3.0's `core/errors.rbs`
+# does not name it),
 # so `AbstractMethodError.new` read as `Dynamic[top]`, `call.undefined-method`
 # stayed silent on it, and a `rescue ScriptError` arm did not shadow a later
 # `rescue AbstractMethodError` arm (`flow.shadowed-rescue-clause`). A `sig/`

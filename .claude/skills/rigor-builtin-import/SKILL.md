@@ -69,17 +69,17 @@ The remaining stages below describe the underlying procedure for cases the scrip
 
 ### Stage 1 — Locate the upstream sources
 
-Confirm every source the extractor needs is in `references/`:
+Confirm the C source is in `references/ruby` and the signatures are in the locked `rbs` gem:
 
 ```sh
 ls references/ruby/<topic>.c references/ruby/<topic>.rb 2>&1
-ls references/rbs/core/<class>.rbs
+ls "$(nix develop --command bundle show rbs)"/core/<class>.rbs
 grep -n "^Init_<Topic>" references/ruby/<topic>.c
 ```
 
 The `<topic>.rb` prelude is OPTIONAL — many classes do not have one (string.c, file.c, …). If the C file lacks an `Init_<Topic>(void)` block at module scope, the extractor cannot find it; either point to the actual init function (e.g. `Init_HashImpl`) or fall back to a hand-rolled catalogue.
 
-If `references/ruby` or `references/rbs` is not the version the user expects, run `make pull-submodules` before continuing.
+If `references/ruby` is not the version the user expects, run `make pull-submodules` before continuing. The signatures follow `Gemfile.lock`; a class the gem keeps under `stdlib/` (`date`, `pathname`) uses its `stdlib/<name>/0/` path.
 
 ### Stage 2 — Add the topic to the extractor
 
@@ -90,7 +90,7 @@ Edit `tool/extract_builtin_catalog.rb` and append a new entry to the `TOPICS` ta
   init_function: "Init_Hash",
   ruby_c_path: "references/ruby/hash.c",
   ruby_prelude_path: "references/ruby/hash.rb",  # nil if absent
-  rbs_paths: { "Hash" => "references/rbs/core/hash.rbs" },
+  rbs_paths: { "Hash" => "core/hash.rbs" },
   c_index_paths: %w[references/ruby/hash.c],
   output_path: "data/builtins/ruby_core/hash.yml"
 }

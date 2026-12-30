@@ -18,15 +18,14 @@ The standing rule is in `AGENTS.md`: these submodules are **read-only reference 
 
 | Submodule | Upstream | Use |
 | --- | --- | --- |
-| `references/rbs` | `https://github.com/ruby/rbs.git` | RBS syntax, stdlib signatures, test cases, implementation behaviour. The compatibility target for the RBS ecosystem. |
 | `references/ruby` | `https://github.com/ruby/ruby.git` (branch `ruby_4_0`) | Ruby interpreter source. Parsed offline to derive the PHPStan-functionMap-style catalog of built-in methods: argument / return types plus per-method effect facets (pure, self-mutating, block-dependent). Never link Rigor runtime code against it. |
 
-Unpinned reference material (docs sites, other type checkers) does **not** go here: it belongs in the separate `rigor-references` repository (`references.conf` + `bin/sync`, latest of each upstream, sparse where only a subdirectory matters). Add a submodule only when a Rigor gate must read the tree at a fixed revision, as `ruby` and `rbs` are.
+Unpinned reference material (docs sites, other type checkers) does **not** go here: it belongs in the separate `rigor-references` repository (`references.conf` + `bin/sync`, latest of each upstream, sparse where only a subdirectory matters). Add a submodule only when a Rigor gate must read the tree at a fixed revision, as `ruby` is. RBS signatures and the RBS implementation come from the locked `rbs` gem (`bundle show rbs`), not from here.
 
-The trees are large, so the root `.ignore` lists `/references/` to keep `rg` out by default (git is unaffected). Search one intentionally, and **scope the path** so you do not pull in `vendor/`:
+The tree is large, so the root `.ignore` lists `/references/` to keep `rg` out by default (git is unaffected). Search one intentionally, and **scope the path** so you do not pull in `vendor/`:
 
 ```sh
-rg PATTERN --no-ignore references/rbs
+rg PATTERN --no-ignore references/ruby/array.c
 ```
 
 ## Step 0 — Decide the checkout strategy
@@ -34,7 +33,7 @@ rg PATTERN --no-ignore references/rbs
 Before running any command, ask (or infer from context) whether a **sparse checkout** is needed:
 
 - **Full checkout** (default): the whole repo is useful — use `git submodule update --init --filter=blob:none`.
-- **Sparse checkout**: the repo is large but only a subdirectory matters (e.g. a docs site where only `website/` matters). Use the `sparse-checkout` block in Step 2b; `init-submodules` has none today, since both remaining submodules are checked out in full.
+- **Sparse checkout**: the repo is large but only a subdirectory matters (e.g. a docs site where only `website/` matters). Use the `sparse-checkout` block in Step 2b; `init-submodules` has none today, since the one remaining submodule is checked out in full.
 
 When in doubt, full checkout is fine. Sparse is an optimisation, not a correctness requirement.
 
@@ -44,7 +43,7 @@ When in doubt, full checkout is fine. Sparse is an optimisation, not a correctne
 git submodule add <upstream-url> references/<name>
 ```
 
-Use `https://` URLs for read-only public repos (like the existing `ruby/rbs` and `ruby/ruby`). Use `git@github.com:` SSH URLs only for repos where write access is possible or expected.
+Use `https://` URLs for read-only public repos (like the existing `ruby/ruby`). Use `git@github.com:` SSH URLs only for repos where write access is possible or expected.
 
 This writes the `.gitmodules` entry and stages `references/<name>` automatically.
 
@@ -58,7 +57,6 @@ Append the new entry at the end of the list, continuing the `\`-continuation sty
 
 ```makefile
 REFERENCE_SUBMODULES := \
-	references/rbs \
 	references/ruby \
 	references/<name>      # ← add here
 ```

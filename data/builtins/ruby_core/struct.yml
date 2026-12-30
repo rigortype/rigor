@@ -4,8 +4,9 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/struct.c
   ruby_prelude:
+  rbs_version: 4.3.0
   rbs:
-  - references/rbs/core/struct.rbs
+  - rbs/core/struct.rbs
 purity_levels:
   leaf: Prelude :leaf marker (VM-enforced) or C body uses no dispatch/yield/mutation.
   trivial: Prelude method body is a literal return (self/true/false/nil/Integer).
@@ -62,7 +63,7 @@ classes:
         purity: dispatch
         rbs:
         - "(untyped other) -> bool"
-        rbs_at: references/rbs/core/struct.rbs:289
+        rbs_at: rbs/core/struct.rbs:290
       eql?:
         source: c
         cfunc: rb_struct_eql
@@ -75,7 +76,7 @@ classes:
         purity: dispatch
         rbs:
         - "(untyped other) -> bool"
-        rbs_at: references/rbs/core/struct.rbs:310
+        rbs_at: rbs/core/struct.rbs:311
       hash:
         source: c
         cfunc: rb_struct_hash
@@ -86,7 +87,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/struct.rbs:330
+        rbs_at: rbs/core/struct.rbs:331
       inspect:
         source: c
         cfunc: rb_struct_inspect
@@ -98,7 +99,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/struct.rbs:342
+        rbs_at: rbs/core/struct.rbs:343
       to_a:
         source: c
         cfunc: rb_struct_to_a
@@ -109,7 +110,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[E]"
-        rbs_at: references/rbs/core/struct.rbs:365
+        rbs_at: rbs/core/struct.rbs:366
       to_h:
         source: c
         cfunc: rb_struct_to_h
@@ -122,7 +123,7 @@ classes:
         rbs:
         - "() -> Hash[Symbol, E]"
         - "[K, V] () { (Symbol key, E value) -> [ K, V ] } -> Hash[K, V]"
-        rbs_at: references/rbs/core/struct.rbs:388
+        rbs_at: rbs/core/struct.rbs:389
       values:
         source: c
         cfunc: rb_struct_to_a
@@ -141,7 +142,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/struct.rbs:412
+        rbs_at: rbs/core/struct.rbs:413
       length:
         source: c
         cfunc: rb_struct_size
@@ -162,7 +163,7 @@ classes:
         rbs:
         - "() -> Enumerator[E, self]"
         - "() { (E value) -> void } -> self"
-        rbs_at: references/rbs/core/struct.rbs:444
+        rbs_at: rbs/core/struct.rbs:445
       each_pair:
         source: c
         cfunc: rb_struct_each_pair
@@ -175,7 +176,7 @@ classes:
         rbs:
         - "() -> Enumerator[[ Symbol, E ], self]"
         - "() { ([ Symbol, E ] key_value) -> void } -> self"
-        rbs_at: references/rbs/core/struct.rbs:468
+        rbs_at: rbs/core/struct.rbs:469
       "[]":
         source: c
         cfunc: rb_struct_aref
@@ -186,7 +187,7 @@ classes:
         purity: leaf
         rbs:
         - "(index name_or_position) -> E"
-        rbs_at: references/rbs/core/struct.rbs:495
+        rbs_at: rbs/core/struct.rbs:496
       "[]=":
         source: c
         cfunc: rb_struct_aset
@@ -199,7 +200,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(index name_or_position, E value) -> E"
-        rbs_at: references/rbs/core/struct.rbs:524
+        rbs_at: rbs/core/struct.rbs:525
       select:
         source: c
         cfunc: rb_struct_select
@@ -212,7 +213,7 @@ classes:
         rbs:
         - "() -> Enumerator[E, Array[E]]"
         - "() { (E value) -> boolish } -> Array[E]"
-        rbs_at: references/rbs/core/struct.rbs:543
+        rbs_at: rbs/core/struct.rbs:544
       filter:
         source: c
         cfunc: rb_struct_select
@@ -232,7 +233,7 @@ classes:
         purity: leaf
         rbs:
         - "(*int | range[int?] positions) -> Array[E]"
-        rbs_at: references/rbs/core/struct.rbs:594
+        rbs_at: rbs/core/struct.rbs:595
       members:
         source: c
         cfunc: rb_struct_members_m
@@ -243,7 +244,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[Symbol]"
-        rbs_at: references/rbs/core/struct.rbs:607
+        rbs_at: rbs/core/struct.rbs:608
       dig:
         source: c
         cfunc: rb_struct_dig
@@ -255,7 +256,7 @@ classes:
         rbs:
         - "(index name_or_position) -> E"
         - "(index name_or_position, untyped, *untyped) -> untyped"
-        rbs_at: references/rbs/core/struct.rbs:637
+        rbs_at: rbs/core/struct.rbs:638
       deconstruct:
         source: c
         cfunc: rb_struct_to_a
@@ -274,7 +275,7 @@ classes:
         purity: leaf
         rbs:
         - "(Array[index & Hash::_Key]? indices) -> Hash[index & Hash::_Key, E]"
-        rbs_at: references/rbs/core/struct.rbs:667
+        rbs_at: rbs/core/struct.rbs:668
     singleton_methods:
       new:
         source: c
@@ -291,7 +292,9 @@ classes:
           [self: singleton(Struct)] -> void } -> untyped"
         - "(Symbol field1, *interned fields, ?keyword_init: boolish?) ?{ (singleton(Struct))
           [self: singleton(Struct)] -> void } -> untyped"
-        rbs_at: references/rbs/core/struct.rbs:238
+        - "(?keyword_init: boolish?) ?{ (singleton(Struct)) [self: singleton(Struct)]
+          -> void } -> untyped"
+        rbs_at: rbs/core/struct.rbs:238
       keyword_init?:
         source: c
         cfunc: rb_struct_s_keyword_init_p
@@ -302,7 +305,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool?"
-        rbs_at: references/rbs/core/struct.rbs:267
+        rbs_at: rbs/core/struct.rbs:268
         rdoc_only: true
       members:
         source: c
@@ -314,7 +317,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[Symbol]"
-        rbs_at: references/rbs/core/struct.rbs:250
+        rbs_at: rbs/core/struct.rbs:251
         rdoc_only: true
     undefined: []
   Data:

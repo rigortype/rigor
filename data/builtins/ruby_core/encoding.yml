@@ -4,8 +4,9 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/encoding.c
   ruby_prelude:
+  rbs_version: 4.3.0
   rbs:
-  - references/rbs/core/encoding.rbs
+  - rbs/core/encoding.rbs
 purity_levels:
   leaf: Prelude :leaf marker (VM-enforced) or C body uses no dispatch/yield/mutation.
   trivial: Prelude method body is a literal return (self/true/false/nil/Integer).
@@ -40,7 +41,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/encoding.rbs:281
+        rbs_at: rbs/core/encoding.rbs:281
       names:
         source: c
         cfunc: enc_names
@@ -51,7 +52,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[String]"
-        rbs_at: references/rbs/core/encoding.rbs:298
+        rbs_at: rbs/core/encoding.rbs:298
       dummy?:
         source: c
         cfunc: enc_dummy_p
@@ -62,7 +63,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/encoding.rbs:270
+        rbs_at: rbs/core/encoding.rbs:270
       ascii_compatible?:
         source: c
         cfunc: enc_ascii_compatible_p
@@ -73,7 +74,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/encoding.rbs:257
+        rbs_at: rbs/core/encoding.rbs:257
       _dump:
         source: c
         cfunc: enc_dump
@@ -93,7 +94,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[Encoding]"
-        rbs_at: references/rbs/core/encoding.rbs:232
+        rbs_at: rbs/core/encoding.rbs:232
       name_list:
         source: c
         cfunc: rb_enc_name_list
@@ -104,7 +105,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[String]"
-        rbs_at: references/rbs/core/encoding.rbs:246
+        rbs_at: rbs/core/encoding.rbs:246
       aliases:
         source: c
         cfunc: rb_enc_aliases
@@ -115,7 +116,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Hash[String, String]"
-        rbs_at: references/rbs/core/encoding.rbs:66
+        rbs_at: rbs/core/encoding.rbs:66
       find:
         source: c
         cfunc: enc_find
@@ -126,7 +127,7 @@ classes:
         purity: leaf
         rbs:
         - "(encoding enc) -> Encoding?"
-        rbs_at: references/rbs/core/encoding.rbs:213
+        rbs_at: rbs/core/encoding.rbs:213
       compatible?:
         source: c
         cfunc: enc_compatible_p
@@ -137,7 +138,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped obj1, untyped obj2) -> Encoding?"
-        rbs_at: references/rbs/core/encoding.rbs:91
+        rbs_at: rbs/core/encoding.rbs:91
       _load:
         source: c
         cfunc: enc_load
@@ -148,7 +149,7 @@ classes:
         purity: leaf
         rbs:
         - "[T] (T) -> T"
-        rbs_at: references/rbs/core/encoding.rbs:30
+        rbs_at: rbs/core/encoding.rbs:30
       default_external:
         source: c
         cfunc: get_default_external
@@ -159,7 +160,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Encoding"
-        rbs_at: references/rbs/core/encoding.rbs:121
+        rbs_at: rbs/core/encoding.rbs:121
       default_external=:
         source: c
         cfunc: set_default_external
@@ -171,7 +172,7 @@ classes:
         rbs:
         - "(Encoding enc) -> Encoding"
         - "[T < _ToStr] (T enc) -> T"
-        rbs_at: references/rbs/core/encoding.rbs:135
+        rbs_at: rbs/core/encoding.rbs:135
       default_internal:
         source: c
         cfunc: get_default_internal
@@ -182,7 +183,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Encoding?"
-        rbs_at: references/rbs/core/encoding.rbs:166
+        rbs_at: rbs/core/encoding.rbs:166
       default_internal=:
         source: c
         cfunc: set_default_internal
@@ -195,7 +196,7 @@ classes:
         - "(Encoding enc) -> Encoding"
         - "[T < _ToStr] (T enc) -> T"
         - "(nil) -> nil"
-        rbs_at: references/rbs/core/encoding.rbs:181
+        rbs_at: rbs/core/encoding.rbs:181
       locale_charmap:
         source: c
         cfunc: rb_locale_charmap
@@ -205,6 +206,6 @@ classes:
         c_body_at: not_found
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/encoding.rbs:54
+        rbs_at: rbs/core/encoding.rbs:54
     undefined:
     - new

@@ -4,8 +4,9 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/time.c
   ruby_prelude: references/ruby/timev.rb
+  rbs_version: 4.3.0
   rbs:
-  - references/rbs/core/time.rbs
+  - rbs/core/time.rbs
 purity_levels:
   leaf: Prelude :leaf marker (VM-enforced) or C body uses no dispatch/yield/mutation.
   trivial: Prelude method body is a literal return (self/true/false/nil/Integer).
@@ -41,7 +42,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1467
+        rbs_at: rbs/core/time.rbs:1506
       to_f:
         source: c
         cfunc: time_to_f
@@ -53,7 +54,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> Float"
-        rbs_at: references/rbs/core/time.rbs:1451
+        rbs_at: rbs/core/time.rbs:1490
       to_r:
         source: c
         cfunc: time_to_r
@@ -64,7 +65,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Rational"
-        rbs_at: references/rbs/core/time.rbs:1480
+        rbs_at: rbs/core/time.rbs:1519
       "<=>":
         source: c
         cfunc: time_cmp
@@ -76,7 +77,7 @@ classes:
         rbs:
         - "(Time other) -> Integer"
         - "(untyped other) -> Integer?"
-        rbs_at: references/rbs/core/time.rbs:823
+        rbs_at: rbs/core/time.rbs:862
       eql?:
         source: c
         cfunc: time_eql
@@ -88,7 +89,7 @@ classes:
         purity: dispatch
         rbs:
         - "(untyped arg0) -> bool"
-        rbs_at: references/rbs/core/time.rbs:934
+        rbs_at: rbs/core/time.rbs:973
       hash:
         source: c
         cfunc: time_hash
@@ -99,7 +100,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1047
+        rbs_at: rbs/core/time.rbs:1086
       initialize_copy:
         source: c
         cfunc: time_init_copy
@@ -118,8 +119,8 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(?String utc_offset) -> Time"
-        rbs_at: references/rbs/core/time.rbs:1240
+        - "(?utc_to_local_zone utc_offset) -> Time"
+        rbs_at: rbs/core/time.rbs:1279
       gmtime:
         source: c
         cfunc: time_gmtime
@@ -131,7 +132,7 @@ classes:
         purity: mutates_self
         rbs:
         - "() -> Time"
-        rbs_at: references/rbs/core/time.rbs:1037
+        rbs_at: rbs/core/time.rbs:1076
       utc:
         source: c
         cfunc: time_gmtime
@@ -143,7 +144,7 @@ classes:
         purity: mutates_self
         rbs:
         - "() -> Time"
-        rbs_at: references/rbs/core/time.rbs:1573
+        rbs_at: rbs/core/time.rbs:1612
       getlocal:
         source: c
         cfunc: time_getlocaltime
@@ -153,8 +154,8 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(?Integer utc_offset) -> Time"
-        rbs_at: references/rbs/core/time.rbs:978
+        - "(?utc_to_local_zone utc_offset) -> Time"
+        rbs_at: rbs/core/time.rbs:1017
       getgm:
         source: c
         cfunc: time_getgmtime
@@ -165,7 +166,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Time"
-        rbs_at: references/rbs/core/time.rbs:962
+        rbs_at: rbs/core/time.rbs:1001
       getutc:
         source: c
         cfunc: time_getgmtime
@@ -176,7 +177,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Time"
-        rbs_at: references/rbs/core/time.rbs:990
+        rbs_at: rbs/core/time.rbs:1029
       ctime:
         source: c
         cfunc: time_asctime
@@ -187,7 +188,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/time.rbs:865
+        rbs_at: rbs/core/time.rbs:904
       asctime:
         source: c
         cfunc: time_asctime
@@ -198,7 +199,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/time.rbs:845
+        rbs_at: rbs/core/time.rbs:884
       to_s:
         source: c
         cfunc: time_to_s
@@ -209,7 +210,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/time.rbs:1496
+        rbs_at: rbs/core/time.rbs:1535
       inspect:
         source: c
         cfunc: time_inspect
@@ -221,7 +222,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/time.rbs:1182
+        rbs_at: rbs/core/time.rbs:1221
       to_a:
         source: c
         cfunc: time_to_a
@@ -233,7 +234,7 @@ classes:
         rbs:
         - "() -> [ Integer, Integer, Integer, Integer, Integer, Integer, Integer,
           Integer, bool, String? ]"
-        rbs_at: references/rbs/core/time.rbs:1432
+        rbs_at: rbs/core/time.rbs:1471
       deconstruct_keys:
         source: c
         cfunc: time_deconstruct_keys
@@ -244,8 +245,8 @@ classes:
         - raises
         purity: leaf
         rbs:
-        - "(Array[Symbol]?) -> Hash[Symbol, Integer]"
-        rbs_at: references/rbs/core/time.rbs:913
+        - "(Array[Symbol]?) -> Hash[Symbol, Integer | Rational | bool | String | nil]"
+        rbs_at: rbs/core/time.rbs:952
       "+":
         source: c
         cfunc: time_plus
@@ -257,7 +258,7 @@ classes:
         purity: leaf
         rbs:
         - "(Numeric arg0) -> Time"
-        rbs_at: references/rbs/core/time.rbs:769
+        rbs_at: rbs/core/time.rbs:808
       "-":
         source: c
         cfunc: time_minus
@@ -270,7 +271,7 @@ classes:
         rbs:
         - "(Time arg0) -> Float"
         - "(Numeric arg0) -> Time"
-        rbs_at: references/rbs/core/time.rbs:790
+        rbs_at: rbs/core/time.rbs:829
       round:
         source: c
         cfunc: time_round
@@ -281,7 +282,7 @@ classes:
         purity: leaf
         rbs:
         - "(?int ndigits) -> Time"
-        rbs_at: references/rbs/core/time.rbs:1335
+        rbs_at: rbs/core/time.rbs:1374
       floor:
         source: c
         cfunc: time_floor
@@ -292,7 +293,7 @@ classes:
         purity: leaf
         rbs:
         - "(?int ndigits) -> Time"
-        rbs_at: references/rbs/core/time.rbs:1761
+        rbs_at: rbs/core/time.rbs:1801
       ceil:
         source: c
         cfunc: time_ceil
@@ -304,7 +305,7 @@ classes:
         purity: dispatch
         rbs:
         - "(?int ndigits) -> Time"
-        rbs_at: references/rbs/core/time.rbs:1788
+        rbs_at: rbs/core/time.rbs:1828
       sec:
         source: c
         cfunc: time_sec
@@ -315,7 +316,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1365
+        rbs_at: rbs/core/time.rbs:1404
       min:
         source: c
         cfunc: time_min
@@ -326,7 +327,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1268
+        rbs_at: rbs/core/time.rbs:1307
       hour:
         source: c
         cfunc: time_hour
@@ -337,7 +338,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1061
+        rbs_at: rbs/core/time.rbs:1100
       mday:
         source: c
         cfunc: time_mday
@@ -348,7 +349,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1254
+        rbs_at: rbs/core/time.rbs:1293
       day:
         source: c
         cfunc: time_mday
@@ -359,7 +360,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:876
+        rbs_at: rbs/core/time.rbs:915
       mon:
         source: c
         cfunc: time_mon
@@ -370,7 +371,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1282
+        rbs_at: rbs/core/time.rbs:1321
       month:
         source: c
         cfunc: time_mon
@@ -381,7 +382,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1734
+        rbs_at: rbs/core/time.rbs:1774
       year:
         source: c
         cfunc: time_year
@@ -392,7 +393,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1688
+        rbs_at: rbs/core/time.rbs:1727
       wday:
         source: c
         cfunc: time_wday
@@ -403,7 +404,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1624
+        rbs_at: rbs/core/time.rbs:1663
       yday:
         source: c
         cfunc: time_yday
@@ -414,7 +415,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1674
+        rbs_at: rbs/core/time.rbs:1713
       isdst:
         source: c
         cfunc: time_isdst
@@ -426,7 +427,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/time.rbs:1197
+        rbs_at: rbs/core/time.rbs:1236
       dst?:
         source: c
         cfunc: time_isdst
@@ -438,7 +439,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/time.rbs:925
+        rbs_at: rbs/core/time.rbs:964
       zone:
         source: c
         cfunc: time_zone
@@ -449,7 +450,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String?"
-        rbs_at: references/rbs/core/time.rbs:1699
+        rbs_at: rbs/core/time.rbs:1738
       gmtoff:
         source: c
         cfunc: rb_time_utc_offset
@@ -459,8 +460,8 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1723
+        - "() -> (Integer | Rational)"
+        rbs_at: rbs/core/time.rbs:1763
       gmt_offset:
         source: c
         cfunc: rb_time_utc_offset
@@ -470,8 +471,8 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1022
+        - "() -> (Integer | Rational)"
+        rbs_at: rbs/core/time.rbs:1061
       utc_offset:
         source: c
         cfunc: rb_time_utc_offset
@@ -481,8 +482,8 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1608
+        - "() -> (Integer | Rational)"
+        rbs_at: rbs/core/time.rbs:1647
       utc?:
         source: c
         cfunc: time_utc_p
@@ -493,7 +494,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/time.rbs:1600
+        rbs_at: rbs/core/time.rbs:1639
       gmt?:
         source: c
         cfunc: time_utc_p
@@ -504,7 +505,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/time.rbs:1014
+        rbs_at: rbs/core/time.rbs:1053
       sunday?:
         source: c
         cfunc: time_sunday
@@ -515,7 +516,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/time.rbs:1404
+        rbs_at: rbs/core/time.rbs:1443
       monday?:
         source: c
         cfunc: time_monday
@@ -526,7 +527,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/time.rbs:1295
+        rbs_at: rbs/core/time.rbs:1334
       tuesday?:
         source: c
         cfunc: time_tuesday
@@ -537,7 +538,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/time.rbs:1509
+        rbs_at: rbs/core/time.rbs:1548
       wednesday?:
         source: c
         cfunc: time_wednesday
@@ -548,7 +549,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/time.rbs:1637
+        rbs_at: rbs/core/time.rbs:1676
       thursday?:
         source: c
         cfunc: time_thursday
@@ -559,7 +560,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/time.rbs:1417
+        rbs_at: rbs/core/time.rbs:1456
       friday?:
         source: c
         cfunc: time_friday
@@ -570,7 +571,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/time.rbs:947
+        rbs_at: rbs/core/time.rbs:986
       saturday?:
         source: c
         cfunc: time_saturday
@@ -581,7 +582,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/time.rbs:1348
+        rbs_at: rbs/core/time.rbs:1387
       tv_sec:
         source: c
         cfunc: time_to_i
@@ -592,7 +593,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1536
+        rbs_at: rbs/core/time.rbs:1575
       tv_usec:
         source: c
         cfunc: time_usec
@@ -604,7 +605,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1550
+        rbs_at: rbs/core/time.rbs:1589
       usec:
         source: c
         cfunc: time_usec
@@ -616,7 +617,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1561
+        rbs_at: rbs/core/time.rbs:1600
       tv_nsec:
         source: c
         cfunc: time_nsec
@@ -628,7 +629,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1523
+        rbs_at: rbs/core/time.rbs:1562
       nsec:
         source: c
         cfunc: time_nsec
@@ -640,7 +641,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/time.rbs:1306
+        rbs_at: rbs/core/time.rbs:1345
       subsec:
         source: c
         cfunc: time_subsec
@@ -651,7 +652,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> (0 | Rational)"
-        rbs_at: references/rbs/core/time.rbs:1391
+        rbs_at: rbs/core/time.rbs:1430
       strftime:
         source: c
         cfunc: time_strftime
@@ -663,7 +664,7 @@ classes:
         purity: leaf
         rbs:
         - "(String arg0) -> String"
-        rbs_at: references/rbs/core/time.rbs:1375
+        rbs_at: rbs/core/time.rbs:1414
       xmlschema:
         source: c
         cfunc: time_xmlschema
@@ -675,7 +676,7 @@ classes:
         purity: dispatch
         rbs:
         - "(?Integer fraction_digits) -> String"
-        rbs_at: references/rbs/core/time.rbs:1663
+        rbs_at: rbs/core/time.rbs:1702
       initialize:
         source: prelude
         prelude_attrs: []
@@ -687,12 +688,14 @@ classes:
         cfunc:
         defined_at: references/ruby/timev.rb:440
         rbs:
-        - "(?Integer year, ?Integer? month, ?Integer? day, ?Integer? hour, ?Integer?
-          min, ?Numeric? sec, ?String | Integer | nil) -> void"
-        - "(?Integer year, ?Integer? month, ?Integer? day, ?Integer? hour, ?Integer?
-          min, ?Numeric? sec, in: String | Integer | nil) -> void"
-        - "(String, ?in: string | int | nil, ?precision: int) -> void"
-        rbs_at: references/rbs/core/time.rbs:1164
+        - "(?int | String year, ?int | string | nil month, ?int | String | nil day,
+          ?int | String | nil hour, ?int | String | nil min, ?Numeric | _ToInt | String
+          | nil sec, ?zone? zone) -> void"
+        - "(?int | String year, ?int | string | nil month, ?int | String | nil day,
+          ?int | String | nil hour, ?int | String | nil min, ?Numeric | _ToInt | String
+          | nil sec, in: zone?) -> void"
+        - "(String, ?in: zone?, ?precision: int) -> void"
+        rbs_at: rbs/core/time.rbs:1203
     singleton_methods:
       utc:
         source: c
@@ -703,9 +706,13 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(Integer year, ?Integer | String month, ?Integer day, ?Integer hour, ?Integer
-          min, ?Numeric sec, ?Numeric usec_with_frac) -> Time"
-        rbs_at: references/rbs/core/time.rbs:754
+        - "(int | String year, ?int | string | nil month, ?int | String | nil day,
+          ?int | String | nil hour, ?int | String | nil min, ?Numeric | _ToInt | String
+          | nil sec, ?Numeric | _ToInt | String | nil usec_with_frac) -> Time"
+        - "(Numeric | _ToInt | String | nil sec, int | String | nil min, int | String
+          | nil hour, int | String | nil day, int | string | nil month, int | String
+          year, untyped wday, untyped yday, boolish isdst, untyped zone) -> Time"
+        rbs_at: rbs/core/time.rbs:792
       local:
         source: c
         cfunc: time_s_mktime
@@ -715,9 +722,13 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(Integer year, ?Integer | String month, ?Integer day, ?Integer hour, ?Integer
-          min, ?Numeric sec, ?Numeric usec_with_frac) -> Time"
-        rbs_at: references/rbs/core/time.rbs:641
+        - "(int | String year, ?int | string | nil month, ?int | String | nil day,
+          ?int | String | nil hour, ?int | String | nil min, ?Numeric | _ToInt | String
+          | nil sec, ?Numeric | _ToInt | String | nil usec_with_frac) -> Time"
+        - "(Numeric | _ToInt | String | nil sec, int | String | nil min, int | String
+          | nil hour, int | String | nil day, int | string | nil month, int | String
+          year, untyped wday, untyped yday, boolish isdst, untyped zone) -> Time"
+        rbs_at: rbs/core/time.rbs:678
       now:
         source: prelude
         prelude_attrs: []
@@ -729,8 +740,8 @@ classes:
         cfunc:
         defined_at: references/ruby/timev.rb:270
         rbs:
-        - "(?in: String | Integer | nil) -> Time"
-        rbs_at: references/rbs/core/time.rbs:656
+        - "(?in: utc_to_local_zone?) -> Time"
+        rbs_at: rbs/core/time.rbs:694
       at:
         source: prelude
         prelude_attrs: []
@@ -742,9 +753,11 @@ classes:
         cfunc:
         defined_at: references/ruby/timev.rb:329
         rbs:
-        - "(Time, ?in: String | Integer | nil) -> Time"
-        - "(Numeric, ?in: String | Integer | nil) -> Time"
-        - "(Integer sec_i, Numeric msec, subsec_unit msec, ?in: String | Integer |
-          nil) -> Time"
-        rbs_at: references/rbs/core/time.rbs:526
+        - "(Time, ?in: utc_to_local_zone?) -> Time"
+        - "(Numeric | _ToInt sec, ?in: utc_to_local_zone?) -> Time"
+        - "(Numeric | _ToInt sec, Numeric | _ToInt usec, ?in: utc_to_local_zone?)
+          -> Time"
+        - "(Numeric | _ToInt sec, Numeric | _ToInt subsec, subsec_unit unit, ?in:
+          utc_to_local_zone?) -> Time"
+        rbs_at: rbs/core/time.rbs:561
     undefined: []

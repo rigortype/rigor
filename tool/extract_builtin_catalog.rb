@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 # Extracts a PHPStan-functionMap-style catalog of CRuby built-in methods from the reference checkout at
-# `references/ruby` and the RBS core signatures at `references/rbs`. Topics handled by this tool today:
+# `references/ruby` and the RBS signatures the locked `rbs` gem ships. Topics handled by this tool today:
 # Numeric/Integer/Float, String/Symbol, and Array.
 #
 # Usage:
@@ -21,8 +21,8 @@
 #   (notably `:leaf`) and the C target named inside
 #   `Primitive.cexpr!` so each prelude method is linked back to its
 #   underlying `rb_*` function.
-# - The matching `references/rbs/core/<class>.rbs` files. Parsed
-#   with the rbs gem and joined onto each (class, selector, kind)
+# - The matching `core/<class>.rbs` files (`stdlib/` for a default gem)
+#   inside the installed `rbs` gem. Parsed with that same gem and joined onto each (class, selector, kind)
 #   record.
 #
 # Purity classification (per method):
@@ -49,6 +49,10 @@ require "fileutils"
 require "set"
 
 ROOT = File.expand_path("..", __dir__)
+
+# The gem Bundler resolved from `Gemfile.lock`, so the catalogs quote the signatures Rigor checks against. `rbs_paths`
+# below is relative to its root, and the catalogs cite it as `rbs/<path>`; the version is recorded once per file.
+RBS_GEM = Gem.loaded_specs.fetch("rbs")
 
 # ---------------------------------------------------------------------
 # Per-topic configuration table. Adding a new topic is purely a data change here — no class needs editing.
@@ -103,9 +107,9 @@ TOPICS = {
     ruby_c_path: "references/ruby/numeric.c",
     ruby_prelude_path: "references/ruby/numeric.rb",
     rbs_paths: {
-      "Numeric" => "references/rbs/core/numeric.rbs",
-      "Integer" => "references/rbs/core/integer.rbs",
-      "Float" => "references/rbs/core/float.rbs"
+      "Numeric" => "core/numeric.rbs",
+      "Integer" => "core/integer.rbs",
+      "Float" => "core/float.rbs"
     },
     c_index_paths: %w[references/ruby/numeric.c references/ruby/bignum.c references/ruby/object.c],
     output_path: "data/builtins/ruby_core/numeric.yml"
@@ -115,8 +119,8 @@ TOPICS = {
     ruby_c_path: "references/ruby/string.c",
     ruby_prelude_path: nil,
     rbs_paths: {
-      "String" => "references/rbs/core/string.rbs",
-      "Symbol" => "references/rbs/core/symbol.rbs"
+      "String" => "core/string.rbs",
+      "Symbol" => "core/symbol.rbs"
     },
     c_index_paths: %w[references/ruby/string.c],
     output_path: "data/builtins/ruby_core/string.yml"
@@ -126,7 +130,7 @@ TOPICS = {
     ruby_c_path: "references/ruby/array.c",
     ruby_prelude_path: "references/ruby/array.rb",
     rbs_paths: {
-      "Array" => "references/rbs/core/array.rbs"
+      "Array" => "core/array.rbs"
     },
     c_index_paths: %w[references/ruby/array.c],
     output_path: "data/builtins/ruby_core/array.yml"
@@ -136,7 +140,7 @@ TOPICS = {
     ruby_c_path: "references/ruby/hash.c",
     ruby_prelude_path: "references/ruby/hash.rb",
     rbs_paths: {
-      "Hash" => "references/rbs/core/hash.rbs"
+      "Hash" => "core/hash.rbs"
     },
     c_index_paths: %w[references/ruby/hash.c],
     output_path: "data/builtins/ruby_core/hash.yml"
@@ -146,7 +150,7 @@ TOPICS = {
     ruby_c_path: "references/ruby/io.c",
     ruby_prelude_path: "references/ruby/io.rb",
     rbs_paths: {
-      "IO" => "references/rbs/core/io.rbs"
+      "IO" => "core/io.rbs"
     },
     c_index_paths: %w[references/ruby/io.c],
     output_path: "data/builtins/ruby_core/io.yml"
@@ -156,8 +160,8 @@ TOPICS = {
     ruby_c_path: "references/ruby/file.c",
     ruby_prelude_path: nil,
     rbs_paths: {
-      "File" => "references/rbs/core/file.rbs",
-      "FileTest" => "references/rbs/core/file_test.rbs"
+      "File" => "core/file.rbs",
+      "FileTest" => "core/file_test.rbs"
     },
     c_index_paths: %w[references/ruby/file.c],
     output_path: "data/builtins/ruby_core/file.yml"
@@ -167,7 +171,7 @@ TOPICS = {
     ruby_c_path: "references/ruby/range.c",
     ruby_prelude_path: nil,
     rbs_paths: {
-      "Range" => "references/rbs/core/range.rbs"
+      "Range" => "core/range.rbs"
     },
     c_index_paths: %w[references/ruby/range.c],
     output_path: "data/builtins/ruby_core/range.yml"
@@ -180,7 +184,7 @@ TOPICS = {
     ruby_c_path: "references/ruby/set.c",
     ruby_prelude_path: nil,
     rbs_paths: {
-      "Set" => "references/rbs/core/set.rbs"
+      "Set" => "core/set.rbs"
     },
     c_index_paths: %w[references/ruby/set.c],
     output_path: "data/builtins/ruby_core/set.yml"
@@ -194,7 +198,7 @@ TOPICS = {
     ruby_c_path: "references/ruby/time.c",
     ruby_prelude_path: "references/ruby/timev.rb",
     rbs_paths: {
-      "Time" => "references/rbs/core/time.rbs"
+      "Time" => "core/time.rbs"
     },
     c_index_paths: %w[references/ruby/time.c],
     output_path: "data/builtins/ruby_core/time.yml"
@@ -208,8 +212,8 @@ TOPICS = {
     ruby_c_path: "references/ruby/ext/date/date_core.c",
     ruby_prelude_path: "references/ruby/ext/date/lib/date.rb",
     rbs_paths: {
-      "Date" => "references/rbs/stdlib/date/0/date.rbs",
-      "DateTime" => "references/rbs/stdlib/date/0/date_time.rbs"
+      "Date" => "stdlib/date/0/date.rbs",
+      "DateTime" => "stdlib/date/0/date_time.rbs"
     },
     c_index_paths: %w[references/ruby/ext/date/date_core.c],
     output_path: "data/builtins/ruby_core/date.yml"
@@ -219,7 +223,7 @@ TOPICS = {
     ruby_c_path: "references/ruby/compar.c",
     ruby_prelude_path: nil,
     rbs_paths: {
-      "Comparable" => "references/rbs/core/comparable.rbs"
+      "Comparable" => "core/comparable.rbs"
     },
     c_index_paths: %w[references/ruby/compar.c],
     output_path: "data/builtins/ruby_core/comparable.yml"
@@ -229,7 +233,7 @@ TOPICS = {
     ruby_c_path: "references/ruby/enum.c",
     ruby_prelude_path: nil,
     rbs_paths: {
-      "Enumerable" => "references/rbs/core/enumerable.rbs"
+      "Enumerable" => "core/enumerable.rbs"
     },
     c_index_paths: %w[references/ruby/enum.c],
     output_path: "data/builtins/ruby_core/enumerable.yml"
@@ -239,7 +243,7 @@ TOPICS = {
     ruby_c_path: "references/ruby/rational.c",
     ruby_prelude_path: nil,
     rbs_paths: {
-      "Rational" => "references/rbs/core/rational.rbs"
+      "Rational" => "core/rational.rbs"
     },
     c_index_paths: %w[references/ruby/rational.c],
     output_path: "data/builtins/ruby_core/rational.yml"
@@ -249,7 +253,7 @@ TOPICS = {
     ruby_c_path: "references/ruby/complex.c",
     ruby_prelude_path: nil,
     rbs_paths: {
-      "Complex" => "references/rbs/core/complex.rbs"
+      "Complex" => "core/complex.rbs"
     },
     c_index_paths: %w[references/ruby/complex.c],
     output_path: "data/builtins/ruby_core/complex.yml"
@@ -259,7 +263,7 @@ TOPICS = {
     ruby_c_path: "references/ruby/pathname.c",
     ruby_prelude_path: "references/ruby/pathname_builtin.rb",
     rbs_paths: {
-      "Pathname" => "references/rbs/stdlib/pathname/0/pathname.rbs"
+      "Pathname" => "stdlib/pathname/0/pathname.rbs"
     },
     c_index_paths: %w[references/ruby/pathname.c],
     output_path: "data/builtins/ruby_core/pathname.yml"
@@ -269,7 +273,7 @@ TOPICS = {
     ruby_c_path: "references/ruby/random.c",
     ruby_prelude_path: nil,
     rbs_paths: {
-      "Random" => "references/rbs/core/random.rbs"
+      "Random" => "core/random.rbs"
     },
     c_index_paths: %w[references/ruby/random.c],
     output_path: "data/builtins/ruby_core/random.yml"
@@ -283,7 +287,7 @@ TOPICS = {
     ruby_c_path: "references/ruby/struct.c",
     ruby_prelude_path: nil,
     rbs_paths: {
-      "Struct" => "references/rbs/core/struct.rbs"
+      "Struct" => "core/struct.rbs"
     },
     c_index_paths: %w[references/ruby/struct.c],
     output_path: "data/builtins/ruby_core/struct.yml"
@@ -293,7 +297,7 @@ TOPICS = {
     ruby_c_path: "references/ruby/encoding.c",
     ruby_prelude_path: nil,
     rbs_paths: {
-      "Encoding" => "references/rbs/core/encoding.rbs"
+      "Encoding" => "core/encoding.rbs"
     },
     c_index_paths: %w[references/ruby/encoding.c],
     output_path: "data/builtins/ruby_core/encoding.yml"
@@ -305,8 +309,8 @@ TOPICS = {
     ruby_c_path: "references/ruby/re.c",
     ruby_prelude_path: nil,
     rbs_paths: {
-      "Regexp" => "references/rbs/core/regexp.rbs",
-      "MatchData" => "references/rbs/core/match_data.rbs"
+      "Regexp" => "core/regexp.rbs",
+      "MatchData" => "core/match_data.rbs"
     },
     c_index_paths: %w[references/ruby/re.c],
     output_path: "data/builtins/ruby_core/re.yml"
@@ -319,9 +323,9 @@ TOPICS = {
     ruby_c_path: "references/ruby/proc.c",
     ruby_prelude_path: nil,
     rbs_paths: {
-      "Proc" => "references/rbs/core/proc.rbs",
-      "Method" => "references/rbs/core/method.rbs",
-      "UnboundMethod" => "references/rbs/core/unbound_method.rbs"
+      "Proc" => "core/proc.rbs",
+      "Method" => "core/method.rbs",
+      "UnboundMethod" => "core/unbound_method.rbs"
     },
     c_index_paths: %w[references/ruby/proc.c],
     output_path: "data/builtins/ruby_core/proc.yml"
@@ -331,7 +335,7 @@ TOPICS = {
     ruby_c_path: "references/ruby/error.c",
     ruby_prelude_path: nil,
     rbs_paths: {
-      "Exception" => "references/rbs/core/exception.rbs"
+      "Exception" => "core/exception.rbs"
     },
     c_index_paths: %w[references/ruby/error.c],
     output_path: "data/builtins/ruby_core/exception.yml"
@@ -1118,9 +1122,7 @@ class RbsCatalog
   private
 
   def load_file(class_name, path)
-    return unless File.exist?(path)
-
-    content = File.read(path, encoding: "UTF-8")
+    content = File.read(File.join(RBS_GEM.full_gem_path, path), encoding: "UTF-8")
     _buffer, _directives, decls = RBS::Parser.parse_signature(content)
     klass = decls.find do |d|
       d.is_a?(RBS::AST::Declarations::Class) && d.name.to_s.delete_prefix("::") == class_name
@@ -1138,7 +1140,7 @@ class RbsCatalog
   def record_method(class_name, path, member)
     sigs = member.overloads.map { |o| o.method_type.to_s }
     line = member.location&.start_line
-    rel = path.sub("#{ROOT}/", "")
+    rel = "rbs/#{path}"
     kind = member.kind == :singleton ? "singleton" : "instance"
     @methods[[class_name, kind, member.name.to_s]] = {
       "rbs" => sigs, "rbs_at" => line ? "#{rel}:#{line}" : rel
@@ -1147,7 +1149,7 @@ class RbsCatalog
 
   def record_alias(class_name, path, member)
     line = member.location&.start_line
-    rel = path.sub("#{ROOT}/", "")
+    rel = "rbs/#{path}"
     @aliases[[class_name, member.new_name.to_s]] = {
       "old" => member.old_name.to_s, "rbs_at" => line ? "#{rel}:#{line}" : rel
     }
@@ -1191,7 +1193,8 @@ class CatalogBuilder # rubocop:disable Metrics/ClassLength
     {
       "ruby_init_c" => @topic_config[:ruby_c_path],
       "ruby_prelude" => @topic_config[:ruby_prelude_path],
-      "rbs" => @topic_config[:rbs_paths].values
+      "rbs_version" => RBS_GEM.version.to_s,
+      "rbs" => @topic_config[:rbs_paths].values.map { |path| "rbs/#{path}" }
     }
   end
 
@@ -1375,8 +1378,7 @@ def run_topic(topic_name, config)
       [[], []]
     end
 
-  rbs_paths_abs = config[:rbs_paths].transform_values { |p| File.join(ROOT, p) }
-  rbs = RbsCatalog.new(rbs_paths_abs)
+  rbs = RbsCatalog.new(config[:rbs_paths])
   c_bodies = CBodyIndex.new(config[:c_index_paths].map { |p| File.join(ROOT, p) })
 
   catalog = CatalogBuilder.new(

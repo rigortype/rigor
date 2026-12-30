@@ -151,11 +151,11 @@ body happens to return — here or in upstream RBS — unless the library docume
 
 - `plugins/` is production support for real gems/frameworks; `examples/` is plugin-contract walkthroughs.
   Their READMEs are the inventories; do not hard-code counts.
-- `references/` contains read-only upstream submodules, never Rigor code. Read behavior there and
+- `references/` contains a read-only upstream submodule, never Rigor code. Read behavior there and
   implement the smallest Rigor-side equivalent. Use `make init-submodules` / `make pull-submodules`;
   the [`rigor-add-reference`](.claude/skills/rigor-add-reference/SKILL.md) workflow owns lifecycle and
-  recovery. It holds only `ruby` and `rbs`, which the catalog extraction and its gates read at a pinned
-  revision.
+  recovery. It holds only `ruby`, which the catalog extraction and its gates read at a pinned
+  revision; RBS signatures come from the `rbs` gem `Gemfile.lock` pins.
 - The other upstream trees earlier docs cite as `references/<name>` (PHPStan docs, the TypeScript
   handbook, Python typing, Sorbet, Steep, TypeProf, Tapioca, …) live outside this repository in the
   separate `rigor-references` repository, laid out as `<language>/<name>` and synced unpinned to each

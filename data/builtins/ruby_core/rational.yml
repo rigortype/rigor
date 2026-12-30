@@ -4,8 +4,9 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/rational.c
   ruby_prelude:
+  rbs_version: 4.3.0
   rbs:
-  - references/rbs/core/rational.rbs
+  - rbs/core/rational.rbs
 purity_levels:
   leaf: Prelude :leaf marker (VM-enforced) or C body uses no dispatch/yield/mutation.
   trivial: Prelude method body is a literal return (self/true/false/nil/Integer).
@@ -35,7 +36,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/rational.rbs:342
+        rbs_at: rbs/core/rational.rbs:342
       denominator:
         source: c
         cfunc: nurat_denominator
@@ -46,7 +47,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/rational.rbs:250
+        rbs_at: rbs/core/rational.rbs:250
       "-@":
         source: c
         cfunc: rb_rational_uminus
@@ -57,7 +58,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Rational"
-        rbs_at: references/rbs/core/rational.rbs:138
+        rbs_at: rbs/core/rational.rbs:138
       "+":
         source: c
         cfunc: rb_rational_plus
@@ -71,7 +72,7 @@ classes:
         - "(Float) -> Float"
         - "(Complex) -> Complex"
         - "(Numeric) -> Rational"
-        rbs_at: references/rbs/core/rational.rbs:109
+        rbs_at: rbs/core/rational.rbs:109
       "-":
         source: c
         cfunc: rb_rational_minus
@@ -85,7 +86,7 @@ classes:
         - "(Float) -> Float"
         - "(Complex) -> Complex"
         - "(Numeric) -> Rational"
-        rbs_at: references/rbs/core/rational.rbs:125
+        rbs_at: rbs/core/rational.rbs:125
       "*":
         source: c
         cfunc: rb_rational_mul
@@ -99,7 +100,7 @@ classes:
         - "(Integer) -> Rational"
         - "(Rational) -> Rational"
         - "[T < Numeric] (T) -> T"
-        rbs_at: references/rbs/core/rational.rbs:67
+        rbs_at: rbs/core/rational.rbs:67
       "/":
         source: c
         cfunc: rb_rational_div
@@ -114,7 +115,7 @@ classes:
         - "(Float) -> Float"
         - "(Complex) -> Complex"
         - "(Numeric) -> Rational"
-        rbs_at: references/rbs/core/rational.rbs:152
+        rbs_at: rbs/core/rational.rbs:152
       quo:
         source: c
         cfunc: rb_rational_div
@@ -129,7 +130,7 @@ classes:
         - "(Float) -> Float"
         - "(Complex) -> Complex"
         - "(Numeric) -> Rational"
-        rbs_at: references/rbs/core/rational.rbs:363
+        rbs_at: rbs/core/rational.rbs:363
       fdiv:
         source: c
         cfunc: nurat_fdiv
@@ -141,7 +142,7 @@ classes:
         purity: dispatch
         rbs:
         - "(Numeric) -> Float"
-        rbs_at: references/rbs/core/rational.rbs:265
+        rbs_at: rbs/core/rational.rbs:265
       "**":
         source: c
         cfunc: nurat_expt
@@ -155,7 +156,7 @@ classes:
         rbs:
         - "(Complex) -> Complex"
         - "(Numeric) -> Numeric"
-        rbs_at: references/rbs/core/rational.rbs:84
+        rbs_at: rbs/core/rational.rbs:84
       "<=>":
         source: c
         cfunc: rb_rational_cmp
@@ -168,7 +169,7 @@ classes:
         rbs:
         - "(Integer | Rational) -> Integer"
         - "(untyped) -> Integer?"
-        rbs_at: references/rbs/core/rational.rbs:182
+        rbs_at: rbs/core/rational.rbs:182
       "==":
         source: c
         cfunc: nurat_eqeq_p
@@ -180,7 +181,7 @@ classes:
         purity: dispatch
         rbs:
         - "(untyped) -> bool"
-        rbs_at: references/rbs/core/rational.rbs:197
+        rbs_at: rbs/core/rational.rbs:197
       coerce:
         source: c
         cfunc: nurat_coerce
@@ -192,7 +193,7 @@ classes:
         purity: leaf
         rbs:
         - "(Numeric) -> [ Numeric, Numeric ]"
-        rbs_at: references/rbs/core/rational.rbs:237
+        rbs_at: rbs/core/rational.rbs:237
       positive?:
         source: c
         cfunc: nurat_positive_p
@@ -203,7 +204,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/rational.rbs:352
+        rbs_at: rbs/core/rational.rbs:352
       negative?:
         source: c
         cfunc: nurat_negative_p
@@ -214,7 +215,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/rational.rbs:329
+        rbs_at: rbs/core/rational.rbs:329
       abs:
         source: c
         cfunc: rb_rational_abs
@@ -225,7 +226,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Rational"
-        rbs_at: references/rbs/core/rational.rbs:209
+        rbs_at: rbs/core/rational.rbs:209
       magnitude:
         source: c
         cfunc: rb_rational_abs
@@ -245,7 +246,7 @@ classes:
         rbs:
         - "() -> Integer"
         - "(Integer digits) -> (Integer | Rational)"
-        rbs_at: references/rbs/core/rational.rbs:290
+        rbs_at: rbs/core/rational.rbs:290
       ceil:
         source: c
         cfunc: nurat_ceil_n
@@ -257,7 +258,7 @@ classes:
         rbs:
         - "() -> Integer"
         - "(Integer digits) -> (Integer | Rational)"
-        rbs_at: references/rbs/core/rational.rbs:234
+        rbs_at: rbs/core/rational.rbs:234
       truncate:
         source: c
         cfunc: nurat_truncate_n
@@ -269,7 +270,7 @@ classes:
         rbs:
         - "() -> Integer"
         - "(Integer ndigits) -> (Integer | Rational)"
-        rbs_at: references/rbs/core/rational.rbs:500
+        rbs_at: rbs/core/rational.rbs:500
       round:
         source: c
         cfunc: nurat_round_n
@@ -279,9 +280,9 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(?half: :up | :down | :even) -> Integer"
-        - "(Integer digits, ?half: :up | :down | :even) -> (Integer | Rational)"
-        rbs_at: references/rbs/core/rational.rbs:422
+        - "(?half: Numeric::round_mode) -> Integer"
+        - "(Integer digits, ?half: Numeric::round_mode) -> (Integer | Rational)"
+        rbs_at: rbs/core/rational.rbs:422
       to_i:
         source: c
         cfunc: nurat_truncate
@@ -292,7 +293,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/rational.rbs:452
+        rbs_at: rbs/core/rational.rbs:452
       to_f:
         source: c
         cfunc: nurat_to_f
@@ -303,7 +304,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Float"
-        rbs_at: references/rbs/core/rational.rbs:436
+        rbs_at: rbs/core/rational.rbs:436
       to_r:
         source: c
         cfunc: nurat_to_r
@@ -314,7 +315,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Rational"
-        rbs_at: references/rbs/core/rational.rbs:463
+        rbs_at: rbs/core/rational.rbs:463
       rationalize:
         source: c
         cfunc: nurat_rationalize
@@ -325,7 +326,7 @@ classes:
         purity: leaf
         rbs:
         - "(?Numeric eps) -> Rational"
-        rbs_at: references/rbs/core/rational.rbs:380
+        rbs_at: rbs/core/rational.rbs:380
       hash:
         source: c
         cfunc: nurat_hash
@@ -336,7 +337,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/rational.rbs:298
+        rbs_at: rbs/core/rational.rbs:298
       to_s:
         source: c
         cfunc: nurat_to_s
@@ -347,7 +348,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/rational.rbs:475
+        rbs_at: rbs/core/rational.rbs:475
       inspect:
         source: c
         cfunc: nurat_inspect
@@ -358,7 +359,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/rational.rbs:310
+        rbs_at: rbs/core/rational.rbs:310
     singleton_methods: {}
     undefined:
     - allocate

@@ -771,9 +771,9 @@ RSpec.describe Rigor::Scope do
     #   per field and is pinned by the examples above and around; what this roster pins is that the field is
     #   REACHED at all.
     # - `:receiver` — deliberately taken from the receiver alone. `discovery`, `source_path` and
-    #   `lexical_nesting` describe where the code IS, not what a branch did. The three `*_origins` node tables
-    #   and `plugin_typed_calls` are advisory, compare-by-identity and shared by reference: passing only
-    #   `mine` is the documented contract, not an omission.
+    #   `lexical_nesting` describe where the code IS, not what a branch did. The three `*_origins` node tables,
+    #   `plugin_typed_calls` and `sequence_doubts` are advisory, compare-by-identity and shared by reference:
+    #   passing only `mine` is the documented contract, not an omission.
     # - `:required` — no default exists for it to silently fall back to.
     def join_field_groups
       { merged: %i[
@@ -786,7 +786,7 @@ RSpec.describe Rigor::Scope do
         ],
         receiver: %i[
           discovery source_path lexical_nesting
-          dynamic_origins void_origins optimistic_origins plugin_typed_calls
+          dynamic_origins void_origins optimistic_origins plugin_typed_calls sequence_doubts
         ],
         required: %i[environment] }
     end
@@ -829,6 +829,7 @@ RSpec.describe Rigor::Scope do
         void_origins: { node => :cause }.compare_by_identity,
         plugin_typed_calls: { node => true }.compare_by_identity,
         optimistic_origins: { node => :cause }.compare_by_identity,
+        sequence_doubts: { node => true }.compare_by_identity,
         optimistic_locals: { x: :cause }.freeze,
         optimistic_ivars: { :@i => :cause }.freeze,
         construction_facts: { x: Set[:synthesised].freeze }.freeze,

@@ -355,6 +355,7 @@ RSpec.describe Rigor::TypingState do
         void_origins: -> { [{}.compare_by_identity, key_object, :origin] },
         plugin_typed_calls: -> { [{}.compare_by_identity, key_object, true] },
         optimistic_origins: -> { [{}.compare_by_identity, key_object, :cause] },
+        sequence_doubts: -> { [{}.compare_by_identity, key_object, true] },
         effects_calls: -> { [{}.compare_by_identity, key_object, :record] },
         self_call_misses: -> { [Rigor::Analysis::SelfCallResolutionRecorder::Accumulator.new("c"), :call, true] },
         dependency_reads: lambda {
@@ -560,11 +561,12 @@ RSpec.describe Rigor::TypingState do
         scope.record_void_origin(call, :new_void)
         scope.record_plugin_typed_call(call)
         scope.record_optimistic_origin(call, :cause)
+        scope.record_sequence_doubt(call)
       end
 
       expect(noted.map { |name, _, prior| [name, prior] }).to eq(
         [%i[dynamic_origins old], %i[void_origins old_void], [:plugin_typed_calls, absent],
-         [:optimistic_origins, absent]]
+         [:optimistic_origins, absent], [:sequence_doubts, absent]]
       )
     end
 

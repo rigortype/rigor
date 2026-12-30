@@ -26,6 +26,7 @@ RSpec.describe Rigor::Scope::FieldPolicy do
       match_frame: %i[frame entry], declared_refinements: %i[frame entry],
       dynamic_origins: %i[side_table shared], void_origins: %i[side_table shared],
       plugin_typed_calls: %i[side_table shared], optimistic_origins: %i[side_table shared],
+      sequence_doubts: %i[side_table shared],
       environment: %i[environment entry], discovery: %i[environment entry]
     }.freeze
   end

@@ -295,7 +295,7 @@ RSpec.describe "ADR-129 G3: typing state outside a declared slot" do
     end
   end
 
-  def table_readers = %i[dynamic_origins void_origins plugin_typed_calls optimistic_origins]
+  def table_readers = %i[dynamic_origins void_origins plugin_typed_calls optimistic_origins sequence_doubts]
 
   def mutators
     %i[

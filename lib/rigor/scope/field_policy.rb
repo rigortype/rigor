@@ -210,6 +210,10 @@ module Rigor
           class: :side_table, fail_closed: :shared, run_point: :keep, deferred_entry: :keep,
           reason: "A per-node record shared by reference, not flow state."
         },
+        sequence_doubts: {
+          class: :side_table, fail_closed: :shared, run_point: :keep, deferred_entry: :keep,
+          reason: "A per-node record shared by reference, not flow state."
+        },
         environment: {
           class: :environment, fail_closed: :entry, run_point: :keep, deferred_entry: :keep,
           reason: "The run's environment, fixed for the run."

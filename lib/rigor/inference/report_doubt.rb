@@ -14,12 +14,24 @@ module Rigor
     # can withhold a report and can never add one, and whoever sets marks may over-approximate at the cost of true
     # reports alone (docs/internal-spec/inference-engine.md § "Optimistic Nil-Free Lookup & `OptimisticOrigin`").
     #
+    # A mark carries the set of its reasons. Every mark stops a `:report` reader, whatever the set holds, so a mark that
+    # needs no more than that has none. A reason in {DECLINING_RULES} also stops the rules its row lists, each of which
+    # asks {.declines?}. Where two marks meet (a join, a write of a value computed from both) the reasons are united, so
+    # no order among them decides what a rule says. A write that replaces the value replaces the reasons too.
+    #
     # `Scope#report_doubts` holds the marks, each under a ref: `[kind, name]` for a variable and `[kind, name, key]` for
     # the slot `name[key]` of one. A slot's mark speaks of the slot's narrowing (`Scope#indexed_narrowing`) and is read
     # only while there is one. This module owns the read side and what a write does to a mark; what sets one is the
     # caller's rule. {SlotNarrowingEscape::DoubtTrigger} is the one there is, for slots, and {.bind} carries its marks
     # to the variables bound from them.
     module ReportDoubt
+      # By reason, the rules that decline on it besides the `:report` readers. A rule a row leaves out still reports
+      # over a mark that carries only that reason.
+      DECLINING_RULES = {
+        # A `redo` pass may have rewritten the variable (#4139).
+        redo: Set["call.undefined-method", "call.possible-nil-receiver", "call.argument-type-mismatch"].freeze
+      }.freeze
+
       # The variable kinds a mark is kept for. A global or a class variable takes a row in each table here when a rule
       # marks one.
       READS = { Prism::LocalVariableReadNode => :local, Prism::InstanceVariableReadNode => :ivar }.freeze
@@ -66,12 +78,43 @@ module Rigor
       end
 
       # Whether `node` itself reads a marked variable or slot.
-      def marked?(node, scope)
+      def marked?(node, scope) = !mark_of(node, scope).nil?
+
+      # Whether `rule` says nothing over `node`: `node` itself reads a variable or slot whose mark has a reason that
+      # rule declines on. A value computed from a marked one is not asked.
+      def declines?(node, scope, rule)
+        return false if node.nil? || scope.report_doubts.empty?
+
+        reasons = mark_of(node, scope)
+        !reasons.nil? && reasons.any? { |reason| DECLINING_RULES.fetch(reason).include?(rule) }
+      end
+
+      # The reasons of the mark `node` itself reads, or nil where it reads none. Parentheses around one expression are
+      # that expression.
+      def mark_of(node, scope)
+        node = node.body.body.first while wrapper?(node)
         kind = READS[node.class]
-        return scope.report_doubts.key?([kind, node.name]) if kind
+        return scope.report_doubts[[kind, node.name]] if kind
 
         slot = slot_ref(node)
-        !slot.nil? && scope.report_doubts.key?(slot) && !scope.indexed_narrowing(*slot).nil?
+        scope.report_doubts[slot] unless slot.nil? || scope.indexed_narrowing(*slot).nil?
+      end
+
+      def wrapper?(node)
+        node.instance_of?(Prism::ParenthesesNode) && node.body.instance_of?(Prism::StatementsNode) &&
+          node.body.body.size == 1
+      end
+
+      # The reasons of every mark the value of `node` is computed from, united, or nil where it rests on none.
+      def reasons_of(node, scope)
+        return nil if node.nil? || scope.report_doubts.empty? || node.instance_of?(Prism::DefNode)
+
+        found = mark_of(node, scope)
+        node.rigor_each_child do |child|
+          inner = reasons_of(child, scope)
+          found = found ? found | inner : inner if inner
+        end
+        found
       end
 
       # The ref of the slot `node` reads (`h[:k]`, `h[:k] ||= v`), or nil.
@@ -93,18 +136,20 @@ module Rigor
 
       # `post`, the scope the write `node` left, with a mark on each variable or slot it wrote a doubtful value to, and
       # none on one it wrote a plain value to. `y += 1` and `y ||= 1` compute from the old value, so they keep its mark.
-      def bind(node, entry, post)
-        return rebind(node, node.value, post) if node.instance_of?(Prism::MultiWriteNode)
-        return rebind(node.pattern, node.value, post) if DESTRUCTURING.include?(node.class)
+      # `replace: false` is a write that may not have run, which only adds.
+      def bind(node, entry, post, replace: true)
+        return rebind(node, node.value, post, replace: replace) if node.instance_of?(Prism::MultiWriteNode)
+        return rebind(node.pattern, node.value, post, replace: replace) if DESTRUCTURING.include?(node.class)
 
         slot = slot_ref(node) if SLOT_WRITES.include?(node.class)
         ref = slot || written_ref(node)
         return post if ref.nil?
-        return post.with_report_doubt(ref) if doubtful?(node.value, post)
 
+        reasons = reasons_of(node.value, post)
         # A slot no narrowing described before the write is stored fresh, so a mark an earlier one left is not its own.
-        fresh = slot ? entry.indexed_narrowing(*slot).nil? : PLAIN_WRITES.key?(node.class)
-        fresh ? post.without_report_doubt(ref) : post
+        fresh = replace && (slot ? entry.indexed_narrowing(*slot).nil? : PLAIN_WRITES.key?(node.class))
+        post = post.without_report_doubt(ref) if fresh
+        reasons ? post.with_report_doubt(ref, *reasons) : post
       end
 
       def written_ref(node)
@@ -114,19 +159,20 @@ module Rigor
 
       # `scope` with each variable target in `targets` (a pattern, a `for` index, a `rescue` reference) bound to parts
       # of `value`, or to a value nothing in the program spells where that is nil.
-      def rebind(targets, value, scope)
+      def rebind(targets, value, scope, replace: true)
         return scope if targets.nil? || scope.report_doubts.empty?
 
-        doubt = doubtful?(value, scope)
+        reasons = reasons_of(value, scope)
         target_refs(targets).reduce(scope) do |acc, ref|
-          doubt ? acc.with_report_doubt(ref) : acc.without_report_doubt(ref)
+          acc = acc.without_report_doubt(ref) if replace
+          reasons ? acc.with_report_doubt(ref, *reasons) : acc
         end
       end
 
       # `scope` with each mark one of `sources` has, where control may come from any of them.
       def carried(sources, scope)
         sources.reduce(scope) do |acc, source|
-          source.report_doubts.each_key.reduce(acc) { |inner, ref| inner.with_report_doubt(ref) }
+          source.report_doubts.reduce(acc) { |inner, (ref, reasons)| inner.with_report_doubt(ref, *reasons) }
         end
       end
 
@@ -135,21 +181,50 @@ module Rigor
         return scope if arm.report_doubts.empty?
 
         ref = [CapturedLocals.variable_kind(name), name]
-        arm.report_doubts.key?(ref) ? scope.with_report_doubt(ref) : scope
+        reasons = arm.report_doubts[ref]
+        reasons ? scope.with_report_doubt(ref, *reasons) : scope
       end
 
       # `scope`, in which `name` holds what `arms` leave it and nothing else: past `while true`, its `break`s. An arm
-      # that leaves the name unbound says nothing, so the mark stands.
+      # that leaves the name unbound says nothing, so the mark stands. An arm's reasons hold there too.
       def left_by(arms, name, scope)
         ref = [CapturedLocals.variable_kind(name), name]
-        doubt = arms.any? { |arm| arm.report_doubts.key?(ref) || CapturedLocals.bound_type(arm, name).nil? }
-        doubt ? scope : scope.without_report_doubt(ref)
+        marks = arms.filter_map { |arm| arm.report_doubts[ref] }
+        if marks.empty? && arms.none? { |arm| CapturedLocals.bound_type(arm, name).nil? }
+          return scope.without_report_doubt(ref)
+        end
+
+        reasons = marks.flat_map(&:to_a)
+        reasons.empty? ? scope : scope.with_report_doubt(ref, *reasons)
       end
 
-      # `scope` where a block's parameters `names` shadow the variables of those names.
-      def shadow(names, scope)
+      # Adds the mark a block's write-back pass left on `name` in `exit_scope` to those `marks` collects, under
+      # `[:doubt, name]`: the block rebinds the name outside from the exit's type, so the mark goes with it.
+      def collect_exit(marks, exit_scope, name)
+        return if exit_scope.report_doubts.empty?
+
+        reasons = exit_scope.report_doubts[[CapturedLocals.variable_kind(name), name]]
+        marks[[:doubt, name]] = marks[[:doubt, name]].to_a | reasons.to_a if reasons
+      end
+
+      # `scope`, the one past a block's write-back, with the marks {.collect_exit} collected for `names`.
+      def carry_exits(marks, names, scope)
+        return scope if marks.empty?
+
+        names.reduce(scope) do |acc, name|
+          reasons = marks[[:doubt, name]]
+          reasons ? acc.with_report_doubt([CapturedLocals.variable_kind(name), name], *reasons) : acc
+        end
+      end
+
+      # `scope` where the parameters `bindings` names and the `;` locals of `block_node` shadow the variables of those
+      # names. Every block entry comes here, so the mark table is asked before any name is listed.
+      def shadow(block_node, bindings, scope)
         return scope if scope.report_doubts.empty?
 
+        params = block_node.parameters
+        names = bindings.keys
+        names += params.locals.map(&:name) if params.instance_of?(Prism::BlockParametersNode)
         names.reduce(scope) { |acc, name| acc.without_report_doubt([:local, name]) }
       end
 
@@ -158,7 +233,7 @@ module Rigor
       def spread(node, scope)
         return scope unless BINDERS.include?(node.class) && doubtful?(node.value, scope)
 
-        bind(node, scope, scope)
+        bind(node, scope, scope, replace: false)
       end
 
       def target_refs(node)

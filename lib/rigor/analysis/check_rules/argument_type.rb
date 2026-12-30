@@ -144,6 +144,9 @@ module Rigor
         # The declines `call.argument-type-mismatch` asks only once an argument mismatches.
         def argument_report_withheld?(receiver_type, class_name, call_node, mismatch, scope, lexical_sites)
           return true if inferred_param_mismatch_verdict?(call_node, mismatch, scope)
+          return true if [mismatch[:node], call_node.receiver].any? do |node|
+            Inference::ReportDoubt.declines?(node, scope, RULE_ARGUMENT_TYPE)
+          end
           return true if class_object_flow_unread?(mismatch, lexical_sites)
 
           kind = receiver_type.is_a?(Type::Singleton) ? :singleton : :instance

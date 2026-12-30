@@ -833,7 +833,7 @@ RSpec.describe Rigor::Scope do
         optimistic_ivars: { :@i => :cause }.freeze,
         construction_facts: { x: Set[:synthesised].freeze }.freeze,
         repeated_or_writes: { node => true }.compare_by_identity.freeze,
-        report_doubts: { %i[local x].freeze => true }.freeze,
+        report_doubts: { %i[local x].freeze => Set[:redo].freeze }.freeze,
         match_frame: Rigor::Inference::MatchRebinding::Frame.new(node),
         constant_narrowings: { "C" => type }.freeze,
         guard_records: { %i[global $g] => type, [:constant, "C"] => type, %i[ivar @i] => type }.freeze,

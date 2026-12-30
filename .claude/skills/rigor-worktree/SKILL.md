@@ -45,23 +45,15 @@ refuses otherwise. Run `make setup` there once if needed.
 
 ## The worktree-only gotchas the script can't hide
 
-**`references/` submodules are NOT populated in a worktree.** A worktree
-shares `.git`, but submodule working trees are per-checkout, so every
-`references/*` directory is empty. A spec that reads a reference checkout
-(`spec/docs/c_effects_raises_gate_spec.rb` is the clear one; the
-builtin-catalog extraction target reads `references/ruby` too) then
+**`references/` is NOT populated in a worktree.** It is git-ignored, so
+each checkout has its own. A spec that reads it
+(`spec/docs/c_effects_raises_gate_spec.rb` is the clear one) then
 **`skip`s — not fails — silently**, and a worker believes its gate ran
-when only the fixture arm did. Options:
-
-- `--with-references` — CoW-clones every populated `references/*`
-  checkout and re-points each copied `.git` file at the shared module
-  store. Fine because `references/` is **read-only** here. The script
-  then compares each copy's **top-level entries** against the main
-  clone's and **exits non-zero** if one did not land, because the cheap
-  looks do not discriminate: a checkout copied one level deep still
-  lists under `ls references/` and still answers `git -C
-  references/<name> rev-parse HEAD`, while the gate that reads it skips.
-- or run `make init-submodules` inside the worktree.
+when only the fixture arm did; the builtin-catalog extraction fails.
+Pass `--with-references`, or run `bin/sync-references` inside the
+worktree later: both fetch the pinned CRuby files (seconds, needs the
+network) and exit non-zero if one is missing. The checkout is
+**read-only**.
 
 Verify a reference-reading gate actually **executed** (not `pending` /
 `skipped`) before believing it.
@@ -72,10 +64,6 @@ Verify a reference-reading gate actually **executed** (not `pending` /
   `stash`/`pop` can pop another session's WIP into your tree. Take
   baselines with `git checkout <sha> -- <path>` … `git checkout HEAD --
   <path>`, and **commit before any baseline swap**.
-- **Never `git submodule deinit`**, or anything else that removes a
-  submodule's registration — it deregisters the submodule for the *main
-  clone*. Adding a checkout in a worktree is fine, and is the repair:
-  `git submodule update --init --filter=blob:none references/<name>`.
 
 **Push PR branches with `nix develop --command bin/lane-push` (except
 workflows that must not auto-rebase onto `origin/master`, such as
@@ -141,9 +129,9 @@ git worktree remove <path>
 git worktree prune
 ```
 
-git refuses to remove a tree whose `references/` is populated, even a
-clean one. Add `--force` for that, or to discard what `status` listed on
-purpose; it skips git's own dirty check, so look first.
+`git worktree remove` refuses a tree with changes. Add `--force` only to
+discard what `status` listed on purpose; it skips git's own dirty check,
+so look first.
 
 The CoW clone's disk is reclaimed with the directory.
 
@@ -154,7 +142,7 @@ The CoW clone's disk is reclaimed with the directory.
 - Add `--with-references` if any gate this branch runs reads a
   `references/` checkout; otherwise expect silent skips.
 - Add `--with-tools` for a Steep / Sorbet branch.
-- In the worktree: no `git stash`, no submodule deregistration, commit
+- In the worktree: no `git stash`, commit
   before baseline swaps.
 - Gates foreground; one heavy job at a time.
 - `nix develop --command bundle install` in the worktree if the branch

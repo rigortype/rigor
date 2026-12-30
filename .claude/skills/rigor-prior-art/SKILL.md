@@ -50,7 +50,7 @@ repo (talks, comparisons, READMEs).
    (a note's sweep table, a CHANGELOG gate result, an ADR's corpus numbers).
    Only this class supports "Rigor's docs say…" / "we measured…".
 2. **External material** — `docs/notes/deep-research/`, quoted blog posts,
-   `references/` submodules. Report as "surveyed community knowledge", never
+   `references/`. Report as "surveyed community knowledge", never
    as Rigor's own claim. Deep-research reports carry citation markers
    (`[5]`) that look authoritative but their references can be synthetic,
    and they are known to contain factual errors about Rigor itself (e.g.

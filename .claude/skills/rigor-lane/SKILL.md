@@ -31,7 +31,7 @@ brief that contradicts this skill wins for that lane.
   `AGENTS.md` says about landing.
 - **Environment.** Every command through `nix develop --command`; stdin from `/dev/null` for rspec and
   `rigor`; this worktree's `bundle exec exe/rigor` as the oracle; `references/` read-only; scratch
-  files under the worktree's `tmp/`. No `git stash`, no `git submodule deinit`, no `pkill`/`killall`;
+  files under the worktree's `tmp/`. No `git stash`, no `pkill`/`killall`;
   stop only processes you started, and leave none running when you report. No version bump, no edit
   to `CHANGELOG.md`, never `rake release`. Leave `# rigor:` and `# rubocop:` lines alone; in fixtures
   they are suppression directives. A survey target gets a private copy (`docs/agents/measurement.md`);

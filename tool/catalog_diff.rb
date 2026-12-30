@@ -4,7 +4,7 @@
 # Compares two snapshots of a `data/builtins/ruby_core/<topic>.yml` catalog and prints the surface-level diff: per-class
 # additions / removals / purity changes / arity changes / cfunc renames.
 #
-# The motivating use is a `references/ruby` submodule bump: when CRuby moves its public API around, individual cfunc
+# The motivating use is a `references/ruby` pin bump: when CRuby moves its public API around, individual cfunc
 # names (and occasionally classifications) shift. The full YAML diff is noisy because it interleaves prose comments, RBS
 # pulls, and `defined_at` line numbers; this tool extracts the catalog- semantic deltas that a reviewer actually has to
 # look at.

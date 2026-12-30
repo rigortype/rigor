@@ -79,7 +79,7 @@ grep -n "^Init_<Topic>" references/ruby/<topic>.c
 
 The `<topic>.rb` prelude is OPTIONAL — many classes do not have one (string.c, file.c, …). If the C file lacks an `Init_<Topic>(void)` block at module scope, the extractor cannot find it; either point to the actual init function (e.g. `Init_HashImpl`) or fall back to a hand-rolled catalogue.
 
-If `references/ruby` is not the version the user expects, run `make pull-submodules` before continuing. The signatures follow `Gemfile.lock`; a class the gem keeps under `stdlib/` (`date`, `pathname`) uses its `stdlib/<name>/0/` path.
+`references/ruby` holds only the files the `TOPICS` table names, so for a new topic check its sources out first: `bin/sync-references <topic>.c <topic>.rb` (it reports a path CRuby does not have, such as an absent prelude). If the pinned commit is not the version the user expects, move the pin (`rigor-add-reference`) before continuing. The signatures follow `Gemfile.lock`; a class the gem keeps under `stdlib/` (`date`, `pathname`) uses its `stdlib/<name>/0/` path.
 
 ### Stage 2 — Add the topic to the extractor
 

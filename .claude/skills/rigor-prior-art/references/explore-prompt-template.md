@@ -31,7 +31,7 @@ For EACH distinct hit that is a genuine EVALUATION, MEASUREMENT, or DECISION
 3. Its source class:
    (a) first-party — Rigor ran/measured/decided it;
    (b) external — docs/notes/deep-research/, quoted third-party material,
-       references/ submodules;
+       references/;
    (c) mere mention / bibliography entry.
 4. Which tool/theme it bears on.
 

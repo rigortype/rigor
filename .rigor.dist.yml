@@ -4,6 +4,9 @@ paths:
   - lib
 test_paths:
   - spec
+# Upstream CRuby source (`bin/sync-references`), which `rigor unused` would otherwise read as callers.
+exclude:
+  - references/**
 plugins: []
 # Parameter types are inferred from call sites (ADR-67), as a user who turns the key on gets them (#3324).
 # `.rigor.gates.yml` turns it back off for coverage, check-incremental, the memo audit and the type_of shadow.

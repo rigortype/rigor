@@ -39,7 +39,7 @@ Bumping every marker to the exact patch couples the **development Ruby** to the 
 The scope depends on which digit moves:
 
 - **Patch** (`X.Y.3` → `X.Y.4`): **development markers only** — Steps 1–3. The supported-range markers already admit the new patch; leave them untouched.
-- **Minor** (`4.0` → `4.1`): Steps 1–3 **plus** Step 6 — a minor bump is also where the supported-range markers move (gemspec ceiling, `Gemfile` range, `Gemfile.lock` floor, `ci.yml` matrix). The `references/ruby` submodule tracks branch `ruby_4_0` (see `.gitmodules`) — a minor bump may need that branch repointed.
+- **Minor** (`4.0` → `4.1`): Steps 1–3 **plus** Step 6 — a minor bump is also where the supported-range markers move (gemspec ceiling, `Gemfile` range, `Gemfile.lock` floor, `ci.yml` matrix). The `references/ruby` pin takes its commits from branch `ruby_4_0` (`tool/ruby_reference.pin`); a minor bump may need that branch and the commit moved, which `rigor-add-reference` covers.
 - **Major**: treat as a project decision, not a mechanical bump — confirm intent before proceeding.
 
 ## Step 1 — `flake.nix` (the source of truth for local builds)
@@ -176,4 +176,4 @@ Bundler writes the `RUBY VERSION` block from the *running* Ruby whenever `bundle
 - `Gemfile.lock` `RUBY VERSION` updated to the new floor (hand-edited, not regenerated).
 - `ci.yml` `ruby:` matrices list the new series, and `self-check-ruby` runs it.
 - Every copy of the range moved (the grep in Step 6).
-- `references/ruby` submodule branch repointed if required.
+- `tool/ruby_reference.pin` moved to the new branch if required.

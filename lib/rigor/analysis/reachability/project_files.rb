@@ -18,7 +18,7 @@ module Rigor
         #
         # A submodule is a separate project that happens to live inside this one; its contents are neither this
         # project's declarations nor references to them. Rigor's own repository is the case that made this
-        # unmissable — it vendors upstream sources under `references/`, 13,894 of the 18,002 files the
+        # unmissable — it then kept upstream sources as submodules under `references/`, 13,894 of the 18,002 files the
         # reference glob would otherwise read, and one of them crashed the run outright.
         #
         # Reads `.gitmodules` rather than probing for nested `.git` entries: it is one cheap file against a

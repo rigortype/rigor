@@ -1,0 +1,8 @@
+# The CRuby revision `bin/sync-references` checks out at references/ruby.
+#
+# `data/builtins/ruby_core/*.yml` cite C source by line number at exactly this commit, so moving it means
+# regenerating the catalogs in the same change (.claude/skills/rigor-add-reference/SKILL.md § "Move the pin").
+# `branch` is where the next commit is taken from; nothing is fetched by branch name.
+url https://github.com/ruby/ruby.git
+branch ruby_4_0
+commit 15c71c929a25e6c8c1b2bb8ff3edd41b99b7868b

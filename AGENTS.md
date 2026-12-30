@@ -10,8 +10,8 @@ Maintainer notes. Block-level HTML comments are stripped before this file enters
 
 # AGENTS.md
 
-Agent contract for Rigor. Project-authored docs are written in English; vendored and submodule docs are
-upstream material and stay upstream.
+Agent contract for Rigor. Project-authored docs are written in English; vendored docs are upstream
+material and stay upstream.
 
 ## Operating rules
 
@@ -151,11 +151,11 @@ body happens to return — here or in upstream RBS — unless the library docume
 
 - `plugins/` is production support for real gems/frameworks; `examples/` is plugin-contract walkthroughs.
   Their READMEs are the inventories; do not hard-code counts.
-- `references/` contains a read-only upstream submodule, never Rigor code. Read behavior there and
-  implement the smallest Rigor-side equivalent. Use `make init-submodules` / `make pull-submodules`;
-  the [`rigor-add-reference`](.claude/skills/rigor-add-reference/SKILL.md) workflow owns lifecycle and
-  recovery. It holds only `ruby`, which the catalog extraction and its gates read at a pinned
-  revision; RBS signatures come from the `rbs` gem `Gemfile.lock` pins.
+- `references/` is a git-ignored, read-only checkout of upstream source, never Rigor code. Read behavior
+  there and implement the smallest Rigor-side equivalent. It holds only `ruby`: the files the catalog
+  extraction and its gates read, at the commit `tool/ruby_reference.pin` names. `make sync-references`
+  creates and repairs it; the [`rigor-add-reference`](.claude/skills/rigor-add-reference/SKILL.md) workflow
+  owns moving the pin. RBS signatures come from the `rbs` gem `Gemfile.lock` pins.
 - The other upstream trees earlier docs cite as `references/<name>` (PHPStan docs, the TypeScript
   handbook, Python typing, Sorbet, Steep, TypeProf, Tapioca, …) live outside this repository in the
   separate `rigor-references` repository, laid out as `<language>/<name>` and synced unpinned to each

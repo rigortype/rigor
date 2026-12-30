@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Check out the CRuby source the builtin-catalog extraction and its gates read, at references/ruby.
+#
+# The revision is the `commit` in tool/ruby_reference.pin, fetched at depth 1. By default only the files
+# tool/extract_builtin_catalog.rb names are checked out (about 7 MB with git data, against 235 MB for a
+# full clone). references/ is git-ignored and read-only: nothing there is Rigor code.
+#
+# Usage:
+#   bin/sync-references [path...]   the extractor's files, plus any extra CRuby path (`string.c`, `lib/set/`)
+#   bin/sync-references --full      the whole tree
+#
+# Each run resets the checkout to what its arguments ask for. With nothing to change it does not touch the
+# network. To read one more file without checking it out: git -C references/ruby show HEAD:<path>
+#
+# Exit code: 0 when every requested file is present, unmodified, at the pinned commit; non-zero otherwise.
+
+set -euo pipefail
+
+prog=${0##*/}
+die() { echo "$prog: $*" >&2; exit 1; }
+
+# A git hook exports these for its own repository, and they would redirect every command below to it.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_DIRECTORY
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+pin=$root/tool/ruby_reference.pin
+extractor=$root/tool/extract_builtin_catalog.rb
+dest=$root/references/ruby
+
+full=0
+wanted=()
+for a in "$@"; do
+  case "$a" in
+    --full)    full=1 ;;
+    -h|--help) sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*)        die "unknown option: $a (see --help)" ;;
+    *)         wanted+=("$a") ;;
+  esac
+done
+
+pin_value() { awk -v key="$1" '$1 == key { print $2; exit }' "$pin"; }
+url=$(pin_value url)
+commit=$(pin_value commit)
+[ -n "$url" ] || die "no url in $pin"
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "the commit in $pin is not a full 40-digit SHA: '$commit'"
+
+# The extractor's topic table is the one list of files, so a new topic needs no second edit here.
+listed=$(grep -oE 'references/ruby/[A-Za-z0-9_./-]+\.(c|rb)' "$extractor" | sed 's#^references/ruby/##' | sort -u) || true
+[ -n "$listed" ] || die "found no references/ruby/ path in $extractor"
+while IFS= read -r path; do wanted+=("$path"); done <<<"$listed"
+
+if [ -f "$dest/.git" ]; then
+  die "references/ruby is the submodule checkout this script replaced. It is upstream source only; remove it
+and what git still records about it, then run $prog again:
+
+  rm -rf references/ruby references/rbs
+  git config --remove-section submodule.references/ruby
+  git config --remove-section submodule.references/rbs
+  rm -rf \"\$(git rev-parse --git-common-dir)/modules/references\"
+
+The last three act on the clone every worktree shares. A section git says it cannot find is already gone."
+fi
+if [ ! -d "$dest/.git" ]; then
+  if [ -d "$dest" ] && [ -n "$(ls -A "$dest")" ]; then die "$dest exists and is not a git checkout; move it away first"; fi
+  mkdir -p "$dest"
+  git -C "$dest" init --quiet
+  git -C "$dest" config remote.origin.promisor true
+  git -C "$dest" config remote.origin.partialclonefilter blob:none
+fi
+
+git_ref() { git -C "$dest" "$@"; }
+
+git_ref config remote.origin.url "$url"
+[ -z "$(git_ref status --porcelain --untracked-files=no)" ] || \
+  die "references/ruby has local changes, and it is read-only here. Discard them with: git -C references/ruby checkout -- ."
+
+if [ "$full" -eq 1 ]; then
+  git_ref sparse-checkout disable
+else
+  # Anchored patterns: a bare `set.rb` would also match lib/set.rb.
+  for path in "${wanted[@]}"; do printf '/%s\n' "${path#/}"; done | git_ref sparse-checkout set --no-cone --stdin
+fi
+
+if [ "$(git_ref rev-parse --verify --quiet HEAD || true)" != "$commit" ]; then
+  echo "Fetching ruby/ruby at $commit"
+  git_ref fetch --quiet --depth 1 --filter=blob:none origin "$commit"
+  git_ref -c advice.detachedHead=false checkout --quiet --detach "$commit"
+fi
+
+missing=0
+for path in "${wanted[@]}"; do
+  if [ ! -e "$dest/${path#/}" ]; then
+    echo "$prog: not in ruby/ruby at $commit: $path" >&2
+    missing=1
+  fi
+done
+[ "$missing" -eq 0 ] || exit 1
+
+echo "references/ruby is at $commit"

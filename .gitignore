@@ -10,6 +10,8 @@
 /pkg/
 /tmp/
 /vendor/bundle/
+# Upstream source `bin/sync-references` checks out at a pinned commit.
+/references/
 /tool/*/vendor/bundle/
 # `cd nix && bundle update` resolves the package's own Gemfile against the dev
 # shell's relative `BUNDLE_PATH`, so it installs here; `bundix` needs only the

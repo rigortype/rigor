@@ -163,6 +163,12 @@ Notable `reader: builtin` behaviour (drops emit `source-rbs-annotation-not-honou
   with `#: T` member types (non-literal forms are declared by name only). Note:
   if `sig/` declares the same constant name (`Item: untyped`), the conflict
   drops the file's inline RBS with a stderr line.
+- **Files that are not UTF-8** (`# coding: iso-8859-1`): read when non-ASCII
+  text is in the prose of comments only. A file still loses its annotations to a
+  non-ASCII comment when its code or annotations have a non-ASCII name, string or
+  type, when it holds an escape such as `\xE9`, `\u00E9` or `\1`, or when it uses
+  `@rbs!`, `@rbs generic` or `@rbs inherits`. Save the file as UTF-8 to have it
+  read.
 - **Destructuring / `...`:** `# @rbs name: T` methods with destructuring or
   `...` parameters emit `(?) -> T`.
 

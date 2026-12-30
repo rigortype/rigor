@@ -167,6 +167,20 @@ record is [#3826](https://github.com/rigortype/rigor/pull/3826).
   short name.
 - **WD6.** A `use` clause is a fact of a file that declares something, and the `@rbs use` row is now `equal`.
 
+## Amendment 2026-12-30 — a file that is not UTF-8
+
+Upstream's comment reader raises on a comment in another encoding, prose included, which lost every annotation of the
+file (#4245). The reader converts such a file to UTF-8 text for its own use (`Readers::BuiltinReader::Utf8Source`), when
+the text that is not ASCII is in comments only and no `\x`, `\u`, `\M` or `\0`–`\7` stands anywhere in it, since such an
+escape can write one.
+
+- **The reading counts only when its RBS is all ASCII.** It is then the reading of the same file saved as UTF-8. Any other
+  file is read as before this amendment, and so is one the reader stands down for: it reads no annotation there, and a
+  class it declares by name only gives a false `undefined method` in UTF-8 too (#4369, #4426).
+- **Not chosen: dropping only the annotation or the member with such a name.** The engine reads the file itself, under its
+  encoding, where the name is another one than in UTF-8. Each form of what was left was wrong somewhere: a class without a
+  method the file defines, a subclass without an inherited method, or a superclass that disagrees with a `sig/`.
+
 ## Relationship to other ADRs
 
 - [ADR-32](32-rbs-inline-comment-ingestion.md) — this ADR partially supersedes WD11's choice of reader: the built-in becomes the default under WD3.

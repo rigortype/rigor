@@ -578,6 +578,133 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       expect(text_of(exact)).to include("attr_accessor end", "attr_accessor a?", "attr_accessor B", "café", "?_:")
     end
 
+    # Issue #4245 — a comment in another encoding, prose included, lost the whole file.
+    describe "a file that is not UTF-8" do
+      let(:ok) { "class Z\n  #: () -> Integer\n  def ok = 1\nend\n" }
+
+      it "reads it as its UTF-8 twin where the text that is not ASCII is prose" do
+        body = <<~RUBY
+          # café module
+          =begin
+          café
+          =end
+          class Y
+            # café
+            #: () -> Integer
+            # café
+            def ok = 1 # café
+
+            attr_reader :x #: Integer
+            #   café prose
+
+            # @rbs a: Integer -- café
+            # @rbs return: String
+            def m(a) = "e"
+
+            def plain
+              y = 1 #: té
+              #['café', 1]
+              y
+            end
+
+            def trailing = 1 #: Thé
+          end
+        RUBY
+        twin = synthesize("# coding: utf-8\n#{body}")
+        %w[iso-8859-1 Windows-1252].each do |encoding|
+          outcome = synthesize("# -*- coding: #{encoding} -*-\n#{body}".encode(encoding).b)
+
+          expect([text_of(outcome), notices_of(outcome)]).to eq([text_of(twin), notices_of(twin)])
+        end
+        expect(text_of(twin)).to include("def ok: () -> Integer", "attr_reader x: Integer", "-> String")
+        expect(notices_of(twin)).to include(include("#: Thé"))
+      end
+
+      it "reads every comment Ruby takes the encoding from" do
+        ["# coding : iso-8859-1", "# -*- coding: \"iso-8859-1\" -*-", "# vim: set fileencoding=iso-8859-1 :",
+         "#!/usr/bin/env ruby\n# encoding: ISO-8859-1"].each do |comment|
+          expect(text_of(synthesize("#{comment}\n# caf\xE9\n#{ok}".b))).to include("def ok: () -> Integer")
+        end
+      end
+
+      it "reads a comment with bytes its encoding gives no character, or with one that is an escape in ASCII" do
+        { "us-ascii" => "\x81", "binary" => "\x81", "windows-1252" => "\x81", "gbk" => "\x81",
+          "shift_jis" => "\x95\x5C1" }.each do |encoding, bytes|
+          expect(synthesize("# coding: #{encoding}\n# ".b + bytes.b + "\n#{ok}".b)).to eq(synthesize(ok))
+        end
+      end
+
+      it "names an annotation it cannot read with the bytes of the file" do
+        { "windows-1252" => ["\x81", "(\\x81"],
+          "shift_jis" => ["\x87\x5C", "(\\x87\\x5C"] }.each do |encoding, (bytes, spelling)|
+          outcome = synthesize("# coding: #{encoding}\nclass Y\n  #: () -> (".b + bytes.b + "\n  def a = 1\nend\n".b)
+
+          expect(notices_of(outcome)).to contain_exactly(include(spelling))
+        end
+      end
+
+      # In the file such a name is another one than in UTF-8, so what the reader would declare is wrong.
+      it "reads no more than before where the code, or the RBS of an annotation, is not ASCII" do
+        ["class Th\xE9\nend", "def th\xE9 = 1", "X = 'caf\xE9'", "attr_reader :\"caf\\xE9\"",
+         "attr_reader :\"caf\\u00E9\"", "attr_reader :\"caf\\M-i\"", "attr_reader :\"caf\\351\"",
+         "Al = Foo #: class-alias Th\xE9", "class A < Array #[Th\xE9]\nend",
+         "S = Struct.new(\n  :a #: Th\xE9\n)", "# @rbs module-self: Th\xE9\nmodule M\nend",
+         "class B\n  include Enumerable #[Th\xE9]\nend", "class B\n  #: () -> 'caf\xE9'\n  def a = 1\nend",
+         "# @rbs generic T < Th\xE9\nclass G\nend"].each do |code|
+          source = "# coding: windows-1252\n# caf\xE9\n".b + code.b + "\n#{ok}".b
+
+          expect(synthesize(source)).to match([:error, include("ArgumentError")]), code.scrub
+        end
+        expect(synthesize("# coding: macJapanese\n# \x95\x5C\n#{ok}".b)).to match([:error, include("ArgumentError")])
+      end
+
+      it "reads no literal type that is not ASCII in a locale that is not UTF-8" do
+        external = Encoding.default_external
+        verbose = $VERBOSE
+        $VERBOSE = nil
+        Encoding.default_external = Encoding::US_ASCII
+        outcome = synthesize("# coding: iso-8859-1\nclass Y\n  #: () -> 'caf\xE9'\n  def text = 1\nend\n".b)
+
+        expect(outcome).to match([:error, include("ArgumentError")])
+      ensure
+        Encoding.default_external = external
+        $VERBOSE = verbose
+      end
+
+      it "gives no diagnostic that a UTF-8 file does not" do
+        sub = "class Y < A\nend\nA.new(1).the\nY.new(1).the\nY.new(1).to_a\n"
+        ["class Foo\n  def self.m\xE9 = 1\nend\nAl = Foo #: class-alias\nAl.m\xE9\n",
+         "class Foo < Array\n  def the = 3\nend\nA = Foo #: class-alias Th\xE9\n#{sub}",
+         "class A < Array #[Th\xE9]\n  def the = 3\nend\n#{sub}",
+         "P = Class.new(Array)\nclass A < P #[Th\xE9]\n  def the = 3\nend\n#{sub}",
+         "A = Struct.new(\n  :the #: Th\xE9\n)\n#{sub}"].each do |body|
+          rows = failures(builtin_rows("# coding: iso-8859-1\n# \xE9\n".b + body.b + "1.nope\n".b))
+
+          expect(rows.reject { |rule, _, _| rule == "source-rbs-synthesis-failed" }.map(&:last))
+            .to contain_exactly(include("nope"))
+        end
+      end
+
+      it "gives none on what a file the reader stands down for leaves out" do
+        { "class Q\n  # @rbs!\n  #   def dyn: () -> Integer\n  def real = 1\nend\n" => "Q.new.dyn\n1.nope\n",
+          "# @rbs generic T\nclass Box\nend\nclass A < SomeGem::Base\nend\n" =>
+            "class Y < A\n  #: () -> Integer\n  def ok = 1\nend\nY.gclass\n1.nope\n" }.each do |body, user|
+          rows = failures(builtin_rows(user, files: { "a.rb" => "# coding: iso-8859-1\n# caf\xE9\n".b + body.b }))
+
+          expect(rows.select { |rule, _, _| rule.start_with?("call.") }.map(&:last)).to contain_exactly(include("nope"))
+        end
+      end
+
+      it "agrees with a signature that writes the name in UTF-8" do
+        signature = "class Thé\nend\nclass A < Array[Thé]\n  def sg: () -> Integer\nend\n"
+        source = "# coding: iso-8859-1\n# \xE9\nclass A < Array #[Th\xE9]\nend\nA.new.sg.nope\n".b
+        rows = failures(builtin_rows(source, files: { "sig/a.rbs" => signature }, signature_paths: ["sig"]))
+
+        expect(rows.reject { |rule, _, _| rule == "source-rbs-synthesis-failed" }.map(&:last))
+          .to contain_exactly(include("nope"))
+      end
+    end
+
     it "declares no `Data.define` / `Struct.new` whose members are not literal symbols, and says so" do
       rows = builtin_rows(inexact_source)
 

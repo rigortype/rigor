@@ -8,6 +8,7 @@ require_relative "builtin_reader/data_like"
 require_relative "builtin_reader/converter"
 require_relative "builtin_reader/extrbs_lines"
 require_relative "builtin_reader/use_directives"
+require_relative "builtin_reader/utf8_source"
 
 module Rigor
   module Plugin
@@ -95,7 +96,21 @@ module Rigor
             source = File.read(source_file_path)
             return nil if source.empty?
 
-            source, prism = StrayCommentBytes.scrub(source, ::Rigor::Source::ProjectParse.parse(source))
+            prism = ::Rigor::Source::ProjectParse.parse(source)
+            converted = Utf8Source.convert(source, prism)
+            result = read(source_file_path, *converted) if converted
+            return Utf8Source.printable(result) if converted && Utf8Source.sound?(result)
+
+            read(source_file_path, source, prism)
+          rescue ::StandardError => e
+            # ADR-32 WD6 fail-soft, as on the gem path: an unknown upstream node ({Converter::UnknownNode}) lands here too.
+            [:error, "#{e.class}: #{e.message.to_s.lines.first.to_s.strip}"]
+          end
+
+          private
+
+          def read(path, source, prism)
+            source, prism = StrayCommentBytes.scrub(source, prism)
             comments = prism.comments
             texts = comments.map { |comment| comment.location.slice }
             return nil if texts.any?(DISABLED_MAGIC_COMMENT)
@@ -108,15 +123,10 @@ module Rigor
             return [:ok, "", [unreadable_use_notice(*uses.unreadable)]] if uses.unreadable
 
             stand_down = stand_down_notice(comments, uses)
-            return skeleton(source_file_path, source, prism, stand_down, uses) if stand_down
+            return skeleton(path, source, prism, stand_down, uses) if stand_down
 
-            synthesize(source_file_path, source, prism, uses)
-          rescue ::StandardError => e
-            # ADR-32 WD6 fail-soft, as on the gem path: an unknown upstream node ({Converter::UnknownNode}) lands here too.
-            [:error, "#{e.class}: #{e.message.to_s.lines.first.to_s.strip}"]
+            synthesize(path, source, prism, uses)
           end
-
-          private
 
           def synthesize(path, source, prism, uses)
             parsed = ::RBS::InlineParser.parse(::RBS::Buffer.new(name: path, content: source), prism)

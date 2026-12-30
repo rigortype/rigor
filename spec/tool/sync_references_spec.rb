@@ -101,7 +101,7 @@ RSpec.describe "bin/sync-references" do
   end
 
   it "adds requested paths, or the whole tree" do
-    sync("vm.c")
+    sync("./vm.c")
     expect(present).to eq(%w[object.c set.c vm.c])
     sync("--full")
     expect(present).to eq(%w[ext/set.c object.c set.c vm.c])
@@ -174,10 +174,37 @@ RSpec.describe "bin/sync-references" do
 
     it "is untouched when a git hook's environment names it" do
       hook = { "GIT_DIR" => File.join(root, ".git"), "GIT_WORK_TREE" => root,
-               "GIT_INDEX_FILE" => File.join(root, ".git/index") }
+               "GIT_INDEX_FILE" => File.join(root, ".git/index"), "GIT_CONFIG" => File.join(root, ".git/config") }
       expect { expect(sync(with: hook).last).to be_success }.not_to(change { enclosing_state })
       expect(present).to eq(%w[object.c set.c])
     end
+  end
+
+  # Another worktree's references/, or the developer's own CRuby clone, is not this script's to move.
+  it "refuses a symbolic link at references or references/ruby, leaving its target alone" do
+    head = git(upstream, "rev-parse", "--abbrev-ref", "HEAD")
+    config = File.read(File.join(upstream, ".git/config"))
+    { checkout => upstream, File.join(root, "references") => tmp }.each do |link, target|
+      FileUtils.rm_rf(File.join(root, "references"))
+      FileUtils.mkdir_p(File.dirname(link))
+      File.symlink(target, link)
+      out, status = sync
+      expect(status).not_to be_success
+      expect(out).to include("is a symbolic link")
+      expect(git(upstream, "rev-parse", "--abbrev-ref", "HEAD")).to eq(head)
+      expect(File.read(File.join(upstream, ".git/config"))).to eq(config)
+    end
+  end
+
+  # The `mv` stand-in lets another run finish between this run's check for references/ruby and its rename.
+  it "leaves nothing inside a checkout that another run finished first" do
+    shim = File.join(tmp, "shim")
+    FileUtils.mkdir_p(shim)
+    File.write(File.join(shim, "mv"), "#!/bin/sh\nmkdir -p \"$2/.git\"\nexec /bin/mv \"$@\"\n", perm: 0o755)
+    out, status = sync(with: { "PATH" => "#{shim}:#{ENV.fetch('PATH')}" })
+    expect(status).not_to be_success
+    expect(out).to include("another run")
+    expect(Dir.children(checkout)).to eq([".git"])
   end
 
   it "refuses the old submodule checkout, leaving it in place" do

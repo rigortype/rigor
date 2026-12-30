@@ -20,7 +20,7 @@ prog=${0##*/}
 die() { echo "$prog: $*" >&2; exit 1; }
 
 # A git hook exports these for its own repository, and they would redirect every command below to it.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_DIRECTORY
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_CONFIG
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 pin=$root/tool/ruby_reference.pin
@@ -34,7 +34,7 @@ for a in "$@"; do
     --full)    full=1 ;;
     -h|--help) sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)        die "unknown option: $a (see --help)" ;;
-    *)         wanted+=("$a") ;;
+    *)         wanted+=("${a#./}") ;;
   esac
 done
 
@@ -54,6 +54,10 @@ while IFS= read -r path; do wanted+=("$path"); done <<<"$listed"
 git_ref() { (cd "$dest" && git --git-dir="$dest/.git" --work-tree="$dest" "$@"); }
 start_over="It holds only upstream source: delete references/ruby and run $prog again."
 
+# Through a link, the commands below would re-point and check out another worktree's or project's repository.
+for link in "$root/references" "$dest" "$dest/.git"; do
+  [ ! -L "$link" ] || die "${link#"$root/"} is a symbolic link; remove the link and run $prog again"
+done
 if [ -f "$dest/.git" ]; then
   die "references/ruby is the submodule checkout this script replaced. $start_over
 The submodule's shared data under .git/modules is not touched; .claude/skills/rigor-add-reference/SKILL.md
@@ -67,16 +71,22 @@ else
   mkdir -p "$root/references"
   building=$(mktemp -d "$root/references/.building.XXXXXX")
   trap 'rm -rf "$building"' EXIT
+  chmod 755 "$building" # mktemp makes it private to this user
   git init --quiet "$building"
   git --git-dir="$building/.git" config remote.origin.promisor true
   git --git-dir="$building/.git" config remote.origin.partialclonefilter blob:none
   if [ -d "$dest" ]; then rmdir "$dest"; fi
   mv "$building" "$dest"
+  # When another run put its checkout there first, mv moved this one inside it.
+  if [ -d "$dest/${building##*/}" ]; then
+    rm -rf "$dest/${building##*/}"
+    die "another run is making references/ruby; run $prog again when it has finished"
+  fi
 fi
 
-git_ref config remote.origin.url "$url"
 [ -z "$(git_ref status --porcelain --untracked-files=no)" ] || \
   die "references/ruby has local changes, and it is read-only here. $start_over"
+git_ref config remote.origin.url "$url"
 
 if [ "$full" -eq 1 ]; then
   git_ref sparse-checkout disable

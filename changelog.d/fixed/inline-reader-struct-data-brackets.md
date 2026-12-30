@@ -1,0 +1,1 @@
+- **[plugins]** `rigor-rbs-inline`: `[]` on a `Data.define` or `Struct.new` class is no longer reported as an undefined method. ([#4434](https://github.com/rigortype/rigor/pull/4434))

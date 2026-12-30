@@ -152,8 +152,7 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         # The write sites and the loop rebind carry a mark on and judge nothing. `proof_carrying_call?` asks whether a
         # call's method can answer `nil` at all, which no mark records (the `&&` / `||` rule's case iii).
         "statement_evaluator.rb" => [%i[optimistic_rhs_origin report_mark], %i[optimistic_rhs_miss miss_answer],
-                                     %i[optimistic_origin_for resolve],
-                                     %i[eval_multi_write destructuring_marks],
+                                     %i[optimistic_origin_for resolve], %i[eval_multi_write destructuring_marks],
                                      %i[eval_multi_write destructuring_slot_mark],
                                      %i[proof_carrying_call? nil_answers?]],
         "multi_target_binder.rb" => [%i[apply_bindings slot_cause]],
@@ -171,6 +170,8 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         # the binding's miss answer does not fail (#3773 slice S5).
         "narrowing.rb" => [%i[predicate_scopes keep_narrowed_marks], %i[case_when_scopes keep_narrowed_marks],
                            %i[local_truthiness_edges carry_local_mark], %i[analyse_ivar carry_ivar_mark]],
+        # The falsey fragment of an intersection asks what its type alone proves; it reads no mark (#4165).
+        "narrowing/complements.rb" => [%i[narrow_falsey_other always_truthy_type?]],
         # The dispatcher records the mark on the call whose overload omits `nil`.
         "method_dispatcher/rbs_dispatch/return_translation.rb" => [%i[record_optimistic_nil_free optimistic_overload?]],
         "method_dispatcher/rbs_dispatch/enumerable_sum.rb" => [%i[combining_overload? matching_type_def]],

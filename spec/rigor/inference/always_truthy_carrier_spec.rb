@@ -1,0 +1,111 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require "prism"
+
+# Issue #4165 — `a && b` is `a` only when `a` is falsey, so a left value that is always truthy is never the
+# result. Witness: `rand(1..5) && :x`, `rand(1.0..5.0) && :x`, `Data.define(:v) && :x` and `Struct.new(:v) && :x`
+# answer `:x`.
+RSpec.describe "always-truthy carriers on a falsey edge" do
+  def type_of_last(source)
+    environment = Rigor::Environment.default
+    program = Prism.parse(source).value
+    program.statements.body.reduce([nil, Rigor::Scope.empty(environment: environment)]) do |(_, scope), statement|
+      scope.evaluate(statement)
+    end.first.describe(:short)
+  end
+
+  {
+    "Integer range" => "rand(1..5)",
+    "Float range" => "rand(1.0..5.0)",
+    "Data class object" => "Data.define(:v)",
+    "Struct class object" => "Struct.new(:v)"
+  }.each do |carrier, value|
+    it "drops a #{carrier} from the value of `&&`" do
+      expect(type_of_last("h = (#{value} if rand < 0.5)\nh && :x\n")).to eq(":x?")
+    end
+  end
+
+  it "drops a Data class object from the falsey arm of a conditional" do
+    expect(type_of_last("h = (Data.define(:v) if rand < 0.5)\nh ? 1 : h\n")).to eq("1?")
+  end
+
+  it "reads only nil after a `return x if x` guard over a Struct class object or nil" do
+    expect(type_of_last("x = (Struct.new(:v) if rand < 0.5)\nreturn x if x\nx\n")).to eq("nil")
+  end
+
+  it "drops an Integer range from the falsey arm of a conditional" do
+    expect(type_of_last("h = (rand(1..5) if rand < 0.5)\nh ? :x : h\n")).to eq(":x?")
+  end
+
+  it "reads only nil after a `return x if x` guard over an Integer range or nil" do
+    expect(type_of_last("x = (rand(1..5) if rand < 0.5)\nreturn x if x\nx\n")).to eq("nil")
+  end
+
+  # Witness: a class with its own `method(name)` may answer `nil` for `recv.method(:show)` (#4263), e.g.
+  # `def method(name) = { index: -> {} }[name]`, so `router.method(:show) && true` is `nil`.
+  it "keeps a bound method in the value of `&&`" do
+    source = <<~RUBY
+      router = Class.new { def method(name) = { index: -> { 1 } }[name] }.new
+      handler = router.method(:show)
+      handler && :x
+    RUBY
+
+    expect(type_of_last(source)).to include("#show")
+  end
+
+  def falsey_local(source, name)
+    program = Prism.parse(source).value
+    *seed, conditional = program.statements.body
+    scope = seed.reduce(Rigor::Scope.empty(environment: Rigor::Environment.default)) do |acc, statement|
+      acc.evaluate(statement).last
+    end
+    Rigor::Inference::Narrowing.predicate_scopes(conditional.predicate, scope).last.local(name).describe(:short)
+  end
+
+  # `nil&.positive?` is `nil`, so a skipped call takes the falsey edge and `x` can still be `nil` there. Witness:
+  # `x = nil; x&.positive?` is `nil`, and so are `negative?`, `nonzero?`, `>`, `>=`, `<`, `<=`, `!`, `nil?`,
+  # `instance_of?(NilClass)` and `==(nil)` called with `&.`.
+  {
+    "&.positive?" => "Integer[-5..0]?",
+    "&.negative?" => "Integer[0..5]?",
+    "&.nonzero?" => "0?",
+    "&.>(0)" => "Integer[-5..0]?",
+    "&.>=(0)" => "Integer[-5..-1]?",
+    "&.<(0)" => "Integer[0..5]?",
+    "&.<=(0)" => "Integer[1..5]?",
+    "&.!" => "Integer[-5..5]?",
+    "&.nil?" => "Integer[-5..5]?",
+    "&.instance_of?(NilClass)" => "Integer[-5..5]?",
+    "&.kind_of?(Object)" => "Integer[-5..5]?",
+    "&.==(nil)" => "Integer[-5..5]?"
+  }.each do |call, expected|
+    it "keeps `nil` on the falsey edge of `x#{call}`" do
+      source = "x = (rand(-5..5) if rand < 0.5)\nif x#{call} then 1 end\n"
+
+      expect(falsey_local(source, :x)).to eq(expected)
+    end
+  end
+
+  # The call is never skipped on a receiver that cannot be `nil`, so no `nil` appears.
+  { "&.positive?" => "Integer[-5..0]", "&.nil?" => "Integer[-5..5]" }.each do |call, expected|
+    it "adds no `nil` on the falsey edge of `x#{call}` for a receiver that cannot be `nil`" do
+      expect(falsey_local("x = rand(-5..5)\nif x#{call} then 1 end\n", :x)).to eq(expected)
+    end
+  end
+
+  it "keeps the `elsif x` arm of a safe-navigation predicate reachable" do
+    source = <<~RUBY
+      x = (rand(-5..5) if rand < 0.5)
+      if x&.positive? then :pos elsif x then :nonpos else :none end
+    RUBY
+
+    expect(type_of_last(source).split(" | ")).to contain_exactly(":none", ":nonpos", ":pos")
+  end
+
+  it "keeps `nil` on the falsey edge of a safe-navigation predicate over a Float" do
+    source = "y = (rand(1.0..5.0) if rand < 0.5)\nif y&.positive? then 1 end\n"
+
+    expect(falsey_local(source, :y)).to eq("Float[1.0..5.0]?")
+  end
+end

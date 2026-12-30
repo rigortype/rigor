@@ -51,7 +51,7 @@ Turbo.new.show   # prints nothing: m is :turbo, so the reported test is false
 
 The narrowing is also given up wherever it could outlive the value it speaks of: from the first clause of a `case` that holds a guard, a lambda, an interpolation, a `^name`, a `^(…)` around anything but a literal or an untrusted constant on, and in an `&&` / `||` chain or a conditional condition that writes the variable. A trusted constant is a class or module of core, stdlib or gem RBS that the project neither declares, reopens nor assigns, so a `case` that tests the project's own classes before its literals reads as it did before this change. Looking for the ways a project's class gets a `===` of its own missed some at every round, as looking for the rebinding did.
 
-Three cases are left open as known limits.
+Three cases are left open as known limits. The maintainer accepted them on 2026-12-31.
 
 **A hidden `===`.** It is a `===` put on a library class where the engine cannot see it: through another name, a loop, a helper method, `send`, a refinement, a string, or `const_set` putting another object under its name.
 

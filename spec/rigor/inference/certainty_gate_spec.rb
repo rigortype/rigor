@@ -181,6 +181,8 @@ RSpec.describe Rigor::Inference::CertaintyGate do
                            %i[local_truthiness_edges carry_local_mark], %i[analyse_ivar carry_ivar_mark]],
         # The falsey fragment of an intersection asks what its type alone proves; it reads no mark (#4165).
         "narrowing/complements.rb" => [%i[narrow_falsey_other always_truthy_type?]],
+        # The edges of a literal pattern are narrowed edges too (#4255).
+        "narrowing/in_patterns.rb" => [%i[clause_scopes keep_narrowed_marks]],
         # The dispatcher records the mark on the call whose overload omits `nil`.
         "method_dispatcher/rbs_dispatch/return_translation.rb" => [%i[record_optimistic_nil_free optimistic_overload?]],
         "method_dispatcher/rbs_dispatch/enumerable_sum.rb" => [%i[combining_overload? matching_type_def]],

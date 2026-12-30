@@ -176,7 +176,7 @@ escape can write one.
 
 - **The reading counts only when its RBS is all ASCII.** It is then the reading of the same file saved as UTF-8. Any other
   file is read as before this amendment, and so is one the reader stands down for: it reads no annotation there, and a
-  class it declares by name only gives a false `undefined method` in UTF-8 too (#4369).
+  class it declares by name only gives a false `undefined method` in UTF-8 too (#4369, #4426).
 - **Not chosen: dropping only the annotation or the member with such a name.** The engine reads the file itself, under its
   encoding, where the name is another one than in UTF-8. Each form of what was left was wrong somewhere: a class without a
   method the file defines, a subclass without an inherited method, or a superclass that disagrees with a `sig/`.

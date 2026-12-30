@@ -167,7 +167,8 @@ Notable `reader: builtin` behaviour (drops emit `source-rbs-annotation-not-honou
   text is in the prose of comments only. A file still loses its annotations to a
   non-ASCII comment when its code or annotations have a non-ASCII name, string or
   type, when it holds an escape such as `\xE9`, `\u00E9` or `\1`, or when it uses
-  `@rbs!` or `@rbs generic`. Save the file as UTF-8 to have it read.
+  `@rbs!`, `@rbs generic` or `@rbs inherits`. Save the file as UTF-8 to have it
+  read.
 - **Destructuring / `...`:** `# @rbs name: T` methods with destructuring or
   `...` parameters emit `(?) -> T`.
 

@@ -258,7 +258,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     with_range_narrowing_mark(req:name)
     with_rejoined_locals(req:bindings)
     with_repeated_or_writes(req:nodes)
-    with_report_doubt(req:ref)
+    with_report_doubt(req:ref,rest:reasons)
     with_self_type(req:type)
     with_singleton_class_body(req:flag)
     with_source_path(req:path)

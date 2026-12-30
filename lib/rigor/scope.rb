@@ -2679,9 +2679,14 @@ module Rigor
       @indexed_narrowings[indexed_key(receiver_kind, receiver_name, key)]
     end
 
-    # The {Inference::ReportDoubt} marks, by ref (`[kind, name]`, `[kind, name, key]`).
-    def with_report_doubt(ref)
-      @report_doubts.key?(ref) ? self : rebuild(@construction_facts, @report_doubts.merge(ref.freeze => true).freeze)
+    # The {Inference::ReportDoubt} marks, by ref (`[kind, name]`, `[kind, name, key]`), each the set of its reasons.
+    # `reasons` are added to the ones the mark has.
+    def with_report_doubt(ref, *reasons)
+      current = @report_doubts[ref]
+      return self if current && reasons.all? { |reason| current.include?(reason) }
+
+      marked = (current ? current | reasons : Set.new(reasons)).freeze
+      rebuild(@construction_facts, @report_doubts.merge(ref.freeze => marked).freeze)
     end
 
     def without_report_doubt(ref)
@@ -3026,8 +3031,8 @@ module Rigor
         optimistic_locals: join_optimistic_marks(@optimistic_locals, other.optimistic_locals),
         optimistic_ivars: join_optimistic_marks(@optimistic_ivars, other.optimistic_ivars),
         # UNION: past the merge the value may be either arm's, so the arm whose value may be stale is enough for the
-        # doubt. Keeping a mark only withholds a report.
-        report_doubts: join_origins(@report_doubts, other.report_doubts),
+        # doubt, and its reasons are united with the other's. Keeping a mark only withholds a report.
+        report_doubts: join_report_doubts(other),
         # Issue #2555 L3 — INTERSECTION: a construction fact holds after a merge only when both arms established it.
         construction_facts: join_construction_facts(@construction_facts, other.construction_facts),
         # UNION, the published-constant mark's direction: the mark only withholds the memoizing `||=`
@@ -3104,6 +3109,17 @@ module Rigor
 
       intersected = mine & theirs
       intersected.empty? ? EMPTY_FOLD_SAFE : intersected.freeze
+    end
+
+    # Branch-join of the {Inference::ReportDoubt} marks: either arm's mark stays, and a name both mark takes both sets
+    # of reasons.
+    def join_report_doubts(other)
+      mine = @report_doubts
+      theirs = other.report_doubts
+      return mine if mine.equal?(theirs) || theirs.empty?
+      return theirs if mine.empty?
+
+      mine.merge(theirs) { |_, a, b| a == b ? a : (a | b).freeze }.freeze
     end
 
     # ADR-82 WD1 — merge two branches' propagated origins (self wins on a name conflict; advisory metadata, so

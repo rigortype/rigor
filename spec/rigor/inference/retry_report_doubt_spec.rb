@@ -268,6 +268,27 @@ RSpec.describe "Retry-edge report doubts" do
     expect(index[read].report_doubts[%i[local copy]]).to contain_exactly(:retry)
   end
 
+  # The pass under the retried entry enters the clause as the first one does: past what the body's operands mutated.
+  { "a global counter" => "$n", "a local counter" => "n" }.each do |name, counter|
+    it "reads no literal in the clause for a local an operand mutated, with #{name}" do
+      source = <<~RUBY
+        def fill!(xs) = xs << "a"
+        def work(*) = raise(IOError, "w")
+        #{counter} = 0
+        xs = []
+        begin
+          #{counter} += 1
+          work(fill!(xs), 2)
+        rescue IOError
+          puts xs.first.upcase
+          xs = []
+          retry if #{counter} < 3
+        end
+      RUBY
+      expect(reports(source)).to eq([])
+    end
+  end
+
   # Shapes of the retries in ten surveyed projects: counters and flags kept in locals and instance variables, `$!`
   # printed in the clause, and a memo in a class variable.
   it "adds no report to the common shapes of a retry" do

@@ -21,10 +21,23 @@ Counted over 1044 generated and review programs, against the base: rows gone, ro
 - **Mark with a reason the undefined-method, argument-type and possible-nil rules read too.** 943 gone, 0 added, 3 lost, and two pinned true reports of #1429 (`copy = $sep; copy.length` in a retried body).
 - **The same, without the possible-nil rule.** The possible-nil rows the third rule took away, all false, are reported as before; the two pinned reports stay.
 
+Over 1,053 generated and review files, against the base: 969 rows go and none is added. Of the constant-condition rows, Ruby takes the other way for 723, only the reported way for 144 (an upper bound on true reports, from one run), and never reaches 11; 22 were not judged. Of the 69 undefined-method rows, one run raises on 2 and the review counted 6 as plainly true.
+
 ## Decision
 
-Mark with the reason, read by `call.undefined-method` and `call.argument-type-mismatch`. It adds no report, since no type changes, and it takes nearly as many false reports away as the floor. It loses a true report where Ruby raises on the first entry and the clause repairs the value (`$conn.query` with `$conn = nil`). The type stays the first entry's, a known deviation the type specification records, and #1283 stays open for it.
+Mark with the reason, read by `call.undefined-method` and `call.argument-type-mismatch`. The mark changes no type, so it adds no report, and it takes nearly as many false reports away as the floor. The type stays the first entry's, a known deviation the type specification records, and #1283 stays open for it.
+
+One kind of type does change. A pass under a retried entry now enters the rescue clauses as the first pass does, past what the body's operand calls may have mutated in a local. Before, the clause of a second pass read the literal the local was bound to (`xs = []; … work(fill!(xs))` then `xs.first.upcase` in the clause reported `upcase` for `nil`). The mark would have brought that report to a `begin` retried only for a global; it goes too where a local forced the second pass, which master reports today. A clause's local then reads what it reads on the first pass, and where that value crosses the edge again the retried types widen with it.
+
+What it gives up:
+
+- A true report where Ruby raises on the first entry and the clause repairs the value: `$conn.query` with `$conn = nil`.
+- An ordinary true report on a marked name, whatever the `retry` does: a misspelt call (`$base_url.chmop("/")` in a retried body), and a condition such as `probe if $tries` or `exit unless $n`.
+
+Two false reports stay: a write through an alias (`alias $m $n`) marks only the name written, and a value that reaches a name through a chain of copies only on a third pass is not followed.
+
+It also carries the slot marks of #4152: a global or class variable written from a marked slot takes the mark as a local does, so a condition on it is not reported.
 
 ## To undo
 
-To report on such a call again, empty the `retry:` row of `ReportDoubt::DECLINING_RULES` (`Set[]`; every reason a mark carries needs a row). To drop the marks, remove the `mark_retry_crossings` call in `StatementEvaluator#with_retry_doubts` and hand `entry` on to the carry. To widen the type instead, add `cvar` and `global` to the kinds that method absorbs.
+To report on such a call again, empty the `retry:` row of `ReportDoubt::DECLINING_RULES` (`Set[]`; every reason a mark carries needs a row). To drop the `:retry` marks, remove the `mark_retry_crossings` call in `StatementEvaluator#with_retry_doubts` and hand `entry` on to the carry. To widen the type instead, name both places: add the `cvar` and `global` rows to `RETRY_KIND_TABLES` and the two `absorb_retry_kind_rebinds` calls for them to `absorb_retry_rebinds`. To stop a global or class variable carrying any mark, the slot marks included, remove its rows from `ReportDoubt`'s `READS`, `TARGETS`, `PLAIN_WRITES` and `COMPOUND_WRITES`.

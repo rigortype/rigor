@@ -3323,11 +3323,14 @@ module Rigor
         RetrySlotWidening.carry_doubts(crossed, edge.retry_scopes, node)
       end
 
+      # A pass under a retried entry, entering each part as {#eval_begin} does on the first one: the rescue chain from
+      # {#rescue_entry_scope}, so a clause reads no literal for what the body may have mutated in an operand.
       def eval_begin_paths(node, entry, edge)
+        rescue_entry = rescue_entry_scope(node, entry)
         collector = raise_collector(node, entry)
         primary_type, primary_scope = eval_begin_primary_under(node, entry, edge: edge, collector: collector)
         [primary_type, primary_scope,
-         collect_rescue_chain_results(node.rescue_clause, entry, edge: edge, retried: true, sources: collector)]
+         collect_rescue_chain_results(node.rescue_clause, rescue_entry, edge: edge, retried: true, sources: collector)]
       end
 
       # B2.1 — the entry scope widened by what crosses the retry edge, or nil when nothing does. A local or ivar bound

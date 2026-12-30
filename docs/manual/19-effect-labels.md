@@ -171,7 +171,7 @@ methods:
 Run `rigor effects explain` to see what caused this, and `rigor effects update` to accept it.
 ```
 
-`+`/`-` mark proven-lane changes, `≤+`/`≤-` mark declared-lane changes, `materialised` means a declared label became proven, `exhaustive → not` means an unresolvable call was added, and `+symbol`/`-symbol` mark added/removed methods.
+`+`/`-` mark proven-lane changes, `≤+`/`≤-` mark declared-lane changes, `materialised` means a declared label became proven, `exhaustive → not` means the method now has a call Rigor cannot resolve or did not evaluate, and `+symbol`/`-symbol` mark added/removed methods.
 
 Run `rigor effects explain` (or `--symbol KEY` for reach + direct causes), then `rigor effects update` and commit the updated snapshot alongside the code change. `rigor effects diff` prints the same comparison and never gates on it: it exits `0` whatever it finds, and `1` only for an unsupported `target_ruby`.
 

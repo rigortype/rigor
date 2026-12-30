@@ -28,6 +28,25 @@ A loop binds each name its body rebinds without the ADR-101 optimistic-read mark
 
 The loop gives the report doubt. Of the 36 false reports the rejected version removes in a matrix of 11 loop forms, it removes the 27 that are conditions, and it adds none.
 
+### Known limits
+
+True reports are lost. Of 1,268 condition reports judged in a set of programs the adversarial review generated, 35 true ones (about 3%) and 85 false ones go. The doubt survives a guard and spreads to what is computed from the value:
+
+```ruby
+v = s.int
+while s.flag
+  v = s.m[:x]
+end
+return 0 unless v
+x = v ? :a : :b
+if x == :b        # never true in Ruby; reported before, not now
+end
+```
+
+The same holds after `v ||= 0`, `raise … if v.nil?` or `v = v.to_s`, and where the loop's exit condition proves the value (`until v; v = h[:x]; end`).
+
+They stay where the lookup or its copy is not seen: a chain of two or more copies whose types settle early (`v = a; a = b; b = s.h[:x]`); a `while` inside a block, tested after the block; a `for` with a copy or a `break` after the lookup; `v &&= h[:x]`; `v = while true; break h[:x]; end`; `case h[:x] in w` in the body; and `$v` and `@@v`.
+
 ## To undo
 
 Revert the PR's commits. That removes `lib/rigor/inference/loop_report_doubt.rb`, its calls in `statement_evaluator.rb`, the spec, the specification paragraph and the changelog fragment, and this entry.

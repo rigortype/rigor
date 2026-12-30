@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../../type"
 require_relative "../indexed_narrowing"
 require_relative "../intervening_ivar_reset"
 require_relative "../report_doubt"
@@ -23,7 +24,9 @@ module Rigor
         LOOPS = Set[Prism::WhileNode, Prism::UntilNode, Prism::ForNode].freeze
         # The calls whose block reads the receiver as `self`, which names no variable.
         SELF_BLOCKS = %i[instance_eval instance_exec].freeze
-        private_constant :LOOPS, :SELF_BLOCKS
+        # The classes whose instances no code can change.
+        IMMEDIATE_CLASSES = Set["Integer", "Symbol", "TrueClass", "FalseClass", "NilClass"].freeze
+        private_constant :LOOPS, :SELF_BLOCKS, :IMMEDIATE_CLASSES
 
         module_function
 
@@ -78,7 +81,7 @@ module Rigor
             next unless walk.before.indexed_narrowings.key?(key)
 
             relation ||= Relation.of(walk.before)
-            next unless reaches?(node, key, relation)
+            next unless reaches?(node, key, relation, scope)
 
             harmless = harmless?(node, scope, walk) if harmless.nil?
             break if harmless
@@ -101,14 +104,40 @@ module Rigor
 
         # A call or write spelled on the receiver itself is {IndexedNarrowing}'s and {SlotNarrowingEscape}'s. A bare
         # `super` hands on every parameter and spells none.
-        def reaches?(node, key, relation)
+        def reaches?(node, key, relation, scope)
           return true if node.instance_of?(Prism::ForwardingSuperNode)
 
           on = node.receiver if node.respond_to?(:receiver)
           return false if on && IndexedNarrowing.stable_receiver(on) == [key.receiver_kind, key.receiver_name]
 
-          relation.mentions?(node, key.receiver_name) ||
+          relation.mentions?(node, key.receiver_name) { |part| hands_no_object?(part, key, scope) } ||
             (relation.rooted?(key.receiver_name) && InterveningIvarReset.candidate?(node))
+        end
+
+        # Whether `part` of a call hands on nothing the slot `key` can be written through: a read of a slot that holds
+        # a value with no content of its own, and `**h`, a copy of the receiver, where the slot `key` holds such a one.
+        def hands_no_object?(part, key, scope)
+          case part
+          when Prism::CallNode
+            slot = ReportDoubt.slot_ref(part)
+            # A store that puts an object in that slot before `part` runs mentions the receiver itself.
+            !slot.nil? && !ReportDoubt.marked?(part, scope) && immediate?(scope.indexed_narrowing(*slot))
+          when Prism::AssocSplatNode
+            receiver = [key.receiver_kind, key.receiver_name]
+            IndexedNarrowing.stable_receiver(part.value) == receiver &&
+              immediate?(scope.indexed_narrowing(*receiver, key.key))
+          else false
+          end
+        end
+
+        # A bare class is not asked: no condition on a slot that reads `Integer` folds, so there is no report to keep.
+        def immediate?(type)
+          case type
+          when Type::Union then type.members.all? { |member| immediate?(member) }
+          when Type::Constant then IMMEDIATE_CLASSES.include?(type.value.class.name)
+          when Type::IntegerRange then true
+          else false
+          end
         end
       end
       private_constant :DoubtTrigger

@@ -81,7 +81,7 @@ module Rigor
         # re-runs `type_of` over the same nodes, and a call-site-driven body re-type may visit a node a
         # second time with a different receiver), so pinning the first decision keeps a file's record
         # independent of how many times the node is visited — which is what makes pooled and sequential
-        # runs agree.
+        # runs agree. The pre-passes that run before it record into {#provisional} instead.
         def record(node, call_record)
           @calls[node] = call_record unless @calls.key?(node)
         end
@@ -96,6 +96,16 @@ module Rigor
         def mark_unresolved(node)
           existing = @calls[node]
           @calls[node] = existing.with(resolved: false) if existing
+        end
+
+        # The accumulator that holds what a pre-pass decided ({Collector.provisionally}).
+        def provisional
+          @provisional ||= Accumulator.new(@path)
+        end
+
+        # Every site's decision: the pinned one, or the provisional one of a site nothing typed after the pre-passes.
+        def settled_calls
+          @provisional ? @provisional.calls.merge(@calls) : @calls
         end
       end
 
@@ -139,6 +149,19 @@ module Rigor
       # recording it would add the re-walk's call sites, typed under guards, to the file's summary.
       def suspended(&)
         TypingState.current.with(ACCUMULATOR, nil, &)
+      end
+
+      # Runs `block` with what it types recorded apart, to stand only for a site nothing records afterwards. For
+      # `Inference::ScopeIndexer.index`'s pre-passes, which type a written value with no local bound: a call on a local
+      # there has an unknown receiver, and as the site's first record it would keep out the main evaluation's (issue
+      # #4431). Dropping it instead would lose a site only a pre-pass types, such as a global's value in a branch the
+      # evaluation folds away.
+      def provisionally(&)
+        state = TypingState.current
+        accumulator = state[ACCUMULATOR]
+        return yield if accumulator.nil?
+
+        state.with(ACCUMULATOR, accumulator.provisional, &)
       end
 
       # The parsed root of the file being analyzed. Recorded by the analysis body once the parse is known
@@ -249,7 +272,7 @@ module Rigor
         return FileCollection.empty(accumulator.path) if accumulator.root.nil?
 
         Scanner.scan(
-          root: accumulator.root, path: accumulator.path, calls: accumulator.calls,
+          root: accumulator.root, path: accumulator.path, calls: accumulator.settled_calls,
           attribution: accumulator.attribution, envelopes: accumulator.envelopes,
           plugin_facts: accumulator.plugin_facts, unit_key: accumulator.unit_key,
           unit_owner: accumulator.unit_owner

@@ -149,7 +149,7 @@ module Rigor
 
         # Whether the project assigns the name as written: `Number = Integer` resolves to the library's class.
         def assigned_constant?(name, scope)
-          scope.in_source_constants.key?(name) || scope.discovery.constant_writers.key?(name)
+          scope.in_source_constants.key?(name) || !scope.bound_constant_names(name).empty?
         end
 
         # Whether `class_name` is known from core, stdlib or gem RBS and the project declares nothing under it.

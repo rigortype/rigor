@@ -377,6 +377,9 @@ jobs:
     needs: [changes, timing-cache]
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    # A backstop for a shard that stops making progress, which otherwise holds a runner for six hours (#4368). Twice
+    # the longest of 149 recent successful shards (28.4 minutes, Ruby 4.0; 26.8 on 4.1).
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

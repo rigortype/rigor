@@ -1,0 +1,3 @@
+- **[inference]** A loop that reads `$1`, `$~` or another match global its own later pass rebinds (`puts $1.upcase if i > 0; items[i] =~ /(z)/`) no longer draws an undefined-method, argument-type, possible-`nil` or constant-condition report over the value from before the loop. ([#4346](https://github.com/rigortype/rigor/pull/4346))
+  - The same holds for `$?` in a loop or block body that holds a `rescue`.
+  - The types are unchanged, and a true report on such a read is withheld with the false ones: `$1.no_such_method` at the top of a loop that matches is not reported.

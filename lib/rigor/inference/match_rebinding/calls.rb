@@ -54,10 +54,13 @@ module Rigor
         OPERATOR_SUFFIXES = %w[== != <= >=].freeze
         # `split` without a separator splits on `$;` (also spelled `$-F`), which may hold a Regexp.
         FIELD_SEPARATORS = %i[$; $-F].freeze
+        INDEX_WRITES = Set[
+          Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexOperatorWriteNode
+        ].freeze
         EMPTY = [].freeze
         private_constant :ALWAYS_MATCHING, :LOOKUPS, :BLOCK_FORM_LOOKUPS, :RECEIVER_PATTERNS, :EVALS, :SENDS,
                          :NAMES_BY_STRING, :PLACEHOLDER, :MAX_CODE_BYTES, :MAX_CODE_NESTING, :OPENERS,
-                         :CLOSERS, :OPERATOR_SUFFIXES, :FIELD_SEPARATORS, :EMPTY
+                         :CLOSERS, :OPERATOR_SUFFIXES, :FIELD_SEPARATORS, :INDEX_WRITES, :EMPTY
 
         module_function
 
@@ -130,6 +133,45 @@ module Rigor
 
           named?(node.name, node.receiver, arguments, !node.block.nil?, scope)
         end
+
+        # True when running `node` runs a match by a call the block scan ({MatchRebinding.may_match?}) reads as
+        # match-free anywhere in it: a {SENDS} call whose literal name is an {ALWAYS_MATCHING} one, or a lookup or
+        # `[]=` sent a known Regexp; an eval whose code may match; an index write by a known Regexp (`s[/a/] = "b"`).
+        # The scan's callers forget a binding on its answer. {LoopHeadDoubt} only withholds reports on it, and asks
+        # both. Operands are read as the scan reads them ({Operands.regexp_argument?}) and never typed, since the loop
+        # has not run and typing a call would record it.
+        def past_scan?(node, scope)
+          return true if match_past_scan?(node, scope)
+          return false if OWN_FRAME_NODES.include?(node.class)
+
+          FreshFrameBlocks.any_frame_child?(node, scope) { |child| past_scan?(child, scope) }
+        end
+
+        def match_past_scan?(node, scope)
+          index_write = INDEX_WRITES.include?(node.class)
+          return false unless index_write || node.instance_of?(Prism::CallNode)
+
+          arguments = node.arguments&.arguments || EMPTY
+          return regexp_key?(arguments, scope) if index_write
+          return false if arguments.empty?
+          return regexp_key?(arguments[0...-1], scope) if node.name == :[]=
+          return eval_may_match?(node.name, node.receiver, arguments.first, scope) if EVALS.include?(node.name)
+
+          SENDS.include?(node.name) && sent_past_scan?(arguments, scope)
+        end
+        private_class_method :match_past_scan?
+
+        def sent_past_scan?(arguments, scope)
+          name_node, *rest = arguments
+          return false unless name_node.is_a?(Prism::SymbolNode) || name_node.is_a?(Prism::StringNode)
+
+          name = NAMES_BY_STRING[name_node.unescaped]
+          ALWAYS_MATCHING.include?(name) || ((LOOKUPS.include?(name) || name == :[]=) && regexp_key?(rest, scope))
+        end
+        private_class_method :sent_past_scan?
+
+        def regexp_key?(keys, scope) = keys.any? { |key| Operands.regexp_argument?(key, scope) }
+        private_class_method :regexp_key?
 
         def named?(name, receiver, arguments, block, scope)
           return true if ALWAYS_MATCHING.include?(name)

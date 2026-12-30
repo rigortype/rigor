@@ -1,0 +1,372 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+# Issues #1375, #1439 — a loop's body runs again after it ran, so a match global or `$?` its head reads may be one a
+# later pass has rebound. The head keeps the type and takes a report mark ({Rigor::Inference::LoopHeadDoubt}), so
+# no report is made over that type. Each example names what Ruby answers.
+RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
+  def reports(source)
+    analyze(source).diagnostics.filter_map do |d|
+      [d.qualified_rule, d.line] if d.qualified_rule.start_with?("flow.always", "flow.unreachable", "call.", "def.")
+    end
+  end
+
+  def types(source)
+    analyze(%(require "rigor/testing"\ninclude Rigor::Testing\n#{source})).diagnostics.filter_map do |d|
+      d.message.delete_prefix("dump_type: ") if d.message.start_with?("dump_type")
+    end
+  end
+
+  # A method whose loop head reads `$1` as nil, bound by the failed match before the loop: Ruby has "z" on each later
+  # pass. `line` is the read, `rebind` what the loop runs after it.
+  def from_nil(line, rebind: "items[i] =~ /(z)/", head: "while i < items.size")
+    <<~RUBY
+      def run(s, items)
+        s = "\#{s}"
+        return if s =~ /(\\d+)/
+        i = 0
+        #{head}
+          #{line}
+          #{rebind}
+          i += 1
+        end
+      end
+    RUBY
+  end
+
+  def undefined = [["call.undefined-method", 6]]
+
+  # Ruby: `run("ab", %w[z z])` prints "Z" once.
+  it "reports no call on a group a later pass binds" do
+    source = "puts $1.upcase if i > 0"
+    expect(reports(from_nil(source))).to eq([])
+    expect(reports(from_nil(source, head: "until i >= items.size"))).to eq([])
+    expect(reports(from_nil(source, rebind: "puts items[i]"))).to eq(undefined)
+  end
+
+  # Ruby: "Z", "Z" and "z" for the same call.
+  it "reports no call on a copy, on `$~`, or with the group as an argument" do
+    ["puts $~[1].upcase if i > 0", "(group = $1) && i > 0 && puts(group.upcase)", "puts File.basename($1) if i > 0"]
+      .each { |line| expect(reports(from_nil(line))).to eq([]), line }
+    expect(reports(from_nil("puts File.basename($1) if i > 0", rebind: "puts items[i]")))
+      .to eq([["call.argument-type-mismatch", 6]])
+  end
+
+  # Ruby: `run("a1", %w[b2 c3])` => ["S", "T"].
+  it "reports no possible `nil` on a value looked up by the group" do
+    source = <<~RUBY
+      LETTERS = { "1" => "s", "2" => "t" }.freeze
+      def run(s, rest)
+        return [] unless s =~ /(\\d)/
+        out = []
+        for item in rest
+          letter = LETTERS.dig($1)
+          out << letter.upcase
+          item =~ /(\\d)/
+        end
+        out
+      end
+    RUBY
+    expect(reports(source)).to eq([])
+    expect(reports(source.sub("item =~ /(\\d)/", "puts item"))).to eq([["call.possible-nil-receiver", 7]])
+  end
+
+  # Ruby: ["1", "none"] for `run("a1", %w[b c])`.
+  it "marks the head of a `for` and of a post-condition loop" do
+    body = "width = $1 ? 4 : 'none'\n  puts width.upcase if i > 0"
+    { "for item in items" => "end", "begin" => "end while (item = items.shift)" }.each do |head, tail|
+      source = <<~RUBY
+        def run(s, items)
+          return unless s =~ /(\\d+)/
+          i = 0
+          item = "x"
+          #{head}
+            #{body}
+            item =~ /(z)/
+            i += 1
+          #{tail}
+        end
+      RUBY
+      expect(reports(source)).to eq([]), head
+      expect(reports(source.sub("item =~ /(z)/", "puts item"))).to eq([["call.undefined-method", 7]]), head
+    end
+  end
+
+  # Ruby: `run("ab", %w[z z])` prints 1, "Z", 2, "Z".
+  it "marks the head of a loop whose predicate matches" do
+    predicate = <<~RUBY
+      def run(s, items)
+        s = "\#{s}"
+        return if s =~ /(\\d+)/
+        n = 0
+        while (puts $1.upcase if n > 0; n += 1; items.shift =~ /(z)/)
+          puts n
+        end
+      end
+    RUBY
+    expect(reports(predicate)).to eq([])
+    expect(reports(predicate.sub("items.shift =~ /(z)/", "items.shift"))).to eq([["call.undefined-method", 5]])
+  end
+
+  # Ruby prints "1" and then nil for each: the type is the first pass's, and stays so.
+  it "changes no type" do
+    expect(types(<<~RUBY)).to eq(["String", "String", "MatchData", "Process::Status", "Process::Status"])
+      def run(s, items)
+        return unless s =~ /(\\d+)/
+        for item in items
+          dump_type($1)
+          item =~ /(z)/
+        end
+        return unless s =~ /(\\d+)/
+        while (item = items.shift)
+          dump_type($1)
+          dump_type($~)
+          item =~ /(z)/
+        end
+        system("a")
+        while (item = items.shift)
+          dump_type($?)
+          begin; system("b"); rescue Interrupt; end
+        end
+        system("a")
+        3.times { dump_type($?); (system("b") rescue nil) }
+      end
+    RUBY
+  end
+
+  # Ruby raises NoMethodError in each: the mark is for the binding the loop was entered with.
+  it "still reports where the loop runs no match, on a match of the pass itself, and past the loop" do
+    typo = "$1.no_such_method"
+    [["#{typo}\n    puts item", 4], ["next unless item =~ /(\\w)/\n    #{typo}", 5]].each do |body, line|
+      source = "def run(s, items)\n  return unless s =~ /(\\d+)/\n  for item in items\n    #{body}\n  end\nend\n"
+      expect(reports(source)).to eq([["call.undefined-method", line]]), body
+    end
+    expect(reports(<<~RUBY)).to eq([["call.undefined-method", 6]])
+      def run(s, items)
+        return unless s =~ /(\\d+)/
+        for item in items do item =~ /(z)/ end
+        return unless s =~ /(\\d+)/
+
+        #{typo}
+      end
+    RUBY
+  end
+
+  # The matches a block's entry does not count. Ruby: `run("ab", %w[z z])` prints "Z" for each.
+  describe "a match the block scan passes over" do
+    ["items[i].send(:match, /(z)/)", "items[i].public_send(:=~, /(z)/)", "items[i].__send__('[]', /(z)/)",
+     "eval('items[i] =~ /(z)/')", "binding.eval('items[i] =~ /(z)/')", "w = items[i].dup; w[/(z)/] = 'q'",
+     "w = items[i].dup; w[/(z)/, 1] = 'q'", "w = items[i].dup; w[/(z)/] += 'q'", "w = items[i].dup; w[/(z)/] ||= 'q'",
+     "w = items[i].dup; w.send(:[]=, /(z)/, 'q')", "[1].each { items[i].send(:match, /(z)/) }"].each do |rebind|
+      it "is counted: `#{rebind}`" do
+        expect(reports(from_nil("puts $1.upcase if i > 0", rebind: rebind))).to eq([])
+      end
+    end
+
+    # Ruby raises NoMethodError on the second pass of each, since none matches.
+    ["puts({ 'a' => 1 }[items[i]])", "puts [1, 2].index(items)", "items[i].send(:size)", "items[i].send(:[], 0)",
+     "items[i].public_send(items[i])", "eval('items.size')", "out = {}; out[items[i]] = 1", "puts items[i + 1]",
+     "def helper(text) = text.send(:match, /(z)/)"].each do |rebind|
+      it "is none: `#{rebind}`" do
+        expect(reports(from_nil("puts $1.upcase if i > 0", rebind: rebind))).to include(*undefined)
+      end
+    end
+  end
+
+  # Ruby: `run("ab", %w[z z])` prints "Z": the lambda matches in the method's frame.
+  it "marks the head where a closure of the method matches" do
+    source = <<~RUBY
+      def run(s, items)
+        s = "\#{s}"
+        scan = ->(cell) { cell =~ /(z)/ }
+        return if s =~ /(\\d+)/
+        later = false
+        for item in items
+          puts $1.upcase if later
+          later = true
+          scan.call(item)
+        end
+      end
+    RUBY
+    expect(reports(source)).to eq([])
+    expect(reports(source.sub("cell =~ /(z)/", "cell.size"))).to include(["call.undefined-method", 7])
+  end
+
+  # Ruby: `run("a1", %w[b2 c3])` => ["NONE", "NONE"]. The head asks whether a closure matches before the walk does, when
+  # `@unit` is still nil; the walk's own answer, asked after the write, must not be that one.
+  it "leaves the walk's own answer about a closure alone" do
+    expect(reports(<<~RUBY)).to eq([])
+      class Cells
+        def run(line, cells)
+          @unit = nil
+          scan = ->(cell) { cell[@unit] }
+          out = []
+          return out unless line =~ /(\\d)/
+          for cell in cells
+            @unit = /(zz)/
+            width = $1 ? 4 : "none"
+            scan.call(cell)
+            size = $1 ? 4 : "none"
+            out << size.upcase
+          end
+          out
+        end
+      end
+    RUBY
+  end
+
+  describe "`$?`" do
+    # Ruby raises NoMethodError on the first pass of both; the control has no rescue.
+    it "is marked where the body holds a rescue, in a loop and in a block" do
+      ["for item in items", "items.each do |item|"].each do |head|
+        source = <<~RUBY
+          def run(items)
+            system("a")
+            #{head}
+              state = $? ? 5 : "s"
+              state.upcase
+              begin; system(item); rescue Interrupt; end
+            end
+          end
+        RUBY
+        expect(reports(source)).to eq([]), head
+        expect(reports(source.sub("; rescue Interrupt", ""))).to eq([["call.undefined-method", 5]]), head
+      end
+    end
+
+    # Ruby raises NoMethodError: `system` has just set it.
+    it "is read afresh past a subprocess, and keeps its mark past an `ensure`" do
+      body = "for item in items\n    %s\n    $?.sucess?\n    (puts item) rescue nil\n  end"
+      run = ->(line) { "def run(items)\n  system('a')\n  #{format(body, line)}\nend\n" }
+      expect(reports(run.call("system(item)"))).to eq([["call.undefined-method", 5]])
+      expect(reports(run.call("begin; puts item; ensure; puts 1; end"))).to eq([])
+    end
+  end
+
+  # Ruby: `run("ab")` => ["Z", "Z"]. The mark of the retry edge (#1283) is found at a group too.
+  it "reports no call on a group a retried body has rebound" do
+    source = <<~RUBY
+      def run(s)
+        s = "\#{s}"
+        return if s =~ /(\\d+)/
+        n = 0
+        out = []
+        begin
+          out << $1.upcase if n > 0
+          "z" =~ /(z)/
+          n += 1
+          raise "x" if n < 3
+        rescue
+          retry
+        end
+        out
+      end
+    RUBY
+    expect(reports(source)).to eq([])
+    expect(reports(source.sub("    retry\n", "    nil\n"))).to include(["call.undefined-method", 7])
+  end
+
+  # Each runs in Ruby without an error, and reading the head's group as `Dynamic[top]` would report each on the line
+  # after `group`: the arm the type closes would open.
+  describe "a test on the group that the type closes" do
+    def tested(body)
+      "def run(s, rest)\n  return [] unless s =~ /(\\d)/\n  ok = true\n  out = []\n  while ok\n    group = $1\n" \
+        "#{body.gsub(/^/, '    ')}    ok = rest.shift =~ /(\\d)/\n  end\n  out\nend\n"
+    end
+
+    # Ruby: [1, 1], ["1", "2"] and [2, 2] for `run("a1", ["b2", nil])`.
+    ["if group.is_a?(Integer) then out << group.upcase else out << group.size end\n",
+     "if group.nil? then out << group.upcase else out << group end\n",
+     "rank = case group\n       when String then 1\n       end\nout << rank + 1\n",
+     "word = group ? 'k' : nil\nout << word.upcase\n"].each do |body|
+      it "adds no report: `#{body.lines.first.chomp}`" do
+        expect(reports(tested(body))).to eq([])
+      end
+    end
+
+    # Ruby: `run("ab:", %w[c3 d4])` prints nothing.
+    it "adds no report behind a guard that never holds and a call that forgets the group" do
+      expect(reports(<<~RUBY)).to eq([])
+        def run(line, items)
+          return unless line =~ /^(\\w+):/
+          table = %w[a b]
+          for item in items
+            unless $1
+              puts table[item.size]
+              group = $1
+              puts group.upcase
+            end
+            item =~ /(\\d)/
+          end
+        end
+      RUBY
+    end
+  end
+
+  # Known limits: Ruby runs each without an error for `run("ab", %w[z z])`, `master` reports it, and so does this. The
+  # mark is on a variable, and none of these reads one plainly.
+  describe "a false report that stays (known limit)" do
+    ["puts [$1].first.upcase if i > 0", "puts ($1 || nil).upcase if i > 0",
+     "@h = { a: $1 }; puts @h[:a].upcase if i > 0",
+     "if $1 then v = 'x' else v = 5 end; puts v.upcase if i > 0"].each do |line|
+      it "on `#{line}`" do
+        expect(reports(from_nil(line))).to eq(undefined)
+      end
+    end
+
+    # The key may be a Regexp for all the analyzer knows. Ruby: `run("ab", %w[z z], /(z)/)` prints "Z".
+    it "on a group a lookup by an unknown pattern rebinds" do
+      source = from_nil("puts $1.upcase if i > 0", rebind: "items[i][pattern]").sub("items)", "items, pattern)")
+      expect(reports(source)).to eq(undefined)
+    end
+
+    # The analyzer does not know that `on` keeps its block. Ruby: `run("ab", %w[z z])` prints "Z".
+    it "on a group a block another method keeps rebinds" do
+      expect(reports(<<~RUBY)).to eq([["call.undefined-method", 9]])
+        def on(&block) = (@kept = block)
+        def emit(cell) = @kept.call(cell)
+        def run(s, items)
+          s = "\#{s}"
+          on { |cell| cell =~ /(z)/ }
+          return if s =~ /(\\d+)/
+          later = false
+          for item in items
+            puts $1.upcase if later
+            later = true
+            emit(item)
+          end
+        end
+      RUBY
+    end
+  end
+
+  # Known limits: Ruby raises NoMethodError on the first pass of each, which the mark does not tell from a later one.
+  describe "a true report that is lost (known limit)" do
+    def looped(body, tail)
+      "def run(s, items)\n  return unless s =~ /(\\d+)/\n  for item in items\n    #{body}\n    #{tail}\n  end\nend\n"
+    end
+
+    { "a call on the group" => "$1.no_such_method", "a call on `$~`" => "$~.no_such_method",
+      "a value computed from the group, wrong in either arm" => "n = $1 ? 5 : 6; n.upcase" }.each do |shape, body|
+      it "on #{shape}" do
+        expect(reports(looped(body, "item =~ /(z)/"))).to eq([])
+        expect(reports(looped(body, "puts item"))).to eq([["call.undefined-method", 4]])
+      end
+    end
+
+    it "on a group the loop's own match binds to the same value" do
+      source = "def run(s, items)\n  return unless s =~ /(\\d+)/\n  begin\n    $1.no_such_method\n  " \
+               "end while items.shift && s =~ /(\\d+)/\nend\n"
+      expect(reports(source)).to eq([])
+    end
+
+    it "on `$?` in a body that rescues anything" do
+      source = "def run(items)\n  system('a')\n  items.each do |item|\n    %s\n    Integer(item) rescue 0\n  end\nend\n"
+      ["$?.sucess?", "n = $? ? 5 : 's'; n.upcase"].each do |body|
+        expect(reports(format(source, body))).to eq([]), body
+        expect(reports(format(source, body).sub(" rescue 0", ""))).to eq([["call.undefined-method", 4]]), body
+      end
+    end
+  end
+end

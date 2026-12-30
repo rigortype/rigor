@@ -27,8 +27,8 @@ module Rigor
     # {SlotNarrowingEscape::DoubtTrigger} for slots, {BlockRedoDoubt} for a write no pass follows, {EnsureEntryDoubt}
     # for what an `ensure` clause reads, {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops,
     # {StatementEvaluator::GuardDoubt} for what a guarded `in` clause may rebind or change, the retry edge of a
-    # `begin` (`StatementEvaluator`) for class variables and globals, and `Scope#doubt_match_globals` for a match that
-    # is not followed. {.bind} carries the marks to the variables bound from them.
+    # `begin` (`StatementEvaluator`) for class variables and globals, and {LoopHeadDoubt} for the match globals and
+    # `$?` at a loop head. {.bind} carries the marks to the variables bound from them.
     #
     # One doubt is a node's and needs no mark in the scope: the value of a statement list ({SequenceDoubt}). Every
     # question here answers for it with the reason `:sequence`, and {.bind} marks the variables written from it.
@@ -52,7 +52,9 @@ module Rigor
         # A match the analyzer does not follow may have rebound the match global (`Scope#doubt_match_globals`).
         match: CALL_RULES,
         # A guarded `in` clause may have rebound or changed the variable (#4291).
-        guard: CALL_RULES
+        guard: CALL_RULES,
+        # An earlier run of a loop or block body may have left `$?` nil ({LastStatus.doubt_reentered}).
+        status: CALL_RULES
       }.freeze
 
       # The ref a call that reads the match data itself answers from.

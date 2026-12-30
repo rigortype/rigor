@@ -450,7 +450,7 @@ module Rigor
 
       # True when the body's own constructs are the only reason {.entry_forgets?} holds, and all are judged.
       def inert_entry?(scope, block_node, call_node)
-        !scope.match_rebinding_closure? &&
+        !scope.match_rebinding_closure?(keep: false) &&
           !(call_node.is_a?(Prism::CallNode) && operands_may_rebind?(call_node, scope)) &&
           inert_only?(block_node, scope)
       end

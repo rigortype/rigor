@@ -1492,9 +1492,13 @@ module Rigor
     # state {#forget_match_globals} can drop, and so the gate on every scan that decides whether to.
     # A forgotten one's mark ({#doubt_forgotten_match_globals}) counts too: a later forget must drop it.
     def match_globals_bound?
-      (!@globals.empty? && @globals.any? { |name, _| MATCH_DATA_GLOBAL_NAME.match?(name.name) }) ||
-        !forgotten_match_doubts.empty?
+      match_global_binding? || !forgotten_match_doubts.empty?
     end
+
+    def match_global_binding?
+      !@globals.empty? && @globals.any? { |name, _| MATCH_DATA_GLOBAL_NAME.match?(name.name) }
+    end
+    private :match_global_binding?
 
     # Issue #1359 — the last line read, `$_`, lives in the same frame slot as the match globals, and so on the same
     # terms: a `gets`-family call, a write, or a block or closure of the frame that may run either rebinds it
@@ -1566,8 +1570,10 @@ module Rigor
 
     # True when this scope's frame makes a closure that may rebind its match globals whenever it is invoked
     # ({Inference::MatchRebinding.matching_closure?}). False where no body stamped a frame.
-    def match_rebinding_closure?
-      !@match_frame.nil? && @match_frame.matching_closure?(self)
+    # The frame keeps its first answer, so `keep: false` asks without storing one, as a question does that no match
+    # global's binding raises: one of #4131's, or one over marks alone ({#doubt_forgotten_match_globals}).
+    def match_rebinding_closure?(keep: true)
+      !@match_frame.nil? && @match_frame.matching_closure?(self, keep: keep && match_global_binding?)
     end
 
     # True when this scope's frame makes a closure that may set its `$_` whenever it is invoked

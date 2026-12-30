@@ -986,6 +986,22 @@ RSpec.describe Rigor::Inference::MatchRebinding do
       expect(marked.forget_match_globals.forgotten_match_doubts).to be_empty
     end
 
+    # The frame keeps one answer for the whole body, and reads types through whoever asked first: a question over marks
+    # alone, or one of #4131's own, must not be that one.
+    it "keeps no frame answer from a question over marks alone or from a judged block" do
+      body = root("re = nil; f = -> { s.index(re) }")
+      string = Rigor::Type::Combinator.constant_of("abc")
+      early = typed.with_local(:re, string).with_match_frame(body)
+      walk = early.with_local(:re, Rigor::Type::Combinator.constant_of(/(q)/)).with_global(:$1, string)
+      node = Prism.parse("re = str = n = obj = key = nil; [1].each { n === str }").value.statements.body.last
+      Rigor::Inference::MatchRebinding::Operators.past(node, early.with_global(:$1, string), [string, early])
+      kept = last_statement("lit = nil; lambda { lit === 1 }")
+      described_class.block_entry(early.with_local(:lit, string).with_global(:$1, string), kept.block, kept)
+
+      expect(early.doubt_forgotten_match_globals([:$1]).match_rebinding_closure?).to be(false)
+      expect(walk.match_rebinding_closure?).to be(true)
+    end
+
     it "keeps an untyped binding past a judged operator, and leaves the walk's answer past any other" do
       dynamic = typed.with_global(:$1, untyped)
       expect(read("n === str", before: dynamic, after: typed)).to eq(untyped)

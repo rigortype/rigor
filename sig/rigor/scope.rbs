@@ -345,7 +345,7 @@ module Rigor
     def with_match_frame: (untyped body, ?untyped parameters) -> Scope
     # sig-gen gap: #2323 — the frame reader over an ivar assigned in `initialize` from a parameter reaches
     # `untyped`, so the `bool` is hand-written.
-    def match_rebinding_closure?: () -> bool
+    def match_rebinding_closure?: (?keep: bool) -> bool
     def forget_last_line: () -> Scope
     def untyped_last_line: () -> Scope
     def last_line_bound?: () -> bool

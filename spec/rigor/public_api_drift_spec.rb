@@ -151,7 +151,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     match_data_global?(req:name)
     match_frame()
     match_globals_bound?()
-    match_rebinding_closure?()
+    match_rebinding_closure?(key:keep)
     method_chain_narrowing(req:receiver_kind,req:receiver_name,req:method_name)
     method_chain_narrowings()
     module_function_def?(req:class_name,req:def_node)

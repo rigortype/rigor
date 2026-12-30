@@ -111,7 +111,7 @@ module Rigor
         end
 
         def forgets_otherwise?(call_node, scope)
-          scope.match_rebinding_closure? || Calls.statement_rebinds?(call_node, scope) ||
+          scope.match_rebinding_closure?(keep: false) || Calls.statement_rebinds?(call_node, scope) ||
             MatchRebinding.operands_may_rebind?(call_node, scope)
         end
 

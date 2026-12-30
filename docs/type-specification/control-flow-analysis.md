@@ -207,6 +207,8 @@ A clause of literals MUST NOT narrow past a clause of the same `case` whose patt
 
 Likewise, in an `&&` / `||` chain, or a conditional used as a condition, that holds an `expr in pattern` and any part of which writes the subject or captures into it, a literal pattern on that subject MUST NOT narrow. Class patterns are unaffected by both rules.
 
+A literal value pattern narrows a finite union of literals. A `nil`, `true` or `false` among a pattern's alternatives MUST also narrow a subject that is no such union (`String?`), as a `when` of those values does ([#4385](https://github.com/rigortype/rigor/issues/4385)): a subject no alternative matched equals none of them, so the unmatched edge loses them, and the matched edge narrows to them only where the pattern holds nothing else. `in nil`, `in nil | ""`, `in (nil) => x` and `expr in nil` are such patterns. An array, hash, find or pinned pattern and a guarded clause prove nothing, and the two rules above hold here too. An instance variable narrows on both edges, as under `when`; one that holds a finite union of literals keeps the rule for literal patterns, so its unmatched edge is unchanged.
+
 Three things are not looked for, and a narrowing can then report on a line that Ruby runs.
 
 **A hidden `===`.** It is a `===` put on a library class where the engine cannot see it: through another name, a loop, a helper method, `send`, a refinement, a string, or `const_set` putting another object under its name.

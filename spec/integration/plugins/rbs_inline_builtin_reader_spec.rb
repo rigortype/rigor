@@ -757,8 +757,8 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
     end
   end
 
-  # #4298: Ruby defines `[]` on every `Struct` and `Data` subclass. A core overlay declares it as untyped on a module
-  # both extend, so it claims no argument or result type and a project's own `self.[]` overrides it.
+  # #4298: Ruby defines `[]` on every class `Data.define` and `Struct.new` build. rbs core does not declare it, and
+  # nothing declares it here either: `call.undefined-method` only withholds its report.
   describe "`[]` on a `Data.define` / `Struct.new` class" do
     def rows_of(source, files: {})
       result = run_plugin(source: "#{annotated}#{source}", files: files, paths: ["."], signature_paths: ["sig"],
@@ -768,9 +768,13 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
             .map { |d| [d.qualified_rule, d.message] }
     end
 
+    def undefined_rows(source, files: {})
+      rows_of(source, files: files).filter_map { |rule, message| message if rule == "call.undefined-method" }
+    end
+
     # One annotation makes the reader declare the file (ADR-93 WD1).
     let(:annotated) { "class Box\n  #: () -> Integer\n  def ok = 1\nend\n" }
-    let(:typed_new) { { "sig/q.rbs" => "class Q < Data\n  def self.new: (Integer a) -> Q\nend\n" } }
+    let(:testing) { "require \"rigor/testing\"\ninclude Rigor::Testing\n" }
 
     it "is silent for every constructor form and `keyword_init:`" do
       expect(rows_of(<<~RUBY)).to eq([])
@@ -785,41 +789,55 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       RUBY
     end
 
-    it "keeps the type the engine gives `[]` itself" do
-      rows = rows_of("require \"rigor/testing\"\ninclude Rigor::Testing\n" \
-                     "Q = Struct.new(:a)\nassert_type(\"?\", Q[1])\n")
+    it "is silent for a class a `sig/` puts under `Struct`, and for its subclass" do
+      files = { "sig/s.rbs" => "class Base < Struct[untyped]\nend\nclass Leaf < Base\nend\n" }
 
-      expect(rows.map(&:last)).to eq(["assert_type mismatch: expected \"?\", got \"Q(a: 1)\""])
+      expect(undefined_rows("Base[1]\nLeaf[1]\n", files: files)).to eq([])
     end
 
-    it "checks no argument of `[]`, which `new` does check" do
-      rows = rows_of("Q = Data.define(:a)\nQ[\"x\"]\nQ.new(\"x\")\n", files: typed_new)
-
-      expect(rows.map(&:first)).to eq(["call.argument-type-mismatch"])
+    it "keeps reporting `Data[1]` and `Struct[1]`, which raise" do
+      expect(undefined_rows("Data[1]\nStruct[1]\n"))
+        .to eq(["undefined method `[]' for singleton(Data)", "undefined method `[]' for singleton(Struct)"])
     end
 
-    it "is silent for a `[]` of the project's own, whose arguments and result differ from `new`'s" do
-      expect(rows_of(<<~RUBY, files: typed_new)).to eq([])
-        Q = Data.define(:a) do
-          def self.[](s) = "k\#{s}"
+    it "keeps reporting another undefined method, and `[]` on a class under neither" do
+      expect(undefined_rows("Q = Data.define(:a)\nQ.nope\nBox[1]\n"))
+        .to eq(["undefined method `nope' for singleton(Q)", "undefined method `[]' for singleton(Box)"])
+    end
+
+    it "keeps the type the engine gives `k[1]` over a union of two such classes" do
+      rows = rows_of("#{testing}P = Data.define(:x)\nR = Data.define(:x)\nk = rand > 0.5 ? P : R\n" \
+                     "assert_type(\"?\", k[1])\n")
+
+      expect(rows.map(&:last)).to eq(["assert_type mismatch: expected \"?\", got \"P(x: 1) | R(x: 1)\""])
+    end
+
+    it "keeps the type of a project's own `[]` a subclass reaches through `include`" do
+      rows = rows_of(<<~RUBY)
+        #{testing}module Own
+          def [](k) = "k\#{k}"
         end
-        Q["3"].upcase
+        Q = Data.define(:a)
+        class Sub < Q
+          class << self
+            include Own
+          end
+        end
+        assert_type("?", Sub[1])
       RUBY
+
+      expect(rows.map(&:last)).to eq(["assert_type mismatch: expected \"?\", got \"String\""])
     end
 
-    it "keeps the class building when it is reopened with a `self.[]`, in the same file or another" do
-      own = "Q = Data.define(\n  :a #: Integer\n)\nclass Q\n  def self.[](k) = \"k\#{k}\"\nend\nQ[\"3\"].upcase\n"
-      reopened = "class P\n  #: () -> Integer\n  def z = 1\n  class << self\n    def [](k) = k\n  end\nend\n"
+    it "keeps reporting a wrong argument count on a project's own `[]`" do
+      rows = rows_of(<<~RUBY)
+        Q = Data.define(:a) do
+          def self.[](x) = "k\#{x}"
+        end
+        Q[1, 2]
+      RUBY
 
-      expect(rows_of(own)).to eq([])
-      expect(rows_of("P = Data.define(:a)\nP[\"3\"]\n", files: { "more.rb" => reopened })).to eq([])
-    end
-
-    it "lets a `sig/` `self.[]` bind" do
-      files = { "sig/q.rbs" => "class Q < Data\n  def self.[]: (Integer) -> Q\nend\n" }
-      rows = rows_of("Q = Data.define(:a)\nQ[\"x\"]\n", files: files)
-
-      expect(rows.map(&:first)).to eq(["call.argument-type-mismatch"])
+      expect(rows.map(&:first)).to eq(["call.wrong-arity"])
     end
   end
 

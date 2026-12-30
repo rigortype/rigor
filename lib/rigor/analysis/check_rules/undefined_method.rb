@@ -176,6 +176,9 @@ module Rigor
 
           method_def = ReceiverPredicates.lookup_method(receiver_type, class_name, call_node.name, scope)
           return nil if method_def
+          # Issue #4298 — only the report is withheld: nothing is declared, so the call's type and arity are unread.
+          return nil if kind == :singleton && call_node.name == :[] &&
+                        ReceiverPredicates.factory_built_ancestor?(class_name, scope)
 
           return nil if last_resort_surface_answers?(receiver_type, class_name, call_node, scope, kind, lexical_sites)
           return nil if open_project_singleton?(receiver_type, class_name, call_node, scope)

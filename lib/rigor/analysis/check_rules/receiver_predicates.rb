@@ -376,6 +376,20 @@ module Rigor
           Environment::SkeletonClasses.family?(class_name, scope.environment&.rbs_loader)
         end
 
+        # Issue #4298 — Ruby defines a singleton `[]`, which rbs core does not declare, on the classes `Data.define`
+        # and `Struct.new` build and so on their subclasses. `Data` and `Struct` themselves have none, so the class
+        # must have one of them as a proper ancestor.
+        def factory_built_ancestor?(class_name, scope)
+          loader = scope.environment&.rbs_loader
+          return false if loader.nil?
+
+          name = class_name.to_s.delete_prefix("::")
+          loader.ancestor_names_for(name).any? { |ancestor| ancestor != name && FACTORY_BASES.include?(ancestor) }
+        end
+
+        FACTORY_BASES = %w[Data Struct].freeze
+        private_constant :FACTORY_BASES
+
         # Issue #4110 — `class_name` lies in the namespace of `prism` or `rbs` (`Environment::AnalyzerGemLines`), and
         # the project's lockfile puts that gem on another major than the copy whose RBS Rigor loaded. The loaded RBS
         # describes the analyzer's release line, so neither its method table nor its signatures are the project's:

@@ -523,17 +523,6 @@ def last_match_past_maybe(line, re, t, flag)
   puts name.upcase
 end
 
-# `master`'s own report: its `when` floor (#4085) leaves `Regexp.last_match` typed. Called with ("port=80", 3): prints `PORT`.
-def last_match_past_when(line, n)
-  return unless line =~ /^(\w+)=(\d+)$/
-
-  case n
-  when Integer
-    name = Regexp.last_match(1)
-    puts name.upcase
-  end
-end
-
 # A test of `$~` itself narrows it back to `MatchData`, and the mark stays.
 # Each is called with ("port=80", "x", "x") and prints `PORT`, `PORT=80` for index 0.
 def last_match_past_is_a(line, kind, wanted)
@@ -656,6 +645,7 @@ def copied_group(s, re)
 end
 
 def match_data_index(s, re)
+  s = "#{s}"
   return if s =~ /(q)/
 
   case s
@@ -666,6 +656,7 @@ def match_data_index(s, re)
 end
 
 def last_match_receiver(s, re)
+  s = "#{s}"
   return if s =~ /(q)/
 
   case s

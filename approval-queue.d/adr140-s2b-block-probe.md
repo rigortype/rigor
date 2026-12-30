@@ -10,7 +10,7 @@
 
 The block-parameter probe now reads a call's overloads through ADR-140's walk, so an `untyped` argument no longer binds the first overload's block parameter. ADR-140 limits each change of this kind: in any corpus, at most 0.2% of the calls on overloaded core methods with precise arguments may lose a precise return type.
 
-One corpus passes that limit. In tdiary-core it is 1 call of 342 (0.29%). Over all the corpora measured it is 1 of 36,760.
+One corpus passes that limit. In tdiary-core it is 1 call of 342 (0.29%). Over all the corpora measured it is 1 of 36,760 (the figure measured before the 2026-12 rebases).
 
 The call is `File::open(conf_path, 'w') do |o| … end` with `conf_path` a `String | nil`. No overload takes the `nil`, and the ADR's amendment says no block parameter binds there. The old engine bound `File` because it reads the `path` type as one that accepts anything, `nil` included. The block returns `o.print(conf) if conf`, so the call's own return type goes with the parameter.
 
@@ -34,6 +34,12 @@ The sites are accepted and the limit stays at 0.2%. Seven of the accepted sites 
 The eighth is a SHIFT in Rigor's own `lib/rigor/inference/expression_typer.rb` (`names.reduce(block_scope) { |acc, name| }`, `names` untyped). Since a method's own type variable no longer takes the receiver class's variable of the same name, the probe answers `Dynamic[top]` for both parameters of `reduce`'s `[A]` overload, where it answered nothing. The binder reads either answer as `Dynamic[top]`, so both block parameters type as before.
 
 `box.same(other)` is accepted too. No corpus lost a binding for that reason.
+
+The same rules lose ordinary reports, which are accepted with them. A block parameter no longer types, so a wrong call
+on it is not reported, after `zip` or `product` with an untyped argument, after `max(nil)`, `min(nil)` or
+`StringIO.open(nil)` (Ruby takes the `nil`; the signatures do not declare it), after `scan` or `File.open` where an
+`untyped` or `nil`-able argument splits the overloads, and wherever an overload names a project or
+gem class, which the class row no longer calls apart from another (amendment 2026-12-31 of ADR-140).
 
 The precedent fits closely: the ADR's amendment already states both rules. What is new is accepting their measured cost where one corpus passes the limit.
 

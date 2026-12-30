@@ -83,12 +83,12 @@ durable record):
 | --- | --- | --- | --- |
 | `untyped`, `top`, `void`, `boolish` | always | never | |
 | `bot` | never | always | |
-| class `C` | `A` ≤ `C` in the RBS hierarchy | both declared, not stubs, neither a module, and the ordering is disjoint | `C` < `A`: `:part`; an undeclared or stubbed name: `:unknown` |
+| class `C` | `A` ≤ `C` in the RBS hierarchy | both declared, not stubs, and proven apart (amendment 2026-12-31) | `C` < `A`: `:part`; an undeclared or stubbed name: `:unknown` |
 | module `M` | `M` in `A`'s RBS ancestors | never (#1351) | `:unknown` |
 | `C[args]` | the class row is `:all` and `Acceptance` answers `yes` | by the class row only; type arguments never exclude | `:unknown` |
 | literal, `nil`, `bool` | an equal `Constant` | a different `Constant`; an unrelated class | same class: `:part` |
 | alias | the expansion's verdict (`RbsLoader#expand_type_alias`) | the expansion's verdict | unresolved: `:unknown` |
-| interface | `A` is core or stdlib and has every member, and the type arguments, if any, are the method's own free variables (amendment 2026-12-13) | `A` is core or stdlib and lacks a member | `:unknown` (a project class; any other type arguments) |
+| interface | `A` is core or stdlib and has every member, and the type arguments, if any, are the method's own free variables (amendment 2026-12-13) | `A` is core or stdlib, lacks a member and its signature is no skeleton (#4310) | `:unknown` (a project class; any other type arguments) |
 | union, optional | some member `:all` | every member `:none` | `:unknown` if any member is, else `:part` |
 | intersection | every member `:all` | some member `:none` | `:unknown` |
 | method type variable | unbounded; or the bound's verdict | the bound's verdict (#3033) | |
@@ -320,3 +320,15 @@ the block on a call where some overload declares one. The others keep or widen i
 `Integer#-` with `bigdecimal` loaded reaches its `BigDecimal` arm for a `Numeric`, as a `:part` of a plain union. No
 row above drops it. S3 decides it before it reads the walk, because the `integer_minus_numeric` pin holds an answer
 without it.
+
+## Amendment 2026-12-31 — two classes are apart only by the core and stdlib proof
+
+A signature that lists no relation between two classes does not prove there is none: bundled and project signatures
+leave superclasses out (`Random` below `Random::Base`, a `sig/` that writes `class Admin` for `class Admin < User`),
+and two constants may name one class (`Errno::EWOULDBLOCK`). The class row's `:none`, and every row read through it
+(`singleton(C)`, a literal's unrelated class, a tuple's `Array`), MUST answer `:unknown` unless the proof
+`call.argument-type-mismatch` reads (`ClassObjectFlow.provably_disjoint?` over
+`Environment::MemberConsistency::RbsProof`, #4239) calls the two apart: core and standard library classes whose
+signatures agree with Ruby, never a project or gem class, a module or an unresolved name. `:unknown` is undecided: the
+walk goes on, the parameter stays unbound where the overloads disagree, and no other overload is bound in its place
+(#3994).

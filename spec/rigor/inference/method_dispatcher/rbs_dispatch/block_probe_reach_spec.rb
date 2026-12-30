@@ -12,6 +12,15 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
       end
       class Gadget
       end
+      class User < Object
+      end
+      class Admin < Object
+      end
+      class Box[T]
+        def self.int: () -> Box[Integer]
+        def nested: [T] (Array[T]) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
+        def noarg: [T] () { (T) -> void } -> void
+      end
       class Array[unchecked out Elem]
         def alike_to: (self) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
       end
@@ -32,6 +41,10 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
         def make2: (singleton(Widget)) { (Widget) -> void } -> void | (singleton(Gadget)) { (Gadget) -> void } -> void
         def made: [T] (singleton(T)) { (T) -> void } -> void | (Widget) { (Widget) -> void } -> void
         def held: () -> Widget
+        def record: (User) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
+        def rnd: (Random::Base) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
+        def retry: (Errno::EAGAIN) { (Integer) -> void } -> void | (SystemCallError) { (String) -> void } -> void
+        def rows: (_Each[untyped]) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
         def pair: (Integer, String) { (Integer) -> void } -> void | (String, Integer) { (String) -> void } -> void
       end
     RBS
@@ -79,12 +92,16 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
   it "binds singleton(T) to the instances of a union of class objects, whose lists one overload takes" do
     expect(bound("make(rand > 0.5 ? Widget : Gadget) { |v| Rigor.dump_type(v) }")).to eq(["Gadget | Widget"])
     expect(bound("make2(rand > 0.5 ? Widget : Gadget) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
-    expect(bound("make2(Gadget) { |v| Rigor.dump_type(v) }")).to eq(["Gadget"])
+    # flip this when a project class is provably apart from another (ADR-140's class row, amendment 2026-12-31):
+    # ["Gadget"].
+    expect(bound("make2(Gadget) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
   end
 
   # The whole argument binds no `T`: one member of it is no class object. The first overload is reached by the other.
   it "binds singleton(T) from the members that reach the overload, not from the whole argument" do
-    expect(bound("made(rand > 0.5 ? Widget : pk.held) { |v| Rigor.dump_type(v) }")).to eq(["Widget"])
+    # flip this when a project class is provably apart from another (ADR-140's class row, amendment 2026-12-31):
+    # ["Widget"].
+    expect(bound("made(rand > 0.5 ? Widget : pk.held) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
   end
 
   # `[X] (_Each[X])` takes any Array, so the walk ends there and never reaches `(*_Each[U])`, which disagrees.
@@ -156,4 +173,38 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
       RUBY
     end
   end
+
+  # ADR-140's class row: two classes are apart only by the core and stdlib proof, so a project class is never ruled
+  # out, whatever its signature writes: a `sig/` may leave out a superclass the source has.
+  it "does not bind past a class row between project classes" do
+    expect(bound("record(Admin.new) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+    expect(errors("record(Admin.new) { |v| v.upcase }")).to eq([])
+  end
+
+  # `Random < Random::Base` is missing from the signatures.
+  it "does not call a core class apart from a superclass its signature leaves out" do
+    expect(bound("rnd(Random.new) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+  end
+
+  # One object under two names: `Errno::EWOULDBLOCK` is `Errno::EAGAIN`, whatever the signatures list.
+  it "does not call an alias constant's class apart from the class it is" do
+    expect(bound("retry(Errno::EWOULDBLOCK.new) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+  end
+
+  # Issue #4310 — a skeleton signature lists only some of a class, so it proves no member missing.
+  it "proves no member missing from a class whose signature is a skeleton" do
+    reader = 'Gem::Package::TarReader.new(StringIO.new(""))'
+
+    expect(bound("rows(#{reader}) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+  end
+
+  it "shadows the receiver's type variable with the method's own, nested in a parameter or with no argument" do
+    expect(errors_on('Box.int.nested(["s"]) { |v| v.upcase }')).to eq(["call.undefined-method"])
+    source = "Box.int.noarg { |v| Rigor.dump_type(v) }\n"
+    dumped = analyze(source, sig: sig).diagnostics.select { |d| d.rule.to_s == "dump.type" }
+
+    expect(dumped.map(&:message)).to eq(["dump_type: Dynamic[top]"])
+  end
+
+  def errors_on(source) = analyze("#{source}\n", sig: sig).diagnostics.select(&:error?).map(&:rule)
 end

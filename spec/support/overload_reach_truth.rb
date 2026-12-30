@@ -169,7 +169,7 @@ module ReachTruthMatrix
 
   # 31 parameters x 28 arguments. Review the clauses of {.undecided?} before moving this: a looser clause turns (b)
   # into (a).
-  UNDECIDED = 243
+  UNDECIDED = 423
 
   module_function
 
@@ -207,7 +207,15 @@ module ReachTruthMatrix
   def undecided?(pair, loader)
     pair[:param] == :ghost || unread_argument?(pair) || module_not_included?(pair) ||
       class_object_at_value?(pair) || open_class_at_interface?(pair, loader) || raw_generic_at_parameterised?(pair) ||
-      module_object?(pair)
+      module_object?(pair) || project_class_apart?(pair)
+  end
+
+  # ADR-140's amendment 2026-12-31: a project class is never proven apart from another class, so neither is a pair
+  # Ruby calls `:none`, or a union argument it calls `:part`, that names one.
+  def project_class_apart?(pair)
+    return false unless pair[:truth] == :none || (pair[:truth] == :part && pair[:classes].size > 1)
+
+    pair[:arg].include?("ReachTruth::") || pair[:param].to_s.include?("ReachTruth::")
   end
 
   # A module object, or a `singleton` of a module: a singleton ancestry holds no included module, so only equal

@@ -95,7 +95,7 @@ module Rigor
         # ({Environment::MemberConsistency::RbsProof}), neither chain holds the other, and no name on one chain may
         # be one object with another name on the other ({.one_object?}: `IO::EAGAINWaitReadable` is below
         # `Errno::EAGAIN`, which is `Errno::EWOULDBLOCK`). A module, a project or gem class and an unresolved name
-        # are never proven.
+        # are never proven. ADR-140's class row asks the same proof ({Inference::MethodDispatcher::ParamOverlap}).
         def self.provably_disjoint?(left, right, loader, proof)
           return false if proof.nil?
 
@@ -110,7 +110,6 @@ module Rigor
             right_ancestors.any? { |above_right| above_left != above_right && one_object?(above_left, above_right) }
           end
         end
-        private_class_method :provably_disjoint?
 
         # The class `name` stands for, without a leading `::`: an RBS class alias (`Mutex` is `Thread::Mutex`) reads
         # as its target, which heads the alias's ancestors. A name RBS has no ancestors for is kept. Where a signature

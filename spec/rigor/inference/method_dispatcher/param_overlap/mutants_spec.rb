@@ -12,8 +12,8 @@ module ParamOverlapMutants
   PATH = File.expand_path("../../../../../lib/rigor/inference/method_dispatcher/param_overlap.rb", __dir__)
 
   MUTANTS = [
-    { id: "module_disjoint_none", rule: "the class row answers :none for a module",
-      find: "when :disjoint then loader.rbs_module?(param_name) || loader.rbs_module?(arg_name) ? :unknown : :none",
+    { id: "module_disjoint_none", rule: "the class row answers :none without confirming",
+      find: "when :disjoint then context.apart?(param_name, arg_name) ? :none : :unknown",
       replace: "when :disjoint then :none" },
     { id: "stub_ordered", rule: "a stub name is ordered",
       find: Regexp.new('return :unknown if loader\.synthesized_type_names\.include\?\(param_name\) \|\|\n' \
@@ -22,8 +22,8 @@ module ParamOverlapMutants
     { id: "superclass_all", rule: ":superclass answers :all",
       find: "when :superclass then exact ? :none : :part", replace: "when :superclass then :all" },
     { id: "type_arguments_exclude", rule: "type arguments exclude",
-      find: "provable && accepted_whole(translate(rbs_type, context), argument.type) == :all ? :all : :unknown",
-      replace: "provable && accepted_whole(translate(rbs_type, context), argument.type) == :all ? :all : :none" },
+      find: "argument.type) == :all ? :all : :unknown\n        end\n\n        def singleton_row",
+      replace: "argument.type) == :all ? :all : :none\n        end\n\n        def singleton_row" },
     { id: "dynamic_leaf_all", rule: "a Dynamic leaf answers :all",
       find: "return :unknown unless class_evidence?(arg)", replace: "return :all unless class_evidence?(arg)" },
     { id: "literal_same_class_all", rule: "a literal's same class answers :all",
@@ -31,7 +31,7 @@ module ParamOverlapMutants
     { id: "interface_any_class", rule: "the interface row drops core_or_stdlib_class?",
       find: /&&\n\s+loader\.core_or_stdlib_class\?\(argument\.name\)/, replace: "" },
     { id: "interface_no_responder_guard", rule: "the interface row drops the dynamic-responder guard",
-      find: "return false if dynamic_responder?(definition, context.loader)\n", replace: "" },
+      find: "&& !dynamic_responder?(definition, loader)", replace: "" },
     { id: "interface_no_descendant_guard", rule: "the interface row drops the descendant guard",
       find: "descendants = context.loader.descendants_within(argument.name, DESCENDANT_LIMIT)\n",
       replace: "return true\n" },

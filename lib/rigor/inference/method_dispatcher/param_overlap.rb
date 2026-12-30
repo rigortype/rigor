@@ -2,6 +2,8 @@
 
 require "rbs"
 require_relative "../../type"
+require_relative "../../analysis/check_rules/class_object_flow"
+require_relative "../../environment/member_consistency"
 require_relative "../rbs_type_translator"
 require_relative "param_overlap/bounds"
 require_relative "param_overlap/free_arguments"
@@ -120,6 +122,14 @@ module Rigor
           end
 
           def reopened?(class_name, member) = !source_definers.nil? && source_definers.call(class_name, member)
+
+          # Whether no class is below both, by the proof `call.argument-type-mismatch` reads
+          # ({Analysis::CheckRules::ClassObjectFlow.provably_disjoint?}): core and stdlib classes alone. It reads
+          # nothing of the project, so it files no dependency edge.
+          def apart?(lhs, rhs)
+            proof = Environment::MemberConsistency::RbsProof.new(loader)
+            Analysis::CheckRules::ClassObjectFlow.provably_disjoint?(lhs, rhs, loader, proof)
+          end
         end
 
         module_function
@@ -230,7 +240,7 @@ module Rigor
           case loader.class_ordering(arg_name, param_name)
           when :equal, :subclass then :all
           when :superclass then exact ? :none : :part
-          when :disjoint then loader.rbs_module?(param_name) || loader.rbs_module?(arg_name) ? :unknown : :none
+          when :disjoint then context.apart?(param_name, arg_name) ? :none : :unknown
           else :unknown
           end
         end
@@ -279,7 +289,7 @@ module Rigor
           return row unless row == :all && !rbs_type.args.empty?
 
           provable = !unprovable_inside?(rbs_type, context, type_params, 0)
-          provable && accepted_whole(translate(rbs_type, context), argument.type) == :all ? :all : :unknown
+          provable && accepted_whole(translate(rbs_type, context, type_params), argument.type) == :all ? :all : :unknown
         end
 
         def singleton_row(rbs_type, argument, context, type_params)
@@ -352,8 +362,7 @@ module Rigor
         # A class object answers its own singleton methods, so an argument whose class is `Class` or one of its
         # ancestors (`Module`, `Object`, `BasicObject`) is never proven to lack a member.
         def proven_missing?(missing, argument, definition, context)
-          return false unless context.loader.class_ordering("Class", argument.name) == :disjoint
-          return false if dynamic_responder?(definition, context.loader)
+          return false unless closed_surface?(argument, definition, context.loader)
 
           ancestors = definition.ancestors.ancestors.map { |ancestor| ancestor.name.to_s.delete_prefix("::") }
           return false if missing.any? { |member| ancestors.any? { |name| context.reopened?(name, member) } }
@@ -364,6 +373,13 @@ module Rigor
           return false if descendants.nil?
 
           missing.any? { |member| descendants.none? { |name| carries?(name, member, context.loader) } }
+        end
+
+        # Whether what `definition` leaves out is absent: not a class object's singleton side, not a class that answers
+        # through `method_missing`, and not one whose signature is a skeleton (issue #4310).
+        def closed_surface?(argument, definition, loader)
+          loader.class_ordering("Class", argument.name) == :disjoint && !dynamic_responder?(definition, loader) &&
+            !loader.skeleton_family?(argument.name)
         end
 
         # A descendant whose definition does not build may carry the member.
@@ -431,7 +447,7 @@ module Rigor
         end
 
         def shape_row(rbs_type, argument, context, type_params)
-          translated = translate(rbs_type, context)
+          translated = translate(rbs_type, context, type_params)
           name, = RbsDispatch::ReceiverProjection.receiver_descriptor(translated)
           return :none if name && instance_class_row(name, argument, context) == :none
 
@@ -446,10 +462,13 @@ module Rigor
           type_params.find { |param| param.name == bare }
         end
 
-        def translate(rbs_type, context)
+        # The overload's own type parameters shadow the receiver's of the same name, at any depth.
+        def translate(rbs_type, context, type_params)
+          type_vars = context.type_vars
+          type_vars = type_vars.except(*type_params.map(&:name)) unless type_vars.empty? || type_params.empty?
           RbsTypeTranslator.translate(
             rbs_type, self_type: context.self_type, instance_type: context.instance_type,
-                      type_vars: context.type_vars, alias_expander: context.loader
+                      type_vars: type_vars, alias_expander: context.loader
           )
         end
 
@@ -529,6 +548,7 @@ module Rigor
                              :accepted_whole,
                              :undefined_member?, :instance_against_singleton, :class_instance_row, :singleton_row,
                              :literal_row, :interface_row, :interface_decidable?, :proven_missing?, :carries?,
+                             :closed_surface?,
                              :public_member?, :dynamic_responder?, :responder?, :variable_row, :substituted,
                              :substituted_class_row, :shape_row, :method_type_param, :translate,
                              :unprovable_inside?, :unprovable_variable?, :inner_types, :gradual_inside?,

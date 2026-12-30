@@ -167,20 +167,17 @@ record is [#3826](https://github.com/rigortype/rigor/pull/3826).
   short name.
 - **WD6.** A `use` clause is a fact of a file that declares something, and the `@rbs use` row is now `equal`.
 
-## Amendment 2026-12-26 — a file that is not UTF-8
+## Amendment 2026-12-30 — a file that is not UTF-8
 
 Upstream's comment reader raises on a comment in another encoding, prose included, which lost every annotation of the
-file (#4245). The reader converts such a file to UTF-8 text for its own use (`Readers::BuiltinReader::Utf8Source`).
+file (#4245). The reader converts such a file to UTF-8 text for its own use (`Readers::BuiltinReader::Utf8Source`), when
+the text that is not ASCII is in comments only.
 
-- **Only a file whose code is all ASCII is converted.** The engine reads the file itself, under the file's encoding, where
-  a name that is not ASCII is another name than its UTF-8 one. A converted class would be declared without a method the
-  file defines, and an encoding that disagrees with UTF-8 on which characters are uppercase would make another program of
-  the text. A file with such a name, string or escape outside its comments is read as before this amendment, and so is one
-  that aliases a class with such a name (`#: class-alias`).
-- **An annotation that writes a name or a literal that is not ASCII is dropped, with a notice, and only the annotation.**
-  The member stays declared, untyped, a `Data.define` / `Struct.new` class keeps its members, a class keeps its superclass
-  with untyped arguments, and a module left without its self type is marked opaque. A stood-down file follows the same
-  rule.
+- **The reading counts only when its RBS is all ASCII.** It is then the reading of the same file saved as UTF-8. Any other
+  file is read as before this amendment.
+- **Not chosen: dropping only the annotation or the member with such a name.** The engine reads the file itself, under its
+  encoding, where the name is another one than in UTF-8. Each form of what was left was wrong somewhere: a class without a
+  method the file defines, a subclass without an inherited method, or a superclass that disagrees with a `sig/`.
 
 ## Relationship to other ADRs
 

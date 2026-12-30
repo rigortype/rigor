@@ -10,54 +10,58 @@ module Rigor
           # A file that is not UTF-8, converted to it for the reader (#4245). RBS is UTF-8, and upstream's comment reader
           # raises on a comment in another encoding, prose included, which lost every annotation of the file.
           #
-          # Only a file whose code is all ASCII is converted. A name in another encoding is another name than its UTF-8
-          # one, and the engine reads the file itself, so a class would be declared without a method the file defines.
+          # A name in another encoding is another name than its UTF-8 one, and the engine reads the file itself. So only a
+          # file whose code is all ASCII is converted, and the reading counts only when it is all ASCII too ({.sound?}).
+          # It is then the reading of the same file saved as UTF-8. Dropping just the annotation that writes such a name
+          # is no way out: the class declared without it misses a method or an ancestor, or disagrees with a `sig/`.
           module Utf8Source
             # An escape that can give a literal of ASCII source a text that is not ASCII. Looked for in the comments too,
             # and in the converted text, because the second byte of a Shift_JIS character can be a backslash.
             ESCAPE = /\\[uxM0-7]/
-            # Where the bytes of a character UTF-8 has no counterpart for go, one private-use character per byte, so that
-            # two names stay two names.
+            # Where the bytes of a character UTF-8 has no counterpart for go, one private-use character per byte.
             UNREADABLE_BYTES = 0xF700
-            # An alias of a class whose name is not ASCII. With no target to declare, the class would answer nothing for
-            # its subclasses, and a class whose annotation names an undeclared alias does not build.
-            FOREIGN_ALIAS = /\A#:\s*(?:class|module)-alias\b.*[\x80-\xFF]/n
-            private_constant :ESCAPE, :UNREADABLE_BYTES, :FOREIGN_ALIAS
+            private_constant :ESCAPE, :UNREADABLE_BYTES
 
             module_function
 
-            # `[source, prism_result, encoding]`, `encoding` being the file's own when it was converted and nil when the
-            # file is returned as it is: one that is UTF-8, one that is all ASCII, one whose code is not, one with
-            # an alias of a class whose name is not, and one Ruby has no converter for.
-            def read(source, prism)
-              encoding = prism.encoding
-              as_is = [source, prism, nil]
-              if encoding == Encoding::UTF_8 || source.ascii_only? || !ascii_code?(source.b, prism.comments)
-                return as_is
+            # `[text, prism_result]`, or nil for a file to read as it is: one that is UTF-8, one that is all ASCII, one
+            # whose code is not, and one Ruby has no converter for.
+            def convert(source, prism)
+              if prism.encoding == Encoding::UTF_8 || source.ascii_only? || !ascii_code?(source, prism.comments)
+                return nil
               end
 
-              text = utf8(source.dup.force_encoding(encoding))
-              return as_is if ESCAPE.match?(text)
-
+              text = utf8(source.dup.force_encoding(prism.encoding))
               # The encoding comment still names the file's own encoding, so Prism is told to read none.
-              [text, ::Rigor::Source::ProjectParse.parse(text, encoding: false), encoding]
+              [text, ::Rigor::Source::ProjectParse.parse(text, encoding: false)] unless ESCAPE.match?(text)
             rescue ::Encoding::ConverterNotFoundError
-              as_is
+              nil
             end
 
-            # `text` with each byte {.utf8} mapped shown as the byte it is, for a notice.
-            def printable(text)
-              text.gsub(/[\u{F700}-\u{F7FF}]/) { |character| format("\\x%02X", character.ord - UNREADABLE_BYTES) }
+            # True when the RBS of `result`, what {BuiltinReader#read} answers, holds no text that is not ASCII. A literal
+            # type prints by `#inspect`, as a `\u` escape where the locale is not UTF-8.
+            def sound?(result)
+              text = result.is_a?(Array) ? result[1] : result.to_s
+              text.ascii_only? && !text.include?("\\u")
             end
 
-            # True when every byte of `bytes` that is not ASCII is in a comment, and no alias there writes one.
-            def ascii_code?(bytes, comments)
-              texts = comments.map { |comment| comment.location.slice.b }
-              texts.sum { |text| foreign_bytes(text) } == foreign_bytes(bytes) && texts.none?(FOREIGN_ALIAS)
+            # `result` with each byte {.utf8} mapped shown in a notice as the byte it is.
+            def printable(result)
+              return result unless result.is_a?(Array)
+
+              status, text, notices = result
+              [status, text, notices.map do |notice|
+                notice.gsub(/[\u{F700}-\u{F7FF}]/) { |character| format("\\x%02X", character.ord - UNREADABLE_BYTES) }
+              end]
             end
 
-            def foreign_bytes(bytes)
-              bytes.count("\x80-\xFF".b)
+            # True when every byte that is not ASCII is in a comment.
+            def ascii_code?(source, comments)
+              comments.sum { |comment| foreign_bytes(comment.location.slice) } == foreign_bytes(source)
+            end
+
+            def foreign_bytes(text)
+              text.b.count("\x80-\xFF".b)
             end
 
             # Character by character, because `encode` stops at the first one UTF-8 has no counterpart for.

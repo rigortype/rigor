@@ -160,7 +160,8 @@ Notable `reader: builtin` behaviour (drops emit `source-rbs-annotation-not-honou
   read (put it above `def`); prose `#:` comments get a notice.
 - **`Data.define` / `Struct.new` and constants:** untyped non-literal constants
   are skipped; literal-symbol `Data.define(…)` / `Struct.new(…)` are declared
-  with `#: T` member types (non-literal forms are declared by name only). Note:
+  with `#: T` member types (non-literal forms are declared by name only). `[]`
+  on such a class is not reported as an undefined method. Note:
   if `sig/` declares the same constant name (`Item: untyped`), the conflict
   drops the file's inline RBS with a stderr line.
 - **Files that are not UTF-8** (`# coding: iso-8859-1`): read when non-ASCII

@@ -757,6 +757,91 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
     end
   end
 
+  # #4298: Ruby defines `[]` on every class `Data.define` and `Struct.new` build. rbs core does not declare it, and
+  # nothing declares it here either: `call.undefined-method` only withholds its report.
+  describe "`[]` on a `Data.define` / `Struct.new` class" do
+    def rows_of(source, files: {})
+      result = run_plugin(source: "#{annotated}#{source}", files: files, paths: ["."], signature_paths: ["sig"],
+                          plugin_entry: { "gem" => "rigor-rbs-inline", "config" => { "reader" => "builtin" } })
+      # A `sig/` `new` beside the generated one draws the reader's own consistency notice, which is not about `[]`.
+      result.diagnostics.reject { |d| d.qualified_rule == "source-rbs-annotation-not-honoured" }
+            .map { |d| [d.qualified_rule, d.message] }
+    end
+
+    def undefined_rows(source, files: {})
+      rows_of(source, files: files).filter_map { |rule, message| message if rule == "call.undefined-method" }
+    end
+
+    # One annotation makes the reader declare the file (ADR-93 WD1).
+    let(:annotated) { "class Box\n  #: () -> Integer\n  def ok = 1\nend\n" }
+    let(:testing) { "require \"rigor/testing\"\ninclude Rigor::Testing\n" }
+
+    it "is silent for every constructor form and `keyword_init:`" do
+      expect(rows_of(<<~RUBY)).to eq([])
+        Q = Struct.new(:a, :n)
+        Q["x", 1]
+        K = Struct.new(:a, :n, keyword_init: true)
+        K[a: 1, n: 2]
+        K[{ a: 1 }]
+        D = Data.define(:a)
+        D[1]
+        D[a: 1]
+      RUBY
+    end
+
+    it "is silent for a subclass of such a class, and keeps reporting `[]` on its instances" do
+      rows = undefined_rows("Q = Data.define(:a)\nclass Sub < Q\n  def go = self.class[1]\nend\n" \
+                            "Sub[1]\nSub.new(1)[0]\n")
+
+      expect(rows).to eq(["undefined method `[]' for Sub"])
+    end
+
+    it "keeps reporting `Data[1]` and `Struct[1]`, which raise" do
+      expect(undefined_rows("Data[1]\nStruct[1]\n"))
+        .to eq(["undefined method `[]' for singleton(Data)", "undefined method `[]' for singleton(Struct)"])
+    end
+
+    it "keeps reporting another undefined method, and `[]` on a class under neither" do
+      expect(undefined_rows("Q = Data.define(:a)\nQ.nope\nBox[1]\n"))
+        .to eq(["undefined method `nope' for singleton(Q)", "undefined method `[]' for singleton(Box)"])
+    end
+
+    it "keeps the type the engine gives `k[1]` over a union of two such classes" do
+      rows = rows_of("#{testing}P = Data.define(:x)\nR = Data.define(:x)\nk = rand > 0.5 ? P : R\n" \
+                     "assert_type(\"?\", k[1])\n")
+
+      expect(rows.map(&:last)).to eq(["assert_type mismatch: expected \"?\", got \"P(x: 1) | R(x: 1)\""])
+    end
+
+    it "keeps the type of a project's own `[]` a subclass reaches through `include`" do
+      rows = rows_of(<<~RUBY)
+        #{testing}module Own
+          def [](k) = "k\#{k}"
+        end
+        Q = Data.define(:a)
+        class Sub < Q
+          class << self
+            include Own
+          end
+        end
+        assert_type("?", Sub[1])
+      RUBY
+
+      expect(rows.map(&:last)).to eq(["assert_type mismatch: expected \"?\", got \"String\""])
+    end
+
+    it "keeps reporting a wrong argument count on a project's own `[]`" do
+      rows = rows_of(<<~RUBY)
+        Q = Data.define(:a) do
+          def self.[](x) = "k\#{x}"
+        end
+        Q[1, 2]
+      RUBY
+
+      expect(rows.map(&:first)).to eq(["call.wrong-arity"])
+    end
+  end
+
   describe "the presence gate (ADR-93 WD1)" do
     it "contributes nothing for a file with no annotation, structural diagnostics or not" do
       expect(synthesize(<<~RUBY)).to be_nil

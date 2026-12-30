@@ -1624,6 +1624,20 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
+  describe "fixtures/object_class_test.rb — a test against Object or BasicObject (#4373)" do
+    let(:harness) { harness_for("object_class_test") }
+
+    it "keeps reading the value as the class the guard names" do
+      mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
+      expect(mismatches).to be_empty
+    end
+
+    it "reports only where the value is known to lack what is asked of it" do
+      reported = harness.diagnostics.reject { |d| d.severity == :info }
+      expect(reported.map(&:line)).to eq(marked_lines(harness, "# GENUINE"))
+    end
+  end
+
   describe "fixtures/regex_global_narrowing.rb — C1 regex match-data global narrowing" do
     let(:harness) { harness_for("regex_global_narrowing") }
 

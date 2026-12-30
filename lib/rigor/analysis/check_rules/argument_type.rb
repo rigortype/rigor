@@ -118,6 +118,7 @@ module Rigor
           receiver_type = facts.receiver_type
           class_name = ReceiverPredicates.concrete_class_name(receiver_type)
           return nil if class_name.nil?
+          return nil if DeclarationSourcedGuard.open_guard_narrowed?(call_node.receiver, receiver_type, scope)
 
           # NOTE: unlike the undefined-method / wrong-arity
           # rules, we deliberately do NOT skip when

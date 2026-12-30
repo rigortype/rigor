@@ -73,7 +73,7 @@ module Rigor
         # The `[rendered receiver, definition site, class name]` of the call the scalar rule reports, or nil where
         # it reports nothing. Yields the receiver type where it has no single concrete class, for the caller's
         # union reading.
-        def finding_for(call_node, receiver_type, scope, lexical_sites) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+        def finding_for(call_node, receiver_type, scope, lexical_sites) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
           # The exemptions that hold whatever shape the receiver has. Ahead of the receiver-shape
           # branch below because a plugin is consulted ONCE for the whole receiver, union included, so the
           # gate belongs where that one consult is rather than duplicated into each shape's path.
@@ -122,6 +122,7 @@ module Rigor
           # undefined when EVERY arm lacks the method — see
           # `union_undefined_method_diagnostic`.
           return yield(receiver_type) if class_name.nil?
+          return nil if DeclarationSourcedGuard.open_guard_narrowed?(call_node.receiver, receiver_type, scope)
 
           # An unbounded receiver surface: either a plugin-declared
           # open receiver (ADR-26 — e.g. `ActiveRecord::Relation`), or
@@ -787,6 +788,10 @@ module Rigor
           # ADR-62 and `docs/notes/20260613-mutation-teeth-harness.md`.
           return nil if members.any? { |member| ReceiverPredicates.nil_member?(member) }
           return nil if members.any? { |member| union_arm_blocks_undefined_fire?(member, scope) }
+          # Issue #4373 — an arm a guard only said is an object is not known to lack the method.
+          return nil if members.any? do |member|
+            DeclarationSourcedGuard.open_guard_narrowed?(call_node.receiver, member, scope)
+          end
           # Only a genuinely multi-class union ("the value is an A or a B") gains
           # from this rule. A union whose arms all resolve to ONE class
           # (`Hash[K1, V1] | Hash[K2, V2]`) is a shape-join artifact — checking

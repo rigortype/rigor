@@ -230,6 +230,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     with_declaration_sourced_local(req:name,req:type)
     with_declared_refinements(req:names)
     with_discovery(req:index)
+    with_exact_surface(req:name)
     with_fact(req:fact)
     with_global(req:name,req:type)
     with_global_copy_marks(req:name,req:globals)

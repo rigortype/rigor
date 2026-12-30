@@ -1063,8 +1063,9 @@ module Rigor
     # Issue #2656 — stamp the gradual-narrowing mark on the local `name`: a class guard narrowed it from a `Dynamic`
     # value, so its `Nominal` reading is the guard's, not a contract the value was checked against. Rides the ADR-58
     # side-mark machinery under a distinct `:gradual_narrowing` kind, as `:inferred_param` does: the displayed type
-    # stays the narrowed `Nominal` (dispatch, `call.undefined-method` and `call.wrong-arity` read it), and only
-    # `call.argument-type-mismatch` consults the mark ({Analysis::CheckRules::DeclarationSourcedGuard.gradual_narrowed?}).
+    # stays the narrowed `Nominal`, which dispatch reads. `call.argument-type-mismatch` consults the mark
+    # ({Analysis::CheckRules::DeclarationSourcedGuard.gradual_narrowed?}), and so do the three call rules for a receiver
+    # it narrowed to `Object` or `BasicObject` ({Analysis::CheckRules::DeclarationSourcedGuard.open_guard_narrowed?}).
     # Like the `:local` mark it is dropped by `with_local` and intersected by `join`. Applied after the binding.
     def with_gradual_narrowing_mark(name)
       marks = add_declaration_sourced(:gradual_narrowing, name)
@@ -1072,6 +1073,15 @@ module Rigor
 
       marks = (marks.dup << GRADUAL_HINT).freeze unless marks.include?(GRADUAL_HINT)
       rebuild(declaration_sourced: marks)
+    end
+
+    # Issue #4373 — records that the local `name` passed an exact test against `Object` or `BasicObject`
+    # (`instance_of?`): its class is known there, so the call rules judge it despite a gradual-narrowing mark
+    # ({Analysis::CheckRules::DeclarationSourcedGuard.open_guard_narrowed?}). The mark itself stays, so a join with a
+    # path the test did not pass keeps the mark and drops this record. Dropped by `with_local`.
+    def with_exact_surface(name)
+      marks = add_declaration_sourced(:exact_surface, name)
+      marks.equal?(@declaration_sourced) ? self : rebuild(declaration_sourced: marks)
     end
 
     # Issue #2656 — a ref stamped beside every gradual-narrowing mark, so {#gradual_narrowing_names} can answer "none"
@@ -3247,6 +3257,7 @@ module Rigor
     def drop_local_declaration_marks(name)
       dropped = drop_declaration_sourced_for(:local, name)
       dropped = drop_gradual_narrowing_mark(dropped, name)
+      dropped = drop_local_kind_mark(dropped, :exact_surface, name)
       dropped = drop_local_kind_mark(dropped, :popped_element, name) if @declaration_sourced.include?(POPPED_HINT)
       return dropped if dropped.equal?(@declaration_sourced)
 

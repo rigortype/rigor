@@ -27,6 +27,4 @@ programs bore out where the other option lost 1,073. Which values count as a pos
 
 ## To undo
 
-Replace the three `doubt_match_globals` calls (`Narrowing.in_pattern_regex_scopes`, the `when` path of
-`StatementEvaluator` and `PatternBindings#match_pattern_regex_globals`) with `untyped_match_globals`, and remove the
-fixture `spec/integration/fixtures/in_pattern_match_globals.rb` with its snapshot and examples.
+Revert the pull request.

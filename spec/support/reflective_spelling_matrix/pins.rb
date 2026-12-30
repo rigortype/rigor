@@ -162,7 +162,7 @@ module ReflectiveSpellingMatrix # rubocop:disable Metrics/ModuleLength -- a gene
       }
     },
     "rigor/effects/unit_scan.rb#REFLECTIVE_SEND" => {
-      digest: "f013370b39f4",
+      digest: "f059caf5fb3a",
       exceptions: {
         send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
         send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],

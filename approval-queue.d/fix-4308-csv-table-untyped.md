@@ -1,6 +1,6 @@
 # `CSV.table` is declared untyped instead of joining the bundled headers override
 
-- **PR:** none
+- **PR:** [#4433](https://github.com/rigortype/rigor/pull/4433)
 - **Issue:** [#4308](https://github.com/rigortype/rigor/issues/4308)
 - **Class:** open-choice
 - **Precedent:** [ADR-5](../docs/adr/5-robustness-principle.md)

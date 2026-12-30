@@ -135,13 +135,12 @@ module Rigor
                 types: attributes.map { |name, _| ::RBS::Types::Literal.new(literal: name, location: nil) }, location: nil
               )
               [*attribute_members(attributes, ::RBS::AST::Members::AttrReader),
-               *constructor_methods([function(required_positionals: positional), function(required_keywords: keywords)]),
+               new_method([function(required_positionals: positional), function(required_keywords: keywords)]),
                *%i[singleton instance].map { |kind| method_definition(:members, kind, [function(return_type: tuple)]) }]
             end
 
             def struct_members(attributes)
-              [*attribute_members(attributes, ::RBS::AST::Members::AttrAccessor),
-               *constructor_methods(struct_overloads(attributes))]
+              [*attribute_members(attributes, ::RBS::AST::Members::AttrAccessor), new_method(struct_overloads(attributes))]
             end
 
             def struct_overloads(attributes)
@@ -193,14 +192,8 @@ module Rigor
               end
             end
 
-            # `new`, and `[]`, which Ruby defines as the same method on every `Data` and `Struct` subclass (#4298). The
-            # alias is marked as a signature no author wrote, so a `sig/` `self.[]` binds without a report.
-            def constructor_methods(overloads)
-              marker = ::RBS::AST::Annotation.new(string: Synthesizer::INFERRED_SIGNATURE_ANNOTATION, location: nil)
-              [method_definition(:new, :singleton, overloads),
-               ::RBS::AST::Members::Alias.new(
-                 new_name: :[], old_name: :new, kind: :singleton, annotations: [marker], location: nil, comment: nil
-               )]
+            def new_method(overloads)
+              method_definition(:new, :singleton, overloads)
             end
 
             def method_definition(name, kind, functions)

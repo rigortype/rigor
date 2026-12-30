@@ -757,80 +757,69 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
     end
   end
 
-  # #4298: Ruby defines `[]` as `new` on every `Struct` and `Data` subclass.
+  # #4298: Ruby defines `[]` on every `Struct` and `Data` subclass. A core overlay declares it as untyped on a module
+  # both extend, so it claims no argument or result type and a project's own `self.[]` overrides it.
   describe "`[]` on a `Data.define` / `Struct.new` class" do
-    def rows_of(source)
-      result = run_plugin(source: "#{annotated}#{source}", paths: ["demo.rb"],
+    def rows_of(source, files: {})
+      result = run_plugin(source: "#{annotated}#{source}", files: files, paths: ["."], signature_paths: ["sig"],
                           plugin_entry: { "gem" => "rigor-rbs-inline", "config" => { "reader" => "builtin" } })
-      result.diagnostics.map { |d| [d.qualified_rule, d.message] }
+      # A `sig/` `new` beside the generated one draws the reader's own consistency notice, which is not about `[]`.
+      result.diagnostics.reject { |d| d.qualified_rule == "source-rbs-annotation-not-honoured" }
+            .map { |d| [d.qualified_rule, d.message] }
     end
 
     # One annotation makes the reader declare the file (ADR-93 WD1).
     let(:annotated) { "class Box\n  #: () -> Integer\n  def ok = 1\nend\n" }
+    let(:typed_new) { { "sig/q.rbs" => "class Q < Data\n  def self.new: (Integer a) -> Q\nend\n" } }
 
-    it "is silent for every constructor and `keyword_init:` form" do
+    it "is silent for every constructor form and `keyword_init:`" do
       expect(rows_of(<<~RUBY)).to eq([])
         Q = Struct.new(:a, :n)
         Q["x", 1]
         K = Struct.new(:a, :n, keyword_init: true)
         K[a: 1, n: 2]
         K[{ a: 1 }]
-        N = Struct.new(:a, keyword_init: false)
-        N["x"]
         D = Data.define(:a)
         D[1]
         D[a: 1]
       RUBY
     end
 
-    it "reads `[]` as what `new` reads as" do
-      rows = rows_of(<<~RUBY)
-        require "rigor/testing"
-        include Rigor::Testing
-        Q = Struct.new(:a)
-        assert_type("?", Q[1])
-        assert_type("?", Q.new(1))
-      RUBY
+    it "keeps the type the engine gives `[]` itself" do
+      rows = rows_of("require \"rigor/testing\"\ninclude Rigor::Testing\n" \
+                     "Q = Struct.new(:a)\nassert_type(\"?\", Q[1])\n")
 
-      expect(rows.map(&:last)).to eq(["assert_type mismatch: expected \"?\", got \"Q(a: 1)\""] * 2)
+      expect(rows.map(&:last)).to eq(["assert_type mismatch: expected \"?\", got \"Q(a: 1)\""])
     end
 
-    it "is silent for a `[]` the project redefines, wherever it does" do
-      expect(rows_of(<<~RUBY)).to eq([])
-        B = Struct.new(:a) do
-          def self.[](*values) = values
+    it "checks no argument of `[]`, which `new` does check" do
+      rows = rows_of("Q = Data.define(:a)\nQ[\"x\"]\nQ.new(\"x\")\n", files: typed_new)
+
+      expect(rows.map(&:first)).to eq(["call.argument-type-mismatch"])
+    end
+
+    it "is silent for a `[]` of the project's own, whose arguments and result differ from `new`'s" do
+      expect(rows_of(<<~RUBY, files: typed_new)).to eq([])
+        Q = Data.define(:a) do
+          def self.[](s) = "k\#{s}"
         end
-        B[1, 2, 3]
-        E = Struct.new(:a)
-        class << E
-          def [](x, y) = x
-        end
-        E[1, 2]
-        module Pairs
-          def [](x, y) = x
-        end
-        H = Struct.new(:a)
-        H.extend(Pairs)
-        H[1, 2]
+        Q["3"].upcase
       RUBY
     end
 
-    it "checks the arguments of `[]` against the types `new` has" do
-      files = { "sig/point.rbs" => "class Point < Data\n  def self.new: (Integer a) -> Point\nend\n" }
-      result = run_plugin(source: "#{annotated}Point = Data.define(:a)\nPoint[\"x\"]\n", files: files,
-                          paths: ["demo.rb"], signature_paths: ["sig"],
-                          plugin_entry: { "gem" => "rigor-rbs-inline", "config" => { "reader" => "builtin" } })
+    it "keeps the class building when it is reopened with a `self.[]`, in the same file or another" do
+      own = "Q = Data.define(\n  :a #: Integer\n)\nclass Q\n  def self.[](k) = \"k\#{k}\"\nend\nQ[\"3\"].upcase\n"
+      reopened = "class P\n  #: () -> Integer\n  def z = 1\n  class << self\n    def [](k) = k\n  end\nend\n"
 
-      expect(result.diagnostics.map(&:qualified_rule)).to include("call.argument-type-mismatch")
+      expect(rows_of(own)).to eq([])
+      expect(rows_of("P = Data.define(:a)\nP[\"3\"]\n", files: { "more.rb" => reopened })).to eq([])
     end
 
-    it "lets a `sig/` `self.[]` bind without a report" do
-      files = { "sig/point.rbs" => "class Point < Data\n  def self.[]: (*untyped) -> Point\nend\n" }
-      result = run_plugin(source: "#{annotated}Point = Data.define(:a)\nPoint[1, 2]\n", files: files,
-                          paths: ["demo.rb"], signature_paths: ["sig"],
-                          plugin_entry: { "gem" => "rigor-rbs-inline", "config" => { "reader" => "builtin" } })
+    it "lets a `sig/` `self.[]` bind" do
+      files = { "sig/q.rbs" => "class Q < Data\n  def self.[]: (Integer) -> Q\nend\n" }
+      rows = rows_of("Q = Data.define(:a)\nQ[\"x\"]\n", files: files)
 
-      expect(result.diagnostics.map(&:qualified_rule)).to eq([])
+      expect(rows.map(&:first)).to eq(["call.argument-type-mismatch"])
     end
   end
 
@@ -995,9 +984,6 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
 
             def self.new: (untyped a) -> instance
                         | (a: untyped) -> instance
-
-            %a{rigor:v1:inferred-signature}
-            alias self.[] self.new
 
             def self.members: () -> [ :a ]
 

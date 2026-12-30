@@ -467,7 +467,7 @@ module Rigor
 
       # Public predicate analyser. Returns `[truthy_scope, falsey_scope]`, always; when no
       # narrowing rule matches the predicate node both entries are the receiver scope unchanged.
-      def predicate_scopes(node, scope, rewritten = [])
+      def predicate_scopes(node, scope, rewritten = InPatterns::NO_NAMES)
         return [scope, scope] if node.nil?
 
         edges = analyse(node, scope, nil, rewritten)
@@ -659,20 +659,17 @@ module Rigor
 
       # `[body_scope, falsey_scope]` for a clause of a `case` with a subject: `in` narrows for a bare class or literals
       # alone ({InPatterns}), since another pattern can fail where a class test passes. Bindings are the caller's.
-      def case_clause_scopes(subject, clause, scope)
+      # `index` is the clause's, and `opaque` the {InPatterns.first_opaque} of its `case`, which every walk must pass.
+      def case_clause_scopes(subject, clause, scope, index, opaque)
         return case_when_scopes(subject, clause.conditions, scope) if clause.is_a?(Prism::WhenNode)
 
         class_node = InPatterns.bare_class_node(clause.pattern)
         return case_when_scopes(subject, [class_node], scope) if class_node
 
-        literal_pattern_scopes(subject, clause.pattern, scope) || in_pattern_regex_scopes(clause.pattern, scope)
+        pattern = clause.pattern
+        place = opaque && (index <=> opaque)
+        InPatterns.clause_scopes(subject, pattern, scope, place) || in_pattern_regex_scopes(pattern, scope)
       end
-
-      def literal_pattern_scopes(subject, pattern, scope)
-        edges = keep_gradual_marks(pattern, scope, analyse_literal_pattern(subject, pattern, scope))
-        OptimisticOrigin.keep_narrowed_marks(scope, edges) { |p, *at| analyse_literal_pattern(subject, pattern, p, at) }
-      end
-      private_class_method :literal_pattern_scopes
 
       # When every condition is a `RegularExpressionNode` literal, the body edge narrows the
       # match-data globals as `RegexMatch.analyse_regex_match_predicate`'s truthy edge does. With multiple
@@ -793,7 +790,7 @@ module Rigor
       # entry scope. Issue #1359 — a condition whose value is a `gets`-family reader's, the bare call
       # or a variable written with it (`while gets`, `if (line = gets)`), also binds `$_` on each edge
       # to the line the reader returned ({LastLine.predicate_scopes}).
-      def analyse(node, scope, miss_target = nil, rewritten = [])
+      def analyse(node, scope, miss_target = nil, rewritten = InPatterns::NO_NAMES)
         edges = analyse_shape(node, scope, miss_target, rewritten)
         reader = last_line_condition(node)
         edges = LastLine.predicate_scopes(reader, scope, edges) if reader
@@ -839,7 +836,7 @@ module Rigor
       end
       private_class_method :last_line_condition
 
-      def analyse_shape(node, scope, miss_target = nil, rewritten = [])
+      def analyse_shape(node, scope, miss_target = nil, rewritten = InPatterns::NO_NAMES)
         case node
         when Prism::ParenthesesNode then analyse_parentheses(node, scope, miss_target, rewritten)
         when Prism::StatementsNode then analyse_statements(node, scope, miss_target, rewritten)
@@ -863,7 +860,7 @@ module Rigor
       class << self
         private
 
-        def analyse_parentheses(node, scope, miss_target = nil, rewritten = [])
+        def analyse_parentheses(node, scope, miss_target = nil, rewritten = InPatterns::NO_NAMES)
           return nil if node.body.nil?
 
           analyse(node.body, scope, miss_target, rewritten)
@@ -874,7 +871,7 @@ module Rigor
         # tail's). Earlier statements MAY have scope effects, but Slice 6 phase 1 does NOT
         # thread those through the analyser (the StatementEvaluator has already produced
         # `post_pred` for the call site, and narrowing is layered on that scope).
-        def analyse_statements(node, scope, miss_target = nil, rewritten = [])
+        def analyse_statements(node, scope, miss_target = nil, rewritten = InPatterns::NO_NAMES)
           return nil if node.body.empty?
 
           analyse(node.body.last, scope, miss_target, rewritten)
@@ -1183,7 +1180,7 @@ module Rigor
           receiver if ReceiverAlias.variable_write?(receiver)
         end
 
-        def analyse_call(node, scope, miss_target = nil, rewritten = [])
+        def analyse_call(node, scope, miss_target = nil, rewritten = InPatterns::NO_NAMES)
           return nil if node.block
 
           unless node.receiver.nil?
@@ -1323,7 +1320,7 @@ module Rigor
         COMPARISON_OPERATORS = %i[< <= > >=].freeze
         private_constant :ZERO_CLASS_PREDICATES, :COMPARISON_OPERATORS
 
-        def dispatch_call(node, scope, name, miss_target = nil, rewritten = [])
+        def dispatch_call(node, scope, name, miss_target = nil, rewritten = InPatterns::NO_NAMES)
           return dispatch_call_simple(node, scope, name, miss_target, rewritten) if simple_dispatch_name?(name)
 
           dispatch_call_numeric(node, scope, name)
@@ -1334,7 +1331,7 @@ module Rigor
              empty? any? none? respond_to? nan? finite?].include?(name)
         end
 
-        def dispatch_call_simple(node, scope, name, miss_target = nil, rewritten = [])
+        def dispatch_call_simple(node, scope, name, miss_target = nil, rewritten = InPatterns::NO_NAMES)
           case name
           when :nil?, :! then dispatch_unary_predicate(node, scope, name, miss_target, rewritten)
           when :is_a?, :kind_of? then analyse_class_predicate(node, scope, exact: false)
@@ -1565,7 +1562,7 @@ module Rigor
           range.finite? && range.min == value && range.max == value
         end
 
-        def dispatch_unary_predicate(node, scope, name, miss_target = nil, rewritten = [])
+        def dispatch_unary_predicate(node, scope, name, miss_target = nil, rewritten = InPatterns::NO_NAMES)
           return nil unless argument_free?(node)
 
           case name
@@ -1616,18 +1613,7 @@ module Rigor
         def analyse_match(node, scope, miss_target, rewritten)
           return analyse_match_write(node, scope) if node.is_a?(Prism::MatchWriteNode)
 
-          analyse_literal_pattern(node.value, node.pattern, scope, miss_target, rewritten)
-        end
-
-        # Issue #4255 — `literal === subject`, for a local or instance variable the pattern does not itself bind.
-        def analyse_literal_pattern(subject, pattern, scope, miss_target = nil, rewritten = [])
-          literals = InPatterns.literal_nodes(pattern)
-          slot = literals && case_subject_slot(subject, scope)
-          return nil unless literals && slot && LOCAL_AND_IVAR.include?(slot.kind)
-          return nil if (rewritten | OperandEffects.written_variables(pattern)).map(&:to_sym).include?(slot.name)
-
-          truthy, falsey = InPatterns.literal_types(slot.current, literals.map { |n| static_literal_type(n, scope) })
-          truthy && literal_slot_edges(scope, slot, truthy, falsey, miss_target)
+          InPatterns.literal_edges(node.value, node.pattern, scope, miss_target, rewritten)
         end
 
         # `[slot, literal type]` for the operand pair, whichever side the literal is on, or nil.
@@ -3102,7 +3088,7 @@ module Rigor
         end
 
         # The predicates composed from other predicates, whose edges are built from their operands' edges.
-        def analyse_composition(node, scope, miss_target = nil, rewritten = [])
+        def analyse_composition(node, scope, miss_target = nil, rewritten = InPatterns::NO_NAMES)
           rewritten = InPatterns.chain_names(node, rewritten)
           case node
           when Prism::AndNode then analyse_and(node, scope, miss_target, rewritten)
@@ -3116,7 +3102,7 @@ module Rigor
         # `b`'s falsey scope (b ran but returned falsey). When a sub-edge cannot be narrowed we
         # fall back to the entry scope so the caller still sees consistent keys across the two
         # output scopes.
-        def analyse_and(node, scope, miss_target = nil, rewritten = [])
+        def analyse_and(node, scope, miss_target = nil, rewritten = InPatterns::NO_NAMES)
           truthy_a, falsey_a = analyse(node.left, scope, miss_target, rewritten) || [scope, scope]
           truthy_b, falsey_b = operand_edges(node.right, truthy_a, miss_target, rewritten)
           [truthy_b, falsey_a.join(falsey_b)]
@@ -3125,7 +3111,7 @@ module Rigor
         # `a || b` short-circuits: the truthy edge is the union of `a`'s truthy scope (b
         # skipped) and `b`'s truthy scope (b ran and was truthy); the falsey edge is `b`'s
         # falsey scope evaluated under `a`'s falsey scope.
-        def analyse_or(node, scope, miss_target = nil, rewritten = [])
+        def analyse_or(node, scope, miss_target = nil, rewritten = InPatterns::NO_NAMES)
           truthy_a, falsey_a = analyse(node.left, scope, miss_target, rewritten) || [scope, scope]
           truthy_b, falsey_b = operand_edges(node.right, falsey_a, miss_target, rewritten)
           [truthy_a.join(truthy_b), falsey_b]
@@ -3139,7 +3125,7 @@ module Rigor
         # (`$sep && reset_sep && $sep.length`). Issue #1963 — and an instance variable's narrowing an implicit-self
         # or `self.` call in the operand may write ({InterveningIvarReset.after_operand}): `@x.nil? && reset!` does
         # not leave `@x` `nil` when `reset!` assigns it.
-        def operand_edges(node, edge_scope, miss_target = nil, rewritten = [])
+        def operand_edges(node, edge_scope, miss_target = nil, rewritten = InPatterns::NO_NAMES)
           edge_scope = LastLine.forget_if_set(edge_scope, node)
           edge_scope = InterveningIvarReset.after_operand(node, edge_scope)
           if edge_scope.guard_narrowed? && GuardRebinding.may_rebind?(node, edge_scope)
@@ -3167,7 +3153,7 @@ module Rigor
         # narrowed has lost its optimistic mark there (`Scope#with_local` drops it): a
         # `missable.nil?` predicate reads as a proof-looking `false` it is not. An arm is judged
         # under the predicate's edge instead, where a settled value follows from that edge.
-        def analyse_conditional(node, scope, miss_target = nil, rewritten = [])
+        def analyse_conditional(node, scope, miss_target = nil, rewritten = InPatterns::NO_NAMES)
           return nil if conditional_guard_height(node) > CONDITIONAL_GUARD_DEPTH
 
           predicate, then_arm, else_arm = conditional_parts(node)
@@ -3200,7 +3186,7 @@ module Rigor
         # to `nil`, so only its falsey edge is live. Otherwise the edge the operand's type proves
         # unreachable is dropped — unless that proof rests on an optimistically nil-free lookup
         # (ADR-101, issue #313), which {CertaintyGate} declines as it does for `branch_certainty`.
-        def settled_edges(node, scope, miss_target = nil, rewritten = [])
+        def settled_edges(node, scope, miss_target = nil, rewritten = InPatterns::NO_NAMES)
           return [nil, scope] if node.nil?
 
           truthy, falsey = operand_edges(node, scope, miss_target, rewritten)

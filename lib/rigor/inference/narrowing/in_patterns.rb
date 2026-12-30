@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../../source/node_children"
 require_relative "../../type"
 require_relative "../operand_effects"
 require_relative "case_miss_verdict"
@@ -14,6 +15,8 @@ module Rigor
       # of literals alone (issue #4255). Plain functions on Prism nodes and `Rigor::Type` values; binding them into a
       # scope is `Narrowing`'s.
       module InPatterns
+        NO_NAMES = [].freeze
+
         module_function
 
         # The class-constant node of a `in C` / `in C => x` pattern (the only `in` shapes whose match is pure
@@ -43,11 +46,18 @@ module Rigor
           end
         end
 
+        # The index of the first `in` clause of `conditions` whose pattern may run code of the program's
+        # ({.may_run_code?}), or nil. An `in` test is not evaluated (#1501), so what such code does to the subject does
+        # not show, and no search of the node finds every way it can.
+        def first_opaque(conditions, scope)
+          conditions.index { |clause| clause.is_a?(Prism::InNode) && may_run_code?(clause.pattern, scope) }
+        end
+
         # Whether trying `pattern` against the subject may run code that gives the subject another value, through a
         # closure or another object as well as by a write it shows: a guard, a lambda, an interpolation, a command
-        # literal, `self`, a constant that is not a class or module with core's `===`
-        # ({CaseMissVerdict.core_case_equality?}), or a pin of a value not known as a literal. A `deconstruct` a
-        # program adds to the class of a literal is not looked for.
+        # literal, `self`, a constant other than a library's class or module with core's `===`
+        # ({CaseMissVerdict.core_case_equality?}), a `^(…)` around anything but a literal, or a `^name` not known as
+        # one value. A `deconstruct` a program adds to the class of a literal is not looked for.
         def may_run_code?(pattern, scope)
           case pattern
           when Prism::IfNode, Prism::UnlessNode, Prism::LambdaNode, Prism::EmbeddedStatementsNode,
@@ -56,29 +66,63 @@ module Rigor
           when Prism::ConstantReadNode, Prism::ConstantPathNode
             !CaseMissVerdict.core_case_equality?(pattern, scope)
           when Prism::PinnedVariableNode then !scope.type_of(pattern.variable).is_a?(Type::Constant)
-          when Prism::PinnedExpressionNode then !literal_value?(pattern.expression, scope)
+          when Prism::PinnedExpressionNode then !literal?(pattern.expression)
           else pattern.compact_child_nodes.any? { |child| may_run_code?(child, scope) }
           end
         end
 
-        # Whether `node` is a literal, or a constant the engine knows as one.
-        def literal_value?(node, scope)
+        def literal?(node)
           case node
           when Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode,
                Prism::SymbolNode, Prism::RegularExpressionNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode
             true
-          when Prism::ConstantReadNode, Prism::ConstantPathNode then scope.type_of(node).is_a?(Type::Constant)
           else false
           end
         end
 
-        # `outer`, and the variables `node` writes or captures into when it is an `&&` / `||` chain. A literal pattern
-        # on one of them narrows nothing anywhere in the chain, whose edges lay one operand's over the value another
-        # left.
-        def chain_names(node, outer)
-          return outer unless node.is_a?(Prism::AndNode) || node.is_a?(Prism::OrNode)
+        # `[body_scope, falsey_scope]` for an `in` clause of literals, or nil where it narrows nothing. `place` puts
+        # the clause against the first one that may run code ({.first_opaque}): nil when there is none, -1 before it, 0
+        # or 1 at or past it. Before it the unmatched edge is left as it was, which that clause's code would carry the
+        # narrowing past, and from it on the body too.
+        def clause_scopes(subject, pattern, scope, place)
+          return nil unless literal_nodes(pattern)
+          return [scope, scope] if place && !place.negative?
 
-          outer | OperandEffects.written_variables(node)
+          edges = Narrowing.send(:keep_gradual_marks, pattern, scope, literal_edges(subject, pattern, scope))
+          edges = OptimisticOrigin.keep_narrowed_marks(scope, edges) do |probe, *at|
+            literal_edges(subject, pattern, probe, at)
+          end
+          place ? [edges.first, scope] : edges
+        end
+
+        # Issue #4255 — `literal === subject`, for a local or instance variable the pattern does not itself bind.
+        def literal_edges(subject, pattern, scope, miss_target = nil, rewritten = NO_NAMES)
+          literals = literal_nodes(pattern)
+          slot = literals && Narrowing.send(:case_subject_slot, subject, scope)
+          return nil unless literals && slot && %i[local ivar].include?(slot.kind)
+          return nil if (rewritten | OperandEffects.written_variables(pattern)).map(&:to_sym).include?(slot.name)
+
+          types = literals.map { |node| Narrowing.send(:static_literal_type, node, scope) }
+          truthy, falsey = literal_types(slot.current, types)
+          truthy && Narrowing.send(:literal_slot_edges, scope, slot, truthy, falsey, miss_target)
+        end
+
+        # `outer`, and the variables `node` writes or captures into when it is an `&&` / `||` chain or a conditional
+        # that holds an `expr in pattern`. A literal pattern on one of them narrows nothing anywhere in it, whose
+        # edges lay one operand's over the value another left.
+        def chain_names(node, outer)
+          case node
+          when Prism::AndNode, Prism::OrNode, Prism::IfNode, Prism::UnlessNode
+            match_predicate_in?(node) ? outer | OperandEffects.written_variables(node) : outer
+          else outer
+          end
+        end
+
+        def match_predicate_in?(node)
+          return true if node.is_a?(Prism::MatchPredicateNode)
+
+          node.rigor_each_child { |child| return true if match_predicate_in?(child) }
+          false
         end
 
         # `[matched, unmatched]` of `current` under `literal === current` for each of `literals` in turn, or nil where

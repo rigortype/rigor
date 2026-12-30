@@ -75,6 +75,10 @@ RSpec.describe "literal pattern narrowing", type: :runner do
     end
   end
 
+  def reported(source)
+    analyze(source).diagnostics.map { |d| [d.line, d.rule] }
+  end
+
   it "narrows each clause and the `else` of a `case`" do
     expect(dumps(<<~RUBY)).to eq([":add", ":mul | :sub", ":add | :sub", ":mul"])
       require "rigor/testing"
@@ -230,10 +234,6 @@ RSpec.describe "literal pattern narrowing", type: :runner do
   # which the scopes past it do not show: from such a clause on a literal clause narrows nothing, and no literal clause
   # removes a member from a later one or from the `else`.
   describe "a case with a guarded or pinned clause" do
-    def reported(source)
-      analyze(source).diagnostics.map { |d| [d.line, d.rule] }
-    end
-
     it "is silent past a guard whose call writes the instance variable" do
       expect(reported(<<~RUBY)).to eq([])
         class Box
@@ -401,32 +401,30 @@ RSpec.describe "literal pattern narrowing", type: :runner do
       RUBY
     end
 
-    it "narrows past a pin of a literal or a constant" do
+    it "narrows past a pin of a literal" do
       expect(dumps(<<~RUBY)).to eq([":sub"])
         require "rigor/testing"
         include Rigor::Testing
-        LIMIT = 3
+        limit = 3
         o = [:add, :sub].sample
         case o
         in ^(3) then 1
-        in ^(LIMIT) then 2
+        in ^limit then 2
         in :add then 3
         else dump_type(o)
         end
       RUBY
     end
 
-    it "narrows past a class or module that answers === as core does" do
+    it "narrows past a library's class or module that answers === as core does" do
       expect(dumps(<<~RUBY)).to eq([":sub"])
         require "rigor/testing"
         include Rigor::Testing
-        class Plain; end
-        module Marker; end
         o = [:add, :sub].sample
         case o
         in Integer then 1
-        in Plain | Marker then 2
-        in [Plain, x] then x
+        in Float | Comparable then 2
+        in [Integer, x] then x
         in :add then 3
         else dump_type(o)
         end
@@ -434,6 +432,11 @@ RSpec.describe "literal pattern narrowing", type: :runner do
     end
 
     {
+      "a project class" => ["class Plain; end", "Plain"],
+      "a project module" => ["module Marker; end", "Marker"],
+      "a library class the project reopens" => ["class Integer; end", "Integer"],
+      "a class built by `Class.new`" => ["Built = Class.new(StandardError)", "Built"],
+      "a pin of a constant" => ["LIMIT = 3", "^(LIMIT)"],
       "a class with its own ===" => ["class Hook; def self.===(_) = false; end", "Hook"],
       "a subclass of such a class" => ["class Base; def self.===(_) = false; end\nclass Hook < Base; end", "Hook"],
       "a constant holding an object" => ["Hook = Object.new", "Hook"],
@@ -452,6 +455,75 @@ RSpec.describe "literal pattern narrowing", type: :runner do
           in :add then 2
           else dump_type(o)
           end
+        RUBY
+      end
+    end
+
+    # Analysed in memory, where no census of constant writes is seeded.
+    it "narrows no literal clause past another name for a library class" do
+      expect(dumps(<<~RUBY)).to eq([":add | :sub"])
+        require "rigor/testing"
+        include Rigor::Testing
+        Number = Integer
+        o = [:add, :sub].sample
+        case o
+        in Number then 1
+        in :add then 2
+        else dump_type(o)
+        end
+      RUBY
+    end
+
+    # A name inside a module is found by the census of constant writes alone, and a `sig/` declaration writes
+    # nothing in the source.
+    {
+      "another name for a library class, written in a module" => ["module M; Number = Integer; end", "M::Number", {}],
+      "a class only the project's `sig/` declares" => ["", "Marker", { "marker.rbs" => "class Marker\nend\n" }]
+    }.each do |title, (definition, pattern, sig)|
+      it "analysed as files, narrows no literal clause past #{title}" do
+        source = <<~RUBY
+          require "rigor/testing"
+          include Rigor::Testing
+          #{definition}
+          o = [:add, :sub].sample
+          case o
+          in #{pattern} then 1
+          in :add then 2
+          else dump_type(o)
+          end
+        RUBY
+        diagnostics = analyze(files: { "code.rb" => source }, sig: sig).diagnostics
+        expect(diagnostics.filter_map { |d| d.message if d.rule == "dump.type" }).to eq(["dump_type: :add | :sub"])
+      end
+    end
+
+    # A `case` the evaluator does not enter is narrowed by another walk, which places its clauses the same way.
+    {
+      "an array element" => "[%s]",
+      "a call argument" => "p(%s)",
+      "an interpolation" => '"#{%s}"'
+    }.each do |title, wrapper|
+      it "narrows no literal clause past such a clause where the `case` is #{title}" do
+        value = <<~RUBY
+          case @v
+              in Hook then "hook"
+              in nil then @v + 1
+              in Integer then 0
+              end
+        RUBY
+        expect(reported(<<~RUBY)).to eq([])
+          class Hook
+            def self.===(_other) = ($job.fill; false)
+          end
+          class Job
+            def initialize = (@v = nil)
+            def fill = (@v = 3)
+            def arg
+              #{format(wrapper, value.strip)}
+            end
+          end
+          $job = Job.new
+          $job.arg
         RUBY
       end
     end
@@ -515,6 +587,38 @@ RSpec.describe "literal pattern narrowing", type: :runner do
         if (v = [nil, 1].sample).class && ((v in 1) && (w = 2))
           dump_type(v)
         end
+      RUBY
+    end
+
+    it "narrows nothing in a ternary used as a condition" do
+      expect(reported(<<~RUBY)).to eq([])
+        def cb3(k)
+          v = k == 0 ? "s" : 1
+          if (v in 1) ? (v = "t") : (v in "s")
+            puts "t" if v == "t"
+          end
+        end
+        cb3(1)
+        def cb2(k)
+          v = k == 0 ? nil : 1
+          if v.nil? ? (v = :sub) : (v in 1)
+            puts "sub" if v == :sub
+            puts v.upcase if k == 0
+          end
+        end
+        cb2(0)
+      RUBY
+    end
+
+    it "narrows nothing in an `if` used as a condition" do
+      expect(reported(<<~RUBY)).to eq([])
+        def cb4(k)
+          v = k == 0 ? "s" : 1
+          if (if v in 1 then v = "t" else v in "s" end)
+            puts "t" if v == "t"
+          end
+        end
+        cb4(1)
       RUBY
     end
 

@@ -4,7 +4,7 @@ require "spec_helper"
 require "support/runner_helpers"
 
 # Issue #4315 — `Range#size` is `nil` for a range that does not count. The size keeps the type `non-negative-int`, and
-# unless the element type is known to be a `Numeric` the call takes a mark that only the two condition reports read.
+# unless the element type is a core number class the call takes a mark that only the two condition reports read.
 RSpec.describe "Range#size at check level (#4315)" do
   include RunnerHelpers
 
@@ -22,11 +22,26 @@ RSpec.describe "Range#size at check level (#4315)" do
     end
   end
 
-  # Ruby answers `nil` for the size of each of these ranges but the Integer ones.
+  # Ruby answers `nil` for the size of each of these ranges but the Integer ones. `Cents` is a `Numeric` that Ruby
+  # steps with `succ` and does not count.
   let(:condition_source) do
     <<~RUBY
       require "date"
+      Base = Numeric
+      class Cents < Base
+        attr_reader :value
+
+        def initialize(value) = (@value = value)
+        def <=>(other) = value <=> other.value
+        def succ = Cents.new(value + 1)
+      end
+
       class Probe
+        def cents(from, to)
+          known = !(from..to).size.nil? # false
+          known ? "sized" : "unsized"
+        end
+
         def dates(from, to)
           known = !(from..to).size.nil? # false
           known ? "sized" : "unsized"
@@ -110,6 +125,7 @@ RSpec.describe "Range#size at check level (#4315)" do
     uncounted = %w[dates local copy instance written written_instance parenthesised clauses]
     <<~RBS
       class Probe
+        def cents: (Cents from, Cents to) -> String
       #{uncounted.map { |name| "  def #{name}: (Date from, Date to) -> (String | Integer)" }.join("\n")}
         def joined: (bool flag, Date from, Date to) -> String
         def counted: (Integer from, Integer to) -> Integer
@@ -119,13 +135,9 @@ RSpec.describe "Range#size at check level (#4315)" do
     RBS
   end
 
-  # Each method returns what Ruby returns for String ends, whose size is `nil`, or for a range of `Cents`, which
-  # counts. No type and no live arm may move from what an unmarked size gives, so none of these reports.
+  # What an unmarked size types each of these as: no type and no live arm may move from that, so none reports.
   let(:typing_source) do
     <<~RUBY
-      Base = Numeric
-      class Cents < Base; end
-
       class Probe
         def arm(from, to)
           (from..to).size.nil? ? "a" : 5
@@ -155,8 +167,9 @@ RSpec.describe "Range#size at check level (#4315)" do
           !n.nil? || "x"
         end
 
-        def aliased(r)
-          r.size.nil? ? "a" : 5
+        def clause(from, to)
+          n = (from..to).size
+          [case n.nil? when false then 5 else "a" end]
         end
       end
     RUBY
@@ -171,7 +184,7 @@ RSpec.describe "Range#size at check level (#4315)" do
         def local_conjunction: (String from, String to) -> bool
         def instance_arm: (String from, String to) -> Integer
         def disjunction: (String from, String to) -> bool
-        def aliased: (Range[Cents] r) -> Integer
+        def clause: (String from, String to) -> Array[Integer]
       end
     RBS
   end

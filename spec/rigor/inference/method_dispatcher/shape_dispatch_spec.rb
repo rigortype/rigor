@@ -1213,8 +1213,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
 
       def reads(elements) = elements.map { |element| read(range_of(element)) }
 
-      it "takes no mark where every member of the element type but nil is a Numeric" do
-        elements = %w[Integer Numeric Float Rational].map { |name| nominal(name) }
+      it "takes no mark where every member of the element type but nil is a core number" do
+        elements = %w[Integer Numeric Float Rational Complex].map { |name| nominal(name) }
         elements += [constant(nil), constant(1), Rigor::Type::Combinator.integer_range(0, 5),
                      union(nominal("Integer"), constant(nil)), union(nominal("Integer"), nominal("Float")),
                      union(nominal("Integer"), nominal("NilClass"))]

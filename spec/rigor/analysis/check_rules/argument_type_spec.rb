@@ -37,6 +37,14 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
           %a{rigor:v1:param: value is non-empty-string}
           def take_name: (String? value) -> void
           def take_tos: (_Stringish value) -> void
+          def take_method: (Method value) -> void
+          def take_method_or_proc: (Method | Proc value) -> void
+          def take_method_or_nil: (Method? value) -> void
+          def take_array_or_method: (Array[Integer] | Method value) -> void
+          def take_object: (Object value) -> void
+          def take_unbound: (UnboundMethod value) -> void
+          def pick_method: (Method value) -> :method
+                         | (untyped value) -> :other
           def take_tostr: (_ToStr value) -> void
           def take_opt_kw: (Integer value, ?name: String) -> void
           def take_kwsplat: (Integer value, **untyped opts) -> void
@@ -100,6 +108,52 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
           end
         end
       RUBY
+    end
+
+    describe "a `method(:sym)` argument (#4424)" do
+      def calls(*names)
+        "m = \"x\".method(:upcase)\n#{names.map { |name| "Sink.new.#{name}(m)\n" }.join}"
+      end
+
+      it "is silent where Method or a supertype of it is declared" do
+        source = calls(:take_method, :take_method_or_proc, :take_method_or_nil, :take_array_or_method, :take_object)
+
+        expect(arg_mismatches(source)).to be_empty
+      end
+
+      it "still reports where a Method is not admitted" do
+        expect(arg_mismatches(calls(:take_string, :take_unbound)).map(&:line)).to eq([2, 3])
+      end
+
+      it "reports an UnboundMethod where Method is declared" do
+        source = "Sink.new.take_method(String.instance_method(:upcase))\n"
+
+        expect(arg_mismatches(source).map(&:line)).to eq([1])
+      end
+
+      it "selects the overload that declares Method" do
+        source = "require \"rigor/testing\"\ninclude Rigor::Testing\n" \
+                 "assert_type(\":method\", Sink.new.pick_method(\"x\".method(:upcase)))\n"
+
+        expect(diagnostics_for(source).map(&:rule)).not_to include("assert.type-mismatch")
+      end
+    end
+
+    describe "a recursive type-alias application as the argument (#4424)" do
+      def source(call)
+        "require \"json\"\nx = JSON.parse(File.read(\"a.json\"))\nif x.is_a?(Array)\n  e = x.first\n  #{call}\nend\n"
+      end
+
+      it "is silent for a JSON element, whose bound is untyped" do
+        expect(arg_mismatches(source("Sink.new.take_string(e)"))).to be_empty
+      end
+
+      it "joins the overloads it cannot choose between" do
+        program = source("assert_type(\"Dynamic[:method | :other]\", Sink.new.pick_method(e))")
+
+        expect(diagnostics_for("require \"rigor/testing\"\ninclude Rigor::Testing\n#{program}").map(&:rule))
+          .not_to include("assert.type-mismatch")
+      end
     end
 
     describe "declaration_sourced_nil_only_mismatch? (the ADR-58 ivar-provenance gate)" do

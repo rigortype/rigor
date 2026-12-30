@@ -577,6 +577,83 @@ RSpec.describe Rigor::Inference::Acceptance do
     end
   end
 
+  describe "BoundMethod acceptance (#4424)" do
+    let(:bound) { Rigor::Type::Combinator.bound_method_of(Rigor::Type::Combinator.constant_of("x"), :upcase) }
+
+    def nominal(name) = Rigor::Type::Combinator.nominal_of(name)
+
+    it "is accepted where Method is" do
+      optional = Rigor::Type::Combinator.union(nominal("Method"), Rigor::Type::Combinator.constant_of(nil))
+      either = Rigor::Type::Combinator.union(nominal("Method"), nominal("Proc"))
+
+      [nominal("Method"), nominal("Object"), optional, either].each do |declared|
+        expect(accepts(declared, bound)).to be_yes, declared.describe
+      end
+    end
+
+    it "is rejected where a Method is not admitted" do
+      wrong = Rigor::Type::Combinator.union(nominal("Integer"), nominal("String"))
+
+      expect(accepts(wrong, bound)).to be_no
+      expect(accepts(nominal("UnboundMethod"), bound)).to be_no
+      expect(accepts(nominal("Method"), nominal("UnboundMethod"))).to be_no
+    end
+  end
+
+  # #4424: a carrier with no branch in `accepts_nominal` is rejected where its own class is declared. Every carrier
+  # class under `Rigor::Type` is either sampled here against that class or listed as having none.
+  describe "every carrier against its own class" do
+    combinator = Rigor::Type::Combinator
+    string = combinator.nominal_of("String")
+    one = combinator.constant_of(1)
+    samples = {
+      Rigor::Type::Bot => [combinator.bot, "Object"],
+      Rigor::Type::Constant => [one, "Integer"],
+      Rigor::Type::IntegerRange => [combinator.integer_range(1, 2), "Integer"],
+      Rigor::Type::FloatRange => [combinator.float_range(0.0, 1.0), "Float"],
+      Rigor::Type::Singleton => [combinator.singleton_of("String"), "Class"],
+      Rigor::Type::DataClass => [combinator.data_class_of(members: [:x]), "Class"],
+      Rigor::Type::StructClass => [combinator.struct_class_of(members: [:x]), "Class"],
+      Rigor::Type::Dynamic => [combinator.untyped, "Object"],
+      Rigor::Type::Nominal => [string, "String"],
+      Rigor::Type::Tuple => [combinator.tuple_of(one), "Array"],
+      Rigor::Type::HashShape => [combinator.hash_shape_of({ k: one }), "Hash"],
+      Rigor::Type::Union => [combinator.union(combinator.nominal_of("Integer"), combinator.nominal_of("Float")),
+                             "Numeric"],
+      Rigor::Type::Intersection => [combinator.intersection(combinator.tuple_of(one),
+                                                            combinator.nominal_of("Comparable")), "Array"],
+      Rigor::Type::Difference => [combinator.non_empty_string, "String"],
+      Rigor::Type::Refined => [combinator.lowercase_string, "String"],
+      Rigor::Type::Maybe => [combinator.maybe_of(string), "Maybe"],
+      Rigor::Type::Result => [combinator.result_of(string, string), "Result"],
+      Rigor::Type::App => [Rigor::Type::App.new(:"probe::box", [string], bound: string), "String"],
+      Rigor::Type::BoundMethod => [combinator.bound_method_of(string, :upcase), "Method"],
+      Rigor::Type::DataInstance => [combinator.data_instance_of(members: { x: one }), "Data"],
+      Rigor::Type::StructInstance => [combinator.struct_instance_of(members: { x: one }), "Struct"]
+    }
+    # `Top` is every value and has no class. `Interface` is only ever a `Dynamic`'s facet (ADR-130 WD1).
+    classless = [Rigor::Type::Top, Rigor::Type::Interface]
+
+    it "samples or excuses every carrier class" do
+      carriers = Rigor::Type.constants.map { |name| Rigor::Type.const_get(name) }
+                            .select { |klass| klass.is_a?(Class) && klass.method_defined?(:erase_to_rbs) }
+
+      expect(samples.keys + classless).to match_array(carriers)
+    end
+
+    samples.each do |carrier, (type, class_name)|
+      it "Nominal[#{class_name}] does not reject a #{carrier.name.split('::').last}" do
+        expect(accepts(Rigor::Type::Combinator.nominal_of(class_name), type)).not_to be_no
+      end
+    end
+
+    it "judges an App by its bound" do
+      app = Rigor::Type::App.new(:"probe::box", [string], bound: string)
+
+      expect(accepts(Rigor::Type::Combinator.nominal_of("Integer"), app)).to be_no
+    end
+  end
+
   describe "HashShape acceptance (Slice 5)" do
     def shape(pairs = nil, **options)
       if pairs.nil?

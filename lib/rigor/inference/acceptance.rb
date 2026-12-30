@@ -337,6 +337,14 @@ module Rigor
             # one value of its tagging class (the anonymous form projects to `Struct` itself).
             accepts(self_type, project_struct_instance_to_nominal(other_type), mode: mode)
               .with_reason("projected StructInstance to Nominal[#{other_type.class_name || 'Struct'}]")
+          when Type::BoundMethod
+            # `method(:sym)` keeps its binding for `MethodFolding`; to a parameter or a declared return it is a `Method`.
+            accepts(self_type, Type::Combinator.nominal_of("Method"), mode: mode)
+              .with_reason("projected BoundMethod to Nominal[Method]")
+          when Type::App
+            # ADR-20: the application is opaque, and its `bound` answers for it, as in `Type::App#accepts`.
+            accepts(self_type, other_type.bound, mode: mode)
+              .with_reason("projected App to its bound")
           when Type::Difference, Type::Refined
             # A refinement carrier's value set is a subset of its base. So if `self` (Nominal) accepts the
             # base, it also accepts the refinement; if it rejects the base, it cannot accept any subset of

@@ -27,6 +27,7 @@ module Rigor
           case type
           when Type::Dynamic then Type::Combinator.untyped?(type) || imprecise?(type.static_facet)
           when Type::Union then type.members.any? { |member| imprecise?(member) }
+          when Type::App then imprecise?(type.bound)
           else false
           end
         end

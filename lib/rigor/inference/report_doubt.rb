@@ -143,7 +143,12 @@ module Rigor
       def variable_mark(kind, node, scope)
         name = node.instance_of?(Prism::NumberedReferenceReadNode) ? :"$#{node.number}" : node.name
         mark = scope.report_doubts[[kind, name]]
-        mark unless mark && kind == :global && scope.match_data_global?(name) && scope.global(name).nil?
+        return mark unless kind == :global && scope.match_data_global?(name)
+
+        bound = mark unless scope.global(name).nil?
+        # One put on a global already forgotten (`Scope#doubt_forgotten_match_globals`) speaks of no binding.
+        forgotten = scope.report_doubts[[:forgotten_match, name]]
+        forgotten && bound ? forgotten | bound : forgotten || bound
       end
 
       # The ref of the narrowing `scope` holds for `node`, a constant or a reader called on a variable (`o.r`), or nil.

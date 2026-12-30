@@ -1,0 +1,4 @@
+- **[inference]** A block whose only possible matches are a `===`, `when` or pin that reads a local or instance variable which cannot hold a Regexp no longer makes a later use of `$1` or another match global report a possible `nil`. ([#4359](https://github.com/rigortype/rigor/pull/4359))
+  - The globals still read `String?` there. They are marked, so the reports that rest on a copy of one are withheld.
+  - An implicit-self call such as `puts` between the block and the read still forgets them, and the report stays.
+  - A block whose `===` receiver is a block parameter or a method's result (`v === 1`, `s.to_s === v`) is not judged.

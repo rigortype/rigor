@@ -1219,6 +1219,7 @@ module Rigor
                         declaration_sourced: drop_declaration_sourced_for(:global, name),
                         guard_records: drop_guard_record(:global, name),
                         bot_guard_classes: drop_bot_guard_class(:global, name))
+      written = written.without_report_doubt([:forgotten_match, name])
       alias_name = STDOUT_ALIASES[name]
       alias_name ? written.forget_guard_narrowing_of(:global, alias_name) : written
     end
@@ -1258,10 +1259,11 @@ module Rigor
     def with_guarded_global(name, type, pre_guard, record: true)
       name = name.to_sym
       records = record ? add_guard_record([:global, name].freeze, pre_guard) : drop_guard_record(:global, name)
-      rebuild(globals: @globals.merge(name => type).freeze,
-              declaration_sourced: drop_declaration_sourced_for(:global, name),
-              guard_records: records,
-              bot_guard_classes: drop_bot_guard_class(:global, name))
+      bound = rebuild(globals: @globals.merge(name => type).freeze,
+                      declaration_sourced: drop_declaration_sourced_for(:global, name),
+                      guard_records: records,
+                      bot_guard_classes: drop_bot_guard_class(:global, name))
+      bound.without_report_doubt([:forgotten_match, name])
     end
 
     # Issue #1446 — binds the instance variable `name` to `type` on a class guard's edge, recording `pre_guard` as
@@ -1427,6 +1429,8 @@ module Rigor
     # Issue #1384 — the numbered groups are matched by name, not listed: a regex may carry more than nine captures, and
     # `$10` and above are the same slot as `$1`..`$9`, so forgetting must clear them too. Issue #3735 — so do each
     # `$~[key]` group slot (`Inference::Narrowing::RegexMatch.group_slot`) and the `$~()` group-count slot.
+    MATCH_MARK_KINDS = Set[:global, :forgotten_match].freeze
+    private_constant :MATCH_MARK_KINDS
     MATCH_DATA_GLOBAL_NAME = /\A\$(?:~(?:\[.*\]|\(\))?|&|`|'|\+|[1-9]\d*)\z/m
     private_constant :MATCH_DATA_GLOBAL_NAME
 
@@ -1441,7 +1445,7 @@ module Rigor
       return self unless match_globals_bound?
 
       # A match that follows binds them afresh, so an {Inference::ReportDoubt} mark goes with the binding.
-      doubts = @report_doubts.reject { |(kind, name), _| kind == :global && match_data_global?(name) }
+      doubts = @report_doubts.reject { |(kind, name), _| MATCH_MARK_KINDS.include?(kind) && match_data_global?(name) }
       rebuild(@construction_facts, doubts.size == @report_doubts.size ? @report_doubts : doubts.freeze,
               globals: @globals.reject { |name, _| MATCH_DATA_GLOBAL_NAME.match?(name.name) }.freeze)
     end
@@ -1454,6 +1458,20 @@ module Rigor
         doubted = doubted.with_report_doubt([:global, name], :match) if match_data_global?(name)
       end
       doubted
+    end
+
+    # Issue #4131 — this scope with a `:match` mark on each of `names`, match globals it has forgotten. Such a mark is
+    # kept under `:forgotten_match`, so it is read over the unbound global, unlike {#doubt_match_globals}'s, and
+    # binding or forgetting the name drops it.
+    def doubt_forgotten_match_globals(names)
+      names.reduce(self) { |acc, name| acc.with_report_doubt([:forgotten_match, name], :match) }
+    end
+
+    # The match globals {#doubt_forgotten_match_globals} marked and nothing has bound or forgotten since.
+    def forgotten_match_doubts
+      return [] if @report_doubts.empty?
+
+      @report_doubts.keys.filter_map { |ref| ref[1] if ref[0] == :forgotten_match }
     end
 
     # Issue #1361 — this scope with every bound match-data global rebound to `Dynamic[top]`, and an unbound one left
@@ -1472,8 +1490,10 @@ module Rigor
 
     # True when any match-data global holds a binding, which a match edge or {#untyped_match_globals} makes: the only
     # state {#forget_match_globals} can drop, and so the gate on every scan that decides whether to.
+    # A forgotten one's mark ({#doubt_forgotten_match_globals}) counts too: a later forget must drop it.
     def match_globals_bound?
-      !@globals.empty? && @globals.any? { |name, _| MATCH_DATA_GLOBAL_NAME.match?(name.name) }
+      (!@globals.empty? && @globals.any? { |name, _| MATCH_DATA_GLOBAL_NAME.match?(name.name) }) ||
+        !forgotten_match_doubts.empty?
     end
 
     # Issue #1359 — the last line read, `$_`, lives in the same frame slot as the match globals, and so on the same

@@ -412,6 +412,8 @@ module Rigor
     def with_report_doubt: ([Symbol, Symbol | String] | [Symbol, Symbol, Symbol | String | Integer] | [Symbol, Symbol, Symbol, Symbol] ref, *Symbol reasons) -> Scope
     def without_report_doubt: ([Symbol, Symbol | String] | [Symbol, Symbol, Symbol | String | Integer] | [Symbol, Symbol, Symbol, Symbol] ref) -> Scope
     def doubt_match_globals: () -> Scope
+    def doubt_forgotten_match_globals: (Array[Symbol] names) -> Scope
+    def forgotten_match_doubts: () -> Array[Symbol]
     def with_indexed_narrowing: (Symbol receiver_kind, String | Symbol receiver_name, untyped key, Type::t type) -> Scope
     def with_isolated_side_tables: () -> Scope
     def without_indexed_narrowing: (Symbol receiver_kind, String | Symbol receiver_name, untyped key) -> Scope

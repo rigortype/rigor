@@ -271,6 +271,7 @@ lib/rigor/inference/match_rebinding/operators.rb:
   producers:
     Rigor::Inference::MatchRebinding::Operators: its sets name the node classes the walk stops at, not declarations
     Rigor::Inference::MatchRebinding::Operators#held_by: walks an evaluated node for match operators, stopping at other frames
+    Rigor::Inference::MatchRebinding::Operators#holds_inert_block?: walks an evaluated node for a call with a judged block, stopping at other frames
 lib/rigor/inference/method_dispatcher/member_shape_projection.rb:
   computes: whether a Data or Struct member reader is redefined in the class body
   producers:

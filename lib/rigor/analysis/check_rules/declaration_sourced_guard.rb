@@ -80,8 +80,8 @@ module Rigor
         # which methods the value has: `call.undefined-method`, `call.wrong-arity` and `call.argument-type-mismatch`
         # do not judge a call on such a receiver against the class's method table.
         def open_guard_narrowed?(node, type, scope)
-          type.is_a?(Type::Nominal) && OPEN_SURFACE_CLASSES.include?(type.class_name) && gradual_narrowed?(node, scope) &&
-            !scope.declaration_sourced?(:exact_surface, node.name)
+          type.is_a?(Type::Nominal) && OPEN_SURFACE_CLASSES.include?(type.class_name) &&
+            gradual_narrowed?(node, scope) && !scope.declaration_sourced?(:exact_surface, node.name)
         end
 
         # The globals whose declared seeds `node` still reads, empty for none: a read of a marked global, or of a

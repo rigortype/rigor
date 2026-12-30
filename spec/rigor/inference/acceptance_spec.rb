@@ -2,6 +2,40 @@
 
 require "spec_helper"
 
+# Each `Rigor::Type` carrier sampled against its own class, for the #4424 guard below.
+def acceptance_carrier_samples
+  t = Rigor::Type::Combinator
+  string = t.nominal_of("String")
+  one = t.constant_of(1)
+  {
+    Rigor::Type::Bot => [t.bot, "Object"],
+    Rigor::Type::Constant => [one, "Integer"],
+    Rigor::Type::IntegerRange => [t.integer_range(1, 2), "Integer"],
+    Rigor::Type::FloatRange => [t.float_range(0.0, 1.0), "Float"],
+    Rigor::Type::Singleton => [t.singleton_of("String"), "Class"],
+    Rigor::Type::DataClass => [t.data_class_of(members: [:x]), "Class"],
+    Rigor::Type::StructClass => [t.struct_class_of(members: [:x]), "Class"],
+    Rigor::Type::Dynamic => [t.untyped, "Object"],
+    Rigor::Type::Nominal => [string, "String"],
+    Rigor::Type::Tuple => [t.tuple_of(one), "Array"],
+    Rigor::Type::HashShape => [t.hash_shape_of({ k: one }), "Hash"],
+    Rigor::Type::Union => [t.union(t.nominal_of("Integer"), t.nominal_of("Float")), "Numeric"],
+    Rigor::Type::Intersection => [t.intersection(t.tuple_of(one), t.nominal_of("Comparable")), "Array"],
+    Rigor::Type::Difference => [t.non_empty_string, "String"],
+    Rigor::Type::Refined => [t.lowercase_string, "String"],
+    Rigor::Type::Maybe => [t.maybe_of(string), "Maybe"],
+    Rigor::Type::Result => [t.result_of(string, string), "Result"],
+    Rigor::Type::BoundMethod => [t.bound_method_of(string, :upcase), "Method"],
+    Rigor::Type::DataInstance => [t.data_instance_of(members: { x: one }), "Data"],
+    Rigor::Type::StructInstance => [t.struct_instance_of(members: { x: one }), "Struct"]
+  }
+end
+
+# `Top` is every value and has no class. `Interface` is only ever a `Dynamic`'s facet (ADR-130 WD1).
+ACCEPTANCE_CLASSLESS = [Rigor::Type::Top, Rigor::Type::Interface].freeze
+# Known to be rejected against its own bound: #4432.
+ACCEPTANCE_KNOWN_EXCEPTIONS = [Rigor::Type::App].freeze
+
 RSpec.describe Rigor::Inference::Acceptance do
   # The acceptance dispatch matrix needs many short-lived type carriers, but they are all immutable flyweights or simple
   # structural objects. Using `let` for each would trip RSpec/MultipleMemoizedHelpers, so we expose them as plain helper
@@ -574,6 +608,52 @@ RSpec.describe Rigor::Inference::Acceptance do
     it "Nominal[Data] accepts the anonymous local-bound form via projection" do
       data_nominal = Rigor::Type::Combinator.nominal_of("Data")
       expect(accepts(data_nominal, data_instance)).to be_yes
+    end
+  end
+
+  describe "BoundMethod acceptance (#4424)" do
+    let(:bound) { Rigor::Type::Combinator.bound_method_of(Rigor::Type::Combinator.constant_of("x"), :upcase) }
+
+    def nominal(name) = Rigor::Type::Combinator.nominal_of(name)
+
+    it "is accepted where Method is" do
+      optional = Rigor::Type::Combinator.union(nominal("Method"), Rigor::Type::Combinator.constant_of(nil))
+      either = Rigor::Type::Combinator.union(nominal("Method"), nominal("Proc"))
+
+      [nominal("Method"), nominal("Object"), optional, either].each do |declared|
+        expect(accepts(declared, bound, mode: :declared)).to be_yes, declared.describe
+      end
+    end
+
+    it "is not a Method to overload selection and the container readers, which ask `:gradual`" do
+      expect(accepts(nominal("Method"), bound)).to be_no
+    end
+
+    it "is rejected where a Method is not admitted" do
+      wrong = Rigor::Type::Combinator.union(nominal("Integer"), nominal("String"))
+
+      expect(accepts(wrong, bound, mode: :declared)).to be_no
+      expect(accepts(nominal("UnboundMethod"), bound, mode: :declared)).to be_no
+      expect(accepts(nominal("Method"), nominal("UnboundMethod"))).to be_no
+    end
+  end
+
+  # #4424: a carrier with no branch in `accepts_nominal` is rejected where its own class is declared. Every carrier
+  # class under `Rigor::Type` is either sampled against that class, as a declared-type reader asks, or listed here.
+  describe "every carrier against its own class" do
+    it "samples or excuses every carrier class" do
+      carriers = Rigor::Type.constants.map { |name| Rigor::Type.const_get(name) }
+                            .select { |klass| klass.is_a?(Class) && klass.method_defined?(:erase_to_rbs) }
+
+      listed = acceptance_carrier_samples.keys + ACCEPTANCE_CLASSLESS + ACCEPTANCE_KNOWN_EXCEPTIONS
+
+      expect(listed).to match_array(carriers)
+    end
+
+    acceptance_carrier_samples.each do |carrier, (type, class_name)|
+      it "Nominal[#{class_name}] does not reject a #{carrier.name.split('::').last}" do
+        expect(accepts(Rigor::Type::Combinator.nominal_of(class_name), type, mode: :declared)).not_to be_no
+      end
     end
   end
 

@@ -29,6 +29,12 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
           def to_s: () -> String
         end
 
+        interface _Caller
+          def call: (*untyped) -> untyped
+        end
+
+        type callable = _Caller | Proc
+
         class Sink
           def take_int: (Integer value) -> void
           def take_string: (String value) -> void
@@ -37,6 +43,28 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
           %a{rigor:v1:param: value is non-empty-string}
           def take_name: (String? value) -> void
           def take_tos: (_Stringish value) -> void
+          def take_method: (Method value) -> void
+          def take_method_or_proc: (Method | Proc value) -> void
+          def take_method_or_nil: (Method? value) -> void
+          def take_array_or_method: (Array[Integer] | Method value) -> void
+          def take_object: (Object value) -> void
+          def take_unbound: (UnboundMethod value) -> void
+          def take_methods: (Array[Method] values) -> void
+          def take_method_kw: (f: Method) -> void
+          def pick_method: (String value) -> :string
+                         | (Method value) -> :method
+          def method_first: (Method value) -> :method
+                          | (untyped value) -> :untyped
+          def untyped_first: (untyped value) -> :untyped
+                           | (Method value) -> :method
+          def two_args: (untyped value, string name) -> :untyped
+                      | [T] (T value, Integer n) -> :generic
+          def by_keyword: (f: untyped) -> :untyped
+                        | (f: Method) -> :method
+          def by_alias: (callable value) -> :alias
+                      | (Method value) -> :method
+          def either: (Proc | Method value) -> :either
+                    | (untyped value) -> :untyped
           def take_tostr: (_ToStr value) -> void
           def take_opt_kw: (Integer value, ?name: String) -> void
           def take_kwsplat: (Integer value, **untyped opts) -> void
@@ -100,6 +128,60 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
           end
         end
       RUBY
+    end
+
+    describe "a `method(:sym)` argument (#4424)" do
+      def calls(*names)
+        "m = \"x\".method(:upcase)\n#{names.map { |name| "Sink.new.#{name}(m)\n" }.join}"
+      end
+
+      it "is silent where Method or a supertype of it is declared" do
+        source = calls(:take_method, :take_method_or_proc, :take_method_or_nil, :take_array_or_method, :take_object)
+
+        expect(arg_mismatches(source)).to be_empty
+      end
+
+      it "still reports where a Method is not admitted" do
+        expect(arg_mismatches(calls(:take_string, :take_unbound)).map(&:line)).to eq([2, 3])
+      end
+
+      it "reports an UnboundMethod where Method is declared" do
+        source = "Sink.new.take_method(String.instance_method(:upcase))\n"
+
+        expect(arg_mismatches(source).map(&:line)).to eq([1])
+      end
+
+      def selected(call)
+        source = "require \"rigor/testing\"\ninclude Rigor::Testing\n" \
+                 "m = \"x\".method(:upcase)\nassert_type(\"?\", Sink.new.#{call})\n"
+        diagnostics_for(source).find { |d| d.rule == "assert.type-mismatch" }.message[/got "(.*)"/, 1]
+      end
+
+      # Selection judges the value as it did before #4424, so the chosen overload does not move.
+      it "selects the overload it selected when selection did not know the value was a Method" do
+        calls = ["pick_method(m)", "method_first(m)", "untyped_first(m)", "two_args(m, 1)", "by_keyword(f: m)",
+                 "by_alias(m)", "either(m)"]
+
+        expect(calls.map { |call| selected(call) })
+          .to eq([":string", ":untyped", ":untyped", ":generic", ":untyped", ":alias", ":untyped"])
+      end
+
+      it "stays silent for a keyword or a container holding the value where Method is declared" do
+        source = "m = \"x\".method(:upcase)\nSink.new.take_methods([m])\nSink.new.take_method_kw(f: m)\n"
+
+        expect(arg_mismatches(source)).to be_empty
+      end
+    end
+
+    describe "a JSON element pushed into an Array[String] (#4432)" do
+      it "keeps the element type unknown" do
+        source = "require \"json\"\nrequire \"rigor/testing\"\ninclude Rigor::Testing\n" \
+                 "x = JSON.parse(File.read(\"a.json\"))\nexit unless x.is_a?(Array)\n" \
+                 "rows = File.read(\"w.txt\").lines.map(&:chomp)\nrows << x.first\nassert_type(\"?\", rows)\n"
+        message = diagnostics_for(source).find { |d| d.rule == "assert.type-mismatch" }.message
+
+        expect(message[/got "(.*)"/, 1]).to eq("Array[Dynamic[top] | String]")
+      end
     end
 
     describe "declaration_sourced_nil_only_mismatch? (the ADR-58 ivar-provenance gate)" do

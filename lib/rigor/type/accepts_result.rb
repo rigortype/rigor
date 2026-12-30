@@ -21,7 +21,7 @@ module Rigor
     #
     # See docs/internal-spec/internal-type-api.md ("Result Value Objects").
     class AcceptsResult
-      MODES = %i[gradual strict].freeze
+      MODES = %i[gradual declared strict].freeze
       private_constant :MODES
 
       attr_reader :trinary, :mode, :reasons

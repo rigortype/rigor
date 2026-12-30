@@ -197,7 +197,7 @@ module Rigor
         # promise to emit on `:maybe` under `severity_profile: strict` is deferred to a follow-up that lands
         # together with the narrowing precision improvements.
         def compare_return(declared, inferred)
-          result = declared.accepts(inferred)
+          result = declared.accepts(inferred, mode: :declared)
           return nil unless result.no?
 
           :error

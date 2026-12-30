@@ -57,6 +57,10 @@ RSpec.describe Rigor::Analysis::CheckRules::ReturnType do
     <<~RBS
       class Foo
         def ret_int: () -> Integer
+        def ret_method: () -> Method
+        def ret_method_or_nil: () -> Method?
+        def ret_method_or_proc: () -> (Method | Proc)
+        def ret_methods: () -> Array[Method]
         def ret_top: () -> top
         def ret_untyped: () -> untyped
         def ret_void: () -> void
@@ -105,6 +109,13 @@ RSpec.describe Rigor::Analysis::CheckRules::ReturnType do
 
     it "is silent for an accepted body" do
       expect(fired(in_foo("def ret_int = 1\n"))).to eq([])
+    end
+
+    it "is silent for a `method(:sym)` body where Method is declared (#4424)" do
+      bodies = %w[ret_method ret_method_or_nil ret_method_or_proc].map { |name| %(def #{name} = "x".method(:upcase)\n) }
+      bodies << %(def ret_methods = ["x".method(:upcase)]\n)
+
+      expect(bodies.flat_map { |body| fired(in_foo(body)) }).to eq([])
     end
 
     it "reports a union body with the whole union as the inferred type" do

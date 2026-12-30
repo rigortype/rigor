@@ -33,7 +33,7 @@ Does **not** bind concrete `Rigor::Type::*` classes or final `?`-suffix spelling
 Immutable, structurally comparable objects for relational queries carrying reason metadata:
 - `subtype_of`: exposes `Rigor::Trinary` + reason metadata (fired rules, dynamic-origin facts, budget cutoffs).
 - `accepts`: concrete `Rigor::Type::AcceptsResult`:
-  - `trinary` (`Rigor::Trinary`), `mode` (`:gradual` now; `:strict` reserved), `reasons` (frozen `Array<String>`, opaque except for human logging).
+  - `trinary` (`Rigor::Trinary`), `mode` (`:gradual`; `:declared`, for a reader reporting a value against a declared type, where a `method(:sym)` value is a `Method`; `:strict` reserved), `reasons` (frozen `Array<String>`, opaque except for human logging).
   - `yes?`, `no?`, `maybe?` delegate to `trinary` (only `?` methods).
   - `with_reason(reason)` returns a new instance with `reason` appended (no-op returning `self` for `nil`/empty).
   - Structural equality on `(trinary, mode, reasons)`.

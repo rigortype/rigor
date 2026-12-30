@@ -189,11 +189,11 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
     expect(dumps("", "record_log")).to eq(["String"])
     expect(dumps("class Logger < IO\nend\n", "record_log")).to eq(["Dynamic[top]"])
     expect(dumps("Logger = Class.new(IO)\n", "record_log")).to eq(["Dynamic[top]"])
-    expect(dumps("class String\n  def shout = upcase\nend\n", "num")).to eq(["Integer"])
+    expect(dumps("class String\n  def shout = upcase\nend\n", "num")).to eq(["String"])
   end
 
   def dumps(prelude, method)
-    call = method == "num" ? "num(1)" : "log(IO.new(1))"
+    call = method == "num" ? %(num("a")) : "log(IO.new(1))"
     source = "#{prelude}pk = Pick.new\npk.#{call} { |v| Rigor.dump_type(v) }\n"
     analyze(source, sig: sig).diagnostics.select { |d| d.rule.to_s == "dump.type" }
                              .map { |d| d.message.delete_prefix("dump_type: ") }

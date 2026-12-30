@@ -1,4 +1,4 @@
-# `[]` on a Data or Struct class is declared as untyped, so its arguments are not checked
+# `[]` on a Data or Struct subclass is not declared; only its undefined-method report is withheld
 
 - **PR:** [#4434](https://github.com/rigortype/rigor/pull/4434)
 - **Issue:** [#4298](https://github.com/rigortype/rigor/issues/4298)
@@ -8,18 +8,18 @@
 
 ## Background
 
-The issue asks that argument checks on `[]` match those on `new`. A project may define its own `self.[]` in the class's block, in a reopened class, in another file or in `sig/`. A declaration that states `new`'s types on the class itself checks that method's arguments and result against them, and a second `def` breaks the class's definition build.
+The issue asks that argument checks on `[]` match those on `new`. A project may define its own `self.[]` in the class's block, a reopened class, another file, a module or `sig/`. Any declaration of `[]` that Rigor adds stands in front of that method for some rule.
 
 ## Options and trade-offs
 
-- Alias `[]` to `new` on the class: full checks on the generated `[]`, and false reports on a project's own one.
-- The same alias with the inferred-signature marker: only the argument count is left unchecked; argument types, the return type and the reopened class are still reported.
-- Untyped `[]` on a module `Data` and `Struct` extend: a project's own `self.[]` overrides it; nothing about the generated `[]` is checked, and `Data[1]` and `Struct[1]`, which raise, are no longer reported.
+- Alias `[]` to `new` on the class: full checks on the generated `[]`, and false reports on a project's own one, which also breaks the class's definition build when it is reopened.
+- Declare it as untyped on a module `Data` and `Struct` extend: no false report, but known types read as `Dynamic[top]`, a wrong argument count on an own `[]` goes unreported and `sig-gen` writes other signatures.
+- Declare nothing, and have `call.undefined-method` decline for `[]` on a class object under `Data` or `Struct`: types, arity checks and `sig-gen` output do not change; the arguments of the generated `[]` stay unchecked.
 
 ## Decision
 
-The untyped module. ADR-5 asks for lenient parameters and puts a false report on a correct program above a missed one. It fits closely: the generated `[]` stays as unchecked as it was, apart from the report that it does not exist. The type the engine gives `Q[1]` is its own and does not change.
+The decline. ADR-5 puts a false report on a correct program above a missed one, and this takes away the false report and changes nothing else. It fits closely. It also withholds the report on a bare `class C < Data` or `class C < Struct` that never went through `define` or `new`, where `C[1]` raises.
 
 ## To undo
 
-Delete `data/core_overlay/data_struct_brackets.rbs`. Run on this branch: three of the seven examples under "`[]` on a `Data.define` / `Struct.new` class" then fail.
+Delete the decline in `lib/rigor/analysis/check_rules/undefined_method.rb` and `factory_built_ancestor?`. Run on this branch with the decline removed: two of the eight examples under "`[]` on a `Data.define` / `Struct.new` class" fail.

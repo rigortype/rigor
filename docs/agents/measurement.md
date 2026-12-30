@@ -458,6 +458,17 @@ output looks right, but it acted on the wrong input or measured the wrong thing.
   call (Prism's parse) to the next interrupt check. During #1507 that made `IO.read` read as ~460 ms and
   `File.realpath` as ~200 ms of a run; timed directly, reading every file took 11 ms and the 922 realpath calls
   22 ms.
+- **rperf is for a first CPU/GC overview, not for ranking I/O.** `rperf stat -m cpu` splits GC marking and sweeping
+  from the rest, and `rperf report --text` needs no Go. Install it in a throwaway `GEM_HOME`, as for vernier. Three
+  traps, measured with rperf 0.11.1 on macOS (2026-12-30; Linux and wall mode not tried):
+  - It overcharges short calls that release the GVL, apparently because it samples at each release and charges that
+    stack with all the time since the previous sample. In one `rigor check` of a single file, `File.read` read as
+    1,029 ms against 303 ms timed directly, and `File.stat` as 213 ms against 15 ms. Confirm an I/O lever with
+    vernier or a direct timer.
+  - Pass `--workers=0`. A forked worker ends in `exit!`, which skips the `at_exit` that writes the child's profile, so
+    its samples go missing without a warning.
+  - It reports no line numbers and no per-method allocations; for allocations use `tool/engine_alloc_ab.rb` or
+    stackprof's `:object` mode.
 - **Size a lever against the whole run before calling it one.** A phase that gets 30% faster is worth 30%
   of that phase's share of the run. During #1507 the declaration-walk merge (#1197) cut the table build by
   26–46% per slice and was prioritised as the wall lever. The next four walkers measured were worth about

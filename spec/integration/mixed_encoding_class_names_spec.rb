@@ -33,6 +33,7 @@ RSpec.describe "class names from files of different encodings" do
         def rét
           [Fac.new.make]
         end
+        def tet = Fac.new.make
       end
     RUBY
   end
@@ -47,6 +48,7 @@ RSpec.describe "class names from files of different encodings" do
       class K
         def take: (Thé a) -> void
         def rét: () -> Integer
+        def tet: () -> Thé
       end
     RBS
   end
@@ -57,7 +59,7 @@ RSpec.describe "class names from files of different encodings" do
         FileUtils.mkdir_p(%w[lib sig])
         File.binwrite("lib/iso.rb", iso_source)
         File.write("lib/utf8.rb", utf8_source)
-        File.write("lib/use.rb", use)
+        File.binwrite("lib/use.rb", use)
         File.write("sig/utf8.rbs", signatures)
         configuration = Rigor::Configuration.new("paths" => ["lib"])
         runner = Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil)
@@ -91,6 +93,18 @@ RSpec.describe "class names from files of different encodings" do
     it "reports #{name}" do
       expect(messages(use)).to include(a_string_starting_with(expected))
     end
+  end
+
+  # The method name keeps the call's encoding, so this message joins it with the other file's class.
+  it "reports call.undefined-method for an ISO-8859-1 method name on a UTF-8 class" do
+    use = "# encoding: iso-8859-1\nH.new.mk.zzé\n".encode(Encoding::ISO_8859_1)
+
+    expect(messages(use)).to include("call.undefined-method: undefined method `zzé' for Thé")
+  end
+
+  # `K#tet` returns the ISO-8859-1 class where the UTF-8 one is declared, and `Acceptance` names both in its reason.
+  it "analyses a return value of one encoding against a declared class of the other" do
+    expect(messages("1\n", path: "lib/utf8.rb")).not_to be_empty
   end
 
   it "reports def.return-type-mismatch over a UTF-8 method name and an ISO-8859-1 class" do

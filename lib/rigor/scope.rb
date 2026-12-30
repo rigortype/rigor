@@ -1429,6 +1429,8 @@ module Rigor
     # Issue #1384 — the numbered groups are matched by name, not listed: a regex may carry more than nine captures, and
     # `$10` and above are the same slot as `$1`..`$9`, so forgetting must clear them too. Issue #3735 — so do each
     # `$~[key]` group slot (`Inference::Narrowing::RegexMatch.group_slot`) and the `$~()` group-count slot.
+    EMPTY_NAMES = [].freeze
+    private_constant :EMPTY_NAMES
     MATCH_MARK_KINDS = Set[:global, :forgotten_match].freeze
     private_constant :MATCH_MARK_KINDS
     MATCH_DATA_GLOBAL_NAME = /\A\$(?:~(?:\[.*\]|\(\))?|&|`|'|\+|[1-9]\d*)\z/m
@@ -1469,7 +1471,7 @@ module Rigor
 
     # The match globals {#doubt_forgotten_match_globals} marked and nothing has bound or forgotten since.
     def forgotten_match_doubts
-      return [] if @report_doubts.empty?
+      return EMPTY_NAMES if @report_doubts.empty?
 
       @report_doubts.keys.filter_map { |ref| ref[1] if ref[0] == :forgotten_match }
     end
@@ -1492,8 +1494,17 @@ module Rigor
     # state {#forget_match_globals} can drop, and so the gate on every scan that decides whether to.
     # A forgotten one's mark ({#doubt_forgotten_match_globals}) counts too: a later forget must drop it.
     def match_globals_bound?
-      match_global_binding? || !forgotten_match_doubts.empty?
+      match_global_binding? || forgotten_match_mark?
     end
+
+    # Asked past every node, so it allocates nothing.
+    def forgotten_match_mark?
+      return false if @report_doubts.empty?
+
+      @report_doubts.each_key { |ref| return true if ref[0] == :forgotten_match }
+      false
+    end
+    private :forgotten_match_mark?
 
     def match_global_binding?
       !@globals.empty? && @globals.any? { |name, _| MATCH_DATA_GLOBAL_NAME.match?(name.name) }

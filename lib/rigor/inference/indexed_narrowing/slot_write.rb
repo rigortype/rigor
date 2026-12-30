@@ -20,8 +20,8 @@ module Rigor
       #
       # **Recorded** by a write on the whole receiver that drops a slot narrowing under a literal key, where
       #
-      # - the recorded fact cannot be `nil` and is not `Dynamic[top]`, which is what a call that may have written the slot
-      #   leaves ({SlotNarrowingEscape.floor}), and
+      # - the recorded fact cannot be `nil` and is not `Dynamic[top]`, which is what a call that may have written the
+      #   slot leaves ({SlotNarrowingEscape.floor}), and
       # - the write is not proven able to leave the slot empty or holding another element:
       #   - **a mutator** ({.mutator}) is so proven where the {Effects::ObjectEffects} row of a carrier class and
       #     selector lists `removes`, `reorders` or `replaces` under `receiver`, or `rewrites` without `adds` (a `Hash`
@@ -39,8 +39,8 @@ module Rigor
       # - a call that receives the receiver without borrowing it, or may write it unseen, a block or closure that
       #   captures it, and a write through an alias ({SlotNarrowingEscape}, which floors a narrowing there and drops
       #   a filled entry);
-      # - the entry of a loop or a block that may run more than once ({.repeated}): every entry on an instance variable, and each on a
-      #   local the body names, since an earlier run may have written it;
+      # - the entry of a loop or a block that may run more than once ({.repeated}): every entry on an instance
+      #   variable, and each on a local the body names, since an earlier run may have written it;
       # - a raise edge unless every way in holds it ({Scope::RaiseEdge}), and a `retry` edge where a scope on it does
       #   not hold it ({RetrySlotWidening});
       # - a join ({.join}) unless each arm holds it or still narrows the slot to a value that cannot be `nil`.
@@ -187,7 +187,7 @@ module Rigor
             next unless filled?(kind)
             next if kind == :filled_local && !RetrySlotWidening.names?(body, slot.receiver_name)
 
-            scope = scope.without_indexed_narrowing(kind, slot.receiver_name, slot.key)
+            scope = forget(scope, slot)
           end
           scope
         end
@@ -203,16 +203,18 @@ module Rigor
           false
         end
 
+        def forget(scope, slot)
+          scope.without_indexed_narrowing(slot.receiver_kind, slot.receiver_name, slot.key)
+        end
+
         # Each entry of `receiver`, where the block answers whether the write may empty or replace the slot at a key.
         def settle(scope, (kind, name))
           scope.indexed_narrowings.reduce(scope) do |acc, (slot, fact)|
-            if guard_rooted?(slot.key, kind, name)
-              next acc.without_indexed_narrowing(slot.receiver_kind, slot.receiver_name, slot.key)
-            end
+            next forget(acc, slot) if guard_rooted?(slot.key, kind, name)
             next acc unless slot.receiver_name == name && receiver_kind(slot.receiver_kind) == kind
 
             if filled?(slot.receiver_kind)
-              yield(slot.key) ? acc.without_indexed_narrowing(slot.receiver_kind, name, slot.key) : acc
+              yield(slot.key) ? forget(acc, slot) : acc
             else
               keep = leaves_filled?(slot.key, fact) && !yield(slot.key)
               dropped = acc.without_indexed_narrowing(kind, name, slot.key)

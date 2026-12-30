@@ -248,8 +248,8 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
     end
 
     it "is dropped at a repeating block's entry for an instance variable" do
-      body = "@h = h\n    @h[:k] ||= 0\n    @h.merge!({ z: 1 })\n    3.times do\n      x = @h[:k]\n      x.succ\n      " \
-             "reset\n    end"
+      body = "@h = h\n    @h[:k] ||= 0\n    @h.merge!({ z: 1 })\n    " \
+             "3.times do\n      x = @h[:k]\n      x.succ\n      reset\n    end"
       expect(outcome(body, read: false)).to eq(:reported) # NoMethodError on the second pass
     end
 

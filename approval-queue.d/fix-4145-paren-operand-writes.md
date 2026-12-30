@@ -1,0 +1,30 @@
+# A statement list used as an expression keeps its type, and reports on it are withheld where that type may be a stale `nil` or `false`
+
+- **PR:** [#4253](https://github.com/rigortype/rigor/pull/4253)
+- **Issue:** [#4145](https://github.com/rigortype/rigor/issues/4145)
+- **Class:** open-choice
+- **Precedent:** none — sets one
+- **Decided:** 2026-12-30
+
+## Background
+
+`c = nil; (c = 5; c) + 1` reported `undefined method '+' for nil`: the typer reads the last statement of a `(…)` or a `begin` from the scope the expression was entered from, before the list's own writes. The issue asks for the value after them.
+
+## Options and trade-offs
+
+- **Evaluate the list.** This gives the value. It added false reports in four review rounds, from a stale entry scope or from a literal the list built and a later call changed.
+- **Read the value as untyped.** An unknown passes guards the old type did not. Even limited to an old type of `nil` or `false`, it gave 225 of 1,217 programs that run a report `master` does not give.
+- **Keep the type and withhold the reports, on every stale list.** It adds no report and clears 34 false ones in the spec's programs. It also takes away 23 of the 27 true reports in the reviewer's set.
+- **Keep the type and withhold the reports only where it is `nil`, a union with `nil`, or `false`.** It adds no report, clears 33 of those 34 and takes away 3 of the 27 true ones. The last of the 34, `puts(1) if (c = 5; c) && c`, is a condition that is always true. Counting an unknown type as well would lose true reports on ordinary `begin` blocks, `x ||= begin; y = [1]; y << 2; y; end; x.zork`.
+
+## Decision
+
+The last option. The typer records the doubt on the list's node when it types the list as `nil` or `false`, and a rule reads that record; the question types nothing. A list typed more than once, from different scopes, is in doubt once one typing gave `nil` or `false`, so the answer does not depend on the order of the typings.
+
+The alternative was to let the last typing decide. It keeps more true reports where the list writes the `nil` itself: it took away 2 of the reviewer's 27 and 7 of the 26 in the spec's older programs, against 3 and 24 here. Of the 1,217 programs that run, 8 more keep a report. One of the 8 is stale, `c = (ARGV.join if ARGV.size > 1); x = [1].map { (c = 'a'; c) }.first; x.nil? ? x.foo : 1`. The maintainer chose marks over a change of type; the limit to `nil` and `false` is the choice made here. False reports stay where one class replaces another, `c = 1; (c = 'a'; c).upcase`, where a lambda the expression calls holds the list, and where the list changes a value through a call or another object, `l = []; (push(l); l.first) + 1`. True reports go where some typing of the list gave `nil` or `false`: the old value, or one the list writes itself, as in `c = 5; [(c = nil; c)].last.nope`; and also on a value whose class the list does not decide, `[(c = 5; c)].zork`.
+
+Unlike the other reasons of a mark, this one also covers a value built from the list, `[(c = 5; c)].last + 1`.
+
+## To undo
+
+Let `SequenceDoubt.record` in `lib/rigor/inference/sequence_doubt.rb` return the type and record nothing. The issue's false report comes back, and seventeen examples fail: sixteen of `spec/rigor/inference/sequence_doubt_spec.rb` and the one of `spec/integration/incremental_sequence_doubt_spec.rb`. The file, its two calls in `ExpressionTyper`, the `sequence_doubts` table of `Scope`, the `:sequence` row of `DECLINING_RULES` and those specs can then go. The `:redo` and slot marks do not depend on it.

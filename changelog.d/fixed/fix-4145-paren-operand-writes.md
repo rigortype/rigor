@@ -1,0 +1,3 @@
+- **[inference]** A parenthesised or `begin` statement list used as an operand, argument or condition no longer draws a report for the `nil` or `false` a name held before the list wrote it. ([#4253](https://github.com/rigortype/rigor/pull/4253))
+  - `c = nil; (c = 5; c) + 1` no longer reports `undefined method '+' for nil`.
+  - The inferred type does not change. A list that Rigor reads as `nil` or `false`, also one that is, draws no report; one it reads as another type still does.

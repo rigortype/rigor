@@ -22,6 +22,7 @@ require_relative "callee_write_census"
 require_relative "captured_locals"
 require_relative "dynamic_origin"
 require_relative "endless_loop_exit"
+require_relative "erased_literals"
 require_relative "error_info"
 require_relative "jump_targets"
 require_relative "loop_jumps"
@@ -9272,6 +9273,10 @@ module Rigor
         if match
           keeps_unknown = scope.block_self_narrowing_unknown?(call_node)
           scope_with_params = MacroBlockSelfType.apply(scope_with_params, match, keeps_unknown: keeps_unknown)
+        end
+        scope_with_params = ErasedLiterals.enter_block(call_node, scope, scope_with_params) do |restored|
+          types = evaluator_at(restored).send(:expected_block_param_types_for, call_node)
+          BlockParameterBinder.new(expected_param_types: types).bind(block_node, scope: restored)
         end
         block_local_names(block_node).reduce(scope_with_params) do |acc, name|
           acc.with_local(name, Type::Combinator.constant_of(nil))

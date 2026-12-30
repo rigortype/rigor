@@ -1,0 +1,2 @@
+- **[inference]** `call.possible-nil-receiver` no longer reports a lookup keyed by a collection's element (`l = BOTH[op]; l.upcase`) only because an earlier block on the same collection mutated its memo, its index or a value of its own. ([#4271](https://github.com/rigortype/rigor/pull/4271))
+  - The inferred types do not change, and a key the Hash lacks for one of the elements is still reported.

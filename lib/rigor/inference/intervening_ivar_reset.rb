@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../type"
+require_relative "erased_literals"
 require_relative "reflective_ivar_write"
 require_relative "refined_dispatch/own_method"
 require_relative "self_call_ivar_writes"
@@ -221,7 +222,7 @@ module Rigor
           next widen_mutated(widened, name, local_type, mutated) if writes && !writes.include?(name)
 
           joined = Type::Combinator.union(local_type, seed_type)
-          widened = widened.with_ivar(name, joined)
+          widened = ErasedLiterals.rejoined(widened, widened.with_ivar(name, joined), :ivar, name, seed_type)
           marked = widen_marks?(mark, writes, direct, name, local_type) || scope.declaration_sourced?(:ivar, name)
           marked ? widened.seed_declaration_sourced_ivar(name, joined) : widened
         end

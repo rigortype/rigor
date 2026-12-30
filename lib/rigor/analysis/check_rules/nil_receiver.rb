@@ -99,6 +99,9 @@ module Rigor
           return true if Inference::KeyPresenceGuard.withholds_nil?(call_node, receiver_type, lexical_sites&.root,
                                                                     scope_index)
 
+          # Issue #4226 — a `nil` that only the loss of an element's literals brought in.
+          return true if Inference::ErasedLiterals.rules_out_nil?(call_node.receiver, scope)
+
           # ADR-121 WD7 — a refinement of `NilClass` (or one Rigor cannot read) in effect may define the name.
           ReceiverPredicates.refined_method_in_effect?("NilClass", call_node, scope, :instance, lexical_sites)
         end

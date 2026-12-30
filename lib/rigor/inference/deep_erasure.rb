@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../effects/object_effects"
 require_relative "../type"
 require_relative "../source/node_walker"
+require_relative "erased_literals"
 require_relative "mutation_rejoin"
 require_relative "receiver_alias"
 require_relative "set_mutation"
@@ -127,10 +129,41 @@ module Rigor
       # (`[[1]]`). The receiver's variables drop their shapes at every depth ({widen}), as a `for` loop's
       # value does ({StatementEvaluator#for_collection_after}). A receiver that is a call exposing a variable's
       # elements (`h.values`, `a.dup`, `a.each_with_index`) names that variable ({ReceiverAlias.element_sources}).
-      def widen_element_aliases(receiver, body, names, scope)
-        return scope unless element_mutation?(body, names) { receiver_holds_set?(receiver, scope) }
+      #
+      # Where the body mutates through nothing but the memo of the block's `call_node` ({.memo_name}), or the elements
+      # are immutable, the erased literals still describe the elements, and a mark keeps them for the reports that rest
+      # on their loss ({ErasedLiterals}). A call that is handed the variable (`a.each_with_object(a)`) keeps none.
+      def widen_element_aliases(receiver, body, names, scope, call_node: nil)
+        set_held = -> { receiver_holds_set?(receiver, scope) }
+        return scope unless element_mutation?(body, names, &set_held)
 
-        widen_receiver(receiver, scope)
+        memo = memo_name(call_node) if call_node
+        intact = memo && !element_mutation?(body, names - [memo], &set_held)
+        widen_receiver(receiver, scope) do |type, read|
+          (intact || ErasedLiterals.immutable_elements?(type)) && !handed?(call_node&.arguments, read)
+        end
+      end
+
+      # Whether `arguments` read the variable that `read` reads.
+      def handed?(arguments, read)
+        !arguments.nil? && Source::NodeWalker.each(arguments).any? do |node|
+          node.instance_of?(read.class) && node.slice == read.slice
+        end
+      end
+
+      # The calls that yield a memo, and of them the ones that yield it before the element.
+      MEMO_CALLS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:memo_returners))
+      MEMO_FIRST_CALLS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:memo_first))
+      private_constant :MEMO_CALLS, :MEMO_FIRST_CALLS
+
+      # The name of the parameter `call_node`'s block takes the memo in, where it takes the two values by name.
+      def memo_name(call_node)
+        return nil unless MEMO_CALLS.include?(call_node.name)
+
+        parameters = call_node.block.parameters
+        required = parameters.is_a?(Prism::BlockParametersNode) ? parameters.parameters&.requireds.to_a : []
+        memo = MEMO_FIRST_CALLS.include?(call_node.name) ? required.first : required.last
+        memo.name if required.size == 2 && memo.is_a?(Prism::RequiredParameterNode)
       end
 
       def receiver_holds_set?(receiver, scope)
@@ -140,8 +173,9 @@ module Rigor
         end
       end
 
-      def widen_receiver(receiver, scope)
-        ReceiverAlias.element_sources(receiver).reduce(scope) { |acc, read| widen_read(read, acc) }
+      # The block, where given, answers whether a binding's literals outlive the mutation.
+      def widen_receiver(receiver, scope, &)
+        ReceiverAlias.element_sources(receiver).reduce(scope) { |acc, read| widen_read(read, acc, &) }
       end
 
       # `a.each(&:strip!)`: a block argument naming a mutator mutates every element it is handed.
@@ -161,9 +195,13 @@ module Rigor
         return scope if current.nil?
 
         widened = widen(current)
+        keep = block_given? && yield(current, read)
+        scope = ErasedLiterals.drop(scope, getter, name) unless keep
         return scope if widened == current
 
-        MutationRejoin.rebind(scope, builder, name, widened, pre_state: current, kind: getter)
+        types = ErasedLiterals.kept(scope, getter, name) || [current]
+        scope = MutationRejoin.rebind(scope, builder, name, widened, pre_state: current, kind: getter)
+        keep ? ErasedLiterals.mark(scope, getter, name, *types) : scope
       end
     end
   end

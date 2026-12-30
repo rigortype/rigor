@@ -281,7 +281,7 @@ module Rigor
 
         scope = walk_for_outer_mutations(body, outer_scope)
         names = DeepErasure.parameter_names(block.parameters)
-        DeepErasure.widen_element_aliases(call_node.receiver, block.body, names, scope)
+        DeepErasure.widen_element_aliases(call_node.receiver, block.body, names, scope, call_node: call_node)
       end
 
       # `a.each(&:strip!)` mutates every element `a` hands the block ({DeepErasure.widen_symbol_proc}). Issue #3340 —
@@ -386,6 +386,7 @@ module Rigor
         return scope if getter.nil?
 
         name = ReceiverAlias.read_name(read)
+        scope = ErasedLiterals.drop(scope, getter, name) if SHAPE_MUTATORS.include?(method_name)
         current = scope.public_send(getter, name)
         synthesised = synthesised_binding?(scope, getter, name)
         if synthesised && MutationRejoin.floors_grown_carrier?(scope, name, method_name)

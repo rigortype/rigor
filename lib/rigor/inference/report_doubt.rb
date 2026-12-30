@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "captured_locals"
+require_relative "erased_literals"
 require_relative "indexed_narrowing"
 require_relative "../source/node_children"
 
@@ -23,7 +24,8 @@ module Rigor
     # the slot `name[key]` of one. A slot's mark speaks of the slot's narrowing (`Scope#indexed_narrowing`) and is read
     # only while there is one. This module owns the read side and what a write does to a mark; what sets one is the
     # caller's rule. {SlotNarrowingEscape::DoubtTrigger} is the one there is, for slots, and {.bind} carries its marks
-    # to the variables bound from them.
+    # to the variables bound from them. {ErasedLiterals} keeps marks of its own kind in the same table, which nothing
+    # here reads.
     module ReportDoubt
       # The rules that report on a call for what one name holds.
       CALL_RULES = Set["call.undefined-method", "call.possible-nil-receiver", "call.argument-type-mismatch"].freeze
@@ -137,6 +139,8 @@ module Rigor
         return result if post.report_doubts.empty? || !BINDERS.include?(node.class)
 
         bound = bind(node, entry, post)
+        kind = PLAIN_WRITES[node.class]
+        bound = ErasedLiterals.after_write(kind, node.name, node.value, entry, bound) if kind
         bound.equal?(post) ? result : [type, bound]
       end
 
@@ -178,7 +182,9 @@ module Rigor
       # `scope` with each mark one of `sources` has, where control may come from any of them.
       def carried(sources, scope)
         sources.reduce(scope) do |acc, source|
-          source.report_doubts.reduce(acc) { |inner, (ref, reasons)| inner.with_report_doubt(ref, *reasons) }
+          source.report_doubts.reduce(acc) do |inner, (ref, reasons)|
+            ref.first == ErasedLiterals::KIND ? inner : inner.with_report_doubt(ref, *reasons)
+          end
         end
       end
 

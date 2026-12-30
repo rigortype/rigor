@@ -655,6 +655,7 @@ module Rigor
       # the mark afterward when the RHS is a pure copy of a declaration-sourced ivar read; the default is to drop
       # it.
       rebuild(keep_marks ? @construction_facts : drop_origin(@construction_facts, name),
+              drop_erased_literals(:local, name),
               locals: new_locals, fact_store: new_fact_store,
               indexed_narrowings: new_indexed_narrowings,
               method_chain_narrowings: new_chain_narrowings,
@@ -901,7 +902,8 @@ module Rigor
       # ADR-58 WD1 — a method-local ivar write or narrowing is flow-live: drop any declaration-sourced mark so
       # subsequent reads of `@name` observe flow-live provenance and fire as before. The seed path uses
       # `seed_declaration_sourced_ivar` to (re-)establish the mark.
-      rebuild(ivars: @ivars.merge(name.to_sym => type).freeze,
+      rebuild(@construction_facts, drop_erased_literals(:ivar, name),
+              ivars: @ivars.merge(name.to_sym => type).freeze,
               indexed_narrowings: new_indexed_narrowings,
               method_chain_narrowings: new_chain_narrowings,
               declaration_sourced: drop_declaration_sourced_for(:ivar, name),
@@ -2670,6 +2672,15 @@ module Rigor
       rebuild(@construction_facts, @report_doubts.merge(ref.freeze => marked).freeze)
     end
 
+    # The marks without the {Inference::ErasedLiterals} one of a binding that takes a new type.
+    def drop_erased_literals(kind, name)
+      return @report_doubts if @report_doubts.empty?
+
+      ref = [Inference::ErasedLiterals::KIND, kind, name.to_sym]
+      @report_doubts.key?(ref) ? @report_doubts.except(ref).freeze : @report_doubts
+    end
+    private :drop_erased_literals
+
     def without_report_doubt(ref)
       @report_doubts.key?(ref) ? rebuild(@construction_facts, @report_doubts.except(ref).freeze) : self
     end
@@ -3092,10 +3103,10 @@ module Rigor
     def join_report_doubts(other)
       mine = @report_doubts
       theirs = other.report_doubts
-      return mine if mine.equal?(theirs) || theirs.empty?
-      return theirs if mine.empty?
+      return mine if mine.equal?(theirs) || (mine.empty? && theirs.empty?)
 
-      mine.merge(theirs) { |_, a, b| a == b ? a : (a | b).freeze }.freeze
+      merged = mine.merge(theirs) { |_, a, b| a == b ? a : (a | b).freeze }
+      Inference::ErasedLiterals.joined(merged, self, other).freeze
     end
 
     # ADR-82 WD1 — merge two branches' propagated origins (self wins on a name conflict; advisory metadata, so

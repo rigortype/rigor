@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../../source/node_children"
 require_relative "../../type"
+require_relative "../match_rebinding"
 require_relative "../operand_effects"
 require_relative "case_miss_verdict"
 require_relative "complements"
@@ -12,7 +13,7 @@ module Rigor
   module Inference
     module Narrowing
       # The `in` patterns whose edges say something about the subject: a bare class (ADR-47 WD3a) and a value pattern
-      # of literals alone (issue #4255). Plain functions on Prism nodes and `Rigor::Type` values; binding them into a
+      # of literals alone (issue #4255), and the `nil`, `true` and `false` a wider type loses (issue #4385). Plain functions on Prism nodes and `Rigor::Type` values; binding them into a
       # scope is `Narrowing`'s.
       module InPatterns
         NO_NAMES = [].freeze
@@ -108,6 +109,49 @@ module Rigor
           truthy && Narrowing.send(:literal_slot_edges, scope, slot, truthy, falsey, miss_target)
         end
 
+        # The `nil`, `true` and `false` among the alternatives of `pattern`. One of them matches every subject equal to
+        # it whatever the other alternatives do, so a subject no alternative matched is none of them.
+        def singleton_alternatives(pattern)
+          case pattern
+          when Prism::NilNode, Prism::TrueNode, Prism::FalseNode then [pattern]
+          when Prism::ParenthesesNode then singleton_alternatives(pattern.body)
+          when Prism::CapturePatternNode then singleton_alternatives(pattern.value)
+          when Prism::AlternationPatternNode
+            singleton_alternatives(pattern.left) + singleton_alternatives(pattern.right)
+          else NO_NAMES
+          end
+        end
+
+        # Issue #4385 — `[matched, unmatched]` for a pattern with a `nil`, `true` or `false` alternative over a subject
+        # {.literal_edges} cannot read (`String?`), or nil. `reader` is the `Narrowing` method that narrows a `when` of
+        # those alternatives, so `in nil` removes `nil` where `when nil` does. The matched edge narrows only where the
+        # pattern holds nothing else. A finite union of literals is {.literal_edges}' own, and an instance variable
+        # of one keeps its unmatched edge (issue #4255).
+        def singleton_edges(subject, pattern, scope, reader, rewritten = NO_NAMES)
+          nodes = singleton_alternatives(pattern)
+          return nil if nodes.empty? || may_run_code?(pattern, scope) ||
+                        MatchRebinding::Operands.known_regexp_pattern?(pattern, scope)
+
+          slot = Narrowing.send(:case_subject_slot, subject, scope)
+          return nil unless slot
+          return nil if (rewritten | OperandEffects.written_variables(pattern)).map(&:to_sym).include?(slot.name)
+
+          finite = literal_types(slot.current, [Type::Combinator.constant_of(nil)])
+          literals = literal_nodes(pattern)
+          return nil if finite && literals
+
+          matched, unmatched = Narrowing.send(reader, subject, nodes, scope)
+          [literals&.size == nodes.size ? matched : scope, finite && slot.kind == :ivar ? scope : unmatched]
+        end
+
+        # {.singleton_edges} for an `in` clause, placed as {.clause_scopes} places one of literals.
+        def singleton_clause_scopes(subject, pattern, scope, place)
+          return nil if place && !place.negative?
+
+          edges = singleton_edges(subject, pattern, scope, :case_when_scopes)
+          edges && place ? [edges.first, scope] : edges
+        end
+
         # `outer`, and the variables `node` writes or captures into when it is an `&&` / `||` chain or a conditional
         # that holds an `expr in pattern`. A literal pattern on one of them narrows nothing anywhere in it, whose
         # edges lay one operand's over the value another left.
@@ -141,10 +185,11 @@ module Rigor
         # Whether the unmatched edge of a literal pattern removes a member of `type`.
         def literal_removes?(pattern, type, scope)
           nodes = literal_nodes(pattern)
-          return false if nodes.nil?
+          _, unmatched = literal_types(type, nodes.map { |node| scope.type_of(node) }) if nodes
+          return unmatched != type if unmatched
 
-          _, unmatched = literal_types(type, nodes.map { |node| scope.type_of(node) })
-          !unmatched.nil? && unmatched != type
+          nodes = singleton_alternatives(pattern)
+          !nodes.empty? && Narrowing.send(:case_when_types, scope, type, nodes).last != type
         end
       end
     end

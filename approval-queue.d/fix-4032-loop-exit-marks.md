@@ -30,7 +30,7 @@ The loop gives the report doubt. Of the 36 false reports the rejected version re
 
 ### Known limits
 
-True reports are lost. Of 1,268 condition reports judged in a set of programs the adversarial review generated, 35 true ones (about 3%) and 85 false ones go. The doubt survives a guard and spreads to what is computed from the value:
+True reports are lost. In a set of programs the adversarial review generated, 35 of 1,268 true reports (about 3%) go, and 85 false ones; 52 false ones stay. The doubt survives a guard and spreads to what is computed from the value:
 
 ```ruby
 v = s.int

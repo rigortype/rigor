@@ -173,7 +173,7 @@ Bundler writes the `RUBY VERSION` block from the *running* Ruby whenever `bundle
 
 - `rigortype.gemspec` `required_ruby_version` range re-evaluated.
 - `Gemfile` `ruby` directive range updated to mirror the gemspec (still a range).
-- `Gemfile.lock` `RUBY VERSION` updated to the new floor (hand-edited, not regenerated).
+- `Gemfile.lock` `RUBY VERSION` updated if the floor moved (hand-edited, not regenerated).
 - `ci.yml` `ruby:` matrices list the new series, and `self-check-ruby` runs it.
 - Every copy of the range moved (the grep in Step 6).
-- `tool/ruby_reference.pin` moved to the new branch if required.
+- `tool/ruby_reference.pin` moved to the new branch if required, with the catalogs regenerated in the same commit.

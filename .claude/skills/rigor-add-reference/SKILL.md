@@ -34,8 +34,8 @@ For a file the extractor does not name, `git -C references/ruby show HEAD:vm_eva
 
 The catalogs cite C source by line number (`defined_at: references/ruby/array.c:8870`), so the pin and the catalogs move in **one commit**.
 
-1. Copy `data/builtins/ruby_core/` aside, under `tmp/`.
-2. With the pin unchanged, run `nix develop --command make extract-builtin-catalogs` and keep `git diff data/builtins/ruby_core`. What it removes are hand corrections the extractor does not derive (`raises` in `c_effects`, [#756](https://github.com/rigortype/rigor/issues/756)). Restore the files with `git checkout -- data/builtins/ruby_core`.
+1. Run `bin/sync-references`, and copy `data/builtins/ruby_core/` aside, under `tmp/`.
+2. With the pin unchanged, run `nix develop --command make extract-builtin-catalogs` and save `git diff data/builtins/ruby_core` to `tmp/corrections.diff`. What it removes are hand corrections the extractor does not derive (`raises` in `c_effects`, [#756](https://github.com/rigortype/rigor/issues/756)). Restore the files with `git checkout -- data/builtins/ruby_core`.
 3. Read the new commit with `git ls-remote https://github.com/ruby/ruby.git refs/heads/<branch>`, taking `<branch>` from the pin file, and write it to `commit`. For a new Ruby minor, change `branch` too.
 4. Run `bin/sync-references`, then the extraction again.
 5. Reapply each correction from step 2, unless the C body no longer raises.

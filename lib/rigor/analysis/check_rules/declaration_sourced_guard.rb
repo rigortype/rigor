@@ -93,6 +93,12 @@ module Rigor
           node.is_a?(Prism::LocalVariableReadNode) && scope.declaration_sourced?(:range_narrowing, node.name)
         end
 
+        # What `call.wrong-arity` and `call.argument-type-mismatch` ask of a receiver: either of the two readings above
+        # says its class is not one to judge a call against.
+        def receiver_class_unproven?(node, type, scope)
+          open_guard_narrowed?(node, type, scope) || range_numeric?(node, scope)
+        end
+
         # The globals whose declared seeds `node` still reads, empty for none: a read of a marked global, or of a
         # local copied from one or more (`sep = $/`, `Scope#declaration_sourced_global_copies`), bare or in
         # parentheses (`($stdout)`).

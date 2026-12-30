@@ -53,8 +53,7 @@ module Rigor
           receiver_type = facts.receiver_type
           class_name = ReceiverPredicates.concrete_class_name(receiver_type)
           return nil if class_name.nil?
-          return nil if DeclarationSourcedGuard.open_guard_narrowed?(call_node.receiver, receiver_type, scope)
-          return nil if DeclarationSourcedGuard.range_numeric?(call_node.receiver, scope)
+          return nil if DeclarationSourcedGuard.receiver_class_unproven?(call_node.receiver, receiver_type, scope)
 
           # Issue #879 — the receiver whose surface `call.undefined-method` already refuses to enumerate.
           # Deciding an arity against a declaration this rule cannot prove the receiver actually runs is the

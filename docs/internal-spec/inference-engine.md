@@ -388,16 +388,16 @@ Every certainty reader (except total `case`, `Narrowing.exhausted_when_case?` [#
 | Rule | Gate | Criterion |
 | --- | --- | --- |
 | `call.undefined-method` | `UndefinedMethod.finding_for` / `union_undefined_method_diagnostic` (`open_guard_narrowed?`) | Declines on a marked local typed `Object` / `BasicObject`; such a union arm does not count as lacking the method. |
-| `call.wrong-arity` | `WrongArity.diagnostic` (`open_guard_narrowed?`) | Declines on a marked receiver typed `Object` / `BasicObject`. |
-| `call.argument-type-mismatch` | `ArgumentType.diagnostic` (`open_guard_narrowed?`) | Declines on a marked receiver typed `Object` / `BasicObject`. |
+| `call.wrong-arity` | `WrongArity.diagnostic` (`receiver_class_unproven?` → `open_guard_narrowed?`) | Declines on a marked receiver typed `Object` / `BasicObject`. |
+| `call.argument-type-mismatch` | `ArgumentType.diagnostic` (`receiver_class_unproven?` → `open_guard_narrowed?`) | Declines on a marked receiver typed `Object` / `BasicObject`. |
 | `call.possible-nil-receiver` | `NilReceiver.diagnostic` (`withholds_nil?`) | Declines on marked `:local` / `:popped_element` (for `:global_copy`, only when file writes to that global carry no `nil`). |
 | `call.argument-type-mismatch` | `single_argument_mismatch` / `nil_arg_overload_mismatch` | Declines on marked argument whose type is `nil`. |
 | `call.argument-type-mismatch` | `declaration_sourced_nil_only_mismatch?` | Declines when marked **and** rejection is caused solely by `nil` ([#2863](https://github.com/rigortype/rigor/issues/2863)). |
 | `call.argument-type-mismatch` | `single_argument_mismatch` / `overload_argument_mismatch` (`written_type`) | Global seed / copy judged by union of file's writes to those globals. |
 | `call.argument-type-mismatch` | `single_argument_mismatch` (`declared_only_rejection?`) | Withholds when every rejected member is a declared-only member of a joined global. |
 | `call.undefined-method` | `diagnostic` (`range_numeric?`, `number_may_answer?`) | Declines on a `:range_narrowing` receiver, bare or in parentheses, for a method `Integer`, `Float`, `Rational` or `Complex` may answer ([#4375](https://github.com/rigortype/rigor/issues/4375)). |
-| `call.wrong-arity` | `diagnostic` (`range_numeric?`) | Declines on a `:range_narrowing` receiver. |
-| `call.argument-type-mismatch` | `diagnostic` (`range_numeric?`) | Declines on a call whose receiver is `:range_narrowing`. |
+| `call.wrong-arity` | `diagnostic` (`receiver_class_unproven?` → `range_numeric?`) | Declines on a `:range_narrowing` receiver. |
+| `call.argument-type-mismatch` | `diagnostic` (`receiver_class_unproven?` → `range_numeric?`) | Declines on a call whose receiver is `:range_narrowing`. |
 | `def.return-type-mismatch` | `return_type_mismatch_diagnostic` | Global seed / copy judged by file writes; otherwise withheld on `declared_only_rejection?`. |
 
 ### Constant Lookup and Cross-File Value Constants

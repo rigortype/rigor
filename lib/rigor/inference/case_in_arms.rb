@@ -7,10 +7,11 @@ require_relative "untyped_rejoin"
 module Rigor
   module Inference
     # Issue #4376 — whether a `case ... in` with no `else` may answer no `nil` in value position. An unmatched one
-    # raises `NoMatchingPatternError`, but `ExpressionTyper` types its arms under the enclosing scope: an arm sees neither
-    # its pattern's captures nor anything its clause rebinds or mutates, and the `nil` is what keeps a stale reading
-    # from being judged. So it is dropped only where nothing can have changed before an arm's value is read: no clause
-    # has a guard, no pattern captures a local already bound, and each body is empty or one {.plain?} expression.
+    # raises `NoMatchingPatternError`, but `ExpressionTyper` types its arms under the enclosing scope: an arm sees
+    # neither its pattern's captures nor anything its clause rebinds or mutates, and the `nil` is what keeps a stale
+    # reading from being judged. So it is dropped only where nothing can have changed before an arm's value is read:
+    # no clause has a guard, no pattern captures a local already bound, and each body is empty or one {.plain?}
+    # expression.
     module CaseInArms
       # The nodes a plain expression is made of. A write, a block, a statement list of two, and every form not listed
       # here make the expression not plain.

@@ -103,7 +103,8 @@ module Rigor
           return false if registry.nil? || registry.empty?
 
           carrier_classes(scope.type_of(receiver_node)).any? do |klass|
-            %i[[] []=].any? { |name| !registry.lookup(class_name: klass, method_name: name, kind: :instance).nil? }
+            !registry.lookup(class_name: klass, method_name: :[], kind: :instance).nil? ||
+              !registry.lookup(class_name: klass, method_name: :[]=, kind: :instance).nil?
           end
         end
 

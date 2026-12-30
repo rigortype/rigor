@@ -115,12 +115,14 @@ module Rigor
         end
 
         def build_override_visibility_diagnostic(path, def_node, parent_class, parent_visibility, override_visibility)
+          name = Source::Utf8Text.joinable(def_node.name)
+          parent_label = Source::Utf8Text.joinable(parent_class)
           Diagnostic.from_name_loc(
             def_node,
             rule: RULE_OVERRIDE_VISIBILITY_REDUCED,
             path: path,
-            message: "visibility of `#{def_node.name}' reduced from #{parent_visibility} to " \
-                     "#{override_visibility} (overrides #{parent_class}##{def_node.name}); " \
+            message: "visibility of `#{name}' reduced from #{parent_visibility} to " \
+                     "#{override_visibility} (overrides #{parent_label}##{name}); " \
                      "breaks substitutability",
             severity: :warning,
             method_name: def_node.name.to_s

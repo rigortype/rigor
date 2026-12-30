@@ -314,11 +314,13 @@ module Rigor
         end
 
         def build_visibility_mismatch_diagnostic(path, call_node, receiver_name)
+          name = Source::Utf8Text.joinable(call_node.name)
+          receiver = Source::Utf8Text.joinable(receiver_name)
           Diagnostic.from_message_loc(
             call_node,
             rule: RULE_VISIBILITY_MISMATCH,
             path: path,
-            message: "private method `#{call_node.name}' called on #{receiver_name} receiver",
+            message: "private method `#{name}' called on #{receiver} receiver",
             severity: :error,
             receiver_type: receiver_name,
             method_name: call_node.name.to_s

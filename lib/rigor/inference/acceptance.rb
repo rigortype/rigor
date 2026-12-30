@@ -482,7 +482,8 @@ module Rigor
 
           Type::AcceptsResult.no(
             mode: mode,
-            reasons: "Nominal[#{self_type.class_name}] rejects Singleton[#{other_type.class_name}]"
+            reasons: "Nominal[#{Source::Utf8Text.joinable(self_type.class_name)}] rejects " \
+                     "Singleton[#{Source::Utf8Text.joinable(other_type.class_name)}]"
           )
         end
 
@@ -490,7 +491,7 @@ module Rigor
           if CLASS_OBJECT_NOMINALS.include?(self_type.class_name) && self_type.type_args.empty?
             return Type::AcceptsResult.yes(
               mode: mode,
-              reasons: "#{other_type.describe} is-a #{self_type.class_name}"
+              reasons: "#{other_type.describe} is-a #{Source::Utf8Text.joinable(self_type.class_name)}"
             )
           end
 
@@ -1338,7 +1339,8 @@ module Rigor
           if target_class.nil? || actual_class.nil?
             return Type::AcceptsResult.maybe(
               mode: mode,
-              reasons: "subtype check unresolved (#{kind}: #{actual_name} <= #{target_name})"
+              reasons: "subtype check unresolved (#{kind}: #{Source::Utf8Text.joinable(actual_name)} <= " \
+                       "#{Source::Utf8Text.joinable(target_name)})"
             )
           end
 

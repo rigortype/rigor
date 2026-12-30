@@ -882,9 +882,11 @@ module Rigor
         end
 
         def build_argument_type_diagnostic(path, call_node, class_name, mismatch)
-          method_label = "`#{call_node.name}' on #{class_name}"
-          parameter_label = mismatch[:name] ? "parameter `#{mismatch[:name]}' of #{method_label}" : method_label
+          method_label = "`#{Source::Utf8Text.joinable(call_node.name)}' on #{Source::Utf8Text.joinable(class_name)}"
+          parameter = mismatch[:name] && Source::Utf8Text.joinable(mismatch[:name])
+          parameter_label = parameter ? "parameter `#{parameter}' of #{method_label}" : method_label
           expected = mismatch[:expected]
+          expected = Source::Utf8Text.joinable(expected) if expected.is_a?(String)
           expected_description = expected.is_a?(String) ? expected : expected.describe(:short)
           message = "argument type mismatch at #{parameter_label}: " \
                     "expected #{expected_description}, " \

@@ -69,12 +69,14 @@ module Rigor
         end
 
         def build_override_return_widened_diagnostic(path, def_node, parent_class, parent_return, override_return)
+          name = Source::Utf8Text.joinable(def_node.name)
+          parent_label = Source::Utf8Text.joinable(parent_class)
           Diagnostic.from_name_loc(
             def_node,
             rule: RULE_OVERRIDE_RETURN_WIDENED,
             path: path,
-            message: "return type of `#{def_node.name}' widened from #{parent_return.describe(:short)} " \
-                     "to #{override_return.describe(:short)} (overrides #{parent_class}##{def_node.name}); " \
+            message: "return type of `#{name}' widened from #{parent_return.describe(:short)} " \
+                     "to #{override_return.describe(:short)} (overrides #{parent_label}##{name}); " \
                      "breaks substitutability",
             severity: :warning,
             method_name: def_node.name.to_s

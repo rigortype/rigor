@@ -306,7 +306,7 @@ module Rigor
 
         def build_arity_diagnostic(path, call_node, class_name, min, max, actual)
           range = min == max ? min.to_s : "#{min}..#{max}"
-          method_label = "`#{call_node.name}' on #{class_name}"
+          method_label = "`#{Source::Utf8Text.joinable(call_node.name)}' on #{Source::Utf8Text.joinable(class_name)}"
           message = "wrong number of arguments to #{method_label} (given #{actual}, expected #{range})"
           Diagnostic.from_message_loc(
             call_node,

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../trinary"
+require_relative "../source/utf8_text"
 require_relative "../value_semantics"
 require_relative "acceptance_router"
 require_relative "plain_lattice"
@@ -35,7 +36,7 @@ module Rigor
       end
 
       def describe(verbosity = :short)
-        "Method<#{receiver_type.describe(verbosity)}##{method_name}>"
+        "Method<#{receiver_type.describe(verbosity)}##{Source::Utf8Text.joinable(method_name)}>"
       end
 
       def erase_to_rbs

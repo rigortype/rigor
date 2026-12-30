@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../trinary"
+require_relative "../source/utf8_text"
 require_relative "../value_semantics"
 require_relative "acceptance_router"
 require_relative "plain_lattice"
@@ -31,9 +32,9 @@ module Rigor
       end
 
       def describe(verbosity = :short)
-        return name if type_args.empty?
+        return Source::Utf8Text.joinable(name) if type_args.empty?
 
-        "#{name}[#{type_args.map { |arg| arg.describe(verbosity) }.join(', ')}]"
+        "#{Source::Utf8Text.joinable(name)}[#{type_args.map { |arg| arg.describe(verbosity) }.join(', ')}]"
       end
 
       # A facet never reaches erasure on its own (`Dynamic#erase_to_rbs` is `untyped`); spelled as RBS for a

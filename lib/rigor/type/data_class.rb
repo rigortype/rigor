@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../trinary"
+require_relative "../source/utf8_text"
 require_relative "../value_semantics"
 require_relative "acceptance_router"
 require_relative "plain_lattice"
@@ -41,7 +42,7 @@ module Rigor
       end
 
       def describe(_verbosity = :short)
-        return "singleton(#{class_name})" if class_name
+        return "singleton(#{Source::Utf8Text.joinable(class_name)})" if class_name
 
         "Data.define(#{members.map(&:inspect).join(', ')})"
       end

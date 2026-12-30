@@ -186,6 +186,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     refinement_block_self?()
     repeated_or_write?(req:node)
     repeated_or_writes()
+    report_doubts()
     run_generation()
     seed_declaration_sourced_global(req:name,req:type)
     seed_declaration_sourced_ivar(req:name,req:type)
@@ -257,6 +258,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     with_range_narrowing_mark(req:name)
     with_rejoined_locals(req:bindings)
     with_repeated_or_writes(req:nodes)
+    with_report_doubt(req:ref)
     with_self_type(req:type)
     with_singleton_class_body(req:flag)
     with_source_path(req:path)
@@ -270,6 +272,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     without_local_declaration_marks(req:name)
     without_method_chain_narrowing(req:receiver_kind,req:receiver_name,req:method_name)
     without_method_chain_narrowings_for(req:receiver_kind,req:receiver_name)
+    without_report_doubt(req:ref)
   ].freeze
 
   SCOPE_SINGLETON = %w[empty(key:environment,key:source_path)].freeze

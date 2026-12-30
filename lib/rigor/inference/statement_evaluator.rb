@@ -76,6 +76,7 @@ require_relative "loop_value_record"
 require_relative "project_yielder"
 require_relative "return_barrier"
 require_relative "repeated_or_writes"
+require_relative "report_doubt"
 require_relative "rewrite_mutation"
 require_relative "unknown_store_widening"
 require_relative "unmodelled_use"
@@ -497,7 +498,7 @@ module Rigor
         handler = HANDLERS[node.class]
         record_operand_raises(node) if handler.nil? || TYPED_OPERAND_NODES.include?(node.class)
         result = forget_aliased_key_guards(node, forget_implicit_call_guards(node, send(handler, node))) if handler
-        return MatchRebinding::Operators.past(node, @scope, result) if handler
+        return MatchRebinding::Operators.past(node, @scope, ReportDoubt.past(node, @scope, result)) if handler
 
         # Default: the node is treated as a pure expression. Type it through the existing expression typer (which
         # observes the current scope's locals) and leave the scope unchanged, but for the match globals a call in it
@@ -1412,7 +1413,7 @@ module Rigor
         current = scope
         raising = typing_state[RETRY_FRAMES]
         node.body.each do |stmt|
-          entered = current
+          entered = current = SlotNarrowingEscape.before_statement(stmt, current, self)
           result_type, current = sub_eval(stmt, current)
           # ADR-135 S3 (#3541, #3578, #3558) — the unmodelled uses the statement holds where no post-call effect runs.
           current = UnmodelledUse.after_statement(stmt, current, self, entered)
@@ -2861,8 +2862,8 @@ module Rigor
       # shape.
       def in_branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope)
         truthy_scope, narrowed_falsey = Narrowing.case_clause_scopes(subject, branch, falsey_scope)
-        [PatternBindings.apply_in_pattern_bindings(subject_type, subject, branch.pattern, truthy_scope, self),
-         narrowed_falsey]
+        bound = PatternBindings.apply_in_pattern_bindings(subject_type, subject, branch.pattern, truthy_scope, self)
+        [ReportDoubt.rebind(branch.pattern, subject, bound), narrowed_falsey]
       end
 
       def eval_case_else(else_clause, falsey_scope)
@@ -3281,15 +3282,17 @@ module Rigor
       # stays `:ok | :retrying`. A counter moves again (`0 | 1` meets `2`), so the entry is then widened to the Nominal
       # envelope of everything both passes saw, and evaluated once more; that pass is taken as converged.
       def eval_retried_begin(node, entry, edge)
-        literal = widen_entry_for_retry(RetryWidening.new(entry: entry, edge: edge, envelope: false))
-        return nil unless literal
+        typed = widen_entry_for_retry(RetryWidening.new(entry: entry, edge: edge, envelope: false))
+        literal = RetrySlotWidening.carry_doubts(typed || entry, edge.retry_scopes, node)
+        return nil if literal.equal?(entry)
 
         closing = edge.fresh
         result = eval_begin_paths(node, literal, closing)
         return result unless widen_entry_for_retry(RetryWidening.new(entry: literal, edge: closing, envelope: false))
 
-        widened = widen_entry_for_retry(RetryWidening.new(entry: entry, edge: edge.merge(closing), envelope: true))
-        eval_begin_paths(node, widened || literal, nil)
+        edge = edge.merge(closing)
+        widened = widen_entry_for_retry(RetryWidening.new(entry: entry, edge: edge, envelope: true))
+        eval_begin_paths(node, RetrySlotWidening.carry_doubts(widened || literal, edge.retry_scopes, node), nil)
       end
 
       def eval_begin_paths(node, entry, edge)
@@ -4040,6 +4043,7 @@ module Rigor
 
         breaks.reduce(continuation) do |cont, break_scope|
           names.reduce(cont) do |acc, name|
+            acc = ReportDoubt.joined(break_scope, name, acc)
             break_value = CapturedLocals.bound_type(break_scope, name)
             current = CapturedLocals.bound_type(acc, name)
             next acc if break_value.nil? || Type::Combinator.untyped?(current)
@@ -4389,6 +4393,7 @@ module Rigor
           else
             bind_for_index(node.index, element_type, post_coll)
           end
+        bound = ReportDoubt.rebind(node.index, node.collection, bound)
         body_entry = LastLine.forget_if_set(bound, node.statements)
         body_entry = forget_guard_for_body(node, post_coll, body_entry)
         loop_content_entry(node.statements, post_coll, body_entry)

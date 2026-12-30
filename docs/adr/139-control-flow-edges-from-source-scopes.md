@@ -72,7 +72,7 @@ rows rather than keeping a second table.
 |---|---|---|
 | binding | `locals`, `ivars`, `cvars`, `globals` | `Dynamic[top]` |
 | fact | `fact_store`, `indexed_narrowings`, `method_chain_narrowings`, `constant_narrowings`, `bot_guard_classes`, `struct_fold_safe_locals` | absent |
-| mark | `declaration_sourced`, `published_constant_sourced`, `repeated_or_writes`, `optimistic_locals`, `optimistic_ivars`, `local_origins`, `ivar_origins`, `guard_records`, `construction_facts` | the field's own `Scope#join` rule, folded over the sources |
+| mark | `declaration_sourced`, `published_constant_sourced`, `repeated_or_writes`, `optimistic_locals`, `optimistic_ivars`, `local_origins`, `ivar_origins`, `guard_records`, `construction_facts`, `report_doubts` | the field's own `Scope#join` rule, folded over the sources |
 | frame | `self_type`, `source_path`, `lexical_nesting`, `singleton_class_body`, `opaque_block_self`, `block_self_unknown`, `match_frame`, `declared_refinements` | the entry's |
 | side table | `dynamic_origins`, `void_origins`, `plugin_typed_calls`, `optimistic_origins` | shared by reference |
 | environment | `environment`, `discovery` | the entry's |

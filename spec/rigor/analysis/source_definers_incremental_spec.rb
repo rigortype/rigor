@@ -127,6 +127,33 @@ RSpec.describe "source definers of an interface member across files (#2823)" do
     end
   end
 
+  # The class row asks whether the source declares a stdlib name, so both the file that declares it and its removal
+  # re-check the caller.
+  it "re-checks an unchanged caller when the source declares a stdlib name, and when it stops" do
+    Dir.mktmpdir do |tmp|
+      lib = File.join(tmp, "lib")
+      sig = File.join(tmp, "sig")
+      [lib, sig].each { |dir| Dir.mkdir(dir) }
+      File.write(File.join(sig, "pick.rbs"), <<~RBS)
+        class Pick
+          def log: (Logger) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
+        end
+      RBS
+      File.write(File.join(lib, "a.rb"), "Pick.new.log(IO.new(1)) { |v| Rigor.dump_type(v) }\n")
+      config = Rigor::Configuration.new("paths" => [lib], "signature_paths" => [sig], "libraries" => ["logger"])
+      snapshot = Rigor::Cache::IncrementalSnapshot.new(root: File.join(tmp, ".cache"))
+      added = File.join(lib, "added.rb")
+      expect(process_run(config, [lib], snapshot)).to eq(["String"])
+
+      File.write(added, "class Logger < IO\nend\n")
+      expect(cold_run(config)).to eq(["Dynamic[top]"])
+      expect(process_run(config, [lib], snapshot)).to eq(["Dynamic[top]"])
+
+      File.delete(added)
+      expect(process_run(config, [lib], snapshot)).to eq(["String"])
+    end
+  end
+
   # ADR-129 WD1's key audit: a warm run's unchanged files hold their definitions as handles, which resolve through the
   # run's `DefNodeResolver` Frame. The memo does not key on it, so its computation asks only whether a def is there.
   it "keys a warm run's answer on the run's definition resolver, under the memo audit" do

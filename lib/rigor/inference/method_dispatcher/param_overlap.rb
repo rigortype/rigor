@@ -124,11 +124,21 @@ module Rigor
           def reopened?(class_name, member) = !source_definers.nil? && source_definers.call(class_name, member)
 
           # Whether no class is below both, by the proof `call.argument-type-mismatch` reads
-          # ({Analysis::CheckRules::ClassObjectFlow.provably_disjoint?}): core and stdlib classes alone. It reads
-          # nothing of the project, so it files no dependency edge.
+          # ({Analysis::CheckRules::ClassObjectFlow.provably_disjoint?}): core and stdlib classes alone. A name the
+          # project's source declares is its own class and not the one that proof reads, unless it is a core class,
+          # which a declaration can only reopen.
           def apart?(lhs, rhs)
+            return false if redeclared?(lhs) || redeclared?(rhs)
+
             proof = Environment::MemberConsistency::RbsProof.new(loader)
             Analysis::CheckRules::ClassObjectFlow.provably_disjoint?(lhs, rhs, loader, proof)
+          end
+
+          private
+
+          def redeclared?(name)
+            name = name.to_s.delete_prefix("::")
+            source_definers.respond_to?(:declares?) && !loader.core_class?(name) && source_definers.declares?(name)
           end
         end
 

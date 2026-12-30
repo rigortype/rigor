@@ -329,6 +329,8 @@ and two constants may name one class (`Errno::EWOULDBLOCK`). The class row's `:n
 (`singleton(C)`, a literal's unrelated class, a tuple's `Array`), MUST answer `:unknown` unless the proof
 `call.argument-type-mismatch` reads (`ClassObjectFlow.provably_disjoint?` over
 `Environment::MemberConsistency::RbsProof`, #4239) calls the two apart: core and standard library classes whose
-signatures agree with Ruby, never a project or gem class, a module or an unresolved name. `:unknown` is undecided: the
+signatures agree with Ruby, never a project or gem class, a module or an unresolved name. A standard library name the
+project's source declares (`class Logger < IO`) is the project's own class and is not proven apart either; a core
+class, which a declaration can only reopen, still is. `:unknown` is undecided: the
 walk goes on, the parameter stays unbound where the overloads disagree, and no other overload is bound in its place
 (#3994).

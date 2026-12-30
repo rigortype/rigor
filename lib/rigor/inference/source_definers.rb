@@ -61,6 +61,13 @@ module Rigor
         Analysis::CarryingCache.fetch(by_member, member, "source definers", name) { may_define?(name, member) }
       end
 
+      # Whether the project's source declares a class or module `name`. The existence edge is filed whichever way it
+      # answers, so a later file that declares it re-checks the asker (ADR-46).
+      def declares?(name)
+        Analysis::DependencyRecorder.read_last_segment(:class, name) if Analysis::DependencyRecorder.active?
+        @scope.discovered_classes.key?(name) || @scope.known_user_class?(name)
+      end
+
       private
 
       # One thread-local slot, replaced by a new run's ({RefinedDispatch::ConstructedClass}'s shape). Where no runner

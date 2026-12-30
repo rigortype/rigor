@@ -42,6 +42,8 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
         def made: [T] (singleton(T)) { (T) -> void } -> void | (Widget) { (Widget) -> void } -> void
         def held: () -> Widget
         def record: (User) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
+        def log: (Logger) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
+        def num: (Integer) { (Integer) -> void } -> void | (String) { (String) -> void } -> void
         def rnd: (Random::Base) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
         def retry: (Errno::EAGAIN) { (Integer) -> void } -> void | (SystemCallError) { (String) -> void } -> void
         def rows: (_Each[untyped]) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
@@ -179,6 +181,22 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
   it "does not bind past a class row between project classes" do
     expect(bound("record(Admin.new) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
     expect(errors("record(Admin.new) { |v| v.upcase }")).to eq([])
+  end
+
+  # `class Logger < IO` in the source is the project's class, not the stdlib one the signatures declare. A core class
+  # can only be reopened, so it stays proven.
+  it "does not call a stdlib name the source declares apart from its signature's superclass chain" do
+    expect(dumps("", "record_log")).to eq(["String"])
+    expect(dumps("class Logger < IO\nend\n", "record_log")).to eq(["Dynamic[top]"])
+    expect(dumps("Logger = Class.new(IO)\n", "record_log")).to eq(["Dynamic[top]"])
+    expect(dumps("class String\n  def shout = upcase\nend\n", "num")).to eq(["Integer"])
+  end
+
+  def dumps(prelude, method)
+    call = method == "num" ? "num(1)" : "log(IO.new(1))"
+    source = "#{prelude}pk = Pick.new\npk.#{call} { |v| Rigor.dump_type(v) }\n"
+    analyze(source, sig: sig).diagnostics.select { |d| d.rule.to_s == "dump.type" }
+                             .map { |d| d.message.delete_prefix("dump_type: ") }
   end
 
   # `Random < Random::Base` is missing from the signatures.

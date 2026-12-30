@@ -33,9 +33,7 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
           def call: (*untyped) -> untyped
         end
 
-        interface _Unsatisfied
-          def lines_of: () -> String
-        end
+        type callable = _Caller | Proc
 
         class Sink
           def take_int: (Integer value) -> void
@@ -51,30 +49,22 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
           def take_array_or_method: (Array[Integer] | Method value) -> void
           def take_object: (Object value) -> void
           def take_unbound: (UnboundMethod value) -> void
+          def take_methods: (Array[Method] values) -> void
+          def take_method_kw: (f: Method) -> void
           def pick_method: (String value) -> :string
                          | (Method value) -> :method
+          def method_first: (Method value) -> :method
+                          | (untyped value) -> :untyped
           def untyped_first: (untyped value) -> :untyped
                            | (Method value) -> :method
-          def callable_first: (_Caller value) -> :caller
-                            | (Method value) -> :method
-          def unmet_first: (_Unsatisfied value) -> :unmet
-                         | (Method value) -> :method
-          def proc_first: (Proc | Method value) -> :either
-                        | (untyped value) -> :untyped
-          def take_tostr: (_ToStr value) -> void
-          def take_opt_kw: (Integer value, ?name: String) -> void
-          def take_kwsplat: (Integer value, **untyped opts) -> void
-          def take_req_kw: (Integer value, name: String) -> void
-          def take_rest: (Integer value, *Integer more) -> void
-          def plain_pick: (String value) -> void
-                        | (Integer value) -> void
-          %a{rigor:v1:param: value is non-empty-string}
-          def pick: (String value) -> void
-                  | (Integer value) -> void
-          %a{rigor:v1:param: value is non-empty-array[Integer]}
-          def take_ids: (Array[Integer] value) -> void
-          %a{rigor:v1:param: value is non-empty-hash[Symbol, Integer]}
-          def take_attrs: (Hash[Symbol, Integer] value) -> void
+          def two_args: (untyped value, string name) -> :untyped
+                      | [T] (T value, Integer n) -> :generic
+          def by_keyword: (f: untyped) -> :untyped
+                        | (f: Method) -> :method
+          def by_alias: (callable value) -> :alias
+                      | (Method value) -> :method
+          def either: (Proc | Method value) -> :either
+                    | (untyped value) -> :untyped
         end
 
         class Nums
@@ -147,19 +137,25 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
         expect(arg_mismatches(source).map(&:line)).to eq([1])
       end
 
-      def selected(method_name)
+      def selected(call)
         source = "require \"rigor/testing\"\ninclude Rigor::Testing\n" \
-                 "assert_type(\"?\", Sink.new.#{method_name}(\"x\".method(:upcase)))\n"
+                 "m = \"x\".method(:upcase)\nassert_type(\"?\", Sink.new.#{call})\n"
         diagnostics_for(source).find { |d| d.rule == "assert.type-mismatch" }.message[/got "(.*)"/, 1]
       end
 
-      it "keeps the earlier overload that takes it through `untyped` or an interface it satisfies" do
-        expect([selected(:untyped_first), selected(:callable_first)]).to eq([":untyped", ":caller"])
+      # Selection judges the value as it did before #4424, so the chosen overload does not move.
+      it "selects the overload it selected when selection did not know the value was a Method" do
+        calls = ["pick_method(m)", "method_first(m)", "untyped_first(m)", "two_args(m, 1)", "by_keyword(f: m)",
+                 "by_alias(m)", "either(m)"]
+
+        expect(calls.map { |call| selected(call) })
+          .to eq([":string", ":untyped", ":untyped", ":generic", ":untyped", ":alias", ":untyped"])
       end
 
-      it "selects the overload that declares Method where the earlier one does not take it" do
-        expect([selected(:pick_method), selected(:unmet_first), selected(:proc_first)])
-          .to eq([":method", ":method", ":either"])
+      it "stays silent for a keyword or a container holding the value where Method is declared" do
+        source = "m = \"x\".method(:upcase)\nSink.new.take_methods([m])\nSink.new.take_method_kw(f: m)\n"
+
+        expect(arg_mismatches(source)).to be_empty
       end
     end
 

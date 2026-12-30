@@ -187,7 +187,7 @@ module Rigor
         def self.declaration_admits?(declared, *write_types)
           return false if declared.nil?
 
-          write_types.none? { |type| Inference::Acceptance.accepts(declared, type, mode: :gradual).no? }
+          write_types.none? { |type| Inference::Acceptance.accepts(declared, type, mode: :declared).no? }
         end
 
         # Pulls a single concrete class name from an ivar write's rvalue type. Returns nil when the type is

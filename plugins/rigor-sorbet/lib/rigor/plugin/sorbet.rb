@@ -695,7 +695,7 @@ module Rigor
         inferred, asserted = check
         return if inferred.nil?
 
-        result = asserted.accepts(inferred)
+        result = asserted.accepts(inferred, mode: :declared)
         return unless result.no?
 
         @assert_type_mismatches[call_node] = [display_for_type(inferred), display_for_type(asserted)]

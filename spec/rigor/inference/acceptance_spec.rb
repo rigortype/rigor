@@ -621,21 +621,25 @@ RSpec.describe Rigor::Inference::Acceptance do
       either = Rigor::Type::Combinator.union(nominal("Method"), nominal("Proc"))
 
       [nominal("Method"), nominal("Object"), optional, either].each do |declared|
-        expect(accepts(declared, bound)).to be_yes, declared.describe
+        expect(accepts(declared, bound, mode: :declared)).to be_yes, declared.describe
       end
+    end
+
+    it "is not a Method to overload selection and the container readers, which ask `:gradual`" do
+      expect(accepts(nominal("Method"), bound)).to be_no
     end
 
     it "is rejected where a Method is not admitted" do
       wrong = Rigor::Type::Combinator.union(nominal("Integer"), nominal("String"))
 
-      expect(accepts(wrong, bound)).to be_no
-      expect(accepts(nominal("UnboundMethod"), bound)).to be_no
+      expect(accepts(wrong, bound, mode: :declared)).to be_no
+      expect(accepts(nominal("UnboundMethod"), bound, mode: :declared)).to be_no
       expect(accepts(nominal("Method"), nominal("UnboundMethod"))).to be_no
     end
   end
 
   # #4424: a carrier with no branch in `accepts_nominal` is rejected where its own class is declared. Every carrier
-  # class under `Rigor::Type` is either sampled against that class or listed as having none.
+  # class under `Rigor::Type` is either sampled against that class, as a declared-type reader asks, or listed here.
   describe "every carrier against its own class" do
     it "samples or excuses every carrier class" do
       carriers = Rigor::Type.constants.map { |name| Rigor::Type.const_get(name) }
@@ -648,7 +652,7 @@ RSpec.describe Rigor::Inference::Acceptance do
 
     acceptance_carrier_samples.each do |carrier, (type, class_name)|
       it "Nominal[#{class_name}] does not reject a #{carrier.name.split('::').last}" do
-        expect(accepts(Rigor::Type::Combinator.nominal_of(class_name), type)).not_to be_no
+        expect(accepts(Rigor::Type::Combinator.nominal_of(class_name), type, mode: :declared)).not_to be_no
       end
     end
   end

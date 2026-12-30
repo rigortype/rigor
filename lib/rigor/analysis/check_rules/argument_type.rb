@@ -349,7 +349,7 @@ module Rigor
 
         def class_singleton_refuses?(rbs_type, arg_type, scope)
           translated = translate_param_type(rbs_type, scope.environment)
-          translated.is_a?(Type::Singleton) && Inference::Acceptance.accepts(translated, arg_type, mode: :gradual).no?
+          translated.is_a?(Type::Singleton) && Inference::Acceptance.accepts(translated, arg_type, mode: :declared).no?
         end
 
         # The matching positional RBS param across every overload, or nil when
@@ -526,7 +526,7 @@ module Rigor
         def rigor_type_accepts_arg?(param_type, arg_type)
           return true if param_type.is_a?(Type::Dynamic) || param_type.is_a?(Type::Top)
 
-          !Inference::Acceptance.accepts(param_type, arg_type, mode: :gradual).no?
+          !Inference::Acceptance.accepts(param_type, arg_type, mode: :declared).no?
         end
 
         # Walks the RBS parameter type, mirroring {#rbs_type_admits_nil?}. The
@@ -566,7 +566,7 @@ module Rigor
           translated = translate_param_type(rbs_type, scope.environment)
           return true if translated.is_a?(Type::Dynamic) || translated.is_a?(Type::Top)
 
-          !Inference::Acceptance.accepts(translated, arg_type, mode: :gradual).no?
+          !Inference::Acceptance.accepts(translated, arg_type, mode: :declared).no?
         end
 
         # An interface param (`_ToInt`, a project's `_Quacker`) refuses the argument only when
@@ -756,7 +756,7 @@ module Rigor
           return false if param_type.is_a?(Type::Dynamic) || param_type.is_a?(Type::Top)
           return false if type.is_a?(Type::Dynamic) || type.is_a?(Type::Top)
 
-          Inference::Acceptance.accepts(param_type, type, mode: :gradual).no?
+          Inference::Acceptance.accepts(param_type, type, mode: :declared).no?
         end
 
         # Issue #2656 — a local a class guard narrowed from a `Dynamic` value
@@ -774,13 +774,13 @@ module Rigor
 
           members = arg_type.is_a?(Type::Union) ? arg_type.members : [arg_type]
           literals, rest = members.partition { |member| member.is_a?(Type::Constant) }
-          if literals.any? { |member| Inference::Acceptance.accepts(param_type, member, mode: :gradual).no? }
+          if literals.any? { |member| Inference::Acceptance.accepts(param_type, member, mode: :declared).no? }
             return false
           end
           return true if rest.empty?
 
           widened = Type::Combinator.widen_value_pinned(param_type)
-          !Inference::Acceptance.accepts(widened, Type::Combinator.union(*rest), mode: :gradual).no?
+          !Inference::Acceptance.accepts(widened, Type::Combinator.union(*rest), mode: :declared).no?
         end
 
         # The parameter rejects the argument AND the rejection is not a
@@ -809,14 +809,14 @@ module Rigor
         # of the argument is still judged: `Class | Integer` against `singleton(X)` reports for its `Integer`.
         # Acceptance itself keeps answering `no`, so overload selection is unchanged.
         def rejects_beyond_class_objects?(param_type, arg_type)
-          return false unless Inference::Acceptance.accepts(param_type, arg_type, mode: :gradual).no?
+          return false unless Inference::Acceptance.accepts(param_type, arg_type, mode: :declared).no?
           return true unless admits_class_objects?(param_type)
 
           members = arg_type.is_a?(Type::Union) ? arg_type.members : [arg_type]
           rest = members.reject { |member| Inference::Acceptance.class_or_module_nominal?(member) }
           return true if rest.size == members.size
 
-          Inference::Acceptance.accepts(param_type, Type::Combinator.union(*rest), mode: :gradual).no?
+          Inference::Acceptance.accepts(param_type, Type::Combinator.union(*rest), mode: :declared).no?
         end
 
         def admits_class_objects?(param_type)
@@ -842,7 +842,7 @@ module Rigor
           non_nil = Type::Combinator.union(*arg_type.members.reject { |m| ReceiverPredicates.nil_member?(m) })
           return false if non_nil.is_a?(Type::Bot)
 
-          result = Inference::Acceptance.accepts(param_type, non_nil, mode: :gradual)
+          result = Inference::Acceptance.accepts(param_type, non_nil, mode: :declared)
           # Issue #2855 — a `Class?` ivar against `singleton(X)` is withheld as its `Class` alone would be.
           # Issue #2863 — a `maybe` (a project class the host process has not loaded, so its ancestry is unresolved:
           # `singleton(Circle)` against `singleton(Shape)`) is not a rejection either: the non-nil part alone would not

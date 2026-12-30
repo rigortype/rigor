@@ -242,8 +242,10 @@ module Rigor
               # Unreordered, pass 0 can only pick what the strict pass picks, so it is skipped (#1344's allocations).
               proven = find_proven_overload(declared, shared) unless overloads.equal?(declared)
               strict = proven || find_matching_overload(overloads, shared, strict: true)
-              alias_hit = strict.empty? ? find_matching_overload_via_aliases(overloads, shared) : strict.first
-              return [alias_hit] if alias_hit && !method_taken_earlier?(declared, shared)
+              return strict unless strict.empty?
+
+              alias_hit = find_matching_overload_via_aliases(overloads, shared)
+              return [alias_hit] if alias_hit
             end
 
             # Pass 2, array-valued. With every argument carrying real type information the first gradual
@@ -257,35 +259,6 @@ module Rigor
             # Issue #1675 — and every overload the arguments' untyped parts reach on their own, after the
             # whole-argument matches so the singular `select` keeps its answer.
             ImpreciseArgument.with_stand_ins(matches, shared) { find_matching_overload(overloads, it, strict: false) }
-          end
-
-          # #4424 — whether the first overload in declared order that takes a `method(:sym)` argument takes it through
-          # `untyped` or an interface `Method` has, neither of which the strict pass counts. It keeps the call: a later
-          # `(Method)` overload is one Ruby's signature order never reaches, and the gradual pass picks the earlier one.
-          def method_taken_earlier?(declared, shared)
-            args = shared[:arg_types]
-            return false unless args.any?(Type::BoundMethod)
-
-            first = declared.find { |mt| engages_block_shape?(mt, shared[:block_required]) && matches?(mt, shared) }
-            return false if first.nil? || !first.type.respond_to?(:required_positionals)
-
-            params = positional_params_for(first.type, args.size)
-            params.zip(args).any? do |param, arg|
-              arg.is_a?(Type::BoundMethod) && param && loosely_takes_method?(param.type, shared[:environment])
-            end
-          end
-
-          def loosely_takes_method?(rbs_type, environment)
-            case rbs_type
-            when RBS::Types::Bases::Any then true
-            when RBS::Types::Optional then loosely_takes_method?(rbs_type.type, environment)
-            when RBS::Types::Union then rbs_type.types.any? { |member| loosely_takes_method?(member, environment) }
-            when RBS::Types::Interface
-              loader = environment&.rbs_loader
-              required = loader&.interface_method_names(rbs_type.name.to_s)
-              !required.nil? && (required - loader.instance_definition("Method").methods.keys).empty?
-            else false
-            end
           end
 
           # Issue #2428 — the single winner of pass 2 is the first match that does not rest on a tuple's `maybe` for

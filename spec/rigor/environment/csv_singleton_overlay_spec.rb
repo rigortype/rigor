@@ -47,9 +47,9 @@ RSpec.describe "CSV singleton overlay (#4308)", type: :runner do
     )
   end
 
-  # `Kernel#open` typed the block form as the block's answer; the declaration keeps that.
-  it "answers what the block answers for open and instance, and Dynamic without one" do
-    expect(dumped(<<~RUBY)).to eq(["1", "2", "Dynamic[top]", "Dynamic[top]", "Dynamic[top]"])
+  # `Kernel#open` typed the block form as the block's answer; the declaration keeps that for `open` alone.
+  it "answers what the block answers for open, and Dynamic otherwise" do
+    expect(dumped(<<~RUBY)).to eq(["1", "Dynamic[top]", "Dynamic[top]", "Dynamic[top]", "Dynamic[top]"])
       def f(path)
         dump_type(CSV.open(path) { |_csv| 1 })                # 1
         dump_type(CSV.instance($stdout) { |_csv| 2 })         # 2
@@ -57,6 +57,42 @@ RSpec.describe "CSV singleton overlay (#4308)", type: :runner do
         dump_type(CSV.generate_line([1]))                     # "1\\n"
         dump_type(CSV.table(path))                            # CSV::Table
       end
+    RUBY
+  end
+
+  # The declaration wins over the project's `def`, so a block-result type would report here.
+  it "reports nothing on a reopened CSV whose own instance answers something else than its block" do
+    expect(reports(<<~RUBY)).to eq([])
+      class CSV
+        def self.instance(name)
+          yield name
+          "\#{name}.csv"
+        end
+      end
+      CSV.instance("report") { |n| n.size }.upcase            # "REPORT.CSV"
+    RUBY
+  end
+
+  it "declares readlines for a subclass, and leaves CSV itself to the return override" do
+    source = <<~RUBY
+      class MyCSV < CSV; end
+      def f(path)
+        dump_type(CSV.readlines(path))                        # Array
+        dump_type(MyCSV.readlines(path))                      # Array
+        MyCSV.readlines(path).first.first                     # "a"
+      end
+    RUBY
+
+    expect(dumped(source)).to eq(["Array[Array[String?]]", "Dynamic[top]"])
+    expect(reports(source)).to eq([])
+  end
+
+  it "lets a subclass's own readlines win" do
+    expect(dumped(<<~RUBY)).to eq([":mine"])
+      class MyCSV < CSV
+        def self.readlines(_path) = :mine
+      end
+      dump_type(MyCSV.readlines("a"))                         # :mine
     RUBY
   end
 

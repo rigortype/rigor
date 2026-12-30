@@ -205,7 +205,7 @@ Likewise, in an `&&` / `||` chain, or a conditional used as a condition, that ho
 
 Three things are not looked for, and a narrowing can then report on a line that Ruby runs.
 
-**A hidden `===`.** It is a `===` put on a library class where the engine cannot see it: through another name, a loop, a helper method, `send`, a refinement, or a string.
+**A hidden `===`.** It is a `===` put on a library class where the engine cannot see it: through another name, a loop, a helper method, `send`, a refinement, a string, or `const_set` putting another object under its name.
 
 ```ruby
 module Fill

@@ -53,7 +53,7 @@ The narrowing is also given up wherever it could outlive the value it speaks of:
 
 Three cases are left open as known limits.
 
-**A hidden `===`.** It is a `===` put on a library class where the engine cannot see it: through another name, a loop, a helper method, `send`, a refinement, or a string.
+**A hidden `===`.** It is a `===` put on a library class where the engine cannot see it: through another name, a loop, a helper method, `send`, a refinement, a string, or `const_set` putting another object under its name.
 
 ```ruby
 module Fill

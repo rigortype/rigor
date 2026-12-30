@@ -82,6 +82,12 @@ RSpec.describe "MemoAudit's carry audit over the carrying caches", type: :runner
           def each: () { (Integer) -> void } -> void
         end
       RBS
+      # An interface parameter asks the project's source whether a String may answer `to_int`.
+      "sig/pick.rbs" => <<~RBS,
+        class Pick
+          def on: (_ToInt) { (Integer) -> void } -> void | (String) { (String) -> void } -> void
+        end
+      RBS
       # `twice` and `thrice` each ask the fold grant of their own body, and both bodies resolve `sum`.
       "lib/point.rb" => <<~RUBY,
         Point = Struct.new(:x, :y) do
@@ -121,6 +127,8 @@ RSpec.describe "MemoAudit's carry audit over the carrying caches", type: :runner
 
           def pt2 = Point.new(1, 2).twice
 
+          def picked = Pick.new.on("a") { |x| x }
+
           def z1 = zork
 
           def z2 = zork
@@ -158,6 +166,8 @@ RSpec.describe "MemoAudit's carry audit over the carrying caches", type: :runner
         Point.new(1, 2).twice
         Util.new.pt
         Util.new.pt2
+        Pick.new.on("a") { |x| x }
+        Util.new.picked
       RUBY
       "lib/b_caller.rb" => <<~RUBY
         r = Util.new.check([1, nil].sample)
@@ -176,6 +186,8 @@ RSpec.describe "MemoAudit's carry audit over the carrying caches", type: :runner
         Shape.new.desc2
         Util.new.pt
         Util.new.pt2
+        Pick.new.on("a") { |x| x }
+        Util.new.picked
       RUBY
     }
   end
@@ -186,7 +198,8 @@ RSpec.describe "MemoAudit's carry audit over the carrying caches", type: :runner
     ["class graph user def", "class graph typing def", "class graph singleton def", "class graph self pure",
      "project method defines",
      "user class fallback defines name", "core stdlib ancestor dispatch", "mixin ancestor dispatch",
-     "overridable method gate", "ancestry non-escaping", "void tail origin", "void tail walk"]
+     "overridable method gate", "ancestry non-escaping", "void tail origin", "void tail walk",
+     "source definers"]
   end
 
   # Memos that file their own stored edges at a hit instead of going through `CarryingCache`; the audit holds

@@ -5,7 +5,7 @@ require "rigor/inference/method_dispatcher/overload_reach"
 require_relative "../../../support/overload_reach_walk"
 
 # ADR-140 WD2 to WD4 (#3790, slice S2): the walk, its ties, its priors and the two answers, on declarations each example
-# spells. No production code calls it yet, so nothing in `spec/integration/overload_reach_pins_spec.rb` moves with it.
+# spells. `rbs_dispatch/block_probe_reach_spec.rb` reads the block answer through the engine.
 RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
   let(:c) { Rigor::Type::Combinator }
 
@@ -48,6 +48,26 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
     it "reaches every arm for an untyped argument, and joins them as Dynamic" do
       expect(arms(dog_or_cat, [c.untyped], block: true)).to eq([[":dog", :unknown], [":cat", :unknown]])
       expect(returned(dog_or_cat, [c.untyped], block: true)).to eq("Dynamic[:cat | :dog]")
+    end
+
+    # `_Each[X]` over a free variable of the overload takes what `_Each` takes, so it ends the walk as `_Each` would.
+    it "ends at an interface over the overload's own free variables" do
+      array = nominal("Array", [nominal("Integer")])
+      [["[X] (_Each[X])", 1], ["[X, Y] (_Each[X], _Each[Y])", 2],
+       ["[X] (array[X])", 1], ["[X, Y] (RBS::Ops::_CaseEqual[X, Y])", 1]].each do |params, count|
+        expect(arms("#{params} -> :free | (*untyped) -> :rest", [array] * count)).to eq([[":free", :all]]), params
+      end
+    end
+
+    it "goes on past an interface whose type arguments something constrains" do
+      array = nominal("Array", [nominal("Integer")])
+      ["(_Each[Integer])", "(_Each[untyped])", "(_Each[Elem])", "[X < Integer] (_Each[X])", "[X > Integer] (_Each[X])",
+       "[X] (_Each[Array[X]])", "[X] (RBS::Ops::_CaseEqual[X, X])", "[X] (_Each[X], ?X)", "[X] (_Each[X], ?Array[X])",
+       "[X] (_Each[X], ?singleton(X))", "[X, Y < Array[X]] (_Each[X], ?Y)", "[U] (*_Each[U])",
+       "[X] (_Each[X], ?singleton(Array)[X])"].each do |params|
+        reached = arms("#{params} -> :held | (*untyped) -> :rest", [array])
+        expect(reached).to eq([[":held", :unknown], [":rest", :all]]), params
+      end
     end
 
     it "folds an arm's pairs to the weakest" do
@@ -129,6 +149,39 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       expect(block_params(overloads, [c.untyped], block: true)).to eq(["Symbol"])
     end
 
+    def supplied(overloads, args)
+      supplied = []
+      answer = walked(overloads, args, block: true).block_answer do |method_type, given|
+        supplied << given.map(&:describe)
+        method_type.block.type.required_positionals.zip(given).map(&:last)
+      end
+      [supplied, answer&.map(&:describe)]
+    end
+
+    it "joins one arm's argument lists before its block parameters are read" do
+      arg = c.union(nominal("Integer"), nominal("Symbol"))
+      expect(supplied("[T] (T) { (T) -> void } -> :a", [arg])).to eq([[["Integer | Symbol"]], ["Integer | Symbol"]])
+      # Past the cap the argument is one list, read whole, and the answer is the same.
+      wide = c.union(*%i[a b c d e f g h i].map { |name| const(name) })
+      expect(supplied("[T] (T) { (T) -> void } -> :a", [wide]).last).to eq([wide.describe])
+    end
+
+    it "joins only the lists that reach the arm" do
+      overloads = "[T < Integer] (T) { (T) -> void } -> :a | [T] (T) { (T) -> void } -> :b"
+      arg = c.union(nominal("Integer"), nominal("Symbol"))
+      expect(supplied(overloads, [arg]).first).to eq([["Integer"], ["Symbol"]])
+    end
+
+    it "joins the arguments as given, a facet's member as its Dynamic" do
+      arg = c.dynamic(c.union(nominal("Integer"), nominal("Symbol")))
+      expect(supplied("[T] (T) { (T) -> void } -> :a", [arg]).first).to eq([["Dynamic[Integer | Symbol]"]])
+    end
+
+    it "binds nothing for one arm whose joined lists one member does not reach" do
+      overloads = "(Integer) { (Integer) -> void } -> :a"
+      expect(supplied(overloads, [c.union(nominal("Integer"), nominal("Symbol"))])).to eq([[], nil])
+    end
+
     it "tells a varying block supply from a fixed one of the same types" do
       supply = lambda do |overloads|
         walked(overloads, [c.untyped], block: true).block_answer do |method_type, _|
@@ -208,6 +261,30 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       reached = walked(overloads, [const(1)], block: true)
       expect(OverloadReachWalk.arms(reached)).to eq([[":one", :all]])
       expect(OverloadReachWalk.block_params(reached)).to be_nil
+    end
+
+    # The block probe reads most calls through this shortcut, so it must answer what the walk does, or nothing.
+    it "reads the one overload a block call without arguments reaches as the walk does" do
+      blocks = { one: "() { (Integer) -> void } -> :a", opt: "(?Integer) ?{ (String) -> void } -> :b",
+                 rest: "(*Integer) { (Symbol) -> void } -> :c", none: "() -> :d", req: "(Integer) { () -> void } -> :e",
+                 trail: "(*Integer, String) { () -> void } -> :f", key: "(k: Integer) { () -> void } -> :g",
+                 okey: "(?k: Integer) { () -> void } -> :h", any: "(?) -> :i" }
+      answered = [1, 2, 3].flat_map { |size| blocks.keys.permutation(size).to_a }.count do |names|
+        method = OverloadReachWalk.definition(blocks.values_at(*names).join(" | "))
+        sole = described_class.sole_without_arguments(method)
+        next if sole.nil?
+
+        walked = described_class.reach(method, [], OverloadReachWalk.call(block: true))
+        expect([walked.arms.map(&:overloads), walked.complete]).to eq([[[sole]], true]), names.inspect
+      end
+      expect(answered).to be > 100
+    end
+
+    it "leaves a call without arguments to the walk where no overload or several could take its block" do
+      ["() -> :a", "(?) -> :a", "(Integer) { () -> void } -> :a | () -> :b",
+       "() { (Integer) -> void } -> :a | () { (String) -> void } -> :b"].each do |source|
+        expect(described_class.sole_without_arguments(OverloadReachWalk.definition(source))).to be_nil, source
+      end
     end
 
     it "does not fall back to a blockless overload where a block overload is only refuted by type" do

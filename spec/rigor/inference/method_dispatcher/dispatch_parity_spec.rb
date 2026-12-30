@@ -43,10 +43,10 @@ module DispatchParity
     pos_int: { dumps: [":r0", "P0"], relation: :parity },
     pos_str: { dumps: [":r1", "P1"], relation: :parity },
     pos_union: { dumps: [":r0 | :r1", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
-    pos_any: { dumps: ["Dynamic[:r0 | :r1]", "P0"], relation: :drift, rule: :imprecise_argument },
-    gra_any: { dumps: ["Dynamic[:r0 | :r1]", "P0"], relation: :drift, rule: :imprecise_argument },
+    pos_any: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity },
+    gra_any: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity },
     facet_sealed: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity, rule: :faceted_argument },
-    facet_unsealed: { dumps: [":r0", "P0"], relation: :parity, rule: :faceted_argument },
+    facet_unsealed: { dumps: [":r0", "Dynamic[top]"], relation: :parity, rule: :faceted_argument },
     sup_numeric: {
       dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument,
       diagnostics: ["call.argument-type-mismatch: argument type mismatch at `flo' on K: expected Integer | Float, " \
@@ -54,7 +54,7 @@ module DispatchParity
     },
     kw_int: { dumps: [":r0", "P0"], relation: :parity, rule: :keyword_fall_through },
     kw_union: { dumps: [":r0 | :r1", "Dynamic[top]"], relation: :parity, rule: :keyword_fall_through },
-    kw_any: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity, rule: :imprecise_argument },
+    kw_any: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity },
     kwp_union: { dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
     pos_splat: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity, rule: :splat },
     pos_sym: {
@@ -78,8 +78,21 @@ module DispatchParity
     decline_override: { dumps: %w[non-empty-string P0], rule: :return_override },
     decline_private: { dumps: ["P0"], rule: :private_member },
     identity_spaceship: { dumps: ["Integer?"], rule: :identity_spaceship },
-    selector_self_other: { dumps: [":r1", "P1"], relation: :parity },
+    # `Box[String]` at a `self` of `Box[Integer]`: type arguments never exclude an overload (ADR-140 WD1), so the walk
+    # reaches both, and they disagree.
+    selector_self_other: { dumps: [":r1", "Dynamic[top]"], relation: :parity },
     selector_self_same: { dumps: [":r0", "P0"], relation: :parity },
+    # A `**` hash on a method with no keywords: the probe still selects through `Reach.block_reach` (until S7).
+    dsp_self_other: { dumps: [":r1", "P1"], relation: :parity },
+    dsp_union_untaken: {
+      dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :no_overload_takes_call
+    },
+    gra_splat: { dumps: ["Dynamic[:r0 | :r1 | :r2]", "Dynamic[top]"], relation: :parity, rule: :splat },
+    dsp_one_overload: { dumps: [":r0", "P0"], relation: :parity },
+    dsp_literal: { dumps: [":r0", "P0"], relation: :parity },
+    dsp_union: { dumps: [":r0 | :r1", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
+    dsp_over_limit: { dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
+    dsp_unmatched: { dumps: [":r0", "Dynamic[top]"], relation: :parity },
     provenance_vs: { dumps: ["top"] },
     provenance_kvs: { dumps: ["top"] },
     provenance_vsb: { dumps: ["top"] },
@@ -200,7 +213,7 @@ module DispatchParity
       relation: :parity, rule: :union_or_supertype_argument
     },
     pos_union_agree: { dumps: [":r0 | :r1", "Integer"], rule: :union_or_supertype_argument },
-    num_over_limit: { dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
+    num_over_limit: { dumps: ["Dynamic[top]", "P0"], relation: :drift, rule: :union_or_supertype_argument },
     sum_no_seed: { dumps: ["Dynamic[top]"] },
     sum_float_over_ints: { dumps: ["Dynamic[top]"] },
     sum_rational_over_floats: { dumps: ["Dynamic[top]"] },

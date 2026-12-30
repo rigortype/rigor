@@ -693,6 +693,31 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ClassIvarIndex do
                             :@l => "nil")
     end
 
+    { "x, @a = 1, 2" => "2", "@a, x = 1, 2" => "1", "x, *@a = 1, 2" => "[2]", "*x, @a = 1, 2" => "2",
+      "x, (y, @a) = 1, [2, 3]" => "3", "x, (y, (*@a, z)) = 1, [2, [3, 4]]" => "[3]" }.each do |write, type|
+      it "records the one ivar among the local targets of `#{write}`" do
+        expect(c("def a; #{write}; end")).to eq(:@a => type)
+      end
+    end
+
+    # Typing `compute(x)` can evaluate a whole method body, and no entry would hold what it answers.
+    it "types no right-hand side for a multiple assignment without an ivar target" do
+      typed = []
+      allow(Rigor::Inference::ExpressionTyper).to receive(:new).and_wrap_original do |original, **options|
+        original.call(**options).tap do |typer|
+          allow(typer).to receive(:type_of).and_wrap_original do |type_of, node|
+            typed << node.slice
+            type_of.call(node)
+          end
+        end
+      end
+
+      expect(c("def a(x); b, c = first(x); (d, e), *f = second(x); o.g, h[1] = third(x); end")).to eq({})
+      expect(typed).to be_empty
+      c("def a(x); b, @c = first(x); end")
+      expect(typed).to include("first(x)")
+    end
+
     # Issue #1217 — a rescue reference contributes the exception the clause names, a `for` index the unknown floor.
     it "records a rescue reference as the clause's exception and a `for` index as unknown" do
       body = "def a\nwork\nrescue ArgumentError => @err\n1\nend\ndef b; for @x in xs; end; end\n" \

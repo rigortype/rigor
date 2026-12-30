@@ -1980,8 +1980,12 @@ module Rigor
         # of a present `X | nil` tuple slot, or a union member's bare `nil`, is honest for a local only because the
         # binder marks the name, and the seed drops the mark. Without it a sibling's `if @b` / `raise unless @b` would
         # fold on a `nil` that is reachable, so the seed keeps the genuine `X | nil` the pre-#1110 indexer kept.
+        #
+        # The right-hand side is typed only for a node that has an ivar target. Most have none (`a, b = compute(x)`),
+        # and typing a call whose arguments are unbound here can evaluate the callee's body again for nothing.
         def record_multi_write_ivars(node, scope, class_name, accumulator)
-          return unless node.is_a?(Prism::MultiWriteNode)
+          return unless node.is_a?(Prism::MultiWriteNode) &&
+                        BindingTargets.assigns?(node, Prism::InstanceVariableTargetNode)
 
           rhs_type = scope.type_of(node.value)
           ivars = MultiTargetBinder.bind_marked(node, rhs_type, scope: scope, soften_slots: false).ivars
@@ -2022,6 +2026,11 @@ module Rigor
             return EMPTY if root.nil?
 
             collect(root, target_class, [])
+          end
+
+          # Whether a multiple assignment has a target of `target_class`, a nested or splat one included.
+          def assigns?(node, target_class)
+            [*node.lefts, node.rest, *node.rights].any? { |target| collect(target, target_class, []).any? }
           end
 
           # What an ivar target is written with: a rescue reference's exception instance, as the in-method binding

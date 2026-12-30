@@ -224,7 +224,7 @@ module Rigor
         # Rigor-bundled static refinement tier ({StaticRefinement}). Sits between HKT and RBS so stdlib methods whose
         # upstream RBS is broader than the documented behaviour (e.g. `Kernel#__dir__` declared
         # `() -> String?` when the documented return is `non-empty-string | nil`) get the
-        # tightened type without modifying the vendored `ruby/rbs` submodule. The override table
+        # tightened type without modifying the `rbs` gem's core signatures. The override table
         # lives in `Rigor::Builtins::StaticReturnRefinements::OVERRIDES`.
         #
         # `Foo.instance` for a class that includes the stdlib `Singleton` mixin. Ruby grows that method through

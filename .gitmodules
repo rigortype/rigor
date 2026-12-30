@@ -1,6 +1,3 @@
-[submodule "references/rbs"]
-	path = references/rbs
-	url = https://github.com/ruby/rbs.git
 [submodule "references/ruby"]
 	path = references/ruby
 	url = https://github.com/ruby/ruby.git

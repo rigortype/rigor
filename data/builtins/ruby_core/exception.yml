@@ -4,8 +4,9 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/error.c
   ruby_prelude:
+  rbs_version: 4.3.0
   rbs:
-  - references/rbs/core/exception.rbs
+  - rbs/core/exception.rbs
 purity_levels:
   leaf: Prelude :leaf marker (VM-enforced) or C body uses no dispatch/yield/mutation.
   trivial: Prelude method body is a literal return (self/true/false/nil/Integer).
@@ -36,7 +37,7 @@ classes:
         rbs:
         - "(?self) -> self"
         - "(string | _ToS message) -> self"
-        rbs_at: references/rbs/core/exception.rbs:272
+        rbs_at: rbs/core/exception.rbs:272
       initialize:
         source: c
         cfunc: exc_initialize
@@ -47,7 +48,7 @@ classes:
         purity: leaf
         rbs:
         - "(?string | _ToS message) -> void"
-        rbs_at: references/rbs/core/exception.rbs:292
+        rbs_at: rbs/core/exception.rbs:292
       "==":
         source: c
         cfunc: exc_equal
@@ -59,7 +60,7 @@ classes:
         purity: dispatch
         rbs:
         - "(untyped obj) -> bool"
-        rbs_at: references/rbs/core/exception.rbs:96
+        rbs_at: rbs/core/exception.rbs:96
       to_s:
         source: c
         cfunc: exc_to_s
@@ -71,7 +72,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/exception.rbs:433
+        rbs_at: rbs/core/exception.rbs:433
       message:
         source: c
         cfunc: exc_message
@@ -83,7 +84,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/exception.rbs:315
+        rbs_at: rbs/core/exception.rbs:315
       detailed_message:
         source: c
         cfunc: exc_detailed_message
@@ -94,7 +95,7 @@ classes:
         purity: leaf
         rbs:
         - "(?highlight: bool?, **untyped ignored) -> String"
-        rbs_at: references/rbs/core/exception.rbs:248
+        rbs_at: rbs/core/exception.rbs:248
       full_message:
         source: c
         cfunc: exc_full_message
@@ -104,8 +105,8 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(?highlight: bool?, ?order: (:top | :bottom | string)?) -> String"
-        rbs_at: references/rbs/core/exception.rbs:484
+        - "(?highlight: bool?, ?order: (:top | :bottom | string)?, **untyped) -> String"
+        rbs_at: rbs/core/exception.rbs:484
       inspect:
         source: c
         cfunc: exc_inspect
@@ -116,7 +117,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/exception.rbs:305
+        rbs_at: rbs/core/exception.rbs:305
       backtrace:
         source: c
         cfunc: exc_backtrace
@@ -126,8 +127,8 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "() -> Array[String]?"
-        rbs_at: references/rbs/core/exception.rbs:130
+        - "() -> Array[String]"
+        rbs_at: rbs/core/exception.rbs:130
       backtrace_locations:
         source: c
         cfunc: exc_backtrace_locations
@@ -137,8 +138,8 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "() -> Array[Thread::Backtrace::Location]?"
-        rbs_at: references/rbs/core/exception.rbs:170
+        - "() -> Array[Thread::Backtrace::Location]"
+        rbs_at: rbs/core/exception.rbs:170
       set_backtrace:
         source: c
         cfunc: exc_set_backtrace
@@ -151,7 +152,7 @@ classes:
         - "(String | Array[String]) -> Array[String]"
         - "(Array[Thread::Backtrace::Location]) -> Array[Thread::Backtrace::Location]"
         - "(nil) -> nil"
-        rbs_at: references/rbs/core/exception.rbs:418
+        rbs_at: rbs/core/exception.rbs:418
       cause:
         source: c
         cfunc: exc_cause
@@ -162,7 +163,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Exception?"
-        rbs_at: references/rbs/core/exception.rbs:201
+        rbs_at: rbs/core/exception.rbs:201
     singleton_methods:
       exception:
         source: c
@@ -173,7 +174,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "(?string | _ToS msg) -> instance"
-        rbs_at: references/rbs/core/exception.rbs:87
+        rbs_at: rbs/core/exception.rbs:87
       to_tty?:
         source: c
         cfunc: exc_s_to_tty_p
@@ -184,7 +185,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/exception.rbs:63
+        rbs_at: rbs/core/exception.rbs:63
     undefined: []
   SystemExit:
     parent: Exception

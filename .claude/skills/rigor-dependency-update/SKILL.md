@@ -89,7 +89,8 @@ case above) is the same shape: widening the gemspec range also widens
 
 The gemspec admits `rbs >= 3.0, < 5.0`, and `make verify` proves only the
 version in `Gemfile.lock`. CI's `rbs-compat` job runs both lines
-(`~> 3.10` and `~> 4.0`), but only over `spec/rigor/environment`, so an
+(`~> 3.10` and `~> 4.0`), but only over `spec/rigor/environment` and
+two integration specs, so an
 inference spec whose answer depends on the RBS line runs on one end
 only. Before pushing, run the touched specs under the other end, from
 the worktree, with a scratch Gemfile that copies the one the job writes
@@ -108,6 +109,15 @@ nix develop --command bash -c 'BUNDLE_GEMFILE=<scratch>/Gemfile \
 A spec never hard-codes a value from one side of the range; it reads
 the installed version through a helper, as
 `spec/support/rbs_core_type_params.rb` does.
+
+Regenerate the builtin catalogs, which quote the gem's signatures and
+record its version as `generated_from.rbs_version`: run
+`nix develop --command make extract-builtin-catalogs`, which needs
+`references/ruby` checked out. Only `rbs`, `rbs_at` and
+`generated_from` may change. The run also drops ten hand-corrected
+`raises` entries from `c_effects`
+([#4438](https://github.com/rigortype/rigor/issues/4438)); put them back
+before committing.
 
 Re-audit `lib/rigor/cache/rbs_environment_marshal_patch.rb` on every
 `rbs` bump; a green CI run does not cover it:
@@ -176,7 +186,8 @@ incompatible `libruby`.
 The rebuild dependency makes the order matter when both layers move:
 
 1. Layer 1: `bundle update`, then regenerate `nix/` (a no-op when nothing
-   it resolves moved; same commit); review, commit.
+   it resolves moved; same commit) and, when `rbs` moved, the builtin
+   catalogs (same commit); review, commit.
 2. Layer 2: `nix flake update`, commit.
 3. **After** the Flake update, rebuild the native extensions against the
    freshly-rebuilt Ruby:
@@ -195,7 +206,7 @@ the **new** toolchain and **freshly-compiled** gems — it is the proof both
 layers are healthy together. Only `Gemfile.lock` and `flake.lock` should be
 in `git status` (`vendor/bundle` and `nix/vendor/bundle` stay untracked);
 `nix/Gemfile.lock` and `nix/gemset.nix` join them when the package lock
-moved.
+moved, and `data/builtins/ruby_core/*.yml` when `rbs` moved.
 
 The spec compares version strings, so it cannot tell a broken package from
 a good one — build it once when `nix/` moved:
@@ -259,7 +270,8 @@ APPROVE cannot exist on a one-developer repository, so it is not the trigger).
   with `cd nix && bundle update && bundix` (not plain `bundle lock`), in
   the Layer 1 commit.
 - An `rbs` bump: touched specs run under the other end of the range;
-  the marshal patch re-audited.
+  the marshal patch re-audited; the builtin catalogs regenerated in the
+  Layer 1 commit with the hand-corrected `raises` entries intact.
 - `nix flake update`; only `flake.lock` moved; Ruby / git / waza in-flake
   pins untouched.
 - `rm -rf vendor/bundle && nix develop --command bundle install` **after**

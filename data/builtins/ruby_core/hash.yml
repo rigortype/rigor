@@ -4,8 +4,9 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/hash.c
   ruby_prelude: references/ruby/hash.rb
+  rbs_version: 4.3.0
   rbs:
-  - references/rbs/core/hash.rbs
+  - rbs/core/hash.rbs
 purity_levels:
   leaf: Prelude :leaf marker (VM-enforced) or C body uses no dispatch/yield/mutation.
   trivial: Prelude method body is a literal return (self/true/false/nil/Integer).
@@ -53,7 +54,7 @@ classes:
         purity: mutates_self
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/hash.rbs:1572
+        rbs_at: rbs/core/hash.rbs:1605
       freeze:
         source: c
         cfunc: rb_hash_freeze
@@ -65,7 +66,7 @@ classes:
         purity: mutates_self
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/hash.rbs:1574
+        rbs_at: rbs/core/hash.rbs:1607
       to_hash:
         source: c
         cfunc: rb_hash_to_hash
@@ -76,7 +77,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/hash.rbs:1777
+        rbs_at: rbs/core/hash.rbs:1810
       to_h:
         source: c
         cfunc: rb_hash_to_h
@@ -89,7 +90,7 @@ classes:
         rbs:
         - "() -> Hash[K, V]"
         - "[A, B] () { (K key, V value) -> _Pair[A, B] } -> Hash[A, B]"
-        rbs_at: references/rbs/core/hash.rbs:1766
+        rbs_at: rbs/core/hash.rbs:1799
       to_a:
         source: c
         cfunc: rb_hash_to_a
@@ -100,7 +101,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[[ K, V ]]"
-        rbs_at: references/rbs/core/hash.rbs:1744
+        rbs_at: rbs/core/hash.rbs:1777
       inspect:
         source: c
         cfunc: rb_hash_inspect
@@ -112,7 +113,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/hash.rbs:1349
+        rbs_at: rbs/core/hash.rbs:1382
       to_proc:
         source: c
         cfunc: rb_hash_to_proc
@@ -123,7 +124,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> ^(K) -> V?"
-        rbs_at: references/rbs/core/hash.rbs:1794
+        rbs_at: rbs/core/hash.rbs:1827
       "==":
         source: c
         cfunc: rb_hash_equal
@@ -134,7 +135,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped other) -> bool"
-        rbs_at: references/rbs/core/hash.rbs:622
+        rbs_at: rbs/core/hash.rbs:655
       "[]":
         source: c
         cfunc: rb_hash_aref
@@ -145,7 +146,7 @@ classes:
         purity: leaf
         rbs:
         - "(_Key key) -> V"
-        rbs_at: references/rbs/core/hash.rbs:688
+        rbs_at: rbs/core/hash.rbs:721
       hash:
         source: c
         cfunc: rb_hash_hash
@@ -156,7 +157,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/hash.rbs:1322
+        rbs_at: rbs/core/hash.rbs:1355
       eql?:
         source: c
         cfunc: rb_hash_eql
@@ -167,7 +168,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped object) -> bool"
-        rbs_at: references/rbs/core/hash.rbs:1136
+        rbs_at: rbs/core/hash.rbs:1169
       fetch:
         source: c
         cfunc: rb_hash_fetch_m
@@ -183,7 +184,7 @@ classes:
         - "(_Key key) -> V"
         - "[X] (_Key key, X default_value) -> (V | X)"
         - "[K2 < _Key, X] (K2 key) { (K2 key) -> X } -> (V | X)"
-        rbs_at: references/rbs/core/hash.rbs:1180
+        rbs_at: rbs/core/hash.rbs:1213
       "[]=":
         source: c
         cfunc: rb_hash_aset
@@ -195,7 +196,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(K key, V value) -> V"
-        rbs_at: references/rbs/core/hash.rbs:718
+        rbs_at: rbs/core/hash.rbs:751
       store:
         source: c
         cfunc: rb_hash_aset
@@ -215,7 +216,7 @@ classes:
         purity: leaf
         rbs:
         - "(?_Key key) -> V?"
-        rbs_at: references/rbs/core/hash.rbs:883
+        rbs_at: rbs/core/hash.rbs:916
       default=:
         source: c
         cfunc: rb_hash_set_default
@@ -227,7 +228,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(V default) -> V"
-        rbs_at: references/rbs/core/hash.rbs:897
+        rbs_at: rbs/core/hash.rbs:930
       default_proc:
         source: c
         cfunc: rb_hash_default_proc
@@ -238,7 +239,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> (^(self, _Key key) -> V)?"
-        rbs_at: references/rbs/core/hash.rbs:910
+        rbs_at: rbs/core/hash.rbs:943
       default_proc=:
         source: c
         cfunc: rb_hash_set_default_proc
@@ -253,7 +254,7 @@ classes:
         - "(nil) -> nil"
         - "(^(self, _Key key) -> V proc) -> ^(self, _Key) -> V"
         - "(_ToProc proc) -> Proc"
-        rbs_at: references/rbs/core/hash.rbs:925
+        rbs_at: rbs/core/hash.rbs:958
       key:
         source: c
         cfunc: rb_hash_key
@@ -264,7 +265,7 @@ classes:
         purity: leaf
         rbs:
         - "(_Equals) -> K?"
-        rbs_at: references/rbs/core/hash.rbs:1406
+        rbs_at: rbs/core/hash.rbs:1439
       size:
         source: c
         cfunc: rb_hash_size
@@ -275,7 +276,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/hash.rbs:1442
+        rbs_at: rbs/core/hash.rbs:1475
       length:
         source: c
         cfunc: rb_hash_size
@@ -294,7 +295,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/hash.rbs:1114
+        rbs_at: rbs/core/hash.rbs:1147
       each_value:
         source: c
         cfunc: rb_hash_each_value
@@ -306,7 +307,7 @@ classes:
         rbs:
         - "() -> Enumerator[V, self]"
         - "() { (V value) -> void } -> self"
-        rbs_at: references/rbs/core/hash.rbs:1100
+        rbs_at: rbs/core/hash.rbs:1133
       each_key:
         source: c
         cfunc: rb_hash_each_key
@@ -318,7 +319,7 @@ classes:
         rbs:
         - "() -> Enumerator[K, self]"
         - "() { (K key) -> void } -> self"
-        rbs_at: references/rbs/core/hash.rbs:1056
+        rbs_at: rbs/core/hash.rbs:1089
       each_pair:
         source: c
         cfunc: rb_hash_each_pair
@@ -338,7 +339,7 @@ classes:
         rbs:
         - "() -> Enumerator[[ K, V ], self]"
         - "() { ([ K, V ] pair) -> void } -> self"
-        rbs_at: references/rbs/core/hash.rbs:1034
+        rbs_at: rbs/core/hash.rbs:1067
       transform_keys:
         source: c
         cfunc: rb_hash_transform_keys
@@ -353,7 +354,7 @@ classes:
         - "[K2] (hash[_Key, K2] replacements) -> Hash[K | K2, V]"
         - "[K2] (hash[_Key, K2] replacements) { (K old_key) -> K2 } -> Hash[K2, V]"
         - "[K2] () { (K key) -> K2 } -> Hash[K2, V]"
-        rbs_at: references/rbs/core/hash.rbs:1890
+        rbs_at: rbs/core/hash.rbs:1923
       transform_keys!:
         source: c
         cfunc: rb_hash_transform_keys_bang
@@ -368,7 +369,7 @@ classes:
         - "() -> Enumerator[K, self]"
         - "(hash[K, K] replacements) ?{ (K key) -> K } -> self"
         - "() { (K key) -> K } -> self"
-        rbs_at: references/rbs/core/hash.rbs:1985
+        rbs_at: rbs/core/hash.rbs:2018
       transform_values:
         source: c
         cfunc: rb_hash_transform_values
@@ -380,7 +381,7 @@ classes:
         rbs:
         - "() -> Enumerator[V, Hash[K, untyped]]"
         - "[V2] () { (V value) -> V2 } -> Hash[K, V2]"
-        rbs_at: references/rbs/core/hash.rbs:2007
+        rbs_at: rbs/core/hash.rbs:2040
       transform_values!:
         source: c
         cfunc: rb_hash_transform_values_bang
@@ -393,7 +394,7 @@ classes:
         rbs:
         - "() -> Enumerator[V, self]"
         - "() { (V value) -> V } -> self"
-        rbs_at: references/rbs/core/hash.rbs:2030
+        rbs_at: rbs/core/hash.rbs:2063
       keys:
         source: c
         cfunc: rb_hash_keys
@@ -404,7 +405,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[K]"
-        rbs_at: references/rbs/core/hash.rbs:1430
+        rbs_at: rbs/core/hash.rbs:1463
       values:
         source: c
         cfunc: rb_hash_values
@@ -415,7 +416,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[V]"
-        rbs_at: references/rbs/core/hash.rbs:2098
+        rbs_at: rbs/core/hash.rbs:2131
       values_at:
         source: c
         cfunc: rb_hash_values_at
@@ -426,7 +427,7 @@ classes:
         purity: leaf
         rbs:
         - "(*_Key arg0) -> Array[V?]"
-        rbs_at: references/rbs/core/hash.rbs:2116
+        rbs_at: rbs/core/hash.rbs:2149
       fetch_values:
         source: c
         cfunc: rb_hash_fetch_values
@@ -438,7 +439,7 @@ classes:
         rbs:
         - "(*_Key keys) -> Array[V]"
         - "[K2 < _Key, T] (*K2 keys) { (K2 key) -> T } -> Array[V | T]"
-        rbs_at: references/rbs/core/hash.rbs:1205
+        rbs_at: rbs/core/hash.rbs:1238
       shift:
         source: c
         cfunc: rb_hash_shift
@@ -450,7 +451,7 @@ classes:
         purity: mutates_self
         rbs:
         - "() -> [ K, V ]?"
-        rbs_at: references/rbs/core/hash.rbs:1680
+        rbs_at: rbs/core/hash.rbs:1713
       delete:
         source: c
         cfunc: rb_hash_delete_m
@@ -464,7 +465,7 @@ classes:
         rbs:
         - "(_Key key) -> V?"
         - "[T, K2 < _Key] (K2 key) { (K2 key) -> T } -> (T | V)"
-        rbs_at: references/rbs/core/hash.rbs:961
+        rbs_at: rbs/core/hash.rbs:994
       delete_if:
         source: c
         cfunc: rb_hash_delete_if
@@ -477,7 +478,7 @@ classes:
         rbs:
         - "() -> Enumerator[[ K, V ], self]"
         - "() { (K key, V value) -> boolish } -> self"
-        rbs_at: references/rbs/core/hash.rbs:979
+        rbs_at: rbs/core/hash.rbs:1012
       keep_if:
         source: c
         cfunc: rb_hash_keep_if
@@ -490,7 +491,7 @@ classes:
         rbs:
         - "() -> Enumerator[[ K, V ], self]"
         - "() { (K key, V value) -> boolish } -> self"
-        rbs_at: references/rbs/core/hash.rbs:1388
+        rbs_at: rbs/core/hash.rbs:1421
       select:
         source: c
         cfunc: rb_hash_select
@@ -502,7 +503,7 @@ classes:
         rbs:
         - "() -> Enumerator[[ K, V ], Hash[K, V]]"
         - "() { (K key, V value) -> boolish } -> Hash[K, V]"
-        rbs_at: references/rbs/core/hash.rbs:1223
+        rbs_at: rbs/core/hash.rbs:1256
       select!:
         source: c
         cfunc: rb_hash_select_bang
@@ -515,7 +516,7 @@ classes:
         rbs:
         - "() -> Enumerator[[ K, V ], self?]"
         - "() { (K key, V value) -> boolish } -> self?"
-        rbs_at: references/rbs/core/hash.rbs:1244
+        rbs_at: rbs/core/hash.rbs:1277
       filter:
         source: c
         cfunc: rb_hash_select
@@ -544,7 +545,7 @@ classes:
         rbs:
         - "() -> Enumerator[[ K, V ], Hash[K, V]]"
         - "() { (K key, V value) -> boolish } -> Hash[K, V]"
-        rbs_at: references/rbs/core/hash.rbs:1593
+        rbs_at: rbs/core/hash.rbs:1626
       reject!:
         source: c
         cfunc: rb_hash_reject_bang
@@ -557,7 +558,7 @@ classes:
         rbs:
         - "() -> Enumerator[[ K, V ], self?]"
         - "() { (K key, V value) -> boolish } -> self?"
-        rbs_at: references/rbs/core/hash.rbs:1614
+        rbs_at: rbs/core/hash.rbs:1647
       slice:
         source: c
         cfunc: rb_hash_slice
@@ -568,7 +569,7 @@ classes:
         purity: leaf
         rbs:
         - "[K2 < _Key] (*K2 keys) -> Hash[K2, V]"
-        rbs_at: references/rbs/core/hash.rbs:1703
+        rbs_at: rbs/core/hash.rbs:1736
       except:
         source: c
         cfunc: rb_hash_except
@@ -579,7 +580,7 @@ classes:
         purity: leaf
         rbs:
         - "(*_Key keys) -> Hash[K, V]"
-        rbs_at: references/rbs/core/hash.rbs:1151
+        rbs_at: rbs/core/hash.rbs:1184
       clear:
         source: c
         cfunc: rb_hash_clear
@@ -591,7 +592,7 @@ classes:
         purity: mutates_self
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/hash.rbs:783
+        rbs_at: rbs/core/hash.rbs:816
       invert:
         source: c
         cfunc: rb_hash_invert
@@ -602,7 +603,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Hash[V, K]"
-        rbs_at: references/rbs/core/hash.rbs:1370
+        rbs_at: rbs/core/hash.rbs:1403
       update:
         source: c
         cfunc: rb_hash_update
@@ -625,7 +626,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(hash[K, V] other) -> self"
-        rbs_at: references/rbs/core/hash.rbs:1634
+        rbs_at: rbs/core/hash.rbs:1667
       merge!:
         source: c
         cfunc: rb_hash_update
@@ -639,7 +640,7 @@ classes:
         rbs:
         - "(*hash[K, V] other_hashes) -> self"
         - "(*hash[K, V] other_hashes) { (K key, V oldval, V newval) -> V } -> self"
-        rbs_at: references/rbs/core/hash.rbs:1541
+        rbs_at: rbs/core/hash.rbs:1574
       merge:
         source: c
         cfunc: rb_hash_merge
@@ -652,7 +653,7 @@ classes:
         - "[A, B] (*hash[A, B] other_hashes) -> Hash[A | K, B | V]"
         - "[A, B, C] (*hash[A, B] other_hashes) { (K key, V oldval, B newval) -> C
           } -> Hash[A | K, B | V | C]"
-        rbs_at: references/rbs/core/hash.rbs:1497
+        rbs_at: rbs/core/hash.rbs:1530
       assoc:
         source: c
         cfunc: rb_hash_assoc
@@ -663,7 +664,7 @@ classes:
         purity: leaf
         rbs:
         - "(_Equals key) -> [ K, V ]?"
-        rbs_at: references/rbs/core/hash.rbs:773
+        rbs_at: rbs/core/hash.rbs:806
       rassoc:
         source: c
         cfunc: rb_hash_rassoc
@@ -674,7 +675,7 @@ classes:
         purity: leaf
         rbs:
         - "(_Equals value) -> [ K, V ]?"
-        rbs_at: references/rbs/core/hash.rbs:1559
+        rbs_at: rbs/core/hash.rbs:1592
       flatten:
         source: c
         cfunc: rb_hash_flatten
@@ -688,7 +689,7 @@ classes:
         - "(?1 level) -> Array[K | V]"
         - "(0 level) -> Array[[ K, V ]]"
         - "(int level) -> Array[untyped]"
-        rbs_at: references/rbs/core/hash.rbs:1281
+        rbs_at: rbs/core/hash.rbs:1314
       compact:
         source: c
         cfunc: rb_hash_compact
@@ -699,7 +700,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> instance"
-        rbs_at: references/rbs/core/hash.rbs:796
+        rbs_at: rbs/core/hash.rbs:829
       compact!:
         source: c
         cfunc: rb_hash_compact_bang
@@ -711,7 +712,7 @@ classes:
         purity: mutates_self
         rbs:
         - "() -> self?"
-        rbs_at: references/rbs/core/hash.rbs:812
+        rbs_at: rbs/core/hash.rbs:845
       include?:
         source: c
         cfunc: rb_hash_has_key
@@ -738,7 +739,7 @@ classes:
         purity: leaf
         rbs:
         - "(_Key key) -> bool"
-        rbs_at: references/rbs/core/hash.rbs:1294
+        rbs_at: rbs/core/hash.rbs:1327
       has_value?:
         source: c
         cfunc: rb_hash_has_value
@@ -749,7 +750,7 @@ classes:
         purity: leaf
         rbs:
         - "(top value) -> bool"
-        rbs_at: references/rbs/core/hash.rbs:1304
+        rbs_at: rbs/core/hash.rbs:1337
       key?:
         source: c
         cfunc: rb_hash_has_key
@@ -778,7 +779,7 @@ classes:
         purity: mutates_self
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/hash.rbs:839
+        rbs_at: rbs/core/hash.rbs:872
       compare_by_identity?:
         source: c
         cfunc: rb_hash_compare_by_id_p
@@ -789,7 +790,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/hash.rbs:855
+        rbs_at: rbs/core/hash.rbs:888
       any?:
         source: c
         cfunc: rb_hash_any_p
@@ -803,7 +804,7 @@ classes:
         - "() -> bool"
         - "(Enumerable::_Pattern pattern) -> bool"
         - "() { ([ K, V ] pair) -> boolish } -> bool"
-        rbs_at: references/rbs/core/hash.rbs:755
+        rbs_at: rbs/core/hash.rbs:788
       dig:
         source: c
         cfunc: rb_hash_dig
@@ -814,7 +815,7 @@ classes:
         purity: leaf
         rbs:
         - "(_Key key, *untyped identifiers) -> untyped"
-        rbs_at: references/rbs/core/hash.rbs:1016
+        rbs_at: rbs/core/hash.rbs:1049
       "<=":
         source: c
         cfunc: rb_hash_le
@@ -825,7 +826,7 @@ classes:
         purity: leaf
         rbs:
         - "(hash[untyped, untyped] other_hash) -> bool"
-        rbs_at: references/rbs/core/hash.rbs:594
+        rbs_at: rbs/core/hash.rbs:627
       "<":
         source: c
         cfunc: rb_hash_lt
@@ -836,7 +837,7 @@ classes:
         purity: leaf
         rbs:
         - "(hash[untyped, untyped] other_hash) -> bool"
-        rbs_at: references/rbs/core/hash.rbs:573
+        rbs_at: rbs/core/hash.rbs:606
       ">=":
         source: c
         cfunc: rb_hash_ge
@@ -847,7 +848,7 @@ classes:
         purity: leaf
         rbs:
         - "(hash[untyped, untyped] other_hash) -> bool"
-        rbs_at: references/rbs/core/hash.rbs:668
+        rbs_at: rbs/core/hash.rbs:701
       ">":
         source: c
         cfunc: rb_hash_gt
@@ -858,7 +859,7 @@ classes:
         purity: leaf
         rbs:
         - "(hash[untyped, untyped] other_hash) -> bool"
-        rbs_at: references/rbs/core/hash.rbs:646
+        rbs_at: rbs/core/hash.rbs:679
       deconstruct_keys:
         source: c
         cfunc: rb_hash_deconstruct_keys
@@ -869,7 +870,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped) -> self"
-        rbs_at: references/rbs/core/hash.rbs:862
+        rbs_at: rbs/core/hash.rbs:895
       initialize:
         source: prelude
         prelude_attrs: []
@@ -883,7 +884,7 @@ classes:
         rbs:
         - "(?V default_value, ?capacity: int) -> void"
         - "(?capacity: int) { (instance hash, _Key key) -> V } -> void"
-        rbs_at: references/rbs/core/hash.rbs:2159
+        rbs_at: rbs/core/hash.rbs:2192
     singleton_methods:
       "[]":
         source: c
@@ -898,7 +899,7 @@ classes:
         - "[K, V] (hash[K, V] hash) -> instance"
         - "[K, V] (array[_Pair[K, V]] two_element_arrays) -> instance"
         - "[T] (*T objects) -> Hash[T, T]"
-        rbs_at: references/rbs/core/hash.rbs:531
+        rbs_at: rbs/core/hash.rbs:531
       try_convert:
         source: c
         cfunc: rb_hash_s_try_convert
@@ -910,7 +911,7 @@ classes:
         rbs:
         - "[K, V] (hash[K, V] hash) -> Hash[K, V]"
         - "(untyped) -> Hash[untyped, untyped]?"
-        rbs_at: references/rbs/core/hash.rbs:548
+        rbs_at: rbs/core/hash.rbs:581
       ruby2_keywords_hash?:
         source: c
         cfunc: rb_hash_s_ruby2_keywords_hash_p
@@ -920,6 +921,9 @@ classes:
         c_effects:
         - raises
         purity: leaf
+        rbs:
+        - "(Hash[untyped, untyped] hash) -> bool"
+        rbs_at: rbs/core/hash.rbs:566
       ruby2_keywords_hash:
         source: c
         cfunc: rb_hash_s_ruby2_keywords_hash
@@ -929,4 +933,7 @@ classes:
         c_effects:
         - raises
         purity: leaf
+        rbs:
+        - "[H < Hash[untyped, untyped]] (H hash) -> H"
+        rbs_at: rbs/core/hash.rbs:550
     undefined: []

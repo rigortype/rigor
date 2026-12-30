@@ -4,8 +4,9 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/random.c
   ruby_prelude:
+  rbs_version: 4.3.0
   rbs:
-  - references/rbs/core/random.rbs
+  - rbs/core/random.rbs
 purity_levels:
   leaf: Prelude :leaf marker (VM-enforced) or C body uses no dispatch/yield/mutation.
   trivial: Prelude method body is a literal return (self/true/false/nil/Integer).
@@ -36,7 +37,7 @@ classes:
         purity: leaf
         rbs:
         - "(self object) -> self"
-        rbs_at: references/rbs/core/random.rbs:176
+        rbs_at: rbs/core/random.rbs:176
       "==":
         source: c
         cfunc: rand_mt_equal
@@ -48,7 +49,7 @@ classes:
         purity: dispatch
         rbs:
         - "(untyped arg0) -> bool"
-        rbs_at: references/rbs/core/random.rbs:71
+        rbs_at: rbs/core/random.rbs:71
       initialize:
         source: c
         cfunc: random_init
@@ -61,8 +62,8 @@ classes:
         - raises
         purity: mutates_self
         rbs:
-        - "(?Integer seed) -> void"
-        rbs_at: references/rbs/core/random.rbs:36
+        - "(?int seed) -> void"
+        rbs_at: rbs/core/random.rbs:36
         rdoc_only: true
       rand:
         source: c
@@ -93,7 +94,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/random.rbs:172
+        rbs_at: rbs/core/random.rbs:172
         rdoc_only: true
     singleton_methods:
       srand:
@@ -107,7 +108,7 @@ classes:
         purity: dispatch
         rbs:
         - "(?Integer number) -> Integer"
-        rbs_at: references/rbs/core/random.rbs:138
+        rbs_at: rbs/core/random.rbs:138
       rand:
         source: c
         cfunc: random_s_rand
@@ -121,7 +122,7 @@ classes:
         - "(Integer | ::Range[Integer] max) -> Integer"
         - "(Float | ::Range[Float] max) -> Float"
         - "[T < Numeric] (::Range[T]) -> T"
-        rbs_at: references/rbs/core/random.rbs:94
+        rbs_at: rbs/core/random.rbs:94
       bytes:
         source: c
         cfunc: random_s_bytes
@@ -133,7 +134,7 @@ classes:
         purity: dispatch
         rbs:
         - "(Integer size) -> String"
-        rbs_at: references/rbs/core/random.rbs:45
+        rbs_at: rbs/core/random.rbs:45
       seed:
         source: c
         cfunc: random_s_seed
@@ -144,7 +145,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> ::Integer"
-        rbs_at: references/rbs/core/random.rbs:114
+        rbs_at: rbs/core/random.rbs:114
       new_seed:
         source: c
         cfunc: random_seed
@@ -155,7 +156,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/random.rbs:82
+        rbs_at: rbs/core/random.rbs:82
       urandom:
         source: c
         cfunc: random_raw_seed
@@ -167,5 +168,5 @@ classes:
         purity: leaf
         rbs:
         - "(Integer) -> String"
-        rbs_at: references/rbs/core/random.rbs:155
+        rbs_at: rbs/core/random.rbs:155
     undefined: []

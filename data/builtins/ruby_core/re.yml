@@ -4,9 +4,10 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/re.c
   ruby_prelude:
+  rbs_version: 4.3.0
   rbs:
-  - references/rbs/core/regexp.rbs
-  - references/rbs/core/match_data.rbs
+  - rbs/core/regexp.rbs
+  - rbs/core/match_data.rbs
 purity_levels:
   leaf: Prelude :leaf marker (VM-enforced) or C body uses no dispatch/yield/mutation.
   trivial: Prelude method body is a literal return (self/true/false/nil/Integer).
@@ -62,7 +63,7 @@ classes:
         - "(Regexp regexp, ?timeout: _ToF?) -> void"
         - "(string pattern, ?int | string | bool | nil options, ?timeout: _ToF?) ->
           void"
-        rbs_at: references/rbs/core/regexp.rbs:1596
+        rbs_at: rbs/core/regexp.rbs:1593
       initialize_copy:
         source: c
         cfunc: rb_reg_init_copy
@@ -74,7 +75,7 @@ classes:
         purity: leaf
         rbs:
         - "(self object) -> self"
-        rbs_at: references/rbs/core/regexp.rbs:1599
+        rbs_at: rbs/core/regexp.rbs:1596
       hash:
         source: c
         cfunc: rb_reg_hash
@@ -85,7 +86,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/regexp.rbs:1761
+        rbs_at: rbs/core/regexp.rbs:1758
       eql?:
         source: c
         cfunc: rb_reg_equal
@@ -104,7 +105,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped other) -> bool"
-        rbs_at: references/rbs/core/regexp.rbs:1610
+        rbs_at: rbs/core/regexp.rbs:1607
       "=~":
         source: c
         cfunc: rb_reg_match
@@ -116,7 +117,7 @@ classes:
         rbs:
         - "(interned? string) -> Integer?"
         - "(nil) -> nil"
-        rbs_at: references/rbs/core/regexp.rbs:1684
+        rbs_at: rbs/core/regexp.rbs:1681
       "===":
         source: c
         cfunc: rb_reg_eqq
@@ -127,7 +128,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped other) -> bool"
-        rbs_at: references/rbs/core/regexp.rbs:1630
+        rbs_at: rbs/core/regexp.rbs:1627
       "~":
         source: c
         cfunc: rb_reg_match2
@@ -138,7 +139,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer?"
-        rbs_at: references/rbs/core/regexp.rbs:1973
+        rbs_at: rbs/core/regexp.rbs:1970
       match:
         source: c
         cfunc: rb_reg_match_m
@@ -152,7 +153,7 @@ classes:
         - "(interned? str, ?int offset) -> MatchData?"
         - "[T] (interned? str, ?int offset) { (MatchData matchdata) -> T } -> T?"
         - "(nil, ?int offset) ?{ (MatchData matchdata) -> void } -> nil"
-        rbs_at: references/rbs/core/regexp.rbs:1814
+        rbs_at: rbs/core/regexp.rbs:1811
       match?:
         source: c
         cfunc: rb_reg_match_m_p
@@ -164,7 +165,7 @@ classes:
         rbs:
         - "(interned str, ?int offset) -> bool"
         - "(nil, ?int offset) -> false"
-        rbs_at: references/rbs/core/regexp.rbs:1832
+        rbs_at: rbs/core/regexp.rbs:1829
       to_s:
         source: c
         cfunc: rb_reg_to_s
@@ -175,7 +176,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/regexp.rbs:1945
+        rbs_at: rbs/core/regexp.rbs:1942
       inspect:
         source: c
         cfunc: rb_reg_inspect
@@ -186,7 +187,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/regexp.rbs:1773
+        rbs_at: rbs/core/regexp.rbs:1770
       source:
         source: c
         cfunc: rb_reg_source
@@ -197,7 +198,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/regexp.rbs:1918
+        rbs_at: rbs/core/regexp.rbs:1915
       casefold?:
         source: c
         cfunc: rb_reg_casefold_p
@@ -208,7 +209,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/regexp.rbs:1698
+        rbs_at: rbs/core/regexp.rbs:1695
       options:
         source: c
         cfunc: rb_reg_options_m
@@ -219,7 +220,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/regexp.rbs:1900
+        rbs_at: rbs/core/regexp.rbs:1897
       encoding:
         source: c
         cfunc: rb_obj_encoding
@@ -229,7 +230,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "() -> Encoding"
-        rbs_at: references/rbs/core/regexp.rbs:1709
+        rbs_at: rbs/core/regexp.rbs:1706
       fixed_encoding?:
         source: c
         cfunc: rb_reg_fixed_encoding_p
@@ -240,7 +241,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/regexp.rbs:1751
+        rbs_at: rbs/core/regexp.rbs:1748
       names:
         source: c
         cfunc: rb_reg_names
@@ -251,7 +252,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[String]"
-        rbs_at: references/rbs/core/regexp.rbs:1864
+        rbs_at: rbs/core/regexp.rbs:1861
       named_captures:
         source: c
         cfunc: rb_reg_named_captures
@@ -262,7 +263,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Hash[String, Array[Integer]]"
-        rbs_at: references/rbs/core/regexp.rbs:1851
+        rbs_at: rbs/core/regexp.rbs:1848
       timeout:
         source: c
         cfunc: rb_reg_timeout_get
@@ -273,7 +274,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Float?"
-        rbs_at: references/rbs/core/regexp.rbs:1962
+        rbs_at: rbs/core/regexp.rbs:1959
     singleton_methods:
       compile:
         source: c
@@ -300,7 +301,7 @@ classes:
         purity: leaf
         rbs:
         - "(interned str) -> String"
-        rbs_at: references/rbs/core/regexp.rbs:1391
+        rbs_at: rbs/core/regexp.rbs:1388
       union:
         source: c
         cfunc: rb_reg_s_union_m
@@ -313,7 +314,7 @@ classes:
         - "(*Regexp | _ToRegexp | string patterns) -> Regexp"
         - "(array[Regexp | _ToRegexp | string] patterns) -> Regexp"
         - "(Symbol | [ Symbol ] symbol_pattern) -> Regexp"
-        rbs_at: references/rbs/core/regexp.rbs:1545
+        rbs_at: rbs/core/regexp.rbs:1542
       last_match:
         source: c
         cfunc: rb_reg_s_last_match
@@ -325,7 +326,7 @@ classes:
         rbs:
         - "() -> MatchData?"
         - "(MatchData::capture capture) -> String?"
-        rbs_at: references/rbs/core/regexp.rbs:1429
+        rbs_at: rbs/core/regexp.rbs:1426
       try_convert:
         source: c
         cfunc: rb_reg_s_try_convert
@@ -337,7 +338,7 @@ classes:
         rbs:
         - "(Regexp | _ToRegexp regexp_like) -> Regexp"
         - "(untyped other) -> Regexp?"
-        rbs_at: references/rbs/core/regexp.rbs:1487
+        rbs_at: rbs/core/regexp.rbs:1484
       linear_time?:
         source: c
         cfunc: rb_reg_s_linear_time_p
@@ -350,7 +351,7 @@ classes:
         - "(Regexp regex, ?nil, ?timeout: untyped) -> bool"
         - "(string regex, ?int | string | bool | nil options, ?timeout: untyped) ->
           bool"
-        rbs_at: references/rbs/core/regexp.rbs:1451
+        rbs_at: rbs/core/regexp.rbs:1448
       timeout:
         source: c
         cfunc: rb_reg_s_timeout_get
@@ -361,7 +362,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Float?"
-        rbs_at: references/rbs/core/regexp.rbs:1497
+        rbs_at: rbs/core/regexp.rbs:1494
       timeout=:
         source: c
         cfunc: rb_reg_s_timeout_set
@@ -372,7 +373,7 @@ classes:
         purity: leaf
         rbs:
         - "[T < _ToF] (T timeout) -> T"
-        rbs_at: references/rbs/core/regexp.rbs:1511
+        rbs_at: rbs/core/regexp.rbs:1508
     undefined: []
   MatchData:
     parent: Object
@@ -396,7 +397,7 @@ classes:
         purity: leaf
         rbs:
         - "(MatchData instance) -> self"
-        rbs_at: references/rbs/core/match_data.rbs:51
+        rbs_at: rbs/core/match_data.rbs:51
       regexp:
         source: c
         cfunc: match_regexp
@@ -407,7 +408,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Regexp"
-        rbs_at: references/rbs/core/match_data.rbs:554
+        rbs_at: rbs/core/match_data.rbs:554
       names:
         source: c
         cfunc: match_names
@@ -418,7 +419,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[String]"
-        rbs_at: references/rbs/core/match_data.rbs:417
+        rbs_at: rbs/core/match_data.rbs:417
       size:
         source: c
         cfunc: match_size
@@ -429,7 +430,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/match_data.rbs:566
+        rbs_at: rbs/core/match_data.rbs:566
       length:
         source: c
         cfunc: match_size
@@ -448,7 +449,7 @@ classes:
         purity: leaf
         rbs:
         - "(capture backref) -> ([ Integer, Integer ] | [ nil, nil ])"
-        rbs_at: references/rbs/core/match_data.rbs:509
+        rbs_at: rbs/core/match_data.rbs:509
       byteoffset:
         source: c
         cfunc: match_byteoffset
@@ -459,7 +460,7 @@ classes:
         purity: leaf
         rbs:
         - "(capture backref) -> ([ Integer, Integer ] | [ nil, nil ])"
-        rbs_at: references/rbs/core/match_data.rbs:229
+        rbs_at: rbs/core/match_data.rbs:229
       bytebegin:
         source: c
         cfunc: match_bytebegin
@@ -470,7 +471,7 @@ classes:
         purity: leaf
         rbs:
         - "(capture backref) -> Integer?"
-        rbs_at: references/rbs/core/match_data.rbs:173
+        rbs_at: rbs/core/match_data.rbs:173
       byteend:
         source: c
         cfunc: match_byteend
@@ -481,7 +482,7 @@ classes:
         purity: leaf
         rbs:
         - "(capture backref) -> Integer?"
-        rbs_at: references/rbs/core/match_data.rbs:211
+        rbs_at: rbs/core/match_data.rbs:211
       begin:
         source: c
         cfunc: match_begin
@@ -492,7 +493,7 @@ classes:
         purity: leaf
         rbs:
         - "(capture backref) -> Integer?"
-        rbs_at: references/rbs/core/match_data.rbs:135
+        rbs_at: rbs/core/match_data.rbs:135
       end:
         source: c
         cfunc: match_end
@@ -503,7 +504,7 @@ classes:
         purity: leaf
         rbs:
         - "(capture backref) -> Integer?"
-        rbs_at: references/rbs/core/match_data.rbs:311
+        rbs_at: rbs/core/match_data.rbs:311
       match:
         source: c
         cfunc: match_nth
@@ -514,7 +515,7 @@ classes:
         purity: leaf
         rbs:
         - "(capture backref) -> String?"
-        rbs_at: references/rbs/core/match_data.rbs:443
+        rbs_at: rbs/core/match_data.rbs:443
       match_length:
         source: c
         cfunc: match_nth_length
@@ -525,7 +526,7 @@ classes:
         purity: leaf
         rbs:
         - "(capture backref) -> Integer?"
-        rbs_at: references/rbs/core/match_data.rbs:470
+        rbs_at: rbs/core/match_data.rbs:470
       to_a:
         source: c
         cfunc: match_to_a
@@ -536,7 +537,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[String?]"
-        rbs_at: references/rbs/core/match_data.rbs:593
+        rbs_at: rbs/core/match_data.rbs:593
       "[]":
         source: c
         cfunc: match_aref
@@ -547,9 +548,9 @@ classes:
         purity: leaf
         rbs:
         - "(capture backref, ?nil) -> String"
-        - "(int start, int length) -> Array[String?]"
-        - "(range[int?] range) -> Array[String?]"
-        rbs_at: references/rbs/core/match_data.rbs:95
+        - "(int start, int length) -> Array[String?]?"
+        - "(range[int?] range) -> Array[String?]?"
+        rbs_at: rbs/core/match_data.rbs:95
       captures:
         source: c
         cfunc: match_captures
@@ -560,7 +561,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[String?]"
-        rbs_at: references/rbs/core/match_data.rbs:244
+        rbs_at: rbs/core/match_data.rbs:244
       named_captures:
         source: c
         cfunc: match_named_captures
@@ -573,7 +574,7 @@ classes:
         - "() -> Hash[String, String?]"
         - "(symbolize_names: true) -> Hash[Symbol, String?]"
         - "(symbolize_names: boolish) -> Hash[String | Symbol, String?]"
-        rbs_at: references/rbs/core/match_data.rbs:394
+        rbs_at: rbs/core/match_data.rbs:394
       deconstruct_keys:
         source: c
         cfunc: match_deconstruct_keys
@@ -585,7 +586,7 @@ classes:
         purity: leaf
         rbs:
         - "(Array[Symbol]? array_of_names) -> Hash[Symbol, String?]"
-        rbs_at: references/rbs/core/match_data.rbs:273
+        rbs_at: rbs/core/match_data.rbs:273
       values_at:
         source: c
         cfunc: match_values_at
@@ -596,7 +597,7 @@ classes:
         purity: leaf
         rbs:
         - "(*capture | range[int?] backrefs) -> Array[String?]"
-        rbs_at: references/rbs/core/match_data.rbs:636
+        rbs_at: rbs/core/match_data.rbs:636
       pre_match:
         source: c
         cfunc: rb_reg_match_pre
@@ -607,7 +608,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/match_data.rbs:543
+        rbs_at: rbs/core/match_data.rbs:543
       post_match:
         source: c
         cfunc: rb_reg_match_post
@@ -618,7 +619,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/match_data.rbs:526
+        rbs_at: rbs/core/match_data.rbs:526
       to_s:
         source: c
         cfunc: match_to_s
@@ -629,7 +630,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/match_data.rbs:611
+        rbs_at: rbs/core/match_data.rbs:611
       inspect:
         source: c
         cfunc: match_inspect
@@ -640,7 +641,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/match_data.rbs:353
+        rbs_at: rbs/core/match_data.rbs:353
       string:
         source: c
         cfunc: match_string
@@ -651,7 +652,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/match_data.rbs:579
+        rbs_at: rbs/core/match_data.rbs:579
       hash:
         source: c
         cfunc: match_hash
@@ -662,7 +663,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/match_data.rbs:331
+        rbs_at: rbs/core/match_data.rbs:331
       eql?:
         source: c
         cfunc: match_equal
@@ -682,7 +683,7 @@ classes:
         rbs:
         - "(MatchData other) -> bool"
         - "(untyped) -> false"
-        rbs_at: references/rbs/core/match_data.rbs:57
+        rbs_at: rbs/core/match_data.rbs:57
     singleton_methods: {}
     undefined:
     - new

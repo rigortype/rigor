@@ -4156,7 +4156,7 @@ module Rigor
       # The definition-build twin of {#env_build_conflict_buffers}: the declaration source file(s) named by a
       # `RBS::DefinitionBuilder` failure, so {#warn_about_definition_build_failure} can name the colliding
       # declarations rather than only the exception's class and message. The payload shape varies by error
-      # class (`references/rbs`'s `lib/rbs/errors.rb`): `DuplicatedMethodDefinitionError` and
+      # class (the `rbs` gem's `lib/rbs/errors.rb`): `DuplicatedMethodDefinitionError` and
       # `InvalidOverloadMethodError` carry `#members` (each with a `#location`);
       # `DuplicatedInterfaceMethodDefinitionError` carries a single `#member`; most others
       # (`NoSuperclassFoundError`, `UnknownMethodAliasError`, `RecursiveAncestorError`, …) carry only a bare
@@ -4277,7 +4277,7 @@ module Rigor
       # `Integer` and `Array`, none of which is where the fix goes. (The buffer NAME does survive, since the
       # second review pass; it is the file list that uses it, not this.)
       #
-      # Shapes vary by error class (`references/rbs`'s `lib/rbs/errors.rb`): the two duplicated-definition
+      # Shapes vary by error class (the `rbs` gem's `lib/rbs/errors.rb`): the two duplicated-definition
       # errors expose `#qualified_method_name` directly; `InvalidOverloadMethodError` has `#type_name` +
       # `#method_name`; `UnknownMethodAliasError` and `NoSuperclassFoundError` have `#type_name`;
       # `SuperclassMismatchError` has `#name`. `RecursiveAncestorError` has none of them and yields nil, and

@@ -4,10 +4,11 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/proc.c
   ruby_prelude:
+  rbs_version: 4.3.0
   rbs:
-  - references/rbs/core/proc.rbs
-  - references/rbs/core/method.rbs
-  - references/rbs/core/unbound_method.rbs
+  - rbs/core/proc.rbs
+  - rbs/core/method.rbs
+  - rbs/core/unbound_method.rbs
 purity_levels:
   leaf: Prelude :leaf marker (VM-enforced) or C body uses no dispatch/yield/mutation.
   trivial: Prelude method body is a literal return (self/true/false/nil/Integer).
@@ -41,7 +42,7 @@ classes:
         purity: leaf
         rbs:
         - "(?) -> untyped"
-        rbs_at: references/rbs/core/proc.rbs:624
+        rbs_at: rbs/core/proc.rbs:634
         rdoc_only: true
       "[]":
         source: c
@@ -80,7 +81,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/proc.rbs:889
+        rbs_at: rbs/core/proc.rbs:899
       arity:
         source: c
         cfunc: proc_arity
@@ -91,7 +92,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/proc.rbs:575
+        rbs_at: rbs/core/proc.rbs:585
       clone:
         source: c
         cfunc: proc_clone
@@ -102,7 +103,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/proc.rbs:379
+        rbs_at: rbs/core/proc.rbs:379
       dup:
         source: c
         cfunc: proc_dup
@@ -121,7 +122,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/proc.rbs:710
+        rbs_at: rbs/core/proc.rbs:720
       to_s:
         source: c
         cfunc: proc_to_s
@@ -132,7 +133,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/proc.rbs:898
+        rbs_at: rbs/core/proc.rbs:908
       lambda?:
         source: c
         cfunc: rb_proc_lambda_p
@@ -143,7 +144,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/proc.rbs:813
+        rbs_at: rbs/core/proc.rbs:823
       binding:
         source: c
         cfunc: proc_binding
@@ -155,7 +156,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Binding"
-        rbs_at: references/rbs/core/proc.rbs:590
+        rbs_at: rbs/core/proc.rbs:600
       curry:
         source: c
         cfunc: proc_curry
@@ -166,7 +167,7 @@ classes:
         purity: leaf
         rbs:
         - "(?int? arity) -> Proc"
-        rbs_at: references/rbs/core/proc.rbs:700
+        rbs_at: rbs/core/proc.rbs:710
       !!str '<<':
         source: c
         cfunc: proc_compose_to_left
@@ -177,7 +178,7 @@ classes:
         purity: leaf
         rbs:
         - "(_Callable callable) -> Proc"
-        rbs_at: references/rbs/core/proc.rbs:453
+        rbs_at: rbs/core/proc.rbs:453
       ">>":
         source: c
         cfunc: proc_compose_to_right
@@ -188,7 +189,7 @@ classes:
         purity: leaf
         rbs:
         - "(_Callable callable) -> Proc"
-        rbs_at: references/rbs/core/proc.rbs:481
+        rbs_at: rbs/core/proc.rbs:481
       "==":
         source: c
         cfunc: proc_eq
@@ -199,7 +200,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped other) -> bool"
-        rbs_at: references/rbs/core/proc.rbs:510
+        rbs_at: rbs/core/proc.rbs:515
       eql?:
         source: c
         cfunc: proc_eq
@@ -218,7 +219,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> [ String, Integer ]?"
-        rbs_at: references/rbs/core/proc.rbs:880
+        rbs_at: rbs/core/proc.rbs:890
       parameters:
         source: c
         cfunc: rb_proc_parameters
@@ -229,7 +230,7 @@ classes:
         purity: leaf
         rbs:
         - "(?lambda: boolish) -> Method::param_types"
-        rbs_at: references/rbs/core/proc.rbs:832
+        rbs_at: rbs/core/proc.rbs:842
       ruby2_keywords:
         source: c
         cfunc: proc_ruby2_keywords
@@ -241,7 +242,7 @@ classes:
         purity: mutates_self
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/proc.rbs:864
+        rbs_at: rbs/core/proc.rbs:874
     singleton_methods:
       new:
         source: c
@@ -253,7 +254,7 @@ classes:
         purity: leaf
         rbs:
         - "() { (?) -> untyped } -> instance"
-        rbs_at: references/rbs/core/proc.rbs:377
+        rbs_at: rbs/core/proc.rbs:377
     undefined: []
   LocalJumpError:
     parent: StandardError
@@ -306,7 +307,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped other) -> bool"
-        rbs_at: references/rbs/core/method.rbs:38
+        rbs_at: rbs/core/method.rbs:38
       eql?:
         source: c
         cfunc: method_eq
@@ -325,7 +326,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/method.rbs:55
+        rbs_at: rbs/core/method.rbs:55
       clone:
         source: c
         cfunc: method_clone
@@ -336,7 +337,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/method.rbs:283
+        rbs_at: rbs/core/method.rbs:283
       dup:
         source: c
         cfunc: method_dup
@@ -355,7 +356,7 @@ classes:
         purity: leaf
         rbs:
         - "(?) -> untyped"
-        rbs_at: references/rbs/core/method.rbs:148
+        rbs_at: rbs/core/method.rbs:148
       "===":
         source: c
         cfunc: rb_method_call_pass_called_kw
@@ -374,7 +375,7 @@ classes:
         purity: leaf
         rbs:
         - "(?int? arity) -> Proc"
-        rbs_at: references/rbs/core/method.rbs:316
+        rbs_at: rbs/core/method.rbs:316
       !!str '<<':
         source: c
         cfunc: rb_method_compose_to_left
@@ -385,7 +386,7 @@ classes:
         purity: leaf
         rbs:
         - "(Proc::_Callable g) -> Proc"
-        rbs_at: references/rbs/core/method.rbs:165
+        rbs_at: rbs/core/method.rbs:165
       ">>":
         source: c
         cfunc: rb_method_compose_to_right
@@ -396,7 +397,7 @@ classes:
         purity: leaf
         rbs:
         - "(Proc::_Callable g) -> Proc"
-        rbs_at: references/rbs/core/method.rbs:202
+        rbs_at: rbs/core/method.rbs:202
       "[]":
         source: c
         cfunc: rb_method_call_pass_called_kw
@@ -415,7 +416,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/method.rbs:265
+        rbs_at: rbs/core/method.rbs:265
       inspect:
         source: c
         cfunc: method_inspect
@@ -427,7 +428,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/method.rbs:87
+        rbs_at: rbs/core/method.rbs:87
       to_s:
         source: c
         cfunc: method_inspect
@@ -448,7 +449,7 @@ classes:
         purity: block_dependent
         rbs:
         - "() -> Proc"
-        rbs_at: references/rbs/core/method.rbs:123
+        rbs_at: rbs/core/method.rbs:123
       receiver:
         source: c
         cfunc: method_receiver
@@ -459,7 +460,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> untyped"
-        rbs_at: references/rbs/core/method.rbs:386
+        rbs_at: rbs/core/method.rbs:386
       name:
         source: c
         cfunc: method_name
@@ -470,7 +471,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Symbol"
-        rbs_at: references/rbs/core/method.rbs:324
+        rbs_at: rbs/core/method.rbs:324
       original_name:
         source: c
         cfunc: method_original_name
@@ -481,7 +482,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Symbol"
-        rbs_at: references/rbs/core/method.rbs:338
+        rbs_at: rbs/core/method.rbs:338
       owner:
         source: c
         cfunc: method_owner
@@ -492,7 +493,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> (Class | Module)"
-        rbs_at: references/rbs/core/method.rbs:356
+        rbs_at: rbs/core/method.rbs:356
       unbind:
         source: c
         cfunc: method_unbind
@@ -503,7 +504,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> UnboundMethod"
-        rbs_at: references/rbs/core/method.rbs:421
+        rbs_at: rbs/core/method.rbs:421
       source_location:
         source: c
         cfunc: rb_method_location
@@ -514,7 +515,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> [ String, Integer ]?"
-        rbs_at: references/rbs/core/method.rbs:403
+        rbs_at: rbs/core/method.rbs:403
       parameters:
         source: c
         cfunc: rb_method_parameters
@@ -525,7 +526,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> param_types"
-        rbs_at: references/rbs/core/method.rbs:376
+        rbs_at: rbs/core/method.rbs:376
       super_method:
         source: c
         cfunc: method_super_method
@@ -536,7 +537,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Method?"
-        rbs_at: references/rbs/core/method.rbs:412
+        rbs_at: rbs/core/method.rbs:412
       box:
         source: c
         cfunc: method_box
@@ -566,7 +567,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped other) -> bool"
-        rbs_at: references/rbs/core/unbound_method.rbs:63
+        rbs_at: rbs/core/unbound_method.rbs:63
       eql?:
         source: c
         cfunc: unbound_method_eq
@@ -585,7 +586,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/unbound_method.rbs:85
+        rbs_at: rbs/core/unbound_method.rbs:85
       clone:
         source: c
         cfunc: method_clone
@@ -596,7 +597,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/unbound_method.rbs:103
+        rbs_at: rbs/core/unbound_method.rbs:103
       dup:
         source: c
         cfunc: method_dup
@@ -615,7 +616,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/unbound_method.rbs:146
+        rbs_at: rbs/core/unbound_method.rbs:146
       inspect:
         source: c
         cfunc: method_inspect
@@ -627,7 +628,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/unbound_method.rbs:212
+        rbs_at: rbs/core/unbound_method.rbs:212
       to_s:
         source: c
         cfunc: method_inspect
@@ -647,7 +648,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Symbol"
-        rbs_at: references/rbs/core/unbound_method.rbs:248
+        rbs_at: rbs/core/unbound_method.rbs:248
       original_name:
         source: c
         cfunc: method_original_name
@@ -658,7 +659,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Symbol"
-        rbs_at: references/rbs/core/unbound_method.rbs:326
+        rbs_at: rbs/core/unbound_method.rbs:326
       owner:
         source: c
         cfunc: method_owner
@@ -669,7 +670,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> (Class | Module)"
-        rbs_at: references/rbs/core/unbound_method.rbs:266
+        rbs_at: rbs/core/unbound_method.rbs:266
       bind:
         source: c
         cfunc: umethod_bind
@@ -680,7 +681,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped obj) -> Method"
-        rbs_at: references/rbs/core/unbound_method.rbs:180
+        rbs_at: rbs/core/unbound_method.rbs:180
       bind_call:
         source: c
         cfunc: umethod_bind_call
@@ -692,7 +693,7 @@ classes:
         purity: block_dependent
         rbs:
         - "(untyped recv, *untyped, **untyped) ?{ (?) -> untyped } -> untyped"
-        rbs_at: references/rbs/core/unbound_method.rbs:336
+        rbs_at: rbs/core/unbound_method.rbs:336
       source_location:
         source: c
         cfunc: rb_method_location
@@ -703,7 +704,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> [ String, Integer ]?"
-        rbs_at: references/rbs/core/unbound_method.rbs:303
+        rbs_at: rbs/core/unbound_method.rbs:303
       parameters:
         source: c
         cfunc: rb_method_parameters
@@ -714,7 +715,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Method::param_types"
-        rbs_at: references/rbs/core/unbound_method.rbs:286
+        rbs_at: rbs/core/unbound_method.rbs:286
       super_method:
         source: c
         cfunc: method_super_method
@@ -725,7 +726,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> UnboundMethod?"
-        rbs_at: references/rbs/core/unbound_method.rbs:312
+        rbs_at: rbs/core/unbound_method.rbs:312
     singleton_methods: {}
     undefined:
     - new

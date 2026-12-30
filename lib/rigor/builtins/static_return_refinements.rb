@@ -7,7 +7,7 @@ module Rigor
     # Static return-type refinements for stdlib (or other built-in) methods whose upstream
     # RBS signature is broader than the method's documented behaviour and where adding a
     # `%a{rigor:v1:return: ...}` annotation upstream is impractical (the RBS lives in the
-    # vendored `ruby/rbs` submodule).
+    # `rbs` gem's core signatures).
     #
     # This tier sits in `MethodDispatcher.dispatch` between the HKT-builtin tier (which
     # handles parametric / shape-bearing returns like `JSON.parse`'s `json::value`) and the

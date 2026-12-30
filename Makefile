@@ -1,7 +1,6 @@
 .PHONY: setup install init-git-config init-submodules pull-submodules doctor-submodules test test-binpacker test-ractor-pool lint check check-plugins check-incremental check-mutation-cache docs-check script-check verify verify-changed verify-quick verify-parallel check-json extract-builtin-catalogs catalog-diff steep-install steep-check steep cache-clean
 
 REFERENCE_SUBMODULES := \
-	references/rbs \
 	references/ruby
 
 setup: install init-git-config init-submodules
@@ -22,7 +21,6 @@ init-git-config:
 	@echo "Local git submodule-safety config applied."
 
 init-submodules:
-	git submodule update --init --filter=blob:none references/rbs
 	git submodule update --init --filter=blob:none references/ruby
 
 pull-submodules: init-submodules

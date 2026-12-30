@@ -4,8 +4,9 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/array.c
   ruby_prelude: references/ruby/array.rb
+  rbs_version: 4.3.0
   rbs:
-  - references/rbs/core/array.rbs
+  - rbs/core/array.rbs
 purity_levels:
   leaf: Prelude :leaf marker (VM-enforced) or C body uses no dispatch/yield/mutation.
   trivial: Prelude method body is a literal return (self/true/false/nil/Integer).
@@ -55,7 +56,7 @@ classes:
         - "(array[E] array) -> void"
         - "(int size, ?E default_value) -> void"
         - "(int size) { (Integer index) -> E } -> void"
-        rbs_at: references/rbs/core/array.rbs:612
+        rbs_at: rbs/core/array.rbs:612
       initialize_copy:
         source: c
         cfunc: rb_ary_replace
@@ -76,7 +77,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/array.rbs:2337
+        rbs_at: rbs/core/array.rbs:2337
       to_a:
         source: c
         cfunc: rb_ary_to_a
@@ -87,7 +88,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:3795
+        rbs_at: rbs/core/array.rbs:3796
       to_h:
         source: c
         cfunc: rb_ary_to_h
@@ -101,7 +102,7 @@ classes:
         rbs:
         - "() -> Hash[untyped, untyped]"
         - "[K, V] () { (E element) -> Hash::_Pair[K, V] } -> Hash[K, V]"
-        rbs_at: references/rbs/core/array.rbs:3829
+        rbs_at: rbs/core/array.rbs:3830
       to_ary:
         source: c
         cfunc: rb_ary_to_ary_m
@@ -112,7 +113,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/array.rbs:3803
+        rbs_at: rbs/core/array.rbs:3804
       "==":
         source: c
         cfunc: rb_ary_equal
@@ -124,7 +125,7 @@ classes:
         purity: dispatch
         rbs:
         - "(untyped other) -> bool"
-        rbs_at: references/rbs/core/array.rbs:805
+        rbs_at: rbs/core/array.rbs:805
       eql?:
         source: c
         cfunc: rb_ary_eql
@@ -136,7 +137,7 @@ classes:
         purity: dispatch
         rbs:
         - "(untyped other) -> bool"
-        rbs_at: references/rbs/core/array.rbs:1755
+        rbs_at: rbs/core/array.rbs:1755
       hash:
         source: c
         cfunc: rb_ary_hash
@@ -147,7 +148,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/array.rbs:2244
+        rbs_at: rbs/core/array.rbs:2244
       "[]":
         source: c
         cfunc: rb_ary_aref
@@ -160,7 +161,7 @@ classes:
         - "(int index) -> E"
         - "(int start, int length) -> Array[E]?"
         - "(range[int] range) -> Array[E]?"
-        rbs_at: references/rbs/core/array.rbs:929
+        rbs_at: rbs/core/array.rbs:929
       "[]=":
         source: c
         cfunc: rb_ary_aset
@@ -176,7 +177,7 @@ classes:
         - "(range[int?] range, E object) -> E"
         - "[T < _ToAry[E]] (int start, int length, T array) -> T"
         - "(int start, int length, E object) -> E"
-        rbs_at: references/rbs/core/array.rbs:1079
+        rbs_at: rbs/core/array.rbs:1079
       at:
         source: c
         cfunc: rb_ary_at
@@ -187,7 +188,7 @@ classes:
         purity: leaf
         rbs:
         - "(int index) -> E"
-        rbs_at: references/rbs/core/array.rbs:1222
+        rbs_at: rbs/core/array.rbs:1222
       fetch:
         source: c
         cfunc: rb_ary_fetch
@@ -202,7 +203,7 @@ classes:
         - "(int index) -> E"
         - "[T] (int index, T default) -> (E | T)"
         - "[I < _ToInt, T] (I index) { (I index) -> T } -> (E | T)"
-        rbs_at: references/rbs/core/array.rbs:1797
+        rbs_at: rbs/core/array.rbs:1797
       concat:
         source: c
         cfunc: rb_ary_concat_multi
@@ -214,7 +215,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(*array[E] other_arrays) -> self"
-        rbs_at: references/rbs/core/array.rbs:1401
+        rbs_at: rbs/core/array.rbs:1401
       union:
         source: c
         cfunc: rb_ary_union_multi
@@ -225,7 +226,7 @@ classes:
         purity: leaf
         rbs:
         - "[T] (*array[T] other_arrays) -> Array[T | E]"
-        rbs_at: references/rbs/core/array.rbs:3880
+        rbs_at: rbs/core/array.rbs:3881
       difference:
         source: c
         cfunc: rb_ary_difference_multi
@@ -236,7 +237,7 @@ classes:
         purity: leaf
         rbs:
         - "(*array[untyped] other_arrays) -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:1596
+        rbs_at: rbs/core/array.rbs:1596
       intersection:
         source: c
         cfunc: rb_ary_intersection_multi
@@ -247,7 +248,7 @@ classes:
         purity: leaf
         rbs:
         - "(*array[untyped] other_arrays) -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:2375
+        rbs_at: rbs/core/array.rbs:2375
       intersect?:
         source: c
         cfunc: rb_ary_intersect_p
@@ -258,7 +259,7 @@ classes:
         purity: leaf
         rbs:
         - "(array[untyped] other_array) -> bool"
-        rbs_at: references/rbs/core/array.rbs:2353
+        rbs_at: rbs/core/array.rbs:2353
       !!str '<<':
         source: c
         cfunc: rb_ary_push
@@ -269,7 +270,7 @@ classes:
         purity: leaf
         rbs:
         - "(E object) -> self"
-        rbs_at: references/rbs/core/array.rbs:742
+        rbs_at: rbs/core/array.rbs:742
       push:
         source: c
         cfunc: rb_ary_push_m
@@ -280,7 +281,7 @@ classes:
         purity: leaf
         rbs:
         - "(*E objects) -> self"
-        rbs_at: references/rbs/core/array.rbs:2885
+        rbs_at: rbs/core/array.rbs:2885
       pop:
         source: c
         cfunc: rb_ary_pop_m
@@ -293,7 +294,7 @@ classes:
         rbs:
         - "() -> E?"
         - "(int count) -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:2792
+        rbs_at: rbs/core/array.rbs:2792
       shift:
         source: c
         cfunc: rb_ary_shift_m
@@ -306,7 +307,7 @@ classes:
         rbs:
         - "() -> E"
         - "(int count) -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:3351
+        rbs_at: rbs/core/array.rbs:3352
       unshift:
         source: c
         cfunc: rb_ary_unshift_m
@@ -318,7 +319,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(*E objects) -> self"
-        rbs_at: references/rbs/core/array.rbs:3951
+        rbs_at: rbs/core/array.rbs:3952
       insert:
         source: c
         cfunc: rb_ary_insert
@@ -331,7 +332,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(int index, *E objects) -> self"
-        rbs_at: references/rbs/core/array.rbs:2322
+        rbs_at: rbs/core/array.rbs:2322
       each:
         source: c
         cfunc: rb_ary_each
@@ -344,7 +345,7 @@ classes:
         rbs:
         - "() { (E element) -> void } -> self"
         - "() -> Enumerator[E, self]"
-        rbs_at: references/rbs/core/array.rbs:1689
+        rbs_at: rbs/core/array.rbs:1689
       each_index:
         source: c
         cfunc: rb_ary_each_index
@@ -357,7 +358,7 @@ classes:
         rbs:
         - "() { (Integer index) -> void } -> self"
         - "() -> Enumerator[Integer, self]"
-        rbs_at: references/rbs/core/array.rbs:1724
+        rbs_at: rbs/core/array.rbs:1724
       reverse_each:
         source: c
         cfunc: rb_ary_reverse_each
@@ -370,7 +371,7 @@ classes:
         rbs:
         - "() { (E element) -> void } -> self"
         - "() -> Enumerator[E, self]"
-        rbs_at: references/rbs/core/array.rbs:3086
+        rbs_at: rbs/core/array.rbs:3087
       length:
         source: c
         cfunc: rb_ary_length
@@ -381,7 +382,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/array.rbs:2467
+        rbs_at: rbs/core/array.rbs:2467
       size:
         source: c
         cfunc: rb_ary_length
@@ -400,7 +401,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/array.rbs:1735
+        rbs_at: rbs/core/array.rbs:1735
       find:
         source: c
         cfunc: rb_ary_find
@@ -416,7 +417,7 @@ classes:
         - "() -> Enumerator[E, E?]"
         - "[T] (Enumerable::_NotFound[T]? ifnone) { (E) -> boolish } -> (E | T)"
         - "[T] (Enumerable::_NotFound[T]? ifnone) -> Enumerator[E, E | T]"
-        rbs_at: references/rbs/core/array.rbs:2073
+        rbs_at: rbs/core/array.rbs:2073
       detect:
         source: c
         cfunc: rb_ary_find
@@ -442,7 +443,7 @@ classes:
         - "() -> Enumerator[E, E?]"
         - "[T] (Enumerable::_NotFound[T]? ifnone) { (E) -> boolish } -> (E | T)"
         - "[T] (Enumerable::_NotFound[T]? ifnone) -> Enumerator[E, E | T]"
-        rbs_at: references/rbs/core/array.rbs:3109
+        rbs_at: rbs/core/array.rbs:3110
       find_index:
         source: c
         cfunc: rb_ary_index
@@ -457,7 +458,7 @@ classes:
         - "(untyped object) -> Integer?"
         - "() { (E element) -> boolish } -> Integer?"
         - "() -> Enumerator[E, Integer?]"
-        rbs_at: references/rbs/core/array.rbs:2109
+        rbs_at: rbs/core/array.rbs:2109
       index:
         source: c
         cfunc: rb_ary_index
@@ -482,7 +483,7 @@ classes:
         - "(untyped object) -> Integer?"
         - "() { (E element) -> boolish } -> Integer?"
         - "() -> Enumerator[E, Integer?]"
-        rbs_at: references/rbs/core/array.rbs:3143
+        rbs_at: rbs/core/array.rbs:3144
       join:
         source: c
         cfunc: rb_ary_join_m
@@ -493,7 +494,7 @@ classes:
         purity: leaf
         rbs:
         - "(?string? separator) -> String"
-        rbs_at: references/rbs/core/array.rbs:2407
+        rbs_at: rbs/core/array.rbs:2407
       reverse:
         source: c
         cfunc: rb_ary_reverse_m
@@ -504,7 +505,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:3048
+        rbs_at: rbs/core/array.rbs:3049
       reverse!:
         source: c
         cfunc: rb_ary_reverse_bang
@@ -515,7 +516,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/array.rbs:3062
+        rbs_at: rbs/core/array.rbs:3063
       rotate:
         source: c
         cfunc: rb_ary_rotate_m
@@ -526,7 +527,7 @@ classes:
         purity: leaf
         rbs:
         - "(?int count) -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:3180
+        rbs_at: rbs/core/array.rbs:3181
       rotate!:
         source: c
         cfunc: rb_ary_rotate_bang
@@ -537,7 +538,7 @@ classes:
         purity: leaf
         rbs:
         - "(?int count) -> self"
-        rbs_at: references/rbs/core/array.rbs:3215
+        rbs_at: rbs/core/array.rbs:3216
       sort:
         source: c
         cfunc: rb_ary_sort
@@ -550,7 +551,7 @@ classes:
         - "() -> Array[E]"
         - "() { (E a, E b) -> Comparable::_CompareToZero } -> Array[E]"
         - "() { (E a, E b) -> Comparable::_CompareToZero? } -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:3653
+        rbs_at: rbs/core/array.rbs:3654
       sort!:
         source: c
         cfunc: rb_ary_sort_bang
@@ -565,7 +566,7 @@ classes:
         - "() -> self"
         - "() { (E a, E b) -> Comparable::_CompareToZero } -> self"
         - "() { (E a, E b) -> Comparable::_CompareToZero? } -> self"
-        rbs_at: references/rbs/core/array.rbs:3666
+        rbs_at: rbs/core/array.rbs:3667
       sort_by!:
         source: c
         cfunc: rb_ary_sort_by_bang
@@ -580,7 +581,7 @@ classes:
         - "() { (E element) -> Comparable::_WithSpaceshipOperator } -> self"
         - "() { (E element) -> Comparable::_WithSpaceshipOperator? } -> self"
         - "() -> Enumerator[E, self]"
-        rbs_at: references/rbs/core/array.rbs:3691
+        rbs_at: rbs/core/array.rbs:3692
       collect:
         source: c
         cfunc: rb_ary_collect
@@ -593,7 +594,7 @@ classes:
         rbs:
         - "[T] () { (E item) -> T } -> Array[T]"
         - "() -> Enumerator[E, Array[untyped]]"
-        rbs_at: references/rbs/core/array.rbs:1288
+        rbs_at: rbs/core/array.rbs:1288
       collect!:
         source: c
         cfunc: rb_ary_collect_bang
@@ -607,7 +608,7 @@ classes:
         rbs:
         - "() { (E element) -> E } -> self"
         - "() -> Enumerator[E, self]"
-        rbs_at: references/rbs/core/array.rbs:1309
+        rbs_at: rbs/core/array.rbs:1309
       map:
         source: c
         cfunc: rb_ary_collect
@@ -639,7 +640,7 @@ classes:
         rbs:
         - "() { (E element) -> boolish } -> Array[E]"
         - "() -> Enumerator[E, Array[E]]"
-        rbs_at: references/rbs/core/array.rbs:3288
+        rbs_at: rbs/core/array.rbs:3289
       select!:
         source: c
         cfunc: rb_ary_select_bang
@@ -652,7 +653,7 @@ classes:
         rbs:
         - "() { (E element) -> boolish } -> self?"
         - "() -> Enumerator[E, self?]"
-        rbs_at: references/rbs/core/array.rbs:3312
+        rbs_at: rbs/core/array.rbs:3313
       filter:
         source: c
         cfunc: rb_ary_select
@@ -682,7 +683,7 @@ classes:
         rbs:
         - "() { (E element) -> boolish } -> self"
         - "() -> Enumerator[E, self]"
-        rbs_at: references/rbs/core/array.rbs:2424
+        rbs_at: rbs/core/array.rbs:2424
       values_at:
         source: c
         cfunc: rb_ary_values_at
@@ -693,7 +694,7 @@ classes:
         purity: leaf
         rbs:
         - "(*int | range[int?] selector) -> Array[E?]"
-        rbs_at: references/rbs/core/array.rbs:4059
+        rbs_at: rbs/core/array.rbs:4060
       delete:
         source: c
         cfunc: rb_ary_delete
@@ -708,7 +709,7 @@ classes:
         rbs:
         - "(untyped object) -> E?"
         - "[S, T] (S object) { (S object) -> T } -> (E | T)"
-        rbs_at: references/rbs/core/array.rbs:1510
+        rbs_at: rbs/core/array.rbs:1510
       delete_at:
         source: c
         cfunc: rb_ary_delete_at_m
@@ -720,7 +721,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(int index) -> E"
-        rbs_at: references/rbs/core/array.rbs:1541
+        rbs_at: rbs/core/array.rbs:1541
       delete_if:
         source: c
         cfunc: rb_ary_delete_if
@@ -732,7 +733,7 @@ classes:
         rbs:
         - "() { (E item) -> boolish } -> self"
         - "() -> Enumerator[E, self]"
-        rbs_at: references/rbs/core/array.rbs:1558
+        rbs_at: rbs/core/array.rbs:1558
       reject:
         source: c
         cfunc: rb_ary_reject
@@ -741,6 +742,10 @@ classes:
         c_body_at: references/ruby/array.c:4523
         c_effects: []
         purity: leaf
+        rbs:
+        - "() { (E item) -> boolish } -> Array[E]"
+        - "() -> Enumerator[E, Array[E]]"
+        rbs_at: rbs/core/array.rbs:2921
       reject!:
         source: c
         cfunc: rb_ary_reject_bang
@@ -753,7 +758,7 @@ classes:
         rbs:
         - "() { (E item) -> boolish } -> self?"
         - "() -> Enumerator[E, self?]"
-        rbs_at: references/rbs/core/array.rbs:2942
+        rbs_at: rbs/core/array.rbs:2943
       zip:
         source: c
         cfunc: rb_ary_zip
@@ -773,7 +778,7 @@ classes:
         - "[X, Y] (_Each[X] iterable1, _Each[Y] iterable2) { ([ E, X?, Y? ]) -> void
           } -> nil"
         - "[U] (*_Each[U] iterables) { (Array[E | U?]) -> void } -> nil"
-        rbs_at: references/rbs/core/array.rbs:4153
+        rbs_at: rbs/core/array.rbs:4154
       transpose:
         source: c
         cfunc: rb_ary_transpose
@@ -785,7 +790,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[Array[untyped]]"
-        rbs_at: references/rbs/core/array.rbs:3857
+        rbs_at: rbs/core/array.rbs:3858
       replace:
         source: c
         cfunc: rb_ary_replace
@@ -797,7 +802,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(array[E] other_array) -> self"
-        rbs_at: references/rbs/core/array.rbs:3036
+        rbs_at: rbs/core/array.rbs:3037
       clear:
         source: c
         cfunc: rb_ary_clear
@@ -809,7 +814,7 @@ classes:
         purity: mutates_self
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/array.rbs:1267
+        rbs_at: rbs/core/array.rbs:1267
       fill:
         source: c
         cfunc: rb_ary_fill
@@ -826,7 +831,7 @@ classes:
         - "(E object, range[int?] range) -> self"
         - "(?int? start, ?int? length) { (Integer index) -> E } -> self"
         - "(range[int?] range) { (Integer index) -> E } -> self"
-        rbs_at: references/rbs/core/array.rbs:2017
+        rbs_at: rbs/core/array.rbs:2017
       include?:
         source: c
         cfunc: rb_ary_includes
@@ -838,7 +843,7 @@ classes:
         purity: dispatch
         rbs:
         - "(untyped object) -> bool"
-        rbs_at: references/rbs/core/array.rbs:2259
+        rbs_at: rbs/core/array.rbs:2259
       "<=>":
         source: c
         cfunc: rb_ary_cmp
@@ -850,7 +855,7 @@ classes:
         purity: dispatch
         rbs:
         - "(untyped) -> Integer?"
-        rbs_at: references/rbs/core/array.rbs:781
+        rbs_at: rbs/core/array.rbs:781
       slice:
         source: c
         cfunc: rb_ary_aref
@@ -872,7 +877,7 @@ classes:
         - "(int index) -> E"
         - "(int start, int length) -> Array[E]?"
         - "(range[int?] range) -> Array[E]?"
-        rbs_at: references/rbs/core/array.rbs:3616
+        rbs_at: rbs/core/array.rbs:3617
       assoc:
         source: c
         cfunc: rb_ary_assoc
@@ -884,7 +889,7 @@ classes:
         purity: dispatch
         rbs:
         - "(untyped object) -> Array[untyped]?"
-        rbs_at: references/rbs/core/array.rbs:1198
+        rbs_at: rbs/core/array.rbs:1198
       rassoc:
         source: c
         cfunc: rb_ary_rassoc
@@ -896,7 +901,7 @@ classes:
         purity: dispatch
         rbs:
         - "(untyped object) -> Array[untyped]?"
-        rbs_at: references/rbs/core/array.rbs:2903
+        rbs_at: rbs/core/array.rbs:2903
       "+":
         source: c
         cfunc: rb_ary_plus
@@ -907,7 +912,7 @@ classes:
         purity: leaf
         rbs:
         - "[U] (array[U] other_array) -> Array[E | U]"
-        rbs_at: references/rbs/core/array.rbs:708
+        rbs_at: rbs/core/array.rbs:708
       "*":
         source: c
         cfunc: rb_ary_times
@@ -921,7 +926,7 @@ classes:
         rbs:
         - "(string string_separator) -> String"
         - "(int n) -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:693
+        rbs_at: rbs/core/array.rbs:693
       "-":
         source: c
         cfunc: rb_ary_diff
@@ -932,7 +937,7 @@ classes:
         purity: leaf
         rbs:
         - "(array[untyped] other_array) -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:726
+        rbs_at: rbs/core/array.rbs:726
       "&":
         source: c
         cfunc: rb_ary_and
@@ -943,7 +948,7 @@ classes:
         purity: leaf
         rbs:
         - "(array[untyped] other_array) -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:675
+        rbs_at: rbs/core/array.rbs:675
       "|":
         source: c
         cfunc: rb_ary_or
@@ -954,7 +959,7 @@ classes:
         purity: leaf
         rbs:
         - "[T] (array[T] other_array) -> Array[E | T]"
-        rbs_at: references/rbs/core/array.rbs:4175
+        rbs_at: rbs/core/array.rbs:4176
       max:
         source: c
         cfunc: rb_ary_max
@@ -971,7 +976,7 @@ classes:
         - "(int count) -> Array[E]"
         - "(int count) { (E a, E b) -> Comparable::_CompareToZero } -> Array[E]"
         - "(int count) { (E a, E b) -> Comparable::_CompareToZero? } -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:2546
+        rbs_at: rbs/core/array.rbs:2546
       min:
         source: c
         cfunc: rb_ary_min
@@ -988,7 +993,7 @@ classes:
         - "(int count) -> Array[E]"
         - "(int count) { (E a, E b) -> Comparable::_CompareToZero } -> Array[E]"
         - "(int count) { (E a, E b) -> Comparable::_CompareToZero? } -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:2601
+        rbs_at: rbs/core/array.rbs:2601
       minmax:
         source: c
         cfunc: rb_ary_minmax
@@ -1002,7 +1007,7 @@ classes:
         - "() -> [ E?, E? ]"
         - "() { (E a, E b) -> Comparable::_CompareToZero } -> [ E?, E? ]"
         - "() { (E a, E b) -> Comparable::_CompareToZero? } -> [ E?, E? ]"
-        rbs_at: references/rbs/core/array.rbs:2630
+        rbs_at: rbs/core/array.rbs:2630
       uniq:
         source: c
         cfunc: rb_ary_uniq
@@ -1015,7 +1020,7 @@ classes:
         rbs:
         - "() -> Array[E]"
         - "() { (E element) -> Hash::_Key } -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:3906
+        rbs_at: rbs/core/array.rbs:3907
       uniq!:
         source: c
         cfunc: rb_ary_uniq_bang
@@ -1029,7 +1034,7 @@ classes:
         rbs:
         - "() -> self?"
         - "() { (E element) -> Hash::_Key } -> self?"
-        rbs_at: references/rbs/core/array.rbs:3935
+        rbs_at: rbs/core/array.rbs:3936
       compact:
         source: c
         cfunc: rb_ary_compact
@@ -1040,7 +1045,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:1370
+        rbs_at: rbs/core/array.rbs:1370
       compact!:
         source: c
         cfunc: rb_ary_compact_bang
@@ -1052,7 +1057,7 @@ classes:
         purity: mutates_self
         rbs:
         - "() -> self?"
-        rbs_at: references/rbs/core/array.rbs:1387
+        rbs_at: rbs/core/array.rbs:1387
       flatten:
         source: c
         cfunc: rb_ary_flatten
@@ -1063,7 +1068,7 @@ classes:
         purity: leaf
         rbs:
         - "(?int? level) -> Array[untyped]"
-        rbs_at: references/rbs/core/array.rbs:2175
+        rbs_at: rbs/core/array.rbs:2175
       flatten!:
         source: c
         cfunc: rb_ary_flatten_bang
@@ -1075,7 +1080,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(?int? level) -> self?"
-        rbs_at: references/rbs/core/array.rbs:2211
+        rbs_at: rbs/core/array.rbs:2211
       count:
         source: c
         cfunc: rb_ary_count
@@ -1089,7 +1094,7 @@ classes:
         rbs:
         - "() ?{ (E element) -> boolish } -> Integer"
         - "(untyped object) -> Integer"
-        rbs_at: references/rbs/core/array.rbs:1430
+        rbs_at: rbs/core/array.rbs:1430
       cycle:
         source: c
         cfunc: rb_ary_cycle
@@ -1102,7 +1107,7 @@ classes:
         rbs:
         - "(?int? n) { (E element) -> void } -> nil"
         - "(?int? n) -> Enumerator[E, nil]"
-        rbs_at: references/rbs/core/array.rbs:1465
+        rbs_at: rbs/core/array.rbs:1465
       permutation:
         source: c
         cfunc: rb_ary_permutation
@@ -1115,7 +1120,7 @@ classes:
         rbs:
         - "(?int? count) { (Array[E] permutation) -> void } -> self"
         - "(?int? count) -> Enumerator[Array[E], self]"
-        rbs_at: references/rbs/core/array.rbs:2760
+        rbs_at: rbs/core/array.rbs:2760
       combination:
         source: c
         cfunc: rb_ary_combination
@@ -1128,7 +1133,7 @@ classes:
         rbs:
         - "(int count) { (Array[E] combination) -> void } -> self"
         - "(int count) -> Enumerator[Array[E], self]"
-        rbs_at: references/rbs/core/array.rbs:1354
+        rbs_at: rbs/core/array.rbs:1354
       repeated_permutation:
         source: c
         cfunc: rb_ary_repeated_permutation
@@ -1141,7 +1146,7 @@ classes:
         rbs:
         - "(int size) { (Array[E] permutation) -> void } -> self"
         - "(int size) -> Enumerator[Array[E], self]"
-        rbs_at: references/rbs/core/array.rbs:3022
+        rbs_at: rbs/core/array.rbs:3023
       repeated_combination:
         source: c
         cfunc: rb_ary_repeated_combination
@@ -1154,7 +1159,7 @@ classes:
         rbs:
         - "(int size) { (Array[E] combination) -> void } -> self"
         - "(int size) -> Enumerator[Array[E], self]"
-        rbs_at: references/rbs/core/array.rbs:2982
+        rbs_at: rbs/core/array.rbs:2983
       product:
         source: c
         cfunc: rb_ary_product
@@ -1175,7 +1180,7 @@ classes:
           -> void } -> self"
         - "[U] (*array[U] other_arys) -> Array[Array[E | U]]"
         - "[U] (*array[U] other_arys) { (Array[E | U] combination) -> void } -> self"
-        rbs_at: references/rbs/core/array.rbs:2859
+        rbs_at: rbs/core/array.rbs:2859
       take:
         source: c
         cfunc: rb_ary_take
@@ -1187,7 +1192,7 @@ classes:
         purity: leaf
         rbs:
         - "(int count) -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:3754
+        rbs_at: rbs/core/array.rbs:3755
       take_while:
         source: c
         cfunc: rb_ary_take_while
@@ -1200,7 +1205,7 @@ classes:
         rbs:
         - "() { (E element) -> boolish } -> Array[E]"
         - "() -> Enumerator[E, Array[E]]"
-        rbs_at: references/rbs/core/array.rbs:3776
+        rbs_at: rbs/core/array.rbs:3777
       drop:
         source: c
         cfunc: rb_ary_drop
@@ -1212,7 +1217,7 @@ classes:
         purity: leaf
         rbs:
         - "(int count) -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:1636
+        rbs_at: rbs/core/array.rbs:1636
       drop_while:
         source: c
         cfunc: rb_ary_drop_while
@@ -1225,7 +1230,7 @@ classes:
         rbs:
         - "() { (E element) -> boolish } -> Array[E]"
         - "() -> Enumerator[E, Array[E]]"
-        rbs_at: references/rbs/core/array.rbs:1655
+        rbs_at: rbs/core/array.rbs:1655
       bsearch:
         source: c
         cfunc: rb_ary_bsearch
@@ -1238,7 +1243,7 @@ classes:
         - "() { (E element) -> bool? } -> E?"
         - "() { (E element) -> Numeric? } -> E?"
         - "() -> Enumerator[E, E?]"
-        rbs_at: references/rbs/core/array.rbs:1236
+        rbs_at: rbs/core/array.rbs:1236
       bsearch_index:
         source: c
         cfunc: rb_ary_bsearch_index
@@ -1254,7 +1259,7 @@ classes:
         - "() { (E element) -> bool? } -> Integer?"
         - "() { (E element) -> Numeric? } -> Integer?"
         - "() -> Enumerator[E, Integer?]"
-        rbs_at: references/rbs/core/array.rbs:1252
+        rbs_at: rbs/core/array.rbs:1252
       any?:
         source: c
         cfunc: rb_ary_any_p
@@ -1269,7 +1274,7 @@ classes:
         - "() -> bool"
         - "(RBS::Ops::_CaseEqual[E, boolish] pattern) -> bool"
         - "() { (E element) -> boolish } -> bool"
-        rbs_at: references/rbs/core/array.rbs:1164
+        rbs_at: rbs/core/array.rbs:1164
       all?:
         source: c
         cfunc: rb_ary_all_p
@@ -1284,7 +1289,7 @@ classes:
         - "() -> bool"
         - "(RBS::Ops::_CaseEqual[E, boolish] pattern) -> bool"
         - "() { (E element) -> boolish } -> bool"
-        rbs_at: references/rbs/core/array.rbs:1122
+        rbs_at: rbs/core/array.rbs:1122
       none?:
         source: c
         cfunc: rb_ary_none_p
@@ -1299,7 +1304,7 @@ classes:
         - "() -> bool"
         - "(RBS::Ops::_CaseEqual[E, boolish] pattern) -> bool"
         - "() { (E element) -> boolish } -> bool"
-        rbs_at: references/rbs/core/array.rbs:2667
+        rbs_at: rbs/core/array.rbs:2667
       one?:
         source: c
         cfunc: rb_ary_one_p
@@ -1314,7 +1319,7 @@ classes:
         - "() -> bool"
         - "(RBS::Ops::_CaseEqual[E, boolish] pattern) -> bool"
         - "() { (E element) -> boolish } -> bool"
-        rbs_at: references/rbs/core/array.rbs:2706
+        rbs_at: rbs/core/array.rbs:2706
       dig:
         source: c
         cfunc: rb_ary_dig
@@ -1326,7 +1331,7 @@ classes:
         rbs:
         - "(int index) -> E?"
         - "(int index, untyped, *untyped) -> untyped"
-        rbs_at: references/rbs/core/array.rbs:1616
+        rbs_at: rbs/core/array.rbs:1616
       sum:
         source: c
         cfunc: rb_ary_sum
@@ -1339,7 +1344,7 @@ classes:
         purity: block_dependent
         rbs:
         - "(?untyped init) ?{ (E e) -> untyped } -> untyped"
-        rbs_at: references/rbs/core/array.rbs:3737
+        rbs_at: rbs/core/array.rbs:3738
       freeze:
         source: c
         cfunc: rb_ary_freeze
@@ -1351,7 +1356,7 @@ classes:
         purity: mutates_self
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/array.rbs:2229
+        rbs_at: rbs/core/array.rbs:2229
       deconstruct:
         source: c
         cfunc: rb_ary_deconstruct
@@ -1362,7 +1367,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/array.rbs:1473
+        rbs_at: rbs/core/array.rbs:1473
       shuffle!:
         source: prelude
         prelude_attrs: []
@@ -1375,7 +1380,7 @@ classes:
         defined_at: references/ruby/array.rb:22
         rbs:
         - "(?random: _Rand) -> self"
-        rbs_at: references/rbs/core/array.rbs:3400
+        rbs_at: rbs/core/array.rbs:3401
       shuffle:
         source: prelude
         prelude_attrs: []
@@ -1388,7 +1393,7 @@ classes:
         defined_at: references/ruby/array.rb:45
         rbs:
         - "(?random: _Rand) -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:3376
+        rbs_at: rbs/core/array.rbs:3377
       sample:
         source: prelude
         prelude_attrs: []
@@ -1402,7 +1407,7 @@ classes:
         rbs:
         - "(?random: _Rand) -> E"
         - "(int count, ?random: _Rand) -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:3266
+        rbs_at: rbs/core/array.rbs:3267
       first:
         source: prelude
         prelude_attrs: []
@@ -1416,7 +1421,7 @@ classes:
         rbs:
         - "() -> E"
         - "(int count) -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:2139
+        rbs_at: rbs/core/array.rbs:2139
       last:
         source: prelude
         prelude_attrs: []
@@ -1430,7 +1435,7 @@ classes:
         rbs:
         - "() -> E"
         - "(int count) -> Array[E]"
-        rbs_at: references/rbs/core/array.rbs:2452
+        rbs_at: rbs/core/array.rbs:2452
       fetch_values:
         source: prelude
         prelude_attrs: []
@@ -1444,7 +1449,7 @@ classes:
         rbs:
         - "(*int indexes) -> Array[E]"
         - "[I < _ToInt, T] (*I indexes) { (I index) -> T } -> Array[E | T]"
-        rbs_at: references/rbs/core/array.rbs:1836
+        rbs_at: rbs/core/array.rbs:1836
     singleton_methods:
       new:
         source: c
@@ -1464,7 +1469,7 @@ classes:
         purity: leaf
         rbs:
         - "[U] (*U) -> Array[U]"
-        rbs_at: references/rbs/core/array.rbs:630
+        rbs_at: rbs/core/array.rbs:630
       try_convert:
         source: c
         cfunc: rb_ary_s_try_convert
@@ -1477,5 +1482,5 @@ classes:
         - "[A < Array[U], U] (A array) -> A"
         - "[U] (array[U] ary) -> Array[U]?"
         - "(untyped) -> Array[untyped]?"
-        rbs_at: references/rbs/core/array.rbs:649
+        rbs_at: rbs/core/array.rbs:649
     undefined: []

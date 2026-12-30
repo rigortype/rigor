@@ -4,8 +4,9 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/complex.c
   ruby_prelude:
+  rbs_version: 4.3.0
   rbs:
-  - references/rbs/core/complex.rbs
+  - rbs/core/complex.rbs
 purity_levels:
   leaf: Prelude :leaf marker (VM-enforced) or C body uses no dispatch/yield/mutation.
   trivial: Prelude method body is a literal return (self/true/false/nil/Integer).
@@ -38,7 +39,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Numeric"
-        rbs_at: references/rbs/core/complex.rbs:686
+        rbs_at: rbs/core/complex.rbs:683
       imaginary:
         source: c
         cfunc: rb_complex_imag
@@ -49,7 +50,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Numeric"
-        rbs_at: references/rbs/core/complex.rbs:520
+        rbs_at: rbs/core/complex.rbs:517
       imag:
         source: c
         cfunc: rb_complex_imag
@@ -60,7 +61,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Numeric"
-        rbs_at: references/rbs/core/complex.rbs:503
+        rbs_at: rbs/core/complex.rbs:500
       "-@":
         source: c
         cfunc: rb_complex_uminus
@@ -71,7 +72,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Complex"
-        rbs_at: references/rbs/core/complex.rbs:264
+        rbs_at: rbs/core/complex.rbs:261
       "+":
         source: c
         cfunc: rb_complex_plus
@@ -83,7 +84,7 @@ classes:
         purity: leaf_when_numeric
         rbs:
         - "(Numeric) -> Complex"
-        rbs_at: references/rbs/core/complex.rbs:239
+        rbs_at: rbs/core/complex.rbs:236
       "-":
         source: c
         cfunc: rb_complex_minus
@@ -95,7 +96,7 @@ classes:
         purity: leaf_when_numeric
         rbs:
         - "(Numeric) -> Complex"
-        rbs_at: references/rbs/core/complex.rbs:253
+        rbs_at: rbs/core/complex.rbs:250
       "*":
         source: c
         cfunc: rb_complex_mul
@@ -107,7 +108,7 @@ classes:
         purity: leaf_when_numeric
         rbs:
         - "(Numeric) -> Complex"
-        rbs_at: references/rbs/core/complex.rbs:204
+        rbs_at: rbs/core/complex.rbs:201
       "/":
         source: c
         cfunc: rb_complex_div
@@ -118,7 +119,7 @@ classes:
         purity: leaf
         rbs:
         - "(Numeric) -> Complex"
-        rbs_at: references/rbs/core/complex.rbs:278
+        rbs_at: rbs/core/complex.rbs:275
       quo:
         source: c
         cfunc: nucomp_quo
@@ -129,7 +130,7 @@ classes:
         purity: leaf
         rbs:
         - "(Numeric) -> Complex"
-        rbs_at: references/rbs/core/complex.rbs:635
+        rbs_at: rbs/core/complex.rbs:632
       fdiv:
         source: c
         cfunc: nucomp_fdiv
@@ -140,7 +141,7 @@ classes:
         purity: leaf
         rbs:
         - "(Numeric) -> Complex"
-        rbs_at: references/rbs/core/complex.rbs:445
+        rbs_at: rbs/core/complex.rbs:442
       "**":
         source: c
         cfunc: rb_complex_pow
@@ -152,7 +153,7 @@ classes:
         purity: leaf_when_numeric
         rbs:
         - "(Numeric) -> Complex"
-        rbs_at: references/rbs/core/complex.rbs:215
+        rbs_at: rbs/core/complex.rbs:212
       "==":
         source: c
         cfunc: nucomp_eqeq_p
@@ -163,7 +164,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped) -> bool"
-        rbs_at: references/rbs/core/complex.rbs:323
+        rbs_at: rbs/core/complex.rbs:320
       "<=>":
         source: c
         cfunc: nucomp_cmp
@@ -176,7 +177,7 @@ classes:
         purity: dispatch
         rbs:
         - "(untyped) -> Integer?"
-        rbs_at: references/rbs/core/complex.rbs:312
+        rbs_at: rbs/core/complex.rbs:309
       coerce:
         source: c
         cfunc: nucomp_coerce
@@ -188,7 +189,7 @@ classes:
         purity: leaf
         rbs:
         - "(Numeric) -> [ Complex, Complex ]"
-        rbs_at: references/rbs/core/complex.rbs:396
+        rbs_at: rbs/core/complex.rbs:393
       abs:
         source: c
         cfunc: rb_complex_abs
@@ -199,7 +200,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Numeric"
-        rbs_at: references/rbs/core/complex.rbs:344
+        rbs_at: rbs/core/complex.rbs:341
       magnitude:
         source: c
         cfunc: rb_complex_abs
@@ -218,7 +219,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Numeric"
-        rbs_at: references/rbs/core/complex.rbs:361
+        rbs_at: rbs/core/complex.rbs:358
       arg:
         source: c
         cfunc: rb_complex_arg
@@ -237,7 +238,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Float"
-        rbs_at: references/rbs/core/complex.rbs:375
+        rbs_at: rbs/core/complex.rbs:372
       phase:
         source: c
         cfunc: rb_complex_arg
@@ -264,7 +265,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> [ Numeric, Numeric ]"
-        rbs_at: references/rbs/core/complex.rbs:708
+        rbs_at: rbs/core/complex.rbs:708
       polar:
         source: c
         cfunc: nucomp_polar
@@ -275,7 +276,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> [ Numeric, Float ]"
-        rbs_at: references/rbs/core/complex.rbs:619
+        rbs_at: rbs/core/complex.rbs:616
       conjugate:
         source: c
         cfunc: rb_complex_conjugate
@@ -286,7 +287,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/complex.rbs:415
+        rbs_at: rbs/core/complex.rbs:412
       conj:
         source: c
         cfunc: rb_complex_conjugate
@@ -297,7 +298,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: references/rbs/core/complex.rbs:404
+        rbs_at: rbs/core/complex.rbs:401
       real?:
         source: c
         cfunc: nucomp_real_p_m
@@ -308,7 +309,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> false"
-        rbs_at: references/rbs/core/complex.rbs:694
+        rbs_at: rbs/core/complex.rbs:691
       numerator:
         source: c
         cfunc: nucomp_numerator
@@ -319,7 +320,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Complex"
-        rbs_at: references/rbs/core/complex.rbs:587
+        rbs_at: rbs/core/complex.rbs:584
       denominator:
         source: c
         cfunc: nucomp_denominator
@@ -330,7 +331,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/complex.rbs:431
+        rbs_at: rbs/core/complex.rbs:428
       hash:
         source: c
         cfunc: nucomp_hash
@@ -341,7 +342,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/complex.rbs:474
+        rbs_at: rbs/core/complex.rbs:471
       eql?:
         source: c
         cfunc: nucomp_eql_p
@@ -361,7 +362,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/complex.rbs:802
+        rbs_at: rbs/core/complex.rbs:802
       inspect:
         source: c
         cfunc: nucomp_inspect
@@ -373,7 +374,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> String"
-        rbs_at: references/rbs/core/complex.rbs:548
+        rbs_at: rbs/core/complex.rbs:545
       finite?:
         source: c
         cfunc: rb_complex_finite_p
@@ -384,7 +385,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: references/rbs/core/complex.rbs:459
+        rbs_at: rbs/core/complex.rbs:456
       infinite?:
         source: c
         cfunc: rb_complex_infinite_p
@@ -395,7 +396,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer?"
-        rbs_at: references/rbs/core/complex.rbs:534
+        rbs_at: rbs/core/complex.rbs:531
       to_i:
         source: c
         cfunc: nucomp_to_i
@@ -407,7 +408,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: references/rbs/core/complex.rbs:770
+        rbs_at: rbs/core/complex.rbs:770
       to_f:
         source: c
         cfunc: nucomp_to_f
@@ -419,7 +420,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Float"
-        rbs_at: references/rbs/core/complex.rbs:756
+        rbs_at: rbs/core/complex.rbs:756
       to_r:
         source: c
         cfunc: nucomp_to_r
@@ -431,7 +432,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Rational"
-        rbs_at: references/rbs/core/complex.rbs:788
+        rbs_at: rbs/core/complex.rbs:788
       rationalize:
         source: c
         cfunc: nucomp_rationalize
@@ -444,7 +445,7 @@ classes:
         purity: dispatch
         rbs:
         - "(?Numeric eps) -> Rational"
-        rbs_at: references/rbs/core/complex.rbs:669
+        rbs_at: rbs/core/complex.rbs:666
       to_c:
         source: c
         cfunc: nucomp_to_c
@@ -455,7 +456,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Complex"
-        rbs_at: references/rbs/core/complex.rbs:742
+        rbs_at: rbs/core/complex.rbs:742
     singleton_methods:
       rectangular:
         source: c
@@ -475,7 +476,7 @@ classes:
         purity: leaf
         rbs:
         - "(Numeric, ?Numeric) -> Complex"
-        rbs_at: references/rbs/core/complex.rbs:172
+        rbs_at: rbs/core/complex.rbs:169
       polar:
         source: c
         cfunc: nucomp_s_polar
@@ -486,7 +487,7 @@ classes:
         purity: leaf
         rbs:
         - "(Numeric, ?Numeric) -> Complex"
-        rbs_at: references/rbs/core/complex.rbs:155
+        rbs_at: rbs/core/complex.rbs:155
     undefined:
     - allocate
     - new

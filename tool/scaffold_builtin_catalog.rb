@@ -29,7 +29,7 @@
 # Options:
 #   --c-path PATH       Source `.c` file (default: references/ruby/<topic>.c)
 #   --rb-prelude PATH   Prelude `.rb` file (default: references/ruby/<topic>.rb if present, else nil)
-#   --rbs PATH          RBS sig file (default: references/rbs/core/<topic>.rbs)
+#   --rbs PATH          RBS sig file inside the `rbs` gem (default: core/<topic>.rbs)
 #   --init-fn NAME      Init function name (default: "Init_<ClassName>")
 #   --rb-global SYM     `rb_c*` / `rb_m*` global to register in BASE_CLASS_VARS
 #   --module            CLASS_NAME is a module (Comparable, Enumerable, …)
@@ -99,7 +99,7 @@ end
 c_path = options[:c_path] || "references/ruby/#{topic}.c"
 prelude = options[:rb_prelude]
 prelude = "references/ruby/#{topic}.rb" if prelude.nil? && File.file?(File.join(ROOT, "references/ruby/#{topic}.rb"))
-rbs_path = options[:rbs_path] || "references/rbs/core/#{topic}.rbs"
+rbs_path = options[:rbs_path] || "core/#{topic}.rbs"
 init_fn = options[:init_fn] || "Init_#{class_name}"
 rb_global = options[:rb_global]
 

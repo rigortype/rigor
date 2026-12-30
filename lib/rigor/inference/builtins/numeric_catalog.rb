@@ -9,7 +9,7 @@ module Rigor
       # consult during dispatch.
       #
       # The catalog is produced offline by `tool/extract_builtin_catalog.rb` from the CRuby reference
-      # checkout under `references/ruby` plus the RBS core signatures under `references/rbs`. The loader
+      # checkout under `references/ruby` plus the RBS core signatures in the `rbs` gem. The loader
       # is the runtime bridge: callers ask "is `Integer#+` safe to invoke during constant folding?" and
       # the answer comes straight from the offline classification (`leaf` / `trivial` / `leaf_when_numeric`
       # are foldable; everything else is not).

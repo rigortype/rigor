@@ -46,7 +46,21 @@ The catalogs cite C source by line number (`defined_at: references/ruby/array.c:
 
 Run `bin/sync-references`. It changes nothing when the checkout is right, and otherwise fixes it or says what is wrong. When it cannot, delete `references/ruby` and run it again: nothing there is Rigor's.
 
-A clone from before the submodules were dropped has a `.git` *file* in `references/ruby`. The script refuses it and prints the cleanup commands. Those commands edit the `.git` that all worktrees of the clone share, so check that no worktree still needs the old submodule before running them.
+A clone from before the submodules were dropped has a `.git` *file* in `references/ruby`. The script refuses it and changes nothing; delete `references/ruby` (and `references/rbs`) and run it again. That leaves the submodule's data in the `.git` directory every worktree of the clone shares, which is harmless. A worktree whose own `references/*/.git` is still a file reads that data, and deleting it makes `git status` fail there. To reclaim the space, first list those worktrees:
+
+```sh
+git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r w; do find "$w/references" -maxdepth 2 -name .git -type f 2>/dev/null; done
+```
+
+Only when it prints nothing, and with the user's agreement:
+
+```sh
+rm -rf "$(git rev-parse --path-format=absolute --git-common-dir)/modules/references"
+git config --remove-section submodule.references/ruby
+git config --remove-section submodule.references/rbs
+```
+
+`git config` exits non-zero for a section that is already gone.
 
 ## Add another tree
 

@@ -49,30 +49,34 @@ listed=$(grep -oE 'references/ruby/[A-Za-z0-9_./-]+\.(c|rb)' "$extractor" | sed 
 [ -n "$listed" ] || die "found no references/ruby/ path in $extractor"
 while IFS= read -r path; do wanted+=("$path"); done <<<"$listed"
 
+# Every command names the checkout's own repository. `git -C references/ruby` alone would walk up to the Rigor
+# clone when references/ruby/.git is missing or damaged, and then re-point and check out THAT.
+git_ref() { (cd "$dest" && git --git-dir="$dest/.git" --work-tree="$dest" "$@"); }
+start_over="It holds only upstream source: delete references/ruby and run $prog again."
+
 if [ -f "$dest/.git" ]; then
-  die "references/ruby is the submodule checkout this script replaced. It is upstream source only; remove it
-and what git still records about it, then run $prog again:
-
-  rm -rf references/ruby references/rbs
-  git config --remove-section submodule.references/ruby
-  git config --remove-section submodule.references/rbs
-  rm -rf \"\$(git rev-parse --git-common-dir)/modules/references\"
-
-The last three act on the clone every worktree shares. A section git says it cannot find is already gone."
+  die "references/ruby is the submodule checkout this script replaced. $start_over
+The submodule's shared data under .git/modules is not touched; .claude/skills/rigor-add-reference/SKILL.md
+says when it can go."
 fi
-if [ ! -d "$dest/.git" ]; then
-  if [ -d "$dest" ] && [ -n "$(ls -A "$dest")" ]; then die "$dest exists and is not a git checkout; move it away first"; fi
-  mkdir -p "$dest"
-  git -C "$dest" init --quiet
-  git -C "$dest" config remote.origin.promisor true
-  git -C "$dest" config remote.origin.partialclonefilter blob:none
+if [ -d "$dest" ] && [ -n "$(ls -A "$dest")" ]; then
+  [ -d "$dest/.git" ] || die "references/ruby exists and is not a git checkout; move it away first"
+  git_ref rev-parse --git-dir >/dev/null 2>&1 || die "references/ruby/.git is damaged. $start_over"
+else
+  # Built aside and renamed into place, so an interrupted run never leaves a half-made repository at $dest.
+  mkdir -p "$root/references"
+  building=$(mktemp -d "$root/references/.building.XXXXXX")
+  trap 'rm -rf "$building"' EXIT
+  git init --quiet "$building"
+  git --git-dir="$building/.git" config remote.origin.promisor true
+  git --git-dir="$building/.git" config remote.origin.partialclonefilter blob:none
+  if [ -d "$dest" ]; then rmdir "$dest"; fi
+  mv "$building" "$dest"
 fi
-
-git_ref() { git -C "$dest" "$@"; }
 
 git_ref config remote.origin.url "$url"
 [ -z "$(git_ref status --porcelain --untracked-files=no)" ] || \
-  die "references/ruby has local changes, and it is read-only here. Discard them with: git -C references/ruby checkout -- ."
+  die "references/ruby has local changes, and it is read-only here. $start_over"
 
 if [ "$full" -eq 1 ]; then
   git_ref sparse-checkout disable
@@ -89,7 +93,8 @@ fi
 
 missing=0
 for path in "${wanted[@]}"; do
-  if [ ! -e "$dest/${path#/}" ]; then
+  # Asked of the commit too: an untracked file at the path is not upstream's.
+  if [ -z "$(git_ref ls-tree --name-only HEAD -- "${path#/}")" ] || [ ! -e "$dest/${path#/}" ]; then
     echo "$prog: not in ruby/ruby at $commit: $path" >&2
     missing=1
   fi

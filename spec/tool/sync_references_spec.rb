@@ -54,7 +54,22 @@ RSpec.describe "bin/sync-references" do
     File.write(File.join(root, "tool/ruby_reference.pin"), "url file://#{upstream}\nbranch b\ncommit #{commit}\n")
   end
 
-  def sync(*) = Open3.capture2e(env, File.join(root, "bin/sync-references"), *)
+  def sync(*, with: {}) = Open3.capture2e(env.merge(with), File.join(root, "bin/sync-references"), *)
+
+  # Makes the scratch root a repository of its own, as the Rigor clone around references/ is.
+  def build_enclosing_repository
+    File.write(File.join(root, ".gitignore"), "/references/\n")
+    git(root, "init", "-q")
+    git(root, "config", "remote.origin.url", "https://example.invalid/rigor.git")
+    git(root, "add", "--all")
+    git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "rigor")
+  end
+
+  def enclosing_state
+    { config: File.read(File.join(root, ".git/config")), head: git(root, "rev-parse", "HEAD"),
+      status: git(root, "status", "--porcelain"), index: git(root, "ls-files"),
+      files: (Dir.children(root) - ["references"]).sort }
+  end
 
   def present = Dir.glob("**/*", base: checkout).select { |rel| File.file?(File.join(checkout, rel)) }.sort
 
@@ -110,12 +125,67 @@ RSpec.describe "bin/sync-references" do
     expect(sync.last).not_to be_success
   end
 
+  it "does not count an untracked file as upstream's" do
+    File.write(File.join(root, "tool/extract_builtin_catalog.rb"), '"references/ruby/gone.c"')
+    sync
+    File.write(File.join(checkout, "gone.c"), "not upstream\n")
+    expect(sync.last).not_to be_success
+  end
+
+  it "needs no upstream once the checkout is right" do
+    sync
+    FileUtils.rm_rf(upstream)
+    out, status = sync
+    expect(status).to be_success, out
+  end
+
+  it "refuses a directory that is not a git checkout, and a pin that is not a full SHA" do
+    write_pin(first[0, 12])
+    expect(sync.first).to include("not a full 40-digit SHA")
+    write_pin(first)
+    FileUtils.mkdir_p(checkout)
+    File.write(File.join(checkout, "mine.txt"), "keep\n")
+    out, status = sync
+    expect(status).not_to be_success
+    expect(out).to include("not a git checkout")
+    expect(Dir.children(checkout)).to eq(["mine.txt"])
+  end
+
+  # git looks for a repository upwards, so a references/ruby that is not one resolves to the Rigor clone. The
+  # first version of the script then re-pointed that clone's origin and checked CRuby out over it.
+  describe "the repository around references/" do
+    before { build_enclosing_repository }
+
+    it "is untouched by a first run" do
+      expect { sync }.not_to(change { enclosing_state })
+      expect(present).to eq(%w[object.c set.c])
+    end
+
+    it "is untouched when references/ruby/.git is empty, as an interrupted init leaves it" do
+      FileUtils.mkdir_p(File.join(checkout, ".git"))
+      expect { expect(sync.last).not_to be_success }.not_to(change { enclosing_state })
+    end
+
+    it "is untouched when a finished checkout loses its HEAD" do
+      sync
+      File.delete(File.join(checkout, ".git/HEAD"))
+      expect { expect(sync.last).not_to be_success }.not_to(change { enclosing_state })
+    end
+
+    it "is untouched when a git hook's environment names it" do
+      hook = { "GIT_DIR" => File.join(root, ".git"), "GIT_WORK_TREE" => root,
+               "GIT_INDEX_FILE" => File.join(root, ".git/index") }
+      expect { expect(sync(with: hook).last).to be_success }.not_to(change { enclosing_state })
+      expect(present).to eq(%w[object.c set.c])
+    end
+  end
+
   it "refuses the old submodule checkout, leaving it in place" do
     FileUtils.mkdir_p(checkout)
     File.write(File.join(checkout, ".git"), "gitdir: ../../.git/modules/references/ruby\n")
     out, status = sync
     expect(status).not_to be_success
-    expect(out).to include("git config --remove-section submodule.references/ruby")
+    expect(out).to include("submodule checkout this script replaced")
     expect(File.file?(File.join(checkout, ".git"))).to be(true)
   end
 

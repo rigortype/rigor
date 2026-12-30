@@ -129,7 +129,9 @@ git worktree remove <path>
 git worktree prune
 ```
 
-`git worktree remove` refuses a tree with changes. Add `--force` only to
+`git worktree remove` refuses a tree with changes, and one where a
+submodule was ever initialised (a worktree from before `references/`
+stopped being one). Add `--force` only for the second, or to
 discard what `status` listed on purpose; it skips git's own dirty check,
 so look first.
 

@@ -199,7 +199,23 @@ Anything else leaves the type of `x` as it was under this rule: a `Float` litera
 
 A `case … in` clause or an `expr in pattern` predicate whose pattern is literals alone MUST narrow the subject as `literal === x` does above, on both edges ([#4255](https://github.com/rigortype/rigor/issues/4255)). Literals alone means a `String`, `Symbol`, `Integer`, `true`, `false` or `nil` literal, an alternation of them (`in :add | :sub`), and either of those in parentheses or bound by `=> name`. The matched edge keeps the members some literal equals; the unmatched edge, and every later clause and the `else`, removes them. The conditions on the subject, its members and an instance variable are those of the literal tests above.
 
-A clause of literals MUST NOT narrow past a clause of the same `case` whose pattern may run code of the program's: a guard, a lambda, an interpolation, a command literal, `self`, a pin of a value not known as a literal, or a constant other than a class or module that answers `===` as core does, one to which neither the project nor its RBS gives a `===` of its own, directly or through an ancestor. Such code may give the subject another value without a write the pattern shows, so from that clause on neither edge narrows, and before it only the matched edge does; a `case` with a guard early on therefore reads from there as if literal patterns did not narrow. A `deconstruct` or `deconstruct_keys` that a program adds to the class of a literal is not looked for, so a clause after an array, hash or find pattern that calls it still narrows. Likewise, in an `&&` / `||` chain any operand of which writes the subject or captures into it, a literal pattern on that subject MUST NOT narrow. Class patterns are unaffected.
+A clause of literals MUST NOT narrow past a clause of the same `case` whose pattern may run code of the program's: a guard, a lambda, an interpolation, a command literal, `self`, a `^(…)` around anything but a literal, a `^name` not known as one value, or a constant that is not trusted. A constant is trusted only where it names a class or module known from core, stdlib or gem RBS, the project neither declares, reopens nor assigns it, and no `===` but core's is found for it. Every class and module of the project's own is therefore untrusted. Such code may give the subject another value without a write the pattern shows, so from that clause on neither edge narrows, and before it only the matched edge does; a `case` with a guard early on therefore reads from there as if literal patterns did not narrow. This MUST hold wherever the `case` is typed, in value position too.
+
+Likewise, in an `&&` / `||` chain, or a conditional used as a condition, that holds an `expr in pattern` and any part of which writes the subject or captures into it, a literal pattern on that subject MUST NOT narrow. Class patterns are unaffected by both rules.
+
+Two things are not looked for, and a later literal clause still narrows past them. One is a `===` given to a library's class by reflection (`def (Float).===`, `def k.===` on a local that names it, `singleton_class.send(:define_method, :===)`, a `class_eval` string):
+
+```ruby
+def (Float).===(_) = ($job.fill; false)   # a later `in nil` clause still reads the subject as nil
+```
+
+The other is a `deconstruct` or `deconstruct_keys` that a program adds to the class of a literal, which an array, hash or find pattern calls:
+
+```ruby
+class NilClass
+  def deconstruct = ($job.fill; [1])      # so does a later clause after `in [9]`
+end
+```
 
 The pattern narrows nothing when any part of it is something else (a pin, a range, a regexp, a class, an array, hash or find pattern), when the clause is guarded, or when `=> name` rebinds the subject itself. Names the pattern binds are not narrowed by it, and `expr => pattern` is not covered by this rule.
 

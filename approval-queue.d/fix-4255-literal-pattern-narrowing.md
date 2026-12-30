@@ -49,9 +49,29 @@ end
 Turbo.new.show   # prints nothing: m is :turbo, so the reported test is false
 ```
 
-The narrowing is also given up wherever it could outlive the value it speaks of: from the first clause of a `case` that holds a guard, a lambda, an interpolation, a constant that is not a class or module with core's `===`, or a pin of a value not known as a literal on, and in an `&&` / `||` chain that writes the variable. A `case` with a guard early on therefore reads as it did before this change from there on. Looking for the rebinding instead missed stored closures and other objects.
+The narrowing is also given up wherever it could outlive the value it speaks of: from the first clause of a `case` that holds a guard, a lambda, an interpolation, a `^(…)` around anything but a literal or an untrusted constant on, and in an `&&` / `||` chain or a conditional condition that writes the variable. A trusted constant is a class or module of core, stdlib or gem RBS that the project neither declares, reopens nor assigns, so a `case` that tests the project's own classes before its literals reads as it did before this change. Looking for the ways a project's class gets a `===` of its own missed some at every round, as looking for the rebinding did.
 
-One case is left open as a known limit. An array, hash or find pattern calls `deconstruct` or `deconstruct_keys` on the subject, and no class of a literal has either unless the program adds it. One that does, and that gives the variable another value, leaves a later literal clause reporting a false row:
+Two cases are left open as known limits. A `===` given to a library's class by reflection is not found (`def (Float).===`, `def k.===` on a local naming it, `singleton_class.send(:define_method, :===)`, a `class_eval` string):
+
+```ruby
+def (Float).===(_) = ($job.fill; false)
+
+class Job
+  def initialize = (@v = nil)
+  def fill = (@v = 3)
+  def run
+    case @v
+    in Float then puts "never"
+    in nil then puts @v + 1   # call.undefined-method: `+' for nil
+    end
+  end
+end
+
+$job = Job.new
+$job.run   # prints 4
+```
+
+An array, hash or find pattern calls `deconstruct` or `deconstruct_keys` on the subject, and no class of a literal has either unless the program adds it. One added to `NilClass` or `Symbol` is not found:
 
 ```ruby
 class NilClass
@@ -75,4 +95,4 @@ $job.run   # prints 4
 
 ## To undo
 
-Delete `lib/rigor/analysis/check_rules/literal_clause_trail.rb` and its two uses in `UnreachableClauseCollector`, the literal-pattern line in `collect_in`, the specification's sentence on `flow.unreachable-clause`, the changelog child item, and the examples under `describe "flow.unreachable-clause"` in `spec/rigor/inference/literal_pattern_narrowing_spec.rb`. That is a minor-release change.
+Delete `lib/rigor/analysis/check_rules/literal_clause_trail.rb` with its `require_relative`, the `trail` local, argument and `silences_else?` in `UnreachableClauseCollector`, the two literal-pattern lines of `collect_in` (`trail.step` and the `:disjoint` one), `InPatterns.literal_removes?`, the specification's sentences on `flow.unreachable-clause` and the changelog child item about it. In `spec/rigor/inference/literal_pattern_narrowing_spec.rb` delete the examples under `describe "flow.unreachable-clause"` and the one named "does not report a class pattern that only a literal's narrowing leaves dead"; in `spec/rigor/analysis/runner_check_rules_spec.rb` take the `in 0` clause out of "WD3a: does NOT fire on non-class patterns". That is a minor-release change.

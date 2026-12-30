@@ -8,6 +8,7 @@ require_relative "../type"
 require_relative "../reflection"
 require_relative "../ast"
 require_relative "clause_widening"
+require_relative "case_in_arms"
 require_relative "../source/constant_path"
 require_relative "../source/reflective_call"
 require_relative "../source/node_children"
@@ -903,9 +904,11 @@ module Rigor
         arm_scope.equal?(scope) ? type_of(arm) : arm_scope.type_of(arm, tracer: tracer)
       end
 
+      # Issue #4376 — a `case ... in` with no `else` answers no `nil` where {CaseInArms} can trust its arms' reading.
       def type_of_case_simple_union(node)
-        branch_types = node.conditions.map { |branch| type_of(branch) }
-        Type::Combinator.union(*branch_types, case_arm_type(node.else_clause, scope))
+        types = node.conditions.map { |branch| type_of(branch) }
+        types << case_arm_type(node.else_clause, scope) if node.else_clause || !CaseInArms.nil_free?(node, scope)
+        Type::Combinator.union(*types)
       end
 
       # The certainty of a `when` clause over a subject of type `subject_type`.

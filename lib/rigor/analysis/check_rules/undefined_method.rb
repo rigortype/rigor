@@ -7,6 +7,7 @@ require_relative "../../type"
 require_relative "../../inference/method_dispatcher"
 require_relative "../../inference/object_mixins"
 require_relative "../diagnostic"
+require_relative "declaration_sourced_guard"
 require_relative "receiver_predicates"
 
 module Rigor
@@ -44,11 +45,28 @@ module Rigor
 
           scope = facts.scope
           return nil if scope.nil?
+          return nil if DeclarationSourcedGuard.range_numeric?(call_node.receiver, scope) &&
+                        number_may_answer?(call_node, scope)
 
           finding = finding_for(call_node, facts.receiver_type, scope, lexical_sites) do |union_type|
             return union_undefined_method_diagnostic(path, call_node, union_type, scope, lexical_sites)
           end
           finding && build_undefined_method_diagnostic(path, call_node, *finding)
+        end
+
+        # The classes of the numbers a number Range matches.
+        RANGE_MEMBER_CLASSES = %w[Integer Float Rational Complex].freeze
+        private_constant :RANGE_MEMBER_CLASSES
+
+        # Issue #4375 — whether the project or RBS gives one of those classes the method `call_node` calls. A method
+        # none of them has (`n.upcase`) is still reported on a local a Range narrowed.
+        def number_may_answer?(call_node, scope)
+          RANGE_MEMBER_CLASSES.any? do |class_name|
+            ReceiverPredicates.source_declared_method?(scope, class_name, call_node.name, :instance,
+                                                       call_node: call_node) ||
+              ReceiverPredicates.lookup_method(Type::Combinator.nominal_of(class_name), class_name, call_node.name,
+                                               scope)
+          end
         end
 
         # Whether the rule reports a call of `site.name` on `site.receiver`, typed `receiver_type`, read from `scope`:
@@ -915,7 +933,7 @@ module Rigor
                              :opening_hook?, :open_tail?, :call_site_exempt?, :safe_navigation_receiver,
                              :union_undefined_method_diagnostic, :union_may_answer?, :arm_surface_may_answer?,
                              :refined_on_some_arm?, :single_class_literal_union, :union_arm_blocks_undefined_fire?,
-                             :build_undefined_method_diagnostic
+                             :build_undefined_method_diagnostic, :number_may_answer?
       end
     end
   end

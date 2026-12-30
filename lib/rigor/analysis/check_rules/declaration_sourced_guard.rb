@@ -84,6 +84,21 @@ module Rigor
             gradual_narrowed?(node, scope) && !scope.declaration_sourced?(:exact_surface, node.name)
         end
 
+        # Issue #4375 — true when `node` reads a local, bare or in parentheses, whose `Numeric` is only Rigor's reading
+        # of a number Range it matched ({Scope#with_range_narrowing_mark}). The value may be an Integer or a Float, so
+        # `call.wrong-arity`, `call.argument-type-mismatch` and, for a method one of the number classes may answer,
+        # `call.undefined-method` do not judge a call on it against `Numeric`.
+        def range_numeric?(node, scope)
+          node = unparenthesised(node)
+          node.is_a?(Prism::LocalVariableReadNode) && scope.declaration_sourced?(:range_narrowing, node.name)
+        end
+
+        # What `call.wrong-arity` and `call.argument-type-mismatch` ask of a receiver: either of the two readings above
+        # says its class is not one to judge a call against.
+        def receiver_class_unproven?(node, type, scope)
+          open_guard_narrowed?(node, type, scope) || range_numeric?(node, scope)
+        end
+
         # The globals whose declared seeds `node` still reads, empty for none: a read of a marked global, or of a
         # local copied from one or more (`sep = $/`, `Scope#declaration_sourced_global_copies`), bare or in
         # parentheses (`($stdout)`).

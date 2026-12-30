@@ -259,6 +259,36 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       expect(outcome(body, read: false)).to eq(:reported) # NoMethodError on the second pass
     end
 
+    {
+      "@h = {}" => "rebinds the instance variable",
+      "@h[:k] = nil" => "stores into its slot",
+      "@h[:k] &&= nil" => "compounds its slot"
+    }.each do |write, what|
+      it "is dropped past a block that #{what}" do
+        source = <<~RUBY
+          class S
+            def initialize = @h = {}
+
+            def run
+              @h[:k] ||= 0
+              @h.merge!({ z: 1 })
+              [1].each { #{write} }
+              x = @h[:k]
+              x.succ # NoMethodError
+            end
+          end
+        RUBY
+        signature = "  @h: Hash[Symbol, Integer?]\n  def initialize: () -> void\n  def run: () -> void\n"
+
+        expect(rows(source, signature)).to eq([[9, "call.possible-nil-receiver"]])
+      end
+    end
+
+    it "is dropped at a repeating block's entry for a local the body names" do
+      body = "#{merged}\n    2.times do\n      x = h[:k]\n      x.succ\n      h.tap { |o| o.clear }\n    end"
+      expect(outcome(body, read: false)).to eq(:reported) # NoMethodError on the second pass
+    end
+
     it "is not recorded for a slot a call has floored" do
       source = <<~RUBY
         class S

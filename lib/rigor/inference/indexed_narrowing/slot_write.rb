@@ -59,7 +59,15 @@ module Rigor
         )
         LITERAL_KEYS = [Symbol, String, Integer].freeze
         EMPTYING_WRITES = %w[removes reorders replaces].freeze
-        private_constant :LITERAL_KEYS, :EMPTYING_WRITES
+        # The nodes that rebind an instance variable, and the index writes that store into a slot of one.
+        IVAR_REBINDS = Set[
+          Prism::InstanceVariableWriteNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode,
+          Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableTargetNode
+        ].freeze
+        INDEX_STORES = Set[
+          Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexOperatorWriteNode, Prism::IndexTargetNode
+        ].freeze
+        private_constant :LITERAL_KEYS, :EMPTYING_WRITES, :IVAR_REBINDS, :INDEX_STORES
 
         module_function
 
@@ -129,10 +137,34 @@ module Rigor
           scope.with_indexed_narrowing(kind, slot.receiver_name, slot.key, SlotNarrowingEscape.floor)
         end
 
+        # `scope` past the block or lambda `closure`, without the filled entries of each instance variable it rebinds or
+        # stores into, which its own scope drops and the enclosing one would keep.
+        def after_closure(scope, closure)
+          return scope unless any_filled?(scope.indexed_narrowings)
+
+          scope.indexed_narrowings.each_key do |slot|
+            next unless slot.receiver_kind == :filled_ivar && writes_ivar?(closure, slot.receiver_name)
+
+            scope = forget(scope, slot)
+          end
+          scope
+        end
+
+        def writes_ivar?(node, name)
+          return true if IVAR_REBINDS.include?(node.class) && node.name == name
+
+          if INDEX_STORES.include?(node.class) || (node.instance_of?(Prism::CallNode) && node.name == :[]=)
+            on = node.receiver
+            return true if on.instance_of?(Prism::InstanceVariableReadNode) && on.name == name
+          end
+          node.rigor_each_child { |child| return true if writes_ivar?(child, name) }
+          false
+        end
+
         # Whether `node` is a mutator on the receiver of the filled entry `slot` that may empty its slot. One the
         # statement runs has dropped the entry in {.mutator} already. One inside a block or lambda runs on the closure's
-        # own scope, where a narrowing outside keeps its proof (ADR-138's limit) and a filled entry must not. A store
-        # there already drops both.
+        # own scope, where a narrowing outside keeps its proof (ADR-138's limit) and a filled entry must not. A rebind
+        # of an instance variable there, and a store into its slot, are {.after_closure}'s.
         def emptying_call?(scope, slot, node, nesting)
           return false unless filled?(slot.receiver_kind) && node.instance_of?(Prism::CallNode)
 

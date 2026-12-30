@@ -93,7 +93,10 @@ module Rigor
 
         scope = visit(node, scope, walk, exempt, &)
         exempt = exempting(node, exempt)
-        walk = walk.deeper if node.instance_of?(Prism::BlockNode) || node.instance_of?(Prism::LambdaNode)
+        if node.instance_of?(Prism::BlockNode) || node.instance_of?(Prism::LambdaNode)
+          scope = IndexedNarrowing::SlotWrite.after_closure(scope, node)
+          walk = walk.deeper
+        end
         flowing &&= UnmodelledUse.flow_node?(node)
         node.rigor_each_child do |child|
           next if flowing && child.instance_of?(Prism::StatementsNode)

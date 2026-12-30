@@ -145,6 +145,8 @@ module Rigor
           # whether the key was there. The spec forbids this rule concluding from such a value; the derivation
           # is what carries the mark across `.nil?`, `!` and `&&` / `||` to the predicate the rule reads.
           return if Inference::CertaintyGate.doubtful?(predicate, scope, declines_on: :report)
+          # Issue #4152 — an operand may itself run what makes a later one stale (`if wr((h)) && h[:k] == 1`).
+          return if Inference::ReportDoubt.doubtful_within?(predicate, @scope_index)
 
           predicate_type = scope.type_of(predicate)
           return unless predicate_type.is_a?(Type::Constant)

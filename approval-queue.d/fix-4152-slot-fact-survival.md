@@ -39,9 +39,10 @@ case. The type specification records it as a known deviation.
 
 ## To undo
 
-To report again on such a slot, pass `declines_on: :any_doubt` in `AlwaysTruthyConditionCollector` and
-`UnreachableClauseCollector`; the marks then have no reader and can go with `ReportDoubt`. To floor the slot instead,
+To report again on such a slot, delete the `ReportDoubt.doubtful?` clause from the `:report` branch of
+`CertaintyGate.doubtful?`, which other marks share, and the `ReportDoubt.doubtful_within?` line from
+`AlwaysTruthyConditionCollector`; the marks then have no reader and can go with `ReportDoubt`. To floor the slot instead,
 replace `scope.with_report_doubt(ref)` in `DoubtTrigger.mark_slots` with a `with_indexed_narrowing` of
-`SlotNarrowingEscape.floor`; the example "changes no type, and adds no possible `nil`" in
-`spec/rigor/inference/slot_narrowing_escape_spec.rb` then fails with the two reports the options above name. Nothing
-else depends on the marks yet.
+`SlotNarrowingEscape.floor`. Six examples of `spec/rigor/inference/slot_narrowing_escape_spec.rb` then fail, "changes
+no type, and adds no possible `nil`" with the two reports the options above name among them; the others pin the kept
+type, or a mark that no longer reaches a local or an operand. Nothing else depends on the marks yet.

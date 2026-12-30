@@ -51,6 +51,20 @@ module Rigor
         found
       end
 
+      # {.doubtful?} with each read under `node` asked in the scope `scopes` (a scope index) holds for it, so a mark an
+      # earlier operand of the same condition set counts (`wr((h)) && h[:k] == 1`). For a reader that only reports, as
+      # the mark itself is; `node` is typed in the scope it is entered with whatever this answers.
+      def doubtful_within?(node, scopes)
+        return false if node.instance_of?(Prism::DefNode)
+
+        scope = scopes[node]
+        return true if scope && !scope.report_doubts.empty? && marked?(node, scope)
+
+        found = false
+        node.rigor_each_child { |child| found ||= doubtful_within?(child, scopes) }
+        found
+      end
+
       # Whether `node` itself reads a marked variable or slot.
       def marked?(node, scope)
         kind = READS[node.class]
@@ -107,6 +121,21 @@ module Rigor
         target_refs(targets).reduce(scope) do |acc, ref|
           doubt ? acc.with_report_doubt(ref) : acc.without_report_doubt(ref)
         end
+      end
+
+      # `scope` with each mark one of `sources` has, where control may come from any of them.
+      def carried(sources, scope)
+        sources.reduce(scope) do |acc, source|
+          source.report_doubts.each_key.reduce(acc) { |inner, ref| inner.with_report_doubt(ref) }
+        end
+      end
+
+      # `scope`, in which `name` may hold what `arm`, a `break` of a loop, left it, with the mark `arm` has on it.
+      def joined(arm, name, scope)
+        return scope if arm.report_doubts.empty?
+
+        ref = [CapturedLocals.variable_kind(name), name]
+        arm.report_doubts.key?(ref) ? scope.with_report_doubt(ref) : scope
       end
 
       # `scope`, in which `name` holds what `arms` leave it and nothing else: past `while true`, its `break`s. An arm

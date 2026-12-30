@@ -33,10 +33,11 @@ module Rigor
         # The nodes whose every variable is tied: a binding holds its target and its value, a call its receiver, its
         # arguments and its block's parameters.
         TIES = Set[Prism::MultiWriteNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode].freeze
+        UNNAMING = Set[Prism::DefNode, Prism::InterpolatedStringNode].freeze
         NONE = [].freeze
         # An operator that keeps nothing of its argument: each one but `<<` and `[]=`.
         KEEPS_NOTHING = /\A(?!<<\z|\[\]=\z)[^[:word:]]/
-        private_constant :VARIABLES, :TIES, :NONE, :KEEPS_NOTHING
+        private_constant :VARIABLES, :TIES, :UNNAMING, :NONE, :KEEPS_NOTHING
 
         def self.of(scope)
           body = scope.match_frame&.body
@@ -62,10 +63,10 @@ module Rigor
           @rooted = @groups.filter_map { |name, group| group if name.start_with?("@", "$") }.to_set
         end
 
-        # Whether `node` mentions `name` or a variable tied to it.
-        def mentions?(node, name)
+        # Whether `node` mentions `name` or a variable tied to it, outside each part the block answers true for.
+        def mentions?(node, name, &)
           group = group_of(name)
-          names(node).any? { |other| group_of(other) == group }
+          names(node).any? { |other| group_of(other) == group } && mentioned?(node, group, &)
         end
 
         # Whether `name` is tied to a variable that code outside the body reads too.
@@ -74,6 +75,16 @@ module Rigor
         private
 
         def group_of(name) = @groups.fetch(name, name)
+
+        def mentioned?(node, group, &left_out)
+          return false if names(node).empty? || left_out.call(node)
+
+          own = own_name(node)
+          return true if own && group_of(own) == group
+
+          node.rigor_each_child { |child| return true if mentioned?(child, group, &left_out) }
+          false
+        end
 
         def find(name)
           parent = @parents[name]
@@ -91,9 +102,9 @@ module Rigor
           rest.each { |name| @parents[find(name)] = root }
         end
 
-        # Each variable `node` mentions, in blocks too.
+        # Each variable `node` mentions, in blocks too. An interpolated string is a new object that holds none of them.
         def names(node)
-          return NONE if node.nil? || node.instance_of?(Prism::DefNode)
+          return NONE if node.nil? || UNNAMING.include?(node.class)
 
           @names[node] ||= begin
             own = own_name(node)

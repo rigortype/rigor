@@ -26,6 +26,9 @@ RSpec.describe Rigor::Inference::SlotNarrowingEscape, type: :runner do
       def bump_global = $slot_o[:a][:k] += 1
       def first_key(named) = named.keys.first[:k] = 1
       def append(x) = x << "z"
+      def write_in(**named) = named[:a][:k] = 1
+      def put(x, value) = x[:n] = value
+      def wr_hash(x) = (x[:k] = 1 if x.is_a?(Hash))
       def append_all(*list, **named) = (list + named.values).flatten.each { |e| e << "z" if e.is_a?(String) }
       class Box
         def kept = @kept
@@ -223,6 +226,70 @@ RSpec.describe Rigor::Inference::SlotNarrowingEscape, type: :runner do
                     setup: setup, slot: "", check: "if v == 1")
   end
 
+  it "withholds past a `break` whose arm left a stale value that a plain write after it replaces" do
+    body = "do v = h[:k]; wr((h)); break unless more; v = 2 end"
+    ["while true #{body}", "until false #{body}", "while c #{body}"].each do |loop_source|
+      expect_withheld([loop_source], setup: "h = {}\n  v = 0", check: "if v == 1")
+      expect_withheld([loop_source], check: "if v == 1")
+      expect_withheld([loop_source.gsub("v = ", "@v = ")], setup: "h = {}\n  @v = 0", check: "if @v == 1")
+    end
+  end
+
+  # The operands run in order, and one of them writes the slot a later one reads.
+  it "withholds on a condition that writes the slot before it reads it, and reports one that reads it first" do
+    ["if wr((h)) && h[:k] == 1", "if (x = wr((h))) && h[:k] == x", "if (wr((h)); h[:k] == 1)",
+     "if log((h), h.store(:z, 1), wr((h))) || h[:k] == 1", "unless wr((h)) && h[:k] == 0",
+     "if !(wr((h)) && h[:k] == 0)", "if (c ? (wr((h)); h[:k] == 1) : false)", "if wr((h)) && (v = h[:k]) && v == 1",
+     "if (begin; wr((h)); h[:k] == 1; end)"].each { |check| expect_withheld([""], check: check) }
+    expect_withheld([""], setup: "o = { a: {} }\n  h = o[:a]", check: "if (o[:a][:k] = 1) && h[:k] == 1")
+    expect_withheld(["puts(wr((h)) && h[:k] == 1 ? 'm0' : 'no')"], check: "if false")
+    expect_reported([""], check: "if h[:k] == 1 && wr((h))")
+    expect_reported([""], check: "if log(1) || h[:k] == 1")
+  end
+
+  # The body runs again from what the clause left, so a read at its top is one after the write below it.
+  describe "a body that `retry` runs again" do
+    # A program whose body reads before it writes and raises twice, with `raising` for the raise.
+    def retried(read, write, clause = "nil", raising: "n += 1; raise 'x' if n < 4")
+      helpers + <<~RUBY
+        def again(c)
+          h = {}
+          h[:k] ||= 0
+          n = v = w = 0
+          begin
+            puts "top" if #{read} == 1
+            dump_type(h[:k])
+            #{write}
+            #{raising}
+          rescue
+            #{clause}
+            retry
+          end
+          n
+        end
+        again(true)
+      RUBY
+    end
+
+    it "withholds on the slot, and on a local bound from it in the body or in the clause" do
+      [retried("h[:k]", "wr((h))"), retried("h[:k]", "nil", "wr((h))"),
+       retried("h[:k]", "wr((h))", raising: "raise 'x' if more"),
+       retried("v", "v = h[:k]; wr((h))"), retried("v", "wr((h))", "v = h[:k]"),
+       retried("w", "w = v; v = h[:k]; wr((h))"),
+       retried("w", "w = v; v = h[:k]; wr((h))", raising: "raise 'x' if (@runs = @runs.to_i + 1) < 4")].each do |source|
+        expect(printed(source)).to include("top")
+        expect(folded(source)).to be_empty
+        expect(dumped_types(source).uniq).to eq(["0"])
+      end
+    end
+
+    it "still reports where nothing in it writes the slot" do
+      source = retried("h[:k]", "log(1)")
+      expect(printed(source)).to be_empty
+      expect(folded(source)).to eq(["top"])
+    end
+  end
+
   it "withholds on a value of the slot changed in place" do
     expect_withheld(
       ["v = h[:k]; v.clear", "append(h[:k])", "append_all(*h)", "h.each { |_key, x| x << 'b' }", "h.dup[:k] << 'b'"],
@@ -294,9 +361,29 @@ RSpec.describe Rigor::Inference::SlotNarrowingEscape, type: :runner do
     expect_reported([""], slot: "h[:k] ||= [log({ v: h }), 0].last")
   end
 
+  # The value of such a slot has no content to write, and neither a String built from the object nor a `**` copy is it.
+  it "still reports past a hand-off of the slot's Integer, Symbol, `true`, `false` or `nil`, of a String or of `**h`" do
+    { "0" => "if h[:k] == 1", ":a" => "if h[:k] == :b", "true" => "unless h[:k]",
+      "(c ? 0 : 1)" => "if h[:k] == 2" }.each do |value, check|
+      expect_reported(["log(h[:k])", "Integer(h[:k] ? 1 : 0)", "log(**h)", "[1].select { |r| r == h[:k] }"],
+                      slot: "h[:k] ||= #{value}", check: check)
+    end
+    expect_reported(["log(h[:k])"], slot: "h[:k] ||= Time.now.to_s.size", check: "if h[:k] < 0")
+    expect_reported(["log(\"n=\#{h[:k]}\")", "log(\"\#{h}\")", "s = \"\#{h}\"; s << 'x'"])
+  end
+
+  it "withholds where the slot, the copy or the String hands on more than that" do
+    expect_withheld(["write_in(**o)"], setup: "o = { a: {} }\n  h = o[:a]")
+    expect_withheld(["append_all(**h)", "append(h[:k])"], slot: 'h[:k] ||= +"a"', check: 'unless h[:k] == "a"')
+    expect_withheld(["log(\"\#{wr((h))}\")", "s = \"\#{g = h}\"; g[:k] = 1; log(s)"])
+    # The slot read is itself one that holds the object by now, stored through another name.
+    expect_withheld(["wr_hash(o[:n])"],
+                    setup: "i = {}; o = {}; o.key?(i); o[:n] ||= 0; put((o), (i))\n  h = (c ? i : {})")
+  end
+
   # The trigger is syntax. Each statement here is handed a copy, a count or a part, and the slot is not written.
   it "loses a true report where a copy or a part of the receiver is handed on" do
-    expect_lost(["log(h.dup)", "log(h.keys)", "log(h.size)", "log(h[:k])", "log({ v: h }.size)"])
+    expect_lost(["log(h.dup)", "log(h.keys)", "log(h.size)", "log({ v: h }.size)", "x = h[:k]; log(x)"])
     expect_lost(["log(o)"], setup: "o = { a: 1 }\n  h = o.dup")
     expect_lost(["log(1)"], setup: "@d = { a: 1 }\n  h = @d.dup")
   end

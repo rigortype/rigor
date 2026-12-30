@@ -5,6 +5,7 @@ require "prism"
 require_relative "../source/node_children"
 require_relative "captured_locals"
 require_relative "dynamic_origin"
+require_relative "report_doubt"
 
 module Rigor
   module Inference
@@ -67,6 +68,30 @@ module Rigor
         end
         scope_acc
       end
+
+      # `entry`, the scope the retried `begin` `node` re-enters its body with, with the {ReportDoubt} marks (a
+      # variable's or a slot's) the `retry_scopes` carry, and those a write in `node` makes of them: `v = h[:k]` in the
+      # body runs after the edge marked `h[:k]`, and the pass after that one reads `v`. A mark is no type, so this
+      # widens nothing.
+      def carry_doubts(entry, retry_scopes, node)
+        marked = ReportDoubt.carried(retry_scopes, entry)
+        return entry if marked.equal?(entry)
+
+        loop do
+          spread = spread_doubts(node, marked)
+          return marked if spread.equal?(marked)
+
+          marked = spread
+        end
+      end
+
+      def spread_doubts(node, scope)
+        return scope if node.instance_of?(Prism::DefNode)
+
+        node.rigor_each_child { |child| scope = spread_doubts(child, scope) }
+        ReportDoubt.spread(node, scope)
+      end
+      private_class_method :spread_doubts
 
       # Whether a retrying arm may have moved the slot `key`: its receiver is an instance variable (a call in the arm
       # may write it), or a local some node of an arm names.

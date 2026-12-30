@@ -3282,15 +3282,17 @@ module Rigor
       # stays `:ok | :retrying`. A counter moves again (`0 | 1` meets `2`), so the entry is then widened to the Nominal
       # envelope of everything both passes saw, and evaluated once more; that pass is taken as converged.
       def eval_retried_begin(node, entry, edge)
-        literal = widen_entry_for_retry(RetryWidening.new(entry: entry, edge: edge, envelope: false))
-        return nil unless literal
+        typed = widen_entry_for_retry(RetryWidening.new(entry: entry, edge: edge, envelope: false))
+        literal = RetrySlotWidening.carry_doubts(typed || entry, edge.retry_scopes, node)
+        return nil if literal.equal?(entry)
 
         closing = edge.fresh
         result = eval_begin_paths(node, literal, closing)
         return result unless widen_entry_for_retry(RetryWidening.new(entry: literal, edge: closing, envelope: false))
 
-        widened = widen_entry_for_retry(RetryWidening.new(entry: entry, edge: edge.merge(closing), envelope: true))
-        eval_begin_paths(node, widened || literal, nil)
+        edge = edge.merge(closing)
+        widened = widen_entry_for_retry(RetryWidening.new(entry: entry, edge: edge, envelope: true))
+        eval_begin_paths(node, RetrySlotWidening.carry_doubts(widened || literal, edge.retry_scopes, node), nil)
       end
 
       def eval_begin_paths(node, entry, edge)
@@ -4041,6 +4043,7 @@ module Rigor
 
         breaks.reduce(continuation) do |cont, break_scope|
           names.reduce(cont) do |acc, name|
+            acc = ReportDoubt.joined(break_scope, name, acc)
             break_value = CapturedLocals.bound_type(break_scope, name)
             current = CapturedLocals.bound_type(acc, name)
             next acc if break_value.nil? || Type::Combinator.untyped?(current)

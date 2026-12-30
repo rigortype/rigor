@@ -1,0 +1,2 @@
+- **[engine]** `rigor effects` no longer reports `writes-args` for a method that only mutates its own `*rest` Array or `**opts` Hash. ([#4440](https://github.com/rigortype/rigor/issues/4440))
+  - Ruby builds both containers anew on every call, so the caller cannot see the change.

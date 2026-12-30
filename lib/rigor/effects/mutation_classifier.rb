@@ -20,7 +20,8 @@ module Rigor
     #    receiver's class, because `n << 2` is a bit shift and `io << "x"` is output. A wrong label in the
     #    proven lane is worse than a missing one — the proven lane is the one a verdict may read (ADR-5).
     # 2. **Who owns the receiver?** `self` and its ivars are `writes-this` (`writes-global` in singleton
-    #    context), a class variable is `writes-global`, a parameter is `writes-args`, a frame-owned
+    #    context), a class variable is `writes-global`, a parameter is `writes-args` (except a read
+    #    of a `*rest` or `**opts` container nothing else holds yet, {SplatContainers}), a frame-owned
     #    local earns no label, and neither does a receiver that is itself an allocation (`{}.compare_by_identity`,
     #    `raw.dup.force_encoding(e)`) by the local rule's own witness ({LocalOwnership.allocation?}): each
     #    evaluation is a new object no caller holds yet. **Anything else answers nil**, and the caller records an
@@ -52,10 +53,11 @@ module Rigor
         local: LabelSet::EMPTY
       }.freeze
 
-      def initialize(singleton:, parameters:, owned_locals:)
+      def initialize(singleton:, parameters:, owned_locals:, private_reads: Set.new)
         @singleton = singleton
         @parameters = parameters
         @owned_locals = owned_locals
+        @private_reads = private_reads
       end
 
       # Whether `node` mutates its receiver. `receiver_class` is the class the typer projected the
@@ -87,12 +89,15 @@ module Rigor
         when nil, Prism::SelfNode, Prism::InstanceVariableReadNode
           @singleton ? :static : :self_state
         when Prism::ClassVariableReadNode then :static
-        when Prism::LocalVariableReadNode then local_ownership(receiver.name.to_s)
+        when Prism::LocalVariableReadNode then local_ownership(receiver)
         else :local if LocalOwnership.allocation?(receiver, singleton: @singleton)
         end
       end
 
-      def local_ownership(name)
+      def local_ownership(receiver)
+        return :local if @private_reads.include?(receiver)
+
+        name = receiver.name.to_s
         return :instance if @parameters.include?(name)
         return :local if @owned_locals.include?(name)
 

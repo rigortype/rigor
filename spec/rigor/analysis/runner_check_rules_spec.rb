@@ -450,14 +450,15 @@ RSpec.describe Rigor::Analysis::Runner, :neutral_cwd do
           src = <<~RUBY
             class Demo
               def size_of(r)
-                @n ||= r.size
-                @n ? 1 : 2
+                n = nil
+                n ||= r.size
+                known = n && true
+                known ? 1 : 2
               end
             end
           RUBY
           sig = <<~RBS
             class Demo
-              @n: Integer?
               def size_of: (Range[String] r) -> Integer
             end
           RBS

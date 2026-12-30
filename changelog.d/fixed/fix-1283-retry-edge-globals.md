@@ -1,0 +1,2 @@
+- **[inference]** A global or class variable that a `begin` or its rescue clause changes before `retry`, such as a counter or a connection, no longer draws `flow.always-truthy-condition`, `flow.unreachable-clause` or an undefined-method report over the value it first held. ([#4296](https://github.com/rigortype/rigor/pull/4296))
+  - The type is unchanged: it still reads as the first value on the re-entry.

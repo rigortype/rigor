@@ -166,6 +166,26 @@ RSpec.describe Rigor::Inference::ReportDoubt do
     expect(scope.report_doubts.key?(%i[local y])).to be(true)
   end
 
+  { "global" => %i[global $y], "class variable" => %i[cvar @@y] }.each do |kind_name, ref|
+    it "drops a #{kind_name}'s mark at a plain write or a target of it, and keeps it at a compound one" do
+      name = ref.last
+      expect(marked_at_probe?("seen", ref, marks: [ref])).to be(true)
+      ["#{name} = 1", "#{name}, _z = 1, 2"].each do |write|
+        expect(marked_at_probe?("#{write}\nseen", ref, marks: [ref])).to be(false)
+      end
+      ["#{name} += 1", "#{name} ||= 1", "#{name} &&= 1", "#{name} = 1 if foo"].each do |write|
+        expect(marked_at_probe?("#{write}\nseen", ref, marks: [ref])).to be(true)
+      end
+    end
+
+    it "carries a #{kind_name}'s mark to what is bound from it" do
+      name = ref.last
+      expect(marked_at_probe?("y = #{name}\nseen", marks: [ref])).to be(true)
+      expect(marked_at_probe?("#{name} = h[:k]\nseen", ref, marks: [slot])).to be(true)
+      expect(marked_at_probe?("#{name} ||= h[:k]\nseen", ref, marks: [slot])).to be(true)
+    end
+  end
+
   it "is asked by a reader that reports, and by no other" do
     gate = Rigor::Inference::CertaintyGate
     node = Prism.parse("y = 1; y").value.statements.body.last
@@ -275,6 +295,13 @@ RSpec.describe Rigor::Inference::ReportDoubt do
       expect(described_class.declines?(node, marked, "def.return-type-mismatch")).to be(false)
       bare = Rigor::Scope.empty.with_report_doubt(%i[local y])
       rules.each { |rule| expect(described_class.declines?(node, bare, rule)).to be(false) }
+    end
+
+    it "lists no nil-receiver rule for a retry, whose `nil` the type already holds" do
+      marked = Rigor::Scope.empty.with_report_doubt(%i[local y], :retry)
+      expect(described_class.declines?(node, marked, "call.undefined-method")).to be(true)
+      expect(described_class.declines?(node, marked, "call.argument-type-mismatch")).to be(true)
+      expect(described_class.declines?(node, marked, "call.possible-nil-receiver")).to be(false)
     end
 
     it "asks the node itself, not what it is computed from" do

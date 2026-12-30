@@ -470,16 +470,21 @@ module Rigor
           propagate(subject, table, current_scope)
           falsey = widen_condition_writes(subject, current_scope)
           called = false
-          node.conditions.each do |clause|
-            tests = clause.is_a?(Prism::WhenNode) ? clause.conditions : [clause.pattern]
+          opaque = Narrowing::InPatterns.first_opaque(node.conditions, falsey)
+          node.conditions.each_with_index do |clause, index|
+            tests = clause_tests(clause)
             tests.each { |test| propagate(test, table, falsey) }
             falsey = tests.reduce(falsey) { |acc, test| widen_condition_writes(test, acc) }
             called ||= tests.any? { |test| runs_call?(test) }
-            body, falsey = Narrowing.case_clause_scopes(subject, clause, falsey)
+            body, falsey = Narrowing.case_clause_scopes(subject, clause, falsey, index, opaque)
             body, falsey = [body, falsey].map { |scope| forget_called_subject(subject, scope) } if called
             propagate(clause, table, body)
           end
           propagate(node.else_clause, table, falsey) if node.else_clause
+        end
+
+        def clause_tests(clause)
+          clause.is_a?(Prism::WhenNode) ? clause.conditions : [clause.pattern]
         end
 
         CODE_RUNNING_NODES = [Prism::CallNode, Prism::SuperNode, Prism::ForwardingSuperNode, Prism::YieldNode].freeze
@@ -516,7 +521,8 @@ module Rigor
                              :unentered_meta_class_body_entry, :record_class_body_defs, :each_class_body_def,
                              :unentered_block_narrowing, :closure_scope, :shadow_local, :propagate_if_branches,
                              :propagate_unless_branches, :conditional_edges, :propagate_subjectless_case,
-                             :propagate_subject_case, :runs_call?, :forget_called_subject, :widen_condition_writes
+                             :propagate_subject_case, :clause_tests, :runs_call?, :forget_called_subject,
+                             :widen_condition_writes
       end
     end
   end

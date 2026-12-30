@@ -2644,7 +2644,8 @@ module Rigor
         # Issue #1963 — set once a `when` test may have rebound the subject variable, which from there on no longer
         # holds the value the later tests match ({#subject_when_scopes}).
         rebound = false
-        conditions.each do |branch|
+        opaque = Narrowing::InPatterns.first_opaque(conditions, entry_scope)
+        conditions.each_with_index do |branch, index|
           # Issue #1359 — a clause's conditions, or its pattern's pins and guard, run before its body and before
           # every later clause, and the walk types them without evaluating them, so a reader there forgets `$_` here.
           falsey_scope = LastLine.forget_if_set(falsey_scope, *clause_tests(branch))
@@ -2657,7 +2658,9 @@ module Rigor
           if subject && branch.is_a?(Prism::WhenNode)
             body_scope, falsey_scope, rebound = subject_when_scopes(subject, branch.conditions, falsey_scope, rebound)
           else
-            body_scope, falsey_scope = branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope)
+            body_scope, falsey_scope = branch_body_and_falsey_scopes(
+              subject_type, subject, branch, falsey_scope, index, opaque
+            )
           end
           results << sub_eval(branch, body_scope)
         end
@@ -2684,12 +2687,13 @@ module Rigor
 
       # Returns `[body_scope, updated_falsey_scope]` for a single branch. `WhenNode` branches narrow through
       # `Narrowing.case_when_scopes`, or through {#subjectless_when_scopes} in a `case` without a subject. `InNode`
-      # branches narrow soundly only for a bare class pattern (`in C` / `in C => x`, pure `is_a?`); every other pattern
-      # keeps the conservative "body = entry + bindings, falsey unchanged" shape. `subject_type` is the predicate's
+      # branches narrow for a bare class pattern (`in C` / `in C => x`, pure `is_a?`) and a pattern of literals
+      # ({Narrowing::InPatterns}); every other pattern keeps the conservative "body = entry + bindings, falsey
+      # unchanged" shape. `subject_type` is the predicate's
       # type, which an `in` branch's pattern decomposes to type the names it binds.
-      def branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope)
+      def branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope, index, opaque)
         if branch.is_a?(Prism::InNode)
-          in_branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope)
+          in_branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope, index, opaque)
         elsif subject.nil?
           subjectless_when_scopes(branch.conditions, falsey_scope)
         else
@@ -2859,9 +2863,9 @@ module Rigor
       # deconstruction, so it narrows like `when C`: the body sees the subject narrowed to `C` and the next clause's
       # falsey scope has `C` removed. Other patterns can fail to match even when a class test would pass (deconstruction
       # arity, hash keys, ...), so removing anything from the falsey scope would be unsound — they keep the conservative
-      # shape.
-      def in_branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope)
-        truthy_scope, narrowed_falsey = Narrowing.case_clause_scopes(subject, branch, falsey_scope)
+      # shape, except a pattern of literals, which matches by `===` alone.
+      def in_branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope, index, opaque)
+        truthy_scope, narrowed_falsey = Narrowing.case_clause_scopes(subject, branch, falsey_scope, index, opaque)
         bound = PatternBindings.apply_in_pattern_bindings(subject_type, subject, branch.pattern, truthy_scope, self)
         [ReportDoubt.rebind(branch.pattern, subject, bound), narrowed_falsey]
       end
@@ -4591,12 +4595,16 @@ module Rigor
 
       # {#eval_and_or}, and with `edges:` also the operator's truthy and falsey edge scopes as a predicate
       # ({#eval_with_edges}), read off the scopes its operands left rather than off the joined result.
-      def and_or_with_edges(node, edges:)
+      #
+      # `rewritten:` is what the enclosing chains write or capture into ({Narrowing::InPatterns.chain_names}): the edges
+      # here are built from the operands' own, so each takes those names down.
+      def and_or_with_edges(node, edges:, rewritten: [])
+        rewritten = Narrowing::InPatterns.chain_names(node, rewritten)
         and_node = node.is_a?(Prism::AndNode)
-        left_type, left_scope, truthy_left, falsey_left = eval_with_edges(node.left, scope)
+        left_type, left_scope, truthy_left, falsey_left = eval_with_edges(node.left, scope, rewritten)
         right_entry = and_node ? truthy_left : falsey_left
         right_type, right_scope, truthy_right, falsey_right =
-          edges ? eval_with_edges(node.right, right_entry) : sub_eval(node.right, right_entry)
+          edges ? eval_with_edges(node.right, right_entry, rewritten) : sub_eval(node.right, right_entry)
         skipped_type = and_node ? Narrowing.narrow_falsey(left_type) : Narrowing.narrow_truthy(left_type)
 
         # Control never reaches any statement after `a or raise` via the RHS edge — the RHS scope is discarded.
@@ -4651,14 +4659,14 @@ module Rigor
       # Integer` in the body and reported `n + 1`. Those edges are built from the scopes the operands left instead —
       # the right operand's edge under the left operand's, and the join where either path reaches the edge. Issue
       # #1223 threads such a write for every operand, not only for a statement-position one.
-      def eval_with_edges(node, entry)
+      def eval_with_edges(node, entry, rewritten = [])
         unless and_or_right_effects?(node)
           type, post = sub_eval(node, entry)
-          return [type, post, *OperandChainEffects.edges(node, Narrowing.predicate_scopes(node, post))]
+          return [type, post, *OperandChainEffects.edges(node, Narrowing.predicate_scopes(node, post, rewritten))]
         end
 
         @on_enter&.call(node, entry)
-        evaluator_at(entry).send(:and_or_with_edges, node, edges: true)
+        evaluator_at(entry).send(:and_or_with_edges, node, edges: true, rewritten: rewritten)
       end
 
       def and_or_right_effects?(node)

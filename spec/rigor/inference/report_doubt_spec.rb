@@ -112,6 +112,20 @@ RSpec.describe Rigor::Inference::ReportDoubt do
     expect(plain.join(marked).report_doubts.keys).to eq([%i[local y]])
   end
 
+  # Narrowing a marked value rebinds it to a fragment of its type; the value is the one it held (#4255).
+  {
+    "a `case … in` body" => "case y\nin :a then seen\nend",
+    "a later clause" => "case y\nin :zzz then nil\nin :a then seen\nend",
+    "an `expr in pattern` condition" => "if y in :a then seen end",
+    "its failing edge" => "return if y in 0\nseen"
+  }.each do |form, narrowing|
+    it "keeps the mark where a literal pattern narrows the value, in #{form}" do
+      scope = scope_at_probe("y = foo ? :a : h[:k]\n#{narrowing}", marks: [slot])
+      expect(scope.local(:y)).to eq(Rigor::Type::Combinator.constant_of(:a))
+      expect(scope.report_doubts.key?(%i[local y])).to be(true)
+    end
+  end
+
   it "is asked by a reader that reports, and by no other" do
     gate = Rigor::Inference::CertaintyGate
     node = Prism.parse("y = 1; y").value.statements.body.last

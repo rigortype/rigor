@@ -138,15 +138,41 @@ module Rigor
           end
         end
 
-        def class_verdict(node, miss, scope)
+        # Issue #4255 — whether the constant `node` names a class or module of core, stdlib or gem RBS that answers
+        # `===` as core does, and that the project neither declares, reopens nor assigns. A project's own classes get a
+        # `===` in too many ways to look for.
+        def core_case_equality?(node, scope)
+          class_name = known_class_name(node, scope)
+          !class_name.nil? && !assigned_constant?(node.name.to_s, scope) && library_class?(class_name, scope) &&
+            !custom_case_equality?(class_name, scope)
+        end
+
+        # Whether the project assigns the name as written: `Number = Integer` resolves to the library's class.
+        def assigned_constant?(name, scope)
+          scope.in_source_constants.key?(name) || !scope.bound_constant_names(name).empty?
+        end
+
+        # Whether `class_name` is known from core, stdlib or gem RBS and the project declares nothing under it.
+        def library_class?(class_name, scope)
+          Reflection.rbs_class_known?(class_name, scope: scope) && !scope.declared_class?(class_name) &&
+            !Reflection.project_declared_class?(class_name, scope: scope)
+        end
+
+        # The class or module the constant `node` names, or nil for a value constant or one nothing declares.
+        def known_class_name(node, scope)
           node_type = scope.type_of(node)
-          return :unknown if node_type && !node_type.is_a?(Type::Singleton)
+          return nil if node_type && !node_type.is_a?(Type::Singleton)
 
           class_name =
             node_type.is_a?(Type::Singleton) ? node_type.class_name : Narrowing.lexical_class_name(node, scope)
-          return :unknown if class_name.nil?
-          return :unknown unless scope.environment.class_known?(class_name) || scope.declared_class?(class_name)
-          return :unknown if custom_case_equality?(class_name, scope)
+          return nil if class_name.nil?
+
+          class_name if scope.environment.class_known?(class_name) || scope.declared_class?(class_name)
+        end
+
+        def class_verdict(node, miss, scope)
+          class_name = known_class_name(node, scope)
+          return :unknown if class_name.nil? || custom_case_equality?(class_name, scope)
 
           certainty = Narrowing.class_pattern_certainty(Type::Combinator.constant_of(miss), class_name,
                                                         environment: scope.environment, scope: scope)
@@ -247,7 +273,8 @@ module Rigor
           kind == :local ? probe.with_local(name, bot) : probe.with_ivar(name, bot)
         end
 
-        private_class_method :read_slot, :unwrap_parens, :refusing_literal?, :class_verdict,
+        private_class_method :read_slot, :unwrap_parens, :refusing_literal?, :class_verdict, :known_class_name,
+                             :assigned_constant?, :library_class?,
                              :custom_case_equality?, :ruby_singleton_case_equality?, :ruby_instance_case_equality?,
                              :rbs_ancestors_case_equality_overridden?, :rbs_ancestor_overrides_eq?,
                              :chain_case_equality_overridden?, :envelope_defines_eq?, :rbs_case_equality_on?,

@@ -183,13 +183,12 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
     expect(errors("record(Admin.new) { |v| v.upcase }")).to eq([])
   end
 
-  # `class Logger < IO` in the source is the project's class, not the stdlib one the signatures declare. A core class
-  # can only be reopened, so it stays proven.
-  it "does not call a stdlib name the source declares apart from its signature's superclass chain" do
-    expect(dumps("", "record_log")).to eq(["String"])
-    expect(dumps("class Logger < IO\nend\n", "record_log")).to eq(["Dynamic[top]"])
-    expect(dumps("Logger = Class.new(IO)\n", "record_log")).to eq(["Dynamic[top]"])
-    expect(dumps("class String\n  def shout = upcase\nend\n", "num")).to eq(["String"])
+  # The project may bind a standard library name itself, in spellings no name lookup catches, so a stdlib class on
+  # either side is undecided. Two core classes are apart: Ruby refuses either another superclass.
+  it "does not call a standard library class apart from another" do
+    expect(dumps("", "log")).to eq(["Dynamic[top]"])
+    expect(dumps("class Object\n  class Logger < IO\n  end\nend\n", "log")).to eq(["Dynamic[top]"])
+    expect(dumps("", "num")).to eq(["String"])
   end
 
   def dumps(prelude, method)

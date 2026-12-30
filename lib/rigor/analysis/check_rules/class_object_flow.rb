@@ -95,7 +95,8 @@ module Rigor
         # ({Environment::MemberConsistency::RbsProof}), neither chain holds the other, and no name on one chain may
         # be one object with another name on the other ({.one_object?}: `IO::EAGAINWaitReadable` is below
         # `Errno::EAGAIN`, which is `Errno::EWOULDBLOCK`). A module, a project or gem class and an unresolved name
-        # are never proven. ADR-140's class row asks the same proof ({Inference::MethodDispatcher::ParamOverlap}).
+        # are never proven. ADR-140's class row asks the same proof, of core classes alone
+        # ({Inference::MethodDispatcher::ParamOverlap}).
         def self.provably_disjoint?(left, right, loader, proof)
           return false if proof.nil?
 

@@ -83,7 +83,7 @@ durable record):
 | --- | --- | --- | --- |
 | `untyped`, `top`, `void`, `boolish` | always | never | |
 | `bot` | never | always | |
-| class `C` | `A` ≤ `C` in the RBS hierarchy | both declared, not stubs, and proven apart (amendment 2026-12-31) | `C` < `A`: `:part`; an undeclared or stubbed name: `:unknown` |
+| class `C` | `A` ≤ `C` in the RBS hierarchy | both core classes, proven apart (amendment 2026-12-31) | `C` < `A`: `:part`; an undeclared or stubbed name: `:unknown` |
 | module `M` | `M` in `A`'s RBS ancestors | never (#1351) | `:unknown` |
 | `C[args]` | the class row is `:all` and `Acceptance` answers `yes` | by the class row only; type arguments never exclude | `:unknown` |
 | literal, `nil`, `bool` | an equal `Constant` | a different `Constant`; an unrelated class | same class: `:part` |
@@ -321,16 +321,20 @@ the block on a call where some overload declares one. The others keep or widen i
 row above drops it. S3 decides it before it reads the walk, because the `integer_minus_numeric` pin holds an answer
 without it.
 
-## Amendment 2026-12-31 — two classes are apart only by the core and stdlib proof
+## Amendment 2026-12-31 — two classes are apart only where both are core classes
 
 A signature that lists no relation between two classes does not prove there is none: bundled and project signatures
 leave superclasses out (`Random` below `Random::Base`, a `sig/` that writes `class Admin` for `class Admin < User`),
-and two constants may name one class (`Errno::EWOULDBLOCK`). The class row's `:none`, and every row read through it
-(`singleton(C)`, a literal's unrelated class, a tuple's `Array`), MUST answer `:unknown` unless the proof
-`call.argument-type-mismatch` reads (`ClassObjectFlow.provably_disjoint?` over
-`Environment::MemberConsistency::RbsProof`, #4239) calls the two apart: core and standard library classes whose
-signatures agree with Ruby, never a project or gem class, a module or an unresolved name. A standard library name the
-project's source declares (`class Logger < IO`) is the project's own class and is not proven apart either; a core
-class, which a declaration can only reopen, still is. `:unknown` is undecided: the
-walk goes on, the parameter stays unbound where the overloads disagree, and no other overload is bound in its place
-(#3994).
+and two constants may name one class (`Errno::EWOULDBLOCK`). Nor does a standard library name fix a class: the
+project may bind it before the library is loaded, or never load it (`class Logger < IO`, also written inside
+`class Object`, assigned as `Object::Logger`, mixed in from a module, or in a file outside `paths:`), and no lookup of
+names catches every spelling.
+
+So the class row's `:none`, and every row read through it (`singleton(C)`, a literal's unrelated class, a tuple's
+`Array`), MUST answer `:unknown` unless **both** classes exist before Ruby loads any file (the `rbs` `core/` tree's,
+less RubyGems' `Gem::` classes, the `RBS::Unnamed` stand-ins and `Ractor::Selector`, which `ruby --disable-gems` does
+not define) and the proof `call.argument-type-mismatch` reads (`ClassObjectFlow.provably_disjoint?` over
+`Environment::MemberConsistency::RbsProof`, #4239) calls them apart. Ruby refuses to give such a class another
+superclass. A standard library, gem or project class, a module and an unresolved name are undecided. `:unknown` is
+undecided: the walk goes on, the parameter stays unbound where the overloads disagree, and no other overload is bound
+in its place (#3994).

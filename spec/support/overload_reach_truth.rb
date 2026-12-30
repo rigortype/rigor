@@ -210,7 +210,7 @@ module ReachTruthMatrix
       module_object?(pair) || project_class_apart?(pair)
   end
 
-  # ADR-140's amendment 2026-12-31: a project class is never proven apart from another class, so neither is a pair
+  # ADR-140's amendment 2026-12-31: only core classes are proven apart, so a project class is not, and neither is a pair
   # Ruby calls `:none`, or a union argument it calls `:part`, that names one.
   def project_class_apart?(pair)
     return false unless pair[:truth] == :none || (pair[:truth] == :part && pair[:classes].size > 1)

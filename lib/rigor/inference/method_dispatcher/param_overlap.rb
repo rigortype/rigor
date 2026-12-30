@@ -123,12 +123,12 @@ module Rigor
 
           def reopened?(class_name, member) = !source_definers.nil? && source_definers.call(class_name, member)
 
-          # Whether no class is below both, by the proof `call.argument-type-mismatch` reads
-          # ({Analysis::CheckRules::ClassObjectFlow.provably_disjoint?}): core and stdlib classes alone. A name the
-          # project's source declares is its own class and not the one that proof reads, unless it is a core class,
-          # which a declaration can only reopen.
+          # Whether no class is below both: two classes Ruby has before it loads a file ({ParamOverlap.boot_class?}),
+          # which it refuses to give another superclass, by the proof `call.argument-type-mismatch` reads
+          # ({Analysis::CheckRules::ClassObjectFlow.provably_disjoint?}). Any other name, a standard library one
+          # included, may be bound by the project in a spelling no lookup catches.
           def apart?(lhs, rhs)
-            return false if redeclared?(lhs) || redeclared?(rhs)
+            return false unless ParamOverlap.boot_class?(lhs, loader) && ParamOverlap.boot_class?(rhs, loader)
 
             by_left = (loader.proven_apart_memo[lhs] ||= {})
             by_left.fetch(rhs) do
@@ -136,16 +136,19 @@ module Rigor
               by_left[rhs] = Analysis::CheckRules::ClassObjectFlow.provably_disjoint?(lhs, rhs, loader, proof)
             end
           end
-
-          private
-
-          def redeclared?(name)
-            name = name.to_s.delete_prefix("::")
-            source_definers.respond_to?(:declares?) && !loader.core_class?(name) && source_definers.declares?(name)
-          end
         end
 
+        # Classes the core signatures declare that `ruby --disable-gems` does not define: RubyGems', RBS's stand-ins
+        # for unnamed classes, and one Ruby no longer has. A spec compares the rest with a Ruby started that way.
+        NOT_AT_BOOT = /\A(?:Gem|RBS::Unnamed)::|\ARactor::Selector\z/
+
         module_function
+
+        # Whether `name` is a class the core signatures declare and Ruby defines before it loads any file.
+        def boot_class?(name, loader)
+          name = name.to_s.delete_prefix("::")
+          loader.core_class?(name) && !loader.rbs_module?(name) && !NOT_AT_BOOT.match?(name)
+        end
 
         # @param rbs_type — an `RBS::Types` node, before translation
         # @param arg — the argument's Rigor type

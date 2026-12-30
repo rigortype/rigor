@@ -38,8 +38,9 @@ The eighth is a SHIFT in Rigor's own `lib/rigor/inference/expression_typer.rb` (
 The same rules lose ordinary reports, which are accepted with them. A block parameter no longer types, so a wrong call
 on it is not reported, after `zip` or `product` with an untyped argument, after `max(nil)`, `min(nil)` or
 `StringIO.open(nil)` (Ruby takes the `nil`; the signatures do not declare it), after `scan` or `File.open` where an
-`untyped` or `nil`-able argument splits the overloads, and wherever an overload names a project or
-gem class, which the class row no longer calls apart from another (amendment 2026-12-31 of ADR-140).
+`untyped` or `nil`-able argument splits the overloads, and wherever an overload names a standard
+library, gem or project class (`Logger`, `StringIO`, `Pathname`), which the class row calls apart from no other: only
+two classes Ruby has before it loads a file are (amendment 2026-12-31 of ADR-140).
 
 The precedent fits closely: the ADR's amendment already states both rules. What is new is accepting their measured cost where one corpus passes the limit.
 

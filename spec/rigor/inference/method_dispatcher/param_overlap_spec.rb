@@ -270,6 +270,27 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
     expect(verdict("bot", nominal("Integer"))).to eq(:none)
   end
 
+  # The class row trusts these to keep their superclass whatever the project loads, so each must be there first.
+  describe ".boot_class?" do
+    it "trusts no class a Ruby started without gems does not define" do
+      names = loader.send(:env).class_decls.keys.map { |key| key.to_s.delete_prefix("::") }
+      trusted = names.select { |name| described_class.boot_class?(name, loader) }
+      script = "STDIN.read.split.each { |n| o = Object; " \
+               "ok = n.split('::').all? { |s| o.const_defined?(s, false) && !o.autoload?(s) && (o = o.const_get(s)) }; " \
+               "puts n unless ok && o.is_a?(Class) }"
+      clean = { "RUBYOPT" => nil, "RUBYLIB" => nil }
+      missing = IO.popen([clean, RbConfig.ruby, "--disable-gems", "-e", script], "r+") do |io|
+        io.write(trusted.join("\n"))
+        io.close_write
+        io.read.split
+      end
+
+      expect(trusted).to include("String", "Integer", "IO", "Errno::EAGAIN")
+      expect(trusted).not_to include("Logger", "StringIO", "Gem::Version")
+      expect(missing).to eq([])
+    end
+  end
+
   describe "review 1 pins" do
     it "1: a Class or Module argument is never decided at an interface" do
       %w[_Exception _Reader _ToProc].each { |name| expect(loader.interface_method_names(name)).not_to be_nil, name }

@@ -27,7 +27,9 @@ reported a possible `nil`, although `BOTH` has both keys. The issue asks for the
 ## Decision
 
 The third option. It cannot add a false report, so the condition for keeping the former type may be a short syntactic
-one: the elements are immutable, or the block mutates through its memo parameter alone. As in ADR-101, a doubt
+one: the elements are immutable, or the block mutates through its memo parameter alone. The literal type itself is
+deliberately not restored: `ops` still reads `Array[Symbol]` after the block, although the issue asks for
+`Array[:add | :sub]`. What the issue reports, the false `nil`, is gone. As in ADR-101, a doubt
 silences a report while the type stands. The precedent differs in that its mark says the type may be too narrow; here
 the type is known to be wider than need be.
 

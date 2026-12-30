@@ -177,6 +177,8 @@ RSpec.describe Rigor::Inference::CertaintyGate do
           end,
         # Asks which slots are marked already, and marks more.
         "slot_narrowing_escape/doubt_trigger.rb" => [%i[after report_doubts], %i[mark_slots report_doubts]],
+        # Keeps marks of its own kind, which only `call.possible-nil-receiver` asks (#4226).
+        "erased_literals.rb" => [%i[kept report_doubts], %i[enter_block report_doubts], %i[restored report_doubts]],
         # A narrowed edge rebinds a name and carries its mark on: the falsey edge of a truthiness test, and every edge
         # the binding's miss answer does not fail (#3773 slice S5).
         "narrowing.rb" => [%i[predicate_scopes keep_narrowed_marks], %i[case_when_scopes keep_narrowed_marks],

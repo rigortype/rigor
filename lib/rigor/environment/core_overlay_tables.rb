@@ -20,7 +20,8 @@ module Rigor
         # Issue #4400.
         "openssl.rbs" => "openssl",
         # `socket` is not requested by name: it comes in as `resolv`'s manifest dependency.
-        "addrinfo.rbs" => "resolv"
+        "addrinfo.rbs" => "resolv",
+        "csv_gaps.rbs" => "csv"
       }.freeze
       private_constant :LIBRARY_SUPPLEMENT_CORE_OVERLAYS
 

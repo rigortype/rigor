@@ -1,0 +1,30 @@
+# Rigor core overlay — supplemental `csv` signatures. Loaded only when `csv` resolves
+# (`CoreOverlayTables::LIBRARY_SUPPLEMENT_CORE_OVERLAYS`).
+#
+# --- CSV::Row#to_ary / #deconstruct / #deconstruct_keys ---
+#
+# The `csv` gem defines all three (`alias_method :to_ary, :to_a` and the two pattern-matching hooks), and no rbs line
+# declares them on `CSV::Row`, so
+#
+#   CSV::Row.new(%w[a], %w[1]).to_ary
+#
+# reported `call.undefined-method` on code Ruby runs.
+#
+# Declared on a module `CSV::Row` includes, not with `def`, for the reason `process.rbs` gives: a second direct `def`
+# is a `DuplicatedMethodDefinitionError` that degrades the whole class, and a project's `sig/` or a later rbs release
+# may declare these.
+module RigorCoreOverlay
+  module CSVRowConversions
+    def to_ary: () -> Array[untyped]
+
+    def deconstruct: () -> Array[untyped]
+
+    def deconstruct_keys: (Array[Symbol]? keys) -> Hash[Symbol, untyped]
+  end
+end
+
+class CSV
+  class Row
+    include RigorCoreOverlay::CSVRowConversions
+  end
+end

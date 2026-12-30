@@ -39,12 +39,11 @@ module Rigor
 
       # `csv::parsed[K]` — `Array[Array[K | nil]]` (CSV.parse's
       # no-headers shape: an Array of rows; each row is an
-      # Array of optionally-nil cell values). When
-      # `headers: true` the runtime returns a `CSV::Table` /
-      # `CSV::Row` shape instead — that case is NOT covered
-      # by the bundled override (CSV::Row is its own class
-      # with Hash + Array access; a future slice may add a
-      # separate URI or a discriminator hook for it).
+      # Array of optionally-nil cell values). With `headers:`
+      # the runtime returns a `CSV::Table` / `CSV::Row`
+      # instead; {CsvHeaders} reads the option and answers
+      # those calls `Dynamic[top]`, so this URI is the
+      # no-headers shape only.
       CSV_PARSED_BODY = "Array[Array[K | nil]]"
       private_constant :CSV_PARSED_BODY
 
@@ -226,15 +225,15 @@ module Rigor
         ["YAML",  :safe_load_file, :singleton] => YAML_SAFE_VALUE_SPEC,
         ["Psych", :safe_load,      :singleton] => YAML_SAFE_VALUE_SPEC,
         ["Psych", :safe_load_file, :singleton] => YAML_SAFE_VALUE_SPEC,
-        # CSV.parse / CSV.read / CSV.readlines / CSV.parse_line — no-headers shape only.
-        # Upstream rbs declares broader return shapes but
-        # the common case is `Array[Array[String?]]` which
-        # the `csv::parsed[String]` URI matches, or
-        # `Array[String?]` which `csv::row[String]` matches. The
-        # `headers: true` shape (`CSV::Table` of `CSV::Row`)
-        # is NOT covered — calls passing the option fall
-        # through to the upstream RBS type. CSV.foreach also
-        # falls through (it yields rows rather than
+        # CSV.parse / CSV.read / CSV.readlines / CSV.parse_line.
+        # The specs are the no-headers shapes:
+        # `Array[Array[String?]]` (`csv::parsed[String]`) and,
+        # for `parse_line`, `Array[String?]`
+        # (`csv::row[String]`). `HktBuiltinReturn` hands the
+        # answer to {CsvHeaders}, which reads `headers:`; no
+        # CSV call falls through to the upstream RBS type here
+        # (rbs declares no `CSV.readlines`). CSV.foreach is
+        # not in this table (it yields rows rather than
         # returning a typed structure).
         ["CSV", :parse,      :singleton] => CSV_PARSED_SPEC,
         ["CSV", :read,       :singleton] => CSV_PARSED_SPEC,

@@ -110,9 +110,16 @@ module InlineReaderDiff
         when RBS::AST::Members::Private then section = "private"
         when RBS::AST::Members::Public then section = "public"
         when RBS::AST::Declarations::Base then declaration_facts(member, name, skeleton, out)
-        else out << member_fact(member, name, section, skeleton)
+        else out << member_fact(member, name, section, skeleton) unless constructor_alias?(member)
         end
       end
+    end
+
+    # The built-in reader's `self.[]` beside a `Data.define` / `Struct.new` class's `new` (#4298). Ruby defines it,
+    # so it states nothing the gem's class leaves unsaid.
+    def constructor_alias?(member)
+      member.is_a?(RBS::AST::Members::Alias) && member.kind == :singleton && member.new_name == :[] &&
+        member.old_name == :new && member.annotations.map(&:string).include?(SIGNATURE_MARKER)
     end
 
     def member_fact(member, owner, section, skeleton)

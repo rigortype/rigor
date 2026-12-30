@@ -919,6 +919,9 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
             def self.new: (untyped a) -> instance
                         | (a: untyped) -> instance
 
+            %a{rigor:v1:inferred-signature}
+            alias self.[] self.new
+
             def self.members: () -> [ :a ]
 
             def members: () -> [ :a ]

@@ -2,6 +2,39 @@
 
 require "spec_helper"
 
+# Each `Rigor::Type` carrier sampled against its own class, for the #4424 guard below.
+def acceptance_carrier_samples
+  t = Rigor::Type::Combinator
+  string = t.nominal_of("String")
+  one = t.constant_of(1)
+  {
+    Rigor::Type::Bot => [t.bot, "Object"],
+    Rigor::Type::Constant => [one, "Integer"],
+    Rigor::Type::IntegerRange => [t.integer_range(1, 2), "Integer"],
+    Rigor::Type::FloatRange => [t.float_range(0.0, 1.0), "Float"],
+    Rigor::Type::Singleton => [t.singleton_of("String"), "Class"],
+    Rigor::Type::DataClass => [t.data_class_of(members: [:x]), "Class"],
+    Rigor::Type::StructClass => [t.struct_class_of(members: [:x]), "Class"],
+    Rigor::Type::Dynamic => [t.untyped, "Object"],
+    Rigor::Type::Nominal => [string, "String"],
+    Rigor::Type::Tuple => [t.tuple_of(one), "Array"],
+    Rigor::Type::HashShape => [t.hash_shape_of({ k: one }), "Hash"],
+    Rigor::Type::Union => [t.union(t.nominal_of("Integer"), t.nominal_of("Float")), "Numeric"],
+    Rigor::Type::Intersection => [t.intersection(t.tuple_of(one), t.nominal_of("Comparable")), "Array"],
+    Rigor::Type::Difference => [t.non_empty_string, "String"],
+    Rigor::Type::Refined => [t.lowercase_string, "String"],
+    Rigor::Type::Maybe => [t.maybe_of(string), "Maybe"],
+    Rigor::Type::Result => [t.result_of(string, string), "Result"],
+    Rigor::Type::App => [Rigor::Type::App.new(:"probe::box", [string], bound: string), "String"],
+    Rigor::Type::BoundMethod => [t.bound_method_of(string, :upcase), "Method"],
+    Rigor::Type::DataInstance => [t.data_instance_of(members: { x: one }), "Data"],
+    Rigor::Type::StructInstance => [t.struct_instance_of(members: { x: one }), "Struct"]
+  }
+end
+
+# `Top` is every value and has no class. `Interface` is only ever a `Dynamic`'s facet (ADR-130 WD1).
+ACCEPTANCE_CLASSLESS = [Rigor::Type::Top, Rigor::Type::Interface].freeze
+
 RSpec.describe Rigor::Inference::Acceptance do
   # The acceptance dispatch matrix needs many short-lived type carriers, but they are all immutable flyweights or simple
   # structural objects. Using `let` for each would trip RSpec/MultipleMemoizedHelpers, so we expose them as plain helper
@@ -601,54 +634,23 @@ RSpec.describe Rigor::Inference::Acceptance do
   end
 
   # #4424: a carrier with no branch in `accepts_nominal` is rejected where its own class is declared. Every carrier
-  # class under `Rigor::Type` is either sampled here against that class or listed as having none.
+  # class under `Rigor::Type` is either sampled against that class or listed as having none.
   describe "every carrier against its own class" do
-    combinator = Rigor::Type::Combinator
-    string = combinator.nominal_of("String")
-    one = combinator.constant_of(1)
-    samples = {
-      Rigor::Type::Bot => [combinator.bot, "Object"],
-      Rigor::Type::Constant => [one, "Integer"],
-      Rigor::Type::IntegerRange => [combinator.integer_range(1, 2), "Integer"],
-      Rigor::Type::FloatRange => [combinator.float_range(0.0, 1.0), "Float"],
-      Rigor::Type::Singleton => [combinator.singleton_of("String"), "Class"],
-      Rigor::Type::DataClass => [combinator.data_class_of(members: [:x]), "Class"],
-      Rigor::Type::StructClass => [combinator.struct_class_of(members: [:x]), "Class"],
-      Rigor::Type::Dynamic => [combinator.untyped, "Object"],
-      Rigor::Type::Nominal => [string, "String"],
-      Rigor::Type::Tuple => [combinator.tuple_of(one), "Array"],
-      Rigor::Type::HashShape => [combinator.hash_shape_of({ k: one }), "Hash"],
-      Rigor::Type::Union => [combinator.union(combinator.nominal_of("Integer"), combinator.nominal_of("Float")),
-                             "Numeric"],
-      Rigor::Type::Intersection => [combinator.intersection(combinator.tuple_of(one),
-                                                            combinator.nominal_of("Comparable")), "Array"],
-      Rigor::Type::Difference => [combinator.non_empty_string, "String"],
-      Rigor::Type::Refined => [combinator.lowercase_string, "String"],
-      Rigor::Type::Maybe => [combinator.maybe_of(string), "Maybe"],
-      Rigor::Type::Result => [combinator.result_of(string, string), "Result"],
-      Rigor::Type::App => [Rigor::Type::App.new(:"probe::box", [string], bound: string), "String"],
-      Rigor::Type::BoundMethod => [combinator.bound_method_of(string, :upcase), "Method"],
-      Rigor::Type::DataInstance => [combinator.data_instance_of(members: { x: one }), "Data"],
-      Rigor::Type::StructInstance => [combinator.struct_instance_of(members: { x: one }), "Struct"]
-    }
-    # `Top` is every value and has no class. `Interface` is only ever a `Dynamic`'s facet (ADR-130 WD1).
-    classless = [Rigor::Type::Top, Rigor::Type::Interface]
-
     it "samples or excuses every carrier class" do
       carriers = Rigor::Type.constants.map { |name| Rigor::Type.const_get(name) }
                             .select { |klass| klass.is_a?(Class) && klass.method_defined?(:erase_to_rbs) }
 
-      expect(samples.keys + classless).to match_array(carriers)
+      expect(acceptance_carrier_samples.keys + ACCEPTANCE_CLASSLESS).to match_array(carriers)
     end
 
-    samples.each do |carrier, (type, class_name)|
+    acceptance_carrier_samples.each do |carrier, (type, class_name)|
       it "Nominal[#{class_name}] does not reject a #{carrier.name.split('::').last}" do
         expect(accepts(Rigor::Type::Combinator.nominal_of(class_name), type)).not_to be_no
       end
     end
 
     it "judges an App by its bound" do
-      app = Rigor::Type::App.new(:"probe::box", [string], bound: string)
+      app = acceptance_carrier_samples.fetch(Rigor::Type::App).first
 
       expect(accepts(Rigor::Type::Combinator.nominal_of("Integer"), app)).to be_no
     end

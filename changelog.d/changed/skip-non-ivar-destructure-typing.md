@@ -1,0 +1,2 @@
+- **[engine]** Analysis no longer types the right-hand side of a multiple assignment an extra time when none of its targets is an instance variable. ([#4430](https://github.com/rigortype/rigor/pull/4430))
+  - `rigor check` over Rigor's own `lib` allocates 2.5% fewer objects.

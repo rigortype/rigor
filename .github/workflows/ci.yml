@@ -87,7 +87,7 @@ jobs:
   # a skipped suite that should have run is worse than a redundant run).
   changes:
     name: Detect code changes
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     # attestations: read lets a merge_group run, or a push to master, find
     # the attestation of the tree it is about to test (the reuse blocks below).
     permissions:
@@ -341,6 +341,7 @@ jobs:
     name: Resolve the shards' timing cache
     needs: changes
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
+    # Stay on GitHub-hosted runners with `test` and `shard-coverage`: Blacksmith's cache backend is separate.
     runs-on: ubuntu-latest
     outputs:
       key: ${{ steps.lookup.outputs.cache-matched-key }}
@@ -587,6 +588,7 @@ jobs:
   shard-coverage:
     name: Shard coverage (Ruby ${{ matrix.ruby }}, every test ran)
     needs: [changes, timing-cache, test]
+    # Stay on GitHub-hosted runners with `test` and `timing-cache`: Blacksmith's cache backend is separate.
     runs-on: ubuntu-latest
     # Each Ruby's shards are one split of the suite, checked on its own. The
     # job itself runs on 4.0 either way: it only reads reports.
@@ -827,7 +829,7 @@ jobs:
     name: Lint
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -878,7 +880,7 @@ jobs:
     name: Docs check
     needs: changes
     if: needs.changes.outputs.code != 'true' && needs.changes.outputs.reused != 'true'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -1247,7 +1249,7 @@ jobs:
   self-check-diff:
     name: Self-check diff (warm == cold)
     needs: [changes, self-check]
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     # Skip on a no-code PR (self-check was skipped, so there are no
     # artifacts to diff). Otherwise run whenever self-check was not
     # outright cancelled, so a discrepancy still surfaces when one variant
@@ -1593,7 +1595,7 @@ jobs:
   required:
     name: CI required
     needs: [changes, timing-cache, test, shard-coverage, excluded-specs, rbs-compat, prism-compat, lint, docs-check, self-check, self-check-ruby, self-check-diff, self-check-bleeding-edge, acceptance-gates, acceptance-memo-audit, acceptance-ratchets, arity-differential, nix-package]
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     if: always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     steps:
       - name: All checks passed

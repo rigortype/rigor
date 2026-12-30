@@ -152,8 +152,7 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         # The write sites and the loop rebind carry a mark on and judge nothing. `proof_carrying_call?` asks whether a
         # call's method can answer `nil` at all, which no mark records (the `&&` / `||` rule's case iii).
         "statement_evaluator.rb" => [%i[optimistic_rhs_origin report_mark], %i[optimistic_rhs_miss miss_answer],
-                                     %i[optimistic_origin_for resolve],
-                                     %i[eval_multi_write destructuring_marks],
+                                     %i[optimistic_origin_for resolve], %i[eval_multi_write destructuring_marks],
                                      %i[eval_multi_write destructuring_slot_mark],
                                      %i[proof_carrying_call? nil_answers?]],
         "multi_target_binder.rb" => [%i[apply_bindings slot_cause]],

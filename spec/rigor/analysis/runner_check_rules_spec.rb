@@ -444,8 +444,8 @@ RSpec.describe Rigor::Analysis::Runner, :neutral_cwd do
           expect(result.diagnostics.find { |d| d.rule == "def.return-type-mismatch" }).not_to be_nil
         end
 
-        # Issue #4315 — `("a".."c").size` is `nil`. The type stays `non-negative-int` and only the direct read is marked,
-        # so a falsey edge must not treat that range as truthy.
+        # Issue #4315 — `("a".."c").size` is `nil`. The type stays `non-negative-int` and only the direct read is
+        # marked, so a falsey edge must not treat that range as truthy.
         it "stays silent on a condition over a Range size the mark does not follow" do
           src = <<~RUBY
             class Demo

@@ -134,7 +134,7 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       stored = lambda do |carrier|
         receiver = combinator.nominal_of(carrier, type_args: [combinator.nominal_of("Symbol"), element])
         scope = Rigor::Scope.empty.with_local(:h, receiver)
-        described_class.stored_slot(scope, scope, [:local, :h, :k], node, combinator.constant_of(1))
+        described_class.stored_slot(scope, scope, %i[local h k], node, combinator.constant_of(1))
       end
 
       expect(stored.call("Hash").indexed_narrowing(:filled_local, :h, :k)).to eq(described_class::MARK)

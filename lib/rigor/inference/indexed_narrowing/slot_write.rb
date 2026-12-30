@@ -96,8 +96,8 @@ module Rigor
         end
 
         # Whether a `pre_eval:` file reopens `[]` or `[]=` on the receiver's class (ADR-17), whose answer is then its
-        # own, as {PoppedElement} reads a patched `pop`. A project source that defines `[]` needs no test here: the read is then
-        # a call nothing models, which has dropped the entry ({SlotNarrowingEscape}).
+        # own, as {PoppedElement} reads a patched `pop`. A project source that defines `[]` needs no test here: the read
+        # is then a call nothing models, which has dropped the entry ({SlotNarrowingEscape}).
         def element_read_patched?(receiver_node, scope)
           registry = scope.environment&.project_patched_methods
           return false if registry.nil? || registry.empty?

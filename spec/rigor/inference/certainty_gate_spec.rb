@@ -174,6 +174,8 @@ RSpec.describe Rigor::Inference::CertaintyGate do
           %i[same_raise_marks? join_raise_marks hiding_raise_marks].flat_map do |reader|
             [[reader, :optimistic_locals], [reader, :optimistic_ivars]]
           end,
+        # Asks which names are marked already, and marks more.
+        "loop_report_doubt.rb" => [%i[held_in report_doubts]],
         # Asks which slots are marked already, and marks more.
         "slot_narrowing_escape/doubt_trigger.rb" => [%i[after report_doubts], %i[mark_slots report_doubts]],
         # A narrowed edge rebinds a name and carries its mark on: the falsey edge of a truthiness test, and every edge

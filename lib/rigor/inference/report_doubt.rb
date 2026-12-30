@@ -23,8 +23,9 @@ module Rigor
     # the slot `name[key]` of one, `[:chain, kind, name, reader]` for `name.reader`, and `[:constant, name]`. All but a
     # variable's speak of a narrowing, and are read only while there is one. This module owns the read side and what a
     # write does to a mark; what sets one is the caller's rule: {SlotNarrowingEscape::DoubtTrigger} for slots,
-    # {BlockRedoDoubt} for a write no pass follows, and {EnsureEntryDoubt} for what an `ensure` clause reads. {.bind}
-    # carries the marks to the variables bound from them.
+    # {BlockRedoDoubt} for a write no pass follows, {EnsureEntryDoubt} for what an `ensure` clause reads, and
+    # {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops. {.bind} carries the marks to the
+    # variables bound from them.
     module ReportDoubt
       # The rules that report on a call for what one name holds.
       CALL_RULES = Set["call.undefined-method", "call.possible-nil-receiver", "call.argument-type-mismatch"].freeze

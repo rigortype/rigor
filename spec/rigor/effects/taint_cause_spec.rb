@@ -12,6 +12,7 @@ RSpec.describe Rigor::Effects::TaintCause do
       method-missing
       unresolved-self-call
       unresolved-super
+      unevaluated-call
       opaque-callable
       unknown-ownership
       plugin-attribution

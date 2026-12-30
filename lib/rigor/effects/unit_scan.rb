@@ -7,6 +7,7 @@ require_relative "../source/node_children"
 require_relative "attribution"
 require_relative "callee_rule"
 require_relative "catalog"
+require_relative "defined_operand"
 require_relative "definition_context"
 require_relative "envelope_index"
 require_relative "file_collection"
@@ -258,6 +259,7 @@ module Rigor
       # Walks `body` and returns `[Summary, edges]`.
       def run(body)
         @memo = MemoShape::Lazy.new(body) # ADR-103 WD20 — which ivar writes are memoizing, walked on first ask
+        @uncalled = nil # the calls in a `defined?` operand that Ruby does not run ({DefinedOperand})
         walk(body)
         apply_unit_callees
         summary = Summary.new(
@@ -394,6 +396,8 @@ module Rigor
           classify_mutation(node.receiver)
         when Prism::SuperNode, Prism::ForwardingSuperNode
           visit_super
+        when Prism::DefinedNode
+          DefinedOperand.collect_uncalled(node.value, @uncalled ||= Set.new.compare_by_identity)
         end
       end
 
@@ -773,7 +777,10 @@ module Rigor
 
         add(Origin.catalogue(catalogue_key(owner, singleton, node)), entry.labels) unless entry.labels.empty?
         classify_mutation(node.receiver) if mutating_catalogued?(node, entry, owner)
-        push_edge(record, node.name.to_s, implicit) if keeps_project_edge?(entry, implicit)
+        if keeps_project_edge?(entry, implicit)
+          # With no record there is no class to key the edge on, so a project override would go unseen (#4441).
+          record ? push_edge(record, node.name.to_s, implicit) : taint_unevaluated(node, node.name.to_s)
+        end
         true
       end
 
@@ -847,6 +854,7 @@ module Rigor
         # the same site: a `.call` the analyzer cannot follow to a body says *what* was unfollowable, where
         # a bare Dynamic receiver says only that the receiver's class was unknown.
         return taint("opaque-callable") if opaque_callable?(node, record)
+        return taint_unevaluated(node, node.name.to_s) if unevaluated?(node, record, bound)
         # **Exhaustive by envelope** (#386). A `Dynamic` receiver whose static facet still names a class
         # whose method carries an envelope is not "callee unknown": whatever object arrives, the bound its
         # declaration states is the upper bound of what this call can do, and that declaration is a
@@ -857,6 +865,16 @@ module Rigor
         return taint("dynamic-receiver", record.cause) if record&.dynamic
 
         record_edge(node, record, bound)
+      end
+
+      def taint_unevaluated(node, selector)
+        taint(UNEVALUATED, selector) unless @uncalled&.include?(node)
+      end
+
+      # Whether nothing says what this call reaches: it has neither a record nor a bound. A call with no receiver
+      # answers false, because {#record_edge} taints it `unresolved-self-call`.
+      def unevaluated?(node, record, bound)
+        record.nil? && bound.nil? && !node.receiver.nil?
       end
 
       # Whether `bound` is a plugin row rather than an imported envelope. Only the mutation judgment cares
@@ -872,6 +890,7 @@ module Rigor
         selector = literal_selector(node.arguments&.arguments&.first)
         return taint("dynamic-send") unless selector
 
+        taint_unevaluated(node, selector) if record.nil?
         # A literal `send` is an ordinary call and nothing bounded it, so it is unclaimed on the same
         # terms as {#record_edge}'s.
         push_edge(record, selector, node.receiver.nil?,
@@ -987,6 +1006,12 @@ module Rigor
 
         [record.receiver_class, record.kind == :singleton, false, false]
       end
+
+      # The cause of a call the typer never evaluated, so no record says what its receiver is: one in a branch whose
+      # condition Rigor folds, or in a position it never types (#4441). The body still contains the call, and an
+      # envelope is checked against the code, dead code included (ADR-103 WD1).
+      UNEVALUATED = "unevaluated-call"
+      private_constant :UNEVALUATED
 
       NO_TARGET = [nil, false, false, false].freeze
       private_constant :NO_TARGET

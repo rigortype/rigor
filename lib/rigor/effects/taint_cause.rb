@@ -17,6 +17,7 @@ module Rigor
         method-missing
         unresolved-self-call
         unresolved-super
+        unevaluated-call
         opaque-callable
         unknown-ownership
         plugin-attribution

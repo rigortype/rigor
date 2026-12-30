@@ -24,7 +24,7 @@ Follows `Analysis::DependencyRecorder`: a module-level activation count (`Effect
 | `ExpressionTyper#unresolved_call_result` | that every dispatch tier declined | `Collector.active?` |
 | `Runner#analyze_file_body` / `WorkerSession#analyze_body` | file AST root (after successful parse) | inside recorder (per-file) |
 
-The first record of a call site is kept, except that a record made by a pre-pass of `ScopeIndexer.index` is provisional: it stands only for a site that nothing typed afterwards records. The pre-passes type the values written to instance variables, class variables, globals and constants with no local bound, so their receiver may be unknown where the main evaluation knows it (#4431). Dropping their records would lose a site the evaluation never enters, such as a global's value in a branch it folds away.
+The first record of a call site is kept, except that a record made by a pre-pass of `ScopeIndexer.index` is provisional: it stands only for a site that nothing typed afterwards records. The pre-passes type the values written to instance variables, class variables, globals and constants with no local bound, so their receiver may be unknown where the main evaluation knows it (#4431). Dropping their records would lose a site the evaluation never enters, such as a global's value in a branch it folds away. A site with no record at all is still scanned, because the body contains it: a catalogue row its syntax settles still colours it, and what no record can say taints `unevaluated-call` (#4441).
 
 ## Identity
 
@@ -136,6 +136,7 @@ Taints never produce findings; a non-exhaustive summary reads "these effects, an
 | `opaque-callable` | `.call` on non-lambda/non-block-param whose class is unknown or `Proc`/`Method`, or `&expr` neither symbol nor block param |
 | `unresolved-self-call` | implicit-self call declined by all dispatch tiers with no envelope on unit's class (detail: selector) |
 | `unresolved-super` | `super` whose target project ancestry does not define (recorded by propagator, detail: selector) |
+| `unevaluated-call` | call with no typer record that could reach a project method: one with an explicit receiver that nothing claims, a literal `send`, or one the catalogue claims while keeping a project edge (detail: selector). Not an implicit-self call nothing claims (`unresolved-self-call`), a call an envelope or plugin row bounds, or a call in the operand of `defined?` that Ruby does not run: it runs the receiver of a call, a constant path's parent, and the same parts of each argument and element |
 | `unknown-ownership` | mutating call with unclassifiable receiver ownership |
 | `collector-error` | unit scan raised |
 | `plugin-attribution` | non-discharging plugin or `effects.attribution:` row at site |
@@ -145,7 +146,8 @@ Taints never produce findings; a non-exhaustive summary reads "these effects, an
 ### Known bounds
 
 - Optimistic user-class ancestor fallback for implicit-self calls does not taint (`call.self-undefined-method`, off by default per [ADR-24](../adr/24-self-method-call-resolution.md)).
-- Uncatalogued calls on unlisted classes contribute nothing and do not taint.
+- Uncatalogued calls on unlisted classes contribute nothing and do not taint, when the typer evaluated them.
+- A call with no typer record that a plugin row bounds loses the edge to a project method that overrides the framework's, and does not taint (#4448).
 - Class bodies are not effect units (load-time effects are unmodelled).
 
 ## The catalogue
@@ -170,7 +172,7 @@ Refinements:
 ### Rows, postures, and the project edge
 
 - Rows are authoritative; `mutates: receiver` opts into ownership judgment on top. Postures apply the uncatalogued mutation rule.
-- Implicit-self calls and posture-answered calls still emit a **project edge**, unioning catalogue + project override when present.
+- Implicit-self calls and posture-answered calls still emit a **project edge**, unioning catalogue + project override when present. With no typer record there is no receiver class to key it on, and the call taints `unevaluated-call` instead.
 
 ### Mutator sets, by reference
 

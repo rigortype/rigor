@@ -271,7 +271,7 @@ design note left to the owner and now closes.
   report only. Policy discharge is per origin: a bundle is discharged when **any** of its labels is
   tolerated (tolerating what the origin was *for* frees its transport). Taint causes are a closed
   enum in the type spec: `dynamic-receiver` (sub-caused by `DynamicOrigin` names), `dynamic-send`,
-  `method-missing`, `unresolved-self-call`, `opaque-callable`, `unknown-ownership`,
+  `method-missing`, `unresolved-self-call`, `unevaluated-call` (#4441), `opaque-callable`, `unknown-ownership`,
   `plugin-attribution`, `template-not-analysed`, `collector-error`, `budget`.
 - **Snapshot and CLI.** `.rigor-effects.yml`, YAML in a JSON-compatible subset; `methods:` shows
   the flat projected label list (origins are `explain`'s job); synthesised default summaries and

@@ -49,7 +49,7 @@ module Rigor
         # `call.possible-nil-receiver` reports is one the type already holds, so that rule still reports.
         retry: Set["call.undefined-method", "call.argument-type-mismatch"].freeze,
         # A match the analyzer does not follow may have rebound the match global (`Scope#doubt_match_globals`).
-        match: CALL_RULES
+        match: (CALL_RULES | ["def.return-type-mismatch"]).freeze
       }.freeze
 
       # The ref a call that reads the match data itself answers from.

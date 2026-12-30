@@ -80,6 +80,7 @@ module Rigor
           return nil if severity.nil?
           return nil if rests_on_falsey_edge?(declared, inferred, last_expr, inner_scope)
           return nil if declared_only_return?(last_expr, inferred, declared, inner_scope)
+          return nil if Inference::ReportDoubt.declines?(last_expr, inner_scope, RULE_RETURN_TYPE)
 
           build_return_type_mismatch_diagnostic(path, def_node, declared, inferred, severity)
         end

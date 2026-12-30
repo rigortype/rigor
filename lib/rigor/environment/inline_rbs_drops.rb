@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rbs"
+require_relative "guarded_definition_builder"
 require_relative "inline_rbs_drops/members"
 
 module Rigor
@@ -91,7 +92,7 @@ module Rigor
       #   that lost nothing; {.reportable} filters those out.
       def derive(built, virtual_rbs, builder: nil)
         present = built&.buffers&.to_set(&:name)
-        builder ||= ::RBS::DefinitionBuilder.new(env: built) if built
+        builder ||= GuardedDefinitionBuilder.new(env: built) if built
         sources = virtual_rbs.sort_by(&:first)
         context = Lookup.new(built, builder, Owners.new(sources), nil)
         sources.filter_map { |name, content| drop_of(name, content, present, context) }.freeze

@@ -309,6 +309,25 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
       expect(Rigor::Environment).not_to have_received(:for_project)
     end
 
+    # Issue #4148 — a recursive definition's row names no source, so even an empty closure cannot vouch for it.
+    it "builds a replayed recursive definition again on an empty run instead of replaying it" do
+      failure = ["::K", "Rigor::Environment::RecursiveDefinitionError", nil, [], [], [], "K depends on itself"]
+      loader = instance_double(Rigor::Environment::RbsLoader, virtual_rbs: [], definition_build_failures: [],
+                                                              redemand_definition: nil)
+      resolved = instance_double(Rigor::Environment, hkt_registry: nil, hkt_scan_failure: nil, rbs_loader: loader)
+      allow(Rigor::Environment).to receive(:for_project).and_return(resolved)
+      snapshots = Rigor::Analysis::Runner::RunSnapshots.new
+      rows = Rigor::Cache::IncrementalSnapshot::RunLevelRows.new(definition_build_failures: [failure],
+                                                                 hkt_scan_failure: nil)
+
+      build_coordinator(snapshots: snapshots, restored_run_level_rows: rows).analyze_files(
+        [], project_files: ["a.rb"]
+      )
+
+      expect(loader).to have_received(:redemand_definition).with("::K")
+      expect(snapshots.definition_build_failures).to eq([])
+    end
+
     # Round 9 (user's reviewer, P1) — the same branch owes the run its project-signature state: with the
     # per-file cache holding only per-file rows, `synthesized-namespace`, `quarantined-signature`,
     # `environment-build-failed` and the conformance rows have no other producer on a warm recheck that

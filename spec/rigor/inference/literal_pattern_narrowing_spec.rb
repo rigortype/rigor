@@ -528,6 +528,16 @@ RSpec.describe "literal pattern narrowing", type: :runner do
       end
     end
 
+    it "leaves a subject it cannot narrow alone before such a clause" do
+      expect(reported(<<~RUBY)).to eq([])
+        o = [:add, :sub]
+        case o.sample
+        in :add then 1
+        in Symbol if ARGV.empty? then 2
+        end
+      RUBY
+    end
+
     # Class patterns there are #1501: they narrow as before, and the report they draw past a guard stays.
     it "leaves class patterns as they were" do
       expect(dumps(<<~RUBY)).to eq([":a"])

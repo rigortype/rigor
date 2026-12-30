@@ -92,7 +92,7 @@ module Rigor
           edges = OptimisticOrigin.keep_narrowed_marks(scope, edges) do |probe, *at|
             literal_edges(subject, pattern, probe, at)
           end
-          place ? [edges.first, scope] : edges
+          edges && place ? [edges.first, scope] : edges
         end
 
         # Issue #4255 — `literal === subject`, for a local or instance variable the pattern does not itself bind.

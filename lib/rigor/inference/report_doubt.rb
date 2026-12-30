@@ -22,12 +22,12 @@ module Rigor
     #
     # `Scope#report_doubts` holds the marks, each under a ref: `[kind, name]` for a variable, `[kind, name, key]` for
     # the slot `name[key]` of one, `[:chain, kind, name, reader]` for `name.reader`, and `[:constant, name]`. All but a
-    # variable's speak of a narrowing, and are read only while there is one. This module owns the read side and what a
-    # write does to a mark; what sets one is the caller's rule: {SlotNarrowingEscape::DoubtTrigger} for slots,
-    # {BlockRedoDoubt} for a write no pass follows, {EnsureEntryDoubt} for what an `ensure` clause reads,
-    # {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops, and the retry edge of a `begin`
-    # (`StatementEvaluator`) for class variables and globals. {.bind} carries the marks to the
-    # variables bound from them.
+    # variable's speak of a narrowing, and a match global's (`$~`, `$1`, `$&`) of its binding: each is read only while
+    # there is one. This module owns the read side and what a write does to a mark; what sets one is the caller's rule:
+    # {SlotNarrowingEscape::DoubtTrigger} for slots, {BlockRedoDoubt} for a write no pass follows, {EnsureEntryDoubt}
+    # for what an `ensure` clause reads, {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops, the
+    # retry edge of a `begin` (`StatementEvaluator`) for class variables and globals, and `Scope#doubt_match_globals`
+    # for a match that is not followed. {.bind} carries the marks to the variables bound from them.
     #
     # One doubt is a node's and needs no mark in the scope: the value of a statement list ({SequenceDoubt}). Every
     # question here answers for it with the reason `:sequence`, and {.bind} marks the variables written from it.
@@ -47,12 +47,16 @@ module Rigor
         sequence: CALL_RULES,
         # A `retry` may have left a class variable or global holding what the type does not describe (#1283). The `nil`
         # `call.possible-nil-receiver` reports is one the type already holds, so that rule still reports.
-        retry: Set["call.undefined-method", "call.argument-type-mismatch"].freeze
+        retry: Set["call.undefined-method", "call.argument-type-mismatch"].freeze,
+        # A match the analyzer does not follow may have rebound the match global (`Scope#doubt_match_globals`).
+        match: CALL_RULES
       }.freeze
 
       READS = {
         Prism::LocalVariableReadNode => :local, Prism::InstanceVariableReadNode => :ivar,
-        Prism::ClassVariableReadNode => :cvar, Prism::GlobalVariableReadNode => :global
+        Prism::ClassVariableReadNode => :cvar, Prism::GlobalVariableReadNode => :global,
+        # `Scope#globals` binds `$1` and the back references by their names.
+        Prism::NumberedReferenceReadNode => :global, Prism::BackReferenceReadNode => :global
       }.freeze
       TARGETS = {
         Prism::LocalVariableTargetNode => :local, Prism::InstanceVariableTargetNode => :ivar,
@@ -120,13 +124,21 @@ module Rigor
       def mark_of(node, scope)
         node = node.body.body.first while wrapper?(node)
         kind = READS[node.class]
-        return scope.report_doubts[[kind, node.name]] if kind
+        return variable_mark(kind, node, scope) if kind
 
         slot = slot_ref(node)
         return (scope.report_doubts[slot] unless scope.indexed_narrowing(*slot).nil?) if slot
 
         fact = fact_ref(node, scope)
         scope.report_doubts[fact] if fact
+      end
+
+      # The mark of the variable `node` reads. A match global's goes with its binding, so past a join with an arm that
+      # forgot it the mark the other arm held is no longer read.
+      def variable_mark(kind, node, scope)
+        name = node.instance_of?(Prism::NumberedReferenceReadNode) ? :"$#{node.number}" : node.name
+        mark = scope.report_doubts[[kind, name]]
+        mark unless mark && kind == :global && scope.match_data_global?(name) && scope.global(name).nil?
       end
 
       # The ref of the narrowing `scope` holds for `node`, a constant or a reader called on a variable (`o.r`), or nil.

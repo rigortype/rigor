@@ -1,0 +1,3 @@
+- **[inference]** A `redo` in a block or lambda body no longer makes a later test of a captured variable it writes read as always true or always false. ([#4338](https://github.com/rigortype/rigor/pull/4338))
+  - An undefined method, a possible `nil` receiver or an argument type mismatch is no longer reported on a plain read of such a variable.
+  - The inferred type does not change.

@@ -11,6 +11,7 @@ require_relative "../source/constant_path"
 require_relative "anonymous_meta_class"
 require_relative "definer_resolution"
 require_relative "block_call_timing"
+require_relative "block_redo_doubt"
 require_relative "block_repetition"
 require_relative "block_parameter_binder"
 require_relative "body_fixpoint"
@@ -7437,8 +7438,8 @@ module Rigor
       # ({#collect_repeated_block_returns}).
       def block_capture_continuation(call_node, post_scope)
         post_scope = write_back_block_captures(call_node, post_scope)
-        collect_repeated_block_returns(call_node, post_scope)
-        post_scope
+        post_scope = BlockRedoDoubt.apply(call_node.block, scope, post_scope, foreign: foreign_self_block?(call_node))
+        post_scope.tap { collect_repeated_block_returns(call_node, post_scope) }
       end
 
       # Issue #2123 — the `return`s a repeating block reaches only on a later run. Every statement pass over a block
@@ -7531,7 +7532,8 @@ module Rigor
         marks = {}
         result = with_capture_exit_marks(marks) { converge_captures_by_kind(call_node, block, names, break_pass) }
         result = kernel_loop ? {} : join_block_break_bindings(call_node, block, result, break_pass) # #2925: floor kept
-        result.reduce(post_scope) { |acc, (name, type)| bind_capture(acc, name, type, optimistic: marks[name]) }
+        bound = result.reduce(post_scope) { |acc, (name, type)| bind_capture(acc, name, type, optimistic: marks[name]) }
+        ReportDoubt.carry_exits(marks, names, bound)
       end
 
       # Issue #1402 — runs the write-back's passes with `marks` collecting the ADR-101 optimistic mark a pass's exit
@@ -8955,6 +8957,7 @@ module Rigor
         names.each do |name|
           mark = CapturedLocals.optimistic_mark(exit_scope, name)
           marks[name] ||= mark if mark
+          ReportDoubt.collect_exit(marks, exit_scope, name)
         end
       end
 
@@ -9250,7 +9253,7 @@ module Rigor
         # Issue #1358 — a body that may run a match reads the match globals an earlier iteration may have rebound
         # ({MatchRebinding.block_entry}).
         entry = MatchRebinding.block_entry(block_self_entry(block_node, call_node), block_node, call_node)
-        entry = entry.entering_block_without_back_edge_marks(block_node)
+        entry = BlockRedoDoubt.apply(block_node, scope, entry.entering_block_without_back_edge_marks(block_node))
         scope_with_params = BlockParameterBinder.new(expected_param_types: expected).bind_onto(block_node, entry)
         # ADR-16 Tier A — a plugin `block_as_methods:` entry that matches `(receiver, name)` narrows the
         # body's `self` to the object the DSL `instance_eval`s the block on (`params` on

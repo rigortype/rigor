@@ -158,7 +158,9 @@ module Rigor
         indexes = index_arguments(node)
         address = indexes.size == 1 ? stable_address(node.receiver, indexes.first) : nil
         post = address ? current_scope.without_indexed_narrowing(*address) : current_scope
-        return post if address && !(negative_index?(address.last) && !hash_receiver?(post.type_of(node.receiver)))
+        if address && !(negative_index?(address.last) && !hash_receiver?(post.type_of(node.receiver)))
+          return SlotWrite.stored_slot(post, current_scope, address, node, stored)
+        end
 
         SlotWrite.store(post, receiver, node, indexes, stored)
       end

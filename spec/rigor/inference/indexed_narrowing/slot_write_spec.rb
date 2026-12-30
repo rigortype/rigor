@@ -90,6 +90,45 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
     end
   end
 
+  # Issue #4356 — a plain store into a literal slot drops its narrowing; the slot is remembered as filled.
+  describe "a store into a literal slot" do
+    {
+      "h[:k] = 1" => :withheld, # 2
+      "h[:k] ||= 0\n    h[:k] = 1" => :withheld, # 2
+      "h = h.dup\n    h[:k] = 1" => :withheld, # 2
+      "h[:k], y = 1, 2" => :withheld, # 2
+      "h[:k] = 1\n    h[:j] = nil" => :withheld, # 2
+      "h[:k] = 1\n    h.merge!({ z: 1 })\n    h[:k] &&= 5" => :withheld, # 6
+      "h[:k] &&= 5" => :reported, # NoMethodError
+      "h[:k] = nil" => :reported, # NoMethodError
+      "h[:k] = v" => :reported, # NoMethodError when v is nil
+      "h[:j] = 1" => :reported, # NoMethodError
+      "h[:k] = 1\n    h[:k] = nil" => :reported, # NoMethodError
+      "h[:k] = 1\n    h.delete(:k)" => :reported, # NoMethodError
+      "h[:k] = 1\n    h[q] = nil" => :reported, # NoMethodError when q is :k
+      "h[:k] = 1\n    [1].each { h.clear }" => :reported, # NoMethodError
+      "h[:k] = 1\n    h = other" => :reported, # NoMethodError when `other` lacks the key
+      "h[:k] = 1 if c" => :reported # NoMethodError when c is false
+    }.each do |write, expected|
+      it "#{title(expected)} after `#{write}`" do
+        params = { q: "Symbol", v: "Integer?", c: "bool", other: "Hash[Symbol, Integer?]" }
+        expect(outcome(write, **params)).to eq(expected)
+      end
+    end
+
+    it "withholds the `nil` of an Array slot stored to" do
+      expect(outcome("a[0] = 1", slot: "a[0]", a: "Array[Integer?]")).to eq(:withheld) # 2
+    end
+
+    it "reads the declared type, not the stored one" do
+      source = "class S\n  def run(h)\n    h[:k] = 1\n    x = h[:k]\n    Rigor.dump_type(x)\n  end\nend\n"
+      signature = "class S\n  def run: (Hash[Symbol, Integer?] h) -> void\nend\n"
+      messages = analyze(source, sig: { "s.rbs" => signature }).diagnostics.map(&:message)
+
+      expect(messages).to include("dump_type: Integer?")
+    end
+  end
+
   describe "a mutator on an Array" do
     {
       "a.push(1)" => :withheld, # 1

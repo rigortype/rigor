@@ -18,7 +18,11 @@ module Rigor
       # guards' presence facts), a **filled entry** under `:filled_local` or `:filled_ivar` ({FILLED}). Its value is
       # {MARK}: it says nothing about the slot's type.
       #
-      # **Recorded** by a write on the whole receiver that drops a slot narrowing under a literal key, where
+      # **Recorded** by a plain store or an index target into one literal slot ({.stored_slot}, issue #4356) on a
+      # `Hash` or `Array` whose declared value type may be `nil`, where the stored value is proven as below, and by an
+      # `&&=` of such a value into a slot already remembered.
+      #
+      # **Recorded** too by a write on the whole receiver that drops a slot narrowing under a literal key, where
       #
       # - the recorded fact cannot be `nil` and is not `Dynamic[top]`, which is what a call that may have written the
       #   slot leaves ({SlotNarrowingEscape.floor}), and
@@ -34,7 +38,8 @@ module Rigor
       #
       # **Dropped**, wherever a slot narrowing is dropped or floored:
       #
-      # - a store into the slot (`h[:k] = v`, a compound write there) and an emptying or splicing write on the receiver;
+      # - a store into the slot, until {.stored_slot} records it again, and an emptying or splicing write on the
+      #   receiver;
       # - a rebind of the receiver ({Scope#with_local}, {Scope#with_ivar});
       # - a call that receives the receiver without borrowing it, or may write it unseen, a block or closure that
       #   captures it, and a write through an alias ({SlotNarrowingEscape}, which floors a narrowing there and drops
@@ -90,15 +95,47 @@ module Rigor
           !element_read_patched?(value.receiver, scope)
         end
 
-        # Whether a `pre_eval:` file reopens `[]` on the receiver's class (ADR-17), whose `nil` is then its own, as
-        # {PoppedElement} reads a patched `pop`. A project source that defines `[]` needs no test here: the read is then
+        # Whether a `pre_eval:` file reopens `[]` or `[]=` on the receiver's class (ADR-17), whose answer is then its
+        # own, as {PoppedElement} reads a patched `pop`. A project source that defines `[]` needs no test here: the read is then
         # a call nothing models, which has dropped the entry ({SlotNarrowingEscape}).
         def element_read_patched?(receiver_node, scope)
           registry = scope.environment&.project_patched_methods
           return false if registry.nil? || registry.empty?
 
           carrier_classes(scope.type_of(receiver_node)).any? do |klass|
-            !registry.lookup(class_name: klass, method_name: :[], kind: :instance).nil?
+            %i[[] []=].any? { |name| !registry.lookup(class_name: klass, method_name: name, kind: :instance).nil? }
+          end
+        end
+
+        # `scope`, `before` past the store `node` made into the literal slot `address`, with that slot remembered as
+        # filled where the store left a value that is not `nil` there and the receiver's declared value type would read
+        # `nil` back. `stored` is as in {.store}. The `nil` of any other receiver is never read, so it records nothing.
+        #
+        # Only a store that records no narrowing is remembered here. A filled entry held beside one would be dropped at
+        # the next emptying write the narrowing survives, so `||=` and an operator write, which record theirs, do not
+        # reach it.
+        def stored_slot(scope, before, address, node, stored)
+          receiver_type = scope.type_of(node.receiver)
+          return scope unless nil_valued?(receiver_type) && IndexedNarrowing.verbatim_slot?(receiver_type, address.last)
+
+          kind, name, key = address
+          filled = FILLED.fetch(kind)
+          value =
+            case node
+            when Prism::CallNode, Prism::IndexTargetNode
+              stored || (node.arguments && scope.type_of(node.arguments.arguments.last))
+            when Prism::IndexAndWriteNode
+              # A remembered slot holds a truthy value or one nothing can tell, so `&&=` may only replace it.
+              scope.type_of(node.value) if before.indexed_narrowing(filled, name, key)
+            end
+          value && proof?(value) ? scope.with_indexed_narrowing(filled, name, key, MARK) : scope
+        end
+
+        # Whether some member of the receiver's type is a generic whose value type, its last argument, may be `nil`.
+        def nil_valued?(type)
+          members(type).any? do |member|
+            member.is_a?(Type::Nominal) && !member.type_args.empty? &&
+              KeyPresenceGuard.value_may_be_nil?(member.type_args.last)
           end
         end
 

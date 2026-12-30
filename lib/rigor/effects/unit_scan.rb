@@ -180,7 +180,7 @@ module Rigor
       def initialize(context:, parameters:, block_parameter:, owned_locals:, calls:, # rubocop:disable Metrics/ParameterLists
                      attribution: Attribution.empty, envelopes: EnvelopeIndex.empty,
                      plugin_facts: PluginFacts.empty, owner_class: nil, method_name: nil,
-                     non_public: false, shared_slot: false)
+                     non_public: false, shared_slot: false, private_reads: Set.new)
         singleton = context.singleton?
         @singleton = singleton
         # The context at the walk's current position. It starts as the body's own and moves only inside a
@@ -196,7 +196,7 @@ module Rigor
         @non_public = non_public ? true : false
         @shared_slot = shared_slot ? true : false
         @mutation = MutationClassifier.new(
-          singleton: singleton, parameters: parameters, owned_locals: owned_locals
+          singleton: singleton, parameters: parameters, owned_locals: owned_locals, private_reads: private_reads
         )
         @bundles = {}
         @declared_bundles = {}

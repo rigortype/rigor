@@ -107,12 +107,13 @@ A mutating call is claimed only when the selector settles it: `[]=` and attribut
 | --- | --- |
 | `self`, `@ivar`, or implicit receiver | `writes-this` (`writes-global` in singleton context) |
 | `@@cvar` | `writes-global` |
-| parameter | `writes-args` |
-| frame-owned local (every assignment allocates, never escapes body) | **no label** |
+| parameter, other than a `*rest` / `**opts` container not yet exposed | `writes-args` |
+| frame-owned local (every assignment allocates, never escapes body), or `*rest` / `**opts` container not yet exposed | **no label** |
 | allocation expression itself (`{}.compare_by_identity`, `[].push(x)`, `raw.dup.force_encoding(e)`) | **no label** |
 | anything else | **nothing** + `unknown-ownership` taint |
 
 - **Frame-owned locals:** allocation witnesses are `[]`, `{}`, `""`, `+""`, `.dup`, `.clone` ([ADR-76](../adr/76-effect-modeling-freeze-dup-shape-preservation.md)), lambdas, and `new` on a class-object syntax (`LocalOwnership.constructor?`: constant path `Foo.new`, `.class.new`, or `self` in a class-side body). Escape analysis is flow-insensitive and whole-body (conservative, [ADR-5](../adr/5-robustness-principle.md)).
+- **Splat containers:** (`Effects::SplatContainers`, #4440) Ruby builds the Array of `*rest` and the Hash of `**opts` of a `def` anew on every call, so a write into one carries no label until the container is exposed. It is exposed by a read that is neither the receiver of a call or of an index or attribute write nor the operand of a splat (which copies it), by an assignment that does not allocate, or by a block parameter of the same name (another splat excepted). Once it is exposed anywhere, the default of another parameter included, only a write that ends before the exposure in the source and that no closure holds counts as earlier. An exposure in a loop, a modifier `if` / `unless`, a heredoc, or a `begin` that retries counts from the start of that construct. What a call on the container returns or yields is not followed. A write that is not earlier stays `writes-args`, as for any parameter; it does not become `unknown-ownership`, because that taint withdraws the memo tolerance and would add findings to a method that had none. The elements stay the caller's objects.
 - **`new` restriction:** `user.posts.new` (and `klass.new`, `self` in an instance method) is `unknown-ownership`, not frame-owned, so association-proxy writes are not silently treated as trivial/pure.
 - **Invariant:** unprovable ownership MUST taint rather than fabricate a proven write label or frame-owned reading.
 

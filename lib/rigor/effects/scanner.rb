@@ -12,6 +12,7 @@ require_relative "definition_context"
 require_relative "envelope_index"
 require_relative "file_collection"
 require_relative "local_ownership"
+require_relative "splat_containers"
 require_relative "origin"
 require_relative "framework_units"
 require_relative "plugin_facts"
@@ -250,8 +251,8 @@ module Rigor
         key = "#{class_name}#{context.singleton? ? '.' : '#'}#{method_name}"
         names = parameter_names(parameters)
         scan = UnitScan.new(
-          context: context, parameters: names,
-          block_parameter: block_parameter_name(parameters),
+          context: context, parameters: names, block_parameter: block_parameter_name(parameters),
+          private_reads: SplatContainers.private_reads(body, parameters, singleton: context.singleton?),
           owned_locals: LocalOwnership.owned(body, names, singleton: context.singleton?), calls: @calls,
           attribution: @attribution, envelopes: @envelopes, plugin_facts: @plugin_facts,
           owner_class: class_name, method_name: method_name, non_public: non_public, shared_slot: shared_slot

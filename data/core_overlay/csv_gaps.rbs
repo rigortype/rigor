@@ -28,3 +28,40 @@ class CSV
     include RigorCoreOverlay::CSVRowConversions
   end
 end
+
+# --- CSV.filter / .generate_line / .generate_lines / .instance / .open / .table ---
+#
+# The `csv` gem defines these singleton methods and no rbs line declares them, so
+#
+#   CSV.generate_line(%w[a b])
+#
+# reported `call.undefined-method`, and `CSV.open(path)` resolved to `Kernel#open`, whose `IO?` reported
+# `w.add_row` inside the block and `io.close` after it (#4308).
+#
+# Every parameter is `*untyped` / `**untyped` and every return `untyped`: the declarations withhold those reports
+# and claim nothing else. The `CSV` instance surface is mostly undeclared (#4309), so typing `open` or `instance`
+# as `CSV` would move the reports to `CSV`. A block form of `open` and `instance` answers what its block
+# answers, as `Kernel#open` did for `open`.
+#
+# `readlines` is left to the bundled return override, which already answers it.
+module RigorCoreOverlay
+  module CSVSingletons
+    def filter: (*untyped, **untyped) ?{ (*untyped) -> untyped } -> untyped
+
+    def generate_line: (*untyped, **untyped) -> untyped
+
+    def generate_lines: (*untyped, **untyped) -> untyped
+
+    def instance: [T] (*untyped, **untyped) { (untyped) -> T } -> T
+                | (*untyped, **untyped) -> untyped
+
+    def open: [T] (*untyped, **untyped) { (untyped) -> T } -> T
+            | (*untyped, **untyped) -> untyped
+
+    def table: (*untyped, **untyped) -> untyped
+  end
+end
+
+class CSV
+  extend RigorCoreOverlay::CSVSingletons
+end

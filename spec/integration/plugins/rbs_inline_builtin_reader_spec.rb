@@ -789,10 +789,11 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       RUBY
     end
 
-    it "is silent for a class a `sig/` puts under `Struct`, and for its subclass" do
-      files = { "sig/s.rbs" => "class Base < Struct[untyped]\nend\nclass Leaf < Base\nend\n" }
+    it "is silent for a subclass of such a class, and keeps reporting `[]` on its instances" do
+      rows = undefined_rows("Q = Data.define(:a)\nclass Sub < Q\n  def go = self.class[1]\nend\n" \
+                            "Sub[1]\nSub.new(1)[0]\n")
 
-      expect(undefined_rows("Base[1]\nLeaf[1]\n", files: files)).to eq([])
+      expect(rows).to eq(["undefined method `[]' for Sub"])
     end
 
     it "keeps reporting `Data[1]` and `Struct[1]`, which raise" do

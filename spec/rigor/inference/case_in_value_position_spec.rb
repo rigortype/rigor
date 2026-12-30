@@ -228,8 +228,7 @@ RSpec.describe "a case/in in value position" do
 
     it "drops the `nil` over arms that are one plain expression each" do
       expect(probed("probe(case v\n  in 1 then [1.abs, \"a\#{2}\"]\n  end)")).to eq("[1, String]")
-      expect(probed("probe(case v\n  in String => s then s.size\n  in Integer then 3 || 4\n  end)"))
-        .not_to end_with("?")
+      expect(probed("probe(case v\n  in String => s then [s]\n  end)")).to eq("[Dynamic[top]]")
     end
 
     # Each of these can leave a stale reading behind the arm's value.

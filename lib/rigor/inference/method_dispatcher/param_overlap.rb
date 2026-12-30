@@ -130,8 +130,11 @@ module Rigor
           def apart?(lhs, rhs)
             return false if redeclared?(lhs) || redeclared?(rhs)
 
-            proof = Environment::MemberConsistency::RbsProof.new(loader)
-            Analysis::CheckRules::ClassObjectFlow.provably_disjoint?(lhs, rhs, loader, proof)
+            by_left = (loader.proven_apart_memo[lhs] ||= {})
+            by_left.fetch(rhs) do
+              proof = Environment::MemberConsistency::RbsProof.new(loader)
+              by_left[rhs] = Analysis::CheckRules::ClassObjectFlow.provably_disjoint?(lhs, rhs, loader, proof)
+            end
           end
 
           private

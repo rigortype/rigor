@@ -2820,6 +2820,10 @@ module Rigor
         memo[key] ||= build_declared_ancestry(key).freeze
       end
 
+      # Where a caller keeps, per loader, which class pairs it proved apart: the answer rests on this environment
+      # alone, and asking it again walks both ancestor chains.
+      def proven_apart_memo = (@state[:proven_apart] ||= {})
+
       def build_declared_ancestry(key)
         environment = env
         return [[].freeze, false] if environment.nil?

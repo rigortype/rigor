@@ -79,6 +79,7 @@ module Rigor
       def class_known?: (String | Symbol name) -> bool
       def rbs_module?: (String | Symbol name) -> bool
       def descendants_within: (String | Symbol class_name, Integer limit) -> Array[untyped]?
+      def proven_apart_memo: () -> Hash[String, Hash[String, bool]]
       def instance_definition: (String | Symbol class_name) -> ::RBS::Definition?
       def instance_method: (class_name: String | Symbol, method_name: String | Symbol) -> ::RBS::Definition::Method?
       def singleton_definition: (String | Symbol class_name) -> ::RBS::Definition?

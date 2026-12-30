@@ -12,12 +12,12 @@
 
 ## Options and trade-offs
 
-- **Join the override, as the issue says.** A call with `headers: false` would answer `Array[Array[String?]]`. `CSV.table` defaults to `converters: :numeric`, so its fields hold Integer and Float too, and `rows[0][0].succ` or `rows[0][0] + 1` on a program Ruby runs could be reported.
+- **Join the override, as the issue says.** A call with `headers: false` would answer `Array[Array[String?]]`. `CSV.table` defaults to `converters: :numeric`, so its fields hold Integer and Float too. The same shape on `CSV.read(path, converters: :numeric)` reports `x = rows.first.first; x.positive? unless x.nil?` as `undefined method 'positive?' for String`, and Ruby runs it.
 - **Declare it untyped.** No report depends on the element type. A call with `headers: false` gets no Array shape.
 
 ## Decision
 
-Declare `table` untyped with the other five methods. This keeps the type the call had before (`Dynamic`) and withholds only the `call.undefined-method` report.
+Declare `table` untyped with the other methods. This keeps the type the call had before (`Dynamic`) and withholds only the `call.undefined-method` report. ADR-5 fits in part: it asks for a return only as precise as Rigor can prove, and converters make this row shape unprovable. It does not speak to which calls the headers override should cover.
 
 ## To undo
 

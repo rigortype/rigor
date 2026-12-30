@@ -1,1 +1,1 @@
-- **[rbs]** `CSV.open`, `table`, `filter`, `instance`, `generate_line` and `generate_lines` are now declared, so calls to them are no longer reported ([#4308](https://github.com/rigortype/rigor/issues/4308)).
+- **[rbs]** `CSV.open`, `table`, `filter`, `instance`, `generate_line`, `generate_lines` and `readlines` are now declared, so calls to them are no longer reported ([#4308](https://github.com/rigortype/rigor/issues/4308)).

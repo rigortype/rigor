@@ -52,6 +52,31 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
     end
   end
 
+  describe ".always_truthy_type? on an integer range" do
+    let(:combinator) { Rigor::Type::Combinator }
+    let(:neg_infinity) { Rigor::Type::IntegerRange::NEG_INFINITY }
+    let(:pos_infinity) { Rigor::Type::IntegerRange::POS_INFINITY }
+
+    # Only `non-negative-int` is a size bound: `Range#size` answers nil for a range that does not count (#4315).
+    # A range open below has a Symbol `min`, which must be read without an Integer method (#4257 crashed here).
+    it "proves a range open below truthy, where `min` is a Symbol" do
+      expect(described_class.always_truthy_type?(combinator.integer_range(neg_infinity, 0))).to be(true)
+      expect(described_class.always_truthy_type?(combinator.integer_range(neg_infinity, pos_infinity))).to be(true)
+    end
+
+    it "does not prove a non-negative-int truthy, because it is the size bound" do
+      expect(described_class.always_truthy_type?(combinator.non_negative_int)).to be(false)
+    end
+
+    it "proves an open-above range from 1 truthy" do
+      expect(described_class.always_truthy_type?(combinator.positive_int)).to be(true)
+    end
+
+    it "proves a bounded range truthy" do
+      expect(described_class.always_truthy_type?(combinator.integer_range(0, 5))).to be(true)
+    end
+  end
+
   describe "declines the elision when nil-freeness is a bet" do
     it "keeps both arms on a Union from a dynamic-key Hash read" do
       type, = evaluate_with({ h: hash_of("x", "y") }, <<~RUBY)

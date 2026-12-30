@@ -764,7 +764,9 @@ module Rigor
 
       # `non-negative-int` is the type of every size call, and `Range#size` answers `nil` for a range that does not
       # count (#4315). {REPORT_ONLY} marks that read, but not every way its value travels, so the range proves nothing.
-      def size_bound?(range) = range.min.zero? && range.max == Type::IntegerRange::POS_INFINITY
+      # `min` is the Symbol `NEG_INFINITY` for a range open below, so the bound is compared with `eql?`, not with an
+      # Integer method that would raise on the Symbol.
+      def size_bound?(range) = range.min.eql?(0) && range.max == Type::IntegerRange::POS_INFINITY
 
       # An intersection is never falsey when a member proves it and no member is unknown. A member declared
       # `Object`, `Kernel` or `BasicObject` proves nothing: `nil` is one (#4262).

@@ -20,6 +20,8 @@ A plain store into a literal slot drops its narrowing, so the slot reads the dec
 
 Record the filled entry, the mechanism already used after a write on the whole receiver. A lost report is preferred to a report on correct code.
 
+What is lost: after a plain store, a later `h.store(:k, nil)`, `h.merge!({ k: nil })` or `h.update(k: nil)` goes unreported (with `&&=` after it too), as it already does after `||=` since [#4329](https://github.com/rigortype/rigor/pull/4329), and so does `a.fill(nil)`. A value read optimistically (`xs.first`) is stored as its type says, without a `nil`.
+
 ## To undo
 
 Revert the pull request. Removing the `SlotWrite.stored_slot` call in `IndexedNarrowing.invalidate_indexed_write` turns the recording off.

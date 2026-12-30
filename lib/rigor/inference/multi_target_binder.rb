@@ -115,9 +115,12 @@ module Rigor
       # `index_targets` maps each `Prism::IndexTargetNode` to the value it stores; {#apply_to}
       # binds nothing for it.
       # `non_locals` maps each class-variable and global target's sigilled name to its type.
-      Result = Data.define(:types, :optimistic, :ivars, :optimistic_ivars, :index_targets, :non_locals) do
+      # `index_proofs` maps each index target to its slot before the softening (see {.bind_marked}), which is what
+      # says whether the stored value may be `nil`; nothing is bound from it.
+      Result = Data.define(:types, :optimistic, :ivars, :optimistic_ivars, :index_targets, :non_locals,
+                           :index_proofs) do
         def initialize(types:, optimistic:, ivars: NO_BINDINGS, optimistic_ivars: NO_NAMES, index_targets: NO_BINDINGS,
-                       non_locals: NO_BINDINGS)
+                       non_locals: NO_BINDINGS, index_proofs: NO_BINDINGS)
           super
         end
 
@@ -174,12 +177,14 @@ module Rigor
       #   off; the `Array[T]` bet is unaffected, matching what `@x = xs.first` records.
       #
       # A class-variable or global target carries no mark, so it is always bound unsoftened, by a second walk
-      # that only a multi-write naming one pays for (issue #3122).
+      # that only a multi-write naming one pays for (issue #3122). The same walk gives an index target's unsoftened
+      # slot, as `index_proofs` (issue #4356).
       def bind_marked(target_node, rhs_type, optimistic: false, scope: nil, soften_slots: true)
         result = walk(target_node, rhs_type, optimistic, scope, soften_slots)
-        return result if result.non_locals.empty? || !soften_slots
+        return result if !soften_slots || (result.non_locals.empty? && result.index_targets.empty?)
 
-        result.with(non_locals: walk(target_node, rhs_type, optimistic, scope, false).non_locals)
+        firm = walk(target_node, rhs_type, optimistic, scope, false)
+        result.with(non_locals: firm.non_locals, index_proofs: firm.index_targets)
       end
 
       def walk(target_node, rhs_type, optimistic, scope, soften_slots)

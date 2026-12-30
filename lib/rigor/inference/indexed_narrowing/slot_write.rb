@@ -109,8 +109,9 @@ module Rigor
         end
 
         # `scope`, `before` past the store `node` made into the literal slot `address`, with that slot remembered as
-        # filled where the store left a value that is not `nil` there and the receiver's declared value type would read
-        # `nil` back. `stored` is as in {.store}. The `nil` of any other receiver is never read, so it records nothing.
+        # filled where the stored value's type has no `nil` and the receiver's declared value type would read `nil`
+        # back. `stored` is an index target's slot before the binder's softening, or a compound write's result; a
+        # plain `[]=` passes none. The `nil` of any other receiver is never read, so it records nothing.
         #
         # Only a store that records no narrowing is remembered here. A filled entry held beside one would be dropped at
         # the next emptying write the narrowing survives, so `||=` and an operator write, which record theirs, do not
@@ -123,10 +124,13 @@ module Rigor
           filled = FILLED.fetch(kind)
           value =
             case node
-            when Prism::CallNode, Prism::IndexTargetNode
-              stored || (node.arguments && scope.type_of(node.arguments.arguments.last))
+            when Prism::CallNode
+              node.arguments && scope.type_of(node.arguments.arguments.last)
+            when Prism::IndexTargetNode
+              stored
             when Prism::IndexAndWriteNode
-              # A remembered slot holds a truthy value or one nothing can tell, so `&&=` may only replace it.
+              # `&&=` stores nothing over a `nil`, so it records none of its own: it only keeps an entry already
+              # there, which like any entry may be stale after a keyed store (`h.store(:k, nil)`).
               scope.type_of(node.value) if before.indexed_narrowing(filled, name, key)
             end
           value && proof?(value) ? scope.with_indexed_narrowing(filled, name, key, MARK) : scope

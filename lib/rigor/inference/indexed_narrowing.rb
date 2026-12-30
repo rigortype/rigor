@@ -39,7 +39,7 @@ module Rigor
     # - A store into the same literal slot — `receiver[key] = value`, an index target, or a compound
     #   `receiver[key] op= value` / `&&=` (issue #1218) — replaces it: the narrowing is dropped, and the
     #   evaluator may record the stored value. A store under another literal key keeps it. A plain store or an index
-    #   target of a value that cannot be `nil` also remembers the slot as filled ({SlotWrite.stored_slot}, issue #4356).
+    #   target of a value whose type has no `nil` also remembers the slot as filled ({SlotWrite.stored_slot}, issue #4356).
     # - Any other store, and a mutator from {MutationWidening::SHAPE_MUTATORS} (e.g. `params.merge!(x)`,
     #   `params.default = 0`), drops it. Where the write is not proven able to empty or replace the slot, the scope
     #   remembers it as filled: see {SlotWrite} (issue #4151).
@@ -152,7 +152,7 @@ module Rigor
       # every narrowing on the receiver. So does a negative Integer index on a receiver not shown to be a
       # `Hash`: on an `Array` `a[-1]` is the slot some non-negative index also names. An unstable receiver records
       # no narrowing.
-      def invalidate_indexed_write(node, current_scope, stored: nil)
+      def invalidate_indexed_write(node, current_scope, stored: nil, proof: nil)
         receiver = stable_receiver(node.receiver)
         return current_scope if receiver.nil?
 
@@ -160,7 +160,7 @@ module Rigor
         address = indexes.size == 1 ? stable_address(node.receiver, indexes.first) : nil
         post = address ? current_scope.without_indexed_narrowing(*address) : current_scope
         if address && !(negative_index?(address.last) && !hash_receiver?(post.type_of(node.receiver)))
-          return SlotWrite.stored_slot(post, current_scope, address, node, stored)
+          return SlotWrite.stored_slot(post, current_scope, address, node, proof || stored)
         end
 
         SlotWrite.store(post, receiver, node, indexes, stored)

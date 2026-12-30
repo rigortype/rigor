@@ -100,6 +100,14 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       "h[:k] = 1\n    h[:j] = nil" => :withheld, # 2
       "h[:k] = 1\n    h.merge!({ z: 1 })\n    h[:k] &&= 5" => :withheld, # 6
       "h[:k] &&= 5" => :reported, # NoMethodError
+      "h[:k], y = nil, 2" => :reported, # NoMethodError
+      "h[:k], y = v, 2" => :reported, # NoMethodError when v is nil
+      "h[:k], y = (c ? 1 : nil), 1" => :reported, # NoMethodError when c is false
+      "h[:k], y = s.index('q'), 1" => :reported, # NoMethodError when s has no q
+      "h[:k], y = xs.pop, 1" => :reported, # NoMethodError when xs is empty
+      "y, h[:k] = [1, v]" => :reported, # NoMethodError when v is nil
+      "h[:k], h[:j] = h[:j], h[:k]" => :reported, # NoMethodError when :j is missing
+      "for y, h[:k] in [[1]] do end" => :reported, # NoMethodError
       "h[:k] = nil" => :reported, # NoMethodError
       "h[:k] = v" => :reported, # NoMethodError when v is nil
       "h[:j] = 1" => :reported, # NoMethodError
@@ -111,9 +119,16 @@ RSpec.describe Rigor::Inference::IndexedNarrowing::SlotWrite, type: :runner do
       "h[:k] = 1 if c" => :reported # NoMethodError when c is false
     }.each do |write, expected|
       it "#{title(expected)} after `#{write}`" do
-        params = { q: "Symbol", v: "Integer?", c: "bool", other: "Hash[Symbol, Integer?]" }
+        params = { q: "Symbol", v: "Integer?", c: "bool", s: "String", xs: "Array[Integer]",
+                   other: "Hash[Symbol, Integer?]" }
         expect(outcome(write, **params)).to eq(expected)
       end
+    end
+
+    it "reports after a swap of Array slots, one of which may be `nil`" do
+      body = "a[0] = 1\n    a[0], a[1] = a[1], a[0]"
+
+      expect(outcome(body, slot: "a[0]", a: "Array[Integer?]")).to eq(:reported) # NoMethodError on a one-element `a`
     end
 
     it "withholds the `nil` of an Array slot stored to" do

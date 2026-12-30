@@ -2395,7 +2395,7 @@ module Rigor
       # were applied to — the multi-write and the `for a, h[:k] in pairs` index share it.
       def widen_index_targets(bound, post, type_scope:)
         bound.index_targets.reduce(post) do |acc, (target, stored)|
-          widen_index_target(target, stored, acc, type_scope: type_scope)
+          widen_index_target(target, stored, acc, type_scope: type_scope, proof: bound.index_proofs[target])
         end
       end
 
@@ -2408,10 +2408,10 @@ module Rigor
       # widening carries slot narrowings across the rebind, so without the drop `h[:a]` keeps reading the default.
       # `type_scope` types the index arguments and gates the evidence (`joinable_receiver?`); `current_scope` is
       # the one widened.
-      def widen_index_target(target, stored, current_scope, type_scope:)
+      def widen_index_target(target, stored, current_scope, type_scope:, proof: nil)
         widened = IndexWriteWidening.widen(node: target, current_scope: current_scope,
                                            arg_types: index_write_arg_types(target, stored, type_scope: type_scope))
-        IndexedNarrowing.invalidate_indexed_write(target, widened, stored: stored)
+        IndexedNarrowing.invalidate_indexed_write(target, widened, stored: stored, proof: proof)
       end
       public :widen_index_target
 

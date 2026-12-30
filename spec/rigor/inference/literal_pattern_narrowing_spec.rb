@@ -405,14 +405,31 @@ RSpec.describe "literal pattern narrowing", type: :runner do
       expect(dumps(<<~RUBY)).to eq([":sub"])
         require "rigor/testing"
         include Rigor::Testing
-        limit = 3
         o = [:add, :sub].sample
         case o
         in ^(3) then 1
-        in ^limit then 2
-        in :add then 3
+        in :add then 2
         else dump_type(o)
         end
+      RUBY
+    end
+
+    it "narrows no literal clause past a pin of an instance variable a subclass may set" do
+      expect(reported(<<~RUBY)).to eq([])
+        class Job
+          def initialize = (@v = nil; @s = :a)
+          def fill = (@v = 3)
+          def run
+            case @v
+            in ^@s then puts "never"
+            in nil then puts @v + 1
+            end
+          end
+        end
+        class Sub < Job
+          def initialize = (super; @s = ->(_) { fill; false })
+        end
+        Sub.new.run
       RUBY
     end
 
@@ -442,7 +459,10 @@ RSpec.describe "literal pattern narrowing", type: :runner do
       "a constant holding an object" => ["Hook = Object.new", "Hook"],
       "an array pattern over such a constant" => ["Hook = Object.new", "[Hook]"],
       "a pin of such a constant" => ["Hook = Object.new", "^(Hook)"],
-      "a pin of a variable not known as a literal" => ["hook = Object.new", "^hook"]
+      "a pin of a variable holding an object" => ["hook = Object.new", "^hook"],
+      "a pin of a variable holding a literal" => ["limit = 3", "^limit"],
+      "a library class the project extends" => ["module Own; def ===(_) = false; end\nFloat.extend(Own)", "Float"],
+      "a library class the project gives its own ===" => ["def Float.===(_) = false", "Float"]
     }.each do |title, (definition, pattern)|
       it "narrows no literal clause past #{title}" do
         expect(dumps(<<~RUBY)).to eq([":add | :sub"])

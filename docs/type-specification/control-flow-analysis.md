@@ -199,23 +199,73 @@ Anything else leaves the type of `x` as it was under this rule: a `Float` litera
 
 A `case … in` clause or an `expr in pattern` predicate whose pattern is literals alone MUST narrow the subject as `literal === x` does above, on both edges ([#4255](https://github.com/rigortype/rigor/issues/4255)). Literals alone means a `String`, `Symbol`, `Integer`, `true`, `false` or `nil` literal, an alternation of them (`in :add | :sub`), and either of those in parentheses or bound by `=> name`. The matched edge keeps the members some literal equals; the unmatched edge, and every later clause and the `else`, removes them. The conditions on the subject, its members and an instance variable are those of the literal tests above.
 
-A clause of literals MUST NOT narrow past a clause of the same `case` whose pattern may run code of the program's: a guard, a lambda, an interpolation, a command literal, `self`, a `^(…)` around anything but a literal, a `^name` not known as one value, or a constant that is not trusted. A constant is trusted only where it names a class or module known from core, stdlib or gem RBS, the project neither declares, reopens nor assigns it, and no `===` but core's is found for it. Every class and module of the project's own is therefore untrusted. Such code may give the subject another value without a write the pattern shows, so from that clause on neither edge narrows, and before it only the matched edge does; a `case` with a guard early on therefore reads from there as if literal patterns did not narrow. This MUST hold wherever the `case` is typed, in value position too.
+A clause of literals MUST NOT narrow past a clause of the same `case` whose pattern may run code of the program's: a guard, a lambda, an interpolation, a command literal, `self`, a `^(…)` around anything but a literal, any `^name` (a type covers only the writes of its own class), or a constant that is not trusted. A constant is trusted only where it names a class or module known from core, stdlib or gem RBS, the project neither declares, reopens nor assigns it, and no `===` but core's is found for it. Every class and module of the project's own is therefore untrusted. Such code may give the subject another value without a write the pattern shows, so from that clause on neither edge narrows, and before it only the matched edge does; a `case` with a guard early on therefore reads from there as if literal patterns did not narrow. This MUST hold wherever the `case` is typed, in value position too.
 
 Likewise, in an `&&` / `||` chain, or a conditional used as a condition, that holds an `expr in pattern` and any part of which writes the subject or captures into it, a literal pattern on that subject MUST NOT narrow. Class patterns are unaffected by both rules.
 
-Two things are not looked for, and a later literal clause still narrows past them. One is a `===` given to a library's class by reflection (`def (Float).===`, `def k.===` on a local that names it, `singleton_class.send(:define_method, :===)`, a `class_eval` string):
+Three things are not looked for, and a narrowing can then report on a line that Ruby runs.
+
+**A hidden `===`.** It is a `===` put on a library class where the engine cannot see it: through another name, a loop, a helper method, `send`, a refinement, or a string.
 
 ```ruby
-def (Float).===(_) = ($job.fill; false)   # a later `in nil` clause still reads the subject as nil
+module Fill
+  def ===(_) = ($job.fill; false)
+end
+Float.send(:extend, Fill)
+
+class Job
+  def initialize = (@v = nil)
+  def fill = (@v = 3)
+  def run
+    case @v
+    in Float then puts "never"
+    in nil then puts @v + 1   # call.undefined-method; Ruby prints 4
+    end
+  end
+end
+$job = Job.new
+$job.run
 ```
 
-The other is a `deconstruct` or `deconstruct_keys` that a program adds to the class of a literal, which an array, hash or find pattern calls:
+All known programs for this redefine a core protocol, and a wrong report needs the redefinition to change the variable too.
+
+**A redefined conversion.** It is a conversion or test a pattern calls on the value or the literal, redefined on a core class: `deconstruct`, `deconstruct_keys`, `coerce`, `to_str`, `respond_to?`, `==`.
 
 ```ruby
 class NilClass
-  def deconstruct = ($job.fill; [1])      # so does a later clause after `in [9]`
+  def deconstruct = ($job.fill; [1])
 end
+
+class Job
+  def initialize = (@v = nil)
+  def fill = (@v = 3)
+  def run
+    case @v
+    in [9] then puts "never"
+    in nil then puts @v + 1   # call.undefined-method; Ruby prints 4
+    end
+  end
+end
+$job = Job.new
+$job.run
 ```
+
+All known programs for this redefine a core protocol, and a wrong report needs the redefinition to change the variable too.
+
+**A parenthesised write in an earlier condition.** It needs several conditions in one `when` (or an `elsif` chain) where an earlier one writes the variable inside parentheses, as in `when (v.nil? && (v = :add)), (v in :sub)`. The engine already types `v` as `bot` in `if (v.nil? && (v = :add))` without this change ([#4445](https://github.com/rigortype/rigor/issues/4445)); the narrowing only uncovers it.
+
+```ruby
+def c(k)
+  v = k == 0 ? nil : (k == 1 ? :sub : "s")
+  case
+  when (v.nil? && (v = :add)), (v in :sub)
+    puts "add" if v == :add   # reported always falsey; Ruby prints add
+  end
+end
+c(0)
+```
+
+All known programs for this need such a write.
 
 The pattern narrows nothing when any part of it is something else (a pin, a range, a regexp, a class, an array, hash or find pattern), when the clause is guarded, or when `=> name` rebinds the subject itself. Names the pattern binds are not narrowed by it, and `expr => pattern` is not covered by this rule.
 

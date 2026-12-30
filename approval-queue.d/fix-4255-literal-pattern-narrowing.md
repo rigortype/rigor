@@ -49,12 +49,17 @@ end
 Turbo.new.show   # prints nothing: m is :turbo, so the reported test is false
 ```
 
-The narrowing is also given up wherever it could outlive the value it speaks of: from the first clause of a `case` that holds a guard, a lambda, an interpolation, a `^(…)` around anything but a literal or an untrusted constant on, and in an `&&` / `||` chain or a conditional condition that writes the variable. A trusted constant is a class or module of core, stdlib or gem RBS that the project neither declares, reopens nor assigns, so a `case` that tests the project's own classes before its literals reads as it did before this change. Looking for the ways a project's class gets a `===` of its own missed some at every round, as looking for the rebinding did.
+The narrowing is also given up wherever it could outlive the value it speaks of: from the first clause of a `case` that holds a guard, a lambda, an interpolation, a `^name`, a `^(…)` around anything but a literal or an untrusted constant on, and in an `&&` / `||` chain or a conditional condition that writes the variable. A trusted constant is a class or module of core, stdlib or gem RBS that the project neither declares, reopens nor assigns, so a `case` that tests the project's own classes before its literals reads as it did before this change. Looking for the ways a project's class gets a `===` of its own missed some at every round, as looking for the rebinding did.
 
-Two cases are left open as known limits. A `===` given to a library's class by reflection is not found (`def (Float).===`, `def k.===` on a local naming it, `singleton_class.send(:define_method, :===)`, a `class_eval` string):
+Three cases are left open as known limits.
+
+**A hidden `===`.** It is a `===` put on a library class where the engine cannot see it: through another name, a loop, a helper method, `send`, a refinement, or a string.
 
 ```ruby
-def (Float).===(_) = ($job.fill; false)
+module Fill
+  def ===(_) = ($job.fill; false)
+end
+Float.send(:extend, Fill)
 
 class Job
   def initialize = (@v = nil)
@@ -62,16 +67,17 @@ class Job
   def run
     case @v
     in Float then puts "never"
-    in nil then puts @v + 1   # call.undefined-method: `+' for nil
+    in nil then puts @v + 1   # call.undefined-method; Ruby prints 4
     end
   end
 end
-
 $job = Job.new
-$job.run   # prints 4
+$job.run
 ```
 
-An array, hash or find pattern calls `deconstruct` or `deconstruct_keys` on the subject, and no class of a literal has either unless the program adds it. One added to `NilClass` or `Symbol` is not found:
+All known programs for this redefine a core protocol, and a wrong report needs the redefinition to change the variable too.
+
+**A redefined conversion.** It is a conversion or test a pattern calls on the value or the literal, redefined on a core class: `deconstruct`, `deconstruct_keys`, `coerce`, `to_str`, `respond_to?`, `==`.
 
 ```ruby
 class NilClass
@@ -84,14 +90,30 @@ class Job
   def run
     case @v
     in [9] then puts "never"
-    in nil then puts @v + 1   # call.undefined-method: `+' for nil
+    in nil then puts @v + 1   # call.undefined-method; Ruby prints 4
     end
   end
 end
-
 $job = Job.new
-$job.run   # prints 4
+$job.run
 ```
+
+All known programs for this redefine a core protocol, and a wrong report needs the redefinition to change the variable too.
+
+**A parenthesised write in an earlier condition.** It needs several conditions in one `when` (or an `elsif` chain) where an earlier one writes the variable inside parentheses, as in `when (v.nil? && (v = :add)), (v in :sub)`. The engine already types `v` as `bot` in `if (v.nil? && (v = :add))` without this change ([#4445](https://github.com/rigortype/rigor/issues/4445)); the narrowing only uncovers it.
+
+```ruby
+def c(k)
+  v = k == 0 ? nil : (k == 1 ? :sub : "s")
+  case
+  when (v.nil? && (v = :add)), (v in :sub)
+    puts "add" if v == :add   # reported always falsey; Ruby prints add
+  end
+end
+c(0)
+```
+
+All known programs for this need such a write.
 
 ## To undo
 

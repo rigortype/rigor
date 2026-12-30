@@ -56,16 +56,17 @@ module Rigor
         # Whether trying `pattern` against the subject may run code that gives the subject another value, through a
         # closure or another object as well as by a write it shows: a guard, a lambda, an interpolation, a command
         # literal, `self`, a constant other than a library's class or module with core's `===`
-        # ({CaseMissVerdict.core_case_equality?}), a `^(…)` around anything but a literal, or a `^name` not known as
-        # one value. A `deconstruct` a program adds to the class of a literal is not looked for.
+        # ({CaseMissVerdict.core_case_equality?}), a `^(…)` around anything but a literal, or any `^name`, whose type
+        # covers only the writes of its own class. A `===`, conversion or test redefined on a core class in a way the
+        # engine does not see is not looked for.
         def may_run_code?(pattern, scope)
           case pattern
           when Prism::IfNode, Prism::UnlessNode, Prism::LambdaNode, Prism::EmbeddedStatementsNode,
-               Prism::EmbeddedVariableNode, Prism::XStringNode, Prism::InterpolatedXStringNode, Prism::SelfNode
+               Prism::EmbeddedVariableNode, Prism::XStringNode, Prism::InterpolatedXStringNode, Prism::SelfNode,
+               Prism::PinnedVariableNode
             true
           when Prism::ConstantReadNode, Prism::ConstantPathNode
             !CaseMissVerdict.core_case_equality?(pattern, scope)
-          when Prism::PinnedVariableNode then !scope.type_of(pattern.variable).is_a?(Type::Constant)
           when Prism::PinnedExpressionNode then !literal?(pattern.expression)
           else pattern.compact_child_nodes.any? { |child| may_run_code?(child, scope) }
           end

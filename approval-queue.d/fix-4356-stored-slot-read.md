@@ -20,7 +20,7 @@ A plain store into a literal slot drops its narrowing, so the slot reads the dec
 
 Record the filled entry, the mechanism already used after a write on the whole receiver. A lost report is preferred to a report on correct code.
 
-What is lost: after a plain store, a later `h.store(:k, nil)`, `h.merge!({ k: nil })` or `h.update(k: nil)` goes unreported (with `&&=` after it too), as it already does after `||=` since [#4329](https://github.com/rigortype/rigor/pull/4329), and so does `a.fill(nil)`. A value read optimistically (`xs.first`) is stored as its type says, without a `nil`.
+What is lost: after a plain store, a later `h.store(:k, nil)`, `h.merge!({ k: nil })` or `h.update(k: nil)` goes unreported (with `&&=` after it too), as it already does after `||=` since [#4329](https://github.com/rigortype/rigor/pull/4329), and so does `a.fill(nil)`. A value read optimistically (`xs.first`, or a slot of `h[:j], h[:k] = xs` on an `Array[T]` that may be short) is stored as its type says, without a `nil`. A call that empties the receiver through another handle (`h.tap(&:clear)`, a second run of a block that reads and then clears) is not seen either.
 
 ## To undo
 

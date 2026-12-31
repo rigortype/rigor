@@ -35,13 +35,13 @@ slash prompts as `/architect`, `/lane`, `/reviewer`, `/docs`,
 
 | Role | Model band | Skill | Owns |
 | --- | --- | --- | --- |
-| `architect` | `devin/swe-2` (Opus / Grok fallback) | `rigor-architect` | Direction, contracts, planning |
-| `lane` | `devin/swe-2-flash` / DeepSeek Flash | `rigor-lane` | Worktree imitation; push head SHA and stop |
-| `reviewer` | co-primary Grok 4.6:xhigh + `devin/swe-2:high`; +Opus if complex; Fable for design | `rigor-reviewer-grok` / `-swe2` / `-opus` / `rigor-reviewer` | Adversarial Approved with Fable reserved |
+| `architect` | Claude Opus (Grok fallback) | `rigor-architect` | Direction, contracts, planning |
+| `lane` | DeepSeek V4.1 Flash | `rigor-lane` | Worktree imitation; push head SHA and stop |
+| `reviewer` | co-primary Grok 4.6:xhigh + Muse Wonder:high (Muse Spark on a standard-tier PR); +Opus if complex; Fable for design | `rigor-reviewer-grok` / `-muse` / `-opus` / `rigor-reviewer` | Adversarial Approved with Fable reserved |
 | `docs` | Gemini Flash | `rigor-docs` | JA publish + EN docs finish; docs-only |
-| `orchestrator` | `devin/swe-2` (Opus / Grok-class fallback) | `rigor-orchestrator` | Issue selection, CI watch, merge judgment |
-| queue (release) | `devin/swe-2` / claude-bridge opus / Grok | `rigor-queue-release` | Interactive pre-clear before a cut (`/queue-release`) |
-| queue (survey) | `devin/swe-2` / claude-bridge opus / Grok | `rigor-queue-survey` | Interactive survey coverage holes (`/queue-survey`) |
+| `orchestrator` | Muse Spark (Opus / Grok-class fallback) | `rigor-orchestrator` | Issue selection, CI watch, merge judgment |
+| queue (release) | Muse Spark / claude-bridge opus / Grok | `rigor-queue-release` | Interactive pre-clear before a cut (`/queue-release`) |
+| queue (survey) | Muse Spark / claude-bridge opus / Grok | `rigor-queue-survey` | Interactive survey coverage holes (`/queue-survey`) |
 
 I/O shapes: [`contracts/README.md`](contracts/README.md). Role stubs:
 [`roles/`](roles/).
@@ -63,17 +63,20 @@ Defaults (first match from `pi --list-models`; override with `MODEL=`):
 
 | Role | Preferred id | Fallback patterns |
 | --- | --- | --- |
-| architect / orchestrator | `devin/swe-2` | `claude-bridge/claude-opus-5-6`, `claude-bridge/claude-opus-5-5`, `xai/grok-4.7` (deep RCA), `xai/grok-4.6`, `grok*` |
-| lane | `devin/swe-2-flash` | `opencode-go/deepseek-v4.1-flash`, `opencode-go/*deepseek*flash*`, `opencode/*deepseek*flash*`, `*deepseek*flash*` |
-| reviewer | co-primary Grok **4.6**:xhigh + `devin/swe-2:high`; +Opus if complex; Fable reserved | `xai/grok-4.6`, `devin/swe-2`, `claude-bridge/claude-opus-5-6`, `claude-bridge/claude-opus-5-5`, `claude-bridge/claude-fable-5-2` (RCA: `xai/grok-4.7`) |
-| docs | `antigravity/gemini-3.8-flash` | `opencode/gemini*flash*`, `google/gemini*flash*` |
+| orchestrator | `opendesign/muse-spark-1.3` | `opencode/muse-spark-1.3`, then the architect row |
+| architect | `claude-bridge/claude-opus-5-6` | `claude-bridge/claude-opus-5-5`, `xai/grok-4.7` (deep RCA), `xai/grok-4.6`, `grok*` |
+| lane | `opendesign/deepseek-v4.1-flash` | `opencode-go/deepseek-v4.1-flash`, `opencode-go/*deepseek*flash*`, `opencode/*deepseek*flash*`, `*deepseek*flash*` |
+| reviewer | co-primary Grok **4.6**:xhigh + `opendesign/muse-wonder:high`; +Opus if complex; Fable reserved | `xai/grok-4.6`, `opendesign/muse-wonder`, `claude-bridge/claude-opus-5-6`, `claude-bridge/claude-opus-5-5`, `claude-bridge/claude-fable-5-2` (RCA: `xai/grok-4.7`) |
+| docs | `opendesign/gemini-3.8-flash` | `antigravity/gemini*flash*`, `opencode/gemini*flash*`, `google/gemini*flash*` |
 
 If no provider is configured, the script **exits with `pi auth` / `/login`
 guidance** instead of silently using an unbound default.
 
 Auth cheatsheet: Claude **only** via `pi-claude-bridge` (subscription), `XAI_API_KEY`,
-`DEEPSEEK_API_KEY`, `GEMINI_API_KEY`. `devin/` provider is limited to
-`swe-2` / `swe-2-flash`. Inspect: `pi --list-models`.
+`DEEPSEEK_API_KEY`, `GEMINI_API_KEY`, `/login opendesign` for the Muse, DeepSeek and Gemini Flash
+defaults. Inspect: `pi --list-models`. A listed model is not proof of a working login: an expired xAI
+OAuth login still lists `xai/grok-4.6` and fails on the first call, so check with
+`pi --no-session -p --model xai/grok-4.6 "Reply OK"`.
 
 `claude-bridge/claude-opus-5-6` needs Pi 1.11.0 or later: `pi-claude-bridge` takes its model list from
 Pi's own catalog, and 1.10.0 does not list it. On an older Pi, `run-role.sh` falls back to
@@ -115,7 +118,7 @@ that session and drive the turn protocol with `next` / `do #N` / `skip` / `stop`
 
 Requires project package `npm:pi-subagents` in [`.pi/settings.json`](../../.pi/settings.json)
 alongside `../agents/pi-harness`. Custom agents live in
-[`.pi/agents/`](../../.pi/agents/) (`rigor-lane.md`, `rigor-reviewer-grok.md`, `rigor-reviewer-swe2.md`, `rigor-reviewer-opus.md`, `rigor-reviewer.md`).
+[`.pi/agents/`](../../.pi/agents/) (`rigor-lane.md`, `rigor-reviewer-grok.md`, `rigor-reviewer-muse.md`, `rigor-reviewer-opus.md`, `rigor-reviewer.md`).
 
 After ranking in a `/queue-release` or `/queue-survey` session, say `spawn` /
 `spawn N` / `全部やれ` / `parallel` (or `next` / `do #N` for one unit) and the
@@ -149,9 +152,9 @@ subagent({
 - Source checkout must be **clean** before managed worktree fanout (excluding
   `.pi/subagents/` runtime state). Isolation is rejected for a dirty tree.
 - Do **not** auto-merge worktree patches into master without a human.
-- Lane model default is `devin/swe-2-flash` (`thinking: high`) for non-complex
-  work; `opencode-go/deepseek-v4.1-flash` for cheap parallel capacity.
-  Approved: co-primary Grok 4.6:xhigh + devin/swe-2:high; add Opus:high when complex; reserve Fable:medium
+- Lane model default is `opendesign/deepseek-v4.1-flash` (`thinking: high`);
+  `opencode-go/deepseek-v4.1-flash` is the fallback.
+  Approved: co-primary Grok 4.6:xhigh + Muse Wonder:high; add Opus:high when complex; reserve Fable:medium
   for complex design. Final Approve must include a PR body revision draft and
   suggested PR comments so claims match the diff. Pin ids with `MODEL=` /
   launch `model:` / `subagents.agentOverrides` if needed.
@@ -223,7 +226,7 @@ agents/pi-harness/
   scripts/pi-models.sh  # sourced by both: reads `pi --list-models`, resolves the model id
 
 .pi/settings.json       # packages: ../agents/pi-harness, npm:pi-subagents
-.pi/agents/*.md         # project subagents (rigor-lane, rigor-reviewer{-grok,-swe2,-opus})
+.pi/agents/*.md         # project subagents (rigor-lane, rigor-reviewer{-grok,-muse,-opus})
 ```
 
 
@@ -232,19 +235,21 @@ agents/pi-harness/
 
 | Provider package | Auth | Used for |
 | --- | --- | --- |
-| [`pi-claude-bridge`](https://github.com/elidickinson/pi-claude-bridge) | Claude Code login (`claude` CLI) + `~/.pi/agent/claude-bridge.json` `"plan": "max"` | architect / orchestrator / Opus+Fable review passes |
-| [`pi-antigravity`](https://pi.dev/packages/pi-antigravity) | `/login antigravity` (Google OAuth) | docs (Gemini Flash); optional Flash research |
-| OpenCode Go | OpenCode Go subscription / auth | lane Flash-class (`opencode-go/deepseek-v4.1-flash`) |
+| [`pi-claude-bridge`](https://github.com/elidickinson/pi-claude-bridge) | Claude Code login (`claude` CLI) + `~/.pi/agent/claude-bridge.json` `"plan": "max"` | architect / Opus+Fable review passes |
+| [`pi-antigravity`](https://pi.dev/packages/pi-antigravity) | `/login antigravity` (Google OAuth) | docs fallback, when the account lists a Flash model |
+| [`@lokeraar/pi-opendesign-bridge`](https://www.npmjs.com/package/@lokeraar/pi-opendesign-bridge) | `/login opendesign` | orchestrator (Muse Spark), reviewer (Muse Wonder), lane (DeepSeek V4.1 Flash), docs (Gemini Flash) |
+| OpenCode Go | OpenCode Go subscription / auth | lane fallback (`opencode-go/deepseek-v4.1-flash`) |
 
 Install (global, once per machine):
 
 ```bash
 pi install npm:pi-claude-bridge
-pi install npm:pi-antigravity
+pi install npm:@lokeraar/pi-opendesign-bridge
+pi install npm:pi-antigravity   # optional
 # then in pi:
+#   /login opendesign
 #   /login antigravity
-#   /model antigravity/gemini-3.8-flash
-pi --list-models antigravity
+pi --list-models opendesign
 ```
 
 Do not leave `ANTHROPIC_API_KEY` exported when using claude-bridge (it overrides the Claude Code child).
@@ -253,13 +258,14 @@ Do not leave `ANTHROPIC_API_KEY` exported when using claude-bridge (it overrides
 
 | Role / agent | Band | Prefer | Criterion (why this band) | Never |
 | --- | --- | --- | --- | --- |
-| `architect` / orchestrator queue parent | `devin/swe-2` (Opus / Grok fallback) | `devin/swe-2` | Sets direction, contracts, merge judgment; cheap models thrash policy (ADR-115) | DeepSeek / Gemini as architect |
-| `rigor-lane` / `/lane` | `devin/swe-2-flash` / DeepSeek Flash | `devin/swe-2-flash` (non-complex work), `opencode-go/deepseek-v4.1-flash` | Parallel imitation under fixed LaneInput; failure is local | Self-promoting to Opus mid-lane |
-| `rigor-reviewer-grok` (+`-opus` / Fable) | Grok / Opus / Fable | `xai/grok-4.6:xhigh` + `devin/swe-2:high` co-primary review; `xai/grok-4.7` for deep RCA; Opus:high if complex; Fable:medium for design | Complexity-routed Approved; Fable reserved | Gemini for engine review; defaulting review to 4.7 |
-| `rigor-docs` / `/docs` | Gemini Flash | `antigravity/gemini-3.8-flash` | JA/EN docs quality on Google AI Pro; docs-only | Engine edits |
-| queue release/survey parent | Opus-class | same as architect | Ranking + spawn decisions are policy | Letting Flash rank the backlog alone |
+| `architect` | Opus / Grok | `claude-bridge/claude-opus-5-6` | Sets direction and contracts; cheap models thrash policy (ADR-115) | DeepSeek / Gemini as architect |
+| orchestrator / queue parent | Muse Spark (Opus / Grok fallback) | `opendesign/muse-spark-1.3` | Long multi-step tool loops: issue selection, spawns, CI, merge judgment | DeepSeek / Gemini as orchestrator |
+| `rigor-lane` / `/lane` | DeepSeek V4.1 Flash | `opendesign/deepseek-v4.1-flash`, `opencode-go/deepseek-v4.1-flash` | Parallel imitation under fixed LaneInput; failure is local | Self-promoting to Opus mid-lane |
+| `rigor-reviewer-grok` + `-muse` (+`-opus` / Fable) | Grok / Muse / Opus / Fable | `xai/grok-4.6:xhigh` + `opendesign/muse-wonder:high` co-primary review; `xai/grok-4.7` for deep RCA; Opus:high if complex; Fable:medium for design | Complexity-routed Approved; Fable reserved | Gemini for engine review; defaulting review to 4.7 |
+| `rigor-docs` / `/docs` | Gemini Flash | `opendesign/gemini-3.8-flash` | JA/EN docs quality; docs-only | Engine edits |
+| queue release/survey parent | Muse Spark (Opus-class fallback) | same as orchestrator | Ranking + spawn decisions are policy | Letting Flash rank the backlog alone |
 
-**Subagent fan-out rule:** parent (queue) stays `devin/swe-2` (Opus-class fallback); children inherit the agent file `model:` (`rigor-lane` → `devin/swe-2-flash` `thinking: high` or DeepSeek Flash; reviewers → Grok:xhigh + swe-2:high co-primary; +Opus if complex; Fable reserved for design; `rigor-docs` → Antigravity Gemini). Override with launch `model:` only when the user asks.
+**Subagent fan-out rule:** parent (queue) stays Muse Spark (Opus-class fallback); children inherit the agent file `model:` (`rigor-lane` → DeepSeek V4.1 Flash `thinking: high`; reviewers → Grok:xhigh + Muse Wonder:high co-primary, with `model: opendesign/muse-spark-1.3` for the Muse pass on a standard-tier PR; +Opus if complex; Fable reserved for design; `rigor-docs` → Gemini Flash). Any other launch `model:` override only when the user asks.
 
 **Override:** `MODEL=… ./agents/pi-harness/scripts/run-role.sh <role>` or `subagents.agentOverrides` in Pi settings.
 

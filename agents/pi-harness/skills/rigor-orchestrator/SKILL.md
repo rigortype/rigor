@@ -45,7 +45,7 @@ CiWatchOutput:
   `bin/land-pr N <reviewed-head-sha>` per `docs/agents/contribution-flow.md`
   step 6; the reviewer and the lane never merge
 
-Model band: Opus / Grok-class (bound by `scripts/run-role.sh`).
+Model band: Muse Spark, Opus / Grok-class fallback (bound by `scripts/run-role.sh`).
 
 ## Related queue skills
 

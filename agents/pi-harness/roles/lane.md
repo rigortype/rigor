@@ -1,11 +1,10 @@
 # Role: lane
 
-Model band: **Flash-class**. Two pins in current use:
+Model band: **Flash-class**: DeepSeek V4.1 Flash.
 
-- `devin/swe-2-flash` (`thinking: high`) — implementations that do not need
-  complex logic; default when the Devin provider is available.
-- `opencode-go/deepseek-v4.1-flash` — cheap parallel capacity
-  (`deepseek/deepseek-flash` is often absent).
+- `opendesign/deepseek-v4.1-flash` (`thinking: high`) — the default.
+- `opencode-go/deepseek-v4.1-flash` — the fallback when OpenDesign is
+  unavailable (`deepseek/deepseek-flash` is often absent).
 
 ## Persona
 

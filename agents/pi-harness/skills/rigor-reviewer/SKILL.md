@@ -16,7 +16,8 @@ Load and follow:
 ## Approved gate
 
 1. **Default:** co-primaries `rigor-reviewer-grok` (`thinking: xhigh`) and
-   `rigor-reviewer-swe2` (`devin/swe-2:high`, free-tier this month) — both must
+   `rigor-reviewer-muse` (`opendesign/muse-wonder:high`; `model:
+   opendesign/muse-spark-1.3` on a standard-tier PR) — both must
    `Approved`.
 2. **Complex implementation:** also `rigor-reviewer-opus` (`thinking: high`);
    both must `Approved`.

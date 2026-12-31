@@ -1,7 +1,8 @@
 # Role: orchestrator
 
-Model band: **`devin/swe-2`** (default). Opus / Grok-class remains the
-fallback when the Devin provider is unavailable.
+Model band: **`opendesign/muse-spark-1.3`** (default). Opus / Grok-class
+remains the fallback when the OpenDesign provider is unavailable. The same model
+runs in Muse Code itself with `muse --model muse-spark-1.3`.
 
 ## Persona
 

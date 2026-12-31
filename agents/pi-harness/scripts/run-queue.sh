@@ -70,11 +70,12 @@ if [[ ! -f "$SKILL_DIR/SKILL.md" ]]; then
   exit 1
 fi
 
-# Orchestrator band: devin/swe-2 first, then claude-bridge opus (the only
-# Claude route), then grok. devin/ is limited to swe-2 / swe-2-flash.
-PREFERRED="devin/swe-2"
+# Orchestrator band: Muse Spark first, then claude-bridge opus (the only
+# Claude route), then grok.
+PREFERRED="opendesign/muse-spark-1.3"
 PATTERNS=(
-  "devin/swe-2"
+  "opendesign/muse-spark-1.3"
+  "opencode/muse-spark-1.3"
   "claude-bridge/claude-opus-5-6"
   "claude-bridge/claude-opus-5-5"
   "xai/grok-4.7"
@@ -82,7 +83,7 @@ PATTERNS=(
   "xai/grok"
   "grok"
 )
-CYCLE="devin/swe-2,claude-bridge/*opus*,xai/grok*,grok*"
+CYCLE="opendesign/muse-spark*,opencode/muse-spark*,claude-bridge/*opus*,xai/grok*,grok*"
 
 # Model resolution is shared with run-role.sh (see pi-models.sh).
 source "$ROOT/scripts/pi-models.sh"

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rigor"
+require "shellwords"
 require "yaml"
 
 # #3324 (variant B on #3353): the self-check proper reads `.rigor.dist.yml` with `parameter_inference: true`, and the
@@ -12,7 +13,10 @@ require "yaml"
 #   continuation line of the same command), and no command of the key-on targets passes `--config` at all;
 # - the lists below are fixed and named, so every step of ci.yml's `acceptance-*` jobs that runs rigor (a `run:`
 #   naming `exe/rigor`, `make check*`, `make coverage`, or a `tool/*.rb` that drives the CLI or the runner) must be
-#   in `ci_steps`. A NEW heavy step fails here, naming itself, until it is added on the side it belongs on.
+#   in `ci_steps`, and every gate the step named by `lanes_step` starts must be in `ci_lanes`. A NEW heavy step or
+#   gate fails here, naming itself, until it is added on the side it belongs on.
+#
+# It also holds each of those gates to one step that judges it: `tool/gate_lanes.rb run` exits 0 whatever they answer.
 RSpec.describe "The self-check's gates configuration" do
   def self.makefile_key_off = { "coverage" => 1, "coverage-tighten" => 1, "check-incremental" => 2 }
   def self.makefile_key_on = %w[check check-json check-plugins check-mutation-cache]
@@ -21,12 +25,22 @@ RSpec.describe "The self-check's gates configuration" do
   # assert), or `[:off, <number of rigor commands>]` for a step that runs rigor itself with the key off.
   def self.ci_steps
     {
-      "Run precision coverage gate" => "make coverage",
-      "Run plugin-contract check" => "make check-plugins",
-      "Run incremental-analysis gate" => "make check-incremental",
       "Run mutation-cache gate" => "make check-mutation-cache",
-      "Run the callee-floor memo audit" => [:off, 1],
-      "Run the type_of shadow (advisory)" => [:off, 2]
+      "Run the callee-floor memo audit" => [:off, 1]
+    }
+  end
+
+  def self.lanes_step = "Run the analysis gates, two at a time"
+
+  # Each gate that step starts side by side, by name: the Makefile target it runs, or the variable of the step's `env:`
+  # that holds its script, with the number of rigor commands there, all with the key off.
+  def self.ci_lanes
+    {
+      "bleeding-edge" => "make check-bleeding-edge",
+      "incremental" => "make check-incremental",
+      "coverage" => "make coverage",
+      "shadow" => ["SHADOW", 2],
+      "plugin-contract" => "make check-plugins"
     }
   end
 
@@ -63,6 +77,19 @@ RSpec.describe "The self-check's gates configuration" do
     jobs.values.flat_map { |job| job["steps"] }.select { |step| step["run"] }
   end
 
+  def lanes_step
+    acceptance_steps.find { |step| step["name"] == self.class.lanes_step } ||
+      raise("ci.yml's acceptance-* jobs have no step named #{self.class.lanes_step.inspect}")
+  end
+
+  # `gate name => command` as the step passes them to `tool/gate_lanes.rb run DIR JOBS`.
+  def lanes
+    words = Shellwords.split(lanes_step["run"].gsub(/\\\n\s*/, " "))
+    raise "not a gate_lanes run: #{words}" unless words[0, 5] == %w[bundle exec ruby tool/gate_lanes.rb run]
+
+    words.drop(7).to_h { |word| word.split("=", 2) }
+  end
+
   def tool_runs_rigor?(path)
     full = File.join(repo_root, path)
     File.exist?(full) && File.read(full).match?(%r{exe/rigor|Rigor::CLI|Analysis::Runner})
@@ -86,8 +113,8 @@ RSpec.describe "The self-check's gates configuration" do
 
   # #409 — the self-check opts out of effect collection (`effects: false` in `.rigor.dist.yml`), and
   # `.rigor.effects.yml` is the same configuration on the shipped default, read by CI's "Self-check
-  # (bleeding-edge)" job so one per-PR job still collects over Rigor's own code.
-  it "keeps .rigor.effects.yml the dist configuration with effects on, and CI's bleeding-edge job on it" do
+  # (bleeding-edge)" gate so one per-PR gate still collects over Rigor's own code.
+  it "keeps .rigor.effects.yml the dist configuration with effects on, and `make check-bleeding-edge` on it" do
     raw = YAML.safe_load_file(File.join(repo_root, ".rigor.effects.yml"))
     expect(raw).to eq("includes" => [".rigor.dist.yml"], "effects" => {})
 
@@ -95,10 +122,10 @@ RSpec.describe "The self-check's gates configuration" do
     on = Rigor::Configuration.load(File.join(repo_root, ".rigor.effects.yml"))
     expect([dist.effects_enabled?, on.effects_enabled?]).to eq([false, true])
 
-    ci = YAML.safe_load_file(File.join(repo_root, ".github/workflows/ci.yml"))
-    runs = ci.dig("jobs", "self-check-bleeding-edge", "steps").filter_map { |step| step["run"] }
-    expect(runs.grep(%r{exe/rigor check})).to all(include("--config .rigor.effects.yml"))
-    expect(runs.grep(%r{exe/rigor check})).not_to be_empty
+    commands = rigor_commands(makefile_recipe("check-bleeding-edge"))
+    expect(commands.size).to eq(1)
+    expect(commands).to all(include("--config .rigor.effects.yml", "--bleeding-edge", "--no-cache",
+                                    "--fail-on=warning"))
   end
 
   makefile_key_off.each do |target, count|
@@ -134,9 +161,27 @@ RSpec.describe "The self-check's gates configuration" do
     end
   end
 
+  it "starts the listed gates side by side, each on its side of the split" do
+    script, count = self.class.ci_lanes.fetch("shadow")
+    expected = self.class.ci_lanes.transform_values { |side| side.is_a?(String) ? side : "$#{side.first}" }
+    expect(lanes).to eq(expected)
+
+    commands = rigor_commands(lanes_step.dig("env", script)).grep(%r{exe/rigor})
+    expect(commands.size).to eq(count)
+    expect(commands).to all(match(gates_flag))
+  end
+
+  it "judges each of those gates in one step that runs whatever the others answered, the shadow alone advisory" do
+    judging = acceptance_steps.filter_map do |step|
+      name = step["run"][%r{tool/gate_lanes\.rb result "\$RUNNER_TEMP/gates" (\S+?)(?:;|$)}, 1]
+      [name, step["if"], step.fetch("continue-on-error", false)] if name
+    end
+    expect(judging).to match_array(lanes.keys.map { |name| [name, "!cancelled()", name == "shadow"] })
+  end
+
   it "lists every acceptance-* job step that runs rigor" do
     unlisted = acceptance_steps.select { |step| runs_rigor?(step["run"]) }.map { |step| step["name"] } -
-               self.class.ci_steps.keys
+               self.class.ci_steps.keys - [self.class.lanes_step]
     expect(unlisted).to be_empty,
                         "ci.yml's acceptance-* jobs run rigor in #{unlisted.inspect}, which " \
                         "spec/rigor/self_check_gates_config_spec.rb does not list: add each to `ci_steps` on the " \

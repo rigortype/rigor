@@ -5,13 +5,14 @@ require "prism"
 require_relative "../../type"
 require_relative "../alias_mutation_floor"
 require_relative "../frozen_local"
+require_relative "../handed_locals"
 require_relative "../unknown_store_widening"
 require_relative "../../effects/object_effects"
 
 module Rigor
   module Inference
     # ADR-135 S3 (issue #3558) — the argument hand-off of {UnmodelledUse}: which locals a call, a `super` or a
-    # `yield` is handed bare, whether the hand-off is a proven borrow, and the floor a handed-on local takes.
+    # `yield` is handed ({HandedLocals}), whether the hand-off is a proven borrow, and the floor each takes.
     module UnmodelledUse
       # The engine's own probes, which read the type of their argument and are no use of it.
       PROBES = %i[dump_type assert_type].to_set.freeze
@@ -87,14 +88,20 @@ module Rigor
         while index < size
           value = elements[index].value
           index += 1
-          value = value.value if value.instance_of?(Prism::ImplicitNode)
           return true if content_read?(value, scope, nesting)
         end
         false
       end
 
+      # Whether `node` hands on a local of this frame that holds a content fact ({HandedLocals}).
       def content_read?(node, scope, nesting)
-        return false unless node.instance_of?(Prism::LocalVariableReadNode) && node.depth >= nesting
+        return content_local_node?(node, scope, nesting) if node.instance_of?(Prism::LocalVariableReadNode)
+
+        HandedLocals.any?(node) { |handed| content_local_node?(handed, scope, nesting) }
+      end
+
+      def content_local_node?(node, scope, nesting)
+        return false if node.depth < nesting
 
         type = scope.local(node.name)
         !type.nil? && AliasMutationFloor.literal_shape?(type) && !floored_shape?(type)
@@ -155,14 +162,12 @@ module Rigor
 
       def each_keyword_local(keyword_hash, nesting, &)
         keyword_hash.elements.each do |element|
-          value = element.value
-          value = value.value if value.instance_of?(Prism::ImplicitNode)
-          yield_frame_local(value, nesting, element.instance_of?(Prism::AssocSplatNode), &)
+          yield_frame_local(element.value, nesting, element.instance_of?(Prism::AssocSplatNode), &)
         end
       end
 
       def yield_frame_local(node, nesting, copied)
-        yield node.name, copied if node.instance_of?(Prism::LocalVariableReadNode) && node.depth >= nesting
+        HandedLocals.each(node) { |handed| yield handed.name, copied if handed.depth >= nesting }
       end
 
       # Whether `node` hands its arguments to code nothing models: true for a `super` or a `yield`, and for a call
@@ -210,16 +215,12 @@ module Rigor
         arguments&.each do |argument|
           case argument
           when Prism::SplatNode then nodes << argument.expression
-          when Prism::KeywordHashNode
-            argument.elements.each do |element|
-              value = element.value
-              nodes << (value.instance_of?(Prism::ImplicitNode) ? value.value : value)
-            end
+          when Prism::KeywordHashNode then argument.elements.each { |element| nodes << element.value }
           else nodes << argument
           end
         end
         nodes << block.expression if block
-        nodes.each { |node| yield node if node.instance_of?(Prism::LocalVariableReadNode) }
+        nodes.each { |node| HandedLocals.each(node) { |handed| yield handed unless HandedLocals.write?(handed) } }
       end
 
       # Whether `statement` writes the local `name` anywhere in it, a closure's body included.

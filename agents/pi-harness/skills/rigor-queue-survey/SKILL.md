@@ -25,6 +25,8 @@ Requires project package `npm:pi-subagents` (listed in `.pi/settings.json`).
 
 ## Hard rules (always)
 
+- On an `acp/muse-*` model, run commands with `mcp__pi.bash`: it is the Pi shell and is
+  allowed, although Muse reports its own shell as disabled.
 - Survey targets under measurement need **disjoint** checkouts; never share a
   measuring target across agents. Encode this in every spawn / LaneInput.
 - **Managed worktree of *rigor* ≠ survey exclusivity.** A pi-subagents managed

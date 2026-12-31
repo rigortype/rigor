@@ -25,6 +25,8 @@ Requires project package `npm:pi-subagents` (listed in `.pi/settings.json`).
 
 ## Hard rules (always)
 
+- On an `acp/muse-*` model, run commands with `mcp__pi.bash`: it is the Pi shell and is
+  allowed, although Muse reports its own shell as disabled.
 - A release **goal** / milestone / `vX.Y.Z` wording is **NOT** authorization to
   cut a release. Never seal changelog, bump `VERSION` / `lib/rigor/version.rb`,
   open `release/x.y.z`, or run `/rigor-release-prep` unless the user
@@ -133,7 +135,7 @@ After the light CI on a draft PR is green (change detection plus `lint` or
 1. **Default:** spawn co-primaries `rigor-reviewer-grok` (`thinking: xhigh`) and
    `rigor-reviewer-muse` (`acp/muse-wonder`; pass `model: "acp/muse-spark"` on a standard-tier PR,
    [`parallel-lanes.md`](../../../../docs/agents/parallel-lanes.md) § "Reviewer contract").
-   Both must `Approved`. Any `Needs fix` goes back to the lane; when a provider fails, follow
+   Both must `Approved`. Any `Needs fix` goes back to the lane; when a pass could not run, follow
    [`roles/reviewer.md`](../../roles/reviewer.md) § "Selection rule".
 2. **Complex implementation:** also spawn `rigor-reviewer-opus` (`thinking: high`);
    all three must `Approved`.

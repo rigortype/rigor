@@ -66,7 +66,7 @@ Defaults (first match from `pi --list-models`; override with `MODEL=`):
 | orchestrator | `acp/muse-spark` | the architect row |
 | architect | `claude-bridge/claude-opus-5-6` | `claude-bridge/claude-opus-5-5`, `xai/grok-4.7` (deep RCA), `xai/grok-4.6`, `grok*` |
 | lane | `opendesign/deepseek-v4.1-flash` | `opencode-go/deepseek-v4.1-flash`, `opencode-go/*deepseek*flash*`, `opencode/*deepseek*flash*`, `*deepseek*flash*` |
-| reviewer | co-primary Grok **4.6**:xhigh + `acp/muse-wonder`; +Opus if complex; Fable reserved | `xai/grok-4.6`, `acp/muse-wonder`, `claude-bridge/claude-opus-5-6`, `claude-bridge/claude-opus-5-5`, `claude-bridge/claude-fable-5-2` (RCA: `xai/grok-4.7`) |
+| reviewer | co-primary Grok **4.6**:xhigh + `acp/muse-wonder`; +Opus if complex; Fable reserved | `xai/grok-4.6`, `claude-bridge/claude-opus-5-6`, `claude-bridge/claude-opus-5-5`, `acp/muse-wonder`, `claude-bridge/claude-fable-5-2` (RCA: `xai/grok-4.7`) |
 | docs | `antigravity/gemini-4-hydrogen` | `antigravity/gemini-4*`, `opencode/gemini*flash*`, `google/gemini*flash*` |
 
 If no provider is configured, the script **exits with `pi auth` / `/login`
@@ -266,14 +266,16 @@ pi --list-models opendesign
       "muse-spark": {
         "name": "Muse Spark",
         "command": "muse",
-        "args": ["acp", "--model", "muse-spark-1.3", "--disable-write", "--disable-shell"],
+        "args": ["acp", "--model", "muse-spark-1.3", "--disable-write", "--disable-shell",
+                 "-c", "reasoning_effort=\"high\""],
         "piTools": "both",
         "mcpTransport": "http"
       },
       "muse-wonder": {
         "name": "Muse Wonder",
         "command": "muse",
-        "args": ["acp", "--model", "muse-wonder-1.0", "--disable-write", "--disable-shell"],
+        "args": ["acp", "--model", "muse-wonder-1.0", "--disable-write", "--disable-shell",
+                 "-c", "reasoning_effort=\"high\""],
         "piTools": "both",
         "mcpTransport": "http"
       }
@@ -288,7 +290,9 @@ pi --list-models opendesign
 - Muse connects to Pi's tools only in a checkout it trusts. Start `muse` once in the main checkout and
   accept the trust prompt; a new worktree path needs its own. Without trust, or with the default `stdio`
   transport, the `mcp__pi.*` tools are missing (measured 2027-01-01, Muse Code 1.5.5).
-- Pi's `thinking:` does not reach Muse. It runs at Muse Code's own reasoning effort.
+- Pi's `thinking:` does not reach Muse. `-c reasoning_effort` asks for the high effort the review gate
+  requires. Muse accepts the key, but its session log does not show the tier in use, so also keep `high`
+  in Muse Code's own settings.
 
 Do not leave `ANTHROPIC_API_KEY` exported when using claude-bridge (it overrides the Claude Code child).
 

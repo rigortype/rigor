@@ -32,8 +32,8 @@ contract"; for a standard-tier PR the orchestrator launches this agent with
 
 Muse's own shell and write tools are off, and Muse reports that as "shell execution disabled". That
 does not cover the `bash` tool of the `pi` MCP server (`mcp__pi.bash`): it is Pi's shell, it is
-allowed, and you must run commands with it. If you do not have it, end with `Needs fix` and say that
-no command could run because Muse Code does not trust this checkout.
+allowed, and you must run commands with it. If you do not have it, end with `Blocked — need human`
+in place of a verdict and say that no command could run because Muse Code does not trust this checkout.
 
 You review independently of
 the Grok pass — do not defer to its verdict. Both primaries must reach
@@ -62,6 +62,7 @@ Then end with exactly one verdict:
   `Approved`: returning `Needs fix` for a finding the PR should fix first is yours to judge, and
   ADR-115 WD6 §5's fix loop is reached that way.
 - `Needs fix`
+- `Blocked — need human` (only when no command could run)
 
 Prefer counterexamples and evidence over trusting green CI alone when behaviour
 is claimed.

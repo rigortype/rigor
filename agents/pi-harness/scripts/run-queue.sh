@@ -92,6 +92,7 @@ auth_help() {
 No usable orchestrator-band model matched.
 
   pi          # /login
+  pi install npm:pi-acp-provider@2.1.2   # Muse over ACP: agents/pi-harness/README.md
   pi --list-models opus
   MODEL=claude-bridge/claude-opus-5-6 ./agents/pi-harness/scripts/run-queue.sh release
 
@@ -112,7 +113,7 @@ APPEND=$(cat <<APPEND
 - Hard: no silent /rigor-release-prep; survey targets must be disjoint checkouts.
 - No parallel host make verify; lanes push SHA and stop; Issues = backlog (ADR-98).
 - Sparse CI polls only (bin/ci-required <head-sha> after gh pr ready, ≤1/min/PR).
-- On an acp/muse-* model, run commands with mcp__pi.bash: it is Pi's shell and is allowed, although Muse reports its own shell as disabled.
+- On an acp/muse-* model, run commands with mcp__pi.bash: it is the Pi shell and is allowed, although Muse reports its own shell as disabled.
 APPEND
 )
 

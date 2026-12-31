@@ -35,11 +35,11 @@ Model defaults (patterns; first match from `pi --list-models` wins):
     patterns: opendesign/deepseek-v4.1-flash  opencode-go/deepseek-v4.1-flash  opencode-go/*deepseek*flash*  opencode/*deepseek*flash*  *deepseek*flash*
     preferred ids: opendesign/deepseek-v4.1-flash , opencode-go/deepseek-v4.1-flash
   reviewer
-    patterns: xai/grok-4.6  xai/grok  grok  acp/muse-wonder  claude-bridge/claude-opus-5-6  claude-bridge/claude-opus-5-5  claude-bridge/claude-fable-5-2
+    patterns: xai/grok-4.6  xai/grok  grok  claude-bridge/claude-opus-5-6  claude-bridge/claude-opus-5-5  acp/muse-wonder  claude-bridge/claude-fable-5-2
     preferred: xai/grok-4.6:xhigh + acp/muse-wonder (co-primary; xai/grok-4.7 only for deep RCA);
       Opus/Fable only via MODEL= per roles/reviewer.md; Claude via claude-bridge only
   docs
-    patterns: antigravity/gemini-4-hydrogen  antigravity/gemini*  opencode/gemini*flash*  google/gemini*flash*  *gemini*flash*
+    patterns: antigravity/gemini-4-hydrogen  antigravity/gemini-4*  opencode/gemini*flash*  google/gemini*flash*  *gemini*flash*
     preferred ids: antigravity/gemini-4-hydrogen
 
 If no provider is authenticated / no pattern matches, the script exits with
@@ -130,9 +130,9 @@ case "$ROLE" in
       "xai/grok-4.6"
       "xai/grok"
       "grok"
-      "acp/muse-wonder"
       "claude-bridge/claude-opus-5-6"
       "claude-bridge/claude-opus-5-5"
+      "acp/muse-wonder"
       "claude-bridge/claude-fable-5-2"
     )
     CYCLE="xai/grok*,grok*,acp/muse-*,claude-bridge/*opus*,claude-bridge/*fable*"
@@ -165,6 +165,9 @@ Authenticate a provider, then re-run:
   pi          # interactive: /login
   # or set an API key, e.g.:
   #   pi install npm:pi-claude-bridge   # Claude route (only) for architect / reviewer / orchestrator
+  #   pi install npm:pi-acp-provider@2.1.2   # Muse over ACP: agents/pi-harness/README.md
+  #   /login opendesign               # DeepSeek for lane (npm:@lokeraar/pi-opendesign-bridge)
+  #   /login antigravity              # Gemini for docs (npm:pi-antigravity)
   #   export XAI_API_KEY=...          # grok-class architect alternative
   #   export DEEPSEEK_API_KEY=...     # lane
   #   export GEMINI_API_KEY=...       # docs
@@ -199,7 +202,7 @@ APPEND=$(cat <<APPEND
 - Load skill rigor-${ROLE} (path: ${SKILL_DIR}/SKILL.md) and obey its finish phrases.
 - Hard constraints: no parallel host make verify; lanes do not CI-watch; Issues = backlog (ADR-98).
 - See agents/pi-harness/roles/${ROLE}.md and agents/pi-harness/contracts/README.md.
-- On an acp/muse-* model, run commands with mcp__pi.bash: it is Pi's shell and is allowed, although Muse reports its own shell as disabled.
+- On an acp/muse-* model, run commands with mcp__pi.bash: it is the Pi shell and is allowed, although Muse reports its own shell as disabled.
 APPEND
 )
 

@@ -591,4 +591,282 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
       end
     end
   end
+
+  # Issue #2244 — an ordinary global or class variable the loop writes. `%<v>s` stands for the variable.
+  describe "a global or class variable the loop writes" do
+    def both(source)
+      %w[$c @@c].to_h { |name| [name, "class T\n#{source.gsub('%v', name).gsub(/^/, '  ')}end\n"] }
+    end
+
+    def expect_reports(source, rows)
+      both(source).each { |name, text| expect(reports(text)).to eq(rows), "#{name}: #{reports(text)}\n#{text}" }
+    end
+
+    # `line` reads what the loop was entered with; `rebind` is what the loop runs after it. Ruby has the loop's own
+    # value on the second pass.
+    def looped(line, start:, rebind:, head: "while i < 3", tail: "end")
+      "def run(o)\n  %v = #{start}\n  i = 0\n  #{head}\n    #{line}\n    #{rebind}\n    i += 1\n  #{tail}\nend\n"
+    end
+
+    # Ruby: `:g`. A guard: the predicate's reads widen the counter already.
+    it "reports no condition on a counter the condition of the loop reads" do
+      expect_reports(<<~RUBY, [])
+        def run
+          %v = 0
+          while %v < 10
+            %v += 1
+            return :g if %v > 3
+          end
+          :fin
+        end
+      RUBY
+    end
+
+    # Ruby: 4. The value the `break` hands out is computed from the counter, so `r` carries its mark.
+    it "reports no call on the value of a loop that breaks with the counter" do
+      expect_reports(<<~RUBY, [])
+        def run
+          %v = 0
+          r = while true
+            %v += 1
+            break %v if %v > 2
+          end
+          r + 1
+        end
+      RUBY
+    end
+
+    # Ruby prints "b" for `run(true)`.
+    it "reports no condition past a loop on what a `break` left" do
+      ["while true", "until false", "for i in 1..3"].each do |head|
+        source = <<~RUBY
+          def run(c)
+            %v = "a"
+            #{head}
+              %v = "b"
+              break if c
+              %v = 1
+              break
+            end
+            puts "b" if %v == "b"
+          end
+        RUBY
+        expect_reports(source, [])
+        expect_reports(source.sub("  %v = 1\n", "").sub('= "b"', '= "z"'), [])
+      end
+    end
+
+    # Ruby prints "b" for `run(true)`: the predicate wrote the name, and then the body did.
+    it "reports no condition past a loop whose predicate writes the name too" do
+      expect_reports(<<~RUBY, [])
+        def run(c)
+          %v = "a"
+          while (%v = 5)
+            %v = "b"
+            break if c
+            %v = 1
+          end
+          puts "b" if %v == "b"
+        end
+      RUBY
+    end
+
+    # Ruby prints "end": the predicate ran again.
+    it "reports no condition on what the predicate stored on its first run" do
+      source = <<~RUBY
+        def run
+          i = 0
+          while (%v = [nil, 1, "s"][i += 1])
+            break if i > 5
+          end
+          puts "end" unless %v
+        end
+      RUBY
+      expect_reports(source, [])
+    end
+
+    # Each reads the first pass's value where Ruby has the loop's own.
+    describe "withholds each report over the value from before the loop" do
+      { "call.undefined-method" => ["nil", '"s"', "puts %v.size if i > 0"],
+        "call.argument-type-mismatch" => ["nil", '"s"', "puts File.basename(%v) if i > 0"],
+        "flow.always-raises" => ["0", "2", "puts 10 / %v if i > 0"],
+        "call.wrong-arity" => ['"s"', "o", "puts %v.upcase(1, 2, 3, 4) if i > 0"],
+        "call.raise-non-exception" => ["1", '"s"', "raise %v if i > 0"] }.each do |rule, (start, value, line)|
+        it rule do
+          expect_reports(looped(line, start: start, rebind: "%v = #{value}"), [])
+          expect_reports(looped(line, start: start, rebind: "puts i"), [[rule, 6]])
+        end
+      end
+
+      # Ruby: "s" on every path, since the body runs before the condition is first asked.
+      it "call.possible-nil-receiver" do
+        source = "def run(c)\n  %v = c ? nil : 'a'\n  begin\n    %v = 's'\n  end while c\n  v = %v\n  v.size\nend\n"
+        expect_reports(source, [])
+        expect_reports(source.sub("    %v = 's'", "    puts 1"), [["call.possible-nil-receiver", 8]])
+      end
+
+      it "def.return-type-mismatch" do
+        returned = lambda do |body|
+          source = "class T\n  def run(c)\n    @@c = c ? nil : 'a'\n    begin\n      #{body}\n    end while c\n    " \
+                   "@@c\n  end\nend\n"
+          sig = { "t.rbs" => "class T\n  def run: (bool) -> String\nend\n" }
+          analyze(source, sig: sig).diagnostics.map(&:qualified_rule).grep(/return-type/)
+        end
+        expect(returned.call("@@c = 's'")).to eq([])
+        expect(returned.call("puts 1")).to eq(["def.return-type-mismatch"])
+      end
+    end
+
+    it "marks the name for each form of write, in a block or lambda and in a nested loop too" do
+      ['%v ||= "s"', "%v, j = 's', 1", "[1].each { %v = 's' }", "-> { %v = 's' }.call", "o && (%v = 's')",
+       "puts(%v = 's')", "for %v in ['s'] do puts 1 end", "begin; o.x; rescue => %v; end",
+       "while o.y do %v = 's' end"].each do |write|
+        expect_reports(looped("puts %v.size if i > 0", start: "nil", rebind: write), [])
+      end
+    end
+
+    it "marks the head of each loop" do
+      [["until i > 2", "end"], ["for j in [1, 2]", "end"], ["begin", "end while i < 3"], ["begin", "end until i > 2"]]
+        .each do |head, tail|
+          expect_reports(looped("puts %v.size if i > 0", start: "nil", rebind: "%v = 's'", head: head, tail: tail), [])
+        end
+    end
+
+    # Ruby prints "b". A class variable a block writes is handed out by type, so what the loop left goes along.
+    it "carries the mark of a class variable out of a block that holds the loop" do
+      source = <<~RUBY
+        class T
+          def run(c)
+            @@c = "a"
+            [1].each do
+              while true
+                @@c = "b"
+                break if c
+                @@c = 1
+                break
+              end
+            end
+            puts "b" if @@c == "b"
+          end
+        end
+      RUBY
+      expect(reports(source)).to eq([])
+    end
+
+    it "changes no type" do
+      expect(types(<<~RUBY)).to eq(["0", "0", "0 | 5", "0 | 5"])
+        class T
+          def run(c)
+            $c = 0
+            @@c = 0
+            while c
+              dump_type($c)
+              dump_type(@@c)
+              $c = 5
+              @@c = 5
+            end
+            dump_type($c)
+            dump_type(@@c)
+          end
+        end
+      RUBY
+    end
+
+    # Ruby raises NoMethodError in each.
+    it "still reports on a name the loop does not write" do
+      expect_reports(looped("%v.size", start: "nil", rebind: "puts i"), [["call.undefined-method", 6]])
+      expect_reports(looped("%v.size", start: "nil", rebind: "def helper = (%v = 's')"), [["call.undefined-method", 6]])
+      expect_reports(looped("%v.size", start: "nil", rebind: "$other = 's'; @other = 's'"),
+                     [["call.undefined-method", 6]])
+    end
+
+    # Ruby raises NoMethodError in each: the write is the last the name had.
+    it "still reports past a sure write, in the loop and after it" do
+      ["%v = nil", "%v, j = nil, 1", "puts(%v = nil)", "j = (%v = nil)",
+       "begin; o.x; ensure; %v = nil; end"].each do |write|
+        expect_reports(looped("#{write}; %v.size", start: "'a'", rebind: "%v = 's'"), [["call.undefined-method", 6]])
+        after = looped("puts i", start: "'a'", rebind: "%v = 's'").sub(/^end\n\z/, "  #{write}; %v.size\nend\n")
+        expect_reports(after, [["call.undefined-method", 10]])
+      end
+    end
+
+    # Ruby raises NoMethodError in each. The type holds no literal value, so it stands for every run of the predicate.
+    it "still reports on what the predicate stores, where the type holds no literal value" do
+      source = "def run(c)\n  while (%v = c ? Object.new : nil)\n    %v.no_such_method\n  end\nend\n"
+      expect_reports(source, [["call.undefined-method", 4]])
+    end
+
+    # Ruby raises NoMethodError in each: `$~` and `$_` have rules of their own.
+    it "still reports on `$~` and `$_` past a loop that writes them" do
+      %w[$~ $_].each do |name|
+        source = "def run(o)\n  #{name} = nil\n  for i in o do #{name} = nil end\n  #{name}.no_such_method\nend\n"
+        expect(reports(source)).to eq([["call.undefined-method", 4]]), name
+      end
+    end
+
+    # The mark of the retry edge (#1283) is another rule's, and a loop in the retried body leaves it alone. Ruby: "x".
+    it "leaves the mark a `retry` set" do
+      expect_reports(<<~RUBY, [])
+        def run(o)
+          %v = 1
+          t = 0
+          begin
+            t += 1
+            for i in [1, 2] do puts i end
+            %v.upcase if t > 1
+            o.call
+          rescue ArgumentError
+            %v = "x"
+            retry if t < 3
+          end
+        end
+      RUBY
+    end
+
+    it "walks a loop's body for its writes once, however often an enclosing loop evaluates it" do
+      roots = []
+      allow(described_class).to receive(:writes).and_wrap_original do |walk, node, *rest|
+        roots << node if rest.empty?
+        walk.call(node, *rest)
+      end
+      reports("def run(c)\n  $c = n = 0\n  while c.a\n    while c.b\n      $c = 1\n      n += 1\n    end\n  end\nend\n")
+      expect(roots.map(&:object_id).tally.values.uniq).to eq([1])
+    end
+
+    # Ruby prints "b" and "five" for each; `master` reports both, and so does this.
+    describe "a false report that stays (known limit)" do
+      # #3794: the engine hands no global out of a block.
+      it "on a global a block that repeats writes" do
+        source = "def run\n  $c = 0\n  [1].each { $c = 5 }\n  puts 'five' if $c == 5\nend\n"
+        expect(reports(source)).to eq([["flow.always-truthy-condition", 4]])
+      end
+
+      # #4461.
+      it "on a class variable a method the loop calls writes" do
+        source = <<~RUBY
+          class T
+            def self.bump = (@@c = 5)
+            @@c = 0
+            for i in [1, 2]
+              bump
+            end
+            puts "five" if @@c == 5
+          end
+        RUBY
+        expect(reports(source)).to eq([["flow.always-truthy-condition", 7]])
+      end
+
+      it "on a value an arm closed by the counter stored" do
+        source = "def run\n  $c = 0\n  for i in 1..5\n    v = nil\n    $c += 1\n    v = 's' if $c == 3\n    " \
+                 "puts v.size if i == 3\n  end\nend\n"
+        expect(reports(source)).to eq([["call.undefined-method", 7]])
+      end
+    end
+
+    # Ruby raises NoMethodError in the first, and never prints in the second.
+    it "loses a true report on a name the loop writes (known limit)" do
+      expect_reports(looped("%v.size", start: "nil", rebind: "%v = 's'"), [])
+      expect_reports("def run(o)\n  %v = 0\n  while o do %v = 1 end\n  puts 2 if %v == 2\nend\n", [])
+    end
+  end
 end

@@ -26,7 +26,7 @@ module Rigor
     # which names the loop's own code writes ({.writes}).
     module LoopHeadDoubt
       # The globals a program can write that have rules of their own.
-      SPECIAL_GLOBALS = Set[:$_, :$~, :$!, :$@].freeze
+      SPECIAL_GLOBALS = Set[:$_, :$~].freeze
       private_constant :SPECIAL_GLOBALS
 
       module_function
@@ -43,8 +43,8 @@ module Rigor
       # `scope`, the one past a loop over `body`, with the mark on each bound name `body` writes.
       def past(scope, body) = variables?(scope) ? doubt_written(scope, body) : scope
 
-      # `scope`, the one a loop's `predicate` leaves, with the mark on each name it writes whose type is one value: the
-      # predicate is walked once, so that is what its first run stored (`while ($x = list[i += 1])`).
+      # `scope`, the one a loop's `predicate` leaves, with the mark on each name it writes whose type holds a literal
+      # value: the predicate is walked once, so that is what its first run stored (`while ($x = list[i += 1])`).
       def past_predicate(scope, predicate)
         return scope unless variables?(scope)
 

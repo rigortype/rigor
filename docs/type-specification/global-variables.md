@@ -30,7 +30,7 @@ A guard's narrowing applies on top of whichever source holds (§ [A narrowing](#
 
 ### A flow binding
 
-A write to a global in the flow that reaches the read (`$g = v`, `$g ||= v`, `$g += v`) binds it to the type the write computes, as a local write does. A later write replaces the binding. Where two paths join, a global both paths bind reads the union of the two bindings, and a global only one path binds is unbound past the join.
+A write to a global in the flow that reaches the read (`$g = v`, `$g ||= v`, `$g += v`) binds it to the type the write computes, as a local write does. A later write replaces the binding. Where two paths join, a global both paths bind reads the union of the two bindings, and a global only one path binds is unbound past the join. In a loop that writes the global, and past it, the binding stays that of one pass and reports over it are withheld ([Loop entry and exit edges](control-flow-analysis.md#loop-entry-and-exit-edges), [#2244](https://github.com/rigortype/rigor/issues/2244)).
 
 A special variable also has binding points of its own, which the [slot table](#special-variable-slots) lists: a `=~` or `!~` predicate binds the match globals on its edges, and a `when` clause of a `case` with a subject that has a regex literal among its conditions binds them in its body per [Regexp match-predicate narrowing](control-flow-analysis.md#regexp-match-predicate-narrowing); a reader condition binds `$_`; a `rescue` clause binds `$!` and `$@`; and a statement that certainly ran a subprocess binds `$?`.
 

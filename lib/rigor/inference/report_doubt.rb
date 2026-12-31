@@ -23,18 +23,18 @@ module Rigor
     #
     # `Scope#report_doubts` holds the marks, each under a ref: `[kind, name]` for a variable, `[kind, name, key]` for
     # the slot `name[key]` of one, `[:chain, kind, name, reader]` for `name.reader`, and `[:constant, name]`. What
-    # {LoopHeadDoubt} says of a global stands apart, under `[:reentered, name]`, and is read with the global's own mark
-    # while the global is bound: a match past the loop ends the one and must leave the other. All but a variable's
-    # speak of a narrowing, and a match global's (`$~`, `$1`, `$&`) of its binding: each is read only while there is
-    # one, except a `[:forgotten_match, name]` one, which stands for a match global that is not bound.
+    # {LoopHeadDoubt} says of a global or class variable stands apart, under `[:reentered, name]`, and is read with the
+    # variable's own mark while it is bound: a match past the loop ends the one and must leave the other. All but a
+    # variable's speak of a narrowing, and a match global's (`$~`, `$1`, `$&`) of its binding: each is read only while
+    # there is one, except a `[:forgotten_match, name]` one, which stands for a match global that is not bound.
     #
     # This module owns the read side and what a write does to a mark; what sets one is the caller's rule:
     # {SlotNarrowingEscape::DoubtTrigger} for slots, {BlockRedoDoubt} for a write no pass follows, {EnsureEntryDoubt}
     # for what an `ensure` clause reads, {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops,
     # {StatementEvaluator::GuardDoubt} for what a guarded `in` clause may rebind or change, {ValueCaptureDoubt} for a
     # capture over a value pattern, the retry edge of a `begin` (`StatementEvaluator`) for class variables and globals,
-    # `Scope#doubt_match_globals` for a match that is not followed, and {LoopHeadDoubt} for the match globals and `$?`
-    # at a loop head. {.bind} carries the marks to the variables bound from them.
+    # `Scope#doubt_match_globals` for a match that is not followed, and {LoopHeadDoubt} for the globals and
+    # class variables a loop rebinds. {.bind} carries the marks to the variables bound from them.
     #
     # One doubt is a node's and needs no mark in the scope: the value of a statement list ({SequenceDoubt}). Every
     # question here answers for it with the reason `:sequence`, and {.bind} marks the variables written from it.

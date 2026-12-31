@@ -1,0 +1,2 @@
+- **[rbs]** `Errno::ENOENT.new` and the same call on every other class under `Errno` no longer report `call.wrong-arity`. ([#4460](https://github.com/rigortype/rigor/pull/4460))
+  - These classes now take zero to two arguments (message, function name), so a third argument is reported; `SystemCallError.new` still needs one.

@@ -810,6 +810,13 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
       expect_reports(source.sub("%v = 'z'", "%v, j = 'z', 1"), [])
     end
 
+    # Ruby prints "b" in each: the `break` leaves what the multiple assignment stored.
+    it "reports nothing where one of the loop's writes of the name is no plain one" do
+      loop_body = "    %v, j = 'z', 1\n    break if i\n    %v = 'a'\n"
+      source = "def run(o)\n  %v = 'a'\n  for i in o do\n#{loop_body}  end\n  puts 'b' if %v == 'z'\nend\n"
+      expect_reports(source, [])
+    end
+
     # The mark of the retry edge (#1283) is another rule's, and a loop in the retried body leaves it alone. Ruby: "x".
     it "leaves the mark a `retry` set" do
       expect_reports(<<~RUBY, [])

@@ -109,20 +109,26 @@ RSpec.describe "nil pattern narrowing", type: :runner do
       Rigor::Inference::Narrowing.case_clause_scopes(case_node.predicate, clause, scope, 0, nil).last
     end
 
-    # A lookup read as never nil may still miss. The probe of the miss reads nothing from a pattern over a type that is
-    # no union of literals, so the doubt stays.
-    it "keeps the optimistic mark of a local" do
-      cause = Rigor::Inference::OptimisticOrigin::IMPLICITLY_RETURNS_NIL
-      scope = Rigor::Scope.empty.with_local(:y, nilable).with_optimistic_local(:y, cause, miss: nil)
+    # A marked binding was read as never missing, and `miss:` is what a miss would answer. The doubt stays where that
+    # answer passes the unmatched edge, and goes where the pattern excludes it, as under `when nil`.
+    let(:cause) { Rigor::Inference::OptimisticOrigin::IMPLICITLY_RETURNS_NIL }
+
+    it "keeps the optimistic mark of a local whose miss passes" do
+      scope = Rigor::Scope.empty.with_local(:y, nilable).with_optimistic_local(:y, cause, miss: true)
       unmatched = unmatched_of("y = 1\ncase y\nin nil then 1\nend", scope)
 
       expect(unmatched.local(:y)).to eq(string)
       expect(unmatched.optimistic_local(:y)).to eq(cause)
     end
 
-    it "keeps the optimistic mark of an instance variable" do
-      cause = Rigor::Inference::OptimisticOrigin::IMPLICITLY_RETURNS_NIL
-      scope = Rigor::Scope.empty.with_ivar(:@y, nilable).with_optimistic_ivar(:@y, cause, miss: nil)
+    it "drops the optimistic mark of a local whose miss is the `nil` it excludes" do
+      scope = Rigor::Scope.empty.with_local(:y, nilable).with_optimistic_local(:y, cause, miss: nil)
+
+      expect(unmatched_of("y = 1\ncase y\nin nil then 1\nend", scope).optimistic_local(:y)).to be_nil
+    end
+
+    it "keeps the optimistic mark of an instance variable whose miss passes" do
+      scope = Rigor::Scope.empty.with_ivar(:@y, nilable).with_optimistic_ivar(:@y, cause, miss: true)
       unmatched = unmatched_of("case @y\nin nil then 1\nend", scope)
 
       expect(unmatched.ivar(:@y)).to eq(string)

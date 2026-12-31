@@ -351,6 +351,27 @@ RSpec.describe Rigor::Inference::StatementEvaluator::GuardDoubt, type: :runner d
     end
   end
 
+  describe "a loop" do
+    it "still reports a read above the clause, which the mark does not reach over the back edge" do
+      # Flip this when #1501 is fixed: `x` is `2` from the second pass on, so `x.succ` raises nothing.
+      rules = reports(<<~RUBY)
+        def f(vs)
+          x = nil
+          i = 0
+          while i < vs.size
+            x.succ unless i.zero?
+            case vs[i]
+            in Integer => x if x > 100 then break
+            else nil
+            end
+            i += 1
+          end
+        end
+      RUBY
+      expect(rules).to include([5, "call.undefined-method"])
+    end
+  end
+
   describe "a narrowing a call in the guard may undo (Refs #1501)" do
     it "reports nothing on an instance variable" do
       # `swap` returns `false`, so the condition report is right.

@@ -453,6 +453,13 @@ module Rigor
         path ? [path.first] : ReceiverAlias.mutated_reads(receiver)
       end
 
+      # The variable reads `node` itself changes in place, on the terms a block body's sites are read
+      # ({.mutation_site}, {.site_reads}), resolved in `base_scope`.
+      def mutation_reads(node, base_scope)
+        site = mutation_site(node) { StatementEvaluator.new(scope: base_scope) }
+        site ? site_reads(site) : NO_NAMES
+      end
+
       # A call to a method on `self` (implicit or explicit) that passes a local as an argument — the only kind
       # the callee floor can report a site for, so the only kind worth resolving.
       def callee_call?(node)

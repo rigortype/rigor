@@ -528,6 +528,81 @@ def loop_mark_beside_a_forgotten_one(s, items, flag)
 end
 
 p((loop_mark_beside_a_forgotten_one("a1", ["z"], true) rescue :raised))
+# The same join, with each other way a caller asks before it forgets. Ruby raises in none.
+
+def a_match_in_an_argument_past_the_join(s, flag)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  if flag
+    [1].each { |v| lit === v }
+  else
+    i = 0
+    while i < 1
+      s =~ /(z)/
+      i += 1
+    end
+  end
+  [s[/(\d+)/]].first
+  return 1 unless $1
+  $1.foo rescue 1
+end
+
+def a_match_in_a_value_past_the_join(s, flag)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  if flag
+    [1].each { |v| lit === v }
+  else
+    i = 0
+    while i < 1
+      s =~ /(z)/
+      i += 1
+    end
+  end
+  arr = [s[/(\d+)/]]
+  return 1 unless $1
+  $1.foo rescue 1
+end
+
+def a_match_in_a_when_clause_past_the_join(s, flag)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  if flag
+    [1].each { |v| lit === v }
+  else
+    i = 0
+    while i < 1
+      s =~ /(z)/
+      i += 1
+    end
+  end
+  re = /(\d+)/
+  case s
+  when re then 1
+  when Integer then 2
+  else ($1.foo rescue 1) if $1
+  end
+end
+
+def a_match_in_a_later_block_past_the_join(s, flag)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  if flag
+    [1].each { |v| lit === v }
+  else
+    i = 0
+    while i < 1
+      s =~ /(z)/
+      i += 1
+    end
+  end
+  [1].each { |e| ($1.foo rescue 1) if $1; s =~ /(\d+)/ }
+end
+
+p a_match_in_an_argument_past_the_join("a1", true), a_match_in_an_argument_past_the_join("a1", false)
+p a_match_in_a_value_past_the_join("a1", true), a_match_in_a_value_past_the_join("a1", false)
+p a_match_in_a_when_clause_past_the_join("a1", true), a_match_in_a_when_clause_past_the_join("a1", false)
+p a_match_in_a_later_block_past_the_join("a1", true), a_match_in_a_later_block_past_the_join("a1", false)
 p retry_then_a_condition("a1"), retry_then_a_call("a1"), guarded_pin("a1"), unjudged_operator_after("a1", "b")
 p case_eq_local("a1"), when_local("a1"), when_integer("a1")
 p pinned_local("a1"), ivar_receiver("a1"), pinned_ivar("a1")

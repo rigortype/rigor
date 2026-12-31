@@ -44,10 +44,10 @@ RSpec.describe "nil pattern narrowing", type: :runner do
   end
 
   it "still reports a use of the subject inside the `nil` arm" do
-    expect(rules("case s\nin nil then s.upcase\nelse 1\nend")).to eq(["call.undefined-method"])
+    expect(rules("case s\nin nil then s.upcase\nelse 1\nend")).to eq(["call.possible-nil-receiver"])
   end
 
-  it "leaves `nil` on the matched edge and narrows it only where the pattern holds nothing else" do
+  it "takes `nil` out of the unmatched edge and leaves the matched one as it was" do
     body = <<~RUBY
       case s
       in nil then dump_type(s)
@@ -58,7 +58,7 @@ RSpec.describe "nil pattern narrowing", type: :runner do
       else dump_type(s)
       end
     RUBY
-    expect(dumps(body)).to eq(["nil", "String", "String?", "String"])
+    expect(dumps(body)).to eq(["String?", "String", "String?", "String"])
   end
 
   it "takes `true` out of a type that is not a finite union of literals" do
@@ -124,15 +124,15 @@ RSpec.describe "nil pattern narrowing", type: :runner do
     expect(dumps(body, prelude: "class Hook\n  def self.===(_) = false\nend")).to eq(["String?"])
   end
 
-  it "narrows only the matched edge before a clause that may run code" do
+  it "leaves the unmatched edge alone before a clause that may run code" do
     body = <<~RUBY
       case s
-      in nil then dump_type(s)
+      in nil | Array then 2
       in ^s then 2
       else dump_type(s)
       end
     RUBY
-    expect(dumps(body)).to eq(["nil", "String?"])
+    expect(dumps(body)).to eq(["String?"])
   end
 
   it "proves nothing in a chain that writes the subject" do

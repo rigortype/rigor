@@ -123,21 +123,17 @@ module Rigor
         end
 
         # Issue #4385 — `[matched, unmatched]` for a pattern with a `nil`, `true` or `false` alternative over a subject
-        # {.literal_edges} cannot read (`String?`), or nil. `reader` is the `Narrowing` method that narrows a `when` of
-        # those alternatives, so `in nil` removes `nil` where `when nil` does. The matched edge narrows only where the
-        # pattern holds nothing else. A finite union of literals is {.literal_edges}' own, and an instance variable
-        # of one keeps its unmatched edge (issue #4255).
+        # {.literal_edges} does not narrow (`String?`), or nil. `reader` is the `Narrowing` method that narrows a `when`
+        # of those alternatives, so the unmatched edge loses `nil` where `when nil` does. The matched edge is left
+        # alone, so nothing inside a `nil` arm reads differently. An instance variable of a finite union of literals
+        # keeps its unmatched edge (issue #4255).
         def singleton_edges(subject, pattern, scope, reader, rewritten = NO_NAMES)
           nodes = singleton_alternatives(pattern)
           slot = singleton_slot(subject, pattern, scope, rewritten) unless nodes.empty?
           return nil unless slot
+          return nil if slot.kind == :ivar && literal_types(slot.current, [Type::Combinator.constant_of(nil)])
 
-          finite = literal_types(slot.current, [Type::Combinator.constant_of(nil)])
-          literals = literal_nodes(pattern)
-          return nil if finite && literals
-
-          matched, unmatched = Narrowing.send(reader, subject, nodes, scope)
-          [literals&.size == nodes.size ? matched : scope, finite && slot.kind == :ivar ? scope : unmatched]
+          [scope, Narrowing.send(reader, subject, nodes, scope).last]
         end
 
         # The slot {.singleton_edges} narrows, or nil: the pattern runs no code and matches no Regexp, and nothing
@@ -149,14 +145,6 @@ module Rigor
           slot = Narrowing.send(:case_subject_slot, subject, scope)
           slot unless slot.nil? ||
                       (rewritten | OperandEffects.written_variables(pattern)).map(&:to_sym).include?(slot.name)
-        end
-
-        # {.singleton_edges} for an `in` clause, placed as {.clause_scopes} places one of literals.
-        def singleton_clause_scopes(subject, pattern, scope, place)
-          return nil if place && !place.negative?
-
-          edges = singleton_edges(subject, pattern, scope, :case_when_scopes)
-          edges && place ? [edges.first, scope] : edges
         end
 
         # `outer`, and the variables `node` writes or captures into when it is an `&&` / `||` chain or a conditional

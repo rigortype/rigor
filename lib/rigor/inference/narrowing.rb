@@ -669,7 +669,8 @@ module Rigor
         pattern = clause.pattern
         place = opaque && (index <=> opaque)
         InPatterns.clause_scopes(subject, pattern, scope, place) ||
-          InPatterns.singleton_clause_scopes(subject, pattern, scope, place) || in_pattern_regex_scopes(pattern, scope)
+          (place.nil? && InPatterns.singleton_edges(subject, pattern, scope, :case_when_scopes)) ||
+          in_pattern_regex_scopes(pattern, scope)
       end
 
       # When every condition is a `RegularExpressionNode` literal, the body edge narrows the

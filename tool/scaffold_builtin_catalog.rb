@@ -46,6 +46,7 @@
 
 require "optparse"
 require "fileutils"
+require "prism"
 
 ROOT = File.expand_path("..", __dir__)
 
@@ -162,23 +163,49 @@ def edit_file!(rel, dry_run:)
   PLANNED_WRITES[full] = new_body
 end
 
-# Replaces the first match of `anchor` with what the block makes of its MatchData. Aborts when the anchor is gone:
-# a silent miss leaves the catalog unrouted (#4468).
-def insert_at!(body, anchor, what)
-  match = anchor.match(body)
-  return "#{match.pre_match}#{yield(match)}#{match.post_match}" if match
+def missing_anchor!(what)
+  abort("[scaffold] cannot find where to add #{what}; nothing was written. Update the lookup in #{$PROGRAM_NAME}.")
+end
 
-  abort("[scaffold] cannot find where to add #{what}; nothing was written. Update the anchor in #{$PROGRAM_NAME}.")
+# The Array or Hash literal assigned to constant `name`, through `.freeze` or `Ractor.make_shareable(...)`.
+def table_literal(body, name)
+  nodes = [Prism.parse(body).value]
+  while (node = nodes.shift)
+    if node.is_a?(Prism::ConstantWriteNode) && node.name == name.to_sym
+      value = node.value
+      value = value.arguments&.arguments&.first || value.receiver while value.is_a?(Prism::CallNode)
+      return value if value.is_a?(Prism::ArrayNode) || value.is_a?(Prism::HashNode)
+    end
+    nodes.concat(node.compact_child_nodes)
+  end
+end
+
+def table_key?(body, name, key)
+  table = table_literal(body, name) || missing_anchor!("the #{name} row")
+  table.elements.any? { |pair| pair.key.is_a?(Prism::StringNode) && pair.key.unescaped == key }
+end
+
+# Adds `row` on its own lines after the last element of the table `name`, keeping a trailing comma or comment on that
+# element's line. Read from the syntax tree because a pattern that misses the table leaves the catalog unrouted, and
+# one that runs past it edits the next table (#4468).
+def append_row!(body, name, row)
+  table = table_literal(body, name)
+  last = table&.elements&.last
+  missing_anchor!("the #{name} row") if last.nil? || last.location.end_line == table.closing_loc.start_line
+
+  offset = last.location.end_offset
+  head = body.byteslice(0, offset)
+  rest_of_line, tail = body.byteslice(offset..).split("\n", 2)
+  rest_of_line = ",#{rest_of_line}" unless rest_of_line.lstrip.start_with?(",")
+  indented = row.gsub(/^(?=.)/, " " * last.location.start_column)
+  "#{head}#{rest_of_line}\n#{indented}\n#{tail}"
 end
 
 # ---------------------------------------------------------------------
 # Templates
 # ---------------------------------------------------------------------
 
-# Matches the existing two-space indentation inside the TOPICS hash literal. `<<~` strips the heredoc's common leading
-# whitespace, so we re-add a uniform two-space prefix afterwards (the body's natural indent is already correct relative
-# to the entry's own brace).
-topics_block = <<~ENTRY.chomp.gsub(/^/, "  ")
+topics_block = <<~ENTRY.chomp
   "#{topic}" => {
     init_function: "#{init_fn}",
     ruby_c_path: "#{c_path}",
@@ -190,8 +217,6 @@ topics_block = <<~ENTRY.chomp.gsub(/^/, "  ")
     output_path: "data/builtins/ruby_core/#{topic}.yml"
   }
 ENTRY
-
-base_class_vars_row = rb_global ? %(  "#{rb_global}" => "#{class_name}") : nil
 
 loader_header_lines =
   if options[:module_kind]
@@ -303,21 +328,12 @@ dry_run = options[:dry_run]
 
 # 1. TOPICS entry + (optional) BASE_CLASS_VARS row
 edit_file!(EXTRACTOR_PATH, dry_run: dry_run) do |body|
-  next body if body.include?("\"#{topic}\" =>")
+  next body if table_key?(body, "TOPICS", topic)
 
-  new_body = body
-  if base_class_vars_row && !new_body.include?("\"#{rb_global}\" =>")
-    # Insert before the `}.freeze` that closes BASE_CLASS_VARS.
-    new_body = insert_at!(new_body, /(BASE_CLASS_VARS = \{\n.*?)(\n\}\.freeze)/m, "the BASE_CLASS_VARS row") do |match|
-      "#{match[1]},\n#{base_class_vars_row}#{match[2]}"
-    end
+  if rb_global && !table_key?(body, "BASE_CLASS_VARS", rb_global)
+    body = append_row!(body, "BASE_CLASS_VARS", %("#{rb_global}" => "#{class_name}"))
   end
-
-  # Insert before the `}.freeze` that closes TOPICS. The TOPICS hash's last entry has no trailing comma, so we add one
-  # to its closing brace before appending the new block.
-  insert_at!(new_body, /(TOPICS = \{\n.*?  \})(\n\}\.freeze)/m, "the TOPICS entry") do |match|
-    "#{match[1]},\n#{topics_block}#{match[2]}"
-  end
+  append_row!(body, "TOPICS", topics_block)
 end
 
 # 2. Loader file
@@ -327,22 +343,16 @@ write_file!(LOADER_PATH, loader_template, dry_run: dry_run)
 edit_file!(DISPATCHER_PATH, dry_run: dry_run) do |body|
   next body if body.include?("Builtins::#{CATALOG_CONST}")
 
-  # Add the require_relative line next to the others. Both class
-  # and module catalogs need this so the constant exists at boot.
-  body = insert_at!(
-    body,
-    /(require_relative "\.\.\/builtins\/[a-z_]+_catalog"\n)(?!require_relative "\.\.\/builtins\/[a-z_])/,
-    "the require_relative line"
-  ) { |match| "#{match[1]}require_relative \"../builtins/#{topic}_catalog\"\n" }
+  # Both class and module catalogs need the require_relative line so the constant exists at boot.
+  last_require = body[/.*^require_relative "\.\.\/builtins\/\w+_catalog"\n/m] || missing_anchor!("the require_relative line")
+  body = "#{last_require}require_relative \"../builtins/#{topic}_catalog\"\n#{body.delete_prefix(last_require)}"
 
-  # Append the row before the table's closing bracket, at the last row's own indentation. The leading `::` keeps a
-  # name Rigor also defines under its own namespaces from resolving there.
-  table = options[:module_kind] ? "MODULE_CATALOGS" : "CATALOG_BY_CLASS"
+  # The leading `::` keeps a name Rigor also defines under its own namespaces from resolving there.
   entry = %(Builtins::#{CATALOG_CONST}, "#{class_name}")
-  entry = "[#{entry}]" unless options[:module_kind]
-  insert_at!(body, /(#{table} = Ractor\.make_shareable\(\[\n(?:.*\n)*?)( *)(\[.*\])(\n *\]\))/, "the #{table} row") do |match|
-    head, indent, last_row, close = match.captures
-    "#{head}#{indent}#{last_row},\n#{indent}[::#{class_name}, #{entry}]#{close}"
+  if options[:module_kind]
+    append_row!(body, "MODULE_CATALOGS", "[::#{class_name}, #{entry}]")
+  else
+    append_row!(body, "CATALOG_BY_CLASS", "[::#{class_name}, [#{entry}]]")
   end
 end
 
@@ -358,7 +368,8 @@ unless options[:module_kind]
   edit_file!(INTEGRATION_SPEC_PATH, dry_run: dry_run) do |body|
     next body if body.include?("fixtures/#{topic}_catalog.rb")
 
-    insert_at!(body, /^end\n\z/, "the integration example") { "\n#{integration_describe}end\n" }
+    missing_anchor!("the integration example") unless body.end_with?("\nend\n")
+    "#{body.delete_suffix("end\n")}\n#{integration_describe}end\n"
   end
 end
 
@@ -390,6 +401,7 @@ inspect_step =
   else
     "Run `bundle exec ruby tool/extract_builtin_catalog.rb #{topic}`, then read\n     #{yaml_path}"
   end
+require_note = "If Ruby does not load #{class_name} at boot, `require` its library at the\n     top of the loader file, as date_catalog.rb does."
 landing_steps = <<~STEPS.gsub(/^(?=.)/, "  ").chomp
   3. Run `make verify-changed`, commit, and push a Draft PR: CI runs
      the self-check over the whole of `lib`.
@@ -408,6 +420,7 @@ if options[:module_kind]
       2. Add an `assert_type` fixture that reaches the module through
          a class that includes it: `MODULE_CATALOGS` answers only
          when the receiver's own catalog has no entry for the method.
+         #{require_note.gsub("\n     ", "\n         ")}
     #{landing_steps}
   CHECKLIST
 else
@@ -422,6 +435,7 @@ else
          naming the indirect mutator helper). If #{class_name} inherits from
          a class already in `CATALOG_BY_CLASS`, move its row above that
          class: the first matching row wins.
+         #{require_note.gsub("\n     ", "\n         ")}
       2. Replace the placeholder in
          #{FIXTURE_PATH} with receiver-specific
          `assert_type` projections that exercise the new catalog.

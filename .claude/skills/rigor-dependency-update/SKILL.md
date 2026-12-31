@@ -121,10 +121,11 @@ Re-audit `lib/rigor/cache/rbs_environment_marshal_patch.rb` on every
 
 - Each hook installs only where the class lacks it: `:_dump` on
   `Location`, `Namespace` and `TypeName`, `:marshal_dump` on
-  `AST::Comment` and `AST::Annotation`. An `rbs` that ships either
-  method makes that hook silently inert, and Marshal prefers
-  `marshal_dump` over a `_dump` the patch adds, so look for both names
-  on all five classes, not only for the memoisation.
+  `AST::Comment` and `AST::Annotation`. An `rbs` that ships the
+  guarded method makes that hook silently inert, and one that ships
+  `marshal_dump` beside a patched `_dump` wins, because Marshal prefers
+  `marshal_dump`. Look for both names on all five classes, not only for
+  the memoisation.
 - `grep -rn '@hash'` over the new `rbs`'s `lib/`: a hit outside the
   type-name and namespace sites the patch names is a new carrier.
 - Invalid UTF-8 handed to `RBS::Parser` raises a bare `ArgumentError`.
@@ -136,11 +137,10 @@ Re-audit `lib/rigor/cache/rbs_environment_marshal_patch.rb` on every
 The gemspec admits `prism >= 1.0, < 3.0`, and `make verify` proves only the
 version in `Gemfile.lock`. CI's `prism-compat` job runs a named list of specs
 and the self-check on prism 1.x, so a new spec that depends on the prism line
-has to be added to that list. The majors differ in node classes, bundled RBS
-and the parse of a few literals; the engine reads those through
-`Source::PrismNodeClasses`, `Source::BlockParameter` and
-`RbsLoader::PRISM_LINE_VENDORED_DIRS`, so a new difference goes there rather
-than into a caller.
+has to be added to that list. Look for an existing seam before handling a
+new difference in a caller: `Source::PrismNodeClasses` and
+`Source::BlockParameter` for node classes, `Analysis::ParseErrorFilter` for
+parse errors, `RbsLoader::PRISM_LINE_VENDORED_DIRS` for the bundled RBS.
 
 ## Layer 2 — Nix Flake dev environment (`nix flake update`)
 
@@ -199,13 +199,15 @@ The rebuild dependency makes the order matter when both layers move:
 1. Before any update: measure the allocation baseline
    (§ "Record the perf-gate shift").
 2. Layer 1: `bundle update`, then regenerate `nix/` (a no-op when nothing
-   it resolves moved; same commit) and, when `rbs` moved, the builtin
-   catalogs (same commit); review, commit.
+   it resolves moved; same commit) and, when `rbs` or `prism` moved, the
+   steps in its section above (same commit); review, commit.
 3. Layer 2: `nix flake update`, commit.
 4. **After** the Flake update, rebuild the native extensions against the
    freshly-rebuilt Ruby:
    `rm -rf vendor/bundle && nix develop --command bundle install`.
 5. `make verify` — must run *after* step 4, or the stale extensions fail it.
+   Then the `nix build` below when `nix/` moved, and the second allocation
+   measurement.
 
 ## Verify
 
@@ -216,8 +218,9 @@ nix develop --command git diff --check
 
 `make verify` (test + lint + `check` + `check-plugins`) must be green under
 the **new** toolchain and **freshly-compiled** gems — it is the proof both
-layers are healthy together. Only `Gemfile.lock` and `flake.lock` should be
-in `git status` (`vendor/bundle` and `nix/vendor/bundle` stay untracked);
+layers are healthy together. `git status` should be clean, and
+`git diff --name-only origin/master...HEAD` should name only `Gemfile.lock`
+and `flake.lock` (`vendor/bundle` and `nix/vendor/bundle` are ignored);
 `nix/Gemfile.lock` and `nix/gemset.nix` join them when the package lock
 moved, and `data/builtins/ruby_core/*.yml` when `rbs` moved.
 

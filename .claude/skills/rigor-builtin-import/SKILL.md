@@ -108,7 +108,7 @@ Common decisions at this stage:
 
 - *RBS for multi-class topics*: when one Init function defines several classes (e.g. `Init_String` defines both `String` and `Symbol`), list every RBS file you want resolved. The extractor's `RbsCatalog` takes a `class_name => path` map.
 - *C body indexing across files*: `c_index_paths` is the search list for cfunc bodies. Adding `references/ruby/bignum.c` to the Numeric topic recovered `rb_int_powm` for example. If the topic's methods delegate into siblings (`rb_str_*` helpers in `string.c` only, but `rb_ary_*` helpers split across `array.c` + `internal/array.h`), include every `.c` file the cfunc bodies might live in.
-- *Class-var aliases*: `BASE_CLASS_VARS` already maps `rb_cArray`, `rb_cHash`, `rb_cIO`, `rb_cFile`, `rb_eIndexError`, etc. If your topic's Init block references a global the table does not know, add it once and every future topic benefits.
+- *Class-var aliases*: `BASE_CLASS_VARS` already maps `rb_cArray`, `rb_cHash`, `rb_eIndexError`, etc. If your topic's Init block references a global the table does not know, add it once and every future topic benefits.
 
 Run the extractor:
 
@@ -134,7 +134,7 @@ For an entirely new class family, add a singleton loader under `lib/rigor/infere
 HASH_CATALOG = MethodCatalog.for_topic("hash", mutating_selectors: { "Hash" => Set[…] })
 ```
 
-Then route the new singleton with a row in `MethodDispatcher::ConstantFolding`; a catalog without one is loaded and never consulted. A class goes in `CATALOG_BY_CLASS`, where the first row the receiver `is_a?` wins, so a subclass row goes above its superclass. A module goes in `MODULE_CATALOGS`, which is matched against the receiver's ancestors and answers only when the class's own catalog has no entry for the method. For a class that already has a loader (e.g. you're extending `STRING_CATALOG` because you added `string.rb` extraction), no Ruby code change is required — re-running the extractor is enough.
+Then route the new singleton with a row in `MethodDispatcher::ConstantFolding`; a catalog without one is loaded and never consulted. A class goes in `CATALOG_BY_CLASS`, where the first row the receiver `is_a?` wins, so a subclass row goes above its superclass. A module goes in `MODULE_CATALOGS`, which is matched against the receiver's ancestors and answers only when the class's own catalog has no entry for the method. The row names the constant at load time, so a class Ruby does not load at boot needs its library required in the loader file (`date_catalog.rb` does this). For a class that already has a loader (e.g. you're extending `STRING_CATALOG` because you added `string.rb` extraction), no Ruby code change is required — re-running the extractor is enough.
 
 ### Stage 5 — Decide which catalog `:leaf` entries are actually safe
 
@@ -154,14 +154,14 @@ That listing omits aliases, which sit in each class's `aliases:` map without a `
 
 Add any false-positive `:leaf`s to the topic's blocklist. Conservatism wins: a blocked-but-safe method is a missed fold opportunity (small loss); an allowed-but-mutating method is a soundness bug (large loss).
 
-When in doubt, write a one-line probe (`bundle exec exe/rigor check /tmp/probe.rb`) that exercises the suspect method on a `Constant` literal and check whether the result is plausible.
+When in doubt, write a probe that calls the suspect method on a literal inside `dump_type(…)` (after `require "rigor/testing"; include Rigor::Testing`), run `nix develop --command bundle exec exe/rigor check tmp/probe.rb`, and check whether the printed type is plausible. Without `dump_type` a wrong fold prints nothing.
 
 ### Stage 6 — Decide which RBS-side returns deserve a refinement override
 
 The robustness principle (ADR-5) directs you to tighten returns where you can prove a precise carrier. Common candidates:
 
 - **`#size` / `#length` / `#count` / `#bytesize`** on a container always return non-negative-int. `MethodDispatcher::ShapeDispatch` already handles this for Array / String / Hash / Set / Range. Extend `SIZE_RETURNING_NOMINALS` if you import a new container.
-- **`#empty?` / `#any?` / `#none?`** on a non-empty refinement (`Difference[Array, Tuple[]]`) collapses to `Constant[false]` / `Constant[true]`. The empty-removal projection in `ShapeDispatch#dispatch_difference` already covers Array / Hash / Set / String.
+- **`#empty?`** on a non-empty refinement (`Difference[Array, Tuple[]]`) collapses to `Constant[false]`. Not `#any?` / `#none?`, which test the elements: `[nil].any?` is `false`. The empty-removal projection in `ShapeDispatch#dispatch_difference` already covers Array / Hash / Set / String.
 - **Methods that the RBS sig declares as `String` but that always return a non-empty string.** Tighten via `%a{rigor:v1:return: non-empty-string}` directly in the project's `.rbs` (the user opts in).
 
 Do NOT tighten:

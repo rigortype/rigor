@@ -42,7 +42,8 @@ on it is not reported, after `zip` or `product` with an untyped argument, after 
 `StringIO.open(nil)` (Ruby takes the `nil`; the signatures do not declare it), after `scan` or `File.open` where an
 `untyped` or `nil`-able argument splits the overloads, and wherever an overload names a standard
 library, gem or project class (`Logger`, `StringIO`, `Pathname`), which the class row calls apart from no other: only
-two classes Ruby has before it loads a file are (amendment 2026-12-31 of ADR-140).
+two classes Ruby has before it loads a file are (amendment 2026-12-31 of ADR-140). Likewise only a core interface can
+refuse an argument for a method it lacks, and only a core class.
 
 The precedent fits closely: the ADR's amendment already states both rules. What is new is accepting their measured cost where one corpus passes the limit.
 

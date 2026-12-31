@@ -81,6 +81,8 @@ module Rigor
       def descendants_within: (String | Symbol class_name, Integer limit) -> Array[untyped]?
       # sig-gen gap: #160 — sig-gen cannot type the walk over an entry's declarations.
       def declared_in_core?: (String | Symbol class_name) -> bool
+      # sig-gen gap: #160 — sig-gen cannot type the read of an interface's declaration out of the environment.
+      def interface_declared_in_core?: (String | Symbol name) -> bool
       # sig-gen gap: #160 — sig-gen cannot type a memo read out of `@state`; `ParamOverlap` files it by the two names.
       def proven_apart_memo: () -> Hash[String, Hash[String, bool]]
       def instance_definition: (String | Symbol class_name) -> ::RBS::Definition?

@@ -2475,6 +2475,16 @@ module Rigor
         false
       end
 
+      # True when the interface `name` is declared by the core signatures.
+      def interface_declared_in_core?(name)
+        rbs_name = parse_type_name(name.to_s)
+        entry = rbs_name && env&.interface_decls&.[](rbs_name)
+        path = entry && self.class.declaration_buffer_name(entry.decl)
+        !path.nil? && core_roots.any? { |root| path.start_with?(root) }
+      rescue ::RBS::BaseError
+        false
+      end
+
       # True when `class_name` is declared by Ruby core or a stdlib library (see {#core_stdlib_classes}).
       def core_or_stdlib_class?(class_name)
         core_stdlib_classes.include?(class_name.to_s.delete_prefix("::"))

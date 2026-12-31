@@ -344,8 +344,9 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
       expect(verdict("[int]", c.tuple_of(const("a")))).to eq(:unknown)
     end
 
-    it "6: a private member is missing" do
-      expect(verdict("ReachTruth::_Puts", const(1))).to eq(:none)
+    it "6: a member missing from an interface outside core/ proves nothing, private or not" do
+      expect(verdict("ReachTruth::_Puts", const(1))).to eq(:unknown)
+      expect(verdict("_ToStr", const(1))).to eq(:none)
     end
 
     it "6: a literal takes only a Constant of its own class" do
@@ -353,8 +354,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
     end
 
     it "6: a declared descendant carrying the member withholds :none" do
-      expect(verdict("ReachTruth::_Bit", nominal("Numeric"))).to eq(:unknown)
-      expect(verdict("ReachTruth::_Bit", nominal("Float"))).to eq(:none)
+      expect(verdict("_Range", nominal("Enumerator"))).to eq(:unknown)
+      expect(verdict("_Range", nominal("Integer"))).to eq(:none)
     end
 
     it "6: a bounded method variable, an intersection or a proc inside the parameter withholds :all" do

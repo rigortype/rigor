@@ -355,11 +355,19 @@ module Rigor
 
           missing = names.reject { |member| public_member?(definition, member) }
           unless missing.empty?
-            return proven_missing?(missing, argument, definition, context) ? :none : :unknown
+            closed = core_surface?(rbs_type, argument, loader)
+            return closed && proven_missing?(missing, argument, definition, context) ? :none : :unknown
           end
           return :unknown if names.any? { |member| undefined_member?(definition, member) }
 
           rbs_type.args.empty? || FreeArguments.all?(rbs_type.args, overload) ? :all : :unknown
+        end
+
+        # A member the signatures leave out is taken as absent only between a core interface and a class Ruby has
+        # before it loads a file. A library's or project's signature may omit a method it has (`CSV#close`, a core
+        # extension's `String#blank?`), so there a missing member proves nothing.
+        def core_surface?(interface, argument, loader)
+          loader.interface_declared_in_core?(interface.name.to_s) && boot_class?(argument.name, loader)
         end
 
         def interface_decidable?(argument, loader)
@@ -563,7 +571,8 @@ module Rigor
                              :instance_class_row, :singleton_class_row, :known_class?, :refinement?, :shaped?,
                              :accepted_whole,
                              :undefined_member?, :instance_against_singleton, :class_instance_row, :singleton_row,
-                             :literal_row, :interface_row, :interface_decidable?, :proven_missing?, :carries?,
+                             :literal_row, :interface_row, :core_surface?, :interface_decidable?, :proven_missing?,
+                             :carries?,
                              :closed_surface?,
                              :public_member?, :dynamic_responder?, :responder?, :variable_row, :substituted,
                              :substituted_class_row, :shape_row, :method_type_param, :translate,

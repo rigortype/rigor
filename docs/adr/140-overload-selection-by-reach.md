@@ -88,7 +88,7 @@ durable record):
 | `C[args]` | the class row is `:all` and `Acceptance` answers `yes` | by the class row only; type arguments never exclude | `:unknown` |
 | literal, `nil`, `bool` | an equal `Constant` | a different `Constant`; an unrelated class | same class: `:part` |
 | alias | the expansion's verdict (`RbsLoader#expand_type_alias`) | the expansion's verdict | unresolved: `:unknown` |
-| interface | `A` is core or stdlib and has every member, and the type arguments, if any, are the method's own free variables (amendment 2026-12-13) | `A` is core or stdlib, lacks a member and its signature is no skeleton (#4310) | `:unknown` (a project class; any other type arguments) |
+| interface | `A` is core or stdlib and has every member, and the type arguments, if any, are the method's own free variables (amendment 2026-12-13) | the interface is declared in `core/`, `A` is a core class that lacks a member, and its signature is no skeleton (amendment 2026-12-31, #4310) | `:unknown` (a project class; a member missing outside `core/`; any other type arguments) |
 | union, optional | some member `:all` | every member `:none` | `:unknown` if any member is, else `:part` |
 | intersection | every member `:all` | some member `:none` | `:unknown` |
 | method type variable | unbounded; or the bound's verdict | the bound's verdict (#3033) | |
@@ -338,3 +338,11 @@ not define) and the proof `call.argument-type-mismatch` reads (`ClassObjectFlow.
 superclass. A standard library, gem or project class, a module and an unresolved name are undecided. `:unknown` is
 undecided: the walk goes on, the parameter stays unbound where the overloads disagree, and no other overload is bound
 in its place (#3994).
+
+The interface row's `:none` rests on a member being absent, and the same holds of it. A library's or project's
+signature may leave out a method the class has (`CSV#close`; a core extension's `String#blank?`, against an interface
+the project declares). So it MUST also answer `:unknown` unless the interface is declared in `core/` **and** the
+argument's class is one of the classes above. `:all` is read from presence and is unchanged.
+
+A missing member is the one place left where the absence of something is taken as proof. It stays for a core interface
+and a core class, so a gem that adds such a method to such a class (`Integer#to_str`) is read as not having it.

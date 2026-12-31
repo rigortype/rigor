@@ -24,7 +24,13 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
       class Array[unchecked out Elem]
         def alike_to: (self) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
       end
+      interface _Blank
+        def blank?: () -> bool
+      end
       class Pick
+        def shut: (_Closable) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
+        def path: (_ToStr) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
+        def blank: (_Blank) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
         def ints: () -> Array[Integer]
         def count: (Integer) { (Integer) -> void } -> void | (String, String) { (String) -> void } -> void
         def any: () -> untyped
@@ -174,6 +180,19 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
         Box.of_float.plain("s") { |v| v.upcase }
       RUBY
     end
+  end
+
+  # A signature outside `core/` may leave out a method its class has (`CSV#close`), and a library may add one to a
+  # core class (`String#blank?`), so a missing member there is no proof.
+  it "does not prove a member missing from a standard library class or from a project's interface" do
+    source = %(require "csv"\npk = Pick.new\npk.shut(CSV.new("a,b")) { |v| Rigor.dump_type(v) }\n)
+    dumped = analyze(source, sig: sig).diagnostics.select { |d| d.rule.to_s == "dump.type" }
+
+    expect(dumped.map(&:message)).to eq(["dump_type: Dynamic[top]"])
+    expect(bound('path(StringScanner.new("")) { |v| Rigor.dump_type(v) }')).to eq(["Dynamic[top]"])
+    expect(bound('path(1) { |v| Rigor.dump_type(v) }')).to eq(["String"])
+    expect(bound('blank("x") { |v| Rigor.dump_type(v) }')).to eq(["Dynamic[top]"])
+    expect(errors('blank("x") { |v| v.even? }')).to eq([])
   end
 
   # ADR-140's class row: two classes are apart only by the core and stdlib proof, so a project class is never ruled

@@ -30,6 +30,10 @@ module ParamOverlapMutants
       find: "refinement?(argument.type) ? :unknown : :part", replace: ":all" },
     { id: "interface_any_class", rule: "the interface row drops core_or_stdlib_class?",
       find: /&&\n\s+loader\.core_or_stdlib_class\?\(argument\.name\)/, replace: "" },
+    { id: "interface_any_interface", rule: "the interface row trusts an omission from a non-core interface",
+      find: "loader.interface_declared_in_core?(interface.name.to_s) && ", replace: "" },
+    { id: "interface_any_argument", rule: "the interface row trusts an omission from a non-boot class",
+      find: " && boot_class?(argument.name, loader)\n", replace: "\n" },
     { id: "interface_no_responder_guard", rule: "the interface row drops the dynamic-responder guard",
       find: "&& !dynamic_responder?(definition, loader)", replace: "" },
     { id: "interface_no_descendant_guard", rule: "the interface row drops the descendant guard",
@@ -75,8 +79,22 @@ module ParamOverlapMutants
                      context),
       oracle.verdict(ReachTruth.param("_ToStr"), c.nominal_of("Exception"), context),
       oracle.verdict(ReachTruth.param("_ToInt"), c.nominal_of("SimpleDelegator"),
-                     oracle::Context.new(delegating, nil, nil, nil, ReachTruth::NO_SOURCE))
+                     oracle::Context.new(delegating, nil, nil, nil, ReachTruth::NO_SOURCE)),
+      oracle.verdict(ReachTruth.param("_ToInt"), c.nominal_of("String"),
+                     oracle::Context.new(responding_loader, nil, nil, nil, ReachTruth::NO_SOURCE)),
+      oracle.verdict(ReachTruth.param("ReachTruth::_Puts"), c.constant_of(1), context),
+      oracle.verdict(ReachTruth.param("_ToStr"), c.nominal_of("StringScanner"),
+                     oracle::Context.new(ReachTruth.loader(libraries: ["strscan"]), nil, nil, nil,
+                                         ReachTruth::NO_SOURCE))
     ]
+  end
+
+  # A signature that reopens a core class with `method_missing`: the one way a boot class answers what it omits.
+  def responding_loader
+    dir = SpecTmpdir.suite_lifetime("reach-responder-")
+    File.write(File.join(dir, "responder.rbs"),
+               "class String\n  def method_missing: (Symbol, *untyped) -> untyped\nend\n")
+    Rigor::Environment::RbsLoader.new(signature_paths: [dir], project_signature_paths: [dir])
   end
 end
 

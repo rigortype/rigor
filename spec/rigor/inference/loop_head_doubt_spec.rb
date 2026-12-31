@@ -221,6 +221,67 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
     expect(reports(source.sub("cell =~ /(z)/", "cell.size"))).to include(["call.undefined-method", 7])
   end
 
+  # Ruby: `run("ab", %w[z z])` prints "Z": the default runs, and matches, in the method's frame.
+  it "marks the head where a closure in a parameter default matches" do
+    source = <<~RUBY
+      def run(s, items, scan = ->(cell) { cell =~ /(z)/ })
+        s = "\#{s}"
+        return if s =~ /(\\d+)/
+        later = false
+        for item in items
+          puts $1.upcase if later
+          later = true
+          scan.call(item)
+        end
+      end
+    RUBY
+    expect(reports(source)).to eq([])
+    expect(reports(source.sub("cell =~ /(z)/", "cell.size"))).to include(["call.undefined-method", 6])
+  end
+
+  # Ruby raises NoMethodError on each call. The third stays unreported (a known limit below), since the closure matches
+  # by then. The frame lists its closures once, and each head asks about them with the types it has.
+  it "asks what a closure's key is at each head" do
+    source = <<~RUBY
+      def run(s, items)
+        key = "b"
+        scan = proc { |cell| cell[key] }
+        return unless s =~ /(\\d+)/
+        for item in items do $1.no_such_a end
+        key = 1
+        for item in items do $1.no_such_b end
+        key = /(z)/
+        for item in items do $1.no_such_c end
+        scan
+      end
+    RUBY
+    expect(reports(source)).to eq([["call.undefined-method", 5], ["call.undefined-method", 7]])
+  end
+
+  # Ruby raises NoMethodError in each: `helper` and the thread match in a frame of their own, and the plain block has
+  # run by the loop.
+  it "asks about no closure of a `def` in the frame, no block that runs in place and no thread's" do
+    ["def helper = ->(cell) { cell =~ /(z)/ }", "ARGV.each { |cell| cell =~ /(z)/ }",
+     "Thread.new { 'z' =~ /(z)/ }"].each do |line|
+      source = "s = ARGV[0].to_s\n#{line}\nexit unless s =~ /(\\d+)/\nfor item in ARGV do $1.no_such_method end\n"
+      expect(reports(source)).to eq([["call.undefined-method", 4]]), line
+    end
+  end
+
+  it "walks a frame's body for its closures once, however many loops it holds" do
+    walks = [1, 6].map do |loops|
+      roots = []
+      allow(Rigor::Inference::MatchRebinding).to receive(:closure_sites).and_wrap_original do |walk, node, *rest|
+        roots << node if rest.empty? && node
+        walk.call(node, *rest)
+      end
+      reports("def run(s, items)\n  return unless s =~ /(\\d+)/\n#{"for item in items do puts $1 end\n" * loops}end\n")
+      roots.size
+    end
+    expect(walks.first).to be_positive
+    expect(walks.last).to eq(walks.first)
+  end
+
   # Ruby: `run("a1", %w[b2 c3])` => ["NONE", "NONE"]. The head asks whether a closure matches before the walk does, when
   # `@unit` is still nil; the walk's own answer, asked after the write, must not be that one.
   it "leaves the walk's own answer about a closure alone" do

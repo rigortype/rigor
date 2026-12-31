@@ -39,7 +39,7 @@ module Rigor
       # the loop has run (`cell[@unit]`) would then be none for the walk too, which forgets a binding on the answer.
       def matching_closure?(head)
         frame = head.match_frame
-        !frame.nil? && [frame.body, frame.parameters].any? { |node| MatchRebinding.matching_closure?(node, head) }
+        !frame.nil? && frame.closure_matches_now?(head)
       end
       private_class_method :matches?, :matching_closure?
     end

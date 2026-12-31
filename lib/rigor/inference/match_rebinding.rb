@@ -344,6 +344,25 @@ module Rigor
         found
       end
 
+      # The nodes under `node`, a frame's body or parameters, that {.makes_closure?} asks about: each `->` literal, and
+      # each call that keeps its block to run later. The source alone decides them; whether one matches is asked with a
+      # scope ({.closure_site_matches?}).
+      def closure_sites(node, sites = [])
+        return sites if !node.is_a?(Prism::Node) || OWN_FRAME_NODES.include?(node.class)
+
+        sites << node if node.is_a?(Prism::LambdaNode) ||
+                         (node.is_a?(Prism::CallNode) && node.block.is_a?(Prism::BlockNode) &&
+                          StoredBlockCall.stores_block?(node))
+        node.rigor_each_child { |child| closure_sites(child, sites) }
+        sites
+      end
+
+      def closure_site_matches?(site, scope)
+        return may_match?(site.body, scope) if site.is_a?(Prism::LambdaNode)
+
+        !FreshFrameBlocks.root_call?(site, scope) && may_match?(site.block.body, scope)
+      end
+
       def stored_block_rebinds?(call_node, scope)
         block = call_node.block
         block.is_a?(Prism::BlockNode) && StoredBlockCall.stores_block?(call_node) &&

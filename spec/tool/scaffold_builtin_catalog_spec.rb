@@ -181,6 +181,25 @@ RSpec.describe "tool/scaffold_builtin_catalog.rb" do
     end
   end
 
+  it "aborts with nothing written when the table is on one line" do
+    body = scaffolded(dispatcher)
+    table = body[/MODULE_CATALOGS = Ractor\.make_shareable\(\[.*?\n *\]\)/m]
+    rewrite(dispatcher, table, table.gsub(/\s+/, " "))
+    before = snapshot
+    output, status = scaffold("--module")
+
+    expect(status).not_to be_success
+    expect(output).to include("cannot find where to add the MODULE_CATALOGS row")
+    expect(snapshot).to eq(before)
+  end
+
+  it "keeps one row for a class global that is already registered" do
+    rows = table_rows(:BASE_CLASS_VARS, extractor)
+    scaffold("--rb-global", "rb_eException")
+
+    expect(table_rows(:BASE_CLASS_VARS, extractor)).to eq(rows)
+  end
+
   it "writes nothing under --dry-run" do
     before = snapshot
     output, status = scaffold("--dry-run")

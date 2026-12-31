@@ -417,10 +417,10 @@ if options[:module_kind]
       1. #{inspect_step}
          and curate the blocklist in
          #{LOADER_PATH}.
+         #{require_note}
       2. Add an `assert_type` fixture that reaches the module through
          a class that includes it: `MODULE_CATALOGS` answers only
          when the receiver's own catalog has no entry for the method.
-         #{require_note.gsub("\n     ", "\n         ")}
     #{landing_steps}
   CHECKLIST
 else
@@ -435,7 +435,7 @@ else
          naming the indirect mutator helper). If #{class_name} inherits from
          a class already in `CATALOG_BY_CLASS`, move its row above that
          class: the first matching row wins.
-         #{require_note.gsub("\n     ", "\n         ")}
+         #{require_note}
       2. Replace the placeholder in
          #{FIXTURE_PATH} with receiver-specific
          `assert_type` projections that exercise the new catalog.

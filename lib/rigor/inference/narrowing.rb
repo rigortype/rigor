@@ -668,9 +668,7 @@ module Rigor
 
         pattern = clause.pattern
         place = opaque && (index <=> opaque)
-        InPatterns.clause_scopes(subject, pattern, scope, place) ||
-          (place.nil? && InPatterns.singleton_edges(subject, pattern, scope, :case_when_scopes)) ||
-          in_pattern_regex_scopes(pattern, scope)
+        InPatterns.clause_scopes(subject, pattern, scope, place) || in_pattern_regex_scopes(pattern, scope)
       end
 
       # When every condition is a `RegularExpressionNode` literal, the body edge narrows the
@@ -1616,7 +1614,7 @@ module Rigor
           return analyse_match_write(node, scope) if node.is_a?(Prism::MatchWriteNode)
 
           InPatterns.literal_edges(node.value, node.pattern, scope, miss_target, rewritten) ||
-            InPatterns.singleton_edges(node.value, node.pattern, scope, :case_clause_edges, rewritten)
+            InPatterns.singleton_edges(node.value, node.pattern, scope, rewritten)
         end
 
         # `[slot, literal type]` for the operand pair, whichever side the literal is on, or nil.

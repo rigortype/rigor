@@ -2,8 +2,8 @@
 
 require "spec_helper"
 
-# Issue #4385 — `in nil`, `in true` and `in false` take that value out of a subject of any type on the edge the pattern
-# did not match, as `when nil` does.
+# Issue #4385 — a pattern with a `nil` alternative takes `nil` out of a subject of any type on the edge the pattern did
+# not match, as `when nil` does.
 RSpec.describe "nil pattern narrowing", type: :runner do
   let(:sig) { { "job.rbs" => "class Job\n  def a: (String?) -> untyped\n  @v: String?\nend\n" } }
 
@@ -61,15 +61,75 @@ RSpec.describe "nil pattern narrowing", type: :runner do
     expect(dumps(body)).to eq(["String?", "String", "String?", "String"])
   end
 
-  it "takes `true` out of a type that is not a finite union of literals" do
+  it "takes `nil` out where it is the right-hand side of an alternation" do
     body = <<~RUBY
-      v = s ? s.dup : true
+      case s
+      in String | nil then 1
+      else dump_type(s)
+      end
+      return if s in "a" | nil
+      dump_type(s)
+    RUBY
+    expect(dumps(body)).to eq(%w[String String])
+  end
+
+  it "takes `true` and `false` out beside `nil`" do
+    body = <<~RUBY
+      v = s ? s.dup : [true, nil].sample
       case v
-      in true then 1
+      in nil | true then 1
       else dump_type(v)
       end
     RUBY
     expect(dumps(body)).to eq(["String"])
+  end
+
+  # Only `nil` is narrowed for a type that is no union of literals (issue #4385).
+  %w[true false].each do |literal|
+    it "leaves the type alone for a `#{literal}` alone" do
+      body = <<~RUBY
+        v = s ? s.dup : #{literal}
+        case v
+        in #{literal} then 1
+        else dump_type(v)
+        end
+        dump_type(v) unless v in #{literal}
+      RUBY
+      expect(dumps(body)).to eq(["String | #{literal}", "String | #{literal}"])
+    end
+  end
+
+  it "keeps the match globals, which `nil ===` does not touch" do
+    body = <<~RUBY
+      return unless s =~ /(x)/
+      case ARGV.first
+      in nil then 1
+      else dump_type($1)
+      end
+      return if ARGV.last in nil
+      dump_type($1)
+    RUBY
+    expect(dumps(body)).to eq(%w[String String])
+  end
+
+  # A marked lookup negated is `false` where it hits and `true` where it misses. Removing `nil` rebinds the variable,
+  # and the miss passes that test, so the doubt stays and neither `if` is read as settled.
+  {
+    "a local" => "x",
+    "an instance variable" => "@x"
+  }.each do |title, name|
+    it "keeps the optimistic mark of #{title} past `case … in nil`" do
+      body = <<~RUBY
+        #{name} = ARGV.empty? ? !%i[a b][ARGV.size] : nil
+        case #{name}
+        in nil then 1
+        else #{name} ? 1 : 2
+        end
+        return if #{name} in nil
+        #{name} ? 1 : 2
+      RUBY
+      expect(rules(body)).to eq([])
+    end
   end
 
   {

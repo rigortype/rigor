@@ -13,7 +13,7 @@ module Rigor
   module Inference
     module Narrowing
       # The `in` patterns whose edges say something about the subject: a bare class (ADR-47 WD3a) and a value pattern
-      # of literals alone (issue #4255), and the `nil`, `true` and `false` a wider type loses (issue #4385). Plain
+      # of literals alone (issue #4255), and the `nil` a wider type loses (issue #4385). Plain
       # functions on Prism nodes and `Rigor::Type` values; binding them into a scope is `Narrowing`'s.
       module InPatterns
         NO_NAMES = [].freeze
@@ -82,17 +82,19 @@ module Rigor
           end
         end
 
-        # `[body_scope, falsey_scope]` for an `in` clause of literals, or nil where it narrows nothing. `place` puts
-        # the clause against the first one that may run code ({.first_opaque}): nil when there is none, -1 before it, 0
-        # or 1 at or past it. Before it the unmatched edge is left as it was, which that clause's code would carry the
-        # narrowing past, and from it on the body too.
+        # `[body_scope, falsey_scope]` for an `in` clause of literals or with a `nil` alternative, or nil where it
+        # narrows nothing. `place` puts the clause against the first one that may run code ({.first_opaque}): nil when
+        # there is none, -1 before it, 0 or 1 at or past it. Before it the unmatched edge is left as it was, which that
+        # clause's code would carry the narrowing past, and from it on the body too.
         def clause_scopes(subject, pattern, scope, place)
-          return nil unless literal_nodes(pattern)
-          return [scope, scope] if place && !place.negative?
+          literals = literal_nodes(pattern)
+          return [scope, scope] if literals && place && !place.negative?
 
-          edges = Narrowing.send(:keep_gradual_marks, pattern, scope, literal_edges(subject, pattern, scope))
+          edges = literals &&
+                  Narrowing.send(:keep_gradual_marks, pattern, scope, literal_edges(subject, pattern, scope))
+          edges ||= singleton_edges(subject, pattern, scope) unless place
           edges = OptimisticOrigin.keep_narrowed_marks(scope, edges) do |probe, *at|
-            literal_edges(subject, pattern, probe, at)
+            literal_edges(subject, pattern, probe, at) || singleton_edges(subject, pattern, probe)
           end
           edges && place ? [edges.first, scope] : edges
         end
@@ -109,8 +111,14 @@ module Rigor
           truthy && Narrowing.send(:literal_slot_edges, scope, slot, truthy, falsey, miss_target)
         end
 
-        # The `nil`, `true` and `false` among the alternatives of `pattern`. One of them matches every subject equal to
-        # it whatever the other alternatives do, so a subject no alternative matched is none of them.
+        # The `nil`, `true` and `false` among the alternatives of `pattern` where `nil` is one, else none. One of them
+        # matches every subject equal to it whatever the other alternatives do, so a subject no alternative matched is
+        # none of them. `true` and `false` alone narrow nothing here (issue #4385 asks for `nil`).
+        def nil_alternatives(pattern)
+          nodes = singleton_alternatives(pattern)
+          nodes.any?(Prism::NilNode) ? nodes : NO_NAMES
+        end
+
         def singleton_alternatives(pattern)
           case pattern
           when Prism::NilNode, Prism::TrueNode, Prism::FalseNode then [pattern]
@@ -122,29 +130,34 @@ module Rigor
           end
         end
 
-        # Issue #4385 — `[matched, unmatched]` for a pattern with a `nil`, `true` or `false` alternative over a subject
-        # {.literal_edges} does not narrow (`String?`), or nil. `reader` is the `Narrowing` method that narrows a `when`
-        # of those alternatives, so the unmatched edge loses `nil` where `when nil` does. The matched edge is left
-        # alone, so nothing inside a `nil` arm reads differently. An instance variable of a finite union of literals
-        # keeps its unmatched edge (issue #4255).
-        def singleton_edges(subject, pattern, scope, reader, rewritten = NO_NAMES)
-          nodes = singleton_alternatives(pattern)
+        # Issue #4385 — `[matched, unmatched]` for a pattern with a `nil` alternative over a subject {.literal_edges}
+        # does not narrow (`String?`), or nil where nothing leaves the subject. The unmatched edge is the entry scope
+        # with the subject's type alone narrowed as `when` narrows it: `nil === x` runs no match, so what `when` forgets
+        # there stays. The matched edge is the entry scope, so nothing inside a `nil` arm reads differently. An instance
+        # variable of a finite union of literals keeps its unmatched edge (issue #4255).
+        def singleton_edges(subject, pattern, scope, rewritten = NO_NAMES)
+          nodes = nil_alternatives(pattern)
           slot = singleton_slot(subject, pattern, scope, rewritten) unless nodes.empty?
           return nil unless slot
           return nil if slot.kind == :ivar && literal_types(slot.current, [Type::Combinator.constant_of(nil)])
 
-          [scope, Narrowing.send(reader, subject, nodes, scope).last]
+          type = Narrowing.send(:case_when_types, scope, slot.current, nodes).last
+          return nil if type == slot.current
+
+          marked = Narrowing.send(:unwrap_case_subject, subject).is_a?(Prism::LocalVariableReadNode) &&
+                   scope.gradual_narrowing?(slot.name)
+          unmatched = Narrowing.send(:case_when_falsey_scope, scope, slot, type, marked)
+          CaseLiterals.keep_range_marks(scope, [scope, unmatched])
         end
 
-        # The slot {.singleton_edges} narrows, or nil: the pattern runs no code and matches no Regexp, and nothing
-        # it or an enclosing chain writes is the subject.
+        # The slot {.singleton_edges} narrows, or nil: the pattern runs no code and matches no Regexp, and no
+        # enclosing chain writes the subject. A capture writes only where the pattern matched.
         def singleton_slot(subject, pattern, scope, rewritten)
           return nil if may_run_code?(pattern, scope) ||
                         MatchRebinding::Operands.known_regexp_pattern?(pattern, scope)
 
           slot = Narrowing.send(:case_subject_slot, subject, scope)
-          slot unless slot.nil? ||
-                      (rewritten | OperandEffects.written_variables(pattern)).map(&:to_sym).include?(slot.name)
+          slot unless slot.nil? || rewritten.map(&:to_sym).include?(slot.name)
         end
 
         # `outer`, and the variables `node` writes or captures into when it is an `&&` / `||` chain or a conditional
@@ -183,7 +196,7 @@ module Rigor
           _, unmatched = literal_types(type, nodes.map { |node| scope.type_of(node) }) if nodes
           return unmatched != type if unmatched
 
-          nodes = singleton_alternatives(pattern)
+          nodes = nil_alternatives(pattern)
           !nodes.empty? && Narrowing.send(:case_when_types, scope, type, nodes).last != type
         end
       end

@@ -6,8 +6,7 @@
 # "CI required" passes (#4482).
 #
 # The step is run, not read: its own `run:` text goes through bash with its own `env`, once per job in `needs`, with
-# that job alone failing. A missing variable, a variable nothing reads and a variable that reads another job's result
-# all show up the same way, as a failing job the step accepts.
+# that job alone failing. A variable nothing reads then shows up as a failing job the step accepts.
 require "spec_helper"
 require "open3"
 require "yaml"
@@ -63,6 +62,11 @@ RSpec.describe "CI required (ci.yml `required`)" do
   it "lists as no gate only jobs that exist and that `required` does not wait for" do
     stale = CI_REQUIRED_NOT_GATES.keys.reject { |job| jobs.key?(job) && !needs.include?(job) }
     expect(stale).to be_empty, "remove from CI_REQUIRED_NOT_GATES: #{stale.join(', ')}"
+  end
+
+  it "has a variable for the result of every job it waits for" do
+    unread = needs.reject { |job| step.fetch("env").value?("${{ needs.#{job}.result }}") }
+    expect(unread).to be_empty, "no variable of the `required` step's `env` holds the result of: #{unread.join(', ')}"
   end
 
   it "passes when every job succeeded, and when a gate was skipped" do

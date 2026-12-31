@@ -492,6 +492,28 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
       expect(reports(source)).to eq([])
     end
 
+    # #4474. Ruby raises NoMethodError on the last line of each for `run("12", %w[z z])`. A match that is a condition
+    # ends the mark past the loop (above).
+    ["s =~ /(\\d+)/", "x = (s =~ /(\\d+)/)", "s.match(/(\\d+)/)", "[s].each { |t| t =~ /(\\d+)/ }"].each do |match|
+      it "past a `while` on a match that is no condition: `#{match}`" do
+        source = <<~RUBY
+          def run(s, items)
+            s = "\#{s}"
+            return unless s =~ /(\\d+)/
+            i = 0
+            while i < items.size
+              items[i] =~ /(z)/
+              i += 1
+            end
+            #{match}
+            $1.no_such_method if $1
+          end
+        RUBY
+        expect(reports(source)).to eq([])
+        expect(reports(source.sub("items[i] =~ /(z)/", "puts items[i]"))).to eq([["call.undefined-method", 10]])
+      end
+    end
+
     it "on `$?` in a body that rescues anything" do
       source = "def run(items)\n  system('a')\n  items.each do |item|\n    %s\n    Integer(item) rescue 0\n  end\nend\n"
       ["$?.sucess?", "n = $? ? 5 : 's'; n.upcase"].each do |body|

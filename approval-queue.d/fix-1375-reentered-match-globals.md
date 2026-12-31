@@ -31,7 +31,7 @@ Four ways to widen the scan were measured, each on ten false reports it missed. 
 
 ## Decision
 
-The mark with the scan, widened by the known half alone. It adds no report, since no type changes, and removes more than the floor does. The loss is a true report on a read that the first pass already makes wrong, such as `$1.no_such_method` at the top of a loop that matches. The types stay the first pass's, a known deviation the type specification records, and #1375 and #1439 stay open for them.
+The mark with the scan, widened by the known half alone. It adds no report, since no type changes, and removes more than the floor does. The loss is a true report on a read that the first pass already makes wrong, such as `$1.no_such_method` at the top of a loop that matches. The mark also outlives a `while` or `until`: a later match ends it where it is a condition, and a true report is lost where it is a statement, a value or in a block ([#4474](https://github.com/rigortype/rigor/issues/4474)). The types stay the first pass's, a known deviation the type specification records, and #1375 and #1439 stay open for them.
 
 ## To undo
 

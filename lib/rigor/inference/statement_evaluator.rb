@@ -2737,12 +2737,7 @@ module Rigor
         body_entry = reduce_scopes_with_nil_injection(test_exits)
         if rebound
           body_entry, after = [body_entry, after].map { |s| forget_called_global_subject(subject, s) }
-          # Issue #4149 — a pass reached without the clause's match keeps the bindings, marked where no condition is a
-          # regex literal.
-          scopes = [Narrowing.apply_when_regex_globals(conditions, body_entry),
-                    Narrowing.forget_when_regex_globals(conditions, after)]
-          scopes = scopes.map(&:doubt_match_globals) if conditions.none?(Prism::RegularExpressionNode)
-          return [*scopes, true]
+          return [*Narrowing.rebound_when_regex_scopes(conditions, body_entry, after), true]
         end
 
         [Narrowing.case_when_scopes(subject, conditions, body_entry).first,

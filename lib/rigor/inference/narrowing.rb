@@ -593,6 +593,15 @@ module Rigor
         scope.forget_match_globals
       end
 
+      # Issue #4149 — the edges of a `when` clause whose tests reassigned the subject: {.apply_when_regex_globals} over
+      # `body_scope` and {.forget_when_regex_globals} over `falsey_scope`. A pass reached without the clause's match
+      # keeps the bindings, marked where no condition is a regex literal.
+      def rebound_when_regex_scopes(conditions, body_scope, falsey_scope)
+        scopes = [apply_when_regex_globals(conditions, body_scope),
+                  forget_when_regex_globals(conditions, falsey_scope)]
+        conditions.none?(Prism::RegularExpressionNode) ? scopes.map(&:doubt_match_globals) : scopes
+      end
+
       def known_regexp_condition?(condition, scope)
         MatchRebinding::Operands.known_regexp_operand?(condition, scope) || MatchRebinding.may_match?(condition, scope)
       end

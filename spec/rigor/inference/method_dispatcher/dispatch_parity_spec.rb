@@ -80,6 +80,7 @@ module DispatchParity
     identity_spaceship: { dumps: ["Integer?"], rule: :identity_spaceship },
     selector_self_other: { dumps: [":r1", "P1"], relation: :parity },
     selector_self_same: { dumps: [":r0", "P0"], relation: :parity },
+    gra_splat: { dumps: ["Dynamic[:r0 | :r1 | :r2]", "Dynamic[top]"], relation: :parity, rule: :splat },
     provenance_vs: { dumps: ["top"] },
     provenance_kvs: { dumps: ["top"] },
     provenance_vsb: { dumps: ["top"] },

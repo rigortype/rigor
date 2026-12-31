@@ -1426,13 +1426,14 @@ module Rigor
     # the frame has made a closure that may — rebinds every one of them, and `eval_call` forgets the narrowed
     # facts here. Always safe — only drops facts, so a subsequent read falls back to the default `String | nil`.
     # Program-level `$GLOBAL = ...` seeds use other names and are untouched.
+    MATCH_MARK_KINDS = Set[:global, :forgotten_match].freeze
+    private_constant :MATCH_MARK_KINDS
+
     # Issue #1384 — the numbered groups are matched by name, not listed: a regex may carry more than nine captures, and
     # `$10` and above are the same slot as `$1`..`$9`, so forgetting must clear them too. Issue #3735 — so do each
     # `$~[key]` group slot (`Inference::Narrowing::RegexMatch.group_slot`) and the `$~()` group-count slot.
     EMPTY_NAMES = [].freeze
     private_constant :EMPTY_NAMES
-    MATCH_MARK_KINDS = Set[:global, :forgotten_match].freeze
-    private_constant :MATCH_MARK_KINDS
     MATCH_DATA_GLOBAL_NAME = /\A\$(?:~(?:\[.*\]|\(\))?|&|`|'|\+|[1-9]\d*)\z/m
     private_constant :MATCH_DATA_GLOBAL_NAME
 

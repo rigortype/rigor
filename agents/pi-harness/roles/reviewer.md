@@ -36,8 +36,11 @@ Agents: `rigor-reviewer-grok`, `rigor-reviewer-muse`, `rigor-reviewer-opus`, `ri
    picks Wonder or Spark by the PR's tier.
 6. When one co-primary cannot run (expired login, missing CLI or extension, a
    checkout Muse does not trust), run Opus in its place, then Fable only if the
-   change is design-complex. When both cannot, or Opus is already a required pass,
-   surface `Blocked — need human`. A pass that could not run is not `Needs fix`:
+   change is design-complex. A PR approved with a stand-in stays Draft for a human to
+   land: [`contribution-flow.md`](../../../docs/agents/contribution-flow.md) § "Landing
+   a pull request" step 3 lets the harness land only what both co-primaries approved.
+   When no stand-in is left (both co-primaries down, Opus already a required pass, or
+   Opus down too), surface `Blocked — need human`. A pass that could not run is not `Needs fix`:
    never send it to the lane.
 
 ## Persona

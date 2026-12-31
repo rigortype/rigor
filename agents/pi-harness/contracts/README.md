@@ -59,6 +59,8 @@ ReviewOutput:
                     scenario, introduced-or-pre-existing, and its repro>
   verdict:         "Approved" | "Needs fix"   # Approved only with `Severe remaining: no`;
                                               # a non-severe finding may still be `Needs fix`
+                   | "Blocked — need human"   # alone, with the reason and no report: the pass
+                                              # could not run commands, so nothing was reviewed
   pr_body_draft:   |                # required when this is the final approval pass
     …
   pr_comment_drafts:                # required on final approval pass (may be [])

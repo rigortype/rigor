@@ -55,6 +55,16 @@ RSpec.describe "Errno::*#initialize (core overlay, #4459)", type: :runner do
       .to eq(["::SystemCallError"])
   end
 
+  it "reads the owner of an overridden initialize as SystemCallError too" do
+    Dir.mktmpdir("rigor-errno-owner-") do |dir|
+      File.write(File.join(dir, "failure.rbs"), "class Failure < Errno::ENOENT\n  def initialize: () -> void\nend\n")
+      loader = Rigor::Environment::RbsLoader.new(libraries: [], signature_paths: [dir])
+
+      expect(loader.instance_definition("Failure").methods[:initialize].super_method.defined_in.to_s)
+        .to eq("::SystemCallError")
+    end
+  end
+
   it "accepts every form on every class the signatures declare" do
     source = upstream.map do |name|
       %(#{name}.new\n#{name}.new("msg")\n#{name}.new("msg", "func")\n#{name}.new(nil)\n)

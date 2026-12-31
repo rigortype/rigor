@@ -52,29 +52,30 @@ module Rigor
 
       # rbs caches its definitions by the normalised name, so an alias and its target are one build, and a
       # cached one is answered without entering the record.
+      # The owner stand-ins are applied here alone: rbs derives a singleton `new`, owner included, from the
+      # definition this answers.
       def build_instance(type_name)
-        return stand_in_owner(super, :initialize) unless loop_possible?
+        return stand_in_owner(super) unless loop_possible?
 
         name = env.normalize_module_name(type_name)
-        instance_cache[name] || guarded(:instance, name) { stand_in_owner(super, :initialize) }
+        instance_cache[name] || guarded(:instance, name) { stand_in_owner(super) }
       end
 
-      # `new` is the one singleton method rbs derives from `initialize`, owner included.
       def build_singleton(type_name)
-        return stand_in_owner(super, :new) unless loop_possible?
+        return super unless loop_possible?
 
         name = env.normalize_module_name(type_name)
-        singleton_cache[name] || guarded(:singleton, name) { stand_in_owner(super, :new) }
+        singleton_cache[name] || guarded(:singleton, name) { super }
       end
 
       private
 
-      # Rewrites the owner of `definition`'s `method_name` where {CoreOverlayTables::OWNER_STAND_INS} names one, and
-      # of every method it overrides. rbs caches the definition, and a rewritten one names no listed module.
-      def stand_in_owner(definition, method_name)
-        method = definition.methods[method_name]
+      # Rewrites the owner of `definition`'s `initialize` where {CoreOverlayTables::OWNER_STAND_INS} names one, and of
+      # every `initialize` it overrides. rbs caches the definition, and a rewritten one names no listed module.
+      def stand_in_owner(definition)
+        method = definition.methods[:initialize]
         replacement = method && with_stand_in_owner(method)
-        definition.methods[method_name] = replacement if replacement && !replacement.equal?(method)
+        definition.methods[:initialize] = replacement if replacement && !replacement.equal?(method)
         definition
       end
 

@@ -1651,8 +1651,9 @@ RSpec.describe "Rigor type construction (integration)" do
       expect(decided.map(&:line)).to eq(marked_lines(harness, "# STILL-DECIDED"))
     end
 
-    it "reports no undefined method on a read of a marked match global" do
-      expect(harness.diagnostics.select { |d| d.rule == "call.undefined-method" }.map(&:line)).to be_empty
+    it "reports an undefined method only where no mark is read" do
+      reported = harness.diagnostics.select { |d| d.rule == "call.undefined-method" }
+      expect(reported.map(&:line)).to eq(marked_lines(harness, "# GENUINE-UNDEFINED"))
     end
 
     it "reports a nil receiver only past a literal that has no such group" do

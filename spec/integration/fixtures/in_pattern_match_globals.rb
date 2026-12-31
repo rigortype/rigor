@@ -4,7 +4,9 @@ include Rigor::Testing
 
 # Issue #4149 — a value in an `in` / `=>` pattern that may be a Regexp runs `===`, which may rebind `$~`. The match
 # globals bound before it keep their types and take a mark, so no report rests on them. Each method is called with
-# "ab" (or "1x") and `/(\w)/` unless its comment says otherwise; "prints" is what Ruby prints.
+# "ab" (or "1x") and `/(\w)/` unless its comment says otherwise; "prints" is what Ruby prints. A mark changes no
+# type, so only a report shows it: a row tagged STILL-DECIDED is reported because no mark reaches it, and a test of `$1`
+# without that tag is not reported because one does.
 
 PRE = /(\w)/
 WRE = /(\w+)!/
@@ -148,6 +150,7 @@ def kept_pins(s, n, t)
   n in ^sym
   n in ^str
   assert_type("nil", $1)
+  puts "never" if $1 # STILL-DECIDED
   integer = "#{t}".to_i
   number = "#{t}".to_f
   name = "#{t}".to_sym
@@ -157,9 +160,11 @@ def kept_pins(s, n, t)
   n in ^name
   n in ^word
   assert_type("nil", $1)
+  puts "never" if $1 # STILL-DECIDED
   either = t ? 1 : "a"
   n in ^either
   assert_type("nil", $1)
+  puts "never" if $1 # STILL-DECIDED
 end
 
 # A container, a class object or a refinement runs no match in this frame either. Called with ("ab", "1,2"): prints
@@ -195,7 +200,7 @@ def kept_containers(s, t)
   puts "never" if $1 # STILL-DECIDED
 end
 
-# A union with any other member proves nothing. Called with ("ab", 0, true).
+# A union with any other member proves nothing. Called with ("ab", 0, true): prints nothing.
 def mixed_pin(s, n, t)
   s = "#{s}"
   return if s =~ /(\d+)/
@@ -203,6 +208,7 @@ def mixed_pin(s, n, t)
   either = t ? 1 : Object.new
   n in ^either
   assert_type("nil", $1)
+  puts "never" if $1
 end
 
 # `Object`, `Proc` and `Method` prove nothing: a lambda or a bound method can match in this frame. Each prints nothing.
@@ -213,6 +219,7 @@ def object_pin(s)
   any = Object.new
   s in ^any
   assert_type("nil", $1)
+  puts "never" if $1
 end
 
 def proc_pin(s)
@@ -222,6 +229,7 @@ def proc_pin(s)
   test = ->(value) { value.empty? }
   s in ^test
   assert_type("nil", $1)
+  puts "never" if $1
 end
 
 def method_pin(s)
@@ -231,6 +239,7 @@ def method_pin(s)
   test = s.method(:==)
   s in ^test
   assert_type("nil", $1)
+  puts "never" if $1
 end
 
 # A union with a Regexp member is a value known to be one, so it forgets as a Regexp does. Called with ("ab", false):
@@ -251,6 +260,7 @@ def wide_constant(s)
 
   s in [WIDE]
   assert_type("nil", $1)
+  puts "never" if $1
 end
 
 # A guard is not a pattern value. `Elsewhere::MAX` is 3: prints nothing.
@@ -261,6 +271,7 @@ def guard_constant(s, n)
   case n
   in Integer if Elsewhere::MAX
     assert_type("nil", $1)
+    puts "never" if $1 # STILL-DECIDED
   else nil
   end
 
@@ -269,6 +280,7 @@ def guard_constant(s, n)
     1
   else
     assert_type("nil", $1)
+    puts "never" if $1 # STILL-DECIDED
   end
 end
 
@@ -343,6 +355,27 @@ def interpolated_values(s, v, w)
   v => ["#{Elsewhere::MAX}"]
   w => [:"#{Elsewhere::MAX}"]
   assert_type("String", $1)
+end
+
+# A foreign class and an interpolated value run no match, so `$1` stays nil. `Elsewhere::MAX` is 3: both print nothing.
+def foreign_class_unmarked(s, msg)
+  s = "#{s}"
+  return if s =~ /(\d+)/
+
+  case msg
+  in { body: Foreign::Body }
+    puts "never" if $1 # STILL-DECIDED
+  else nil
+  end
+end
+
+def interpolated_unmarked(s, v, w)
+  s = "#{s}"
+  return if s =~ /(\d+)/
+
+  v in ["#{Elsewhere::MAX}"]
+  w in [:"#{Elsewhere::MAX}"]
+  puts "never" if $1 # STILL-DECIDED
 end
 
 # `"1x"`, `/(\d)/`: `$2` is nil.
@@ -612,6 +645,38 @@ class Rebinding
   end
 end
 
+# Every clause of a rebound `when` marks its `else` too, and a regex literal's clause takes no mark. `ElseRebinding`
+# is called as `Rebinding`, and prints nothing; `LiteralRebinding` with ("q", "x"), and raises NoMethodError.
+class ElseRebinding
+  def reset = (@x = "ab"; nil)
+
+  def past(s, t, re)
+    s = "#{s}"
+    return if s =~ /(\d+)/
+
+    @x = t
+    case @x
+    when reset, re, 5 then 1
+    else puts "x" if $1
+    end
+  end
+end
+
+class LiteralRebinding
+  def reset = (@x = "x"; nil)
+
+  def read(s, t)
+    s = "#{s}"
+    return unless s =~ /(q)/
+
+    @x = t
+    case @x
+    when reset, /(x)?/
+      $~.nope # GENUINE-UNDEFINED
+    end
+  end
+end
+
 # Positive control: no pattern runs, so `$1` stays nil. Prints nothing.
 def control(s)
   s = "#{s}"
@@ -690,4 +755,52 @@ def matched_again(s, re)
 
   w = Regexp.last_match(1)
   w.upcase # GENUINE-NIL
+end
+
+# `$~[n]` and `::Regexp.last_match` take the mark too. Called with ("q", /(\w)/), the first raises NoMethodError and is
+# not reported; the second, called with "ab", runs.
+def match_data_index_after_match(s, re)
+  s = "#{s}"
+  return unless s =~ /(q)/
+
+  s => ^re
+  $~[1].nope
+end
+
+def rooted_last_match_copy(s, re)
+  s = "#{s}"
+  return if s =~ /(q)/
+
+  s => ^re
+  w = ::Regexp.last_match(1)
+  w.upcase
+end
+
+# Past a join with an arm that forgot the match globals, no mark is read. Called with ("ab", /(\w)/, true), raises
+# NoMethodError.
+def forgotten_in_one_arm(s, re, flag)
+  s = "#{s}"
+  return if s =~ /(q)/
+
+  s => ^re
+  if flag
+    case s
+    when /x/ then 1
+    end
+  end
+  w = Regexp.last_match(1)
+  w.upcase # GENUINE-NIL
+end
+
+# `last_match` of another receiver reads no match global. Called with ("q", /(\w)/), raises NoMethodError.
+class LastMatchLog
+  def self.last_match = nil
+end
+
+def other_last_match(s, re)
+  s = "#{s}"
+  return unless s =~ /(q)/
+
+  s => ^re
+  LastMatchLog.last_match.upcase # GENUINE-UNDEFINED
 end

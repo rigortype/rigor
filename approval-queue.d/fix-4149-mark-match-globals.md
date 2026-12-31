@@ -17,8 +17,10 @@ open what the match globals read afterwards.
   text reads as one that can, and both arms of a test reach the values assigned under it. Over the review programs this
   added 493 `possible nil receiver` and 441 `undefined method` rows.
 - Keep the types and mark the globals, so that no report rests on a read of one. Over the same programs it added no row.
-  It keeps the earlier type on display, and it does not follow a value through a branch (`x = 1 unless $1; x + 1`) or a
-  block parameter.
+  It keeps the earlier type on display, and it does not follow a value through a branch (`x = 1 unless $1; x + 1`), a
+  block parameter or a literal that holds it (`{ a: $1 }`). `def.return-type-mismatch` and `call.raise-non-exception`
+  do not ask the mark and still report over a marked read, as before. A `when` whose test reassigns the subject takes
+  the mark whatever its other conditions are, so a true report is lost there even with no possible Regexp.
 
 ## Decision
 

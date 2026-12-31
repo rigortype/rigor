@@ -810,6 +810,12 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
       expect_reports(source.sub("%v = 'z'", "%v, j = 'z', 1"), [])
     end
 
+    # Ruby raises nothing in each: the second run of the predicate reads what the first one stored.
+    it "reports no call in a predicate on what its own later part writes" do
+      predicate = "(%v.size if i > 0; i += 1; %v, j = 'z', 1; i < 3)"
+      expect_reports("def run\n  i = 0\n  %v = nil\n  while #{predicate}\n    puts i\n  end\nend\n", [])
+    end
+
     # Ruby prints "b" in each: the `break` leaves what the multiple assignment stored.
     it "reports nothing where one of the loop's writes of the name is no plain one" do
       loop_body = "    %v, j = 'z', 1\n    break if i\n    %v = 'a'\n"

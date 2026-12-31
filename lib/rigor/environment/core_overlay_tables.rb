@@ -74,6 +74,14 @@ module Rigor
       }.freeze
       private_constant :RBS_LINE_CORE_OVERLAYS
 
+      # Overlay modules whose methods every owner question answers as the class's: the overlay corrects only the
+      # method's signature, and Ruby has no such module. {GuardedDefinitionBuilder} rewrites the owner as it builds a
+      # definition. A further row needs proof that the module's method runs no project code, however it is called:
+      # an owner read as core keeps a guard's narrowing across the call.
+      OWNER_STAND_INS = {
+        "::RigorCoreOverlay::ErrnoInitialize" => "::SystemCallError"
+      }.freeze
+
       module_function
 
       # @param path — a `data/core_overlay/` file.

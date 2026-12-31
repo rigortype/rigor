@@ -1,0 +1,667 @@
+# Rigor core overlay — `initialize` for the classes under `Errno`.
+#
+# --- Errno::ENOENT.new (issue #4459) ---
+#
+# CRuby's `syserr_initialize` (`error.c`) reads the receiver's class. `SystemCallError` itself takes one to three
+# arguments, `(msg, errno = nil, func = nil)`. A class under it already knows its error number from its `Errno`
+# constant and takes zero to two, `(msg = nil, func = nil)`:
+#
+#   Errno::ENOENT.new                # => #<Errno::ENOENT: No such file or directory>
+#   Errno::ENOENT.new("msg", "func") # => #<Errno::ENOENT: No such file or directory @ func - msg>
+#   Errno::ENOENT.new(1)             # TypeError: no implicit conversion of Integer into String
+#
+# rbs declares only `SystemCallError#initialize`, which every `Errno` class inherits, so correct calls were reported
+# as `call.wrong-arity`: `Errno::ENOENT.new` on rbs 4.3 and later, whose declaration takes one to three, and also
+# `Errno::ENOENT.new("msg")` on older releases, which declare `(string msg, Integer errno)`.
+#
+# `*untyped` is there although Ruby rejects a third argument. The module sits ahead of `SystemCallError`, so it
+# hides whatever a project declares there: a `sig/` that widens or prepends to it, or a constructor redefined in
+# source. The overlay therefore only loosens: it sets no upper bound and no lower one.
+#
+# One method on a `RigorCoreOverlay` module that each class includes: the include sits ahead of `SystemCallError`,
+# whose own declaration stays as upstream writes it, and a later direct declaration from rbs or a project `sig/`
+# overrides it instead of raising `DuplicatedMethodDefinitionError` for the whole class (see `process.rbs`).
+# Classes below these (`IO::EAGAINWaitReadable`, a project's subclass) inherit it. Ruby has no such module, so the
+# method's owner reads as `SystemCallError` (`CoreOverlayTables::OWNER_STAND_INS`).
+#
+# RBS has no form that says this once for every class, so each is listed. The list is the one `core/errno.rbs`
+# declares; `spec/rigor/environment/errno_initialize_overlay_spec.rb` fails when the two differ.
+module RigorCoreOverlay
+  module ErrnoInitialize
+    def initialize: (?string? msg, ?_ToS func, *untyped) -> void
+  end
+end
+
+module Errno
+  class NOERROR < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class E2BIG < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EACCES < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EADDRINUSE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EADDRNOTAVAIL < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EADV < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EAFNOSUPPORT < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EAGAIN < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EALREADY < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EAUTH < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EBADARCH < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EBADE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EBADEXEC < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EBADF < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EBADFD < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EBADMACHO < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EBADMSG < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EBADR < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EBADRPC < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EBADRQC < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EBADSLT < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EBFONT < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EBUSY < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ECANCELED < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ECAPMODE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ECHILD < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ECHRNG < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ECOMM < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ECONNABORTED < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ECONNREFUSED < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ECONNRESET < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EDEADLK < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EDEADLOCK < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EDESTADDRREQ < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EDEVERR < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EDOM < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EDOOFUS < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EDOTDOT < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EDQUOT < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EEXIST < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EFAULT < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EFBIG < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EFTYPE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EHOSTDOWN < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EHOSTUNREACH < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EHWPOISON < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EIDRM < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EILSEQ < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EINPROGRESS < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EINTR < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EINVAL < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EIO < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EIPSEC < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EISCONN < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EISDIR < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EISNAM < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EKEYEXPIRED < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EKEYREJECTED < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EKEYREVOKED < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EL2HLT < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EL2NSYNC < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EL3HLT < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EL3RST < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ELAST < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ELIBACC < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ELIBBAD < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ELIBEXEC < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ELIBMAX < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ELIBSCN < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ELNRNG < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ELOOP < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EMEDIUMTYPE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EMFILE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EMLINK < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EMSGSIZE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EMULTIHOP < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENAMETOOLONG < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENAVAIL < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENEEDAUTH < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENETDOWN < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENETRESET < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENETUNREACH < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENFILE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOANO < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOATTR < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOBUFS < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOCSI < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENODATA < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENODEV < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOENT < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOEXEC < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOKEY < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOLCK < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOLINK < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOMEDIUM < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOMEM < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOMSG < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENONET < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOPKG < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOPOLICY < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOPROTOOPT < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOSPC < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOSR < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOSTR < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOSYS < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOTBLK < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOTCAPABLE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOTCONN < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOTDIR < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOTEMPTY < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOTNAM < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOTRECOVERABLE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOTSOCK < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOTSUP < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOTTY < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENOTUNIQ < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ENXIO < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EOPNOTSUPP < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EOVERFLOW < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EOWNERDEAD < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EPERM < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EPFNOSUPPORT < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EPIPE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EPROCLIM < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EPROCUNAVAIL < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EPROGMISMATCH < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EPROGUNAVAIL < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EPROTO < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EPROTONOSUPPORT < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EPROTOTYPE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EPWROFF < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EQFULL < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ERANGE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EREMCHG < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EREMOTE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EREMOTEIO < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ERESTART < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ERFKILL < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EROFS < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ERPCMISMATCH < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ESHLIBVERS < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ESHUTDOWN < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ESOCKTNOSUPPORT < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ESPIPE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ESRCH < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ESRMNT < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ESTALE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ESTRPIPE < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ETIME < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ETIMEDOUT < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ETOOMANYREFS < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class ETXTBSY < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EUCLEAN < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EUNATCH < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EUSERS < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EWOULDBLOCK < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EXDEV < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+
+  class EXFULL < SystemCallError
+    include RigorCoreOverlay::ErrnoInitialize
+  end
+end

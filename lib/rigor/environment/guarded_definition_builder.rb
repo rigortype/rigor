@@ -3,6 +3,7 @@
 require "rbs"
 
 require_relative "../typing_state"
+require_relative "core_overlay_tables"
 
 module Rigor
   class Environment
@@ -51,11 +52,13 @@ module Rigor
 
       # rbs caches its definitions by the normalised name, so an alias and its target are one build, and a
       # cached one is answered without entering the record.
+      # The owner stand-ins are applied here alone: rbs derives a singleton `new`, owner included, from the
+      # definition this answers.
       def build_instance(type_name)
-        return super unless loop_possible?
+        return stand_in_owner(super) unless loop_possible?
 
         name = env.normalize_module_name(type_name)
-        instance_cache[name] || guarded(:instance, name) { super }
+        instance_cache[name] || guarded(:instance, name) { stand_in_owner(super) }
       end
 
       def build_singleton(type_name)
@@ -66,6 +69,34 @@ module Rigor
       end
 
       private
+
+      # Rewrites the owner of `definition`'s `initialize` where {CoreOverlayTables::OWNER_STAND_INS} names one, and of
+      # every `initialize` it overrides. rbs caches the definition, and a rewritten one names no listed module.
+      def stand_in_owner(definition)
+        method = definition.methods[:initialize]
+        replacement = method && with_stand_in_owner(method)
+        definition.methods[:initialize] = replacement if replacement && !replacement.equal?(method)
+        definition
+      end
+
+      # `method` itself when neither it nor a method it overrides is owned by a listed module.
+      def with_stand_in_owner(method)
+        above = method.super_method
+        replaced_above = above && with_stand_in_owner(above)
+        owned = method.defs.any? { |type_def| stand_in_for(type_def.defined_in) }
+        return method unless owned || !replaced_above.equal?(above)
+
+        defs = method.defs.map do |type_def|
+          owner = stand_in_for(type_def.defined_in)
+          owner ? type_def.update(defined_in: owner, implemented_in: owner) : type_def
+        end
+        method.update(super_method: replaced_above, defs: defs)
+      end
+
+      def stand_in_for(owner)
+        name = owner && CoreOverlayTables::OWNER_STAND_INS[owner.to_s]
+        name && ::RBS::TypeName.parse(name)
+      end
 
       # rbs rejects every other way a build can ask for itself, so only a module's `singleton(T)` self type closes a
       # loop, and an env that declares none needs no record. A push refuses every open `type_of` capture (ADR-129's

@@ -1,4 +1,3 @@
 - **[rbs]** `Errno::ENOENT.new` and the same call on every other class under `Errno` no longer report `call.wrong-arity`. ([#4460](https://github.com/rigortype/rigor/pull/4460))
   - These classes now take zero to two arguments (message, function name), so a third argument is reported; `SystemCallError.new` still needs one.
-- **[engine]** A guard on a global, constant or instance variable now survives a call to a core method that Rigor's own signatures add, such as `Process.last_status`. ([#4460](https://github.com/rigortype/rigor/pull/4460))
-  - Such a call was read as running unknown code, so a later read reported a false `call.possible-nil-receiver` or `call.undefined-method`.
+  - A guard on a global, constant or instance variable now survives a call to a core method that Rigor's own signatures add, such as `Process.last_status`, which was read as running unknown code.

@@ -31,6 +31,16 @@ RSpec.describe "tool/memo_audit_split.rb" do
     end
   end
 
+  describe ".shared" do
+    it "gives every part to exactly one share, under its own number" do
+      parts = [%w[a.rb], %w[b.rb], %w[c.rb], %w[d.rb], %w[e.rb]]
+      shares = (1..2).map { |index| MemoAuditSplit.shared(parts, index, 2) }
+
+      expect(shares.map(&:keys)).to eq([[1, 3, 5], [2, 4]])
+      expect(shares.reduce(:merge).sort.map(&:last)).to eq(parts)
+    end
+  end
+
   describe ".main" do
     let(:root) { Dir.mktmpdir("memo-audit-split") }
 
@@ -38,7 +48,7 @@ RSpec.describe "tool/memo_audit_split.rb" do
 
     # Each part runs a short Ruby program instead of the audit. It prints the audit switch it inherited and
     # its files' names, exits 1 when it holds `bad.rb`, and kills itself when it holds `killed.rb`.
-    def run_with(names, count)
+    def run_with(names, count, *options)
       names.each { |name| File.write(File.join(root, name), "x = 1\n") }
       program = <<~'RUBY'
         n = ARGV.map { File.basename(_1) }
@@ -49,7 +59,7 @@ RSpec.describe "tool/memo_audit_split.rb" do
       fake = ->(part) { [RbConfig.ruby, "-e", program, *part] }
       allow(MemoAuditSplit).to receive(:audit_command) { |part, _config| fake.call(part) }
       out = StringIO.new
-      status = MemoAuditSplit.main(["--config", ".rigor.gates.yml", "--parts", count.to_s, root], out: out)
+      status = MemoAuditSplit.main(["--config", ".rigor.gates.yml", "--parts", count.to_s, *options, root], out: out)
       [status, out.string]
     end
 
@@ -66,6 +76,19 @@ RSpec.describe "tool/memo_audit_split.rb" do
 
       expect(status).to eq(1)
       expect(output).to include("exit 1\naudit=1\nbad.rb\n", "exit 0\naudit=1\ngood.rb\n")
+    end
+
+    it "runs only its share, numbered among all the parts" do
+      status, output = run_with(%w[a.rb b.rb c.rb d.rb], 4, "--share", "2/2")
+
+      expect(status).to eq(0)
+      expect(output.scan(%r{^== memo audit part (\d/\d)}).flatten).to eq(%w[2/4 4/4])
+    end
+
+    it "refuses a share that names no part" do
+      ["0/2", "3/2", "2/2"].each do |share|
+        expect { expect(run_with(%w[a.rb], 1, "--share", share).first).to eq(2) }.to output(/share/).to_stderr
+      end
     end
 
     it "runs every part with the audit switched on" do

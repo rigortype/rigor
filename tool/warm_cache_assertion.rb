@@ -28,13 +28,10 @@
 # in-suite by the ADR-45 specs and `spec/rigor/effects/persistence_spec.rb`, both of which assert a
 # cache-served run against a computed one.
 #
-# Usage: bundle exec ruby tool/warm_cache_assertion.rb [PATH...]
-
-require "English"
-require "fileutils"
-require "open3"
-
-require_relative "../lib/rigor/configuration"
+# It reads the statistics the measured check itself printed (`--cache-stats`), so it judges the run whose
+# diagnostics the diff compares. It used to repeat that whole analysis to read them, a third of the arm's time.
+#
+# Usage: ruby tool/warm_cache_assertion.rb STATS_FILE
 
 # The producer whose cross-process restore the hazard rides in. Asserting on THIS rather than on any
 # hit at all is the difference between "a cache was read" and "the cache that can be wrong was read".
@@ -56,27 +53,12 @@ def fail_with(message)
   exit 1
 end
 
-paths = ARGV.empty? ? ["lib"] : ARGV
+abort "usage: #{$PROGRAM_NAME} STATS_FILE" unless ARGV.size == 1
 
-# The tool establishes its own measurement state, the way `tool/mutation_cache_gate.rb` runs its own
-# three arms rather than trusting the caller to have set one up.
-#
-# The state it needs is the one the workflow puts the MEASURED run in: RBS slices present, whole-run
-# slot absent. That slot has to be dropped here and not merely by the workflow beforehand, because the
-# measured `rigor check` between the two WRITES it back — the first version of this gate asserted
-# against the state the check left rather than the state it ran in, and failed for that reason.
-slot = File.join(Rigor::Configuration.load(nil).cache_path, "analysis.run-diagnostics")
-FileUtils.rm_rf(slot)
+stats = File.read(ARGV.first)
+fail_with("the run printed no `this run:` cache statistics at all") unless stats.include?("this run:")
 
-command = ["bundle", "exec", "exe/rigor", "check", "--cache-stats", *paths]
-stdout, stderr, status = Open3.capture3(*command)
-
-# A check that finds diagnostics exits 1; that is not this gate's business. Only a crash is.
-fail_with("`#{command.join(' ')}` did not run (exit #{status.exitstatus})\n#{stderr}") if
-  status.exitstatus.nil? || status.exitstatus > 1
-fail_with("the run printed no `this run:` cache statistics at all") unless stdout.include?("this run:")
-
-match = stdout.match(run_line(PRODUCER))
+match = stats.match(run_line(PRODUCER))
 if match.nil?
   fail_with(
     "the run printed cache statistics, but nothing for `#{PRODUCER}` — the environment was never " \

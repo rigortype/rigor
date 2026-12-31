@@ -189,7 +189,10 @@ through that script needs no separate run):
    concludes SKIPPED, so a draft head never reads green to `bin/land-pr` (GitHub's merge box counts
    the SKIPPED check as passing, but nothing lands through it: the queue always runs in full). The
    full CI runs at `gh pr ready` (step 6),
-   on every later push to the ready PR, and in the merge queue. Read the result for the head commit,
+   on every later push to the ready PR, and in the merge queue. It tests Ruby 4.0 alone unless the
+   diff touches the version, the gemspec, the Gemfile, the lock or `ci.yml`; the daily `schedule` run
+   tests every supported Ruby. When a change depends on the Ruby it runs on, also dispatch the suite on
+   4.1: `gh workflow run ruby-next.yml --ref <branch> -f ruby=4.1`. Read the result for the head commit,
    not the branch (how: § "GitHub and git traps"). The changelog fragment needs the PR link, so it
    is a second push.
 

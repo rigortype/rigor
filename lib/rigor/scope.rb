@@ -1440,7 +1440,20 @@ module Rigor
     def forget_match_globals
       return self unless match_globals_bound?
 
-      rebuild(globals: @globals.reject { |name, _| MATCH_DATA_GLOBAL_NAME.match?(name.name) }.freeze)
+      # A match that follows binds them afresh, so an {Inference::ReportDoubt} mark goes with the binding.
+      doubts = @report_doubts.reject { |(kind, name), _| kind == :global && match_data_global?(name) }
+      rebuild(@construction_facts, doubts.size == @report_doubts.size ? @report_doubts : doubts.freeze,
+              globals: @globals.reject { |name, _| MATCH_DATA_GLOBAL_NAME.match?(name.name) }.freeze)
+    end
+
+    # This scope with a `:match` {Inference::ReportDoubt} mark on every bound match-data global, whose types stay: a
+    # match the analyzer does not follow may have rebound them.
+    def doubt_match_globals
+      doubted = self
+      @globals.each_key do |name|
+        doubted = doubted.with_report_doubt([:global, name], :match) if match_data_global?(name)
+      end
+      doubted
     end
 
     # Issue #1361 — this scope with every bound match-data global rebound to `Dynamic[top]`, and an unbound one left

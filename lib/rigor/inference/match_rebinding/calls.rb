@@ -136,10 +136,10 @@ module Rigor
 
         # True when running `node` runs a match by a call the block scan ({MatchRebinding.may_match?}) reads as
         # match-free anywhere in it: a {SENDS} call whose literal name is an {ALWAYS_MATCHING} one, or a lookup or
-        # `[]=` sent a known Regexp; an eval whose code may match; an index write by a known Regexp (`s[/a/] = "b"`).
-        # The scan's callers forget a binding on its answer. {LoopHeadDoubt} only withholds reports on it, and asks
-        # both. Operands are read as the scan reads them ({Operands.regexp_argument?}) and never typed, since the loop
-        # has not run and typing a call would record it.
+        # `[]=` sent a known Regexp key; an eval of literal code that may match; an index write by a known Regexp
+        # (`s[/a/] = "b"`). The scan's callers forget a binding on its answer. {LoopHeadDoubt} only withholds reports
+        # on it, and asks both. Operands are read as the scan reads them ({Operands.regexp_argument?}) and never typed,
+        # since the loop has not run and typing a call would record it.
         def past_scan?(node, scope)
           return true if match_past_scan?(node, scope)
           return false if OWN_FRAME_NODES.include?(node.class)
@@ -155,7 +155,7 @@ module Rigor
           return regexp_key?(arguments, scope) if index_write
           return false if arguments.empty?
           return regexp_key?(arguments[0...-1], scope) if node.name == :[]=
-          return eval_may_match?(node.name, node.receiver, arguments.first, scope) if EVALS.include?(node.name)
+          return literal_code_matches?(arguments.first, scope) if EVALS.include?(node.name)
 
           SENDS.include?(node.name) && sent_past_scan?(arguments, scope)
         end
@@ -166,9 +166,16 @@ module Rigor
           return false unless name_node.is_a?(Prism::SymbolNode) || name_node.is_a?(Prism::StringNode)
 
           name = NAMES_BY_STRING[name_node.unescaped]
-          ALWAYS_MATCHING.include?(name) || ((LOOKUPS.include?(name) || name == :[]=) && regexp_key?(rest, scope))
+          return regexp_key?(rest[0...-1], scope) if name == :[]=
+
+          ALWAYS_MATCHING.include?(name) || (LOOKUPS.include?(name) && regexp_key?(rest, scope))
         end
         private_class_method :sent_past_scan?
+
+        # Code the analyzer cannot read counts for no eval here, `binding.eval` and `Kernel.eval` included
+        # ({.eval_may_match?} counts it for those two).
+        def literal_code_matches?(source, scope) = code_literal?(source) && code_reading(source, scope) == true
+        private_class_method :literal_code_matches?
 
         def regexp_key?(keys, scope) = keys.any? { |key| Operands.regexp_argument?(key, scope) }
         private_class_method :regexp_key?

@@ -194,7 +194,9 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
 
     # Ruby raises NoMethodError on the second pass of each, since none matches.
     ["puts({ 'a' => 1 }[items[i]])", "puts [1, 2].index(items)", "items[i].send(:size)", "items[i].send(:[], 0)",
-     "items[i].public_send(items[i])", "eval('items.size')", "out = {}; out[items[i]] = 1", "puts items[i + 1]",
+     "items[i].public_send(items[i])", "eval('items.size')", "eval(items[i])", "binding.eval(items[i])",
+     "Kernel.eval(items[i])", "::Kernel.eval(items[i])", "out = []; out[i] = /(z)/",
+     "out = []; out.send(:[]=, i, /(z)/)", "out = {}; out[items[i]] = 1", "puts items[i + 1]",
      "def helper(text) = text.send(:match, /(z)/)"].each do |rebind|
       it "is none: `#{rebind}`" do
         expect(reports(from_nil("puts $1.upcase if i > 0", rebind: rebind))).to include(*undefined)

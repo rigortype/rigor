@@ -102,6 +102,7 @@ RSpec.describe "nil pattern narrowing", type: :runner do
   describe "the unmatched edge of a `case … in` clause" do
     let(:string) { Rigor::Type::Combinator.nominal_of("String") }
     let(:nilable) { Rigor::Type::Combinator.union(string, Rigor::Type::Combinator.constant_of(nil)) }
+    let(:cause) { Rigor::Inference::OptimisticOrigin::IMPLICITLY_RETURNS_NIL }
 
     def unmatched_of(source, scope)
       case_node = Prism.parse(source).value.statements.body.last
@@ -111,8 +112,6 @@ RSpec.describe "nil pattern narrowing", type: :runner do
 
     # A marked binding was read as never missing, and `miss:` is what a miss would answer. The doubt stays where that
     # answer passes the unmatched edge, and goes where the pattern excludes it, as under `when nil`.
-    let(:cause) { Rigor::Inference::OptimisticOrigin::IMPLICITLY_RETURNS_NIL }
-
     it "keeps the optimistic mark of a local whose miss passes" do
       scope = Rigor::Scope.empty.with_local(:y, nilable).with_optimistic_local(:y, cause, miss: true)
       unmatched = unmatched_of("y = 1\ncase y\nin nil then 1\nend", scope)

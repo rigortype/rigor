@@ -34,41 +34,42 @@ module ShippedTreeMemo
 
     def shipped?(path) = File.expand_path(path.to_s).start_with?(*ROOTS)
 
-    # @return `[path, buffer, declarations, directives]` for each signature file under `dir`, as
-    #   `RBS::EnvironmentLoader#each_signature` reads it.
-    def signatures(dir, skip_hidden:)
-      return parse(dir, skip_hidden) unless shipped?(dir)
+    # The rows the block reads for `dir`, read once for a shipped directory.
+    def signatures(dir, skip_hidden:, &)
+      return yield unless shipped?(dir)
 
-      (@signatures ||= {})[[dir.to_s, skip_hidden]] ||= parse(dir, skip_hidden)
+      (@signatures ||= {})[[dir.to_s, skip_hidden]] ||= yield
     end
 
     # The digest of this checkout's own source, which an example's stub of `EngineSource.root` never asks for.
     def engine_digest = @engine_digest ||= yield
-
-    private
-
-    def parse(dir, skip_hidden)
-      signatures = []
-      RBS::FileFinder.each_file(dir, skip_hidden: skip_hidden) do |path|
-        buffer = RBS::Buffer.new(name: path, content: path.read(encoding: "UTF-8"))
-        _, directives, declarations = RBS::Parser.parse_signature(buffer)
-        signatures << [path, buffer, declarations, directives]
-      end
-      signatures
-    end
   end
 
-  # `RBS::EnvironmentLoader#each_signature` with each directory's files taken from the memo.
+  # `RBS::EnvironmentLoader#each_signature` with each directory's files taken from the memo. The gem's own method
+  # reads them, one directory at a time, so the rows are the ones the bundled rbs version makes.
   module Signatures
     def each_signature
       return super unless block_given? && ShippedTreeMemo.enabled?
 
       seen = Set.new
-      each_dir do |source, dir|
-        ShippedTreeMemo.signatures(dir, skip_hidden: !source.is_a?(Pathname)).each do |path, *parsed|
-          yield source, path, *parsed if seen.add?(path)
+      each_dir.to_a.each do |source, dir|
+        rows = ShippedTreeMemo.signatures(dir, skip_hidden: !source.is_a?(Pathname)) do
+          read = []
+          @shipped_tree_memo_dir = [source, dir]
+          super { |_source, *row| read << row }
+          read
+        ensure
+          @shipped_tree_memo_dir = nil
         end
+        rows.each { |path, *parsed| yield source, path, *parsed if seen.add?(path) }
       end
+    end
+
+    def each_dir(&block)
+      return enum_for(:each_dir) unless block
+      return super unless @shipped_tree_memo_dir
+
+      yield(*@shipped_tree_memo_dir)
     end
   end
 

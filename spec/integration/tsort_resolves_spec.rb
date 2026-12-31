@@ -3,7 +3,7 @@
 # Issue #1693 — `tsort` is a default gem on Ruby 4.0 and a bundled gem from Ruby 4.1. `DEFAULT_LIBRARIES` loads its
 # signatures and `BundleSigDiscovery::SKIPPED_GEMS_BY_DEFAULT` leaves the gem's own out, so were rbs to drop the first,
 # `TSort` would have none and every call through it would read as `Dynamic[top]` in silence. CI runs this on each Ruby
-# Rigor supports.
+# Rigor supports daily and on a release pull request.
 
 require "spec_helper"
 

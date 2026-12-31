@@ -65,15 +65,25 @@ module RunnerHelpers
       @sig_cache_root ||= SpecTmpdir.suite_lifetime("rigor-spec-sig-")
     end
 
-    # Runs the block from an empty directory when the working directory is the checkout itself. An in-memory
+    # Runs the block from a small project when the working directory is the checkout itself. An in-memory
     # `analyze(source)` run from there took Rigor's own `sig/` and `lib/` for the project's: every call read all of
     # both, and the example's source was checked against Rigor's own classes. An example that chose its own working
     # directory keeps it.
+    #
+    # The project holds the signature of `Rigor::Testing` and nothing else. Without it an example's
+    # `include Rigor::Testing` names an unknown module, the engine withholds reports on the receiver, and an example
+    # that expects no report passes without checking anything.
     def outside_checkout(&)
       return yield unless Dir.pwd == CHECKOUT_ROOT
 
-      @empty_root ||= SpecTmpdir.suite_lifetime("rigor-spec-empty-")
-      Dir.chdir(@empty_root, &)
+      Dir.chdir(testing_project_root, &)
+    end
+
+    def testing_project_root
+      @testing_project_root ||= SpecTmpdir.suite_lifetime("rigor-spec-project-").tap do |root|
+        FileUtils.mkdir_p(File.join(root, "sig"))
+        FileUtils.cp(File.join(CHECKOUT_ROOT, "sig/rigor/testing.rbs"), File.join(root, "sig"))
+      end
     end
 
     # Materialises a `sig:` hash to a content-keyed directory under {.sig_cache_root}. Returns the directory path so the

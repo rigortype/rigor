@@ -45,7 +45,8 @@ on:
   # A push to master reuses the merge queue's attested result (the changes
   # job), and a reused push run neither saves master's caches (the timing
   # file, RuboCop's, the warm self-check's, every Ruby job's bundle cache,
-  # the Nix store) nor checks master in full. This daily run does both, at
+  # the Nix store) nor checks master in full. This daily run does both, and
+  # is the routine run on every supported Ruby (changes' `rubies` output), at
   # 04:37 UTC, inside the 03-07 UTC band when ci.yml runs least.
   schedule:
     - cron: "37 4 * * *"
@@ -344,7 +345,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
         run: |
           series='["4.0", "4.1"]'
-          if [ "${{ github.event_name }}" != "schedule" ] &&
+          if [ "${{ github.event_name }}" != "schedule" ] && [ -n "$BASE_SHA" ] &&
              git diff --quiet "$BASE_SHA...$HEAD_SHA" -- \
                lib/rigor/version.rb rigortype.gemspec Gemfile Gemfile.lock .github/workflows/ci.yml; then
             rubies=$(jq -c '.[:1]' <<<"$series")
@@ -684,6 +685,9 @@ jobs:
     name: Save the shard timings
     needs: [changes, test, shard-coverage]
     if: needs.test.result == 'success' && needs.shard-coverage.result == 'success' && github.event_name != 'merge_group'
+    # A failed save must not turn the run red: the daily run's conclusion is read as master's verdict.
+    continue-on-error: true
+    timeout-minutes: 10
     # Stay on GitHub-hosted runners with `test`: Blacksmith's cache backend is separate.
     runs-on: ubuntu-latest
     steps:

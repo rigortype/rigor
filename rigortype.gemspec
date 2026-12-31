@@ -96,7 +96,7 @@ Gem::Specification.new do |spec|
   # plugin gem (rspec-rails apps already pull rack via actionpack).
   spec.add_development_dependency "rack", ">= 2.0", "< 4.0"
   # 0.6.0 is the floor, not a preference: CI's `Tests` matrix runs `binpacker run --shard K/N` and gates
-  # the merge on `binpacker shards-check` (both 0.5.0), and shard-coverage folds the shards' timing files
+  # the merge on `binpacker shards-check` (both 0.5.0), and save-timings folds the shards' timing files
   # with `binpacker shards-merge` under the ci profile's `normalize_speed` (both 0.6.0). An older binpacker
   # fails on an unknown command, but far from the cause.
   spec.add_development_dependency "binpacker", ">= 0.6.0", "< 1.0"

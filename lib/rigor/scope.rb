@@ -455,7 +455,8 @@ module Rigor
     end
 
     def falsey_edge_members(node)
-      log_advisory_read(SEQUENCE_DOUBTS, @sequence_doubts, node)
+      entry = log_advisory_read(SEQUENCE_DOUBTS, @sequence_doubts, node)
+      entry if entry.is_a?(Array)
     end
 
     # Whether {#sequence_doubt?} can hold for a node. While a capture is open it always answers yes, so that each node

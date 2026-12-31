@@ -178,11 +178,13 @@ plugin_specs=""
 check_files=""
 uncovered=""
 engine_changed=""
+changed_lines=$'\n'"$(printf '%s\n' ${changed[@]+"${changed[@]}"})"$'\n'
 deleted_lines=$'\n'"$(printf '%s\n' ${deleted[@]+"${deleted[@]}"})"$'\n'
-# A spec this branch deleted cannot run, whichever rule names it. Any other missing spec stays in the list, so that a
-# stale path in a rule below fails the run.
+# A spec this branch deleted cannot run, whichever rule names it. A path in both lists was only taken out of git's
+# index, and still runs. (Not a -f test: it finds the old spelling of a case-only rename on macOS.) When a rule below
+# names a deleted spec, the loop selects the spec that reports it.
 add_spec() {
-  [[ ! -f "$1" && "$deleted_lines" == *$'\n'"$1"$'\n'* ]] && return 0
+  [[ "$deleted_lines" == *$'\n'"$1"$'\n'* && "$changed_lines" != *$'\n'"$1"$'\n'* ]] && return 0
   case "$1" in
     spec/rigor/analysis/runner_pool_spec.rb) pool_specs+="$1"$'\n' ;;
     spec/integration/plugins/*_spec.rb | spec/integration/examples/*_spec.rb) plugin_specs+="$1"$'\n' ;;
@@ -341,8 +343,16 @@ add_specs_matching() {
 # (`fixtures/effects/rails`), not just the container. Every effects and sig_gen
 # spec does today. A spec that stopped doing so would lose its fixture here
 # with no gate noticing.
+#
+# The answer depends on the file's directory alone, so it is worked out once per directory: each level is a search of
+# all of spec/, and a deleted fixture tree can hold a hundred files in four directories.
+fixture_dirs_hit=$'\n'
+fixture_dirs_miss=$'\n'
 fixture_dirs_matching() {
-  local rest="$1" dir matches added result="" spec
+  local rest="$1" key="${1%/*}" dir matches added result="" spec
+  [[ "$rest" == */* ]] || return 1
+  [[ "$fixture_dirs_hit" == *$'\n'"$key"$'\n'* ]] && return 0
+  [[ "$fixture_dirs_miss" == *$'\n'"$key"$'\n'* ]] && return 1
   while [[ "$rest" == */* ]]; do
     dir="${rest%/*}"
     matches="$(spec_paths_matching "(^|[^A-Za-z0-9_])$(ere_literal "$dir")([^A-Za-z0-9_]|$)")"
@@ -356,7 +366,11 @@ fixture_dirs_matching() {
     fi
     rest="$dir"
   done
-  [[ -z "$result" ]] && return 1
+  if [[ -z "$result" ]]; then
+    fixture_dirs_miss+="$key"$'\n'
+    return 1
+  fi
+  fixture_dirs_hit+="$key"$'\n'
   while IFS= read -r spec; do add_spec "$spec"; done <<< "$result"
   return 0
 }
@@ -366,7 +380,7 @@ dir_has_specs() { [[ -d "$1" ]] && [[ -n "$(find "$1" -name '*_spec.rb' -print -
 # The loop below handles a deleted path like a changed one, with `gone` set. What needs the file itself is skipped
 # then (RuboCop, `rigor check`, running a deleted spec), and what reads the tree reads the merge base too.
 gone=""
-# not_covered <path> <why>: report the path, unless it is deleted, which has a line of its own.
+# not_covered <path> <why>: report the path. A deleted one has its own line already, or is Markdown, which has none.
 not_covered() { [[ -n "$gone" ]] || uncovered+="$1 ($2)"$'\n'; }
 # is_or_was_file <path>: the file exists, or did at the merge base when the path in hand is deleted.
 is_or_was_file() { [[ -f "$1" ]] || { [[ -n "$gone" ]] && git cat-file -e "$merge_base:$1" 2>/dev/null; }; }
@@ -492,7 +506,11 @@ for path in ${changed[@]+"${changed[@]}"} ${deleted[@]+"${deleted[@]}"}; do
   seen=$((seen + 1))
   if ((seen > ${#changed[@]})); then
     gone=1
-    [[ "$path" == *.md ]] || uncovered+="$path (deleted: code that still uses it is not checked locally)"$'\n'
+    [[ "$path" == *.md ]] || uncovered+="$path (deleted: anything else that still uses it is not checked locally)"$'\n'
+    # A rule of this script names the deleted spec, so every later branch the rule applies to would run a missing file.
+    # This spec checks that each path named here exists.
+    [[ "$path" == spec/*_spec.rb ]] && grep -v '^ *#' bin/verify-changed | grep -F -- "$path" >/dev/null &&
+      add_spec spec/tool/verify_changed_spec.rb
   fi
   add_self_check_gates_spec "$path"
   [[ -n "$gone" ]] || case "$path" in
@@ -591,7 +609,7 @@ for path in ${changed[@]+"${changed[@]}"} ${deleted[@]+"${deleted[@]}"}; do
       [[ "$path" == spec/support/must_not_break_corpus.rb ]] &&
         for spec in "${references_corpus_specs[@]}"; do add_spec "$spec"; done
       ;;
-    spec/*_spec.rb) [[ -n "$gone" ]] || add_spec "$path" ;;
+    spec/*_spec.rb) add_spec "$path" ;;
     spec/integration/snapshots/*)
       # The only consumer enumerates this directory at run time
       # (precision_snapshot_spec.rb's SNAPSHOTS_DIR), so no spec's text holds a
@@ -649,7 +667,7 @@ for path in ${changed[@]+"${changed[@]}"} ${deleted[@]+"${deleted[@]}"}; do
           while IFS= read -r spec; do [[ -n "$spec" ]] && add_spec "$spec"; done <<< "$base_matches"
         fi
       fi
-      [[ "$specs$pool_specs$plugin_specs" == "$before" ]] && not_covered "$path" "no spec names it"
+      [[ -z "$matched" && "$specs$pool_specs$plugin_specs" == "$before" ]] && not_covered "$path" "no spec names it"
       ;;
     lib/*.rb)
       mirror="spec/${path#lib/}"

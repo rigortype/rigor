@@ -323,12 +323,14 @@ RSpec.describe "bin/verify-changed spec selection" do
     expect(File.read(script)).to include("/#{entry}\"; then")
   end
 
-  it "refuses the stand-in diff outside --list-specs, rather than reporting OK" do
-    out, err, status = Bundler.with_unbundled_env do
-      Open3.capture3({ "VERIFY_CHANGED_PATHS" => "docs/nonexistent.md" }, script, "HEAD", chdir: root)
+  %w[VERIFY_CHANGED_PATHS VERIFY_DELETED_PATHS].each do |variable|
+    it "refuses #{variable} outside --list-specs, rather than reporting OK" do
+      out, err, status = Bundler.with_unbundled_env do
+        Open3.capture3({ variable => "docs/nonexistent.md" }, script, "HEAD", chdir: root)
+      end
+      expect(status.exitstatus).to eq(2), "#{out}\n#{err}"
+      expect(err).to include("--list-specs only")
     end
-    expect(status.exitstatus).to eq(2), "#{out}\n#{err}"
-    expect(err).to include("--list-specs only")
   end
 
   it "refuses an unknown option rather than reading it as a base ref" do
@@ -776,7 +778,7 @@ RSpec.describe "bin/verify-changed spec selection" do
       end
       expect(tiers.map(&:first)).to all(include(gates_spec))
       expect(tiers.map(&:last)).to all(include("1 changed and 1 deleted file(s)")
-        .and(include(".rigor.gates.yml (deleted: code that still uses it is not checked locally)")))
+        .and(include(".rigor.gates.yml (deleted: anything else that still uses it is not checked locally)")))
     end
   end
 
@@ -802,8 +804,20 @@ RSpec.describe "bin/verify-changed spec selection" do
         expect(edited).not_to be_empty
         deleted, uncovered = selection_for(path, deleted: true)
         expect(deleted).to eq(edited)
-        expect(uncovered).to include(path)
+        expect(uncovered.count(path)).to eq(1)
       end
+    end
+
+    it "prints no line for deleted Markdown" do
+      expect(selection_for("docs/types.md", deleted: true)).to eq([[], []])
+    end
+
+    it "reports every spec that a rule of the script names and that does not exist" do
+      code = File.readlines(script).grep_v(/\A *#/).join
+      named = code.scan(%r{\bspec/[\w/]+_spec\.rb\b}).uniq
+      expect(named).to include("spec/rigor/public_api_drift_spec.rb")
+      missing = named.reject { |path| File.exist?(File.join(root, path)) }
+      expect(missing).to be_empty, "bin/verify-changed names specs that do not exist: #{missing.join(', ')}"
     end
 
     # What --list-specs selects in a temporary repository holding `files` once `gone` is deleted from it.
@@ -834,17 +848,46 @@ RSpec.describe "bin/verify-changed spec selection" do
         .to eq(%w[spec/integration/precision_snapshot_spec.rb])
     end
 
-    it "selects no deleted spec, even one a rule names" do
+    it "selects no deleted spec, and for one a rule names selects the check that the rule's paths exist" do
       gone = "spec/rigor/declaration_facts/witness_spec.rb"
       selected = selected_without([gone])
-      expect(selected).to include("spec/rigor/declaration_facts/producers_spec.rb")
+      expect(selected).to include("spec/rigor/declaration_facts/producers_spec.rb", "spec/tool/verify_changed_spec.rb")
       expect(selected).not_to include(gone)
+      expect(selected_without(%w[spec/rigor/zed/old_spec.rb])).to be_empty
+    end
+
+    # The old spelling of a case-only rename still opens on macOS, so the lists decide, not the file system. A path in
+    # both lists was taken out of git's index only.
+    it "goes by the lists for a deleted spec whose path still opens" do
+      kept = "spec/tool/gate_lanes_spec.rb"
+      env = { "VERIFY_DELETED_PATHS" => "tool/gate_lanes.rb\n#{kept}" }
+      [[env, false], [env.merge("VERIFY_CHANGED_PATHS" => kept), true]].each do |paths, selected|
+        out, err, status = Bundler.with_unbundled_env do
+          Open3.capture3(paths, script, "HEAD", "--list-specs", chdir: root)
+        end
+        expect(status.exitstatus).to eq(0), err
+        expect(out.lines(chomp: true).include?(kept)).to be(selected)
+      end
+    end
+
+    it "searches spec/ once per directory of a deleted fixture tree" do
+      names = %w[a b c d].map { |name| "spec/fixtures/zed_tree/#{name}.txt" }
+      with_temp_repo((names + %w[spec/zed_spec.rb]).to_h { |path| [path, "fixtures/zed_tree\n"] }) do |dir|
+        names.each { |path| File.delete(File.join(dir, path)) }
+        command = %w[bash -x bin/verify-changed HEAD --list-specs]
+        out, err, status = Open3.capture3(clean_env, *command, chdir: dir)
+        expect(status.exitstatus).to eq(0), err
+        expect(out).to eq("spec/zed_spec.rb\n")
+        expect(err.lines.grep(/\A\++ grep -rlE /).size).to eq(1)
+      end
     end
 
     # A real run with a stand-in `bundle` that records its arguments, in place of RuboCop, rspec and the self-check.
     it "hands no deleted path to a command" do
-      gone = %w[lib/rigor/zed/a.rb plugins/rigor-zed/lib/zed.rb spec/rigor/zed/old_spec.rb tool/zed.rb]
-      kept = %w[spec/rigor/zed/a_spec.rb spec/tool/zed_spec.rb]
+      gone = %w[sig/rigor/kept.rbs lib/rigor/zed/a.rb plugins/rigor-zed/lib/zed.rb tool/zed.rb
+                spec/rigor/zed/old_spec.rb]
+      # The lib/ file of the deleted signature is there for `rigor check`.
+      kept = %w[lib/rigor/kept.rb spec/rigor/zed/a_spec.rb spec/tool/zed_spec.rb]
       with_temp_repo((gone + kept).to_h { |path| [path, "x\n"] }) do |dir|
         Dir.mktmpdir("verify-changed-bundle") do |bin|
           log = File.join(bin, "log")

@@ -3787,7 +3787,7 @@ module Rigor
       def loop_predicate_scope(node)
         entry = loop_entry_scope(node)
         _pred_type, post_pred = ReflectiveIvarWrite.in_repeating_body { sub_eval(node.predicate, entry) }
-        widen_predicate_pins(node, post_pred)
+        LoopHeadDoubt.past_predicate(widen_predicate_pins(node, post_pred), node.predicate)
       end
 
       # Issue #2031 — a `while` / `until` expression is `nil` when its predicate ends it and the value of the `break`

@@ -330,6 +330,9 @@ module Rigor
         return if exit_scope.report_doubts.empty?
 
         reasons = exit_scope.report_doubts[[CapturedLocals.variable_kind(name), name]]
+        # What a loop in the block left of a class variable goes with it too.
+        looped = exit_scope.report_doubts[[:reentered, name]]
+        reasons = unite(reasons, looped) if looped&.include?(:loop)
         marks[[:doubt, name]] = marks[[:doubt, name]].to_a | reasons.to_a if reasons
       end
 

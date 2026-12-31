@@ -40,22 +40,28 @@ module Rigor
         LastStatus.doubt_reentered(head, *regions)
       end
 
-      # `scope`, the one past a loop over `body`, with the mark on each name `body` writes that is still bound. On an
-      # unbound name the mark would stand for no binding, and withhold true reports once a guard narrows the name.
-      def past(scope, body)
-        scope = doubt_written(scope, body) if body && variables?(scope)
-        scope.report_doubts.reduce(scope) do |acc, (ref, reasons)|
-          next acc unless ref.first == :reentered && reasons.include?(:loop) && bound(acc, ref.last).nil?
+      # `scope`, the one past a loop over `body`, with the mark on each bound name `body` writes.
+      def past(scope, body) = variables?(scope) ? doubt_written(scope, body) : scope
 
-          acc.without_report_doubt(ref)
-        end
+      # `scope`, the one a loop's `predicate` leaves, with the mark on each name it writes whose type is one value: the
+      # predicate is walked once, so that is what its first run stored (`while ($x = list[i += 1])`).
+      def past_predicate(scope, predicate)
+        return scope unless variables?(scope)
+
+        doubt_written(scope, predicate) { |type| Type::Combinator.widen_value_pinned(type) != type }
       end
 
       def variables?(scope) = !scope.globals.empty? || !scope.cvars.empty?
 
+      # `scope` with the mark on each bound name `region` writes, or on those whose type the block accepts.
       def doubt_written(scope, region)
         names = scope.match_frame&.loop_writes(region) || writes(region)
-        names.reduce(scope) { |acc, name| bound(acc, name) ? acc.with_report_doubt([:reentered, name], :loop) : acc }
+        names.reduce(scope) do |acc, name|
+          type = bound(acc, name)
+          next acc if type.nil? || (block_given? && !yield(type))
+
+          acc.with_report_doubt([:reentered, name], :loop)
+        end
       end
 
       def bound(scope, name) = name.start_with?("@@") ? scope.cvar(name) : scope.global(name)

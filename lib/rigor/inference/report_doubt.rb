@@ -21,9 +21,10 @@ module Rigor
     # no order among them decides what a rule says. A write that replaces the value replaces the reasons too.
     #
     # `Scope#report_doubts` holds the marks, each under a ref: `[kind, name]` for a variable, `[kind, name, key]` for
-    # the slot `name[key]` of one, `[:chain, kind, name, reader]` for `name.reader`, and `[:constant, name]`. All but a
-    # variable's speak of a narrowing, and a match global's (`$~`, `$1`, `$&`) of its binding: each is read only while
-    # there is one, except a `[:forgotten_match, name]` one, which stands for a match global that is not bound. This module owns the read side and what a write does to a mark; what sets one is the caller's rule:
+    # the slot `name[key]` of one, `[:chain, kind, name, reader]` for `name.reader`, and `[:constant, name]`. All but
+    # a variable's speak of a narrowing, and a match global's (`$~`, `$1`, `$&`) of its binding: each is read only
+    # while there is one, except a `[:forgotten_match, name]` one, which stands for a match global that is not bound.
+    # This module owns the read side and what a write does to a mark; what sets one is the caller's rule:
     # {SlotNarrowingEscape::DoubtTrigger} for slots, {BlockRedoDoubt} for a write no pass follows, {EnsureEntryDoubt}
     # for what an `ensure` clause reads, {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops, the
     # retry edge of a `begin` (`StatementEvaluator`) for class variables and globals, and `Scope#doubt_match_globals`

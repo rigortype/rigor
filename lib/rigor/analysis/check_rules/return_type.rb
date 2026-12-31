@@ -98,8 +98,8 @@ module Rigor
           compare_return(declared, Type::Combinator.union(*rest)).nil?
         end
 
-        # Issue #4131 — whether a mark stands on the returned read and only its `nil` is refused. The mark says the value
-        # may not be `nil`; a declared type the rest is no part of either still reports.
+        # Issue #4131 — whether a mark stands on the returned read and only its `nil` is refused. The mark says the
+        # value may not be `nil`; a declared type the rest is no part of either still reports.
         def rests_on_doubtful_nil?(declared, inferred, last_expr, scope)
           Inference::ReportDoubt.declines?(last_expr, scope, RULE_RETURN_TYPE) &&
             compare_return(declared, Inference::Narrowing.narrow_non_nil(inferred)).nil?

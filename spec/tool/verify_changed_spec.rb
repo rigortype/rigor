@@ -882,6 +882,32 @@ RSpec.describe "bin/verify-changed spec selection" do
       end
     end
 
+    # [selected specs, stderr] once `edited` is edited in a temporary repository holding `files`.
+    def selected_after_editing(edited, files)
+      with_temp_repo(edited.to_h { |path| [path, "x\n"] }.merge(files)) do |dir|
+        edited.each { |path| File.write(File.join(dir, path), "y\n") }
+        out, err, status = Open3.capture3(clean_env, *%w[bin/verify-changed HEAD --list-specs], chdir: dir)
+        expect(status.exitstatus).to eq(0), err
+        [out.lines(chomp: true), err]
+      end
+    end
+
+    # Twelve specs, so that the shared parent names too many to be added and each directory selects its own alone.
+    it "keeps the answers for sibling fixture directories apart, and repeats one for a second file" do
+      specs = ("a".."l").to_h { |name| ["spec/#{name}_spec.rb", "fixtures/zed_tree/#{name}\n"] }
+      edited = %w[a/one.txt a/two.txt b/one.txt].map { |path| "spec/fixtures/zed_tree/#{path}" }
+      selected, err = selected_after_editing(edited, specs)
+      expect(selected).to eq(%w[spec/a_spec.rb spec/b_spec.rb])
+      expect(err).not_to include("no spec names it")
+    end
+
+    it "still looks for each file's own name in a directory no spec names" do
+      edited = %w[first second].map { |name| "spec/fixtures/zed_tree/#{name}_zed.txt" }
+      selected, err = selected_after_editing(edited, "spec/zed_spec.rb" => "second_zed.txt\n")
+      expect(selected).to eq(%w[spec/zed_spec.rb])
+      expect(err.scan(/(\w+)\.txt \(no spec names it\)/).flatten).to eq(%w[first_zed])
+    end
+
     # A real run with a stand-in `bundle` that records its arguments, in place of RuboCop, rspec and the self-check.
     it "hands no deleted path to a command" do
       gone = %w[sig/rigor/kept.rbs lib/rigor/zed/a.rb plugins/rigor-zed/lib/zed.rb tool/zed.rb

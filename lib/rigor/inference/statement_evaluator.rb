@@ -3471,27 +3471,32 @@ module Rigor
         forget_last_line_first?(node) ? @scope.forget_last_line : typed_operand_entry(node)
       end
 
-      # Issue #4097 — the receiver scope with each slot marked that a write in an operand this evaluator types may leave
-      # stale ({TypedOperandDoubt}). An expression takes the marks of every such operand in it before it starts: an
-      # operand that left another scope than it was entered with would have the ones after it typed apart
-      # ({#thread_operand}), which changes types.
+      # Issues #4097 and #4303 — the receiver scope with each slot and variable marked that a write in an operand this
+      # evaluator types may leave stale ({TypedOperandDoubt}). An expression takes the marks of every such operand in it
+      # before it starts: an operand that left another scope than it was entered with would have the ones after it typed
+      # apart ({#thread_operand}), which changes types. A loop takes them too: its head reads what a pass wrote.
       def typed_operand_entry(node)
-        return @scope if node.nil? || @in_operand || @scope.indexed_narrowings.empty?
-        return TypedOperandDoubt.mark_held(node, @scope) { |held| typed_part(held) } unless
-          SEQUENCED_NODES.include?(node.class)
+        return @scope if node.nil? || @in_operand
+        return TypedOperandDoubt.mark(typed_part(node), @scope) if RUN_ONCE_NODES.include?(node.class)
 
-        TypedOperandDoubt.mark(typed_part(node), @scope)
+        TypedOperandDoubt.mark_held(node, @scope) { |held| typed_part(held) }
       end
+
+      RUN_ONCE_NODES = (SEQUENCED_NODES - [Prism::WhileNode, Prism::UntilNode, Prism::ForNode]).freeze
 
       # The part of `node` that is typed and never evaluated, or nil for none. The arguments of a `yield` or `super` are
-      # evaluated ({#thread_passed_arguments}), also where a `super` has a block. `defined?` runs nothing.
+      # evaluated ({#thread_passed_arguments}), also where a `super` has a block.
       def typed_part(node)
-        klass = node.class
-        return if [Prism::SuperNode, Prism::DefinedNode].include?(klass)
-
-        RaiseSources.typed_operands(node) if TYPED_OPERAND_NODES.include?(klass) ||
-                                             !(HANDLERS.key?(klass) || OPERAND_CONTAINERS.include?(klass))
+        RaiseSources.typed_operands(node) unless EVALUATED_NODES.include?(node.class)
       end
+
+      # The nodes {#typed_part} answers nil for by their class. A leaf holds no write, and the handler of a constant
+      # write types its value.
+      EVALUATED_NODES = (
+        (HANDLERS.reject { |_, handler| handler == :eval_constant_write }.keys.to_set - TYPED_OPERAND_NODES) |
+        OPERAND_CONTAINERS | Source::NodeChildren::LEAF_CLASSES | [Prism::YieldNode, Prism::SuperNode]
+      ).freeze
+      private_constant :RUN_ONCE_NODES, :EVALUATED_NODES
 
       # An `on_enter` that records, besides forwarding to the installed one, the entry scope of each `retry` of `edge`
       # the rescue chain reaches: the scope control carries back into the primary body.
@@ -3700,6 +3705,11 @@ module Rigor
         results = []
         current = rescue_node
         while current
+          # Issue #4303 — in an operand the statement took the marks ({#typed_operand_entry}).
+          unless @in_operand
+            entry_scope = TypedOperandDoubt.mark_list(current, entry_scope)
+            plain &&= TypedOperandDoubt.mark_list(current, plain)
+          end
           rescue_scope = PatternBindings.bind_rescue_reference(current, entry_scope, self)
           record_operand_clause(current.statements, rescue_scope)
           arm = if plain

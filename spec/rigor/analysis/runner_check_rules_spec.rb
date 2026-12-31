@@ -492,7 +492,7 @@ RSpec.describe Rigor::Analysis::Runner, :neutral_cwd do
             "an earlier `&&` dropped the instance, not this one" => ["m = Hit.new(v: c)\nm && 1\nc && m",
                                                                      "Demo::Hit"],
             "the `&&` only precedes the instance in parentheses" => ["m = Hit.new(v: c)\n(m && 1; m)",
-                                                                            "inferred Demo::Hit"],
+                                                                     "inferred Demo::Hit"],
             "a local holds the value" => ["hit = look(c)\nout = hit && 1\nout", "Demo::Hit"]
           }.each do |name, (body, inferred)|
             it "still reports, with the type it had, where #{name}" do

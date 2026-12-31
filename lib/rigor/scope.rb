@@ -443,7 +443,7 @@ module Rigor
     end
 
     def sequence_doubt?(node)
-      log_advisory_read(SEQUENCE_DOUBTS, @sequence_doubts, node) == true
+      true.equal?(log_advisory_read(SEQUENCE_DOUBTS, @sequence_doubts, node))
     end
 
     # Issue #4165 — the same table holds, for an `&&` node, the members of its value that only its falsey edge put

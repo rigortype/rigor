@@ -121,7 +121,9 @@ module Rigor
 
     def record_sequence_doubt: (untyped node) -> Scope
     def sequence_doubt?: (untyped node) -> bool
+    # authored: the members are types by contract; the node-keyed table they are read from carries no element type.
     def record_falsey_edge: (untyped node, Array[Type::t] members) -> Scope
+    # authored: the members are types by contract; the node-keyed table they are read from carries no element type.
     def falsey_edge_members: (untyped node) -> Array[Type::t]?
     def sequence_doubts?: () -> bool
 

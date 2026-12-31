@@ -4676,17 +4676,22 @@ module Rigor
         # A dead RHS is still evaluated and its scope still joins, so a write inside it nil-injects exactly as
         # before; only its value is dropped, because it cannot be the value of the expression.
         joined_scope = UntypedRejoin.apply(join_with_nil_injection(left_scope, right_scope), left_scope, [node.right])
-        type = case dead_operand_side(node, left_type, left_scope)
-               when :left then skipped_type
-               when :right then right_type
-               else Type::Combinator.union(skipped_type, right_type)
-               end
+        type = and_or_type(node, left_type, left_scope, skipped_type, right_type)
         return [type, joined_scope] unless edges
 
         ran = ran_edge(node, right_scope, and_node ? truthy_right : falsey_right, and_node)
         return [type, joined_scope, ran, join_with_nil_injection(falsey_left, falsey_right)] if and_node
 
         [type, joined_scope, join_with_nil_injection(truthy_left, truthy_right), ran]
+      end
+
+      # The value of the operator: the operand that certainly supplies it, or both.
+      def and_or_type(node, left_type, left_scope, skipped_type, right_type)
+        case dead_operand_side(node, left_type, left_scope)
+        when :left then skipped_type
+        when :right then right_type
+        else Type::Combinator.union(skipped_type, right_type)
+        end
       end
 
       # The edge on which the right operand certainly ran — `&&`'s truthy one, `||`'s falsey one. It is the right

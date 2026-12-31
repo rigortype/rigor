@@ -117,8 +117,8 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
       sum = "acc = 0\nfor e in [1, 2, 3, 4, 5]\n  nx = acc + e\n  acc = nx\nend\nfin = acc\n"
       text = "s = ''\nfor e in [1, 2, 3]\n  s = s + e.to_s\nend\nout = s\n"
 
-      expect(hints(sum, settings: settings)).to be_empty
-      expect(hints(text, settings: settings)).to be_empty
+      expect(labels(sum, settings: settings).map(&:last)).to all(eq(": Integer"))
+      expect(labels(text, settings: settings)).to eq([[4, 3, ": String | literal-string & non-empty-string"]])
     end
 
     it "starts each def's scope with no `for` seen" do
@@ -217,7 +217,7 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
       expect(maybe).to start_with("-> ({ aaaaaaaaaa: String, ").and end_with("… | nil)")
     end
 
-    it "withholds a value-precise return of a def whose body has a `for` loop" do
+    it "gives a def whose body has a `for` loop no value-precise return" do
       source = <<~RUBY
         class Foo
           def total
@@ -230,7 +230,7 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
         end
       RUBY
 
-      expect(hints(source, settings: settings)).to be_empty
+      expect(labels(source, settings: settings).map(&:last)).to eq(["-> Integer"])
     end
 
     it "gives no hint for a def an RBS or inline signature declares, nor a top-level one, nor an untyped return" do

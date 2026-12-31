@@ -238,9 +238,9 @@ rows:
   - { id: begin_end_while/slot, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
   - { id: begin_end_while/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
   - { id: begin_end_while/chain, state: stale(#3789), dump: "String" }
-  - { id: for/local, state: stale(#3343), dump: "\"a\"" }
-  - { id: for/ivar, state: stale(#3343), dump: "\"a\"" }
-  - { id: for/ivar_set, state: stale(#3343), dump: "\"a\"" }
+  - { id: for/local, state: sound, dump: "\"a\" | 2" }
+  - { id: for/ivar, state: sound, dump: "\"a\" | 2" }
+  - { id: for/ivar_set, state: withheld(repeating-ivar-set), dump: "\"a\" | 2 | Dynamic[top]" }
   - { id: for/cvar, state: stale(#3343), dump: "\"a\"" }
   - { id: for/global, state: stale(#3343), dump: "\"a\"" }
   - { id: for/slot, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }

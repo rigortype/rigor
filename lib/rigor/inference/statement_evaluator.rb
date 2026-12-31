@@ -3720,9 +3720,9 @@ module Rigor
       end
 
       # Issue #1889 — {#eval_for} with a literal-name `instance_variable_set` in the body joining its value into the
-      # ivar's binding rather than replacing it ({ReflectiveIvarWrite.in_repeating_body}): a `for` body has no rebind
-      # fixpoint. A `while` / `until` body needs no such join since issue #1930: its fixpoint widens the ivar
-      # ({LoopRebinds.ivar_writes}).
+      # ivar's binding rather than replacing it ({ReflectiveIvarWrite.in_repeating_body}): this predates the rebind
+      # fixpoint of a `for` body (issue #4492), which now widens the ivar ({LoopRebinds.ivar_writes}) as a `while` /
+      # `until` body's has since issue #1930, and leaves a `Dynamic[top]` beside its answer.
       def eval_repeating_for(node) = ReflectiveIvarWrite.in_repeating_body { eval_for(node) }
 
       # A conditional's evaluation, recorded when it evaluated a loop ({LoopValueRecord.conditional}): the typer
@@ -4364,7 +4364,7 @@ module Rigor
         past = carried.reduce(join_with_nil_injection(post_coll, body_scope)) do |acc, (name, type)|
           bind_capture(acc, name, type)
         end
-        past = past.with_match_globals_of(join_with_nil_injection(post_coll, first[0]))
+        past = LoopHeadDoubt.with_match_globals_of(join_with_nil_injection(post_coll, first[0]), past)
         [held.record(body_scope, *breaks).doubt(past), breaks, values]
       end
 

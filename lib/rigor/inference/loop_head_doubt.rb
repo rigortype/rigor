@@ -53,6 +53,16 @@ module Rigor
         doubt_written(scope, predicate) { |type| Type::Combinator.widen_value_pinned(type) != type }
       end
 
+      # Issue #4492 — `scope` with the match globals, and their marks, as `source` holds them.
+      def with_match_globals_of(source, scope)
+        return scope unless scope.match_globals_bound? || source.match_globals_bound?
+
+        held = source.globals.select { |name, _| source.match_data_global?(name) }
+        marks = source.report_doubts.select { |(_, name), _| source.match_data_global?(name) }
+        bound = held.reduce(scope.forget_match_globals) { |acc, (name, type)| acc.with_global(name, type) }
+        marks.reduce(bound) { |acc, (ref, reasons)| acc.with_report_doubt(ref, *reasons) }
+      end
+
       def variables?(scope) = !scope.globals.empty? || !scope.cvars.empty?
 
       # `scope` with the mark on each bound name `region` writes, but for one {.seeded?}, or on those whose type the

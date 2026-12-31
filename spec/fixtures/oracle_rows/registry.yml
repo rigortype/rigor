@@ -97,3 +97,4 @@ withheld_rules:
     #4140. A global a guard tested, past a statement call that may reach a project method writing it, reads what the
     guard's restore left, joined with Dynamic[top]. Where nothing restored it (a self-call proven to write only
     instance variables), it keeps its binding (StatementEvaluator#forget_reached_globals).
+  repeating-ivar-set: "an instance_variable_set in a for body or a loop predicate joins its value and Dynamic[top] into the ivar (ReflectiveIvarWrite.in_repeating_body)"

@@ -75,6 +75,11 @@ RSpec.describe "Callee writes a later read must see", type: :runner do
       end
     end
 
+    it "counts no `**h` as a store into the local" do
+      body = "h = {}\nr = ENV.keys.map { |w| fill_values(1, **h); h[w] ||= w }\nr.nope"
+      expect(reports(body)).to eq(["undefined method `nope' for Array[String]"])
+    end
+
     it "keeps the keys, which the callee cannot change" do
       expect(reports("h = { k: {} }\nxs.each { h[:zz].upcase; fill_values(1, **h) }")).to match(nil_report)
     end
@@ -97,6 +102,13 @@ RSpec.describe "Callee writes a later read must see", type: :runner do
     it "still reports a local no pass changes" do
       expect(reports("h = nil\nfor j in [1, 2]\nh.upcase if j == 2\ng = {}\nend")).to match(nil_report)
       expect(reports("h = nil\nfor j in [1, 2]\nh.upcase if j == 2\nh = nil\nend")).to match(nil_report)
+    end
+
+    # `ENV.to_h["b"]` is typed without its nil, which the engine marks as a guess; the mark must follow the value from
+    # `v` into `w`, which the next pass sets.
+    it "keeps the doubt about a lookup that a later pass copies" do
+      body = "h = ENV.to_h\nv = 'z'\nw = 'q'\nfor i in xs\nw = v\nv = h['b']\nend\na = w.nil?\npass(1) if a"
+      expect(reports(body, "flow.always-truthy-condition")).to eq([])
     end
 
     it "carries no write of the index, which each iteration binds" do

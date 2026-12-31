@@ -1461,9 +1461,9 @@ module Rigor
               globals: @globals.reject { |name, _| MATCH_DATA_GLOBAL_NAME.match?(name.name) }.freeze)
     end
 
-    # {#forget_match_globals} for a caller that asked {#match_globals_bound?} first. Where only a forgotten global's mark
-    # made that true, the marks of that kind alone go: issue #4131's marks MUST move no other mark, and without them
-    # such a caller does not reach a `:reentered` one (issue #4474).
+    # {#forget_match_globals} for a caller that asked {#match_globals_bound?} first. Where only a forgotten global's
+    # mark made that true, the marks of that kind alone go: issue #4131's marks MUST move no other mark, and without
+    # them such a caller does not reach a `:reentered` one (issue #4474).
     def forget_gated_match_globals
       return forget_match_globals if match_global_binding?
       return self unless forgotten_match_mark?

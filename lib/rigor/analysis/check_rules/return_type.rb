@@ -78,11 +78,16 @@ module Rigor
 
           severity = compare_return(declared, inferred)
           return nil if severity.nil?
-          return nil if rests_on_falsey_edge?(declared, inferred, last_expr, inner_scope)
+          return nil if rests_on_unproduced_value?(declared, inferred, last_expr, inner_scope)
           return nil if declared_only_return?(last_expr, inferred, declared, inner_scope)
-          return nil if rests_on_doubtful_nil?(declared, inferred, last_expr, inner_scope)
 
           build_return_type_mismatch_diagnostic(path, def_node, declared, inferred, severity)
+        end
+
+        # Whether the mismatch is only that of a value the run may not produce.
+        def rests_on_unproduced_value?(declared, inferred, last_expr, scope)
+          rests_on_falsey_edge?(declared, inferred, last_expr, scope) ||
+            rests_on_doubtful_nil?(declared, inferred, last_expr, scope)
         end
 
         # Issue #4165 — whether the mismatch is only that of members a falsey edge put there, which no run produces.
@@ -249,7 +254,7 @@ module Rigor
                              :declared_return_type, :receiverless_def_side, :replaced_receiver_def?,
                              :receiver_def_side, :same_def_node?, :compare_return,
                              :build_return_type_mismatch_diagnostic, :rests_on_falsey_edge?, :unparenthesized,
-                             :rests_on_doubtful_nil?
+                             :rests_on_doubtful_nil?, :rests_on_unproduced_value?
       end
     end
   end

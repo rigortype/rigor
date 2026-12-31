@@ -1,0 +1,3 @@
+- **[inference]** A call on an element read out of a Hash or Array slot no longer gets a false report after the slot's value was mutated in place: after `h[:k] ||= [1]; h[:k] << "s"`, `h[:k].last.upcase` drew an undefined-method error on `1`. ([#4502](https://github.com/rigortype/rigor/pull/4502))
+  - Inferred types do not change; only reports about a value computed from such a slot, or about a variable that holds one, are held back. A report on the slot itself (`h[:k].lst`) stays.
+  - A correct report is lost where the new contents are like the old, and on a result they do not decide (`h[:k].size.upcase`), unless the slot's type says nothing of its contents, as after `h[:k] ||= []`. A `# rigor:disable` comment that silenced such a report may now be reported as unused.

@@ -126,6 +126,14 @@ for up to a day a PR run may restore older caches, or after a `Gemfile.lock` cha
 cold `bundle install`. That slows it but cannot change its result. The same day the queue's `check_response_timeout` in the `master merge queue` ruleset rose
 from 120 to 240 minutes, so an entry waiting for runners is no longer dropped and rebuilt.
 
+*Amended 2026-12-31 (at the maintainer's request to stop `master` pushes rerunning the suite).* The
+`push` run's 100 seconds no longer run while the job that writes the attestation is waiting for a
+runner or running, for at most 45 minutes. In the 13 hours to 2026-12-31 10:00 UTC that job started
+164 and 429 seconds after it was queued on two of 14 pushes, and both reran the full CI, some 240
+runner-minutes each. What counts as an attestation is unchanged, and a failed lookup of the job
+leaves the 100 seconds as they were. The cost: the push run's "Detect code changes" job holds a
+runner, and `master`'s status stays pending, for as long as it waits.
+
 **2. Decisions below a stated line are made by precedent and ratified afterwards.** A decision
 that is not *serious* (the list in `contribution-flow.md` § "Decisions and the approval queue") is
 made by the coordinator, following the closest precedent, and lands with its PR. The PR carries an

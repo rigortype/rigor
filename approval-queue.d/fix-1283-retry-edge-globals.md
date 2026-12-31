@@ -36,8 +36,6 @@ What it gives up:
 
 Two false reports stay: a write through an alias (`alias $m $n`) marks only the name written, and a value that reaches a name through a chain of copies only on a third pass is not followed. Apart from the mark, a global written inside a block keeps its old type past the block, with or without a `retry`, so a report over that type stays as before.
 
-It also carries the slot marks of #4152: a global or class variable written from a marked slot takes the mark as a local does, so a condition on it is not reported.
-
 ## To undo
 
-To report on such a call again, empty the `retry:` row of `ReportDoubt::DECLINING_RULES` (`Set[]`; every reason a mark carries needs a row). To drop the `:retry` marks, remove the `mark_retry_crossings` call in `StatementEvaluator#with_retry_doubts` and hand `entry` on to the carry. To widen the type instead, name both places: add the `cvar` and `global` rows to `RETRY_KIND_TABLES` and the two `absorb_retry_kind_rebinds` calls for them to `absorb_retry_rebinds`. To stop a global or class variable carrying any mark, the slot marks included, remove its rows from `ReportDoubt`'s `READS`, `TARGETS`, `PLAIN_WRITES` and `COMPOUND_WRITES`.
+To report on such a call again, empty the `retry:` row of `ReportDoubt::DECLINING_RULES` (`Set[]`; every reason a mark carries needs a row). To drop the `:retry` marks, remove the `mark_retry_crossings` call in `StatementEvaluator#with_retry_doubts` and hand `entry` on to the carry. To widen the type instead, name both places: add the `cvar` and `global` rows to `RETRY_KIND_TABLES` and the two `absorb_retry_kind_rebinds` calls for them to `absorb_retry_rebinds`.

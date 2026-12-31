@@ -508,7 +508,7 @@ module Rigor
               declared_on = definition.respond_to?(:defined_in) ? definition.defined_in : nil
               return false if declared_on.nil?
 
-              loader.core_or_stdlib_class?(declared_on.to_s)
+              loader.core_or_stdlib_owner?(declared_on.to_s)
             end
 
             # ADR-17 — a `pre_eval:` file that reopens the receiver, any SOURCE ancestor between it and the

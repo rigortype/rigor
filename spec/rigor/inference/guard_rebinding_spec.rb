@@ -183,4 +183,83 @@ RSpec.describe Rigor::Inference::GuardRebinding do
       end
     end
   end
+
+  # Issue #4459 — the overlay adds a method through a `RigorCoreOverlay` module, which no `rbs` declaration names, so
+  # the owner question has to answer "core" for it. Each program runs as written.
+  describe "a core method Rigor's core overlay adds", type: :runner do
+    let(:guarded_global) do
+      lambda do |statement|
+        <<~RUBY
+          $sep = nil if ARGV.empty?
+          $sep = "," unless ARGV.empty?
+
+          def run
+            return unless $sep
+
+            value = #{statement}
+            copy = $sep
+            [copy.length, value]
+          end
+
+          def helper = $sep = nil
+        RUBY
+      end
+    end
+
+    def reported(source)
+      analyze(source).diagnostics.map(&:rule).grep(/possible-nil-receiver|undefined-method/)
+    end
+
+    it "keeps a global's guard across it" do
+      ['Errno::EINVAL.new("x")', 'IO::EAGAINWaitReadable.new("x")', "RubyVM.stat",
+       'RubyVM::InstructionSequence.compile("1")'].each do |statement|
+        expect(reported(guarded_global.call(statement))).to eq([]), statement
+      end
+      expect(reported(guarded_global.call("helper"))).to eq(["call.possible-nil-receiver"])
+    end
+
+    it "keeps an instance variable's class guard across it, spelled or behind a self-call" do
+      source = <<~RUBY
+        require "stringio"
+
+        class Holder
+          def initialize
+            @io = STDOUT
+          end
+
+          def spelled
+            return unless @io.is_a?(StringIO)
+
+            err = Errno::EPIPE.new("closed")
+            @io.string + err.message
+          end
+
+          def through_self_call
+            return unless @io.is_a?(StringIO)
+
+            note
+            @io.string
+          end
+
+          def note = @err = Errno::EPIPE.new("closed")
+        end
+      RUBY
+
+      expect(reported(source)).to eq([])
+    end
+
+    # `core_or_stdlib_owned?` asks the same question of an inherited declaration on a project class.
+    it "types an inherited call of it as it types the upstream declaration" do
+      source = <<~RUBY
+        require "rigor/testing"
+        include Rigor::Testing
+
+        class Failure < Errno::ENOENT
+          def reset = assert_type("top", initialize)
+        end
+      RUBY
+
+      expect(analyze(source).diagnostics.map(&:rule).grep(/assert/)).to eq([])
+    end
+  end
 end

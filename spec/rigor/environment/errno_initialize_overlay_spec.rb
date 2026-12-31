@@ -12,19 +12,25 @@ require "tmpdir"
 require "spec_helper"
 
 RSpec.describe "Errno::*#initialize (core overlay, #4459)", type: :runner do
-  env = Rigor::Environment::RbsLoader.build_env_for(libraries: [], signature_paths: [])
-  declarations = env.class_decls.filter_map do |name, entry|
-    next unless name.to_s.start_with?("::Errno::")
+  # Each `Errno::*` class name in the built environment, with the files that declare it.
+  let(:declarations) do
+    env = Rigor::Environment::RbsLoader.build_env_for(libraries: [], signature_paths: [])
+    env.class_decls.filter_map do |name, entry|
+      next unless name.to_s.start_with?("::Errno::")
 
-    files = Rigor::Environment::RbsLoader.entry_declarations(entry).map { |decl| decl.location.buffer.name.to_s }
-    [name.to_s.delete_prefix("::"), files]
-  end.to_h
+      files = Rigor::Environment::RbsLoader.entry_declarations(entry).map { |decl| decl.location.buffer.name.to_s }
+      [name.to_s.delete_prefix("::"), files]
+    end.to_h
+  end
+  let(:upstream) { declared_in("/core/errno.rbs") }
+  let(:overlaid) { declared_in("/core_overlay/errno.rbs") }
 
-  upstream = declarations.select { |_, files| files.any? { |file| file.end_with?("/core/errno.rbs") } }.keys
-  overlaid = declarations.select { |_, files| files.any? { |file| file.end_with?("/core_overlay/errno.rbs") } }.keys
+  def declared_in(suffix)
+    declarations.select { |_, files| files.any? { |file| file.end_with?(suffix) } }.keys
+  end
 
-  def arity_messages(source, **options)
-    analyze(source, **options).diagnostics.select { |d| d.rule == "call.wrong-arity" }.map(&:message)
+  def arity_messages(source, **)
+    analyze(source, **).diagnostics.select { |d| d.rule == "call.wrong-arity" }.map(&:message)
   end
 
   it "lists every class the rbs gem's Errno module declares, and no other" do

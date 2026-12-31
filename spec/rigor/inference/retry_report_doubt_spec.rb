@@ -317,6 +317,76 @@ RSpec.describe "Retry-edge report doubts" do
     expect(reports(source)).to eq([])
   end
 
+  # The body runs again with what the clause leaves, not with what a raise point held before the clause ran.
+  it "reports over a counter the retrying clause resets, as the program without the retry does" do
+    source = <<~RUBY
+      def connect = (rand < 0.7 ? raise(IOError) : :ok)
+      $attempt = 0
+      begin
+        $attempt += 1
+        connect
+        puts "first" if $attempt == 1
+        puts "second" if $attempt == 2
+      rescue IOError
+        $attempt = 0
+        retry
+      end
+    RUBY
+    expect(reports(source)).to eq([["flow.always-truthy-condition", 6], ["flow.always-truthy-condition", 7]])
+  end
+
+  # A value holding `Dynamic` does not accept itself, so the equality check keeps the unchanged binding unmarked.
+  it "takes no mark on a global the retried begin leaves unchanged, a `Dynamic` element type included" do
+    source = <<~RUBY
+      $list = [frobnicate]
+      tries = 0
+      begin
+        $list.fooo
+        raise "x" if (tries += 1) < 2
+      rescue
+        retry
+      end
+    RUBY
+    expect(reports(source)).to include(["call.undefined-method", 4])
+  end
+
+  # Known limits where the stale type chooses an arm and the mark does not reach the report. Ruby takes each reported
+  # condition the other way too. Flip this when #1283 is fixed: none of these lines is reported.
+  it "still reports past an arm that ends in a retried begin (known limit)" do
+    source = <<~RUBY
+      $n = 0
+      if rand < 2
+        begin
+          $n += 1
+          raise "x" if $n < 3
+        rescue
+          retry
+        end
+      end
+      puts "three" if $n == 3
+    RUBY
+    expect(reports(source)).to eq([["flow.always-truthy-condition", 10]])
+  end
+
+  it "still reports past a conditional write the stale value chooses (known limit)" do
+    source = <<~RUBY
+      $state = :new
+      tries = 0
+      begin
+        tries += 1
+        raise "x" if tries < 2
+      rescue
+        $state = :again
+        retry
+      end
+      if $state == :new
+        $state = :failed
+      end
+      puts "failed" if $state == :failed
+    RUBY
+    expect(reports(source)).to eq([["flow.always-truthy-condition", 13]])
+  end
+
   # Known limits: Ruby raises on the first entry of each, and a retried body's mark withholds the report.
   [
     <<~RUBY,

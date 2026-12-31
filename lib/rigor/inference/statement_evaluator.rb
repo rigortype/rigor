@@ -3458,13 +3458,14 @@ module Rigor
       RETRY_MARK_TABLES = { cvar: :cvars, global: :globals }.freeze
       private_constant :RETRY_MARK_TABLES
 
-      # Issue #1283 — a class variable or global that crosses the edge with a value the entry does not accept keeps the
-      # entry's type and takes a `:retry` {ReportDoubt} mark, so nothing is reported over that type. Binding the values
-      # instead opens the other arm of every test on the name, where a `case` arm that cannot run is then typed, and
-      # `Dynamic[top]` for code that writes the name unseen loses the type too. A name the entry does not bind reads
-      # `Dynamic[top]` already.
+      # Issue #1283 — a class variable or global that a `retry` carries back with a value the entry does not accept
+      # keeps the entry's type and takes a `:retry` {ReportDoubt} mark, so nothing is reported over that type. Only the
+      # `retry` scopes are asked: the body runs again with what the clause leaves, not with what a raise point held
+      # before it, so a clause that resets a counter ends the doubt. Binding the values instead opens the other arm of
+      # every test on the name, where a `case` arm that cannot run is then typed, and `Dynamic[top]` for code that
+      # writes the name unseen loses the type too. A name the entry does not bind reads `Dynamic[top]` already.
       def mark_retry_crossings(entry, widening)
-        (widening.edge.retry_scopes + widening.edge.raise_scopes).reduce(entry) do |acc, post_scope|
+        widening.edge.retry_scopes.reduce(entry) do |acc, post_scope|
           RETRY_MARK_TABLES.reduce(acc) do |inner, (kind, table)|
             mark_retry_crossing(inner, post_scope, widening, kind, table)
           end
@@ -3476,6 +3477,8 @@ module Rigor
         widening.entry.public_send(table).each_key do |name|
           held = widening.entry.public_send(getter, name)
           post = post_scope.public_send(getter, name)
+          # The equality in `retry_rebind_settled?` is not only a shortcut: a value holding `Dynamic` does not accept
+          # itself under `retry_binding_accepted?`, and an unchanged `Array[untyped]` must take no mark.
           next if post.nil? || retry_rebind_settled?(widening, name, held, post) || retry_binding_accepted?(held, post)
 
           scope_acc = scope_acc.with_report_doubt([kind, name], :retry)

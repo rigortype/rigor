@@ -28,9 +28,9 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
         def blank?: () -> bool
       end
       class Pick
-        def shut: (_Closable) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
-        def path: (_ToStr) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
-        def blank: (_Blank) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
+        def shut: (_Closable, ?untyped) { (Integer) -> void } -> void | (untyped, ?untyped) { (String) -> void } -> void
+        def path: (_ToStr, ?untyped) { (Integer) -> void } -> void | (untyped, ?untyped) { (String) -> void } -> void
+        def blank: (_Blank, ?untyped) { (Integer) -> void } -> void | (untyped, ?untyped) { (String) -> void } -> void
         def ints: () -> Array[Integer]
         def count: (Integer) { (Integer) -> void } -> void | (String, String) { (String) -> void } -> void
         def any: () -> untyped
@@ -47,12 +47,12 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
         def make2: (singleton(Widget)) { (Widget) -> void } -> void | (singleton(Gadget)) { (Gadget) -> void } -> void
         def made: [T] (singleton(T)) { (T) -> void } -> void | (Widget) { (Widget) -> void } -> void
         def held: () -> Widget
-        def record: (User) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
-        def log: (Logger) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
-        def num: (Integer) { (Integer) -> void } -> void | (String) { (String) -> void } -> void
-        def rnd: (Random::Base) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
-        def retry: (Errno::EAGAIN) { (Integer) -> void } -> void | (SystemCallError) { (String) -> void } -> void
-        def rows: (_Each[untyped]) { (Integer) -> void } -> void | (untyped) { (String) -> void } -> void
+        def record: (User, ?untyped) { (Integer) -> void } -> void | (untyped, ?untyped) { (String) -> void } -> void
+        def log: (Logger, ?untyped) { (Integer) -> void } -> void | (untyped, ?untyped) { (String) -> void } -> void
+        def num: (Integer, ?untyped) { (Integer) -> void } -> void | (String, ?untyped) { (String) -> void } -> void
+        def rnd: (Random::Base, ?untyped) { (Integer) -> void } -> void | (untyped, ?untyped) { (String) -> void } -> void
+        def retry: (Errno::EAGAIN, ?untyped) { (Integer) -> void } -> void | (SystemCallError, ?untyped) { (String) -> void } -> void
+        def rows: (_Each[untyped], ?untyped) { (Integer) -> void } -> void | (untyped, ?untyped) { (String) -> void } -> void
         def pair: (Integer, String) { (Integer) -> void } -> void | (String, Integer) { (String) -> void } -> void
       end
     RBS
@@ -99,10 +99,14 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
 
   it "binds singleton(T) to the instances of a union of class objects, whose lists one overload takes" do
     expect(bound("make(rand > 0.5 ? Widget : Gadget) { |v| Rigor.dump_type(v) }")).to eq(["Gadget | Widget"])
-    expect(bound("make2(rand > 0.5 ? Widget : Gadget) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
-    # flip this when a project class is provably apart from another (ADR-140's class row, amendment 2026-12-31):
-    # ["Gadget"].
-    expect(bound("make2(Gadget) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+  end
+
+  # The walk is consulted only where an argument is untyped: here the selection's own answer stands, as before it.
+  it "leaves a call with no untyped argument to the selection, wherever the walk would disagree" do
+    expect(bound("make2(rand > 0.5 ? Widget : Gadget) { |v| Rigor.dump_type(v) }")).to eq(["Widget"])
+    expect(bound("part(\"a\") { |s, i| Rigor.dump_type([s, i]) }")).to eq(["[Symbol, String]"])
+    expect(bound("record(Admin.new) { |v| Rigor.dump_type(v) }")).to eq(["Integer"])
+    expect(bound("two(*[1]) { |v| Rigor.dump_type(v) }")).to eq(["Integer"])
   end
 
   # The whole argument binds no `T`: one member of it is no class object. The first overload is reached by the other.
@@ -185,21 +189,21 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
   # A signature outside `core/` may leave out a method its class has (`CSV#close`), and a library may add one to a
   # core class (`String#blank?`), so a missing member there is no proof.
   it "does not prove a member missing from a standard library class or from a project's interface" do
-    source = %(require "csv"\npk = Pick.new\npk.shut(CSV.new("a,b")) { |v| Rigor.dump_type(v) }\n)
+    source = %(require "csv"\npk = Pick.new\npk.shut(CSV.new("a,b"), pk.any) { |v| Rigor.dump_type(v) }\n)
     dumped = analyze(source, sig: sig).diagnostics.select { |d| d.rule.to_s == "dump.type" }
 
     expect(dumped.map(&:message)).to eq(["dump_type: Dynamic[top]"])
-    expect(bound('path(StringScanner.new("")) { |v| Rigor.dump_type(v) }')).to eq(["Dynamic[top]"])
-    expect(bound("path(1) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
-    expect(bound('blank("x") { |v| Rigor.dump_type(v) }')).to eq(["Dynamic[top]"])
-    expect(errors('blank("x") { |v| v.even? }')).to eq([])
+    expect(bound('path(StringScanner.new(""), pk.any) { |v| Rigor.dump_type(v) }')).to eq(["Dynamic[top]"])
+    expect(bound("path(1, pk.any) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+    expect(bound('blank("x", pk.any) { |v| Rigor.dump_type(v) }')).to eq(["Dynamic[top]"])
+    expect(errors('blank("x", pk.any) { |v| v.even? }')).to eq([])
   end
 
   # ADR-140's class row: two classes are apart only by the core and stdlib proof, so a project class is never ruled
   # out, whatever its signature writes: a `sig/` may leave out a superclass the source has.
   it "does not bind past a class row between project classes" do
-    expect(bound("record(Admin.new) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
-    expect(errors("record(Admin.new) { |v| v.upcase }")).to eq([])
+    expect(bound("record(Admin.new, pk.any) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+    expect(errors("record(Admin.new, pk.any) { |v| v.upcase }")).to eq([])
   end
 
   # The project may bind a standard library name itself, in spellings no name lookup catches, so a stdlib class on
@@ -211,7 +215,7 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
   end
 
   def dumps(prelude, method)
-    call = method == "num" ? %(num("a")) : "log(IO.new(1))"
+    call = method == "num" ? %(num("a", pk.any)) : "log(IO.new(1), pk.any)"
     source = "#{prelude}pk = Pick.new\npk.#{call} { |v| Rigor.dump_type(v) }\n"
     analyze(source, sig: sig).diagnostics.select { |d| d.rule.to_s == "dump.type" }
                              .map { |d| d.message.delete_prefix("dump_type: ") }
@@ -219,19 +223,19 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
 
   # `Random < Random::Base` is missing from the signatures.
   it "does not call a core class apart from a superclass its signature leaves out" do
-    expect(bound("rnd(Random.new) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+    expect(bound("rnd(Random.new, pk.any) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
   end
 
   # One object under two names: `Errno::EWOULDBLOCK` is `Errno::EAGAIN`, whatever the signatures list.
   it "does not call an alias constant's class apart from the class it is" do
-    expect(bound("retry(Errno::EWOULDBLOCK.new) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+    expect(bound("retry(Errno::EWOULDBLOCK.new, pk.any) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
   end
 
   # Issue #4310 — a skeleton signature lists only some of a class, so it proves no member missing.
   it "proves no member missing from a class whose signature is a skeleton" do
     reader = 'Gem::Package::TarReader.new(StringIO.new(""))'
 
-    expect(bound("rows(#{reader}) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
+    expect(bound("rows(#{reader}, pk.any) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
   end
 
   it "shadows the receiver's type variable with the method's own, nested in a parameter or with no argument" do

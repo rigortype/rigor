@@ -65,7 +65,7 @@ RSpec.describe "the block probe binds nothing where the walk and the selection d
     expect(errors(rbs, source)).to eq([])
   end
 
-  # `SourceDefiners` does not read a method defined on one object.
+  # A method defined on one object is in no class the walk can read.
   it "does not bind past a method the source defines on one object" do
     rbs = <<~RBS
       class Pk
@@ -98,5 +98,50 @@ RSpec.describe "the block probe binds nothing where the walk and the selection d
     RUBY
 
     expect(errors(rbs, source)).to eq([])
+  end
+
+  # Withholding a binding makes the parameter `Dynamic[top]`, so a nil test on it keeps both arms. A call with no
+  # untyped argument is left to the selection, whose parameter is never nil here.
+  it "keeps the selection's parameter for a typed argument, so a nil test narrows it" do
+    rbs = <<~RBS
+      class Fmt
+        def show: (_ToS) { (String) -> void } -> void | (Integer) { (Integer) -> void } -> void
+      end
+    RBS
+    source = <<~RUBY
+      Fmt.new.show(4) do |n|
+        kind = nil
+        kind = "int" unless n.nil?
+        puts kind.upcase
+      end
+      File.open(ENV["HOME"] && __FILE__) do |file|
+        mode = nil
+        mode = "open" unless file.nil?
+        puts mode.upcase
+      end
+    RUBY
+
+    expect(errors(rbs, source)).to eq([])
+  end
+
+  # The limit: with an untyped argument the parameter is untyped where the overloads disagree, so the same idiom
+  # reports. Flip this when narrowing reads a nil test on an untyped value as proof.
+  it "reports the idiom where an untyped argument leaves the parameter untyped" do
+    rbs = <<~RBS
+      class Fmt
+        def show: (String) { (String) -> void } -> void | (Integer) { (Integer) -> void } -> void
+      end
+    RBS
+    source = <<~RUBY
+      Fmt.new.show(JSON.parse("4")) do |n|
+        kind = nil
+        kind = "int" unless n.nil?
+        puts kind.upcase
+      end
+    RUBY
+
+    reports = errors(rbs, "require \"json\"\n#{source}")
+
+    expect(reports).to eq(["possible nil receiver: `upcase' is undefined on NilClass"])
   end
 end

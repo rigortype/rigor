@@ -5,6 +5,7 @@ require_relative "../../../environment/skeleton_classes"
 require_relative "../../rbs_type_translator"
 require_relative "../../block_signature"
 require_relative "../class_keyed_block_params"
+require_relative "../imprecise_argument"
 require_relative "../interface_shape"
 require_relative "../overload_reach"
 require_relative "../splat_arity"
@@ -13,7 +14,6 @@ require_relative "method_lookup"
 require_relative "receiver_projection"
 require_relative "resolved"
 require_relative "reach"
-require_relative "../../source_definers"
 require_relative "type_var_binding"
 
 module Rigor
@@ -105,12 +105,14 @@ module Rigor
               declared && InterfaceShape.accepting(declared, args, block: true, call_node: context.call_node)
             end
 
-            # The block parameters {Reach.block_reach}'s selection declares, and, for a call with neither a keyword
-            # hash nor a splat, only where ADR-140's walk answers the same (slice S2): the walk withholds a binding and
-            # never chooses one. The walk is not run where the selection bound nothing.
+            # The block parameters {Reach.block_reach}'s selection declares. Where an argument of the call is untyped
+            # ({ImpreciseArgument}, the predicate the selection reads), they are bound only if ADR-140's walk answers
+            # the same (slice S2, issue #2823): the walk withholds a binding and never chooses one. A call with a
+            # keyword hash or a splat is not walked, nor one whose selection bound nothing.
             def extract_block_param_types(resolved, args, signature)
               selected = selected_block_params(resolved, args, signature)
               return selected if selected == [] || resolved.keywords_last || resolved.splats
+              return selected unless ImpreciseArgument.any_in?(args, false)
 
               keyed = signature ? selected : rebind(resolved, args, selected)
               VaryingBlockSupply.agree?(keyed, walked_block_params(resolved, args, signature)) ? selected : []
@@ -132,9 +134,6 @@ module Rigor
             # parameter keyed on the class argument is rebound before the overloads are compared, so the other
             # parameters `Base.node_rule`'s overloads declare alike stay bound.
             def walked_block_params(resolved, args, signature)
-              sole = OverloadReach.sole_without_arguments(resolved.definition) if args.empty?
-              return block_params_of(sole, resolved, shadowed_type_vars(sole, resolved), signature) || [] if sole
-
               reached = OverloadReach.reach(resolved.definition, args, reach_call(resolved))
               reached.block_answer do |method_type, given|
                 params = block_params_of(method_type, resolved, singleton_type_vars(method_type, resolved, given),
@@ -151,8 +150,8 @@ module Rigor
 
             def reach_call(resolved)
               OverloadReach::Call.new(
-                resolved.environment, resolved.self_type, resolved.instance_type, resolved.type_vars, true, false, nil,
-                SourceDefiners.reader(resolved.scope)
+                resolved.environment, resolved.self_type, resolved.instance_type, resolved.type_vars,
+                true, false, nil, nil
               )
             end
 

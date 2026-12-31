@@ -98,7 +98,7 @@ module Rigor
         EMPTY_TYPE_VARS = {}.freeze
 
         # What a call site knows beside the two types: the loader, the receiver substitution, and (from S2) a reader of
-        # source-defined members ({SourceDefiners}). Every argument is positional and may be nil but the loader;
+        # source-defined members. Every argument is positional and may be nil but the loader;
         # `type_vars` maps a class variable's Symbol to a Rigor type.
         #
         # The reader's contract: `source_definers.call(name, member)` answers true when the project's source could make

@@ -46,7 +46,7 @@ module DispatchParity
     pos_any: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity },
     gra_any: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity },
     facet_sealed: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity, rule: :faceted_argument },
-    facet_unsealed: { dumps: [":r0", "Dynamic[top]"], relation: :parity, rule: :faceted_argument },
+    facet_unsealed: { dumps: [":r0", "P0"], relation: :parity, rule: :faceted_argument },
     sup_numeric: {
       dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument,
       diagnostics: ["call.argument-type-mismatch: argument type mismatch at `flo' on K: expected Integer | Float, " \
@@ -78,9 +78,7 @@ module DispatchParity
     decline_override: { dumps: %w[non-empty-string P0], rule: :return_override },
     decline_private: { dumps: ["P0"], rule: :private_member },
     identity_spaceship: { dumps: ["Integer?"], rule: :identity_spaceship },
-    # `Box[String]` at a `self` of `Box[Integer]`: type arguments never exclude an overload (ADR-140 WD1), so the walk
-    # reaches both, and they disagree.
-    selector_self_other: { dumps: [":r1", "Dynamic[top]"], relation: :parity },
+    selector_self_other: { dumps: [":r1", "P1"], relation: :parity },
     selector_self_same: { dumps: [":r0", "P0"], relation: :parity },
     # A `**` hash on a method with no keywords: the probe still selects through `Reach.block_reach` (until S7).
     dsp_self_other: { dumps: [":r1", "P1"], relation: :parity },

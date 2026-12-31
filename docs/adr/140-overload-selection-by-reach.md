@@ -296,8 +296,8 @@ Precision costs this accepts, each `:part` where Ruby takes every value: a liter
 ## Amendment 2026-12-13 — S2's readings of the walk
 
 S2 (#3790) implements WD2 to WD4 as `Inference::MethodDispatcher::OverloadReach`
-(`lib/rigor/inference/method_dispatcher/overload_reach.rb`), and the block-parameter probe reads it for a call with
-neither a keyword hash nor a splat (#2823). The decision text left the cases below open. Each is read as stated
+(`lib/rigor/inference/method_dispatcher/overload_reach.rb`), and the block-parameter probe reads it, only to withhold,
+where an argument is `untyped` (#2823, amendment 2026-12-31). The decision text left the cases below open. Each is read as stated
 here. Four rows narrow a reach: the one-member facet, the interface over free variables, the tie's variable names, and
 the block on a call where some overload declares one. The others keep or widen it.
 
@@ -350,9 +350,20 @@ and a core class, so a gem that adds such a method to such a class (`Integer#to_
 ## Amendment 2026-12-31 — S2's walk only withholds a block parameter
 
 S2 does not let the walk choose a block parameter. `BlockProbe` reads the selection the probe read before
-(`Reach.block_reach`) and, for a call with neither a keyword hash nor a splat, MUST bind its answer only where the walk
-(WD3's block column) answers the same; otherwise it binds nothing. The walk is not run where the selection bound
-nothing. So S2 adds no block parameter the earlier selection did not bind, and no report that depends on one.
+(`Reach.block_reach`). Where an argument of the call is `untyped`, it MUST bind that answer only where the walk (WD3's
+block column) answers the same, and otherwise binds nothing. "Untyped" is the predicate the selection itself reads
+(`ImpreciseArgument`): `untyped`, or a union or `Dynamic` that holds it. An `untyped` type argument of a container or an
+element of a tuple is not. A call with no such argument, with a keyword hash or with a splat binds the selection's
+answer as before, and so does a call whose selection bound nothing.
+
+So the walk never supplies a type. It can turn a parameter the selection bound into an untyped one, on a call with an
+untyped argument. That is a change a report can depend on: the body of `x.show(untyped_value) { |v| kind = nil; kind =
+"int" unless v.nil?; kind.upcase }` reads `v` as `untyped`, keeps both branches of the test and reports `possible nil
+receiver`, where the selection's typed parameter did not.
+
+The narrowing gives up the calls with no `untyped` argument where the selection's answer is wrong: an argument of a
+project, standard library or literal type beside an overload written `(untyped)`, `(BasicObject)` or the like. Those
+keep the earlier answer.
 
 The walk's own choice waits. Before the walk may bind on its own (S7, or a later slice), it MUST answer all of these
 without a false report (review report 5 of #3994):
@@ -361,10 +372,9 @@ without a false report (review report 5 of #3994):
   { (String) -> void }` at an `Array[Integer]` (P1 drops the tuple arm).
 - A class row refutes one arm, and the one left is only undecided: `(Integer) | (Query)` at a `String` the signature
   leaves out.
-- The interface row refutes an arm the source satisfies on one object (`def x.to_int`), which `SourceDefiners` does
-  not read.
+- The interface row refutes an arm the source satisfies on one object (`def x.to_int`).
 - The first proven arm beats a later strict one: `(_ToS) | (Integer)` or `(untyped) | (Integer)` at an `Integer`.
 
-
-S2 reads the walk with the block probe's own `self`, not the return path's (WD2). A narrower `self` proves fewer
-overloads `:all`, which can only withhold more.
+S2 passes the walk no reader of source-defined members, so the interface row's `:none` holds for a literal argument
+only; before the walk may choose, it needs one. S2 also reads the walk with the block probe's own `self`, not the
+return path's (WD2). A narrower `self` proves fewer overloads `:all`, which can only withhold more.

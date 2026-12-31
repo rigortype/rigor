@@ -99,18 +99,50 @@ RSpec.describe "nil pattern narrowing", type: :runner do
     end
   end
 
-  # A local a class guard narrowed from a gradual union stays marked past every later test of it (issue #4353).
-  it "keeps the gradual narrowing mark of the subject on the unmatched edge" do
-    case_node = Prism.parse("y = 1\ncase y\nin nil then 1\nend").value.statements.body.last
-    string = Rigor::Type::Combinator.nominal_of("String")
-    nilable = Rigor::Type::Combinator.union(string, Rigor::Type::Combinator.constant_of(nil))
-    scope = Rigor::Scope.empty.with_local(:y, nilable).with_gradual_narrowing_mark(:y)
+  describe "the unmatched edge of a `case … in` clause" do
+    let(:string) { Rigor::Type::Combinator.nominal_of("String") }
+    let(:nilable) { Rigor::Type::Combinator.union(string, Rigor::Type::Combinator.constant_of(nil)) }
 
-    clause = case_node.conditions.first
-    _, unmatched = Rigor::Inference::Narrowing.case_clause_scopes(case_node.predicate, clause, scope, 0, nil)
+    def unmatched_of(source, scope)
+      case_node = Prism.parse(source).value.statements.body.last
+      clause = case_node.conditions.first
+      Rigor::Inference::Narrowing.case_clause_scopes(case_node.predicate, clause, scope, 0, nil).last
+    end
 
-    expect(unmatched.local(:y)).to eq(string)
-    expect(unmatched.gradual_narrowing?(:y)).to be(true)
+    # A lookup read as never nil may still miss. The probe of the miss reads nothing from a pattern over a type that is
+    # no union of literals, so the doubt stays.
+    it "keeps the optimistic mark of a local" do
+      cause = Rigor::Inference::OptimisticOrigin::IMPLICITLY_RETURNS_NIL
+      scope = Rigor::Scope.empty.with_local(:y, nilable).with_optimistic_local(:y, cause, miss: nil)
+      unmatched = unmatched_of("y = 1\ncase y\nin nil then 1\nend", scope)
+
+      expect(unmatched.local(:y)).to eq(string)
+      expect(unmatched.optimistic_local(:y)).to eq(cause)
+    end
+
+    it "keeps the optimistic mark of an instance variable" do
+      cause = Rigor::Inference::OptimisticOrigin::IMPLICITLY_RETURNS_NIL
+      scope = Rigor::Scope.empty.with_ivar(:@y, nilable).with_optimistic_ivar(:@y, cause, miss: nil)
+      unmatched = unmatched_of("case @y\nin nil then 1\nend", scope)
+
+      expect(unmatched.ivar(:@y)).to eq(string)
+      expect(unmatched.optimistic_ivar(:@y)).to eq(cause)
+    end
+
+    # A local a class guard narrowed from a gradual union stays marked past every later test of it (issue #4353).
+    it "keeps the gradual narrowing mark of a local" do
+      scope = Rigor::Scope.empty.with_local(:y, nilable).with_gradual_narrowing_mark(:y)
+      unmatched = unmatched_of("y = 1\ncase y\nin nil then 1\nend", scope)
+
+      expect(unmatched.local(:y)).to eq(string)
+      expect(unmatched.gradual_narrowing?(:y)).to be(true)
+    end
+
+    it "is the scope as it was where nothing leaves the subject" do
+      scope = Rigor::Scope.empty.with_local(:y, string)
+
+      expect(unmatched_of("y = 1\ncase y\nin nil then 1\nend", scope)).to equal(scope)
+    end
   end
 
   it "keeps the match globals, which `nil ===` does not touch" do
@@ -126,31 +158,6 @@ RSpec.describe "nil pattern narrowing", type: :runner do
       dump_type($1)
     RUBY
     expect(dumps(body)).to eq(%w[String String])
-  end
-
-  # A lookup read as never nil may still miss. A `case … in` keeps that doubt: a probe of the miss reads nothing from a
-  # pattern over such a type, so no later test is read as settled.
-  { "a local" => "x", "an instance variable" => "@x" }.each do |title, name|
-    it "keeps the optimistic mark of #{title} past `case … in nil`" do
-      body = <<~RUBY
-        #{name} = %w[a b].map(&:dup)[ARGV.size]
-        #{name} = nil if ARGV.empty?
-        case #{name}
-        in nil then 1
-        else #{name} ? 1 : 2
-        end
-      RUBY
-      expect(rules(body)).to eq([])
-    end
-
-    it "keeps the optimistic mark of #{title} where `expr in nil` takes nothing out" do
-      body = <<~RUBY
-        #{name} = %w[a b].map(&:dup)[ARGV.size]
-        return if #{name} in nil
-        #{name} ? 1 : 2
-      RUBY
-      expect(rules(body)).to eq([])
-    end
   end
 
   {

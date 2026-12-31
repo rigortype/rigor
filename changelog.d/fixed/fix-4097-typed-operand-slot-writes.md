@@ -1,0 +1,3 @@
+- **[inference]** A Hash or Array element written inside the value of an attribute compound assignment, a `return` value or a regexp interpolation no longer gets a false report afterwards: after `h[:k] ||= 0; c.n += (h[:k] = "s"; 1)`, `h[:k].upcase` drew an undefined-method error on `0`. ([#4484](https://github.com/rigortype/rigor/pull/4484))
+  - Inferred types do not change; only reports about such an element are held back, also in a body that `retry` runs again.
+  - A correct report is lost where the write did not run or stored a value of the same kind, and on a read earlier in the same expression. A `# rigor:disable` comment that silenced such a report may now be reported as unused.

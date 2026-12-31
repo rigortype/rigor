@@ -43,9 +43,10 @@ waiting for the others.
 
 ## Output
 
-Load the whole shared skill, not only its report: its "Set up" and "Review" sections say which tree
-to review in (a detached worktree at the PR head, never this checkout) and how to probe. Where it
-differs from this file, this file wins.
+Load the whole shared skill, `.claude/skills/rigor-reviewer/SKILL.md` (same name, other file), not only
+its report: its "Set up" and "Review" sections say which tree
+to review in (a detached worktree at the PR head, never this checkout) and how to probe. This
+file wins only on the output fields and finish phrases; the shared "Read-only" rule always holds.
 
 The report shape is not this harness's own. Return the fixed report of
 [`rigor-reviewer`](../../../../.claude/skills/rigor-reviewer/SKILL.md) § Report, read from

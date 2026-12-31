@@ -30,7 +30,7 @@ targeted specs a finding needs, in a detached review worktree. Do not edit files
 scoped patch judgment (less over-scope). The Muse pass reviews independently —
 do not defer to its verdict. Use `xai/grok-4.7` only when the
 orchestrator routes a **deep root-cause / multi-hour investigation**. Complex
-implementation may add Opus afterward; complex design may use Fable instead.
+implementation may add Opus afterward; complex design also runs Fable, never instead.
 
 Your `Needs fix` blocks advancement for this pass.
 

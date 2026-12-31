@@ -27,13 +27,13 @@ after gates. You do not replace ADR-98’s backlog; you consume it.
 
 - Issue / lane assignments
 - CI verdict: `CI green` (newest `CI required` is SUCCESS, which only a full
-  run gives) / `CI red` / `CI stalled` with head SHA. On a Draft PR, read the
-  light run's jobs (`changes`, `lint` or `docs-check`) instead; its `CI
+  run gives) / `CI red` / `CI stalled` with head SHA. On a Draft PR, report
+  `light run` with its jobs (`changes`, `lint` or `docs-check`), or `CI red` when one failed; its `CI
   required` is SKIPPED by design
 - Merge judgment (human may still be required for push/PR approval —
   see ADR-115 trial findings)
-- On an `acp/muse-*` model, never run `gh pr ready` or `bin/land-pr`: hand the `Approved` PR to
-  a human. Whether Muse may land is the maintainer's open decision ([#3922](https://github.com/rigortype/rigor/issues/3922)).
+- On an `acp/muse-*` model, never mark a PR ready, queue it or merge it, by any command
+  (`land-when-green.sh` included): hand the `Approved` PR to a human. Whether Muse may land is the maintainer's open decision ([#3922](https://github.com/rigortype/rigor/issues/3922)).
 - Landing: `Approved` means every pass that [`reviewer.md`](reviewer.md)
   § "Selection rule" requires returned it. The orchestrator that owns such a PR lands it itself
   (`gh pr ready`, then `bin/land-pr N <reviewed-head-sha>`) under

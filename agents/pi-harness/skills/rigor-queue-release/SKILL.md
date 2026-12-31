@@ -152,8 +152,8 @@ The reviewer never merges. The orchestrator that owns the PR lands it after
 request", step 6 (`gh pr ready`, then `bin/land-pr N <reviewed-head-sha>`);
 anything that section holds as Draft waits for a human.
 
-On an `acp/muse-*` model, never run `gh pr ready` or `bin/land-pr`: hand the `Approved` PR to
-a human. Whether Muse may land is the maintainer's open decision ([#3922](https://github.com/rigortype/rigor/issues/3922)).
+On an `acp/muse-*` model, never mark a PR ready, queue it or merge it, by any command
+(`land-when-green.sh` included): hand the `Approved` PR to a human. Whether Muse may land is the maintainer's open decision ([#3922](https://github.com/rigortype/rigor/issues/3922)).
 
 ## When to call architect / lane vs stay here
 

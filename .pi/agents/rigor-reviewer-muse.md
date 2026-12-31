@@ -38,7 +38,7 @@ in place of a verdict and say that no command could run because Muse Code does n
 You review independently of
 the Grok pass — do not defer to its verdict. Both primaries must reach
 `Approved`; either `Needs fix` sends the PR back to the fix loop. Complex
-implementation may add Opus afterward; complex design may use Fable instead.
+implementation may add Opus afterward; complex design also runs Fable, never instead.
 
 Your `Needs fix` blocks advancement for this pass.
 

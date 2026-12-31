@@ -35,9 +35,10 @@ CiWatchInput:
 
 ```text
 CiWatchOutput:
-  verdict:         "CI green" | "CI red" | "CI stalled" | "light run"   # a Draft: name its jobs
+  verdict:         "CI green" | "CI red" | "CI stalled" | "light run"   # a Draft whose light jobs passed
   head_sha:        <40-hex>
-  failing_jobs:    [name, ...]   # when red
+  failing_jobs:    [name, ...]   # when red, a Draft's light job included
+  light_jobs:      [name: result, ...]   # when "light run"
 ```
 
 ## Reviewer

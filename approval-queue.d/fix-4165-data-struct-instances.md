@@ -36,6 +36,6 @@ marks, where a `retry` carried it into its entry, typed the `begin` a second tim
 
 ## To undo
 
-Remove `lib/rigor/inference/falsey_edge.rb` and its `require_relative` lines; its two `FalseyEdge.record` calls in
+Remove `lib/rigor/inference/falsey_edge.rb` and its `require_relative` lines; the one `FalseyEdge.record` call in
 `StatementEvaluator#and_or_with_edges`; `Scope#record_falsey_edge` and `#falsey_edge_members`, with `sequence_doubt?`
 back to a non-`nil` test; and `ReturnType.rests_on_falsey_edge?`, `unparenthesized` and the call to the first.

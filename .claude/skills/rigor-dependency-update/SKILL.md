@@ -113,7 +113,7 @@ the installed version through a helper, as
 Regenerate the builtin catalogs, which quote the gem's signatures and
 record its version as `generated_from.rbs_version`: run
 `nix develop --command make extract-builtin-catalogs`, which needs
-`references/ruby` checked out. Only `rbs`, `rbs_at` and
+`references/ruby` checked out (`bin/sync-references`). Only `rbs`, `rbs_at` and
 `generated_from` may change.
 
 Re-audit `lib/rigor/cache/rbs_environment_marshal_patch.rb` on every

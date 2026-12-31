@@ -50,8 +50,9 @@ module CBodyClassifier
   #   mutation, not as raising.
   #
   # Three narrow exceptions, each checked by hand against every row it matches (#756): `Check_Type` and
-  # `OBJ_INIT_COPY`, which raise on an operand of the wrong type, and `rb_struct_modify`, whose callers
-  # also raise on a bad member or arity through helpers this classifier does not follow.
+  # `OBJ_INIT_COPY`, which raise on an operand of the wrong type, and `rb_struct_modify`, a frozen gate
+  # kept for `Struct#[]=`: that body also raises on a bad member, through `invalid_struct_pos`, which this
+  # classifier does not follow, and the other rows it matches raise directly as well.
   #
   # `spec/docs/c_effects_raises_gate_spec.rb` fails when its own list names a primitive this one misses.
   # Without that, a regeneration would drop the entries the gate requires (#4438).

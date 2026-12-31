@@ -197,7 +197,8 @@ RSpec.describe "builtin catalogue c_effects raises facet" do
     )
     expect(violations).to be_empty,
                           "c_effects omits `raises` for a row whose own c_body_at raises " \
-                          "(fix the data — see #756):\n" + violations.map { |v| "  → #{v}" }.join("\n")
+                          "(teach tool/c_body_classifier.rb the primitive and regenerate; " \
+                          "do not edit the data — see #756):\n" + violations.map { |v| "  → #{v}" }.join("\n")
   end
 
   # The audit above is a `Dir.glob` evaluated inside the example, scanning a catalogue whose rows resolve

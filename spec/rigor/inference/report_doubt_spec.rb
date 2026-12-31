@@ -156,6 +156,16 @@ RSpec.describe Rigor::Inference::ReportDoubt do
     end
   end
 
+  it "keeps the mark where a `nil` pattern takes `nil` out of a wider type" do
+    scope = scope_at_probe(<<~'RUBY', marks: [slot])
+      y = foo ? "a#{foo}" : (foo ? nil : h[:k])
+      return if y in nil
+      seen
+    RUBY
+    expect(scope.local(:y).describe).not_to include("nil")
+    expect(scope.report_doubts.key?(%i[local y])).to be(true)
+  end
+
   it "is asked by a reader that reports, and by no other" do
     gate = Rigor::Inference::CertaintyGate
     node = Prism.parse("y = 1; y").value.statements.body.last

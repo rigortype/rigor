@@ -1613,7 +1613,8 @@ module Rigor
         def analyse_match(node, scope, miss_target, rewritten)
           return analyse_match_write(node, scope) if node.is_a?(Prism::MatchWriteNode)
 
-          InPatterns.literal_edges(node.value, node.pattern, scope, miss_target, rewritten)
+          InPatterns.literal_edges(node.value, node.pattern, scope, miss_target, rewritten) ||
+            InPatterns.singleton_edges(node.value, node.pattern, scope, rewritten)
         end
 
         # `[slot, literal type]` for the operand pair, whichever side the literal is on, or nil.

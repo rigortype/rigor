@@ -34,8 +34,9 @@ module Rigor
     # - `[:global_writer, name, method]` — issue #2314: a write of the global `name` inside a method body, keyed by
     #   the `def`'s name (or the literal name a `define_method` block defines), or by nil inside a lambda or a block
     #   its call keeps to run later ({StoredBlockCall}). A write in a block its call runs at once belongs to the
-    #   enclosing body. A write at the top level or in a class body records nothing, and neither does a write of
-    #   the frame-local `$_` or `$~`. {GlobalWriterReach} reads these.
+    #   enclosing body. Issue #4478 — one in such a block at the top level or in a class body is keyed by
+    #   {OUTER_BLOCK}, since a `yield` may run it. Any other write at the top level or in a class body records
+    #   nothing, and neither does a write of the frame-local `$_` or `$~`. {GlobalWriterReach} reads these.
     # - `[:method_alias, new, old]` — issue #2314: `alias new old`, `alias_method :new, :old` or `def_delegator
     #   :@o, :old, :new`, whose new name runs a method named old. {GlobalWriterReach} follows it.
     #
@@ -72,6 +73,9 @@ module Rigor
       private_constant :NAMING_CALLS, :ATTRIBUTE_CALLS, :DELEGATION_CALLS, :MISSING_DELEGATION_CALLS,
                        :SEND_CALLS, :EVAL_CALLS, :MIXIN_CALLS, :DEFINING_CALLS, :VISITED_CALLS, :NO_ARGUMENTS,
                        :NAME_PATTERN
+
+      # The label of a global write in a block no method body holds. No method can have this name.
+      OUTER_BLOCK = :"<block>"
 
       EMPTY = Set.new.freeze
 
@@ -230,10 +234,18 @@ module Rigor
 
         def open_stored_block(node)
           block = node.block
-          return unless block.is_a?(Prism::BlockNode) && StoredBlockCall.stores_block?(node)
+          return unless block.is_a?(Prism::BlockNode)
+          return open_outer_block(block) unless StoredBlockCall.stores_block?(node)
 
           definer = %i[define_method define_singleton_method].include?(node.name)
           open_body(block, definer ? literal_name(node.arguments&.arguments&.first) : nil)
+        end
+
+        # Opens the block a call runs at once, unless a body it would belong to is open.
+        def open_outer_block(block)
+          start = block.location.start_offset
+          @bodies.pop(3) while !@bodies.empty? && @bodies[-2] <= start
+          open_body(block, OUTER_BLOCK) if @bodies.empty?
         end
 
         def visit_global_alias(node)

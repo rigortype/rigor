@@ -514,8 +514,19 @@ module Rigor
         # may rebind (`super(line.sub(re, ""))`, issue #1365) and what the arguments of a `yield` or `super` write.
         passed = thread_passed_arguments(node, @scope, OperandWalk.new(walk_recorder), @scope)
         after = reset_ivars_past_unknown_code(node, forget_rebound_specials(passed, node))
-        after = BlockRedoDoubt.super_block(node, passed, after)
+        after = super_block_captures(node, passed, after)
         MatchRebinding::Operators.past(node, @scope, [@scope.type_of(node, tracer: @tracer), after])
+      end
+
+      # Issue #4478 — `after`, past a `super` with a literal block, whose captures the block may have changed: the
+      # method that yields to it is not known, so they are left as a block on any unresolved call leaves them
+      # ({#escaping_closure_captures}). The body is not entered, so each also takes the mark of a write no pass follows
+      # ({BlockRedoDoubt.super_block}).
+      def super_block_captures(node, base_scope, after)
+        marked = BlockRedoDoubt.super_block(node, base_scope, after)
+        return marked unless node.is_a?(Prism::SuperNode) || node.is_a?(Prism::ForwardingSuperNode)
+
+        node.block.is_a?(Prism::BlockNode) ? escaping_closure_captures(node.block, marked) : marked
       end
 
       # Issue #1402 — `after`, past a statement `yield` or `super`, with each narrowed instance variable widened over
@@ -5163,7 +5174,7 @@ module Rigor
         unless HANDLERS.key?(node.class)
           operand.send(:record_operand_raises, node)
           passed = thread_passed_arguments(node, entry, walk, typed_from)
-          return BlockRedoDoubt.super_block(node, passed, passed)
+          return super_block_captures(node, passed, passed)
         end
 
         # The handler types the operand from `entry`, which is the value a later operand takes.
@@ -5417,7 +5428,9 @@ module Rigor
         after = after.forget_last_line if after.last_line_bound? && LastLine.may_set?(node, scope)
         # Issue #1429 — and a guard's narrowing of a global or constant, when a call in it may rebind one.
         after = after.forget_guard_narrowings if after.guard_narrowed? && GuardRebinding.may_rebind?(node, scope)
-        forget_rescued_status(after, node)
+        # Issue #4478 — nor did a call in it reset the instance variables and globals the method it runs may write.
+        after = InterveningIvarReset.after_operand(node, after)
+        forget_rescued_status(forget_reached_globals(node, after), node)
       end
 
       # Issue #1360 — `after`, past a statement, with `$?` forgotten when the statement may fall through a rescue in its

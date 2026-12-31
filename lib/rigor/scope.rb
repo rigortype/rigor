@@ -2794,9 +2794,9 @@ module Rigor
     # the set of its reasons. `reasons` are added to the ones the mark has.
     def with_report_doubt(ref, *reasons)
       current = @report_doubts[ref]
-      return self if current && reasons.all? { |reason| current.include?(reason) }
+      marked = Inference::TypedOperandDoubt.added(current, Set.new(reasons).freeze)
+      return self if marked.equal?(current)
 
-      marked = (current ? current | reasons : Set.new(reasons)).freeze
       rebuild(@construction_facts, @report_doubts.merge(ref.freeze => marked).freeze)
     end
 
@@ -3232,7 +3232,7 @@ module Rigor
       return mine if mine.equal?(theirs) || theirs.empty?
       return theirs if mine.empty?
 
-      mine.merge(theirs) { |_, a, b| a == b ? a : (a | b).freeze }.freeze
+      mine.merge(theirs) { |_, a, b| a == b ? a : Inference::TypedOperandDoubt.unite(a, b) }.freeze
     end
 
     # ADR-82 WD1 — merge two branches' propagated origins (self wins on a name conflict; advisory metadata, so

@@ -76,7 +76,7 @@ module Rigor
           relation = harmless = nil
           scope.indexed_narrowings.each_key do |key|
             ref = [key.receiver_kind, key.receiver_name, key.key]
-            next if scope.report_doubts.key?(ref)
+            next if TypedOperandDoubt.passed_on(scope.report_doubts[ref], false)
             # A slot this statement stored holds what it stored.
             next unless walk.before.indexed_narrowings.key?(key)
 
@@ -121,7 +121,8 @@ module Rigor
           when Prism::CallNode
             slot = ReportDoubt.slot_ref(part)
             # A store that puts an object in that slot before `part` runs mentions the receiver itself.
-            !slot.nil? && !ReportDoubt.marked?(part, scope) && immediate?(scope.indexed_narrowing(*slot))
+            !slot.nil? && !TypedOperandDoubt.passed_on(ReportDoubt.mark_of(part, scope), false) &&
+              immediate?(scope.indexed_narrowing(*slot))
           when Prism::AssocSplatNode
             receiver = [key.receiver_kind, key.receiver_name]
             IndexedNarrowing.stable_receiver(part.value) == receiver &&

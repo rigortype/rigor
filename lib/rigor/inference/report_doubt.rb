@@ -33,8 +33,9 @@ module Rigor
     # for what an `ensure` clause reads, {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops,
     # {StatementEvaluator::GuardDoubt} for what a guarded `in` clause may rebind or change, {ValueCaptureDoubt} for a
     # capture over a value pattern, the retry edge of a `begin` (`StatementEvaluator`) for class variables and globals,
-    # `Scope#doubt_match_globals` for a match that is not followed, and {LoopHeadDoubt} for the globals and
-    # class variables a loop rebinds. {.bind} carries the marks to the variables bound from them.
+    # `Scope#doubt_match_globals` for a match that is not followed, {LoopHeadDoubt} for the globals and class variables
+    # a loop rebinds, and {TypedOperandDoubt} for a slot written in an operand no pass evaluates. {.bind} carries the
+    # marks to the variables bound from them.
     #
     # One doubt is a node's and needs no mark in the scope: the value of a statement list ({SequenceDoubt}). Every
     # question here answers for it with the reason `:sequence`, and {.bind} marks the variables written from it.
@@ -66,7 +67,11 @@ module Rigor
         # A later pass of a loop, or a `break`, may have left the class variable or global another value
         # ({LoopHeadDoubt}).
         loop: (CALL_RULES | ["def.return-type-mismatch", "flow.always-raises", "call.wrong-arity",
-                             "call.raise-non-exception"]).freeze
+                             "call.raise-non-exception"]).freeze,
+        # A write in an operand no pass evaluates stored into the slot (#4097).
+        typed: CALL_RULES,
+        # A mark set without a reason, where `:typed` stands beside it.
+        plain: Set[].freeze
       }.freeze
 
       # The ref a call that reads the match data itself answers from.
@@ -233,7 +238,7 @@ module Rigor
       def unite(mine, theirs)
         return mine || theirs if mine.nil? || theirs.nil?
 
-        mine | theirs
+        TypedOperandDoubt.unite(mine, theirs)
       end
 
       # The ref of the slot `node` reads (`h[:k]`, `h[:k] ||= v`), or nil.
@@ -265,7 +270,7 @@ module Rigor
         ref = slot || written_ref(node)
         return post if ref.nil?
 
-        reasons = reasons_of(node.value, post)
+        reasons = TypedOperandDoubt.passed_on(reasons_of(node.value, post), replace)
         # A slot no narrowing described before the write is stored fresh, so a mark an earlier one left is not its own.
         fresh = replace && (slot ? entry.indexed_narrowing(*slot).nil? : PLAIN_WRITES.key?(node.class))
         post = unmark(ref, post) if fresh
@@ -290,7 +295,7 @@ module Rigor
         return scope if targets.nil?
 
         if any?(scope)
-          reasons = reasons_of(value, scope)
+          reasons = TypedOperandDoubt.passed_on(reasons_of(value, scope), replace)
           scope = target_refs(targets).reduce(scope) do |acc, ref|
             acc = unmark(ref, acc) if replace
             reasons ? acc.with_report_doubt(ref, *reasons) : acc
@@ -360,7 +365,8 @@ module Rigor
       # `scope` with the marks a write the evaluator did not run in place may leave: one in a closure, or in an operand
       # it typed as a value. Such a write may not run, so it takes no mark away.
       def spread(node, scope)
-        return scope unless BINDERS.include?(node.class) && doubtful?(node.value, scope)
+        return scope unless BINDERS.include?(node.class) &&
+                            TypedOperandDoubt.passed_on(reasons_of(node.value, scope), false)
 
         bind(node, scope, scope, replace: false)
       end

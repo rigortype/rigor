@@ -107,9 +107,9 @@ check-plugins:
 	bundle exec exe/rigor check --no-cache --no-ci-detect --fail-on=warning plugins/*/lib examples/*/lib
 
 # The self-check under the whole queued overlay (ADR-50 WD2), with effect
-# collection on. Not in `verify`; CI runs it beside the other analysis gates.
+# collection on and a cache of its own. Not in `verify`; CI runs it beside the other analysis gates.
 check-bleeding-edge:
-	bundle exec exe/rigor check --config .rigor.effects.yml --bleeding-edge --no-cache --fail-on=warning lib
+	bundle exec exe/rigor check --config .rigor.effects.yml --bleeding-edge --fail-on=warning lib
 
 # ADR-46 incremental-analysis acceptance gate. `--verify-incremental`
 # runs a baseline analysis, re-analyzes a subset of files and serves the

@@ -1206,9 +1206,11 @@ jobs:
           ruby-version: "4.0"
           bundler-cache: true
 
-      # The mutation-cache gate clears parts of .rigor/cache, which the
-      # incremental gate writes, so it runs after these, by itself. The three
-      # `rigor check --no-cache` gates never open that directory.
+      # The gates that open a cache store can run together: bleeding-edge has a
+      # directory of its own, and the RBS entries the incremental gate writes to
+      # .rigor/cache are keyed by content and written atomically, so coverage
+      # reads a whole one or none. The mutation-cache gate clears and refills
+      # parts of that directory, so it runs after these, by itself.
       - name: Run the analysis gates, two at a time
         env:
           # ADR-129 stage 3 — G1's shadow over Rigor's own source and the integration fixtures: every would-be hit of
@@ -1251,8 +1253,8 @@ jobs:
       # `.rigor.dist.yml` writes `effects: false` so the gates and the bench keep
       # their series (#409), and this is the one per-PR gate that still runs
       # collection and the envelope check over real code, as the shipped
-      # default does. It runs `--no-cache` on purpose: deterministic, no cache
-      # interplay, and the exit code is the whole assertion.
+      # default does. Its cache store is a directory of its own, empty in a
+      # fresh checkout, and the exit code is the whole assertion.
       - name: Self-check (bleeding-edge)
         if: "!cancelled()"
         run: ruby tool/gate_lanes.rb result "$RUNNER_TEMP/gates" bleeding-edge
@@ -1307,8 +1309,8 @@ jobs:
         if: "!cancelled()"
         run: make check-mutation-cache
 
-  # The callee-floor memo audit alone: the longest gate, so the floor under
-  # the other two jobs. 428s when the split was made; 13-18 min on CI by
+  # The callee-floor memo audit alone: the longest gate, so it has jobs of its
+  # own. 428s when the split was made; 13-18 min on CI by
   # 2026-12-05, then 20-52 min from #3732 until #3831 held the class-mixed
   # mark per discovery index (an audit recomputation rebuilt it, a scan of the
   # whole envelope table, for every chain it built). CPU time on one local

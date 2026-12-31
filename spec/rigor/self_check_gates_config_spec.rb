@@ -85,9 +85,20 @@ RSpec.describe "The self-check's gates configuration" do
   # `gate name => command` as the step passes them to `tool/gate_lanes.rb run DIR JOBS`.
   def lanes
     words = Shellwords.split(lanes_step["run"].gsub(/\\\n\s*/, " "))
-    raise "not a gate_lanes run: #{words}" unless words[0, 5] == %w[bundle exec ruby tool/gate_lanes.rb run]
+    unless words[0, 7] == %w[bundle exec ruby tool/gate_lanes.rb run $RUNNER_TEMP/gates 2]
+      raise "not a gate_lanes run of two at a time: #{words}"
+    end
 
     words.drop(7).to_h { |word| word.split("=", 2) }
+  end
+
+  def self.shadow_verdict(command)
+    <<~BASH.strip
+      if ! #{command}; then
+        echo "::warning title=type_of shadow (ADR-129 G1)::The advisory type_of shadow failed. See the job summary."
+        exit 1
+      fi
+    BASH
   end
 
   def tool_runs_rigor?(path)
@@ -116,7 +127,8 @@ RSpec.describe "The self-check's gates configuration" do
   # (bleeding-edge)" gate so one per-PR gate still collects over Rigor's own code.
   it "keeps .rigor.effects.yml the dist configuration with effects on, and `make check-bleeding-edge` on it" do
     raw = YAML.safe_load_file(File.join(repo_root, ".rigor.effects.yml"))
-    expect(raw).to eq("includes" => [".rigor.dist.yml"], "effects" => {})
+    expect(raw).to eq("includes" => [".rigor.dist.yml"], "effects" => {},
+                      "cache" => { "path" => "tmp/bleeding-edge-cache" })
 
     dist = Rigor::Configuration.load(File.join(repo_root, ".rigor.dist.yml"))
     on = Rigor::Configuration.load(File.join(repo_root, ".rigor.effects.yml"))
@@ -124,8 +136,12 @@ RSpec.describe "The self-check's gates configuration" do
 
     commands = rigor_commands(makefile_recipe("check-bleeding-edge"))
     expect(commands.size).to eq(1)
-    expect(commands).to all(include("--config .rigor.effects.yml", "--bleeding-edge", "--no-cache",
-                                    "--fail-on=warning"))
+    expect(commands).to all(include("--config .rigor.effects.yml", "--bleeding-edge", "--fail-on=warning"))
+    expect(commands.grep(/--no-cache/)).to be_empty
+    paths = [".rigor.effects.yml", ".rigor.gates.yml"].map do |file|
+      Rigor::Configuration.load(File.join(repo_root, file)).cache_path
+    end
+    expect(paths.uniq.size).to eq(2)
   end
 
   makefile_key_off.each do |target, count|
@@ -172,11 +188,14 @@ RSpec.describe "The self-check's gates configuration" do
   end
 
   it "judges each of those gates in one step that runs whatever the others answered, the shadow alone advisory" do
-    judging = acceptance_steps.filter_map do |step|
-      name = step["run"][%r{tool/gate_lanes\.rb result "\$RUNNER_TEMP/gates" (\S+?)(?:;|$)}, 1]
-      [name, step["if"], step.fetch("continue-on-error", false)] if name
+    judging = acceptance_steps.select { |step| step["run"].include?("tool/gate_lanes.rb result") }
+    expected = lanes.keys.map do |name|
+      command = %(ruby tool/gate_lanes.rb result "$RUNNER_TEMP/gates" #{name})
+      command = self.class.shadow_verdict(command) if name == "shadow"
+      [command, "!cancelled()", name == "shadow"]
     end
-    expect(judging).to match_array(lanes.keys.map { |name| [name, "!cancelled()", name == "shadow"] })
+    expect(judging.map { |step| [step["run"].strip, step["if"], step.fetch("continue-on-error", false)] })
+      .to match_array(expected)
   end
 
   it "lists every acceptance-* job step that runs rigor" do

@@ -10,10 +10,11 @@
 #   bundle exec ruby tool/gate_lanes.rb run DIR JOBS NAME=COMMAND...
 #   ruby tool/gate_lanes.rb result DIR NAME
 #
-# `run` starts the gates in the order given, JOBS at a time, the next one when any ends, and records each gate's
-# output and exit status under DIR. It exits 0 once every gate has ended, whatever they answered: the verdict is
-# `result`'s, which exits with the gate's own status, and with 1 when `run` recorded none. A gate with no `result` step
-# would fail in silence, so spec/rigor/self_check_gates_config_spec.rb holds ci.yml to one step for each.
+# `run` starts the gates in the order given, each under `bash -e` as a `run:` step is, JOBS at a time, the next one
+# when any ends, and records each gate's output and exit status under DIR. It exits 0 once every gate has ended,
+# whatever they answered: the verdict is `result`'s, which exits with the gate's own status, and with 1 when `run`
+# recorded none. A gate with no `result` step would fail in silence, so spec/rigor/self_check_gates_config_spec.rb
+# holds ci.yml to one step for each.
 
 require "fileutils"
 
@@ -60,7 +61,7 @@ module GateLanes
 
   def start(dir, name, command)
     log = File.join(dir, "#{name}.log")
-    { Process.spawn("bash", "-c", command, in: File::NULL, out: log, err: %i[child out]) => [name, now] }
+    { Process.spawn("bash", "-e", "-c", command, in: File::NULL, out: log, err: %i[child out]) => [name, now] }
   end
 
   def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)

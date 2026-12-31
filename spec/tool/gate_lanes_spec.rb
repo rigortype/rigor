@@ -26,6 +26,18 @@ RSpec.describe "tool/gate_lanes.rb" do
     expect(lanes("result", dir, "bad")).to eq([3, "broken\n"])
   end
 
+  it "fails a gate when any of its commands fails, as a workflow step does" do
+    lanes("run", dir, "1", "multi=false\necho reached")
+
+    expect(lanes("result", dir, "multi")).to eq([1, ""])
+  end
+
+  it "gives a gate an empty standard input" do
+    lanes("run", dir, "1", "reads=wc -c")
+
+    expect(lanes("result", dir, "reads").last.strip).to eq("0")
+  end
+
   it "fails a gate a signal ended" do
     lanes("run", dir, "1", "killed=kill -KILL $$")
 

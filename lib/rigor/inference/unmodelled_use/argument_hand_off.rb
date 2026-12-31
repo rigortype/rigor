@@ -48,9 +48,11 @@ module Rigor
         block = node.block if node.instance_of?(Prism::CallNode) || node.instance_of?(Prism::SuperNode)
         block = nil unless block.instance_of?(Prism::BlockArgumentNode)
         return scope unless hands_content_local?(arguments, block, scope, nesting)
-        return scope unless escaping_hand_off?(node, evaluator, scope, nesting)
 
-        each_handed_local(arguments, block, nesting) do |name, copied|
+        escaping = escaping_arguments(node, arguments, block, evaluator, scope, nesting)
+        return scope if escaping.nil?
+
+        each_handed_local(escaping, block, nesting) do |name, copied|
           type = scope.local(name)
           floored = hand_off_floor(type, before.local(name), copied) do
             nesting.positive? || writes_local?(statement, name) || read_ahead?(statement, name, node, arguments, block)
@@ -60,9 +62,26 @@ module Rigor
         scope
       end
 
+      # The arguments of `node` that floor here, or nil where they and the block-pass are borrowed or left to the
+      # callee census. The census follows neither `**h` nor `&h`, so those floor here even where it owns the call
+      # (#4477).
+      def escaping_arguments(node, arguments, block, evaluator, scope, nesting)
+        return arguments || NO_ARGUMENTS if escaping_hand_off?(node, evaluator, scope, nesting)
+
+        splats = double_splats(arguments)
+        return nil if splats.empty? && block.nil?
+
+        splats if !probe?(node) && evaluator.hand_off_census_owned?(node, scope)
+      end
+
+      def double_splats(arguments)
+        last = arguments&.last
+        last.instance_of?(Prism::KeywordHashNode) ? last.elements.grep(Prism::AssocSplatNode) : []
+      end
+
       # Whether an argument or the block-pass is a local of this frame that holds a content fact. It runs for every
-      # call of a statement in a frame that holds one, so it reads the argument list with index loops and no block:
-      # the yielding walk below allocates, and runs only for a call this admits.
+      # call of a statement in a frame that holds one, so it reads the argument list with index loops, and a
+      # bare local with no block: the yielding walk below allocates, and runs only for a call this admits.
       def hands_content_local?(arguments, block, scope, nesting)
         return true if block && content_read?(block.expression, scope, nesting)
         return false if arguments.nil?
@@ -154,6 +173,7 @@ module Rigor
           case argument
           when Prism::SplatNode then yield_frame_local(argument.expression, nesting, true, &)
           when Prism::KeywordHashNode then each_keyword_local(argument, nesting, &)
+          when Prism::AssocSplatNode then yield_frame_local(argument.value, nesting, true, &)
           else yield_frame_local(argument, nesting, false, &)
           end
         end
@@ -194,7 +214,7 @@ module Rigor
       # itself is handed ({.argument_floor}'s `arguments` and `block`).
       def read_ahead?(statement, name, hand_off, arguments, block)
         own = []
-        each_handed_local_read(arguments, block) { |read| own << read if read.name == name }
+        each_handed_local_node(arguments, block) { |node| own << node if node.name == name }
         read_before?(statement, name, hand_off.location.end_offset, own)
       end
 
@@ -209,8 +229,8 @@ module Rigor
         found
       end
 
-      # Yields each local read `arguments` and `block` hand on bare, as {.each_handed_local} reads them.
-      def each_handed_local_read(arguments, block)
+      # Yields the node of each local `arguments` and `block` hand on, as {.each_handed_local} reads them.
+      def each_handed_local_node(arguments, block, &)
         nodes = []
         arguments&.each do |argument|
           case argument
@@ -220,7 +240,7 @@ module Rigor
           end
         end
         nodes << block.expression if block
-        nodes.each { |node| HandedLocals.each(node) { |handed| yield handed unless HandedLocals.write?(handed) } }
+        nodes.each { |node| HandedLocals.each(node, &) }
       end
 
       # Whether `statement` writes the local `name` anywhere in it, a closure's body included.

@@ -13,6 +13,8 @@ RSpec.describe Rigor::Inference::HandedLocals, type: :runner do
         def fill(x) = x[:a] = "s"
         def fill_key(k:) = k[:a] = "s"
         def fill_rest(*x) = x.each { |y| y[:a] = "s" }
+        def fill_values(x, **kw) = kw.each_value { |v| v[:a] = "s" }
+        def fill_yielded(x, &b) = b.call(:k)[:a] = "s"
         def look(x, k: nil) = x.size
         def run(other, name)
           #{body}
@@ -67,6 +69,59 @@ RSpec.describe Rigor::Inference::HandedLocals, type: :runner do
   it "floors the block-pass and the splatted elements" do
     expect(undefined_methods("zz_unknown(&h = {})\nh[:a].upcase")).to eq([])
     expect(undefined_methods("zz_unknown(*(n = [[]]))\nn.first.first.upcase")).to eq([])
+  end
+
+  # The census owns the call through its first argument, and follows neither form itself.
+  it "floors a double splat and a block-pass beside a written, parenthesised or bare local" do
+    ["n = 1", "(n)", "n"].each do |argument|
+      expect(undefined_methods("n = 1\nh = { k: {} }\nfill_values(#{argument}, **h)\nh[:k][:a].upcase")).to eq([])
+      expect(undefined_methods("n = 1\nh = { k: {} }\nfill_yielded(#{argument}, &h)\nh[:k][:a].upcase")).to eq([])
+    end
+    expect(undefined_methods("n = 1\nh = { k: {} }\nfill_values(n, z: 1)\nh[:k][:a].upcase")).to match(nil_report)
+  end
+
+  # `h` is read before the call that fills it, so only a later iteration sees what the call wrote.
+  {
+    "a bare local" => "%s(h)",
+    "a local in parentheses" => "%s((h))",
+    "the local a write reads" => "%s(g = h)\ng",
+    "a keyword's value" => "%s_key(k: h)"
+  }.each do |shape, call|
+    it "floors #{shape} for the next iteration of a block or loop" do
+      ["[1, 2].each { |j| h[:a].upcase if j == 2; %s }",
+       "while name.pop\nh[:a].upcase if other.go?\n%s\nend"].each do |body|
+        filled = "h = {}\n#{format(body, format(call, 'fill'))}"
+        expect(undefined_methods(filled)).to eq([])
+        expect(undefined_methods(filled.gsub("fill", "look"))).to match(nil_report)
+      end
+    end
+  end
+
+  it "floors a Set the project's method grows and a keyword handed on through super" do
+    source = <<~RUBY
+      require "rigor/testing"
+      include Rigor::Testing
+      class Parent
+        def keep(**kw) = kw[:h][0] = "s"
+      end
+      class Child < Parent
+        def keep(**kw) = super
+        def grow(set) = set.add(3)
+        def run
+          grow(s = Set[1])
+          dump_type(s.include?(3))
+          keep(h: (h = {}))
+          h[0].upcase
+        end
+      end
+    RUBY
+    rows = analyze(source).diagnostics
+    expect(rows.select { |row| row.rule == "call.undefined-method" }).to eq([])
+    expect(rows.map(&:message).grep(/dump_type/)).to eq(["dump_type: bool"])
+  end
+
+  it "reads a block parameter as another local than the one it shadows" do
+    expect(undefined_methods("h = {}\ng = {}\n[1].each { |h| other.keep((h), g) }\nh[:a].upcase")).to match(nil_report)
   end
 
   it "keeps what the callee does not hold" do

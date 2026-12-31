@@ -177,7 +177,7 @@ RSpec.describe "a `redo` in a block body withholds reports on what the body writ
         end
         h = {}
         h[:k] ||= "t"
-        wr((h))
+        wr(h.itself)
         if flag
           p x
         else
@@ -210,7 +210,7 @@ RSpec.describe "a `redo` in a block body withholds reports on what the body writ
         end
         h = {}
         h[:k] ||= 0
-        wr((h))
+        wr(h.itself)
         x = h[:k]
         x.upcase
       end
@@ -374,7 +374,7 @@ RSpec.describe "a `redo` in a block body withholds reports on what the body writ
       def m
         h = {}
         h[:k] ||= 0
-        wr((h))
+        wr(h.itself)
         y = h[:k]
         puts 1 if y == 1
         y.upcase

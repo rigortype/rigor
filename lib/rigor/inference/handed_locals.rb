@@ -4,8 +4,8 @@ require "prism"
 
 module Rigor
   module Inference
-    # Issue #4477 — the locals an argument hands to a callee: the ones that hold the argument's own object once the
-    # call runs. `foo(h)` hands `h`, `foo(h = {})` hands the `h` it writes, and `foo(a = b)` hands both. Parentheses
+    # Issue #4477 — the locals an argument hands to a callee: the ones that may hold the argument's own object when
+    # the call runs. `foo(h)` hands `h`, `foo(h = {})` hands the `h` it writes, and `foo(a = b)` hands both. Parentheses
     # answer their last statement. Anything else (`foo([h])`, `foo(c ? a : b)`) hands none this module names.
     module HandedLocals
       # The writes whose value is also what the local holds, so a local read or written there is handed on too.

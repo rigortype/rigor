@@ -1,2 +1,3 @@
 - **[rbs]** `Errno::ENOENT.new` and the same call on every other class under `Errno` no longer report `call.wrong-arity`. ([#4460](https://github.com/rigortype/rigor/pull/4460))
-  - These classes now take zero to two arguments (message, function name), so a third argument is reported; `SystemCallError.new` still needs one.
+  - These classes now require no argument and have no upper bound, so `new` with four or more arguments, which Ruby rejects, is no longer reported; `SystemCallError.new` still needs one.
+  - With rbs older than 4.3, `Errno::ENOENT.new("message")` was reported too and no longer is.

@@ -4,8 +4,9 @@ require "fileutils"
 require "tmpdir"
 
 # Issue #4459 — `data/core_overlay/errno.rbs` declares that a class under `Errno` takes zero to two arguments,
-# `(msg = nil, func = nil)`. rbs declares only `SystemCallError#initialize`, which takes one to three, so
-# `Errno::ENOENT.new` reported `call.wrong-arity` on correct code.
+# `(msg = nil, func = nil)`. rbs declares only `SystemCallError#initialize`, which requires at least one argument, so
+# `Errno::ENOENT.new` reported `call.wrong-arity` on correct code. The overlay sets no upper bound either, because it
+# hides what a project declares on `SystemCallError`.
 #
 # The overlay lists every class, so the first examples compare its list with the running rbs's `core/errno.rbs`.
 # This file lives under `spec/rigor/environment` because that is what CI's "RBS compatibility" jobs run.
@@ -39,11 +40,11 @@ RSpec.describe "Errno::*#initialize (core overlay, #4459)", type: :runner do
     expect(overlaid - upstream).to be_empty, "remove from data/core_overlay/errno.rbs: #{overlaid - upstream}"
   end
 
-  it "declares an optional String message and an optional function name" do
+  it "declares an optional String message, an optional function name and no upper bound" do
     loader = Rigor::Environment::RbsLoader.new(libraries: [])
     method = loader.instance_definition("Errno::ENOENT").methods[:initialize]
 
-    expect(method.method_types.map(&:to_s)).to eq(["(?::string? msg, ?::_ToS func) -> void"])
+    expect(method.method_types.map(&:to_s)).to eq(["(?::string? msg, ?::_ToS func, *untyped) -> void"])
   end
 
   it "reads its owner as SystemCallError, the class Ruby defines it on" do
@@ -73,14 +74,19 @@ RSpec.describe "Errno::*#initialize (core overlay, #4459)", type: :runner do
     expect(arity_messages(source)).to eq([])
   end
 
-  it "reports a third argument against 0..2" do
-    expect(arity_messages(%(Errno::ENOENT.new("a", "b", "c")\n)))
-      .to eq(["wrong number of arguments to `new' on Errno::ENOENT (given 3, expected 0..2)"])
+  # A `sig/` on `SystemCallError` cannot reach past the overlay, so the overlay must not bound what it takes.
+  it "sets no upper bound, whatever a project declares on SystemCallError" do
+    sig = "class SystemCallError\n  def initialize: (*untyped) -> void | ...\nend\n"
+    source = %(Errno::EPIPE.new("a", 2, "f")\nErrno::EPIPE.new("a", 2, "f", 4)\n)
+
+    expect(arity_messages(source)).to eq([])
+    expect(arity_messages(source, sig: { "sce.rbs" => sig })).to eq([])
   end
 
   it "leaves SystemCallError itself requiring an argument" do
+    # The expected range is the running rbs's: releases before 4.3 declare two required arguments.
     expect(arity_messages("SystemCallError.new\n"))
-      .to eq(["wrong number of arguments to `new' on SystemCallError (given 0, expected 1..3)"])
+      .to contain_exactly(start_with("wrong number of arguments to `new' on SystemCallError (given 0,"))
   end
 
   it "gives a class below an Errno class the same arity" do
@@ -90,8 +96,35 @@ RSpec.describe "Errno::*#initialize (core overlay, #4459)", type: :runner do
       MissingThing.new("a", "b", "c")
     RUBY
 
-    expect(arity_messages(source, sig: { "missing.rbs" => "class MissingThing < Errno::ENOENT\nend\n" }))
-      .to eq(["wrong number of arguments to `new' on MissingThing (given 3, expected 0..2)"])
+    expect(arity_messages(source, sig: { "missing.rbs" => "class MissingThing < Errno::ENOENT\nend\n" })).to eq([])
+  end
+
+  # A `sig/` that adds an overload leaves definitions with two owners; the overlay's one must still be rewritten.
+  it "rewrites the overlay's owner beside a project overload" do
+    sig = "class Errno::ENOENT\n  def initialize: (Integer, Integer, Integer) -> void\n                | ...\nend\n"
+
+    Dir.mktmpdir("rigor-errno-overload-") do |dir|
+      File.write(File.join(dir, "enoent.rbs"), sig)
+      method = Rigor::Environment::RbsLoader.new(libraries: [], signature_paths: [dir])
+                                            .instance_definition("Errno::ENOENT").methods[:initialize]
+
+      expect(method.defs.map { |type_def| type_def.defined_in.to_s }).to eq(["::Errno::ENOENT", "::SystemCallError"])
+    end
+  end
+
+  # A `singleton(T)` self type anywhere in the signatures sends every build through the loop guard's branch.
+  it "rewrites the owner where a module's self type is a singleton" do
+    skip "rbs 3.x cannot parse a singleton self type" unless defined?(RBS::AST::Declarations::Module::SingletonSelf)
+
+    sig = "class Host\n  extend Looper\nend\nmodule Looper : singleton(Host)\nend\n"
+
+    Dir.mktmpdir("rigor-errno-loop-") do |dir|
+      File.write(File.join(dir, "loop.rbs"), sig)
+      loader = Rigor::Environment::RbsLoader.new(libraries: [], signature_paths: [dir])
+
+      expect(loader.instance_definition("Errno::ENOENT").methods[:initialize].defined_in.to_s)
+        .to eq("::SystemCallError")
+    end
   end
 
   # The module, not a direct `def`, is what lets another declaration of the method stand without a

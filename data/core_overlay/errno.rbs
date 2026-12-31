@@ -10,8 +10,13 @@
 #   Errno::ENOENT.new("msg", "func") # => #<Errno::ENOENT: No such file or directory @ func - msg>
 #   Errno::ENOENT.new(1)             # TypeError: no implicit conversion of Integer into String
 #
-# rbs declares only `SystemCallError#initialize`, which every `Errno` class inherits, so `Errno::ENOENT.new` was
-# reported as `call.wrong-arity` on correct code.
+# rbs declares only `SystemCallError#initialize`, which every `Errno` class inherits, so correct calls were reported
+# as `call.wrong-arity`: `Errno::ENOENT.new` on rbs 4.3 and later, whose declaration takes one to three, and also
+# `Errno::ENOENT.new("msg")` on older releases, which declare `(string msg, Integer errno)`.
+#
+# `*untyped` is there although Ruby rejects a third argument. The module sits ahead of `SystemCallError`, so it
+# hides whatever a project declares there: a `sig/` that widens or prepends to it, or a constructor redefined in
+# source. The overlay therefore only loosens: it sets no upper bound and no lower one.
 #
 # One method on a `RigorCoreOverlay` module that each class includes: the include sits ahead of `SystemCallError`,
 # whose own declaration stays as upstream writes it, and a later direct declaration from rbs or a project `sig/`
@@ -23,7 +28,7 @@
 # declares; `spec/rigor/environment/errno_initialize_overlay_spec.rb` fails when the two differ.
 module RigorCoreOverlay
   module ErrnoInitialize
-    def initialize: (?string? msg, ?_ToS func) -> void
+    def initialize: (?string? msg, ?_ToS func, *untyped) -> void
   end
 end
 

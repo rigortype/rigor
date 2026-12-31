@@ -123,19 +123,8 @@ module Rigor
 
           def reopened?(class_name, member) = !source_definers.nil? && source_definers.call(class_name, member)
 
-          # Whether no class is below both: two classes Ruby has before it loads a file ({ParamOverlap.boot_class?}),
-          # which it refuses to give another superclass, by the proof `call.argument-type-mismatch` reads
-          # ({Analysis::CheckRules::ClassObjectFlow.provably_disjoint?}). Any other name, a standard library one
-          # included, may be bound by the project in a spelling no lookup catches.
-          def apart?(lhs, rhs)
-            return false unless ParamOverlap.boot_class?(lhs, loader) && ParamOverlap.boot_class?(rhs, loader)
-
-            by_left = (loader.proven_apart_memo[lhs] ||= {})
-            by_left.fetch(rhs) do
-              proof = Environment::MemberConsistency::RbsProof.new(loader)
-              by_left[rhs] = Analysis::CheckRules::ClassObjectFlow.provably_disjoint?(lhs, rhs, loader, proof)
-            end
-          end
+          # {ParamOverlap.apart?} over this context's loader.
+          def apart?(lhs, rhs) = ParamOverlap.apart?(lhs, rhs, loader)
         end
 
         # Classes the core signatures declare that `ruby --disable-gems` does not define: RubyGems', RBS's stand-ins
@@ -148,6 +137,22 @@ module Rigor
         def boot_class?(name, loader)
           name = name.to_s.delete_prefix("::")
           loader.declared_in_core?(name) && !loader.rbs_module?(name) && !NOT_AT_BOOT.match?(name)
+        end
+
+        # Whether no class is below both `lhs` and `rhs`: two classes Ruby has before it loads a file
+        # ({.boot_class?}), which it refuses to give another superclass, by the proof `call.argument-type-mismatch`
+        # reads ({Analysis::CheckRules::ClassObjectFlow.provably_disjoint?}). Any other name, a standard library one
+        # included, may be bound by the project in a spelling no lookup catches. The class row withholds a binding on
+        # it; {Analysis::CheckRules::ClassObjectUnion} reports on it, and proves besides that the names are these
+        # classes.
+        def apart?(lhs, rhs, loader)
+          return false unless boot_class?(lhs, loader) && boot_class?(rhs, loader)
+
+          by_left = (loader.proven_apart_memo[lhs] ||= {})
+          by_left.fetch(rhs) do
+            proof = Environment::MemberConsistency::RbsProof.new(loader)
+            by_left[rhs] = Analysis::CheckRules::ClassObjectFlow.provably_disjoint?(lhs, rhs, loader, proof)
+          end
         end
 
         # @param rbs_type — an `RBS::Types` node, before translation

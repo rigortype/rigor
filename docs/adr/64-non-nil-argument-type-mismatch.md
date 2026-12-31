@@ -84,6 +84,9 @@ under mutation.
   pure-nil restriction, fire only when the argument types to one concrete
   class (not a union, not gradual); a union arg mirrors the union-receiver
   story and stays deferred.
+  One union is read since [#2851](https://github.com/rigortype/rigor/issues/2851): core class objects
+  the argument itself writes ([diagnostic-policy.md](../type-specification/diagnostic-policy.md)
+  § "A class object against several `singleton(...)` overloads").
 
 ## Amendment, 2026-12-09 — interface parameters follow `call.undefined-method` ([#3597](https://github.com/rigortype/rigor/issues/3597))
 

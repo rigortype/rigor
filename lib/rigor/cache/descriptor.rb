@@ -101,7 +101,10 @@ module Rigor
       # v23: ADR-137 slice S1, issue #3774 — the def-index seed bundles gain `:surface_writes`, each file's
       # surface-write rows. A pre-23 bundle carries none for an unchanged file, so cached bundles must read as misses
       # once and rebuild carrying them.
-      SCHEMA_VERSION = 23
+      # v24: #2851 — the `<hook-reach>` bucket of the def-index seed bundles gains a `<declared:K>` mark per `class`,
+      # `module` and literal `autoload` or `remove_const`. A pre-24 bundle carries none for an unchanged file, whose
+      # binding of a core name would then go unseen.
+      SCHEMA_VERSION = 24
 
       # Per-slot entry value objects. Constructors validate enums / required fields and freeze the resulting
       # struct so no caller can mutate after the entry is in a Descriptor.

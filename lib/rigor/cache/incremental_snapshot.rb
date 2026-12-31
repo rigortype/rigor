@@ -252,7 +252,11 @@ module Rigor
       # 60: issue #4147 — a replayed `definition_build_failures` tuple gains a seventh slot, RBS's own message,
       # which the row quotes. A pre-60 tuple holds none, so a warm run would word the row differently from a cold
       # one; the bump rebuilds it cold instead.
-      SCHEMA = 60
+      # 61: issue #2851 — a seed bundle's `parameter_envelopes` hold a `<declared:K>` mark per constant the file
+      # declares by a `class` or `module`, or names in an `autoload` or `remove_const`. A pre-61 bundle holds none for
+      # an unchanged file, so a warm run would report a union a cold run is silent on; the bump rebuilds it cold
+      # instead.
+      SCHEMA = 61
 
       # The persisted per-file state.
       # `cache` maps an analyzed file to its diagnostics.

@@ -317,12 +317,16 @@ module Rigor
       # `:"<inert:M@R>"` ({.inert_mark}): an inert mixin of `M` onto `R`, `:"<inert:class:M@R>"` ({.inert_class_mark})
       # when `R` is the class whose body writes it (a class cannot be mixed in, so its escape spreads nothing);
       # `:"<written:K>"` ({.written_mark}): a constant
-      # write of `K` whose value may be a class; {ENVELOPE_WRITTEN_ANY_MARK}: a `const_set` with a computed name. All
-      # last segments, all in {ENVELOPE_HOOK_REACH_BUCKET}.
+      # write of `K` whose value may be a class; {ENVELOPE_WRITTEN_ANY_MARK}: a `const_set` with a computed name;
+      # `:"<declared:K>"` ({.declared_mark}): a `class` or `module` of that name, wherever it is written, or an
+      # `autoload` or `remove_const` of it, and {ENVELOPE_DECLARED_ANY_MARK} where the name is computed (#2851;
+      # `Analysis::CheckRules::ClassObjectUnion` reads both). All last segments, all in {ENVELOPE_HOOK_REACH_BUCKET}.
       ENVELOPE_INERT_PREFIX = "<inert:"
       ENVELOPE_INERT_CLASS_PREFIX = "<inert:class:"
       ENVELOPE_WRITTEN_PREFIX = "<written:"
       ENVELOPE_WRITTEN_ANY_MARK = :"<written-any>"
+      ENVELOPE_DECLARED_PREFIX = "<declared:"
+      ENVELOPE_DECLARED_ANY_MARK = :"<declared:*>"
 
       def self.inert_mark(module_name, receiver_name) = :"#{ENVELOPE_INERT_PREFIX}#{module_name}@#{receiver_name}>"
 
@@ -331,6 +335,7 @@ module Rigor
       end
 
       def self.written_mark(constant_name) = :"#{ENVELOPE_WRITTEN_PREFIX}#{constant_name}>"
+      def self.declared_mark(constant_name) = :"#{ENVELOPE_DECLARED_PREFIX}#{constant_name}>"
       def self.escaped_mark(constant_name) = :"#{ENVELOPE_ESCAPED_PREFIX}#{constant_name}>"
       def self.hook_mixes_mark(module_name) = :"#{ENVELOPE_HOOK_MIXES_PREFIX}#{module_name}>"
       def self.hook_extends_mark(module_name) = :"#{ENVELOPE_HOOK_EXTENDS_PREFIX}#{module_name}>"

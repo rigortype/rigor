@@ -35,12 +35,15 @@ module Rigor
       #
       # A constant write whose value is no literal (plain, `||=`, a multiple assignment, a path write) files
       # `:"<written:K>"`, as does `const_set` with a literal name (through `send` too); one with a computed name files
-      # {Scope::DiscoveryIndex::ENVELOPE_WRITTEN_ANY_MARK}.
+      # {Scope::DiscoveryIndex::ENVELOPE_WRITTEN_ANY_MARK}. A `class` or `module` files `:"<declared:K>"`, in a block, a
+      # `class << x` body or under a path no table names too, as does an `autoload` or `remove_const` with a literal
+      # name; one with a computed name, or the name of a {BINDERS} method written as a Symbol or a String
+      # (`method(:const_set)`), files {Scope::DiscoveryIndex::ENVELOPE_DECLARED_ANY_MARK} (#2851).
       #
       # `ResolutionChain::ClassMixedHooks` reads an escaped hook module as reached: a hook it does not see called may
       # run anywhere a value of the module went, so its mixins on its parameter are listed as before #3761. The walk
       # does not ask what a call does with the value; an unrecognised spelling costs precision, not correctness.
-      module HookEscapes
+      module HookEscapes # rubocop:disable Metrics/ModuleLength
         module_function
 
         # The argument kinds that can never be a module.
@@ -54,17 +57,20 @@ module Rigor
         # The contexts a hook `def` lands on the lexical module in.
         HOOK_DEF_CONTEXTS = %i[body singleton].freeze
         DEF_CONTEXTS = %i[def sdef].freeze
-        private_constant :LITERALS, :HOOK_DEF_CONTEXTS, :DEF_CONTEXTS
+        # The methods that bind or unbind a constant.
+        BINDERS = %w[const_set remove_const autoload].freeze
+        private_constant :LITERALS, :HOOK_DEF_CONTEXTS, :DEF_CONTEXTS, :BINDERS
 
         # `in_module` is whether the innermost declaration is a `module`; `foreign` whether the walk is in a
         # `class << x` body whose `x` is not `self`; `singleton_defs` whether a `def` in the current body defines a
         # singleton method (`module_function` appears in it).
-        State = Struct.new(:names, :any, :inert, :written, :written_any, :in_module, :foreign, :singleton_defs)
+        State = Struct.new(:names, :any, :inert, :written, :written_any, :declared, :in_module, :foreign,
+                           :singleton_defs)
         private_constant :State
 
         # Files the marks of the file `root` in `tables`.
         def record(root, tables)
-          state = State.new({}, false, {}, {}, false, false, false, false)
+          state = State.new({}, false, {}, {}, false, {}, false, false, false)
           walk(root, [], :body, state)
           index = Scope::DiscoveryIndex
           bucket = index::ENVELOPE_HOOK_REACH_BUCKET
@@ -74,6 +80,7 @@ module Rigor
             ScopeIndexer.record_surface_mark(tables, bucket, mark)
           end
           state.written.each_key { |name| ScopeIndexer.record_surface_mark(tables, bucket, index.written_mark(name)) }
+          state.declared.each_key { |name| ScopeIndexer.record_surface_mark(tables, bucket, index.declared_mark(name)) }
           ScopeIndexer.record_surface_mark(tables, bucket, index::ENVELOPE_WRITTEN_ANY_MARK) if state.written_any
           ScopeIndexer.record_surface_mark(tables, bucket, index::ENVELOPE_CLASS_REACHED_ANY_MARK) if state.any
         end
@@ -97,7 +104,8 @@ module Rigor
                Prism::ConstantPathOperatorWriteNode
             walk_write(node.target.name, node.value, prefix, context, state)
           when Prism::ConstantTargetNode, Prism::ConstantPathTargetNode then state.written[node.name] = true
-          when Prism::SelfNode, Prism::AliasMethodNode then walk_self_or_alias(node, prefix, context, state)
+          when Prism::SelfNode, Prism::AliasMethodNode, Prism::SymbolNode, Prism::StringNode
+            walk_self_or_name(node, prefix, context, state)
           when Prism::CallNode then walk_call(node, prefix, context, state)
           else each_child(node, prefix, context, state)
           end
@@ -116,6 +124,7 @@ module Rigor
           inner = Source::ConstantPath.declaration_prefix(prefix, node.constant_path)
           return state.any = true if inner.nil?
 
+          state.declared[node.constant_path.name] = true
           saved = [state.in_module, state.foreign, state.singleton_defs]
           state.in_module = node.is_a?(Prism::ModuleNode)
           state.foreign = false
@@ -140,10 +149,16 @@ module Rigor
 
         # `self` outside an instance `def` escapes the lexical module. So does an `alias` of a mixin hook, which may run
         # the hook under another name, unless it is in a `class << x` body whose `x` the walk of `x` already reads.
-        def walk_self_or_alias(node, prefix, context, state)
-          return escape_lexical(prefix, state) if node.is_a?(Prism::SelfNode) && context != :def
-          return unless node.is_a?(Prism::AliasMethodNode)
+        # A {BINDERS} name written as a Symbol, a String or an `alias`'s may reach any constant's name.
+        def walk_self_or_name(node, prefix, context, state)
+          return (escape_lexical(prefix, state) if context != :def) if node.is_a?(Prism::SelfNode)
 
+          unless node.is_a?(Prism::AliasMethodNode)
+            state.declared[:*] = true if BINDERS.include?(node.unescaped)
+            return
+          end
+
+          each_child(node, prefix, context, state)
           old = node.old_name
           hook = old.is_a?(Prism::SymbolNode) && Scope::DiscoveryIndex::MIXIN_HOOK_NAMES.any? do |name|
             name.name == old.unescaped
@@ -224,18 +239,26 @@ module Rigor
 
         # `const_set(:K, v)`, directly or through the `send` family or a handle ({Source::ReflectiveCall}), writes `K`,
         # and `const_get(:T)` (`const_get("A::T")`) hands out `T`. A computed name writes or hands out any constant.
+        # `autoload(:K, path)` declares `K`, and so does `remove_const(:K)`, after which a mixin's `K` is read; a
+        # computed name declares `*`.
         def record_constant_call(node, state)
           invocation = Source::ReflectiveCall.invocation(node)
           name = invocation ? invocation.method_name : node.name
-          writer = name == :const_set
-          return unless writer || name == :const_get
+          named = case name
+                  when :const_set then state.written
+                  when :const_get then state.names
+                  when :autoload, :remove_const then state.declared
+                  end
+          return if named.nil?
 
           arguments = invocation ? Source::ReflectiveCall.argument_nodes(invocation) : node.arguments&.arguments
           last = literal_last_segment(arguments&.first)
-          if last.nil?
-            writer ? state.written_any = true : state.any = true
-          else
-            (writer ? state.written : state.names)[last.to_sym] = true
+          return named[last.to_sym] = true if last
+
+          case name
+          when :const_set then state.written_any = true
+          when :const_get then state.any = true
+          else state.declared[:*] = true
           end
         end
 
@@ -309,7 +332,7 @@ module Rigor
         def constant?(node) = node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
 
         private_class_method :walk, :nest, :each_child, :walk_declaration, :module_function_body?,
-                             :walk_singleton_class, :walk_self_or_alias, :walk_def, :def_context, :walk_write,
+                             :walk_singleton_class, :walk_self_or_name, :walk_def, :def_context, :walk_write,
                              :walk_call, :walk_plain_call, :takes_names?, :record_constant_call, :mixin_target,
                              :walk_mixin_argument, :literal_value?, :literal_last_segment, :escape, :escape_lexical,
                              :escape_nesting, :constant?

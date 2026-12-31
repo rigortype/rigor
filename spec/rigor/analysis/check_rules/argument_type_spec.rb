@@ -650,11 +650,8 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
     # - `next false unless function.respond_to?(:required_keywords)` in `keyword_bearing?`: reached only
     #   after a mismatch, and an `untyped` `(?)` signature (`take_any`, `pick_untyped`, as `Proc#call`
     #   has) never mismatches.
-    # - `rbs_class_known?(arg_type.class_name)` and the `ClassSingleton` test in
-    #   `class_object_overload_mismatch`: an unknown project class object (`Foo`) and a class object
-    #   against an overload that takes an instance are both refused to fire by
-    #   `class_singleton_refuses?` itself (`Acceptance` answers `maybe`, and an instance parameter
-    #   translates to a nominal, not a singleton).
+    # - `rbs_class_known?(arg_type.class_name)` in `class_object_refused?`: an unknown project class object
+    #   (`Foo`) is refused to fire by `class_singleton_refuses?` itself (`Acceptance` answers `maybe`).
     # - `return param if bounded.empty?` in `resolve_param_bounds`: with no bounded type parameter the
     #   substitution it builds maps every type to itself.
     # - `return true if type.is_a?(Type::Dynamic) || ...Top` and the `union_contains_nil?` arm of
@@ -1082,6 +1079,153 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
                   [[msg(3, nil, expected, "singleton(Object)", method: "pick_cls")], [],
                    [msg(3, nil, expected, "singleton(Integer)", method: "pick_cls")]]
                 )
+      end
+
+      # Issue #2851 — `flag` and `x` are untyped parameters. The generated programs of the pull request ran each
+      # silent source below under Ruby: the call succeeds where the source gives the name another class.
+      describe "a union of class objects (issue #2851)" do
+        let(:union_sig) do
+          <<~RBS
+            type int_class = singleton(Integer)
+            module Lib
+              class Base
+                class String < IO
+                end
+              end
+              class Child < Base
+              end
+            end
+            class Known
+            end
+            class Sinks
+              def q: (singleton(IO) v) -> void | (singleton(Integer) v) -> void
+              def fp: (singleton(FloatDomainError) v) -> void | (singleton(Integer) v) -> void
+              def rnd: (singleton(Random) v) -> void | (singleton(Integer) v) -> void
+              def eno: (singleton(Errno::ENOTSUP) v) -> void | (singleton(Integer) v) -> void
+              def log: (singleton(Logger) v) -> void | (singleton(Integer) v) -> void
+              def own: (singleton(Known) v) -> void | (singleton(Integer) v) -> void
+              def mods: (singleton(Math) v) -> void | (singleton(Integer) v) -> void
+              def al: (int_class v) -> void | (singleton(IO) v) -> void
+              def mix: (singleton(IO) v) -> void | (Integer v) -> void
+              %a{rigor:v1:param: v is NilClass}
+              def ov: (singleton(IO) v) -> void | (singleton(Integer) v) -> void
+              def two: () -> (singleton(String) | singleton(Symbol))
+            end
+          RBS
+        end
+
+        def union(expression, before: "", method: "q")
+          fired("#{before}def t(flag, x) = Sinks.new.#{method}(#{expression})\n", union_sig).map(&:last)
+        end
+
+        def refused(got, method: "q", expected: "singleton(IO) | singleton(Integer)")
+          ["argument type mismatch at `#{method}' on Sinks: expected #{expected}, got #{got}"]
+        end
+
+        it "reports classes Ruby defines at boot that every overload refuses, written in the argument" do
+          rows = ["flag ? String : Symbol", "(flag ? ::String : Symbol)", "if flag then String else Symbol end",
+                  "case x when 1 then String else Symbol end", "flag ? String : (x ? Symbol : String)"]
+          expect(rows.map { |row| union(row) }).to eq([refused("singleton(String) | singleton(Symbol)")] * rows.size)
+          expect(union("flag ? Errno::ENOENT : (x ? Symbol : Hash)"))
+            .to eq(refused("singleton(Errno::ENOENT) | singleton(Hash) | singleton(Symbol)"))
+        end
+
+        it "is silent for a union with one member some overload names" do
+          # flip this when #2851's remaining half is fixed: one arm of each call raises.
+          rows = ["flag ? Integer : String", "flag ? String : (x ? Symbol : Integer)"]
+          expect(rows.map { |row| union(row) }).to eq([[]] * rows.size)
+        end
+
+        it "is silent for a union holding anything but class objects" do
+          rows = ["flag ? String : nil", "flag ? String : 1", "flag ? String : x"]
+          expect(rows.map { |row| union(row) }).to eq([[]] * rows.size)
+        end
+
+        # A subclass may override the method, a guard may have tested the local, and code may rebind the constant.
+        it "is silent for a union the argument does not write itself" do
+          guarded = "def t(flag)\n  c = flag ? String : Symbol\n  Sinks.new.q(c) if c == IO\nend\n"
+
+          expect([fired(guarded, union_sig), union("Sinks.new.two"),
+                  union("flag ? String : (x ? Symbol : Sinks.new.two)"),
+                  union("flag ? K : Symbol", before: "K = String\n")]).to eq([[]] * 4)
+        end
+
+        it "is silent for a class that may be related to an overload's" do
+          expect([union("flag ? StandardError : String", method: "fp"),
+                  union("flag ? Random::Base : String", method: "rnd"),
+                  union("flag ? Errno::EOPNOTSUPP : String", method: "eno")]).to eq([[], [], []])
+        end
+
+        it "is silent for a standard library, gem or project class or a module, on either side" do
+          expect([union("flag ? Logger : String"), union("flag ? Lib::Child : String"), union("flag ? Known : String"),
+                  union("flag ? Math : String"), union("flag ? String : Symbol", method: "log"),
+                  union("flag ? String : Symbol", method: "own"),
+                  union("flag ? String : Symbol", method: "mods")]).to eq([[]] * 7)
+        end
+
+        it "is silent against a parameter that is no plain `singleton(...)`" do
+          expect(%w[al mix ov].map { |method| union("flag ? String : Symbol", method: method) }).to eq([[]] * 3)
+        end
+
+        # The first row is a union's member, the last two a parameter's class and a namespace of a member.
+        {
+          "a class" => "module App; class String < IO; end; end",
+          "a class in `Object`" => "class Object; class String; def shout = upcase; end; end",
+          "a class under a path no table names" => "x = Lib\nclass x::String < IO; end",
+          "a class in a singleton class body" => "class C; class << self; class String < IO; end; end; end",
+          "a write in a body under such a path" => "module App; x = Lib; module x::In; String = IO; end; end",
+          "a module" => "module App; module String; end; end",
+          "a write" => "module App; String = IO; end",
+          "a path write" => "Object::String = IO",
+          "a memo write" => "module App; String ||= Class.new(IO); end",
+          "a multiple assignment" => "module App; String, Z = IO, 1; end",
+          "a conditional definition" => "module App; class String < IO; end if ENV['X']; end",
+          "a `const_set`" => "Object.const_set(:String, IO)",
+          "a `const_set` through `send`" => "Object.send(:const_set, 'String', IO)",
+          "a `const_set` of a computed name" => "Object.const_set(ENV['X'], IO)",
+          "a `const_set` through a Method object" => "m = Object.method(:const_set)\nm.call(:String, IO)",
+          "a `const_set` under another name" => "class Module; alias bind const_set; end\nObject.bind(:String, IO)",
+          "a `remove_const` of a computed name" => "class Object; remove_const(ENV['X']); end\ninclude Gone",
+          "an `autoload`" => "module App; autoload :String, 'app/string'; end",
+          "a `remove_const`" => "Object.send(:remove_const, :String)\ninclude Gone"
+        }.each do |form, source|
+          it "is silent where the project binds a member's name by #{form}" do
+            expect(union("flag ? String : Symbol", before: "#{source}\n")).to eq([])
+          end
+        end
+
+        it "is silent where the project binds a parameter's class, or a namespace of a member" do
+          expect([union("flag ? String : Symbol", before: "module App; IO = String; end\n"),
+                  union("flag ? Errno::ENOENT : Symbol", before: "module App; Errno = Lib; end\n")]).to eq([[], []])
+        end
+
+        it "still reports beside a binding of another name" do
+          expect(union("flag ? String : Symbol", before: "Text = String\nmodule App; class Strings; end; end\n").size)
+            .to eq(1)
+        end
+
+        it "reads a file whose class header does not parse" do
+          expect(union("flag ? ::String : ::Symbol", before: "class <%= name %> < Base\nend\n").size).to eq(1)
+        end
+
+        # A constant in such a body may be an ancestor's: a gem's superclass, or a module mixed in from anywhere.
+        it "is silent for a bare constant in a class, module or singleton class body, and reports a rooted one" do
+          bodies = ["class C\n  %s\nend", "module M\n  %s\nend", "o = Object.new\nclass << o\n  %s\nend",
+                    "class C < Lib::Base\n  %s\nend"]
+          calls = ["Symbol", "::Symbol"].map do |other|
+            "def t(flag) = Sinks.new.q(flag ? ::String : #{other})"
+          end
+
+          expect(calls.map { |call| bodies.map { |body| fired("#{format(body, call)}\n", union_sig).size } })
+            .to eq([[0] * 4, [1] * 4])
+        end
+
+        it "is silent for a bare constant with no file to ask where it is written" do
+          source = "def t(flag) = Sinks.new.q(flag ? %s : ::Symbol)\n"
+
+          expect(%w[String ::String].map { |name| fired(format(source, name), union_sig, lexical: false).size })
+            .to eq([0, 1])
+        end
       end
 
       it "decides an interface-alias parameter on what the argument's class implements" do

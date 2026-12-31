@@ -1,0 +1,3 @@
+- **[engine]** `rigor check` now reports a union of core class objects written in an argument, such as `x.q(flag ? String : Symbol)`, when every overload takes a `singleton(...)` that none of them can be. ([#4238](https://github.com/rigortype/rigor/pull/4238))
+  - The classes must be written as constants in the argument itself, either as `::String` or outside any class or module body.
+  - Every class, the overloads' included, must be one Ruby defines before it loads a file. A union with a standard library, gem or project class is not reported, and neither is one that names a class the project reopens or whose name it reuses.

@@ -11,6 +11,7 @@ require_relative "../../inference/method_dispatcher/singleton_type_params"
 require_relative "../../environment/project_authored_interfaces"
 require_relative "../diagnostic"
 require_relative "class_object_flow"
+require_relative "class_object_union"
 require_relative "declaration_sourced_guard"
 require_relative "nil_receiver"
 require_relative "receiver_predicates"
@@ -159,8 +160,11 @@ module Rigor
         def class_object_flow_unread?(mismatch, lexical_sites)
           return false unless mismatch[:partial_class_object]
 
-          flow = lexical_sites ? lexical_sites.class_object_flow : ClassObjectFlow.new(nil)
-          !flow.direct?(mismatch[:node])
+          !class_object_flow(lexical_sites).direct?(mismatch[:node])
+        end
+
+        def class_object_flow(lexical_sites)
+          lexical_sites ? lexical_sites.class_object_flow : ClassObjectFlow.new(nil)
         end
 
         # Marks `mismatch` when its argument is made of class objects, alone or beside `Dynamic` members, and
@@ -260,7 +264,7 @@ module Rigor
         #   types to a single concrete RBS-known class that no overload admits.
         #   Excludes {COERCE_DISPATCH_METHODS} (`5 + Money.new` is valid via
         #   `coerce`), restricts to a single concrete class (WD3 — a union arg
-        #   stays deferred), and decides acceptance on the RBS param type
+        #   stays deferred, but for one of class objects, #2851), and decides acceptance on the RBS param type
         #   ({#param_accepts_arg_class?}) so it sees through the `int` / `string`
         #   interface-aliases the translator degrades.
         def multi_overload_argument_mismatch(method_def, call_node, scope, param_overrides, scope_index,
@@ -322,8 +326,9 @@ module Rigor
         # argument no overload admits, on a non-coerce method.
         def non_nil_arg_overload_mismatch(arg, arg_type, params, param_overrides, scope, lexical_sites,
                                           method_def = nil)
-          return class_object_overload_mismatch(arg, arg_type, params, param_overrides, scope) if
-            arg_type.is_a?(Type::Singleton)
+          if class_object_argument?(arg_type)
+            return class_object_overload_mismatch(arg, arg_type, params, param_overrides, scope, lexical_sites)
+          end
           return nil unless single_concrete_arg_class?(arg_type, scope)
 
           site = ArgumentSite.new(arg, arg_type, scope, lexical_sites, method_def)
@@ -332,22 +337,36 @@ module Rigor
           { node: arg, name: nil, expected: overload_param_expected_label(params), actual: arg_type }
         end
 
+        def class_object_argument?(arg_type)
+          arg_type.is_a?(Type::Singleton) || (arg_type.is_a?(Type::Union) && arg_type.members.all?(Type::Singleton))
+        end
+
         # Issue #2828 — the class-object twin of the non-nil channel. A `singleton(T)` overload the `resolv` overlay
         # prepends turned `getresources(d, String)`'s one-overload check (`expected singleton(Resolv::DNS::Query)`)
         # into this multi-overload one, which declined every class object. It fires only when every overload's
         # parameter at the position is a `singleton(...)` (a `singleton(T)` read through its class bound, see
         # `SingletonTypeParams.selection_param`) that provably refuses the argument's class; any other parameter
-        # shape admits.
-        def class_object_overload_mismatch(arg, arg_type, params, param_overrides, scope)
-          return nil unless Rigor::Reflection.rbs_class_known?(arg_type.class_name, scope: scope)
+        # shape admits. A union of class objects needs the stronger proof of {ClassObjectUnion.refused?} (#2851).
+        def class_object_overload_mismatch(arg, arg_type, params, param_overrides, scope, lexical_sites)
           return nil unless params.all? do |param|
             !param_overrides[param.name] && param.type.is_a?(RBS::Types::ClassSingleton)
           end
-          return nil unless params.all? { |param| class_singleton_refuses?(param.type, arg_type, scope) }
+          return nil unless class_object_refused?(arg, arg_type, params, scope, lexical_sites)
 
           expected = params.map { |param| param.type.to_s.sub("singleton(::", "singleton(") }.uniq.join(" | ")
           mark_partial_class_object({ node: arg, name: nil, expected: expected, actual: arg_type },
                                     params.map { |param| param.type.name.to_s }, scope)
+        end
+
+        def class_object_refused?(arg, arg_type, params, scope, lexical_sites)
+          if arg_type.is_a?(Type::Union)
+            parameters = params.map { |param| param.type.name.to_s }
+            return ClassObjectUnion.refused?(arg, arg_type.members.map(&:class_name), parameters,
+                                             class_object_flow(lexical_sites), scope)
+          end
+
+          Rigor::Reflection.rbs_class_known?(arg_type.class_name, scope: scope) &&
+            params.all? { |param| class_singleton_refuses?(param.type, arg_type, scope) }
         end
 
         def class_singleton_refuses?(rbs_type, arg_type, scope)
@@ -911,6 +930,7 @@ module Rigor
                              :overload_argument_mismatch, :checkable_overload_params, :nil_arg_overload_mismatch,
                              :project_declared_method?,
                              :non_nil_arg_overload_mismatch, :class_object_overload_mismatch,
+                             :class_object_argument?, :class_object_refused?, :class_object_flow,
                              :class_singleton_refuses?, :overload_positional_params, :resolve_param_bounds,
                              :stub_typed_param?, :undefined_param_class?, :param_admits_nil?, :rigor_type_admits_nil?,
                              :rbs_type_admits_nil?, :interface_admits_nil?, :single_concrete_arg_class?,

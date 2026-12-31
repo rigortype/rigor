@@ -693,12 +693,12 @@ lib/rigor/inference/scope_indexer/def_nestings_collector.rb:
   producers:
     Rigor::Inference::ScopeIndexer::DefNestingsCollector: grandfathered
 lib/rigor/inference/scope_indexer/hook_escapes.rb:
-  computes: 'issue #3761, the names a constant occurrence other than an inert one can denote, filed in the <hook-reach> bucket so that ResolutionChain::ClassMixedHooks reads such a hook module as reached'
+  computes: 'issue #3761, the names a constant occurrence other than an inert one can denote, filed in the <hook-reach> bucket so that ResolutionChain::ClassMixedHooks reads such a hook module as reached, and (issue #2851) the last segment of each constant a declaration, autoload or remove_const names'
   producers:
     Rigor::Inference::ScopeIndexer::HookEscapes#module_function_body?: 'issue #3761, asks whether a module body calls module_function only to read its defs as singleton defs, where self is the module and may escape; it records no visibility and declares nothing'
     Rigor::Inference::ScopeIndexer::HookEscapes#takes_names?: 'issue #3761, asks whether a receiverless call is on the closed list that hands no self out (a visibility toggle, attr_* or private_constant of literal names); it records no visibility or attribute and declares nothing'
     Rigor::Inference::ScopeIndexer::HookEscapes#walk: 'issue #3761, dispatches each node of one file to the escape rules; it threads the lexical prefix only to spell the candidate names of a constant occurrence and records no declaration'
-    Rigor::Inference::ScopeIndexer::HookEscapes#walk_declaration: 'issue #3761, threads Source::ConstantPath.declaration_prefix into a class or module body so that a constant occurrence there spells its candidate names; the header itself is inert and nothing is declared'
+    Rigor::Inference::ScopeIndexer::HookEscapes#walk_declaration: 'issue #3761, threads Source::ConstantPath.declaration_prefix into a class or module body so that a constant occurrence there spells its candidate names; the header''s last segment is filed as a mark, by name alone, and nothing is declared'
 lib/rigor/inference/scope_indexer/inert_modules.rb:
   computes: 'the not-inert mark and the value-use bucket the same-definer discharge reads (#3762)'
   producers:

@@ -46,7 +46,7 @@ All entries are constructed via keyword arguments and frozen immediately. `FileE
   - `globs` group by `slot_key` (`root` + `pattern` + `mode`; must match on `value`).
   - Callers treat `Descriptor::Conflict` as "drop this slice, do not reuse".
 - **`descriptor.cache_key_for(producer_id:, params: {}) -> String`**: canonical hex SHA-256 incorporating:
-  1. `Descriptor::SCHEMA_VERSION` (`23`).
+  1. `Descriptor::SCHEMA_VERSION` (`24`).
   2. `producer_id`.
   3. Recursively canonicalized `params` (hash keys stringified and sorted, symbols stringified, arrays preserve order).
   4. The descriptor's canonical hash form.

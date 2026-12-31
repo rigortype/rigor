@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../../environment/member_consistency"
+require_relative "../../source/constant_path"
 require_relative "../../source/node_children"
 require_relative "../../type"
 
@@ -144,6 +145,17 @@ module Rigor
           body.reads[name] == 1 && writes.size <= 1 && writes.all?
         end
 
+        # The names of the constants `argument`'s value is written as, each once and without a leading `::`, or nil
+        # when some result of it ({#result_nodes}) is anything but a constant Ruby looks up in `Object` first: one
+        # written `::K`, or written outside every class, module and `class << x` body.
+        def object_constants(argument)
+          results = result_nodes(argument)
+          names = results.map { |result| Source::ConstantPath.qualified_name_or_nil(result) }
+          return nil if names.include?(nil)
+
+          names.uniq if results.all? { |result| Source::ConstantPath.rooted?(result) } || outside_bodies?(argument)
+        end
+
         private
 
         # Each local read of the file, by identity, with the {Body} it is counted in.
@@ -153,6 +165,21 @@ module Rigor
           @bodies = {}.compare_by_identity
           walk(@root) unless @root.nil?
           @bodies
+        end
+
+        # Whether no class, module or `class << x` holds `node`: the path from the root down to it opens no body
+        # ({#opened_body}) but a `def`'s.
+        def outside_bodies?(node)
+          offsets = node.location
+          at = @root
+          until at.nil? || at.equal?(node)
+            return false if opened_body(at) && !at.is_a?(Prism::DefNode)
+
+            at = at.compact_child_nodes.find do |child|
+              child.location.start_offset <= offsets.start_offset && child.location.end_offset >= offsets.end_offset
+            end
+          end
+          !at.nil?
         end
 
         # Each pending entry is a node, the {Body} it is counted in, and `void`: true for a statement another

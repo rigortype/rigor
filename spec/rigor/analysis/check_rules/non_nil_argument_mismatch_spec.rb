@@ -65,6 +65,16 @@ RSpec.describe "non-nil argument-type-mismatch (ADR-64)" do
     expect(arg_mismatches("def f(flag)\n  x = \"s\" if flag\n  [1, 2, 3].fetch(x)\nend\n")).to be_empty
   end
 
+  it "is silent for a union of class objects getresources can query none of" do
+    # flip this when #2851 is fixed: both calls raise. The parameter's classes are the resolv library's, not ones Ruby
+    # defines before it loads a file, so nothing proves the names mean them.
+    calls = ["flag ? String : Symbol", "flag ? Resolv::DNS::Resource::IN::MX : String"].map do |classes|
+      arg_mismatches("require \"resolv\"\ndef f(flag) = Resolv::DNS.new.getresources(\"x\", #{classes})\n")
+    end
+    expect(calls).to eq([[], []])
+    expect(arg_mismatches("require \"resolv\"\nResolv::DNS.new.getresources(\"x\", String)\n").size).to eq(1)
+  end
+
   it "leaves valid real code clean" do
     source = <<~RUBY
       a = [1, 2, 3]

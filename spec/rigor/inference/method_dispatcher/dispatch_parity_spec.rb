@@ -213,7 +213,7 @@ module DispatchParity
       relation: :parity, rule: :union_or_supertype_argument
     },
     pos_union_agree: { dumps: [":r0 | :r1", "Integer"], rule: :union_or_supertype_argument },
-    num_over_limit: { dumps: ["Dynamic[top]", "P0"], relation: :drift, rule: :union_or_supertype_argument },
+    num_over_limit: { dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
     sum_no_seed: { dumps: ["Dynamic[top]"] },
     sum_float_over_ints: { dumps: ["Dynamic[top]"] },
     sum_rational_over_floats: { dumps: ["Dynamic[top]"] },

@@ -60,7 +60,7 @@ module DispatchAnswerCensus
     {
       id: "F",
       rule: "self_substitution: the probe ignores the `SelfSubstitute` verdict",
-      find: [[/^ +self_type = Type::Combinator\.nominal_of\(class_name, type_args: receiver_args\)\n/,
+      find: [[/^ +self_type = Type::Combinator\.nominal_of\(class_name, type_args: receiver_args\) if substitute\n/,
               ""]]
     },
     {

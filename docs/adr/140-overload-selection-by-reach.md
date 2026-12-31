@@ -346,3 +346,25 @@ argument's class is one of the classes above. `:all` is read from presence and i
 
 A missing member is the one place left where the absence of something is taken as proof. It stays for a core interface
 and a core class, so a gem that adds such a method to such a class (`Integer#to_str`) is read as not having it.
+
+## Amendment 2026-12-31 — S2's walk only withholds a block parameter
+
+S2 does not let the walk choose a block parameter. `BlockProbe` reads the selection the probe read before
+(`Reach.block_reach`) and, for a call with neither a keyword hash nor a splat, MUST bind its answer only where the walk
+(WD3's block column) answers the same; otherwise it binds nothing. The walk is not run where the selection bound
+nothing. So S2 adds no block parameter the earlier selection did not bind, and no report that depends on one.
+
+The walk's own choice waits. Before the walk may bind on its own (S7, or a later slice), it MUST answer all of these
+without a false report (review report 5 of #3994):
+
+- A prior leaves one arm, and that arm is only undecided: `([Integer, Integer]) { (Integer) -> void } | (Point)
+  { (String) -> void }` at an `Array[Integer]` (P1 drops the tuple arm).
+- A class row refutes one arm, and the one left is only undecided: `(Integer) | (Query)` at a `String` the signature
+  leaves out.
+- The interface row refutes an arm the source satisfies on one object (`def x.to_int`), which `SourceDefiners` does
+  not read.
+- The first proven arm beats a later strict one: `(_ToS) | (Integer)` or `(untyped) | (Integer)` at an `Integer`.
+
+
+S2 reads the walk with the block probe's own `self`, not the return path's (WD2). A narrower `self` proves fewer
+overloads `:all`, which can only withhold more.

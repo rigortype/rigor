@@ -21,9 +21,9 @@ module Rigor
     module MethodDispatcher
       module RbsDispatch
         # ADR-116 WD14 (#3487, slice P1) — the block-parameter probe (Phase C sub-phase 1): the positional block
-        # parameters, or the whole {BlockSignature}, that the overloads the call reached declare: {OverloadReach}'s
-        # walk (ADR-140), or {Reach.block_reach} for a call with a keyword hash or a splat. Each union member and the
-        # one reached overload answer alone; several reached overloads answer only what they all declare alike. It
+        # parameters, or the whole {BlockSignature}, that the overloads {Reach.block_reach} reached declare, withheld
+        # where {OverloadReach}'s walk (ADR-140) does not answer the same. Each union member and the one selected
+        # overload answer alone; several reached overloads answer only what they all declare alike. It
         # builds its own `Resolved` ({Resolved.for_block}) after its own lookup and names none of the return path's
         # member declines. It names {MethodLookup}, {ReceiverProjection}, {Resolved}, {Reach} and {TypeVarBinding} of
         # the tier, never {RbsDispatch} itself.
@@ -105,13 +105,21 @@ module Rigor
               declared && InterfaceShape.accepting(declared, args, block: true, call_node: context.call_node)
             end
 
-            # The block parameters of the overloads the call reached, a keyword hash or a splat through
-            # {Reach.block_reach} until ADR-140's S7: the one overload the call selected, with its `singleton(T)`
-            # variables bound from the arguments, or what every reached overload declares alike. Nothing reached, or no
-            # sound narrower reading ({Reach::OVER_LIMIT}), is no information (`[]`).
+            # The block parameters {Reach.block_reach}'s selection declares, and, for a call with neither a keyword
+            # hash nor a splat, only where ADR-140's walk answers the same (slice S2): the walk withholds a binding and
+            # never chooses one. The walk is not run where the selection bound nothing.
             def extract_block_param_types(resolved, args, signature)
-              return reached_block_params(resolved, args, signature) unless resolved.keywords_last || resolved.splats
+              selected = selected_block_params(resolved, args, signature)
+              return selected if selected == [] || resolved.keywords_last || resolved.splats
 
+              keyed = signature ? selected : rebind(resolved, args, selected)
+              VaryingBlockSupply.agree?(keyed, walked_block_params(resolved, args, signature)) ? selected : []
+            end
+
+            # The block parameters of the overloads {Reach.block_reach} reached: the one overload the call selected,
+            # with its `singleton(T)` variables bound from the arguments, or what every reached overload declares
+            # alike. Nothing reached, or no sound narrower reading ({Reach::OVER_LIMIT}), is no information (`[]`).
+            def selected_block_params(resolved, args, signature)
               reached = Reach.block_reach(resolved, args)
               return [] if reached.equal?(Reach::UNMATCHED) || reached.equal?(Reach::OVER_LIMIT)
               return agreed_block_params(reached, resolved, signature) if reached.is_a?(Array)
@@ -123,7 +131,7 @@ module Rigor
             # with its `singleton(T)` variables bound from the arguments that reach it, or no information (`[]`). A
             # parameter keyed on the class argument is rebound before the overloads are compared, so the other
             # parameters `Base.node_rule`'s overloads declare alike stay bound.
-            def reached_block_params(resolved, args, signature)
+            def walked_block_params(resolved, args, signature)
               sole = OverloadReach.sole_without_arguments(resolved.definition) if args.empty?
               return block_params_of(sole, resolved, shadowed_type_vars(sole, resolved), signature) || [] if sole
 
@@ -133,13 +141,17 @@ module Rigor
                                          signature)
                 next params if signature || params.nil?
 
-                ClassKeyedBlockParams.rebind(resolved.definition, resolved.method_name, args, params)
+                rebind(resolved, args, params)
               end || []
+            end
+
+            def rebind(resolved, args, params)
+              ClassKeyedBlockParams.rebind(resolved.definition, resolved.method_name, args, params)
             end
 
             def reach_call(resolved)
               OverloadReach::Call.new(
-                resolved.environment, resolved.reach_self, resolved.instance_type, resolved.type_vars, true, false, nil,
+                resolved.environment, resolved.self_type, resolved.instance_type, resolved.type_vars, true, false, nil,
                 SourceDefiners.reader(resolved.scope)
               )
             end

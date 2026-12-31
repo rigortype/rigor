@@ -130,8 +130,8 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
 
   # The block parameter keeps the receiver's pinned arguments (`Array[1 | 2]`); the overloads are read under the return
   # path's `self`, `Array[Integer]`.
-  it "reads an overload's self parameter as the return path does" do
-    expect(bound("ints.then { [1, 2].alike_to(pk.ints) { |v| Rigor.dump_type(v) } }")).to eq(["Integer"])
+  it "withholds the block parameter where the selection and the walk disagree on a self parameter" do
+    expect(bound("ints.then { [1, 2].alike_to(pk.ints) { |v| Rigor.dump_type(v) } }")).to eq(["Dynamic[top]"])
   end
 
   # The method's own `[U]` is not the receiver class's `U`: `each_with_object`'s memo is not the hash's value.
@@ -190,7 +190,7 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
 
     expect(dumped.map(&:message)).to eq(["dump_type: Dynamic[top]"])
     expect(bound('path(StringScanner.new("")) { |v| Rigor.dump_type(v) }')).to eq(["Dynamic[top]"])
-    expect(bound("path(1) { |v| Rigor.dump_type(v) }")).to eq(["String"])
+    expect(bound("path(1) { |v| Rigor.dump_type(v) }")).to eq(["Dynamic[top]"])
     expect(bound('blank("x") { |v| Rigor.dump_type(v) }')).to eq(["Dynamic[top]"])
     expect(errors('blank("x") { |v| v.even? }')).to eq([])
   end

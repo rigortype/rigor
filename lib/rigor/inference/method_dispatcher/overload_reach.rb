@@ -29,8 +29,8 @@ module Rigor
       #
       # Position decides nothing else: an arm is left out only by a proof or by a {Priors} row.
       #
-      # The block-parameter probe calls it for a call with neither a keyword hash nor a splat (slice S2); the return
-      # path does from S3 and the rest from S7.
+      # The block-parameter probe calls it for a call with neither a keyword hash nor a splat, only to withhold what its
+      # selection bound (slice S2); the return path calls it from S3 and the rest from S7.
       module OverloadReach
         # What a call site knows beside the declaration and its arguments. `self_type`, `instance_type` and
         # `type_vars` are the receiver substitution of the return path, whichever path asks (WD2).

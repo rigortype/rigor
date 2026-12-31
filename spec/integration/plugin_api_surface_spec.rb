@@ -191,7 +191,8 @@ RSpec.describe "plugin.api-surface" do
       rest = ["dump.type: dump_type: [Dynamic[Rigor::Plugin::_Scope], String, Rigor::Plugin::NodeContext]"]
       expect(rows.fetch("unknown-class-rest")).to eq(rest)
       expect(rows.fetch("class-split-type")).to eq(["dump.type: dump_type: Prism::CallNode | Prism::IfNode"])
-      expect(rows.fetch("class-split-rest")).to eq(rest)
+      expect(rows.fetch("class-split-rest"))
+        .to eq(["dump.type: dump_type: [Dynamic[top], Dynamic[top], Dynamic[top]]"])
     end
 
     it "binds the class argument's instances where no overload names the class" do

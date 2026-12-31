@@ -190,7 +190,7 @@ RSpec.describe "the block probe over the walk (#2823)", type: :runner do
 
     expect(dumped.map(&:message)).to eq(["dump_type: Dynamic[top]"])
     expect(bound('path(StringScanner.new("")) { |v| Rigor.dump_type(v) }')).to eq(["Dynamic[top]"])
-    expect(bound('path(1) { |v| Rigor.dump_type(v) }')).to eq(["String"])
+    expect(bound("path(1) { |v| Rigor.dump_type(v) }")).to eq(["String"])
     expect(bound('blank("x") { |v| Rigor.dump_type(v) }')).to eq(["Dynamic[top]"])
     expect(errors('blank("x") { |v| v.even? }')).to eq([])
   end

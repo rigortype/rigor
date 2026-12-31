@@ -257,11 +257,16 @@ lib/rigor/inference/match_rebinding.rb:
   producers:
     Rigor::Inference::MatchRebinding: grandfathered
     Rigor::Inference::MatchRebinding#broad_may_match?: grandfathered
+    Rigor::Inference::MatchRebinding#closure_sites: lists where a frame's body writes closures, stopping at other frames
     Rigor::Inference::MatchRebinding#hands_out_slot?: grandfathered
     Rigor::Inference::MatchRebinding#makes_closure?: grandfathered
     Rigor::Inference::MatchRebinding#operand_may_match?: grandfathered
     Rigor::Inference::MatchRebinding#scan: grandfathered
     Rigor::Inference::MatchRebinding#value_may_rebind?: grandfathered
+lib/rigor/inference/match_rebinding/calls.rb:
+  computes: which calls and index writes run a match the block scan passes over, not a declaration fact
+  producers:
+    Rigor::Inference::MatchRebinding::Calls#past_scan?: walks a loop body for such a match, stopping at other frames
 lib/rigor/inference/match_rebinding/frame.rb:
   computes: the frame a match global binds in, for the regex match globals
   producers:

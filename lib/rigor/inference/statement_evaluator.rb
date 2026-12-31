@@ -26,6 +26,7 @@ require_relative "endless_loop_exit"
 require_relative "ensure_entry_doubt"
 require_relative "error_info"
 require_relative "jump_targets"
+require_relative "loop_head_doubt"
 require_relative "loop_jumps"
 require_relative "loop_rebinds"
 require_relative "loop_report_doubt"
@@ -35,6 +36,7 @@ require_relative "../analysis/check_rules/inferred_param_guard"
 require_relative "../analysis/check_rules/published_constant_guard"
 require_relative "struct_fold_safety"
 require_relative "statement_evaluator/def_arguments_and_assertions"
+require_relative "statement_evaluator/guard_doubt"
 require_relative "statement_evaluator/operand_proof"
 require_relative "statement_evaluator/pattern_bindings"
 require_relative "clause_content_floor"
@@ -2663,6 +2665,7 @@ module Rigor
           # already `bot`) from a per-clause-disjoint one (entry concrete, this clause disjoint). `on_enter`-only (no
           # recursion) so no condition sub-expression is newly typed; `propagate` preserves the entry because it already
           # keys the node.
+          falsey_scope = GuardDoubt.apply(branch, falsey_scope) if branch.is_a?(Prism::InNode)
           record_clause_entry_scope(branch, falsey_scope)
           if subject && branch.is_a?(Prism::WhenNode)
             body_scope, falsey_scope, rebound = subject_when_scopes(subject, branch.conditions, falsey_scope, rebound)
@@ -2875,7 +2878,7 @@ module Rigor
       def in_branch_body_and_falsey_scopes(subject_type, subject, branch, falsey_scope, index, opaque)
         truthy_scope, narrowed_falsey = Narrowing.case_clause_scopes(subject, branch, falsey_scope, index, opaque)
         bound = PatternBindings.apply_in_pattern_bindings(subject_type, subject, branch.pattern, truthy_scope, self)
-        [ReportDoubt.rebind(branch.pattern, subject, bound), narrowed_falsey]
+        [GuardDoubt.apply(branch, ReportDoubt.rebind(branch.pattern, subject, bound)), narrowed_falsey]
       end
 
       def eval_case_else(else_clause, falsey_scope)
@@ -3825,7 +3828,8 @@ module Rigor
       # Issue #1429 — nor a guard's narrowing of a global or constant, when the body or the predicate, which run again
       # after each iteration, may rebind it by a write or a call ({#forget_guard_if_rebinds}).
       def loop_entry_scope(node)
-        forget_guard_if_rebinds(LastLine.forget_if_set(scope, node.statements), node.statements, node.predicate)
+        head = forget_guard_if_rebinds(LastLine.forget_if_set(scope, node.statements), node.statements, node.predicate)
+        LoopHeadDoubt.apply(head, node.statements, node.predicate)
       end
 
       # Issue #1429 — `entry` with its guard narrowings restored when any of `nodes` may rebind a global or constant
@@ -4458,7 +4462,7 @@ module Rigor
         bound = ReportDoubt.rebind(node.index, node.collection, bound)
         body_entry = LastLine.forget_if_set(bound, node.statements)
         body_entry = forget_guard_for_body(node, post_coll, body_entry)
-        loop_content_entry(node.statements, post_coll, body_entry)
+        LoopHeadDoubt.apply(loop_content_entry(node.statements, post_coll, body_entry), node.statements)
       end
 
       # Issue #1429 — a `for` body runs after the collection's `each`, which may be a project method, and after itself.

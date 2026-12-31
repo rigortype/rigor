@@ -1419,10 +1419,9 @@ module Rigor
       @repeated_or_writes.key?(node)
     end
 
-    MATCH_MARK_KINDS = Set[:global, :forgotten_match].freeze
-    FORGOTTEN_MARK_KINDS = Set[:forgotten_match].freeze
+    UNBOUND_MARK_KINDS = Set[:reentered, :forgotten_match].freeze
     EMPTY_NAMES = [].freeze
-    private_constant :MATCH_MARK_KINDS, :FORGOTTEN_MARK_KINDS, :EMPTY_NAMES
+    private_constant :UNBOUND_MARK_KINDS, :EMPTY_NAMES
 
     # Regex match-data globals (`$~`, `$&`, `$1..$N`, the pre/post-match and last-paren back-references). Narrowed
     # on a successful-`=~` / `case`-`when` match edge (see `RegexMatch.regex_match_predicate_scopes`). They live in
@@ -1445,13 +1444,20 @@ module Rigor
     end
 
     def forget_match_globals
-      return self unless match_globals_bound?
+      bound = match_global_binding?
+      return self unless bound || !@report_doubts.empty?
 
-      # A match that follows binds them afresh, so an {Inference::ReportDoubt} mark goes with the binding.
-      # Where no binding goes, only the marks that stand for none do (issue #4131).
-      kinds = match_global_binding? ? MATCH_MARK_KINDS : FORGOTTEN_MARK_KINDS
-      doubts = @report_doubts.reject { |(kind, name), _| kinds.include?(kind) && match_data_global?(name) }
-      rebuild(@construction_facts, doubts.size == @report_doubts.size ? @report_doubts : doubts.freeze,
+      # A match that follows binds them afresh, so an {Inference::ReportDoubt} mark goes with the binding. A mark that
+      # stands for no binding goes where none is bound too: that of a loop's head, which a join past the loop keeps over
+      # unbound globals, and that of a forgotten global (issue #4131). Any other mark stays there, since the rows it
+      # withholds over a later binding may be false ones (a `:retry` mark).
+      doubts = @report_doubts.reject do |(kind, name), _|
+        (UNBOUND_MARK_KINDS.include?(kind) || (bound && kind == :global)) && match_data_global?(name)
+      end
+      kept = doubts.size == @report_doubts.size
+      return self if kept && !bound
+
+      rebuild(@construction_facts, kept ? @report_doubts : doubts.freeze,
               globals: @globals.reject { |name, _| MATCH_DATA_GLOBAL_NAME.match?(name.name) }.freeze)
     end
 

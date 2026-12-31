@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../source/node_children"
 require_relative "captured_locals"
+require_relative "ensure_entry_doubt"
 require_relative "last_status"
 require_relative "match_rebinding"
 
@@ -27,7 +28,8 @@ module Rigor
     module LoopHeadDoubt
       # The globals a program can write that have rules of their own.
       SPECIAL_GLOBALS = Set[:$_, :$~].freeze
-      private_constant :SPECIAL_GLOBALS
+      PLAIN_WRITES = Set[Prism::GlobalVariableWriteNode, Prism::ClassVariableWriteNode].freeze
+      private_constant :SPECIAL_GLOBALS, :PLAIN_WRITES
 
       module_function
 
@@ -53,25 +55,32 @@ module Rigor
 
       def variables?(scope) = !scope.globals.empty? || !scope.cvars.empty?
 
-      # `scope` with the mark on each bound name `region` writes, or on those whose type the block accepts.
+      # `scope` with the mark on each bound name `region` writes, but for one {.seeded?}, or on those whose type the
+      # block accepts.
       def doubt_written(scope, region)
-        names = scope.match_frame&.loop_writes(region) || writes(region)
-        names.reduce(scope) do |acc, name|
-          type = bound(acc, name)
-          next acc if type.nil? || (block_given? && !yield(type))
+        written = scope.match_frame&.loop_writes(region) || writes(region)
+        written.reduce(scope) do |acc, (name, plain)|
+          type = CapturedLocals.bound_type(acc, name)
+          next acc if type.nil? || (block_given? ? !yield(type) : plain && seeded?(acc, name, type))
 
           acc.with_report_doubt([:reentered, name], :loop)
         end
       end
 
-      def bound(scope, name) = name.start_with?("@@") ? scope.cvar(name) : scope.global(name)
+      # Whether `type` is what all the program's writes of `name` give it, the loop's among them. That holds of a name
+      # written plainly alone: a global's seed leaves out `$g += 1`.
+      def seeded?(scope, name, type)
+        EnsureEntryDoubt.seed_of(CapturedLocals.variable_kind(name), name, scope) == type
+      end
 
       # The class variables and ordinary globals written under `node`, in a block or lambda too but not in a `def`,
-      # whose body runs only when it is called.
-      def writes(node, found = Set[])
+      # whose body runs only when it is called. Each maps to whether every such write is a plain one (`$g = v`).
+      def writes(node, found = {})
         return found if node.instance_of?(Prism::DefNode)
 
-        found << node.name if CapturedLocals::NON_LOCAL_WRITE_NODES.include?(node.class) && ordinary?(node.name)
+        if CapturedLocals::NON_LOCAL_WRITE_NODES.include?(node.class) && ordinary?(node.name)
+          found[node.name] = found.fetch(node.name, true) && PLAIN_WRITES.include?(node.class)
+        end
         node.rigor_each_child { |child| writes(child, found) }
         found
       end
@@ -99,7 +108,7 @@ module Rigor
         frame = head.match_frame
         !frame.nil? && frame.closure_matches_now?(head)
       end
-      private_class_method :doubt_match_globals, :matches?, :matching_closure?, :variables?, :doubt_written, :bound,
+      private_class_method :doubt_match_globals, :matches?, :matching_closure?, :variables?, :doubt_written, :seeded?,
                            :ordinary?
     end
   end

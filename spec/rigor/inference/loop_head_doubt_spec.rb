@@ -652,7 +652,6 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
           end
         RUBY
         expect_reports(source, [])
-        expect_reports(source.sub("  %v = 1\n", "").sub('= "b"', '= "z"'), [])
       end
     end
 
@@ -802,6 +801,13 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
         source = "def run(o)\n  #{name} = nil\n  for i in o do #{name} = nil end\n  #{name}.no_such_method\nend\n"
         expect(reports(source)).to eq([["call.undefined-method", 4]]), name
       end
+    end
+
+    # Ruby prints nothing. The type is that of every write the program makes, so no pass has stored another value.
+    it "still reports where the type holds every write of the name, and all of them are plain" do
+      source = "def run(o)\n  %v = 'a'\n  for i in o do %v = 'z' end\n  puts 'b' if %v == 'b'\nend\n"
+      expect_reports(source, [["flow.always-truthy-condition", 5]])
+      expect_reports(source.sub("%v = 'z'", "%v, j = 'z', 1"), [])
     end
 
     # The mark of the retry edge (#1283) is another rule's, and a loop in the retried body leaves it alone. Ruby: "x".

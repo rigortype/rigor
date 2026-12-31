@@ -147,14 +147,18 @@ module Rigor
       # Whether the program's writes of `name`, all of them together, give it another type than `type`, so that a call
       # may leave another value in it.
       def written_elsewhere?(kind, name, type, scope)
-        owner = scope.self_type.class_name if scope.self_type.respond_to?(:class_name)
-        seed =
-          case kind
-          when :ivar then scope.class_ivars_for(owner)[name]
-          when :cvar then scope.class_cvars_for(owner)[name]
-          when :global then scope.program_globals[name]
-          end
+        seed = seed_of(kind, name, scope)
         !seed.nil? && seed != type
+      end
+
+      # The type all the writes of `name` the program holds give it, or nil.
+      def seed_of(kind, name, scope)
+        owner = scope.self_type.class_name if scope.self_type.respond_to?(:class_name)
+        case kind
+        when :ivar then scope.class_ivars_for(owner)[name]
+        when :cvar then scope.class_cvars_for(owner)[name]
+        when :global then scope.program_globals[name]
+        end
       end
 
       # The refs of the reader and constant narrowings `exit_scope` holds as another object than `entry`. A slot has

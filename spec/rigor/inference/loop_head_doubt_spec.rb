@@ -153,6 +153,34 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
     RUBY
   end
 
+  # Ruby raises NoMethodError in each for `run("12", %w[z z])`. A `while` leaves the globals unbound and the mark of
+  # its head in place, so the match that binds them again has to end it.
+  describe "a match past the loop, or in a second one, ends the mark" do
+    { "guard" => "return unless s =~ /(\\d+)/\n  $1.no_such_method\n",
+      "branch" => "if s =~ /(\\d+)/\n    $1.no_such_method\n  end\n",
+      "case" => "case s\n  when /(\\d+)/ then $1.no_such_method\n  end\n",
+      "match data" => "return unless s =~ /(\\d+)/\n  $~.no_such_method\n",
+      "copy" => "return unless s =~ /(\\d+)/\n  v = $1; v.no_such_method\n",
+      "second loop" => "while (j = items.pop)\n    $1.no_such_method if j =~ /(z)/\n  end\n" }.each do |shape, tail|
+      %w[while until].each do |keyword|
+        it "after `#{keyword}`: #{shape}" do
+          test = keyword == "while" ? "i < items.size" : "i >= items.size"
+          expect(reports(<<~RUBY)).to eq([["call.undefined-method", 10]])
+            def run(s, items)
+              s = "\#{s}"
+              return unless s =~ /(\\d+)/
+              i = 0
+              #{keyword} #{test}
+                items[i] =~ /(z)/
+                i += 1
+              end
+              #{tail}end
+          RUBY
+        end
+      end
+    end
+  end
+
   # The matches a block's entry does not count. Ruby: `run("ab", %w[z z])` prints "Z" for each.
   describe "a match the block scan passes over" do
     ["items[i].send(:match, /(z)/)", "items[i].public_send(:=~, /(z)/)", "items[i].__send__('[]', /(z)/)",
@@ -241,6 +269,29 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
       run = ->(line) { "def run(items)\n  system('a')\n  #{format(body, line)}\nend\n" }
       expect(reports(run.call("system(item)"))).to eq([["call.undefined-method", 5]])
       expect(reports(run.call("begin; puts item; ensure; puts 1; end"))).to eq([])
+    end
+
+    # Ruby raises NoMethodError in each: past the clause `$?` is what `system` set before it.
+    it "takes no mark past an `ensure` clause from a loop inside it" do
+      ["for item in items\n      Integer(item) rescue 0\n    end",
+       "for item in items\n      system('b')\n      for x in items do x.to_i rescue 0 end\n    end"].each do |clause|
+        source = "def run(items)\n  system('a')\n  begin\n    items.size\n  ensure\n    #{clause}\n  end\n  " \
+                 "$?.sucess?\nend\n"
+        expect(reports(source).map(&:first)).to eq(["call.undefined-method"]), clause
+      end
+    end
+
+    # Ruby raises NoMethodError in either arm.
+    it "is not marked where it is unbound" do
+      expect(reports(<<~RUBY)).to eq([["call.undefined-method", 4]])
+        def run(items)
+          for item in items
+            state = $? ? 5 : 6
+            state.upcase
+            Integer(item) rescue 0
+          end
+        end
+      RUBY
     end
   end
 

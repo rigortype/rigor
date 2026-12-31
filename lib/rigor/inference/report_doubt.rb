@@ -32,7 +32,7 @@ module Rigor
     #
     # One doubt is a node's and needs no mark in the scope: the value of a statement list ({SequenceDoubt}). Every
     # question here answers for it with the reason `:sequence`, and {.bind} marks the variables written from it.
-    module ReportDoubt
+    module ReportDoubt # rubocop:disable Metrics/ModuleLength
       # The rules that report on a call for what one name holds.
       CALL_RULES = Set["call.undefined-method", "call.possible-nil-receiver", "call.argument-type-mismatch"].freeze
       private_constant :CALL_RULES
@@ -201,6 +201,13 @@ module Rigor
 
       # Whether `scope` holds a mark, or its file a doubtful list.
       def any?(scope) = !scope.report_doubts.empty? || scope.sequence_doubts?
+
+      # `scope` with the mark `entry` holds under `ref`, or with none where `entry` holds none.
+      def restore(ref, scope, entry)
+        reasons = entry.report_doubts[ref]
+        plain = scope.without_report_doubt(ref)
+        reasons ? plain.with_report_doubt(ref, *reasons) : plain
+      end
 
       def unite(mine, theirs)
         return mine || theirs if mine.nil? || theirs.nil?

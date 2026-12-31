@@ -1438,11 +1438,16 @@ module Rigor
     end
 
     def forget_match_globals
-      return self unless match_globals_bound?
+      bound = match_globals_bound?
+      return self unless bound || !@report_doubts.empty?
 
-      # A match that follows binds them afresh, so an {Inference::ReportDoubt} mark goes with the binding.
+      # A match that follows binds them afresh, so an {Inference::ReportDoubt} mark goes too. It may stand alone: past a
+      # loop's exit, a join leaves the globals unbound and keeps the mark of the loop's head.
       doubts = @report_doubts.reject { |(kind, name), _| kind == :global && match_data_global?(name) }
-      rebuild(@construction_facts, doubts.size == @report_doubts.size ? @report_doubts : doubts.freeze,
+      kept = doubts.size == @report_doubts.size
+      return self if kept && !bound
+
+      rebuild(@construction_facts, kept ? @report_doubts : doubts.freeze,
               globals: @globals.reject { |name, _| MATCH_DATA_GLOBAL_NAME.match?(name.name) }.freeze)
     end
 

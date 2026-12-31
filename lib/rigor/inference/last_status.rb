@@ -104,7 +104,10 @@ module Rigor
       # a raise that came before the body's subprocess, but the code past it runs from the `begin` that finished.
       def restore_unless_set(after, entry)
         bound = entry.global(LAST_STATUS)
-        bound ? after.with_global(LAST_STATUS, bound) : after
+        return after unless bound
+
+        # The mark is the entry's too: one a loop in the clause set speaks of what the clause read.
+        ReportDoubt.restore([:global, LAST_STATUS], after.with_global(LAST_STATUS, bound), entry)
       end
 
       # Issue #1439 — `scope`, which `regions` (a loop's parts, or a block body) are entered with on every pass, with a

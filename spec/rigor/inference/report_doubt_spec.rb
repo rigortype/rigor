@@ -309,6 +309,11 @@ RSpec.describe Rigor::Inference::ReportDoubt do
       rebound = marked.forget_match_globals.with_global(:$1, string)
       expect(rebound.report_doubts).to eq(%i[global $g] => Set[])
       expect(declined?("$1", rebound)).to be(false)
+      unbound = marked.join(marked.forget_match_globals)
+      expect(unbound.report_doubts).to have_key(%i[global $1])
+      expect(unbound.forget_match_globals.report_doubts).to eq(%i[global $g] => Set[])
+      plain = matched(:$g).with_report_doubt(%i[global $g])
+      expect(plain.forget_match_globals).to equal(plain)
     end
 
     it "is read only while a match global is bound, as past a join with an arm that forgot it" do

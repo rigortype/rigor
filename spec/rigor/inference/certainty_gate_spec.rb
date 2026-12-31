@@ -162,12 +162,12 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         "expression_typer.rb" => [%i[type_of_case_clauses arm],
                                   %i[widen_optimistic_predicate_constant optimistic_origin],
                                   %i[widen_optimistic_predicate_constant miss_answer]],
-        # The write sites and the loop rebind carry a mark on and judge nothing. `proof_carrying_call?` asks whether a
-        # call's method can answer `nil` at all, which no mark records (the `&&` / `||` rule's case iii).
+        # The write sites and the loop rebind carry a mark on and judge nothing.
         "statement_evaluator.rb" => [%i[optimistic_rhs_origin report_mark], %i[optimistic_rhs_miss miss_answer],
                                      %i[optimistic_origin_for resolve], %i[eval_multi_write destructuring_marks],
-                                     %i[eval_multi_write destructuring_slot_mark],
-                                     %i[proof_carrying_call? nil_answers?]],
+                                     %i[eval_multi_write destructuring_slot_mark]],
+        # Asks whether a call's method can answer `nil` at all, which no mark records (the `&&` / `||` rule's case iii).
+        "statement_evaluator/operand_proof.rb" => [%i[proof_carrying_call? nil_answers?]],
         "multi_target_binder.rb" => [%i[apply_bindings slot_cause]],
         "captured_locals.rb" => [%i[bind carry_local_mark], %i[bind_ivar carry_ivar_mark],
                                  %i[optimistic_mark optimistic_ivar], %i[optimistic_mark optimistic_local]],

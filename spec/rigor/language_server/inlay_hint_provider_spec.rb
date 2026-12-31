@@ -112,7 +112,7 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
       end
     end
 
-    # #3343: a `for` loop's rebinds reach no fixpoint, so the values after it are the first iterations' too.
+    # #3343: the provider trusts no value-precise type a `for` loop may have left.
     it "withholds a value-precise type inside a `for` body and after it in the scope" do
       sum = "acc = 0\nfor e in [1, 2, 3, 4, 5]\n  nx = acc + e\n  acc = nx\nend\nfin = acc\n"
       text = "s = ''\nfor e in [1, 2, 3]\n  s = s + e.to_s\nend\nout = s\n"

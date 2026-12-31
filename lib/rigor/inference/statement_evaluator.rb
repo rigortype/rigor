@@ -4002,8 +4002,8 @@ module Rigor
       # `break`-value sink of the loop's own ({#loop_value}); filtering it by the loop's `break`s is defensive, since a
       # nested loop installs its own sink and a nested block's call evaluates its body under another, so no example
       # tells the filter apart today. Every reader of a loop body goes through here — the
-      # single pass `eval_loop` joins with the pre-loop scope, each pass of its rebind fixpoint, and `eval_for`'s only
-      # pass.
+      # single pass `eval_loop` joins with the pre-loop scope, each pass of its rebind fixpoint, and `eval_for`'s
+      # passes.
       #
       # A `next` returns to the predicate as surely as falling off the end does, so `exit` is the fall-through joined
       # with the scope at every `next` that targets the loop. Without that join a rebind on a jumping branch (`if
@@ -4283,8 +4283,8 @@ module Rigor
       # Issue #1412 — the loop-body counterpart of {#repeating_block_entry}: `entry` with every local the body
       # mutates in place ({CapturedLocals.loop_content_mutations}, bound in `base`) at its unknown-store widening
       # ({#unknown_store_binding}). A body runs again after it ran, so a later iteration reads what an earlier one
-      # stored, and every pass over it — the single pass and each fixpoint pass ({#loop_pass_entry}), and a `for`
-      # body's only pass — enters this way. A name the pass also rebinds is widened over its running assumption, as
+      # stored, and every pass over it — the single pass and each fixpoint pass ({#loop_pass_entry}), a `for`
+      # body's included — enters this way. A name the pass also rebinds is widened over its running assumption, as
       # the block write-back widens it ({#capture_pass_bindings}); a name `entry` does not bind is left alone. The
       # widening keeps the binding's issue #1287 marks, as {#block_pass_entry} keeps them.
       def loop_content_entry(statements, base, entry)
@@ -4346,8 +4346,10 @@ module Rigor
       # variable it rebinds enters at the capped fixpoint a `while` body's do ({#loop_rebind_fixpoint}): `h = nil;
       # for x in xs; h[0] if h; h = {}; end` read `h` as nil on every pass, and `n = 0; for x in xs; n += 1; end` left
       # `n` at `0 | 1`. The first pass, from the bindings before the loop, stands where the body carries nothing or
-      # leaves what it carries as it found it, and its `break` values join the later pass's. The index is bound at
-      # every iteration, so a write of it in the body carries nothing.
+      # leaves what it carries as it found it. The match globals past the loop are always that pass's, as past a
+      # `while`: a carried value the fixpoint widened makes `next if seen === l` a possible match, and forgetting
+      # `$1` there reported nil on correct code. The index is bound at every iteration, so a write of it in the body
+      # carries nothing.
       def for_converged_pass(node, post_coll, head, body_entry, jumps)
         first = loop_iteration(node.statements, body_entry, jumps)
         seed = for_carried_seed(node, head)
@@ -4355,14 +4357,15 @@ module Rigor
         carried = for_rebind_fixpoint(node, post_coll, head, seed, held, first, jumps)
         if carried == seed
           past = held.record(first[0], *first[1]).doubt(join_with_nil_injection(post_coll, first[0]))
-          return [past, first[1], first[2]]
+          return [past, *first[1, 2]]
         end
 
         body_scope, breaks, values = for_pass(node, post_coll, head, carried, held, jumps)
         past = carried.reduce(join_with_nil_injection(post_coll, body_scope)) do |acc, (name, type)|
           bind_capture(acc, name, type)
         end
-        [held.record(body_scope, *breaks).doubt(past), breaks, first[2] + values]
+        past = past.with_match_globals_of(join_with_nil_injection(post_coll, first[0]))
+        [held.record(body_scope, *breaks).doubt(past), breaks, values]
       end
 
       # What a `for` body enters its first pass with for each name it carries into the next.
@@ -4783,7 +4786,7 @@ module Rigor
       def and_or_right_effects?(node)
         return false unless node.is_a?(Prism::AndNode) || node.is_a?(Prism::OrNode)
 
-        operand_effects?(node.right, scope) || and_or_right_effects?(node.left)
+        OperandEffects.any?(node.right) || and_or_right_effects?(node.left)
       end
 
       # Which operand certainly supplies the value, when the left type alone proves it (issue #3856):
@@ -4897,7 +4900,7 @@ module Rigor
       # reads anything: the fallback is entered from the scopes `expr` moves through, which only threading gives. In an
       # operand position `ExpressionTyper#type_of_rescue_modifier` types it, from the entry alone (#4037).
       def threaded_modifier?(node)
-        OperandEffects.any?(node) || !MODIFIER_LITERALS.include?(node.rescue_expression.class)
+        operand_effects?(node, scope) || !MODIFIER_LITERALS.include?(node.rescue_expression.class)
       end
 
       # `expr rescue alt`. The rescue arm runs only when `expr` raised, possibly after some of its writes, so the arm
@@ -5263,7 +5266,7 @@ module Rigor
         # caller's `options` keeps its seed and `options.fetch(:mode)` folds to a wrong constant. Precise: fires only
         # when the resolved callee actually escape-mutates that parameter (not for every self-call), and sound — only
         # loses precision on the floored argument.
-        post_scope = widen_callee_escaped_argument_captures(node, post_scope)
+        post_scope = widen_callee_escaped_argument_captures(node, post_scope, call_type)
         # Same always-safe rationale as `widen_after_call` above — propagates outer-scope local / ivar widening from
         # block body mutations (`items.each { |x| arr << x }`).
         #
@@ -5727,12 +5730,15 @@ module Rigor
       # Floor each caller-argument local whose matching parameter the resolved callee escape-mutates (see the call-site
       # comment). Only self-dispatch calls resolving to a discovered user def are considered; the per-def "which
       # parameters escape-mutate" set is memoised on the def node.
-      def widen_callee_escaped_argument_captures(node, base_scope)
+      #
+      # `call_type` is nil for a call threaded as an operand ({#call_effects}): its receiver was threaded before it, and
+      # each link of a chain walking the links below it again costs their receivers' typing once per pair of links.
+      def widen_callee_escaped_argument_captures(node, base_scope, call_type)
         # Apply to the statement call AND every call in its receiver chain: the
         # `build_option_parser(options).parse!(argv)` idiom puts the escape- mutating helper call in the RECEIVER
         # position, where its argument is never the statement node's own argument.
         acc = floor_callee_escaped_args_for_call(node, base_scope)
-        receiver = node.receiver
+        receiver = node.receiver if call_type
         while receiver.is_a?(Prism::CallNode)
           acc = floor_callee_escaped_args_for_call(receiver, acc)
           receiver = receiver.receiver

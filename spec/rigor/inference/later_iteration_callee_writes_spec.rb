@@ -35,6 +35,8 @@ RSpec.describe "Callee writes a later read must see", type: :runner do
       "a hash value" => "x = { a: %s(h) }",
       "an interpolation" => "x = \"\#{%s(h)}\"",
       "the condition of an operand" => "pass(%s(h) ? 1 : 2)",
+      "a rescue modifier" => "%s(h) rescue nil",
+      "a written rescue modifier" => "x = (%s(h) rescue nil)",
       "parentheses in an argument" => "pass((%s(h); 1))"
     }.each do |shape, call|
       it "floors the local #{shape} hands to a method that writes it" do
@@ -42,6 +44,11 @@ RSpec.describe "Callee writes a later read must see", type: :runner do
         expect(reports(body.sub("%s", "fill"))).to eq([])
         expect(reports(body.sub("%s", "look"))).to match(nil_report)
       end
+    end
+
+    it "floors the elements of a local it hands on as a splat" do
+      expect(reports("h = [{}]\npass(fill(*h))\nh[0][0].upcase")).to eq([])
+      expect(reports("h = [{}]\npass(look(*h))\nh[0][0].upcase")).to match(nil_report)
     end
 
     it "types a later operand from the scope the call left" do
@@ -90,6 +97,20 @@ RSpec.describe "Callee writes a later read must see", type: :runner do
     it "still reports a local no pass changes" do
       expect(reports("h = nil\nfor j in [1, 2]\nh.upcase if j == 2\ng = {}\nend")).to match(nil_report)
       expect(reports("h = nil\nfor j in [1, 2]\nh.upcase if j == 2\nh = nil\nend")).to match(nil_report)
+    end
+
+    it "carries no write of the index, which each iteration binds" do
+      body = "i = nil\nfor i in [1, 2]\ni.succ\ni = nil if i == 1\nend"
+      expect(reports(body) + reports(body, "call.possible-nil-receiver")).to eq([])
+    end
+
+    # `seen === l` runs a match for a Regexp `seen` only, which the widened `seen` of a later pass might be.
+    it "keeps `$1` past a body whose later passes may match, as past a `while` body" do
+      body = "return unless other =~ /(a)/\nseen = nil\nfor l in xs\nnext if seen === l\nseen = l\nend\n" \
+             "m = $1\nm.upcase"
+      expect(reports(body, "call.possible-nil-receiver")).to eq([])
+      matched = body.sub("next if seen === l", "/(b)/ =~ l")
+      expect(reports(matched, "call.possible-nil-receiver")).not_to be_empty
     end
 
     it "gives a carried local its widened type past the loop" do

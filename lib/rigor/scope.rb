@@ -1461,6 +1461,17 @@ module Rigor
               globals: @globals.reject { |name, _| MATCH_DATA_GLOBAL_NAME.match?(name.name) }.freeze)
     end
 
+    # This scope with the match-data globals, and their marks, as `other` holds them.
+    def with_match_globals_of(other)
+      return self unless match_globals_bound? || other.match_globals_bound?
+
+      mark = ->((kind, name), _) { UNBOUND_MARK_KINDS.include?(kind) || (kind == :global && match_data_global?(name)) }
+      globals = @globals.reject { |name, _| match_data_global?(name) }
+      globals.merge!(other.globals.select { |name, _| match_data_global?(name) })
+      rebuild(@construction_facts, @report_doubts.reject(&mark).merge(other.report_doubts.select(&mark)).freeze,
+              globals: globals.freeze)
+    end
+
     # {#forget_match_globals} for a caller that asked {#match_globals_bound?} first. Where only a forgotten global's
     # mark made that true, the marks of that kind alone go: issue #4131's marks MUST move no other mark, and without
     # them such a caller does not reach a `:reentered` one (issue #4474).

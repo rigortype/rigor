@@ -147,6 +147,9 @@ RSpec.describe Rigor::Inference::CertaintyGate do
       found.uniq
     end
 
+    raise_readers = %i[same_raise_marks? join_raise_marks hiding_raise_marks]
+                    .product(%i[optimistic_locals optimistic_ivars])
+
     # Each caller outside the owners, by file and method, with why it is not a reader the gate must stand in for.
     define_method(:listed) do
       {
@@ -170,9 +173,9 @@ RSpec.describe Rigor::Inference::CertaintyGate do
                                  %i[optimistic_mark optimistic_ivar], %i[optimistic_mark optimistic_local]],
         # A raise source's marks are compared by identity, joined and hidden at a rescue entry; they are carried on, and
         # no verdict reads them there (ADR-139 R2).
-        "lib/rigor/scope/raise_edge.rb" => %i[same_raise_marks? join_raise_marks].flat_map do |reader|
-          [[reader, :report_doubts], [reader, :optimistic_locals], [reader, :optimistic_ivars]]
-        end + [%i[hiding_raise_marks optimistic_locals], %i[hiding_raise_marks optimistic_ivars]],
+        "lib/rigor/scope/raise_edge.rb" => [%i[same_raise_marks? report_doubts], *raise_readers],
+        # Asks which names are marked already, and marks more.
+        "loop_report_doubt.rb" => [%i[held_in report_doubts]],
         # Asks which slots are marked already, and marks more.
         "slot_narrowing_escape/doubt_trigger.rb" => [%i[after report_doubts], %i[mark_slots report_doubts]],
         # A narrowed edge rebinds a name and carries its mark on: the falsey edge of a truthiness test, and every edge

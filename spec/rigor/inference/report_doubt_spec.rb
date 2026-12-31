@@ -17,7 +17,7 @@ RSpec.describe Rigor::Inference::ReportDoubt do
     entry = entry.with_local(:y, type.constant_of(0)).with_local(:seen, type.constant_of(nil))
                  .with_local(:h, type.nominal_of("Hash", type_args: [type.untyped, type.untyped]))
                  .with_indexed_narrowing(:local, :h, :k, type.constant_of(0))
-    entry = marks.reduce(entry) { |scope, ref| scope.with_report_doubt(ref) }
+    entry = marked(entry, marks)
     found = nil
     on_enter = lambda do |node, scope|
       found = scope if node.is_a?(Prism::LocalVariableReadNode) && node.name == :seen
@@ -26,6 +26,12 @@ RSpec.describe Rigor::Inference::ReportDoubt do
       Rigor::Inference::StatementEvaluator.new(scope: scope, on_enter: on_enter).evaluate(statement).last
     end
     found
+  end
+
+  # `marks` is a list of refs, or a Hash from ref to reasons.
+  def marked(scope, marks)
+    marks = marks.to_h { |ref| [ref, []] } unless marks.is_a?(Hash)
+    marks.reduce(scope) { |acc, (ref, reasons)| acc.with_report_doubt(ref, *reasons) }
   end
 
   def marked_at_probe?(source, ref = %i[local y], **) = scope_at_probe(source, **).report_doubts.key?(ref)
@@ -90,6 +96,16 @@ RSpec.describe Rigor::Inference::ReportDoubt do
     expect(marked_at_probe?("@y = h[:k]\ny = @y\nseen", marks: [slot])).to be(true)
   end
 
+  { "a class variable" => %i[cvar @@y], "a global" => %i[global $y] }.each do |kind, (ref_kind, name)|
+    ["N = h[:k]", "N, _z = h[:k], 1", "N ||= h[:k]", "N &&= h[:k]", "N += h[:k]"].each do |form|
+      it "marks #{kind} at `#{form.sub('N', name.to_s)}`, and drops its mark at a plain write" do
+        write = form.sub("N", name.to_s)
+        expect(marked_at_probe?("#{name} = 1\n#{write}\nseen", [ref_kind, name])).to be(true)
+        expect(marked_at_probe?("#{name} = 1\n#{write}\n#{name} = 1\nseen", [ref_kind, name])).to be(false)
+      end
+    end
+  end
+
   it "keeps a slot's mark at a compound write of it, and drops it where the slot is stored fresh" do
     ["h[:k] += 1", "h[:k] ||= 1", "h[:k] &&= 1"].each do |write|
       expect(marked_at_probe?("#{write}\nseen", slot)).to be(true)
@@ -103,6 +119,20 @@ RSpec.describe Rigor::Inference::ReportDoubt do
     scope = scope_at_probe("seen")
     expect(described_class.doubtful?(read, scope)).to be(true)
     expect(described_class.doubtful?(read, scope.without_indexed_narrowing(:local, :h, :k))).to be(false)
+  end
+
+  it "reads a reader's and a constant's mark only beside the narrowing, and a reader's only for a bare call" do
+    one = Rigor::Type::Combinator.constant_of(1)
+    marked = Rigor::Scope.empty.with_report_doubt(%i[chain local o r]).with_report_doubt([:constant, "A::B"])
+    narrowed = marked.with_method_chain_narrowing(:local, :o, :r, one).with_constant_narrowing("A::B", one, nil)
+    asked = lambda do |source, scope|
+      described_class.doubtful?(Prism.parse("o = 1\n#{source}").value.statements.body.last, scope)
+    end
+    ["o.r", "A::B"].each do |read|
+      expect(asked.call(read, narrowed)).to be(true)
+      expect(asked.call(read, marked)).to be(false)
+    end
+    ["o.r(1)", "o.r { 1 }", "o.s", "A::C"].each { |read| expect(asked.call(read, narrowed)).to be(false) }
   end
 
   it "keeps a mark either arm of a join holds" do
@@ -140,5 +170,130 @@ RSpec.describe Rigor::Inference::ReportDoubt do
     end
     expect(asking).to contain_exactly("lib/rigor/analysis/check_rules/always_truthy_condition_collector.rb",
                                       "lib/rigor/analysis/check_rules/unreachable_clause_collector.rb")
+  end
+
+  # A mark's reasons, which `DECLINING_RULES` turns into the rules that stay silent beyond the `:report` readers.
+  describe "the reasons of a mark" do
+    let(:local) { %i[local y] }
+
+    def reasons_at_probe(source, marks:, ref: %i[local y])
+      scope_at_probe(source, marks: marks).report_doubts[ref]&.to_a
+    end
+
+    it "adds a reason to the ones a mark has" do
+      scope = Rigor::Scope.empty.with_report_doubt(local)
+      expect(scope.report_doubts[local].to_a).to eq([])
+      twice = scope.with_report_doubt(local, :redo).with_report_doubt(local, :other).with_report_doubt(local)
+      expect(twice.report_doubts[local]).to contain_exactly(:redo, :other)
+      expect(twice.with_report_doubt(local, :redo)).to equal(twice)
+    end
+
+    it "unites them at a join, in either order, and at a raise edge" do
+      empty = Rigor::Scope.empty
+      redo_mark = empty.with_report_doubt(local, :redo)
+      other = empty.with_report_doubt(local, :other)
+      [redo_mark.join(other), other.join(redo_mark), redo_mark.send(:join_raise_marks, other)].each do |joined|
+        expect(joined.report_doubts[local]).to contain_exactly(:redo, :other)
+      end
+      expect(redo_mark.join(empty.with_report_doubt(local)).report_doubts[local]).to contain_exactly(:redo)
+      expect(empty.join(redo_mark).report_doubts[local]).to contain_exactly(:redo)
+    end
+
+    it "takes those of every mark a written value is computed from" do
+      marks = { slot => [:other], local => [:redo] }
+      expect(reasons_at_probe("z = [y, h[:k]]\nseen", marks: marks, ref: %i[local z])).to contain_exactly(:redo, :other)
+      expect(reasons_at_probe("z, _w = y, 1\nseen", marks: marks, ref: %i[local z])).to contain_exactly(:redo)
+    end
+
+    it "replaces them at a write that replaces the value" do
+      marks = { slot => [], local => [:redo] }
+      expect(reasons_at_probe("y = 1\nseen", marks: marks)).to be_nil
+      ["y = h[:k]", "y, _z = h[:k], 1", "h[:k] => y"].each do |write|
+        expect(reasons_at_probe("#{write}\nseen", marks: marks)).to eq([]), write
+      end
+    end
+
+    it "keeps them at a write that keeps the old value, or may not run" do
+      marks = { slot => [:other], local => [:redo] }
+      ["y += h[:k]", "y ||= h[:k]", "[1].each { y = h[:k] }", "foo && (y = h[:k])"].each do |write|
+        expect(reasons_at_probe("#{write}\nseen", marks: marks)).to contain_exactly(:redo, :other), write
+      end
+      ["y += 1", "[1].each { y = 1 }"].each do |write|
+        expect(reasons_at_probe("#{write}\nseen", marks: marks)).to contain_exactly(:redo), write
+      end
+    end
+
+    it "gives a slot stored fresh the reasons of what is stored" do
+      marks = { slot => [:other], local => [:redo] }
+      expect(reasons_at_probe("h = {}\nh[:k] ||= y\nseen", marks: marks, ref: slot)).to contain_exactly(:redo)
+      expect(reasons_at_probe("h[:k] ||= y\nseen", marks: marks, ref: slot)).to contain_exactly(:redo, :other)
+    end
+
+    it "keeps those of the arm an endless loop leaves by" do
+      marks = { local => [:redo] }
+      expect(reasons_at_probe("while true\n  break if foo\n  y = 1\nend\nseen", marks: marks)).to contain_exactly(:redo)
+    end
+
+    it "drops the old ones past an endless loop whose every arm bound the name" do
+      empty = Rigor::Scope.empty.with_local(:y, Rigor::Type::Combinator.constant_of(1))
+      old = empty.with_report_doubt(local, :redo)
+      expect(described_class.left_by([empty], :y, old).report_doubts).not_to have_key(local)
+      expect(described_class.left_by([empty.with_report_doubt(local)], :y, old).report_doubts[local].to_a).to eq([])
+      expect(described_class.left_by([Rigor::Scope.empty], :y, old).report_doubts[local]).to contain_exactly(:redo)
+    end
+
+    it "keeps them where a loop's break or a retry carries the mark" do
+      empty = Rigor::Scope.empty
+      marked = empty.with_report_doubt(local, :redo)
+      expect(described_class.joined(marked, :y, empty).report_doubts[local]).to contain_exactly(:redo)
+      expect(described_class.carried([marked], empty).report_doubts[local]).to contain_exactly(:redo)
+    end
+  end
+
+  describe ".declines?" do
+    let(:node) { Prism.parse("y = 1; y").value.statements.body.last }
+    let(:rules) { described_class::DECLINING_RULES.fetch(:redo).to_a }
+
+    it "lists only rules there are" do
+      listed = described_class::DECLINING_RULES.values.flat_map(&:to_a)
+      expect(listed - Rigor::Analysis::CheckRules::ALL_RULES).to eq([])
+    end
+
+    it "answers for the rules a reason of the mark lists, and no other" do
+      marked = Rigor::Scope.empty.with_report_doubt(%i[local y], :redo)
+      rules.each { |rule| expect(described_class.declines?(node, marked, rule)).to be(true) }
+      expect(described_class.declines?(node, marked, "def.return-type-mismatch")).to be(false)
+      bare = Rigor::Scope.empty.with_report_doubt(%i[local y])
+      rules.each { |rule| expect(described_class.declines?(node, bare, rule)).to be(false) }
+    end
+
+    it "asks the node itself, not what it is computed from" do
+      marked = Rigor::Scope.empty.with_report_doubt(%i[local y], :redo)
+      computed = Prism.parse("y = 1; [y]").value.statements.body.last
+      expect(described_class.declines?(computed, marked, rules.first)).to be(false)
+    end
+
+    # Each call rule over a name the scope holds, with and without the reason.
+    def rules_reported(source, type, reasons)
+      scope = Rigor::Scope.empty(environment: Rigor::Environment.default).with_local(:x, type)
+      scope = scope.with_report_doubt(%i[local x], *reasons) if reasons
+      root = Prism.parse(source, scopes: [[:x]]).value
+      index = Rigor::Inference::ScopeIndexer.index(root, default_scope: scope)
+      Rigor::Analysis::CheckRules.diagnose(path: "t.rb", root: root, scope_index: index).map(&:rule)
+    end
+
+    string = Rigor::Type::Combinator.nominal_of("String")
+    {
+      "call.undefined-method" => ["x.no_such_method", string],
+      "call.possible-nil-receiver" =>
+        ["x.upcase", Rigor::Type::Combinator.union(string, Rigor::Type::Combinator.constant_of(nil))],
+      "call.argument-type-mismatch" => ["[1].fetch(x)", string]
+    }.each do |rule, (source, type)|
+      it "stops `#{rule}` over a mark with a reason that lists it, and over no other mark" do
+        expect(rules_reported(source, type, nil)).to include(rule)
+        expect(rules_reported(source, type, [])).to include(rule)
+        expect(rules_reported(source, type, [:redo])).not_to include(rule)
+      end
+    end
   end
 end

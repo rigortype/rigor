@@ -500,8 +500,11 @@ RSpec.describe "ADR-67 WD6 check-walk parameter inference" do
       expect(lines).to include(52)
     end
 
-    it "does not fold a predicate a leading statement rebinds, inline" do
-      expect(lines).to include(57)
+    # Ruby raises here too, and the guard does not decline: the list writes what its last statement reads, so its type
+    # may be a stale `nil` and no rule reports on it (#4145). That true report is given up on purpose. The example
+    # above pins the guard on the same list, and those below on the other forms.
+    it "reports nothing on the list itself, inline, since its type may be stale" do
+      expect(lines).not_to include(57)
     end
 
     it "does not fold a predicate the left operand of || rebinds" do

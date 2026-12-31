@@ -75,7 +75,7 @@ module Rigor
       # built only to apply at once ([#1504](https://github.com/rigortype/rigor/issues/1504)).
       def bind_onto(block_node, scope)
         bindings = bind(block_node, scope: scope)
-        MultiTargetBinder.apply_bindings(ReportDoubt.shadow(bindings.keys, scope), bindings, @optimistic)
+        MultiTargetBinder.apply_bindings(ReportDoubt.shadow(block_node, bindings, scope), bindings, @optimistic)
       end
 
       # @return ordered map from parameter name to bound type. Anonymous

@@ -76,6 +76,7 @@ module Rigor
           # nil call site) is an open-call-site lower bound; a possible-nil firing against it is an FP by
           # construction. Decline.
           return nil if scope.inferred_param?(call_node.receiver.name)
+          return nil if Inference::ReportDoubt.declines?(call_node.receiver, scope, RULE_NIL_RECEIVER)
 
           receiver_type = facts.receiver_type
           return nil unless receiver_type.is_a?(Type::Union)

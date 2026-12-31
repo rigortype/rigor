@@ -325,7 +325,7 @@ module Rigor
           body = node.body
           return Type::Combinator.constant_of(nil) if body.nil?
 
-          typer.type_of(body)
+          SequenceDoubt.record(node, typer.type_of(body), typer.scope)
         end
 
         def statements_type_for(statements_node, typer)

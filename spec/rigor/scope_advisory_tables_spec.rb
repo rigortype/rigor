@@ -23,8 +23,8 @@ RSpec.describe "Scope's advisory tables as bound journaled Tables (ADR-129 stage
     records.each_slice(4).to_a
   end
 
-  it "declares the four tables as bound Tables" do
-    %i[dynamic_origins void_origins plugin_typed_calls optimistic_origins].each do |name|
+  it "declares the five tables as bound Tables" do
+    %i[dynamic_origins void_origins plugin_typed_calls optimistic_origins sequence_doubts].each do |name|
       declared = Rigor::TypingState.slot(name)
       expect([declared.kind, declared.bound]).to eq([:table, true])
     end
@@ -63,6 +63,21 @@ RSpec.describe "Scope's advisory tables as bound journaled Tables (ADR-129 stage
     expect(records).to eq(
       [[:read, table, [store, node], absent], [:write, table, [store, node], true], [:read, table, [store, node], true]]
     )
+  end
+
+  it "journals sequence_doubts through its writer and reader, and has every node asked while a capture is open" do
+    store = scope.sequence_doubts
+    expect(scope.sequence_doubts?).to be(false)
+    records = captured do
+      expect([scope.sequence_doubts?, scope.sequence_doubt?(node)]).to eq([true, false])
+      scope.record_sequence_doubt(node)
+      expect(scope.sequence_doubt?(node)).to be(true)
+    end
+    table = slot(:sequence_doubts)
+    expect(records).to eq(
+      [[:read, table, [store, node], absent], [:write, table, [store, node], true], [:read, table, [store, node], true]]
+    )
+    expect(scope.sequence_doubts?).to be(true)
   end
 
   it "names the isolated copy, not the original, after with_isolated_side_tables" do

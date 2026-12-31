@@ -150,6 +150,8 @@ module Rigor
 
           predicate_type = scope.type_of(predicate)
           return unless predicate_type.is_a?(Type::Constant)
+          # Typing the predicate is what marks a doubtful statement list in it (#4145), so that doubt is asked here.
+          return if Inference::ReportDoubt.doubtful?(predicate, scope)
 
           # Issue #644 — a predicate whose constancy rests on a value constant declared in ANOTHER file is
           # not a logic error the reader's author can see: `if MODE == :production` folds only because the

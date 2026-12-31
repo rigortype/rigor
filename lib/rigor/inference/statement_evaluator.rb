@@ -11,6 +11,7 @@ require_relative "../source/constant_path"
 require_relative "anonymous_meta_class"
 require_relative "definer_resolution"
 require_relative "block_call_timing"
+require_relative "block_redo_doubt"
 require_relative "block_repetition"
 require_relative "block_parameter_binder"
 require_relative "body_fixpoint"
@@ -21,10 +22,12 @@ require_relative "callee_write_census"
 require_relative "captured_locals"
 require_relative "dynamic_origin"
 require_relative "endless_loop_exit"
+require_relative "ensure_entry_doubt"
 require_relative "error_info"
 require_relative "jump_targets"
 require_relative "loop_jumps"
 require_relative "loop_rebinds"
+require_relative "loop_report_doubt"
 require_relative "last_status"
 require_relative "../analysis/check_rules/declaration_sourced_guard"
 require_relative "../analysis/check_rules/inferred_param_guard"
@@ -504,6 +507,7 @@ module Rigor
         # observes the current scope's locals) and leave the scope unchanged, but for the match globals a call in it
         # may rebind (`super(line.sub(re, ""))`, issue #1365).
         after = reset_ivars_past_unknown_code(node, forget_rebound_specials(@scope, node))
+        after = BlockRedoDoubt.super_block(node, @scope, after)
         MatchRebinding::Operators.past(node, @scope, [@scope.type_of(node, tracer: @tracer), after])
       end
 
@@ -1412,12 +1416,15 @@ module Rigor
         result_type = Type::Combinator.constant_of(nil)
         current = scope
         raising = typing_state[RETRY_FRAMES]
+        exports = EnsureEntryDoubt.exports(node)
         node.body.each do |stmt|
+          current = EnsureEntryDoubt.carry(exports, stmt, current)
           entered = current = SlotNarrowingEscape.before_statement(stmt, current, self)
           result_type, current = sub_eval(stmt, current)
           # ADR-135 S3 (#3541, #3578, #3558) — the unmodelled uses the statement holds where no post-call effect runs.
           current = UnmodelledUse.after_statement(stmt, current, self, entered)
           current = SlotNarrowingEscape.after_statement(stmt, current, self, entered)
+          current = EnsureEntryDoubt.carry(exports, stmt, current)
           record_raise_points(raising, stmt, current) if raising
         end
         [result_type, current]
@@ -2963,7 +2970,7 @@ module Rigor
           exit_scope = reduce_scopes_with_nil_injection([primary_scope, *live_rescues.map(&:last)])
         end
 
-        [exit_type, node.ensure_clause ? eval_begin_ensure(node, exit_scope, jump_marks) : exit_scope]
+        [exit_type, node.ensure_clause ? eval_begin_ensure(node, entry, exit_scope, jump_marks) : exit_scope]
       end
 
       # The scope past `node`'s `ensure` clause, entered with `exit_scope`, the `next` and `break` scopes recorded past
@@ -2971,18 +2978,15 @@ module Rigor
       #
       # Issue #1839 — the code after the `begin` runs only when the clause finished from a `begin` that did, so the
       # scope it continues from is the clause's under `exit_scope`. A `return`, `next` or `break` in the clause can
-      # also leave from one that raised, after any prefix of the body: those jumps are taken from the pass under the
-      # widened entry ({#widen_clause_entry}), when a jump sink is installed to collect them ({#jump_sinks_installed?}).
-      def eval_begin_ensure(node, exit_scope, jump_marks)
+      # also leave from one that raised, after any prefix of the body: those jumps are taken from the pass under
+      # {#enter_raised_clause}, when a jump sink is installed to collect them ({#jump_sinks_installed?}).
+      def eval_begin_ensure(node, entry, exit_scope, jump_marks)
         clause = node.ensure_clause
         carry_jumps_through_ensure(clause, jump_marks)
         jumps = jump_sinks_installed? && clause_jumps?(clause.statements)
         record_widened = widening_recorded?
-        widened = clause.statements && (jumps || record_widened) &&
-                  widen_clause_entry(exit_scope, ensure_writes(node), clause.statements)
+        widened = clause.statements && (jumps || record_widened) && enter_raised_clause(node, entry, exit_scope)
         return sub_eval(clause, exit_scope).last unless widened
-
-        record_operand_clause(clause.statements, widened.forget_error_info.forget_last_status) if record_widened
 
         widened_options = record_widened ? {} : UNRECORDED
         if jumps
@@ -3039,9 +3043,18 @@ module Rigor
         false
       end
 
-      # `clause_scope` entering `clause` with the names of `writes` {ClauseWidening.widen} picks rebound to
-      # `Dynamic[top]`, or nil when none changes.
-      def widen_clause_entry(clause_scope, writes, clause) = ClauseWidening.widen(clause_scope, writes, clause)
+      # The scope `node`'s `ensure` clause is checked under, where a `begin` that raised may have led: `exit_scope` with
+      # the names {ClauseWidening.widen} picks rebound to `Dynamic[top]` and the rest of what the `begin` may have moved
+      # marked ({EnsureEntryDoubt.mark}), or nil when neither changes it. Only an entry with a rebound name is recorded
+      # for an operand ({#record_operand_clause}): any other clause there is typed from the scope around the `begin`,
+      # which types it differently, so a mark alone would change types and add reports.
+      def enter_raised_clause(node, entry, exit_scope)
+        statements = node.ensure_clause.statements
+        floored = ClauseWidening.widen(exit_scope, ensure_writes(node), statements)
+        marked = EnsureEntryDoubt.mark(node, floored || exit_scope, entry, exit_scope)
+        record_operand_clause(statements, marked.forget_error_info.forget_last_status) if floored
+        marked unless marked.equal?(exit_scope)
+      end
 
       # Issue #1839 — an operand evaluator ({#thread_operand}) records only the later operands its walk takes, so the
       # index's walk hands a clause it evaluated the scope of the `begin`'s nearest recorded ancestor, which binds
@@ -3706,13 +3719,13 @@ module Rigor
         # the single-pass join before returning.
         return [loop_value(node, first_values), untracked_loop_exit(node, post_pred, base_scope, broke)] if names.empty?
 
-        post_loop, values, arms = converged_loop_scope(node, post_pred, base_scope, names, body_first, jumps)
+        post_loop, values, arms, past = converged_loop_scope(node, post_pred, base_scope, names, body_first, jumps)
         # A `begin … end while` / `until` body runs once before the predicate is first tested, and a `break` only that
         # iteration can take (`if state == :idle` under `end while state != :idle`) is dead on the predicate's edge.
         # Every pass joins the scope before the loop into its entry ({#post_condition_entry}); the single pass's arms
         # are joined as well, since it alone enters with the pre-loop bindings rather than the fixpoint's assumption.
         post_loop = join_break_scopes(post_loop, first_breaks, names) if node.begin_modifier?
-        post_loop = endless_loop_exit(node, post_loop, arms, names, body_first)
+        post_loop = past.doubt(endless_loop_exit(node, post_loop, arms, names, body_first))
         post_loop = loop_exit(node, post_pred, post_loop)
         [loop_value(node, first_values + values), post_loop]
       end
@@ -3812,23 +3825,20 @@ module Rigor
 
       # The continuation scope for a loop whose body rebinds locals: the ADR-56 slice-B rebind fixpoint overlaid on
       # `base_scope`, then the slice-C receiver-content writeback, then the `break`-path bindings the fall-through
-      # dropped (`flag = true; break` -> `flag` is `false | true`, not the stale `false`). Returns `[scope, values]`,
-      # `values` being what the converged pass's `break`s carry ({#loop_value}).
+      # dropped (`flag = true; break` -> `flag` is `false | true`, not the stale `false`). Returns `[scope, values,
+      # breaks, marks]`, `values` being what the converged pass's `break`s carry ({#loop_value}).
       def converged_loop_scope(node, post_pred, base_scope, names, body_first, jumps)
-        # ADR-56 slice B — loop-body fixpoint. The body runs 0..N times and may compound (`d *= 2`), so the historical
-        # single body pass joined with the pre-loop scope kept stale folded constants (`d = 1; while …; d *= 2; end` →
-        # `1 | 2`, never reaching `4, 8`). Fold each body-written local's continuation binding through the same capped
-        # fixpoint slice A uses for non-escaping block captures. Seed: a pre-existing local seeds with its
-        # post-predicate binding; a local FIRST assigned inside the body seeds with `nil` so the 0-iteration path
-        # degrades it to `T | nil`, matching the nil-injection treatment.
+        # ADR-56 slice B — loop-body fixpoint: a body runs 0..N times and may compound (`d *= 2`), so each body-written
+        # local's continuation binding goes through the capped fixpoint slice A uses ({#loop_rebind_fixpoint}).
         break_pass = { entry: nil, arms: [], values: [] } if jumps.breaks || later_pass_returns?(node.statements)
         sites = loop_store_sites(node.statements)
         site_pass = LoopStoreSites::Pass.new(sites, @store_sites) unless sites.assigned.empty?
-        result = loop_rebind_fixpoint(node, post_pred, names, body_first, jumps, break_pass, site_pass)
+        held = LoopReportDoubt.new(names, base_scope) # issue #4032, {LoopReportDoubt}
+        result = loop_rebind_fixpoint(node, post_pred, held, body_first, jumps, break_pass, site_pass)
         # Display-path re-record: the fixpoint's body re-evaluations fire `on_enter` with the cap-N INTERMEDIATE
         # assumptions, so the last-visit-wins scope index would annotate loop-body lines with stale pre-convergence
         # constants. One extra pass from the converged bindings (result discarded) re-records the body's entry scopes.
-        record_converged_loop_body(node, post_pred, result, names, body_first, jumps, break_pass)
+        record_converged_loop_body(node, post_pred, result, held, body_first, jumps, break_pass)
         post_loop = result.reduce(base_scope) { |acc, (name, type)| bind_capture(acc, name, type) }
         # ADR-56 slice C — loop-body receiver-content element-type join. A loop that content-mutates a collection (`acc
         # << n`) keeps only the seed's element types after the single-pass widen; join the appended/stored types into
@@ -3838,8 +3848,9 @@ module Rigor
         site_scopes = LoopStoreSites.argument_scopes(sites, site_pass, post_loop, result)
         post_loop = loop_content_writeback(node.statements, post_loop, pre_body: post_pred, rebound: names,
                                                                        stores: sites.stores, site_scopes: site_scopes)
-        arms, values, broke = loop_break_arms(node, post_pred, result, body_first, jumps, break_pass)
-        [join_break_scopes(post_loop, arms, names), values, [arms, broke]]
+        arms, values, broke = loop_break_arms(node, post_pred, result, body_first, jumps, break_pass, held)
+        past = held.past(node, endless: never_falsey_predicate?(node)).record(*arms)
+        [join_break_scopes(post_loop, arms, names), values, [arms, broke], past]
       end
 
       # Issues #1458 and #4090 — {EndlessLoopExit.apply} for a loop whose predicate cannot be falsey.
@@ -4018,11 +4029,11 @@ module Rigor
       #
       # Returns `[arms, values, broke]`, `values` being what the same pass's `break`s carry ({#loop_value}) and
       # `broke` keyed by the jump nodes that left a scope there ({EndlessLoopExit.apply}).
-      def loop_break_arms(node, post_pred, converged, body_first, jumps, break_pass)
+      def loop_break_arms(node, post_pred, converged, body_first, jumps, break_pass, held)
         return [NO_BREAK_ARMS, NO_BREAK_ARMS] if break_pass.nil?
         return break_pass.values_at(:arms, :values, :broke) if break_pass[:entry] == converged.except(*body_first)
 
-        entry = loop_pass_entry(node, post_pred, converged, body_first)
+        entry = loop_pass_entry(node, post_pred, converged, body_first, held)
         loop_iteration(node.statements, entry, jumps, recorded: false).drop(1)
       end
 
@@ -4115,10 +4126,10 @@ module Rigor
       # re-recording the body's per-node entry scopes. Gated behind the display-path-only `converged_loop_recording`
       # flag so the check path neither pays the extra body evaluation nor risks any diagnostic drift. The pass leaves
       # its `break` arms in `break_pass`, which {#loop_break_arms} then reuses instead of running a pass of its own.
-      def record_converged_loop_body(node, post_pred, bindings, names, body_first, jumps, break_pass)
+      def record_converged_loop_body(node, post_pred, bindings, held, body_first, jumps, break_pass)
         return unless @converged_loop_recording && @on_enter
 
-        loop_body_exit_bindings(node, post_pred, bindings, names, body_first, jumps, break_pass)
+        loop_body_exit_bindings(node, post_pred, bindings, held, body_first, jumps, break_pass)
         nil
       end
 
@@ -4126,11 +4137,12 @@ module Rigor
       # local seeds with its post-predicate binding; a local FIRST assigned inside the body seeds with `nil` so the
       # 0-iteration path (the body may never run) degrades it to `T | nil`, matching the historical nil-injection
       # treatment. `break_pass` rides along so every pass leaves its `break` arms for {#loop_break_arms}.
-      def loop_rebind_fixpoint(node, post_pred, names, body_first, jumps, break_pass, site_pass = nil)
+      def loop_rebind_fixpoint(node, post_pred, held, body_first, jumps, break_pass, site_pass = nil)
+        names = held.names
         nil_const = Type::Combinator.constant_of(nil)
         seed = names.to_h { |name| [name, CapturedLocals.bound_type(post_pred, name) || nil_const] }
         evaluate_body = lambda do |bindings|
-          loop_body_exit_bindings(node, post_pred, bindings, names, body_first, jumps, break_pass, site_pass)
+          loop_body_exit_bindings(node, post_pred, bindings, held, body_first, jumps, break_pass, site_pass)
         end
         BodyFixpoint.converge(
           names: names,
@@ -4164,9 +4176,9 @@ module Rigor
       #
       # Only a fixpoint pass is given a `site_pass` ({LoopStoreSites::Pass}) to leave its store sites' scopes and its
       # assumption in. The display path's re-record pass is given none, so both paths type a store from the same pass.
-      def loop_body_exit_bindings(node, post_pred, bindings, names, body_first, jumps, break_pass = nil, # rubocop:disable Metrics/ParameterLists
+      def loop_body_exit_bindings(node, post_pred, bindings, held, body_first, jumps, break_pass = nil, # rubocop:disable Metrics/ParameterLists
                                   site_pass = nil)
-        entry = loop_pass_entry(node, post_pred, bindings, body_first)
+        entry = loop_pass_entry(node, post_pred, bindings, body_first, held)
         site_pass&.start(bindings)
         sites = site_pass&.scopes
         exit_scope, breaks, values, broke = loop_iteration(node.statements, entry, jumps, store_sites: sites)
@@ -4176,7 +4188,7 @@ module Rigor
           break_pass[:values] = values
           break_pass[:broke] = broke
         end
-        names.to_h { |name| [name, CapturedLocals.bound_type(exit_scope, name)] }
+        held.record_pass(exit_scope).names.to_h { |name| [name, CapturedLocals.bound_type(exit_scope, name)] }
       end
 
       # The scope one fixpoint pass enters the body with: `post_pred` overlaid with the pre-existing names' running
@@ -4184,10 +4196,10 @@ module Rigor
       #
       # Issue #1497 — a `begin … end while` / `until` body is entered once from the scope before the loop, unguarded,
       # and after that on the predicate's continue edge, so its entry joins the two ({#post_condition_entry}).
-      def loop_pass_entry(node, post_pred, bindings, body_first)
+      def loop_pass_entry(node, post_pred, bindings, body_first, held = nil)
         overlaid = bindings.except(*body_first)
         entry = overlaid.reduce(post_pred) { |acc, (name, type)| bind_capture(acc, name, type) }
-        entry = loop_content_entry(node.statements, post_pred, entry)
+        entry = loop_content_entry(node.statements, post_pred, held ? held.doubt(entry) : entry)
         truthy_scope, falsey_scope = Narrowing.predicate_scopes(node.predicate, entry)
         edge = node.is_a?(Prism::UntilNode) ? falsey_scope : truthy_scope
         node.begin_modifier? ? post_condition_entry(node, post_pred, edge) : edge
@@ -5188,7 +5200,7 @@ module Rigor
 
         unless HANDLERS.key?(node.class)
           operand.send(:record_operand_raises, node)
-          return entry
+          return BlockRedoDoubt.super_block(node, entry, entry)
         end
 
         # The handler types the operand from `entry`, which is the value a later operand takes.
@@ -7445,8 +7457,8 @@ module Rigor
       # ({#collect_repeated_block_returns}).
       def block_capture_continuation(call_node, post_scope)
         post_scope = write_back_block_captures(call_node, post_scope)
-        collect_repeated_block_returns(call_node, post_scope)
-        post_scope
+        post_scope = BlockRedoDoubt.apply(call_node.block, scope, post_scope, foreign: foreign_self_block?(call_node))
+        post_scope.tap { collect_repeated_block_returns(call_node, post_scope) }
       end
 
       # Issue #2123 — the `return`s a repeating block reaches only on a later run. Every statement pass over a block
@@ -7538,8 +7550,10 @@ module Rigor
         break_pass = block_break_pass(block)
         marks = {}
         result = with_capture_exit_marks(marks) { converge_captures_by_kind(call_node, block, names, break_pass) }
-        result = kernel_loop ? {} : join_block_break_bindings(call_node, block, result, break_pass) # #2925: floor kept
-        result.reduce(post_scope) { |acc, (name, type)| bind_capture(acc, name, type, optimistic: marks[name]) }
+        # #2925: a `Kernel#loop` keeps the floor.
+        result = kernel_loop ? {} : join_block_break_bindings(call_node, block, result, break_pass, marks)
+        bound = result.reduce(post_scope) { |acc, (name, type)| bind_capture(acc, name, type, optimistic: marks[name]) }
+        ReportDoubt.carry_exits(marks, names, bound)
       end
 
       # Issue #1402 — runs the write-back's passes with `marks` collecting the ADR-101 optimistic mark a pass's exit
@@ -7636,7 +7650,7 @@ module Rigor
       # pass, which the check path's diagnostics read, exactly as the loop fixpoint's converged re-record is
       # display-only ({#record_converged_loop_body}). A name the fixpoint floored to `Dynamic[top]` keeps the floor; a
       # precise arm unioned into it would read as knowledge the analysis does not have.
-      def join_block_break_bindings(call_node, block, converged, break_pass)
+      def join_block_break_bindings(call_node, block, converged, break_pass, marks)
         return converged if break_pass.nil?
 
         arms =
@@ -7647,6 +7661,7 @@ module Rigor
           end
         return converged if arms.empty?
 
+        converged.each_key { |name| arms.each { |arm| ReportDoubt.collect_exit(marks, arm, name) } }
         converged.to_h do |name, type|
           next [name, type] if Type::Combinator.untyped?(type)
 
@@ -8963,6 +8978,7 @@ module Rigor
         names.each do |name|
           mark = CapturedLocals.optimistic_mark(exit_scope, name)
           marks[name] ||= mark if mark
+          ReportDoubt.collect_exit(marks, exit_scope, name)
         end
       end
 
@@ -9198,9 +9214,11 @@ module Rigor
       # enclosing call's operands, where it used to be typed as a value only.
       def eval_lambda(node)
         lambda_type = scope.type_of(node, tracer: tracer)
-        without_return_sink { sub_eval(node.body, build_block_entry_scope(nil, node)) } unless node.body.nil?
+        entry = BlockRedoDoubt.parameter_defaults(node, scope, build_block_entry_scope(nil, node))
+        without_return_sink { sub_eval(node.body, entry) } unless node.body.nil?
 
-        [lambda_type, MutationWidening.walk_for_outer_mutations(node.body, escaping_closure_captures(node, scope))]
+        after = BlockRedoDoubt.parameter_defaults(node, scope, escaping_closure_captures(node, scope))
+        [lambda_type, MutationWidening.walk_for_outer_mutations(node.body, after)]
       end
 
       # The continuation effects of an escaping closure body: the outer locals it can rebind drop their narrowing, and
@@ -9258,7 +9276,7 @@ module Rigor
         # Issue #1358 — a body that may run a match reads the match globals an earlier iteration may have rebound
         # ({MatchRebinding.block_entry}).
         entry = MatchRebinding.block_entry(block_self_entry(block_node, call_node), block_node, call_node)
-        entry = entry.entering_block_without_back_edge_marks(block_node)
+        entry = BlockRedoDoubt.apply(block_node, scope, entry.entering_block_without_back_edge_marks(block_node))
         scope_with_params = BlockParameterBinder.new(expected_param_types: expected).bind_onto(block_node, entry)
         # ADR-16 Tier A — a plugin `block_as_methods:` entry that matches `(receiver, name)` narrows the
         # body's `self` to the object the DSL `instance_eval`s the block on (`params` on

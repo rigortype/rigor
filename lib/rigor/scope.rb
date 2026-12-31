@@ -40,7 +40,7 @@ module Rigor
                 :dynamic_origins, :local_origins, :ivar_origins,
                 :void_origins, :plugin_typed_calls,
                 :optimistic_origins, :optimistic_locals, :optimistic_ivars, :construction_facts, :report_doubts,
-                :repeated_or_writes, :match_frame,
+                :sequence_doubts, :repeated_or_writes, :match_frame,
                 :constant_narrowings, :guard_records, :bot_guard_classes, :declared_refinements
 
     # ADR-53 Track A — the seed-time discovery tables live on the {DiscoveryIndex} the scope carries by a single
@@ -364,11 +364,15 @@ module Rigor
       bound: true,
       reason: "node => OptimisticOrigin cause; typing records it and reads it back to keep a value nil-free"
     )
-    private_constant :DYNAMIC_ORIGINS, :VOID_ORIGINS, :PLUGIN_TYPED_CALLS, :OPTIMISTIC_ORIGINS
+    SEQUENCE_DOUBTS = TypingState.table(
+      :sequence_doubts, bound: true, reason: "node => true where a statement list was typed a maybe stale nil or false"
+    )
+    private_constant :DYNAMIC_ORIGINS, :VOID_ORIGINS, :PLUGIN_TYPED_CALLS, :OPTIMISTIC_ORIGINS, :SEQUENCE_DOUBTS
     TypingState.store_field(self, :@dynamic_origins, DYNAMIC_ORIGINS)
     TypingState.store_field(self, :@void_origins, VOID_ORIGINS)
     TypingState.store_field(self, :@plugin_typed_calls, PLUGIN_TYPED_CALLS)
     TypingState.store_field(self, :@optimistic_origins, OPTIMISTIC_ORIGINS)
+    TypingState.store_field(self, :@sequence_doubts, SEQUENCE_DOUBTS)
 
     class << self
       def empty(environment: Environment.default, source_path: nil)
@@ -427,7 +431,26 @@ module Rigor
       !log_advisory_read(PLUGIN_TYPED_CALLS, @plugin_typed_calls, node).nil?
     end
 
-    # Every keyword past the 31st (`opaque_block_self`, `block_self_unknown`) must keep a literal default. A keyword at
+    # Issue #4145 — records that the statement list `node` was typed as a value that may be a stale `nil` or `false`
+    # ({Inference::SequenceDoubt}). Identity-keyed and set-only, as {#record_plugin_typed_call}'s table is, and no type
+    # reads it: {Inference::ReportDoubt} withholds reports on it.
+    def record_sequence_doubt(node)
+      TypingState.current.log_bound_write(SEQUENCE_DOUBTS, @sequence_doubts, node, true)
+      @sequence_doubts[node] = true
+      self
+    end
+
+    def sequence_doubt?(node)
+      !log_advisory_read(SEQUENCE_DOUBTS, @sequence_doubts, node).nil?
+    end
+
+    # Whether {#sequence_doubt?} can hold for a node. While a capture is open it always answers yes, so that each node
+    # is asked and the read logged.
+    def sequence_doubts?
+      !@sequence_doubts.empty? || TypingState.current.capturing?
+    end
+
+    # Every keyword past the 31st (`match_frame` and those after it) must keep a literal default. A keyword at
     # that index with a non-literal default makes a call that omits it allocate CRuby's unspecified-keywords record
     # during argument setup, and on CRuby 4.0 a GC started by that allocation frees the values already moved into the
     # keyword locals (ruby/ruby Bug #22500, issue #2850): `Scope.new` stored a freed `match_frame`.
@@ -455,16 +478,17 @@ module Rigor
       void_origins: {}.compare_by_identity,
       plugin_typed_calls: {}.compare_by_identity,
       optimistic_origins: {}.compare_by_identity,
+      sequence_doubts: {}.compare_by_identity,
       optimistic_locals: EMPTY_ORIGINS,
       optimistic_ivars: EMPTY_ORIGINS,
       construction_facts: EMPTY_ORIGINS,
       repeated_or_writes: EMPTY_REPEATED_OR_WRITES,
-      match_frame: nil,
       constant_narrowings: EMPTY_CONSTANT_NARROWINGS,
       guard_records: EMPTY_GUARD_RECORDS,
       bot_guard_classes: EMPTY_BOT_GUARD_CLASSES,
       declared_refinements: Inference::InEffectRefinements::EMPTY,
       # Literal defaults only from here on; see the note above.
+      match_frame: nil,
       opaque_block_self: false,
       block_self_unknown: false,
       singleton_class_body: false
@@ -494,6 +518,7 @@ module Rigor
       @void_origins = void_origins
       @plugin_typed_calls = plugin_typed_calls
       @optimistic_origins = optimistic_origins
+      @sequence_doubts = sequence_doubts
       @optimistic_locals = optimistic_locals
       @optimistic_ivars = optimistic_ivars
       @construction_facts = construction_facts
@@ -527,10 +552,11 @@ module Rigor
     private :log_advisory_read
 
     # Issue #1703 — this scope with private copies of the identity-keyed side tables (dynamic, void and optimistic
-    # origins, plugin-typed calls), so a second walk from it — the `key?`-guarded re-walk — records into its own
-    # tables and never into the ones the file's analysis reads.
+    # origins, plugin-typed calls, sequence doubts), so a second walk from it — the `key?`-guarded re-walk — records
+    # into its own tables and never into the ones the file's analysis reads.
     def with_isolated_side_tables
-      rebuild(dynamic_origins: @dynamic_origins.dup, void_origins: @void_origins.dup,
+      rebuild(@construction_facts, @report_doubts, @sequence_doubts.dup,
+              dynamic_origins: @dynamic_origins.dup, void_origins: @void_origins.dup,
               plugin_typed_calls: @plugin_typed_calls.dup, optimistic_origins: @optimistic_origins.dup)
     end
 
@@ -2679,9 +2705,14 @@ module Rigor
       @indexed_narrowings[indexed_key(receiver_kind, receiver_name, key)]
     end
 
-    # The {Inference::ReportDoubt} marks, by ref (`[kind, name]`, `[kind, name, key]`).
-    def with_report_doubt(ref)
-      @report_doubts.key?(ref) ? self : rebuild(@construction_facts, @report_doubts.merge(ref.freeze => true).freeze)
+    # The {Inference::ReportDoubt} marks, by ref (`[kind, name]`, `[kind, name, key]`; the rest are listed there), each
+    # the set of its reasons. `reasons` are added to the ones the mark has.
+    def with_report_doubt(ref, *reasons)
+      current = @report_doubts[ref]
+      return self if current && reasons.all? { |reason| current.include?(reason) }
+
+      marked = (current ? current | reasons : Set.new(reasons)).freeze
+      rebuild(@construction_facts, @report_doubts.merge(ref.freeze => marked).freeze)
     end
 
     def without_report_doubt(ref)
@@ -2862,17 +2893,18 @@ module Rigor
         @bot_guard_classes == other.bot_guard_classes
     end
 
-    # `construction_facts` and `report_doubts` are the positional parameters. CRuby records which keywords a call left
-    # out in a bit field indexed by each keyword's position among ALL the method's keywords, required and optional
-    # (`VM_KW_SPECIFIED_BITS_MAX`, 31); a keyword past that index whose default is not a literal makes every call that
-    # omits it allocate the record instead. A 32nd keyword here did that on every scope transition, about 1% of an
-    # analysis's allocations (issue #2555). On CRuby 4.0 that allocation is also unsafe: a GC it starts frees the
-    # values already moved into the keyword locals (ruby/ruby Bug #22500, issue #2850). `#initialize` is past the index
-    # and keeps literal defaults there for that reason. The next Scope field crosses it in this method again, so it
-    # needs a positional slot or a restructuring, not a 32nd keyword.
+    # `construction_facts`, `report_doubts` and `sequence_doubts` are the positional parameters. CRuby records which
+    # keywords a call left out in a bit field indexed by each keyword's position among ALL the method's keywords,
+    # required and optional (`VM_KW_SPECIFIED_BITS_MAX`, 31); a keyword past that index whose default is not a literal
+    # makes every call that omits it allocate the record instead. A 32nd keyword here did that on every scope
+    # transition, about 1% of an analysis's allocations (issue #2555). On CRuby 4.0 that allocation is also unsafe: a GC
+    # it starts frees the values already moved into the keyword locals (ruby/ruby Bug #22500, issue #2850).
+    # `#initialize` is past the index and keeps literal defaults there for that reason. The next Scope field crosses it
+    # in this method again, so it needs a positional slot or a restructuring, not a 32nd keyword.
     def rebuild(
       construction_facts = @construction_facts,
       report_doubts = @report_doubts,
+      sequence_doubts = @sequence_doubts,
       locals: @locals, fact_store: @fact_store, self_type: @self_type,
       ivars: @ivars, cvars: @cvars, globals: @globals,
       discovery: @discovery,
@@ -2921,7 +2953,7 @@ module Rigor
         ivar_origins: ivar_origins,
         void_origins: void_origins,
         plugin_typed_calls: plugin_typed_calls,
-        optimistic_origins: optimistic_origins,
+        optimistic_origins: optimistic_origins, sequence_doubts: sequence_doubts,
         optimistic_locals: optimistic_locals,
         optimistic_ivars: optimistic_ivars, construction_facts: construction_facts, report_doubts: report_doubts,
         repeated_or_writes: repeated_or_writes,
@@ -3023,11 +3055,12 @@ module Rigor
         void_origins: @void_origins,
         plugin_typed_calls: @plugin_typed_calls,
         optimistic_origins: @optimistic_origins,
+        sequence_doubts: @sequence_doubts,
         optimistic_locals: join_optimistic_marks(@optimistic_locals, other.optimistic_locals),
         optimistic_ivars: join_optimistic_marks(@optimistic_ivars, other.optimistic_ivars),
         # UNION: past the merge the value may be either arm's, so the arm whose value may be stale is enough for the
-        # doubt. Keeping a mark only withholds a report.
-        report_doubts: join_origins(@report_doubts, other.report_doubts),
+        # doubt, and its reasons are united with the other's. Keeping a mark only withholds a report.
+        report_doubts: join_report_doubts(other),
         # Issue #2555 L3 — INTERSECTION: a construction fact holds after a merge only when both arms established it.
         construction_facts: join_construction_facts(@construction_facts, other.construction_facts),
         # UNION, the published-constant mark's direction: the mark only withholds the memoizing `||=`
@@ -3104,6 +3137,17 @@ module Rigor
 
       intersected = mine & theirs
       intersected.empty? ? EMPTY_FOLD_SAFE : intersected.freeze
+    end
+
+    # Branch-join of the {Inference::ReportDoubt} marks: either arm's mark stays, and a name both mark takes both sets
+    # of reasons.
+    def join_report_doubts(other)
+      mine = @report_doubts
+      theirs = other.report_doubts
+      return mine if mine.equal?(theirs) || theirs.empty?
+      return theirs if mine.empty?
+
+      mine.merge(theirs) { |_, a, b| a == b ? a : (a | b).freeze }.freeze
     end
 
     # ADR-82 WD1 — merge two branches' propagated origins (self wins on a name conflict; advisory metadata, so

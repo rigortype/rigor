@@ -24,6 +24,7 @@ members:
   program_globals:
     reads:
     - lib/rigor/analysis/check_rules/declaration_sourced_guard.rb
+    - lib/rigor/inference/ensure_entry_doubt.rb
     - lib/rigor/inference/match_rebinding/calls.rb
     - lib/rigor/inference/statement_evaluator.rb
     copies: []

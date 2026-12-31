@@ -127,9 +127,11 @@ module Rigor
       #   as a rebind of the instance variable it is named after, `@w`: the `attr_writer` / `attr_accessor`
       #   convention stores there, and no write node shows it. A hand-written setter storing elsewhere is not
       #   seen.
+      # @param body — the code read in place of the block's own body, under the names the block introduces: a lambda's
+      #   parameter defaults (#4362).
       # @return the captured names the body writes, each once, in first-write order.
-      def writes(block_node, base_scope, outliving: false, non_locals: false, foreign_self: false)
-        body = block_node.body
+      def writes(block_node, base_scope, outliving: false, non_locals: false, foreign_self: false,
+                 body: block_node.body)
         return NO_NAMES if body.nil?
 
         introduced = nil
@@ -322,8 +324,7 @@ module Rigor
       #   in place.
       # @return `{ name => [site, ...] }`, empty for the overwhelmingly common body that mutates nothing
       #   captured.
-      def content_mutations(block_node, base_scope, non_locals: false)
-        body = block_node.body
+      def content_mutations(block_node, base_scope, non_locals: false, body: block_node.body)
         return NO_SITES if body.nil?
 
         introduced = nil

@@ -38,12 +38,14 @@ module Rigor
       end
       private_class_method :written_names
 
-      # Each capture pattern under `node`, outside any closure: what a lambda or a block in a pattern binds is its own.
-      def each_capture(node, &)
-        return if node.is_a?(Prism::LambdaNode) || node.is_a?(Prism::BlockNode)
+      # Each capture pattern under `node` that writes a local of the scope the walk starts in, or of one outside it. A
+      # lambda or a block owns the locals it declares, so a capture of one of those is skipped; a `def` shares none.
+      def each_capture(node, nesting = 0, &)
+        return if node.is_a?(Prism::DefNode)
 
-        yield node if node.is_a?(Prism::CapturePatternNode)
-        node.rigor_each_child { |child| each_capture(child, &) }
+        nesting += 1 if node.is_a?(Prism::LambdaNode) || node.is_a?(Prism::BlockNode)
+        yield node if node.is_a?(Prism::CapturePatternNode) && node.target.depth >= nesting
+        node.rigor_each_child { |child| each_capture(child, nesting, &) }
       end
       private_class_method :each_capture
 

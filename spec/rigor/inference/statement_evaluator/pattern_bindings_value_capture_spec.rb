@@ -140,7 +140,9 @@ RSpec.describe Rigor::Inference::StatementEvaluator::PatternBindings, type: :run
     "x, y = (v in 1.. => n), 2",
     "x, y = *[(v in 1.. => n)]",
     "x, y = { k: (v in 1.. => n) }, 2",
-    "x, y = (case v; in 1.. => n then n end), 2"
+    "x, y = (case v; in 1.. => n then n end), 2",
+    "n = nil\\n  x, y = [1].map { v => 1.. => n }, 2",
+    "n = nil\\n  v => ->(w) { w in 1.. => n } => m"
   ].each do |assignment|
     it "keeps the mark of a capture in `#{assignment}`" do
       expect(rules("def f(v, o)\n  #{assignment}\n  n.frobnicate\n end\n")).to eq([])
@@ -154,6 +156,7 @@ RSpec.describe Rigor::Inference::StatementEvaluator::PatternBindings, type: :run
     "a target the assignment writes" => "x, n = (v in 1.. => n), 5",
     "a nested target it writes" => "(x, n), y = [1, (v in 1.. => n)], 2",
     "a splat target it writes" => "x, *n = (v in 1.. => n), 5",
+    "a target after a splat that it writes" => "*x, n = (v in 1.. => n), 5",
     "a lambda inside a pattern" => "n = 5\n  v => ->(w; n) { w in 1.. => n } => m",
     "a block inside a pattern" => "n = 5\n  v => ^(foo { |w; n| w => 1.. => n }) => m"
   }.each do |name, body|

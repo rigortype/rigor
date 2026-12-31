@@ -84,6 +84,17 @@ RSpec.describe "nil pattern narrowing", type: :runner do
     expect(dumps(body)).to eq(["String"])
   end
 
+  it "takes `false` out beside `nil`" do
+    body = <<~RUBY
+      v = s ? s.dup : [false, nil].sample
+      case v
+      in nil | false then 1
+      else dump_type(v)
+      end
+    RUBY
+    expect(dumps(body)).to eq(["String"])
+  end
+
   # Only `nil` is narrowed for a type that is no union of literals (issue #4385).
   %w[true false].each do |literal|
     it "leaves the type alone for a `#{literal}` alone" do
@@ -148,6 +159,23 @@ RSpec.describe "nil pattern narrowing", type: :runner do
 
       expect(unmatched_of("y = 1\ncase y\nin nil then 1\nend", scope)).to equal(scope)
     end
+  end
+
+  # A `when` of a number range marks the subject as maybe no `Integer`, and a `nil` pattern past it keeps the mark.
+  it "keeps the range mark of the subject past `case … in nil`" do
+    expect(analyze(<<~RUBY).diagnostics.map(&:rule)).to eq([])
+      class D
+        def two(n)
+          case n
+          when nil, 1..5
+            case n
+            in nil then 0
+            else n.times { |i| i }
+            end
+          end
+        end
+      end
+    RUBY
   end
 
   it "keeps the match globals, which `nil ===` does not touch" do

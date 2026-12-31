@@ -3490,11 +3490,10 @@ module Rigor
         RaiseSources.typed_operands(node) unless EVALUATED_NODES.include?(node.class)
       end
 
-      # The nodes {#typed_part} answers nil for by their class. A leaf holds no write, and the handler of a constant
-      # write types its value.
+      # The nodes {#typed_part} answers nil for by their class. The handler of a constant write types its value.
       EVALUATED_NODES = (
         (HANDLERS.reject { |_, handler| handler == :eval_constant_write }.keys.to_set - TYPED_OPERAND_NODES) |
-        OPERAND_CONTAINERS | Source::NodeChildren::LEAF_CLASSES | [Prism::YieldNode, Prism::SuperNode]
+        OPERAND_CONTAINERS | [Prism::SuperNode]
       ).freeze
       private_constant :RUN_ONCE_NODES, :EVALUATED_NODES
 

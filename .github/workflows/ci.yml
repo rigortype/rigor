@@ -161,23 +161,26 @@ jobs:
               printf '%s' "$push_tree" > "$RUNNER_TEMP/tested-tree"
               # The queue merges as soon as "CI required" passes, and the
               # attestation is written just after it, so look for it for about 100s.
-              # The job that writes it waits for a GitHub-hosted runner like any
-              # other: 164s, 231s and 429s on 2026-12-31, and each of those pushes
-              # reran the full suite (some 240 runner-minutes) on a queue already
-              # full. So the 100s count only while that job is not waiting or
-              # running. The run list only says how long to wait; the attestation
-              # alone decides the reuse, and a lookup that fails waits no longer
-              # than before.
+              # The job that writes it (tested-tree below, found by its name)
+              # waits for a GitHub-hosted runner like any other: 164s and 429s on
+              # 2026-12-31, and both pushes reran the full suite (some 240
+              # runner-minutes each) on a queue already full. So the 100s start
+              # over while that job is waiting or running. The job list only says
+              # how long to wait; the attestation alone decides the reuse, and
+              # when a lookup fails the 100s count.
               attempts=6
               deadline=$((SECONDS + 2700))
               while :; do
                 # Read before the attestation: one written in between is found below.
-                attesting=$(gh api "repos/$REPO/actions/runs?head_sha=$GITHUB_SHA&event=merge_group" \
-                    --jq '.workflow_runs[] | select(.path == ".github/workflows/ci.yml") | .id' 2>/dev/null \
-                  | while read -r run; do
-                      gh api --paginate "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
-                        --jq '.jobs[] | select((.name | startswith("Tested tree ")) and .status != "completed") | .id' 2>/dev/null
-                    done) || attesting=""
+                # A failed `gh api` prints the error's body, so drop its output.
+                queue_runs=$(gh api "repos/$REPO/actions/runs?head_sha=$GITHUB_SHA&event=merge_group" \
+                    --jq '.workflow_runs[] | select(.path == ".github/workflows/ci.yml") | .id') || queue_runs=""
+                attesting=""
+                for run in $queue_runs; do
+                  job=$(gh api --paginate "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
+                    --jq '.jobs[] | select((.name | startswith("Tested tree ")) and .status != "completed") | .id') || job=""
+                  attesting="$attesting$job"
+                done
                 signers=$(gh attestation verify "$RUNNER_TEMP/tested-tree" --repo "$REPO" \
                     --signer-workflow "$REPO/.github/workflows/ci.yml" --deny-self-hosted-runners \
                     --limit 100 --format json 2>/dev/null \
@@ -199,7 +202,10 @@ jobs:
                   } >> "$GITHUB_OUTPUT"
                   exit 0
                 fi
-                if [ -z "$attesting" ] || [ "$SECONDS" -ge "$deadline" ]; then
+                if [ -n "$attesting" ] && [ "$SECONDS" -lt "$deadline" ]; then
+                  echo "Waiting: the merge queue's run has not finished the job that attests this commit (job $attesting)."
+                  attempts=6
+                else
                   attempts=$((attempts - 1))
                   [ "$attempts" -gt 0 ] || break
                 fi
@@ -1758,7 +1764,9 @@ jobs:
   # way, and the push to master of the commit it tested reuses that result.
   # The job's name carries the tree for people
   # reading the checks; the queue does not read check runs, which any
-  # workflow of the repository can write.
+  # workflow of the repository can write. The changes job finds this job by
+  # the name's "Tested tree " to know how long to wait for the attestation
+  # (pinned by spec/tool/ci_push_reuse_spec.rb).
   tested-tree:
     name: Tested tree ${{ needs.changes.outputs.tree }}
     needs: [changes, required]

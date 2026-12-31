@@ -118,15 +118,21 @@ reuses that result, and skips the suite, only when the signer is a `merge_group`
 certificate names the pushed commit itself as the commit whose `ci.yml` ran. Only GitHub's merge
 queue starts a `merge_group` run, on its own `gh-readonly-queue` ref. Each reader filters on the
 trigger: the queue accepts only a `pull_request` signer, and a push only a `merge_group` signer. A
-direct push, a failed lookup, and an attestation that never comes run the full CI as before. The
-push run looks for the attestation for about 100 seconds, not counting the time (45 minutes at most)
-in which the job that writes it is still waiting for a runner or running: three of the 14 pushes in
-the 13 hours to 2026-12-31 10:00 UTC reran the full CI because that job started 164 to 429 seconds late. A reused push run saves none of `master`'s caches: the shards' timing file, RuboCop's,
+direct push, a failed lookup, and an attestation not written within about 100 seconds run the full
+CI as before. A reused push run saves none of `master`'s caches: the shards' timing file, RuboCop's,
 the warm self-check's, the bundle cache of every Ruby job, and the Nix store cache. A daily
 `schedule` run, at a quiet hour for the queue, checks `master` in full and refreshes them. The cost:
 for up to a day a PR run may restore older caches, or after a `Gemfile.lock` change none, and run a
 cold `bundle install`. That slows it but cannot change its result. The same day the queue's `check_response_timeout` in the `master merge queue` ruleset rose
 from 120 to 240 minutes, so an entry waiting for runners is no longer dropped and rebuilt.
+
+*Amended 2026-12-31 (at the maintainer's request to stop `master` pushes rerunning the suite).* The
+`push` run's 100 seconds no longer run while the job that writes the attestation is waiting for a
+runner or running, for at most 45 minutes. In the 13 hours to 2026-12-31 10:00 UTC that job started
+164 and 429 seconds after it was queued on two of 14 pushes, and both reran the full CI, some 240
+runner-minutes each. What counts as an attestation is unchanged, and a failed lookup of the job
+leaves the 100 seconds as they were. The cost: the push run's "Detect code changes" job holds a
+runner, and `master`'s status stays pending, for as long as it waits.
 
 **2. Decisions below a stated line are made by precedent and ratified afterwards.** A decision
 that is not *serious* (the list in `contribution-flow.md` § "Decisions and the approval queue") is

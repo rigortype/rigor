@@ -316,6 +316,11 @@ lib/rigor/inference/optimistic_origin.rb:
     Rigor::Inference::OptimisticOrigin#binds?: 'issue #3773 S2, whether an expression can rebind a local or instance variable the code after it reads; it stops at a def, class, module or singleton-class body by node class, fails closed, and derives no declaration context'
     Rigor::Inference::OptimisticOrigin#nil_answers?: 'issue #3773 S2, whether nil answers a method called with an explicit receiver; it compares the RBS NilClass method''s accessibility with :private and asks the source-definer readers, and derives no declaration context'
     Rigor::Inference::OptimisticOrigin#resolve_node: 'issue #3773 S2, the resolver''s dispatch; a class, module or singleton-class node goes to arm K, which fails closed on the body''s value by node class, and it derives no declaration context'
+lib/rigor/inference/passed_arguments.rb:
+  computes: which variables the arguments of a yield or super write, so that each is floored once the block or superclass has it (#4470)
+  producers:
+    Rigor::Inference::PassedArguments: 'issue #4470, the BODIES constant: the node classes whose bodies run in a scope of their own, where the write walk stops; it derives no declaration context'
+    Rigor::Inference::PassedArguments#floor_write: 'issue #4470, the write walk; it stops at a def, class, module or singleton-class body by node class, since a write there binds nothing in the scope around it, and derives no declaration context'
 lib/rigor/inference/project_patched_methods.rb:
   computes: whether a call may reach a pre_eval patch, and the order of the modules the pre_eval files mix in (#1708)
   producers:

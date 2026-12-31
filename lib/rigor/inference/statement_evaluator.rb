@@ -77,6 +77,7 @@ require_relative "unmatched_case"
 require_relative "operand_walk"
 require_relative "certainty_gate"
 require_relative "optimistic_origin"
+require_relative "passed_arguments"
 require_relative "loop_store_sites"
 require_relative "loop_value_record"
 require_relative "project_yielder"
@@ -508,9 +509,10 @@ module Rigor
 
         # Default: the node is treated as a pure expression. Type it through the existing expression typer (which
         # observes the current scope's locals) and leave the scope unchanged, but for the match globals a call in it
-        # may rebind (`super(line.sub(re, ""))`, issue #1365).
-        after = reset_ivars_past_unknown_code(node, forget_rebound_specials(@scope, node))
-        after = BlockRedoDoubt.super_block(node, @scope, after)
+        # may rebind (`super(line.sub(re, ""))`, issue #1365) and what the arguments of a `yield` or `super` write.
+        passed = thread_passed_arguments(node, @scope, OperandWalk.new(walk_recorder), @scope)
+        after = reset_ivars_past_unknown_code(node, forget_rebound_specials(passed, node))
+        after = BlockRedoDoubt.super_block(node, passed, after)
         MatchRebinding::Operators.past(node, @scope, [@scope.type_of(node, tracer: @tracer), after])
       end
 
@@ -3417,7 +3419,7 @@ module Rigor
       def record_operand_raises(node)
         return unless typing_state[RETRY_FRAMES]&.any?(RaiseSources::Collector)
 
-        operands = typed_operands(node)
+        operands = RaiseSources.typed_operands(node)
         return unless OperandEffects.any?(operands)
 
         typing_state.without(JUMP_SINKS) do
@@ -3425,15 +3427,6 @@ module Rigor
           threads = operands.equal?(RaiseSources.header(node)) ? :thread_operand : :thread_operand_children
           after = threading.send(threads, operands, scope, OperandWalk.new(nil), scope)
           record_raise_source(operands, after)
-        end
-      end
-
-      # The subtree of `node` whose operands {#record_operand_raises} threads, or nil for none.
-      def typed_operands(node)
-        case node
-        when Prism::InNode then node.pattern
-        when Prism::BlockNode then node.parameters
-        else RaiseSources::BARRIER_CLASSES.include?(node.class) ? RaiseSources.header(node) : node
         end
       end
 
@@ -5114,13 +5107,22 @@ module Rigor
 
         unless HANDLERS.key?(node.class)
           operand.send(:record_operand_raises, node)
-          return BlockRedoDoubt.super_block(node, entry, entry)
+          passed = thread_passed_arguments(node, entry, walk, typed_from)
+          return BlockRedoDoubt.super_block(node, passed, passed)
         end
 
         # The handler types the operand from `entry`, which is the value a later operand takes.
         type, after = operand.evaluate(node)
         walk.resolve(slot, type) if slot
         after
+      end
+
+      # Issue #4470 — the scope a `yield` or `super` leaves its arguments with; `entry` for any other node.
+      def thread_passed_arguments(node, entry, walk, typed_from)
+        after = PassedArguments.parts(node).reduce(entry) { |acc, part| thread_operand(part, acc, walk, typed_from) }
+        return entry if after.equal?(entry)
+
+        PassedArguments.floor(node, after).tap { |floored| record_raise_source(node, floored) }
       end
 
       def thread_operand_children(node, entry, walk, typed_from)

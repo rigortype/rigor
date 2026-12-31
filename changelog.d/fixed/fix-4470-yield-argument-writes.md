@@ -1,0 +1,2 @@
+- **[engine]** A variable assigned or changed in place inside an argument of `yield` or `super` now has its new type in the later arguments and after the call. ([#4470](https://github.com/rigortype/rigor/issues/4470))
+  - `s = "a"; yield(s = 1); s.bit_length` no longer reports `call.undefined-method`, and a mistake on the new value is now reported.

@@ -147,7 +147,7 @@ module Rigor
         # Whether `name` is a class the core signatures declare and Ruby defines before it loads any file.
         def boot_class?(name, loader)
           name = name.to_s.delete_prefix("::")
-          loader.core_class?(name) && !loader.rbs_module?(name) && !NOT_AT_BOOT.match?(name)
+          loader.declared_in_core?(name) && !loader.rbs_module?(name) && !NOT_AT_BOOT.match?(name)
         end
 
         # @param rbs_type — an `RBS::Types` node, before translation

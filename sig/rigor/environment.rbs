@@ -80,6 +80,8 @@ module Rigor
       def rbs_module?: (String | Symbol name) -> bool
       def descendants_within: (String | Symbol class_name, Integer limit) -> Array[untyped]?
       # sig-gen gap: #160 — sig-gen cannot type a memo read out of `@state`; `ParamOverlap` files it by the two names.
+      # sig-gen gap: #160 — sig-gen cannot type the walk over an entry's declarations.
+      def declared_in_core?: (String | Symbol class_name) -> bool
       def proven_apart_memo: () -> Hash[String, Hash[String, bool]]
       def instance_definition: (String | Symbol class_name) -> ::RBS::Definition?
       def instance_method: (class_name: String | Symbol, method_name: String | Symbol) -> ::RBS::Definition::Method?

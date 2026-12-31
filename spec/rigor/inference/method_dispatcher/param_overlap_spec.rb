@@ -285,7 +285,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
         io.read.split
       end
 
-      expect(trusted).to include("String", "Integer", "IO", "Errno::EAGAIN")
+      expect(trusted).to include("Array", "Hash", "String", "Integer", "IO", "Errno::EAGAIN")
       expect(trusted).not_to include("Logger", "StringIO", "Gem::Version")
       expect(missing).to eq([])
     end

@@ -2459,6 +2459,22 @@ module Rigor
       end
       private :build_core_stdlib_classes
 
+      # True when some declaration of `class_name` is in the core signatures. {#core_class?} reads the primary
+      # declaration alone, which for `Array` is one a library's reopening holds.
+      def declared_in_core?(class_name)
+        rbs_name = parse_type_name(class_name.to_s)
+        entry = rbs_name && env&.class_decls&.[](rbs_name)
+        return false if entry.nil?
+
+        roots = core_roots
+        self.class.entry_declarations(entry).any? do |decl|
+          path = self.class.declaration_buffer_name(decl)
+          path && roots.any? { |root| path.start_with?(root) }
+        end
+      rescue ::RBS::BaseError
+        false
+      end
+
       # True when `class_name` is declared by Ruby core or a stdlib library (see {#core_stdlib_classes}).
       def core_or_stdlib_class?(class_name)
         core_stdlib_classes.include?(class_name.to_s.delete_prefix("::"))

@@ -86,6 +86,7 @@ require_relative "project_yielder"
 require_relative "return_barrier"
 require_relative "repeated_or_writes"
 require_relative "report_doubt"
+require_relative "typed_operand_doubt"
 require_relative "rewrite_mutation"
 require_relative "unknown_store_widening"
 require_relative "unmodelled_use"
@@ -498,7 +499,8 @@ module Rigor
       # Evaluate `node` under the receiver scope. Returns `[type, scope']` where `type` is the value the node produces
       # and `scope'` is the scope observable after the node has run. The receiver scope is never mutated.
       def evaluate(node)
-        return evaluator_at(@scope.forget_last_line).evaluate(node) if forget_last_line_first?(node)
+        entry = entry_scope(node)
+        return evaluator_at(entry).evaluate(node) unless entry.equal?(@scope)
 
         @on_enter&.call(node, @scope)
         record_raise_source(node, @scope)
@@ -3462,6 +3464,33 @@ module Rigor
           after = threading.send(threads, operands, scope, OperandWalk.new(nil), scope)
           record_raise_source(operands, after)
         end
+      end
+
+      # The scope `node` runs from: the receiver scope, or a changed one that {#evaluate} starts again with.
+      def entry_scope(node)
+        forget_last_line_first?(node) ? @scope.forget_last_line : typed_operand_entry(node)
+      end
+
+      # Issue #4097 — the receiver scope with each slot marked that a write in an operand this evaluator types may leave
+      # stale ({TypedOperandDoubt}). An expression takes the marks of every such operand in it before it starts: an
+      # operand that left another scope than it was entered with would have the ones after it typed apart
+      # ({#thread_operand}), which changes types.
+      def typed_operand_entry(node)
+        return @scope if node.nil? || @in_operand || @scope.indexed_narrowings.empty?
+        return TypedOperandDoubt.mark_held(node, @scope) { |held| typed_part(held) } unless
+          SEQUENCED_NODES.include?(node.class)
+
+        TypedOperandDoubt.mark(typed_part(node), @scope)
+      end
+
+      # The part of `node` that is typed and never evaluated, or nil for none. The arguments of a `yield` or `super` are
+      # evaluated ({#thread_passed_arguments}), also where a `super` has a block. `defined?` runs nothing.
+      def typed_part(node)
+        klass = node.class
+        return if [Prism::SuperNode, Prism::DefinedNode].include?(klass)
+
+        RaiseSources.typed_operands(node) if TYPED_OPERAND_NODES.include?(klass) ||
+                                             !(HANDLERS.key?(klass) || OPERAND_CONTAINERS.include?(klass))
       end
 
       # An `on_enter` that records, besides forwarding to the installed one, the entry scope of each `retry` of `edge`

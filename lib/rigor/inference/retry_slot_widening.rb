@@ -20,11 +20,11 @@ module Rigor
     # whenever the raise sources feeding the rescue clause disagree on the slot (`Scope#at_raise_edge` keeps only a
     # fact every source holds); when no retrying arm names a local receiver, the scope is skipped and the slot's state
     # is left to the raise scopes absorbed on the same edge. Those are the statement post-scopes of the body's frame:
-    # they carry a statement-level write, but not yet one inside an operand the evaluator only types (`return
-    # (h[:k] = :bad; flaky)`, an attribute operator write), which the rescue entry's raise sources do see, so such a
-    # slot keeps the entry's narrowing (#4097). Otherwise (a body or clause write that drops the narrowing, a rebound
-    # receiver, an instance-variable receiver a call in the clause may write) the slot joins `Dynamic[top]`, which
-    # reports nothing.
+    # they carry a statement-level write, but not yet one inside an operand the evaluator only types (`return (h[:k] =
+    # :bad; flaky)`, an attribute operator write), which the rescue entry's raise sources do see. Such a slot keeps the
+    # entry's narrowing, with the mark {TypedOperandDoubt} gave it (#4097). Otherwise (a body or clause write that drops
+    # the narrowing, a rebound receiver, an instance-variable receiver a call in the clause may write) the slot joins
+    # `Dynamic[top]`, which reports nothing.
     module RetrySlotWidening
       # The gradual member a retried slot joins when a scope on the edge holds no narrowing for it.
       UNKNOWN_SLOT = DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR)

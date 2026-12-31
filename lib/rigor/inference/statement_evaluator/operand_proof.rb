@@ -27,6 +27,8 @@ module Rigor
         end
 
         def outermost_call_declared?(call_node, scope, evaluator)
+          return false if call_node.receiver.nil?
+
           receiver_type, _post = evaluator.sub_eval(call_node.receiver, scope)
           class_name, singleton = receiver_class_name(receiver_type)
           return false if class_name.nil?
@@ -151,7 +153,7 @@ module Rigor
           while node
             return true if bare_read?(node.statements)
 
-            node = node.next_rescue_node
+            node = node.subsequent
           end
           false
         end

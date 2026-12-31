@@ -457,14 +457,23 @@ module Rigor
 
       # Runs the block reading the run's return memo and storing beside it, so that what it infers answers no later
       # question. For the effect collector's late typing ({Effects::DeferredOperands}): it runs with the reporters
-      # detached, and a main pass served one of its returns would never raise the rows the callee's body raises.
+      # detached, and a main pass served one of its returns would never raise the rows the callee's body raises. A def
+      # the block observed under a key the run's memo lacks is marked as one the memo refused a result of, or the
+      # incremental session would take the stored entries for every key it was observed under ({.return_memo_refused?}).
       def self.with_separate_return_memo
         state = TypingState.current
         slot = state[RETURN_MEMO]
-        state[RETURN_MEMO] = slot && [slot[0], return_memo_over(slot[1])]
+        own = slot && return_memo_over(slot[1])
+        state[RETURN_MEMO] = slot && [slot[0], own]
         yield
       ensure
         state[RETURN_MEMO] = slot
+        own&.each do |def_node, entries|
+          held = slot[1][def_node]
+          next if held && entries.each_key.all? { |key| held.key?(key) }
+
+          (slot[1][def_node] ||= {})[RETURN_MEMO_REFUSED] = true
+        end
       end
 
       # An empty return-memo bucket that takes a copy of what `base` holds for a def when it is asked for it.

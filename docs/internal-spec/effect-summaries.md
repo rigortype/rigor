@@ -8,7 +8,7 @@ Status: **Draft.** Specifies how Rigor *produces* effect summaries: collection, 
 
 While a file is analyzed, collection is **observational**: it records decisions the typer makes anyway and MUST NOT trigger on-demand method walks, resolve calls the dispatcher declined, mutate a `Scope`, or write anything a later `type_of` could read. The gate is a **byte-identical diagnostic stream** with collection off vs on.
 
-Once the file's diagnostics exist, `DeferredOperands` types the operands the typer had no reason to, for their call records alone ([ADR-103](../adr/103-effect-labels.md) WD23, #4448). It runs inside the file's dependency-recording window, so what it reads is an edge of that file. It runs with the environment's run-wide reporters detached and stores no return in the run's return memo, so it neither adds a row nor keeps a later file from raising one. An operand whose typing raises keeps its calls without a record.
+Once the file's diagnostics exist, `DeferredOperands` types the operands the typer had no reason to, for their call records alone ([ADR-103](../adr/103-effect-labels.md) WD23, #4448). It runs inside the file's dependency-recording window, so what it reads is an edge of that file. It runs with the environment's run-wide reporters detached and stores no return in the run's return memo, so it neither adds a row nor keeps a later file from raising one. A def it observed under a key the memo lacks is marked there as one whose entries are not every key, so an incremental session rechecks its readers when it changes. An operand whose typing raises keeps its calls without a record.
 
 ## Activation
 

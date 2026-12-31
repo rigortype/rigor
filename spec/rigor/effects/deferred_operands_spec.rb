@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rigor"
+require "rigor/analysis/incremental_session"
 require "rigor/analysis/runner"
 require "tmpdir"
 
@@ -109,6 +110,19 @@ RSpec.describe "an effect summary over an operand the typer leaves untyped" do
     end
   end
 
+  it "leaves an operand without a record when its typing raises in one of its scopes" do
+    typings = 0
+    quietly = receive(:quietly).and_wrap_original do |original, *args, &block|
+      raise StandardError if (typings += 1) == 2
+
+      original.call(*args, &block)
+    end
+    allow_any_instance_of(Rigor::Effects::DeferredOperands).to quietly # rubocop:disable RSpec/AnyInstance
+
+    expect(summary("f = File.new(path)\nn = 1\nwhile path\nyield f.read\nn = n.to_s\nend").last)
+      .to eq([%w[unevaluated-call read]])
+  end
+
   it "does not read a parameter as the type one caller passes" do
     source = <<~RUBY
       class Loader
@@ -136,6 +150,34 @@ RSpec.describe "an effect summary over an operand the typer leaves untyped" do
 
     it "are the same with collection off, for a call only the collection types" do
       expect(rows({})).to eq(rows(false))
+    end
+
+    # The call sees `k` as 5 only when the operands are typed in order, so no other pass observes `pick` under that key.
+    it "are those of a cold run after an edit to a method only the collection called" do
+      Dir.mktmpdir do |dir|
+        root = File.realpath(dir)
+        write = lambda do |name, text|
+          FileUtils.mkdir_p(File.dirname("#{root}/#{name}"))
+          File.write("#{root}/#{name}", text)
+        end
+        write.call("sig/a.rbs", "class A\n%a{pure}\ndef a: () { (*untyped) -> untyped } -> untyped\nend\n")
+        write.call("lib/a.rb", "class A\ndef a\nk = 1\nyield((k = 5), pick(k).new('x').read)\nend\nend\n")
+        write.call("lib/b.rb", "pick(1)\n")
+        write.call("lib/c.rb", "def pick(k) = k == 5 ? File : :b\n")
+        session = lambda do
+          configuration = Rigor::Configuration.new(
+            { "paths" => ["#{root}/lib"], "signature_paths" => ["#{root}/sig"], "effects" => {} }
+          )
+          Rigor::Analysis::IncrementalSession.new(configuration: configuration, paths: ["#{root}/lib"])
+        end
+        rules = ->(found) { (found.is_a?(Array) ? found : found.diagnostics).map(&:rule) }
+
+        warm = session.call
+        expect(rules.call(warm.baseline)).to include("effect.envelope-exceeded")
+        write.call("lib/c.rb", "def pick(k) = k == 5 ? Object : :b\n")
+        expect([rules.call(warm.recheck), rules.call(session.call.baseline)])
+          .to all(satisfy { |rows| !rows.include?("effect.envelope-exceeded") })
+      end
     end
 
     it "are the same where a later file makes a call the collection already typed" do

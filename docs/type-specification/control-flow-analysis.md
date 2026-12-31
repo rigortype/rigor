@@ -183,8 +183,24 @@ The initial trusted equality surface is intentionally narrow:
 - `equal?` produces an identity fact bound to the observed reference. The fact is invalidated by reassignment, alias-escaping mutation, unknown calls, or plugin-declared effects.
 - Built-in literal-domain equality is trusted only for finite literal sets of `String`, `Symbol`, `Integer`, booleans, and `nil`, and only when the receiver dispatch target is known and the receiver domain is already compatible.
 - `Float` literal (equality) narrowing is refused by default. Relational comparisons narrow the truthy edge to a `Float` range as above; relational facts MAY still be kept for diagnostics.
-- `Range`, `Regexp`, `Module`, `Class`, and `===`-based case behavior MUST NOT produce general value-narrowing facts on their own. They require specific narrowing rules or RBS/plugin effects before they can refine value domains.
+- `Range`, `Regexp`, `Module`, `Class`, and `===`-based case behavior MUST NOT produce general value-narrowing facts on their own. They require specific narrowing rules or RBS/plugin effects before they can refine value domains. A comparison with a class constant refines none, and [withholds the report of a `nil`](#a-local-compared-with-a-class-constant).
 - User-defined `==`, `eql?`, and `===` are promoted from relational facts to value facts only through explicit RBS metadata, `RBS::Extended` flow effects, or plugin-declared true-edge and false-edge facts together with any required stability or purity assumptions.
+
+### A local compared with a class constant
+
+On the edge where `k == K`, `k != K`, `k.equal?(K)` or `k.eql?(K)` says that `k` is the class `K` names, `k` is not `nil` ([#4360](https://github.com/rigortype/rigor/issues/4360)). There `call.possible-nil-receiver` MUST NOT be reported on `k`, nor `call.argument-type-mismatch` on `k` as an argument whose `nil` alone a one-overload method refuses, when all of these hold:
+
+- `k` is a local variable read, and the comparison has `K` as its argument and no block;
+- `K` is a constant that reads as a class object, and the project assigns no constant of its last segment, by `=`, `||=` or `&&=`, which could leave it `nil`;
+- `nil` compares by identity: the project does not redefine the method, or rewrite the method table under names it computes, on `NilClass`, `Object`, `Kernel`, `BasicObject` or a module it mixes into one of them, and no signature gives `NilClass` its own;
+- every write of `k` in the enclosing `def`, class body or program comes before the guard (before the whole statement, for a modifier) and is made outside any block or lambda that captures `k`, and that body holds no `binding`, `eval`, `instance_eval`, `class_eval`, `module_eval` or bare `super`;
+- the read is not in an `ensure` clause, unless the guard is in that clause too: a guard that fails and leaves the `begin` runs the clause with `k` still `nil`. The rule is wider than that reason. A guard before the whole `begin`, or around it, does not count in its `ensure` either, although `k` is not `nil` there, so that false report stays.
+
+Where a later argument of the same call is refused too, the mismatch on `k` MUST still be reported, since the call is wrong.
+
+An incremental run can miss one redefinition: an edit that adds only an `alias` of the method to `NilClass`, in a file where another class already holds an alias of the same two names. The dependency names the pair and not the class, so the file's entry does not change, and the report stays withheld until the reader is checked again.
+
+The type of `k` MUST NOT change on either edge, so the comparison can withhold a `call.*` report and never adds one. Without the other members, a union on which nothing is reported would become `singleton(K)`, and a report on that is wrong wherever something Rigor does not read has bound the name `K` to another class: a `const_set` whose method name is computed, a `pre_eval:` file, or a library that evaluates the file under its own namespace.
 
 ### Literal tests other than `==`
 

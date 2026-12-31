@@ -274,7 +274,7 @@ module Rigor
         end
 
         private_class_method :read_slot, :unwrap_parens, :refusing_literal?, :class_verdict, :known_class_name,
-                             :assigned_constant?, :library_class?,
+                             :library_class?,
                              :custom_case_equality?, :ruby_singleton_case_equality?, :ruby_instance_case_equality?,
                              :rbs_ancestors_case_equality_overridden?, :rbs_ancestor_overrides_eq?,
                              :chain_case_equality_overridden?, :envelope_defines_eq?, :rbs_case_equality_on?,

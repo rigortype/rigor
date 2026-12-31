@@ -4,6 +4,7 @@ require "prism"
 require_relative "../../reflection"
 require_relative "../../type"
 require_relative "../../inference/key_presence_guard"
+require_relative "../../inference/narrowing"
 require_relative "../diagnostic"
 require_relative "declaration_sourced_guard"
 require_relative "receiver_predicates"
@@ -98,6 +99,9 @@ module Rigor
           # once with guards on, and only to withhold this report.
           return true if Inference::KeyPresenceGuard.withholds_nil?(call_node, receiver_type, lexical_sites&.root,
                                                                     scope_index)
+          # Issue #4360 — a local that was compared equal to a class.
+          return true if Inference::Narrowing::ClassObjectEquality.withholds_nil?(call_node.receiver, scope,
+                                                                                  lexical_sites)
 
           # ADR-121 WD7 — a refinement of `NilClass` (or one Rigor cannot read) in effect may define the name.
           ReceiverPredicates.refined_method_in_effect?("NilClass", call_node, scope, :instance, lexical_sites)

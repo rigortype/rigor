@@ -80,6 +80,7 @@ module ReflectiveSpellingRatchet
     "rigor/inference/method_dispatcher/method_folding.rb#try_dispatch" => [{ reader: 1 }, TYPE_LEVEL],
     "rigor/inference/module_function_state/spellings.rb#SEND_CALLS" => [{ sender: 2 }, nil],
     "rigor/inference/narrowing.rb#write_receiver_as_read" => [{ copy: 1 }, RECEIVER_READ],
+    "rigor/inference/narrowing/class_object_equality.rb#record_absence" => [{ reader: 1 }, DEPENDENCY_KIND],
     "rigor/inference/opaque_mutation.rb#METHOD_OBJECT_NAMES" => [{ reader: 2 }, nil],
     "rigor/inference/opaque_mutation.rb#SEND_NAMES" => [{ sender: 3 }, nil],
     "rigor/inference/opaque_mutation.rb#method_object_target" => [{ copy: 1 }, HANDLE_COPY],

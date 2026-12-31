@@ -15,6 +15,7 @@ require_relative "intervening_ivar_reset"
 require_relative "last_line"
 require_relative "match_rebinding"
 require_relative "narrowing/class_dispatch"
+require_relative "narrowing/class_object_equality"
 require_relative "narrowing/complements"
 require_relative "narrowing/in_patterns"
 require_relative "narrowing/case_literals"
@@ -1337,9 +1338,9 @@ module Rigor
         private_constant :ZERO_CLASS_PREDICATES, :COMPARISON_OPERATORS
 
         def dispatch_call(node, scope, name, miss_target = nil, rewritten = InPatterns::NO_NAMES)
-          return dispatch_call_simple(node, scope, name, miss_target, rewritten) if simple_dispatch_name?(name)
+          return dispatch_call_numeric(node, scope, name) unless simple_dispatch_name?(name)
 
-          dispatch_call_numeric(node, scope, name)
+          dispatch_call_simple(node, scope, name, miss_target, rewritten) || analyse_class_object_equality(node, scope)
         end
 
         def simple_dispatch_name?(name)
@@ -1362,6 +1363,16 @@ module Rigor
           when :nan?, :finite? then analyse_float_class_predicate(node, scope, name)
           else analyse_literal_test(node, scope, miss_target) # `eql?` and `equal?`, the names left
           end
+        end
+
+        # Issue #4360 — `k == K` where `K` names a class ({ClassObjectEquality}). Only the edge on which the two are one
+        # object learns anything, and no type changes.
+        def analyse_class_object_equality(node, scope)
+          equal = ClassObjectEquality.equal_scope(node, scope)
+          return nil if equal.nil?
+
+          edges = [equal, scope]
+          node.name == :!= ? edges.reverse : edges
         end
 
         def dispatch_regex_match_predicate(node, scope, name)

@@ -55,13 +55,16 @@ module Rigor
           Prism::ClassVariableAndWriteNode, Prism::GlobalVariableOperatorWriteNode, Prism::GlobalVariableOrWriteNode,
           Prism::GlobalVariableAndWriteNode
         ].freeze
+        CONDITIONALS = [Prism::IfNode, Prism::UnlessNode, Prism::WhileNode, Prism::UntilNode].freeze
         NO_WRITES = [].freeze
         private_constant :ONE_OBJECT_NAMES, :ERRNO, :OPAQUE_CALLS, :LOCAL_READS, :VARIABLE_READS, :OTHER_WRITES,
-                         :VARIABLE_COMPOUND_WRITES, :NO_WRITES
+                         :VARIABLE_COMPOUND_WRITES, :CONDITIONALS, :NO_WRITES
 
         # One body's locals: how many reads each name has, whether each write of it is a plain one
-        # ({ClassObjectFlow#plain_write?}), and whether the body holds an {OPAQUE_CALLS} call or a bare `super`.
-        Body = Struct.new(:reads, :writes, :opaque)
+        # ({ClassObjectFlow#plain_write?}), the last place each is written and the start of each modifier
+        # statement with the span of its condition ({ClassObjectFlow#settled_since?}), and whether the body holds an
+        # {OPAQUE_CALLS} call or a bare `super`. `ensures` holds the span of each `ensure` clause.
+        Body = Struct.new(:reads, :writes, :last_writes, :modifiers, :ensures, :opaque)
         private_constant :Body
 
         # True when `actual`, the refused argument's type, is made of class objects and `Dynamic` members, at least
@@ -144,6 +147,21 @@ module Rigor
           body.reads[name] == 1 && writes.size <= 1 && writes.all?
         end
 
+        # Issue #4360 — whether the local `read` reads, reached past a guard at `offset`, still holds the value the
+        # guard tested. True when every write of the name in the body comes before the guard, and is made in the frame
+        # that owns the variable: control that goes back to such a write (a loop, `redo`, `retry`) passes the guard
+        # again. The guard of a modifier counts as placed where its statement starts. A write in a block or lambda of
+        # a variable from outside it may run at any time, and so may one through an {OPAQUE_CALLS} call. An `ensure`
+        # clause also runs where a guard before it failed and left the `begin`, so only a guard in the clause counts.
+        def settled_since?(read, offset)
+          body = bodies[read]
+          return false if body.nil? || body.opaque
+          return false if body.ensures.any? { |span| span.cover?(read.location.start_offset) && !span.cover?(offset) }
+
+          starts = body.modifiers.filter_map { |start, condition| start if condition.cover?(offset) }
+          body.last_writes.fetch(read.name, 0) <= (starts.min || offset)
+        end
+
         private
 
         # Each local read of the file, by identity, with the {Body} it is counted in.
@@ -180,7 +198,7 @@ module Rigor
           end
         end
 
-        def new_body = Body.new(Hash.new(0), {}, false)
+        def new_body = Body.new(Hash.new(0), {}, {}, [], [], false)
 
         # For a node that opens a body, its children evaluated in the body it is written in (a `def`'s receiver, a
         # class's superclass, the object of a `class << x`), then those of the body it opens. Nil for any other.
@@ -195,6 +213,11 @@ module Rigor
 
         def record(node, body, void)
           case node
+          when *CONDITIONALS then record_modifier(node, body)
+          when Prism::EnsureNode then body.ensures << (node.location.start_offset...node.location.end_offset)
+          when Prism::LocalVariableWriteNode, *OTHER_WRITES then record_last_write(node, body)
+          end
+          case node
           when *LOCAL_READS
             body.reads[local_name(node)] += 1
             @bodies[node] = body
@@ -203,6 +226,19 @@ module Rigor
           when Prism::CallNode then body.opaque = true if OPAQUE_CALLS.include?(node.name)
           when Prism::ForwardingSuperNode then body.opaque = true
           end
+        end
+
+        def record_modifier(node, body)
+          start = node.location.start_offset
+          condition = node.predicate.location
+          return if node.statements.nil? || node.statements.location.start_offset > condition.start_offset
+
+          body.modifiers << [start, condition.start_offset...condition.end_offset]
+        end
+
+        def record_last_write(node, body)
+          place = node.depth.zero? ? node.location.start_offset : Float::INFINITY
+          body.last_writes[node.name] = [body.last_writes.fetch(node.name, 0), place].max
         end
 
         # A `c = value` statement that hands its value to the local alone: nothing reads the statement's own value,

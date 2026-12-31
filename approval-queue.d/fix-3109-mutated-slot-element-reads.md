@@ -14,7 +14,10 @@ After `h[:k] ||= [1]; h[:k] << "s"` the slot's type still reads `Array[1]`, so `
 
 - **Widen the slot by the mutation's argument.** The type becomes honest. Every type computed from the slot changes with it, which can add reports on correct programs, and a mutation in a block, a helper or an alias needs an answer too.
 - **Decline every call report on a marked slot.** Simple, but `h[:k].lst` is a true report whatever the array holds, and it would go.
-- **Decline only on what is read out of the slot's value.** No type or message changes, and no report can be added. True reports on an element are lost where the new contents are like the old, and on results the contents do not decide (`h[:k].size.nope`).
+- **Decline only on what is read out of the slot's value.** No type or message changes, and no report is added but `suppression.unused`, an info row on a `# rigor:disable` comment that silenced a report now held back. Three kinds of true report are lost:
+  - on an element, where the new contents are like the old;
+  - on any expression that merely mentions the slot, even where its class is plain (`ArgumentError.new("bad #{h[:k]}").mesage`, `[h[:k], 5].nope`, `h[:k].size / 0`);
+  - on what is read out of a sibling slot of the same Hash (`h[:j].last.upcase` after `h[:k] << "s"`).
 
 ## Decision
 

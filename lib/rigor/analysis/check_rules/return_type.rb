@@ -84,9 +84,11 @@ module Rigor
           build_return_type_mismatch_diagnostic(path, def_node, declared, inferred, severity)
         end
 
-        # Whether the mismatch is only that of a value the run may not produce.
+        # Whether the mismatch is only that of a value the run may not produce. What is read out of a mutated slot's
+        # value may be of any class (#3109); every other mark speaks of a `nil` alone.
         def rests_on_unproduced_value?(declared, inferred, last_expr, scope)
           rests_on_falsey_edge?(declared, inferred, last_expr, scope) ||
+            Inference::SlotContentsDoubt.declines?(last_expr, scope, RULE_RETURN_TYPE) ||
             rests_on_doubtful_nil?(declared, inferred, last_expr, scope)
         end
 

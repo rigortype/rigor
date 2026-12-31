@@ -296,6 +296,7 @@ module Rigor
       # `moved` the scope, it is another one already.
       def with_reasons(ref, reasons, scope, moved:)
         held = scope.report_doubts[ref] if moved
+        # Where the mark has them all, {TypedOperandDoubt.added} says whether there is anything to add.
         return scope.with_report_doubt(ref, *reasons) if held.nil? || reasons.subset?(held)
 
         scope.without_report_doubt(ref).with_report_doubt(ref, *unite(held, reasons))

@@ -94,6 +94,42 @@ RSpec.describe Rigor::Inference::SlotContentsDoubt, type: :runner do
     end
   end
 
+  describe "def.return-type-mismatch" do
+    def returned(statement, result, declared: "String", first: "[1]")
+      source = "class T\n  def m(s)\n    h = {}\n    h[:k] ||= #{first}\n    #{statement}\n    #{result}\n  end\nend\n"
+      sig = { "t.rbs" => "class T\n  def m: (String) -> #{declared}\nend\n" }
+      analyze(source, sig: sig).diagnostics.map(&:qualified_rule).grep(/return-type/)
+    end
+
+    {
+      "itself" => "h[:k].last",
+      "in parentheses" => "(h[:k].last)",
+      "through a local" => "v = h[:k].last\nv",
+      "through a local that holds the value" => "v = h[:k]\nv.last"
+    }.each do |form, result|
+      it "is held back on an element returned #{form}" do
+        expect(returned("puts 1", result)).to eq(["def.return-type-mismatch"])
+        expect(returned('h[:k] << "s"', result)).to eq([])
+      end
+    end
+
+    it "stays on the slot itself, and on a value that has nothing to do with it" do
+      expect(returned('h[:k] << "s"', "h[:k]")).to eq(["def.return-type-mismatch"])
+      expect(returned('h[:k] << "s"', "5")).to eq(["def.return-type-mismatch"])
+      expect(returned('v = h[:k].last; h[:k] << "s"; v = 5', "v")).to eq(["def.return-type-mismatch"])
+    end
+
+    # The other marks say that the value may not be `nil`, and nothing of its class (#4131).
+    it "declines for no other reason than an element's, but over a `nil`" do
+      Rigor::Inference::ReportDoubt::DECLINING_RULES.each_key do |reason|
+        scope = Rigor::Scope.empty.with_local(:v, Rigor::Type::Combinator.constant_of(1))
+                            .with_report_doubt(%i[local v], reason)
+        read = Prism.parse("v = 1; v").value.statements.body.last
+        expect(described_class.declines?(read, scope, "def.return-type-mismatch")).to be(reason == :element)
+      end
+    end
+  end
+
   # A type that names no contents has no stale part.
   {
     "an untyped array" => ["[]", '<< "s"', "size.nope", "non-negative-int"],

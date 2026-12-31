@@ -720,14 +720,26 @@ RSpec.describe "bin/verify-changed spec selection" do
     end
   end
 
-  # #3324: the gates-config spec reads these four files, so a change to any of them selects it, in both tiers.
+  # #3324: the gates-config spec reads these five files, so a change to any of them selects it, in both tiers.
   describe "the self-check configuration split" do
-    %w[.rigor.gates.yml .rigor.dist.yml Makefile .github/workflows/ci.yml].each do |path|
+    inputs = %w[.rigor.gates.yml .rigor.effects.yml .rigor.dist.yml Makefile .github/workflows/ci.yml]
+
+    inputs.each do |path|
       it "selects the gates-config spec for a change to #{path}" do
         full, = selection_for(path)
         quick, = selection_for(path, quick: true)
         expect(full).to include("spec/rigor/self_check_gates_config_spec.rb")
         expect(quick).to include("spec/rigor/self_check_gates_config_spec.rb")
+      end
+
+      it "selects it when #{path} is deleted" do
+        spec = "spec/rigor/self_check_gates_config_spec.rb"
+        with_temp_repo(path => "x\n", spec => "# a stand-in\n") do |dir|
+          File.delete(File.join(dir, path))
+          out, err, status = Open3.capture3(clean_env, "bin/verify-changed", "HEAD", "--list-specs", chdir: dir)
+          expect(status.exitstatus).to eq(0), "#{out}\n#{err}"
+          expect(out.lines(chomp: true)).to include(spec)
+        end
       end
     end
   end

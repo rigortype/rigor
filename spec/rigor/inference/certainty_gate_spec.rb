@@ -212,6 +212,8 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         "lib/rigor/scope/raise_edge.rb" => [%i[same_raise_marks? report_doubts], *raise_readers],
         # Asks which names are marked already, and marks more.
         "loop_report_doubt.rb" => [%i[held_in report_doubts]],
+        # Carries the match globals' marks from the first pass past a `for` loop, and judges nothing (#4492).
+        "loop_head_doubt.rb" => [%i[with_match_globals_of report_doubts]],
         # Asks which slots are marked already, and marks more.
         "slot_narrowing_escape/doubt_trigger.rb" => [%i[after report_doubts], %i[mark_slots report_doubts]],
         # A narrowed edge rebinds a name and carries its mark on: the falsey edge of a truthiness test, and every edge

@@ -62,7 +62,11 @@ module Rigor
         # A capture whose pattern does not give the captured value's type (#4344).
         pattern_value: CALL_RULES,
         # An earlier run of a loop or block body may have left `$?` nil ({LastStatus.doubt_reentered}).
-        status: CALL_RULES
+        status: CALL_RULES,
+        # A later pass of a loop, or a `break`, may have left the class variable or global another value
+        # ({LoopHeadDoubt}).
+        loop: (CALL_RULES | ["def.return-type-mismatch", "flow.always-raises", "call.wrong-arity",
+                             "call.raise-non-exception"]).freeze
       }.freeze
 
       # The ref a call that reads the match data itself answers from.
@@ -157,6 +161,7 @@ module Rigor
       def variable_mark(kind, node, scope)
         name = node.instance_of?(Prism::NumberedReferenceReadNode) ? :"$#{node.number}" : node.name
         mark = scope.report_doubts[[kind, name]]
+        return unite(mark, (scope.report_doubts[[:reentered, name]] if scope.cvar(name))) if kind == :cvar
         return mark unless kind == :global
 
         if scope.global(name).nil?
@@ -269,7 +274,7 @@ module Rigor
 
       # `scope` past a write of `ref`, which ends what a loop's head says of a global too (`$~ = nil`).
       def unmark(ref, scope)
-        scope = scope.without_report_doubt([:reentered, ref.last]) if ref.first == :global
+        scope = scope.without_report_doubt([:reentered, ref.last]) if %i[global cvar].include?(ref.first)
         scope.without_report_doubt(ref)
       end
 

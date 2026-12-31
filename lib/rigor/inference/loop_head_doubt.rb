@@ -2,6 +2,8 @@
 
 require "prism"
 
+require_relative "../source/node_children"
+require_relative "captured_locals"
 require_relative "last_status"
 require_relative "match_rebinding"
 
@@ -17,7 +19,16 @@ module Rigor
     # scan of the loop, not a pass over it: the one a block's entry asks ({MatchRebinding.may_match?}), and the matches
     # it passes over ({MatchRebinding::Calls.past_scan?}). A lookup whose key may be a Regexp for all the analyzer
     # knows (`row[key]`) is no match by either.
+    #
+    # Issue #2244 — so with any other global and with a class variable the loop writes, which no fixpoint follows
+    # ({LoopRebinds.names}): `$n = 0; while true; $n += 1; break $n if $n > 2; end`. A bound one takes a `:loop` mark at
+    # the head, and past the loop ({.past}), where the type misses what a later pass or a `break` left. The question is
+    # which names the loop's own code writes ({.writes}).
     module LoopHeadDoubt
+      # The globals a program can write that have rules of their own.
+      SPECIAL_GLOBALS = Set[:$_, :$~, :$!, :$@].freeze
+      private_constant :SPECIAL_GLOBALS
+
       module_function
 
       # `head`, the scope a loop is entered with, marked for the `regions` that run again: its body, and the predicate
@@ -25,7 +36,42 @@ module Rigor
       def apply(head, *regions)
         regions.compact!
         head = doubt_match_globals(head) if head.match_globals_bound? && matches?(head, regions)
+        head = regions.reduce(head) { |acc, region| doubt_written(acc, region) } if variables?(head)
         LastStatus.doubt_reentered(head, *regions)
+      end
+
+      # `scope`, the one past a loop over `body`, with the mark on each name `body` writes that is still bound. On an
+      # unbound name the mark would stand for no binding, and withhold true reports once a guard narrows the name.
+      def past(scope, body)
+        scope = doubt_written(scope, body) if body && variables?(scope)
+        scope.report_doubts.reduce(scope) do |acc, (ref, reasons)|
+          next acc unless ref.first == :reentered && reasons.include?(:loop) && bound(acc, ref.last).nil?
+
+          acc.without_report_doubt(ref)
+        end
+      end
+
+      def variables?(scope) = !scope.globals.empty? || !scope.cvars.empty?
+
+      def doubt_written(scope, region)
+        names = scope.match_frame&.loop_writes(region) || writes(region)
+        names.reduce(scope) { |acc, name| bound(acc, name) ? acc.with_report_doubt([:reentered, name], :loop) : acc }
+      end
+
+      def bound(scope, name) = name.start_with?("@@") ? scope.cvar(name) : scope.global(name)
+
+      # The class variables and ordinary globals written under `node`, in a block or lambda too but not in a `def`,
+      # whose body runs only when it is called.
+      def writes(node, found = Set[])
+        return found if node.instance_of?(Prism::DefNode)
+
+        found << node.name if CapturedLocals::NON_LOCAL_WRITE_NODES.include?(node.class) && ordinary?(node.name)
+        node.rigor_each_child { |child| writes(child, found) }
+        found
+      end
+
+      def ordinary?(name)
+        name.start_with?("@@") || (name.start_with?("$") && !SPECIAL_GLOBALS.include?(name))
       end
 
       # `Scope#doubt_match_globals` under refs of their own, so that dropping one takes no mark another rule set.
@@ -47,7 +93,8 @@ module Rigor
         frame = head.match_frame
         !frame.nil? && frame.closure_matches_now?(head)
       end
-      private_class_method :doubt_match_globals, :matches?, :matching_closure?
+      private_class_method :doubt_match_globals, :matches?, :matching_closure?, :variables?, :doubt_written, :bound,
+                           :ordinary?
     end
   end
 end

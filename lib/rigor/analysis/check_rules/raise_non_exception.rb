@@ -61,6 +61,7 @@ module Rigor
 
           operand_type = scope.type_of(arg)
           return nil unless raise_operand_verdict(operand_type, scope) == :illegal
+          return nil if Inference::ReportDoubt.declines?(arg, scope, RULE_RAISE_NON_EXCEPTION)
 
           build_raise_non_exception_diagnostic(path, call_node, operand_type)
         end

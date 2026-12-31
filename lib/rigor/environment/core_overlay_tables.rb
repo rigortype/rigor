@@ -74,18 +74,15 @@ module Rigor
       }.freeze
       private_constant :RBS_LINE_CORE_OVERLAYS
 
-      # The namespace an overlay declares a method on when it adds one through `include` / `extend`, so that another
-      # declaration of the same method overrides it instead of colliding (`data/core_overlay/process.rbs`).
-      OVERLAY_MODULE_PREFIX = "RigorCoreOverlay::"
-      private_constant :OVERLAY_MODULE_PREFIX
+      # Overlay modules whose methods every owner question answers as the class's: the overlay corrects only the
+      # method's signature, and Ruby has no such module. {GuardedDefinitionBuilder} rewrites the owner as it builds a
+      # definition. A further row needs proof that the module's method runs no project code, however it is called:
+      # an owner read as core keeps a guard's narrowing across the call.
+      OWNER_STAND_INS = {
+        "::RigorCoreOverlay::ErrnoInitialize" => "::SystemCallError"
+      }.freeze
 
       module_function
-
-      # @param name — an RBS class or module name, `::`-rooted or not.
-      # @return true when `name` is one of those modules.
-      def overlay_module?(name)
-        name.to_s.delete_prefix("::").start_with?(OVERLAY_MODULE_PREFIX)
-      end
 
       # @param path — a `data/core_overlay/` file.
       # @param loaded_library_names — libraries that actually resolved on this loader.

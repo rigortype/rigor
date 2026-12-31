@@ -16,7 +16,8 @@
 # One method on a `RigorCoreOverlay` module that each class includes: the include sits ahead of `SystemCallError`,
 # whose own declaration stays as upstream writes it, and a later direct declaration from rbs or a project `sig/`
 # overrides it instead of raising `DuplicatedMethodDefinitionError` for the whole class (see `process.rbs`).
-# Classes below these (`IO::EAGAINWaitReadable`, a project's subclass) inherit it.
+# Classes below these (`IO::EAGAINWaitReadable`, a project's subclass) inherit it. Ruby has no such module, so the
+# method's owner reads as `SystemCallError` (`CoreOverlayTables::OWNER_STAND_INS`).
 #
 # RBS has no form that says this once for every class, so each is listed. The list is the one `core/errno.rbs`
 # declares; `spec/rigor/environment/errno_initialize_overlay_spec.rb` fails when the two differ.

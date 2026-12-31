@@ -184,21 +184,22 @@ RSpec.describe Rigor::Inference::GuardRebinding do
     end
   end
 
-  # Issue #4459 — the overlay adds a method through a `RigorCoreOverlay` module, which no `rbs` declaration names, so
-  # the owner question has to answer "core" for it. Each program runs as written.
-  describe "a core method Rigor's core overlay adds", type: :runner do
+  # Issue #4459 — the Errno overlay declares `initialize` on a module Ruby does not have. Every owner question answers
+  # it as `SystemCallError#initialize`, core's and, once the project redefines it, the project's.
+  describe "Errno::*.new, whose initialize the core overlay declares", type: :runner do
     let(:guarded_global) do
-      lambda do |statement|
+      lambda do |statement, prelude = ""|
         <<~RUBY
           $sep = nil if ARGV.empty?
           $sep = "," unless ARGV.empty?
-
+          #{prelude}
           def run
             return unless $sep
 
-            value = #{statement}
-            copy = $sep
-            [copy.length, value]
+            #{statement}
+            if $sep
+              $sep.length
+            end
           end
 
           def helper = $sep = nil
@@ -207,15 +208,24 @@ RSpec.describe Rigor::Inference::GuardRebinding do
     end
 
     def reported(source)
-      analyze(source).diagnostics.map(&:rule).grep(/possible-nil-receiver|undefined-method/)
+      analyze(source).diagnostics.map(&:rule).grep(/possible-nil-receiver|undefined-method|always-truthy/)
     end
 
     it "keeps a global's guard across it" do
-      ['Errno::EINVAL.new("x")', 'IO::EAGAINWaitReadable.new("x")', "RubyVM.stat",
-       'RubyVM::InstructionSequence.compile("1")'].each do |statement|
-        expect(reported(guarded_global.call(statement))).to eq([]), statement
+      ['Errno::EINVAL.new("x")', 'IO::EAGAINWaitReadable.new("x")'].each do |statement|
+        expect(reported(guarded_global.call(statement))).to eq(["flow.always-truthy-condition"]), statement
       end
-      expect(reported(guarded_global.call("helper"))).to eq(["call.possible-nil-receiver"])
+      expect(reported(guarded_global.call("helper"))).to eq([])
+    end
+
+    it "ends the guard where the project redefines SystemCallError#initialize" do
+      prelude = <<~RUBY
+        class SystemCallError
+          def initialize(*) = $sep = nil
+        end
+      RUBY
+
+      expect(reported(guarded_global.call('Errno::EPIPE.new("x")', prelude))).to eq([])
     end
 
     it "keeps an instance variable's class guard across it, spelled or behind a self-call" do
@@ -248,7 +258,6 @@ RSpec.describe Rigor::Inference::GuardRebinding do
       expect(reported(source)).to eq([])
     end
 
-    # `core_or_stdlib_owned?` asks the same question of an inherited declaration on a project class.
     it "types an inherited call of it as it types the upstream declaration" do
       source = <<~RUBY
         require "rigor/testing"

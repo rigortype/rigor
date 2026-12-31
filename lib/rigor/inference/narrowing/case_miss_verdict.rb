@@ -4,7 +4,6 @@ require "prism"
 
 require_relative "../error_info"
 require_relative "../external_ancestor_resolution"
-require_relative "../../environment/core_overlay_tables"
 require_relative "../../reflection"
 require_relative "../../type"
 
@@ -219,7 +218,7 @@ module Rigor
           return false unless ancestor.respond_to?(:name)
 
           anc_name = ancestor.name.to_s.delete_prefix("::")
-          return false if anc_name == self_name || Environment::CoreOverlayTables.overlay_module?(anc_name)
+          return false if anc_name == self_name || anc_name.start_with?("RigorCoreOverlay::")
 
           side = ancestor.is_a?(::RBS::Definition::Ancestor::Singleton) ? :singleton : :instance
           if RBS_ROOT_ANCESTORS.include?(anc_name)

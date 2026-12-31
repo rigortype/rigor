@@ -46,6 +46,15 @@ RSpec.describe "Errno::*#initialize (core overlay, #4459)", type: :runner do
     expect(method.method_types.map(&:to_s)).to eq(["(?::string? msg, ?::_ToS func) -> void"])
   end
 
+  it "reads its owner as SystemCallError, the class Ruby defines it on" do
+    loader = Rigor::Environment::RbsLoader.new(libraries: [])
+    methods = [loader.instance_definition("Errno::ENOENT").methods[:initialize],
+               loader.singleton_definition("IO::EAGAINWaitReadable").methods[:new]]
+
+    expect(methods.flat_map { |method| [method.defined_in.to_s, method.implemented_in.to_s] }.uniq)
+      .to eq(["::SystemCallError"])
+  end
+
   it "accepts every form on every class the signatures declare" do
     source = upstream.map do |name|
       %(#{name}.new\n#{name}.new("msg")\n#{name}.new("msg", "func")\n#{name}.new(nil)\n)

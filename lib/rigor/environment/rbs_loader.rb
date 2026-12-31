@@ -2464,14 +2464,6 @@ module Rigor
         core_stdlib_classes.include?(class_name.to_s.delete_prefix("::"))
       end
 
-      # True when a method declared on `owner` (an `RBS::Definition::Method#defined_in`) is Ruby core's or the standard
-      # library's: `owner` is one of their classes or modules, or a module Rigor's core overlay adds a core method
-      # through ({CoreOverlayTables.overlay_module?}). Ask this of a method's owner and {#core_or_stdlib_class?} of a
-      # receiver: the latter is false for an overlay module, so it read `Errno::ENOENT.new` as foreign code.
-      def core_or_stdlib_owner?(owner)
-        CoreOverlayTables.overlay_module?(owner) || core_or_stdlib_class?(owner)
-      end
-
       # Issue #2884 — true when every declaration of `method_definition` (an `RBS::Definition::Method`) is in a named
       # buffer outside the `rbs` gem's `core/` and `stdlib/` trees: a project, gem or collection signature wrote it.
       # Attributed by buffer name, as {#core_or_stdlib_class?} is; a declaration whose buffer name is lost (an old
@@ -2494,7 +2486,7 @@ module Rigor
       def honoured_singleton_new?(method_definition)
         method_definition.defs.all? { |type_def| explicit_singleton_new_member?(type_def.member) } &&
           declared_outside_core_stdlib?(method_definition) &&
-          !core_or_stdlib_owner?(method_definition.defined_in.to_s)
+          !core_or_stdlib_class?(method_definition.defined_in.to_s)
       end
 
       def explicit_singleton_new_member?(member)

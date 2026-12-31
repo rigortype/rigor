@@ -283,7 +283,7 @@ module Rigor
         loader = scope.environment.rbs_loader
         return true if loader.nil?
 
-        !(loader.core_or_stdlib_owner?(owner) && loader.core_or_stdlib_class?(class_name))
+        !(loader.core_or_stdlib_class?(owner) && loader.core_or_stdlib_class?(class_name))
       end
 
       # A universal method is foreign only when it calls another method of the receiver the project defines

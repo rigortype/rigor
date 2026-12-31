@@ -20,8 +20,8 @@
 # attempt that actually ran it — and fails unless every chosen shard restored the same timing file.
 # Given one timing file the cut is deterministic, so matching digests are what makes reports from
 # different attempts one partition; a differing digest means the slices may overlap or leave tests out,
-# whatever their counts sum to. The workflow's timing-cache job makes the digests agree by construction;
-# this is the backstop for when that fails.
+# whatever their counts sum to. The workflow's `changes` job resolves one key for every shard, which makes the
+# digests agree by construction; this is the backstop for when that fails.
 #
 # Newest-per-shard is sound only because a green shard always uploads: the provenance record is written
 # before the tests start, and the upload runs `if: always()`. A shard that ran but uploaded nothing failed,

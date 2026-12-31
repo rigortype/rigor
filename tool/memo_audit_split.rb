@@ -25,7 +25,10 @@
 # so the log reads like the single run's. The exit status is 1 when any part exited non-zero, which
 # keeps the step's exit status the gate.
 #
-# Usage: bundle exec ruby tool/memo_audit_split.rb --config PATH [--parts N] [DIR...]
+# `--share I/N` runs every Nth part starting at the Ith, so N jobs cover the parts between them. The parts are cut the
+# same whatever the share, so spreading them over jobs audits exactly what one job does.
+#
+# Usage: bundle exec ruby tool/memo_audit_split.rb --config PATH [--parts N] [--share I/N] [DIR...]
 #   PATH is the configuration each part checks with: CI passes `.rigor.gates.yml`, and
 #   spec/rigor/self_check_gates_config_spec.rb holds the step to it. DIR defaults to `lib`. N defaults to
 #   the processor count.
@@ -63,6 +66,11 @@ module MemoAuditSplit
     bins.map { |_, paths| paths.sort }
   end
 
+  # `part number => files` for the parts share `index` of `count` runs.
+  def shared(parts, index, count)
+    parts.each.with_index(1).select { |_, number| number % count == index % count }.to_h(&:reverse)
+  end
+
   # The audit over `files` with `config` as an argv for `Process.spawn`. Run under `bundle exec`, so the
   # bundle the tool loaded is the one each part inherits.
   def audit_command(files, config) = [RbConfig.ruby, *CHECK, "--config", config, *files]
@@ -98,39 +106,60 @@ module MemoAuditSplit
   # "exit N", or the signal that ended the part (the OOM killer's SIGKILL, say).
   def ended(status) = status.signaled? ? "killed by #{Signal.signame(status.termsig)}" : "exit #{status.exitstatus}"
 
-  def report(results, out)
-    results.each.with_index(1) do |result, index|
+  # `results` by part number, out of `total` parts.
+  def report(results, total, out)
+    results.each do |index, result|
       out.puts format("== memo audit part %<i>d/%<n>d: %<f>d files, %<s>.0fs, %<e>s",
-                      i: index, n: results.size, f: result.files.size, s: result.seconds, e: result.ended)
+                      i: index, n: total, f: result.files.size, s: result.seconds, e: result.ended)
       out.print result.output
     end
   end
 
-  def main(argv, out: $stdout)
-    count = Etc.nprocessors
+  # `[config, part count, [share index, share count], directories]`.
+  def options(argv)
     config = nil
+    count = Etc.nprocessors
+    share = [1, 1]
     dirs = OptionParser.new do |o|
       o.on("--config PATH") { |path| config = path }
       o.on("--parts N", Integer) { |n| count = n }
+      o.on("--share I/N", %r{\A\d+/\d+\z}) { |text| share = text.split("/").map(&:to_i) }
     end.parse(argv)
-    dirs = ["lib"] if dirs.empty?
-    return usage("--config is required") unless config
-    return usage("--parts must be at least 1") if count < 1
+    [config, count, share, dirs.empty? ? ["lib"] : dirs]
+  end
 
+  def option_problem(config, count, share)
+    return "--config is required" unless config
+    return "--parts must be at least 1" if count < 1
+
+    "--share must be I/N with I from 1 to N" unless share.first.between?(1, share.last)
+  end
+
+  def empty_problem(dirs)
     empty = dirs.select { |dir| files([dir]).empty? }
-    return usage("no .rb files under #{empty.join(', ')}") unless empty.empty?
+    "no .rb files under #{empty.join(', ')}" unless empty.empty?
+  end
+
+  def main(argv, out: $stdout)
+    config, count, share, dirs = options(argv)
+    problem = option_problem(config, count, share) || empty_problem(dirs)
+    return usage(problem) if problem
 
     found = files(dirs)
-    results = run(parts(found, count), config)
-    report(results, out)
-    results.all? { |result| result.status.zero? } ? 0 : 1
+    all = parts(found, count)
+    mine = shared(all, *share)
+    return usage("share #{share.join('/')} of #{all.size} part(s) is empty") if mine.empty?
+
+    results = mine.keys.zip(run(mine.values, config)).to_h
+    report(results, all.size, out)
+    results.values.all? { |result| result.status.zero? } ? 0 : 1
   rescue OptionParser::ParseError => e
     usage(e.message)
   end
 
   def usage(message)
     warn "#{$PROGRAM_NAME}: #{message}"
-    warn "usage: #{$PROGRAM_NAME} --config PATH [--parts N] [DIR...]"
+    warn "usage: #{$PROGRAM_NAME} --config PATH [--parts N] [--share I/N] [DIR...]"
     2
   end
 end

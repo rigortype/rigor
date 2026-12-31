@@ -11,6 +11,8 @@ require "rigor/configuration"
 require_relative "spec_tmpdir"
 
 module RunnerHelpers
+  CHECKOUT_ROOT = File.realpath("../..", __dir__)
+
   # Per-spec-process shared `Cache::Store`. Specs typically
   # exercise `Analysis::Runner` against many small fixtures
   # that all consult the same RBS core + stdlib environment;
@@ -61,6 +63,27 @@ module RunnerHelpers
 
     def sig_cache_root
       @sig_cache_root ||= SpecTmpdir.suite_lifetime("rigor-spec-sig-")
+    end
+
+    # Runs the block from a small project when the working directory is the checkout itself. An in-memory
+    # `analyze(source)` run from there took Rigor's own `sig/` and `lib/` for the project's: every call read all of
+    # both, and the example's source was checked against Rigor's own classes. An example that chose its own working
+    # directory keeps it.
+    #
+    # The project holds the signature of `Rigor::Testing` and nothing else. Without it an example's
+    # `include Rigor::Testing` names an unknown module, the engine withholds reports on the receiver, and an example
+    # that expects no report passes without checking anything.
+    def outside_checkout(&)
+      return yield unless Dir.pwd == CHECKOUT_ROOT
+
+      Dir.chdir(testing_project_root, &)
+    end
+
+    def testing_project_root
+      @testing_project_root ||= SpecTmpdir.suite_lifetime("rigor-spec-project-").tap do |root|
+        FileUtils.mkdir_p(File.join(root, "sig"))
+        FileUtils.cp(File.join(CHECKOUT_ROOT, "sig/rigor/testing.rbs"), File.join(root, "sig"))
+      end
     end
 
     # Materialises a `sig:` hash to a content-keyed directory under {.sig_cache_root}. Returns the directory path so the
@@ -157,9 +180,11 @@ module RunnerHelpers
       memory_config = Rigor::Configuration.new(
         "bundler" => { "auto_detect" => false }, "rbs_collection" => { "auto_detect" => false }
       )
-      result = Rigor::Analysis::Runner.new(
-        configuration: memory_config, cache_store: effective_cache, explain: explain
-      ).run_source(source: source, path: "code.rb")
+      result = RunnerHelpers.outside_checkout do
+        Rigor::Analysis::Runner.new(
+          configuration: memory_config, cache_store: effective_cache, explain: explain
+        ).run_source(source: source, path: "code.rb")
+      end
       return InternalAnalyzerErrorGuard.check!(result, context: "RunnerHelpers#analyze")
     end
 

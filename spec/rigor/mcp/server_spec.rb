@@ -16,9 +16,19 @@ require "rigor/cache/incremental_snapshot"
 RSpec.describe Rigor::MCP::Server do
   subject(:server) { described_class.new(err: StringIO.new) }
 
-  # The tool calls run from the repository root against its own `lib/`, so `.rigor.dist.yml`'s `.rigor/cache` would
-  # land in the checkout, and a later spec in the same CI worker read it back (issue #4118: the language server's
-  # read-only store found a warm env there). Every cache root under the cwd's `.rigor/` goes to a tmpdir instead.
+  # The tool calls run from a project of one file, a copy of `lib/rigor/version.rb` at the same relative path. Run from
+  # the repository root they took the whole checkout for the project, about 20 s of CI time for each check.
+  around do |example|
+    version_file = File.expand_path("../../../lib/rigor/version.rb", __dir__)
+    Dir.mktmpdir("rigor-mcp-server-spec-") do |dir|
+      FileUtils.mkdir_p(File.join(dir, "lib", "rigor"))
+      FileUtils.cp(version_file, File.join(dir, "lib", "rigor", "version.rb"))
+      Dir.chdir(dir) { example.run }
+    end
+  end
+
+  # Every cache root under the cwd's `.rigor/` goes to a tmpdir of its own, so no example can leave a cache where a
+  # later spec in the same CI worker reads it back (issue #4118).
   let(:spec_cache_dir) { Dir.mktmpdir("rigor-mcp-server-spec-cache-") }
 
   after { FileUtils.rm_rf(spec_cache_dir) }
@@ -444,7 +454,7 @@ RSpec.describe Rigor::MCP::Server do
       expect(parsed["diagnostics"]).to be_an(Array)
     end
 
-    it "writes its cache under the spec's tmpdir, not the checkout's .rigor/cache" do
+    it "writes its cache under the spec's tmpdir, not the project's .rigor/cache" do
       tool_call("rigor_check", { "paths" => ["lib/rigor/version.rb"] })
 
       expect(Dir.glob(File.join(spec_cache_dir, "cache", "rbs.environment", "**", "*.entry"))).not_to be_empty

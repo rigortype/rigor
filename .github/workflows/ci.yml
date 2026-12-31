@@ -45,7 +45,8 @@ on:
   # A push to master reuses the merge queue's attested result (the changes
   # job), and a reused push run neither saves master's caches (the timing
   # file, RuboCop's, the warm self-check's, every Ruby job's bundle cache,
-  # the Nix store) nor checks master in full. This daily run does both, at
+  # the Nix store) nor checks master in full. This daily run does both, and
+  # is the routine run on every supported Ruby (changes' `rubies` output), at
   # 04:37 UTC, inside the 03-07 UTC band when ci.yml runs least.
   schedule:
     - cron: "37 4 * * *"
@@ -99,6 +100,9 @@ jobs:
       scripts: ${{ steps.detect.outputs.scripts }}
       reused: ${{ steps.detect.outputs.reused }}
       tree: ${{ steps.tree.outputs.tree }}
+      rubies: ${{ steps.rubies.outputs.rubies }}
+      newest_ruby: ${{ steps.rubies.outputs.newest }}
+      timings_key: ${{ steps.timings.outputs.key }}
       # 'false' on a pull_request run for a draft PR: the light gate. Only
       # this job, lint (on a code PR) and docs-check (on a no-code PR) run;
       # every heavy job gates on `full == 'true'`. "CI required" is skipped
@@ -319,42 +323,81 @@ jobs:
             echo "nix=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # ── 0a. The timing file every shard partitions ──────────────────
-  # Shards agree on which tests are theirs only while they cut the SAME
-  # timing file (see the test job's cache step). Each shard used to
-  # prefix-match the newest cache on its own, and three jobs that do not
-  # start together can see different "newest" caches: in run 35974654728
-  # the third shard started 37s after its siblings and restored the cache
-  # a concurrent master run had saved in between. So the newest key is
-  # resolved ONCE, here, and every shard restores exactly that key.
-  #
-  # It also keeps "Re-run failed jobs" on one file: this job succeeded,
-  # so a partial rerun reuses its output and the re-run shard restores
-  # the file its siblings cut. Were that output ever lost, the shard
-  # would restore nothing and shard-coverage refuses the mismatch.
-  #
-  # Both Rubies of the test matrix cut this one file, and only 4.0's
-  # measurements are saved back: it needs to be the same for the shards of
-  # one Ruby, and a file's weight relative to its peers barely depends on
-  # which Ruby measured it.
-  timing-cache:
-    name: Resolve the shards' timing cache
-    needs: changes
-    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
-    # Stay on GitHub-hosted runners with `test` and `shard-coverage`: Blacksmith's cache backend is separate.
-    runs-on: ubuntu-latest
-    outputs:
-      key: ${{ steps.lookup.outputs.cache-matched-key }}
-    steps:
+      # Which Rubies the suite, the excluded specs and the self-check run on.
+      #
+      # Maintainer decision (2026-12-31): a pull request and its merge-queue
+      # run test 4.0 alone, the Ruby the Flake develops on. Testing 4.1 beside
+      # it cost eight jobs per run, about a third of a run's runner time, and
+      # the runners were saturated: jobs waited up to 20 minutes to start. The
+      # newer series is tested by the daily scheduled run, and by any run whose
+      # diff touches a file below: the version, which only release prep
+      # changes, so no release ships untested on 4.1, and the files that decide
+      # which Rubies and gems are supported. For any other branch, dispatch
+      # ruby-next.yml on it with `-f ruby=4.1`.
+      #
+      # `series` lists every minor series rigortype.gemspec's
+      # required_ruby_version admits, oldest first. A diff that errors, or a
+      # run with no base to diff against, tests them all.
+      - name: Choose the Ruby versions
+        id: rubies
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        run: |
+          series='["4.0", "4.1"]'
+          if [ "${{ github.event_name }}" != "schedule" ] && [ -n "$BASE_SHA" ] &&
+             git diff --quiet "$BASE_SHA...$HEAD_SHA" -- \
+               lib/rigor/version.rb rigortype.gemspec Gemfile Gemfile.lock .github/workflows/ci.yml; then
+            rubies=$(jq -c '.[:1]' <<<"$series")
+          else
+            rubies=$(jq -c . <<<"$series")
+          fi
+          echo "Testing on $rubies"
+          {
+            echo "rubies=$rubies"
+            echo "newest=$(jq -r 'if length > 1 then .[-1] else "" end' <<<"$rubies")"
+          } >> "$GITHUB_OUTPUT"
+
+      # Shards agree on which tests are theirs only while they cut the SAME
+      # timing file (see the test job's cache step). Each shard used to
+      # prefix-match the newest cache on its own, and three jobs that do not
+      # start together can see different "newest" caches: in run 35974654728
+      # the third shard started 37s after its siblings and restored the cache
+      # a concurrent master run had saved in between. So the newest key is
+      # resolved ONCE, here, and every shard restores exactly that key.
+      #
+      # It also keeps "Re-run failed jobs" on one file: this job succeeded,
+      # so a partial rerun reuses its output and the re-run shard restores
+      # the file its siblings cut. Were that output ever lost, the shard
+      # would restore nothing and shard-coverage refuses the mismatch.
+      #
+      # Asked of the REST API, not of actions/cache: this job runs on
+      # Blacksmith, whose cache backend is separate from the one the shards
+      # read. As a job of its own on a GitHub-hosted runner, this
+      # four-second lookup waited up to 15 minutes for a runner while every
+      # shard waited for it. The refs are the ones actions/cache may restore
+      # from, in its order: this run's own, then master. A failed lookup is a
+      # cold start for every shard alike.
+      #
+      # Every Ruby of the test matrix cuts this one file, and only 4.0's
+      # measurements are saved back: it needs to be the same for the shards of
+      # one Ruby, and a file's weight relative to its peers barely depends on
+      # which Ruby measured it.
       - name: Find the newest timing cache
-        id: lookup
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: tmp/binpacker.timings
-          # Never saved, so only the restore-keys prefix can match.
-          key: binpacker-timings-v2-${{ runner.os }}-ruby4.0-lookup
-          restore-keys: binpacker-timings-v2-${{ runner.os }}-ruby4.0-
-          lookup-only: true
+        id: timings
+        if: steps.detect.outputs.code == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          key=""
+          for ref in "$GITHUB_REF" refs/heads/master; do
+            key=$(gh api --method GET "repos/$REPO/actions/caches" -f key=binpacker-timings-v3-Linux-ruby4.0- \
+              -f ref="$ref" -f sort=created_at -f direction=desc -f per_page=1 --jq '.actions_caches[0].key // ""') || key=""
+            [ -n "$key" ] && break
+          done
+          echo "Timing cache: ${key:-none, cold start}"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
 
   # ── 1. RSpec suite (via binpacker) ──────────────────────────────
   # The suite is the workflow's critical path, and a runner's core count is
@@ -375,7 +418,7 @@ jobs:
   # this floor the only lever is a cheaper `runner_spec.rb`.
   test:
     name: Tests (Ruby ${{ matrix.ruby }}, shard ${{ matrix.shard }}/3)
-    needs: [changes, timing-cache]
+    needs: changes
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # A backstop for a shard that stops making progress, which otherwise holds a runner for six hours (#4368). Twice
@@ -384,8 +427,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Every minor series rigortype.gemspec's required_ruby_version admits.
-        ruby: ["4.0", "4.1"]
+        ruby: ${{ fromJSON(needs.changes.outputs.rubies) }}
         shard: [1, 2, 3]
     steps:
       - name: Checkout
@@ -406,7 +448,7 @@ jobs:
       # weighting automatically — no cold-start breakage. The file is
       # written at the end of each successful run and saved for the next.
       #
-      # Every shard restores the ONE key the timing-cache job resolved,
+      # Every shard restores the ONE key the changes job resolved,
       # never a prefix match of its own, so all three cut the same
       # partition. That is not a nicety — shards agree on which tests are
       # theirs only while they agree on the timings, and the
@@ -417,10 +459,10 @@ jobs:
       # its own slice re-measured, and a cache keeps one of them, so when
       # each shard saved its own key the next run restored one shard's
       # measurements and the other two slices' were thrown away. The
-      # shards upload their files instead, and shard-coverage folds them
+      # shards upload their files instead, and save-timings folds them
       # into one with `binpacker shards-merge` and saves that.
       #
-      # `v2` is a manual generation token, bumped to discard the history.
+      # `v3` is a manual generation token, bumped to discard the history.
       # binpacker weighs a file by summing the median of every `[file, name]`
       # entry it holds, and `compact!` prunes samples per test but never the
       # tests themselves — so an entry for a test that no longer exists under
@@ -432,11 +474,11 @@ jobs:
       # deviation 43.6%). Bump this token whenever a spec file is split,
       # renamed, or deleted; one run then re-measures from filesize weighting.
       - name: Restore binpacker timing file
-        if: needs.timing-cache.outputs.key != ''
+        if: needs.changes.outputs.timings_key != ''
         uses: actions/cache/restore@v6.1.0
         with:
           path: tmp/binpacker.timings
-          key: ${{ needs.timing-cache.outputs.key }}
+          key: ${{ needs.changes.outputs.timings_key }}
           fail-on-cache-miss: true
 
       # Which timing file this shard is about to partition, recorded
@@ -450,7 +492,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
-          TIMINGS_KEY: ${{ needs.timing-cache.outputs.key }}
+          TIMINGS_KEY: ${{ needs.changes.outputs.timings_key }}
         run: |
           mkdir -p tmp
           if [[ -f tmp/binpacker.timings ]]; then
@@ -535,7 +577,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby: ["4.0", "4.1"]
+        ruby: ${{ fromJSON(needs.changes.outputs.rubies) }}
         shard: [1, 2, 3]
     steps:
       - name: Checkout
@@ -575,7 +617,7 @@ jobs:
   # takes each shard's report from the newest attempt that ran it, and
   # fails unless every chosen shard partitioned the same timing file (the
   # digest each shard records before its run). Matching counts alone
-  # cannot vouch for two different cuts. The timing-cache job makes the
+  # cannot vouch for two different cuts. The changes job's lookup makes the
   # digests agree by construction, so a mismatch means that failed — a
   # cache evicted mid-run, or a rerun that lost the resolved key; re-run
   # ALL jobs. Re-running only this job, with the matrix green, re-checks
@@ -584,21 +626,19 @@ jobs:
   # Runs whenever the matrix was not outright cancelled, so a mismatch
   # still surfaces when one shard failed.
   #
-  # It is also where the matrix's timing files become the next run's cache:
-  # the reports it vouches for and the files it merges come from the same
-  # chosen attempts (see the test job's restore step for why no shard
-  # saves its own).
+  # The matrix's timing files become the next run's cache in the save-timings
+  # job below, not here: that needs a GitHub-hosted runner, whose queue this
+  # gate waited in for two to six minutes to run for twenty seconds.
   shard-coverage:
     name: Shard coverage (Ruby ${{ matrix.ruby }}, every test ran)
-    needs: [changes, timing-cache, test]
-    # Stay on GitHub-hosted runners with `test` and `timing-cache`: Blacksmith's cache backend is separate.
-    runs-on: ubuntu-latest
+    needs: [changes, test]
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     # Each Ruby's shards are one split of the suite, checked on its own. The
     # job itself runs on 4.0 either way: it only reads reports.
     strategy:
       fail-fast: false
       matrix:
-        ruby: ["4.0", "4.1"]
+        ruby: ${{ fromJSON(needs.changes.outputs.rubies) }}
     if: always() && needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true' && needs.test.result != 'cancelled'
     steps:
       - name: Checkout
@@ -629,43 +669,74 @@ jobs:
       - name: Assert the shards covered the whole suite
         run: bundle exec binpacker shards-check selected/binpacker-report-*.json
 
+  # Folds the 4.0 shards' measurements into the timing file the next run cuts.
+  # The reports shard-coverage vouches for and the files merged here come from
+  # the same chosen attempts, since both pick them with the same script (see
+  # the test job's restore step for why no shard saves its own).
+  #
+  # It maintains a cache and gates nothing, so it is not in `required`: a base
+  # evicted before a late "Re-run failed jobs", or a merge that fails, costs
+  # one run's measurements.
+  #
+  # Not on a merge-queue ref (#2139): the queue's throwaway ref is read by no
+  # other run, and its entry counts against the 10 GB cache budget. The test
+  # job's restore still reads master's timings.
+  save-timings:
+    name: Save the shard timings
+    needs: [changes, test, shard-coverage]
+    if: needs.test.result == 'success' && needs.shard-coverage.result == 'success' && github.event_name != 'merge_group'
+    # A failed save must not turn the run red: the daily run's conclusion is read as master's verdict.
+    continue-on-error: true
+    timeout-minutes: 10
+    # Stay on GitHub-hosted runners with `test`: Blacksmith's cache backend is separate.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1.351.0
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+
+      - name: Download shard run reports
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: binpacker-report-ruby4.0-*
+          path: reports
+
+      - name: Select each shard's newest report
+        run: bundle exec ruby tool/shard_report_select.rb reports selected
+
       # The file every shard restored, which the merge needs to tell, per
       # test, which shard re-measured it. Absent on a cold start.
-      #
-      # These three steps maintain a cache; they gate nothing. So each is
-      # `continue-on-error`: a base evicted before a late "Re-run failed
-      # jobs", or a merge that fails, costs one run's measurements and
-      # must not turn the coverage check above red.
       - name: Restore the timing file the shards started from
-        continue-on-error: true
-        if: matrix.ruby == '4.0' && needs.test.result == 'success' && github.event_name != 'merge_group' && needs.timing-cache.outputs.key != ''
+        if: needs.changes.outputs.timings_key != ''
         uses: actions/cache/restore@v6.1.0
         with:
           path: tmp/binpacker.timings
-          key: ${{ needs.timing-cache.outputs.key }}
+          key: ${{ needs.changes.outputs.timings_key }}
           fail-on-cache-miss: true
 
       - name: Merge the shards' timing files
-        id: merge
-        if: matrix.ruby == '4.0' && needs.test.result == 'success' && github.event_name != 'merge_group'
-        continue-on-error: true
         shell: bash
         run: |
+          mkdir -p tmp
           shopt -s nullglob
           shards=(selected/binpacker-timings-*)
           base=()
           [[ -f tmp/binpacker.timings ]] && base=(--base tmp/binpacker.timings)
           bundle exec binpacker shards-merge "${base[@]}" --output tmp/binpacker.timings "${shards[@]}"
 
-      # Not on a merge-queue ref (#2139): the queue's throwaway ref is read by no other run, and its entry counts
-      # against the 10 GB cache budget. The test job's restore still reads master's timings.
       - name: Save the merged timing file
-        if: matrix.ruby == '4.0' && needs.test.result == 'success' && github.event_name != 'merge_group' && steps.merge.outcome == 'success'
-        continue-on-error: true
         uses: actions/cache/save@v6.1.0
         with:
           path: tmp/binpacker.timings
-          key: binpacker-timings-v2-${{ runner.os }}-ruby4.0-${{ github.run_id }}-${{ github.run_attempt }}-merged
+          key: binpacker-timings-v3-${{ runner.os }}-ruby4.0-${{ github.run_id }}-${{ github.run_attempt }}-merged
 
   # ── 2. RBS compatibility (3.x + 4.x) ────────────────────────────
   rbs-compat:
@@ -1010,7 +1081,10 @@ jobs:
           # check aborts the script before the jq print / artifact write, so
           # the job would go red with no diagnostic output and no artifact.
           rigor_exit=0
-          bundle exec exe/rigor check --format json --fail-on=warning lib > rigor-raw.json || rigor_exit=$?
+          # `--cache-stats` goes to stderr under `--format json`; the assertion below reads it.
+          bundle exec exe/rigor check --format json --cache-stats --fail-on=warning lib \
+            > rigor-raw.json 2> rigor-stderr.txt || rigor_exit=$?
+          cat rigor-stderr.txt >&2
           # Print human-readable diagnostic lines to the CI log.
           jq -r '.diagnostics[] |
             "\(.path):\(.line):\(.column): \(.severity): \(.message)"' \
@@ -1024,12 +1098,11 @@ jobs:
 
       # Issue #427 — the anti-vacuity assertion, the shape `make check-mutation-cache` already uses on
       # its own warm arm.  It asserts `rbs.environment` was SERVED this run, which is the difference
-      # between "a cache was read" and "the cache that can be wrong was read".  Runs after the
-      # self-check; it re-establishes the measured run's cache state itself, because that run writes the
-      # whole-run slot back.
+      # between "a cache was read" and "the cache that can be wrong was read".  It reads the
+      # statistics the self-check above printed, so it judges the very run the diff compares.
       - name: Assert the warm arm was served from cache
         if: matrix.cache == 'warm'
-        run: bundle exec ruby tool/warm_cache_assertion.rb lib
+        run: bundle exec ruby tool/warm_cache_assertion.rb rigor-stderr.txt
 
       # Upload even when the check found errors so the diff job always
       # has both artifacts to compare.
@@ -1056,15 +1129,16 @@ jobs:
           path: .rigor/cache
           key: ${{ steps.restore-cache.outputs.cache-primary-key }}
 
-  # ── 4a. Self-check on Ruby 4.1 ──────────────────────────────────
+  # ── 4a. Self-check on the newest Ruby ───────────────────────────
   # The checks above run on 4.0, the Ruby the Flake develops on; the engine
   # reads some answers off the Ruby running it (constant folding, reflection),
-  # so its own findings must hold on 4.1 too. A job of its own because the
+  # so its own findings must hold on the newest series too. A job of its own because the
   # warm/cold pair feeds a cache and a diff that belong to one Ruby.
   self-check-ruby:
-    name: Self-check (Ruby 4.1)
+    name: Self-check (newest Ruby)
     needs: changes
-    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
+    # Skipped where the run tests one Ruby (the changes job's `rubies`).
+    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true' && needs.changes.outputs.newest_ruby != ''
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -1076,7 +1150,7 @@ jobs:
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1.351.0
         with:
-          ruby-version: "4.1"
+          ruby-version: ${{ needs.changes.outputs.newest_ruby }}
           bundler-cache: true
 
       - name: Run rigor self-check
@@ -1092,7 +1166,7 @@ jobs:
   # (which is all "cold" ever meant here), and no longer sit behind the
   # self-check.
   #
-  # Three jobs, not one. As one job the six ran in series for 923s on a fast
+  # Several jobs, not one. As one job the six ran in series for 923s on a fast
   # runner and 1679s on a slow one (runs 45907406129 and 45913940288: every
   # step 1.6-1.9x slower, the runner and not the change), the workflow's
   # critical path against Tests shards of 740-820s. Runner speed cannot be
@@ -1170,13 +1244,19 @@ jobs:
   # 783s on CI (run 48506545500, parts 487-771s, the four contending for the
   # runner's four vCPUs). The timeout is about twice the split CI duration,
   # so a hang or a regression of this kind fails the job instead of running
-  # for six hours.
+  # for six hours. 985-1405s by 2026-12-31 (runs 52911999323, 52912083155), the
+  # longest job after the Tests shards, so the same four parts now run two to
+  # a job.
   acceptance-memo-audit:
-    name: Acceptance gates (memo audit)
+    name: Acceptance gates (memo audit, share ${{ matrix.share }}/2)
     needs: changes
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2]
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -1194,10 +1274,10 @@ jobs:
       # compared (`MemoAudit`), and a key that misses an input raises. A raise surfaces as an `internal analyzer
       # error` diagnostic, so the output is kept; the exit status is the gate. `.rigor.gates.yml` keeps
       # `parameter_inference:` off here, as for the type_of shadow in acceptance-gates: with it on, this step would
-      # take ~2.4x as long (#3324). The split tool runs one `--workers 0` process per vCPU, each over a share of
+      # take ~2.4x as long (#3324). The split tool cuts four `--workers 0` processes, two per job, each over a share of
       # `lib/` checked against the whole project, prints each part's output and fails when any part does.
       - name: Run the callee-floor memo audit
-        run: bundle exec ruby tool/memo_audit_split.rb --config .rigor.gates.yml lib
+        run: bundle exec ruby tool/memo_audit_split.rb --config .rigor.gates.yml --parts 4 --share ${{ matrix.share }}/2 lib
 
   # Precision coverage, plugin contract and mutation cache, 101s + 22s + 42s.
   acceptance-ratchets:
@@ -1597,7 +1677,7 @@ jobs:
   # merge queue always runs in full.
   required:
     name: CI required
-    needs: [changes, timing-cache, test, shard-coverage, excluded-specs, rbs-compat, prism-compat, lint, docs-check, self-check, self-check-ruby, self-check-diff, self-check-bleeding-edge, acceptance-gates, acceptance-memo-audit, acceptance-ratchets, arity-differential, nix-package]
+    needs: [changes, test, shard-coverage, excluded-specs, rbs-compat, prism-compat, lint, docs-check, self-check, self-check-ruby, self-check-diff, self-check-bleeding-edge, acceptance-gates, acceptance-memo-audit, acceptance-ratchets, arity-differential, nix-package]
     runs-on: blacksmith-2vcpu-ubuntu-2404
     if: always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     steps:
@@ -1606,7 +1686,6 @@ jobs:
           CHANGES_RESULT: ${{ needs.changes.result }}
           CHANGES_CODE: ${{ needs.changes.outputs.code }}
           CHANGES_FULL: ${{ needs.changes.outputs.full }}
-          TIMING_CACHE_RESULT: ${{ needs.timing-cache.result }}
           TEST_RESULT: ${{ needs.test.result }}
           SHARD_COVERAGE_RESULT: ${{ needs.shard-coverage.result }}
           EXCLUDED_SPECS_RESULT: ${{ needs.excluded-specs.result }}
@@ -1642,7 +1721,7 @@ jobs:
           # PR, Docs check on a code PR, Nix package when no package input
           # changed) is acceptable;
           # only an outright failure or cancellation blocks the merge.
-          for job_result in "$TIMING_CACHE_RESULT" "$TEST_RESULT" "$SHARD_COVERAGE_RESULT" "$EXCLUDED_SPECS_RESULT" "$RBS_COMPAT_RESULT" "$PRISM_COMPAT_RESULT" "$LINT_RESULT" "$DOCS_CHECK_RESULT" "$SELF_CHECK_RESULT" "$SELF_CHECK_RUBY_RESULT" "$SELF_CHECK_DIFF_RESULT" "$SELF_CHECK_BLEEDING_EDGE_RESULT" "$ACCEPTANCE_GATES_RESULT" "$ACCEPTANCE_MEMO_AUDIT_RESULT" "$ACCEPTANCE_RATCHETS_RESULT" "$ARITY_DIFFERENTIAL_RESULT" "$NIX_PACKAGE_RESULT"; do
+          for job_result in "$TEST_RESULT" "$SHARD_COVERAGE_RESULT" "$EXCLUDED_SPECS_RESULT" "$RBS_COMPAT_RESULT" "$PRISM_COMPAT_RESULT" "$LINT_RESULT" "$DOCS_CHECK_RESULT" "$SELF_CHECK_RESULT" "$SELF_CHECK_RUBY_RESULT" "$SELF_CHECK_DIFF_RESULT" "$SELF_CHECK_BLEEDING_EDGE_RESULT" "$ACCEPTANCE_GATES_RESULT" "$ACCEPTANCE_MEMO_AUDIT_RESULT" "$ACCEPTANCE_RATCHETS_RESULT" "$ARITY_DIFFERENTIAL_RESULT" "$NIX_PACKAGE_RESULT"; do
             if [[ "$job_result" != "success" && "$job_result" != "skipped" ]]; then
               echo "A required job did not succeed (result: $job_result)"
               failed=1

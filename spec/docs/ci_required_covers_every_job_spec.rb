@@ -6,7 +6,8 @@
 # "CI required" passes (#4482).
 #
 # The step is run, not read: its own `run:` text goes through bash with its own `env`, once per job in `needs`, with
-# that job alone failing. A variable nothing reads then shows up as a failing job the step accepts.
+# that job alone failing. A variable nothing reads then shows up as a failing job the step accepts. What bash cannot
+# show is checked by name: the keys that decide whether the step runs and whether a failure counts.
 require "spec_helper"
 require "open3"
 require "yaml"
@@ -32,19 +33,30 @@ RSpec.describe "CI required (ci.yml `required`)" do
     steps.first
   end
 
+  # The variable of the step's `env` that holds each job's result, by job.
+  def result_variables
+    step.fetch("env").filter_map do |name, value|
+      job = value[/\A\$\{\{\s*needs\.([\w-]+)\.result\s*\}\}\z/, 1]
+      [job, name] if job
+    end.to_h
+  end
+
   # The step's `env` as GitHub fills it for a full run of a code change in which each job ended as `results` says.
   def environment(results)
-    step.fetch("env").transform_values do |value|
-      case value
-      when /\A\$\{\{ needs\.([\w-]+)\.result \}\}\z/ then results.fetch(Regexp.last_match(1))
-      when "${{ needs.changes.outputs.code }}", "${{ needs.changes.outputs.full }}" then "true"
-      else raise "this spec does not know how to fill #{value.inspect}"
-      end
+    jobs_by_variable = result_variables.invert
+    step.fetch("env").to_h do |name, value|
+      next [name, results.fetch(jobs_by_variable[name])] if jobs_by_variable.key?(name)
+      next [name, "true"] if value.match?(/\A\$\{\{\s*needs\.changes\.outputs\.(?:code|full)\s*\}\}\z/)
+
+      raise "this spec does not know how to fill #{name}: #{value.inspect}"
     end
   end
 
   # Whether the step passes when every job succeeded except as `overrides` says. `bash -e` is how Actions runs it.
   def passes?(overrides = {})
+    unknown = overrides.keys - needs
+    raise "`required` does not wait for #{unknown.join(', ')}" if unknown.any?
+
     results = needs.to_h { |job| [job, "success"] }.merge(overrides)
     _, status = Open3.capture2e(environment(results), "bash", "-e", "-c", step.fetch("run"), stdin_data: "")
     status.success?
@@ -65,13 +77,31 @@ RSpec.describe "CI required (ci.yml `required`)" do
   end
 
   it "has a variable for the result of every job it waits for" do
-    unread = needs.reject { |job| step.fetch("env").value?("${{ needs.#{job}.result }}") }
-    expect(unread).to be_empty, "no variable of the `required` step's `env` holds the result of: #{unread.join(', ')}"
+    missing = needs - result_variables.keys
+    expect(missing).to be_empty, "no variable of the `required` step's `env` holds the result of: #{missing.join(', ')}"
   end
 
   it "passes when every job succeeded, and when a gate was skipped" do
     expect(passes?).to be(true)
     expect(passes?("docs-check" => "skipped", "nix-package" => "skipped")).to be(true)
+  end
+
+  it "fails when the tests were skipped on a code change" do
+    expect(passes?("test" => "skipped")).to be(false)
+  end
+
+  # Without `always()` a failed gate skips this job, and GitHub's merge box counts a skipped required check as passing.
+  it "runs whatever its gates answered, on everything but a draft" do
+    expect(jobs.fetch("required")["if"])
+      .to eq("always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft)")
+    expect(step).not_to have_key("if")
+  end
+
+  # `continue-on-error` on a job reports success to the jobs that need it, whatever happened.
+  it "lets no failure through `continue-on-error`" do
+    lenient = ["required", *needs].select { |job| jobs.fetch(job).key?("continue-on-error") }
+    expect(lenient).to be_empty, "these jobs report success when they fail: #{lenient.join(', ')}"
+    expect(step).not_to have_key("continue-on-error")
   end
 
   %w[failure cancelled].each do |result|

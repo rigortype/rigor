@@ -661,7 +661,7 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
       expect_reports(<<~RUBY, [])
         def run(c)
           %v = "a"
-          while (%v = 5)
+          while (%v = nil).nil?
             %v = "b"
             break if c
             %v = 1

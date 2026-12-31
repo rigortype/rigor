@@ -48,6 +48,31 @@ RSpec.describe "Reads past code that may change a variable", type: :runner do
       expect(undefined_methods(body)).to eq([])
     end
 
+    [
+      ["define_method", "class Base\ndefine_method(:run) { |*| $unset = 's' }\ndef x"],
+      ["a method on an object", "OBJ = Object.new\ndef OBJ.run = $unset = 's'\nclass Other\ndef x"],
+      ["a replaced method", "class Sample\nalias old run\ndef run(*) = $unset = 's'\ndef x"],
+      ["a block with another after it", "Sample.new.run(1) { $unset = 's' }.then { 1 }\nclass Other\ndef x"],
+      ["a block inside another", "[1].each { Sample.new.run(1) { $unset = 's' } }.map { 1 }\nclass Other\ndef x"]
+    ].each do |writer, code|
+      it "is unknown past a `yield` when the other writer is #{writer}" do
+        expect(undefined_methods("$unset = nil\nyield\n$unset.upcase\nend\nend\n#{code}")).to eq([])
+      end
+    end
+
+    it "is unknown past a block the method runs or forwards" do
+      %w[blk.call [1].each(&blk) each_one(&blk)].each do |call|
+        body = "end\ndef each_one = yield\ndef other(&blk)\n$unset = nil\n#{call}\n$unset.upcase\nend\nend\n" \
+               "Sample.new.other { $unset = 's' }\nclass Other\ndef x"
+        expect(undefined_methods(body)).to eq([])
+      end
+    end
+
+    it "keeps its value at the top level past an unresolved call when only a block writes it" do
+      body = "end\nend\nSample.new.run(1) { $top = 's' }\n$top = nil\nMissing.foo\n$top.upcase\nclass Other\ndef x"
+      expect(undefined_methods(body)).to match(nil_report)
+    end
+
     it "is unknown past a `yield` when only a block outside any method writes it" do
       body = "$unset = nil\nyield\n$unset.upcase\nend\nend\nSample.new.run(1) { $unset = 's' }\nclass Other\ndef x"
       expect(undefined_methods(body)).to eq([])

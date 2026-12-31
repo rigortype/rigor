@@ -252,8 +252,8 @@ module Rigor
       # 60: issue #4147 — a replayed `definition_build_failures` tuple gains a seventh slot, RBS's own message,
       # which the row quotes. A pre-60 tuple holds none, so a warm run would word the row differently from a cold
       # one; the bump rebuilds it cold instead.
-      # 61: issue #4478 — each seed bundle's `global_write_census` also records a global write in a block no method body
-      # holds (`[:global_writer, name, :"<block>"]`), which a `yield` may run. A pre-61 bundle carries none for an
+      # 61: issue #4478 — each seed bundle's `global_write_census` also records a global write no `def` table places
+      # (`[:global_writer, name, :"<unplaced>"]`), which a `yield` may run. A pre-61 bundle carries none for an
       # unchanged file, so a warm run would keep a binding a cold run forgets; the bump rebuilds it cold instead.
       SCHEMA = 61
 

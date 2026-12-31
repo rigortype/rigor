@@ -34,8 +34,9 @@ module Rigor
     # - `[:global_writer, name, method]` — issue #2314: a write of the global `name` inside a method body, keyed by
     #   the `def`'s name (or the literal name a `define_method` block defines), or by nil inside a lambda or a block
     #   its call keeps to run later ({StoredBlockCall}). A write in a block its call runs at once belongs to the
-    #   enclosing body. Issue #4478 — one in such a block at the top level or in a class body is keyed by
-    #   {OUTER_BLOCK}, since a `yield` may run it. Any other write at the top level or in a class body records
+    #   enclosing body. Issue #4478 — {UNPLACED} keys one in such a block at the top level or in a class body,
+    #   since a `yield` may run it, and is added beside the name for a body the project's `def` tables may not show.
+    #   Any other write at the top level or in a class body records
     #   nothing, and neither does a write of the frame-local `$_` or `$~`. {GlobalWriterReach} reads these.
     # - `[:method_alias, new, old]` — issue #2314: `alias new old`, `alias_method :new, :old` or `def_delegator
     #   :@o, :old, :new`, whose new name runs a method named old. {GlobalWriterReach} follows it.
@@ -74,8 +75,10 @@ module Rigor
                        :SEND_CALLS, :EVAL_CALLS, :MIXIN_CALLS, :DEFINING_CALLS, :VISITED_CALLS, :NO_ARGUMENTS,
                        :NAME_PATTERN
 
-      # The label of a global write in a block no method body holds. No method can have this name.
-      OUTER_BLOCK = :"<block>"
+      # Issue #4478 — the label of a global write no `def` table places: one in a block no method body holds, in a
+      # `define_method` block, in a `def` on an object (`def obj.m`), or in a second body of one name in the file, which
+      # may replace the first. No method can have this name.
+      UNPLACED = :"<unplaced>"
 
       EMPTY = Set.new.freeze
 
@@ -179,11 +182,11 @@ module Rigor
         private
 
         # Issue #2314 — tracks the method bodies, lambdas and stored blocks of a pre-order descent as flat
-        # `start, end, label` triples (`@bodies`, innermost last), and records a global write inside one
+        # `start, end, label, placed` rows (`@bodies`, innermost last), and records a global write inside one
         # ({GlobalWriterReach}). A body ending before the write starts is closed. Only those nodes read their location.
         def visit_global_writer(node)
           case node
-          when Prism::DefNode then open_body(node, node.name)
+          when Prism::DefNode then open_def_body(node)
           when Prism::LambdaNode then open_body(node, nil)
           when Prism::AliasMethodNode then record_method_alias(node.new_name, node.old_name)
           when Prism::CallNode
@@ -204,15 +207,34 @@ module Rigor
 
           start = node.location.start_offset
           bodies = @bodies
-          bodies.pop(3) while !bodies.empty? && bodies[-2] <= start
-          index = bodies.size - 3
-          index -= 3 while index >= 0 && !(bodies[index] <= start && start < bodies[index + 1])
-          @census << [:global_writer, node.name, bodies[index + 2]].freeze if index >= 0
+          index = open_body_at(start)
+          return if index.nil?
+
+          label = bodies[index + 2]
+          @census << [:global_writer, node.name, label].freeze
+          first = (@writer_bodies ||= {})[[node.name, label]] ||= bodies[index]
+          return if label.nil? || (bodies[index + 3] && first == bodies[index])
+
+          @census << [:global_writer, node.name, UNPLACED].freeze
         end
 
-        def open_body(node, label)
+        # The index in `@bodies` of the innermost body open at `start`, or nil. A body ending before it is closed.
+        def open_body_at(start)
+          bodies = @bodies
+          bodies.pop(4) while !bodies.empty? && bodies[-3] <= start
+          index = bodies.size - 4
+          index -= 4 while index >= 0 && !(bodies[index] <= start && start < bodies[index + 1])
+          index if index >= 0
+        end
+
+        def open_def_body(node)
+          open_body(node, node.name, placed: node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode))
+        end
+
+        # `placed` says the project's `def` tables hold the body under `label`.
+        def open_body(node, label, placed: false)
           location = node.location
-          @bodies.push(location.start_offset, location.end_offset, label)
+          @bodies.push(location.start_offset, location.end_offset, label, placed)
         end
 
         # `alias_method :new, :old`, and `def_delegator :@o, :old, :new` (and its instance and single spellings), whose
@@ -243,9 +265,7 @@ module Rigor
 
         # Opens the block a call runs at once, unless a body it would belong to is open.
         def open_outer_block(block)
-          start = block.location.start_offset
-          @bodies.pop(3) while !@bodies.empty? && @bodies[-2] <= start
-          open_body(block, OUTER_BLOCK) if @bodies.empty?
+          open_body(block, UNPLACED) unless open_body_at(block.location.start_offset)
         end
 
         def visit_global_alias(node)

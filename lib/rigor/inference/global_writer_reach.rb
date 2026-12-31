@@ -7,6 +7,7 @@ require_relative "../source/node_children"
 require_relative "../type"
 require_relative "global_write_census"
 require_relative "guard_rebinding"
+require_relative "intervening_ivar_reset"
 require_relative "project_method_ownership"
 
 module Rigor
@@ -38,14 +39,14 @@ module Rigor
     # a writer is not followed (only its own writes count), and a method core code calls back without the program
     # spelling it (`puts obj` runs `obj.to_s`) is read as the core method alone, as {GuardRebinding} reads it.
     #
-    # Issue #4478 — a `yield` or `super` in the node itself runs a block or a superclass method that is not in view, so
-    # it reaches any writer but the method that holds it ({.unseen_writer?}), a block at the top level or in a class
-    # body ({GlobalWriteCensus::OUTER_BLOCK}) included. One in a body the search follows is not counted: its block is
-    # the call's, which is read where it is written.
+    # Issue #4478 — a `yield` or `super` in the node itself, a proc's call (`blk.call`) or a forwarded block
+    # (`each(&blk)`) runs a block or a superclass method that is not in view, so it reaches any writer but the method
+    # that holds it ({.unseen_writer?}), one no `def` table places ({GlobalWriteCensus::UNPLACED}) included. One in a
+    # body the search follows is not counted: its block is the call's, which is read where it is written.
     module GlobalWriterReach
       EMPTY = Set.new.freeze
-      OUTER_BLOCKS = Set[GlobalWriteCensus::OUTER_BLOCK].freeze
-      private_constant :OUTER_BLOCKS
+      UNPLACED = Set[GlobalWriteCensus::UNPLACED].freeze
+      private_constant :UNPLACED
 
       module_function
 
@@ -67,24 +68,36 @@ module Rigor
       # comment).
       def may_write?(node, name, scope)
         writers = writers(scope, name)
-        return false if writers.empty?
+        # Asked first: a program's test files write many globals only in blocks, and the scan below is the dear part.
+        return false if writers.empty? || (writers == UNPLACED && !runs_unseen_code?(node))
         return false unless GuardRebinding.may_rebind?(node, scope)
         return true if runs_unseen_code?(node) && unseen_writer?(writers, name, node, scope)
 
-        writers -= OUTER_BLOCKS
-        return false if writers.empty?
         return true if writers.include?(nil) || unresolved_call?(node, scope)
 
         Search.new(scope, writers).reaches?(node)
       end
 
-      # Whether `node` holds a `yield` or a `super` of its own method.
+      # Whether `node` holds a `yield` or a `super` of its own method, or runs or forwards a block it holds in a local.
+      # Kept for the node last asked about, which each bound global asks of in turn.
       def runs_unseen_code?(node)
+        cached = @unseen_code
+        return cached[1] if cached && cached[0].equal?(node)
+
+        found = unseen_code?(node)
+        @unseen_code = [node, found].freeze
+        found
+      end
+
+      def unseen_code?(node)
         case node
         when Prism::YieldNode, Prism::SuperNode, Prism::ForwardingSuperNode then return true
+        when Prism::BlockArgumentNode
+          return true if node.expression.nil? || node.expression.is_a?(Prism::LocalVariableReadNode)
+        when Prism::CallNode then return true if InterveningIvarReset.proc_call?(node)
         when Prism::DefNode then return false
         end
-        node.rigor_each_child { |child| return true if runs_unseen_code?(child) }
+        node.rigor_each_child { |child| return true if unseen_code?(child) }
         false
       end
 

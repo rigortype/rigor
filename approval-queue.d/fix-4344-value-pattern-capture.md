@@ -21,7 +21,7 @@
 
 The mark. Adding no row to a correct program outweighs the corrected type and the reports lost.
 
-Known limits. The inferred type is still the pattern's, so what is folded from it stays: `s = n.is_a?(Numeric) ? n.to_s : nil; s.upcase` is reported as before, and a method whose last expression is the name or the `case` itself is judged by the pattern's type in `def.return-type-mismatch`. `call.wrong-arity`, `call.raise-non-exception`, `flow.always-raises`, `def.ivar-write-mismatch` and a call on a block parameter bound from the name read the pattern's type too, and the mark is not carried over a loop's back edge. True reports lost are every report on a marked name, among them `case v in 1.. => n then n.upcase` and a condition such as `if n` that the capture settles.
+Known limits. The inferred type is still the pattern's, so what is folded from it stays: `[n].first + 1`, `h[:k] + 1` after `h = { k: n }` and `(n + 1).nan?` are reported, as is `s.upcase` after `s = nil; s = "x" if n.is_a?(Numeric)`. `def.return-type-mismatch` judges by the pattern's type a method that ends on the name, on `x = case … end; x` or on `if v in 1.. => n then n else 0 end`. `call.wrong-arity`, `call.raise-non-exception`, `flow.always-raises`, `def.ivar-write-mismatch` and a call on a block parameter bound from the name read the pattern's type too, and the mark is not carried over a loop's back edge. True reports lost are every report on a marked name, among them `case v in 1.. => n then n.upcase`, the `nil` side of `in 1 | nil => m then m.succ`, which raises for `nil`, and a condition such as `if n` that the capture settles. A `# rigor:disable` comment on a report that is now withheld may be reported by `suppression.unused`, which is true of it.
 
 ## To undo
 

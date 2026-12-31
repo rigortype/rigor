@@ -84,8 +84,8 @@ module Rigor
       DESTRUCTURING = Set[Prism::MultiWriteNode, Prism::MatchRequiredNode, Prism::MatchPredicateNode].freeze
       BINDERS = Set[*PLAIN_WRITES.keys, *COMPOUND_WRITES.keys, *SLOT_WRITES, *DESTRUCTURING].freeze
       SEQUENCE = Set[:sequence].freeze
-      private_constant :SEQUENCE, :MATCH_DATA_REF, :READS, :TARGETS, :PLAIN_WRITES, :COMPOUND_WRITES, :SLOT_WRITES, :DESTRUCTURING,
-                       :BINDERS
+      private_constant :SEQUENCE, :MATCH_DATA_REF, :READS, :TARGETS, :PLAIN_WRITES, :COMPOUND_WRITES, :SLOT_WRITES,
+                       :DESTRUCTURING, :BINDERS
 
       module_function
 

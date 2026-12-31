@@ -463,18 +463,25 @@ module Rigor
       def self.with_separate_return_memo
         state = TypingState.current
         slot = state[RETURN_MEMO]
-        own = slot && return_memo_over(slot[1])
-        state[RETURN_MEMO] = slot && [slot[0], own]
+        state[RETURN_MEMO] = slot && [slot[0], return_memo_over(slot[1])]
         yield
       ensure
+        late = state[RETURN_MEMO]
+        # In the first file of a run there may be no memo yet. The run then goes on with one that holds the marks alone.
+        slot = [late[0], {}.compare_by_identity] if late && !late[0].equal?(slot&.first)
         state[RETURN_MEMO] = slot
-        own&.each do |def_node, entries|
-          held = slot[1][def_node]
+        mark_late_keys(slot[1], late[1]) if late
+      end
+
+      def self.mark_late_keys(bucket, late)
+        late.each do |def_node, entries|
+          held = bucket[def_node]
           next if held && entries.each_key.all? { |key| held.key?(key) }
 
-          (slot[1][def_node] ||= {})[RETURN_MEMO_REFUSED] = true
+          (bucket[def_node] ||= {})[RETURN_MEMO_REFUSED] = true
         end
       end
+      private_class_method :mark_late_keys
 
       # An empty return-memo bucket that takes a copy of what `base` holds for a def when it is asked for it.
       def self.return_memo_over(base)

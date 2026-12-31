@@ -152,31 +152,40 @@ RSpec.describe "an effect summary over an operand the typer leaves untyped" do
       expect(rows({})).to eq(rows(false))
     end
 
-    # The call sees `k` as 5 only when the operands are typed in order, so no other pass observes `pick` under that key.
-    it "are those of a cold run after an edit to a method only the collection called" do
-      Dir.mktmpdir do |dir|
-        root = File.realpath(dir)
-        write = lambda do |name, text|
-          FileUtils.mkdir_p(File.dirname("#{root}/#{name}"))
-          File.write("#{root}/#{name}", text)
-        end
-        write.call("sig/a.rbs", "class A\n%a{pure}\ndef a: () { (*untyped) -> untyped } -> untyped\nend\n")
-        write.call("lib/a.rb", "class A\ndef a\nk = 1\nyield((k = 5), pick(k).new('x').read)\nend\nend\n")
-        write.call("lib/b.rb", "pick(1)\n")
-        write.call("lib/c.rb", "def pick(k) = k == 5 ? File : :b\n")
-        session = lambda do
-          configuration = Rigor::Configuration.new(
-            { "paths" => ["#{root}/lib"], "signature_paths" => ["#{root}/sig"], "effects" => {} }
-          )
-          Rigor::Analysis::IncrementalSession.new(configuration: configuration, paths: ["#{root}/lib"])
-        end
-        rules = ->(found) { (found.is_a?(Array) ? found : found.diagnostics).map(&:rule) }
+    # Each call sees its receiver or argument only when the operands are typed in order, so no other pass observes
+    # `pick` under that key. In the second the collection types the first file before the run has a return memo.
+    {
+      "a call another file makes with another argument" =>
+        ["k = 1\nyield((k = 5), pick(k).new('x').read)", "pick(1)\n", "def pick(k) = k == 5 ? File : :b\n"],
+      "the first call of the run that infers a return" =>
+        ["yield((r = Runs.new), r.pick(5).new('x').read)", "Runs.new.pick(1)\n",
+         "class Runs\ndef pick(k) = k == 5 ? File : :b\nend\n"]
+    }.each do |shape, (body, other, callee)|
+      it "are those of a cold run after an edit to a method only the collection called, in #{shape}" do
+        Dir.mktmpdir do |dir|
+          root = File.realpath(dir)
+          write = lambda do |name, text|
+            FileUtils.mkdir_p(File.dirname("#{root}/#{name}"))
+            File.write("#{root}/#{name}", text)
+          end
+          write.call("sig/a.rbs", "class A\n%a{pure}\ndef a: () { (*untyped) -> untyped } -> untyped\nend\n")
+          write.call("lib/a.rb", "class A\ndef a\n#{body}\nend\nend\n")
+          write.call("lib/b.rb", other)
+          write.call("lib/c.rb", callee)
+          session = lambda do
+            configuration = Rigor::Configuration.new(
+              { "paths" => ["#{root}/lib"], "signature_paths" => ["#{root}/sig"], "effects" => {} }
+            )
+            Rigor::Analysis::IncrementalSession.new(configuration: configuration, paths: ["#{root}/lib"])
+          end
+          rules = ->(found) { (found.is_a?(Array) ? found : found.diagnostics).map(&:rule) }
 
-        warm = session.call
-        expect(rules.call(warm.baseline)).to include("effect.envelope-exceeded")
-        write.call("lib/c.rb", "def pick(k) = k == 5 ? Object : :b\n")
-        expect([rules.call(warm.recheck), rules.call(session.call.baseline)])
-          .to all(satisfy { |rows| !rows.include?("effect.envelope-exceeded") })
+          warm = session.call
+          expect(rules.call(warm.baseline)).to include("effect.envelope-exceeded")
+          write.call("lib/c.rb", callee.sub("File", "Object"))
+          expect([rules.call(warm.recheck), rules.call(session.call.baseline)])
+            .to all(satisfy { |rows| !rows.include?("effect.envelope-exceeded") })
+        end
       end
     end
 

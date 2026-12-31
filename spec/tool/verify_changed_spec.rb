@@ -721,26 +721,58 @@ RSpec.describe "bin/verify-changed spec selection" do
   end
 
   # #3324: the gates-config spec reads these five files by name, so a change to any of them selects it, in both tiers.
+  # It also reads the tool/ scripts that the checked steps and targets run (#4490).
   describe "the self-check configuration split" do
-    inputs = %w[.rigor.gates.yml .rigor.effects.yml .rigor.dist.yml Makefile .github/workflows/ci.yml]
+    let(:gates_spec) { "spec/rigor/self_check_gates_config_spec.rb" }
 
-    inputs.each do |path|
-      it "selects the gates-config spec for a change to #{path}" do
-        full, = selection_for(path)
-        quick, = selection_for(path, quick: true)
-        expect(full).to include("spec/rigor/self_check_gates_config_spec.rb")
-        expect(quick).to include("spec/rigor/self_check_gates_config_spec.rb")
-      end
-
-      it "selects it when #{path} is deleted" do
-        spec = "spec/rigor/self_check_gates_config_spec.rb"
-        with_temp_repo(path => "x\n", spec => "# a stand-in\n") do |dir|
-          File.delete(File.join(dir, path))
-          out, err, status = Open3.capture3(clean_env, "bin/verify-changed", "HEAD", "--list-specs", chdir: dir)
+    # The specs each tier selects in a temporary repository holding `files`, after the block changed it.
+    def tiers_after(files)
+      with_temp_repo(files.merge(gates_spec => "# a stand-in\n")) do |dir|
+        yield dir
+        [[], ["--quick"]].map do |tier|
+          out, err, status = Open3.capture3(clean_env, "bin/verify-changed", "HEAD", *tier, "--list-specs", chdir: dir)
           expect(status.exitstatus).to eq(0), "#{out}\n#{err}"
-          expect(out.lines(chomp: true)).to include(spec)
+          [out.lines(chomp: true), err]
         end
       end
+    end
+
+    inputs = %w[.rigor.gates.yml .rigor.effects.yml .rigor.dist.yml Makefile .github/workflows/ci.yml]
+    scripts = %w[gate_lanes coverage_ratchet memo_audit_split mutation_cache_gate type_of_shadow_report]
+              .map { |name| "tool/#{name}.rb" }
+
+    (inputs + scripts).each do |path|
+      it "selects the gates-config spec for a change to #{path}" do
+        [false, true].each { |quick| expect(selection_for(path, quick: quick).first).to include(gates_spec) }
+      end
+    end
+
+    it "does not select it for a script that neither the Makefile nor ci.yml names" do
+      expect(selection_for("tool/spec_costs.rb").first).not_to include(gates_spec)
+    end
+
+    inputs.each do |path|
+      it "selects it when #{path} is deleted" do
+        tiers = tiers_after(path => "x\n") { |dir| File.delete(File.join(dir, path)) }
+        expect(tiers.map(&:first)).to all(include(gates_spec))
+      end
+    end
+
+    it "selects it when a script the Makefile names is deleted" do
+      files = { "Makefile" => "gate:\n\truby tool/some_gate.rb\n", "tool/some_gate.rb" => "x\n" }
+      tiers = tiers_after(files) { |dir| File.delete(File.join(dir, "tool/some_gate.rb")) }
+      expect(tiers.map(&:first)).to all(include(gates_spec))
+    end
+
+    # #4489: git lists a rename under the new name alone unless told otherwise.
+    it "treats a renamed file as its old path deleted and its new path changed" do
+      tiers = tiers_after(".rigor.gates.yml" => "a: 1\nb: 2\n") do |dir|
+        _, err, status = Open3.capture3(clean_env, "git", "mv", ".rigor.gates.yml", ".rigor.renamed.yml", chdir: dir)
+        raise err unless status.success?
+      end
+      expect(tiers.map(&:first)).to all(include(gates_spec))
+      expect(tiers.map(&:last)).to all(include("1 changed and 1 deleted file(s)")
+        .and(include(".rigor.gates.yml (deleted: its dependents are not checked locally)")))
     end
   end
 end

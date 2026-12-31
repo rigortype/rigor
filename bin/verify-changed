@@ -110,9 +110,11 @@ else
 fi
 untracked=()
 while IFS= read -r -d '' path; do untracked+=("$path"); done < <(git ls-files -z --others --exclude-standard)
+# --no-renames: a renamed file counts as its old path deleted, beside its new
+# path in `changed`. As a rename it would not be listed here at all (#4489).
 deleted=()
 if [[ -z "${VERIFY_CHANGED_PATHS:-}" ]]; then
-  while IFS= read -r -d '' path; do deleted+=("$path"); done < <(git diff -z --name-only --diff-filter=D "$merge_base")
+  while IFS= read -r -d '' path; do deleted+=("$path"); done < <(git diff -z --name-only --no-renames --diff-filter=D "$merge_base")
 fi
 
 # In list mode stdout carries only the spec list, so the banner goes to stderr.
@@ -419,7 +421,19 @@ flat_fixture_audit_spec=spec/rigor/typing_state_reachability_spec.rb
 self_check_suppressions_spec=spec/rigor/self_check_suppressions_spec.rb
 # The variant-B split (#3324): which Makefile targets and acceptance-* job steps read `.rigor.gates.yml`, and what
 # `.rigor.effects.yml` (the bleeding-edge gate's configuration) may hold.
+# It also reads the tool/ scripts those steps and targets run (#4490). Any script the Makefile or ci.yml names
+# selects it: that is a few more than it reads, and a step that starts running another script needs no edit here.
 self_check_gates_spec=spec/rigor/self_check_gates_config_spec.rb
+add_self_check_gates_spec() {
+  case "$1" in
+    .rigor.gates.yml | .rigor.effects.yml | .rigor.dist.yml | Makefile | .github/workflows/ci.yml)
+      add_spec "$self_check_gates_spec"
+      ;;
+    tool/*.rb)
+      if grep -qF -- "$1" Makefile .github/workflows/ci.yml 2>/dev/null; then add_spec "$self_check_gates_spec"; fi
+      ;;
+  esac
+}
 # 135-M0's runtime soundness matrix (#3555) runs the engine over its rows, and no spec mirrors the seams it
 # pins: an edit to a mutation, alias, escape or census seam, or to the matrix's data or readers, selects it. The
 # oracle-row helper and registry (H-F0, #3554) also select their own spec.
@@ -449,11 +463,7 @@ engine_drift_specs=(
 )
 
 for path in ${changed[@]+"${changed[@]}"}; do
-  case "$path" in
-    .rigor.gates.yml | .rigor.effects.yml | .rigor.dist.yml | Makefile | .github/workflows/ci.yml)
-      add_spec "$self_check_gates_spec"
-      ;;
-  esac
+  add_self_check_gates_spec "$path"
   case "$path" in
     lib/* | spec/* | plugins/* | examples/* | apps/*) lint_files+="$path"$'\n' ;;
   esac
@@ -707,11 +717,7 @@ for path in ${changed[@]+"${changed[@]}"}; do
   esac
 done
 for path in ${deleted[@]+"${deleted[@]}"}; do
-  case "$path" in
-    .rigor.gates.yml | .rigor.effects.yml | .rigor.dist.yml | Makefile | .github/workflows/ci.yml)
-      add_spec "$self_check_gates_spec"
-      ;;
-  esac
+  add_self_check_gates_spec "$path"
   # A deleted sig/ file drops rows provenance_spec pins, so a deletion runs the drift specs too.
   case "$path" in
     lib/* | sig/* | data/* | .rigor.dist.yml)

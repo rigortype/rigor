@@ -456,7 +456,7 @@ module Rigor
         return scope unless scope.match_globals_bound?
 
         if entry_forgets?(scope, block_node, call_node)
-          forgotten = scope.forget_match_globals
+          forgotten = scope.forget_gated_match_globals
           return forgotten unless inert_entry?(scope, block_node, call_node)
 
           return forgotten.doubt_forgotten_match_globals(Operators.match_names(scope))

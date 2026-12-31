@@ -2060,7 +2060,7 @@ module Rigor
 
         rebound = scope
         if rebound.match_globals_bound? && MatchRebinding.operands_may_rebind?(call_node, scope)
-          rebound = rebound.forget_match_globals
+          rebound = rebound.forget_gated_match_globals
         end
         rebound = rebound.forget_last_line if rebound.last_line_bound? && LastLine.operands_may_set?(call_node, scope)
         return nil if rebound.equal?(scope)

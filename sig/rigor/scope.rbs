@@ -339,6 +339,7 @@ module Rigor
     def gradual_narrowing?: (String | Symbol name) -> bool
     def gradual_narrowing_names: () -> Array[Symbol]
     def forget_match_globals: () -> Scope
+    def forget_gated_match_globals: () -> Scope
     def untyped_match_globals: () -> Scope
     # authored: a predicate; sig-gen reads the two private readers it asks as untyped.
     def match_globals_bound?: () -> bool

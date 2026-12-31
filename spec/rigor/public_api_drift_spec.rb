@@ -111,6 +111,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     facts_for(key:target,key:bucket)
     falsey_edge_members(req:node)
     forget_error_info()
+    forget_gated_match_globals()
     forget_guard_narrowing_of(req:kind,req:name)
     forget_guard_narrowings()
     forget_last_line()

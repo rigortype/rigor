@@ -508,6 +508,26 @@ def unjudged_operator_after(s, other)
   n.upcase # FORGETS
 end
 
+# A forgotten global's mark moves no other. Ruby raises on the last line; past the loop, the mark its head put stays
+# over the later statement match (#4474), and no block makes that match drop it.
+
+def loop_mark_beside_a_forgotten_one(s, items, flag)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  if flag
+    [1].each { |v| lit === v }
+  else
+    i = 0
+    while i < items.size
+      items[i] =~ /(z)/
+      i += 1
+    end
+  end
+  s =~ /(\d+)/
+  $1.no_such_method if $1
+end
+
+p((loop_mark_beside_a_forgotten_one("a1", ["z"], true) rescue :raised))
 p retry_then_a_condition("a1"), retry_then_a_call("a1"), guarded_pin("a1"), unjudged_operator_after("a1", "b")
 p case_eq_local("a1"), when_local("a1"), when_integer("a1")
 p pinned_local("a1"), ivar_receiver("a1"), pinned_ivar("a1")

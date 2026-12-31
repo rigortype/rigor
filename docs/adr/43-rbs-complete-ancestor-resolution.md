@@ -240,7 +240,7 @@ RBS omits.
   `make check-plugins` runs `rigor check plugins/*/lib examples/*/lib` (lib dirs
   only — the `demo/` trees deliberately exercise un-modelled framework DSLs and
   are not a clean target). It is chained into `make verify` and gated in CI as a
-  "Run plugin-contract check" step on the cold self-check variant. This
+  "Plugin-contract check" step of the "Acceptance gates (cold analysis)" job. This
   self-enforces the contract on every bundled plugin file — delivering what a
   strict Steep target could not (note § "Option A"), without Steep's FP wall.
   Reaching a green tree required clearing 16 pre-existing diagnostics unrelated

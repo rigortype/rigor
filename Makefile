@@ -1,4 +1,4 @@
-.PHONY: setup install sync-references test test-binpacker test-ractor-pool lint check check-plugins check-incremental check-mutation-cache docs-check script-check verify verify-changed verify-quick verify-parallel check-json extract-builtin-catalogs catalog-diff steep-install steep-check steep cache-clean
+.PHONY: setup install sync-references test test-binpacker test-ractor-pool lint check check-plugins check-bleeding-edge check-incremental check-mutation-cache docs-check script-check verify verify-changed verify-quick verify-parallel check-json extract-builtin-catalogs catalog-diff steep-install steep-check steep cache-clean
 
 setup: install sync-references
 
@@ -106,6 +106,11 @@ check:
 check-plugins:
 	bundle exec exe/rigor check --no-cache --no-ci-detect --fail-on=warning plugins/*/lib examples/*/lib
 
+# The self-check under the whole queued overlay (ADR-50 WD2), with effect
+# collection on and a cache of its own. Not in `verify`; CI runs it beside the other analysis gates.
+check-bleeding-edge:
+	bundle exec exe/rigor check --config .rigor.effects.yml --bleeding-edge --fail-on=warning lib
+
 # ADR-46 incremental-analysis acceptance gate. `--verify-incremental`
 # runs a baseline analysis, re-analyzes a subset of files and serves the
 # rest from the per-file cache, and asserts the merged diagnostics are
@@ -127,7 +132,7 @@ check-incremental:
 # be byte-identical to the cold one over a corpus, and must actually have served
 # it from cache (the gate refuses a vacuous pass). Deliberately NOT in `verify`,
 # for the same reason `check-incremental` is not: three whole measurement passes
-# plus a snapshot warm-up. CI runs it on the cold self-check variant.
+# plus a snapshot warm-up. CI runs it after its other analysis gates.
 #
 # The corpus is a bounded subtree with `--limit` rather than all of `lib`: the
 # gate is about warm==cold, and a 350-file measurement would cost minutes per

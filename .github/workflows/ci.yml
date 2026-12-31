@@ -1183,7 +1183,7 @@ jobs:
         run: make check
 
   # ── 4b. Acceptance gates over a cold analysis ───────────────────
-  # Six gates that each need a full, uncached analysis and are otherwise
+  # Gates that each need a full, uncached analysis and are otherwise
   # unrelated to one another. They used to be steps on the self-check matrix
   # guarded by `if: matrix.cache == 'cold'`, on the stated grounds that their
   # results are deterministic and need no warm/cold cross-check — which is
@@ -1192,26 +1192,33 @@ jobs:
   # (which is all "cold" ever meant here), and no longer sit behind the
   # self-check.
   #
-  # Several jobs, not one. As one job the six ran in series for 923s on a fast
-  # runner and 1679s on a slow one (runs 45907406129 and 45913940288: every
-  # step 1.6-1.9x slower, the runner and not the change), the workflow's
-  # critical path against Tests shards of 740-820s. Runner speed cannot be
-  # chosen, so the lever is how much one job does in series: split by the
-  # fast-runner step times, the longest job is the memo audit alone (428s then).
-  # Each job costs ~15s of checkout and Ruby setup.
+  # The memo audit has jobs of its own; the others share one. As one job all of
+  # them ran in series for 923s on a fast runner and 1679s on a slow one (runs
+  # 45907406129 and 45913940288: every step 1.6-1.9x slower, the runner and not
+  # the change), the workflow's critical path against Tests shards of 740-820s.
   #
   # spec/rigor/self_check_gates_config_spec.rb reads the steps of every
   # `acceptance-*` job, so a gate moved between them stays pinned to its side
   # of the `.rigor.gates.yml` split.
   #
-  # Incremental-analysis gate and the type_of shadow, 228s + 102s. The job
-  # keeps the name agents/pi-harness/scripts/land-when-green.sh reads the
-  # shadow's advisory warning by (pinned by spec/tool/land_when_green_spec.rb).
+  # Every other gate in one job, two at a time. Each is one sequential
+  # process, so a job apiece kept a runner of four vCPUs busy with one, and
+  # the workflow queues for some 20 runners. Two, not four: the memo audit's
+  # four parts took 985-1428s of a runner side by side and 1116s two to a job
+  # (runs 52911999323, 52915881944, 52930393407), so a third and fourth
+  # process add next to nothing. Longest first, by run 52930393407's times:
+  # bleeding-edge 430s, incremental 428s, coverage 244s, the shadow 175s,
+  # plugin contract 48s. tool/gate_lanes.rb runs them, and a step per gate
+  # prints its output and fails with it.
+  #
+  # The job keeps the name agents/pi-harness/scripts/land-when-green.sh reads
+  # the shadow's advisory warning by (pinned by spec/tool/land_when_green_spec.rb).
   acceptance-gates:
     name: Acceptance gates (cold analysis)
     needs: changes
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -1225,6 +1232,59 @@ jobs:
           ruby-version: "4.0"
           bundler-cache: true
 
+      # The gates that open a cache store can run together: bleeding-edge has a
+      # directory of its own, and the RBS entries the incremental gate writes to
+      # .rigor/cache are keyed by content and written atomically, so coverage
+      # reads a whole one or none. The mutation-cache gate clears and refills
+      # parts of that directory, so it runs after these, by itself.
+      - name: Run the analysis gates, two at a time
+        env:
+          # ADR-129 stage 3 — G1's shadow over Rigor's own source and the integration fixtures: every would-be hit of
+          # the type_of memo is recomputed and compared, and nothing is served, so the diagnostics are not read here.
+          # Each run writes its own report, and the report check fails a missing or empty report and a run that checked
+          # nothing, so neither run can drop out unseen. Each run's exit status goes to the check too: `lib` must exit
+          # clean, and the fixtures may exit 1 on their expected diagnostics.
+          # Both runs read `.rigor.gates.yml` (`parameter_inference:` off), like the memo audit (acceptance-memo-audit).
+          SHADOW: |
+            rm -f "$RUNNER_TEMP"/type-of-shadow-*.jsonl
+            RIGOR_TYPE_OF_SHADOW=1 RIGOR_TYPE_OF_SHADOW_REPORT="$RUNNER_TEMP/type-of-shadow-lib.jsonl" \
+              bundle exec exe/rigor check --config .rigor.gates.yml --no-cache --workers 0 --format json lib > /dev/null || lib_status=$?
+            RIGOR_TYPE_OF_SHADOW=1 RIGOR_TYPE_OF_SHADOW_REPORT="$RUNNER_TEMP/type-of-shadow-fixtures.jsonl" \
+              bundle exec exe/rigor check --config .rigor.gates.yml --no-cache --workers 0 --format json spec/integration/fixtures > /dev/null ||
+              fixtures_status=$?
+            ruby tool/type_of_shadow_report.rb --status "lib=${lib_status:-0}:0" \
+              --status "fixtures=${fixtures_status:-0}:1" \
+              "$RUNNER_TEMP/type-of-shadow-lib.jsonl" "$RUNNER_TEMP/type-of-shadow-fixtures.jsonl"
+        run: |
+          bundle exec ruby tool/gate_lanes.rb run "$RUNNER_TEMP/gates" 2 \
+            bleeding-edge="make check-bleeding-edge" \
+            incremental="make check-incremental" \
+            coverage="make coverage" \
+            shadow="$SHADOW" \
+            plugin-contract="make check-plugins"
+
+      # ADR-50 § WD2's "Rigor's own CI exercises the overlay" made real: `rigor
+      # check` under the WHOLE queued overlay (`--bleeding-edge` = adopt all)
+      # must stay clean on Rigor's own lib, because WD7 graduation flips a
+      # queued discipline default-on at a major, and lib drifting out of
+      # compliance with a queued discipline would otherwise surface only on
+      # graduation day.
+      #
+      # This exercises severity features only: a behaviour feature changes what
+      # a separate command measures, not what `check` analyses, and its on/off
+      # correctness is spec'd in the suite (byte-identity with the feature
+      # off), not exercised here.
+      #
+      # It reads `.rigor.effects.yml`, the self-check with effect collection on:
+      # `.rigor.dist.yml` writes `effects: false` so the gates and the bench keep
+      # their series (#409), and this is the one per-PR gate that still runs
+      # collection and the envelope check over real code, as the shipped
+      # default does. Its cache store is a directory of its own, empty in a
+      # fresh checkout, and the exit code is the whole assertion.
+      - name: Self-check (bleeding-edge)
+        if: "!cancelled()"
+        run: ruby tool/gate_lanes.rb result "$RUNNER_TEMP/gates" bleeding-edge
+
       # Incremental-analysis acceptance gate (ADR-46): the incremental
       # analyzer must produce diagnostics byte-identical to a full run.
       # `--verify-incremental` re-analyzes a subset and serves the rest
@@ -1232,34 +1292,51 @@ jobs:
       # `--no-cache` analysis — a mismatch would mean a stale, manufactured
       # diagnostic. It runs roughly three analyses per target, over two
       # targets.
-      - name: Run incremental-analysis gate
-        run: make check-incremental
+      - name: Incremental-analysis gate
+        if: "!cancelled()"
+        run: ruby tool/gate_lanes.rb result "$RUNNER_TEMP/gates" incremental
 
-      # ADR-129 stage 3 — G1's shadow over Rigor's own source and the integration fixtures: every would-be hit of the
-      # type_of memo is recomputed and compared, and nothing is served, so the diagnostics are not read here. Advisory
-      # until the stage-3 corpus runs show zero mismatches; a later PR makes it a gate. Each run writes its own report,
-      # and the report check fails a missing or empty report and a run that checked nothing, so neither run can drop out
-      # unseen. Each run's exit status goes to the check too: `lib` must exit clean, and the fixtures may exit 1 on
-      # their expected diagnostics.
-      # Both runs read `.rigor.gates.yml` (`parameter_inference:` off), like the memo audit (acceptance-memo-audit).
-      - name: Run the type_of shadow (advisory)
+      # Self-typing ratchet (#3315): `tool/coverage_ratchet.rb` fails when the
+      # precision ratio, the Dynamic call share or the shaped share (#3556) on
+      # Rigor's own source is worse than its pin in tool/coverage_ratchet.yml. See the Makefile's `coverage` target.
+      - name: Precision coverage gate
+        if: "!cancelled()"
+        run: ruby tool/gate_lanes.rb result "$RUNNER_TEMP/gates" coverage
+
+      # Plugin-contract gate (ADR-43): the bundled plugin / example LIB
+      # trees must stay clean under `rigor check`. ADR-43 ancestor
+      # resolution makes a plugin's inherited contract calls
+      # (`manifest.…`, `io_boundary.…`) resolve against `Plugin::Base`'s
+      # RBS, so misuse of the contract surface surfaces here as
+      # `call.undefined-method`.
+      - name: Plugin-contract check
+        if: "!cancelled()"
+        run: ruby tool/gate_lanes.rb result "$RUNNER_TEMP/gates" plugin-contract
+
+      # Advisory until the stage-3 corpus runs show zero mismatches; a later PR makes it a gate.
+      - name: The type_of shadow (advisory)
+        if: "!cancelled()"
         continue-on-error: true
         run: |
-          rm -f "$RUNNER_TEMP"/type-of-shadow-*.jsonl
-          RIGOR_TYPE_OF_SHADOW=1 RIGOR_TYPE_OF_SHADOW_REPORT="$RUNNER_TEMP/type-of-shadow-lib.jsonl" \
-            bundle exec exe/rigor check --config .rigor.gates.yml --no-cache --workers 0 --format json lib > /dev/null || lib_status=$?
-          RIGOR_TYPE_OF_SHADOW=1 RIGOR_TYPE_OF_SHADOW_REPORT="$RUNNER_TEMP/type-of-shadow-fixtures.jsonl" \
-            bundle exec exe/rigor check --config .rigor.gates.yml --no-cache --workers 0 --format json spec/integration/fixtures > /dev/null ||
-            fixtures_status=$?
-          if ! ruby tool/type_of_shadow_report.rb --status "lib=${lib_status:-0}:0" \
-            --status "fixtures=${fixtures_status:-0}:1" \
-            "$RUNNER_TEMP/type-of-shadow-lib.jsonl" "$RUNNER_TEMP/type-of-shadow-fixtures.jsonl"; then
+          if ! ruby tool/gate_lanes.rb result "$RUNNER_TEMP/gates" shadow; then
             echo "::warning title=type_of shadow (ADR-129 G1)::The advisory type_of shadow failed. See the job summary."
             exit 1
           fi
 
-  # The callee-floor memo audit alone: the longest gate, so the floor under
-  # the other two jobs. 428s when the split was made; 13-18 min on CI by
+      # Mutation-cache acceptance gate (#134 slice 3): the per-file
+      # mutation-result cache must serve a measurement byte-identical to
+      # the cold one. ADR-46 made that obligation mandatory for the
+      # incremental check path and a cached per-file MEASUREMENT inherits
+      # it — the number the cache serves is the number `--threshold` gates
+      # a build on. The gate also asserts the warm arm really was served
+      # from cache, so it cannot pass vacuously the day the cache disables
+      # itself. It warms its own snapshot.
+      - name: Run mutation-cache gate
+        if: "!cancelled()"
+        run: make check-mutation-cache
+
+  # The callee-floor memo audit alone: the longest gate, so it has jobs of its
+  # own. 428s when the split was made; 13-18 min on CI by
   # 2026-12-05, then 20-52 min from #3732 until #3831 held the class-mixed
   # mark per discovery index (an audit recomputation rebuilt it, a scan of the
   # whole envelope table, for every chain it built). CPU time on one local
@@ -1305,51 +1382,6 @@ jobs:
       - name: Run the callee-floor memo audit
         run: bundle exec ruby tool/memo_audit_split.rb --config .rigor.gates.yml --parts 4 --share ${{ matrix.share }}/2 lib
 
-  # Precision coverage, plugin contract and mutation cache, 101s + 22s + 42s.
-  acceptance-ratchets:
-    name: Acceptance gates (coverage, plugin contract, mutation cache)
-    needs: changes
-    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          submodules: false
-          persist-credentials: false
-
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.351.0
-        with:
-          ruby-version: "4.0"
-          bundler-cache: true
-
-      # Self-typing ratchet (#3315): `tool/coverage_ratchet.rb` fails when the
-      # precision ratio, the Dynamic call share or the shaped share (#3556) on
-      # Rigor's own source is worse than its pin in tool/coverage_ratchet.yml. See the Makefile's `coverage` target.
-      - name: Run precision coverage gate
-        run: make coverage
-
-      # Plugin-contract gate (ADR-43): the bundled plugin / example LIB
-      # trees must stay clean under `rigor check`. ADR-43 ancestor
-      # resolution makes a plugin's inherited contract calls
-      # (`manifest.…`, `io_boundary.…`) resolve against `Plugin::Base`'s
-      # RBS, so misuse of the contract surface surfaces here as
-      # `call.undefined-method`.
-      - name: Run plugin-contract check
-        run: make check-plugins
-
-      # Mutation-cache acceptance gate (#134 slice 3): the per-file
-      # mutation-result cache must serve a measurement byte-identical to
-      # the cold one. ADR-46 made that obligation mandatory for the
-      # incremental check path and a cached per-file MEASUREMENT inherits
-      # it — the number the cache serves is the number `--threshold` gates
-      # a build on. The gate also asserts the warm arm really was served
-      # from cache, so it cannot pass vacuously the day the cache disables
-      # itself. It warms its own snapshot.
-      - name: Run mutation-cache gate
-        run: make check-mutation-cache
-
   # ── 5. Warm-vs-cold diagnostic diff ─────────────────────────────
   # The two self-check variants must agree on every diagnostic.  Any
   # difference means the cache is altering analysis results — a bug.
@@ -1386,50 +1418,6 @@ jobs:
             echo "A stale or corrupt cache entry is producing different results."
             exit 1
           fi
-
-  # ── 6. Self-check under the bleeding-edge overlay ───────────────
-  # ADR-50 § WD2's "Rigor's own CI exercises the overlay" made real: `rigor
-  # check` under the WHOLE queued overlay (`--bleeding-edge` = adopt all)
-  # must stay clean on Rigor's own lib, because WD7 graduation flips a
-  # queued discipline default-on at a major, and lib drifting out of
-  # compliance with a queued discipline would otherwise surface only on
-  # graduation day.
-  #
-  # This exercises severity features only: a behaviour feature changes what
-  # a separate command measures, not what `check` analyses, and its on/off
-  # correctness is spec'd in the suite (byte-identity with the feature
-  # off), not exercised here.
-  #
-  # It reads `.rigor.effects.yml`, the self-check with effect collection on:
-  # `.rigor.dist.yml` writes `effects: false` so the gates and the bench keep
-  # their series (#409), and this is the one per-PR job that still runs
-  # collection and the envelope check over real code, as the shipped
-  # default does. It cost nothing new: until v0.5.0 `--bleeding-edge`
-  # adopted `effects-on-by-default`, so this job already collected.
-  #
-  # Runs cold on purpose — deterministic, no cache interplay: no cache
-  # restore and no JSON artifact, since the exit code is the whole
-  # assertion.
-  self-check-bleeding-edge:
-    name: Self-check (bleeding-edge)
-    needs: changes
-    if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          submodules: false
-          persist-credentials: false
-
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.351.0
-        with:
-          ruby-version: "4.0"
-          bundler-cache: true
-
-      - name: Run rigor self-check under the bleeding-edge overlay
-        run: bundle exec exe/rigor check --config .rigor.effects.yml --bleeding-edge --fail-on=warning lib
 
   # ── Engine allocation A/B (advisory, #1507) ─────────────────────
   # The PR's engine and its merge base's engine each run `rigor check
@@ -1703,7 +1691,7 @@ jobs:
   # merge queue always runs in full.
   required:
     name: CI required
-    needs: [changes, test, shard-coverage, excluded-specs, rbs-compat, prism-compat, lint, docs-check, self-check, self-check-ruby, self-check-diff, self-check-bleeding-edge, acceptance-gates, acceptance-memo-audit, acceptance-ratchets, arity-differential, nix-package]
+    needs: [changes, test, shard-coverage, excluded-specs, rbs-compat, prism-compat, lint, docs-check, self-check, self-check-ruby, self-check-diff, acceptance-gates, acceptance-memo-audit, arity-differential, nix-package]
     runs-on: blacksmith-2vcpu-ubuntu-2404
     if: always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     steps:
@@ -1722,10 +1710,8 @@ jobs:
           SELF_CHECK_RESULT: ${{ needs.self-check.result }}
           SELF_CHECK_RUBY_RESULT: ${{ needs.self-check-ruby.result }}
           SELF_CHECK_DIFF_RESULT: ${{ needs.self-check-diff.result }}
-          SELF_CHECK_BLEEDING_EDGE_RESULT: ${{ needs.self-check-bleeding-edge.result }}
           ACCEPTANCE_GATES_RESULT: ${{ needs.acceptance-gates.result }}
           ACCEPTANCE_MEMO_AUDIT_RESULT: ${{ needs.acceptance-memo-audit.result }}
-          ACCEPTANCE_RATCHETS_RESULT: ${{ needs.acceptance-ratchets.result }}
           ARITY_DIFFERENTIAL_RESULT: ${{ needs.arity-differential.result }}
           NIX_PACKAGE_RESULT: ${{ needs.nix-package.result }}
         run: |
@@ -1747,7 +1733,7 @@ jobs:
           # PR, Docs check on a code PR, Nix package when no package input
           # changed) is acceptable;
           # only an outright failure or cancellation blocks the merge.
-          for job_result in "$TEST_RESULT" "$SHARD_COVERAGE_RESULT" "$EXCLUDED_SPECS_RESULT" "$RBS_COMPAT_RESULT" "$PRISM_COMPAT_RESULT" "$LINT_RESULT" "$DOCS_CHECK_RESULT" "$SELF_CHECK_RESULT" "$SELF_CHECK_RUBY_RESULT" "$SELF_CHECK_DIFF_RESULT" "$SELF_CHECK_BLEEDING_EDGE_RESULT" "$ACCEPTANCE_GATES_RESULT" "$ACCEPTANCE_MEMO_AUDIT_RESULT" "$ACCEPTANCE_RATCHETS_RESULT" "$ARITY_DIFFERENTIAL_RESULT" "$NIX_PACKAGE_RESULT"; do
+          for job_result in "$TEST_RESULT" "$SHARD_COVERAGE_RESULT" "$EXCLUDED_SPECS_RESULT" "$RBS_COMPAT_RESULT" "$PRISM_COMPAT_RESULT" "$LINT_RESULT" "$DOCS_CHECK_RESULT" "$SELF_CHECK_RESULT" "$SELF_CHECK_RUBY_RESULT" "$SELF_CHECK_DIFF_RESULT" "$ACCEPTANCE_GATES_RESULT" "$ACCEPTANCE_MEMO_AUDIT_RESULT" "$ARITY_DIFFERENTIAL_RESULT" "$NIX_PACKAGE_RESULT"; do
             if [[ "$job_result" != "success" && "$job_result" != "skipped" ]]; then
               echo "A required job did not succeed (result: $job_result)"
               failed=1

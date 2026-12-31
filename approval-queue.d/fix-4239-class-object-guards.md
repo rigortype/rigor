@@ -30,6 +30,11 @@ to. The report stays where the local may have been written since the guard, wher
 `nil`, and where the project may redefine the comparison for `nil`. It stays too in an `ensure` clause that a failed guard
 runs, and on a call that a later argument makes wrong anyway.
 
+Two limits come with it. The `ensure` rule is wider than its reason: a guard before the whole `begin`, or around it, does
+not count in the `ensure` either, so that false report stays. And an incremental run misses a lone `alias` of the
+comparison added to `NilClass` in a file where another class already holds the same pair of names, because the dependency
+names no class.
+
 ## To undo
 
 Revert the commit. It touches the new file, `narrowing.rb`, `ClassObjectFlow`, both check rules, the `||=` key in

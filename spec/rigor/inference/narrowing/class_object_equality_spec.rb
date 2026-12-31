@@ -19,8 +19,8 @@ RSpec.describe Rigor::Inference::Narrowing::ClassObjectEquality, type: :runner d
   end
 
   # `[line, rule]` for each `call.*` row of `source`.
-  def reports(source, files: {})
-    result = analyze(source, files: files, sig: { "pick.rbs" => sig })
+  def reports(source, files: {}, sigs: {})
+    result = analyze(source, files: files, sig: { "pick.rbs" => sig, **sigs })
     rows = result.diagnostics.select { |row| !files.key?(row.path) && row.rule.to_s.start_with?("call.") }
     rows.map { |row| [row.line, row.rule.delete_prefix("call.")] }.sort
   end
@@ -137,7 +137,8 @@ RSpec.describe Rigor::Inference::Narrowing::ClassObjectEquality, type: :runner d
     {
       "a later statement" => "k = flag ? String : nil\nk.new",
       "a block" => "flag.each { k.new; k = flag ? String : nil }",
-      "an operator write in a block" => "flag.each { k.new; k &&= (flag ? String : nil) }",
+      "a `&&=` in a block" => "flag.each { k.new; k &&= (flag ? String : nil) }",
+      "a `||=` in a block" => "flag.each { k.new; k ||= (flag ? String : nil) }",
       "a nested block" => "flag.each { k.new; flag.each { k = flag ? String : nil } }",
       "a `for` body" => "for x in flag\nk.new\nk = x ? String : nil\nend",
       "a retried `begin`" => "begin\nk.new\nk = flag ? String : nil\nflag.go\nrescue\nretry\nend",
@@ -150,6 +151,24 @@ RSpec.describe Rigor::Inference::Narrowing::ClassObjectEquality, type: :runner d
         source = "def make(flag)\nk = flag ? String : nil\nreturn unless k == String\n#{body}\nend\n"
         expect(reports(source).map(&:last)).to eq(["possible-nil-receiver"])
       end
+    end
+
+    it "stays where a `+=` in a block writes the local again" do
+      sums = <<~RBS
+        class Oj
+          def self.+: (untyped) -> singleton(Oj)?
+        end
+        class NilClass
+          def +: (untyped) -> singleton(Oj)?
+        end
+      RBS
+      expect(reports(<<~RUBY, sigs: { "oj.rbs" => sums })).to eq([[4, "possible-nil-receiver"]])
+        def make(flag)
+          k = flag ? Oj : nil
+          return unless k == Oj
+          flag.each { k.new; k += 1 }
+        end
+      RUBY
     end
 
     it "stays where the statement a modifier guards writes the local" do

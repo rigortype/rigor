@@ -41,8 +41,8 @@ RSpec.describe Rigor::Inference::StatementEvaluator::PatternBindings, type: :run
   end
 
   [
-    "1", "1.5", "2r", "1i", "1..", "..9", "1.0..2.0", '"a".."z"', "->(x) { x }", "404 | 500", "1.. | nil",
-    "String | 1", "(1..)", "((1))", "(Integer | 1.0)", "[1..]", "{ k: 1.. }"
+    "1", "1.5", "1..", "..9", "1.0..2.0", '"a".."z"', "->(x) { x }", "/x\#{v}/", "404 | 500", "String | 1", "(1..)",
+    "((1))", "[1..]", "{ k: 1.. }"
   ].each do |pattern|
     it "withholds a report on a capture over `#{pattern}`" do
       capture = pattern.start_with?("[") ? "[1.. => n]" : pattern
@@ -84,27 +84,15 @@ RSpec.describe Rigor::Inference::StatementEvaluator::PatternBindings, type: :run
     RUBY
   end
 
-  it "withholds an argument mismatch and a possible `nil` receiver" do
-    expect(rules(<<~RUBY)).to eq([])
-      def f(v)
-        case v
-        in 1.. => n then "a" + n
-        end
-        case v
-        in 1.. | nil => m then m.succ
-        end
-      end
-    RUBY
+  it "withholds an argument mismatch" do
+    expect(rules(clause("->(x) { x } => n", "[3, 4][n]"))).to eq([])
   end
 
-  it "reads no condition on the capture as settled" do
-    expect(rules(<<~RUBY)).to eq([])
-      def f(v)
-        case v
-        in 1.. => n then n.is_a?(Range) ? 1 : 2
-        end
-      end
-    RUBY
+  # One program per side of an alternation: `nil` is not a value pattern, so only the other side marks the name.
+  ["1 | nil", "nil | 1"].each do |pattern|
+    it "withholds a possible `nil` receiver on a capture over `#{pattern}`" do
+      expect(rules(clause("#{pattern} => m", "m.succ"))).to eq([])
+    end
   end
 
   it "calls no clause over the capture unreachable" do
@@ -140,10 +128,38 @@ RSpec.describe Rigor::Inference::StatementEvaluator::PatternBindings, type: :run
 
   [
     ["200..299", "Integer"], ["200..299", "Range"], ["1", "Float"], ["(1..)", "Range"], ['"a".."z"', "String"],
-    ["/x/", "String"], ["->(x) { x }", "Proc"]
+    ["/x/", "String"], ["->(x) { x }", "Proc"], ["2r", "String"], ["1i", "String"]
   ].each do |pattern, class_name|
     it "calls no `when #{class_name}` or `else` unreachable over a capture of `#{pattern}`" do
       expect(rules(clause("#{pattern} => c", "case c when #{class_name} then 1 else 2 end"))).to eq([])
+    end
+  end
+
+  # A pattern on the right side of a multiple assignment marks what it captures, evaluated as a statement or not.
+  [
+    "x, y = (v in 1.. => n), 2",
+    "x, y = *[(v in 1.. => n)]",
+    "x, y = { k: (v in 1.. => n) }, 2",
+    "x, y = (case v; in 1.. => n then n end), 2"
+  ].each do |assignment|
+    it "keeps the mark of a capture in `#{assignment}`" do
+      expect(rules("def f(v, o)\n  #{assignment}\n  n.frobnicate\n end\n")).to eq([])
+    end
+  end
+
+  # Ruby has written the name, or never bound it, where it is read, so each report is true.
+  {
+    "a block's own local" => "n = 5\n  x, y = foo { |w; n| w => 1.. => n }, 2",
+    "a lambda's parameter" => "n = 5\n  x, y = ->(n) { v => 1.. => n }, 2",
+    "a target the assignment writes" => "x, n = (v in 1.. => n), 5",
+    "a nested target it writes" => "(x, n), y = [1, (v in 1.. => n)], 2",
+    "a splat target it writes" => "x, *n = (v in 1.. => n), 5",
+    "a lambda inside a pattern" => "n = 5\n  v => ->(w; n) { w in 1.. => n } => m",
+    "a block inside a pattern" => "n = 5\n  v => ^(foo { |w; n| w => 1.. => n }) => m"
+  }.each do |name, body|
+    it "leaves no mark on #{name}" do
+      source = "def foo(*) = yield(5)\ndef f(v)\n  #{body}\n  n.frobnicate\nend\n"
+      expect(rules(source)).to eq(["call.undefined-method"])
     end
   end
 

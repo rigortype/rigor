@@ -1419,6 +1419,11 @@ module Rigor
       @repeated_or_writes.key?(node)
     end
 
+    MATCH_MARK_KINDS = Set[:global, :forgotten_match].freeze
+    FORGOTTEN_MARK_KINDS = Set[:forgotten_match].freeze
+    EMPTY_NAMES = [].freeze
+    private_constant :MATCH_MARK_KINDS, :FORGOTTEN_MARK_KINDS, :EMPTY_NAMES
+
     # Regex match-data globals (`$~`, `$&`, `$1..$N`, the pre/post-match and last-paren back-references). Narrowed
     # on a successful-`=~` / `case`-`when` match edge (see `RegexMatch.regex_match_predicate_scopes`). They live in
     # the method frame's special-variable slot, which the method's blocks and closures share (issue #1358), so a
@@ -1426,14 +1431,9 @@ module Rigor
     # the frame has made a closure that may — rebinds every one of them, and `eval_call` forgets the narrowed
     # facts here. Always safe — only drops facts, so a subsequent read falls back to the default `String | nil`.
     # Program-level `$GLOBAL = ...` seeds use other names and are untouched.
-    MATCH_MARK_KINDS = Set[:global, :forgotten_match].freeze
-    private_constant :MATCH_MARK_KINDS
-
     # Issue #1384 — the numbered groups are matched by name, not listed: a regex may carry more than nine captures, and
     # `$10` and above are the same slot as `$1`..`$9`, so forgetting must clear them too. Issue #3735 — so do each
     # `$~[key]` group slot (`Inference::Narrowing::RegexMatch.group_slot`) and the `$~()` group-count slot.
-    EMPTY_NAMES = [].freeze
-    private_constant :EMPTY_NAMES
     MATCH_DATA_GLOBAL_NAME = /\A\$(?:~(?:\[.*\]|\(\))?|&|`|'|\+|[1-9]\d*)\z/m
     private_constant :MATCH_DATA_GLOBAL_NAME
 
@@ -1448,7 +1448,9 @@ module Rigor
       return self unless match_globals_bound?
 
       # A match that follows binds them afresh, so an {Inference::ReportDoubt} mark goes with the binding.
-      doubts = @report_doubts.reject { |(kind, name), _| MATCH_MARK_KINDS.include?(kind) && match_data_global?(name) }
+      # Where no binding goes, only the marks that stand for none do (issue #4131).
+      kinds = match_global_binding? ? MATCH_MARK_KINDS : FORGOTTEN_MARK_KINDS
+      doubts = @report_doubts.reject { |(kind, name), _| kinds.include?(kind) && match_data_global?(name) }
       rebuild(@construction_facts, doubts.size == @report_doubts.size ? @report_doubts : doubts.freeze,
               globals: @globals.reject { |name, _| MATCH_DATA_GLOBAL_NAME.match?(name.name) }.freeze)
     end

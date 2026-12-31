@@ -80,7 +80,7 @@ module Rigor
           return nil if severity.nil?
           return nil if rests_on_falsey_edge?(declared, inferred, last_expr, inner_scope)
           return nil if declared_only_return?(last_expr, inferred, declared, inner_scope)
-          return nil if Inference::ReportDoubt.declines?(last_expr, inner_scope, RULE_RETURN_TYPE)
+          return nil if rests_on_doubtful_nil?(declared, inferred, last_expr, inner_scope)
 
           build_return_type_mismatch_diagnostic(path, def_node, declared, inferred, severity)
         end
@@ -96,6 +96,13 @@ module Rigor
 
           rest = Inference::FalseyEdge.members(inferred) - only
           compare_return(declared, Type::Combinator.union(*rest)).nil?
+        end
+
+        # Issue #4131 — whether a mark stands on the returned read and only its `nil` is refused. The mark says the value
+        # may not be `nil`; a declared type the rest is no part of either still reports.
+        def rests_on_doubtful_nil?(declared, inferred, last_expr, scope)
+          Inference::ReportDoubt.declines?(last_expr, scope, RULE_RETURN_TYPE) &&
+            compare_return(declared, Inference::Narrowing.narrow_non_nil(inferred)).nil?
         end
 
         def unparenthesized(node)
@@ -241,7 +248,8 @@ module Rigor
         private_class_method :return_type_mismatch_diagnostic, :declared_only_return?, :body_last_expression,
                              :declared_return_type, :receiverless_def_side, :replaced_receiver_def?,
                              :receiver_def_side, :same_def_node?, :compare_return,
-                             :build_return_type_mismatch_diagnostic, :rests_on_falsey_edge?, :unparenthesized
+                             :build_return_type_mismatch_diagnostic, :rests_on_falsey_edge?, :unparenthesized,
+                             :rests_on_doubtful_nil?
       end
     end
   end

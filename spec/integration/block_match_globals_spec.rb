@@ -4,7 +4,7 @@ require "spec_helper"
 require_relative "support/fixture_harness"
 
 # Issue #4131 — a block that may run a match only through a `===`, `when` or pin that reads a variable which cannot
-# hold a Regexp leaves the match globals `Dynamic[top]` instead of `String?`.
+# hold a Regexp forgets the match globals as any block that may match does, and marks them, so no report rests on one.
 RSpec.describe "fixtures/block_match_globals.rb — match globals past a block judged to run no match" do
   let(:harness) { Rigor::IntegrationSupport::FixtureHarness.new("block_match_globals") }
 

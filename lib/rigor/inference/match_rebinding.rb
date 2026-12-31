@@ -417,7 +417,7 @@ module Rigor
       # ({DeferredCaptureWrites.entry}).
       #
       # Issue #4131 — a body whose only matching constructs are judged to run no match ({.inert_only?}), and which no
-      # other rule here forgets for, enters with a narrowed global untyped.
+      # other rule here forgets for, enters with the narrowed globals forgotten and marked.
       def block_entry(scope, block_node, call_node = nil)
         operand_scope = scope
         scope = GuardRebinding.block_entry(DeferredCaptureWrites.entry(scope, block_node, call_node), block_node,

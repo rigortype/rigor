@@ -452,6 +452,63 @@ def match_in_the_block(s)
   assert_type("String?", n)
 end
 
+# A `retry` leaves its own mark on `$~` and `$1`. The judged block unbinds them, and the match that follows forgets
+# nothing they were bound to, so that mark stands over the new binding.
+
+# Ruby: 6
+def retry_then_a_condition(s)
+  return 1 unless s =~ /(\d+)/
+  lit = "abc"
+  tries = 0
+  begin
+    tries += 1
+    [1].each { |v| lit === v }
+    Integer("q") if tries < 2
+  rescue ArgumentError
+    retry if tries < 3
+  end
+  return 1 unless s =~ /(a)/
+  if $~ == nil then 5 else 6 end
+end
+
+# Ruby: 1
+def retry_then_a_call(s)
+  return 1 unless s =~ /(\d+)/
+  lit = "abc"
+  tries = 0
+  begin
+    tries += 1
+    [1].each { |v| lit === v }
+    Integer("q") if tries < 2
+  rescue ArgumentError
+    retry if tries < 3
+  end
+  return 1 unless s =~ /(a)/
+  $1.foo rescue 1
+end
+
+# Ruby: "1"
+def guarded_pin(s)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [1].each { |v| case v; in ^lit if true then 1; else 2; end }
+  n = $1
+  n.upcase
+end
+
+# A statement that forgets by name drops the mark.
+
+# Ruby: "1"
+def unjudged_operator_after(s, other)
+  return unless s =~ /(\d+)/
+  lit = "abc"
+  [1].each { |v| lit === v }
+  other === 1
+  n = $1
+  n.upcase # FORGETS
+end
+
+p retry_then_a_condition("a1"), retry_then_a_call("a1"), guarded_pin("a1"), unjudged_operator_after("a1", "b")
 p case_eq_local("a1"), when_local("a1"), when_integer("a1")
 p pinned_local("a1"), ivar_receiver("a1"), pinned_ivar("a1")
 p nested_block("a1"), numbered_parameter("a1"), it_parameter("a1")

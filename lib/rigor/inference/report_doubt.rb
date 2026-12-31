@@ -23,7 +23,7 @@ module Rigor
     # `Scope#report_doubts` holds the marks, each under a ref: `[kind, name]` for a variable, `[kind, name, key]` for
     # the slot `name[key]` of one, `[:chain, kind, name, reader]` for `name.reader`, and `[:constant, name]`. All but a
     # variable's speak of a narrowing, and a match global's (`$~`, `$1`, `$&`) of its binding: each is read only while
-    # there is one. This module owns the read side and what a write does to a mark; what sets one is the caller's rule:
+    # there is one, except a `[:forgotten_match, name]` one, which stands for a match global that is not bound. This module owns the read side and what a write does to a mark; what sets one is the caller's rule:
     # {SlotNarrowingEscape::DoubtTrigger} for slots, {BlockRedoDoubt} for a write no pass follows, {EnsureEntryDoubt}
     # for what an `ensure` clause reads, {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops, the
     # retry edge of a `begin` (`StatementEvaluator`) for class variables and globals, and `Scope#doubt_match_globals`
@@ -145,10 +145,9 @@ module Rigor
         mark = scope.report_doubts[[kind, name]]
         return mark unless kind == :global && scope.match_data_global?(name)
 
-        bound = mark unless scope.global(name).nil?
-        # One put on a global already forgotten (`Scope#doubt_forgotten_match_globals`) speaks of no binding.
-        forgotten = scope.report_doubts[[:forgotten_match, name]]
-        forgotten && bound ? forgotten | bound : forgotten || bound
+        # One put on a global already forgotten (`Scope#doubt_forgotten_match_globals`) speaks of no binding. A binding
+        # drops it, and its `:match` declines on every rule a mark on the binding could, so it answers alone.
+        scope.report_doubts[[:forgotten_match, name]] || (mark unless scope.global(name).nil?)
       end
 
       # The ref of the narrowing `scope` holds for `node`, a constant or a reader called on a variable (`o.r`), or nil.

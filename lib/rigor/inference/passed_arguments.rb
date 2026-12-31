@@ -3,9 +3,9 @@
 require "prism"
 
 require_relative "../source/node_children"
-require_relative "../type"
 require_relative "alias_mutation_floor"
 require_relative "captured_locals"
+require_relative "dynamic_origin"
 require_relative "unmodelled_use"
 
 module Rigor
@@ -54,13 +54,16 @@ module Rigor
         when *BODIES then return scope
         when Prism::BlockNode, Prism::LambdaNode then nesting += 1
         when *LOCAL_WRITES then scope = floor_written_local(scope, node.name) if node.depth >= nesting
-        when *IVAR_WRITES then scope = scope.with_ivar(node.name, Type::Combinator.untyped)
-        when *GLOBAL_WRITES then scope = scope.with_global(node.name, Type::Combinator.untyped)
-        when *CVAR_WRITES then scope = scope.with_cvar(node.name, Type::Combinator.untyped)
+        when *IVAR_WRITES then scope = scope.with_ivar(node.name, unknown)
+        when *GLOBAL_WRITES then scope = scope.with_global(node.name, unknown)
+        when *CVAR_WRITES then scope = scope.with_cvar(node.name, unknown)
         end
         node.rigor_each_child { |child| scope = floor_write(child, scope, nesting) }
         scope
       end
+
+      # The engine knows what was written and declines to use it, as the mutation floors do.
+      def unknown = DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR)
 
       def floor_written_local(scope, name)
         type = scope.local(name)

@@ -221,9 +221,8 @@ module Rigor
       # The evaluator's `[type, scope]` for the write `node`, run from `entry`, with the marks of what it wrote.
       def past(node, entry, result)
         type, post = result
-        return result unless BINDERS.include?(node.class)
         # A pattern may set a mark of its own, so it is bound where the scope holds none yet.
-        return result if !any?(post) && !DESTRUCTURING.include?(node.class)
+        return result unless BINDERS.include?(node.class) && (any?(post) || DESTRUCTURING.include?(node.class))
 
         bound = bind(node, entry, post)
         bound.equal?(post) ? result : [type, bound]

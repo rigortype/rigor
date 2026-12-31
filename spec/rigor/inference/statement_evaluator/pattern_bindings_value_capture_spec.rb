@@ -135,18 +135,23 @@ RSpec.describe Rigor::Inference::StatementEvaluator::PatternBindings, type: :run
     end
   end
 
-  # A pattern on the right side of a multiple assignment marks what it captures, evaluated as a statement or not.
+  # A pattern on the right side of a multiple assignment marks what it captures, evaluated as a statement or not, an
+  # outer local a block there writes included.
   [
     "x, y = (v in 1.. => n), 2",
     "x, y = *[(v in 1.. => n)]",
     "x, y = { k: (v in 1.. => n) }, 2",
     "x, y = (case v; in 1.. => n then n end), 2",
-    "n = nil\\n  x, y = [1].map { v => 1.. => n }, 2",
-    "n = nil\\n  v => ->(w) { w in 1.. => n } => m"
+    "n = nil\n  x, y = [1].map { v => 1.. => n }, 2"
   ].each do |assignment|
     it "keeps the mark of a capture in `#{assignment}`" do
       expect(rules("def f(v, o)\n  #{assignment}\n  n.frobnicate\n end\n")).to eq([])
     end
+  end
+
+  it "marks an outer local a lambda inside a pattern writes" do
+    source = "def f(v)\n  n = nil\n  v => ->(w) { w in 1.. => n } => m\n  n.frobnicate\nend\n"
+    expect(rules(source)).to eq([])
   end
 
   # Ruby has written the name, or never bound it, where it is read, so each report is true.
@@ -158,7 +163,8 @@ RSpec.describe Rigor::Inference::StatementEvaluator::PatternBindings, type: :run
     "a splat target it writes" => "x, *n = (v in 1.. => n), 5",
     "a target after a splat that it writes" => "*x, n = (v in 1.. => n), 5",
     "a lambda inside a pattern" => "n = 5\n  v => ->(w; n) { w in 1.. => n } => m",
-    "a block inside a pattern" => "n = 5\n  v => ^(foo { |w; n| w => 1.. => n }) => m"
+    "a block inside a pattern" => "n = 5\n  v => ^(foo { |w; n| w => 1.. => n }) => m",
+    "a method inside a pattern" => "n = 5\n  v => ^(def g = (1 in 1.. => n)) => m"
   }.each do |name, body|
     it "leaves no mark on #{name}" do
       source = "def foo(*) = yield(5)\ndef f(v)\n  #{body}\n  n.frobnicate\nend\n"

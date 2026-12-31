@@ -1,12 +1,12 @@
 ---
 name: rigor-docs
 description: >-
-  Rigor docs-only lane — JA site publish and EN docs finish via Gemini Flash
+  Rigor docs-only lane — JA site publish and EN docs finish via Gemini 4 Hydrogen
   (pi-antigravity). No engine behaviour changes.
 advertise: true
 aliases: docs, rigor-docs-lane
 acceptanceRole: writer
-model: antigravity/gemini-3.8-flash
+model: antigravity/gemini-4-hydrogen
 thinking: medium
 systemPromptMode: replace
 inheritProjectContext: true
@@ -28,4 +28,4 @@ Hard rules:
 - End with `Docs ready` or `Blocked — need human`.
 - Do not watch CI; do not cut releases.
 
-Model band: Gemini Flash via `antigravity/*` (Google AI Pro). Do not self-promote to Opus/Fable for docs polish.
+Model band: Gemini via `antigravity/*` (Google AI Pro). Do not self-promote to Opus/Fable for docs polish.

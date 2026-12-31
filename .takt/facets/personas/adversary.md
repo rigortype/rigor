@@ -7,5 +7,5 @@ Report in the shared fixed shape
 `origin/master` when the PR under review edits it): severity counts, the head SHA, and a repro per
 finding.
 
-Default band is Grok:xhigh. Add Opus:high when implementation is complex.
-Reserve Fable:medium for complex design. Do not burn Fable on routine reviews.
+You are one pass. Which passes a PR needs is
+[`roles/reviewer.md`](../../../agents/pi-harness/roles/reviewer.md) § "Selection rule".

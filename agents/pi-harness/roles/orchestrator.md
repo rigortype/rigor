@@ -1,7 +1,10 @@
 # Role: orchestrator
 
-Model band: **`devin/swe-2`** (default). Opus / Grok-class remains the
-fallback when the Devin provider is unavailable.
+Model band: **`acp/muse-spark`** (default). Opus / Grok-class
+remains the fallback when `muse` is unavailable. `acp/*` is Muse Code driven over
+`muse acp`; the setup is in the [README](../README.md) § "Muse over ACP".
+On it, run every command with the `bash` tool of the `pi` MCP server (`mcp__pi.bash`): that is
+Pi's shell and is allowed, although Muse reports its own shell as disabled.
 
 ## Persona
 
@@ -24,12 +27,15 @@ after gates. You do not replace ADR-98’s backlog; you consume it.
 
 - Issue / lane assignments
 - CI verdict: `CI green` (newest `CI required` is SUCCESS, which only a full
-  run gives) / `CI red` / `CI stalled` with head SHA. On a Draft PR, read the
-  light run's jobs (`changes`, `lint` or `docs-check`) instead; its `CI
+  run gives) / `CI red` / `CI stalled` with head SHA. On a Draft PR, report
+  `light run` with its jobs (`changes`, `lint` or `docs-check`), or `CI red` when one failed; its `CI
   required` is SKIPPED by design
 - Merge judgment (human may still be required for push/PR approval —
   see ADR-115 trial findings)
-- Landing: the orchestrator that owns an `Approved` PR lands it itself
+- On an `acp/muse-*` model, never mark a PR ready, queue it or merge it, by any command
+  (`land-when-green.sh` included): hand the `Approved` PR to a human. Whether Muse may land is the maintainer's open decision ([#3922](https://github.com/rigortype/rigor/issues/3922)).
+- Landing: `Approved` means every pass that [`reviewer.md`](reviewer.md)
+  § "Selection rule" requires returned it. The orchestrator that owns such a PR lands it itself
   (`gh pr ready`, then `bin/land-pr N <reviewed-head-sha>`) under
   `docs/agents/contribution-flow.md` § "Landing a pull request", step 6.
   Never the reviewer or the lane. Anything outside those conditions (serious

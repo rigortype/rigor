@@ -24,20 +24,23 @@ Environment:
   PI_BIN        Path to pi (default: pi on PATH)
 
 Model defaults (patterns; first match from `pi --list-models` wins):
-  architect / orchestrator
-    patterns: devin/swe-2  claude-bridge/*opus*  xai/grok*  grok*
-    preferred ids: devin/swe-2 , claude-bridge/claude-opus-5-6 , xai/grok-4.7 (deep RCA; review default is 4.6)
-    note: Claude via claude-bridge only; devin/ limited to swe-2 / swe-2-flash
+  architect
+    patterns: claude-bridge/*opus*  xai/grok*  grok*
+    preferred ids: claude-bridge/claude-opus-5-6 , xai/grok-4.7 (deep RCA; review default is 4.6)
+    note: Claude via claude-bridge only
+  orchestrator
+    patterns: acp/muse-spark  then the architect patterns
+    preferred ids: acp/muse-spark
   lane
-    patterns: devin/swe-2-flash  opencode-go/deepseek-v4.1-flash  opencode-go/*deepseek*flash*  opencode/*deepseek*flash*  *deepseek*flash*
-    preferred ids: devin/swe-2-flash (non-complex implementation), opencode-go/deepseek-v4.1-flash
+    patterns: opendesign/deepseek-v4.1-flash  opencode-go/deepseek-v4.1-flash  opencode-go/*deepseek*flash*  opencode/*deepseek*flash*  *deepseek*flash*
+    preferred ids: opendesign/deepseek-v4.1-flash , opencode-go/deepseek-v4.1-flash
   reviewer
-    patterns: xai/grok-4.6  xai/grok  grok  devin/swe-2  claude-bridge/claude-opus-5-6  claude-bridge/claude-opus-5-5  claude-bridge/claude-fable-5-2
-    preferred: xai/grok-4.6:xhigh + devin/swe-2:high (co-primary; xai/grok-4.7 only for deep RCA);
+    patterns: xai/grok-4.6  xai/grok  grok  claude-bridge/claude-opus-5-6  claude-bridge/claude-opus-5-5  acp/muse-wonder  claude-bridge/claude-fable-5-2
+    preferred: xai/grok-4.6:xhigh + acp/muse-wonder (co-primary; xai/grok-4.7 only for deep RCA);
       Opus/Fable only via MODEL= per roles/reviewer.md; Claude via claude-bridge only
   docs
-    patterns: antigravity/gemini*flash*  opencode/gemini*flash*  google/gemini*flash*  *gemini*flash*
-    preferred ids: antigravity/gemini-3.8-flash
+    patterns: antigravity/gemini-4-hydrogen  antigravity/gemini-4*  opencode/gemini*flash*  google/gemini*flash*  *gemini*flash*
+    preferred ids: antigravity/gemini-4-hydrogen
 
 If no provider is authenticated / no pattern matches, the script exits with
 `pi auth` / `pi --list-models` guidance instead of falling back to a random
@@ -82,11 +85,9 @@ declare -a PATTERNS=()
 PREFERRED=""
 case "$ROLE" in
   architect|orchestrator)
-    # Default: devin/swe-2. Then Claude Max via pi-claude-bridge (subscription),
-    # API Anthropic, then Grok.
-    PREFERRED="devin/swe-2"
+    # Claude Max via pi-claude-bridge (subscription), then Grok.
+    PREFERRED="claude-bridge/claude-opus-5-6"
     PATTERNS=(
-      "devin/swe-2"
       "claude-bridge/claude-opus-5-6"
       "claude-bridge/claude-opus-5-5"
       "claude-bridge/claude-opus"
@@ -95,14 +96,20 @@ case "$ROLE" in
       "xai/grok"
       "grok"
     )
-    CYCLE="devin/swe-2,claude-bridge/*opus*,xai/grok*,grok*"
+    CYCLE="claude-bridge/*opus*,xai/grok*,grok*"
+    if [[ "$ROLE" == orchestrator ]]; then
+      # The orchestrator runs on Muse Spark; the architect band is its fallback.
+      PREFERRED="acp/muse-spark"
+      PATTERNS=("acp/muse-spark" "${PATTERNS[@]}")
+      CYCLE="acp/muse-spark*,$CYCLE"
+    fi
     ;;
   lane)
-    # Flash-class. devin/swe-2-flash for non-complex implementation; OpenCode
-    # Go DeepSeek Flash for cheap parallel capacity (deepseek/deepseek-flash is not listed).
-    PREFERRED="devin/swe-2-flash"
+    # Flash-class: DeepSeek V4.1 Flash through OpenDesign, then OpenCode Go
+    # (deepseek/deepseek-flash is not listed).
+    PREFERRED="opendesign/deepseek-v4.1-flash"
     PATTERNS=(
-      "devin/swe-2-flash"
+      "opendesign/deepseek-v4.1-flash"
       "opencode-go/deepseek-v4.1-flash"
       "opencode-go/deepseek-v4-flash"
       "opencode/deepseek-v4.1-flash"
@@ -114,7 +121,7 @@ case "$ROLE" in
       "deepseek/*flash*"
       "deepseek-flash"
     )
-    CYCLE="devin/swe-2-flash,opencode-go/*deepseek*flash*,opencode/*deepseek*flash*,*deepseek*flash*"
+    CYCLE="opendesign/*deepseek*flash*,opencode-go/*deepseek*flash*,opencode/*deepseek*flash*,*deepseek*flash*"
     ;;
   reviewer)
     # Default adversarial pass (roles/reviewer.md). Opus / Fable passes: pin MODEL= explicitly.
@@ -123,20 +130,19 @@ case "$ROLE" in
       "xai/grok-4.6"
       "xai/grok"
       "grok"
-      "devin/swe-2"
       "claude-bridge/claude-opus-5-6"
       "claude-bridge/claude-opus-5-5"
+      "acp/muse-wonder"
       "claude-bridge/claude-fable-5-2"
     )
-    CYCLE="xai/grok*,grok*,devin/swe-2,claude-bridge/*opus*,claude-bridge/*fable*"
+    CYCLE="xai/grok*,grok*,acp/muse-*,claude-bridge/*opus*,claude-bridge/*fable*"
     ;;
   docs)
-    # Prefer Google AI Pro via pi-antigravity (subscription), then OpenCode Gemini, then google API.
-    PREFERRED="antigravity/gemini-3.8-flash"
+    # Google AI Pro via pi-antigravity (subscription), then OpenCode Gemini, then the google API.
+    PREFERRED="antigravity/gemini-4-hydrogen"
     PATTERNS=(
-      "antigravity/gemini-3.8-flash"
-      "antigravity/gemini-3.7-flash"
-      "antigravity/gemini*flash"
+      "antigravity/gemini-4-hydrogen"
+      "antigravity/gemini-4*"
       "opencode/gemini-3.8-flash"
       "opencode/gemini*flash"
       "google/gemini-3.8-flash"
@@ -146,7 +152,7 @@ case "$ROLE" in
       "gemini*flash"
       "gemini"
     )
-    CYCLE="antigravity/gemini*flash*,opencode/gemini*flash*,google/gemini*flash*,gemini*flash*"
+    CYCLE="antigravity/gemini*,opencode/gemini*flash*,google/gemini*flash*,gemini*flash*"
     ;;
 esac
 
@@ -159,6 +165,9 @@ Authenticate a provider, then re-run:
   pi          # interactive: /login
   # or set an API key, e.g.:
   #   pi install npm:pi-claude-bridge   # Claude route (only) for architect / reviewer / orchestrator
+  #   pi install npm:pi-acp-provider@2.1.2   # Muse over ACP: agents/pi-harness/README.md
+  #   /login opendesign               # DeepSeek for lane (npm:@lokeraar/pi-opendesign-bridge)
+  #   /login antigravity              # Gemini for docs (npm:pi-antigravity)
   #   export XAI_API_KEY=...          # grok-class architect alternative
   #   export DEEPSEEK_API_KEY=...     # lane
   #   export GEMINI_API_KEY=...       # docs
@@ -193,6 +202,7 @@ APPEND=$(cat <<APPEND
 - Load skill rigor-${ROLE} (path: ${SKILL_DIR}/SKILL.md) and obey its finish phrases.
 - Hard constraints: no parallel host make verify; lanes do not CI-watch; Issues = backlog (ADR-98).
 - See agents/pi-harness/roles/${ROLE}.md and agents/pi-harness/contracts/README.md.
+- On an acp/muse-* model, run commands with mcp__pi.bash: it is the Pi shell and is allowed, although Muse reports its own shell as disabled. Never mark a PR ready, queue it or merge it: hand it to a human (issue 3922).
 APPEND
 )
 

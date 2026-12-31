@@ -25,6 +25,8 @@ Requires project package `npm:pi-subagents` (listed in `.pi/settings.json`).
 
 ## Hard rules (always)
 
+- On an `acp/muse-*` model, run commands with `mcp__pi.bash`: it is the Pi shell and is
+  allowed, although Muse reports its own shell as disabled.
 - Survey targets under measurement need **disjoint** checkouts; never share a
   measuring target across agents. Encode this in every spawn / LaneInput.
 - **Managed worktree of *rigor* ≠ survey exclusivity.** A pi-subagents managed
@@ -40,7 +42,9 @@ Requires project package `npm:pi-subagents` (listed in `.pi/settings.json`).
 - Prefer filing or linking **Issues** for holes (ADR-98), then sequential着手.
 - Lanes: push head SHA and stop; **this parent** owns CI. No parallel host
   `make verify`.
-- GitHub API: sparse CI polls (`gh pr view --json statusCheckRollup`), ≤1/min/PR.
+- GitHub API: sparse CI polls, ≤1/min/PR: `bin/ci-required <head-sha>` after `gh pr ready`, the light
+  run's own jobs on a Draft; never the `statusCheckRollup`, which counts a Draft's SKIPPED
+  `CI required` as passing.
 - Managed worktree fanout needs a **clean** source *rigor* checkout. Do not
   auto-merge worktree patches without a human.
 
@@ -101,7 +105,8 @@ Every turn:
    `./agents/pi-harness/scripts/run-role.sh lane` with disjoint targets.
 
 6. **After children return:** collect head SHAs / handoff manifests; parent
-   owns sparse CI polls; children must not CI-watch. Refresh queue, print
+   owns sparse CI polls; children must not CI-watch. A Draft is not done until it passes
+   [`rigor-queue-release`](../rigor-queue-release/SKILL.md) § "Approved gate". Refresh queue, print
    `Queue: N remaining | Next candidate: … | say next/stop`.
 7. Stay in this session — no wrapper restart. Resume with `pi -c` then
    `/queue-survey` if needed.

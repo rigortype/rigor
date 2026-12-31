@@ -49,12 +49,19 @@ Validate:
 takt workflow doctor rigor-ready-for-agent
 ```
 
-Provider and model per persona are bound in `.takt/runtime.yaml`.
+Provider and model per persona are bound in `.takt/runtime.yaml`: Opus plans, DeepSeek V4.1 Flash
+implements and ships. Two profiles carry DeepSeek:
+
+- `lane-cheap` (the default) runs the OpenCode CLI on the `nexus-fireworks` provider, so your
+  `~/.config/opencode/opencode.json` must declare it. Check with `opencode models nexus-fireworks`.
+- `lane-opendesign` runs takt's embedded Pi on OpenDesign. It needs `/login opendesign` in `pi` once.
+  Without the `extensions` option in the profile, takt fails with `Pi model "opendesign/…" was not found`.
+
 `claude-opus-5-6` is newer than some Claude Agent SDK releases takt installs: 0.3.300 does not name
 it, 0.3.355 does. On an older one, update takt, then run `takt install claude-sdk`. The model also
 requires 30-day data retention, so it is refused for an organization under zero data retention.
 
-### Muse Code lanes (personal runtime file, takt fork only)
+### Muse Code reviewer (personal runtime file, takt fork only)
 
 The `muse` provider exists only in the takt fork (`zonuexe/takt`, branch `tadsan`). Upstream takt
 rejects a whole runtime file that names it, so no profile for it belongs in `.takt/runtime.yaml`. With
@@ -65,9 +72,9 @@ version: 1
 provider:
   profiles:
     opus-api: { provider: claude-sdk, model: claude-opus-5-6 }
-    muse-lane: { provider: muse, model: muse-ember-1.1 }
+    lane-cheap: { provider: opencode, model: nexus-fireworks/accounts/fireworks/models/deepseek-v4p1-flash-1214 }
     muse-reviewer: { provider: muse, model: muse-wonder-1.0, permission_mode: readonly }
-  defaults: { profile: muse-lane }
+  defaults: { profile: lane-cheap }
   targets:
     personas:
       architect: { profile: opus-api }
@@ -83,8 +90,8 @@ provider:
   permission mode resolves to `readonly`; `edit: false` alone resolves to `edit`. `permission_mode`
   above covers the reviewer. In an `edit` step Muse writes files and runs commands without asking,
   inside its own sandbox (#3922).
-- The default profile takes `develop` and `ship`. Under Muse Code's default sandbox a shell cannot
-  reach the Nix daemon socket or the network
+- The default profile takes `develop` and `ship`, so keep it off Muse. Under Muse Code's default
+  sandbox a shell cannot reach the Nix daemon socket or the network
   ([`parallel-lanes.md`](../docs/agents/parallel-lanes.md), measured in the TUI, not through
   `muse acp`), and the sandbox keeps `.git` read-only (#3922), so neither step is expected to finish
   there. No workflow has been run to the end.

@@ -1,9 +1,8 @@
 Adversarially review the draft PR diff against the issue Acceptance.
 
-**Band selection:** default **Grok:xhigh**. If the change is judged complex
-(implementation-heavy / subtle contracts), also run **Opus:high** (both must
-Approve). Reserve **Fable:medium** for complex design / architecture — do not
-spend it on routine tidies. No live Claude usage poll.
+**Band selection:** you are one pass, on the model `.takt/runtime.yaml` binds. Which passes a PR needs
+is [`roles/reviewer.md`](../../../agents/pi-harness/roles/reviewer.md) § "Selection rule"; all of
+them must Approve. No live Claude usage poll.
 
 For this tidy/engine follow-up class:
 - Verify each Acceptance bullet is actually met in the diff.

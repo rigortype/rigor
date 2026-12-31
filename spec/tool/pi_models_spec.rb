@@ -71,6 +71,16 @@ RSpec.describe "agents/pi-harness/scripts model resolution (pi-models.sh)" do
     out[/^DRY_RUN: .* --model (\S+)/, 1]
   end
 
+  # macOS's /bin/bash is 3.2, which misreads an apostrophe in a heredoc inside $(...) that newer bash accepts.
+  it "keeps apostrophes out of the heredocs inside $(...), so bash 3.2 can parse the launchers" do
+    %w[run-role.sh run-queue.sh].each do |script|
+      bodies = File.read(File.join(scripts, script)).scan(/\$\(cat <<(\w+)\n(.*?)\n\1$/m).map(&:last)
+
+      expect(bodies).not_to be_empty
+      expect(bodies).to all(satisfy { |body| !body.include?("'") })
+    end
+  end
+
   describe "run-queue.sh release" do
     it "resolves a listed id from the two-column listing, not an older model listed before it" do
       path = listing("claude-bridge  claude-opus-4-5", "claude-bridge  claude-opus-5-6", "xai  grok-4.3")
@@ -81,11 +91,11 @@ RSpec.describe "agents/pi-harness/scripts model resolution (pi-models.sh)" do
     end
 
     it "takes a preferred id that the listing holds, over a lower-ranked one" do
-      path = listing("xai  grok-4.3", "devin  swe-2")
+      path = listing("claude-bridge  claude-opus-5-6", "acp  muse-spark")
       out, _err, status = launch("run-queue.sh", "release", listing_path: path)
 
       expect(status).to eq(0)
-      expect(dry_run_model(out)).to eq("devin/swe-2")
+      expect(dry_run_model(out)).to eq("acp/muse-spark")
     end
 
     it "never takes the text of a 'No models matching' message as the model" do
@@ -113,7 +123,7 @@ RSpec.describe "agents/pi-harness/scripts model resolution (pi-models.sh)" do
 
       expect(status).to eq(1)
       expect(out).not_to include("DRY_RUN:")
-      expect(err).to include("queue=release preferred=devin/swe-2")
+      expect(err).to include("queue=release preferred=acp/muse-spark")
       expect(err).to include("claude-bridge/claude-opus-5-6")
     end
 
@@ -135,7 +145,7 @@ RSpec.describe "agents/pi-harness/scripts model resolution (pi-models.sh)" do
       expect(dry_run_model(out)).to eq("xai/grok-4.3")
     end
 
-    it "orchestrator resolves the same band as architect (xai/grok-4.3)" do
+    it "orchestrator falls back to the architect band when Muse is not listed (xai/grok-4.3)" do
       path = listing("xai  grok-4.3", "xai  grok-4.5")
       out, _err, status = launch("run-role.sh", "orchestrator", listing_path: path)
 
@@ -165,6 +175,40 @@ RSpec.describe "agents/pi-harness/scripts model resolution (pi-models.sh)" do
 
       expect(status).to eq(0)
       expect(dry_run_model(out)).to eq("google/gemini-3.5-flash-lite")
+    end
+
+    # Every role's first choice, listed last so that listing order cannot pick it. Architect shares the
+    # orchestrator's listing and must not take its Muse Spark.
+    {
+      "architect" => ["claude-bridge/claude-opus-5-6", ["acp  muse-spark", "xai  grok-4.7"]],
+      "orchestrator" => ["acp/muse-spark", ["claude-bridge  claude-opus-5-6", "xai  grok-4.7"]],
+      "lane" => ["opendesign/deepseek-v4.1-flash", ["opencode-go  deepseek-v4.1-flash"]],
+      "reviewer" => ["xai/grok-4.6", ["acp  muse-wonder", "claude-bridge  claude-opus-5-6", "xai  grok-4.7"]],
+      "docs" => ["antigravity/gemini-4-hydrogen", ["antigravity  gemini-4-carbon", "google  gemini-3.8-flash"]]
+    }.each do |role, (preferred, others)|
+      it "#{role} takes #{preferred} over the lower-ranked models" do
+        path = listing(*others, preferred.sub("/", "  "))
+        out, _err, status = launch("run-role.sh", role, listing_path: path)
+
+        expect(status).to eq(0)
+        expect(dry_run_model(out)).to eq(preferred)
+      end
+    end
+
+    it "reviewer without Grok takes Opus, so that it does not repeat the Muse co-primary pass" do
+      path = listing("acp  muse-wonder", "claude-bridge  claude-opus-5-6")
+      out, _err, status = launch("run-role.sh", "reviewer", listing_path: path)
+
+      expect(status).to eq(0)
+      expect(dry_run_model(out)).to eq("claude-bridge/claude-opus-5-6")
+    end
+
+    it "reviewer takes Muse Wonder when neither Grok nor Opus is listed" do
+      path = listing("claude-bridge  claude-fable-5-2", "acp  muse-wonder")
+      out, _err, status = launch("run-role.sh", "reviewer", listing_path: path)
+
+      expect(status).to eq(0)
+      expect(dry_run_model(out)).to eq("acp/muse-wonder")
     end
 
     it "exits non-zero, with no pi command, when only an unpreferred provider is listed, and names the role" do

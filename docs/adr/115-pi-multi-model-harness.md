@@ -73,7 +73,10 @@ input contract and acceptance gate are already fixed by a higher-tier
 role, and (2) failure modes are local (a bad lane is discarded or
 rewritten), not policy-setting. If a task sets direction, contracts, or
 merge judgment, it stays on Opus/Grok-class (or Fable for adversarial
-engine review). Docs-only quality work may use Gemini Flash.
+engine review); the maintainer assigned the orchestrator to Muse Spark on
+2027-01-01. A Muse
+orchestrator does not land PRs until the maintainer decides #3922: it hands an
+`Approved` one to a human. Docs-only quality work may use Gemini.
 
 ### WD1 — Own-software first
 
@@ -88,8 +91,8 @@ deferred.
 | `architect` | Opus / Grok | Direction, contracts, planning |
 | `lane` | DeepSeek Flash | Worktree-parallel imitation; push head SHA and end |
 | `reviewer` | Fable (or Opus/Grok-class) | Adversarial review of engine changes |
-| `docs` | Gemini Flash | JA publish + EN docs finish; **docs-only** |
-| `orchestrator` | Opus / Grok-class | Issue selection, CI watch, merge judgment |
+| `docs` | Gemini | JA publish + EN docs finish; **docs-only** |
+| `orchestrator` | Muse Spark (Opus / Grok-class fallback) | Issue selection, CI watch, merge judgment |
 
 Bindings live in pi prompt templates / skills so free `/model` switching
 cannot quietly demote an architect task. OpenCode remains available for
@@ -125,7 +128,7 @@ v1 succeeds when this path works **once**:
    those contracts.
 3. Each lane **pushes its head SHA and stops** (no CI watcher).
 4. `orchestrator` (or external poll + resume) owns CI.
-5. An adversarial reviewer judges the result: **default is the co-primary pair Grok:xhigh + `devin/swe-2`:high, and both must Approve**; add **Opus:high** when implementation is judged complex; **reserve Fable:medium** for complex design. Final `Approved` must include a **PR body revision draft** and **suggested PR comments** aligned with the diff (claims must match reality). Any `Needs fix` → fix loop.
+5. An adversarial reviewer judges the result: **default is the co-primary pair Grok:xhigh + Muse Wonder:high, and both must Approve** (the Muse pass runs on Muse Spark when the PR is standard tier under `docs/agents/parallel-lanes.md` § "Reviewer contract"); add **Opus:high** when implementation is judged complex; **reserve Fable:medium** for complex design, added to the pair and never in its place. Final `Approved` must include a **PR body revision draft** and **suggested PR comments** aligned with the diff (claims must match reality). Any `Needs fix` → fix loop.
 
 Survey (B) and docs (C) wait until that path has landed once. Stubs in
 `agents/pi-harness/` are not the acceptance proof; the end-to-end run is.

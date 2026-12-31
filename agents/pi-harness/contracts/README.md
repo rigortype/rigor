@@ -12,7 +12,7 @@ LaneInput:
   touch:           [path glob / file, ...]   # likely bounds
   must_not:        [constraint, ...]
   worktree:        path | branch name
-  model_band:      flash-class   # devin/swe-2-flash | deepseek-v4.1-flash
+  model_band:      flash-class   # opendesign/deepseek-v4.1-flash
 ```
 
 ```text
@@ -35,9 +35,10 @@ CiWatchInput:
 
 ```text
 CiWatchOutput:
-  verdict:         "CI green" | "CI red" | "CI stalled"
+  verdict:         "CI green" | "CI red" | "CI stalled" | "light run"   # a Draft whose light jobs passed
   head_sha:        <40-hex>
-  failing_jobs:    [name, ...]   # when red
+  failing_jobs:    [name, ...]   # when red, a Draft's light job included
+  light_jobs:      [name: result, ...]   # when "light run"
 ```
 
 ## Reviewer
@@ -59,9 +60,11 @@ ReviewOutput:
                     scenario, introduced-or-pre-existing, and its repro>
   verdict:         "Approved" | "Needs fix"   # Approved only with `Severe remaining: no`;
                                               # a non-severe finding may still be `Needs fix`
-  pr_body_draft:   |                # required when this is the final approval pass
+                   | "Blocked — need human"   # alone, with the reason and no report: the pass
+                                              # could not run commands, so nothing was reviewed
+  pr_body_draft:   |                # required with `Approved`
     …
-  pr_comment_drafts:                # required on final approval pass (may be [])
+  pr_comment_drafts:                # required with `Approved` (may be [])
     - where: "PR conversation" | "file:path:line"
       body:  "…"
 ```

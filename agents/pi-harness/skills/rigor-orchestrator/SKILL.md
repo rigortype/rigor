@@ -30,22 +30,29 @@ Consume backlog signals and lane head SHAs / draft PRs. Emit assignments and:
 
 ```text
 CiWatchOutput:
-  verdict:         "CI green" | "CI red" | "CI stalled"
+  verdict:         "CI green" | "CI red" | "CI stalled" | "light run"
   head_sha:        <40-hex>
   failing_jobs:    [name, ...]   # when red
+  light_jobs:      [name: result, ...]   # when "light run" (a Draft)
 ```
 
 ## Finish phrases
 
 - CI: `CI green` / `CI red` / `CI stalled` (include head SHA). `CI green`
   means the newest `CI required` is SUCCESS, which only a full run (after
-  `gh pr ready`) gives; on a Draft, report the light run's jobs instead
+  `gh pr ready`) gives; on a Draft, use `light run` and list its
+  jobs. After `gh pr ready` the full run takes about 20 minutes, and until it ends
+  `bin/ci-required` still prints the light run's result: `NULL`, `SKIPPED`, `CANCELLED` and `MISSING`
+  all mean pending. Call it `CI stalled` 45 minutes after ready. A failed light job is `CI red`
 - Human may still be required for push/PR approval (ADR-115 trial findings)
-- Landing: the orchestrator owning an `Approved` PR lands it via
+- On an `acp/muse-*` model, never mark a PR ready, queue it or merge it, by any command
+  (`land-when-green.sh` included): hand the `Approved` PR to a human. Whether Muse may land is the maintainer's open decision ([#3922](https://github.com/rigortype/rigor/issues/3922)).
+- Landing: `Approved` means every pass required by
+  [`roles/reviewer.md`](../../roles/reviewer.md) § "Selection rule" returned it. The orchestrator owning such a PR lands it via
   `bin/land-pr N <reviewed-head-sha>` per `docs/agents/contribution-flow.md`
   step 6; the reviewer and the lane never merge
 
-Model band: Opus / Grok-class (bound by `scripts/run-role.sh`).
+Model band: Muse Spark, Opus / Grok-class fallback (bound by `scripts/run-role.sh`).
 
 ## Related queue skills
 

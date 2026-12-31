@@ -86,7 +86,7 @@ for _, lane, st, step, pm, age, idle, last in rows[:15]:
 if not rows: print("(no runs yet)")
 print()
 print("processes:")
-out = subprocess.run("pgrep -fl 'bin/takt|devin .*acp|claude-agent|run-takt-lanes' | cut -c1-150", shell=True, capture_output=True, text=True).stdout.strip()
+out = subprocess.run("pgrep -fl 'bin/takt|opencode serve --hostname|muse[^ ]* acp|claude-agent|run-takt-lanes' | cut -c1-150", shell=True, capture_output=True, text=True).stdout.strip()
 print(out or "(none)")
 PY
 }

@@ -30,4 +30,4 @@ Load and follow:
 - Success: `Docs ready`
 - Blocked: `Blocked — need human`
 
-Model band: Gemini Flash-class (bound by `scripts/run-role.sh`).
+Model band: Gemini (bound by `scripts/run-role.sh`).

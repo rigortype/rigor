@@ -2,8 +2,8 @@
 name: rigor-reviewer
 description: >-
   Adversarial review of a Rigor draft PR against architect Acceptance.
-  Default Grok:xhigh; add Opus:high when complex; reserve Fable:medium for
-  complex design. Never merge. Returns the shared fixed report, then Approved or Needs fix.
+  Default Grok:xhigh plus Muse, both required; add Opus:high when complex; reserve
+  Fable:medium for complex design. Never merge. Returns the shared fixed report, then Approved or Needs fix.
 ---
 
 # Rigor reviewer (ADR-115)
@@ -15,12 +15,16 @@ Load and follow:
 
 ## Approved gate
 
+The orchestrator selects the passes. As one of them, judge alone and return your own verdict without
+waiting for the others.
+
 1. **Default:** co-primaries `rigor-reviewer-grok` (`thinking: xhigh`) and
-   `rigor-reviewer-swe2` (`devin/swe-2:high`, free-tier this month) — both must
+   `rigor-reviewer-muse` (`acp/muse-wonder`; `model:
+   acp/muse-spark` on a standard-tier PR) — both must
    `Approved`.
 2. **Complex implementation:** also `rigor-reviewer-opus` (`thinking: high`);
-   both must `Approved`.
-3. **Complex design:** `rigor-reviewer` (Fable:medium) — reserve for
+   all three must `Approved`.
+3. **Complex design:** also `rigor-reviewer` (Fable:medium), never in place of the co-primaries — reserve for
    architecture / API / inference-shape work; do not use on routine tidies.
 
 ## Hard constraints (always)
@@ -29,7 +33,7 @@ Load and follow:
 - **Lanes do not CI-watch** — you also do not own long sleep-poll loops
 - **Issues remain the backlog**
 - **Never merge**
-- Not Gemini-tier for engine review; stay on Grok / Opus / Fable-class
+- Not Gemini-tier for engine review; stay on Grok / Muse / Opus / Fable-class
 
 ## Input
 
@@ -38,6 +42,11 @@ Load and follow:
 - Optional prior gate-pass summaries / complexity hint
 
 ## Output
+
+Load the whole shared skill, `.claude/skills/rigor-reviewer/SKILL.md` (same name, other file), not only
+its report: its "Set up" and "Review" sections say which tree
+to review in (a detached worktree at the PR head, never this checkout) and how to probe. This
+file wins only on the output fields and finish phrases; the shared "Read-only" rule always holds.
 
 The report shape is not this harness's own. Return the fixed report of
 [`rigor-reviewer`](../../../../.claude/skills/rigor-reviewer/SKILL.md) § Report, read from
@@ -49,12 +58,13 @@ this harness's fields:
 
 ```text
 verdict:           "Approved" | "Needs fix"   # Approved only with `Severe remaining: no`
-pr_body_draft:     |                # required when this is the final approval pass
+                   | "Blocked — need human"   # no report: see Finish phrases
+pr_body_draft:     |                # required with `Approved`
   ## Summary
   …
   ## Test plan
   …
-pr_comment_drafts:                  # required on final approval pass (may be [])
+pr_comment_drafts:                  # required with `Approved` (may be [])
   - where: "PR conversation" | "file:path:line"
     body:  "…"
 ```
@@ -74,9 +84,12 @@ applies or posts those drafts (reviewer stays read-only / never merges).
 
 ## Finish phrases (exact)
 
-Both follow the fixed report, never replace it:
+`Approved` and `Needs fix` follow the fixed report, never replace it:
 
 - `Approved` (only with `Severe remaining: no`; must include `pr_body_draft` + `pr_comment_drafts`).
   No severe finding does not make `Approved` mandatory: `Needs fix` stays yours to return for a
   finding the PR should fix first, which is how ADR-115 WD6 §5's fix loop is reached.
 - `Needs fix`
+
+When you cannot run commands at all, nothing was reviewed: return `Blocked — need human` alone, with
+the reason and no report.

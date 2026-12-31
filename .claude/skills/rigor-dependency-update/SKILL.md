@@ -114,10 +114,7 @@ Regenerate the builtin catalogs, which quote the gem's signatures and
 record its version as `generated_from.rbs_version`: run
 `nix develop --command make extract-builtin-catalogs`, which needs
 `references/ruby` checked out. Only `rbs`, `rbs_at` and
-`generated_from` may change. The run also drops ten hand-corrected
-`raises` entries from `c_effects`
-([#4438](https://github.com/rigortype/rigor/issues/4438)); put them back
-before committing.
+`generated_from` may change.
 
 Re-audit `lib/rigor/cache/rbs_environment_marshal_patch.rb` on every
 `rbs` bump; a green CI run does not cover it:
@@ -271,7 +268,7 @@ APPROVE cannot exist on a one-developer repository, so it is not the trigger).
   the Layer 1 commit.
 - An `rbs` bump: touched specs run under the other end of the range;
   the marshal patch re-audited; the builtin catalogs regenerated in the
-  Layer 1 commit with the hand-corrected `raises` entries intact.
+  Layer 1 commit.
 - `nix flake update`; only `flake.lock` moved; Ruby / git / waza in-flake
   pins untouched.
 - `rm -rf vendor/bundle && nix develop --command bundle install` **after**

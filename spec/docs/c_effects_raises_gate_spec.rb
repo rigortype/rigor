@@ -29,7 +29,7 @@
 #   human-audited) catalogue with them flags 62 and 121 rows respectively, the overwhelming majority
 #   correct: `rb_check_funcall` is the family member that explicitly does NOT raise (it is the
 #   non-raising alternative to `rb_funcall`), and `rb_check_frozen` is already captured by the `mutate`
-#   facet elsewhere. `tool/extract_builtin_catalog.rb`'s own CBodyClassifier::RAISERS excludes
+#   facet elsewhere. `tool/c_body_classifier.rb`'s own CBodyClassifier::RAISERS excludes
 #   `rb_num2*` / `rb_check_arity` / `rb_scan_args` for the identical reason (documented there): virtually
 #   every `-1`-arity C function does argument coercion, so counting it here would make the facet fire
 #   almost everywhere and defeat the purpose a consumer like #390 needs it for.
@@ -44,6 +44,7 @@
 
 require "spec_helper"
 require "yaml"
+require_relative "../../tool/c_body_classifier"
 
 module CEffectsRaisesAudit
   # Curated, deliberately narrow: see the file header for what was tried and rejected, and why.
@@ -230,5 +231,14 @@ RSpec.describe "builtin catalogue c_effects raises facet" do
     )
     expect(violations.size).to eq(1)
     expect(violations.first).to include("FakeClass#broken", "rb_raise")
+  end
+
+  # The catalogs are generated, so a primitive this gate demands and the extractor does not know can only be
+  # satisfied by editing the output, which the next `make extract-builtin-catalogs` undoes (#4438). This needs
+  # no checkout, so CI runs it.
+  CEffectsRaisesAudit::RAISE_PRIMITIVES.each_key do |primitive|
+    it "has the extractor derive `raises` from #{primitive}" do
+      expect(CBodyClassifier.classify("{\n    #{primitive}(x);\n}\n")).to include(raises: true)
+    end
   end
 end

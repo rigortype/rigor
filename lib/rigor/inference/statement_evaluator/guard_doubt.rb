@@ -84,11 +84,12 @@ module Rigor
         end
 
         # The narrowed bindings a call in the guard may have undone: the instance variables a call's reset would widen,
-        # and every global, constant and instance variable a guard narrowed.
+        # and every global and constant a guard narrowed. {InterveningIvarReset} answers for the instance variables, so
+        # an operator on another object (`n > 0`) marks none; any call may write a global or a constant.
         def undone(guard, scope)
           reset = InterveningIvarReset.after_operand(guard, scope, run_lambdas: true)
           ivars = scope.ivars.keys.reject { |name| reset.ivar(name) == scope.ivar(name) }.map { |name| [:ivar, name] }
-          ivars + scope.guard_records.keys
+          ivars + scope.guard_records.except(*scope.ivars.keys.map { |name| [:ivar, name] }).keys
         end
 
         private_class_method :split, :refs, :mutated, :undone

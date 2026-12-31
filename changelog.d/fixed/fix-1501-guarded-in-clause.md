@@ -1,4 +1,5 @@
 - **[inference]** A guarded `in` clause (`in pat if g` / `in pat unless g`) no longer makes a report rest on the value a variable held before the pattern bound it or the guard changed it. ([#4327](https://github.com/rigortype/rigor/pull/4327))
-  - The names the pattern binds, and what the guard writes or changes, are no longer reported on ([#4291](https://github.com/rigortype/rigor/issues/4291)).
+  - Reports on the names the pattern binds, and on what the guard writes or changes, are withheld ([#4291](https://github.com/rigortype/rigor/issues/4291)).
   - The same holds for a global, constant or instance variable whose narrowing a call in the guard may undo.
+  - A class variable the guard writes, a call on an element of a name, and `def.return-type-mismatch` are still reported.
   - The inferred types do not change.

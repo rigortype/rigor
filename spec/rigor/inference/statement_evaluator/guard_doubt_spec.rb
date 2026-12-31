@@ -192,19 +192,27 @@ RSpec.describe Rigor::Inference::StatementEvaluator::GuardDoubt, type: :runner d
       RUBY
     end
 
-    it "reports no argument mismatch and no possible `nil` on it" do
-      # f([1]) => 3. The report left is the literal `false` guard.
-      expect(reports(<<~RUBY)).to eq([[6, "flow.always-truthy-condition"]])
+    it "reports no argument mismatch on it" do
+      # `a` is `2` where the guard ran, and the `else` runs only when `h` is an Integer or the pattern fails.
+      expect(reports(<<~RUBY)).to eq([[4, "flow.always-truthy-condition"]])
         def f(h)
-          a = "x"
+          a = nil
+          case h
+          in Integer if (a = 2; false) then 2
+          else "abc".center(a)
+          end
+        end
+      RUBY
+    end
+
+    it "reports no possible `nil` on it" do
+      expect(reports(<<~RUBY)).to eq([[4, "flow.always-truthy-condition"]])
+        def f(h)
           b = h.first ? "y" : nil
           case h
-          in [Integer => a, Integer => b] then 1
-          in [Integer => a, *] if (b = "z"; false) then 2
-          else 1 + 2
+          in [Integer] if (b = "z"; true) then b.upcase
+          in _ then b.upcase
           end
-          [1, 2].first(a)
-          b.upcase
         end
       RUBY
     end
@@ -239,6 +247,107 @@ RSpec.describe Rigor::Inference::StatementEvaluator::GuardDoubt, type: :runner d
           a.succ
         end
       RUBY
+    end
+  end
+
+  describe "each way a guard can write, change or call" do
+    { "a local" => "a", "an instance variable" => "@a", "a global" => "$a" }.each do |kind, name|
+      {
+        "=" => [":s", "#{name} = 't'", "bytes"],
+        "||=" => ["nil", "#{name} ||= 't'", "bytes"],
+        "&&=" => [":s", "#{name} &&= 't'", "bytes"],
+        "+=" => ["1", "#{name} += 0.5", "nan?"],
+        "a multiple assignment" => [":s", "#{name}, _b = 't', 1", "bytes"]
+      }.each do |form, (before, write, call)|
+        it "marks #{kind} written by #{form}" do
+          rules = reports(<<~RUBY).map(&:last)
+            def f
+              #{name} = #{before}
+              case 0
+              in _ if (#{write}; false) then 1
+              else #{name}.#{call}
+              end
+            end
+          RUBY
+          expect(rules).not_to include("call.undefined-method")
+        end
+      end
+    end
+
+    { "an instance variable" => "@a", "a global" => "$a" }.each do |kind, name|
+      it "marks #{kind} changed in place" do
+        expect(reports(<<~RUBY)).to eq([])
+          def f
+            #{name} = []
+            case 0
+            in _ if (#{name} << 1; false) then 1
+            end
+            1 if #{name}.empty?
+          end
+        RUBY
+      end
+    end
+
+    ["helper", "yield", "super()", "super", "->(x) { helper } === 1"].each do |call|
+      it "marks a narrowed global past `#{call}` in a guard" do
+        rules = reports(<<~RUBY).map(&:last)
+          class C
+            def f
+              raise unless $a.is_a?(Symbol)
+              case 0
+              in _ if (#{call}; false) then 1
+              else $a.bytes
+              end
+            end
+          end
+        RUBY
+        expect(rules).not_to include("call.undefined-method")
+      end
+    end
+
+    it "marks an instance variable a call in a lambda of the guard may write" do
+      rules = reports(<<~RUBY).map(&:last)
+        class C
+          def swap = (@a = "s")
+          def f
+            @a = :s
+            case 0
+            in _ if (->(x) { swap } === 1; false) then 1
+            else @a.bytes
+            end
+          end
+        end
+      RUBY
+      expect(rules).not_to include("call.undefined-method")
+    end
+
+    it "keeps reporting on a narrowed global past a guard that calls nothing" do
+      rules = reports(<<~RUBY).map(&:last)
+        def f(v)
+          raise unless $a.is_a?(Symbol)
+          case 0
+          in _ if v then 1
+          else $a.bytes
+          end
+        end
+      RUBY
+      expect(rules).to include("call.undefined-method")
+    end
+
+    it "keeps reporting on a narrowed instance variable past an operator in a guard" do
+      rules = reports(<<~RUBY).map(&:last)
+        class C
+          def initialize(name) = (@name = name)
+
+          def f(h)
+            raise unless @name.is_a?(String)
+            case h
+            in Integer => n if n > 0 then @name.upcasee
+            end
+          end
+        end
+      RUBY
+      expect(rules).to include("call.undefined-method")
     end
   end
 

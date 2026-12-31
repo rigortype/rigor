@@ -420,7 +420,7 @@ A guarded `in` clause, `in pat if g` or `in pat unless g`, MUST NOT leave a repo
 - a local the pattern binds;
 - a local, instance variable or global the guard writes;
 - a local, instance variable or global the guard changes in place;
-- where the guard calls a method, `yield`s or calls `super`, each instance variable that call may write and each global, constant and instance variable a guard had narrowed ([#1501](https://github.com/rigortype/rigor/issues/1501)).
+- where the guard calls a method, `yield`s or calls `super`, each instance variable that call may write and each global and constant a guard had narrowed ([#1501](https://github.com/rigortype/rigor/issues/1501)).
 
 The mark keeps the binding's type and only withholds reports. It stops `flow.always-truthy-condition` and the unreachable-clause rule, and, where the receiver or the argument is a plain read of the marked variable, `call.undefined-method`, `call.possible-nil-receiver` and `call.argument-type-mismatch`. A value bound from a marked read takes the mark. It survives a join with either arm and lasts until a statement of its own writes the variable. A `when` condition takes no mark, and an unguarded clause takes none. A call on an element of a marked variable, such as `a.first + 1`, is still reported.
 

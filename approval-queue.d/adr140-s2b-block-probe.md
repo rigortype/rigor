@@ -1,4 +1,4 @@
-# A block on a call with an argument member no overload takes loses its parameter, and eight corpus sites are accepted for it
+# A block on a call with an argument member no overload takes loses its parameter, and the corpus sites are accepted for it
 
 - **PR:** [#3994](https://github.com/rigortype/rigor/pull/3994)
 - **Issue:** [#2823](https://github.com/rigortype/rigor/issues/2823)
@@ -10,9 +10,11 @@
 
 The block-parameter probe now reads a call's overloads through ADR-140's walk, so an `untyped` argument no longer binds the first overload's block parameter. ADR-140 limits each change of this kind: in any corpus, at most 0.2% of the calls on overloaded core methods with precise arguments may lose a precise return type.
 
-One corpus passes that limit. In tdiary-core it is 1 call of 342 (0.29%). Over all the corpora measured it is 1 of 36,760 (the figure measured before the 2026-12 rebases).
-
-The call is `File::open(conf_path, 'w') do |o| … end` with `conf_path` a `String | nil`. No overload takes the `nil`, and the ADR's amendment says no block parameter binds there. The old engine bound `File` because it reads the `path` type as one that accepts anything, `nil` included. The block returns `o.print(conf) if conf`, so the call's own return type goes with the parameter.
+When this was decided, one corpus passed that limit: in tdiary-core, `File::open(conf_path, 'w') do |o| … end` with
+`conf_path` a `String | nil` was 1 call of 342 (0.29%). No overload takes the `nil`, and the ADR's amendment says no
+block parameter binds there, so the call's own return type went with the parameter. Measured again on 2026-12-31
+against `master` at `853623248`, that call no longer differs between the two engines, and no cell of any corpus measured
+loses a precise return type on an overloaded method.
 
 ## Options and trade-offs
 
@@ -24,14 +26,14 @@ A second pin moved for a related reason. `box.same(other)`, with `box` a `Box[In
 
 ## Decision
 
-The sites are accepted and the limit stays at 0.2%. Seven of the accepted sites have a `nil` member that no overload takes:
+The block parameters lost are accepted and the limit stays at 0.2%. Measured on 2026-12-31:
 
-- tdiary-core, `lib/tdiary/plugin/90migrate.rb:63`: the block parameter of `File::open`, and the return type of the same call.
-- tdiary-core, `lib/tdiary/plugin/90migrate.rb:64` and `:65`: `o.puts` and `o.print`, whose receiver is that parameter.
-- dependabot-core, `bun/lib/dependabot/bun/file_fetcher.rb:56` and `npm_and_yarn/lib/dependabot/npm_and_yarn/file_fetcher.rb:59`: `Dir.chdir` with a `T.nilable(String)`. Neither block names the parameter.
-- rubocop-ast, `lib/rubocop/ast/processed_source.rb:91`: `Class.new(base)`, where one caller passes a union of parser classes and `nil`. The block takes no parameter.
-
-The eighth is a SHIFT in Rigor's own `lib/rigor/inference/expression_typer.rb` (`names.reduce(block_scope) { |acc, name| }`, `names` untyped). Since a method's own type variable no longer takes the receiver class's variable of the same name, the probe answers `Dynamic[top]` for both parameters of `reduce`'s `[A]` overload, where it answered nothing. The binder reads either answer as `Dynamic[top]`, so both block parameters type as before.
+- Three have a `nil` member that no overload takes: `Dir.chdir` with a `T.nilable(String)` in dependabot-core
+  (`bun/lib/dependabot/bun/file_fetcher.rb:56`, `npm_and_yarn/lib/dependabot/npm_and_yarn/file_fetcher.rb:59`), and
+  `Class.new(base)` in rubocop-ast (`lib/rubocop/ast/processed_source.rb:91`). None of the three blocks names the
+  parameter.
+- Nine are `scan` with an untyped pattern, six in dependabot-core and three in Rigor's own `lib/rigor/inference`. Two
+  `to_sym` calls inside those blocks lose their receiver with them.
 
 `box.same(other)` is accepted too. No corpus lost a binding for that reason.
 

@@ -61,11 +61,26 @@ RSpec.describe "Reads past code that may change a variable", type: :runner do
     end
 
     it "is unknown past a block the method runs or forwards" do
-      %w[blk.call [1].each(&blk) each_one(&blk)].each do |call|
-        body = "end\ndef each_one = yield\ndef other(&blk)\n$unset = nil\n#{call}\n$unset.upcase\nend\nend\n" \
-               "Sample.new.other { $unset = 's' }\nclass Other\ndef x"
-        expect(undefined_methods(body)).to eq([])
+      { "&blk" => ["blk.call", "[blk.call]", "puts(blk.call)", "[1].each { blk.call }", "[1].each(&blk)",
+                   "each_one(&blk)"],
+        "&" => ["[1].each(&)"], "..." => ["each_one(...)"] }.each_pair do |parameter, calls|
+        calls.each do |call|
+          body = "end\ndef each_one(*) = yield\ndef other(#{parameter})\n" \
+                 "$unset = nil\n#{call}\n$unset.upcase\nend\nend\n" \
+                 "Sample.new.other { $unset = 's' }\nclass Other\ndef x"
+          expect(undefined_methods(body)).to eq([])
+        end
       end
+    end
+
+    it "keeps its value past the `call` of a service object that writes nothing" do
+      body = "$set = nil\nobj = Service.new\nobj.call\n$set.upcase\nend\nend\nclass Service\ndef call = 1\ndef x"
+      expect(undefined_methods(body)).to match(nil_report)
+    end
+
+    it "is unknown past a `yield` in a method that replaces the writer" do
+      body = "end\ndef twice = $unset = 's'\nalias old_twice twice\ndef twice\n$unset = nil\nyield\n$unset.upcase"
+      expect(undefined_methods(body)).to eq([])
     end
 
     it "keeps its value at the top level past an unresolved call when only a block writes it" do

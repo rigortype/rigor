@@ -46,7 +46,9 @@ module Rigor
     module GlobalWriterReach
       EMPTY = Set.new.freeze
       UNPLACED = Set[GlobalWriteCensus::UNPLACED].freeze
-      private_constant :UNPLACED
+      # The classes whose `call` runs code the call does not name.
+      PROC_CLASSES = Set["Proc", "Method"].freeze
+      private_constant :UNPLACED, :PROC_CLASSES
 
       module_function
 
@@ -69,9 +71,9 @@ module Rigor
       def may_write?(node, name, scope)
         writers = writers(scope, name)
         # Asked first: a program's test files write many globals only in blocks, and the scan below is the dear part.
-        return false if writers.empty? || (writers == UNPLACED && !runs_unseen_code?(node))
+        return false if writers.empty? || (writers == UNPLACED && !runs_unseen_code?(node, scope))
         return false unless GuardRebinding.may_rebind?(node, scope)
-        return true if runs_unseen_code?(node) && unseen_writer?(writers, name, node, scope)
+        return true if runs_unseen_code?(node, scope) && unseen_writer?(writers, name, node, scope)
 
         return true if writers.include?(nil) || unresolved_call?(node, scope)
 
@@ -79,26 +81,36 @@ module Rigor
       end
 
       # Whether `node` holds a `yield` or a `super` of its own method, or runs or forwards a block it holds in a local.
-      # Kept for the node last asked about, which each bound global asks of in turn.
-      def runs_unseen_code?(node)
+      # Kept for the node and scope last asked about, which each bound global asks of in turn.
+      def runs_unseen_code?(node, scope)
         cached = @unseen_code
-        return cached[1] if cached && cached[0].equal?(node)
+        return cached[2] if cached && cached[0].equal?(node) && cached[1].equal?(scope)
 
-        found = unseen_code?(node)
-        @unseen_code = [node, found].freeze
+        found = unseen_code?(node, scope)
+        @unseen_code = [node, scope, found].freeze
         found
       end
 
-      def unseen_code?(node)
+      def unseen_code?(node, scope)
         case node
-        when Prism::YieldNode, Prism::SuperNode, Prism::ForwardingSuperNode then return true
+        when Prism::YieldNode, Prism::SuperNode, Prism::ForwardingSuperNode, Prism::ForwardingArgumentsNode
+          return true
         when Prism::BlockArgumentNode
           return true if node.expression.nil? || node.expression.is_a?(Prism::LocalVariableReadNode)
-        when Prism::CallNode then return true if InterveningIvarReset.proc_call?(node)
+        when Prism::CallNode then return true if proc_call?(node, scope)
         when Prism::DefNode then return false
         end
-        node.rigor_each_child { |child| return true if unseen_code?(child) }
+        node.rigor_each_child { |child| return true if unseen_code?(child, scope) }
         false
+      end
+
+      # `blk.call` on a local, unless the local is known to hold something other than a proc or a method object: the
+      # search follows the `call` of a service object by name.
+      def proc_call?(node, scope)
+        return false unless InterveningIvarReset.proc_call?(node)
+
+        targets = ProjectMethodOwnership.targets(GuardRebinding::ScanScope.dispatch_type(node.receiver, scope))
+        targets.nil? || targets.empty? || targets.any? { |class_name, _| PROC_CLASSES.include?(class_name) }
       end
 
       # Whether a write other than the method around `node` makes may be one of `writers`, the methods writing `global`:

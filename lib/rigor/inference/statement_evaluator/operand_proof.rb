@@ -153,7 +153,7 @@ module Rigor
           while node
             return true if bare_read?(node.statements)
 
-            node = node.next_rescue_node
+            node = node.subsequent
           end
           false
         end

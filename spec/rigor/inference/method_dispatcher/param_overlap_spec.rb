@@ -272,12 +272,21 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
 
   # The class row trusts these to keep their superclass whatever the project loads, so each must be there first.
   describe ".boot_class?" do
+    # A default project's libraries, under which `Array`'s primary declaration is not the core one.
+    let(:loader) { Rigor::Environment.for_project.rbs_loader }
+
     it "trusts no class a Ruby started without gems does not define" do
       names = loader.send(:env).class_decls.keys.map { |key| key.to_s.delete_prefix("::") }
       trusted = names.select { |name| described_class.boot_class?(name, loader) }
-      script = "STDIN.read.split.each { |n| o = Object; " \
-               "ok = n.split('::').all? { |s| o.const_defined?(s, false) && !o.autoload?(s) && (o = o.const_get(s)) }; " \
-               "puts n unless ok && o.is_a?(Class) }"
+      script = <<~RUBY
+        STDIN.read.split.each do |name|
+          home = Object
+          there = name.split("::").all? do |part|
+            home.const_defined?(part, false) && !home.autoload?(part) && (home = home.const_get(part))
+          end
+          puts name unless there && home.is_a?(Class)
+        end
+      RUBY
       clean = { "RUBYOPT" => nil, "RUBYLIB" => nil }
       missing = IO.popen([clean, RbConfig.ruby, "--disable-gems", "-e", script], "r+") do |io|
         io.write(trusted.join("\n"))
@@ -285,7 +294,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
         io.read.split
       end
 
-      expect(trusted).to include("Array", "Hash", "String", "Integer", "IO", "Errno::EAGAIN")
+      expect(trusted).to include("Array", "Hash", "String", "Integer", "IO")
+      expect(trusted).to include("Errno::EAGAIN")
       expect(trusted).not_to include("Logger", "StringIO", "Gem::Version")
       expect(missing).to eq([])
     end

@@ -82,17 +82,6 @@ module DispatchParity
     # reaches both, and they disagree.
     selector_self_other: { dumps: [":r1", "Dynamic[top]"], relation: :parity },
     selector_self_same: { dumps: [":r0", "P0"], relation: :parity },
-    # A `**` hash on a method with no keywords: the probe still selects through `Reach.block_reach` (until S7).
-    dsp_self_other: { dumps: [":r1", "P1"], relation: :parity },
-    dsp_union_untaken: {
-      dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :no_overload_takes_call
-    },
-    gra_splat: { dumps: ["Dynamic[:r0 | :r1 | :r2]", "Dynamic[top]"], relation: :parity, rule: :splat },
-    dsp_one_overload: { dumps: [":r0", "P0"], relation: :parity },
-    dsp_literal: { dumps: [":r0", "P0"], relation: :parity },
-    dsp_union: { dumps: [":r0 | :r1", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
-    dsp_over_limit: { dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
-    dsp_unmatched: { dumps: [":r0", "Dynamic[top]"], relation: :parity },
     provenance_vs: { dumps: ["top"] },
     provenance_kvs: { dumps: ["top"] },
     provenance_vsb: { dumps: ["top"] },

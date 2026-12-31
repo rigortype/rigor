@@ -21,7 +21,7 @@ Counted over 1044 generated and review programs, against the base: rows gone, ro
 - **Mark with a reason the undefined-method, argument-type and possible-nil rules read too.** 943 gone, 0 added, 3 lost, and two pinned true reports of #1429 (`copy = $sep; copy.length` in a retried body).
 - **The same, without the possible-nil rule.** The possible-nil rows the third rule took away, all false, are reported as before; the two pinned reports stay.
 
-Over 1,053 generated and review files, against the base: 969 rows go and none is added. Of the constant-condition rows, Ruby takes the other way for 723, only the reported way for 144 (an upper bound on true reports, from one run), and never reaches 11; 22 were not judged. Of the 69 undefined-method rows, one run raises on 2 and the review counted 6 as plainly true.
+Over 1,053 generated and review files, against master with #4338, #4380, #4350, #4354 and #4253: 961 rows go and none is added. Of the constant-condition rows, Ruby takes the other way for 715, only the reported way for 144 (an upper bound on true reports, from one run), and never reaches 11; 22 were not judged. Of the 69 undefined-method rows, one run raises on 2 and the review counted 6 as plainly true.
 
 ## Decision
 

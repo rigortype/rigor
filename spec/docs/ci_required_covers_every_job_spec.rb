@@ -33,19 +33,19 @@ RSpec.describe "CI required (ci.yml `required`)" do
     steps.first
   end
 
-  # The variable of the step's `env` that holds each job's result, by job.
-  def result_variables
+  # The job whose result each variable of the step's `env` holds, by variable.
+  def jobs_by_variable
     step.fetch("env").filter_map do |name, value|
       job = value[/\A\$\{\{\s*needs\.([\w-]+)\.result\s*\}\}\z/, 1]
-      [job, name] if job
+      [name, job] if job
     end.to_h
   end
 
   # The step's `env` as GitHub fills it for a full run of a code change in which each job ended as `results` says.
   def environment(results)
-    jobs_by_variable = result_variables.invert
+    result_jobs = jobs_by_variable
     step.fetch("env").to_h do |name, value|
-      next [name, results.fetch(jobs_by_variable[name])] if jobs_by_variable.key?(name)
+      next [name, results.fetch(result_jobs[name])] if result_jobs.key?(name)
       next [name, "true"] if value.match?(/\A\$\{\{\s*needs\.changes\.outputs\.(?:code|full)\s*\}\}\z/)
 
       raise "this spec does not know how to fill #{name}: #{value.inspect}"
@@ -77,7 +77,7 @@ RSpec.describe "CI required (ci.yml `required`)" do
   end
 
   it "has a variable for the result of every job it waits for" do
-    missing = needs - result_variables.keys
+    missing = needs - jobs_by_variable.values
     expect(missing).to be_empty, "no variable of the `required` step's `env` holds the result of: #{missing.join(', ')}"
   end
 

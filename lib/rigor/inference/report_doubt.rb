@@ -23,18 +23,18 @@ module Rigor
     #
     # `Scope#report_doubts` holds the marks, each under a ref: `[kind, name]` for a variable, `[kind, name, key]` for
     # the slot `name[key]` of one, `[:chain, kind, name, reader]` for `name.reader`, and `[:constant, name]`. What
-    # {LoopHeadDoubt} says of a global stands apart, under `[:reentered, name]`, and is read with the global's own mark
-    # while the global is bound: a match past the loop ends the one and must leave the other. All but a variable's
-    # speak of a narrowing, and a match global's (`$~`, `$1`, `$&`) of its binding: each is read only while there is
-    # one, except a `[:forgotten_match, name]` one, which stands for a match global that is not bound.
+    # {LoopHeadDoubt} says of a global or class variable stands apart, under `[:reentered, name]`, and is read with the
+    # variable's own mark while it is bound: a match past the loop ends the one and must leave the other. All but a
+    # variable's speak of a narrowing, and a match global's (`$~`, `$1`, `$&`) of its binding: each is read only while
+    # there is one, except a `[:forgotten_match, name]` one, which stands for a match global that is not bound.
     #
     # This module owns the read side and what a write does to a mark; what sets one is the caller's rule:
     # {SlotNarrowingEscape::DoubtTrigger} for slots, {BlockRedoDoubt} for a write no pass follows, {EnsureEntryDoubt}
     # for what an `ensure` clause reads, {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops,
     # {StatementEvaluator::GuardDoubt} for what a guarded `in` clause may rebind or change, {ValueCaptureDoubt} for a
     # capture over a value pattern, the retry edge of a `begin` (`StatementEvaluator`) for class variables and globals,
-    # `Scope#doubt_match_globals` for a match that is not followed, and {LoopHeadDoubt} for the match globals and `$?`
-    # at a loop head. {.bind} carries the marks to the variables bound from them.
+    # `Scope#doubt_match_globals` for a match that is not followed, and {LoopHeadDoubt} for the globals and
+    # class variables a loop rebinds. {.bind} carries the marks to the variables bound from them.
     #
     # One doubt is a node's and needs no mark in the scope: the value of a statement list ({SequenceDoubt}). Every
     # question here answers for it with the reason `:sequence`, and {.bind} marks the variables written from it.
@@ -62,7 +62,11 @@ module Rigor
         # A capture whose pattern does not give the captured value's type (#4344).
         pattern_value: CALL_RULES,
         # An earlier run of a loop or block body may have left `$?` nil ({LastStatus.doubt_reentered}).
-        status: CALL_RULES
+        status: CALL_RULES,
+        # A later pass of a loop, or a `break`, may have left the class variable or global another value
+        # ({LoopHeadDoubt}).
+        loop: (CALL_RULES | ["def.return-type-mismatch", "flow.always-raises", "call.wrong-arity",
+                             "call.raise-non-exception"]).freeze
       }.freeze
 
       # The ref a call that reads the match data itself answers from.
@@ -157,6 +161,7 @@ module Rigor
       def variable_mark(kind, node, scope)
         name = node.instance_of?(Prism::NumberedReferenceReadNode) ? :"$#{node.number}" : node.name
         mark = scope.report_doubts[[kind, name]]
+        return unite(mark, (scope.report_doubts[[:reentered, name]] if scope.cvar(name))) if kind == :cvar
         return mark unless kind == :global
 
         if scope.global(name).nil?
@@ -269,7 +274,7 @@ module Rigor
 
       # `scope` past a write of `ref`, which ends what a loop's head says of a global too (`$~ = nil`).
       def unmark(ref, scope)
-        scope = scope.without_report_doubt([:reentered, ref.last]) if ref.first == :global
+        scope = scope.without_report_doubt([:reentered, ref.last]) if %i[global cvar].include?(ref.first)
         scope.without_report_doubt(ref)
       end
 
@@ -325,6 +330,9 @@ module Rigor
         return if exit_scope.report_doubts.empty?
 
         reasons = exit_scope.report_doubts[[CapturedLocals.variable_kind(name), name]]
+        # What a loop in the block left of a class variable goes with it too.
+        looped = exit_scope.report_doubts[[:reentered, name]]
+        reasons = unite(reasons, looped) if looped&.include?(:loop)
         marks[[:doubt, name]] = marks[[:doubt, name]].to_a | reasons.to_a if reasons
       end
 

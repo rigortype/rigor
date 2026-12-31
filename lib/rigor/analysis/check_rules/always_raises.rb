@@ -51,7 +51,9 @@ module Rigor
           return false unless integer_rooted_for_diagnostic?(facts.receiver_type)
 
           arg = single_argument(call_node)
-          arg && integer_zero_constant?(scope.type_of(arg))
+          return false unless arg && integer_zero_constant?(scope.type_of(arg))
+
+          [call_node.receiver, arg].none? { |node| Inference::ReportDoubt.declines?(node, scope, RULE_ALWAYS_RAISES) }
         end
 
         def raising_call_shape?(call_node)

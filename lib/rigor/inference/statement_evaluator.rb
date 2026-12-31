@@ -3787,7 +3787,7 @@ module Rigor
       def loop_predicate_scope(node)
         entry = loop_entry_scope(node)
         _pred_type, post_pred = ReflectiveIvarWrite.in_repeating_body { sub_eval(node.predicate, entry) }
-        widen_predicate_pins(node, post_pred)
+        LoopHeadDoubt.past_predicate(widen_predicate_pins(node, post_pred), node.predicate)
       end
 
       # Issue #2031 — a `while` / `until` expression is `nil` when its predicate ends it and the value of the `break`
@@ -3923,7 +3923,8 @@ module Rigor
       # A loop's continuation: a local its body and predicate only narrowed from `Dynamic[top]` re-joins to it
       # ({UntypedRejoin}, issue #1840), then the exit edge narrows.
       def loop_exit(node, post_pred, post_loop)
-        narrow_loop_exit_edge(node, UntypedRejoin.apply(post_loop, post_pred, [node.predicate, node.statements]))
+        exit_scope = UntypedRejoin.apply(post_loop, post_pred, [node.predicate, node.statements])
+        LoopHeadDoubt.past(narrow_loop_exit_edge(node, exit_scope), node.statements)
       end
 
       # Item 4 — loop-exit predicate narrowing. A `while pred` / `until pred` loop exits PRECISELY on the predicate's
@@ -4289,7 +4290,8 @@ module Rigor
       # A `for` loop's continuation, with a local the body only narrowed from `Dynamic[top]` re-joined to it
       # ({UntypedRejoin}, issue #1840). The index is written on every iteration.
       def for_exit(node, post_coll, continuation)
-        UntypedRejoin.apply(continuation, post_coll, [node.index, node.statements])
+        rejoined = UntypedRejoin.apply(continuation, post_coll, [node.index, node.statements])
+        LoopHeadDoubt.past(rejoined, node.statements)
       end
 
       # `for index in collection; body; end`. Unlike `each {}` blocks, `for` does NOT create a new variable scope: the

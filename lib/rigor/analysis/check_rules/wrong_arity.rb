@@ -91,6 +91,7 @@ module Rigor
           # Issue #992 — a source envelope's remaining declines can only withhold, so they run only now.
           source_arity&.settle_by_walk
           return true if source_arity && !source_arity.authoritative?(class_name)
+          return true if Inference::ReportDoubt.declines?(call_node.receiver, scope, RULE_WRONG_ARITY)
 
           ReceiverPredicates.refined_redefinition_in_effect?(class_name, call_node, scope, kind, lexical_sites)
         end

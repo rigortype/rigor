@@ -25,6 +25,7 @@ module Rigor
                                reason: "keyed on the node and the scope's locals and ivars tables by identity; the " \
                                        "other scope inputs a scan reads are fixed for the frame's body")
         TypingState.memo_field(self, :@forwarded_block, :@body_locals, :@parameter_names, :@closure_sites,
+                               :@loop_writes,
                                reason: "functions of the frame's body and parameters alone")
 
         # The body the frame runs, which issue #2555's escape scan reads ({ConstructionEscape.escaped?}).
@@ -58,6 +59,7 @@ module Rigor
           @body_locals = nil
           @parameter_names = nil
           @closure_sites = nil
+          @loop_writes = nil
         end
 
         # The first answer kept stands for the frame, though it reads types through the asker's `scope`, so a question
@@ -69,6 +71,12 @@ module Rigor
                   MatchRebinding.matching_closure?(@parameters, scope)
           @matching_closure = found if keep
           found
+        end
+
+        # {LoopHeadDoubt.writes} of `region`, a loop's body or predicate in this frame, which each pass over an
+        # enclosing loop asks again.
+        def loop_writes(region)
+          (@loop_writes ||= {}.compare_by_identity)[region] ||= LoopHeadDoubt.writes(region).freeze
         end
 
         # {#matching_closure?} by the types `scope` has, asked afresh each time ({LoopHeadDoubt}). Only where the frame

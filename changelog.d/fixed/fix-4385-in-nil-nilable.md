@@ -1,0 +1,1 @@
+- **[engine]** `in nil` and `expr in nil` take `nil` out of a subject of any type where the pattern does not match, as `when nil` does, so a later use no longer reports `call.possible-nil-receiver`; `in true` and `in false` do the same. ([#4385](https://github.com/rigortype/rigor/issues/4385))

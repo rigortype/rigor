@@ -5,6 +5,7 @@ require "prism"
 require_relative "captured_locals"
 require_relative "indexed_narrowing"
 require_relative "sequence_doubt"
+require_relative "value_capture_doubt"
 require_relative "../source/node_children"
 
 module Rigor
@@ -26,7 +27,8 @@ module Rigor
     # there is one. This module owns the read side and what a write does to a mark; what sets one is the caller's rule:
     # {SlotNarrowingEscape::DoubtTrigger} for slots, {BlockRedoDoubt} for a write no pass follows, {EnsureEntryDoubt}
     # for what an `ensure` clause reads, {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops,
-    # {StatementEvaluator::GuardDoubt} for what a guarded `in` clause may rebind or change, the retry edge of a
+    # {StatementEvaluator::GuardDoubt} for what a guarded `in` clause may rebind or change,
+    # {ValueCaptureDoubt} for a capture over a value pattern, the retry edge of a
     # `begin` (`StatementEvaluator`) for class variables and globals, and `Scope#doubt_match_globals` for a match that
     # is not followed. {.bind} carries the marks to the variables bound from them.
     #
@@ -52,7 +54,9 @@ module Rigor
         # A match the analyzer does not follow may have rebound the match global (`Scope#doubt_match_globals`).
         match: CALL_RULES,
         # A guarded `in` clause may have rebound or changed the variable (#4291).
-        guard: CALL_RULES
+        guard: CALL_RULES,
+        # A capture whose pattern does not give the captured value's type (#4344).
+        pattern_value: CALL_RULES
       }.freeze
 
       # The ref a call that reads the match data itself answers from.
@@ -217,7 +221,8 @@ module Rigor
       # The evaluator's `[type, scope]` for the write `node`, run from `entry`, with the marks of what it wrote.
       def past(node, entry, result)
         type, post = result
-        return result if !BINDERS.include?(node.class) || !any?(post)
+        # A pattern may set a mark of its own, so it is bound where the scope holds none yet.
+        return result unless BINDERS.include?(node.class) && (any?(post) || DESTRUCTURING.include?(node.class))
 
         bound = bind(node, entry, post)
         bound.equal?(post) ? result : [type, bound]
@@ -247,15 +252,19 @@ module Rigor
       end
 
       # `scope` with each variable target in `targets` (a pattern, a `for` index, a `rescue` reference) bound to parts
-      # of `value`, or to a value nothing in the program spells where that is nil.
+      # of `value`, or to a value nothing in the program spells where that is nil. A pattern's value captures take
+      # their own mark besides ({ValueCaptureDoubt}).
       def rebind(targets, value, scope, replace: true)
-        return scope if targets.nil? || !any?(scope)
+        return scope if targets.nil?
 
-        reasons = reasons_of(value, scope)
-        target_refs(targets).reduce(scope) do |acc, ref|
-          acc = acc.without_report_doubt(ref) if replace
-          reasons ? acc.with_report_doubt(ref, *reasons) : acc
+        if any?(scope)
+          reasons = reasons_of(value, scope)
+          scope = target_refs(targets).reduce(scope) do |acc, ref|
+            acc = acc.without_report_doubt(ref) if replace
+            reasons ? acc.with_report_doubt(ref, *reasons) : acc
+          end
         end
+        ValueCaptureDoubt.mark(targets, scope)
       end
 
       # `scope` with each mark one of `sources` has, where control may come from any of them.

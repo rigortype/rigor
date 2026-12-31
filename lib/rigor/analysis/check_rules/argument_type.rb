@@ -6,6 +6,7 @@ require_relative "../../reflection"
 require_relative "../../rbs_extended"
 require_relative "../../type"
 require_relative "../../inference/acceptance"
+require_relative "../../inference/narrowing"
 require_relative "../../inference/rbs_type_translator"
 require_relative "../../inference/method_dispatcher/singleton_type_params"
 require_relative "../../environment/project_authored_interfaces"
@@ -161,6 +162,17 @@ module Rigor
 
           flow = lexical_sites ? lexical_sites.class_object_flow : ClassObjectFlow.new(nil)
           !flow.direct?(mismatch[:node])
+        end
+
+        # Issue #4360 — the argument is a local compared equal to a class, and the parameter refuses only its `nil`.
+        # {#first_argument_mismatch} then goes on, and reports it only where a later argument is refused too.
+        def class_object_nil_only?(mismatch, scope, lexical_sites)
+          expected = mismatch[:expected]
+          # The overload and nil channels carry a label instead of a type.
+          return false if expected.is_a?(String)
+
+          Inference::Narrowing::ClassObjectEquality.withholds_nil?(mismatch[:node], scope, lexical_sites) &&
+            nil_only_mismatch?(mismatch[:actual], expected)
         end
 
         # Marks `mismatch` when its argument is made of class objects, alone or beside `Dynamic` members, and
@@ -621,6 +633,7 @@ module Rigor
           params = function.required_positionals + function.optional_positionals
           coerce_method = COERCE_DISPATCH_METHODS.include?(call_node.name)
           arguments = call_node.arguments&.arguments || []
+          nil_only = nil
           arguments.each_with_index do |arg, index|
             param = params[index]
             next if param.nil? # arity mismatch is the wrong-arity rule's concern.
@@ -629,7 +642,10 @@ module Rigor
             mismatch = single_argument_mismatch(param, arg, arg_scope, param_overrides)
             mismatch ||= interface_param_mismatch(param, arg, arg_scope, param_overrides, lexical_sites) unless
               coerce_method
-            return mismatch if mismatch
+            next if mismatch.nil?
+            return nil_only || mismatch unless class_object_nil_only?(mismatch, arg_scope, lexical_sites)
+
+            nil_only ||= mismatch
           end
           nil
         end
@@ -838,7 +854,11 @@ module Rigor
         # local copy (`c = @count`) are one case rather than two spellings that
         # can drift apart again.
         def declaration_sourced_nil_only_mismatch?(arg, arg_type, param_type, scope)
-          return false unless DeclarationSourcedGuard.marked?(arg, scope)
+          DeclarationSourcedGuard.marked?(arg, scope) && nil_only_mismatch?(arg_type, param_type)
+        end
+
+        # Whether `param_type` rejects `arg_type` for its nil constituent alone.
+        def nil_only_mismatch?(arg_type, param_type)
           return false unless arg_type.is_a?(Type::Union)
           return false unless NilReceiver.union_contains_nil?(arg_type)
 
@@ -922,7 +942,8 @@ module Rigor
                              :read_argument_mismatch, :written_argument_mismatch, :plain_argument_rejects?,
                              :gradual_narrowing_accepted?, :argument_genuinely_mismatches?,
                              :rejects_beyond_class_objects?, :admits_class_objects?,
-                             :declaration_sourced_nil_only_mismatch?, :argument_check_eligible?,
+                             :declaration_sourced_nil_only_mismatch?, :nil_only_mismatch?,
+                             :class_object_nil_only?, :argument_check_eligible?,
                              :translate_param_type, :build_argument_type_diagnostic
       end
     end

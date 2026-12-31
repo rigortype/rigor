@@ -91,13 +91,13 @@ module Rigor
       # write other than a memo `||=` touches always binds. A memo-only name binds once memos of its segment span two
       # files: either may load first and set the constant the other then reads, so only a memo no other file shares
       # keeps the idiom's reading. Files are counted expanded, because discovery can walk one file under two
-      # spellings (`lib/b.rb`, `./lib/b.rb`).
+      # spellings (`lib/b.rb`, `./lib/b.rb`). A memo-only name left out so is held under `||=<segment>`,
+      # for the reader that asks for any write at all (`Narrowing::ClassObjectEquality`).
       def constant_writers(writes)
         memo_files = memo_files_by_segment(writes)
         writes.each_with_object({}) do |(name, by_path), index|
           segment = name.split("::").last
-          next if memo_only?(by_path) && memo_files.fetch(segment).size < 2
-
+          segment = "||=#{segment}" if memo_only?(by_path) && memo_files.fetch(segment).size < 2
           (index[segment] ||= []) << name
         end.each_value(&:freeze).freeze
       end

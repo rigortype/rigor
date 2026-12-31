@@ -14,7 +14,8 @@ module Rigor
       # `safe_for_folding?(class_name, selector, kind:)` returns true when:
       # 1. The catalog has an entry for `(class_name, selector, kind)`,
       # 2. The entry's `purity` is one of `leaf` / `trivial` / `leaf_when_numeric`,
-      # 3. The selector is NOT in `NON_REPRODUCIBLE_SELECTORS` or the per-class mutation blocklist.
+      # 3. The selector is NOT in `NON_REPRODUCIBLE_SELECTORS` or the per-class mutation blocklist, and
+      #    neither is the target it is a catalogued alias of (`Array#append` is blocked because `push` is).
       #
       # Missing catalog files (e.g. in a bare gem install where data was opted out) degrade to `false` so
       # the dispatcher falls back to its hand-rolled allow lists.
@@ -65,8 +66,10 @@ module Rigor
 
         def safe_for_folding?(class_name, selector, kind: :instance)
           class_name_str = class_name.to_s
-          return false if NON_REPRODUCIBLE_SELECTORS.include?(selector.to_sym)
           return false if blocked?(class_name_str, selector)
+
+          target = alias_target(catalog.dig("classes", class_name_str), selector) if kind == :instance
+          return false if target && blocked?(class_name_str, target)
 
           entry = method_entry(class_name_str, selector, kind: kind)
           return false unless entry
@@ -92,19 +95,17 @@ module Rigor
         def resolve_alias_entry(klass, selector, bucket_key)
           return nil unless bucket_key == "instance_methods"
 
-          aliases = klass["aliases"]
-          return nil unless aliases
+          target = alias_target(klass, selector)
+          target && klass.dig(bucket_key, target)
+        end
 
-          alias_entry = aliases[selector.to_s]
-          return nil unless alias_entry
-
-          target = alias_entry["old"]
-          return nil unless target
-
-          klass.dig(bucket_key, target)
+        def alias_target(klass, selector)
+          klass&.dig("aliases", selector.to_s, "old")
         end
 
         def blocked?(class_name, selector)
+          return true if NON_REPRODUCIBLE_SELECTORS.include?(selector.to_sym)
+
           # Bang-suffixed selectors are mutating by Ruby convention (non-bang mutators such as `concat`
           # are listed in each topic's blocklist; this catches the rest). We bias toward false negatives: losing a fold
           # opportunity is acceptable; folding a mutator is not.

@@ -73,9 +73,9 @@ module Rigor
         return post unless reads_marked?(value, entry)
 
         bound = post.public_send(kind, name)
-        return post unless entry.type_of(value) == bound
+        return post unless unobserved { entry.with_isolated_side_tables.type_of(value) } == bound
 
-        type = restored(entry).type_of(value)
+        type = unobserved { restored(entry, value).type_of(value) }
         type == bound ? post : mark(post, kind, name, type)
       end
 
@@ -85,7 +85,7 @@ module Rigor
         return body_scope if scope.report_doubts.empty? || call_node.nil?
         return body_scope unless reads_marked?(call_node.receiver, scope) || reads_marked?(call_node.arguments, scope)
 
-        yield(restored(scope)).reduce(body_scope) do |acc, (name, type)|
+        unobserved { yield(restored(scope, call_node)) }.reduce(body_scope) do |acc, (name, type)|
           type == acc.local(name) ? acc : mark(acc, :local, name, type)
         end
       end
@@ -109,12 +109,18 @@ module Rigor
         end
       end
 
+      def unobserved(&)
+        sinks = StatementEvaluator.class_eval("CLAUSE_SINKS")
+        OptimisticOrigin.unobserved { TypingState.current.without(sinks, &) }
+      end
+
       # `scope` with each marked binding at the type the mark keeps, and side tables of its own: what is typed there
       # must leave no origin on a node the file's analysis reads.
-      def restored(scope)
+      def restored(scope, node)
+        reads = Source::NodeWalker.each(node).filter_map { |n| n.instance_of?(Prism::ItLocalVariableReadNode) ? :it : (n.name if n.respond_to?(:name)) }
         FlowTracer.suspended do
           scope.report_doubts.reduce(scope.with_isolated_side_tables) do |acc, ((mark, kind, name), types)|
-            next acc if mark != KIND || scope.public_send(kind, name).nil?
+            next acc if mark != KIND || !reads.include?(name) || scope.public_send(kind, name).nil?
 
             acc.public_send(BUILDERS.fetch(kind), name, Type::Combinator.union(*types))
           end

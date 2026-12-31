@@ -138,9 +138,16 @@ module Rigor
         return scope unless element_mutation?(body, names, &set_held)
 
         memo = memo_name(call_node) if call_node
-        intact = memo && !element_mutation?(body, names - [memo], &set_held)
+        intact = memo && !element_mutation?(body, names - [memo], &set_held) && !through_memo?(body, memo, set_held)
+        given = %i[tap then yield_self instance_eval instance_exec].include?(call_node&.name)
         widen_receiver(receiver, scope) do |type, read|
-          (intact || ErasedLiterals.immutable_elements?(type)) && !handed?(call_node&.arguments, read)
+          !given && (intact || ErasedLiterals.immutable_elements?(type)) && !handed?(call_node&.arguments, read)
+        end
+      end
+
+      def through_memo?(body, memo, set_held)
+        Source::NodeWalker.each(body).any? do |node|
+          element_mutation_site?(node, [memo], set_held) && !node.receiver.is_a?(Prism::LocalVariableReadNode)
         end
       end
 
@@ -158,7 +165,7 @@ module Rigor
 
       # The name of the parameter `call_node`'s block takes the memo in, where it takes the two values by name.
       def memo_name(call_node)
-        return nil unless MEMO_CALLS.include?(call_node.name)
+        return nil unless MEMO_CALLS.include?(call_node.name) && call_node.arguments
 
         parameters = call_node.block.parameters
         required = parameters.is_a?(Prism::BlockParametersNode) ? parameters.parameters&.requireds.to_a : []

@@ -143,7 +143,7 @@ When the exhaustiveness bit is false, the summary records why, from this closed 
 | `method-missing` | dispatch reached a `method_missing` the analyzer does not model |
 | `unresolved-self-call` | an implicit-self call with no project-known definition |
 | `unresolved-super` | a `super` whose target the project's own ancestry does not define |
-| `unevaluated-call` | a call the analyzer never evaluated, such as one in a branch whose condition it folds or in a position it does not type, so its receiver's type is unknown |
+| `unevaluated-call` | a call the analyzer never evaluated, such as one in a branch whose condition it folds, so its receiver's type is unknown |
 | `opaque-callable` | a block or proc the analyzer could not follow to a body |
 | `unknown-ownership` | a mutating call whose receiver could not be proven frame-owned; the mutation is recorded as taint rather than as a proven write label |
 | `plugin-attribution` | a label contributed by a source whose trust tier does not discharge |

@@ -6,8 +6,7 @@ require "tmpdir"
 
 # Issue #4441 — the evaluation does not enter a branch whose condition it folds, so a call there has no record of its
 # receiver. The scan found no class for it, added nothing, and still called the summary exhaustive, although an envelope
-# is checked against the body's code, dead code included (ADR-103 WD1). The two live shapes are positions the typer does
-# not type; once it does, they gain `io.files.read` and lose the cause.
+# is checked against the body's code, dead code included (ADR-103 WD1).
 RSpec.describe "an effect summary over a call in a branch the evaluation folds away" do
   # `[proven labels, causes]` for `Loader#load`.
   def summary(body, signature: nil)
@@ -53,8 +52,7 @@ RSpec.describe "an effect summary over a call in a branch the evaluation folds a
     "a call inside a block" => ["[1].each { File.new(path).read if OFF }\n1", ["io.files"], "read"],
     "a call on a project constant" => ["Other.go(path) if OFF\n1", [], "go"],
     "a call on self" => ["self.helper(path) if OFF\n1", [], "helper"],
-    "a live call in a return value" => ["return File.new(path).read", ["io.files"], "read"],
-    "a live call in a later interpolation" => ["\"\#{path}: \#{File.new(path).read}\"", ["io.files"], "read"],
+    "a call in a return value" => ["return File.new(path).read if OFF\n1", ["io.files"], "read"],
     "a literal send" => ["send(:helper, path) if OFF\n1", [], "helper"]
   }.each do |shape, (body, proven, selector)|
     it "does not read exhaustive over #{shape}" do
@@ -69,7 +67,7 @@ RSpec.describe "an effect summary over a call in a branch the evaluation folds a
   # A project method may override what the catalogue describes, and without a record nothing says which one runs.
   {
     "a Kernel call the project overrides" => ["format(path) if OFF\n1", "format"],
-    "a live call of a method the project adds to a core class" => ["return Time.slurp(path)", "slurp"]
+    "a call of a method the project adds to a core class" => ["Time.slurp(path) if OFF\n1", "slurp"]
   }.each do |shape, (body, selector)|
     it "does not read exhaustive over #{shape}, although the catalogue claims it" do
       expect(summary(body)).to eq([[], [["unevaluated-call", selector]]])
@@ -105,7 +103,7 @@ RSpec.describe "an effect summary over a call in a branch the evaluation folds a
   it "stays exhaustive over a call its envelope bounds" do
     signature = "class Other\n  %a{rigor:v1:effect io.files}\n  def self.go: (String path) -> String\nend\n"
 
-    expect(summary("return Other.go(path)", signature: signature)).to eq([[], []])
+    expect(summary("Other.go(path) if OFF\n1", signature: signature)).to eq([[], []])
   end
 
   it "stays exhaustive where the evaluation enters the branch" do

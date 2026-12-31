@@ -119,7 +119,7 @@ module Rigor
         Prism::SymbolNode => :symbol_type_for,
         Prism::StringNode => :string_type_for,
         Prism::XStringNode => :type_of_xstring,
-        Prism::InterpolatedXStringNode => :type_of_xstring,
+        Prism::InterpolatedXStringNode => :type_of_interpolated_xstring,
         Prism::SourceFileNode => :type_of_source_file,
         Prism::SourceLineNode => :type_of_source_line,
         Prism::TrueNode => :type_of_true,
@@ -226,7 +226,7 @@ module Rigor
         Prism::ImplicitRestNode => :type_of_non_value,
         Prism::ItParametersNode => :type_of_non_value,
         Prism::BlockNode => :type_of_dynamic_top,
-        Prism::SplatNode => :type_of_non_value,
+        Prism::SplatNode => :type_of_splat,
         # Control flow (Slice 3 phase 1): branch types are unioned, jumps
         # type as Bot, loops type as Constant[nil].
         Prism::IfNode => :type_of_conditional,
@@ -248,7 +248,7 @@ module Rigor
         Prism::RetryNode => :type_of_jump,
         Prism::RedoNode => :type_of_jump,
         Prism::YieldNode => :type_of_yield,
-        Prism::SuperNode => :type_of_dynamic_top,
+        Prism::SuperNode => :type_of_super,
         Prism::ForwardingArgumentsNode => :type_of_non_value,
         Prism::WhileNode => :type_of_loop,
         Prism::UntilNode => :type_of_loop,
@@ -455,6 +455,40 @@ module Rigor
       # The calling thread's return memo bucket (`{ def_node => { descriptor => MemoEntry } }`), or nil.
       def self.current_return_memo = TypingState.current[RETURN_MEMO]&.[](1)
 
+      # Runs the block reading the run's return memo and storing beside it, so that what it infers answers no later
+      # question. For the effect collector's late typing ({Effects::DeferredOperands}): it runs with the reporters
+      # detached, and a main pass served one of its returns would never raise the rows the callee's body raises. A def
+      # the block observed under a key the run's memo lacks is marked as one the memo refused a result of, or the
+      # incremental session would take the stored entries for every key it was observed under ({.return_memo_refused?}).
+      def self.with_separate_return_memo
+        state = TypingState.current
+        slot = state[RETURN_MEMO]
+        state[RETURN_MEMO] = slot && [slot[0], return_memo_over(slot[1])]
+        yield
+      ensure
+        late = state[RETURN_MEMO]
+        # In the first file of a run there may be no memo yet. The run then goes on with one that holds the marks alone.
+        slot = [late[0], {}.compare_by_identity] if late && !late[0].equal?(slot&.first)
+        state[RETURN_MEMO] = slot
+        mark_late_keys(slot[1], late[1]) if late
+      end
+
+      def self.mark_late_keys(bucket, late)
+        late.each do |def_node, entries|
+          held = bucket[def_node]
+          next if held && entries.each_key.all? { |key| held.key?(key) }
+
+          (bucket[def_node] ||= {})[RETURN_MEMO_REFUSED] = true
+        end
+      end
+      private_class_method :mark_late_keys
+
+      # An empty return-memo bucket that takes a copy of what `base` holds for a def when it is asked for it.
+      def self.return_memo_over(base)
+        Hash.new { |own, def_node| (held = base[def_node]) && (own[def_node] = held.dup) }.compare_by_identity
+      end
+      private_class_method :return_memo_over
+
       # Issue #720 — the value the block passed by the call site currently being re-typed evaluates to, or
       # `nil` outside such a frame. Read by {#type_of_yield}.
       #
@@ -468,6 +502,11 @@ module Rigor
                            witness: "spec/fixtures/typing_state_witnesses/yield_value_type.rb"
       )
       private_constant :YIELD_VALUE
+
+      # Files `node` for the effect collector, which types its operands once the file is analyzed (ADR-103 WD23).
+      def self.defer_operands(node, scope)
+        Effects::Collector.defer(node, scope) if Effects::Collector.active?
+      end
 
       def self.current_yield_value_type
         TypingState.current[YIELD_VALUE]
@@ -568,7 +607,12 @@ module Rigor
       def type_of_statements_node(node) = Composites.type_of_statements_node(node, self)
       def type_of_program(node) = Composites.type_of_program(node, self)
       def type_of_hash(node) = Composites.type_of_hash(node, self)
-      def type_of_interpolated_string(node) = Composites.type_of_interpolated_string(node, self)
+
+      def type_of_interpolated_string(node)
+        defer_operands(node)
+        Composites.type_of_interpolated_string(node, self)
+      end
+
       def type_of_embedded_statements(node) = Composites.type_of_embedded_statements(node, self)
       def type_of_class_or_module(node) = Composites.type_of_class_or_module(node, self)
       def type_of_else(node) = Composites.type_of_else(node, self)
@@ -635,6 +679,18 @@ module Rigor
         dynamic_top
       end
 
+      def type_of_splat(node)
+        defer_operands(node)
+        type_of_non_value(node)
+      end
+
+      def type_of_super(node)
+        defer_operands(node)
+        type_of_dynamic_top(node)
+      end
+
+      def defer_operands(node) = ExpressionTyper.defer_operands(node, scope)
+
       # `Prism::SelfNode` resolves to the scope's `self_type` when one has been injected (by
       # `StatementEvaluator` at class-body and method-body boundaries) or `Dynamic[Top]` at the top level.
       # Class-body `self` is `Singleton[<class>]`; instance-method `self` is `Nominal[<class>]`;
@@ -661,7 +717,8 @@ module Rigor
       # site under the parameter bindings the call implies, so it already answers "what does this block
       # evaluate to for this caller"; a `yield` that passes different arguments than the block's parameters
       # accept is a separate (arity) question this frame does not decide.
-      def type_of_yield(_node)
+      def type_of_yield(node)
+        defer_operands(node)
         ExpressionTyper.current_yield_value_type || dynamic_top
       end
 
@@ -805,7 +862,8 @@ module Rigor
         # a second source of truth for the same key.
       end
 
-      def type_of_interpolated_symbol(_node)
+      def type_of_interpolated_symbol(node)
+        defer_operands(node)
         Type::Combinator.nominal_of(Symbol)
       end
 
@@ -1064,7 +1122,10 @@ module Rigor
       # the early return for any node that is not a `Prism::RegularExpressionNode`, which keeps the conservative
       # `Nominal[Regexp]` answer.
       def type_of_regexp(node)
-        return Type::Combinator.nominal_of(Regexp) unless node.is_a?(Prism::RegularExpressionNode)
+        unless node.is_a?(Prism::RegularExpressionNode)
+          defer_operands(node)
+          return Type::Combinator.nominal_of(Regexp)
+        end
 
         regex = Regexp.new(node.unescaped, node.options)
         Type::Combinator.constant_of(regex)
@@ -1121,6 +1182,11 @@ module Rigor
       # output, not the source text.
       def type_of_xstring(_node)
         Type::Combinator.nominal_of(String)
+      end
+
+      def type_of_interpolated_xstring(node)
+        defer_operands(node)
+        type_of_xstring(node)
       end
 
       # __FILE__ is the source file path. Always non-empty when parsing a real file (the path resolver gives

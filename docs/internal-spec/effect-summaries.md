@@ -6,7 +6,9 @@ Status: **Draft.** Specifies how Rigor *produces* effect summaries: collection, 
 
 ## The discriminating property
 
-Collection is **observational**: it records decisions the typer makes anyway and MUST NOT trigger on-demand method walks, resolve calls the dispatcher declined, mutate a `Scope`, or write anything a later `type_of` could read. The gate is a **byte-identical diagnostic stream** with collection off vs on.
+While a file is analyzed, collection is **observational**: it records decisions the typer makes anyway and MUST NOT trigger on-demand method walks, resolve calls the dispatcher declined, mutate a `Scope`, or write anything a later `type_of` could read. The gate is a **byte-identical diagnostic stream** with collection off vs on.
+
+Once the file's diagnostics exist, `DeferredOperands` types the operands the typer had no reason to, for their call records alone ([ADR-103](../adr/103-effect-labels.md) WD23, #4448). It runs inside the file's dependency-recording window, so what it reads is an edge of that file. It runs with the environment's run-wide reporters detached and stores no return in the run's return memo, so it neither adds a row nor keeps a later file from raising one. A def it observed under a key the memo lacks is marked there as one whose entries are not every key, so an incremental session rechecks its readers when it changes. An operand whose typing raises keeps its calls without a record.
 
 ## Activation
 
@@ -22,7 +24,12 @@ Follows `Analysis::DependencyRecorder`: a module-level activation count (`Effect
 | --- | --- | --- |
 | `ExpressionTyper#call_type_for` (after receiver type) | receiver class projection, `Dynamic` flag, `DynamicOrigin` cause | `Collector.active?` |
 | `ExpressionTyper#unresolved_call_result` | that every dispatch tier declined | `Collector.active?` |
+| `ExpressionTyper.defer_operands`, from the typers of the nodes below | the node and its scopes | `Collector.active?`, then `Collector.filing` |
 | `Runner#analyze_file_body` / `WorkerSession#analyze_body` | file AST root (after successful parse) | inside recorder (per-file) |
+
+The deferred nodes are `return` with a value, the arguments of `yield` and `super`, every interpolation of a string, symbol, regexp or command, and the operand of a splat. An operand is typed only when it holds a call with no record. Only the main evaluation of the file files a node. The walk that follows it reaches code in a branch the evaluation folded away, in a scope that lacks what the branch wrote or narrowed, and files nothing. Neither does a body typed on behalf of one call, whose scope names no file and holds that caller's argument types.
+
+The evaluation may meet one node in several scopes, and not all of them are scopes it runs in: a loop's first pass, or a probe that skips a write. The operand is typed in each, up to eight distinct ones, and a call gets a record only when they all name the same receiver class, or all read it as `Dynamic`. Otherwise, as for a receiver that may be one of several classes, and past eight scopes, it has none.
 
 The first record of a call site is kept, except that a record made by a pre-pass of `ScopeIndexer.index` is provisional: it stands only for a site that nothing typed afterwards records. The pre-passes type the values written to instance variables, class variables, globals and constants with no local bound, so their receiver may be unknown where the main evaluation knows it (#4431). Dropping their records would lose a site the evaluation never enters, such as a global's value in a branch it folds away. A site with no record at all is still scanned, because the body contains it: a catalogue row its syntax settles still colours it, and what no record can say taints `unevaluated-call` (#4441).
 
@@ -147,6 +154,7 @@ Taints never produce findings; a non-exhaustive summary reads "these effects, an
 
 - Optimistic user-class ancestor fallback for implicit-self calls does not taint (`call.self-undefined-method`, off by default per [ADR-24](../adr/24-self-method-call-resolution.md)).
 - Uncatalogued calls on unlisted classes contribute nothing and do not taint, when the typer evaluated them.
+- Still without a record, besides code the typer folds away: the block of a `super`, the default of a block or lambda parameter, the receiver or index of an assignment target, the parent of a constant path, the object of `class <<`, a flip-flop's bounds, a block-pass operand, and a regexp literal used as a condition.
 - A call with no typer record that a plugin row bounds loses the edge to a project method that overrides the framework's, and does not taint (#4448).
 - Class bodies are not effect units (load-time effects are unmodelled).
 

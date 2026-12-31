@@ -111,6 +111,26 @@ RSpec.describe Rigor::Inference::LastStatus do
     end
   end
 
+  describe ".rescues?" do
+    def rescues?(source) = described_class.rescues?(last_statement(source))
+
+    it "names a rescue clause or a rescue modifier anywhere `node` runs it, a block it passes included" do
+      ["begin; a; rescue; b; end", "a rescue nil", "x = (a rescue raise)", "log((a rescue nil))",
+       "items.each { |i| i.run rescue nil }", "items.each do |i| i.run; rescue Timeout::Error; nil; end",
+       "if ok then (a rescue nil) end"].each do |source|
+        expect(rescues?(source)).to be(true), source
+      end
+    end
+
+    it "does not name one in a `def`, a lambda or a block a call keeps to run later, nor a body without one" do
+      ["def run = (a rescue nil)", "f = -> { a rescue nil }", "g = proc { a rescue nil }",
+       "Thread.new { a rescue nil }", "items.each { |i| i.run }", "begin; a; ensure; b; end"].each do |source|
+        expect(rescues?(source)).to be(false), source
+      end
+      expect(described_class.rescues?(nil)).to be(false)
+    end
+  end
+
   describe ".restore_unless_set" do
     it "keeps what an `ensure` clause bound, and otherwise takes what it entered with" do
       bound = scope.with_global(:$?, status_t)
@@ -119,6 +139,17 @@ RSpec.describe Rigor::Inference::LastStatus do
       expect(described_class.restore_unless_set(bound, scope)).to equal(bound)
       expect(described_class.restore_unless_set(scope, scope)).to equal(scope)
       expect(described_class.restore_unless_set(bound, bound).global(:$?)).to eq(status_t)
+    end
+
+    it "takes the entry's mark of a loop's head, and leaves a mark another rule set" do
+      bound = scope.with_global(:$?, status_t)
+      head = %i[reentered $?]
+      after = bound.with_report_doubt(head, :status).with_report_doubt(%i[global $?], :retry)
+
+      expect(described_class.restore_unless_set(after, bound).report_doubts).to eq(%i[global $?] => Set[:retry])
+      expect(described_class.restore_unless_set(bound, after).report_doubts).to eq(head => Set[:status])
+      run = described_class.after(last_statement("system('x')"), after, scope)
+      expect(run.report_doubts).to eq(%i[global $?] => Set[:retry])
     end
   end
 end

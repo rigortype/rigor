@@ -22,19 +22,23 @@ module Rigor
     # no order among them decides what a rule says. A write that replaces the value replaces the reasons too.
     #
     # `Scope#report_doubts` holds the marks, each under a ref: `[kind, name]` for a variable, `[kind, name, key]` for
-    # the slot `name[key]` of one, `[:chain, kind, name, reader]` for `name.reader`, and `[:constant, name]`. All but a
-    # variable's speak of a narrowing, and a match global's (`$~`, `$1`, `$&`) of its binding: each is read only while
-    # there is one. This module owns the read side and what a write does to a mark; what sets one is the caller's rule:
+    # the slot `name[key]` of one, `[:chain, kind, name, reader]` for `name.reader`, and `[:constant, name]`. What
+    # {LoopHeadDoubt} says of a global stands apart, under `[:reentered, name]`, and is read with the global's own mark
+    # while the global is bound: a match past the loop ends the one and must leave the other. All but a variable's
+    # speak of a narrowing, and a match global's (`$~`, `$1`, `$&`) of its binding: each is read only while there is
+    # one.
+    #
+    # This module owns the read side and what a write does to a mark; what sets one is the caller's rule:
     # {SlotNarrowingEscape::DoubtTrigger} for slots, {BlockRedoDoubt} for a write no pass follows, {EnsureEntryDoubt}
     # for what an `ensure` clause reads, {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops,
-    # {StatementEvaluator::GuardDoubt} for what a guarded `in` clause may rebind or change,
-    # {ValueCaptureDoubt} for a capture over a value pattern, the retry edge of a
-    # `begin` (`StatementEvaluator`) for class variables and globals, and `Scope#doubt_match_globals` for a match that
-    # is not followed. {.bind} carries the marks to the variables bound from them.
+    # {StatementEvaluator::GuardDoubt} for what a guarded `in` clause may rebind or change, {ValueCaptureDoubt} for a
+    # capture over a value pattern, the retry edge of a `begin` (`StatementEvaluator`) for class variables and globals,
+    # `Scope#doubt_match_globals` for a match that is not followed, and {LoopHeadDoubt} for the match globals and `$?`
+    # at a loop head. {.bind} carries the marks to the variables bound from them.
     #
     # One doubt is a node's and needs no mark in the scope: the value of a statement list ({SequenceDoubt}). Every
     # question here answers for it with the reason `:sequence`, and {.bind} marks the variables written from it.
-    module ReportDoubt
+    module ReportDoubt # rubocop:disable Metrics/ModuleLength
       # The rules that report on a call for what one name holds.
       CALL_RULES = Set["call.undefined-method", "call.possible-nil-receiver", "call.argument-type-mismatch"].freeze
       private_constant :CALL_RULES
@@ -56,11 +60,14 @@ module Rigor
         # A guarded `in` clause may have rebound or changed the variable (#4291).
         guard: CALL_RULES,
         # A capture whose pattern does not give the captured value's type (#4344).
-        pattern_value: CALL_RULES
+        pattern_value: CALL_RULES,
+        # An earlier run of a loop or block body may have left `$?` nil ({LastStatus.doubt_reentered}).
+        status: CALL_RULES
       }.freeze
 
       # The ref a call that reads the match data itself answers from.
       MATCH_DATA_REF = %i[global $~].freeze
+      REENTERED_MATCH_DATA_REF = %i[reentered $~].freeze
       READS = {
         Prism::LocalVariableReadNode => :local, Prism::InstanceVariableReadNode => :ivar,
         Prism::ClassVariableReadNode => :cvar, Prism::GlobalVariableReadNode => :global,
@@ -150,7 +157,10 @@ module Rigor
       def variable_mark(kind, node, scope)
         name = node.instance_of?(Prism::NumberedReferenceReadNode) ? :"$#{node.number}" : node.name
         mark = scope.report_doubts[[kind, name]]
-        mark unless mark && kind == :global && scope.match_data_global?(name) && scope.global(name).nil?
+        return mark unless kind == :global
+        return (mark unless scope.match_data_global?(name)) if scope.global(name).nil?
+
+        unite(mark, scope.report_doubts[[:reentered, name]])
       end
 
       # The ref of the narrowing `scope` holds for `node`, a constant or a reader called on a variable (`o.r`), or nil.
@@ -169,7 +179,7 @@ module Rigor
       def match_data_mark(node, scope)
         return nil unless node.instance_of?(Prism::CallNode) && match_data_read?(node) && !scope.global(:$~).nil?
 
-        scope.report_doubts[MATCH_DATA_REF]
+        unite(scope.report_doubts[MATCH_DATA_REF], scope.report_doubts[REENTERED_MATCH_DATA_REF])
       end
 
       # Whether `node` is `$~[...]`, `Regexp.last_match` or `Regexp.last_match(n)`, each of which answers from `$~`.
@@ -203,6 +213,13 @@ module Rigor
 
       # Whether `scope` holds a mark, or its file a doubtful list.
       def any?(scope) = !scope.report_doubts.empty? || scope.sequence_doubts?
+
+      # `scope` with the mark `entry` holds under `ref`, or with none where `entry` holds none.
+      def restore(ref, scope, entry)
+        reasons = entry.report_doubts[ref]
+        plain = scope.without_report_doubt(ref)
+        reasons ? plain.with_report_doubt(ref, *reasons) : plain
+      end
 
       def unite(mine, theirs)
         return mine || theirs if mine.nil? || theirs.nil?
@@ -242,8 +259,14 @@ module Rigor
         reasons = reasons_of(node.value, post)
         # A slot no narrowing described before the write is stored fresh, so a mark an earlier one left is not its own.
         fresh = replace && (slot ? entry.indexed_narrowing(*slot).nil? : PLAIN_WRITES.key?(node.class))
-        post = post.without_report_doubt(ref) if fresh
+        post = unmark(ref, post) if fresh
         reasons ? post.with_report_doubt(ref, *reasons) : post
+      end
+
+      # `scope` past a write of `ref`, which ends what a loop's head says of a global too (`$~ = nil`).
+      def unmark(ref, scope)
+        scope = scope.without_report_doubt([:reentered, ref.last]) if ref.first == :global
+        scope.without_report_doubt(ref)
       end
 
       def written_ref(node)
@@ -260,7 +283,7 @@ module Rigor
         if any?(scope)
           reasons = reasons_of(value, scope)
           scope = target_refs(targets).reduce(scope) do |acc, ref|
-            acc = acc.without_report_doubt(ref) if replace
+            acc = unmark(ref, acc) if replace
             reasons ? acc.with_report_doubt(ref, *reasons) : acc
           end
         end

@@ -24,7 +24,7 @@ module Rigor
         TypingState.memo_field(self, :@scans, :@kind_scans, :@self_call_fallback,
                                reason: "keyed on the node and the scope's locals and ivars tables by identity; the " \
                                        "other scope inputs a scan reads are fixed for the frame's body")
-        TypingState.memo_field(self, :@forwarded_block, :@body_locals, :@parameter_names,
+        TypingState.memo_field(self, :@forwarded_block, :@body_locals, :@parameter_names, :@closure_sites,
                                reason: "functions of the frame's body and parameters alone")
 
         # The body the frame runs, which issue #2555's escape scan reads ({ConstructionEscape.escaped?}).
@@ -57,6 +57,7 @@ module Rigor
           @last_line_fallback = nil
           @body_locals = nil
           @parameter_names = nil
+          @closure_sites = nil
         end
 
         def matching_closure?(scope = nil)
@@ -65,6 +66,14 @@ module Rigor
                                 MatchRebinding.matching_closure?(@parameters, scope)
           end
           @matching_closure
+        end
+
+        # {#matching_closure?} by the types `scope` has, asked afresh each time ({LoopHeadDoubt}). Only where the frame
+        # writes its closures is kept, which the source alone decides ({MatchRebinding.closure_sites}), so a loop's head
+        # does not walk the whole body again.
+        def closure_matches_now?(scope)
+          @closure_sites ||= (MatchRebinding.closure_sites(@body) + MatchRebinding.closure_sites(@parameters)).freeze
+          @closure_sites.any? { |site| MatchRebinding.closure_site_matches?(site, scope) }
         end
 
         # True when an implicit-self call in this frame forgets the match globals as it did before issue #1364,

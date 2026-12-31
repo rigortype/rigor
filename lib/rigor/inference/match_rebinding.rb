@@ -18,6 +18,7 @@ require_relative "match_rebinding/operators"
 require_relative "match_rebinding/self_calls"
 require_relative "match_rebinding/yielding_match"
 require_relative "last_line"
+require_relative "last_status"
 
 module Rigor
   module Inference
@@ -343,6 +344,25 @@ module Rigor
         found
       end
 
+      # The nodes under `node`, a frame's body or parameters, that {.makes_closure?} asks about: each `->` literal, and
+      # each call that keeps its block to run later. The source alone decides them; whether one matches is asked with a
+      # scope ({.closure_site_matches?}).
+      def closure_sites(node, sites = [])
+        return sites if !node.is_a?(Prism::Node) || OWN_FRAME_NODES.include?(node.class)
+
+        sites << node if node.is_a?(Prism::LambdaNode) ||
+                         (node.is_a?(Prism::CallNode) && node.block.is_a?(Prism::BlockNode) &&
+                          StoredBlockCall.stores_block?(node))
+        node.rigor_each_child { |child| closure_sites(child, sites) }
+        sites
+      end
+
+      def closure_site_matches?(site, scope)
+        return may_match?(site.body, scope) if site.is_a?(Prism::LambdaNode)
+
+        !FreshFrameBlocks.root_call?(site, scope) && may_match?(site.block.body, scope)
+      end
+
       def stored_block_rebinds?(call_node, scope)
         block = call_node.block
         block.is_a?(Prism::BlockNode) && StoredBlockCall.stores_block?(call_node) &&
@@ -378,6 +398,9 @@ module Rigor
       # Issue #1429 — the entry also restores a guard's narrowing of a global or constant where the body may run after
       # code that rebinds it ({GuardRebinding.block_entry}).
       #
+      # Issue #1439 — and with a report doubt on `$?` where the body may run after a rescue in it
+      # ({LastStatus.doubt_reentered}).
+      #
       # Issue #2443, #1371 — the block of a call that matches before every yield (`scan`, `gsub`, `sub`, … on a String
       # or untyped receiver, `grep` and `grep_v` with a regex literal) enters with that call's own match edge in place
       # of the entry above ({YieldingMatch}); a match its body runs still rebinds them through the statement-level
@@ -392,7 +415,7 @@ module Rigor
         return FreshFrameBlocks.entry(scope, call_node) if FreshFrameBlocks.fresh_entry?(call_node, scope)
 
         scope = FreshFrameBlocks.closure_entry(scope, block_node, call_node)
-        scope = LastLine.block_entry(scope, block_node, call_node)
+        scope = LastStatus.doubt_reentered(LastLine.block_entry(scope, block_node, call_node), block_node.body)
         YieldingMatch.entry(frame_entry(scope, block_node, call_node), block_node, call_node, operand_scope)
       end
 

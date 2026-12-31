@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../source/node_children"
 require_relative "../type"
 require_relative "block_call_timing"
 require_relative "stored_block_call"
@@ -44,7 +45,8 @@ module Rigor
       def after(node, after, scope)
         return after if scope.discovery.clears_last_status || !certainly_sets?(node, scope)
 
-        after.with_global(LAST_STATUS, Type::Combinator.nominal_of("Process::Status"))
+        after.without_report_doubt([:reentered, LAST_STATUS])
+             .with_global(LAST_STATUS, Type::Combinator.nominal_of("Process::Status"))
       end
 
       # True when running `node` certainly runs a subprocess that sets `$?` ({.sets?}): `node` itself, or a call whose
@@ -102,7 +104,32 @@ module Rigor
       # a raise that came before the body's subprocess, but the code past it runs from the `begin` that finished.
       def restore_unless_set(after, entry)
         bound = entry.global(LAST_STATUS)
-        bound ? after.with_global(LAST_STATUS, bound) : after
+        return after unless bound
+
+        # The mark of a loop's head is the entry's too: one a loop in the clause set speaks of what the clause read.
+        ReportDoubt.restore([:reentered, LAST_STATUS], after.with_global(LAST_STATUS, bound), entry)
+      end
+
+      # Issue #1439 — `scope`, which `regions` (a loop's parts, or a block body) are entered with on every pass, with a
+      # `:status` {ReportDoubt} mark on a bound `$?` where one may leave a rescue: an earlier pass may have rescued an
+      # exception raised while a subprocess waited, which leaves `$?` nil. The type stays a `Process::Status`.
+      def doubt_reentered(scope, *regions)
+        return scope unless scope.global(LAST_STATUS) && regions.any? { |region| rescues?(region) }
+
+        scope.with_report_doubt([:reentered, LAST_STATUS], :status)
+      end
+
+      # True when `node` holds a `rescue` clause or a rescue modifier that runs where `node` does: anywhere in it but
+      # in a `def`, a lambda or a block a call keeps to run later ({StoredBlockCall.stores_block?}).
+      def rescues?(node)
+        case node
+        when Prism::RescueNode, Prism::RescueModifierNode then return true
+        when Prism::DefNode, Prism::LambdaNode, nil then return false
+        end
+        kept = node.block if node.is_a?(Prism::CallNode) && StoredBlockCall.stores_block?(node)
+        found = false
+        node.rigor_each_child { |child| found ||= !child.equal?(kept) && rescues?(child) }
+        found
       end
 
       def subprocess_call?(call_node, scope)

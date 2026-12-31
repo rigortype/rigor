@@ -26,6 +26,7 @@ require_relative "endless_loop_exit"
 require_relative "ensure_entry_doubt"
 require_relative "error_info"
 require_relative "jump_targets"
+require_relative "loop_head_doubt"
 require_relative "loop_jumps"
 require_relative "loop_rebinds"
 require_relative "loop_report_doubt"
@@ -3827,7 +3828,8 @@ module Rigor
       # Issue #1429 — nor a guard's narrowing of a global or constant, when the body or the predicate, which run again
       # after each iteration, may rebind it by a write or a call ({#forget_guard_if_rebinds}).
       def loop_entry_scope(node)
-        forget_guard_if_rebinds(LastLine.forget_if_set(scope, node.statements), node.statements, node.predicate)
+        head = forget_guard_if_rebinds(LastLine.forget_if_set(scope, node.statements), node.statements, node.predicate)
+        LoopHeadDoubt.apply(head, node.statements, node.predicate)
       end
 
       # Issue #1429 — `entry` with its guard narrowings restored when any of `nodes` may rebind a global or constant
@@ -4460,7 +4462,7 @@ module Rigor
         bound = ReportDoubt.rebind(node.index, node.collection, bound)
         body_entry = LastLine.forget_if_set(bound, node.statements)
         body_entry = forget_guard_for_body(node, post_coll, body_entry)
-        loop_content_entry(node.statements, post_coll, body_entry)
+        LoopHeadDoubt.apply(loop_content_entry(node.statements, post_coll, body_entry), node.statements)
       end
 
       # Issue #1429 — a `for` body runs after the collection's `each`, which may be a project method, and after itself.

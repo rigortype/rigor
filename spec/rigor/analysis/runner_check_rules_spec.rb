@@ -414,34 +414,91 @@ RSpec.describe Rigor::Analysis::Runner, :neutral_cwd do
           expect(result.diagnostics.find { |d| d.rule == "def.return-type-mismatch" }).to be_nil
         end
 
-        # Issue #4165, still open: `hit && fin(hit)` is never the `Data` instance, yet the report stands. Reading the
-        # instance as never falsey would trust `K.new` to answer one, which a project's `self.new` need not (#2350).
-        # Flip this expectation when that is settled.
-        it "still reports `a && b` whose left side is a Data instance or nil" do
-          src = <<~RUBY
-            class Demo
-              Hit = Data.define(:v) do
-                def zero? = v.zero?
+        # Issue #4165 — a `Data` / `Struct` instance is never falsey, yet the falsey fragment of `a && b` keeps it. The
+        # type stays as it is; the rule declines a mismatch that rests on that member alone.
+        describe "an instance that is there only through the falsey edge of `&&`" do
+          def mismatches(body, declared: "(0 | 1)?")
+            src = <<~RUBY
+              class Demo
+                Hit = Data.define(:v)
+                Pair = Struct.new(:v)
+                def look(c) = c ? Hit.new(v: c) : nil
+                def fin(h) = h.v ? 0 : 1
+                def run(c)
+              #{body.lines.map { |line| "    #{line}" }.join.chomp}
+                end
               end
-              def look(c)
-                return nil unless c.call
-                Hit.new(v: c.call)
+            RUBY
+            sig = <<~RBS
+              class Demo
+                def fin: (untyped h) -> (0 | 1)
+                def run: (untyped c) -> #{declared}
               end
-              def fin(h) = h.zero? ? 0 : 1
-              def run(c)
-                hit = look(c)
-                hit && fin(hit)
-              end
+            RBS
+            analyze(src, sig: { "demo.rbs" => sig }).diagnostics
+                                                    .select { |d| d.rule == "def.return-type-mismatch" }
+                                                    .map(&:message)
+          end
+
+          # The record is the node's and no mark in the scope: a mark reached the entry of a `retry`, which then typed
+          # the `begin` a second time and lost what the rescue clause knew of `xs`.
+          ["m && c.ping", "c.ping"].each do |statement|
+            it "adds no report to a `begin` that retries, past `#{statement}`" do
+              src = <<~RUBY
+                class Demo
+                  K = Data.define(:v)
+                  def fill!(xs) = xs << 1
+                  def work(a, b) = b.call(a)
+                  def run(c)
+                    m = K.new(v: 1)
+                    xs = []
+                    begin
+                      #{statement}
+                      work(fill!(xs), c)
+                    rescue StandardError
+                      c.log(xs.first + 1)
+                      xs = []
+                      retry
+                    end
+                  end
+                end
+              RUBY
+              expect(analyze(src).diagnostics.map(&:rule)).not_to include("call.undefined-method")
             end
-          RUBY
-          sig = <<~RBS
-            class Demo
-              def fin: (untyped h) -> (0 | 1)
-              def run: (untyped c) -> (0 | 1)?
+          end
+
+          {
+            "the program of the issue" => "hit = look(c)\nhit && fin(hit)",
+            "parentheses" => "hit = look(c)\n(hit && fin(hit))",
+            "a local that is the instance" => "m = Hit.new(v: c)\nm && 1",
+            "a Struct instance" => "m = Pair.new(c)\nm && 1",
+            "`and`" => "m = Hit.new(v: c)\nm and 1",
+            "a right operand that never returns" => "m = Hit.new(v: c)\nm && raise(\"no\")",
+            "a longer chain" => "hit = look(c)\nhit && hit.v && fin(hit)",
+            "two instances on the left" => "m = Hit.new(v: c)\nn = Pair.new(c)\nm && n && 1",
+            "a body with an `ensure`" => "m = Hit.new(v: c)\nm && 1\nensure\n  c.to_s"
+          }.each do |name, body|
+            it "is silent over #{name}" do
+              expect(mismatches(body)).to be_empty
             end
-          RBS
-          result = analyze(src, sig: { "demo.rbs" => sig })
-          expect(result.diagnostics.find { |d| d.rule == "def.return-type-mismatch" }).not_to be_nil
+          end
+
+          {
+            "the right operand mismatches" => ["hit = look(c)\nhit && \"s\"", "inferred \"s\" | Demo::Hit"],
+            "the right operand is the instance" => ["hit = look(c)\nhit && hit", "inferred Demo::Hit"],
+            "the right operand is another instance" => ["m = Hit.new(v: 1)\nn = Hit.new(v: \"s\")\nm && n",
+                                                        "inferred Demo::Hit"],
+            "the operator is `||`" => ["m = Hit.new(v: c)\nm || 0", "inferred 0 | Demo::Hit"],
+            "an earlier `&&` dropped the instance, not this one" => ["m = Hit.new(v: c)\nm && 1\nc && m",
+                                                                     "Demo::Hit"],
+            "the `&&` only precedes the instance in parentheses" => ["m = Hit.new(v: c)\n(m && 1; m)",
+                                                                     "inferred Demo::Hit"],
+            "a local holds the value" => ["hit = look(c)\nout = hit && 1\nout", "Demo::Hit"]
+          }.each do |name, (body, inferred)|
+            it "still reports, with the type it had, where #{name}" do
+              expect(mismatches(body)).to contain_exactly(include(inferred))
+            end
+          end
         end
 
         # Issue #4315 — `("a".."c").size` is `nil`. The type stays `non-negative-int` and only the direct read is

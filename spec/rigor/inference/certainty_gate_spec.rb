@@ -76,6 +76,42 @@ RSpec.describe Rigor::Inference::CertaintyGate do
     end
   end
 
+  # Issue #4165 — a record on an `&&` node of the members its falsey edge alone put in its value, and no mark.
+  describe "the falsey-edge record (#4165)" do
+    let(:edge) { Rigor::Inference::FalseyEdge }
+    let(:instance) { Rigor::Type::Combinator.data_instance_of(members: { v: type }, class_name: "K") }
+    let(:truth) { Rigor::Type::Combinator.constant_of(true) }
+    let(:conjunction) { Prism.parse("v && true", scopes: [[:v]]).value.statements.body.first }
+
+    it "records the instance for that node and leaves every reader of the gate as it was" do
+      edge.record(conjunction, instance, truth, scope)
+      expect(scope.falsey_edge_members(conjunction)).to eq([instance])
+      expect(scope.sequence_doubt?(conjunction)).to be(false)
+      [conjunction, conjunction.left].each do |read|
+        expect(described_class.doubtful?(read, scope, declines_on: :report)).to be(false)
+      end
+    end
+
+    it "records no member where the right operand holds the instance, and nothing where the fragment has none" do
+      edge.record(conjunction, type, instance, scope)
+      expect(scope.falsey_edge_members(conjunction)).to be_nil
+      edge.record(conjunction, instance, instance, scope)
+      expect(scope.falsey_edge_members(conjunction)).to eq([])
+    end
+
+    it "takes a record back when the node is typed again without an instance" do
+      edge.record(conjunction, instance, truth, scope)
+      edge.record(conjunction, type, truth, scope)
+      expect(scope.falsey_edge_members(conjunction)).to eq([])
+    end
+
+    it "records nothing for an `||`, which skips on an edge the instance does take" do
+      disjunction = Prism.parse("v || true", scopes: [[:v]]).value.statements.body.first
+      edge.record(disjunction, instance, type, scope)
+      expect(scope.falsey_edge_members(disjunction)).to be_nil
+    end
+  end
+
   # The type stands for every reader that types the program, whatever the mark says (#4152).
   it "answers a reader that reports nothing over a type that may be stale, and any other what the type proves" do
     stale = scope.with_report_doubt(%i[local v])
@@ -162,12 +198,12 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         "expression_typer.rb" => [%i[type_of_case_clauses arm],
                                   %i[widen_optimistic_predicate_constant optimistic_origin],
                                   %i[widen_optimistic_predicate_constant miss_answer]],
-        # The write sites and the loop rebind carry a mark on and judge nothing. `proof_carrying_call?` asks whether a
-        # call's method can answer `nil` at all, which no mark records (the `&&` / `||` rule's case iii).
+        # The write sites and the loop rebind carry a mark on and judge nothing.
         "statement_evaluator.rb" => [%i[optimistic_rhs_origin report_mark], %i[optimistic_rhs_miss miss_answer],
                                      %i[optimistic_origin_for resolve], %i[eval_multi_write destructuring_marks],
-                                     %i[eval_multi_write destructuring_slot_mark],
-                                     %i[proof_carrying_call? nil_answers?]],
+                                     %i[eval_multi_write destructuring_slot_mark]],
+        # Asks whether a call's method can answer `nil` at all, which no mark records (the `&&` / `||` rule's case iii).
+        "statement_evaluator/operand_proof.rb" => [%i[proof_carrying_call? nil_answers?]],
         "multi_target_binder.rb" => [%i[apply_bindings slot_cause]],
         "captured_locals.rb" => [%i[bind carry_local_mark], %i[bind_ivar carry_ivar_mark],
                                  %i[optimistic_mark optimistic_ivar], %i[optimistic_mark optimistic_local]],

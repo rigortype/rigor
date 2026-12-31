@@ -80,6 +80,21 @@ RSpec.describe "Scope's advisory tables as bound journaled Tables (ADR-129 stage
     expect(scope.sequence_doubts?).to be(true)
   end
 
+  it "journals sequence_doubts through record_falsey_edge and falsey_edge_members" do
+    store = scope.sequence_doubts
+    members = [:member].freeze
+    records = captured do
+      expect(scope.falsey_edge_members(node)).to be_nil
+      scope.record_falsey_edge(node, members)
+      expect(scope.falsey_edge_members(node)).to eq(members)
+    end
+    table = slot(:sequence_doubts)
+    expect(records).to eq(
+      [[:read, table, [store, node], absent], [:write, table, [store, node], members],
+       [:read, table, [store, node], members]]
+    )
+  end
+
   it "names the isolated copy, not the original, after with_isolated_side_tables" do
     isolated = scope.with_isolated_side_tables
     records = captured { isolated.record_dynamic_origin(node, :cause) }

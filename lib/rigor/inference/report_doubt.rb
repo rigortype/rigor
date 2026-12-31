@@ -25,9 +25,10 @@ module Rigor
     # variable's speak of a narrowing, and a match global's (`$~`, `$1`, `$&`) of its binding: each is read only while
     # there is one. This module owns the read side and what a write does to a mark; what sets one is the caller's rule:
     # {SlotNarrowingEscape::DoubtTrigger} for slots, {BlockRedoDoubt} for a write no pass follows, {EnsureEntryDoubt}
-    # for what an `ensure` clause reads, {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops, the
-    # retry edge of a `begin` (`StatementEvaluator`) for class variables and globals, and `Scope#doubt_match_globals`
-    # for a match that is not followed. {.bind} carries the marks to the variables bound from them.
+    # for what an `ensure` clause reads, {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops,
+    # {StatementEvaluator::GuardDoubt} for what a guarded `in` clause may rebind or change, the retry edge of a
+    # `begin` (`StatementEvaluator`) for class variables and globals, and `Scope#doubt_match_globals` for a match that
+    # is not followed. {.bind} carries the marks to the variables bound from them.
     #
     # One doubt is a node's and needs no mark in the scope: the value of a statement list ({SequenceDoubt}). Every
     # question here answers for it with the reason `:sequence`, and {.bind} marks the variables written from it.
@@ -49,7 +50,9 @@ module Rigor
         # `call.possible-nil-receiver` reports is one the type already holds, so that rule still reports.
         retry: Set["call.undefined-method", "call.argument-type-mismatch"].freeze,
         # A match the analyzer does not follow may have rebound the match global (`Scope#doubt_match_globals`).
-        match: CALL_RULES
+        match: CALL_RULES,
+        # A guarded `in` clause may have rebound or changed the variable (#4291).
+        guard: CALL_RULES
       }.freeze
 
       # The ref a call that reads the match data itself answers from.

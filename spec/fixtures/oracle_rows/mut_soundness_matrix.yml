@@ -508,7 +508,7 @@ rows:
     group: closed-seam
     route: a rescue clause entered after a callee emptied the array inside an operand of the raising call
     observes: xs.size == 0
-    dumps: ["Array","non-negative-int"]
+    dumps: ["Dynamic[top]","Dynamic[top]"]
     mutation: ["wipe(xs)"]
     state: withheld(unknown-store-floor)
     program: |

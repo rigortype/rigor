@@ -71,7 +71,7 @@ module Rigor
         node.arguments.arguments[1]
       end
 
-      # Runs the block with the evaluator inside a `for` body or a `while` / `until` predicate. A `for` loop has no
+      # Runs the block with the evaluator inside a `for` body or a `while` / `until` predicate. A `for` loop had no
       # rebind fixpoint, and a predicate runs before every iteration but is walked once, so a literal-name write there
       # must not replace the binding with one pass's value ({.apply}). A `while` / `until` body does not enter it: its
       # fixpoint widens the ivar (issue #1930).

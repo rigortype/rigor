@@ -250,8 +250,7 @@ def redo_global
   end
 end
 
-# A `for` body has no rebind fixpoint of its own, so the `redo` edge alone must cover a counter it repeats. Ruby
-# counts as far as `c` asks.
+# The `redo` edge covers a counter the body repeats within one iteration. Ruby counts as far as `c` asks.
 def redo_counts_in_for(c)
   x = 0
   for _i in [1]

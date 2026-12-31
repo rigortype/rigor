@@ -177,8 +177,9 @@ module Rigor
           node.name == :loop && node.receiver.nil? && node.block.is_a?(Prism::BlockNode)
         end
 
-        # A `for` loop's rebinds reach no fixpoint in the engine (#3343): a local its body writes, and one assigned from
-        # that, can be typed as the values of the first iterations after the loop too. From the first `for` on, the rest
+        # A local a `for` body writes, and one assigned from that, could be typed as the values of the first iterations
+        # after the loop too (#3343); the body has a rebind fixpoint now (#4492), but what a body-first local holds is
+        # not checked against it. From the first `for` on, the rest
         # of the scope withholds value-precise type hints ({#describe}); inside the body, {#in_loop} already does.
         def visit_for(node, bound)
           in_loop { visit_children(node, bound) }

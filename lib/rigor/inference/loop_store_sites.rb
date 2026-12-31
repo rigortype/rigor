@@ -59,7 +59,8 @@ module Rigor
       # The constructs {JumpTargets.boundary?} names that a store may still sit under: a nested loop of the seam's
       # own kind, whose rebind fixpoint settles the locals it rebinds. Every other one keeps a store on the join's
       # own scope. A block or lambda body runs at another time than the statement walk reaches it, or more often
-      # (`saved = proc { out << s }` stores what `s` holds when it is called). A `for` body has no rebind fixpoint.
+      # (`saved = proc { out << s }` stores what `s` holds when it is called). A `for` body has a
+      # rebind fixpoint too (issue #4492), but its stores are not settled this way yet (issue #3343).
       # A method, class or module body has locals of its own, and a same-named one there is not the loop's (`s =
       # "a"; class Foo; s = 5; o = []; o << s; end`).
       SETTLING_LOOPS = [Prism::WhileNode, Prism::UntilNode].freeze

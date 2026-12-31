@@ -254,8 +254,9 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     end
   end
 
-  # Issue #1257 — an operand call applies no effect to the scope, so the local keeps its literal shape at every raise
-  # source and only the content scan (`ClauseContentFloor`) sees the mutation. Ruby reads the filled object each time.
+  # Issue #1257 — Ruby reads the filled object each time. A call whose callee writes the local floors it as the same
+  # call does as a statement (#4492). The last three apply no effect to the scope, so the local keeps its literal shape
+  # at every raise source and only the content scan (`ClauseContentFloor`) sees the mutation.
   describe "a literal shape a call in an operand mutates" do
     let(:helpers) do
       "def work(*args) = Integer(args.last)\ndef fill!(xs) = xs << 'x'\ndef note!(buf) = buf << 'zz'\n" \
@@ -263,15 +264,15 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
     end
 
     {
-      "a callee's argument" => ["work(fill!(xs), s)", "Array[Dynamic[top]]"],
-      "a keyword argument" => ["work(s, k: fill!(xs))", "Array[Dynamic[top]]"],
-      "a splat" => ["work(*fill!(xs), s)", "Array[Dynamic[top]]"],
-      "an array literal" => ["[fill!(xs)]", "Array[Dynamic[top]]"],
-      "a hash literal" => ["{ k: fill!(xs) }", "Array[Dynamic[top]]"],
-      "an interpolation" => ['"#{fill!(xs)}"', "Array[Dynamic[top]]"], # rubocop:disable Lint/InterpolationCheck
-      "a `yield`" => ["yield(fill!(xs))", "Array[Dynamic[top]]"],
-      "a `raise`" => ["raise ArgumentError, fill!(xs).to_s", "Array[Dynamic[top]]"],
-      "a multi-assignment" => ["a, b = fill!(xs), 1", "Array[Dynamic[top]]"],
+      "a callee's argument" => ["work(fill!(xs), s)", "Dynamic[top]"],
+      "a keyword argument" => ["work(s, k: fill!(xs))", "Dynamic[top]"],
+      "a splat" => ["work(*fill!(xs), s)", "Dynamic[top]"],
+      "an array literal" => ["[fill!(xs)]", "Dynamic[top]"],
+      "a hash literal" => ["{ k: fill!(xs) }", "Dynamic[top]"],
+      "an interpolation" => ['"#{fill!(xs)}"', "Dynamic[top]"], # rubocop:disable Lint/InterpolationCheck
+      "a `yield`" => ["yield(fill!(xs))", "Dynamic[top]"],
+      "a `raise`" => ["raise ArgumentError, fill!(xs).to_s", "Dynamic[top]"],
+      "a multi-assignment" => ["a, b = fill!(xs), 1", "Dynamic[top]"],
       "an `instance_eval`" => ['work(xs.instance_eval { push("x") }, s)', "Array[Dynamic[top]]"],
       "a literal `send`" => ['work(xs.send(:push, "x"), s)', "Array[Dynamic[top]]"],
       "a Method object" => ['work(xs.method(:push).call("x"), s)', "Array[Dynamic[top]]"]
@@ -317,9 +318,8 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       expect(in_clause("xs = []", "def helper(xs) = xs.send(:push, 1)", "xs")).to eq(["[]"])
     end
 
-    # A `begin` in an operand position is typed as on master, so its clause reads the shape: #4037.
-    it "keeps its shape in a begin that is an operand itself" do
-      expect(dumps(<<~RUBY)).to eq(["[]"])
+    it "reads its content floor in a begin that is an operand itself" do
+      expect(dumps(<<~RUBY)).to eq(["Dynamic[top]"])
         #{helpers}
         def m(s)
           xs = []

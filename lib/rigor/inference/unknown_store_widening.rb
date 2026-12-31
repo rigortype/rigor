@@ -70,8 +70,10 @@ module Rigor
       VALUE_PRESERVING = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:value_preserving))
 
       # A site that mutates a binding through a callee: `call` passes the variable, read by one of `arguments`, to
-      # a parameter the callee content-mutates.
-      CalleeStore = Data.define(:call, :arguments)
+      # a parameter the callee content-mutates. Issue #4492 — `parts` is true when the callee reaches what the binding
+      # holds and not the binding (`*a`, `**h`), or is handed it as a block (`&h`): each part then goes gradual
+      # ({.splat_floor}).
+      CalleeStore = Data.define(:call, :arguments, :parts)
 
       COLLECTION_CLASSES = %w[Array Hash].freeze
       CONTAINER_CLASSES = %w[Array Hash Set].freeze
@@ -91,7 +93,7 @@ module Rigor
 
       # `type` widened through one site, or `nil` when its widening declines.
       def widen_site(type, site)
-        return content_floor(type) if site.is_a?(CalleeStore)
+        return site.parts ? splat_floor(type) : content_floor(type) if site.is_a?(CalleeStore)
 
         method_name, arg_types = unknown_store(site)
         path = ElementReadWidening.element_read_path(site.receiver)

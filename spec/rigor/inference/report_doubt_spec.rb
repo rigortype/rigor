@@ -280,6 +280,58 @@ RSpec.describe Rigor::Inference::ReportDoubt do
     end
   end
 
+  # Issues #1375, #4149, #4131 — `$1` and the back references are nodes of their own, read among the globals.
+  describe "a global's mark" do
+    let(:string) { Rigor::Type::Combinator.nominal_of("String") }
+
+    def read_of(name) = Prism.parse(name).value.statements.body.last
+    def matched(*names) = names.reduce(Rigor::Scope.empty) { |scope, name| scope.with_global(name, string) }
+    def declined?(name, scope) = described_class.declines?(read_of(name), scope, "call.undefined-method")
+
+    it "is found at a read of each group, back reference, `$~` and `$?`" do
+      names = %w[$1 $9 $12 $& $` $' $+ $~]
+      scope = matched(*names.map(&:to_sym), :$?).doubt_match_globals.with_report_doubt(%i[global $?], :match)
+      [*names, "$?"].each do |name|
+        expect(declined?(name, scope)).to be(true), name
+        expect(described_class.doubtful?(read_of("[#{name}.nil?]"), scope)).to be(true), name
+      end
+    end
+
+    it "speaks of one name" do
+      scope = matched(:$1, :$2).with_report_doubt(%i[global $1], :match)
+      expect(declined?("$1", scope)).to be(true)
+      expect(declined?("$2", scope)).to be(false)
+    end
+
+    it "goes with a match global's binding, so a match that follows binds the name afresh" do
+      marked = matched(:$1, :$g).with_report_doubt(%i[global $g]).doubt_match_globals
+      expect(marked.report_doubts).to eq(%i[global $1] => Set[:match], %i[global $g] => Set[])
+      rebound = marked.forget_match_globals.with_global(:$1, string)
+      expect(rebound.report_doubts).to eq(%i[global $g] => Set[])
+      expect(declined?("$1", rebound)).to be(false)
+    end
+
+    it "is read only while a match global is bound, as past a join with an arm that forgot it" do
+      marked = matched(:$1).doubt_match_globals
+      joined = marked.join(marked.forget_match_globals)
+      expect(joined.global(:$1)).to be_nil
+      expect(joined.report_doubts).to have_key(%i[global $1])
+      expect(described_class.doubtful?(read_of("$1"), joined)).to be(false)
+    end
+
+    it "is set on no global but a match's" do
+      expect(matched(:$g, :$?).doubt_match_globals.report_doubts).to eq({})
+    end
+
+    it "is carried to what is bound from it" do
+      type = Rigor::Type::Combinator
+      node = Prism.parse("y = $1 ? 1 : 2").value.statements.body.first
+      scope = matched(:$1).with_local(:y, type.constant_of(0)).doubt_match_globals
+      post = Rigor::Inference::StatementEvaluator.new(scope: scope).evaluate(node).last
+      expect(post.report_doubts[%i[local y]]).to eq(Set[:match])
+    end
+  end
+
   describe ".declines?" do
     let(:node) { Prism.parse("y = 1; y").value.statements.body.last }
     let(:rules) { described_class::DECLINING_RULES.fetch(:redo).to_a }

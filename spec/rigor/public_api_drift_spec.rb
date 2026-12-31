@@ -95,6 +95,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     discovered_singleton_def_sources()
     discovered_superclasses()
     discovery()
+    doubt_match_globals()
     dynamic_origin(req:node)
     dynamic_origins()
     enqueue_ancestors(req:current,req:queue,req:name_memo,key:mixins)

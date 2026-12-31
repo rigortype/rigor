@@ -1,0 +1,2 @@
+- **[inference]** An `in` clause, `expr in pattern` or `expr => pattern` whose pattern holds a value that may be a Regexp no longer reports a call or a decided condition on an earlier match's `$~`, `$1` or `Regexp.last_match` after it, nor does a `case` `when` whose test reassigns the subject. ([#4322](https://github.com/rigortype/rigor/pull/4322))
+  - A bare constant in an `in` clause is read as a `when` condition is, so a report on `Regexp.last_match` past one remains.

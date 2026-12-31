@@ -1638,6 +1638,30 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
+  describe "fixtures/in_pattern_match_globals.rb — match globals past a pattern value (#4149)" do
+    let(:harness) { harness_for("in_pattern_match_globals") }
+
+    it "keeps their types past a value that may be a Regexp" do
+      mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
+      expect(mismatches).to be_empty
+    end
+
+    it "calls a condition decided only where no pattern ran" do
+      decided = harness.diagnostics.select { |d| d.rule.start_with?("flow.always", "flow.unreachable") }
+      expect(decided.map(&:line)).to eq(marked_lines(harness, "# STILL-DECIDED"))
+    end
+
+    it "reports an undefined method only where no mark is read" do
+      reported = harness.diagnostics.select { |d| d.rule == "call.undefined-method" }
+      expect(reported.map(&:line)).to eq(marked_lines(harness, "# GENUINE-UNDEFINED"))
+    end
+
+    it "reports a nil receiver only past a literal that has no such group" do
+      reported = harness.diagnostics.select { |d| d.rule == "call.possible-nil-receiver" }
+      expect(reported.map(&:line)).to eq(marked_lines(harness, "# GENUINE-NIL"))
+    end
+  end
+
   describe "fixtures/regex_global_narrowing.rb — C1 regex match-data global narrowing" do
     let(:harness) { harness_for("regex_global_narrowing") }
 

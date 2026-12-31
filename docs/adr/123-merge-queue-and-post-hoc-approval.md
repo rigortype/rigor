@@ -118,8 +118,10 @@ reuses that result, and skips the suite, only when the signer is a `merge_group`
 certificate names the pushed commit itself as the commit whose `ci.yml` ran. Only GitHub's merge
 queue starts a `merge_group` run, on its own `gh-readonly-queue` ref. Each reader filters on the
 trigger: the queue accepts only a `pull_request` signer, and a push only a `merge_group` signer. A
-direct push, a failed lookup, and an attestation not written within about 100 seconds run the full
-CI as before. A reused push run saves none of `master`'s caches: the shards' timing file, RuboCop's,
+direct push, a failed lookup, and an attestation that never comes run the full CI as before. The
+push run looks for the attestation for about 100 seconds, not counting the time (45 minutes at most)
+in which the job that writes it is still waiting for a runner or running: three of the 14 pushes in
+the 13 hours to 2026-12-31 10:00 UTC reran the full CI because that job started 164 to 429 seconds late. A reused push run saves none of `master`'s caches: the shards' timing file, RuboCop's,
 the warm self-check's, the bundle cache of every Ruby job, and the Nix store cache. A daily
 `schedule` run, at a quiet hour for the queue, checks `master` in full and refreshes them. The cost:
 for up to a day a PR run may restore older caches, or after a `Gemfile.lock` change none, and run a

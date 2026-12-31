@@ -160,8 +160,24 @@ jobs:
             if [ -n "$push_tree" ]; then
               printf '%s' "$push_tree" > "$RUNNER_TEMP/tested-tree"
               # The queue merges as soon as "CI required" passes, and the
-              # attestation is written just after it, so wait about 100s for it.
-              for attempt in 1 2 3 4 5 6; do
+              # attestation is written just after it, so look for it for about 100s.
+              # The job that writes it waits for a GitHub-hosted runner like any
+              # other: 164s, 231s and 429s on 2026-12-31, and each of those pushes
+              # reran the full suite (some 240 runner-minutes) on a queue already
+              # full. So the 100s count only while that job is not waiting or
+              # running. The run list only says how long to wait; the attestation
+              # alone decides the reuse, and a lookup that fails waits no longer
+              # than before.
+              attempts=6
+              deadline=$((SECONDS + 2700))
+              while :; do
+                # Read before the attestation: one written in between is found below.
+                attesting=$(gh api "repos/$REPO/actions/runs?head_sha=$GITHUB_SHA&event=merge_group" \
+                    --jq '.workflow_runs[] | select(.path == ".github/workflows/ci.yml") | .id' 2>/dev/null \
+                  | while read -r run; do
+                      gh api --paginate "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
+                        --jq '.jobs[] | select((.name | startswith("Tested tree ")) and .status != "completed") | .id' 2>/dev/null
+                    done) || attesting=""
                 signers=$(gh attestation verify "$RUNNER_TEMP/tested-tree" --repo "$REPO" \
                     --signer-workflow "$REPO/.github/workflows/ci.yml" --deny-self-hosted-runners \
                     --limit 100 --format json 2>/dev/null \
@@ -183,7 +199,11 @@ jobs:
                   } >> "$GITHUB_OUTPUT"
                   exit 0
                 fi
-                [ "$attempt" -lt 6 ] && sleep 20
+                if [ -z "$attesting" ] || [ "$SECONDS" -ge "$deadline" ]; then
+                  attempts=$((attempts - 1))
+                  [ "$attempts" -gt 0 ] || break
+                fi
+                sleep 20
               done
             fi
             echo "No merge_group attestation of commit $GITHUB_SHA (tree '${push_tree:-?}'): running the full suite."

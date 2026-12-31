@@ -22,7 +22,8 @@ RSpec.describe "bin/verify-changed spec selection" do
 
   # A GIT_DIR-free environment, so a temporary repository cannot reach this one.
   def clean_env
-    ENV.keys.grep(/\AGIT_/).to_h { |key| [key, nil] }.merge("VERIFY_BASE" => nil, "VERIFY_CHANGED_PATHS" => nil)
+    ENV.keys.grep(/\AGIT_/).to_h { |key| [key, nil] }
+       .merge("VERIFY_BASE" => nil, "VERIFY_CHANGED_PATHS" => nil, "VERIFY_DELETED_PATHS" => nil)
   end
 
   # Yields a committed temporary repository holding the script and `files`.
@@ -44,8 +45,8 @@ RSpec.describe "bin/verify-changed spec selection" do
   end
 
   # [selected spec paths, uncovered fixture paths] for the given changed paths.
-  def selection_for(*paths, quick: false)
-    env = { "VERIFY_CHANGED_PATHS" => paths.join("\n") }
+  def selection_for(*paths, quick: false, deleted: false)
+    env = { (deleted ? "VERIFY_DELETED_PATHS" : "VERIFY_CHANGED_PATHS") => paths.join("\n") }
     args = ["HEAD", *("--quick" if quick), "--list-specs"]
     out, err, status = Bundler.with_unbundled_env do
       Open3.capture3(env, script, *args, chdir: root)
@@ -775,7 +776,89 @@ RSpec.describe "bin/verify-changed spec selection" do
       end
       expect(tiers.map(&:first)).to all(include(gates_spec))
       expect(tiers.map(&:last)).to all(include("1 changed and 1 deleted file(s)")
-        .and(include(".rigor.gates.yml (deleted: its dependents are not checked locally)")))
+        .and(include(".rigor.gates.yml (deleted: code that still uses it is not checked locally)")))
+    end
+  end
+
+  # #4494: one loop handles both, so a deleted path selects what an edit to it would. The first group pins that per
+  # rule on this tree; the second deletes files for real, for what depends on the file being gone.
+  describe "a deleted file" do
+    {
+      "a lib/ file with a mirror spec" => "lib/rigor/analysis/baseline.rb",
+      "a lib/ file with a mirror directory" => "lib/rigor/analysis/check_rules.rb",
+      "a lib/ file that falls back to its directory's mirror" =>
+        "lib/rigor/inference/method_dispatcher/contested_overloads.rb",
+      "a sig/ file" => "sig/rigor/effects/object_effects.rbs",
+      "a tool/ script" => "tool/gate_lanes.rb",
+      "a bin/ script" => "bin/land-pr",
+      "a flat fixture" => "spec/integration/fixtures/aliased_mutation_receiver.rb",
+      "a support file one spec uses" => "spec/support/ancestry_walker_scan.rb",
+      "a plugin file" => "plugins/rigor-sinatra/lib/rigor/plugin/sinatra.rb"
+    }.each do |kind, path|
+      it "selects for #{kind} what an edit to it selects" do
+        raise "#{path} is gone from the tree; name another" unless File.exist?(File.join(root, path))
+
+        edited, = selection_for(path)
+        expect(edited).not_to be_empty
+        deleted, uncovered = selection_for(path, deleted: true)
+        expect(deleted).to eq(edited)
+        expect(uncovered).to include(path)
+      end
+    end
+
+    # What --list-specs selects in a temporary repository holding `files` once `gone` is deleted from it.
+    def selected_without(gone, *files)
+      with_temp_repo([*gone, *files].to_h { |path| [path, "x\n"] }) do |dir|
+        gone.each { |path| File.delete(File.join(dir, path)) }
+        command = %w[bin/verify-changed HEAD --quick --list-specs]
+        out, err, status = Open3.capture3(clean_env, *command, chdir: dir)
+        expect(status.exitstatus).to eq(0), "#{out}\n#{err}"
+        out.lines(chomp: true)
+      end
+    end
+
+    it "selects the mirror spec that stays behind, and not one deleted with the file" do
+      expect(selected_without(%w[tool/zed.rb], "spec/tool/zed_spec.rb")).to eq(%w[spec/tool/zed_spec.rb])
+      expect(selected_without(%w[tool/zed.rb spec/tool/zed_spec.rb], "spec/tool/other_spec.rb")).to be_empty
+    end
+
+    it "falls back to the directory's specs only for a lib/ file that never had a mirror spec" do
+      sibling = "spec/rigor/zed/sibling_spec.rb"
+      expect(selected_without(%w[lib/rigor/zed/a.rb], sibling)).to eq([sibling])
+      expect(selected_without(%w[lib/rigor/zed/a.rb spec/rigor/zed/a_spec.rb], sibling)).to be_empty
+      expect(selected_without(%w[lib/rigor/zed/a.rb spec/rigor/zed/a/b_spec.rb], sibling)).to be_empty
+    end
+
+    it "selects the snapshot gate for a fixture project whose entry file is deleted" do
+      expect(selected_without(%w[spec/integration/fixtures/zed/demo.rb]))
+        .to eq(%w[spec/integration/precision_snapshot_spec.rb])
+    end
+
+    it "selects no deleted spec, even one a rule names" do
+      gone = "spec/rigor/declaration_facts/witness_spec.rb"
+      selected = selected_without([gone])
+      expect(selected).to include("spec/rigor/declaration_facts/producers_spec.rb")
+      expect(selected).not_to include(gone)
+    end
+
+    # A real run with a stand-in `bundle` that records its arguments, in place of RuboCop, rspec and the self-check.
+    it "hands no deleted path to a command" do
+      gone = %w[lib/rigor/zed/a.rb plugins/rigor-zed/lib/zed.rb spec/rigor/zed/old_spec.rb tool/zed.rb]
+      kept = %w[spec/rigor/zed/a_spec.rb spec/tool/zed_spec.rb]
+      with_temp_repo((gone + kept).to_h { |path| [path, "x\n"] }) do |dir|
+        Dir.mktmpdir("verify-changed-bundle") do |bin|
+          log = File.join(bin, "log")
+          File.write(File.join(bin, "bundle"), "#!/bin/sh\necho \"$@\" >> '#{log}'\necho spec/pin_spec.rb:1\n")
+          File.chmod(0o755, File.join(bin, "bundle"))
+          gone.each { |path| File.delete(File.join(dir, path)) }
+          env = clean_env.merge("PATH" => "#{bin}:#{ENV.fetch('PATH')}")
+          out, err, status = Open3.capture3(env, "bin/verify-changed", "HEAD", chdir: dir, stdin_data: "")
+          expect(status.exitstatus).to eq(0), "#{out}\n#{err}"
+          words = File.read(log).split
+          expect(words).to include(*kept)
+          expect(words & gone).to be_empty
+        end
+      end
     end
   end
 end

@@ -33,7 +33,9 @@
 #      engine change can fix #N in passing, and the pin then fails in a file the
 #      branch never touched (#2003); and, for a lib/ edit that touches how the
 #      engine records ADR-46 dependencies, the incremental specs that assert a
-#      reader is not re-checked (~90s), which no mirror spec names (#2136);
+#      reader is not re-checked (~90s), which no mirror spec names (#2136).
+#      A deleted file, or the old path of a renamed one, selects what an edit to
+#      it would have, less the specs deleted with it (#4494);
 #   4. `spec/docs/` always — seconds, and it is where the Markdown gates live;
 #   5. `rigor check --fail-on=warning` on the changed lib files and the lib
 #      mirrors of changed sig/ files — the CI self-check caught a
@@ -66,7 +68,8 @@
 #
 # --list-specs prints the specs the selection picked and exits before any check
 # runs — spec/tool/verify_changed_spec.rb drives it with VERIFY_CHANGED_PATHS
-# (newline-separated paths standing in for the diff) to pin the selection.
+# (newline-separated paths standing in for the diff) to pin the selection, and
+# with VERIFY_DELETED_PATHS for the deleted ones.
 
 set -uo pipefail
 
@@ -85,8 +88,9 @@ done
 base_ref="${base_ref:-${VERIFY_BASE:-origin/master}}"
 # The hook replaces the diff, so outside --list-specs it would run the checks
 # over a selection that is not this tree's and still print OK.
-if [[ -n "${VERIFY_CHANGED_PATHS:-}" && -z "$list_only" ]]; then
-  echo "verify-changed: VERIFY_CHANGED_PATHS stands the diff in for --list-specs only" >&2
+stand_in="${VERIFY_CHANGED_PATHS:-}${VERIFY_DELETED_PATHS:-}"
+if [[ -n "$stand_in" && -z "$list_only" ]]; then
+  echo "verify-changed: VERIFY_CHANGED_PATHS and VERIFY_DELETED_PATHS stand the diff in for --list-specs only" >&2
   exit 2
 fi
 if ! merge_base="$(git merge-base HEAD "$base_ref" 2>/dev/null)"; then
@@ -97,12 +101,12 @@ fi
 # NUL-separated reads keep spaces and non-ASCII names intact (core.quotePath
 # would otherwise hand back a quoted name that fails every -f test).
 changed=()
-if [[ -n "${VERIFY_CHANGED_PATHS:-}" ]]; then
+if [[ -n "$stand_in" ]]; then
   # Test hook: the listed paths stand in for the whole diff, verbatim — no -f
   # filter, so a path that does not exist can still exercise the fallbacks.
   while IFS= read -r path; do
     [[ -n "$path" ]] && changed+=("$path")
-  done <<< "$VERIFY_CHANGED_PATHS"
+  done <<< "${VERIFY_CHANGED_PATHS:-}"
 else
   while IFS= read -r -d '' path; do
     [[ -f "$path" ]] && changed+=("$path")
@@ -113,7 +117,11 @@ while IFS= read -r -d '' path; do untracked+=("$path"); done < <(git ls-files -z
 # --no-renames: a renamed file counts as its old path deleted, beside its new
 # path in `changed`. As a rename it would not be listed here at all (#4489).
 deleted=()
-if [[ -z "${VERIFY_CHANGED_PATHS:-}" ]]; then
+if [[ -n "$stand_in" ]]; then
+  while IFS= read -r path; do
+    [[ -n "$path" ]] && deleted+=("$path")
+  done <<< "${VERIFY_DELETED_PATHS:-}"
+else
   while IFS= read -r -d '' path; do deleted+=("$path"); done < <(git diff -z --name-only --no-renames --diff-filter=D "$merge_base")
 fi
 
@@ -170,7 +178,11 @@ plugin_specs=""
 check_files=""
 uncovered=""
 engine_changed=""
+deleted_lines=$'\n'"$(printf '%s\n' ${deleted[@]+"${deleted[@]}"})"$'\n'
+# A spec this branch deleted cannot run, whichever rule names it. Any other missing spec stays in the list, so that a
+# stale path in a rule below fails the run.
 add_spec() {
+  [[ ! -f "$1" && "$deleted_lines" == *$'\n'"$1"$'\n'* ]] && return 0
   case "$1" in
     spec/rigor/analysis/runner_pool_spec.rb) pool_specs+="$1"$'\n' ;;
     spec/integration/plugins/*_spec.rb | spec/integration/examples/*_spec.rb) plugin_specs+="$1"$'\n' ;;
@@ -351,6 +363,19 @@ fixture_dirs_matching() {
 lines() { printf '%s' "$1" | sort -u; }
 # dir_has_specs <dir>: whether any `*_spec.rb` sits below the directory.
 dir_has_specs() { [[ -d "$1" ]] && [[ -n "$(find "$1" -name '*_spec.rb' -print -quit 2>/dev/null)" ]]; }
+# The loop below handles a deleted path like a changed one, with `gone` set. What needs the file itself is skipped
+# then (RuboCop, `rigor check`, running a deleted spec), and what reads the tree reads the merge base too.
+gone=""
+# not_covered <path> <why>: report the path, unless it is deleted, which has a line of its own.
+not_covered() { [[ -n "$gone" ]] || uncovered+="$1 ($2)"$'\n'; }
+# is_or_was_file <path>: the file exists, or did at the merge base when the path in hand is deleted.
+is_or_was_file() { [[ -f "$1" ]] || { [[ -n "$gone" ]] && git cat-file -e "$merge_base:$1" 2>/dev/null; }; }
+# has_or_had_mirror <spec path without .rb>: whether a same-named spec or a spec below the directory exists, or did at
+# the merge base when the path in hand is deleted.
+has_or_had_mirror() {
+  is_or_was_file "$1_spec.rb" || dir_has_specs "$1" ||
+    { [[ -n "$gone" ]] && git ls-tree -r --name-only "$merge_base" -- "$1/" | grep '_spec\.rb$' >/dev/null; }
+}
 # Specs that read the whole engine rather than one file: a lib change anywhere
 # can move them. They were most of the CI failures (Sept 2026) that a
 # changed-files-only gate would have missed.
@@ -462,11 +487,18 @@ engine_drift_specs=(
   "$ancestry_walker_spec"
 )
 
-for path in ${changed[@]+"${changed[@]}"}; do
+seen=0
+for path in ${changed[@]+"${changed[@]}"} ${deleted[@]+"${deleted[@]}"}; do
+  seen=$((seen + 1))
+  if ((seen > ${#changed[@]})); then
+    gone=1
+    [[ "$path" == *.md ]] || uncovered+="$path (deleted: code that still uses it is not checked locally)"$'\n'
+  fi
   add_self_check_gates_spec "$path"
-  case "$path" in
+  [[ -n "$gone" ]] || case "$path" in
     lib/* | spec/* | plugins/* | examples/* | apps/*) lint_files+="$path"$'\n' ;;
   esac
+  # A deletion too: a deleted sig/ file drops rows provenance_spec pins.
   case "$path" in
     lib/* | sig/* | data/* | .rigor.dist.yml)
       [[ -z "$quick" ]] && for spec in "${engine_drift_specs[@]}"; do add_spec "$spec"; done
@@ -547,7 +579,7 @@ for path in ${changed[@]+"${changed[@]}"}; do
       for spec in "${references_corpus_specs[@]}"; do add_spec "$spec"; done
       ;;
     spec/spec_helper.rb | spec/support/* | spec/*/support/*)
-      uncovered+="$path (shared spec setup: the suite depends on it)"$'\n'
+      not_covered "$path" "shared spec setup: the suite depends on it"
       # The G3 classifier and its helpers: provenance_spec is their only user.
       [[ "$path" == spec/support/sig_* ]] && add_spec "$provenance_spec"
       # The ancestry-walker scan: the detection spec is its only user.
@@ -559,7 +591,7 @@ for path in ${changed[@]+"${changed[@]}"}; do
       [[ "$path" == spec/support/must_not_break_corpus.rb ]] &&
         for spec in "${references_corpus_specs[@]}"; do add_spec "$spec"; done
       ;;
-    spec/*_spec.rb) add_spec "$path" ;;
+    spec/*_spec.rb) [[ -n "$gone" ]] || add_spec "$path" ;;
     spec/integration/snapshots/*)
       # The only consumer enumerates this directory at run time
       # (precision_snapshot_spec.rb's SNAPSHOTS_DIR), so no spec's text holds a
@@ -590,7 +622,7 @@ for path in ${changed[@]+"${changed[@]}"}; do
             add_spec "$snapshot_gate_spec"
             add_spec "$flat_fixture_audit_spec"
           }
-        elif [[ -f "spec/integration/fixtures/${fixture_rest%%/*}/demo.rb" ]]; then
+        elif is_or_was_file "spec/integration/fixtures/${fixture_rest%%/*}/demo.rb"; then
           add_spec "$snapshot_gate_spec"
         fi
       fi
@@ -617,7 +649,7 @@ for path in ${changed[@]+"${changed[@]}"}; do
           while IFS= read -r spec; do [[ -n "$spec" ]] && add_spec "$spec"; done <<< "$base_matches"
         fi
       fi
-      [[ "$specs$pool_specs$plugin_specs" == "$before" ]] && uncovered+="$path (no spec names it)"$'\n'
+      [[ "$specs$pool_specs$plugin_specs" == "$before" ]] && not_covered "$path" "no spec names it"
       ;;
     lib/*.rb)
       mirror="spec/${path#lib/}"
@@ -628,24 +660,27 @@ for path in ${changed[@]+"${changed[@]}"}; do
       # budget, instead of selecting nothing beyond lint. The unit-spec root and `spec/` itself
       # never take the fallback (select_mirror_dir already refuses the root), and a file whose
       # containing mirror directory holds no spec either is reported uncovered, not passed over.
-      if [[ ! -f "${mirror}_spec.rb" ]] && ! dir_has_specs "$mirror"; then
+      # A file deleted together with its mirror specs had them, so it does not fall back.
+      if ! has_or_had_mirror "$mirror"; then
         parent="${mirror%/*}"
         if [[ "$parent" != "spec" && "$parent" != "$unit_spec_root" ]] && dir_has_specs "$parent"; then
           mirror_dirs+="$parent"$'\n'
         else
           mirror_dirs+="$mirror"$'\n'
-          uncovered+="$path (no mirror spec and no spec under its mirror directory)"$'\n'
+          not_covered "$path" "no mirror spec and no spec under its mirror directory"
         fi
       else
         mirror_dirs+="$mirror"$'\n'
       fi
-      check_files+="$path"$'\n'
+      [[ -n "$gone" ]] || check_files+="$path"$'\n'
       case "$path" in
         lib/rigor/analysis/incremental*.rb | lib/rigor/analysis/incremental*/*.rb | lib/rigor/analysis/dependency_recorder.rb)
           dependency_edit=1
           ;;
         *)
-          if git ls-files --error-unmatch "$path" >/dev/null 2>&1; then
+          if [[ -n "$gone" ]]; then
+            git show "$merge_base:$path" 2>/dev/null | grep -E "$dependency_recording_re" >/dev/null && dependency_edit=1
+          elif git ls-files --error-unmatch "$path" >/dev/null 2>&1; then
             # No -q: grep must drain the diff, or a large one dies of SIGPIPE
             # and pipefail drops the match.
             git diff "$merge_base" -- "$path" | grep -E "^[+-].*($dependency_recording_re)" >/dev/null && dependency_edit=1
@@ -685,7 +720,7 @@ for path in ${changed[@]+"${changed[@]}"}; do
       script="${path#bin/}"
       before="$specs"
       add_specs_matching "bin/${script}([^a-z0-9_-]|\$)"
-      [[ "$specs" == "$before" ]] && uncovered+="$path (no spec names it)"$'\n'
+      [[ "$specs" == "$before" ]] && not_covered "$path" "no spec names it"
       ;;
     sig/*.rbs)
       mirror="lib/${path#sig/}"
@@ -711,35 +746,9 @@ for path in ${changed[@]+"${changed[@]}"}; do
         add_spec spec/integration/plugin_contract_conformance_spec.rb
       fi
       case "$path" in
-        */lib/*.rb) check_files+="$path"$'\n' ;;
+        */lib/*.rb) [[ -n "$gone" ]] || check_files+="$path"$'\n' ;;
       esac
       ;;
-  esac
-done
-for path in ${deleted[@]+"${deleted[@]}"}; do
-  add_self_check_gates_spec "$path"
-  # A deleted sig/ file drops rows provenance_spec pins, so a deletion runs the drift specs too.
-  case "$path" in
-    lib/* | sig/* | data/* | .rigor.dist.yml)
-      [[ -z "$quick" ]] && for spec in "${engine_drift_specs[@]}"; do add_spec "$spec"; done
-      engine_changed=1
-      ;;
-    plugins/*/lib/*)
-      for spec in "${declaration_fact_specs[@]}"; do add_spec "$spec"; done
-      add_spec "$ancestry_walker_spec"
-      ;;
-  esac
-  case "$path" in
-    lib/rigor/analysis/incremental*.rb | lib/rigor/analysis/incremental*/*.rb | lib/rigor/analysis/dependency_recorder.rb)
-      dependency_edit=1
-      ;;
-    lib/*.rb)
-      git show "$merge_base:$path" 2>/dev/null | grep -E "$dependency_recording_re" >/dev/null && dependency_edit=1
-      ;;
-  esac
-  case "$path" in
-    *.md) ;;
-    *) uncovered+="$path (deleted: its dependents are not checked locally)"$'\n' ;;
   esac
 done
 

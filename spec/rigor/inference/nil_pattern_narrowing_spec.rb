@@ -106,8 +106,8 @@ RSpec.describe "nil pattern narrowing", type: :runner do
     nilable = Rigor::Type::Combinator.union(string, Rigor::Type::Combinator.constant_of(nil))
     scope = Rigor::Scope.empty.with_local(:y, nilable).with_gradual_narrowing_mark(:y)
 
-    _, unmatched = Rigor::Inference::Narrowing.case_clause_scopes(case_node.predicate, case_node.conditions.first,
-                                                                 scope, 0, nil)
+    clause = case_node.conditions.first
+    _, unmatched = Rigor::Inference::Narrowing.case_clause_scopes(case_node.predicate, clause, scope, 0, nil)
 
     expect(unmatched.local(:y)).to eq(string)
     expect(unmatched.gradual_narrowing?(:y)).to be(true)

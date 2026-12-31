@@ -181,6 +181,75 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
     end
   end
 
+  # Ruby raises NoMethodError at each: `$~` is what the line before wrote.
+  it "ends the mark at a write to `$~`" do
+    ["$~ = nil", "$~, x = nil, 1"].each do |write|
+      expect(reports(<<~RUBY).size).to eq(1), write
+        def run(s, items)
+          return unless s =~ /(\\d+)/
+          for i in items
+            #{write}
+            $~.no_such_method
+            i =~ /(z)/
+          end
+        end
+      RUBY
+    end
+  end
+
+  # A mark another rule set may outlive its binding and still withhold a false report over the next one. A match past
+  # the loop ends the loop head's mark alone.
+  describe "a mark of another rule, left where the globals are unbound" do
+    def retried(block, last, loop: "")
+      <<~RUBY
+        def run(s)
+          return 1 unless s =~ /(\\d+)/
+          lit = "abc"
+          t = 0
+          begin
+            t += 1
+            #{loop}
+            [1].each { |w| #{block} }
+            Integer("q") if t < 2
+          rescue ArgumentError
+            retry if t < 3
+          end
+          return 1 unless s =~ /(a)/
+          #{last}
+        end
+      RUBY
+    end
+
+    # Ruby: `run("a1")` => 6, 6, 1 and 6.
+    it "still withholds past a `retry`, with a loop in the retried body too" do
+      test = "if $~ == nil then 5 else 6 end"
+      expect(reports(retried("w === 1", test))).to eq([])
+      expect(reports(retried("lit === w", test))).to eq([])
+      expect(reports(retried("lit === w", "$1.foo rescue 1"))).to eq([])
+      expect(reports(retried("lit === w", test, loop: "for i in [1, 2] do s =~ /(a)/ end"))).to eq([])
+    end
+
+    # Ruby: `run("a1", /(z)/, true)` and `run("a1", /(z)/, false)` => 6. The mark is the pin's (#4149).
+    it "still withholds past a join with an arm that forgets a pin's mark" do
+      expect(reports(<<~RUBY)).to eq([])
+        def run(s, pattern, flag)
+          return 1 unless s =~ /(\\d+)/
+          lit = "abc"
+          if flag
+            case s
+            in ^pattern then 1
+            else 2
+            end
+          else
+            [1].each { |w| lit === w }
+          end
+          return 1 unless s =~ /(a)/
+          if $~ == nil then 5 else 6 end
+        end
+      RUBY
+    end
+  end
+
   # The matches a block's entry does not count. Ruby: `run("ab", %w[z z])` prints "Z" for each.
   describe "a match the block scan passes over" do
     ["items[i].send(:match, /(z)/)", "items[i].public_send(:=~, /(z)/)", "items[i].__send__('[]', /(z)/)",

@@ -24,8 +24,14 @@ module Rigor
       # of a `while` or `until`.
       def apply(head, *regions)
         regions.compact!
-        head = head.doubt_match_globals if head.match_globals_bound? && matches?(head, regions)
+        head = doubt_match_globals(head) if head.match_globals_bound? && matches?(head, regions)
         LastStatus.doubt_reentered(head, *regions)
+      end
+
+      # `Scope#doubt_match_globals` under refs of their own, so that dropping one takes no mark another rule set.
+      def doubt_match_globals(head)
+        names = head.globals.keys.select { |name| head.match_data_global?(name) }
+        names.reduce(head) { |acc, name| acc.with_report_doubt([:reentered, name], :match) }
       end
 
       def matches?(head, regions)
@@ -41,7 +47,7 @@ module Rigor
         frame = head.match_frame
         !frame.nil? && frame.closure_matches_now?(head)
       end
-      private_class_method :matches?, :matching_closure?
+      private_class_method :doubt_match_globals, :matches?, :matching_closure?
     end
   end
 end

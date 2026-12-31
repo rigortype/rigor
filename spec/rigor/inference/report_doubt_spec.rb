@@ -309,11 +309,32 @@ RSpec.describe Rigor::Inference::ReportDoubt do
       rebound = marked.forget_match_globals.with_global(:$1, string)
       expect(rebound.report_doubts).to eq(%i[global $g] => Set[])
       expect(declined?("$1", rebound)).to be(false)
+    end
+
+    # A mark that outlives its binding still withholds over the next one. Only a loop head's may go there, since the
+    # rows another rule's mark withholds may be false.
+    it "goes where no match global is bound only if a loop's head set it, and leaves every other" do
+      global = %i[global $1]
+      head = %i[reentered $1]
+      marked = matched(:$1).doubt_match_globals.with_report_doubt(global, :retry).with_report_doubt(head, :match)
       unbound = marked.join(marked.forget_match_globals)
-      expect(unbound.report_doubts).to have_key(%i[global $1])
-      expect(unbound.forget_match_globals.report_doubts).to eq(%i[global $g] => Set[])
-      plain = matched(:$g).with_report_doubt(%i[global $g])
-      expect(plain.forget_match_globals).to equal(plain)
+      expect(unbound.report_doubts).to eq(global => Set[:match, :retry], head => Set[:match])
+      expect(unbound.forget_match_globals.report_doubts).to eq(global => Set[:match, :retry])
+      expect(marked.forget_match_globals.report_doubts).to eq({})
+      bare = matched(:$1).with_report_doubt(global)
+      bare = bare.join(bare.forget_match_globals)
+      expect(bare.forget_match_globals).to equal(bare)
+    end
+
+    it "unites the loop head's reasons with the global's own, and is read only while the global is bound" do
+      scope = matched(:$1, :$~, :$?).with_report_doubt(%i[global $1], :retry)
+      scope = %i[$1 $~ $?].reduce(scope) { |acc, name| acc.with_report_doubt([:reentered, name], :match) }
+      expect(described_class.mark_of(read_of("$1"), scope)).to eq(Set[:match, :retry])
+      ["$~", "$?", "$~[1]", "Regexp.last_match(1)"].each do |read|
+        expect(described_class.mark_of(read_of(read), scope)).to eq(Set[:match]), read
+      end
+      unbound = scope.join(Rigor::Scope.empty)
+      %w[$1 $~ $? $~[1]].each { |read| expect(described_class.mark_of(read_of(read), unbound)).to be_nil, read }
     end
 
     it "is read only while a match global is bound, as past a join with an arm that forgot it" do

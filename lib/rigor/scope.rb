@@ -1441,9 +1441,12 @@ module Rigor
       bound = match_globals_bound?
       return self unless bound || !@report_doubts.empty?
 
-      # A match that follows binds them afresh, so an {Inference::ReportDoubt} mark goes too. It may stand alone: past a
-      # loop's exit, a join leaves the globals unbound and keeps the mark of the loop's head.
-      doubts = @report_doubts.reject { |(kind, name), _| kind == :global && match_data_global?(name) }
+      # A match that follows binds them afresh, so an {Inference::ReportDoubt} mark goes with the binding. The mark of a
+      # loop's head goes where none is bound too: past the loop's exit, a join unbinds the globals and keeps it. Any
+      # other mark stays there, since the rows it withholds over a later binding may be false ones (a `:retry` mark).
+      doubts = @report_doubts.reject do |(kind, name), _|
+        (kind == :reentered || (bound && kind == :global)) && match_data_global?(name)
+      end
       kept = doubts.size == @report_doubts.size
       return self if kept && !bound
 

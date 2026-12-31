@@ -45,7 +45,7 @@ module Rigor
       def after(node, after, scope)
         return after if scope.discovery.clears_last_status || !certainly_sets?(node, scope)
 
-        after.without_report_doubt([:global, LAST_STATUS])
+        after.without_report_doubt([:reentered, LAST_STATUS])
              .with_global(LAST_STATUS, Type::Combinator.nominal_of("Process::Status"))
       end
 
@@ -106,8 +106,8 @@ module Rigor
         bound = entry.global(LAST_STATUS)
         return after unless bound
 
-        # The mark is the entry's too: one a loop in the clause set speaks of what the clause read.
-        ReportDoubt.restore([:global, LAST_STATUS], after.with_global(LAST_STATUS, bound), entry)
+        # The mark of a loop's head is the entry's too: one a loop in the clause set speaks of what the clause read.
+        ReportDoubt.restore([:reentered, LAST_STATUS], after.with_global(LAST_STATUS, bound), entry)
       end
 
       # Issue #1439 — `scope`, which `regions` (a loop's parts, or a block body) are entered with on every pass, with a
@@ -116,7 +116,7 @@ module Rigor
       def doubt_reentered(scope, *regions)
         return scope unless scope.global(LAST_STATUS) && regions.any? { |region| rescues?(region) }
 
-        scope.with_report_doubt([:global, LAST_STATUS], :status)
+        scope.with_report_doubt([:reentered, LAST_STATUS], :status)
       end
 
       # True when `node` holds a `rescue` clause or a rescue modifier that runs where `node` does: anywhere in it but

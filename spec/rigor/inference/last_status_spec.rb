@@ -140,5 +140,16 @@ RSpec.describe Rigor::Inference::LastStatus do
       expect(described_class.restore_unless_set(scope, scope)).to equal(scope)
       expect(described_class.restore_unless_set(bound, bound).global(:$?)).to eq(status_t)
     end
+
+    it "takes the entry's mark of a loop's head, and leaves a mark another rule set" do
+      bound = scope.with_global(:$?, status_t)
+      head = %i[reentered $?]
+      after = bound.with_report_doubt(head, :status).with_report_doubt(%i[global $?], :retry)
+
+      expect(described_class.restore_unless_set(after, bound).report_doubts).to eq(%i[global $?] => Set[:retry])
+      expect(described_class.restore_unless_set(bound, after).report_doubts).to eq(head => Set[:status])
+      run = described_class.after(last_statement("system('x')"), after, scope)
+      expect(run.report_doubts).to eq(%i[global $?] => Set[:retry])
+    end
   end
 end

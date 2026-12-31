@@ -435,6 +435,23 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
       expect(reports(source)).to eq(undefined)
     end
 
+    # The loop's value has the head's `nil`, and no mark goes with it. Ruby: `run("ab", %w[z z z])` prints "Z".
+    it "on the value a `break` hands out of the loop" do
+      expect(reports(<<~RUBY)).to eq([["flow.always-truthy-condition", 10]])
+        def run(s, items)
+          s = "\#{s}"
+          return if s =~ /(\\d+)/
+          i = 0
+          value = while i < items.size
+            break $1 if i > 1
+            items[i] =~ /(z)/
+            i += 1
+          end
+          puts value.upcase if value
+        end
+      RUBY
+    end
+
     # The analyzer does not know that `on` keeps its block. Ruby: `run("ab", %w[z z])` prints "Z".
     it "on a group a block another method keeps rebinds" do
       expect(reports(<<~RUBY)).to eq([["call.undefined-method", 9]])

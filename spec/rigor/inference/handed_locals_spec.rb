@@ -80,6 +80,11 @@ RSpec.describe Rigor::Inference::HandedLocals, type: :runner do
     expect(undefined_methods("n = 1\nh = { k: {} }\nfill_values(n, z: 1)\nh[:k][:a].upcase")).to match(nil_report)
   end
 
+  it "keeps a double splat and a block-pass a core method borrows" do
+    expect(undefined_methods("h = { k: {} }\n{ z: 1 }.merge(**h)\nh[:k][:a].upcase")).to match(nil_report)
+    expect(undefined_methods("h = { k: {} }\n[:k].map(&h)\nh[:k][:a].upcase")).to match(nil_report)
+  end
+
   # `h` is read before the call that fills it, so only a later iteration sees what the call wrote.
   {
     "a bare local" => "%s(h)",

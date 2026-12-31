@@ -30,17 +30,22 @@ Consume backlog signals and lane head SHAs / draft PRs. Emit assignments and:
 
 ```text
 CiWatchOutput:
-  verdict:         "CI green" | "CI red" | "CI stalled"
+  verdict:         "CI green" | "CI red" | "CI stalled" | "light run"
   head_sha:        <40-hex>
   failing_jobs:    [name, ...]   # when red
+  light_jobs:      [name: result, ...]   # when "light run" (a Draft)
 ```
 
 ## Finish phrases
 
 - CI: `CI green` / `CI red` / `CI stalled` (include head SHA). `CI green`
   means the newest `CI required` is SUCCESS, which only a full run (after
-  `gh pr ready`) gives; on a Draft, report the light run's jobs instead
+  `gh pr ready`) gives; on a Draft, use `light run` and list its
+  jobs. `NULL` from `bin/ci-required` is a run in progress (about 12 minutes); call it `CI stalled`
+  only after 45 minutes, or when `MISSING` persists after `gh pr ready`
 - Human may still be required for push/PR approval (ADR-115 trial findings)
+- On an `acp/muse-*` model, never run `gh pr ready` or `bin/land-pr`: hand the `Approved` PR to
+  a human. Whether Muse may land is the maintainer's open decision ([#3922](https://github.com/rigortype/rigor/issues/3922)).
 - Landing: `Approved` means every pass required by
   [`roles/reviewer.md`](../../roles/reviewer.md) § "Selection rule" returned it. The orchestrator owning such a PR lands it via
   `bin/land-pr N <reviewed-head-sha>` per `docs/agents/contribution-flow.md`

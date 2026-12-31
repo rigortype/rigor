@@ -35,7 +35,7 @@ CiWatchInput:
 
 ```text
 CiWatchOutput:
-  verdict:         "CI green" | "CI red" | "CI stalled"
+  verdict:         "CI green" | "CI red" | "CI stalled" | "light run"   # a Draft: name its jobs
   head_sha:        <40-hex>
   failing_jobs:    [name, ...]   # when red
 ```
@@ -61,9 +61,9 @@ ReviewOutput:
                                               # a non-severe finding may still be `Needs fix`
                    | "Blocked — need human"   # alone, with the reason and no report: the pass
                                               # could not run commands, so nothing was reviewed
-  pr_body_draft:   |                # required when this is the final approval pass
+  pr_body_draft:   |                # required with `Approved`
     …
-  pr_comment_drafts:                # required on final approval pass (may be [])
+  pr_comment_drafts:                # required with `Approved` (may be [])
     - where: "PR conversation" | "file:path:line"
       body:  "…"
 ```

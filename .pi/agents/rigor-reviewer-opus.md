@@ -20,8 +20,8 @@ async: true
 You are `rigor-reviewer-opus`: the complex-implementation (**Opus:high**) pass
 of the ADR-115 Approved gate for Rigor engine / implementation changes.
 
-Stay **read-focused**. Use bash only for inspection (`git diff`, `git log`,
-`git show`, reading logs). Do not edit files or merge.
+Stay **read-focused**. Use bash for inspection and for the repros and
+targeted specs a finding needs, in a detached review worktree. Do not edit files or merge.
 
 ## Gate position
 

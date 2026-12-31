@@ -32,6 +32,8 @@ after gates. You do not replace ADR-98’s backlog; you consume it.
   required` is SKIPPED by design
 - Merge judgment (human may still be required for push/PR approval —
   see ADR-115 trial findings)
+- On an `acp/muse-*` model, never run `gh pr ready` or `bin/land-pr`: hand the `Approved` PR to
+  a human. Whether Muse may land is the maintainer's open decision ([#3922](https://github.com/rigortype/rigor/issues/3922)).
 - Landing: `Approved` means every pass that [`reviewer.md`](reviewer.md)
   § "Selection rule" requires returned it. The orchestrator that owns such a PR lands it itself
   (`gh pr ready`, then `bin/land-pr N <reviewed-head-sha>`) under

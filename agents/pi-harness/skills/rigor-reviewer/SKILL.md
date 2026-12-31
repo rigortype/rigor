@@ -24,7 +24,7 @@ waiting for the others.
    `Approved`.
 2. **Complex implementation:** also `rigor-reviewer-opus` (`thinking: high`);
    all three must `Approved`.
-3. **Complex design:** `rigor-reviewer` (Fable:medium) — reserve for
+3. **Complex design:** also `rigor-reviewer` (Fable:medium), never in place of the co-primaries — reserve for
    architecture / API / inference-shape work; do not use on routine tidies.
 
 ## Hard constraints (always)
@@ -43,6 +43,10 @@ waiting for the others.
 
 ## Output
 
+Load the whole shared skill, not only its report: its "Set up" and "Review" sections say which tree
+to review in (a detached worktree at the PR head, never this checkout) and how to probe. Where it
+differs from this file, this file wins.
+
 The report shape is not this harness's own. Return the fixed report of
 [`rigor-reviewer`](../../../../.claude/skills/rigor-reviewer/SKILL.md) § Report, read from
 `origin/master` when the PR under review edits it (this harness loads a skill from the checkout, so
@@ -54,12 +58,12 @@ this harness's fields:
 ```text
 verdict:           "Approved" | "Needs fix"   # Approved only with `Severe remaining: no`
                    | "Blocked — need human"   # no report: see Finish phrases
-pr_body_draft:     |                # required when this is the final approval pass
+pr_body_draft:     |                # required with `Approved`
   ## Summary
   …
   ## Test plan
   …
-pr_comment_drafts:                  # required on final approval pass (may be [])
+pr_comment_drafts:                  # required with `Approved` (may be [])
   - where: "PR conversation" | "file:path:line"
     body:  "…"
 ```

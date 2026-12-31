@@ -105,7 +105,8 @@ Every turn:
    `./agents/pi-harness/scripts/run-role.sh lane` with disjoint targets.
 
 6. **After children return:** collect head SHAs / handoff manifests; parent
-   owns sparse CI polls; children must not CI-watch. Refresh queue, print
+   owns sparse CI polls; children must not CI-watch. A Draft is not done until it passes
+   [`rigor-queue-release`](../rigor-queue-release/SKILL.md) § "Approved gate". Refresh queue, print
    `Queue: N remaining | Next candidate: … | say next/stop`.
 7. Stay in this session — no wrapper restart. Resume with `pi -c` then
    `/queue-survey` if needed.

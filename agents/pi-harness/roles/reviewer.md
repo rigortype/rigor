@@ -26,8 +26,8 @@ Agents: `rigor-reviewer-grok`, `rigor-reviewer-muse`, `rigor-reviewer-opus`, `ri
    after the co-primaries, also run `rigor-reviewer-opus` (Opus:high). All must `Approved`
    (either `Needs fix` → fix loop).
 3. **Complex design** (new architecture, API surface, inference-engine shape
-   changes, ADR-level judgment): use `rigor-reviewer` (Fable:medium) — alone or
-   after Grok — and **do not** spend Fable on routine tidies. Prefer keeping
+   changes, ADR-level judgment): also run `rigor-reviewer` (Fable:medium), after the
+   co-primaries and never in their place, and **do not** spend Fable on routine tidies. Prefer keeping
    Fable budget for these cases.
 4. **Deep root-cause / long investigation** (not ordinary PR review): pin
    `MODEL=xai/grok-4.7` or spawn with `model: xai/grok-4.7` — keep 4.6 as the

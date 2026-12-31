@@ -135,11 +135,13 @@ After the light CI on a draft PR is green (change detection plus `lint` or
 1. **Default:** spawn co-primaries `rigor-reviewer-grok` (`thinking: xhigh`) and
    `rigor-reviewer-muse` (`acp/muse-wonder`; pass `model: "acp/muse-spark"` on a standard-tier PR,
    [`parallel-lanes.md`](../../../../docs/agents/parallel-lanes.md) § "Reviewer contract").
-   Both must `Approved`. Any `Needs fix` goes back to the lane; when a pass could not run, follow
+   Both must `Approved`. Any `Needs fix` goes back to the lane, within the
+   round and report limits of `docs/agents/contribution-flow.md` § "Landing a pull request" steps 3–5
+   (post each report's counts as a PR comment there); when a pass could not run, follow
    [`roles/reviewer.md`](../../roles/reviewer.md) § "Selection rule".
 2. **Complex implementation:** also spawn `rigor-reviewer-opus` (`thinking: high`);
    all three must `Approved`.
-3. **Complex design:** spawn `rigor-reviewer` (Fable:medium) — reserve for
+3. **Complex design:** also spawn `rigor-reviewer` (Fable:medium), never in place of the co-primaries — reserve for
    architecture / API / inference-shape; do not use on routine tidies.
 4. On `Approved`, require `pr_body_draft` + `pr_comment_drafts` from each
    reviewer. Merge them, checked against the diff, and apply / post them (or hand to human) before treating the
@@ -149,6 +151,9 @@ The reviewer never merges. The orchestrator that owns the PR lands it after
 `Approved`, under `docs/agents/contribution-flow.md` § "Landing a pull
 request", step 6 (`gh pr ready`, then `bin/land-pr N <reviewed-head-sha>`);
 anything that section holds as Draft waits for a human.
+
+On an `acp/muse-*` model, never run `gh pr ready` or `bin/land-pr`: hand the `Approved` PR to
+a human. Whether Muse may land is the maintainer's open decision ([#3922](https://github.com/rigortype/rigor/issues/3922)).
 
 ## When to call architect / lane vs stay here
 

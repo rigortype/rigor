@@ -389,6 +389,21 @@ RSpec.describe Rigor::Inference::TypedOperandDoubt, type: :runner do
       RUBY
     end
 
+    it "is not reported on in the body of a `for` whose index holds the operand" do
+      %w[x @x @@x $x].each do |name|
+        expect(reports(<<~RUBY)).to eq([])
+          class K
+            def m(list)
+              #{name} = nil
+              for list[(#{name} = "s"; 0)] in [1, 2]
+                #{name}.upcase
+              end
+            end
+          end
+        RUBY
+      end
+    end
+
     it "is not reported on after a write in the value of a constant" do
       ["Y ||= (x = 1)", "Object::Y ||= (x = 1)", "Y = (x = 1)", "Object::Y = (x = 1)"].each do |write|
         expect(reports("x = nil\n#{write}\nx + 1\n")).to eq([])

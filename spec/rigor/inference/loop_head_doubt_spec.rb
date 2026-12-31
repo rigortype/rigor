@@ -902,13 +902,11 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
         expect_reports(source, [["call.undefined-method", 6]])
       end
 
-      it "on a name written by `class_variable_set`, through an `alias` or in an operand of a `for` index" do
+      it "on a name written by `class_variable_set` or through an `alias`" do
         set = looped("puts @@c.upcase if i > 0", start: "nil", rebind: "T.class_variable_set(:@@c, 's')")
         expect(reports("class T\n#{set.gsub('%v', '@@c')}end\n")).to eq([["call.undefined-method", 6]])
         aliased = looped("puts $c.upcase if i > 0", start: "nil", rebind: "$d = 's'").gsub("%v", "$c")
         expect(reports("alias $d $c\n#{aliased}")).to eq([["call.undefined-method", 6]])
-        operand = "def run(a)\n  %v = nil\n  for a[(%v = 's'; 0)] in [1, 2]\n    puts %v.upcase\n  end\nend\n"
-        expect_reports(operand, [["call.undefined-method", 5]])
       end
     end
 

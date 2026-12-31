@@ -9759,9 +9759,9 @@ module Rigor
       # The control-transfer value is `Bot` — a `return` produces no value at its own position — but the returned
       # expression's type is recorded into the active return sink so the method-return inference joins it with the
       # body's tail type. Returns inside a nested `def`/lambda are barriers: `eval_def` clears the sink around the
-      # nested body, so this handler only ever appends a return that genuinely exits the method currently being
-      # inferred.
+      # nested body, so this handler only ever appends a return that exits the method currently being inferred.
       def eval_return(node)
+        ExpressionTyper.defer_operands(node, scope)
         state = typing_state
         sink = state[RETURN_SINK]
         if sink

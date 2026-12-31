@@ -158,9 +158,10 @@ RSpec.describe "ADR-129 G4: what a type_of call can reach" do
                    "table, which it writes (the walk's state, not typing state, per the slot's reason), and the " \
                    "walk's converged-loop recording and clause widening, which it reads"],
       "slot :user_method_return_memo" =>
-        [%w[Array Hash String], "the ADR-84 return memo's slot holds [generation, bucket], whose nested per-def " \
-                                "Hashes, Array keys of unfrozen describe Strings and generation tables are not " \
-                                "frozen; stage 2's Table conversion owns it"],
+        [%w[Array Hash Proc String],
+         "the ADR-84 return memo's slot holds [generation, bucket], whose nested per-def Hashes, Array keys of " \
+         "unfrozen describe Strings and generation tables are not frozen; stage 2's Table conversion owns it. The " \
+         "Proc is the default of the separate bucket late effect typing uses, which only reads the run's bucket"],
       "Rigor::Inference::ExpressionTyper::MemoEntry#arg_types" =>
         [%w[Array], "a return-memo entry keeps the caller's argument-type Array, unfrozen"]
     }

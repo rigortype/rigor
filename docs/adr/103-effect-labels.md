@@ -226,7 +226,8 @@ turn collection on and instead earn a `:info` residual. When off, the collector 
 read on the dispatch hot path — the `DependencyRecorder` activation-count shape — and the origin
 scan rides `ScopeIndexer`'s existing `def` walk behind the same flag; the gate is byte-identical
 `rigor check` and wall-clock within noise on the corpus. When on, collection **records what the
-typer already decided and never asks it to decide more** (no on-demand walks, no extra resolution,
+typer already decided and never asks it to decide more** (amended by
+[WD23](#amendment-2026-12-31--wd23-the-operands-the-typer-skips-are-typed-for-collection-after-the-diagnostics); no on-demand walks, no extra resolution,
 no `Scope` mutation); the closure is the post-pool fixpoint; working budget ≤ ~5 % wall / RSS on
 mastodon and ≤ 1 s of fixpoint at gitlab scale, measured as the corpus perf notes measure. There
 is one cache with two identities: the diagnostics identity is today's and is valid whichever way
@@ -697,6 +698,36 @@ admits `ENV.fetch` and reports `Dir.pwd`, and one bound to `io.files` alone repo
 leaves under existing roots, so the vocabulary stays 2. No engine
 reader narrows by cell yet: WD9's invalidation consumes no global label today, so the cells change what a report
 shows and what a bound can name, not what a type reads.
+
+## Amendment 2026-12-31 — WD23: the operands the typer skips are typed for collection, after the diagnostics
+
+**Why.** WD13 has collection record what the typer already decided and never ask it to decide more. The typer
+has no reason to type an operand whose value decides nothing: the value of a `return`, the arguments of a `yield` or
+a `super`, an interpolation after the first dynamic one, a splat. Each of those runs, and a call there had no record,
+so its effect was missing. [#4441](https://github.com/rigortype/rigor/issues/4441) made such a method say so with
+`unevaluated-call`. On Mastodon 1,198 of 8,862 methods carried that cause, nearly all of them for live code.
+
+**The decision.** Collection may type those operands, under five conditions
+([#4448](https://github.com/rigortype/rigor/issues/4448)).
+
+1. It types them after the file's diagnostics exist, with the run-wide reporters detached and without storing in the
+   run's return memo. The gate of a byte-identical `rigor check` stands.
+2. Only the file's main evaluation files a node, with the scope it met it in. A branch it folds away is therefore
+   still not typed, and its calls keep the cause.
+3. It types an operand only when a call in it has no record, and never replaces a record.
+4. A body typed on behalf of one call files nothing, since its scope holds that caller's argument types.
+5. A node met in several scopes is typed in each, and a call gets a record only when they all name the same receiver
+   class, or all read it as `Dynamic`. One of them may be a scope the code never runs in, and a wrong class is a wrong
+   label.
+
+**Cost.** In one paired run per engine, CPU time was level on five projects (Mastodon with its own configuration
+82.4 s and 82.8 s) and allocations rose by at most 0.39 %. WD19's figures and band stand. On Mastodon the methods with
+the cause fell from 1,198 to 278, and 21 more read exhaustive. No diagnostic changed.
+
+**Rejected.** *Type them in the main pass.* The types would be available to rules and to later narrowing, so a check
+could change with a position that has nothing to do with it, and `effects: false` would pay as well. *Read the
+scope from the per-node index after the pass.* The index gives a folded branch the scope around it, so its calls
+would be typed without the narrowing that made it dead, and a wrong receiver class is a wrong label.
 
 ## Rejected and deferred alternatives
 

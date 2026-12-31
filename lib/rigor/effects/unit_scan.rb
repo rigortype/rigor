@@ -1008,7 +1008,7 @@ module Rigor
       end
 
       # The cause of a call the typer never evaluated, so no record says what its receiver is: one in a branch whose
-      # condition Rigor folds, or in a position it never types (#4441). The body still contains the call, and an
+      # condition Rigor folds, or in a position nothing types (#4441). The body still contains the call, and an
       # envelope is checked against the code, dead code included (ADR-103 WD1).
       UNEVALUATED = "unevaluated-call"
       private_constant :UNEVALUATED

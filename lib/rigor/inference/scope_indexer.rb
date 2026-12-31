@@ -260,7 +260,7 @@ module Rigor
         seeded_scope = seed_struct_fold_safe(seeded_scope, root).with_match_frame(root)
 
         evaluate = recording_evaluator(table, converged_loop_recording, widen_clauses, skipped_defs)
-        evaluate.call(root, seeded_scope)
+        Effects::Collector.filing { evaluate.call(root, seeded_scope) }
         # Only a `def` the evaluation reached is marked: the walk reads a recorded node as an entered one, and one in a
         # construct it has yet to evaluate must stay unrecorded. A nil entry stops the walk at the
         # node ({NodePropagation}'s `propagate_code_body`).

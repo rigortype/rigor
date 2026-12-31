@@ -4,6 +4,7 @@ require_relative "../type"
 require_relative "../inference/origin_lookup"
 require_relative "../typing_state"
 require_relative "attribution"
+require_relative "deferred_operands"
 require_relative "envelope_index"
 require_relative "file_collection"
 require_relative "plugin_facts"
@@ -20,10 +21,11 @@ module Rigor
     # accumulator isolates the actual recording, so a non-recording thread that sees `active?` true (a
     # sibling thread is recording) pays one extra nil-check and nothing else.
     #
-    # The recorder is **observational**. It never triggers inference, never resolves what the dispatcher
-    # declined, and never touches `Scope` — it reads the receiver type the typer computed anyway and the
-    # `dynamic_origins` cause the typer already recorded. Under `effects: false` nothing calls
-    # {collect_for}, `@active_count` stays zero, and `rigor check` is byte-identical.
+    # The recorder is **observational** while the file is analyzed. It never triggers inference, never resolves
+    # what the dispatcher declined, and never touches `Scope` — it reads the receiver type the typer computed
+    # anyway and the `dynamic_origins` cause the typer already recorded. Once the file's diagnostics exist,
+    # {DeferredOperands} types the operands the typer had no reason to (ADR-103 WD23). Under `effects: false`
+    # nothing calls {collect_for}, `@active_count` stays zero, and `rigor check` is byte-identical.
     module Collector
       # ADR-129 WD1 — the installed accumulator is a Frame whose contents are a Resource; only {record_root} touches it
       # now, and the call-site decisions are the bound Table {CALLS}. The activation count below is a process switch,
@@ -58,12 +60,13 @@ module Rigor
 
       # Per-file, per-thread accumulator. Not frozen and never shared: it lives for one `analyze_file`.
       class Accumulator
-        attr_reader :path, :calls, :attribution, :envelopes, :plugin_facts, :unit_key, :unit_owner
-        attr_accessor :root
+        attr_reader :path, :calls, :deferred, :attribution, :envelopes, :plugin_facts, :unit_key, :unit_owner
+        attr_accessor :root, :filing
 
         def initialize(path, attribution: Attribution.empty, envelopes: EnvelopeIndex.empty,
-                       plugin_facts: PluginFacts.empty, unit_key: nil, unit_owner: nil)
+                       plugin_facts: PluginFacts.empty, unit_key: nil, unit_owner: nil, filing: false)
           @path = path
+          @filing = filing
           # #392 — set for a template unit, where the whole file is ONE effect unit keyed
           # `view:<logical_name>` under the plugin's declared `self`.
           @unit_key = unit_key
@@ -74,6 +77,7 @@ module Rigor
           # Node identity, not equality: two structurally identical call nodes in one file are different
           # sites, and `Prism::Node#hash` is structural.
           @calls = {}.compare_by_identity
+          @deferred = {}.compare_by_identity
           @root = nil
         end
 
@@ -91,6 +95,13 @@ module Rigor
         # only to drop it is the whole of that half's cost.
         def recorded?(node)
           @calls.key?(node)
+        end
+
+        # The nodes filed since the last call, each with its scopes ({Collector.defer}).
+        def take_deferred
+          taken = @deferred
+          @deferred = {}.compare_by_identity
+          taken
         end
 
         def mark_unresolved(node)
@@ -215,6 +226,46 @@ module Rigor
         state.log_bound_write(CALLS, calls, node, calls[node], existing) unless TypingState::ABSENT.equal?(existing)
       end
 
+      # Files `node`, whose operands the typer leaves untyped in `scope`, for {DeferredOperands}: only while {filing},
+      # and not from a body typed on behalf of one call, whose scope names no file. The store is another one of the
+      # bound Table {CALLS}, for the reason the records are. It maps the node to the distinct scopes it was filed with.
+      def defer(node, scope)
+        state = TypingState.current
+        accumulator = state[ACCUMULATOR]
+        return unless accumulator&.filing && accumulator.path == scope.source_path
+
+        deferred = accumulator.deferred
+        filed = deferred.fetch(node, TypingState::ABSENT)
+        state.log_bound_read(CALLS, deferred, node, filed) if state.capturing?
+        scopes = TypingState::ABSENT.equal?(filed) ? [] : filed
+        return if scopes.include?(scope)
+
+        scopes = [*scopes, scope].freeze
+        deferred[node] = scopes
+        state.log_bound_write(CALLS, deferred, node, scopes, filed)
+      end
+
+      # Runs the block, the evaluation of a file, with {defer} filing. The walk that later reaches what the evaluation
+      # did not enter, and the rules after it, ask about a node in a scope that may lack what its branch wrote or
+      # narrowed, so neither files.
+      def filing
+        accumulator = TypingState.current[ACCUMULATOR]
+        return yield if accumulator.nil?
+
+        outer = accumulator.filing
+        accumulator.filing = true
+        begin
+          yield
+        ensure
+          accumulator.filing = outer
+        end
+      end
+
+      # Runs the block with `accumulator` installed.
+      def recording_into(accumulator, &)
+        TypingState.current.with(ACCUMULATOR, accumulator, &)
+      end
+
       # The class a receiver type projects to, as `[class_name, kind]`. A deliberately small mirror of the
       # dispatcher's own receiver descriptor: enough shapes that a fresh `[]` reads as `Array` and a
       # constant receiver as its singleton, and nothing more. An unmapped type simply has no class name,
@@ -271,6 +322,7 @@ module Rigor
       def build(accumulator)
         return FileCollection.empty(accumulator.path) if accumulator.root.nil?
 
+        DeferredOperands.type(accumulator)
         Scanner.scan(
           root: accumulator.root, path: accumulator.path, calls: accumulator.settled_calls,
           attribution: accumulator.attribution, envelopes: accumulator.envelopes,

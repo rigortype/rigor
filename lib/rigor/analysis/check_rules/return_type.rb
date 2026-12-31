@@ -78,10 +78,16 @@ module Rigor
 
           severity = compare_return(declared, inferred)
           return nil if severity.nil?
-          return nil if rests_on_falsey_edge?(declared, inferred, last_expr, inner_scope)
+          return nil if rests_on_unproduced_value?(declared, inferred, last_expr, inner_scope)
           return nil if declared_only_return?(last_expr, inferred, declared, inner_scope)
 
           build_return_type_mismatch_diagnostic(path, def_node, declared, inferred, severity)
+        end
+
+        # Whether the mismatch is only that of a value the run may not produce.
+        def rests_on_unproduced_value?(declared, inferred, last_expr, scope)
+          rests_on_falsey_edge?(declared, inferred, last_expr, scope) ||
+            rests_on_doubtful_nil?(declared, inferred, last_expr, scope)
         end
 
         # Issue #4165 — whether the mismatch is only that of members a falsey edge put there, which no run produces.
@@ -95,6 +101,13 @@ module Rigor
 
           rest = Inference::FalseyEdge.members(inferred) - only
           compare_return(declared, Type::Combinator.union(*rest)).nil?
+        end
+
+        # Issue #4131 — whether a mark stands on the returned read and only its `nil` is refused. The mark says the
+        # value may not be `nil`; a declared type the rest is no part of either still reports.
+        def rests_on_doubtful_nil?(declared, inferred, last_expr, scope)
+          Inference::ReportDoubt.declines?(last_expr, scope, RULE_RETURN_TYPE) &&
+            compare_return(declared, Inference::Narrowing.narrow_non_nil(inferred)).nil?
         end
 
         def unparenthesized(node)
@@ -240,7 +253,8 @@ module Rigor
         private_class_method :return_type_mismatch_diagnostic, :declared_only_return?, :body_last_expression,
                              :declared_return_type, :receiverless_def_side, :replaced_receiver_def?,
                              :receiver_def_side, :same_def_node?, :compare_return,
-                             :build_return_type_mismatch_diagnostic, :rests_on_falsey_edge?, :unparenthesized
+                             :build_return_type_mismatch_diagnostic, :rests_on_falsey_edge?, :unparenthesized,
+                             :rests_on_doubtful_nil?, :rests_on_unproduced_value?
       end
     end
   end

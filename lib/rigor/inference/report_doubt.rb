@@ -26,7 +26,7 @@ module Rigor
     # {LoopHeadDoubt} says of a global stands apart, under `[:reentered, name]`, and is read with the global's own mark
     # while the global is bound: a match past the loop ends the one and must leave the other. All but a variable's
     # speak of a narrowing, and a match global's (`$~`, `$1`, `$&`) of its binding: each is read only while there is
-    # one.
+    # one, except a `[:forgotten_match, name]` one, which stands for a match global that is not bound.
     #
     # This module owns the read side and what a write does to a mark; what sets one is the caller's rule:
     # {SlotNarrowingEscape::DoubtTrigger} for slots, {BlockRedoDoubt} for a write no pass follows, {EnsureEntryDoubt}
@@ -56,7 +56,7 @@ module Rigor
         # `call.possible-nil-receiver` reports is one the type already holds, so that rule still reports.
         retry: Set["call.undefined-method", "call.argument-type-mismatch"].freeze,
         # A match the analyzer does not follow may have rebound the match global (`Scope#doubt_match_globals`).
-        match: CALL_RULES,
+        match: (CALL_RULES | ["def.return-type-mismatch"]).freeze,
         # A guarded `in` clause may have rebound or changed the variable (#4291).
         guard: CALL_RULES,
         # A capture whose pattern does not give the captured value's type (#4344).
@@ -158,7 +158,11 @@ module Rigor
         name = node.instance_of?(Prism::NumberedReferenceReadNode) ? :"$#{node.number}" : node.name
         mark = scope.report_doubts[[kind, name]]
         return mark unless kind == :global
-        return (mark unless scope.match_data_global?(name)) if scope.global(name).nil?
+
+        if scope.global(name).nil?
+          # One put on a match global already forgotten (`Scope#doubt_forgotten_match_globals`) speaks of no binding.
+          return scope.match_data_global?(name) ? scope.report_doubts[[:forgotten_match, name]] : mark
+        end
 
         unite(mark, scope.report_doubts[[:reentered, name]])
       end

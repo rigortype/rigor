@@ -60,12 +60,15 @@ module Rigor
           @closure_sites = nil
         end
 
-        def matching_closure?(scope = nil)
-          if @matching_closure.nil?
-            @matching_closure = MatchRebinding.matching_closure?(@body, scope) ||
-                                MatchRebinding.matching_closure?(@parameters, scope)
-          end
-          @matching_closure
+        # The first answer kept stands for the frame, though it reads types through the asker's `scope`, so a question
+        # the walk would not ask passes `keep: false` (issue #4131).
+        def matching_closure?(scope = nil, keep: true)
+          return @matching_closure unless @matching_closure.nil?
+
+          found = MatchRebinding.matching_closure?(@body, scope) ||
+                  MatchRebinding.matching_closure?(@parameters, scope)
+          @matching_closure = found if keep
+          found
         end
 
         # {#matching_closure?} by the types `scope` has, asked afresh each time ({LoopHeadDoubt}). Only where the frame

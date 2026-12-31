@@ -590,7 +590,7 @@ module Rigor
         return scope unless scope.match_globals_bound?
         return scope unless conditions.any? { |condition| known_regexp_condition?(condition, scope) }
 
-        scope.forget_match_globals
+        scope.forget_gated_match_globals
       end
 
       # Issue #4149 — the edges of a `when` clause whose tests reassigned the subject: {.apply_when_regex_globals} over
@@ -3153,7 +3153,7 @@ module Rigor
           # it again. The guard leaves no record ({#narrow_global_slot}), so {#forget_guard_narrowings} above
           # cannot see it.
           if edge_scope.match_globals_bound? && MatchRebinding.may_match?(node, edge_scope)
-            edge_scope = edge_scope.forget_match_globals
+            edge_scope = edge_scope.forget_gated_match_globals
           end
           analyse(node, edge_scope, miss_target, rewritten) || [edge_scope, edge_scope]
         end

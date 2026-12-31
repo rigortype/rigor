@@ -155,6 +155,53 @@ RSpec.describe Rigor::Inference::MatchRebinding do
     end
   end
 
+  describe ".inert_only?" do
+    let(:string) { Rigor::Type::Combinator.constant_of("abc") }
+    let(:typed) { scope.with_local(:lit, string) }
+
+    def inert_only?(source, in_scope = typed)
+      block = last_statement("lit = nil; #{source}").block
+      described_class.inert_only?(block, in_scope)
+    end
+
+    it "holds where every matching construct in the body reads a variable that cannot hold a Regexp" do
+      expect(inert_only?("items.each { |i| lit === i }")).to be(true)
+      expect(inert_only?("items.each { |i| case i; when lit then 1; end; case i; in ^lit then 2; end }")).to be(true)
+      expect(inert_only?("items.each { |i| @lit === i }", scope.with_ivar(:@lit, string))).to be(true)
+    end
+
+    it "does not hold for a body with no matching construct" do
+      expect(inert_only?("items.each { |i| i }")).to be(false)
+    end
+
+    it "does not hold for a call receiver, a pinned expression or a splat" do
+      expect(inert_only?("items.each { |i| lit.to_s === i }")).to be(false)
+      expect(inert_only?("items.each { |i| case i; in ^(lit) then 1; end }")).to be(false)
+      expect(inert_only?("items.each { |i| case i; when *lit then 1; end }")).to be(false)
+    end
+
+    # A parameter typed from its call sites holds a lower bound: another caller may pass a Regexp.
+    it "does not hold for a parameter typed from its call sites" do
+      expect(inert_only?("items.each { |i| lit === i }", typed.with_inferred_param_mark(:lit))).to be(false)
+    end
+
+    it "does not hold for a local or instance variable the block writes, in any write form" do
+      both = typed.with_ivar(:@lit, string)
+
+      ["lit", "@lit"].each do |name|
+        expect(inert_only?("items.each { |i| other = i; #{name} === i }", both)).to be(true), name
+        ["#{name} = i", "#{name} += i", "#{name} ||= i", "#{name} &&= i", "#{name}, other = i"].each do |write|
+          expect(inert_only?("items.each { |i| #{write}; #{name} === i }", both)).to be(false), write
+        end
+      end
+    end
+
+    it "does not hold for a name a nested lambda writes or declares" do
+      expect(inert_only?("items.each { |i| -> { lit = i }; lit === i }")).to be(false)
+      expect(inert_only?("items.each { |i| ->(lit) { lit === i } }")).to be(false)
+    end
+  end
+
   describe ".block_may_match?" do
     def block_may_match?(source, in_scope = scope) = described_class.block_may_match?(last_statement(source), in_scope)
 
@@ -790,6 +837,24 @@ RSpec.describe Rigor::Inference::MatchRebinding do
       expect(described_class.block_entry(narrowed, plain.block, plain)).to equal(narrowed)
     end
 
+    # Issue #4131 — a judged body enters forgotten and marked, unless something else forgets: a closure of the frame
+    # may run its match on an earlier iteration, and so may the operands before the first one.
+    it "forgets and marks them for a judged body, and only forgets them where the frame or the operands forget" do
+      judged = narrowed.with_local(:lit, Rigor::Type::Combinator.constant_of("abc"))
+      call = last_statement("lit = nil; items.each { |i| r = $1; lit === i }")
+      operands = last_statement("lit = nil; [u.index(/(q)/)].each { |i| r = $1; lit === i }")
+      framed = judged.with_match_frame(root("f = proc { s =~ /(z)/ }"))
+
+      entry = described_class.block_entry(judged, call.block, call)
+      expect(entry.global(:$1)).to be_nil
+      expect(entry.forgotten_match_doubts).to eq([:$1])
+      [[framed, call], [judged, operands]].each do |from, node|
+        other = described_class.block_entry(from, node.block, node)
+        expect(other.global(:$1)).to be_nil
+        expect(other.forgotten_match_doubts).to be_empty
+      end
+    end
+
     # Issue #1361 — given the owning call, a thread's, fiber's or ractor's root block enters with the globals
     # unbound, and a `define_method` body with them untyped, even when the body cannot match.
     it "unbinds them for a root block and untypes them for a `define_method` body, given the owning call" do
@@ -885,10 +950,56 @@ RSpec.describe Rigor::Inference::MatchRebinding do
 
     it "leaves the walk's answer past an operator that may run a match" do
       ["str =~ /z/", "str =~ re", "re =~ str", "re === str", "obj =~ n", "str.=~(n, n)", "str.=~", "str.length",
-       "[1].each { n === str }"].each do |source|
+       "[1].each { re === str }", "[1].each(&str)"].each do |source|
         expect(read(source)).to eq(string), source
         expect(read(source, after: typed)).to be_nil, source
       end
+    end
+
+    # Issue #4131 — a call whose block is judged keeps the walk's forgotten answer and marks what it forgot.
+    it "marks a forgotten global past a call whose block is judged, and binds it to nothing" do
+      node = Prism.parse("re = str = n = obj = key = nil; [1].each { n === str }").value.statements.body.last
+      _, after = Rigor::Inference::MatchRebinding::Operators.past(node, bound, [string, typed])
+
+      expect(after.global(:$1)).to be_nil
+      expect(after.forgotten_match_doubts).to eq([:$1])
+    end
+
+    # A thread's matches are its own, so the walk keeps the narrowing and there is nothing to mark.
+    it "marks no global the walk kept" do
+      node = Prism.parse("re = str = n = obj = key = nil; Thread.new { n === str }").value.statements.body.last
+      _, after = Rigor::Inference::MatchRebinding::Operators.past(node, bound, [string, bound])
+
+      expect(after.global(:$1)).to eq(string)
+      expect(after.forgotten_match_doubts).to be_empty
+    end
+
+    # A forget or a new binding of the global drops the mark, bound or not.
+    it "drops the mark where the global is bound again or forgotten" do
+      marked = typed.doubt_forgotten_match_globals([:$1])
+
+      expect(marked.match_globals_bound?).to be(true)
+      read = Prism.parse("$1").value.statements.body.last
+      expect(Rigor::Inference::ReportDoubt.declines?(read, marked, "call.undefined-method")).to be(true)
+      expect(marked.with_global(:$1, string).forgotten_match_doubts).to be_empty
+      expect(marked.with_guarded_global(:$1, string, string, record: false).forgotten_match_doubts).to be_empty
+      expect(marked.forget_match_globals.forgotten_match_doubts).to be_empty
+    end
+
+    # The frame keeps one answer for the whole body, and reads types through whoever asked first: a question over marks
+    # alone, or one of #4131's own, must not be that one.
+    it "keeps no frame answer from a question over marks alone or from a judged block" do
+      body = root("re = nil; f = -> { s.index(re) }")
+      string = Rigor::Type::Combinator.constant_of("abc")
+      early = typed.with_local(:re, string).with_match_frame(body)
+      walk = early.with_local(:re, Rigor::Type::Combinator.constant_of(/(q)/)).with_global(:$1, string)
+      node = Prism.parse("re = str = n = obj = key = nil; [1].each { n === str }").value.statements.body.last
+      Rigor::Inference::MatchRebinding::Operators.past(node, early.with_global(:$1, string), [string, early])
+      kept = last_statement("lit = nil; lambda { lit === 1 }")
+      described_class.block_entry(early.with_local(:lit, string).with_global(:$1, string), kept.block, kept)
+
+      expect(early.doubt_forgotten_match_globals([:$1]).match_rebinding_closure?).to be(false)
+      expect(walk.match_rebinding_closure?).to be(true)
     end
 
     it "keeps an untyped binding past a judged operator, and leaves the walk's answer past any other" do

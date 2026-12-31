@@ -1219,6 +1219,7 @@ module Rigor
                         declaration_sourced: drop_declaration_sourced_for(:global, name),
                         guard_records: drop_guard_record(:global, name),
                         bot_guard_classes: drop_bot_guard_class(:global, name))
+      written = written.without_report_doubt([:forgotten_match, name])
       alias_name = STDOUT_ALIASES[name]
       alias_name ? written.forget_guard_narrowing_of(:global, alias_name) : written
     end
@@ -1258,10 +1259,11 @@ module Rigor
     def with_guarded_global(name, type, pre_guard, record: true)
       name = name.to_sym
       records = record ? add_guard_record([:global, name].freeze, pre_guard) : drop_guard_record(:global, name)
-      rebuild(globals: @globals.merge(name => type).freeze,
-              declaration_sourced: drop_declaration_sourced_for(:global, name),
-              guard_records: records,
-              bot_guard_classes: drop_bot_guard_class(:global, name))
+      bound = rebuild(globals: @globals.merge(name => type).freeze,
+                      declaration_sourced: drop_declaration_sourced_for(:global, name),
+                      guard_records: records,
+                      bot_guard_classes: drop_bot_guard_class(:global, name))
+      bound.without_report_doubt([:forgotten_match, name])
     end
 
     # Issue #1446 — binds the instance variable `name` to `type` on a class guard's edge, recording `pre_guard` as
@@ -1417,6 +1419,10 @@ module Rigor
       @repeated_or_writes.key?(node)
     end
 
+    UNBOUND_MARK_KINDS = Set[:reentered, :forgotten_match].freeze
+    EMPTY_NAMES = [].freeze
+    private_constant :UNBOUND_MARK_KINDS, :EMPTY_NAMES
+
     # Regex match-data globals (`$~`, `$&`, `$1..$N`, the pre/post-match and last-paren back-references). Narrowed
     # on a successful-`=~` / `case`-`when` match edge (see `RegexMatch.regex_match_predicate_scopes`). They live in
     # the method frame's special-variable slot, which the method's blocks and closures share (issue #1358), so a
@@ -1438,20 +1444,32 @@ module Rigor
     end
 
     def forget_match_globals
-      bound = match_globals_bound?
+      bound = match_global_binding?
       return self unless bound || !@report_doubts.empty?
 
-      # A match that follows binds them afresh, so an {Inference::ReportDoubt} mark goes with the binding. The mark of a
-      # loop's head goes where none is bound too: past the loop's exit, a join unbinds the globals and keeps it. Any
-      # other mark stays there, since the rows it withholds over a later binding may be false ones (a `:retry` mark).
+      # A match that follows binds them afresh, so an {Inference::ReportDoubt} mark goes with the binding. A mark that
+      # stands for no binding goes where none is bound too: that of a loop's head, which a join past the loop keeps over
+      # unbound globals, and that of a forgotten global (issue #4131). Any other mark stays there, since the rows it
+      # withholds over a later binding may be false ones (a `:retry` mark).
       doubts = @report_doubts.reject do |(kind, name), _|
-        (kind == :reentered || (bound && kind == :global)) && match_data_global?(name)
+        (UNBOUND_MARK_KINDS.include?(kind) || (bound && kind == :global)) && match_data_global?(name)
       end
       kept = doubts.size == @report_doubts.size
       return self if kept && !bound
 
       rebuild(@construction_facts, kept ? @report_doubts : doubts.freeze,
               globals: @globals.reject { |name, _| MATCH_DATA_GLOBAL_NAME.match?(name.name) }.freeze)
+    end
+
+    # {#forget_match_globals} for a caller that asked {#match_globals_bound?} first. Where only a forgotten global's
+    # mark made that true, the marks of that kind alone go: issue #4131's marks MUST move no other mark, and without
+    # them such a caller does not reach a `:reentered` one (issue #4474).
+    def forget_gated_match_globals
+      return forget_match_globals if match_global_binding?
+      return self unless forgotten_match_mark?
+
+      doubts = @report_doubts.reject { |(kind, _), _| kind == :forgotten_match }
+      rebuild(@construction_facts, doubts.freeze)
     end
 
     # This scope with a `:match` {Inference::ReportDoubt} mark on every bound match-data global, whose types stay: a
@@ -1462,6 +1480,20 @@ module Rigor
         doubted = doubted.with_report_doubt([:global, name], :match) if match_data_global?(name)
       end
       doubted
+    end
+
+    # Issue #4131 — this scope with a `:match` mark on each of `names`, match globals it has forgotten. Such a mark is
+    # kept under `:forgotten_match`, so it is read over the unbound global, unlike {#doubt_match_globals}'s, and
+    # binding or forgetting the name drops it.
+    def doubt_forgotten_match_globals(names)
+      names.reduce(self) { |acc, name| acc.with_report_doubt([:forgotten_match, name], :match) }
+    end
+
+    # The match globals {#doubt_forgotten_match_globals} marked and nothing has bound or forgotten since.
+    def forgotten_match_doubts
+      return EMPTY_NAMES if @report_doubts.empty?
+
+      @report_doubts.keys.filter_map { |ref| ref[1] if ref[0] == :forgotten_match }
     end
 
     # Issue #1361 — this scope with every bound match-data global rebound to `Dynamic[top]`, and an unbound one left
@@ -1480,9 +1512,24 @@ module Rigor
 
     # True when any match-data global holds a binding, which a match edge or {#untyped_match_globals} makes: the only
     # state {#forget_match_globals} can drop, and so the gate on every scan that decides whether to.
+    # A forgotten one's mark ({#doubt_forgotten_match_globals}) counts too: a later forget must drop it.
     def match_globals_bound?
+      match_global_binding? || forgotten_match_mark?
+    end
+
+    # Asked past every node, so it allocates nothing.
+    def forgotten_match_mark?
+      return false if @report_doubts.empty?
+
+      @report_doubts.each_key { |ref| return true if ref[0] == :forgotten_match }
+      false
+    end
+    private :forgotten_match_mark?
+
+    def match_global_binding?
       !@globals.empty? && @globals.any? { |name, _| MATCH_DATA_GLOBAL_NAME.match?(name.name) }
     end
+    private :match_global_binding?
 
     # Issue #1359 — the last line read, `$_`, lives in the same frame slot as the match globals, and so on the same
     # terms: a `gets`-family call, a write, or a block or closure of the frame that may run either rebinds it
@@ -1554,8 +1601,10 @@ module Rigor
 
     # True when this scope's frame makes a closure that may rebind its match globals whenever it is invoked
     # ({Inference::MatchRebinding.matching_closure?}). False where no body stamped a frame.
-    def match_rebinding_closure?
-      !@match_frame.nil? && @match_frame.matching_closure?(self)
+    # The frame keeps its first answer, so `keep: false` asks without storing one, as a question does that no match
+    # global's binding raises: one of #4131's, or one over marks alone ({#doubt_forgotten_match_globals}).
+    def match_rebinding_closure?(keep: true)
+      !@match_frame.nil? && @match_frame.matching_closure?(self, keep: keep && match_global_binding?)
     end
 
     # True when this scope's frame makes a closure that may set its `$_` whenever it is invoked

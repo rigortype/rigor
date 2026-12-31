@@ -3300,23 +3300,37 @@ module Rigor
       # envelope of everything both passes saw, and evaluated once more; that pass is taken as converged.
       def eval_retried_begin(node, entry, edge)
         typed = widen_entry_for_retry(RetryWidening.new(entry: entry, edge: edge, envelope: false))
-        literal = RetrySlotWidening.carry_doubts(typed || entry, edge.retry_scopes, node)
+        literal = with_retry_doubts(typed || entry, edge, node)
         return nil if literal.equal?(entry)
 
         closing = edge.fresh
         result = eval_begin_paths(node, literal, closing)
-        return result unless widen_entry_for_retry(RetryWidening.new(entry: literal, edge: closing, envelope: false))
+        unless widen_entry_for_retry(RetryWidening.new(entry: literal, edge: closing, envelope: false))
+          # A write only this pass runs may still ask for a mark; that evaluates the body again and widens no type.
+          marked = with_retry_doubts(literal, closing, node)
+          return marked.equal?(literal) ? result : eval_begin_paths(node, marked, nil)
+        end
 
         edge = edge.merge(closing)
         widened = widen_entry_for_retry(RetryWidening.new(entry: entry, edge: edge, envelope: true))
-        eval_begin_paths(node, RetrySlotWidening.carry_doubts(widened || literal, edge.retry_scopes, node), nil)
+        eval_begin_paths(node, with_retry_doubts(widened || literal, edge, node), nil)
       end
 
+      # `entry`, a scope the retried `begin` `node` re-enters its body with, with the {ReportDoubt} marks of `edge`:
+      # those its `retry` scopes carry, and a `:retry` one on each class variable or global it can change.
+      def with_retry_doubts(entry, edge, node)
+        crossed = mark_retry_crossings(entry, RetryWidening.new(entry: entry, edge: edge, envelope: false))
+        RetrySlotWidening.carry_doubts(crossed, edge.retry_scopes, node)
+      end
+
+      # A pass under a retried entry, entering each part as {#eval_begin} does on the first one: the rescue chain from
+      # {#rescue_entry_scope}, so a clause reads no literal for what the body may have mutated in an operand.
       def eval_begin_paths(node, entry, edge)
+        rescue_entry = rescue_entry_scope(node, entry)
         collector = raise_collector(node, entry)
         primary_type, primary_scope = eval_begin_primary_under(node, entry, edge: edge, collector: collector)
         [primary_type, primary_scope,
-         collect_rescue_chain_results(node.rescue_clause, entry, edge: edge, retried: true, sources: collector)]
+         collect_rescue_chain_results(node.rescue_clause, rescue_entry, edge: edge, retried: true, sources: collector)]
       end
 
       # B2.1 — the entry scope widened by what crosses the retry edge, or nil when nothing does. A local or ivar bound
@@ -3439,6 +3453,37 @@ module Rigor
           retry_widened_type(current, post, :local, widening.envelope) unless
             retry_rebind_settled?(widening, key, pre, post) || retry_binding_accepted?(current, post)
         end
+      end
+
+      RETRY_MARK_TABLES = { cvar: :cvars, global: :globals }.freeze
+      private_constant :RETRY_MARK_TABLES
+
+      # Issue #1283 — a class variable or global that a `retry` carries back with a value the entry does not accept
+      # keeps the entry's type and takes a `:retry` {ReportDoubt} mark, so nothing is reported over that type. Only the
+      # `retry` scopes are asked: the body runs again with what the clause leaves, not with what a raise point held
+      # before it, so a clause that resets a counter ends the doubt. Binding the values instead opens the other arm of
+      # every test on the name, where a `case` arm that cannot run is then typed, and `Dynamic[top]` for code that
+      # writes the name unseen loses the type too. A name the entry does not bind reads `Dynamic[top]` already.
+      def mark_retry_crossings(entry, widening)
+        widening.edge.retry_scopes.reduce(entry) do |acc, post_scope|
+          RETRY_MARK_TABLES.reduce(acc) do |inner, (kind, table)|
+            mark_retry_crossing(inner, post_scope, widening, kind, table)
+          end
+        end
+      end
+
+      def mark_retry_crossing(scope_acc, post_scope, widening, kind, table)
+        getter = VAR_KIND_GETTERS.fetch(kind)
+        widening.entry.public_send(table).each_key do |name|
+          held = widening.entry.public_send(getter, name)
+          post = post_scope.public_send(getter, name)
+          # The equality in `retry_rebind_settled?` is not only a shortcut: a value holding `Dynamic` does not accept
+          # itself under `retry_binding_accepted?`, and an unchanged `Array[untyped]` must take no mark.
+          next if post.nil? || retry_rebind_settled?(widening, name, held, post) || retry_binding_accepted?(held, post)
+
+          scope_acc = scope_acc.with_report_doubt([kind, name], :retry)
+        end
+        scope_acc
       end
 
       RETRY_KIND_TABLES = { local: :locals, ivar: :ivars }.freeze

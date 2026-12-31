@@ -563,7 +563,7 @@ A slot narrowing can also be stale after code that reaches the object through an
 - It applies within a condition too: an operand that writes the slot counts for the reads in the operands of `&&`, `||` and the statements after it (`if f((h)) && h[:k] == 1`).
 - A write of a plain value to the variable ends it; `y += 1`, `y ||= 1` and `y &&= 1` compute from the old value and do not. It holds past a join where it holds on either path, past a loop where it holds at a `break`, and at the start of a body that a `retry` runs again where it holds at the `retry`.
 
-As of this writing three bindings do not carry it, and a condition on them can still be reported falsely: a global (`$c = h[:k]`), a class variable, and a local written from a block parameter (`[h[:k]].each { |q| v = q }`). Neither does an operand of one call or array literal, for the operands after it (`if f((h)) == h[:k]`). True reports are lost where two blocks share a parameter name, since a name is one variable in every block of the body; where a call is sent to an object an earlier call handed a slot of the receiver (`out.puts(h[:k])`); and, once the receiver is tied to an instance variable, after any call that may run code of `self`.
+A global and a class variable carry it as a local does. As of this writing a local written from a block parameter (`[h[:k]].each { |q| v = q }`) does not, and a condition on it can still be reported falsely. Neither does an operand of one call or array literal, for the operands after it (`if f((h)) == h[:k]`). True reports are lost where two blocks share a parameter name, since a name is one variable in every block of the body; where a call is sent to an object an earlier call handed a slot of the receiver (`out.puts(h[:k])`); and, once the receiver is tied to an instance variable, after any call that may run code of `self`.
 
 A report of another kind that follows from the stale type stays: an undefined method on the class the slot had, a possible `nil` on it, or a report in or after an arm the stale value chose.
 
@@ -574,6 +574,10 @@ The same holds in an `ensure` clause ([#3106](https://github.com/rigortype/rigor
 - those parts call something, and the program also gives this instance, class or global variable another value.
 
 Past the `begin` the rule does not apply, since the code there runs only when nothing raised. As of this writing it does not hold in the clause of a `begin` in an operand position either (`report(begin … ensure … end)`), which is typed from the scope around the `begin` unless a name in it floors ([#4037](https://github.com/rigortype/rigor/issues/4037)).
+
+A class variable or global is stale in the same way where a `retry` re-enters a body ([#1283](https://github.com/rigortype/rigor/issues/1283)). Where a `retry` carries back a value the entry does not accept, the name keeps the entry's type, a known deviation from the widening a local gets there, and Rigor MUST NOT report over it: no `flow.always-truthy-condition` or `flow.unreachable-clause` on a condition computed from it or from a variable bound from it, and no `call.undefined-method` or `call.argument-type-mismatch` on a plain read of either as receiver or argument. A plain write of the name ends this.
+
+A report of another kind that follows from the kept type stays. As of this writing a condition can also still be reported falsely where the kept type chooses an arm and the mark does not reach the report: past an `if`, `when` or `rescue` arm whose last statement is the retried `begin`; past a conditional write the stale value chooses (`if $state == :new then $state = :failed end`); on the value a method returns after the `begin`; and inside a `begin` in an operand position (`p(begin … end)`), as for locals ([#4252](https://github.com/rigortype/rigor/issues/4252)).
 
 ### Empty seeds of heap slots
 

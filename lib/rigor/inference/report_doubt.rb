@@ -24,8 +24,9 @@ module Rigor
     # the slot `name[key]` of one, `[:chain, kind, name, reader]` for `name.reader`, and `[:constant, name]`. All but a
     # variable's speak of a narrowing, and are read only while there is one. This module owns the read side and what a
     # write does to a mark; what sets one is the caller's rule: {SlotNarrowingEscape::DoubtTrigger} for slots,
-    # {BlockRedoDoubt} for a write no pass follows, {EnsureEntryDoubt} for what an `ensure` clause reads, and
-    # {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops. {.bind} carries the marks to the
+    # {BlockRedoDoubt} for a write no pass follows, {EnsureEntryDoubt} for what an `ensure` clause reads,
+    # {LoopReportDoubt} for a variable whose optimistic-read mark a loop drops, and the retry edge of a `begin`
+    # (`StatementEvaluator`) for class variables and globals. {.bind} carries the marks to the
     # variables bound from them.
     #
     # One doubt is a node's and needs no mark in the scope: the value of a statement list ({SequenceDoubt}). Every
@@ -43,7 +44,10 @@ module Rigor
         # A `super` block or a lambda parameter default writes it, and no pass follows either (#4362).
         unfollowed: CALL_RULES,
         # The type is that of a statement list that may have written what it reads (#4145).
-        sequence: CALL_RULES
+        sequence: CALL_RULES,
+        # A `retry` may have left a class variable or global holding what the type does not describe (#1283). The `nil`
+        # `call.possible-nil-receiver` reports is one the type already holds, so that rule still reports.
+        retry: Set["call.undefined-method", "call.argument-type-mismatch"].freeze
       }.freeze
 
       READS = {

@@ -1,6 +1,6 @@
 # Pinned by `tool/dispatch_answer_census.rb --record-signatures` on the base engine (#3570).
 # A slice never edits this file; see tool/dispatch_answer_census/mutants.rb.
-recorded_on: 5350eb2b18e036df1a919b5dbaa1cd58f7afd4c5
+recorded_on: 2be12ae681a878b09114c46133d7a1cb26a8b2f9
 signatures:
   control:
     rows: {}
@@ -83,16 +83,22 @@ signatures:
       bleeding_edge:facet_sealed:dump.type:1:
       - Dynamic[top]
       - P0
+      bleeding_edge:gra_splat:dump.type:1:
+      - Dynamic[top]
+      - P2
       bleeding_edge:pos_splat:dump.type:1:
       - Dynamic[top]
       - P0
       default:facet_sealed:dump.type:1:
       - Dynamic[top]
       - P0
+      default:gra_splat:dump.type:1:
+      - Dynamic[top]
+      - P2
       default:pos_splat:dump.type:1:
       - Dynamic[top]
       - P0
-    census_rows: 4
+    census_rows: 6
     name_errors: 0
   E:
     rows:
@@ -153,6 +159,9 @@ signatures:
       bleeding_edge:gra_any:dump.type:0:
       - Dynamic[:r0 | :r1]
       - ":r0"
+      bleeding_edge:gra_splat:dump.type:0:
+      - Dynamic[:r0 | :r1 | :r2]
+      - ":r0"
       bleeding_edge:kw_any:dump.type:0:
       - Dynamic[:r0 | :r1]
       - ":r0"
@@ -186,6 +195,9 @@ signatures:
       default:gra_any:dump.type:0:
       - Dynamic[:r0 | :r1]
       - ":r0"
+      default:gra_splat:dump.type:0:
+      - Dynamic[:r0 | :r1 | :r2]
+      - ":r0"
       default:kw_any:dump.type:0:
       - Dynamic[:r0 | :r1]
       - ":r0"
@@ -210,17 +222,23 @@ signatures:
       default:pos_splat:dump.type:0:
       - Dynamic[:r0 | :r1]
       - ":r0"
-    census_rows: 32
+    census_rows: 34
     name_errors: 0
   I:
     rows:
-      bleeding_edge:pos_splat:dump.type:1:
+      bleeding_edge:gra_splat:dump.type:0:
+      - Dynamic[:r0 | :r1 | :r2]
+      - ":r2"
+      bleeding_edge:gra_splat:dump.type:1:
       - Dynamic[top]
-      - P0
-      default:pos_splat:dump.type:1:
+      - P2
+      default:gra_splat:dump.type:0:
+      - Dynamic[:r0 | :r1 | :r2]
+      - ":r2"
+      default:gra_splat:dump.type:1:
       - Dynamic[top]
-      - P0
-    census_rows: 2
+      - P2
+    census_rows: 4
     name_errors: 0
   J:
     rows:
@@ -235,6 +253,9 @@ signatures:
       - ":r0"
       bleeding_edge:gra_any:dump.type:0:
       - Dynamic[:r0 | :r1]
+      - ":r0"
+      bleeding_edge:gra_splat:dump.type:0:
+      - Dynamic[:r0 | :r1 | :r2]
       - ":r0"
       bleeding_edge:kw_any:dump.type:0:
       - Dynamic[:r0 | :r1]
@@ -299,6 +320,9 @@ signatures:
       default:gra_any:dump.type:0:
       - Dynamic[:r0 | :r1]
       - ":r0"
+      default:gra_splat:dump.type:0:
+      - Dynamic[:r0 | :r1 | :r2]
+      - ":r0"
       default:kw_any:dump.type:0:
       - Dynamic[:r0 | :r1]
       - ":r0"
@@ -350,7 +374,7 @@ signatures:
       default:sup_numeric:dump.type:0:
       - Dynamic[top]
       - ":r0 | :r1"
-    census_rows: 42
+    census_rows: 44
     name_errors: 0
   K:
     rows:
@@ -425,11 +449,23 @@ signatures:
       bleeding_edge:range_union_element:dump.type:0:
       - Float | Integer
       - Dynamic[top]
+      bleeding_edge:singleton_block_argument:dump.type:0:
+      - P2
+      - Dynamic[top]
       bleeding_edge:singleton_concrete:dump.type:0:
       - '1'
       - Dynamic[top]
       bleeding_edge:singleton_namespaced:dump.type:0:
       - '1'
+      - Dynamic[top]
+      bleeding_edge:singleton_redefined:dump.type:0:
+      - Dynamic[top]
+      - nil
+      bleeding_edge:singleton_t:dump.type:0:
+      - P3
+      - Dynamic[top]
+      bleeding_edge:singleton_twice:dump.type:0:
+      - P2 | P3
       - Dynamic[top]
       bleeding_edge:sum_block:dump.type:0:
       - Integer
@@ -451,6 +487,9 @@ signatures:
       - Dynamic[top]
       bleeding_edge:type_var_optional_filled:dump.type:0:
       - '"s"?'
+      - Dynamic[top]
+      bleeding_edge:type_var_optional_skipped:dump.type:0:
+      - Dynamic[top]?
       - Dynamic[top]
       bleeding_edge:type_var_range:dump.type:0:
       - Integer
@@ -488,11 +527,23 @@ signatures:
       default:range_union_element:dump.type:0:
       - Float | Integer
       - Dynamic[top]
+      default:singleton_block_argument:dump.type:0:
+      - P2
+      - Dynamic[top]
       default:singleton_concrete:dump.type:0:
       - '1'
       - Dynamic[top]
       default:singleton_namespaced:dump.type:0:
       - '1'
+      - Dynamic[top]
+      default:singleton_redefined:dump.type:0:
+      - Dynamic[top]
+      - nil
+      default:singleton_t:dump.type:0:
+      - P3
+      - Dynamic[top]
+      default:singleton_twice:dump.type:0:
+      - P2 | P3
       - Dynamic[top]
       default:sum_block:dump.type:0:
       - Integer
@@ -515,6 +566,9 @@ signatures:
       default:type_var_optional_filled:dump.type:0:
       - '"s"?'
       - Dynamic[top]
+      default:type_var_optional_skipped:dump.type:0:
+      - Dynamic[top]?
+      - Dynamic[top]
       default:type_var_range:dump.type:0:
       - Integer
       - Dynamic[top]
@@ -524,7 +578,7 @@ signatures:
       default:type_var_vt:dump.type:0:
       - 1 | 2
       - Dynamic[top]
-    census_rows: 78
+    census_rows: 110
     name_errors: 2
   F1-verdict:
     rows:
@@ -584,16 +638,10 @@ signatures:
       bleeding_edge:fall_through_kn:dump.type:0:
       - ":r0"
       - Dynamic[top]
-      bleeding_edge:fall_through_step:dump.type:0:
-      - Enumerator::ArithmeticSequence
-      - Dynamic[top]
       default:fall_through_kn:dump.type:0:
       - ":r0"
       - Dynamic[top]
-      default:fall_through_step:dump.type:0:
-      - Enumerator::ArithmeticSequence
-      - Dynamic[top]
-    census_rows: 4
+    census_rows: 2
     name_errors: 2
   rescue-dropped:
     rows:
@@ -790,7 +838,13 @@ signatures:
       - Dynamic[:r0 | :r1]
       -
       bleeding_edge:gra_any:dump.type:1:
-      - P0
+      - Dynamic[top]
+      -
+      bleeding_edge:gra_splat:dump.type:0:
+      - Dynamic[:r0 | :r1 | :r2]
+      -
+      bleeding_edge:gra_splat:dump.type:1:
+      - Dynamic[top]
       -
       bleeding_edge:identity_spaceship:dump.type:0:
       - Integer?
@@ -955,7 +1009,7 @@ signatures:
       - Dynamic[:r0 | :r1]
       -
       bleeding_edge:pos_any:dump.type:1:
-      - P0
+      - Dynamic[top]
       -
       bleeding_edge:pos_int:dump.type:0:
       - ":r0"
@@ -1528,7 +1582,13 @@ signatures:
       - Dynamic[:r0 | :r1]
       -
       default:gra_any:dump.type:1:
-      - P0
+      - Dynamic[top]
+      -
+      default:gra_splat:dump.type:0:
+      - Dynamic[:r0 | :r1 | :r2]
+      -
+      default:gra_splat:dump.type:1:
+      - Dynamic[top]
       -
       default:identity_spaceship:dump.type:0:
       - Integer?
@@ -1693,7 +1753,7 @@ signatures:
       - Dynamic[:r0 | :r1]
       -
       default:pos_any:dump.type:1:
-      - P0
+      - Dynamic[top]
       -
       default:pos_int:dump.type:0:
       - ":r0"
@@ -2070,7 +2130,7 @@ signatures:
       default:union_receiver_varying:dump.type:1:
       - P0
       -
-    census_rows: 1070
+    census_rows: 1120
     name_errors: 2
   rescue-probe-swallow:
     rows:
@@ -2144,7 +2204,7 @@ signatures:
       default:conv_ancestor_pre_eval_hook:dump.type:0:
       - "[Dynamic[top], Dynamic[top]]"
       - "[ConvKid2, nil]"
-    census_rows: 4
+    census_rows: 2
     name_errors: 0
   sum-seedless-lost:
     rows:

@@ -5,7 +5,9 @@ require_relative "../../../environment/skeleton_classes"
 require_relative "../../rbs_type_translator"
 require_relative "../../block_signature"
 require_relative "../class_keyed_block_params"
+require_relative "../imprecise_argument"
 require_relative "../interface_shape"
+require_relative "../overload_reach"
 require_relative "../splat_arity"
 require_relative "../type_var_shadowing"
 require_relative "method_lookup"
@@ -19,11 +21,12 @@ module Rigor
     module MethodDispatcher
       module RbsDispatch
         # ADR-116 WD14 (#3487, slice P1) — the block-parameter probe (Phase C sub-phase 1): the positional block
-        # parameters, or the whole {BlockSignature}, that the overloads {Reach.block_reach} reached declare. Each union
-        # member and the one selected overload answer alone; several reached overloads answer only what they all
-        # declare alike. It builds its own `Resolved` ({Resolved.for_block}) after its own lookup and names none of
-        # the return path's member declines. It names {MethodLookup}, {ReceiverProjection}, {Resolved}, {Reach} and
-        # {TypeVarBinding} of the tier, never {RbsDispatch} itself.
+        # parameters, or the whole {BlockSignature}, that the overloads {Reach.block_reach} reached declare, withheld
+        # where {OverloadReach}'s walk (ADR-140) does not answer the same. Each union member and the one selected
+        # overload answer alone; several reached overloads answer only what they all declare alike. It
+        # builds its own `Resolved` ({Resolved.for_block}) after its own lookup and names none of the return path's
+        # member declines. It names {MethodLookup}, {ReceiverProjection}, {Resolved}, {Reach} and {TypeVarBinding} of
+        # the tier, never {RbsDispatch} itself.
         module BlockProbe
           class << self
             # `signature` answers the whole {BlockSignature} instead of the positional list (issue #3265); a probe with
@@ -102,20 +105,62 @@ module Rigor
               declared && InterfaceShape.accepting(declared, args, block: true, call_node: context.call_node)
             end
 
+            # The block parameters {Reach.block_reach}'s selection declares. Where an argument of the call is untyped
+            # ({ImpreciseArgument}, the predicate the selection reads), they are bound only if ADR-140's walk answers
+            # the same (slice S2, issue #2823): the walk withholds a binding and never chooses one. A call with a
+            # keyword hash or a splat is not walked, nor one whose selection bound nothing.
+            def extract_block_param_types(resolved, args, signature)
+              selected = selected_block_params(resolved, args, signature)
+              return selected if selected == [] || resolved.keywords_last || resolved.splats
+              return selected unless ImpreciseArgument.any_in?(args, false)
+
+              keyed = signature ? selected : rebind(resolved, args, selected)
+              VaryingBlockSupply.agree?(keyed, walked_block_params(resolved, args, signature)) ? selected : []
+            end
+
             # The block parameters of the overloads {Reach.block_reach} reached: the one overload the call selected,
             # with its `singleton(T)` variables bound from the arguments, or what every reached overload declares
             # alike. Nothing reached, or no sound narrower reading ({Reach::OVER_LIMIT}), is no information (`[]`).
-            def extract_block_param_types(resolved, args, signature)
+            def selected_block_params(resolved, args, signature)
               reached = Reach.block_reach(resolved, args)
               return [] if reached.equal?(Reach::UNMATCHED) || reached.equal?(Reach::OVER_LIMIT)
               return agreed_block_params(reached, resolved, signature) if reached.is_a?(Array)
 
-              type_vars = TypeVarBinding.compose_singleton_arg_type_vars(
-                reached, shadowed_type_vars(reached, resolved), args, resolved.environment,
+              block_params_of(reached, resolved, singleton_type_vars(reached, resolved, args), signature) || []
+            end
+
+            # ADR-140 WD3's block answer over {OverloadReach}'s walk: what every reached overload declares alike, each
+            # with its `singleton(T)` variables bound from the arguments that reach it, or no information (`[]`). A
+            # parameter keyed on the class argument is rebound before the overloads are compared, so the other
+            # parameters `Base.node_rule`'s overloads declare alike stay bound.
+            def walked_block_params(resolved, args, signature)
+              reached = OverloadReach.reach(resolved.definition, args, reach_call(resolved))
+              reached.block_answer do |method_type, given|
+                params = block_params_of(method_type, resolved, singleton_type_vars(method_type, resolved, given),
+                                         signature)
+                next params if signature || params.nil?
+
+                rebind(resolved, args, params)
+              end || []
+            end
+
+            def rebind(resolved, args, params)
+              ClassKeyedBlockParams.rebind(resolved.definition, resolved.method_name, args, params)
+            end
+
+            def reach_call(resolved)
+              OverloadReach::Call.new(
+                resolved.environment, resolved.self_type, resolved.instance_type, resolved.type_vars,
+                true, false, nil, nil
+              )
+            end
+
+            def singleton_type_vars(method_type, resolved, args)
+              TypeVarBinding.compose_singleton_arg_type_vars(
+                method_type, shadowed_type_vars(method_type, resolved), args, resolved.environment,
                 scope: resolved.scope, call_node: resolved.call_node,
                 call_site: [resolved.class_name, resolved.method_name, resolved.kind]
               )
-              block_params_of(reached, resolved, type_vars, signature) || []
             end
 
             # The block parameters every overload in `matches` declares alike, or no information (`[]`).

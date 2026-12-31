@@ -15,9 +15,6 @@ module Rigor
         # `plain("s")`), and a name neither binds translates to `Dynamic[top]`. Every declared name is the method's
         # own here: a class parameter that RBS substituted in under one of them is renamed apart at lookup
         # ({Environment::AncestorCapture}, #4081). `type_vars` itself when no name collides, without allocating.
-        #
-        # A sibling of the block path's rule on #3994 (`own_variables_shadowed`), not the same function: that one
-        # drops the names whose binding is still the receiver's own entry.
         def shadow(method_type, type_vars)
           return type_vars if type_vars.empty?
 

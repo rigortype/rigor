@@ -5,13 +5,16 @@ require "rigor/inference/method_dispatcher/overload_reach"
 require_relative "../../../support/overload_reach_walk"
 
 # ADR-140 WD2 to WD4 (#3790, slice S2): the walk, its ties, its priors and the two answers, on declarations each example
-# spells. No production code calls it yet, so nothing in `spec/integration/overload_reach_pins_spec.rb` moves with it.
+# spells. `rbs_dispatch/block_probe_reach_spec.rb` reads the block answer through the engine.
 RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
   let(:c) { Rigor::Type::Combinator }
 
   let(:dog_or_cat) do
     "(ReachTruth::Dog) { (Integer) -> void } -> :dog | (ReachTruth::Cat) { (String) -> void } -> :cat"
   end
+
+  # The same shape over two core classes, which alone the class row proves apart (ADR-140, amendment 2026-12-31).
+  let(:int_or_str) { "(Integer) { (Integer) -> void } -> :dog | (String) { (String) -> void } -> :cat" }
 
   def nominal(name, args = []) = Rigor::Type::Combinator.nominal_of(name, type_args: args)
   def animal(name) = nominal("ReachTruth::#{name}")
@@ -29,9 +32,14 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
 
   describe "the walk" do
     it "reaches the one arm of the argument's class, wherever it is declared" do
-      expect(arms(dog_or_cat, [animal("Cat")], block: true)).to eq([[":cat", :all]])
-      expect(returned(dog_or_cat, [animal("Cat")], block: true)).to eq(":cat")
-      expect(block_params(dog_or_cat, [animal("Cat")], block: true)).to eq(["String"])
+      expect(arms(int_or_str, [nominal("String")], block: true)).to eq([[":cat", :all]])
+      expect(returned(int_or_str, [nominal("String")], block: true)).to eq(":cat")
+      expect(block_params(int_or_str, [nominal("String")], block: true)).to eq(["String"])
+    end
+
+    it "keeps an arm of another project class in reach, which a signature cannot rule out" do
+      expect(arms(dog_or_cat, [animal("Cat")], block: true)).to eq([[":dog", :unknown], [":cat", :all]])
+      expect(block_params(dog_or_cat, [animal("Cat")], block: true)).to be_nil
     end
 
     it "stops at the first arm that takes everything" do
@@ -48,6 +56,26 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
     it "reaches every arm for an untyped argument, and joins them as Dynamic" do
       expect(arms(dog_or_cat, [c.untyped], block: true)).to eq([[":dog", :unknown], [":cat", :unknown]])
       expect(returned(dog_or_cat, [c.untyped], block: true)).to eq("Dynamic[:cat | :dog]")
+    end
+
+    # `_Each[X]` over a free variable of the overload takes what `_Each` takes, so it ends the walk as `_Each` would.
+    it "ends at an interface over the overload's own free variables" do
+      array = nominal("Array", [nominal("Integer")])
+      [["[X] (_Each[X])", 1], ["[X, Y] (_Each[X], _Each[Y])", 2],
+       ["[X] (array[X])", 1], ["[X, Y] (RBS::Ops::_CaseEqual[X, Y])", 1]].each do |params, count|
+        expect(arms("#{params} -> :free | (*untyped) -> :rest", [array] * count)).to eq([[":free", :all]]), params
+      end
+    end
+
+    it "goes on past an interface whose type arguments something constrains" do
+      array = nominal("Array", [nominal("Integer")])
+      ["(_Each[Integer])", "(_Each[untyped])", "(_Each[Elem])", "[X < Integer] (_Each[X])", "[X > Integer] (_Each[X])",
+       "[X] (_Each[Array[X]])", "[X] (RBS::Ops::_CaseEqual[X, X])", "[X] (_Each[X], ?X)", "[X] (_Each[X], ?Array[X])",
+       "[X] (_Each[X], ?singleton(X))", "[X, Y < Array[X]] (_Each[X], ?Y)", "[U] (*_Each[U])",
+       "[X] (_Each[X], ?singleton(Array)[X])"].each do |params|
+        reached = arms("#{params} -> :held | (*untyped) -> :rest", [array])
+        expect(reached).to eq([[":held", :unknown], [":rest", :all]]), params
+      end
     end
 
     it "folds an arm's pairs to the weakest" do
@@ -99,9 +127,9 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
 
   describe "no position" do
     # Parameters with pairwise disjoint domains, and arguments that take one, several or none of them.
-    let(:disjoint) { { "Integer" => ":i", "String" => ":s", "ReachTruth::Dog" => ":d", "nil" => ":n" } }
+    let(:disjoint) { { "Integer" => ":i", "String" => ":s", "Symbol" => ":d", "nil" => ":n" } }
     let(:arguments) do
-      [nominal("Integer"), nominal("String"), animal("Dog"), animal("Animal"), nominal("Float"), nominal("Object"),
+      [nominal("Integer"), nominal("String"), nominal("Symbol"), nominal("Float"), nominal("Object"),
        const(nil), c.untyped, c.union(nominal("Integer"), const(nil)), c.union(nominal("String"), nominal("Float")),
        c.dynamic(c.union(nominal("Integer"), nominal("String"))), c.union(c.untyped, nominal("Integer"))]
     end
@@ -129,6 +157,39 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       expect(block_params(overloads, [c.untyped], block: true)).to eq(["Symbol"])
     end
 
+    def supplied(overloads, args)
+      supplied = []
+      answer = walked(overloads, args, block: true).block_answer do |method_type, given|
+        supplied << given.map(&:describe)
+        method_type.block.type.required_positionals.zip(given).map(&:last)
+      end
+      [supplied, answer&.map(&:describe)]
+    end
+
+    it "joins one arm's argument lists before its block parameters are read" do
+      arg = c.union(nominal("Integer"), nominal("Symbol"))
+      expect(supplied("[T] (T) { (T) -> void } -> :a", [arg])).to eq([[["Integer | Symbol"]], ["Integer | Symbol"]])
+      # Past the cap the argument is one list, read whole, and the answer is the same.
+      wide = c.union(*%i[a b c d e f g h i].map { |name| const(name) })
+      expect(supplied("[T] (T) { (T) -> void } -> :a", [wide]).last).to eq([wide.describe])
+    end
+
+    it "joins only the lists that reach the arm" do
+      overloads = "[T < Integer] (T) { (T) -> void } -> :a | [T] (T) { (T) -> void } -> :b"
+      arg = c.union(nominal("Integer"), nominal("Symbol"))
+      expect(supplied(overloads, [arg]).first).to eq([["Integer"], ["Symbol"]])
+    end
+
+    it "joins the arguments as given, a facet's member as its Dynamic" do
+      arg = c.dynamic(c.union(nominal("Integer"), nominal("Symbol")))
+      expect(supplied("[T] (T) { (T) -> void } -> :a", [arg]).first).to eq([["Dynamic[Integer | Symbol]"]])
+    end
+
+    it "binds nothing for one arm whose joined lists one member does not reach" do
+      overloads = "(Integer) { (Integer) -> void } -> :a"
+      expect(supplied(overloads, [c.union(nominal("Integer"), nominal("Symbol"))])).to eq([[], nil])
+    end
+
     it "tells a varying block supply from a fixed one of the same types" do
       supply = lambda do |overloads|
         walked(overloads, [c.untyped], block: true).block_answer do |method_type, _|
@@ -145,7 +206,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
 
   describe "no arm" do
     it "answers an explicit no-arm value, never the first overload" do
-      reached = walked(dog_or_cat, [nominal("Integer")], block: true)
+      reached = walked(int_or_str, [nominal("Symbol")], block: true)
       expect(reached).to be_none
       expect(reached.arms).to eq([])
       expect(reached.return_answer { raise "no overload to translate" }).to be_nil
@@ -158,9 +219,9 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
     end
 
     it "keeps a union argument with a member no arm takes gradual, and binds no block parameter" do
-      # `1 + my_num` goes through `coerce`, which no overload declares.
+      # `1 + 1r` goes through `coerce`, which no overload here declares.
       overloads = "(Integer) { (Integer) -> void } -> Integer | (Float) { (Float) -> void } -> Float"
-      arg = c.union(nominal("Integer"), animal("MyNum"))
+      arg = c.union(nominal("Integer"), nominal("Rational"))
       expect(returned(overloads, [arg], block: true)).to eq("Dynamic[Integer]")
       expect(block_params(overloads, [arg], block: true)).to be_nil
       expect(block_params(overloads, [nominal("Integer")], block: true)).to eq(["Integer"])
@@ -412,10 +473,10 @@ RSpec.describe Rigor::Inference::MethodDispatcher::OverloadReach do
       expect(returned(overloads, [c.dynamic(nominal("String"))])).to eq(":s")
     end
 
-    # `x + y` with `y` an `Integer | MyNum` answers a `Dynamic[Integer]` that may hold a `MyNum`.
+    # `x + y` with `y` an `Integer | Rational` answers a `Dynamic[Integer]` that may hold a `Rational`.
     it "reads the walk's own Dynamic of an unmatched member back as the member that matched" do
       plus = "(Integer) -> Integer | (Float) -> Float"
-      sum = walked(plus, [c.union(nominal("Integer"), animal("MyNum"))])
+      sum = walked(plus, [c.union(nominal("Integer"), nominal("Rational"))])
             .return_answer { |method_type, _| OverloadReachWalk.translate(method_type.type.return_type) }.type
       expect(sum).to eq(c.dynamic(nominal("Integer")))
       expect(returned(plus, [sum])).to eq("Integer")

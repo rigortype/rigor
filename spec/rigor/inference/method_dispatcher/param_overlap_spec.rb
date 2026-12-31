@@ -45,8 +45,14 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
 
   it "rows 3-5: the class row orders the RBS hierarchy (predicts exact_second_arm, supertype_argument)" do
     expect(verdict("ReachTruth::Cat", nominal("ReachTruth::Cat"))).to eq(:all)
-    expect(verdict("ReachTruth::Dog", nominal("ReachTruth::Cat"))).to eq(:none)
+    expect(verdict("String", nominal("Integer"))).to eq(:none)
     expect(verdict("ReachTruth::Dog", nominal("ReachTruth::Animal"))).to eq(:part)
+  end
+
+  it "rows 3-5: a project class is never proven apart, whatever its signature writes (amendment 2026-12-31)" do
+    expect(verdict("ReachTruth::Dog", nominal("ReachTruth::Cat"))).to eq(:unknown)
+    expect(verdict("Integer", nominal("ReachTruth::Animal"))).to eq(:unknown)
+    expect(verdict("Random::Base", nominal("Random"))).to eq(:unknown)
   end
 
   it "row 6 (FP guard): a stubbed or undeclared class name is never ordered" do
@@ -69,7 +75,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
   it "rows 10-11: a superclass argument is :part, and an exact Constant of another class :none" do
     expect(verdict("Integer", nominal("Numeric"))).to eq(:part)
     expect(verdict("Integer", const(1.5))).to eq(:none)
-    expect(verdict("ReachTruth::MyNum", const(1))).to eq(:none)
+    expect(verdict("ReachTruth::MyNum", const(1))).to eq(:unknown)
   end
 
   it "row 12 (FP guard): type arguments never exclude" do
@@ -204,7 +210,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
     args = [singleton("ReachTruth::Cat"), singleton("ReachTruth::Dog"), singleton("ReachTruth::Animal"), const(1),
             nominal("String"), nominal("Object")]
     expect(args.map { |arg| verdict("singleton(ReachTruth::Dog)", arg) })
-      .to eq(%i[none all part none none unknown])
+      .to eq(%i[unknown all part none none unknown])
   end
 
   it "row 31: singleton(T) over a method type variable reads its bound (#2828)" do
@@ -212,7 +218,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
     expect(verdict(free, singleton("Integer"), context, params)).to eq(:all)
     bounded, params = ReachTruth.method_param("[T < ReachTruth::Animal] (singleton(T)) -> void")
     expect([singleton("ReachTruth::Dog"), singleton("Integer")].map { |arg| verdict(bounded, arg, context, params) })
-      .to eq(%i[all none])
+      .to eq(%i[all unknown])
   end
 
   it "row 32: a class object is an instance of Class" do
@@ -264,6 +270,37 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
     expect(verdict("bot", nominal("Integer"))).to eq(:none)
   end
 
+  # The class row trusts these to keep their superclass whatever the project loads, so each must be there first.
+  describe ".boot_class?" do
+    # A default project's libraries, under which `Array`'s primary declaration is not the core one.
+    let(:loader) { Rigor::Environment.for_project.rbs_loader }
+
+    it "trusts no class a Ruby started without gems does not define" do
+      names = loader.send(:env).class_decls.keys.map { |key| key.to_s.delete_prefix("::") }
+      trusted = names.select { |name| described_class.boot_class?(name, loader) }
+      script = <<~RUBY
+        STDIN.read.split.each do |name|
+          home = Object
+          there = name.split("::").all? do |part|
+            home.const_defined?(part, false) && !home.autoload?(part) && (home = home.const_get(part))
+          end
+          puts name unless there && home.is_a?(Class)
+        end
+      RUBY
+      clean = { "RUBYOPT" => nil, "RUBYLIB" => nil }
+      missing = IO.popen([clean, RbConfig.ruby, "--disable-gems", "-e", script], "r+") do |io|
+        io.write(trusted.join("\n"))
+        io.close_write
+        io.read.split
+      end
+
+      expect(trusted).to include("Array", "Hash", "String", "Integer", "IO")
+      expect(trusted).to include("Errno::EAGAIN")
+      expect(trusted).not_to include("Logger", "StringIO", "Gem::Version")
+      expect(missing).to eq([])
+    end
+  end
+
   describe "review 1 pins" do
     it "1: a Class or Module argument is never decided at an interface" do
       %w[_Exception _Reader _ToProc].each { |name| expect(loader.interface_method_names(name)).not_to be_nil, name }
@@ -307,8 +344,9 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
       expect(verdict("[int]", c.tuple_of(const("a")))).to eq(:unknown)
     end
 
-    it "6: a private member is missing" do
-      expect(verdict("ReachTruth::_Puts", const(1))).to eq(:none)
+    it "6: a member missing from an interface outside core/ proves nothing, private or not" do
+      expect(verdict("ReachTruth::_Puts", const(1))).to eq(:unknown)
+      expect(verdict("_ToStr", const(1))).to eq(:none)
     end
 
     it "6: a literal takes only a Constant of its own class" do
@@ -316,8 +354,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
     end
 
     it "6: a declared descendant carrying the member withholds :none" do
-      expect(verdict("ReachTruth::_Bit", nominal("Numeric"))).to eq(:unknown)
-      expect(verdict("ReachTruth::_Bit", nominal("Float"))).to eq(:none)
+      expect(verdict("_Range", nominal("Enumerator"))).to eq(:unknown)
+      expect(verdict("_Range", nominal("Integer"))).to eq(:none)
     end
 
     it "6: a bounded method variable, an intersection or a proc inside the parameter withholds :all" do

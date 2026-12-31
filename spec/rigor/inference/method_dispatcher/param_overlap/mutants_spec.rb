@@ -12,8 +12,8 @@ module ParamOverlapMutants
   PATH = File.expand_path("../../../../../lib/rigor/inference/method_dispatcher/param_overlap.rb", __dir__)
 
   MUTANTS = [
-    { id: "module_disjoint_none", rule: "the class row answers :none for a module",
-      find: "when :disjoint then loader.rbs_module?(param_name) || loader.rbs_module?(arg_name) ? :unknown : :none",
+    { id: "module_disjoint_none", rule: "the class row answers :none without confirming",
+      find: "when :disjoint then context.apart?(param_name, arg_name) ? :none : :unknown",
       replace: "when :disjoint then :none" },
     { id: "stub_ordered", rule: "a stub name is ordered",
       find: Regexp.new('return :unknown if loader\.synthesized_type_names\.include\?\(param_name\) \|\|\n' \
@@ -22,16 +22,20 @@ module ParamOverlapMutants
     { id: "superclass_all", rule: ":superclass answers :all",
       find: "when :superclass then exact ? :none : :part", replace: "when :superclass then :all" },
     { id: "type_arguments_exclude", rule: "type arguments exclude",
-      find: "provable && accepted_whole(translate(rbs_type, context), argument.type) == :all ? :all : :unknown",
-      replace: "provable && accepted_whole(translate(rbs_type, context), argument.type) == :all ? :all : :none" },
+      find: "argument.type) == :all ? :all : :unknown\n        end\n\n        def singleton_row",
+      replace: "argument.type) == :all ? :all : :none\n        end\n\n        def singleton_row" },
     { id: "dynamic_leaf_all", rule: "a Dynamic leaf answers :all",
       find: "return :unknown unless class_evidence?(arg)", replace: "return :all unless class_evidence?(arg)" },
     { id: "literal_same_class_all", rule: "a literal's same class answers :all",
       find: "refinement?(argument.type) ? :unknown : :part", replace: ":all" },
     { id: "interface_any_class", rule: "the interface row drops core_or_stdlib_class?",
       find: /&&\n\s+loader\.core_or_stdlib_class\?\(argument\.name\)/, replace: "" },
+    { id: "interface_any_interface", rule: "the interface row trusts an omission from a non-core interface",
+      find: "loader.interface_declared_in_core?(interface.name.to_s) && ", replace: "" },
+    { id: "interface_any_argument", rule: "the interface row trusts an omission from a non-boot class",
+      find: " && boot_class?(argument.name, loader)\n", replace: "\n" },
     { id: "interface_no_responder_guard", rule: "the interface row drops the dynamic-responder guard",
-      find: "return false if dynamic_responder?(definition, context.loader)\n", replace: "" },
+      find: "&& !dynamic_responder?(definition, loader)", replace: "" },
     { id: "interface_no_descendant_guard", rule: "the interface row drops the descendant guard",
       find: "descendants = context.loader.descendants_within(argument.name, DESCENDANT_LIMIT)\n",
       replace: "return true\n" },
@@ -75,8 +79,22 @@ module ParamOverlapMutants
                      context),
       oracle.verdict(ReachTruth.param("_ToStr"), c.nominal_of("Exception"), context),
       oracle.verdict(ReachTruth.param("_ToInt"), c.nominal_of("SimpleDelegator"),
-                     oracle::Context.new(delegating, nil, nil, nil, ReachTruth::NO_SOURCE))
+                     oracle::Context.new(delegating, nil, nil, nil, ReachTruth::NO_SOURCE)),
+      oracle.verdict(ReachTruth.param("_ToInt"), c.nominal_of("String"),
+                     oracle::Context.new(responding_loader, nil, nil, nil, ReachTruth::NO_SOURCE)),
+      oracle.verdict(ReachTruth.param("ReachTruth::_Puts"), c.constant_of(1), context),
+      oracle.verdict(ReachTruth.param("_ToStr"), c.nominal_of("StringScanner"),
+                     oracle::Context.new(ReachTruth.loader(libraries: ["strscan"]), nil, nil, nil,
+                                         ReachTruth::NO_SOURCE))
     ]
+  end
+
+  # A signature that reopens a core class with `method_missing`: the one way a boot class answers what it omits.
+  def responding_loader
+    dir = SpecTmpdir.suite_lifetime("reach-responder-")
+    File.write(File.join(dir, "responder.rbs"),
+               "class String\n  def method_missing: (Symbol, *untyped) -> untyped\nend\n")
+    Rigor::Environment::RbsLoader.new(signature_paths: [dir], project_signature_paths: [dir])
   end
 end
 

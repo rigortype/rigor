@@ -29,7 +29,8 @@ module Rigor
       #
       # Position decides nothing else: an arm is left out only by a proof or by a {Priors} row.
       #
-      # No production code calls it until the second half of slice S2; only specs load it.
+      # The block-parameter probe calls it where an argument is untyped and the call has neither a keyword hash nor a
+      # splat, only to withhold what its selection bound (slice S2). The return path calls it from S3, the rest from S7.
       module OverloadReach
         # What a call site knows beside the declaration and its arguments. `self_type`, `instance_type` and
         # `type_vars` are the receiver substitution of the return path, whichever path asks (WD2).
@@ -122,7 +123,7 @@ module Rigor
           return ParamOverlap.carrier_verdict(override, read) if override
 
           type_params = arm.type_params
-          verdict = ParamOverlap.verdict(param.type, read, reading.context, type_params)
+          verdict = ParamOverlap.verdict(param.type, read, reading.context, type_params, arm.overloads.first)
           return verdict unless verdict == :part
 
           # `rand(n)`: an Integer is part of `(?0)` only for one value, so the reach is no proof of an overlap a plain

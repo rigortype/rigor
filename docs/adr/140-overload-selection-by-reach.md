@@ -83,12 +83,12 @@ durable record):
 | --- | --- | --- | --- |
 | `untyped`, `top`, `void`, `boolish` | always | never | |
 | `bot` | never | always | |
-| class `C` | `A` ≤ `C` in the RBS hierarchy | both declared, not stubs, neither a module, and the ordering is disjoint | `C` < `A`: `:part`; an undeclared or stubbed name: `:unknown` |
+| class `C` | `A` ≤ `C` in the RBS hierarchy | both core classes, proven apart (amendment 2026-12-31) | `C` < `A`: `:part`; an undeclared or stubbed name: `:unknown` |
 | module `M` | `M` in `A`'s RBS ancestors | never (#1351) | `:unknown` |
 | `C[args]` | the class row is `:all` and `Acceptance` answers `yes` | by the class row only; type arguments never exclude | `:unknown` |
 | literal, `nil`, `bool` | an equal `Constant` | a different `Constant`; an unrelated class | same class: `:part` |
 | alias | the expansion's verdict (`RbsLoader#expand_type_alias`) | the expansion's verdict | unresolved: `:unknown` |
-| interface | `A` is core or stdlib and has every member, no type arguments | `A` is core or stdlib and lacks a member | `:unknown` (a project class; concrete type arguments) |
+| interface | `A` is core or stdlib and has every member, and the type arguments, if any, are the method's own free variables (amendment 2026-12-13) | the interface is declared in `core/`, `A` is a core class that lacks a member, and its signature is no skeleton (amendment 2026-12-31, #4310) | `:unknown` (a project class; a member missing outside `core/`; any other type arguments) |
 | union, optional | some member `:all` | every member `:none` | `:unknown` if any member is, else `:part` |
 | intersection | every member `:all` | some member `:none` | `:unknown` |
 | method type variable | unbounded; or the bound's verdict | the bound's verdict (#3033) | |
@@ -295,15 +295,18 @@ Precision costs this accepts, each `:part` where Ruby takes every value: a liter
 
 ## Amendment 2026-12-13 — S2's readings of the walk
 
-The first half of S2 (#3790) implements WD2 to WD4 as `Inference::MethodDispatcher::OverloadReach`
-(`lib/rigor/inference/method_dispatcher/overload_reach.rb`), with no caller. The decision text left the cases below
-open. Each is read as stated here. Three rows narrow a reach: the one-member facet, the tie's variable names, and the
-block on a call where some overload declares one. The others keep or widen it.
+S2 (#3790) implements WD2 to WD4 as `Inference::MethodDispatcher::OverloadReach`
+(`lib/rigor/inference/method_dispatcher/overload_reach.rb`), and the block-parameter probe reads it, only to withhold,
+where an argument is `untyped` (#2823, amendment 2026-12-31). The decision text left the cases below open. Each is read as stated
+here. Four rows narrow a reach: the one-member facet, the interface over free variables, the tie's variable names, and
+the block on a call where some overload declares one. The others keep or widen it.
 
 | Case | Reading |
 | --- | --- |
 | A union argument with a member no arm takes, beside one some arm takes | The return is `Dynamic[join]`, even of one arm, and no block parameter binds. That `Dynamic` as the next argument is read by its one member (below), so `x + y` with `y` an `Integer \| MyNum` is `Dynamic[Integer]`, and an argument of that type reads as exactly `Integer`, though the value may be a `MyNum` |
-| Several union arguments | The cap of 8 counts the combinations. Past it every argument is read whole, as one list, and that reading never answers less than the lists it stands for: no reached arm is lost, no `Dynamic` turns plain and no further block parameter binds. So P1 and P3 drop nothing there. The row above holds unless every combination is proven to take an arm: the members of one argument each have an arm that takes them with every combination of the others. Each member being taken by some arm is no proof with two unions: `(Integer, Symbol)` and `(Symbol, Integer)` take no two Integers. An answer that depends on the arguments, through a method type variable, is outside this: the caller is handed the whole union, so `[T] (T) { (T) -> void }` binds one block parameter where the separate lists, one `T` each, bind none |
+| Several union arguments | The cap of 8 counts the combinations. The block parameters of one arm are joined as the row on a method type variable says, below. Past it every argument is read whole, as one list, and that reading never answers less than the lists it stands for: no reached arm is lost, no `Dynamic` turns plain and no further block parameter binds. So P1 and P3 drop nothing there. The row above holds unless every combination is proven to take an arm: the members of one argument each have an arm that takes them with every combination of the others. Each member being taken by some arm is no proof with two unions: `(Integer, Symbol)` and `(Symbol, Integer)` take no two Integers. |
+| An interface whose type arguments are the method's own type variables (`[X] (_Each[X])`) | Read as the bare interface, as a bare `X` takes every value, when the variables are distinct and unbounded, each is mentioned by exactly one parameter, which is not a rest parameter, and none is mentioned by another variable's bound. `singleton(X)` and a nested mention count. So `Array#zip` ends at `[X] (_Each[X])` and its block keeps the element type. Any other type argument leaves `:unknown`: a concrete type, `untyped` among them, a class type variable, a bounded one, or a shared one, which a rest parameter's (`*_Coll[X]`) is. One binding need not suit two arguments: in `[X] (X, _Sink[X])` the sink may refuse the value beside it. The block is no parameter here, since it receives the binding |
+| A block parameter that depends on the arguments, through a method type variable | The lists that reach one arm are joined argument by argument before its block parameters are read, and the arms are compared after. So `[T] (T) { (T) -> void }` at `Integer \| Symbol` has one answer, the one it has past the cap, where the argument is read whole |
 | A `Dynamic` facet | One member is read as that member, as several are; a facet that is only `nil` is undecided as a bare `Dynamic` is, but P1 drops no arm for it. Past the cap the facet is read whole. A call with a facet read this way joins several arms as `Dynamic[join]`, and the caller binds type variables from the `Dynamic`, not from the member |
 | Part of an argument at a parameter that takes it only by value (`rand(n)` at `?0`) | `:unknown`, not `:part`, so the join is the `Dynamic[Float \| Integer]` of § "Consequences" |
 | A block on a call where no overload of fitting arity and keywords declares one | The block is ignored, as Ruby ignores it. Where one declares a block, the overloads without one are out, also when the block overload is refuted by type |
@@ -317,3 +320,65 @@ block on a call where some overload declares one. The others keep or widen it.
 `Integer#-` with `bigdecimal` loaded reaches its `BigDecimal` arm for a `Numeric`, as a `:part` of a plain union. No
 row above drops it. S3 decides it before it reads the walk, because the `integer_minus_numeric` pin holds an answer
 without it.
+
+## Amendment 2026-12-31 — two classes are apart only where both are core classes
+
+A signature that lists no relation between two classes does not prove there is none: bundled and project signatures
+leave superclasses out (`Random` below `Random::Base`, a `sig/` that writes `class Admin` for `class Admin < User`),
+and two constants may name one class (`Errno::EWOULDBLOCK`). Nor does a standard library name fix a class: the
+project may bind it before the library is loaded, or never load it (`class Logger < IO`, also written inside
+`class Object`, assigned as `Object::Logger`, mixed in from a module, or in a file outside `paths:`), and no lookup of
+names catches every spelling.
+
+So the class row's `:none`, and every row read through it (`singleton(C)`, a literal's unrelated class, a tuple's
+`Array`), MUST answer `:unknown` unless **both** classes exist before Ruby loads any file (the `rbs` `core/` tree's,
+less RubyGems' `Gem::` classes, the `RBS::Unnamed` stand-ins and `Ractor::Selector`, which `ruby --disable-gems` does
+not define) and the proof `call.argument-type-mismatch` reads (`ClassObjectFlow.provably_disjoint?` over
+`Environment::MemberConsistency::RbsProof`, #4239) calls them apart. Ruby refuses to give such a class another
+superclass. A standard library, gem or project class, a module and an unresolved name are undecided. `:unknown` is
+undecided: the walk goes on, the parameter stays unbound where the overloads disagree, and no other overload is bound
+in its place (#3994).
+
+The interface row's `:none` rests on a member being absent, and the same holds of it. A library's or project's
+signature may leave out a method the class has (`CSV#close`; a core extension's `String#blank?`, against an interface
+the project declares). So it MUST also answer `:unknown` unless the interface is declared in `core/` **and** the
+argument's class is one of the classes above. `:all` is read from presence and is unchanged.
+
+A missing member is the one place left where the absence of something is taken as proof. It stays for a core interface
+and a core class, so a gem that adds such a method to such a class (`Integer#to_str`) is read as not having it.
+
+## Amendment 2026-12-31 — S2's walk only withholds a block parameter
+
+S2 does not let the walk choose a block parameter. `BlockProbe` reads the selection the probe read before
+(`Reach.block_reach`). Where an argument of the call is `untyped`, it MUST bind that answer only where the walk (WD3's
+block column) answers the same, and otherwise binds nothing. "Untyped" is the predicate the selection itself reads
+(`ImpreciseArgument`): `untyped`, or a union or `Dynamic` that holds it. An `untyped` type argument of a container or an
+element of a tuple is not. `$stdout`, `$stdin` and `$PROGRAM_NAME` are `untyped` to the engine, so they count. A call with no such argument, with a keyword hash or with a splat binds the selection's
+answer as before, and so does a call whose selection bound nothing.
+
+So the walk never supplies a type. It can turn a parameter the selection bound into an untyped one, on a call with an
+untyped argument. That is a change a report can depend on: the body of `x.show(untyped_value) { |v| kind = nil; kind =
+"int" unless v.nil?; kind.upcase }` reads `v` as `untyped`, keeps both branches of the test and reports `possible nil
+receiver`, where the selection's typed parameter did not.
+
+The narrowing gives up the calls with no `untyped` argument where the selection's answer is wrong: an argument of a
+project, standard library or literal type beside an overload written `(untyped)`, `(BasicObject)` or the like. Those
+keep the earlier answer.
+
+So S2 refs #2823 and does not close it. A `Dynamic` with a concrete facet (`x.two(x.mks(untyped_value))`, the #521 join
+the issue names, where `mks` returns `Integer` or `String` by its argument) is not `untyped` by this predicate, and it
+and the typed-argument cells above still bind the wrong overload.
+
+The walk's own choice waits. Before the walk may bind on its own (S7, or a later slice), it MUST answer all of these
+without a false report (review report 5 of #3994):
+
+- A prior leaves one arm, and that arm is only undecided: `([Integer, Integer]) { (Integer) -> void } | (Point)
+  { (String) -> void }` at an `Array[Integer]` (P1 drops the tuple arm).
+- A class row refutes one arm, and the one left is only undecided: `(Integer) | (Query)` at a `String` the signature
+  leaves out.
+- The interface row refutes an arm the source satisfies on one object (`def x.to_int`).
+- The first proven arm beats a later strict one: `(_ToS) | (Integer)` or `(untyped) | (Integer)` at an `Integer`.
+
+S2 passes the walk no reader of source-defined members, so the interface row's `:none` holds for a literal argument
+only, and the row's source-side reader has no production caller until S3; before the walk may choose, it needs one. S2 also reads the walk with the block probe's own `self`, not the
+return path's (WD2). A narrower `self` proves fewer overloads `:all`, which can only withhold more.

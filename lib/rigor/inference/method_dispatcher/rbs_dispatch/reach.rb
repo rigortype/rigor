@@ -78,12 +78,9 @@ module Rigor
 
           # Every difference between the two paths. `return` and `probe` say what each path does; `kind` and its field
           # say why the difference stands: `:drift` with its `issue`, `:design` with its `reason`, `:unclassified` with
-          # its open `question`. A row no parity fixture row reads names why in `unobserved`.
+          # its open `question`. A row no parity fixture row reads names why in `unobserved`. The probe also withholds
+          # its answer where ADR-140's walk does not give the same one ({BlockProbe}, #2823), which no row reads.
           RULES = {
-            imprecise_argument: {
-              kind: :drift, issue: 2823, return: "joins every gradual match (#521)",
-              probe: "positional: the first gradual match; keyword: what the matches agree on"
-            },
             union_or_supertype_argument: {
               kind: :design,
               reason: "#3531: the probe binds only what the overloads every list genuinely reaches agree on",
@@ -154,7 +151,8 @@ module Rigor
                           "declares a block with parameters for the probe to bind (design record Ev17, Q5)"
             },
             class_keyed_block_params: {
-              kind: :drift, issue: 2823, return: "-", probe: "`ClassKeyedBlockParams.rebind` applied"
+              kind: :design, reason: "#2686: RBS cannot spell a block parameter keyed on the class argument",
+              return: "-", probe: "`ClassKeyedBlockParams.rebind` applied"
             }
           }.each_value(&:freeze).freeze
 

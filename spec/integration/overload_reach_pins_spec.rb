@@ -205,16 +205,6 @@ RSpec.describe "ADR-140 S0: overload selection's answers today (#3790)" do
       expect(dumps(:empty_double_splat)).to eq(["Dynamic[:int | :none]"])
     end
 
-    it "binds the first arm's block parameter for an untyped argument while the return joins both" do
-      # A String argument takes `(String) { (String) -> void }`. Flip this when #2823 is fixed.
-      expect(dumps(:block_probe_untyped)).to eq(["Integer"])
-    end
-
-    it "reports a String method on the first arm's block parameter" do
-      # The error-level false positive of #2823: `v.upcase` runs for a String argument. Flip this when #2823 is fixed.
-      expect(diagnostics(:block_probe_report)).to eq(["call.undefined-method"])
-    end
-
     it "answers bot for a wide Dynamic facet against Kernel#sleep" do
       # Ruby: `sleep(2**-20)` is an Integer. Flip this when #1368 is fixed.
       expect(dumps(:wide_facet_sleep)).to eq(["bot"])
@@ -299,6 +289,13 @@ RSpec.describe "ADR-140 S0: overload selection's answers today (#3790)" do
       expect(dumps(:block_map)).to eq(["Array[decimal-int-string]"])
       expect(dumps(:blockless_times)).to eq(["Enumerator[Integer, Integer]"])
       expect(dumps(:block_times)).to eq(["Integer"])
+    end
+  end
+
+  describe "fixed by the walk (S2)" do
+    it "binds no block parameter for an untyped argument whose overloads disagree (#2823)" do
+      expect(dumps(:block_probe_untyped)).to eq(["Dynamic[top]"])
+      expect(diagnostics(:block_probe_report)).to eq([])
     end
   end
 

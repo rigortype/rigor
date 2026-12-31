@@ -43,8 +43,8 @@ module DispatchParity
     pos_int: { dumps: [":r0", "P0"], relation: :parity },
     pos_str: { dumps: [":r1", "P1"], relation: :parity },
     pos_union: { dumps: [":r0 | :r1", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
-    pos_any: { dumps: ["Dynamic[:r0 | :r1]", "P0"], relation: :drift, rule: :imprecise_argument },
-    gra_any: { dumps: ["Dynamic[:r0 | :r1]", "P0"], relation: :drift, rule: :imprecise_argument },
+    pos_any: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity },
+    gra_any: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity },
     facet_sealed: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity, rule: :faceted_argument },
     facet_unsealed: { dumps: [":r0", "P0"], relation: :parity, rule: :faceted_argument },
     sup_numeric: {
@@ -54,7 +54,7 @@ module DispatchParity
     },
     kw_int: { dumps: [":r0", "P0"], relation: :parity, rule: :keyword_fall_through },
     kw_union: { dumps: [":r0 | :r1", "Dynamic[top]"], relation: :parity, rule: :keyword_fall_through },
-    kw_any: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity, rule: :imprecise_argument },
+    kw_any: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity },
     kwp_union: { dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
     pos_splat: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity, rule: :splat },
     pos_sym: {
@@ -80,6 +80,7 @@ module DispatchParity
     identity_spaceship: { dumps: ["Integer?"], rule: :identity_spaceship },
     selector_self_other: { dumps: [":r1", "P1"], relation: :parity },
     selector_self_same: { dumps: [":r0", "P0"], relation: :parity },
+    gra_splat: { dumps: ["Dynamic[:r0 | :r1 | :r2]", "Dynamic[top]"], relation: :parity, rule: :splat },
     provenance_vs: { dumps: ["top"] },
     provenance_kvs: { dumps: ["top"] },
     provenance_vsb: { dumps: ["top"] },

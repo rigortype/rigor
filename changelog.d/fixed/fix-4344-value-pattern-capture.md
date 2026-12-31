@@ -1,0 +1,4 @@
+- **[inference]** A capture over a range, lambda, Regexp or number pattern (`case v in 1.. => n`) no longer draws reports that rest on the pattern's type, such as "undefined method `+' for 1..". ([#4382](https://github.com/rigortype/rigor/pull/4382))
+  - Reports on the captured name are withheld; its inferred type does not change.
+  - A method that returns the name, rules such as `call.wrong-arity` and a read above the pattern in a loop body still read the pattern's type.
+  - A `# rigor:disable` comment on one of the withheld reports may now be reported as unused; remove it.

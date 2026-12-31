@@ -767,8 +767,11 @@ RSpec.describe "bin/verify-changed spec selection" do
     # #4489: git lists a rename under the new name alone unless told otherwise.
     it "treats a renamed file as its old path deleted and its new path changed" do
       tiers = tiers_after(".rigor.gates.yml" => "a: 1\nb: 2\n") do |dir|
-        _, err, status = Open3.capture3(clean_env, "git", "mv", ".rigor.gates.yml", ".rigor.renamed.yml", chdir: dir)
-        raise err unless status.success?
+        # Rename detection on, whatever the user's own git config says.
+        [%w[config diff.renames true], %w[mv .rigor.gates.yml .rigor.renamed.yml]].each do |command|
+          _, err, status = Open3.capture3(clean_env, "git", *command, chdir: dir)
+          raise err unless status.success?
+        end
       end
       expect(tiers.map(&:first)).to all(include(gates_spec))
       expect(tiers.map(&:last)).to all(include("1 changed and 1 deleted file(s)")

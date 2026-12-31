@@ -60,6 +60,7 @@ class K
   def pos: (Integer) { (P0) -> void } -> :r0
          | (String) { (P1) -> void } -> :r1
   def vary: () { (P0, ?P1) -> void } -> :r0
+  def one: (Integer) { (P0) -> void } -> :r0
   def gra: (Integer, Integer) { (P0) -> void } -> :r0
          | (String, Integer) { (P1) -> void } -> :r1
          | (Symbol) { (P2) -> void } -> :r2

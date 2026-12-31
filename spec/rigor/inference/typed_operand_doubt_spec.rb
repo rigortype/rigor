@@ -156,6 +156,7 @@ RSpec.describe Rigor::Inference::TypedOperandDoubt, type: :runner do
     "a store under another literal key" => "c.n ||= (h[:z] = 's')",
     "a store into another receiver" => "g = {}\n  c.n ||= (g[:k] = 's')",
     "a store into a block parameter of the same name" => "c.n ||= [{}].map { |h| h[:k] = 's' }",
+    "a write `defined?` never runs" => "defined?(h[:k] = 's')",
     "a method definition that stores into its own parameter" => "c.n ||= (def o(h) = h.store(:k, 's'))",
     "a write the evaluator runs" => "h[:k] += 1",
     "a slot stored afresh after the write" => "c.n ||= (h[:k] = 's')\n  h = {}\n  h[:k] ||= 0"
@@ -220,10 +221,45 @@ RSpec.describe Rigor::Inference::TypedOperandDoubt, type: :runner do
     RUBY
   end
 
-  it "marks no slot of a receiver the write does not name" do
+  # The proof that a left operand decides `&&` / `||` types the receiver of the call it ends in, and there is none here.
+  {
+    "a core method on the left of `||`" => 'format("%s", key) || "n"',
+    "a core method on the left of `&&`" => 'sprintf("%s", key) && key',
+    "`raise` on the left of `||`" => 'raise("x") || key',
+    "a project method on the left of `&&`" => "names(key) && key"
+  }.each do |form, operation|
+    ["h = {}\n  h[:k] ||= 0", "return unless s =~ /(a)/"].each do |before|
+      it "analyses the file past #{form}, after `#{before.lines.last.strip}`" do
+        found = diagnostics(<<~RUBY)
+          def names(x) = [x]
+
+          def m(s, key)
+            #{before}
+            y = #{operation}
+            puts y
+          end
+
+          def later = 1.upcase
+        RUBY
+        expect(found.select { |d| d.severity == :error }.map(&:message)).to eq(["undefined method `upcase' for 1"])
+      end
+    end
+  end
+
+  {
+    "a receiver the write does not name" => "g = {}\ng[key] = 5",
+    "a lambda parameter of the same name" => "h = {}\n->(h) { h[:k] = 5 }"
+  }.each do |form, source|
+    it "marks no slot for #{form}" do
+      scope = Rigor::Scope.empty.with_indexed_narrowing(:local, :h, :k, Rigor::Type::Combinator.constant_of(0))
+      write = Prism.parse(source).value.statements.body.last
+      expect(described_class.mark(write, scope).report_doubts).to be_empty
+    end
+  end
+
+  it "leaves the scope as it is where a caller has no node to evaluate" do
     scope = Rigor::Scope.empty.with_indexed_narrowing(:local, :h, :k, Rigor::Type::Combinator.constant_of(0))
-    write = Prism.parse("g = {}\ng[key] = 5").value.statements.body.last
-    expect(described_class.mark(write, scope).report_doubts).to be_empty
+    expect(Rigor::Inference::StatementEvaluator.new(scope: scope).evaluate(nil).last).to equal(scope)
   end
 
   # An operand is typed apart from the ones before it when they left another scope object, so a mark that made or saved

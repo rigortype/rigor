@@ -22,4 +22,4 @@ The third: a false report on a correct program outranks a lost true one (ADR-5),
 
 ## To undo
 
-Remove `TypedOperandDoubt` and its call in `StatementEvaluator#evaluate`, the `:typed` and `:plain` rows of `ReportDoubt::DECLINING_RULES`, and the two paragraphs in the specification. Nothing else depends on the mark.
+Revert the commit that adds `TypedOperandDoubt`, but keep the first line of `OperandProof.outermost_call_declared?` and its examples, which fix a crash of their own. `ReportDoubt`, `DoubtTrigger` and `Scope` call the module too, so removing it alone is not enough.

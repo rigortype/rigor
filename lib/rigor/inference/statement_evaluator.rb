@@ -3465,7 +3465,7 @@ module Rigor
       # operand that left another scope than it was entered with would have the ones after it typed apart
       # ({#thread_operand}), which changes types.
       def typed_operand_entry(node)
-        return @scope if @in_operand || @scope.indexed_narrowings.empty?
+        return @scope if node.nil? || @in_operand || @scope.indexed_narrowings.empty?
         return TypedOperandDoubt.mark_held(node, @scope) { |held| typed_part(held) } unless
           SEQUENCED_NODES.include?(node.class)
 
@@ -3473,10 +3473,10 @@ module Rigor
       end
 
       # The part of `node` that is typed and never evaluated, or nil for none. The arguments of a `yield` or `super` are
-      # evaluated ({#thread_passed_arguments}), also where a `super` has a block.
+      # evaluated ({#thread_passed_arguments}), also where a `super` has a block. `defined?` runs nothing.
       def typed_part(node)
         klass = node.class
-        return if klass == Prism::SuperNode
+        return if [Prism::SuperNode, Prism::DefinedNode].include?(klass)
 
         RaiseSources.typed_operands(node) if TYPED_OPERAND_NODES.include?(klass) ||
                                              !(HANDLERS.key?(klass) || OPERAND_CONTAINERS.include?(klass))

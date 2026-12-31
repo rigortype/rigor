@@ -5,7 +5,9 @@ require "prism"
 require_relative "../analysis/dependency_recorder"
 require_relative "../source/node_children"
 require_relative "../type"
+require_relative "global_write_census"
 require_relative "guard_rebinding"
+require_relative "intervening_ivar_reset"
 require_relative "project_method_ownership"
 
 module Rigor
@@ -36,8 +38,17 @@ module Rigor
     # nothing. Past {Search::DEF_BUDGET} bodies the search answers that it reaches. A `define_method` method that calls
     # a writer is not followed (only its own writes count), and a method core code calls back without the program
     # spelling it (`puts obj` runs `obj.to_s`) is read as the core method alone, as {GuardRebinding} reads it.
+    #
+    # Issue #4478 — a `yield` or `super` in the node itself, a proc's call (`blk.call`) or a forwarded block
+    # (`each(&blk)`) runs a block or a superclass method that is not in view, so it reaches any writer but the method
+    # that holds it ({.unseen_writer?}), one no `def` table places ({GlobalWriteCensus::UNPLACED}) included. One in a
+    # body the search follows is not counted: its block is the call's, which is read where it is written.
     module GlobalWriterReach
       EMPTY = Set.new.freeze
+      UNPLACED = Set[GlobalWriteCensus::UNPLACED].freeze
+      # The classes whose `call` runs code the call does not name.
+      PROC_CLASSES = Set["Proc", "Method"].freeze
+      private_constant :UNPLACED, :PROC_CLASSES
 
       module_function
 
@@ -59,11 +70,82 @@ module Rigor
       # comment).
       def may_write?(node, name, scope)
         writers = writers(scope, name)
-        return false if writers.empty?
+        # Asked first: a program's test files write many globals only in blocks, and the scan below is the dear part.
+        return false if writers.empty? || (writers == UNPLACED && !runs_unseen_code?(node, scope))
         return false unless GuardRebinding.may_rebind?(node, scope)
+        return true if runs_unseen_code?(node, scope) && unseen_writer?(writers, name, node, scope)
+
         return true if writers.include?(nil) || unresolved_call?(node, scope)
 
         Search.new(scope, writers).reaches?(node)
+      end
+
+      # Whether `node` holds a `yield` or a `super` of its own method, or runs or forwards a block it holds in a local.
+      # Kept for the node and scope last asked about, which each bound global asks of in turn.
+      def runs_unseen_code?(node, scope)
+        cached = @unseen_code
+        return cached[2] if cached && cached[0].equal?(node) && cached[1].equal?(scope)
+
+        found = unseen_code?(node, scope)
+        @unseen_code = [node, scope, found].freeze
+        found
+      end
+
+      def unseen_code?(node, scope)
+        case node
+        when Prism::YieldNode, Prism::SuperNode, Prism::ForwardingSuperNode, Prism::ForwardingArgumentsNode
+          return true
+        when Prism::BlockArgumentNode
+          return true if node.expression.nil? || node.expression.is_a?(Prism::LocalVariableReadNode)
+        when Prism::CallNode then return true if proc_call?(node, scope)
+        when Prism::DefNode then return false
+        end
+        node.rigor_each_child { |child| return true if unseen_code?(child, scope) }
+        false
+      end
+
+      # `blk.call` on a local, unless the local is known to hold something other than a proc or a method object: the
+      # search follows the `call` of a service object by name.
+      def proc_call?(node, scope)
+        return false unless InterveningIvarReset.proc_call?(node)
+
+        targets = ProjectMethodOwnership.targets(GuardRebinding::ScanScope.dispatch_type(node.receiver, scope))
+        targets.nil? || targets.empty? || targets.any? { |class_name, _| PROC_CLASSES.include?(class_name) }
+      end
+
+      # Whether a write other than the method around `node` makes may be one of `writers`, the methods writing `global`:
+      # false only when they name one method, `node` sits in a `def` of that name, and no other `def` of it writes
+      # `global`.
+      def unseen_writer?(writers, global, node, scope)
+        name = writers.first
+        return true if writers.size > 1 || name.nil?
+
+        around, others = definitions(name, scope).partition { |definition| holds?(definition, node) }
+        around.empty? || others.any? { |definition| writes?(definition, global) }
+      end
+
+      # The project's `def`s of `name`, on any class.
+      def definitions(name, scope)
+        Analysis::DependencyRecorder.read_name(:defines, name) if Analysis::DependencyRecorder.active?
+        (def_index(scope)[name] || []).filter_map do |class_name, kind|
+          kind == :singleton ? scope.singleton_def_for(class_name, name) : scope.user_def_for(class_name, name)
+        end
+      end
+
+      def writes?(node, global)
+        case node
+        when Prism::GlobalVariableWriteNode, Prism::GlobalVariableOrWriteNode, Prism::GlobalVariableAndWriteNode,
+             Prism::GlobalVariableOperatorWriteNode, Prism::GlobalVariableTargetNode
+          return true if node.name == global
+        end
+        node.rigor_each_child { |child| return true if writes?(child, global) }
+        false
+      end
+
+      # Whether `node` is written inside `definition`, which may come from another parse of the same source.
+      def holds?(definition, node)
+        definition.start_offset <= node.start_offset && node.end_offset <= definition.end_offset &&
+          definition.location.send(:source).source == node.location.send(:source).source
       end
 
       # The method names that write `name` (nil for an anonymous writer). Records the census key, so a file that
@@ -166,7 +248,7 @@ module Rigor
           scan(node)
           until @queue.empty?
             name = @queue.shift
-            definitions = definitions_of(name)
+            definitions = GlobalWriterReach.definitions(name, @scope)
             enqueue(:method_missing) if definitions.empty?
             definitions.each { |definition| read_def(definition) }
           end
@@ -182,14 +264,6 @@ module Rigor
           reached! if @read > DEF_BUDGET
           scan(definition.parameters)
           scan(definition.body)
-        end
-
-        def definitions_of(name)
-          Analysis::DependencyRecorder.read_name(:defines, name) if Analysis::DependencyRecorder.active?
-          targets = GlobalWriterReach.def_index(@scope)[name] || []
-          targets.filter_map do |class_name, kind|
-            kind == :singleton ? @scope.singleton_def_for(class_name, name) : @scope.user_def_for(class_name, name)
-          end
         end
 
         def scan(node)

@@ -141,4 +141,32 @@ RSpec.describe "incremental edges for the global write census (#2158)" do
       expect([mismatches(recheck.diagnostics), full_run(dir)]).to eq([[], []])
     end
   end
+
+  # Issue #4478 — a global past a `yield` reads whether other code of the project writes it.
+  describe "a global past a yield" do
+    def mismatches(diagnostics)
+      found = diagnostics.select { |d| d.rule == "call.undefined-method" && File.basename(d.path) == "use.rb" }
+      found.map { |d| [File.basename(d.path), d.line] }.sort
+    end
+
+    def use = "class Use\n  def run\n    $set = nil\n    yield\n    $set.upcase\n  end\nend\n"
+
+    {
+      "a block outside any method" => ["Use.new.run { $set = 's' }\n", "Use.new.run { 1 }\n"],
+      "a method of the same name" =>
+        ["class Other\n  def run = $set = 's'\nend\n", "class Other\n  def run = 1\nend\n"],
+      "a longer method of the same name at the same offset" =>
+        ["class Oth\n  def run = ($set = 's'; [#{'1, ' * 40}])\nend\n",
+         "class Oth\n  def run = [#{'1, ' * 40}]\nend\n"],
+      "a `define_method` of the same name" =>
+        ["class Other\n  define_method(:run) { $set = 's' }\nend\n", "class Other\n  define_method(:run) { 1 }\nend\n"],
+      "a method of the same name on an object" =>
+        ["OBJ = Object.new\ndef OBJ.run = $set = 's'\n", "OBJ = Object.new\ndef OBJ.run = 1\n"]
+    }.each do |writer, (writing, quiet)|
+      it "re-checks the reader when #{writer} starts or stops writing it" do
+        expect_edit(before: writing, after: quiet, first: [], second: [["use.rb", 5]], use:)
+        expect_edit(before: quiet, after: writing, first: [["use.rb", 5]], second: [], use:)
+      end
+    end
+  end
 end

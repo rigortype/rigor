@@ -298,10 +298,11 @@ RSpec.describe "a `super` block or a parameter default withholds reports on what
     expect(reported(source)).to eq([])
   end
 
-  it "changes no type" do
-    # Ruby has 5 where the engine still reads 0.
+  it "drops the type of what a `super` block rebinds, and changes none for a parameter default" do
+    # Ruby has 5 past the `super` (#4478), and 0 past the lambda, which nothing calls.
     source = "require \"rigor/testing\"\ninclude Rigor::Testing\n" \
-             "#{under_super("x = 0\nsuper { x = 5 }\nassert_type(\"0\", x)")}"
+             "#{under_super("x = 0\nsuper { x = 5 }\nassert_type(\"Dynamic[top]\", x)\n" \
+                            "y = 0\n->(a = (y = 5)) { a }\nassert_type(\"0\", y)")}"
     expect(analyze(source).diagnostics.map(&:message).grep(/\Aassert_type /)).to eq([])
   end
 end

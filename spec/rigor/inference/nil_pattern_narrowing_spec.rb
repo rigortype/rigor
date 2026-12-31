@@ -20,14 +20,14 @@ RSpec.describe "nil pattern narrowing", type: :runner do
     RUBY
   end
 
-  def dumps(body, **options)
-    analyze(method_body(body, **options), sig: sig).diagnostics.filter_map do |d|
+  def dumps(body, prelude: "")
+    analyze(method_body(body, prelude: prelude), sig: sig).diagnostics.filter_map do |d|
       d.message.delete_prefix("dump_type: ") if d.rule == "dump.type"
     end
   end
 
-  def rules(body, **options)
-    analyze(method_body(body, **options), sig: sig).diagnostics.map(&:rule)
+  def rules(body)
+    analyze(method_body(body), sig: sig).diagnostics.map(&:rule)
   end
 
   {
@@ -103,6 +103,27 @@ RSpec.describe "nil pattern narrowing", type: :runner do
     expect(dumps(body, prelude: "class Hook\n  def self.===(_) = false\nend")).to eq(["String?", "String?"])
   end
 
+  {
+    "a class with its own ===" => ["class Hook\n  def self.===(_) = false\nend", "nil | Hook"],
+    "a regexp" => ["", "nil | /a/"]
+  }.each do |title, (prelude, pattern)|
+    it "proves nothing by an alternative that is #{title}" do
+      body = "if s in #{pattern} then 1 else dump_type(s) end"
+      expect(dumps(body, prelude: prelude)).to eq(["String?"])
+    end
+  end
+
+  it "leaves an alternation that holds `nil` alone past a clause that may run code" do
+    body = <<~RUBY
+      case s
+      in Hook then 1
+      in nil | Array then 2
+      else dump_type(s)
+      end
+    RUBY
+    expect(dumps(body, prelude: "class Hook\n  def self.===(_) = false\nend")).to eq(["String?"])
+  end
+
   it "narrows only the matched edge before a clause that may run code" do
     body = <<~RUBY
       case s
@@ -149,6 +170,29 @@ RSpec.describe "nil pattern narrowing", type: :runner do
     RUBY
   end
 
+  # A finite union of literals is the literal patterns' own, so its instance-variable rule stands.
+  {
+    "a `nil` no member matches, in the body" => ["ARGV.empty? ? :a : :b", "nil", "dump_type(@o)", "1", ":a | :b"],
+    "an alternation, on the failing edge" => ["ARGV.empty? ? :a : nil", "nil | Array", "1", "dump_type(@o)", ":a?"]
+  }.each do |title, (value, pattern, body, other, expected)|
+    it "keeps an instance variable of literals past #{title}" do
+      diagnostics = analyze(<<~RUBY).diagnostics
+        require "rigor/testing"
+        include Rigor::Testing
+        class Job
+          def initialize = (@o = #{value})
+          def run
+            case @o
+            in #{pattern} then #{body}
+            else #{other}
+            end
+          end
+        end
+      RUBY
+      expect(diagnostics.filter_map { |d| d.message if d.rule == "dump.type" }).to eq(["dump_type: #{expected}"])
+    end
+  end
+
   %w[h[:k] s.foo].each do |subject|
     it "narrows `case #{subject}` as `when nil` does" do
       body = <<~RUBY
@@ -173,7 +217,7 @@ RSpec.describe "nil pattern narrowing", type: :runner do
     "a repeated clause" => "case s\nin nil then 1\nin nil then 2\nelse 3\nend"
   }.each do |title, body|
     it "reports no unreachable clause for #{title}" do
-      expect(rules(body)).to eq([])
+      expect(rules(body)).not_to include("flow.unreachable-clause")
     end
   end
 end

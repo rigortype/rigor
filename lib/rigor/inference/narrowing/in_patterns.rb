@@ -13,8 +13,8 @@ module Rigor
   module Inference
     module Narrowing
       # The `in` patterns whose edges say something about the subject: a bare class (ADR-47 WD3a) and a value pattern
-      # of literals alone (issue #4255), and the `nil`, `true` and `false` a wider type loses (issue #4385). Plain functions on Prism nodes and `Rigor::Type` values; binding them into a
-      # scope is `Narrowing`'s.
+      # of literals alone (issue #4255), and the `nil`, `true` and `false` a wider type loses (issue #4385). Plain
+      # functions on Prism nodes and `Rigor::Type` values; binding them into a scope is `Narrowing`'s.
       module InPatterns
         NO_NAMES = [].freeze
 
@@ -129,12 +129,8 @@ module Rigor
         # of one keeps its unmatched edge (issue #4255).
         def singleton_edges(subject, pattern, scope, reader, rewritten = NO_NAMES)
           nodes = singleton_alternatives(pattern)
-          return nil if nodes.empty? || may_run_code?(pattern, scope) ||
-                        MatchRebinding::Operands.known_regexp_pattern?(pattern, scope)
-
-          slot = Narrowing.send(:case_subject_slot, subject, scope)
+          slot = singleton_slot(subject, pattern, scope, rewritten) unless nodes.empty?
           return nil unless slot
-          return nil if (rewritten | OperandEffects.written_variables(pattern)).map(&:to_sym).include?(slot.name)
 
           finite = literal_types(slot.current, [Type::Combinator.constant_of(nil)])
           literals = literal_nodes(pattern)
@@ -142,6 +138,17 @@ module Rigor
 
           matched, unmatched = Narrowing.send(reader, subject, nodes, scope)
           [literals&.size == nodes.size ? matched : scope, finite && slot.kind == :ivar ? scope : unmatched]
+        end
+
+        # The slot {.singleton_edges} narrows, or nil: the pattern runs no code and matches no Regexp, and nothing
+        # it or an enclosing chain writes is the subject.
+        def singleton_slot(subject, pattern, scope, rewritten)
+          return nil if may_run_code?(pattern, scope) ||
+                        MatchRebinding::Operands.known_regexp_pattern?(pattern, scope)
+
+          slot = Narrowing.send(:case_subject_slot, subject, scope)
+          slot unless slot.nil? ||
+                      (rewritten | OperandEffects.written_variables(pattern)).map(&:to_sym).include?(slot.name)
         end
 
         # {.singleton_edges} for an `in` clause, placed as {.clause_scopes} places one of literals.

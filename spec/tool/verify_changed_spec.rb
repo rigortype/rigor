@@ -320,7 +320,7 @@ RSpec.describe "bin/verify-changed spec selection" do
     harness = File.read(File.join(root, "spec/integration/support/fixture_harness.rb"))
     entry = harness[/DEFAULT_ENTRY = "(.+)"/, 1]
     expect(entry).to eq("demo.rb")
-    expect(File.read(script)).to include("/#{entry}\" ]]")
+    expect(File.read(script)).to include("/#{entry}\"; then")
   end
 
   it "refuses the stand-in diff outside --list-specs, rather than reporting OK" do
@@ -781,7 +781,8 @@ RSpec.describe "bin/verify-changed spec selection" do
   end
 
   # #4494: one loop handles both, so a deleted path selects what an edit to it would. The first group pins that per
-  # rule on this tree; the second deletes files for real, for what depends on the file being gone.
+  # rule on this tree; the second deletes files for real, for what depends on the file being gone. A glob stands for a
+  # script, fixture or plugin, whose name written here would make an edit to it select this file.
   describe "a deleted file" do
     {
       "a lib/ file with a mirror spec" => "lib/rigor/analysis/baseline.rb",
@@ -790,14 +791,13 @@ RSpec.describe "bin/verify-changed spec selection" do
         "lib/rigor/inference/method_dispatcher/contested_overloads.rb",
       "a sig/ file" => "sig/rigor/effects/object_effects.rbs",
       "a tool/ script" => "tool/gate_lanes.rb",
-      "a bin/ script" => "bin/land-pr",
-      "a flat fixture" => "spec/integration/fixtures/aliased_mutation_receiver.rb",
+      "a bin/ script" => "bin/*",
+      "a flat fixture" => "spec/integration/fixtures/*.rb",
       "a support file one spec uses" => "spec/support/ancestry_walker_scan.rb",
-      "a plugin file" => "plugins/rigor-sinatra/lib/rigor/plugin/sinatra.rb"
-    }.each do |kind, path|
+      "a plugin file" => "plugins/rigor-*/lib/**/*.rb"
+    }.each do |kind, pattern|
       it "selects for #{kind} what an edit to it selects" do
-        raise "#{path} is gone from the tree; name another" unless File.exist?(File.join(root, path))
-
+        path = Dir.glob(pattern, base: root).min || raise("no file matches #{pattern}; name another")
         edited, = selection_for(path)
         expect(edited).not_to be_empty
         deleted, uncovered = selection_for(path, deleted: true)

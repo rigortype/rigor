@@ -20,11 +20,11 @@ The mark needs a trigger. A scan for the write nodes under the loop answers it f
 
 ## Decision
 
-The mark, on each name a write node under the loop names. It stands at the loop's head and past the loop, until a write that certainly runs. After a condition that writes the name, it stands only where the type the condition stored holds a literal value, since `while ($job = queue.shift)` gives a type every run shares.
+The mark, on each name a write node under the loop names. It stands at the loop's head and past the loop, until a write that certainly runs. After a condition that writes the name, it stands only where the type the condition stored holds a literal value, since a type without one, as in `while ($job = queue.shift)`, usually covers every run. It does not where the condition reads what the body rewrites: `while ($pc = v)`, with `v` `nil` before the loop and `v = "s"` in the body, keeps its false report. That is a known limit.
 
-One name is left out: where the type is already that of all the program's writes of it, and the loop writes it by plain assignments alone, no pass can have stored another value. Without that exception the change lost a possible `nil` the suite pins (`return unless $sep; while i < 2; copy = $sep; copy.length; $sep = nil; i += 1; end`, [#1429](https://github.com/rigortype/rigor/issues/1429)).
+One name is left out: where the type is already that of all the file's writes of it, and the loop writes it by plain assignments alone, no pass can have stored another value. Without that exception the change lost a possible `nil` the suite pins (`return unless $sep; while i < 2; copy = $sep; copy.length; $sep = nil; i += 1; end`, [#1429](https://github.com/rigortype/rigor/issues/1429)).
 
-The price is true reports on such a name: `$x.no_such_method` at the head of a loop that writes `$x`, a possible `nil` a loop that never ran would leave, and a comparison past the loop that never holds. ADR-101 makes the same trade for a lookup's `nil`: the type stays and the report is withheld.
+The price is true reports on such a name: `$x.no_such_method` at the head of a loop that writes `$x`, a possible `nil` a loop that never ran would leave, a comparison past the loop that never holds, and a report on a variable assigned from an expression that merely reads the name (`msg = "n=#{$n}"; msg.no_such`). ADR-101 makes the same trade for a lookup's `nil`: the type stays and the report is withheld.
 
 The issue stays open for the types.
 

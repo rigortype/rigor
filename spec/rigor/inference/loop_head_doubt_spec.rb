@@ -697,6 +697,13 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
         end
       end
 
+      # Ruby: Infinity from the second pass on. The receiver is the doubtful half of the division here.
+      it "flow.always-raises, where the loop writes the receiver" do
+        line = "puts(%v / 0) if i > 0"
+        expect_reports(looped(line, start: "1", rebind: "%v = 2.0"), [])
+        expect_reports(looped(line, start: "1", rebind: "puts i"), [["flow.always-raises", 6]])
+      end
+
       # Ruby: "s" on every path, since the body runs before the condition is first asked.
       it "call.possible-nil-receiver" do
         source = "def run(c)\n  %v = c ? nil : 'a'\n  begin\n    %v = 's'\n  end while c\n  v = %v\n  v.size\nend\n"
@@ -793,6 +800,8 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
     it "still reports on what the predicate stores, where the type holds no literal value" do
       source = "def run(c)\n  while (%v = c ? Object.new : nil)\n    %v.no_such_method\n  end\nend\n"
       expect_reports(source, [["call.undefined-method", 4]])
+      # Another plain write gives the name's writes together another type than the one the predicate stored.
+      expect_reports(source.sub("  while", "  %v = 'a'\n  while"), [["call.undefined-method", 5]])
     end
 
     # Ruby raises NoMethodError in each: `$~` and `$_` have rules of their own.
@@ -803,7 +812,7 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
       end
     end
 
-    # Ruby prints nothing. The type is that of every write the program makes, so no pass has stored another value.
+    # Ruby prints nothing. The type is that of every write the file makes, so no pass has stored another value.
     it "still reports where the type holds every write of the name, and all of them are plain" do
       source = "def run(o)\n  %v = 'a'\n  for i in o do %v = 'z' end\n  puts 'b' if %v == 'b'\nend\n"
       expect_reports(source, [["flow.always-truthy-condition", 5]])
@@ -852,7 +861,7 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
       expect(roots.map(&:object_id).tally.values.uniq).to eq([1])
     end
 
-    # Ruby prints "b" and "five" for each; `master` reports both, and so does this.
+    # Ruby raises nothing in each and runs the reported line; `master` reports each, and so does this.
     describe "a false report that stays (known limit)" do
       # #3794: the engine hands no global out of a block.
       it "on a global a block that repeats writes" do
@@ -880,12 +889,34 @@ RSpec.describe Rigor::Inference::LoopHeadDoubt, type: :runner do
                  "puts v.size if i == 3\n  end\nend\n"
         expect(reports(source)).to eq([["call.undefined-method", 7]])
       end
+
+      it "on a copy the body makes, read on the next pass before it is made again" do
+        source = "def run\n  w = nil\n  i = 0\n  %v = nil\n  while i < 3\n    puts w.upcase if i > 1\n    " \
+                 "w = %v\n    %v = 's'\n    i += 1\n  end\nend\n"
+        expect_reports(source, [["call.undefined-method", 7]])
+      end
+
+      it "on what the predicate stored from a variable the body rewrites" do
+        source = "def run\n  v = nil\n  i = 0\n  while (%v = v) || i < 2\n    puts %v.upcase if i > 0\n    " \
+                 "v = 's'\n    i += 1\n    break if i > 3\n  end\nend\n"
+        expect_reports(source, [["call.undefined-method", 6]])
+      end
+
+      it "on a name written by `class_variable_set`, through an `alias` or in an operand of a `for` index" do
+        set = looped("puts @@c.upcase if i > 0", start: "nil", rebind: "T.class_variable_set(:@@c, 's')")
+        expect(reports("class T\n#{set.gsub('%v', '@@c')}end\n")).to eq([["call.undefined-method", 6]])
+        aliased = looped("puts $c.upcase if i > 0", start: "nil", rebind: "$d = 's'").gsub("%v", "$c")
+        expect(reports("alias $d $c\n#{aliased}")).to eq([["call.undefined-method", 6]])
+        operand = "def run(a)\n  %v = nil\n  for a[(%v = 's'; 0)] in [1, 2]\n    puts %v.upcase\n  end\nend\n"
+        expect_reports(operand, [["call.undefined-method", 5]])
+      end
     end
 
-    # Ruby raises NoMethodError in the first, and never prints in the second.
+    # Ruby raises NoMethodError in the first and the last, and never prints in the second.
     it "loses a true report on a name the loop writes (known limit)" do
       expect_reports(looped("%v.size", start: "nil", rebind: "%v = 's'"), [])
       expect_reports("def run(o)\n  %v = 0\n  while o do %v = 1 end\n  puts 2 if %v == 2\nend\n", [])
+      expect_reports(looped('msg = "n=#{%v}"; msg.no_such', start: "0", rebind: "%v += 1"), [])
     end
   end
 end

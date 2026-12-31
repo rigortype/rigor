@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../reflection"
+require_relative "falsey_edge"
 require_relative "../type"
 require_relative "../analysis/fact_store"
 require_relative "../source/node_walker"
@@ -4664,6 +4665,7 @@ module Rigor
         right_type, right_scope, truthy_right, falsey_right =
           edges ? eval_with_edges(node.right, right_entry, rewritten) : sub_eval(node.right, right_entry)
         skipped_type = and_node ? Narrowing.narrow_falsey(left_type) : Narrowing.narrow_truthy(left_type)
+        FalseyEdge.record(node, skipped_type, right_type, scope)
 
         # Control never reaches any statement after `a or raise` via the RHS edge — the RHS scope is discarded.
         if branch_terminates?(node.right, right_type)

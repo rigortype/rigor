@@ -365,7 +365,9 @@ module Rigor
       reason: "node => OptimisticOrigin cause; typing records it and reads it back to keep a value nil-free"
     )
     SEQUENCE_DOUBTS = TypingState.table(
-      :sequence_doubts, bound: true, reason: "node => true where a statement list was typed a maybe stale nil or false"
+      :sequence_doubts,
+      bound: true,
+      reason: "node => true for a statement list typed a maybe stale nil or false; `&&` => its falsey-edge members"
     )
     private_constant :DYNAMIC_ORIGINS, :VOID_ORIGINS, :PLUGIN_TYPED_CALLS, :OPTIMISTIC_ORIGINS, :SEQUENCE_DOUBTS
     TypingState.store_field(self, :@dynamic_origins, DYNAMIC_ORIGINS)
@@ -441,7 +443,19 @@ module Rigor
     end
 
     def sequence_doubt?(node)
-      !log_advisory_read(SEQUENCE_DOUBTS, @sequence_doubts, node).nil?
+      log_advisory_read(SEQUENCE_DOUBTS, @sequence_doubts, node) == true
+    end
+
+    # Issue #4165 — the same table holds, for an `&&` node, the members of its value that only its falsey edge put
+    # there ({Inference::FalseyEdge}). No key is both: a statement list is no `&&`.
+    def record_falsey_edge(node, members)
+      TypingState.current.log_bound_write(SEQUENCE_DOUBTS, @sequence_doubts, node, members)
+      @sequence_doubts[node] = members
+      self
+    end
+
+    def falsey_edge_members(node)
+      log_advisory_read(SEQUENCE_DOUBTS, @sequence_doubts, node)
     end
 
     # Whether {#sequence_doubt?} can hold for a node. While a capture is open it always answers yes, so that each node

@@ -2,6 +2,7 @@
 
 require "prism"
 require_relative "../../reflection"
+require_relative "../../inference/falsey_edge"
 require_relative "../../rbs_extended"
 require_relative "../../inference/scope_indexer"
 require_relative "../diagnostic"
@@ -77,9 +78,30 @@ module Rigor
 
           severity = compare_return(declared, inferred)
           return nil if severity.nil?
+          return nil if rests_on_falsey_edge?(declared, inferred, last_expr, inner_scope)
           return nil if declared_only_return?(last_expr, inferred, declared, inner_scope)
 
           build_return_type_mismatch_diagnostic(path, def_node, declared, inferred, severity)
+        end
+
+        # Issue #4165 — whether the mismatch is only that of members a falsey edge put there, which no run produces.
+        # Asked after the body is typed, which records them for its `&&` ({Inference::FalseyEdge}).
+        def rests_on_falsey_edge?(declared, inferred, last_expr, scope)
+          node = unparenthesized(last_expr)
+          return false unless node.is_a?(Prism::AndNode)
+
+          only = scope.falsey_edge_members(node)
+          return false if only.nil? || only.empty?
+
+          rest = Inference::FalseyEdge.members(inferred) - only
+          compare_return(declared, Type::Combinator.union(*rest)).nil?
+        end
+
+        def unparenthesized(node)
+          while node.is_a?(Prism::ParenthesesNode) && node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1
+            node = node.body.body.first
+          end
+          node
         end
 
         # Issue #1362 — a body that ends on a value mixing a builtin global's seed with something else is judged
@@ -218,7 +240,7 @@ module Rigor
         private_class_method :return_type_mismatch_diagnostic, :declared_only_return?, :body_last_expression,
                              :declared_return_type, :receiverless_def_side, :replaced_receiver_def?,
                              :receiver_def_side, :same_def_node?, :compare_return,
-                             :build_return_type_mismatch_diagnostic
+                             :build_return_type_mismatch_diagnostic, :rests_on_falsey_edge?, :unparenthesized
       end
     end
   end

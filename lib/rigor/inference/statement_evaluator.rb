@@ -53,6 +53,7 @@ require_relative "define_method_block_self"
 require_relative "macro_block_self_type"
 require_relative "global_writer_reach"
 require_relative "guard_rebinding"
+require_relative "handed_locals"
 require_relative "self_call_ivar_writes"
 require_relative "opaque_mutation"
 require_relative "direct_ivar_writes"
@@ -632,6 +633,8 @@ module Rigor
         reads = callees.flat_map do |def_node, offset, owner|
           arguments_for_slots(call_node, census_of(owner, :callee_content_mutated_parameters, def_node), offset)
         end
+        # A local the call itself writes is a rebind, which its own reader follows.
+        reads.reject! { |read| HandedLocals.write?(read) }
         callees.size == 1 ? reads : reads.uniq
       end
 
@@ -1293,42 +1296,39 @@ module Rigor
         census == :forwarding_edges ? NO_FORWARDS : forwarding_slots(def_node)
       end
 
-      # The local-variable reads `call_node` passes to the parameters of `mutated`, a `{ name => slot }` census, the
-      # first `offset` arguments not being the callee's (the `:name` of a `send` hand-off, {#resolve_self_callees}).
+      # The reads and writes of the locals ({HandedLocals}) `call_node` passes to the parameters of `mutated`, a
+      # `{ name => slot }` census, the first `offset` arguments not being the callee's (the `:name` of a `send`
+      # hand-off, {#resolve_self_callees}).
       def arguments_for_slots(call_node, mutated, offset)
         return NO_ARGUMENT_READS if mutated.empty?
 
         argument_nodes = call_node.arguments.arguments
         values = mutated.values.uniq
-        reads = values.filter_map do |slot|
+        reads = []
+        values.each do |slot|
           next if slot == ANY_SLOT || slot == ANY_KEYWORD || (slot.is_a?(Integer) && (slot + offset).negative?)
 
           argument = slot.is_a?(Symbol) ? keyword_argument(argument_nodes, slot) : argument_nodes[slot + offset]
-          argument = argument.value if argument.is_a?(Prism::ImplicitNode)
-          argument if argument.is_a?(Prism::LocalVariableReadNode)
+          HandedLocals.each(argument) { |handed| reads << handed }
         end
         reads += rest_arguments(argument_nodes, offset) if values.include?(ANY_SLOT)
         reads += keyword_rest_arguments(argument_nodes) if values.include?(ANY_KEYWORD)
         reads.uniq
       end
 
-      # Every local read passed positionally from `offset` on: what a callee that hands its rest parameter to `super`
+      # Every local passed positionally from `offset` on: what a callee that hands its rest parameter to `super`
       # may mutate ({#super_forwarded_parameters}).
       def rest_arguments(argument_nodes, offset)
-        argument_nodes.drop([offset, 0].max).grep(Prism::LocalVariableReadNode)
+        argument_nodes.drop([offset, 0].max).flat_map { |argument| HandedLocals.enum_for(:each, argument).to_a }
       end
 
-      # Every local read passed as a keyword value: what a callee that hands its keyword rest parameter to `super` may
+      # Every local passed as a keyword value: what a callee that hands its keyword rest parameter to `super` may
       # mutate ({#super_forwarded_parameters}).
       def keyword_rest_arguments(argument_nodes)
         hash = argument_nodes.last
         return NO_ARGUMENT_READS unless hash.is_a?(Prism::KeywordHashNode)
 
-        hash.elements.filter_map do |pair|
-          value = pair.value if pair.is_a?(Prism::AssocNode)
-          value = value.value if value.is_a?(Prism::ImplicitNode)
-          value if value.is_a?(Prism::LocalVariableReadNode)
-        end
+        hash.elements.grep(Prism::AssocNode).flat_map { |pair| HandedLocals.enum_for(:each, pair.value).to_a }
       end
 
       # The slot {#super_forwarded_parameters} gives a keyword rest parameter: every keyword value of the call.
@@ -5813,12 +5813,12 @@ module Rigor
         arguments.each_with_index.reduce(base_scope) do |acc, (argument, index)|
           next acc unless argument.is_a?(Prism::SplatNode)
 
-          read = argument.expression
           at = fixed ? index : nil
           fixed = false
-          next acc unless read.is_a?(Prism::LocalVariableReadNode) && acc.locals.key?(read.name)
-
-          floor_splat_local(read.name, at, callees, acc)
+          HandedLocals.each(argument.expression) do |handed|
+            acc = floor_splat_local(handed.name, at, callees, acc) if acc.locals.key?(handed.name)
+          end
+          acc
         end
       end
 
@@ -6113,8 +6113,7 @@ module Rigor
       end
 
       def floorable_local?(node, scope)
-        node = node.value if node.is_a?(Prism::ImplicitNode)
-        node.is_a?(Prism::LocalVariableReadNode) && scope.locals.key?(node.name) && yield(scope.local(node.name))
+        HandedLocals.any?(node) { |handed| scope.locals.key?(handed.name) && yield(scope.local(handed.name)) }
       end
 
       # `base_scope` with each local `node` passes to a parameter of `mutated` rebound to what the block answers for
@@ -7130,29 +7129,25 @@ module Rigor
         scope.locals.key?(read.name) || AliasMutationFloor.reaches_other_locals?(scope, read, node)
       end
 
-      # True when at least one argument of `node` is a bare local-variable read (positional or keyword value) bound in
-      # the current scope — a cheap pre-filter so the def resolution / body scan only runs for calls that could actually
-      # floor something.
+      # True when at least one argument of `node` (positional or keyword value) hands on a local ({HandedLocals}) bound
+      # in the current scope or by the argument itself — a cheap pre-filter so the def resolution / body scan only runs
+      # for calls that could actually floor something.
       def call_passes_local_argument?(node)
         args = node.arguments
         return false unless args.respond_to?(:arguments)
 
         args.arguments.any? do |arg|
           case arg
-          when Prism::LocalVariableReadNode then passed_local?(arg, node)
-          when Prism::SplatNode
-            arg.expression.is_a?(Prism::LocalVariableReadNode) && scope.locals.key?(arg.expression.name)
+          when Prism::SplatNode then hands_bound_local?(arg.expression)
           when Prism::KeywordHashNode
-            arg.elements.any? do |pair|
-              next false unless pair.is_a?(Prism::AssocNode)
-
-              value = pair.value.is_a?(Prism::ImplicitNode) ? pair.value.value : pair.value
-              value.is_a?(Prism::LocalVariableReadNode) && scope.locals.key?(value.name)
-            end
-          else
-            false
+            arg.elements.any? { |pair| pair.is_a?(Prism::AssocNode) && hands_bound_local?(pair.value) }
+          else HandedLocals.any?(arg) { |handed| HandedLocals.write?(handed) || passed_local?(handed, node) }
           end
         end
+      end
+
+      def hands_bound_local?(argument)
+        HandedLocals.any?(argument) { |handed| HandedLocals.write?(handed) || scope.locals.key?(handed.name) }
       end
 
       # Walk the receiver chain of `node` and fold the escaping-content widening of every block-bearing, escaping

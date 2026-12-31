@@ -219,7 +219,7 @@ RSpec.describe "a `super` block or a parameter default withholds reports on what
         def go
           h = {}
           h[:k] ||= 0
-          wr((h))
+          wr(h.itself)
           y = h[:k]
           super { y = "s" }
           y.upcase
@@ -243,7 +243,7 @@ RSpec.describe "a `super` block or a parameter default withholds reports on what
           super(flag) { x = "s" }
           h = {}
           h[:k] ||= "t"
-          wr((h))
+          wr(h.itself)
           if flag
             p x
           else
@@ -270,7 +270,7 @@ RSpec.describe "a `super` block or a parameter default withholds reports on what
           super(flag) { x = "s" }
           h = {}
           h[:k] ||= "t"
-          wr((h))
+          wr(h.itself)
           if flag
             x = h[:k]
           else

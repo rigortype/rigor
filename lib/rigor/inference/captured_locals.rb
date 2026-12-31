@@ -5,6 +5,7 @@ require "prism"
 require_relative "../source/node_walker"
 require_relative "block_parameter_binder"
 require_relative "element_read_widening"
+require_relative "handed_locals"
 require_relative "index_write_widening"
 require_relative "intervening_ivar_reset"
 require_relative "mutation_widening"
@@ -460,14 +461,22 @@ module Rigor
         site ? site_reads(site) : NO_NAMES
       end
 
-      # A call to a method on `self` (implicit or explicit) that passes a local as an argument — the only kind
-      # the callee floor can report a site for, so the only kind worth resolving.
+      # A call to a method on `self` (implicit or explicit) that passes a local it reads ({HandedLocals}) as an argument
+      # or a keyword's value — the only kind the callee floor can report a site for, so the only kind worth resolving.
       def callee_call?(node)
         return false unless node.is_a?(Prism::CallNode)
         return false unless node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
 
         arguments = node.arguments&.arguments
-        !arguments.nil? && arguments.any?(Prism::LocalVariableReadNode)
+        !arguments.nil? && arguments.any? { |argument| hands_read_local?(argument) }
+      end
+
+      def hands_read_local?(argument)
+        if argument.instance_of?(Prism::KeywordHashNode)
+          return argument.elements.any? { |pair| pair.instance_of?(Prism::AssocNode) && hands_read_local?(pair.value) }
+        end
+
+        HandedLocals.any?(argument) { |handed| !HandedLocals.write?(handed) }
       end
 
       # True when `read` names a variable {.content_mutations} collects: a {.content_target?} which, when it is a

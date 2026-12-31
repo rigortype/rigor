@@ -16,7 +16,8 @@ require "stringio"
 RSpec.describe Rigor::Inference::SlotNarrowingEscape, type: :runner do
   def prelude = %(require "rigor/testing"\ninclude Rigor::Testing\n)
 
-  # What the programs call. `wr` writes the slot of what it is handed and `log` writes nothing.
+  # What the programs call. `wr` writes the slot of what it is handed and `log` writes nothing. The programs hand it
+  # `h.itself` or `h || c`, which the callee floor does not follow: `wr(h)` floors `h` and leaves no slot to mark.
   def helpers
     <<~RUBY
       def wr(x) = x[:k] = 1
@@ -227,7 +228,7 @@ RSpec.describe Rigor::Inference::SlotNarrowingEscape, type: :runner do
   end
 
   it "withholds past a `break` whose arm left a stale value that a plain write after it replaces" do
-    body = "do v = h[:k]; wr((h)); break unless more; v = 2 end"
+    body = "do v = h[:k]; wr(h.itself); break unless more; v = 2 end"
     ["while true #{body}", "until false #{body}", "while c #{body}"].each do |loop_source|
       expect_withheld([loop_source], setup: "h = {}\n  v = 0", check: "if v == 1")
       expect_withheld([loop_source], check: "if v == 1")
@@ -237,13 +238,14 @@ RSpec.describe Rigor::Inference::SlotNarrowingEscape, type: :runner do
 
   # The operands run in order, and one of them writes the slot a later one reads.
   it "withholds on a condition that writes the slot before it reads it, and reports one that reads it first" do
-    ["if wr((h)) && h[:k] == 1", "if (x = wr((h))) && h[:k] == x", "if (wr((h)); h[:k] == 1)",
-     "if log((h), h.store(:z, 1), wr((h))) || h[:k] == 1", "unless wr((h)) && h[:k] == 0",
-     "if !(wr((h)) && h[:k] == 0)", "if (c ? (wr((h)); h[:k] == 1) : false)", "if wr((h)) && (v = h[:k]) && v == 1",
-     "if (begin; wr((h)); h[:k] == 1; end)"].each { |check| expect_withheld([""], check: check) }
+    ["if wr(h.itself) && h[:k] == 1", "if (x = wr(h.itself)) && h[:k] == x", "if (wr(h.itself); h[:k] == 1)",
+     "if log((h), h.store(:z, 1), wr(h.itself)) || h[:k] == 1", "unless wr(h.itself) && h[:k] == 0",
+     "if !(wr(h.itself) && h[:k] == 0)", "if (c ? (wr(h.itself); h[:k] == 1) : false)",
+     "if wr(h.itself) && (v = h[:k]) && v == 1",
+     "if (begin; wr(h.itself); h[:k] == 1; end)"].each { |check| expect_withheld([""], check: check) }
     expect_withheld([""], setup: "o = { a: {} }\n  h = o[:a]", check: "if (o[:a][:k] = 1) && h[:k] == 1")
-    expect_withheld(["puts(wr((h)) && h[:k] == 1 ? 'm0' : 'no')"], check: "if false")
-    expect_reported([""], check: "if h[:k] == 1 && wr((h))")
+    expect_withheld(["puts(wr(h.itself) && h[:k] == 1 ? 'm0' : 'no')"], check: "if false")
+    expect_reported([""], check: "if h[:k] == 1 && wr(h.itself)")
     expect_reported([""], check: "if log(1) || h[:k] == 1")
   end
 
@@ -272,11 +274,12 @@ RSpec.describe Rigor::Inference::SlotNarrowingEscape, type: :runner do
     end
 
     it "withholds on the slot, and on a local bound from it in the body or in the clause" do
-      [retried("h[:k]", "wr((h))"), retried("h[:k]", "nil", "wr((h))"),
-       retried("h[:k]", "wr((h))", raising: "raise 'x' if more"),
-       retried("v", "v = h[:k]; wr((h))"), retried("v", "wr((h))", "v = h[:k]"),
-       retried("w", "w = v; v = h[:k]; wr((h))"),
-       retried("w", "w = v; v = h[:k]; wr((h))", raising: "raise 'x' if (@runs = @runs.to_i + 1) < 4")].each do |source|
+      [retried("h[:k]", "wr(h.itself)"), retried("h[:k]", "nil", "wr(h.itself)"),
+       retried("h[:k]", "wr(h || c)", raising: "raise 'x' if more"),
+       retried("v", "v = h[:k]; wr(h.itself)"), retried("v", "wr(h.itself)", "v = h[:k]"),
+       retried("w", "w = v; v = h[:k]; wr(h.itself)"),
+       retried("w", "w = v; v = h[:k]; wr(h || c)",
+               raising: "raise 'x' if (@runs = @runs.to_i + 1) < 4")].each do |source|
         expect(printed(source)).to include("top")
         expect(folded(source)).to be_empty
         expect(dumped_types(source).uniq).to eq(["0"])
@@ -304,7 +307,7 @@ RSpec.describe Rigor::Inference::SlotNarrowingEscape, type: :runner do
         h = {}
         h[:k] ||= 0
         begin
-          wr((h))
+          wr(h.itself)
           Integer("z")
         rescue ArgumentError
           puts "in_rescue" if h[:k] == 1
@@ -322,11 +325,12 @@ RSpec.describe Rigor::Inference::SlotNarrowingEscape, type: :runner do
   # A later pass reads what an earlier one wrote, so the mark is there before the body is read.
   describe "a loop or block body" do
     it "withholds on a local the body binds from the slot before it writes the slot" do
-      bodies = ["2.times { y = h[:k]; wr((h)) }", "for _i in [1, 2] do y = h[:k]; wr((h)) end",
-                "i = 0; while i < 2 do y = h[:k]; wr((h)); i += 1 end",
-                "i = 0; until i > 1 do y = h[:k]; wr((h)); i += 1 end",
-                "while more do y = h[:k]; wr((h)) end", "until !more do y = h[:k]; wr((h)) end",
-                "2.times { [1].each { y = h[:k] }; wr((h)) }", "l = -> { y = h[:k]; wr((h)) }; l.call; l.call"]
+      bodies = ["2.times { y = h[:k]; wr(h.itself) }", "for _i in [1, 2] do y = h[:k]; wr(h.itself) end",
+                "i = 0; while i < 2 do y = h[:k]; wr(h.itself); i += 1 end",
+                "i = 0; until i > 1 do y = h[:k]; wr(h.itself); i += 1 end",
+                "while more do y = h[:k]; wr(h.itself) end", "until !more do y = h[:k]; wr(h.itself) end",
+                "2.times { [1].each { y = h[:k] }; wr(h.itself) }",
+                "l = -> { y = h[:k]; wr(h.itself) }; l.call; l.call"]
       expect_withheld(bodies, setup: "h = {}\n  y = 0", check: "if y == 1")
     end
 
@@ -338,7 +342,7 @@ RSpec.describe Rigor::Inference::SlotNarrowingEscape, type: :runner do
           begin
             puts "before" if h[:k] == 1
             for x in [1] do log(x) end
-            wr((h))
+            wr(h.itself)
           end
         end
         before_the_body
@@ -357,7 +361,7 @@ RSpec.describe Rigor::Inference::SlotNarrowingEscape, type: :runner do
     expect_reported(["log(1)"], setup: "@name = 1\n  h = {}")
     expect_reported(["puts(x == h.size); log(x)"], setup: "h = {}\n  x = 1")
     expect_reported(["x = +'a'; x << 'b'"], setup: "@d = { a: 1 }\n  h = @d.dup")
-    expect_reported(["if c then wr((h)); h = {}; h[:k] ||= 0 end"])
+    expect_reported(["if c then wr(h.itself); h = {}; h[:k] ||= 0 end"])
     expect_reported([""], slot: "h[:k] ||= [log({ v: h }), 0].last")
   end
 
@@ -375,7 +379,7 @@ RSpec.describe Rigor::Inference::SlotNarrowingEscape, type: :runner do
   it "withholds where the slot, the copy or the String hands on more than that" do
     expect_withheld(["write_in(**o)"], setup: "o = { a: {} }\n  h = o[:a]")
     expect_withheld(["append_all(**h)", "append(h[:k])"], slot: 'h[:k] ||= +"a"', check: 'unless h[:k] == "a"')
-    expect_withheld(["log(\"\#{wr((h))}\")", "s = \"\#{g = h}\"; g[:k] = 1; log(s)"])
+    expect_withheld(["log(\"\#{wr(h.itself)}\")", "s = \"\#{g = h}\"; g[:k] = 1; log(s)"])
     # The slot read is itself one that holds the object by now, stored through another name.
     expect_withheld(["wr_hash(o[:n])"],
                     setup: "i = {}; o = {}; o.key?(i); o[:n] ||= 0; put((o), (i))\n  h = (c ? i : {})")

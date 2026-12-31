@@ -119,14 +119,28 @@ record its version as `generated_from.rbs_version`: run
 Re-audit `lib/rigor/cache/rbs_environment_marshal_patch.rb` on every
 `rbs` bump; a green CI run does not cover it:
 
-- Every hook installs behind `unless method_defined?(:_dump)`. An `rbs`
-  that ships its own `_dump` while still memoising `@hash` makes the
-  patch silently inert, so check the guard, not only the memoisation.
+- Each hook installs only where the class lacks it: `:_dump` on
+  `Location`, `Namespace` and `TypeName`, `:marshal_dump` on
+  `AST::Comment` and `AST::Annotation`. An `rbs` that ships either
+  method makes that hook silently inert, and Marshal prefers
+  `marshal_dump` over a `_dump` the patch adds, so look for both names
+  on all five classes, not only for the memoisation.
 - `grep -rn '@hash'` over the new `rbs`'s `lib/`: a hit outside the
   type-name and namespace sites the patch names is a new carrier.
 - Invalid UTF-8 handed to `RBS::Parser` raises a bare `ArgumentError`.
   Every externally fed parse site, including a new one, needs the
   pre-guard `Environment::RbsLoader.invalid_encoding?` provides.
+
+## When the bump moves `prism`
+
+The gemspec admits `prism >= 1.0, < 3.0`, and `make verify` proves only the
+version in `Gemfile.lock`. CI's `prism-compat` job runs a named list of specs
+and the self-check on prism 1.x, so a new spec that depends on the prism line
+has to be added to that list. The majors differ in node classes, bundled RBS
+and the parse of a few literals; the engine reads those through
+`Source::PrismNodeClasses`, `Source::BlockParameter` and
+`RbsLoader::PRISM_LINE_VENDORED_DIRS`, so a new difference goes there rather
+than into a caller.
 
 ## Layer 2 — Nix Flake dev environment (`nix flake update`)
 
@@ -182,14 +196,16 @@ incompatible `libruby`.
 
 The rebuild dependency makes the order matter when both layers move:
 
-1. Layer 1: `bundle update`, then regenerate `nix/` (a no-op when nothing
+1. Before any update: measure the allocation baseline
+   (§ "Record the perf-gate shift").
+2. Layer 1: `bundle update`, then regenerate `nix/` (a no-op when nothing
    it resolves moved; same commit) and, when `rbs` moved, the builtin
    catalogs (same commit); review, commit.
-2. Layer 2: `nix flake update`, commit.
-3. **After** the Flake update, rebuild the native extensions against the
+3. Layer 2: `nix flake update`, commit.
+4. **After** the Flake update, rebuild the native extensions against the
    freshly-rebuilt Ruby:
    `rm -rf vendor/bundle && nix develop --command bundle install`.
-4. `make verify` — must run *after* step 3, or the stale extensions fail it.
+5. `make verify` — must run *after* step 4, or the stale extensions fail it.
 
 ## Verify
 

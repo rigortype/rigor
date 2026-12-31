@@ -59,21 +59,21 @@ What the script writes for you:
 - a `TOPICS` entry in `tool/extract_builtin_catalog.rb` (matching the existing two-space indentation);
 - a `BASE_CLASS_VARS` row when `--rb-global` is given;
 - `lib/rigor/inference/builtins/<topic>_catalog.rb` (loader stub with a `TODO(blocklist curation)` marker);
-- a `CATALOG_BY_CLASS` row plus the `require_relative` line in `constant_folding.rb`;
-- `spec/integration/fixtures/<topic>_catalog.rb` (fixture stub with a `TODO(scaffold)` marker);
-- a `describe` block in `spec/integration/type_construction_spec.rb`;
+- a `CATALOG_BY_CLASS` row plus the `require_relative` line in `constant_folding.rb`; with `--module`, a `MODULE_CATALOGS` row instead;
+- `spec/integration/fixtures/<topic>_catalog.rb` (fixture stub with a `TODO(scaffold)` marker), not with `--module`;
+- a `describe` block in `spec/integration/type_construction_spec.rb`, not with `--module`;
 - with `--extract`, runs `bundle exec ruby tool/extract_builtin_catalog.rb <topic>` so the YAML is in place by the time you start curating.
 
 What you still do by hand (the script prints this checklist on exit):
 
 1. Read `data/builtins/ruby_core/<topic>.yml` and curate the blocklist in the loader file (Stage 5).
-2. Replace the placeholder `assert_type` lines in the fixture with the receiver-specific projections (Stage 7).
-3. Add a changelog fragment under `changelog.d/<section>/` (Stage 9).
-4. Run `make verify-changed`, commit, and push a Draft PR for CI (Stage 8).
+2. Replace the placeholder in the fixture with the receiver-specific `assert_type` projections; for a module, add the fixture yourself, through a class that includes it (Stage 7).
+3. Run `make verify-changed`, commit, and push a Draft PR for CI (Stage 8).
+4. Add a changelog fragment under `changelog.d/<section>/`, which links that PR (Stage 9).
 
-Pass `--dry-run` to preview the planned edits without writing. Pass `--init-fn` / `--rbs` to override the defaults when the upstream layout differs (e.g. `Init_DateCore` instead of `Init_Date`, or a multi-class RBS).
+Pass `--dry-run` to preview the planned edits without writing. Pass `--init-fn` when the function that registers the methods is not `Init_<ClassName>` (`Init_date_core`, `InitVM_Struct`; see Stage 1), and `--rbs` when the signatures are not in `core/<topic>.rbs`.
 
-The remaining stages below describe the underlying procedure for cases the script cannot handle (modules with `rb_m*` mixins, multi-class topics like Numeric where `Init_Numeric` defines Integer + Float + Numeric simultaneously, prelude paths whose name does not match the topic — like Time's `timev.rb`).
+The script aborts without writing when it cannot find where a row belongs. It handles one class or module per topic. The remaining stages describe the underlying procedure, for reviewing what it wrote and for a multi-class topic such as Numeric, where `Init_Numeric` defines Integer, Float and Numeric: add the other classes' `rbs_paths` and `CATALOG_BY_CLASS` rows by hand.
 
 ### Stage 1 — Locate the upstream sources
 
@@ -82,10 +82,10 @@ Confirm the C source is in `references/ruby` and the signatures are in the locke
 ```sh
 ls references/ruby/<topic>.c references/ruby/<topic>.rb 2>&1
 ls "$(nix develop --command bundle show rbs)"/core/<class>.rbs
-grep -n "^Init_<Topic>" references/ruby/<topic>.c
+grep -nE "^Init(VM)?_" references/ruby/<topic>.c
 ```
 
-The `<topic>.rb` prelude is OPTIONAL — many classes do not have one (string.c, file.c, …). If the C file lacks an `Init_<Topic>(void)` block at module scope, the extractor cannot find it; either point to the actual init function (e.g. `Init_HashImpl`) or fall back to a hand-rolled catalogue.
+The `<topic>.rb` prelude is OPTIONAL — many classes do not have one (string.c, file.c, …). `init_function` must name the function whose body calls `rb_define_method`. That is not always `Init_<Topic>`: Date uses `Init_date_core`, and where `Init_Struct` only forwards with `InitVM(Struct)`, the registrations are in `InitVM_Struct` (Random and Pathname do the same). If no function registers the methods, fall back to a hand-rolled catalogue.
 
 If a file is absent, check it out as in Stage 0. If the pinned commit is not the version the user expects, move the pin (`rigor-add-reference`) before continuing. The signatures follow `Gemfile.lock`; a class the gem keeps under `stdlib/` (`date`, `pathname`) uses its `stdlib/<name>/0/` path.
 
@@ -131,19 +131,16 @@ For an entirely new class family, add a singleton loader under `lib/rigor/infere
 
 ```ruby
 # lib/rigor/inference/builtins/hash_catalog.rb
-HASH_CATALOG = MethodCatalog.new(
-  path: File.expand_path("../../../../data/builtins/ruby_core/hash.yml", __dir__),
-  mutating_selectors: { "Hash" => Set[…] }
-)
+HASH_CATALOG = MethodCatalog.for_topic("hash", mutating_selectors: { "Hash" => Set[…] })
 ```
 
-Then route the new singleton from `MethodDispatcher::ConstantFolding#catalog_for(receiver_value)`. For a class that already has a loader (e.g. you're extending `STRING_CATALOG` because you added `string.rb` extraction), no Ruby code change is required — re-running the extractor is enough.
+Then route the new singleton with a row in `MethodDispatcher::ConstantFolding`; a catalog without one is loaded and never consulted. A class goes in `CATALOG_BY_CLASS`, where the first row the receiver `is_a?` wins, so a subclass row goes above its superclass. A module goes in `MODULE_CATALOGS`, which is matched against the receiver's ancestors and answers only when the class's own catalog has no entry for the method. For a class that already has a loader (e.g. you're extending `STRING_CATALOG` because you added `string.rb` extraction), no Ruby code change is required — re-running the extractor is enough.
 
 ### Stage 5 — Decide which catalog `:leaf` entries are actually safe
 
 This is the first decision-heavy step. The static classifier in the extractor has known limits:
 
-- **Indirect mutators slip through.** `rb_str_replace` calls `str_modifiable` (a helper not in the regex's mutator list), so it lands as `:leaf` even though it mutates. The String catalog's `mutating_selectors` blocklist exists exactly to catch these.
+- **Indirect mutators slip through.** `rb_str_clear` mutates through `str_discard`, a helper the classifier does not follow, so `String#clear` lands as `:leaf`. The per-topic `mutating_selectors` blocklist exists exactly to catch these.
 - **Block-dependent methods may classify as `:leaf`** when the C body does not call `rb_yield` directly but routes through a helper. Cross-check `block_dependent` count against the obvious iteration methods (`each`, `map`, `select`, `reduce`, …) — if your gut says "this should be block-dependent" and the YAML says `:leaf`, blocklist it.
 - **Bang-suffixed methods are universally blocked** by `MethodCatalog#blocked?` regardless of the YAML's purity. You do not need to enumerate them in `mutating_selectors`.
 
@@ -152,6 +149,8 @@ Walk the new YAML and curate:
 ```sh
 grep -B12 "purity: leaf" data/builtins/ruby_core/<topic>.yml | less
 ```
+
+That listing omits aliases, which sit in each class's `aliases:` map without a `purity`. An alias takes its target's classification and is blocked whenever its target is, so blocklist the target.
 
 Add any false-positive `:leaf`s to the topic's blocklist. Conservatism wins: a blocked-but-safe method is a missed fold opportunity (small loss); an allowed-but-mutating method is a soundness bug (large loss).
 
@@ -258,8 +257,8 @@ Before declaring an import done:
 - [ ] `tool/extract_builtin_catalog.rb` `TOPICS` entry present.
 - [ ] Only the new topic's YAML changed, also after `make extract-builtin-catalogs`.
 - [ ] The new YAML committed under `data/builtins/ruby_core/`.
-- [ ] Per-topic blocklist (`MethodCatalog.new(mutating_selectors: …)`) curated for false-positive `:leaf`s.
-- [ ] `MethodDispatcher::ConstantFolding#catalog_for` routes the new receiver class.
+- [ ] Per-topic blocklist (`MethodCatalog.for_topic(…, mutating_selectors: …)`) curated for false-positive `:leaf`s.
+- [ ] `CATALOG_BY_CLASS` (a module: `MODULE_CATALOGS`) has the new row.
 - [ ] At least one self-asserting fixture under `spec/integration/fixtures/`.
 - [ ] `make verify-changed` and `rigor check exe bin` clean locally; CI (including the self-check) green on the Draft PR.
 - [ ] A `changelog.d/` fragment records the user-visible additions.

@@ -1676,8 +1676,10 @@ jobs:
 
   # ── Fan-in: single required-check target for branch protection ───
   # Configure branch protection to require only "CI required" rather
-  # than each individual job. New jobs added above are automatically
-  # gated without touching protection rules.
+  # than each individual job. A new job is gated once it is in `needs`,
+  # `env` and the loop below, without touching protection rules;
+  # spec/docs/ci_required_covers_every_job_spec.rb fails until it is there
+  # or listed as no gate.
   #
   # Skipped on a draft's light run, so it concludes SKIPPED there (CANCELLED
   # when a newer push or `gh pr ready` cancels the run), never SUCCESS or

@@ -720,7 +720,7 @@ RSpec.describe "bin/verify-changed spec selection" do
     end
   end
 
-  # #3324: the gates-config spec reads these five files, so a change to any of them selects it, in both tiers.
+  # #3324: the gates-config spec reads these five files by name, so a change to any of them selects it, in both tiers.
   describe "the self-check configuration split" do
     inputs = %w[.rigor.gates.yml .rigor.effects.yml .rigor.dist.yml Makefile .github/workflows/ci.yml]
 

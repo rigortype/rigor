@@ -121,7 +121,7 @@ The output prints a per-purity histogram; treat it as the first sanity check (e.
 
 ### Stage 3 — Commit the new catalogue
 
-Commit the `data/builtins/ruby_core/<topic>.yml` that Stage 2 wrote alongside the extractor change, so downstream readers see the same view. Do not commit what `make extract-builtin-catalogs` writes: it regenerates every topic and drops the `raises` entries corrected by hand in the others. If you ran it, restore those files with `git checkout`.
+Commit the `data/builtins/ruby_core/<topic>.yml` that Stage 2 wrote alongside the extractor change, so downstream readers see the same view. `make extract-builtin-catalogs` regenerates every topic and should leave the others unchanged. Never edit a generated row by hand, since the next run undoes it: change the extractor.
 
 The YAML is documentation-grade: humans MAY read it. Skim the `instance_methods` map for surprises before moving on.
 
@@ -256,7 +256,7 @@ When in doubt, blocklist. The cost of a missed fold is one method's loss; the co
 Before declaring an import done:
 
 - [ ] `tool/extract_builtin_catalog.rb` `TOPICS` entry present.
-- [ ] Only the new topic's YAML changed; the hand-corrected `raises` entries in the other catalogs are intact.
+- [ ] Only the new topic's YAML changed, also after `make extract-builtin-catalogs`.
 - [ ] The new YAML committed under `data/builtins/ruby_core/`.
 - [ ] Per-topic blocklist (`MethodCatalog.new(mutating_selectors: …)`) curated for false-positive `:leaf`s.
 - [ ] `MethodDispatcher::ConstantFolding#catalog_for` routes the new receiver class.

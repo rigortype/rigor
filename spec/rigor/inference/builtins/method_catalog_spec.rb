@@ -190,6 +190,23 @@ RSpec.describe Rigor::Inference::Builtins::MethodCatalog do
       end
     end
 
+    it "does not block a singleton method for sharing its name with an alias of a blocked target" do
+      Tempfile.create(["method-catalog", ".yml"]) do |f|
+        f.write(<<~YAML)
+          classes:
+            Foo:
+              singleton_methods:
+                change: { purity: leaf }
+              aliases:
+                change: { old: change! }
+        YAML
+        f.flush
+        catalog = described_class.new(path: f.path)
+        expect(catalog.safe_for_folding?("Foo", :change, kind: :singleton)).to be(true)
+        expect(catalog.safe_for_folding?("Foo", :change)).to be(false)
+      end
+    end
+
     it "returns nil for an alias whose target does not exist" do
       with_catalog do |catalog|
         expect(catalog.method_entry("Foo", :dangling_alias)).to be_nil

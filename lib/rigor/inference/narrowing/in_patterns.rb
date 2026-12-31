@@ -92,9 +92,9 @@ module Rigor
 
           edges = literals &&
                   Narrowing.send(:keep_gradual_marks, pattern, scope, literal_edges(subject, pattern, scope))
-          edges ||= singleton_edges(subject, pattern, scope) unless place
+          edges ||= singleton_edges(subject, pattern, scope)
           edges = OptimisticOrigin.keep_narrowed_marks(scope, edges) do |probe, *at|
-            literal_edges(subject, pattern, probe, at) || singleton_edges(subject, pattern, probe)
+            literal_edges(subject, pattern, probe, at)
           end
           edges && place ? [edges.first, scope] : edges
         end

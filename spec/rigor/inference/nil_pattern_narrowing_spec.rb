@@ -99,32 +99,53 @@ RSpec.describe "nil pattern narrowing", type: :runner do
     end
   end
 
+  # A local a class guard narrowed from a gradual union stays marked past every later test of it (issue #4353).
+  it "keeps the gradual narrowing mark of the subject on the unmatched edge" do
+    case_node = Prism.parse("y = 1\ncase y\nin nil then 1\nend").value.statements.body.last
+    string = Rigor::Type::Combinator.nominal_of("String")
+    nilable = Rigor::Type::Combinator.union(string, Rigor::Type::Combinator.constant_of(nil))
+    scope = Rigor::Scope.empty.with_local(:y, nilable).with_gradual_narrowing_mark(:y)
+
+    _, unmatched = Rigor::Inference::Narrowing.case_clause_scopes(case_node.predicate, case_node.conditions.first,
+                                                                 scope, 0, nil)
+
+    expect(unmatched.local(:y)).to eq(string)
+    expect(unmatched.gradual_narrowing?(:y)).to be(true)
+  end
+
   it "keeps the match globals, which `nil ===` does not touch" do
     body = <<~RUBY
+      t = ARGV.empty? ? nil : ARGV.join
+      u = ARGV.empty? ? nil : ARGV.join
       return unless s =~ /(x)/
-      case ARGV.first
+      case t
       in nil then 1
       else dump_type($1)
       end
-      return if ARGV.last in nil
+      return if u in nil
       dump_type($1)
     RUBY
     expect(dumps(body)).to eq(%w[String String])
   end
 
-  # A marked lookup negated is `false` where it hits and `true` where it misses. Removing `nil` rebinds the variable,
-  # and the miss passes that test, so the doubt stays and neither `if` is read as settled.
-  {
-    "a local" => "x",
-    "an instance variable" => "@x"
-  }.each do |title, name|
+  # A lookup read as never nil may still miss. A `case … in` keeps that doubt: a probe of the miss reads nothing from a
+  # pattern over such a type, so no later test is read as settled.
+  { "a local" => "x", "an instance variable" => "@x" }.each do |title, name|
     it "keeps the optimistic mark of #{title} past `case … in nil`" do
       body = <<~RUBY
-        #{name} = ARGV.empty? ? !%i[a b][ARGV.size] : nil
+        #{name} = %w[a b].map(&:dup)[ARGV.size]
+        #{name} = nil if ARGV.empty?
         case #{name}
         in nil then 1
         else #{name} ? 1 : 2
         end
+      RUBY
+      expect(rules(body)).to eq([])
+    end
+
+    it "keeps the optimistic mark of #{title} where `expr in nil` takes nothing out" do
+      body = <<~RUBY
+        #{name} = %w[a b].map(&:dup)[ARGV.size]
         return if #{name} in nil
         #{name} ? 1 : 2
       RUBY

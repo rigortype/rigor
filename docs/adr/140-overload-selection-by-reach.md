@@ -353,7 +353,7 @@ S2 does not let the walk choose a block parameter. `BlockProbe` reads the select
 (`Reach.block_reach`). Where an argument of the call is `untyped`, it MUST bind that answer only where the walk (WD3's
 block column) answers the same, and otherwise binds nothing. "Untyped" is the predicate the selection itself reads
 (`ImpreciseArgument`): `untyped`, or a union or `Dynamic` that holds it. An `untyped` type argument of a container or an
-element of a tuple is not. A call with no such argument, with a keyword hash or with a splat binds the selection's
+element of a tuple is not. `$stdout`, `$stdin` and `$PROGRAM_NAME` are `untyped` to the engine, so they count. A call with no such argument, with a keyword hash or with a splat binds the selection's
 answer as before, and so does a call whose selection bound nothing.
 
 So the walk never supplies a type. It can turn a parameter the selection bound into an untyped one, on a call with an
@@ -364,6 +364,10 @@ receiver`, where the selection's typed parameter did not.
 The narrowing gives up the calls with no `untyped` argument where the selection's answer is wrong: an argument of a
 project, standard library or literal type beside an overload written `(untyped)`, `(BasicObject)` or the like. Those
 keep the earlier answer.
+
+So S2 refs #2823 and does not close it. A `Dynamic` with a concrete facet (`x.two(x.mks(untyped_value))`, the #521 join
+the issue names, where `mks` returns `Integer` or `String` by its argument) is not `untyped` by this predicate, and it
+and the typed-argument cells above still bind the wrong overload.
 
 The walk's own choice waits. Before the walk may bind on its own (S7, or a later slice), it MUST answer all of these
 without a false report (review report 5 of #3994):
@@ -376,5 +380,5 @@ without a false report (review report 5 of #3994):
 - The first proven arm beats a later strict one: `(_ToS) | (Integer)` or `(untyped) | (Integer)` at an `Integer`.
 
 S2 passes the walk no reader of source-defined members, so the interface row's `:none` holds for a literal argument
-only; before the walk may choose, it needs one. S2 also reads the walk with the block probe's own `self`, not the
+only, and the row's source-side reader has no production caller until S3; before the walk may choose, it needs one. S2 also reads the walk with the block probe's own `self`, not the
 return path's (WD2). A narrower `self` proves fewer overloads `:all`, which can only withhold more.

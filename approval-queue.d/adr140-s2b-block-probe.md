@@ -12,7 +12,8 @@ The block-parameter probe used to type a block's parameters from the overload it
 argument bound the first overload's and a correct program was reported (#2823). ADR-140's walk was to read the call
 instead. Review found correct programs that the walk's own choice reported, and then correct programs that withholding
 reported on calls with typed arguments. So the walk only withholds, and only on a call with an `untyped` argument
-(ADR-140's amendment 2026-12-31). Every other call binds as on `master`.
+(ADR-140's amendment 2026-12-31). `$stdout`, `$stdin` and `$PROGRAM_NAME` count as `untyped`. Every other call binds as
+on `master`.
 
 ## Options and trade-offs
 
@@ -25,8 +26,19 @@ reported on calls with typed arguments. So the walk only withholds, and only on 
 
 ## Decision
 
-The first. The bindings lost are accepted. `dispatch_answer_census.rb --classify`'s block-parameter cells are not
-re-measured. The precedent is ADR-140's own: an undecided overload binds nothing in another's place.
+The first. The bindings lost are accepted. Block parameters that `master` types and this leaves untyped, on the
+reviewer's last check, all with an `untyped` argument (the three globals among them):
+
+- 4,752 in the 120,120-cell matrix, 4,752 in the 194,040-cell one, 652 in the `CallShape` one, and 250 in the generated
+  set, where 4 more change type.
+- `xs.zip(untyped) { |a, b| }` no longer types `a` as the element (`Integer` for `Array[Integer]`).
+- In 15 survey projects under `severity_profile: strict` the walk withheld at 1 call site (`Class.new(base)`) and agreed
+  at 51; over Rigor's own `lib`, about 5 (`String#scan`, `Array#product`, `Array.new`) against 250.
+
+Still bound to the wrong overload, so this change refs #2823 and does not close it: a `Dynamic` with a concrete facet
+(`pk.two(pk.mks(pk.any))`, the #521 join), and a typed argument beside an `(untyped)`-like overload.
+
+The precedent is ADR-140's own: an undecided overload binds nothing in another's place.
 
 ## To undo
 

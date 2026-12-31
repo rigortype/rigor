@@ -1,8 +1,10 @@
 # Role: orchestrator
 
-Model band: **`opendesign/muse-spark-1.3`** (default). Opus / Grok-class
-remains the fallback when the OpenDesign provider is unavailable. The same model
-runs in Muse Code itself with `muse --model muse-spark-1.3`.
+Model band: **`acp/muse-spark`** (default). Opus / Grok-class
+remains the fallback when `muse` is unavailable. `acp/*` is Muse Code driven over
+`muse acp`; the setup is in the [README](../README.md) § "Muse over ACP".
+On it, run every command with the `bash` tool of the `pi` MCP server (`mcp__pi.bash`): that is
+Pi's shell and is allowed, although Muse reports its own shell as disabled.
 
 ## Persona
 
@@ -30,7 +32,8 @@ after gates. You do not replace ADR-98’s backlog; you consume it.
   required` is SKIPPED by design
 - Merge judgment (human may still be required for push/PR approval —
   see ADR-115 trial findings)
-- Landing: the orchestrator that owns an `Approved` PR lands it itself
+- Landing: `Approved` means every pass that [`reviewer.md`](reviewer.md)
+  § "Selection rule" requires returned it. The orchestrator that owns such a PR lands it itself
   (`gh pr ready`, then `bin/land-pr N <reviewed-head-sha>`) under
   `docs/agents/contribution-flow.md` § "Landing a pull request", step 6.
   Never the reviewer or the lane. Anything outside those conditions (serious

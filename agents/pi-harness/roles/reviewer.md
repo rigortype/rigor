@@ -5,8 +5,8 @@ Model bands for the **Approved** gate:
 | Band | Prefer | Thinking | When |
 | --- | --- | --- | --- |
 | Grok | `xai/grok-4.6` | `xhigh` | **Co-primary** adversarial pass (PR review / scoped judgment) |
-| Muse Wonder | `opendesign/muse-wonder` | `high` | **Co-primary** independent pass, strong-tier PRs |
-| Muse Spark | `opendesign/muse-spark-1.3` | `high` | The same co-primary pass, standard-tier PRs |
+| Muse Wonder | `acp/muse-wonder` | Muse's own | **Co-primary** independent pass, strong-tier PRs |
+| Muse Spark | `acp/muse-spark` | Muse's own | The same co-primary pass, standard-tier PRs |
 | Grok 4.7 | `xai/grok-4.7` | `max` | **Deep RCA / long investigation only** — not default review |
 | Opus | `claude-bridge/claude-opus-5-6` | `high` | Added when the change is judged complex |
 | Fable | `claude-bridge/claude-fable-5-2` | `medium` | **Reserved** for complex design / architecture-shaped review |
@@ -16,8 +16,8 @@ Agents: `rigor-reviewer-grok`, `rigor-reviewer-muse`, `rigor-reviewer-opus`, `ri
 ## Selection rule (orchestrator)
 
 1. **Default:** run **two co-primary passes** — `rigor-reviewer-grok` on
-   **`xai/grok-4.6:xhigh`** and `rigor-reviewer-muse` on **`opendesign/muse-wonder:high`**,
-   launched with `model: opendesign/muse-spark-1.3` when the PR is standard tier
+   **`xai/grok-4.6:xhigh`** and `rigor-reviewer-muse` on **`acp/muse-wonder`**,
+   launched with `model: acp/muse-spark` when the PR is standard tier
    ([`parallel-lanes.md`](../../../docs/agents/parallel-lanes.md) § "Reviewer contract").
    Both must `Approved` for ordinary / tidy / local
    fixes; either `Needs fix` → fix loop. Do **not** default
@@ -32,8 +32,8 @@ Agents: `rigor-reviewer-grok`, `rigor-reviewer-muse`, `rigor-reviewer-opus`, `ri
 4. **Deep root-cause / long investigation** (not ordinary PR review): pin
    `MODEL=xai/grok-4.7` or spawn with `model: xai/grok-4.7` — keep 4.6 as the
    review default.
-5. The Muse pass can also run in Muse Code itself, on its own login:
-   `bin/muse-lane --review <pr>` picks Wonder or Spark by the PR's tier.
+5. Outside Pi, `bin/muse-lane --review <pr>` runs the Muse pass in its own worktree and
+   picks Wonder or Spark by the PR's tier.
 6. On Grok auth / provider failure: fall back to Opus, then Fable only if the
    change is design-complex; otherwise surface `Blocked — need human`.
 

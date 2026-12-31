@@ -81,11 +81,11 @@ RSpec.describe "agents/pi-harness/scripts model resolution (pi-models.sh)" do
     end
 
     it "takes a preferred id that the listing holds, over a lower-ranked one" do
-      path = listing("claude-bridge  claude-opus-5-6", "opendesign  muse-spark-1.3")
+      path = listing("claude-bridge  claude-opus-5-6", "acp  muse-spark")
       out, _err, status = launch("run-queue.sh", "release", listing_path: path)
 
       expect(status).to eq(0)
-      expect(dry_run_model(out)).to eq("opendesign/muse-spark-1.3")
+      expect(dry_run_model(out)).to eq("acp/muse-spark")
     end
 
     it "never takes the text of a 'No models matching' message as the model" do
@@ -113,7 +113,7 @@ RSpec.describe "agents/pi-harness/scripts model resolution (pi-models.sh)" do
 
       expect(status).to eq(1)
       expect(out).not_to include("DRY_RUN:")
-      expect(err).to include("queue=release preferred=opendesign/muse-spark-1.3")
+      expect(err).to include("queue=release preferred=acp/muse-spark")
       expect(err).to include("claude-bridge/claude-opus-5-6")
     end
 

@@ -72,10 +72,9 @@ fi
 
 # Orchestrator band: Muse Spark first, then claude-bridge opus (the only
 # Claude route), then grok.
-PREFERRED="opendesign/muse-spark-1.3"
+PREFERRED="acp/muse-spark"
 PATTERNS=(
-  "opendesign/muse-spark-1.3"
-  "opencode/muse-spark-1.3"
+  "acp/muse-spark"
   "claude-bridge/claude-opus-5-6"
   "claude-bridge/claude-opus-5-5"
   "xai/grok-4.7"
@@ -83,7 +82,7 @@ PATTERNS=(
   "xai/grok"
   "grok"
 )
-CYCLE="opendesign/muse-spark*,opencode/muse-spark*,claude-bridge/*opus*,xai/grok*,grok*"
+CYCLE="acp/muse-spark*,claude-bridge/*opus*,xai/grok*,grok*"
 
 # Model resolution is shared with run-role.sh (see pi-models.sh).
 source "$ROOT/scripts/pi-models.sh"
@@ -112,7 +111,8 @@ APPEND=$(cat <<APPEND
 - Load skill at ${SKILL_DIR}/SKILL.md; slash ${SLASH_HINT} is the usual entry.
 - Hard: no silent /rigor-release-prep; survey targets must be disjoint checkouts.
 - No parallel host make verify; lanes push SHA and stop; Issues = backlog (ADR-98).
-- Sparse gh CI polls only (statusCheckRollup, ≤1/min/PR).
+- Sparse CI polls only (bin/ci-required <head-sha> after gh pr ready, ≤1/min/PR).
+- On an acp/muse-* model, run commands with mcp__pi.bash: it is Pi's shell and is allowed, although Muse reports its own shell as disabled.
 APPEND
 )
 

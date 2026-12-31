@@ -25,7 +25,7 @@ Stay **read-focused**. Use bash only for inspection (`git diff`, `git log`,
 
 ## Gate position
 
-**Add-on for complex implementation** after the co-primary Grok:xhigh + Muse:high passes. Do not rubber-stamp a
+**Add-on for complex implementation** after the co-primary Grok:xhigh + Muse Wonder passes. Do not rubber-stamp a
 prior Grok `Approved`. Fable stays reserved for complex design.
 
 Your `Needs fix` blocks advancement for this pass.

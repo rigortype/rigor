@@ -40,7 +40,9 @@ Requires project package `npm:pi-subagents` (listed in `.pi/settings.json`).
 - Prefer filing or linking **Issues** for holes (ADR-98), then sequential着手.
 - Lanes: push head SHA and stop; **this parent** owns CI. No parallel host
   `make verify`.
-- GitHub API: sparse CI polls (`gh pr view --json statusCheckRollup`), ≤1/min/PR.
+- GitHub API: sparse CI polls, ≤1/min/PR: `bin/ci-required <head-sha>` after `gh pr ready`, the light
+  run's own jobs on a Draft; never the `statusCheckRollup`, which counts a Draft's SKIPPED
+  `CI required` as passing.
 - Managed worktree fanout needs a **clean** source *rigor* checkout. Do not
   auto-merge worktree patches without a human.
 

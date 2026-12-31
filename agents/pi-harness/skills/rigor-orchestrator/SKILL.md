@@ -41,7 +41,8 @@ CiWatchOutput:
   means the newest `CI required` is SUCCESS, which only a full run (after
   `gh pr ready`) gives; on a Draft, report the light run's jobs instead
 - Human may still be required for push/PR approval (ADR-115 trial findings)
-- Landing: the orchestrator owning an `Approved` PR lands it via
+- Landing: `Approved` means every pass required by
+  [`roles/reviewer.md`](../../roles/reviewer.md) § "Selection rule" returned it. The orchestrator owning such a PR lands it via
   `bin/land-pr N <reviewed-head-sha>` per `docs/agents/contribution-flow.md`
   step 6; the reviewer and the lane never merge
 

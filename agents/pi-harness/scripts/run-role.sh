@@ -29,18 +29,18 @@ Model defaults (patterns; first match from `pi --list-models` wins):
     preferred ids: claude-bridge/claude-opus-5-6 , xai/grok-4.7 (deep RCA; review default is 4.6)
     note: Claude via claude-bridge only
   orchestrator
-    patterns: opendesign/muse-spark-1.3  opencode/muse-spark-1.3  then the architect patterns
-    preferred ids: opendesign/muse-spark-1.3
+    patterns: acp/muse-spark  then the architect patterns
+    preferred ids: acp/muse-spark
   lane
     patterns: opendesign/deepseek-v4.1-flash  opencode-go/deepseek-v4.1-flash  opencode-go/*deepseek*flash*  opencode/*deepseek*flash*  *deepseek*flash*
     preferred ids: opendesign/deepseek-v4.1-flash , opencode-go/deepseek-v4.1-flash
   reviewer
-    patterns: xai/grok-4.6  xai/grok  grok  opendesign/muse-wonder  claude-bridge/claude-opus-5-6  claude-bridge/claude-opus-5-5  claude-bridge/claude-fable-5-2
-    preferred: xai/grok-4.6:xhigh + opendesign/muse-wonder:high (co-primary; xai/grok-4.7 only for deep RCA);
+    patterns: xai/grok-4.6  xai/grok  grok  acp/muse-wonder  claude-bridge/claude-opus-5-6  claude-bridge/claude-opus-5-5  claude-bridge/claude-fable-5-2
+    preferred: xai/grok-4.6:xhigh + acp/muse-wonder (co-primary; xai/grok-4.7 only for deep RCA);
       Opus/Fable only via MODEL= per roles/reviewer.md; Claude via claude-bridge only
   docs
-    patterns: opendesign/gemini-3.8-flash  antigravity/gemini*flash*  opencode/gemini*flash*  google/gemini*flash*  *gemini*flash*
-    preferred ids: opendesign/gemini-3.8-flash
+    patterns: antigravity/gemini-4-hydrogen  antigravity/gemini*  opencode/gemini*flash*  google/gemini*flash*  *gemini*flash*
+    preferred ids: antigravity/gemini-4-hydrogen
 
 If no provider is authenticated / no pattern matches, the script exits with
 `pi auth` / `pi --list-models` guidance instead of falling back to a random
@@ -99,9 +99,9 @@ case "$ROLE" in
     CYCLE="claude-bridge/*opus*,xai/grok*,grok*"
     if [[ "$ROLE" == orchestrator ]]; then
       # The orchestrator runs on Muse Spark; the architect band is its fallback.
-      PREFERRED="opendesign/muse-spark-1.3"
-      PATTERNS=("opendesign/muse-spark-1.3" "opencode/muse-spark-1.3" "${PATTERNS[@]}")
-      CYCLE="opendesign/muse-spark*,opencode/muse-spark*,$CYCLE"
+      PREFERRED="acp/muse-spark"
+      PATTERNS=("acp/muse-spark" "${PATTERNS[@]}")
+      CYCLE="acp/muse-spark*,$CYCLE"
     fi
     ;;
   lane)
@@ -130,22 +130,19 @@ case "$ROLE" in
       "xai/grok-4.6"
       "xai/grok"
       "grok"
-      "opendesign/muse-wonder"
+      "acp/muse-wonder"
       "claude-bridge/claude-opus-5-6"
       "claude-bridge/claude-opus-5-5"
       "claude-bridge/claude-fable-5-2"
     )
-    CYCLE="xai/grok*,grok*,opendesign/muse-*,claude-bridge/*opus*,claude-bridge/*fable*"
+    CYCLE="xai/grok*,grok*,acp/muse-*,claude-bridge/*opus*,claude-bridge/*fable*"
     ;;
   docs)
-    # OpenDesign first: pi-antigravity's account listing had no Flash model on 2027-01-01.
-    # Then antigravity when it lists one, OpenCode Gemini, then the google API.
-    PREFERRED="opendesign/gemini-3.8-flash"
+    # Google AI Pro via pi-antigravity (subscription), then OpenCode Gemini, then the google API.
+    PREFERRED="antigravity/gemini-4-hydrogen"
     PATTERNS=(
-      "opendesign/gemini-3.8-flash"
-      "antigravity/gemini-3.8-flash"
-      "antigravity/gemini-3.7-flash"
-      "antigravity/gemini*flash"
+      "antigravity/gemini-4-hydrogen"
+      "antigravity/gemini-4*"
       "opencode/gemini-3.8-flash"
       "opencode/gemini*flash"
       "google/gemini-3.8-flash"
@@ -155,7 +152,7 @@ case "$ROLE" in
       "gemini*flash"
       "gemini"
     )
-    CYCLE="opendesign/gemini*flash*,antigravity/gemini*flash*,opencode/gemini*flash*,google/gemini*flash*,gemini*flash*"
+    CYCLE="antigravity/gemini*,opencode/gemini*flash*,google/gemini*flash*,gemini*flash*"
     ;;
 esac
 
@@ -202,6 +199,7 @@ APPEND=$(cat <<APPEND
 - Load skill rigor-${ROLE} (path: ${SKILL_DIR}/SKILL.md) and obey its finish phrases.
 - Hard constraints: no parallel host make verify; lanes do not CI-watch; Issues = backlog (ADR-98).
 - See agents/pi-harness/roles/${ROLE}.md and agents/pi-harness/contracts/README.md.
+- On an acp/muse-* model, run commands with mcp__pi.bash: it is Pi's shell and is allowed, although Muse reports its own shell as disabled.
 APPEND
 )
 

@@ -2,8 +2,8 @@
 name: rigor-reviewer
 description: >-
   Adversarial review of a Rigor draft PR against architect Acceptance.
-  Default Grok:xhigh; add Opus:high when complex; reserve Fable:medium for
-  complex design. Never merge. Returns the shared fixed report, then Approved or Needs fix.
+  Default Grok:xhigh plus Muse, both required; add Opus:high when complex; reserve
+  Fable:medium for complex design. Never merge. Returns the shared fixed report, then Approved or Needs fix.
 ---
 
 # Rigor reviewer (ADR-115)
@@ -15,12 +15,15 @@ Load and follow:
 
 ## Approved gate
 
+The orchestrator selects the passes. As one of them, judge alone and return your own verdict without
+waiting for the others.
+
 1. **Default:** co-primaries `rigor-reviewer-grok` (`thinking: xhigh`) and
-   `rigor-reviewer-muse` (`opendesign/muse-wonder:high`; `model:
-   opendesign/muse-spark-1.3` on a standard-tier PR) — both must
+   `rigor-reviewer-muse` (`acp/muse-wonder`; `model:
+   acp/muse-spark` on a standard-tier PR) — both must
    `Approved`.
 2. **Complex implementation:** also `rigor-reviewer-opus` (`thinking: high`);
-   both must `Approved`.
+   all three must `Approved`.
 3. **Complex design:** `rigor-reviewer` (Fable:medium) — reserve for
    architecture / API / inference-shape work; do not use on routine tidies.
 
@@ -30,7 +33,7 @@ Load and follow:
 - **Lanes do not CI-watch** — you also do not own long sleep-poll loops
 - **Issues remain the backlog**
 - **Never merge**
-- Not Gemini-tier for engine review; stay on Grok / Opus / Fable-class
+- Not Gemini-tier for engine review; stay on Grok / Muse / Opus / Fable-class
 
 ## Input
 

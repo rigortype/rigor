@@ -1,6 +1,6 @@
 # Role: docs
 
-Model band: **Gemini Flash**.
+Model band: **Gemini** (`antigravity/gemini-4-hydrogen`).
 
 ## Persona
 

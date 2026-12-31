@@ -33,7 +33,9 @@ Requires project package `npm:pi-subagents` (listed in `.pi/settings.json`).
   away — do not start it.
 - Lanes: push head SHA and stop; **this parent** owns CI. No parallel host
   `make verify`. Issues = backlog (ADR-98).
-- GitHub API: sparse CI polls (`gh pr view --json statusCheckRollup`), ≤1/min/PR.
+- GitHub API: sparse CI polls, ≤1/min/PR: `bin/ci-required <head-sha>` after `gh pr ready`, the light
+  run's own jobs on a Draft; never the `statusCheckRollup`, which counts a Draft's SKIPPED
+  `CI required` as passing.
 - Never mutate release metadata in this queue.
 - Managed worktree fanout needs a **clean** source checkout (excluding
   `.pi/subagents/` runtime state). Do not auto-merge worktree patches into
@@ -129,13 +131,16 @@ After the light CI on a draft PR is green (change detection plus `lint` or
 `docs-check`; the full run comes at `gh pr ready`, after review):
 
 1. **Default:** spawn co-primaries `rigor-reviewer-grok` (`thinking: xhigh`) and
-   `rigor-reviewer-muse` (`opendesign/muse-wonder:high`, Muse Spark on a standard-tier PR). Both must `Approved`.
+   `rigor-reviewer-muse` (`acp/muse-wonder`; pass `model: "acp/muse-spark"` on a standard-tier PR,
+   [`parallel-lanes.md`](../../../../docs/agents/parallel-lanes.md) § "Reviewer contract").
+   Both must `Approved`. Any `Needs fix` goes back to the lane; when a provider fails, follow
+   [`roles/reviewer.md`](../../roles/reviewer.md) § "Selection rule".
 2. **Complex implementation:** also spawn `rigor-reviewer-opus` (`thinking: high`);
-   both must `Approved`.
+   all three must `Approved`.
 3. **Complex design:** spawn `rigor-reviewer` (Fable:medium) — reserve for
    architecture / API / inference-shape; do not use on routine tidies.
-4. On `Approved`, require `pr_body_draft` + `pr_comment_drafts` from the
-   final reviewer. Apply / post them (or hand to human) before treating the
+4. On `Approved`, require `pr_body_draft` + `pr_comment_drafts` from each
+   reviewer. Merge them, checked against the diff, and apply / post them (or hand to human) before treating the
    PR as merge-ready — Approved without matching PR text is incomplete.
 
 The reviewer never merges. The orchestrator that owns the PR lands it after

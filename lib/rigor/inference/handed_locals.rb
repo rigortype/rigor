@@ -50,6 +50,33 @@ module Rigor
         found
       end
 
+      # Whether `call_node` hands on a local at all: as an argument, a splat or a keyword's value.
+      def passed?(call_node)
+        (call_node.arguments&.arguments || []).any? do |argument|
+          case argument
+          when Prism::KeywordHashNode then argument.elements.any? { |pair| any?(pair.value) { true } }
+          when Prism::SplatNode then any?(argument.expression) { true }
+          else any?(argument) { true }
+          end
+        end
+      end
+
+      # `[[read, positional], ...]`: the locals `call_node` reads and hands on as `*a` (positional), `**h` or `&h`.
+      def spread(call_node)
+        parts = (call_node.arguments&.arguments || []).flat_map do |argument|
+          case argument
+          when Prism::SplatNode then [[argument.expression, true]]
+          when Prism::KeywordHashNode then argument.elements.grep(Prism::AssocSplatNode).map { |pair| [pair.value, false] }
+          else []
+          end
+        end
+        block = call_node.block
+        parts << [block.expression, false] if block.is_a?(Prism::BlockArgumentNode)
+        parts.flat_map do |node, positional|
+          enum_for(:each, node).filter_map { |handed| [handed, positional] unless write?(handed) }
+        end
+      end
+
       # Whether `node`, one {.each} yielded, is a write: its local is bound by the time the call runs, whatever the
       # scope the call was entered with holds.
       def write?(node) = !node.instance_of?(Prism::LocalVariableReadNode)

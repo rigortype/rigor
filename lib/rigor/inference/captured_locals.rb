@@ -384,16 +384,15 @@ module Rigor
         aliases = nil
         Source::NodeWalker.each_with_ancestors(body) do |descendant, ancestors|
           # A callee is resolved in the call-site scope, as the straight-line callee floor resolves it.
-          site = mutation_site(descendant) { evaluator ||= StatementEvaluator.new(scope: base_scope) }
-          next if site.nil?
-
-          site_reads(site).each do |read|
-            targets = captured_target?(read, ancestors, base_scope, non_locals, &) ? [read] : []
-            if read.is_a?(Prism::LocalVariableReadNode)
-              aliases ||= local_aliases(body)
-              targets.concat(aliased_captures(read.name, aliases, base_scope, non_locals, Set.new, &))
+          mutation_sites(descendant) { evaluator ||= StatementEvaluator.new(scope: base_scope) }&.each do |site|
+            site_reads(site).each do |read|
+              targets = captured_target?(read, ancestors, base_scope, non_locals, &) ? [read] : []
+              if read.is_a?(Prism::LocalVariableReadNode)
+                aliases ||= local_aliases(body)
+                targets.concat(aliased_captures(read.name, aliases, base_scope, non_locals, Set.new, &))
+              end
+              targets.each { |target| ((sites ||= {})[target.name] ||= []) << site }
             end
-            targets.each { |target| ((sites ||= {})[target.name] ||= []) << site }
           end
         end
         sites || NO_SITES
@@ -441,7 +440,19 @@ module Rigor
         return nil unless callee_call?(node)
 
         arguments = yield.content_mutated_arguments(node)
-        arguments.empty? ? nil : UnknownStoreWidening::CalleeStore.new(node, arguments)
+        arguments.empty? ? nil : UnknownStoreWidening::CalleeStore.new(node, arguments, false)
+      end
+
+      # {.mutation_site} and, for a self-call that is handed a local as `*a`, `**h` or `&h` (issue #4492), the
+      # {UnknownStoreWidening::CalleeStore} of its parts; or nil for neither.
+      def mutation_sites(node, &)
+        site = mutation_site(node, &)
+        return site && [site] unless callee_call?(node)
+
+        parts = yield.part_mutated_arguments(node)
+        return site && [site] if parts.empty?
+
+        [site, UnknownStoreWidening::CalleeStore.new(node, parts, true)].compact
       end
 
       # The variable reads a mutation site reaches: a callee store's arguments, the local an element read is
@@ -457,8 +468,8 @@ module Rigor
       # The variable reads `node` itself changes in place, on the terms a block body's sites are read
       # ({.mutation_site}, {.site_reads}), resolved in `base_scope`.
       def mutation_reads(node, base_scope)
-        site = mutation_site(node) { StatementEvaluator.new(scope: base_scope) }
-        site ? site_reads(site) : NO_NAMES
+        sites = mutation_sites(node) { StatementEvaluator.new(scope: base_scope) }
+        sites ? sites.flat_map { |site| site_reads(site) } : NO_NAMES
       end
 
       # A call to a method on `self` (implicit or explicit) that passes a local it reads ({HandedLocals}) as an argument
@@ -467,14 +478,19 @@ module Rigor
         return false unless node.is_a?(Prism::CallNode)
         return false unless node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
 
+        block = node.block
+        return true if block.is_a?(Prism::BlockArgumentNode) && hands_read_local?(block.expression)
+
         arguments = node.arguments&.arguments
         !arguments.nil? && arguments.any? { |argument| hands_read_local?(argument) }
       end
 
       def hands_read_local?(argument)
         if argument.instance_of?(Prism::KeywordHashNode)
-          return argument.elements.any? { |pair| pair.instance_of?(Prism::AssocNode) && hands_read_local?(pair.value) }
+          return argument.elements.any? { |pair| hands_read_local?(pair.value) }
         end
+
+        argument = argument.expression if argument.instance_of?(Prism::SplatNode)
 
         HandedLocals.any?(argument) { |handed| !HandedLocals.write?(handed) }
       end

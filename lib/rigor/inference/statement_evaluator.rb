@@ -638,6 +638,28 @@ module Rigor
         callees.size == 1 ? reads : reads.uniq
       end
 
+      # Issue #4492 — the locals whose contents a self-call resolving to a user def reaches without holding the local's
+      # own object in a parameter: `**h` and `&h`, which the census does not follow, and `*a` where a callee writes a
+      # parameter. After the call {UnmodelledUse} and {#floor_splat_arguments} floor them; {CapturedLocals} asks for a
+      # later iteration.
+      def part_mutated_arguments(call_node)
+        spread = HandedLocals.spread(call_node)
+        return NO_ARGUMENT_READS if spread.empty?
+
+        callees = argument_mutating_callees(call_node)
+        callees = resolve_self_callees(call_node) if callees.empty?
+        return NO_ARGUMENT_READS if callees.empty?
+
+        writes = callees.any? { |def_node, _, owner| writes_parameter?(def_node, owner) }
+        spread.filter_map { |read, positional| read if writes || !positional }
+      end
+
+      def writes_parameter?(def_node, owner)
+        %i[callee_content_mutated_parameters callee_block_mutated_parameters].any? do |census|
+          !census_of(owner, census, def_node).empty?
+        end
+      end
+
       # The `[def, offset]` pairs a self-dispatch `call_node` that passes a local resolves to
       # ({#resolve_self_callees}) — the defs whose census the callee floor reads; empty for any other call.
       #
@@ -4301,7 +4323,8 @@ module Rigor
       # expression is the collection's `each` value joined with every `break` value ({#for_value}, issue #1216).
       def eval_for(node)
         coll_type, post_coll = sub_eval(node.collection, scope)
-        body_entry = for_body_entry(node, for_iteration_element_type(coll_type, node.index), post_coll)
+        head = for_body_head(node, for_iteration_element_type(coll_type, node.index), post_coll)
+        body_entry = for_body_entry(node, post_coll, head)
 
         if node.statements.nil?
           return [for_value(node, coll_type, post_coll, NO_BREAK_ARMS),
@@ -4309,16 +4332,61 @@ module Rigor
         end
 
         # The body pass ends with its `next` exits as well as its fall-through, and its `break` arms are recovered into
-        # the continuation (the `for` sibling of `eval_loop`'s break join; `for` has no fixpoint, so the single pass is
-        # the only continuation and the only source of `break` arms).
+        # the continuation (the `for` sibling of `eval_loop`'s break join).
         jumps = LoopJumps.of(node.statements)
-        body_scope, breaks, values = loop_iteration(node.statements, body_entry, jumps)
-        values += later_for_pass_values(node.statements, body_entry, body_scope, jumps)
-        continuation = join_with_nil_injection(post_coll, body_scope)
+        continuation, breaks, values = for_converged_pass(node, post_coll, head, body_entry, jumps)
         pre_existing, body_first = LoopRebinds.local_writes(node.statements, post_coll)
         continuation = for_exit(node, post_coll, join_break_scopes(continuation, breaks, pre_existing + body_first))
         continuation = widen_for_elements(node, continuation)
         [for_value(node, coll_type, continuation, values), continuation]
+      end
+
+      # Issue #4492 — `[continuation, breaks, values]` of a `for` body: the scope past the loop before its `break`s
+      # join it, and the scopes and values of those. The body runs again after it ran, so each local and instance
+      # variable it rebinds enters at the capped fixpoint a `while` body's do ({#loop_rebind_fixpoint}): `h = nil;
+      # for x in xs; h[0] if h; h = {}; end` read `h` as nil on every pass, and `n = 0; for x in xs; n += 1; end` left
+      # `n` at `0 | 1`. The first pass, from the bindings before the loop, stands where the body carries nothing or
+      # leaves what it carries as it found it, and its `break` values join the later pass's. The index is bound at
+      # every iteration, so a write of it in the body carries nothing.
+      def for_converged_pass(node, post_coll, head, body_entry, jumps)
+        first = loop_iteration(node.statements, body_entry, jumps)
+        seed = for_carried_seed(node, head)
+        held = LoopReportDoubt.new(seed.keys, post_coll)
+        carried = for_rebind_fixpoint(node, post_coll, head, seed, held, first, jumps)
+        if carried == seed
+          past = held.record(first[0], *first[1]).doubt(join_with_nil_injection(post_coll, first[0]))
+          return [past, first[1], first[2]]
+        end
+
+        body_scope, breaks, values = for_pass(node, post_coll, head, carried, held, jumps)
+        past = carried.reduce(join_with_nil_injection(post_coll, body_scope)) do |acc, (name, type)|
+          bind_capture(acc, name, type)
+        end
+        [held.record(body_scope, *breaks).doubt(past), breaks, first[2] + values]
+      end
+
+      # What a `for` body enters its first pass with for each name it carries into the next.
+      def for_carried_seed(node, head)
+        names, body_first = LoopRebinds.names(node.statements, head)
+        carried = names - body_first
+        carried -= OperandEffects.written_variables(node.index) unless carried.empty?
+        carried.to_h { |name| [name, CapturedLocals.bound_type(head, name)] }
+      end
+
+      def for_rebind_fixpoint(node, post_coll, head, seed, held, first, jumps)
+        BodyFixpoint.converge(
+          names: seed.keys, seed_bindings: seed, widen: Type::Combinator.method(:widen_value_pinned),
+          evaluate_body: lambda do |bindings|
+            exit_scope = bindings == seed ? first[0] : for_pass(node, post_coll, head, bindings, held, jumps).first
+            held.record_pass(exit_scope)
+            seed.to_h { |name, _| [name, CapturedLocals.bound_type(exit_scope, name)] }
+          end
+        )
+      end
+
+      def for_pass(node, post_coll, head, bindings, held, jumps)
+        carried = bindings.reduce(head) { |acc, (name, type)| bind_capture(acc, name, type) }
+        loop_iteration(node.statements, for_body_entry(node, post_coll, held.doubt(carried)), jumps)
       end
 
       # Issue #2262 — the variables the collection reads, past a body that mutates an element in place: `for x in a;
@@ -4327,30 +4395,6 @@ module Rigor
         DeepErasure.widen_element_aliases(
           node.collection, node.statements, DeepErasure.parameter_names(node.index), scope
         )
-      end
-
-      # Issue #2128 — a `for` body has no rebind fixpoint, so its only pass enters with every loop-carried local at its
-      # pre-loop binding, and a `return` or `break` whose condition needs a later iteration (`n = 0; for x in xs;
-      # return :f if (n += 1) > 2; end`) was never reached. When the body holds such a jump (a `break`, or a `return`
-      # that exits the method while a return sink is active, {#later_pass_returns?}), one more unrecorded pass runs
-      # with each local and instance variable the body rebinds at its value-pinned widening
-      # (`Type::Combinator.widen_value_pinned`) of its entry binding joined with the first pass's exit, a binding that
-      # covers what any iteration enters with, as the `while` fixpoint's widened binding does. The `return`s it
-      # reaches join the method's return type as any pass's do, and the `break` values it collects are returned for
-      # the loop's value ({#for_value}). The pass records no scope, and the continuation keeps the first pass's
-      # answer.
-      def later_for_pass_values(statements, body_entry, body_scope, jumps)
-        return NO_BREAK_ARMS unless jumps.breaks || later_pass_returns?(statements)
-
-        names, body_first = LoopRebinds.names(statements, body_entry)
-        bindings = (names - body_first).filter_map do |name|
-          joined = [body_entry, body_scope].filter_map { |s| CapturedLocals.bound_type(s, name) }
-          [name, Type::Combinator.widen_value_pinned(Type::Combinator.union(*joined))] unless joined.empty?
-        end
-        return NO_BREAK_ARMS if bindings.empty?
-
-        entry = bindings.reduce(body_entry) { |acc, (name, type)| bind_capture(acc, name, type) }
-        loop_iteration(statements, entry, jumps, recorded: false)[2]
       end
 
       # The core collections whose `each` with a block answers its receiver.
@@ -4445,9 +4489,9 @@ module Rigor
         end
       end
 
-      # The scope a `for` body enters with: the index bound to the element. Issue #1359 — a body that may set `$_` runs
-      # again after it ran, as a `while` body does ({#eval_loop}).
-      def for_body_entry(node, element_type, post_coll)
+      # The scope a `for` body's first pass starts from: the index bound to the element. Issue #1359 — a body that
+      # may set `$_` runs again after it ran, as a `while` body does ({#eval_loop}).
+      def for_body_head(node, element_type, post_coll)
         bound =
           if ForYieldSlots.signature?(element_type)
             ForYieldSlots.bind(node.index, element_type, post_coll) { |*slot| bind_for_index(*slot) }
@@ -4456,8 +4500,12 @@ module Rigor
           end
         bound = ReportDoubt.rebind(node.index, node.collection, bound)
         body_entry = LastLine.forget_if_set(bound, node.statements)
-        body_entry = forget_guard_for_body(node, post_coll, body_entry)
-        LoopHeadDoubt.apply(loop_content_entry(node.statements, post_coll, body_entry), node.statements)
+        forget_guard_for_body(node, post_coll, body_entry)
+      end
+
+      # `head` as a pass over the `for` body enters it, with what the body changes in place widened.
+      def for_body_entry(node, post_coll, head)
+        LoopHeadDoubt.apply(loop_content_entry(node.statements, post_coll, head), node.statements)
       end
 
       # Issue #1429 — a `for` body runs after the collection's `each`, which may be a project method, and after itself.
@@ -4735,7 +4783,7 @@ module Rigor
       def and_or_right_effects?(node)
         return false unless node.is_a?(Prism::AndNode) || node.is_a?(Prism::OrNode)
 
-        OperandEffects.any?(node.right) || and_or_right_effects?(node.left)
+        operand_effects?(node.right, scope) || and_or_right_effects?(node.left)
       end
 
       # Which operand certainly supplies the value, when the left type alone proves it (issue #3856):
@@ -4815,7 +4863,7 @@ module Rigor
       # scope and costs one scan. Issue #1256 — an element after one that wrote is typed from the scope the elements
       # before it left ({OperandWalk}), so `[n += 1, n += 1]` is `[1, 2]`.
       def eval_value_container(node)
-        return pure_value(node) unless OperandEffects.any?(node)
+        return pure_value(node) unless operand_effects?(node, scope)
 
         walk = OperandWalk.new(walk_recorder)
         after = thread_operand_children(node, scope, walk, scope)
@@ -5094,7 +5142,7 @@ module Rigor
           slot = walk.later(node, entry)
         end
         typed_from = entry if slot
-        unless OperandEffects.any?(node)
+        unless operand_effects?(node, entry)
           # A taken position with no value of its own leaves its children to be taken: nothing types it whole.
           thread_operand_children(node, entry, walk, typed_from) if taken && slot.nil?
           return OperandChainEffects.after(node, entry)
@@ -5119,6 +5167,25 @@ module Rigor
         type, after = operand.evaluate(node)
         walk.resolve(slot, type) if slot
         after
+      end
+
+      # Whether the scope after `node`, an operand run from `entry`, may differ from `entry`: it holds a write or jump
+      # ({OperandEffects}), or (issue #4492) a call whose callee writes an argument (`zz(fill(h))`, `[fill(h)]`), which
+      # only the callee floor sees. The second is asked only in a frame that holds a content fact.
+      def operand_effects?(node, entry)
+        return false if node.nil?
+        return true if OperandEffects.any?(node)
+        return false unless UnmodelledUse.content_local?(entry)
+
+        writer = false
+        evaluator = nil
+        each_node_outside_nested_scopes(node) do |call|
+          next if writer || !call.is_a?(Prism::CallNode) || !HandedLocals.passed?(call)
+
+          evaluator ||= evaluator_at(entry)
+          writer = !evaluator.send(:floor_callee_escaped_args_for_call, call, entry).equal?(entry)
+        end
+        writer
       end
 
       # Issue #4470 — the scope a `yield` or `super` leaves its arguments with; `entry` for any other node.

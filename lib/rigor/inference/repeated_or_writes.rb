@@ -348,7 +348,7 @@ module Rigor
       # its callee mutates — as stores into that local.
       def callee_stores(stores)
         stores.flat_map do |name, sites|
-          sites.grep(UnknownStoreWidening::CalleeStore).map do |site|
+          sites.grep(UnknownStoreWidening::CalleeStore).reject(&:parts).map do |site|
             Store.new(node: site.call, path: [[:local, name.to_sym], 0], installs_shared: true)
           end
         end

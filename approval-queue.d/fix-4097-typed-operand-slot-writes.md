@@ -22,4 +22,4 @@ The third: a false report on a correct program outranks a lost true one (ADR-5),
 
 ## To undo
 
-Revert the commit that adds `TypedOperandDoubt`, but keep the first line of `OperandProof.outermost_call_declared?` and its examples, which fix a crash of their own. `ReportDoubt`, `DoubtTrigger` and `Scope` call the module too, so removing it alone is not enough.
+Revert the merge, but keep the changes to `operand_proof.rb` and `operand_proof_spec.rb`, which fix two crashes of their own, and the fragment of the second. `ReportDoubt`, `DoubtTrigger` and `Scope` call `TypedOperandDoubt` too, so removing the module alone is not enough.

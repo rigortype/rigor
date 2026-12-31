@@ -221,31 +221,6 @@ RSpec.describe Rigor::Inference::TypedOperandDoubt, type: :runner do
     RUBY
   end
 
-  # The proof that a left operand decides `&&` / `||` types the receiver of the call it ends in, and there is none here.
-  {
-    "a core method on the left of `||`" => 'format("%s", key) || "n"',
-    "a core method on the left of `&&`" => 'sprintf("%s", key) && key',
-    "`raise` on the left of `||`" => 'raise("x") || key',
-    "a project method on the left of `&&`" => "names(key) && key"
-  }.each do |form, operation|
-    ["h = {}\n  h[:k] ||= 0", "return unless s =~ /(a)/"].each do |before|
-      it "analyses the file past #{form}, after `#{before.lines.last.strip}`" do
-        found = diagnostics(<<~RUBY)
-          def names(x) = [x]
-
-          def m(s, key)
-            #{before}
-            y = #{operation}
-            puts y
-          end
-
-          def later = 1.upcase
-        RUBY
-        expect(found.select { |d| d.severity == :error }.map(&:message)).to eq(["undefined method `upcase' for 1"])
-      end
-    end
-  end
-
   {
     "a receiver the write does not name" => "g = {}\ng[key] = 5",
     "a lambda parameter of the same name" => "h = {}\n->(h) { h[:k] = 5 }"

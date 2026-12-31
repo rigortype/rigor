@@ -214,6 +214,19 @@ module Rigor
         end
       end
 
+      # The subtree of `node` whose operands `StatementEvaluator#record_operand_raises` threads, or nil for none. The
+      # evaluator threads the arguments of a `yield` or `super` itself, and a second pass would double the work with
+      # each level one is nested in another; only a `super`'s literal block is left to this one.
+      def typed_operands(node)
+        case node
+        when Prism::YieldNode then nil
+        when Prism::SuperNode then node.block.is_a?(Prism::BlockNode) ? node : nil
+        when Prism::InNode then node.pattern
+        when Prism::BlockNode then node.parameters
+        else BARRIER_CLASSES.include?(node.class) ? header(node) : node
+        end
+      end
+
       def walk(node, view, map)
         if BARRIER_CLASSES.include?(node.class)
           run_here = header(node)

@@ -1,0 +1,4 @@
+- **[inference]** A variable written inside the value of an attribute compound assignment, a constant's value, a regexp interpolation or the exception list of a `rescue` clause no longer gets a false report afterwards: after `x = nil; o.count += (x = 1)`, `x + 1` drew an undefined-method error on `nil`. ([#4503](https://github.com/rigortype/rigor/pull/4503))
+  - Inferred types do not change; only reports about such a variable, or one assigned from it, are held back, until the variable is written again. A value computed from it in the same expression (`(x + 1).nan?`) is still reported.
+  - A correct report is lost where the write did not run or stored a value of the same kind, and on a use earlier in the same expression or loop. A `# rigor:disable` comment that silenced such a report may now be reported as unused.
+  - A Hash or Array element written in a constant's value or an exception list is covered too.

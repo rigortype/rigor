@@ -141,7 +141,7 @@ A **minor** bump is the only time the supported-range markers move. They move to
 - **`rigortype.gemspec`** — re-evaluate the `required_ruby_version` range. The ceiling/floor change only when deliberately changing the *supported* range — a separate decision from the development Ruby.
 - **`Gemfile`** — the `ruby` directive is a range mirroring the gemspec. If the gemspec range changed, update the directive to match. Keep it a range; never an exact patch.
 - **`Gemfile.lock`** — the `RUBY VERSION` block is held at the supported **floor**. Update it only if the floor moved. Hand-edit it; do **not** regenerate it from the running Ruby (see below).
-- **`.github/workflows/ci.yml`** — `series` in the `changes` job lists every minor series the gemspec admits, oldest first. The `ruby:` matrices and `self-check-ruby` read it: a pull request tests the first entry alone, and the daily run, a release PR and a PR that changes the supported range test them all. `ruby/setup-ruby` resolves each to its latest patch, so a *patch* bump needs no change. Supporting a new minor appends its series. A series resolves only once `ruby/setup-ruby` lists its first stable release, hours to days after ruby-lang.org announces it.
+- **`.github/workflows/ci.yml`** — `series` in the `changes` job lists every minor series the gemspec admits, oldest first. The `ruby:` matrices and `self-check-ruby` read it: a pull request tests the first entry alone, and the daily run, a release PR and a PR that changes the gemspec, `Gemfile`, `Gemfile.lock` or `ci.yml` test them all. `ruby/setup-ruby` resolves each to its latest patch, so a *patch* bump needs no change. Supporting a new minor appends its series. A series resolves only once `ruby/setup-ruby` lists its first stable release, hours to days after ruby-lang.org announces it.
 - **Every copy of the range** — the gemspec's range is repeated in Gemfiles, docs, the playground and the VS Code extension. Find them with `git grep -nE '>= 4\.0\.0"?, "?< 4\.' -- ':!docs/adr' ':!docs/notes' ':!CHANGELOG.md'`; leave the released-lockfile fixtures (`editors/vscode/test/`, `spec/tool/release_lockfile_spec.rb`), which record what a published gem said. Prose names the series instead: also read `git grep -nE 'Ruby 4\.[0-9]' -- rigortype.gemspec docs/handbook docs/manual docs/install.md skills editors/vscode`. The extension installs older gems too, so give `requiredRuby` in `editors/vscode/src/runtime.ts` the first version that admits the new series.
 
 ### `Gemfile.lock`'s `RUBY VERSION` is not regenerated per bump
@@ -174,6 +174,6 @@ Bundler writes the `RUBY VERSION` block from the *running* Ruby whenever `bundle
 - `rigortype.gemspec` `required_ruby_version` range re-evaluated.
 - `Gemfile` `ruby` directive range updated to mirror the gemspec (still a range).
 - `Gemfile.lock` `RUBY VERSION` updated if the floor moved (hand-edited, not regenerated).
-- `ci.yml` `ruby:` matrices list the new series, and `self-check-ruby` runs it.
+- `series` in `ci.yml`'s `changes` job lists the new series, last.
 - Every copy of the range moved (the grep in Step 6).
 - `tool/ruby_reference.pin` moved to the new branch if required, with the catalogs regenerated in the same commit.

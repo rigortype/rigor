@@ -4,7 +4,7 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/string.c
   ruby_prelude:
-  rbs_version: 4.4.0
+  rbs_version: 4.4.1
   rbs:
   - rbs/core/string.rbs
   - rbs/core/symbol.rbs
@@ -361,7 +361,7 @@ classes:
         rbs:
         - "(string other_string, ?boolish exclusive) -> Enumerator[String, self]"
         - "(string other_string, ?boolish exclusive) { (String s) -> void } -> self"
-        rbs_at: rbs/core/string.rbs:5506
+        rbs_at: rbs/core/string.rbs:5507
       index:
         source: c
         cfunc: rb_str_index_m
@@ -620,7 +620,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/core/string.rbs:5301
+        rbs_at: rbs/core/string.rbs:5302
       upcase:
         source: c
         cfunc: rb_str_upcase
@@ -634,7 +634,7 @@ classes:
         - "(:ascii | :lithuanian | :turkic) -> String"
         - "(:lithuanian, :turkic) -> String"
         - "(:turkic, :lithuanian) -> String"
-        rbs_at: rbs/core/string.rbs:5441
+        rbs_at: rbs/core/string.rbs:5442
       downcase:
         source: c
         cfunc: rb_str_downcase
@@ -690,7 +690,7 @@ classes:
         - "(:ascii | :lithuanian | :turkic) -> self?"
         - "(:lithuanian, :turkic) -> self?"
         - "(:turkic, :lithuanian) -> self?"
-        rbs_at: rbs/core/string.rbs:5457
+        rbs_at: rbs/core/string.rbs:5458
       downcase!:
         source: c
         cfunc: rb_str_downcase_bang
@@ -1254,7 +1254,7 @@ classes:
         purity: leaf
         rbs:
         - "(selector source, string replacement) -> String"
-        rbs_at: rbs/core/string.rbs:5276
+        rbs_at: rbs/core/string.rbs:5277
       delete:
         source: c
         cfunc: rb_str_delete
@@ -1310,7 +1310,7 @@ classes:
         purity: leaf
         rbs:
         - "(selector source, string replacement) -> self?"
-        rbs_at: rbs/core/string.rbs:5289
+        rbs_at: rbs/core/string.rbs:5290
       delete!:
         source: c
         cfunc: rb_str_delete_bang
@@ -1492,7 +1492,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/string.rbs:5522
+        rbs_at: rbs/core/string.rbs:5523
       ascii_only?:
         source: c
         cfunc: rb_str_is_ascii_only_p
@@ -1514,7 +1514,7 @@ classes:
         purity: leaf
         rbs:
         - "(?:nfc | :nfd | :nfkc | :nfkd form) -> String"
-        rbs_at: rbs/core/string.rbs:5339
+        rbs_at: rbs/core/string.rbs:5340
       unicode_normalize!:
         source: c
         cfunc: rb_str_unicode_normalize_bang
@@ -1526,7 +1526,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(?:nfc | :nfd | :nfkc | :nfkd form) -> self"
-        rbs_at: rbs/core/string.rbs:5350
+        rbs_at: rbs/core/string.rbs:5351
       unicode_normalized?:
         source: c
         cfunc: rb_str_unicode_normalized_p
@@ -1537,7 +1537,7 @@ classes:
         purity: leaf
         rbs:
         - "(?:nfc | :nfd | :nfkc | :nfkd) -> bool"
-        rbs_at: rbs/core/string.rbs:5376
+        rbs_at: rbs/core/string.rbs:5377
     singleton_methods:
       new:
         source: c

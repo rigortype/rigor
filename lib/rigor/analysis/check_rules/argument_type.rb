@@ -287,10 +287,13 @@ module Rigor
             params = checkable_overload_params(method_types, index, param_overrides, scope)
             next if params.nil?
 
-            mismatch = overload_argument_mismatch(arg, params, param_overrides,
-                                                  argument_scope(arg, scope, scope_index), coerce_method, lexical_sites,
-                                                  method_def)
-            return mismatch if mismatch
+            arg_scope = argument_scope(arg, scope, scope_index)
+            mismatch = overload_argument_mismatch(arg, params, param_overrides, arg_scope, coerce_method,
+                                                  lexical_sites, method_def)
+            next if mismatch.nil?
+            next if object_argument_admitted?(mismatch, method_types, index, arg_scope, param_overrides, lexical_sites)
+
+            return mismatch
           end
           nil
         end
@@ -639,15 +642,35 @@ module Rigor
             next if param.nil? # arity mismatch is the wrong-arity rule's concern.
 
             arg_scope = argument_scope(arg, scope, scope_index)
-            mismatch = single_argument_mismatch(param, arg, arg_scope, param_overrides)
-            mismatch ||= interface_param_mismatch(param, arg, arg_scope, param_overrides, lexical_sites) unless
-              coerce_method
+            mismatch = one_overload_mismatch(param, arg, arg_scope, param_overrides, coerce_method, lexical_sites)
             next if mismatch.nil?
             return nil_only || mismatch unless class_object_nil_only?(mismatch, arg_scope, lexical_sites)
 
             nil_only ||= mismatch
           end
           nil
+        end
+
+        # The mismatch (or nil) the one-overload path finds for one argument against one parameter.
+        def one_overload_mismatch(param, arg, arg_scope, param_overrides, coerce_method, lexical_sites)
+          mismatch = single_argument_mismatch(param, arg, arg_scope, param_overrides)
+          return mismatch if mismatch || coerce_method
+
+          interface_param_mismatch(param, arg, arg_scope, param_overrides, lexical_sites)
+        end
+
+        # Issue #4528 — `Object` admits every class, so on the several-overload path an argument typed `Object` is a
+        # mismatch only where the one-overload path finds one against every overload's parameter. That path reads
+        # the translated parameter type, so a parameter written as an alias (`path`, `string`) does not refuse it.
+        def object_argument_admitted?(mismatch, method_types, index, arg_scope, param_overrides, lexical_sites)
+          actual = mismatch[:actual]
+          return false unless actual.is_a?(Type::Nominal) && actual.class_name == "Object"
+
+          method_types.any? do |method_type|
+            function = method_type.type
+            param = (function.required_positionals + function.optional_positionals)[index]
+            !one_overload_mismatch(param, mismatch[:node], arg_scope, param_overrides, false, lexical_sites)
+          end
         end
 
         # Issue #3597 — the non-nil channel (ADR-64) for a one-overload parameter written as an interface the project
@@ -936,7 +959,8 @@ module Rigor
                              :rbs_type_admits_nil?, :interface_admits_nil?, :single_concrete_arg_class?,
                              :param_accepts_arg_class?, :rigor_type_accepts_arg?, :rbs_type_accepts_arg?,
                              :class_instance_accepts_arg?, :interface_accepts_arg?, :interface_param_mismatch,
-                             :project_interfaces_only, :without_nil,
+                             :project_interfaces_only, :without_nil, :one_overload_mismatch,
+                             :object_argument_admitted?,
                              :overload_param_expected_label, :declaration_sourced_nil_argument?,
                              :first_argument_mismatch, :argument_scope, :single_argument_mismatch,
                              :read_argument_mismatch, :written_argument_mismatch, :plain_argument_rejects?,

@@ -103,15 +103,17 @@ Scope expansion: <one line each with its repro and the open issue tracking its m
 Not reproduced: <the count, then one line each with what you tried; or "none">
 ```
 
-A repro is the exact command you ran, the output it printed, and the output correct behaviour
-requires; for a spec that survived a removal, the removal and the rspec command. The lane turns the
-repro of a finding it fixes into the regression spec. Where no run could show the defect even in
-principle (wording, guidance), write `read, not run` in its place; a probe that was blocked belongs
-under "When something blocks" instead. `read, not run` is not a repro: the coordinator files only
-scope expansion that carries one, and the rest stays a comment on the PR.
+A repro is the exact command you ran, the output it printed (local paths in both written as below), and
+the output correct behaviour requires; for a spec that survived a removal, the removal and the rspec
+command. The lane turns the repro of a finding it fixes into the regression spec. Where no run could
+show the defect even in principle (wording, guidance), write `read, not run` in its place; a probe that
+was blocked belongs under "When something blocks" instead. `read, not run` is not a repro: the
+coordinator files only scope expansion that carries one, and the rest stays a comment on the PR.
 
-The report is posted on a public PR, so it shows no path under your home directory, whether in prose,
-a link, a command or its output. Write a repository file as `path:line` from the repository root, and
-put `<worktree>` or `<home>` for the start of any other such path.
+The report, and any draft you add for posting, goes on a public PR. So it shows neither the path of your
+home directory nor this machine's user name, whether in prose, a link, a command or its output. Write a
+repository file as `path:line` from the repository root, and start any other path under your home
+directory with `~`. A directory named after a path (`-Users-<name>-…`) carries the user name too: write
+`USER` for it.
 
 Done when the report above is sent and the review worktree is removed.

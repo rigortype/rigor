@@ -97,9 +97,11 @@ Verdict: Approved | Needs fix
   or verdict line.
 - Correct a record's form when the check cannot read it, and only to match the report it carries.
 - The comment is public. Before posting it, or a reviewer's PR body or comment draft, search the text
-  for your home directory's path, links, commands and output included. Shorten a repository file to its
-  path from the repository root, and put `<worktree>` or `<home>` for the start of any other such path.
-  That is the one change a verbatim report may get; say in the disclosure line that you made it.
+  for your home directory's path and for this machine's user name, links, commands and output included.
+  Shorten a repository file to its path from the repository root, start any other path under the home
+  directory with `~`, and write `USER` for a user name left in a path. That is the one change a verbatim
+  report may get. Say so on the disclosure line: `This comment was written by an AI agent (<model>);
+  local paths were shortened.`
 - `<k>` counts every report on the PR (`docs/agents/contribution-flow.md` § "Landing a pull request"
   step 5), so a co-primary round posts two.
 

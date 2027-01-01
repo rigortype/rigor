@@ -93,7 +93,8 @@ Verdict: Approved | Needs fix
 - Every line in the comment that looks like one of these fields has to parse and agree with the
   others. A comment that looks like a report and is not a clear record stops the landing, so quote
   no other report's counts or verdict in it.
-- Put no counts, `Severe remaining` or verdict line in any other PR comment.
+- In any other PR comment, start no line with `Review report` and put in no counts, `Severe remaining`
+  or verdict line.
 - Correct a record's form when the check cannot read it, and only to match the report it carries.
 - `<k>` counts every report on the PR (`docs/agents/contribution-flow.md` § "Landing a pull request"
   step 5), so a co-primary round posts two.

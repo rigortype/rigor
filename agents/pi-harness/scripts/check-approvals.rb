@@ -15,13 +15,13 @@
 #     Muse Spark, which a Muse Wonder record on SHA replaces: Wonder is the stronger tier of the same pass.
 #
 # What counts as a report is read loosely, and what counts as a record strictly. Any comment with a line that
-# looks like a report's heading, counts, `Severe remaining` or verdict, in any Markdown decoration, must be a
+# looks like a report's heading, counts, `Severe remaining` or verdict, whatever Markdown is around it, must be a
 # full record whose every such line parses and agrees; otherwise it refuses the landing. So a report in another
 # shape holds the PR for a human instead of being passed over (#4460 has one with two severe findings).
 #
 # Only comments by an owner, member or collaborator count: anyone can comment on a public repository. The
 # records are as honest as whoever posted them: this proves neither which model wrote a report nor that the
-# reviewer's tier fits the PR.
+# reviewer's tier fits the PR. An objection in prose, or in a formal GitHub review, is not seen.
 #
 # Exit status: 0 approved, 10 not approved, 2 usage error, 3 the check itself failed. Ruby's own failures exit
 # 1, so 10 is never one of them.
@@ -40,13 +40,16 @@ HEADING = /\A[#* ]*Review report [0-9]{1,2}(?:[^0-9]|\z)/
 # Markdown decoration. The report's own verdict line (`Verdict (head <sha>): …`) gives two fields.
 REPORT_VERDICT = /\Averdict \(head/i
 FIELDS = {
-  "heading" => [/\A(?:\W*\d\W+)?review report\b/i, /\AReview report \d{1,2}\b.*\bhead ([0-9a-f]{40})\b/],
+  # `Review report 2's gaps are filed` answers a report and is none.
+  "heading" => [/\Areview report\b(?! \d+['’]s)/i, /\AReview report \d{1,2}\b.*\bhead ([0-9a-f]{40})\b/],
   "reviewer" => [/\Areviewer:/i, %r{\AReviewer: ([\w.-]+/[\w.-]+?)(?::\w+)?\z}],
-  "severe" => [/severe\W*\d+\W+moderate|\d+\W+severe\W+\d+\W+moderate/i,
+  "severe" => [/\Asevere\W*\d|severe\W*\d+\W+(?:moderate|minor|nit)|\d+\W+severe\W+\d+\W+(?:moderate|minor|nit)/i,
                /\ASevere (\d+) \| Moderate \d+ \| Minor \d+ \| Nit \d+/i],
-  "remaining" => [/\Asevere remaining|severe remaining\W*(?:yes|no)\b/i, /\ASevere remaining: (yes|no)\b/i],
+  "remaining" => [/\Asevere (?:\w+ )?remaining|severe (?:\w+ )?remaining\W*(?:yes|no)\b/i,
+                  /\ASevere remaining: (yes|no)\b/i],
   "report head" => [REPORT_VERDICT, /\AVerdict \(head ([0-9a-f]{40})\b/i],
-  "verdict" => [/\Averdict\b(?! \(head)|\bverdict:|\A(?:approved|needs (?:a )?fix)\W*\z/i,
+  "verdict" => [/\Averdict\b(?!\ \(head)|\bverdict:|\Aapproved\W*\z|
+                 \A(?:(?:overall|final|result|status|conclusion|verdict)\b\W*)*(?:needs\ (?:a\ )?fix|not\ approved)/ix,
                 /\A(?:Verdict: )?(Approved|Needs fix)\.?\z/i]
 }.freeze
 
@@ -65,9 +68,10 @@ def utf8(text)
   text.dup.force_encoding(Encoding::UTF_8).scrub
 end
 
-# A line without its Markdown: emphasis, code and quote marks anywhere, then a heading or list marker in front.
+# A line without its Markdown: HTML tags, emphasis, code and quote marks anywhere, then whatever precedes its
+# first word (a heading, list or table mark, an emoji).
 def plain(line)
-  line.gsub(/[*_`>#~]/, "").sub(/\A\s*(?:[-+]\s+|\d+[.)]\s+)*/, "").strip
+  line.gsub(%r{</?\w[^>]*>|[*_`>#~]}, "").sub(/\A(?:[^\p{L}\p{N}]+|\d+[.)]\s+)*/, "").strip
 end
 
 # The distinct values the lines give for one field; an unparsed line gives nil.

@@ -109,6 +109,8 @@ RSpec.describe "agents/pi-harness/scripts/land-approved.sh" do
     "Muse Wonder on this head after Muse Spark on an earlier one" => -> { [[spark(head: old_sha), grok, wonder]] },
     "a comment that talks about a review without reporting one" =>
       -> { [[comment("The severe finding of the last review is fixed; its verdict stands."), grok, wonder]] },
+    "an answer to an earlier report" =>
+      -> { [[comment("Review report 2's three older gaps are filed: see the issue."), grok, wonder]] },
     "a Needs fix by someone outside the repository" =>
       -> { [[grok, wonder, opus(verdict: "Needs fix", by: "CONTRIBUTOR")]] }
   }.each do |name, pages|
@@ -160,11 +162,23 @@ RSpec.describe "agents/pi-harness/scripts/land-approved.sh" do
       "Severe remaining: yes",
     "counts alone" => "Delta review 2\n\n**Severe 1** | Moderate 0 | Minor 0 | Nit 0",
     "counts in words" => "Second look: 2 severe, 0 moderate, 2 minor.",
+    "counts without the moderate one" => "Second look: 2 severe, 1 minor.",
+    "counts with slashes" => "Third look: Severe 1 / Minor 2 / Nit 2",
+    "a severe count alone" => "- Severe: 2",
     "a remaining line alone" => "**Severe remaining:** yes",
+    "a remaining line that lists findings" => "Severe remaining: S1 and S2",
+    "a remaining line in other words" => "Severe findings remaining: yes",
     "a remaining line within a sentence" => "Done. Severe remaining: yes",
     "a verdict alone" => "### Verdict\n\nsee below",
     "a verdict within a sentence" => "Looked at it again. Verdict: needs a fix.",
     "a bare Needs fix" => "**Needs fix**",
+    "a Needs fix with its reason" => "**Needs fix** — S1 is open: the gate still passes.",
+    "a Needs fix behind an emoji" => "❌ Needs fix (see S1)",
+    "a Needs fix behind a label" => "Result: Needs fix",
+    "a verdict in words" => "Overall verdict needs a fix",
+    "a refusal" => "Not approved",
+    "a verdict in a table" => "| Verdict | Needs fix |",
+    "a verdict in HTML" => "<b>Verdict:</b> Needs fix",
     "the report's own verdict line" => "Verdict (head #{'a' * 40}): broken",
     "a heading with no report" => "> Review report (to follow)"
   }.each do |name, text|
@@ -195,7 +209,8 @@ RSpec.describe "agents/pi-harness/scripts/land-approved.sh" do
                       ["Verdict (head #{'a' * 40})", "Verdict (head #{'a' * 9})"]],
     "verdict" => [["- Verdict: Approved\n", ""], ["- Verdict: Approved", "- Verdict: Approved with changes"],
                   ["Findings:", "**Verdict:** Needs fix"], ["Findings:", "Verdict: Needs fix (body)"],
-                  ["Findings:", "Needs fix"], ["the parser is sound", "needs a fix"]]
+                  ["Findings:", "Needs fix: S1 is open"], ["the parser is sound", "needs a fix"],
+                  ["the parser is sound", "not approved"]]
   }.each do |field, edits|
     edits.each do |from, to|
       it "refuses an unclear #{field}: #{to.empty? ? 'absent' : to.inspect} for #{from.inspect}" do

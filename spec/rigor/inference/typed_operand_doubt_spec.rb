@@ -308,7 +308,19 @@ RSpec.describe Rigor::Inference::TypedOperandDoubt, type: :runner do
       "a pattern test there" => "c.n ||= ('s' in x)",
       "a pattern match there" => "c.n ||= ('s' => x; 1)",
       "a named capture there" => "c.n ||= (/(?<x>s)/ =~ 's')",
-      "an attribute target's receiver" => "(x = 's'; c).n, y = 1, 2"
+      "an attribute target's receiver" => "(x = 's'; c).n, y = 1, 2",
+      "a splat test of a `when`" => "case c when *(x = 's'; [c]) then x.upcase end",
+      "a splat test of a `when`, after another test, for the later clauses" =>
+        "case c when 5, *(x = 's'; [1]) then 1 when 6 then x.upcase else x.upcase end",
+      "a splat test of a `when`, in a call the splat makes" => "case c when *list.push(x = 's') then x.upcase end",
+      "a splat test of a `when`, of a `case` without a subject" =>
+        "case when *list.push(x = 's') then x.upcase when c then x.upcase end",
+      "a splat test of a `when`, after a test that writes it" => "case c when (x = 0), *(x = 's'; [1]) then 1 end",
+      "a splat test of a `when`, in a `case` that is an operand" =>
+        "c.n += (case c when *(x = 's'; [1]) then 1 else 2 end)",
+      "a splat test of a `when`, in a block" => "list.each { case c when *(x = 's'; [1]) then x.upcase end }",
+      "a splat test of a `when`, in a loop that reads it first" =>
+        "while c.more?\n  x.upcase\n  case c when *(x = 's'; [1]) then 1 end\nend"
     }.each do |form, statement|
       it "is not reported on after a write in #{form}" do
         expect(reports(rebinding(statement))).to eq([])
@@ -404,6 +416,25 @@ RSpec.describe Rigor::Inference::TypedOperandDoubt, type: :runner do
       end
     end
 
+    it "is not reported on after a write in the header of a `class <<` in the operand" do
+      expect(reports(rebinding("c.n += (class << (x = 's'; c); 1; end)"))).to eq([])
+    end
+
+    it "takes no slot's mark away where the slot's receiver has the name of another variable" do
+      ["c.n += (class << c; h = {}; h[:k] = 5; 1; end)", "list.each { |h, z = (h[:k] = 5)| z }"].each do |write|
+        expect(reports("def m(c, list)\n  h = {}\n  h[:k] ||= 0\n  #{write}\n  h[:k].upcase\nend\n")).to eq([])
+      end
+    end
+
+    it "is not reported on where it is a global the body of a `class <<` in the operand writes" do
+      expect(reports(rebinding("c.n += (class << c; $q = 's'; 1; end)", name: "$q"))).to eq([])
+    end
+
+    it "is not reported on after a write in the path of a `module` in the operand" do
+      source = "x = nil\nc = Struct.new(:n).new(1)\nc.n += (module (x = Object)::Foo; 1; end)\nx.name\n"
+      expect(reports(source)).to eq([])
+    end
+
     it "is not reported on after a write in the value of a constant" do
       ["Y ||= (x = 1)", "Object::Y ||= (x = 1)", "Y = (x = 1)", "Object::Y = (x = 1)"].each do |write|
         expect(reports("x = nil\n#{write}\nx + 1\n")).to eq([])
@@ -419,6 +450,12 @@ RSpec.describe Rigor::Inference::TypedOperandDoubt, type: :runner do
       "an operand that writes another" => "c.n += (y = 's'; 1)",
       "an operand that reads it" => "c.n += x",
       "a block parameter of the same name" => "c.n ||= list.map { |x| x = 's' }",
+      "a default that writes a block's own parameter" => "list.each { |x, z = (x = 's')| z }",
+      "a class body's own local" => "c.n += (class << c; x = 's'; 1; end)",
+      "an operand in a class body" => "y = class << c; c.n += (x = 's'; 1); end",
+      "an exception list in a class body" => "y = class << c; begin; 1; rescue (x = 's'; KeyError); 2; end; end",
+      "a rescue reference in a class body" => "y = class << c; begin; 1; rescue => list[x = 's']; 2; end; end",
+      "a splat test of a `when` in a class body" => "y = class << c; case 1 when *(x = 's'; [1]) then 1 end; end",
       "a write `defined?` never runs" => "c.n += (defined?(x = 's') ? 1 : 2)",
       "a regexp in `defined?`" => "defined?(/\#{x = 's'}/)",
       "a method definition's own local" => "c.n ||= (def o = (x = 's'))",
@@ -435,6 +472,24 @@ RSpec.describe Rigor::Inference::TypedOperandDoubt, type: :runner do
 
     it "is still reported on after a nested multiple assignment that reads and binds it" do
       expect(reports(rebinding("(@q, z), y = [@q, 1], 1", name: "@q"))).to eq(["call.undefined-method"])
+    end
+
+    it "is still reported on before a test of a `when` that the evaluator runs writes it" do
+      source = rebinding("y = (x.upcase; case c when (x = 's') then 1 end)\n  x = 's'")
+      expect(reports(source)).to eq(["call.undefined-method"])
+    end
+
+    it "is still reported on after a write of the same name in the body of a `class` or `module`" do
+      %w[class module].each do |keyword|
+        source = "x = nil\nc = Struct.new(:n).new(1)\nc.n += (#{keyword} Foo; x = 5; end)\nx + 1\n"
+        expect(reports(source)).to include("call.undefined-method")
+      end
+    end
+
+    it "is still reported on after a write of the instance variable of another `self`" do
+      expect(reports(rebinding("c.n += (class << c; @q = 's'; 1; end)", name: "@q"))).to eq(["call.undefined-method"])
+      expect(reports(rebinding("y = class << c; c.n += (@q = 's'; 1); end", name: "@q")))
+        .to eq(["call.undefined-method"])
     end
 
     it "marks no instance variable the scope does not bind" do

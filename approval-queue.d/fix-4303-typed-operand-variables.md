@@ -26,4 +26,4 @@ The second: a false report on a correct program outranks a lost true one (ADR-5)
 
 ## To undo
 
-Revert the merge. `:typed` then goes back to the three call rules, and slots written in a constant's value or an exception list are reported on again.
+Revert the merge. Once [#4502](https://github.com/rigortype/rigor/pull/4502) is in, keep `VALUE_RULES` in `report_doubt.rb`, which its `:element` row uses, and set only the `:typed` row back. `:typed` then goes back to the three call rules, and slots written in a constant's value, a splat test of a `when` or an exception list are reported on again.

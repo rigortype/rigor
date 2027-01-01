@@ -44,21 +44,24 @@ module Rigor
       ].freeze
       # The nodes whose parts do not run where they are written.
       UNRUN = Set[Prism::DefNode, Prism::DefinedNode].freeze
+      # The nodes whose body has its own locals and another `self`.
+      OWN_BODY = Set[Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
       ALONE = Set[:typed].freeze
       PLAIN = %i[plain].freeze
-      private_constant :INDEX_WRITES, :TARGETS, :BINDERS, :UNRUN, :ALONE, :PLAIN
+      private_constant :INDEX_WRITES, :TARGETS, :BINDERS, :UNRUN, :OWN_BODY, :ALONE, :PLAIN
 
       module_function
 
       # {.mark} for each typed operand the expression `node` holds. The block answers the part of a node that is typed,
-      # or nil for a node that is evaluated.
-      def mark_held(node, scope, nesting = 0, &typed_part)
-        scope = mark(typed_part.call(node), scope, nesting)
-        scope = mark_list(node, scope, nesting) if node.instance_of?(Prism::RescueNode)
+      # or nil for a node that is evaluated. What it answers for a block is its parameters, which are the block's own.
+      def mark_held(node, scope, nesting = 0, inner = 0, &typed_part)
+        scope = mark(typed_part.call(node), scope, nesting, deeper(node, inner))
+        scope = mark_list(node, scope, nesting, inner) if node.instance_of?(Prism::RescueNode)
+        scope = mark_splats(node, scope, nesting, inner) if node.instance_of?(Prism::WhenNode)
         return scope if UNRUN.include?(node.class)
 
         nesting = deeper(node, nesting)
-        node.rigor_each_child { |child| scope = mark_held(child, scope, nesting, &typed_part) }
+        each_part(node, inner) { |child, within| scope = mark_held(child, scope, nesting, within, &typed_part) }
         scope
       end
 
@@ -93,23 +96,29 @@ module Rigor
 
       # {.mark} for the exception list of `rescue_node`, which runs before its clause and before every later one, and
       # for the operands of its reference (`rescue => h[x = 1]`).
-      def mark_list(rescue_node, scope, nesting = 0)
-        scope = mark(rescue_node.reference, scope, nesting)
-        rescue_node.exceptions.reduce(scope) { |acc, listed| mark(listed, acc, nesting) }
+      def mark_list(rescue_node, scope, nesting = 0, inner = 0)
+        scope = mark(rescue_node.reference, scope, nesting, inner)
+        rescue_node.exceptions.reduce(scope) { |acc, listed| mark(listed, acc, nesting, inner) }
+      end
+
+      # {.mark} for each splat in the list of `when_node`. The evaluator evaluates the other tests.
+      def mark_splats(when_node, scope, nesting, inner)
+        when_node.conditions.grep(Prism::SplatNode).reduce(scope) { |acc, splat| mark(splat, acc, nesting, inner) }
       end
 
       # `scope` with a mark on each variable a write in `operands` rebinds and each slot narrowing one may have made
       # stale. `nesting` counts the blocks and lambdas between the operand and the node, past which a block's own local
-      # is not the variable. `bound` is true below a node of {BINDERS} in the operand: where the operand is a pattern
-      # itself, the evaluator binds its targets.
-      def mark(operands, scope, nesting = 0, bound = false) # rubocop:disable Style/OptionalBooleanParameter
+      # is not the variable. `inner` adds to it for variables alone: in the body of an {OWN_BODY} node no local, and no
+      # instance or class variable, is the one of that name here, however many blocks it is in. `bound` is true below a
+      # node of {BINDERS} in the operand: where the operand is a pattern itself, the evaluator binds its targets.
+      def mark(operands, scope, nesting = 0, inner = 0, bound = false) # rubocop:disable Style/OptionalBooleanParameter
         return scope if operands.nil? || UNRUN.include?(operands.class)
 
-        scope = mark_variable(operands, scope, nesting, bound)
+        scope = mark_variable(operands, scope, nesting + inner, bound)
         scope = mark_write(operands, scope, nesting) unless scope.indexed_narrowings.empty?
         bound ||= BINDERS.include?(operands.class)
         nesting = deeper(operands, nesting)
-        operands.rigor_each_child { |child| scope = mark(child, scope, nesting, bound) }
+        each_part(operands, inner) { |child, within| scope = mark(child, scope, nesting, within, bound) }
         scope
       end
 
@@ -127,7 +136,14 @@ module Rigor
         name = written ? node.name : ReflectiveIvarWrite.literal_name(node)
         return scope if name.nil? || (TARGETS.include?(klass) && !bound) || CapturedLocals.bound_type(scope, name).nil?
 
-        scope.with_report_doubt([CapturedLocals.variable_kind(name), name], :typed)
+        kind = CapturedLocals.variable_kind(name)
+        nesting == Float::INFINITY && kind != :global ? scope : scope.with_report_doubt([kind, name], :typed)
+      end
+
+      # Each child of `node` with the `inner` of {.mark} for it.
+      def each_part(node, inner)
+        body = node.body if OWN_BODY.include?(node.class)
+        node.rigor_each_child { |child| yield child, child.equal?(body) ? Float::INFINITY : inner }
       end
 
       def deeper(node, nesting)
@@ -166,7 +182,8 @@ module Rigor
         key = IndexedNarrowing.stable_key(indexes.first) if indexes.size == 1
         key unless IndexedNarrowing.negative_index?(key)
       end
-      private_class_method :deciding, :deeper, :mark_variable, :mark_write, :writer?, :stored_key
+      private_class_method :deciding, :mark_splats, :each_part, :deeper, :mark_variable, :mark_write, :writer?,
+                           :stored_key
     end
   end
 end

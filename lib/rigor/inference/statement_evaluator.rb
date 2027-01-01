@@ -3478,6 +3478,8 @@ module Rigor
       def typed_operand_entry(node)
         return @scope if node.nil? || @in_operand
         return TypedOperandDoubt.mark(typed_part(node), @scope) if RUN_ONCE_NODES.include?(node.class)
+        # A splat is evaluated by itself only as a test of a `when`, whose value is then typed.
+        return TypedOperandDoubt.mark(node, @scope) if node.instance_of?(Prism::SplatNode)
 
         TypedOperandDoubt.mark_held(node, @scope) { |held| typed_part(held) }
       end

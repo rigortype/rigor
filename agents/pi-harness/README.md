@@ -223,6 +223,7 @@ agents/pi-harness/
   prompts/*.md          # slash /architect … /queue-release /queue-survey
   scripts/run-role.sh
   scripts/run-queue.sh  # optional; prefer pi → /queue-…
+  scripts/land-approved.sh  # the one landing command of a Muse Spark orchestrator: check-approvals.rb, then land-when-green.sh
   scripts/pi-models.sh  # sourced by both: reads `pi --list-models`, resolves the model id
 
 .pi/settings.json       # packages: ../agents/pi-harness, npm:pi-subagents

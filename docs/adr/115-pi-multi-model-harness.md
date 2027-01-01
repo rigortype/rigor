@@ -151,10 +151,14 @@ handed every `Approved` PR to a human.
   family, has approved every PR that Spark lands. This matters most on a
   standard-tier PR, where the Muse pass runs on Spark itself.
 - **Mechanism.** Spark lands only with
-  `agents/pi-harness/scripts/land-when-green.sh`, which refuses a moved head, a
-  failed `CI required` and an advisory warning, then runs `bin/land-pr`. No script
-  reads the reviewers' verdicts: that condition rests on the orchestrator's
-  instructions.
+  `agents/pi-harness/scripts/land-approved.sh`. It first reads the review records
+  on the PR and stops unless Grok and a Muse reviewer both approved the very head
+  being landed and no record disagrees. It then runs `land-when-green.sh`, which
+  refuses a moved head, a failed `CI required` and an advisory warning, and runs
+  `bin/land-pr`. Spark posts the records itself, so the check catches a missing,
+  outdated or unfavourable review, not a false record. Whether the decision is a
+  serious one, whether Opus or Fable was required, and whether the Muse pass ran on
+  the right tier still rest on the orchestrator's instructions.
 - **Who else.** No other Muse model lands, in any role, and no reviewer or lane
   lands on any model. The rule is in `agents/pi-harness/roles/orchestrator.md`
   § "Landing".

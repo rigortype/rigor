@@ -341,7 +341,8 @@ follows the same line as step 4's lane routing:
   - a PR that edits the reviewer contract, a gate, or agent guidance whose misreading leads an agent into
     a wrong irreversible or gate-skipping action. A *gate* is a script, workflow or spec that decides
     whether a change lands or a release ships (`bin/land-pr`, `bin/ci-required`,
-    `agents/pi-harness/scripts/land-when-green.sh`, `.github/workflows/`, the gate specs, and the spec
+    `agents/pi-harness/scripts/land-when-green.sh`, `land-approved.sh` and `check-approvals.rb` beside it,
+    `.github/workflows/`, the gate specs, and the spec
     selection behind `make verify-quick` and `make verify-changed`). *Guidance of that kind* is anything in
     the self-check scope of contribution-flow.md step 1 (`AGENTS.md`, `CLAUDE.md`, `docs/agents/`, ADRs,
     skills, `.takt/` and `.github/workflows/` workflows, scripts a gate runs) where it governs landing,

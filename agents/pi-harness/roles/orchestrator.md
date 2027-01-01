@@ -55,8 +55,9 @@ decision, a skill PR without its `waza` comment) waits for a human, whatever you
      waits for CI itself, so do not poll CI beside it. A merge releases the claim.
   3. Read the exit status in the log. 0: merged. 3: the head moved, so the new commits need a review
      first. 4: CI is red, so the PR goes back to the lane. 7: the records do not show the approvals,
-     and the log says why. Post a record you left out or get the missing review; never write a record
-     for a review that did not happen, and never edit one to pass. Anything else, and a 7 you cannot
+     and the log says why. Post a record you left out, correct one whose form does not match its own
+     report, or get the missing review. Never write a record for a review that did not happen, and
+     never change what a report said. Anything else (8: the check could not run), and a 7 you cannot
      resolve that way: hand the PR to a human with the log.
   4. On every status but 0, run `RIGOR_CLAIM_SESSION=<id> bin/rigor-claim drop --pr N`, and take the
      claim again before the next try. The PR may by then be marked ready, or still be in the merge

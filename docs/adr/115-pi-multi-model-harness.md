@@ -153,7 +153,8 @@ handed every `Approved` PR to a human.
 - **Mechanism.** Spark lands only with
   `agents/pi-harness/scripts/land-approved.sh`. It first reads the review records
   on the PR and stops unless Grok and a Muse reviewer both approved the very head
-  being landed and no record disagrees. It then runs `land-when-green.sh`, which
+  being landed, no record disagrees, and every comment that looks like a report is
+  a clear record. It then runs `land-when-green.sh`, which
   refuses a moved head, a failed `CI required` and an advisory warning, and runs
   `bin/land-pr`. Spark posts the records itself, so the check catches a missing,
   outdated or unfavourable review, not a false record. Whether the decision is a

@@ -75,23 +75,28 @@ reading the same fields, and a review run under Claude Code can be landed by thi
 
 ### Review record
 
-The orchestrator posts each report as a PR comment of its own, `report` included, and never posts
-one for a pass that did not run. These lines open it, each exactly once in the comment and in this
-form, since `scripts/check-approvals.rb` parses them:
+As each report returns, before any fix or landing, the orchestrator posts it as a PR comment of its
+own. A pass that did not run gets none. `scripts/check-approvals.rb` reads these comments before a
+Muse Spark landing:
 
 ```text
 This comment was written by an AI agent (<model>).
 
 Review report <k> (head <the 40-character SHA the report names>)
 Reviewer: <the model id the pass ran on: xai/grok-4.6 | acp/muse-wonder | acp/muse-spark | …>
-Severe N | Moderate N | Minor N | Nit N
-Severe remaining: yes | no
+
+<the fixed report, verbatim: its counts, `Verdict (head <sha>)` and `Severe remaining` lines included>
+
 Verdict: Approved | Needs fix
 ```
 
-Copy the head, the counts and the verdict from the report, and do not repeat the counts or
-`Severe remaining` lines in the findings below them. `<k>` counts every report on the PR
-(`docs/agents/contribution-flow.md` § "Landing a pull request" step 5), so a co-primary round posts two.
+- Every line in the comment that looks like one of these fields has to parse and agree with the
+  others. A comment that looks like a report and is not a clear record stops the landing, so quote
+  no other report's counts or verdict in it.
+- Put no counts, `Severe remaining` or verdict line in any other PR comment.
+- Correct a record's form when the check cannot read it, and only to match the report it carries.
+- `<k>` counts every report on the PR (`docs/agents/contribution-flow.md` § "Landing a pull request"
+  step 5), so a co-primary round posts two.
 
 ## Interactive queues (QueueTurn)
 

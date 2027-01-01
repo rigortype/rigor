@@ -137,7 +137,8 @@ After the light CI on a draft PR is green (change detection plus `lint` or
    [`parallel-lanes.md`](../../../../docs/agents/parallel-lanes.md) § "Reviewer contract").
    Both must `Approved`. Any `Needs fix` goes back to the lane, within the
    round and report limits of `docs/agents/contribution-flow.md` § "Landing a pull request" steps 3–5
-   (post each report as a [review record](../../contracts/README.md#review-record)); when a pass could not run, follow
+   (post each report, as it returns, as a [review record](../../contracts/README.md#review-record);
+   a Muse Spark landing stops without them); when a pass could not run, follow
    [`roles/reviewer.md`](../../roles/reviewer.md) § "Selection rule".
 2. **Complex implementation:** also spawn `rigor-reviewer-opus` (`thinking: high`);
    all three must `Approved`.

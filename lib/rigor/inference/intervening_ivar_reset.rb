@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../type"
+require_relative "operand_ivar_rewrites"
 require_relative "reflective_ivar_write"
 require_relative "refined_dispatch/own_method"
 require_relative "self_call_ivar_writes"
@@ -134,20 +135,18 @@ module Rigor
       private_class_method :module_like?
       private_class_method :plain_class?
 
-      # Issue #1402 — `scope` past a statement call whose receiver or arguments run code the program does not
-      # show (`@items << yield`, `puts(yield)`, `log(blk.call)`, `items.each(&blk)`): {.widen} over every narrowed
-      # name, as past a statement `yield`. Every other call in them is the operand walk's.
+      # `scope` past the calls in a statement call's receiver and arguments, none of which reset anything by itself:
+      # issue #1402 — a `yield`, a `super` or a proc's call (`@items << yield`, `log(blk.call)`, `items.each(&blk)`)
+      # widens every narrowed name; issue #4501 — an implicit-self or `self.` call (`$stdout.puts(reset)`,
+      # `[reset].size`) widens the names it may write. Both widen as {.after_operand} does past a condition's calls.
       def after_operands(call_node, scope)
         return scope unless narrowed_ivars?(scope)
 
-        found = []
-        collect_calls(call_node.receiver, false, found, scope, unknown_only: true)
-        collect_calls(call_node.arguments, false, found, scope, unknown_only: true)
+        operands = [call_node.receiver, call_node.arguments].compact
+        calls = operands.flat_map { |operand| candidate_calls(operand, false, scope) }
         block = call_node.block
-        found << block if block.is_a?(Prism::BlockArgumentNode) && block.expression.is_a?(Prism::LocalVariableReadNode)
-        return scope if found.empty?
-
-        widen(scope, mark: true) { nil }
+        calls << block if block.is_a?(Prism::BlockArgumentNode) && block.expression.is_a?(Prism::LocalVariableReadNode)
+        calls.empty? ? scope : widen_past(calls, scope, kept: OperandIvarRewrites.after_all(operands, calls))
       end
 
       # Issue #1402 — `scope` past a call on another receiver whose literal block may make a {.candidate?} call
@@ -175,9 +174,16 @@ module Rigor
       end
 
       # {.widen} past `calls`, under `mark: true`, over the names they are proven to write and the contents they are
-      # proven to mutate ({.proven_effects}), or over every name when one of them is not proven.
-      def widen_past(calls, scope)
-        widen(scope, mark: true) { proven_effects(calls, scope) }
+      # proven to mutate ({.proven_effects}), or over every name when one of them is not proven. A name in `kept` is
+      # one no call writes last.
+      def widen_past(calls, scope, kept: Set.new)
+        widen(scope, mark: true) do
+          effects = proven_effects(calls, scope)
+          next effects if kept.empty?
+          next class_ivar_seed(scope).keys.to_set - kept if effects.nil?
+
+          effects.with(written: effects.written - kept)
+        end
       end
       private_class_method :widen_past
 

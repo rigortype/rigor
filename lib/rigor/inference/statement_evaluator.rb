@@ -5395,6 +5395,8 @@ module Rigor
         if invoked.guard_narrowed? && GuardRebinding.operands_may_rebind?(node, scope)
           invoked = invoked.forget_guard_narrowings
         end
+        # Issue #4501 — the block reads the instance variables as the operands left them: `[reset].each { @x.size }`.
+        invoked = InterveningIvarReset.after_operands(node, invoked) if node.block.is_a?(Prism::BlockNode)
         return invoked unless invoked.last_line_bound? && LastLine.operands_may_set?(node, scope)
 
         invoked.forget_last_line
@@ -5484,8 +5486,9 @@ module Rigor
       # Issue #1402 — a proc's call (`blk.call`) is a candidate too, and so is a call on another receiver whose literal
       # block makes one ({InterveningIvarReset.after_block}: `[1].each { reset }`). Both widen as a condition's
       # calls do, marking a binding whose narrowing had ruled `nil` out, since the code they run is far more often
-      # code that leaves the variable alone. A `yield` or proc call in the call's receiver or arguments
-      # (`@items << yield`, `puts(yield)`) widens every narrowed ivar ({InterveningIvarReset.after_operands}).
+      # code that leaves the variable alone. A call in the call's receiver or arguments widens the same way
+      # ({InterveningIvarReset.after_operands}: `puts(yield)`, and since issue #4501 `$stdout.puts(reset)`); for a
+      # call with a literal block {#forget_operand_specials} did it before the block ran.
       #
       # Issue #2039 — an implicit-self or `self.` call marks on the same rule only when its write set is unproven
       # and its callee's body shows no possibly-nil write of the ivar (`mark: :unproven`, {DirectIvarWrites}):
@@ -5502,6 +5505,8 @@ module Rigor
           else
             InterveningIvarReset.after_block(call_node, current_scope)
           end
+        return widened if call_node.block.is_a?(Prism::BlockNode)
+
         InterveningIvarReset.after_operands(call_node, widened)
       end
 

@@ -1,0 +1,77 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+# Issue #4501 — a self-call in the receiver or an argument of a call may write an instance variable, which was still
+# read at its old value past the statement and in the call's block. Each shape is paired with a control where nothing
+# can have written it, which must keep reporting.
+RSpec.describe "An instance variable past a self-call in another call's operands (issue #4501)", type: :runner do
+  def rows(body, rule: "call.undefined-method")
+    source = <<~RUBY
+      require "rigor/testing"
+      include Rigor::Testing
+
+      class Sample
+        def initialize
+          @x = nil
+          @rows = nil
+        end
+
+        def reset = (@x = "s")
+        def quiet = (@y = 1)
+        def noop(_value) = 1
+        def build = eval("[1]")
+        def run(*)
+          #{body}
+        end
+      end
+    RUBY
+    analyze(source).diagnostics.select { |row| row.rule == rule || row.message.start_with?("dump_type") }.map(&:message)
+  end
+
+  let(:nil_report) { [/undefined method `upcase' for nil/] }
+
+  [
+    "$stdout.puts(%s)", "$stdout&.puts(%s)", "$stdout.puts(*%s)", "$stdout.puts(a: %s)", '$stdout.puts("#{%s}")',
+    "z = $stdout.puts(%s)", "[%s].size", "%s.to_s.size", "h = {}; h[:a] = [%s]", "return if [%s].empty?",
+    "$stdout.puts([1].map { %s })", "$stdout.puts(1 > 2 ? 1 : %s)", "noop(%s)"
+  ].each do |shape|
+    it "reads what the self-call may have written: `#{shape}`" do
+      expect(rows("@x = nil\n#{format(shape, 'reset')}\n@x.upcase")).to eq([])
+    end
+
+    it "keeps the report when the self-call writes another variable: `#{shape}`" do
+      expect(rows("@x = nil\n#{format(shape, 'quiet')}\n@x.upcase")).to match(nil_report)
+    end
+  end
+
+  it "reads what the self-call may have written in the call's own block" do
+    expect(rows("@x = nil\n[reset].each { @x.upcase }")).to eq([])
+    expect(rows("@x = nil\n[quiet].each { @x.upcase }")).to match(nil_report)
+  end
+
+  it "keeps the report when the self-call is in a lambda the statement does not run" do
+    expect(rows("@x = nil\n$stdout.puts(-> { reset })\n@x.upcase")).to match(nil_report)
+  end
+
+  it "does not report a possible nil where a guard had ruled it out" do
+    expect(rows("return unless @x\n$stdout.puts(build)\nt = @x\nt.upcase", rule: "call.possible-nil-receiver"))
+      .to eq([])
+  end
+
+  describe "a variable the operand writes after the self-call" do
+    it "keeps the value written" do
+      expect(rows("$stdout.puts(@rows = [build, 1].size)\nv = @rows\ndump_type(v)")).to eq(["dump_type: 2"])
+      expect(rows("(@rows = [build, 1].size).times { v = @rows\ndump_type(v) }")).to eq(["dump_type: 2"])
+    end
+
+    it "is widened when another self-call is outside the write" do
+      expect(rows("$stdout.puts(@rows = [1, 1].size, build)\nv = @rows\ndump_type(v)")).to eq(["dump_type: 2?"])
+    end
+
+    it "is widened when a rescue may have skipped the write" do
+      skipped = "$stdout.puts(((@x = [reset, build].size) rescue 1))\nv = @x\ndump_type(v)"
+      expect(rows("@x = nil\n#{skipped}")).to match([/"s"/])
+    end
+  end
+end

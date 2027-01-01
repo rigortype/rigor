@@ -93,5 +93,6 @@ The fixed report above, then this harness's additions:
 - PR comment drafts: […]
 ```
 
-Cite paths and line numbers. Do not invent issues you cannot justify from the
+Cite files as plain `path:line` from the repository root, never as a link or an absolute path: the
+report and the drafts are posted on a public PR. Do not invent issues you cannot justify from the
 diff or source.

@@ -19,6 +19,7 @@ require_relative "bundled_library_signatures"
 require_relative "gated_signature_guard"
 require_relative "gated_signature_plan"
 require_relative "deferred_signature_plan"
+require_relative "declared_return_plan"
 require_relative "vendored_signature_plan"
 require_relative "library_signature_plan"
 require_relative "ruby_library_roots"
@@ -630,6 +631,7 @@ module Rigor
         def stub_missing_referenced_types(base_env, resolved, project_files)
           return resolved if project_files.empty?
 
+          DeclaredReturnPlan.apply(base_env, resolved) # #4511, before `base_env` is resolved again
           previous = nil
           MAX_STUB_PASSES.times do
             missing = unresolved_referenced_types(resolved, project_files)

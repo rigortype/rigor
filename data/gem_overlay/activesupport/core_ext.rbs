@@ -210,9 +210,10 @@ class String
   def remove!: (*Regexp | String patterns) -> String
 
   # `core_ext/string/output_safety` — `html_safe` returns an
-  # `ActiveSupport::SafeBuffer` (a String subclass). The closest
-  # RBS-canonical carrier is plain `String`; precision lost is the
-  # `html_safe?` predicate value.
+  # `ActiveSupport::SafeBuffer` (a String subclass). Rigor declares no
+  # such class, so the return is written `String`; where another
+  # signature declares it under `String`, `DeclaredReturnPlan` reads
+  # this return as that class (#4511).
   def html_safe: () -> String
   def html_safe?: () -> bool
 

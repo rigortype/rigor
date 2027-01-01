@@ -1,0 +1,25 @@
+# Rigor core overlay — supplemental core signatures, loaded on every rbs line
+# where the core declares `IO.popen` (see `CoreContinuationOverlays`).
+#
+# --- IO.popen takes the options as a positional Hash after an environment ---
+#
+# Issue #4516. Ruby accepts `IO.popen(env, cmd, mode, { … })`, a braced options
+# Hash in place of the keywords. Every rbs line declares the options as keywords
+# only, so the four-argument call reported `call.wrong-arity` (given 4, expected
+# 1..3) on correct code. dependabot-core has this call.
+#
+# The two arms take all four arguments, required and positional, so they match
+# the four-argument form and nothing else. The options are `Hash[untyped,
+# untyped]`, because Ruby also takes Integer and IO keys (`{ 2 => 1 }`,
+# `{ [:out, :err] => File::NULL }`). The return types are upstream's. The arms
+# are prepended to upstream's (`| ...`), because a second direct `def` does not
+# build.
+#
+# The cost: a wrong fourth argument is not reported (`IO.popen(env, "ls", "r",
+# 5)` is quiet), and any key in the options Hash passes. The four-argument form
+# is the only one this overlay changes.
+class IO
+  def self.popen: (Hash[string, string?] env, string | cmd_array cmd, string | int mode, Hash[untyped, untyped] options) -> instance
+                | [X] (Hash[string, string?] env, string | cmd_array cmd, string | int mode, Hash[untyped, untyped] options) { (instance) -> X } -> X
+                | ...
+end

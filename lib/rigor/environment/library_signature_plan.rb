@@ -42,13 +42,16 @@ module Rigor
       # `| ...` of a method the other side declares moves with them.
       #
       # @param library — the gems' files, each outranked by the ones after it.
-      def self.split(env, files, library)
+      # @param behind — the files among them that stand down whole where a class has another arity elsewhere
+      #   (`RbsLoader.add_deferred_signatures`). One that will is not split, or its continuations would load alone.
+      def self.split(env, files, library, behind)
         plan = new(env)
+        arities = behind.empty? ? {} : declared_arities(files.except(*behind))
         ahead = []
         rest = files.dup
         library.each do |file|
           buffer, directives, decls = files[file]
-          next if buffer.nil? || RbsLoader.generic_arity_conflict(env, decls)
+          next if behind.include?(file) && stands_down?(env, decls, arities)
 
           continued, left = plan.split_decls(decls)
           rest[file] = [buffer, directives, left]
@@ -58,6 +61,21 @@ module Rigor
         end
         [ahead, rest]
       end
+
+      def self.declared_arities(files)
+        files.each_value.with_object({}) do |(_buffer, _directives, decls), arities|
+          RbsLoader.each_declared_class(decls) { |name, arity| arities[name] ||= arity }
+        end
+      end
+      private_class_method :declared_arities
+
+      def self.stands_down?(env, decls, arities)
+        return true if RbsLoader.generic_arity_conflict(env, decls)
+
+        RbsLoader.each_declared_class(decls) { |name, arity| return true if arities.fetch(name, arity) != arity }
+        false
+      end
+      private_class_method :stands_down?
 
       def initialize(env)
         @env = env
@@ -69,7 +87,7 @@ module Rigor
       def split_decls(decls, namespace = nil)
         continued = []
         rest = decls.map do |decl|
-          next decl unless GatedSignaturePlan.type_declaration?(decl)
+          next decl unless splittable?(decl, namespace)
 
           ahead, left = split_type(decl, GatedSignaturePlan.qualify(namespace, decl.name))
           continued << ahead if ahead
@@ -79,6 +97,12 @@ module Rigor
       end
 
       private
+
+      # A `class ::Time` inside `module Foo` is not split: its continuation would need the `module Foo` around it, and
+      # so decide the kind of a type the project may declare as a class.
+      def splittable?(decl, namespace)
+        GatedSignaturePlan.type_declaration?(decl) && (namespace.nil? || !decl.name.absolute?)
+      end
 
       def split_type(decl, name)
         taken = GatedSignaturePlan.declared_keys(others(name))

@@ -731,7 +731,7 @@ module Rigor
           files = (subordinate.sort + eager.sort).to_h { |file| [file, parse_standing_members(file, standdowns)] }
           files.compact!
           library = files.keys & project_sig_files(library_paths, library_paths).to_a
-          ahead, files = LibrarySignaturePlan.split(env, files, library) # #4510
+          ahead, files = LibrarySignaturePlan.split(env, files, library, subordinate) # #4510
           ahead.each { |source| add_project_parsed_decls(env, *source) }
           files.each { |file, source| add_project_parsed_decls(env, *source) if eager.include?(file) }
           add_deferred_signatures(env, subordinate, eager, parsed: files)

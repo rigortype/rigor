@@ -236,6 +236,47 @@ RSpec.describe Rigor::Environment::LibrarySignaturePlan do
     end
   end
 
+  # The copy stands down whole beside the gem's own non-generic `Rel`, and `Stamp` with it.
+  it "loads nothing of a collection copy that the gem's own sig/ stands down" do
+    Dir.mktmpdir do |dir|
+      gem = write_sig(dir, "class Rel\nend\n")
+      copy = write_sig(dir, <<~RBS, name: "copy")
+        class Rel[A]
+        end
+        class Stamp
+        end
+        class Time
+          def year: () -> Stamp
+        end
+      RBS
+      expect(types(loader_for(gem, copy, behind: [copy]), :year)).to eq(["() -> ::Integer"])
+    end
+  end
+
+  it "keeps the project's class where a gem reopens ::Time inside a module of that name" do
+    Dir.mktmpdir do |dir|
+      gem = write_sig(dir, "module Foo\n  class ::Time\n    def year: () -> Symbol\n  end\nend\n", name: "z_gem")
+      project = write_sig(dir, "class Foo\n  def host: () -> String\nend\n", name: "project")
+      loader = loader_for(gem, project: [project])
+      skip "a contradicting kind fails the whole environment on rbs 3.x" if RBS::VERSION.start_with?("3.")
+      expect { expect(types(loader, :host, class_name: "Foo")).to eq(["() -> ::String"]) }.to output(/z_gem/).to_stderr
+    end
+  end
+
+  it "continues the other classes of a file that gives one class another arity" do
+    Dir.mktmpdir do |dir|
+      gem = write_sig(dir, <<~RBS)
+        class Array[A, B]
+          def length: () -> Symbol
+        end
+        class Time
+          def year: () -> Symbol
+        end
+      RBS
+      expect(types(loader_for(gem), :year)).to eq(["() -> ::Symbol", "() -> ::Integer"])
+    end
+  end
+
   it "resolves a cycle of colliding aliases" do
     with_gem("class Time\n  alias to_s year\n  alias year to_s\nend\n") do |loader|
       expect(types(loader, :to_s)).to include(any_call, "() -> ::String")

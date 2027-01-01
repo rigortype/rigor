@@ -7,20 +7,20 @@ require_relative "../dynamic_origin"
 module Rigor
   module Inference
     module MethodDispatcher
-      # `Kernel#Array`, folded for {KernelDispatch}. Its default RBS sig is
-      # `Array(untyped) -> Array[untyped]`, which collapses to `Array[Dynamic[top]]` for every caller. This
-      # short-circuits with a precise answer when the argument's type lattice tells us what the result
-      # element type MUST be:
+      # `Kernel#Array`, folded for {KernelDispatch}. Its RBS overloads are `(nil) -> []`, an array-like, and
+      # `[T] (T) -> [T]`, which cannot say that most objects with a `to_a` convert. This answers from the
+      # argument's type instead:
       #
       #   Array(Constant[nil])         -> Array[bot]      # `[]`
       #   Array(Nominal["Array",[E]])  -> Array[E]        # already an Array
       #   Array(Tuple[T1,T2,…])        -> Array[T1|T2|…]
-      #   Array(Union[A,B,…])          -> distribute, then unify
-      #   Array(Hash / HashShape)      -> what `to_a` answers (an Array of pairs)
+      #   Array(Union[A,B,…])          -> each member's contribution, joined
+      #   Array(Hash / Range / Set / …) -> what RBS's `to_a` answers
+      #   Array(a class that may convert another way) -> Array[untyped]
+      #   Array(Dynamic[T])            -> Array[Dynamic[what T contributes]]
       #   Array(other Nominal[T])      -> Array[Nominal[T]]
       #
-      # For receiver shapes we cannot prove (`Top`, `Dynamic`, …) it returns nil and the RBS tier answers
-      # with the generic `Array[untyped]` envelope.
+      # For shapes we cannot prove (`Top`, a plain `Dynamic`, …) it returns nil and the RBS tier answers.
       #
       # See `docs/type-specification/value-lattice.md` for the union-distribution contract this mirrors.
       module KernelArray
@@ -31,120 +31,109 @@ module Rigor
           return nil if args.length != 1
 
           arg = args.first
-          return hash_to_a_type(arg, context) if hash_value?(arg)
+          return to_a_type(arg, context) if declared_to_a?(arg, context)
 
-          # A Hash subclass answers `Array[untyped]` here and not nil: the RBS tier's
-          # `[T] (T) -> [T]` overload would claim a one-element tuple holding the receiver.
           element = element_type_of(arg, context)
           return nil if element.nil?
+          # The carriers beside these two keep the one-element Tuple the RBS tier answers.
+          return nil if element.equal?(arg) && !arg.is_a?(Type::Nominal) && !arg.is_a?(Type::Constant)
 
           Type::Combinator.nominal_of("Array", type_args: [element])
         end
 
-        # Computes the element type the argument contributes to the `Array(arg)` result, mirroring Ruby's
-        # coercion contract:
+        # The element type the argument contributes to the `Array(arg)` result, mirroring Ruby's coercion:
         #
         # - `nil` becomes `[]` (element type Bot — the empty array contributes no inhabitants).
-        # - An existing `Array[E]` is returned as-is, so its element type is `E`.
-        # - A `Tuple[T1, T2, …]` is materialised as `Array[T1|T2|…]` (every tuple inhabitant is a tuple,
-        #   hence Array-like).
-        # - A Hash converts through `to_a`, so it contributes the elements of what `to_a` answers (#4160).
-        # - Any other value `v` becomes `[v]`, so the element type is the value's own type.
+        # - An Array or Tuple is returned as it is, so it contributes its own elements.
+        # - Any other value is asked for `to_ary` and then `to_a`, and contributes what they answer.
+        # - A value with neither becomes `[v]`, so the element type is the value's own type.
         #
-        # Returns nil for receiver shapes the tier cannot prove (Top, Dynamic, Bot in pre-coercion position),
-        # so the caller falls back to the RBS-tier envelope.
+        # Returns nil for the shapes the tier cannot prove.
         def element_type_of(type, context)
-          if hash_value?(type)
-            converted = hash_to_a_type(type, context)
-            return converted && element_type_of(converted, context)
-          end
-
           case type
-          when Type::Union
-            distribute_over_union(type, context)
+          when Type::Union then distribute_over_union(type, context)
+          when Type::Dynamic then dynamic_element(type, context)
+          when Type::Tuple then tuple_element_union(type)
           when Type::Constant
-            type.value.nil? ? Type::Combinator.bot : type
+            type.value.nil? ? Type::Combinator.bot : object_element(type, context)
           when Type::Nominal
-            # A subclass of Hash may convert its own way, so its elements are unknown.
-            hash_subclass?(type.class_name, context) ? unknown_element : array_element_or_self(type)
-          when Type::Tuple
-            tuple_element_union(type)
+            type.class_name == "Array" ? array_element(type) : object_element(type, context)
+          when Type::Singleton, Type::DataClass, Type::StructClass, Type::BoundMethod then type
+          else object_element(type, context)
           end
         end
 
+        # A member this tier cannot prove contributes an unknown element, so the others keep theirs.
         def distribute_over_union(union, context)
-          contributions = union.members.map { |member| element_type_of(member, context) }
-          return nil if contributions.any?(&:nil?)
-
-          Type::Combinator.union(*contributions)
+          Type::Combinator.union(*union.members.map { |member| element_type_of(member, context) || unknown_element })
         end
 
-        def hash_value?(type)
-          case type
-          when Type::HashShape then true
-          when Type::Nominal then type.class_name == "Hash"
-          when Type::Difference then hash_value?(type.base)
-          else false
-          end
+        # A `Dynamic` may hold more than its static part says (a constant a method mutates), so its elements stay
+        # gradual, and a static part with no element does not make the result empty.
+        def dynamic_element(type, context)
+          facet = type.static_facet
+          return nil if facet.is_a?(Type::Top)
+
+          element = element_type_of(facet, context)
+          return element if element.nil?
+          return unknown_element if element.is_a?(Type::Bot) || element.is_a?(Type::Dynamic)
+
+          DynamicOrigin.dynamic(element, DynamicOrigin::INFERRED_RETURN_UNTYPED)
         end
 
-        # The `to_a` dispatch on one Hash carrier, so a closed shape keeps its per-entry Tuple and an open or
-        # optional-key shape answers an Array of pairs. This is not a promise that `Array(h)` and `h.to_a`
-        # read alike: a union folds into one Array of its members' elements, and the `h.to_a` call site can
-        # spell an open shape differently. A project that redefines how a Hash converts gets `Array[untyped]`.
-        def hash_to_a_type(type, context)
-          return unknown_array if hash_conversion_redefined?(context)
+        # The contribution of a value that is no Array: nil when the carrier names no class.
+        def object_element(type, context)
+          name, = RbsDispatch::ReceiverProjection.receiver_descriptor(type)
+          return nil if name.nil?
+          return array_elements(to_a_type(type, context)) if declared_to_a?(type, context)
 
-          MethodDispatcher.resolve(
+          wrapped?(name, context) ? type : unknown_element
+        end
+
+        def wrapped?(name, context)
+          return !below_hash?(name, context.environment) if context.scope.nil?
+
+          ArrayConversion.array_conversion_free?(name, context.scope, to_a: :any)
+        end
+
+        # Whether RBS declares the `to_a` Ruby calls on the value. A subclass of Hash may convert its own way
+        # (#4160), and a class whose `to_a` or `to_ary` the project writes does.
+        def declared_to_a?(type, context)
+          return false if type.is_a?(Type::Dynamic) || type.is_a?(Type::Singleton)
+
+          name, = RbsDispatch::ReceiverProjection.receiver_descriptor(type)
+          return false if name.nil? || %w[Array NilClass].include?(name) || below_hash?(name, context.environment)
+          return true if name == "Hash" && context.scope.nil?
+          return false if Reflection.instance_method_definition(name, :to_a, environment: context.environment).nil?
+
+          context.scope.nil? || ArrayConversion.array_conversion_free?(name, context.scope, to_a: :redefined)
+        end
+
+        # What `to_a` answers, or `Array[untyped]` where that is not an Array.
+        def to_a_type(type, context)
+          answer = MethodDispatcher.resolve(
             receiver_type: type, method_name: :to_a, arg_types: [],
             environment: context.environment, scope: context.scope
           )
+          array?(answer) ? answer : unknown_array
         end
+
+        def array?(type) = type.is_a?(Type::Tuple) || (type.is_a?(Type::Nominal) && type.class_name == "Array")
+
+        def array_elements(type) = type.is_a?(Type::Tuple) ? tuple_element_union(type) : array_element(type)
 
         def unknown_array
           Type::Combinator.nominal_of("Array", type_args: [unknown_element])
         end
 
-        # The elements come from a conversion the project or a gem wrote, whose return this tier does not infer.
+        # The elements come from a conversion the project or a gem wrote, or may have written, whose return this tier does not infer.
         def unknown_element = DynamicOrigin.untyped(DynamicOrigin::INFERRED_RETURN_UNTYPED)
-
-        # `Kernel#Array` asks `to_ary` first and then `to_a`.
-        def hash_conversion_redefined?(context)
-          scope = context.scope
-          return false if scope.nil?
-          return true unless ArrayConversion.array_conversion_free?("Hash", scope)
-          return true if scope.discovered_method_through_ancestors?("Hash", :to_a, :instance)
-
-          !scope.environment&.project_patched_methods&.lookup(
-            class_name: "Hash", method_name: :to_a, kind: :instance
-          ).nil?
-        end
-
-        # Declared in RBS or in the project's source.
-        def hash_subclass?(class_name, context)
-          environment = context.environment
-          return true if below_hash?(class_name, environment)
-
-          scope = context.scope
-          return false if scope.nil?
-
-          chain = Scope::ResolutionChain.for(scope, class_name, :instance, :methods)
-          found = chain.search(scope) do |entry|
-            entry.external? && entry.candidates.any? { |name| name == "Hash" || below_hash?(name, environment) }
-          end
-          return true if found
-
-          # Issue #639 — a miss on an undeclared superclass turns when a new file declares it `< Hash`.
-          chain.record_external_absence
-          false
-        end
 
         def below_hash?(class_name, environment)
           environment&.class_ordering(class_name, "Hash") == :subclass
         end
 
-        def array_element_or_self(nominal)
-          return nominal unless nominal.class_name == "Array"
+        def array_element(nominal)
           return Type::Combinator.untyped if nominal.type_args.empty?
 
           Type::Combinator.union(*nominal.type_args)

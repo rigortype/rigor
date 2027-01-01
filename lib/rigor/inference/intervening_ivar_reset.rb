@@ -114,7 +114,6 @@ module Rigor
         environment = scope.environment
         chain.search(scope) { |entry| module_entry?(entry, environment) || nil } ? true : false
       end
-      private_class_method :module_subclass?
 
       # Whether a chain entry makes the class a possible `Module` subclass: a project entry {.module_like?}, or an
       # external superclass that names no class the environment knows, or one {.module_like?}. An external mixin
@@ -127,26 +126,30 @@ module Rigor
                      .select { |candidate| environment.class_known?(candidate) }
         known.empty? || known.any? { |candidate| module_like?(candidate, environment) }
       end
-      private_class_method :module_entry?
 
       def module_like?(name, environment)
         %i[subclass equal].include?(environment.class_ordering(name, "Module"))
       end
-      private_class_method :module_like?
-      private_class_method :plain_class?
+      private_class_method :plain_class?, :module_subclass?, :module_entry?, :module_like?
 
       # `scope` past the calls in a statement call's receiver and arguments, none of which reset anything by itself:
       # issue #1402 — a `yield`, a `super` or a proc's call (`@items << yield`, `log(blk.call)`, `items.each(&blk)`)
       # widens every narrowed name; issue #4501 — an implicit-self or `self.` call (`$stdout.puts(reset)`,
-      # `[reset].size`) widens the names it may write. Both widen as {.after_operand} does past a condition's calls.
+      # `[reset].size`) widens the names it may write. Both widen as {.after_operand} does past a condition's calls,
+      # but for the `nil` a self-call is not seen to write ({OperandIvarRewrites.without_unseen_nil}).
       def after_operands(call_node, scope)
         return scope unless narrowed_ivars?(scope)
 
-        operands = [call_node.receiver, call_node.arguments].compact
+        block = call_node.block if call_node.block.is_a?(Prism::BlockArgumentNode)
+        operands = [call_node.receiver, call_node.arguments, block].compact
         calls = operands.flat_map { |operand| candidate_calls(operand, false, scope) }
-        block = call_node.block
-        calls << block if block.is_a?(Prism::BlockArgumentNode) && block.expression.is_a?(Prism::LocalVariableReadNode)
-        calls.empty? ? scope : widen_past(calls, scope, kept: OperandIvarRewrites.after_all(operands, calls))
+        calls << block if block&.expression.is_a?(Prism::LocalVariableReadNode)
+        return scope if calls.empty?
+
+        widened = widen_past(calls, scope, kept: OperandIvarRewrites.after_all(operands, calls))
+        return widened if calls.any? { |call| call.equal?(block) || unknown_code?(call) }
+
+        OperandIvarRewrites.without_unseen_nil(scope, widened, calls)
       end
 
       # Issue #1402 — `scope` past a call on another receiver whose literal block may make a {.candidate?} call

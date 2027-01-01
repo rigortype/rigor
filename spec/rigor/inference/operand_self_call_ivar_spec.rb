@@ -17,6 +17,8 @@ RSpec.describe "An instance variable past a self-call in another call's operands
           @rows = nil
         end
 
+        def clear(*) = (@x = nil)
+
         def reset = (@x = "s")
         def quiet = (@y = 1)
         def noop(_value) = 1
@@ -34,7 +36,7 @@ RSpec.describe "An instance variable past a self-call in another call's operands
   [
     "$stdout.puts(%s)", "$stdout&.puts(%s)", "$stdout.puts(*%s)", "$stdout.puts(a: %s)", '$stdout.puts("#{%s}")',
     "z = $stdout.puts(%s)", "[%s].size", "%s.to_s.size", "h = {}; h[:a] = [%s]", "return if [%s].empty?",
-    "$stdout.puts([1].map { %s })", "$stdout.puts(1 > 2 ? 1 : %s)", "noop(%s)"
+    "[1].each(&%s)", "$stdout.puts([1].map { %s })", "$stdout.puts(1 > 2 ? 1 : %s)", "noop(%s)"
   ].each do |shape|
     it "reads what the self-call may have written: `#{shape}`" do
       expect(rows("@x = nil\n#{format(shape, 'reset')}\n@x.upcase")).to eq([])
@@ -54,22 +56,46 @@ RSpec.describe "An instance variable past a self-call in another call's operands
     expect(rows("@x = nil\n$stdout.puts(-> { reset })\n@x.upcase")).to match(nil_report)
   end
 
-  it "does not report a possible nil where a guard had ruled it out" do
-    expect(rows("return unless @x\n$stdout.puts(build)\nt = @x\nt.upcase", rule: "call.possible-nil-receiver"))
-      .to eq([])
+  describe "a binding that had ruled nil out" do
+    let(:possible_nil) { [/possible nil receiver/] }
+
+    def possible_nils(body) = rows(body, rule: "call.possible-nil-receiver")
+
+    it "gains no nil that the callee is not seen to write, here or in what the method returns" do
+      expect(possible_nils("return unless @x\n$stdout.puts(build)\nt = @x\nt.upcase")).to eq([])
+      ["@rows = []\n@rows.concat(build)", "(@rows ||= []).concat(build)", "(@rows ||= {}).fetch(build) { 1 }",
+       "@rows = []\n$stdout.puts(build)"].each do |fill|
+        expect(possible_nils("#{fill}\n@rows\nend\ndef count\nlist = run\nlist.size")).to eq([])
+      end
+    end
+
+    it "is no proof in a truthiness test" do
+      truthy = "flow.always-truthy-condition"
+      expect(rows("return unless @x\n$stdout.puts(build)\n@x ? 1 : 2", rule: truthy)).to eq([])
+      expect(rows("return unless @x\n$stdout.puts(quiet)\n@x ? 1 : 2", rule: truthy)).to match([/always truthy/])
+    end
+
+    it "still reports a nil written after the reset" do
+      expect(possible_nils("return unless @x\n[build].each { @x = nil }\nt = @x\nt.upcase")).to match(possible_nil)
+      expect(possible_nils("return unless @x\nclear(build) { 1 }\nt = @x\nt.upcase")).to match(possible_nil)
+    end
   end
 
   describe "a variable the operand writes after the self-call" do
     it "keeps the value written" do
       expect(rows("$stdout.puts(@rows = [build, 1].size)\nv = @rows\ndump_type(v)")).to eq(["dump_type: 2"])
       expect(rows("(@rows = [build, 1].size).times { v = @rows\ndump_type(v) }")).to eq(["dump_type: 2"])
+      expect(rows("@rows = nil\n$stdout.puts(@rows ||= [build, 1].size)\nv = @rows\ndump_type(v)"))
+        .to eq(["dump_type: 2"])
     end
 
     it "is widened when another self-call is outside the write" do
-      expect(rows("$stdout.puts(@rows = [1, 1].size, build)\nv = @rows\ndump_type(v)")).to eq(["dump_type: 2?"])
+      expect(rows("$stdout.puts(@x = [1, 1].size, build)\nv = @x\ndump_type(v)")).to match([/"s"/])
     end
 
-    it "is widened when a rescue may have skipped the write" do
+    it "is widened when the write may be skipped or is another object's" do
+      expect(rows("@x = 0\n$stdout.puts([1].map { @x = yield ? 1 : next })\n@x.upcase")).to eq([])
+      expect(rows("@x = nil\n$stdout.puts(String.instance_eval { @x = yield })\n@x.upcase")).to eq([])
       skipped = "$stdout.puts(((@x = [reset, build].size) rescue 1))\nv = @x\ndump_type(v)"
       expect(rows("@x = nil\n#{skipped}")).to match([/"s"/])
     end

@@ -2,7 +2,6 @@
 
 require_relative "../../type"
 require_relative "../array_conversion"
-require_relative "../dynamic_origin"
 
 module Rigor
   module Inference
@@ -88,9 +87,10 @@ module Rigor
           end
         end
 
-        # `Array(h)` is whatever `h.to_a` answers, so the two spellings cannot drift: a closed shape keeps
-        # its per-entry Tuple, and an open or optional-key shape answers an Array of pairs. A project that
-        # redefines how a Hash converts gets `Array[untyped]`.
+        # The `to_a` dispatch on one Hash carrier, so a closed shape keeps its per-entry Tuple and an open or
+        # optional-key shape answers an Array of pairs. This is not a promise that `Array(h)` and `h.to_a`
+        # read alike: a union folds into one Array of its members' elements, and the `h.to_a` call site can
+        # spell an open shape differently. A project that redefines how a Hash converts gets `Array[untyped]`.
         def hash_to_a_type(type, context)
           return unknown_array if hash_conversion_redefined?(context)
 
@@ -104,9 +104,9 @@ module Rigor
           Type::Combinator.nominal_of("Array", type_args: [unknown_element])
         end
 
-        def unknown_element
-          DynamicOrigin.untyped(DynamicOrigin::INFERRED_RETURN_UNTYPED)
-        end
+        # Withheld by rule. No `DynamicOrigin` cause says that of a subclass or a redefinition: the one
+        # withheld cause names the mutation floor, and the others read as a gap someone can close.
+        def unknown_element = Type::Combinator.untyped
 
         # `Kernel#Array` asks `to_ary` first and then `to_a`.
         def hash_conversion_redefined?(context)
@@ -132,7 +132,11 @@ module Rigor
           found = chain.search(scope) do |entry|
             entry.external? && entry.candidates.any? { |name| name == "Hash" || below_hash?(name, environment) }
           end
-          found ? true : false
+          return true if found
+
+          # Issue #639 — a miss on an undeclared superclass turns when a new file declares it `< Hash`.
+          chain.record_external_absence
+          false
         end
 
         def below_hash?(class_name, environment)
@@ -141,7 +145,7 @@ module Rigor
 
         def array_element_or_self(nominal)
           return nominal unless nominal.class_name == "Array"
-          return unknown_element if nominal.type_args.empty?
+          return Type::Combinator.untyped if nominal.type_args.empty?
 
           Type::Combinator.union(*nominal.type_args)
         end

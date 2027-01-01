@@ -1,3 +1,4 @@
 - **[inference]** `Array(hash)` now types as the hash's key and value pairs, so `Array(counts).first.last` no longer reports an undefined method on `Hash`. ([#4542](https://github.com/rigortype/rigor/pull/4542))
-  - `Array(h)` answers what `h.to_a` answers, and in a union only the Hash arm changes.
+  - A `Hash[K, V]` and a closed Hash literal answer what `h.to_a` answers.
+  - A union answers one Array of all its members' elements, and only the Hash arm changes.
   - A subclass of Hash, and a Hash whose `to_a` or `to_ary` your project redefines, answer `Array[untyped]`.

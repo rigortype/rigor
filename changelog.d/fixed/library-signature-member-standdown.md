@@ -1,0 +1,2 @@
+- **[rbs]** With rbs 4.3 or 4.4, `Time` and `IPAddr` keep their types in a project that installs activesupport's signatures through `rbs collection`, where both used to read untyped with a `rbs.coverage.definition-build-failed` warning. ([#PRNUM](https://github.com/rigortype/rigor/pull/PRNUM))
+  - It applies to any method that a gem's signature and rbs's own core or stdlib both declare: a `def` keeps both sets of overloads, the gem's first, and an alias or attribute yields to rbs's. A duplicate in the project's own `sig/` is still reported.

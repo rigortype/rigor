@@ -19,6 +19,7 @@ require_relative "gated_signature_guard"
 require_relative "gated_signature_plan"
 require_relative "deferred_signature_plan"
 require_relative "vendored_signature_plan"
+require_relative "library_signature_plan"
 require_relative "ruby_library_roots"
 require_relative "core_continuation_overlays"
 require_relative "core_overlay_tables"
@@ -727,12 +728,16 @@ module Rigor
                                    library_paths: [])
           subordinate = project_sig_files(subordinate_paths, library_paths) - project_sig_files(deferred_paths)
           eager = project_sig_files(signature_paths, library_paths) - project_sig_files(deferred_paths) - subordinate
+          # Issue #4510 — a gem's file yields member by member to the rbs gem's own signatures.
+          library = project_sig_files(library_paths, library_paths)
+          library_plan = LibrarySignaturePlan.new(env, eager)
           eager.sort.each do |file|
             parsed = parse_signature_file(file)
             next if parsed.nil? # quarantined (unparseable) or unreadable — skip so the env survives
 
             buffer, directives, decls = parsed
             strip_members!(decls, standdowns[file], MemberConsistency::Imports.of(directives)) if standdowns.key?(file)
+            decls = library_plan.plan(decls) if library.include?(file)
             add_project_parsed_decls(env, buffer, directives, decls)
           end
           add_deferred_signatures(env, subordinate, eager, standdowns: standdowns)

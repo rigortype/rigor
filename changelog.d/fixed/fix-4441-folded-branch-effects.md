@@ -1,3 +1,3 @@
 - **[engine]** `rigor effects` no longer reports a method as exhaustive when it contains a call Rigor never evaluated. ([#4441](https://github.com/rigortype/rigor/issues/4441))
-  - Examples are a call in a branch whose condition Rigor folds, a call in a `return` value, and one in a later part of an interpolated string.
+  - An example is a call in a branch whose condition Rigor folds.
   - Such a method now carries the new cause `unevaluated-call`, so a committed snapshot may change.

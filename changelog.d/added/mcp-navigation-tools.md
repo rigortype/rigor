@@ -1,1 +1,4 @@
 - **[rigor mcp]** The MCP server gains `rigor_definition`, `rigor_references` and `rigor_symbols` tools that return the `navigation/v0` document of the matching command. ([#4217](https://github.com/rigortype/rigor/pull/4217))
+  - Repeated calls skip building the project world, which stays in memory ([#4223](https://github.com/rigortype/rigor/pull/4223)) with its scan for mixin calls ([#4371](https://github.com/rigortype/rigor/pull/4371)).
+  - Every call checks the configuration, lockfiles, signatures and sources on disk, so an edit is seen by the next call.
+  - A project with `dependencies.source_inference:` is built again on every call.

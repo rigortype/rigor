@@ -1,0 +1,2 @@
+- **[inference]** A named-capture match such as `/(?<name>a)(b)/ =~ s` now sets `$~` and `$1` on both branches, so a copy of `$1` in the matching branch is no longer reported as a possible nil receiver. ([#4105](https://github.com/rigortype/rigor/pull/4105))
+  - A call on `$~` in the branch where the match failed is now reported.

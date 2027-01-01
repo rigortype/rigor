@@ -21,7 +21,7 @@ module Rigor
     # Rigor's own `data/` signatures do not count as the other side. {VendoredSignaturePlan} and
     # {GatedSignaturePlan} already stand those down to the gem's.
     class LibrarySignaturePlan
-      BUNDLED_ROOT = File.join(File.expand_path("../../../data", __dir__), "")
+      BUNDLED_ROOT = File.join(File.expand_path("../../../data", __dir__), "").freeze
       private_constant :BUNDLED_ROOT
 
       # @param env — the environment the gem files are added to.

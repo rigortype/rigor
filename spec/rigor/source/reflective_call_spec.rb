@@ -169,6 +169,22 @@ RSpec.describe Rigor::Source::ReflectiveCall do
     end
   end
 
+  describe ".reaches_by_name?" do
+    {
+      "o.send(:m)" => true, "public_send(name)" => true, "o.method(:m)" => true, "M.instance_method(:m)" => true,
+      "eval(code)" => true, "binding" => true, "o.instance_variable_get(:@a)" => true,
+      "o.instance_variable_set(:@a, 1)" => true, "M.const_set(:A, 1)" => true, "M.remove_const(:A)" => true,
+      "o.define_singleton_method(:m) { 1 }" => true, "o.enum_for(:m)" => true, "o.to_enum(name)" => true,
+      "b.local_variable_set(:a, 1)" => true, "o.push(:m)" => false,
+      "o.respond_to?(:m)" => false,
+      "xs.map(&:m)" => false, "A" => false
+    }.each do |source, expected|
+      it "answers #{expected} for #{source}" do
+        expect(described_class.reaches_by_name?(last_node(source))).to be(expected)
+      end
+    end
+  end
+
   describe ".called_name" do
     {
       "o.push(1)" => :push, "o.send(:push, 1)" => :push, 'send("x")' => :x, "o.send(:public_send, :y)" => :y,

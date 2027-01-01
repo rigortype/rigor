@@ -1055,6 +1055,15 @@ projections:
     own: true
     where: { receiver: [adds], arguments: [parts_kept] }
 
+  # --- Iterators that hand on an element ------------------------------------------------------------------------
+  element_iterators:
+    constant: Rigor::Inference::ErasedKeyLookup::ELEMENT_ITERATORS
+    why: The Array iterators that hand their block one element as its first argument (#4226).
+    of: [Array]
+    names: [each, reverse_each, each_entry, each_with_index, each_with_object, map, collect, flat_map, collect_concat, filter_map, select, filter, find_all, reject, partition, group_by, sort_by, min_by, max_by, find, detect, any?, all?, none?, one?, count, sum]
+    where: { receiver: [reads], block: [immediate] }
+    not: { yields: [self, fresh_parts, memo_first, arguments], rebinds_self: [true] }
+
   # --- Iterators the declaration walk enters ------------------------------------------------------------------
   array_iterators:
     constant: Rigor::Inference::ScopeIndexer::ARRAY_ITERATORS

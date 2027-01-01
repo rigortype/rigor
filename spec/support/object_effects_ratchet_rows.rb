@@ -24,6 +24,7 @@ module ObjectEffectsRatchet # rubocop:disable Metrics/ModuleLength -- a generate
   PROTOCOL = "conversion and protocol names a project class answers for itself"
   SYNTAX = "the methods a syntax form calls implicitly (`a[0]` calls `[]`), for references"
   TYPING = "a typing rule for what a block-taking call answers, not an effect"
+  NAMED_ENUMERATION = "the calls that take the name an Enumerator calls by: ADR-132's seam, not an effects list"
   BLOCK_SELF = "the callees whose block keeps the caller's `self` (ADR-137 WD2), not an effects list"
   BLOCK_YIELD = "the callees whose block parameter is their receiver or its element (ADR-137 WD2), not an effects list"
 
@@ -242,6 +243,7 @@ module ObjectEffectsRatchet # rubocop:disable Metrics/ModuleLength -- a generate
     "rigor/scope/resolution_chain/class_mixed/concern.rb#PATCH_DEFINERS" => [1, EVAL],
     "rigor/scope/resolution_chain/class_mixed/concern.rb#PATCH_EVALS" => [1, EVAL],
     "rigor/sig_gen/meta_class_shape.rb#constructors" => [1, CONSTRUCTOR],
+    "rigor/source/reflective_call.rb#ENUMERATOR_MAKERS" => [1, NAMED_ENUMERATION],
     "rigor/source/reflective_call.rb#INVOKERS" => [1, INVOKER],
     "rigor/source/reflective_call.rb#MIXERS" => [1, MIXIN],
     "rigor/source/reflective_call.rb#MODULE_EVALUATORS" => [1, EVAL]

@@ -90,3 +90,8 @@ Rigor::Inference::IndexedNarrowing::SlotWrite::POSITION_SHIFTING_ADDERS:
     why: >-
       The Array adders that move later indexes, so a `receiver[key]` narrowing no longer names its element. Their rows
       state `receiver: [adds]` like push's.
+Rigor::Inference::ErasedKeyLookup::ELEMENT_ITERATORS:
+  - issue: 4226
+    new: { set: [":all?", ":any?", ":collect", ":collect_concat", ":count", ":detect", ":each", ":each_entry", ":each_with_index", ":each_with_object", ":filter", ":filter_map", ":find", ":find_all", ":flat_map", ":group_by", ":map", ":max_by", ":min_by", ":none?", ":one?", ":partition", ":reject", ":reverse_each", ":select", ":sort_by", ":sum"] }
+    why: >-
+      The Array iterators whose block takes one element first, so a lookup by that parameter is a lookup by element.

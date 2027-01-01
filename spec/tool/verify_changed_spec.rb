@@ -107,6 +107,36 @@ RSpec.describe "bin/verify-changed spec selection" do
     end
   end
 
+  # Issue #4506 — a script of the Pi harness, whose specs name it by file name alone. Each name is spelled apart here
+  # for the reason given above.
+  describe "a script under agents/pi-harness/scripts/" do
+    def harness(*parts) = "agents/pi-harness/scripts/#{parts.join}"
+
+    it "selects every spec that names the script, its own and another's" do
+      specs, uncovered = selection_for(harness("land-when", "-green.sh"))
+      expect(uncovered).to be_empty
+      expect(specs).to eq(["spec/tool/land_approved_spec.rb", "spec/tool/land_when_green_spec.rb"])
+    end
+
+    it "selects the spec that runs a script through another one, in the quick tier too" do
+      specs, uncovered = selection_for(harness("check", "-approvals.rb"), quick: true)
+      expect(uncovered).to be_empty
+      expect(specs).to eq(["spec/tool/land_approved_spec.rb"])
+    end
+
+    it "reports none of several scripts that share a spec" do
+      specs, uncovered = selection_for(harness("pi", "-models.sh"), harness("run", "-role.sh"))
+      expect(uncovered).to be_empty
+      expect(specs).to eq(["spec/tool/pi_models_spec.rb"])
+    end
+
+    it "reports a script no spec names on the uncovered line" do
+      specs, uncovered = selection_for(harness("takt", "-ledger.sh"))
+      expect(specs).to be_empty
+      expect(uncovered).to eq([harness("takt", "-ledger.sh")])
+    end
+  end
+
   # The pin's two specs and the port's two (ADR-116 WD12) read the typer and the rung modules through two readers
   # under `spec/support/`, which mirror no spec.
   it "selects the call ladder's four specs for a change to either reader they share" do
@@ -794,6 +824,7 @@ RSpec.describe "bin/verify-changed spec selection" do
       "a sig/ file" => "sig/rigor/effects/object_effects.rbs",
       "a tool/ script" => "tool/gate_lanes.rb",
       "a bin/ script" => "bin/*",
+      "a Pi harness script" => "agents/pi-harness/scripts/*",
       "a flat fixture" => "spec/integration/fixtures/*.rb",
       "a support file one spec uses" => "spec/support/ancestry_walker_scan.rb",
       "a plugin file" => "plugins/rigor-*/lib/**/*.rb"

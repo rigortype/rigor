@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "environment/bundled_library_signatures"
 require_relative "environment/required_features"
 
 module Rigor
@@ -13,13 +14,20 @@ module Rigor
 
     def predicate
       if defined?(::RBS::EnvironmentLoader)
-        return ->(lib) { ::RBS::EnvironmentLoader.new.has_library?(library: lib, version: nil) }
+        return lambda do |lib|
+          bundled?(lib) || ::RBS::EnvironmentLoader.new.has_library?(library: lib, version: nil)
+        end
       end
 
       stdlib = stdlib_root
       return ->(_lib) { true } if stdlib.nil?
 
-      ->(lib) { gem_sig_dir?(lib) || stdlib_library?(stdlib, lib) }
+      ->(lib) { bundled?(lib) || gem_sig_dir?(lib) || stdlib_library?(stdlib, lib) }
+    end
+
+    # Issue #4166 — Rigor ships this library's RBS, so it loads whether or not the gem has a `sig/`.
+    def bundled?(name)
+      Environment::BundledLibrarySignatures.covers?(name)
     end
 
     # The names of `library_names` the environment loads: a default library, a vendored feature token, or a name

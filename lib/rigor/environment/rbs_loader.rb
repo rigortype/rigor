@@ -15,6 +15,7 @@ require_relative "inline_use_imports"
 require_relative "inline_rbs_drops"
 require_relative "inline_generic_params"
 require_relative "required_features"
+require_relative "bundled_library_signatures"
 require_relative "gated_signature_guard"
 require_relative "gated_signature_plan"
 require_relative "deferred_signature_plan"
@@ -343,7 +344,9 @@ module Rigor
         # An `RBS::EnvironmentLoader` with every library of `libraries` that resolves added, and those libraries.
         def library_loader(libraries)
           core_root = TypingState.current[CORE_ROOT]
-          rbs_loader = core_root ? RBS::EnvironmentLoader.new(core_root: Pathname(core_root)) : RBS::EnvironmentLoader.new
+          options = { repository: BundledLibrarySignatures.repository }
+          options[:core_root] = Pathname(core_root) if core_root
+          rbs_loader = RBS::EnvironmentLoader.new(**options)
           # Issue #1700 — a `RequiredFeatures` token names a gated vendored directory, never an RBS library.
           loaded_libraries = libraries.select do |library|
             next false if RequiredFeatures.feature_of_token(library)

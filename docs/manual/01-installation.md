@@ -159,6 +159,8 @@ In a disposable environment already on Ruby 4.0 (a CI job or container):
 gem install rigortype -v 0.5.1
 ```
 
+If your code has inline RBS comments (`# @rbs`, `#:`, `# @extrbs`), also run `gem install rbs`. Rigor reads them with the parser in `rbs` 4.1 or newer, and a Ruby that already bundles an older `rbs` keeps using it.
+
 The gem is `rigortype`; the executable is `rigor`. Avoid this on development machines: it records nothing per project, and its `#!/usr/bin/env ruby` shebang fails in any directory whose `PATH` resolves a Ruby older than 4.0 (unlike mise's `gem:` backend, which binds each tool to its install-time Ruby).
 
 ## Nix

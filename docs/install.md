@@ -277,6 +277,10 @@ gem install rigortype -v <LATEST>
 rigor --version
 ```
 
+If the project has inline RBS comments (`# @rbs`, `#:`, `# @extrbs`),
+also run `gem install rbs`: they need `rbs` 4.1 or newer, and an older
+`rbs` bundled with Ruby is not replaced by installing Rigor.
+
 ---
 
 ### Case D — mise is not installed yet (no ruby, no asdf)

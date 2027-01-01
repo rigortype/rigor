@@ -368,10 +368,11 @@ class String
   def remove!: (*Regexp | String patterns) -> String # NOT %a{pure}: bang, mutates in place.
 
   # `core_ext/string/output_safety` — `html_safe` returns an
-  # `ActiveSupport::SafeBuffer` (a String subclass). The closest
-  # RBS-canonical carrier is plain `String`; precision lost is the
-  # `html_safe?` predicate value. Neither mutates the receiver; `html_safe?`
-  # on a plain `String` receiver is a hardcoded `false`.
+  # `ActiveSupport::SafeBuffer` (a String subclass). Rigor declares no
+  # such class, so the return is written `String`; where another
+  # signature declares it under `String`, `DeclaredReturnPlan` reads
+  # this return as that class (#4511). Neither mutates the receiver;
+  # `html_safe?` on a plain `String` receiver is a hardcoded `false`.
   %a{pure}
   def html_safe: () -> String
   %a{pure}

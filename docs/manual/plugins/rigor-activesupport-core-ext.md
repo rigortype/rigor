@@ -114,8 +114,9 @@ The plugin emits no diagnostics and has no configuration options.
 
 ## Limitations
 
-- **Conservative return types:** `#html_safe` returns `String`; `#try` / `#try!`
-  return `untyped`.
+- **Conservative return types:** `#try` / `#try!` return `untyped`. `#html_safe`
+  returns `String`, or `ActiveSupport::SafeBuffer` where one of your signatures
+  (`sig/`, inline RBS, a gem's or another plugin's) declares that class under `String`.
 - **`duration / x` is not typed** (`1.day / 2` vs `1.day / 1.hour` depends on
   the operand).
 - **`duration + Time` is not typed** (`30.minutes + Time.now` raises at runtime;

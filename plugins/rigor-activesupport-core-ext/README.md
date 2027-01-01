@@ -157,9 +157,11 @@ per project — this one contributing signatures rather than diagnostics.
   `Time.current`, and typing them was blocked on the Rails `Time`
   instance extensions being declared first, which #658 has now done —
   see #659 for the remaining half.
-- **`html_safe` returns `String`.** Truly it returns
-  `ActiveSupport::SafeBuffer` (a String subclass), but loss of the
-  `html_safe?` predicate value is the only practical precision gap.
+- **`html_safe` returns `String` unless a signature declares
+  `ActiveSupport::SafeBuffer`.** The plugin does not declare that class
+  (a String subclass). Where the project's `sig/`, its inline RBS, a
+  gem or another plugin declares it as a class under `String`,
+  `html_safe` returns it.
 - **`try` / `try!` return `untyped`.** Sending a symbol to a method
   Rigor would otherwise resolve through dispatch is a known precision
   gap; this bundle deliberately accepts it to keep the surface RBS-only.

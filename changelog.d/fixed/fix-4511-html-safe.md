@@ -1,0 +1,2 @@
+- **[rbs]** A method declared to return `ActiveSupport::SafeBuffer` and ending in `html_safe` no longer reports `def.return-type-mismatch` where a signature declares that class under `String`. ([#4552](https://github.com/rigortype/rigor/pull/4552))
+  - `String#html_safe` returns `String`, as before, where nothing declares the class.

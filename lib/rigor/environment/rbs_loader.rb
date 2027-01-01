@@ -19,6 +19,7 @@ require_relative "gated_signature_guard"
 require_relative "gated_signature_plan"
 require_relative "deferred_signature_plan"
 require_relative "vendored_signature_plan"
+require_relative "library_signature_plan"
 require_relative "ruby_library_roots"
 require_relative "core_continuation_overlays"
 require_relative "core_overlay_tables"
@@ -727,15 +728,23 @@ module Rigor
                                    library_paths: [])
           subordinate = project_sig_files(subordinate_paths, library_paths) - project_sig_files(deferred_paths)
           eager = project_sig_files(signature_paths, library_paths) - project_sig_files(deferred_paths) - subordinate
-          eager.sort.each do |file|
-            parsed = parse_signature_file(file)
-            next if parsed.nil? # quarantined (unparseable) or unreadable — skip so the env survives
+          files = (subordinate.sort + eager.sort).to_h { |file| [file, parse_standing_members(file, standdowns)] }
+          files.compact!
+          library = files.keys & project_sig_files(library_paths, library_paths).to_a
+          ahead, files = LibrarySignaturePlan.split(env, files, library, subordinate) # #4510
+          ahead.each { |source| add_project_parsed_decls(env, *source) }
+          files.each { |file, source| add_project_parsed_decls(env, *source) if eager.include?(file) }
+          add_deferred_signatures(env, subordinate, eager, parsed: files)
+        end
 
-            buffer, directives, decls = parsed
-            strip_members!(decls, standdowns[file], MemberConsistency::Imports.of(directives)) if standdowns.key?(file)
-            add_project_parsed_decls(env, buffer, directives, decls)
-          end
-          add_deferred_signatures(env, subordinate, eager, standdowns: standdowns)
+        # `file` parsed, without the members `standdowns` names for it, or nil when it is quarantined (unparseable) or
+        # unreadable, so the env survives.
+        def parse_standing_members(file, standdowns)
+          buffer, directives, decls = parse_signature_file(file)
+          return nil if buffer.nil?
+
+          strip_members!(decls, standdowns[file], MemberConsistency::Imports.of(directives)) if standdowns.key?(file)
+          [buffer, directives, decls]
         end
 
         # Issue #777 — add one project signature transactionally. `RBS::Environment#add_source` appends to
@@ -782,15 +791,11 @@ module Rigor
         # (`own`, buffer names) or cannot be continued; a colliding declaration stands down on its own; the rest
         # of the file loads. {.deferred_member_standdowns} reads what stood down back off the built env.
         #
-        # @param standdowns — issue #2978 — {.add_project_signatures}' members to remove before a file is planned.
-        def add_deferred_signatures(env, deferred_files, own = Set.new, standdowns: {})
+        # @param parsed — {.add_project_signatures}' `{file => [buffer, directives, decls]}`, or nil to parse here.
+        def add_deferred_signatures(env, deferred_files, own = Set.new, parsed: nil)
           deferred_files.sort.each do |file|
-            parsed = parse_signature_file(file)
-            next if parsed.nil?
-
-            buffer, directives, decls = parsed
-            strip_members!(decls, standdowns[file], MemberConsistency::Imports.of(directives)) if standdowns.key?(file)
-            next if generic_arity_conflict(env, decls)
+            buffer, directives, decls = parsed ? parsed[file] : parse_signature_file(file)
+            next if buffer.nil? || generic_arity_conflict(env, decls)
 
             add_project_parsed_decls(env, buffer, directives, DeferredSignaturePlan.plan(decls, env, own))
           end

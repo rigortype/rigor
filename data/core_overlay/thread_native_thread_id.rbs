@@ -10,8 +10,10 @@
 # wanted, and keeps the `nil` possible wherever the value goes. `Integer`
 # alone would not do, for the reason `io_pid.rbs` gives.
 #
-# The cost: a wrong call on the value (`id.upcase`) is not reported. `rigor
-# sig-gen` skips a method whose return contains the value.
+# The cost: a wrong call on the value (`id.upcase`) is not reported, and
+# neither is `id + 1` for a thread that has finished, whose id is nil.
+# `rigor sig-gen` skips a method whose return contains the value or is
+# computed from it (`id + 1`).
 #
 # The arm is prepended to upstream's (`| ...`), because a second direct `def`
 # does not build.

@@ -8,6 +8,8 @@
 require "spec_helper"
 
 RSpec.describe "Thread#native_thread_id under rbs 4.3 (#4517)", type: :runner do
+  let(:rbs43) { Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.3") }
+
   def reports(source)
     analyze(source).diagnostics.map { |d| [d.line, d.qualified_rule] }
   end
@@ -24,16 +26,15 @@ RSpec.describe "Thread#native_thread_id under rbs 4.3 (#4517)", type: :runner do
     expect(reports(<<~RUBY)).to eq([])
       def tid_of = Thread.current.native_thread_id
       missing = tid_of.nil?
-      puts "none" if missing   # none
+      puts "none" if missing
     RUBY
   end
 
-  # Guard, not a fix pin: it passes on the upstream `Integer?` too, so it only stops a change from reporting a global's
-  # value as possibly nil.
   it "keeps the nil possible through a global variable" do
     expect(reports(<<~RUBY)).to eq([])
       $tid = Thread.current.native_thread_id
-      puts $tid + 1
+      missing = $tid.nil?
+      puts "none" if missing
     RUBY
   end
 
@@ -43,9 +44,10 @@ RSpec.describe "Thread#native_thread_id under rbs 4.3 (#4517)", type: :runner do
     expect(reports("io = IO.for_fd(0, autoclose: false)\nio.pid.no_such\n")).to eq([])
   end
 
-  # Guard: `Thread#name` keeps its optional return, where `nil` is an ordinary answer, and this example survives the
-  # overlay's removal too. It stops a widening of the arm from reaching `Thread#name`.
-  it "still reports a possible nil receiver on Thread#name through a local" do
-    expect(reports("name = Thread.current.name\nputs name.upcase\n")).to eq([[2, "call.possible-nil-receiver"]])
+  # Guard: `Thread#name` keeps the return its rbs declares, which is optional from 4.3 on and where `nil` is an
+  # ordinary answer. This example survives the overlay's removal; it stops a widening of the arm from reaching it.
+  it "still reports a possible nil receiver on Thread#name through a local, where rbs declares it" do
+    expected = rbs43 ? [[2, "call.possible-nil-receiver"]] : []
+    expect(reports("name = Thread.current.name\nputs name.upcase\n")).to eq(expected)
   end
 end

@@ -174,9 +174,10 @@ module Rigor
           # Every local read inside `node` but the receiver of a call that only reads it.
           def value_held(node)
             return if node.nil?
-            return hand_on(node.name) if local_read?(node)
+            return hand_on(node.name) if node.is_a?(Prism::LocalVariableReadNode)
 
-            receiver = node.receiver if node.is_a?(Prism::CallNode) && local_read?(node.receiver)
+            receiver = node.receiver if node.is_a?(Prism::CallNode)
+            receiver = nil unless receiver.is_a?(Prism::LocalVariableReadNode)
             @names << receiver.name if receiver && !NilRemoval.reads_only?(node)
             node.rigor_each_child { |child| value_held(child) unless child.equal?(receiver) }
           end

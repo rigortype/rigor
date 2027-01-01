@@ -64,6 +64,19 @@ RSpec.describe "Kernel#Array over a Hash (#4160)", type: :runner do
     expect(dumped(source)).to eq(["Array[Dynamic[top]]", "Array[Dynamic[top]]", "Array[1 | Dynamic[top]]"])
   end
 
+  it "claims no element for a subclass of Hash declared by a signature" do
+    sig = { "bag.rbs" => "class Bag < Hash[Symbol, Integer]\nend\n" }
+    expect(dumped("dump_type(Array(Bag.new))\n", sig: sig)).to eq(["Array[Dynamic[top]]"])
+  end
+
+  it "claims no element when a pre_eval: file redefines Hash#to_a" do
+    files = { "code.rb" => %(require "rigor/testing"\ninclude Rigor::Testing\ndump_type(Array({ a: 1 }))\n),
+              "patches/hash.rb" => "class Hash\n  def to_a = [1]\nend\n" }
+    result = analyze(files: files, config: { "pre_eval" => ["patches/hash.rb"] })
+    dumps = result.diagnostics.map(&:message).grep(/\Adump_type: /)
+    expect(dumps).to eq(["dump_type: Array[Dynamic[top]]"])
+  end
+
   %w[to_a to_ary].each do |hook|
     it "claims no element when the project redefines Hash##{hook}" do
       source = "class Hash\n  def #{hook} = [1]\nend\n" \

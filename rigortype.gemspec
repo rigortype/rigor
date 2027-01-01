@@ -60,6 +60,7 @@ Gem::Specification.new do |spec|
       data/builtins/**/*.yml
       data/effects/**/*.yml
       data/**/*.rbs
+      data/**/LICENSE.upstream
       skills/*/SKILL.md
       skills/*/references/*.md
       docs/install.md

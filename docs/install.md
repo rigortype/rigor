@@ -195,6 +195,11 @@ mise use ruby@4.0
 mise use --pin gem:rigortype@<LATEST>
 ```
 
+If the project has inline RBS comments (`# @rbs`, `#:`, `# @extrbs`),
+also run `mise exec ruby@4.0 -- gem install rbs`: they need `rbs` 4.1
+or newer, and installing Rigor does not replace an older `rbs` bundled
+with Ruby.
+
 `mise use` installs the tools and writes their versions to `mise.toml`
 in one step. Commit `mise.toml` so the version is shared. Name the
 version explicitly, as above: an explicit version is installed even
@@ -276,6 +281,10 @@ the gem with its version:
 gem install rigortype -v <LATEST>
 rigor --version
 ```
+
+If the project has inline RBS comments (`# @rbs`, `#:`, `# @extrbs`),
+also run `gem install rbs`: they need `rbs` 4.1 or newer, and an older
+`rbs` bundled with Ruby is not replaced by installing Rigor.
 
 ---
 

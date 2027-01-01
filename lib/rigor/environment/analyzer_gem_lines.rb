@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "bundled_library_signatures"
+
 module Rigor
   class Environment
     # Issue #4110 — the gems whose RBS Rigor loads from the copy it runs on, and the check that tells when the
@@ -9,7 +11,9 @@ module Rigor
     # gem the ANALYZER runs on, and the project's bundle copy is skipped ({BundleSigDiscovery::SKIPPED_GEMS_BY_DEFAULT})
     # so the two never double-declare. That is right while both copies are on one release line. Across a major the
     # API differs (prism 2.x adds `ParseResult#continuable?` and drops `ParseResult#attach_comments!`), and judging
-    # the project's calls against the analyzer's RBS reports `call.undefined-method` on correct code.
+    # the project's calls against the analyzer's RBS reports `call.undefined-method` on correct code. Issue #4166 —
+    # the same holds between two lines that {BundledLibrarySignatures} keeps separate copies for (prism 1.9 adds
+    # `Node#find` and drops `Prism.lex_ripper`).
     #
     # The libraries stay loaded: other signatures name their types (the `rbs` gem's own `sig/`, a project
     # `Prism::Visitor` subclass, a bundled gem's `sig/`), and the `rbs` library carries the `Gem` / `Bundler` shims.
@@ -38,8 +42,8 @@ module Rigor
       end
 
       # The gem names among `prism` / `rbs` whose locked version in `locked_gems` (a {LockfileResolver.locked_gems}
-      # map) has a different major than `running` reports. A gem the lockfile does not lock, or whose version either
-      # side cannot parse, is not listed.
+      # map) has a different major than `running` reports, or reads another bundled copy. A gem the lockfile does not
+      # lock, or whose version either side cannot parse, is not listed.
       def self.mismatched(locked_gems, running: running_versions)
         return [] if locked_gems.nil? || locked_gems.empty?
 
@@ -49,9 +53,22 @@ module Rigor
 
           locked_major = major(locked.version)
           running_major = major(version)
-          name if locked_major && running_major && locked_major != running_major
+          next unless locked_major && running_major
+
+          name if locked_major != running_major || other_copy?(name, locked.version, version)
         end
       end
+
+      # Whether Rigor bundles RBS for `name` and the two versions read different copies of it.
+      def self.other_copy?(name, locked, running)
+        return false unless BundledLibrarySignatures.covers?(name)
+
+        roots = [locked, running].map { |version| BundledLibrarySignatures.root_for(name, version.to_s) }
+        roots.uniq.size > 1
+      rescue ArgumentError
+        false
+      end
+      private_class_method :other_copy?
 
       # The gem whose namespace `class_name` (`Prism`, `Prism::ParseResult`, `::RBS::Buffer`) lies in, or nil.
       # Asked for every checked call, so it allocates nothing.

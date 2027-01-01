@@ -376,14 +376,14 @@ module Rigor
         end
 
         # A deliberately coarse routing scan — NOT the upstream annotation grammar, which is exactly what is
-        # unavailable here (that is the whole condition). It keys on the `# @rbs` block form and on a `#:`
+        # unavailable here (that is the whole condition). It keys on `# @rbs` and `# @extrbs`, and on a `#:`
         # comment immediately followed by the start of an RBS type (`(`, `[`, `{`, `?`, a `Constant`, or an
         # RBS lowercase base type), and never on an RDoc directive (`#:nodoc:` and friends read as a bare
         # lowercase word closed by a colon), so a project with no real annotations stays silent. Reads the
         # file directly (the analysis buffer is not threaded here) and early-exits on the first hit; this runs
         # at most once per run and only in the library-absent standalone case, so the extra read is bounded.
         INLINE_ANNOTATION_SHAPE = /
-          (?:^|\s)\#\s*@rbs\b
+          (?:^|\s)\#\s*@(?:rbs\b|extrbs\s)
           |
           (?:^|\s)\#:[ \t]*(?:[\[({?A-Z]|(?:bool|void|nil|untyped|top|bot|self|instance|class)\b)
         /x
@@ -403,12 +403,14 @@ module Rigor
             path: @configuration.config_display_path,
             line: 1,
             column: 1,
-            message: "Inline rbs-inline annotations (`# @rbs …`, `#: <type>`) are present in your project " \
-                     "(e.g. #{relative_signature_path(sample_path)}), but no inline-RBS reader is available, " \
-                     "so Rigor cannot read them and the annotated code stays `Dynamic[top]` — this run is " \
-                     "quieter than your annotations intend, not cleaner. Use `rbs` 4.1.0 or newer, whose " \
-                     "built-in parser Rigor reads, or install the `rbs-inline` gem, and Rigor honours the " \
-                     "annotations automatically (ADR-93, ADR-141).",
+            message: "Inline RBS annotations (`# @rbs …`, `#: <type>`, `# @extrbs …`) are present in your project " \
+                     "(e.g. #{relative_signature_path(sample_path)}), but Rigor cannot read them, so the annotated " \
+                     "code stays `Dynamic[top]` — this run is quieter than your annotations intend, not cleaner. " \
+                     "Rigor runs on `rbs` #{::RBS::VERSION}, and the built-in reader needs 4.1.0 or newer. Ruby " \
+                     "bundles an `rbs` of its own, which installing or upgrading Rigor does not replace. Run " \
+                     "`gem install rbs` with the Ruby that runs Rigor, or add `gem \"rbs\", \">= 4.1\"` to the " \
+                     "Gemfile that pins Rigor; the `rbs-inline` gem also works, on an older `rbs` too " \
+                     "(ADR-93, ADR-141).",
             severity: :info,
             rule: "rbs.coverage.inline-annotations-unsynthesized",
             source_family: :builtin

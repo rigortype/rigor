@@ -191,6 +191,32 @@ RSpec.describe Rigor::Environment::RequiredFeatures do
   end
 
   # Issue #2174 — a feature Ruby ships is found too, but only the listed ones become library tokens.
+  describe "opened roots (#4166)" do
+    let(:own_roots) { Rigor::Environment::OwnRoots }
+
+    def opened(source) = described_class.scan_source(source).first
+
+    it "finds a source that opens a bundled library's namespace, in each spelling" do
+      ["class Prism\n", "  module ::Prism\n", "class Prism < Base\n", "Prism = Class.new\n", "Prism ||= Module.new\n"]
+        .each { |source| expect(opened(source)).to eq(%w[rigor-own-root:prism]), source }
+    end
+
+    it "ignores a source that only uses the namespace or a longer name" do
+      ["class Prism::Mine < Prism::Visitor\n", "module Prismatic\n", "# class Prism\n", "Prism == other\n",
+       "Prism => x\n", "class Mine < Prism::Visitor\n"].each { |source| expect(opened(source)).to be_empty, source }
+    end
+
+    it "turns an opened root into a token of its own, which is no gated vendored directory" do
+      features = %w[prime rigor-own-root:prism]
+
+      expect(described_class.relevant(features + %w[json], [])).to eq(features)
+      expect(described_class.tokens(features, [])).to eq(["rigor-vendored:prime"])
+      expect(own_roots.tokens(features)).to eq(["rigor-vendored:rigor-own-root:prism"])
+      expect(own_roots.libraries(%w[json rigor-vendored:prime rigor-vendored:rigor-own-root:prism]))
+        .to eq(%w[prism])
+    end
+  end
+
   describe "shipped features" do
     it "finds a shipped feature and ignores one on a whole-line comment" do
       expect(described_class.features_of(%(require "matrix"\n))).to eq(%w[matrix])

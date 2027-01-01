@@ -464,6 +464,30 @@ RSpec.describe Rigor::Analysis::Runner::DiagnosticAggregator do
       end
     end
 
+    # Issue #4167 — a file whose only annotations are `@extrbs` lines drew nothing.
+    it "names a file whose only annotation is an `@extrbs` line, and the `rbs` this run is on" do
+      allow(Rigor::Configuration).to receive(:rbs_inline_library_resolvable?).and_return(false)
+      stub_const("RBS::VERSION", "3.10.0")
+      Dir.mktmpdir do |dir|
+        annotated = File.join(dir, "annotated.rb")
+        File.write(annotated, "# @extrbs name: non-empty-string\ndef label(name) = name\n")
+
+        message = build_aggregator.rbs_inline_annotation_hint_diagnostics(expansion_for(annotated)).first.message
+
+        expect(message).to include("annotated.rb", "`rbs` 3.10.0", "needs 4.1.0 or newer", "`gem install rbs`")
+      end
+    end
+
+    it "does not read another tag that starts with `@extrbs` as an annotation" do
+      allow(Rigor::Configuration).to receive(:rbs_inline_library_resolvable?).and_return(false)
+      Dir.mktmpdir do |dir|
+        other = File.join(dir, "other.rb")
+        File.write(other, "# @extrbs! x\n# @extrbsx: y\ndef foo; end\n")
+
+        expect(build_aggregator.rbs_inline_annotation_hint_diagnostics(expansion_for(other))).to eq([])
+      end
+    end
+
     it "stays silent when no scanned file carries the annotation shape" do
       allow(Rigor::Configuration).to receive(:rbs_inline_library_resolvable?).and_return(false)
       Dir.mktmpdir do |dir|

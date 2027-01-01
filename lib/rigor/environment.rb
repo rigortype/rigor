@@ -510,9 +510,11 @@ module Rigor
       # Issue #1700 — the `RequiredFeatures` library tokens for the gated vendored directories this run asks for:
       # each feature its source requires and each one the configuration's `libraries:` names. `required_features`
       # is the scan a caller already took; nil scans `source_files`. Whether a directory then loads is decided
-      # by `RbsLoader.build_env_for` against the environment it builds.
+      # by `RbsLoader.build_env_for` against the environment it builds. Issue #4166 — plus one for each bundled library
+      # whose namespace the source opens.
       def feature_tokens(required_features, source_files, libraries)
-        RequiredFeatures.tokens(required_features || RequiredFeatures.scan(source_files), libraries)
+        features = required_features || RequiredFeatures.scan(source_files)
+        RequiredFeatures.tokens(features, libraries) + OwnRoots.tokens(features)
       end
 
       # The gem names an `rbs collection` copy must not double-declare against: the library list and every

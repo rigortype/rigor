@@ -3,7 +3,7 @@
 - **PR:** [#4271](https://github.com/rigortype/rigor/pull/4271)
 - **Issue:** [#4226](https://github.com/rigortype/rigor/issues/4226)
 - **Class:** gate-row
-- **Precedent:** [#4367](https://github.com/rigortype/rigor/issues/4367)
+- **Precedent:** [#3717](https://github.com/rigortype/rigor/pull/3717)
 - **Decided:** 2027-01-01
 
 ## Background
@@ -21,7 +21,10 @@ list of two of its selectors.
 ## Decision
 
 Record the row with the reason `NAMED_ENUMERATION`. The list says which calls take a method's name, not what they do to
-their receiver.
+their receiver. #3717 introduced the ratchet with rows of this kind.
+
+The entry first named issue #4367 as its precedent, whose own row was still waiting in this queue. The gate compared PR
+numbers only and let it pass; it now takes no issue as a precedent.
 
 ## To undo
 

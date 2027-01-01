@@ -26,7 +26,8 @@ RSpec.describe "approval-queue.d entries (ADR-123)" do
     "PR" => ->(v) { v == "none" || v.match?(pr_link) },
     "Issue" => ->(v) { v == "none" || v.match?(link) },
     "Class" => ->(v) { classes.include?(v) },
-    "Precedent" => ->(v) { v == "none — sets one" || v.match?(link) || v.match?(adr_link) },
+    # An issue decides nothing, and the queued-entry check below compares PR numbers, so it would miss one.
+    "Precedent" => ->(v) { v == "none — sets one" || v.match?(pr_link) || v.match?(adr_link) },
     "Decided" => ->(v) { v.match?(/\A\d{4}-\d{2}-\d{2}\z/) }
   }.freeze
 
@@ -159,6 +160,11 @@ RSpec.describe "approval-queue.d entries (ADR-123)" do
     it "rejects a precedent that is neither a link nor `none — sets one`" do
       expect(entry_offenses("guard-shape.md",
                             good.sub(/Precedent:\*\* .+$/, "Precedent:** see #2093"))).not_to be_empty
+    end
+
+    it "rejects an issue as the precedent" do
+      expect(entry_offenses("guard-shape.md", good.sub("rigor/pull/2093", "rigor/issues/2093")))
+        .to contain_exactly(a_string_including("Precedent"))
     end
 
     it "rejects a gate row that sets its own precedent" do

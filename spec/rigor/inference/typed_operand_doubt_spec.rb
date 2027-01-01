@@ -443,6 +443,28 @@ RSpec.describe Rigor::Inference::TypedOperandDoubt, type: :runner do
       expect(reports(rebinding("c.n += (class << c; $q = 's'; 1; end)", name: "$q"))).to eq([])
     end
 
+    # Ruby looks a class variable up past a `class <<`, and a subclass writes its parent's.
+    it "is not reported on where it is a class variable the body of a `class <<` or subclass writes" do
+      expect(reports(<<~RUBY)).to eq([])
+        class K
+          @@q = nil
+          def m(c)
+            @@q = nil
+            c.n += (class << c; @@q = 5; end)
+            @@q + 1
+          end
+        end
+      RUBY
+      expect(reports(<<~RUBY)).to eq([])
+        class K
+          @@q = nil
+          c = Struct.new(:n).new(1)
+          c.n += (class Sub < K; @@q = 5; end)
+          @@q + 1
+        end
+      RUBY
+    end
+
     it "is not reported on after a write in the path of a `module` in the operand" do
       source = "x = nil\nc = Struct.new(:n).new(1)\nc.n += (module (x = Object)::Foo; 1; end)\nx.name\n"
       expect(reports(source)).to eq([])

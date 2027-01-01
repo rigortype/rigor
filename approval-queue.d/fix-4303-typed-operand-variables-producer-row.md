@@ -8,7 +8,7 @@
 
 ## Background
 
-`spec/rigor/declaration_facts/producers_spec.rb` lists every method and module body under `lib/` that names the nodes of a class or module, in case it decides what a declaration is. `TypedOperandDoubt` marks a variable that a write in an operand may have changed. A local, instance variable or class variable of a class body is another variable than one of that name outside, so the walk has to tell such a body from its header.
+`spec/rigor/declaration_facts/producers_spec.rb` lists every method and module body under `lib/` that names the nodes of a class or module, in case it decides what a declaration is. `TypedOperandDoubt` marks a variable that a write in an operand may have changed. A local or instance variable of a class body is another variable than one of that name outside, so the walk has to tell such a body from its header.
 
 ## Options and trade-offs
 

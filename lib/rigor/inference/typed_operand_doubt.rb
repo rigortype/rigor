@@ -44,7 +44,7 @@ module Rigor
       ].freeze
       # The nodes whose parts do not run where they are written.
       UNRUN = Set[Prism::DefNode, Prism::DefinedNode].freeze
-      # The nodes whose body has its own locals and another `self`.
+      # The nodes whose body has its own locals and another `self`. A class variable or global there may be the same.
       OWN_BODY = Set[Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
       ALONE = Set[:typed].freeze
       PLAIN = %i[plain].freeze
@@ -109,7 +109,7 @@ module Rigor
       # `scope` with a mark on each variable a write in `operands` rebinds and each slot narrowing one may have made
       # stale. `nesting` counts the blocks and lambdas between the operand and the node, past which a block's own local
       # is not the variable. `inner` adds to it for variables alone: in the body of an {OWN_BODY} node no local, and no
-      # instance or class variable, is the one of that name here, however many blocks it is in. `bound` is true below a
+      # instance variable, is the one of that name here, however many blocks it is in. `bound` is true below a
       # node of {BINDERS} in the operand: where the operand is a pattern itself, the evaluator binds its targets.
       def mark(operands, scope, nesting = 0, inner = 0, bound = false) # rubocop:disable Style/OptionalBooleanParameter
         return scope if operands.nil? || UNRUN.include?(operands.class)
@@ -137,7 +137,7 @@ module Rigor
         return scope if name.nil? || (TARGETS.include?(klass) && !bound) || CapturedLocals.bound_type(scope, name).nil?
 
         kind = CapturedLocals.variable_kind(name)
-        nesting == Float::INFINITY && kind != :global ? scope : scope.with_report_doubt([kind, name], :typed)
+        nesting == Float::INFINITY && kind == :ivar ? scope : scope.with_report_doubt([kind, name], :typed)
       end
 
       # Each child of `node` with the `inner` of {.mark} for it.

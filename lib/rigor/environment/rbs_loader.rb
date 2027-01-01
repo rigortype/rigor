@@ -265,7 +265,9 @@ module Rigor
                                 project_signature_paths = [], subordinate_signature_paths = [],
                                 library_signature_paths = [], gated_plan: nil, vendored_excluded: Set.new)
           libraries = libraries_without_shadowed_bigdecimal_math(libraries)
-          rbs_loader, loaded_libraries = library_loader(libraries)
+          project_files = project_sig_files(signature_paths, library_signature_paths)
+          undeferred_files = project_files - project_sig_files(deferred_signature_paths)
+          rbs_loader, loaded_libraries = library_loader(libraries, undeferred_files, virtual_rbs)
           gated_dirs = loadable_gated_dirs(libraries, loaded_libraries)
           # Project `signature_paths:` are loaded per-file by {.add_project_signatures} AFTER `from_loader`,
           # NOT added to the loader here: `RBS::Environment.from_loader` parses every added file all-or-nothing,
@@ -273,8 +275,6 @@ module Rigor
           # type-of query then degrades to `Dynamic[top]` — the "sig looks harmful" failure of the 2026-07-06
           # mastodon coverage note). Per-file loading quarantines the broken file instead. Vendored / core-overlay
           # sigs are Rigor-shipped and trusted, so they stay on the loader's fast batch path.
-          project_files = project_sig_files(signature_paths, library_signature_paths)
-          undeferred_files = project_files - project_sig_files(deferred_signature_paths)
           env, vendored_plan = bundled_env(rbs_loader, loaded_libraries, gated_plan ? [] : gated_dirs,
                                            undeferred_files, vendored_excluded)
           gated_plan&.leading&.each { |source| add_parsed_decls(env, *source) }
@@ -342,9 +342,14 @@ module Rigor
         end
 
         # An `RBS::EnvironmentLoader` with every library of `libraries` that resolves added, and those libraries.
-        def library_loader(libraries)
+        #
+        # @param signature_files — the build's own signature files, to which a bundled library copy stands down
+        #   ({BundledLibrarySignatures.declared_by}).
+        # @param virtual_rbs — the build's inline RBS, which it stands down to as well.
+        def library_loader(libraries, signature_files = [], virtual_rbs = [])
+          declared = BundledLibrarySignatures.declared_by(signature_files, virtual_rbs)
           core_root = TypingState.current[CORE_ROOT]
-          options = { repository: BundledLibrarySignatures.repository }
+          options = { repository: BundledLibrarySignatures.repository(declared) }
           options[:core_root] = Pathname(core_root) if core_root
           rbs_loader = RBS::EnvironmentLoader.new(**options)
           # Issue #1700 — a `RequiredFeatures` token names a gated vendored directory, never an RBS library.

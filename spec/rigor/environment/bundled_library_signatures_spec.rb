@@ -4,6 +4,7 @@
 # objects went unchecked, and the `RBS::*` classes that name `Prism::Comment` failed to build. The bundle this suite
 # runs on has a `prism` with a `sig/`, so the examples hide it.
 require "spec_helper"
+require "fileutils"
 require "tmpdir"
 
 # `:fresh_rbs_env` because each example builds under another stub, which the suite's environment memo does not key on.
@@ -13,8 +14,25 @@ RSpec.describe Rigor::Environment::BundledLibrarySignatures, :fresh_rbs_env do
     allow(RBS::EnvironmentLoader).to receive(:gem_sig_path).with("prism", anything).and_return(nil)
   end
 
-  def environment
-    Rigor::Environment::RbsLoader.build_env_for(libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: [])
+  def environment(signature_paths: [], virtual_rbs: [])
+    Rigor::Environment::RbsLoader.build_env_for(
+      libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: signature_paths, virtual_rbs: virtual_rbs
+    )
+  end
+
+  # The `[line, rule]` of each finding on `files` (path => content), checked as a project.
+  def findings(files)
+    Dir.mktmpdir do |dir|
+      files.each do |path, content|
+        FileUtils.mkdir_p(File.dirname(File.join(dir, path)))
+        File.write(File.join(dir, path), content)
+      end
+      Dir.chdir(dir) do
+        configuration = Rigor::Configuration.new("paths" => ["."], "signature_paths" => ["sig"])
+        result = guarded_run(Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil))
+        result.diagnostics.map { |row| [row.line, row.rule] }
+      end
+    end
   end
 
   def prism_buffers(env)
@@ -27,14 +45,14 @@ RSpec.describe Rigor::Environment::BundledLibrarySignatures, :fresh_rbs_env do
   end
 
   it "picks the copy of the running prism's release line" do
-    basenames = %w[1.0.0 1.8.2 2.0.0 2.3.0].map do |version|
-      described_class.roots({ "prism" => version }).map { |root| root.basename.to_s }
+    basenames = %w[1.0.0 1.8.2 1.9.0 2.0.0 2.3.0].map do |version|
+      described_class.root_for("prism", version).basename.to_s
     end
 
-    expect(basenames).to eq([%w[prism-1], %w[prism-1], %w[prism-2], %w[prism-2]])
+    expect(basenames).to eq(%w[prism-1.8 prism-1.8 prism-1.9 prism-2 prism-2])
   end
 
-  { "1.8.2" => "prism-1", "2.0.0" => "prism-2" }.each do |version, line|
+  { "1.8.2" => "prism-1.8", "1.9.0" => "prism-1.9", "2.0.0" => "prism-2" }.each do |version, line|
     it "builds every Prism class, and the RBS classes that name one, from the copy on prism #{version}" do
       without_prism_sig
       stub_const("Prism::VERSION", version)
@@ -58,20 +76,57 @@ RSpec.describe Rigor::Environment::BundledLibrarySignatures, :fresh_rbs_env do
 
   it "reports a misspelled method on a Prism object when the gem has no sig" do
     without_prism_sig
-    Dir.mktmpdir do |dir|
-      File.write(File.join(dir, "a.rb"), <<~RUBY)
-        require "prism"
-        result = Prism.parse("1")
-        result.success?
-        result.sucess?
-      RUBY
-      Dir.chdir(dir) do
-        configuration = Rigor::Configuration.new("paths" => ["."])
-        result = guarded_run(Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil))
+    source = <<~RUBY
+      require "prism"
+      result = Prism.parse("1")
+      result.success?
+      result.sucess?
+    RUBY
 
-        expect(result.diagnostics.map { |row| [row.line, row.rule] }).to eq([[4, "call.undefined-method"]])
-      end
+    expect(findings("a.rb" => source)).to eq([[4, "call.undefined-method"]])
+  end
+
+  # Prism 1.9 removed `lex_ripper`; Ruby's default gem is 1.8.
+  it "knows a method that only the running release line has" do
+    without_prism_sig
+    source = <<~RUBY
+      require "prism"
+      Prism.lex_ripper("1 + 1")
+      Prism.lex_riper("1 + 1")
+    RUBY
+
+    { "1.8.2" => [[3, "call.undefined-method"]],
+      "1.9.0" => [[2, "call.undefined-method"], [3, "call.undefined-method"]] }.each do |version, expected|
+      stub_const("Prism::VERSION", version)
+      expect(findings("a.rb" => source)).to eq(expected)
     end
+  end
+
+  # On rbs 3.x a constant both sides declare costs the whole environment, `String` included.
+  it "stands the copy down when the project's sig/ declares something under the namespace" do
+    without_prism_sig
+    files = { "sig/prism.rbs" => "module Prism\n  VERSION: String\nend\n",
+              "a.rb" => "require \"prism\"\nputs Prism::VERSION\n\"ruby\".lenght\n" }
+
+    expect(findings(files)).to eq([[3, "call.undefined-method"]])
+  end
+
+  { "a module" => "module Prism\n  def self.parse: (String) -> Integer\nend",
+    "a qualified constant" => "Prism::VERSION: String",
+    "a qualified class" => "class ::Prism::Extra\nend" }.each do |label, declaration|
+    it "stands the copy down to inline RBS that declares #{label}" do
+      without_prism_sig
+      buffers = prism_buffers(environment(virtual_rbs: [["inline.rb", declaration]]))
+
+      expect(buffers.grep(%r{/library_sigs/})).to be_empty
+    end
+  end
+
+  it "keeps the copy when a signature only names the namespace or nests one of the same name" do
+    without_prism_sig
+    source = "class Mine < Prism::Visitor\nend\nmodule App\n  module Prism\n  end\nend"
+
+    expect(prism_buffers(environment(virtual_rbs: [["inline.rb", source]]))).to include(%r{/library_sigs/})
   end
 
   it "counts a covered library as loadable for the configuration audit" do
@@ -80,11 +135,20 @@ RSpec.describe Rigor::Environment::BundledLibrarySignatures, :fresh_rbs_env do
     expect(Rigor::LibraryProbe.predicate.call("prism")).to be(true)
   end
 
+  # The audit runs before `rbs` is loaded, and then asks the file system.
+  it "counts a covered library as loadable before rbs is loaded" do
+    hide_const("RBS::EnvironmentLoader")
+    allow(Rigor::LibraryProbe).to receive(:gem_sig_dir?).and_return(false)
+    probe = Rigor::LibraryProbe.predicate
+
+    expect([probe.call("prism"), probe.call("nosuchlib")]).to eq([true, false])
+  end
+
   # Refresh the copy when this fails (`data/library_sigs/README.md`).
   it "holds the locked prism's own files" do
     _, sig = RBS::EnvironmentLoader.gem_sig_path("prism", nil)
     skip "this prism ships no sig/" if sig.nil?
-    root = described_class.roots.first
+    root = described_class.root_for("prism", Prism::VERSION)
     line = root.basename.to_s
     locked = Bundler.locked_gems.specs.find { |spec| spec.name == "prism" }.version.to_s
     skip "not running the locked prism" unless locked == Prism::VERSION

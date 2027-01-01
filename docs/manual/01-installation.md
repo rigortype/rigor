@@ -57,6 +57,7 @@ mise use --pin gem:rigortype
 
 - **`mise use` is project-level.** It writes `mise.toml` in the current directory and installs the tools immediately.
 - **Commit `mise.toml`.** `--pin` records an exact `rigortype` version (`"gem:rigortype" = "X.Y.Z"`) so contributors and CI resolve the same version; without `--pin`, mise writes `"latest"`.
+- **Inline RBS comments need a newer `rbs`.** If your code has any (`# @rbs`, `#:`, `# @extrbs`), also run `mise exec ruby@4.0 -- gem install rbs`; see [the note below](#simple-alternative--gem-install).
 - **Avoid `-g` for project tools.** `mise use -g` writes global config, records nothing in the repo, and `-g ruby@4.0` changes your default Ruby.
 
 The gem is `rigortype`; the executable it installs is `rigor`. If your project's bundle lists `rbs`, `gem:rigortype`'s `rbs` on `PATH` can shadow it; see the [install guide's note on `rbs` shadowing](../install.md#case-a--mise-is-available-recommended).

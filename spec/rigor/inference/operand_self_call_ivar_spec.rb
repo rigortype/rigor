@@ -81,6 +81,13 @@ RSpec.describe "An instance variable past a self-call in another call's operands
     end
   end
 
+  it "keeps the report past a call that asks self what it is, unless the project defines it" do
+    # A `to_s` of its own is enough for {Rigor::Inference::SelfCallIvarWrites} to prove nothing about the class.
+    body = "@x = nil\n$stdout.puts(self.class, is_a?(String))\n@x.upcase\nend\ndef to_s\n\"c\""
+    expect(rows(body)).to match([/undefined method/])
+    expect(rows("#{body}\nend\ndef class\n@x = \"s\"")).to eq([])
+  end
+
   describe "a variable the operand writes after the self-call" do
     it "keeps the value written" do
       expect(rows("$stdout.puts(@rows = [build, 1].size)\nv = @rows\ndump_type(v)")).to eq(["dump_type: 2"])

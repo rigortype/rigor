@@ -143,6 +143,7 @@ module Rigor
         block = call_node.block if call_node.block.is_a?(Prism::BlockArgumentNode)
         operands = [call_node.receiver, call_node.arguments, block].compact
         calls = operands.flat_map { |operand| candidate_calls(operand, false, scope) }
+                        .reject { |call| OperandIvarRewrites.identity_call?(call, scope) }
         calls << block if block&.expression.is_a?(Prism::LocalVariableReadNode)
         return scope if calls.empty?
 
@@ -244,7 +245,6 @@ module Rigor
 
         mark != :unproven || (writes.nil? && !direct.call.include?(name))
       end
-      private_class_method :widen_marks?
 
       # `scope` with the instance variable `name`, bound to `local_type`, at the unknown store of each call
       # `mutated` names for it; `scope` itself when it names none or no store widens the binding.
@@ -255,7 +255,7 @@ module Rigor
         widened = UnknownStoreWidening.widen(local_type, sites)
         widened == local_type ? scope : scope.with_ivar(name, widened)
       end
-      private_class_method :widen_mutated
+      private_class_method :widen_marks?, :widen_mutated
 
       # A callable answering `callable`'s `Set`, computed on the first call; an empty one when `callable` is nil.
       def lazy_set(callable)

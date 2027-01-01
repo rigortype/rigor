@@ -5,6 +5,7 @@ require "prism"
 require_relative "../source/node_children"
 require_relative "direct_ivar_writes"
 require_relative "optimistic_origin"
+require_relative "project_method_ownership"
 
 module Rigor
   module Inference
@@ -24,9 +25,26 @@ module Rigor
         Prism::RescueModifierNode, Prism::BeginNode, Prism::BlockNode, Prism::WhileNode, Prism::UntilNode,
         Prism::ForNode
       ].freeze
-      private_constant :VALUE_WRITES, :SKIPPING_NODES
+      # The `Kernel` methods that ask `self` what it is and run no other code. {SelfCallIvarWrites} proves them only for
+      # a class whose ancestors it can all read, and `self.class` is too common an operand to give up every binding
+      # for.
+      IDENTITY_NAMES = Set[
+        :class, :nil?, :frozen?, :object_id, :is_a?, :kind_of?, :instance_of?, :__method__, :block_given?
+      ].freeze
+      private_constant :VALUE_WRITES, :SKIPPING_NODES, :IDENTITY_NAMES
 
       module_function
+
+      # Whether `call`, a candidate call ({InterveningIvarReset.candidate?}), is one of {IDENTITY_NAMES} on `self`,
+      # which the project does not define on `self`'s class. A call in its arguments is a candidate of its own.
+      def identity_call?(call, scope)
+        return false unless call.is_a?(Prism::CallNode) && IDENTITY_NAMES.include?(call.name)
+        return false unless InterveningIvarReset.self_call?(call)
+
+        self_type = scope.self_type
+        kind = self_type.is_a?(Type::Singleton) ? :singleton : :instance
+        !ProjectMethodOwnership.defines?(self_type.class_name, call.name, kind, scope)
+      end
 
       # The names each of `calls` sits in the value written to, as a `Set`. A call found in no operand, or a write
       # in one of {SKIPPING_NODES} in the operands, names nothing.

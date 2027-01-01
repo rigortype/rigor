@@ -227,6 +227,9 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         # The dispatcher records the mark on the call whose overload omits `nil`.
         "method_dispatcher/rbs_dispatch/return_translation.rb" => [%i[record_optimistic_nil_free optimistic_overload?]],
         "method_dispatcher/rbs_dispatch/enumerable_sum.rb" => [%i[combining_overload? matching_type_def]],
+        # A Tuple's `any?` asks what each element's type alone proves. It holds no element's node, so it can read no
+        # mark; an element that is nil-free only by an optimistic read still counts as truthy (#3773, #4515).
+        "method_dispatcher/shape_dispatch.rb" => [%i[provably_truthy_element? truthy_witness?]],
         # `rigor sig-gen` adds the `nil` a lookup's own mark stands for; no verdict rests on it.
         "def_return_typer.rb" => [%i[optimistic_value? optimistic_local], %i[optimistic_value? optimistic_ivar],
                                   %i[optimistic_call? optimistic_origin], %i[optimistic_write? optimistic_local],

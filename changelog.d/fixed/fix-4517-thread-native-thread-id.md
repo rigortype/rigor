@@ -1,0 +1,1 @@
+- **[rbs]** With rbs 4.3 or later, doing arithmetic on `Thread.current.native_thread_id` is no longer reported as a possible nil receiver. ([#4541](https://github.com/rigortype/rigor/pull/4541))

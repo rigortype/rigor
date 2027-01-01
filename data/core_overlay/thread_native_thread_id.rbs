@@ -1,0 +1,23 @@
+# Rigor core overlay — supplemental core signatures, loaded on every rbs line
+# where the core declares `Thread#native_thread_id` (see `CoreContinuationOverlays`).
+#
+# --- Thread#native_thread_id answers Integer, or nil as rbs 4.3 declares it ---
+#
+# Issue #4517. rbs through 4.2 declares `() -> Integer`; 4.3.0 and 4.4.0 declare
+# `() -> Integer?`, so `id = Thread.current.native_thread_id; id + 1` reported
+# `call.possible-nil-receiver` on correct code. The same change as `io_pid.rbs`
+# (#4509): `Integer | untyped` lets the value pass where an `Integer` is
+# wanted, and keeps the `nil` possible wherever the value goes. `Integer`
+# alone would not do, for the reason `io_pid.rbs` gives.
+#
+# The cost: a wrong call on the value (`id.upcase`) is not reported, and
+# neither is `id + 1` for a thread that has finished, whose id is nil.
+# `rigor sig-gen` skips a method whose return contains the value or is
+# computed from it (`id + 1`).
+#
+# The arm is prepended to upstream's (`| ...`), because a second direct `def`
+# does not build.
+class Thread
+  def native_thread_id: () -> (Integer | untyped)
+                      | ...
+end

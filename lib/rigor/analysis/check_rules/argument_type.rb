@@ -661,7 +661,8 @@ module Rigor
 
         # Issue #4528 — `Object` admits every class, so on the several-overload path an argument typed `Object` is a
         # mismatch only where the one-overload path finds one against every overload's parameter. That path reads
-        # the translated parameter type, so a parameter written as an alias (`path`, `string`) does not refuse it.
+        # the translated parameter type, so a parameter that holds an interface or a type variable (`path` holds
+        # `_ToPath`) does not refuse it.
         def object_argument_admitted?(mismatch, method_types, index, arg_scope, param_overrides, lexical_sites)
           actual = mismatch[:actual]
           return false unless actual.is_a?(Type::Nominal) && actual.class_name == "Object"

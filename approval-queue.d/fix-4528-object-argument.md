@@ -9,17 +9,22 @@
 ## Background
 
 The maintainer decided that an `Object` argument is not reported against several overloads, and that both checks
-stay silent. The issue assumes the one-overload check already is silent. It is silent for a parameter written as an
-alias (`path`), which translates to a gradual type, but it reports `Object` against a class parameter
-(`(String) -> Integer`) or a project interface, and against `singleton(X)`, which the
-`class_object_singleton_argument` fixture pins deliberately (#2855).
+stay silent. The issue assumes the one-overload check already is silent. It is silent for a parameter
+that holds an RBS interface or a type variable, aliases expanded: `path` and `string` hold `_ToPath` and `_ToStr`,
+which translate to a gradual type. It reports `Object` against a class parameter (`(String) -> Integer`), an alias of
+a class or a project interface, and against `singleton(X)`, which the `class_object_singleton_argument` fixture pins
+deliberately (#2855).
 
 ## Options and trade-offs
 
-- Judge each overload's parameter as the one-overload check does. The two checks agree, the issue's cases and the
-  named library methods go quiet, and #2855's pin holds. Overloads written with class names keep reporting `Object`.
+- Judge each overload's parameter as the one-overload check does. Several overloads then never report an `Object` that
+  one overload accepts, and the issue's cases and the named library methods go quiet. Overloads written with class names
+  keep reporting `Object` (`Integer#pow`, `Integer#fdiv`, `Process.clock_gettime`). The checks still differ the other
+  way: against `singleton(X)`, a tuple, a record, a proc, `bool` or a union of literals, one overload reports `Object`
+  and several do not, as before.
 - Make `Object` silent everywhere. No `Object` argument reports, but one-overload methods lose reports they make
-  today, and #2855's pinned rows are reversed.
+  today, and #2855's pinned rows, which are one-overload calls, are reversed. Silencing it on the several-overload path
+  alone costs no pin, but the overload count would then decide the answer for a class parameter.
 
 ## Decision
 

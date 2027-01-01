@@ -591,6 +591,12 @@ RSpec.describe "collection remover narrowing", type: :runner do
       expect(types("a = s.mh\nb, = a\na.compact!\ndump_type(a.dup)\nb[:k] = nil")).to eq(["Hash[Symbol, String?]"])
     end
 
+    it "does not narrow the answer of a method a signature adds to Array (guard)" do
+      added = sig.merge("array.rbs" => "class Array[unchecked out Elem]\n  def mine: () -> self\nend\n")
+      source = in_method("a = s.mstrs\nb = a.mine\nb.compact!\ndump_type(b.dup)\na << nil", maybe_one)
+      expect(dumped_types(source, sig: added)).to eq(["Array[String?]"])
+    end
+
     it "does not narrow the answer of a method the project adds to Array (guard)" do
       expect(types("a = s.mstrs\na.compact!\ndump_type(a.dup)", "class Array\n  def mstrs = self\nend"))
         .to eq(["Array[String?]"])

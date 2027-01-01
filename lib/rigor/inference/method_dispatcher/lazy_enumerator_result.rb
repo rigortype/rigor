@@ -29,8 +29,8 @@ module Rigor
       #
       # - on a receiver that does not dispatch as an instance of `Enumerator::Lazy` itself: a subclass may define
       #   any of these, and the class object is no enumerator;
-      # - of a method `Enumerator::Lazy` declares itself, whose declaration says what it means: `eager` answers a
-      #   plain `Enumerator`;
+      # - of a method `Enumerator::Lazy` declares itself, whose declaration says what it means, and of `eager`, which
+      #   answers a plain `Enumerator` and which rbs 3.x leaves to a module of Rigor's overlay (#4111);
       # - of a method a project, gem or collection signature wrote whole
       #   ({Environment::ReceiverSurface#instance_method_declared_outside_core?}). Only CRuby's own methods are known
       #   to build their enumerator through `rb_enumeratorize`; `def snapshot = to_a.each` answers a plain one.
@@ -67,7 +67,7 @@ module Rigor
 
           def core_method?(resolved)
             definition = resolved.definition
-            return false if definition.defined_in.to_s.delete_prefix("::") == LAZY
+            return false if resolved.method_name == :eager || definition.defined_in.to_s.delete_prefix("::") == LAZY
 
             !resolved.environment.rbs_loader.instance_method_declared_outside_core?(LAZY, resolved.method_name)
           end

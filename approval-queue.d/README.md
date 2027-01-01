@@ -72,5 +72,6 @@ What a revert or follow-up would change, and anything that has come to depend on
   - `process`: a change to the development flow, its tooling or its documents.
 - **Precedent** — the merged PR whose decision the user approved or ratified, or the ADR, that this
   one follows, as a full link; or `none — sets one` when no earlier decision fits. An entry still in
-  this queue is not a precedent, and a `gate-row` always names one (without one it is serious).
+  this queue is not a precedent, an issue never is (name the PR that decided it), and a `gate-row`
+  always names one (without one it is serious).
 - **Decided** — the date, `YYYY-MM-DD`.

@@ -26,7 +26,8 @@ RSpec.describe "approval-queue.d entries (ADR-123)" do
     "PR" => ->(v) { v == "none" || v.match?(pr_link) },
     "Issue" => ->(v) { v == "none" || v.match?(link) },
     "Class" => ->(v) { classes.include?(v) },
-    "Precedent" => ->(v) { v == "none — sets one" || v.match?(link) || v.match?(adr_link) },
+    # An issue decides nothing, and the queued-entry check below compares PR numbers, so it would miss one.
+    "Precedent" => ->(v) { v == "none — sets one" || v.match?(pr_link) || v.match?(adr_link) },
     "Decided" => ->(v) { v.match?(/\A\d{4}-\d{2}-\d{2}\z/) }
   }.freeze
 
@@ -70,12 +71,12 @@ RSpec.describe "approval-queue.d entries (ADR-123)" do
     offenses + field_offenses(name, lines) + section_offenses(name, lines)
   end
 
-  # Offense strings for queued-entry precedents: an entry still in the queue is not a precedent (README).
+  # Offense strings for queued-entry precedents: an entry still in the queue is not a precedent (README). An entry's
+  # issue counts as the entry: GitHub redirects `pull/N` to issue N, and issues and pull requests share one numbering.
   define_method(:queued_precedent_offenses) do |entries_by_name|
     url_number = %r{https://github\.com/rigortype/rigor/(?:pull|issues)/(\d+)}
-    queued_numbers = entries_by_name.values.filter_map do |content|
-      pr = content[/^- \*\*PR:\*\* (.+)$/, 1]&.strip
-      pr[url_number, 1] if pr&.match?(pr_link)
+    queued_numbers = entries_by_name.values.flat_map do |content|
+      content.scan(/^- \*\*(?:PR|Issue):\*\* (.+)$/).filter_map { |(value)| value[url_number, 1] }
     end.to_set
     entries_by_name.filter_map do |name, content|
       precedent = content[/^- \*\*Precedent:\*\* (.+)$/, 1]&.strip
@@ -161,6 +162,11 @@ RSpec.describe "approval-queue.d entries (ADR-123)" do
                             good.sub(/Precedent:\*\* .+$/, "Precedent:** see #2093"))).not_to be_empty
     end
 
+    it "rejects an issue as the precedent" do
+      expect(entry_offenses("guard-shape.md", good.sub("rigor/pull/2093", "rigor/issues/2093")))
+        .to contain_exactly(a_string_including("Precedent"))
+    end
+
     it "rejects a gate row that sets its own precedent" do
       content = good.sub(/Precedent:\*\* .+$/, "Precedent:** none — sets one")
       expect(entry_offenses("guard-shape.md", content)).not_to be_empty
@@ -215,10 +221,13 @@ RSpec.describe "approval-queue.d entries (ADR-123)" do
                                                    "[#2140](https://github.com/rigortype/rigor/issues/2140)")
       second_label = good.gsub("2140", "2141").sub("[#2093]", "[#9999]").sub("pull/2093", "pull/2140")
       other = good.gsub("2140", "2142").gsub("2093", "2094")
+      with_issue = good.sub("**Issue:** none", "**Issue:** [#2121](https://github.com/rigortype/rigor/issues/2121)")
+      issue_as_pull = good.gsub("2140", "2141").gsub("2093", "2121")
 
       expect(queued_precedent_offenses("first.md" => good, "second.md" => second)).not_to be_empty
       expect(queued_precedent_offenses("first.md" => good, "second.md" => second_issue)).not_to be_empty
       expect(queued_precedent_offenses("first.md" => good, "second.md" => second_label)).not_to be_empty
+      expect(queued_precedent_offenses("first.md" => with_issue, "second.md" => issue_as_pull)).not_to be_empty
       expect(queued_precedent_offenses("first.md" => good, "other.md" => other)).to be_empty
     end
 

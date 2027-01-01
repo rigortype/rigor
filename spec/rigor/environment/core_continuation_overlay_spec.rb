@@ -32,7 +32,9 @@ module CoreContinuationOverlaySpec
      "class Range[out Elem]\n  def %: (Numeric n) -> Enumerator[Elem, self]\nend\n"],
     ["IO", :pid, "io.rbs", "io_pid.rbs", "class IO\n  def pid: () -> Integer?\nend\n"],
     ["SystemCallError", :errno, "errors.rbs", "system_call_error_errno.rbs",
-     "class SystemCallError\n  def errno: () -> Integer?\nend\n"]
+     "class SystemCallError\n  def errno: () -> Integer?\nend\n"],
+    ["Thread", :native_thread_id, "thread.rbs", "thread_native_thread_id.rbs",
+     "class Thread\n  def native_thread_id: () -> Integer?\nend\n"]
   ].then do |rows|
     if Gem::Version.new(RBS::VERSION) < Gem::Version.new("4.4")
       rows << ["Ractor::Port", :receive, "ractor.rbs", "ractor_port_timeout.rbs",

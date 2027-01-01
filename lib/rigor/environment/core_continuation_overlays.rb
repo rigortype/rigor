@@ -30,7 +30,9 @@ module Rigor
           # Issue #4509 — returns rbs 4.3 made optional, and a parameter it narrowed.
           "io_pid.rbs" => ["io.rbs", "IO", :pid],
           "system_call_error_errno.rbs" => ["errors.rbs", "SystemCallError", :errno],
-          "thread_handle_interrupt.rbs" => ["thread.rbs", "Thread", :"self.handle_interrupt"]
+          "thread_handle_interrupt.rbs" => ["thread.rbs", "Thread", :"self.handle_interrupt"],
+          # Issue #4517 — the return rbs 4.3 made optional.
+          "thread_native_thread_id.rbs" => ["thread.rbs", "Thread", :native_thread_id]
         }
       )
       private_constant :BASES

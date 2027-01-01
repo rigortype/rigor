@@ -4,7 +4,7 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/encoding.c
   ruby_prelude:
-  rbs_version: 4.3.0
+  rbs_version: 4.4.0
   rbs:
   - rbs/core/encoding.rbs
 purity_levels:
@@ -41,7 +41,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/core/encoding.rbs:281
+        rbs_at: rbs/core/encoding.rbs:302
       names:
         source: c
         cfunc: enc_names
@@ -52,7 +52,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[String]"
-        rbs_at: rbs/core/encoding.rbs:298
+        rbs_at: rbs/core/encoding.rbs:319
       dummy?:
         source: c
         cfunc: enc_dummy_p
@@ -63,7 +63,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/encoding.rbs:270
+        rbs_at: rbs/core/encoding.rbs:291
       ascii_compatible?:
         source: c
         cfunc: enc_ascii_compatible_p
@@ -74,7 +74,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/encoding.rbs:257
+        rbs_at: rbs/core/encoding.rbs:278
       _dump:
         source: c
         cfunc: enc_dump

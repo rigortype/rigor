@@ -807,7 +807,7 @@ jobs:
       # rewrites the repo's Gemfile.lock.
       #
       # The two integration specs pin what the Ruby 4.1 overlays answer on each line
-      # (#4189); the fixture reads differently on rbs 4.4.0, which the lock does not carry.
+      # (#4189); rbs 4.4 declares those methods itself, so the fixture reads differently there.
       - name: Install RBS compatibility bundle
         env:
           RBS_CONSTRAINT: ${{ matrix.constraint }}

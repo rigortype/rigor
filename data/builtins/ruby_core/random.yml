@@ -4,7 +4,7 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/random.c
   ruby_prelude:
-  rbs_version: 4.3.0
+  rbs_version: 4.4.0
   rbs:
   - rbs/core/random.rbs
 purity_levels:
@@ -107,7 +107,7 @@ classes:
         - dispatch
         purity: dispatch
         rbs:
-        - "(?Integer number) -> Integer"
+        - "(?int number) -> Integer"
         rbs_at: rbs/core/random.rbs:138
       rand:
         source: c
@@ -133,7 +133,7 @@ classes:
         - dispatch
         purity: dispatch
         rbs:
-        - "(Integer size) -> String"
+        - "(int size) -> String"
         rbs_at: rbs/core/random.rbs:45
       seed:
         source: c
@@ -167,6 +167,6 @@ classes:
         - raises
         purity: leaf
         rbs:
-        - "(Integer) -> String"
+        - "(int) -> String"
         rbs_at: rbs/core/random.rbs:155
     undefined: []

@@ -4,7 +4,7 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/ext/date/date_core.c
   ruby_prelude: references/ruby/ext/date/lib/date.rb
-  rbs_version: 4.3.0
+  rbs_version: 4.4.0
   rbs:
   - rbs/stdlib/date/0/date.rbs
   - rbs/stdlib/date/0/date_time.rbs
@@ -93,7 +93,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Rational"
-        rbs_at: rbs/stdlib/date/0/date.rbs:901
+        rbs_at: rbs/stdlib/date/0/date.rbs:904
       amjd:
         source: c
         cfunc: d_lite_amjd
@@ -104,7 +104,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Rational"
-        rbs_at: rbs/stdlib/date/0/date.rbs:913
+        rbs_at: rbs/stdlib/date/0/date.rbs:916
       jd:
         source: c
         cfunc: d_lite_jd
@@ -115,7 +115,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1133
+        rbs_at: rbs/stdlib/date/0/date.rbs:1136
       mjd:
         source: c
         cfunc: d_lite_mjd
@@ -126,7 +126,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1208
+        rbs_at: rbs/stdlib/date/0/date.rbs:1211
       ld:
         source: c
         cfunc: d_lite_ld
@@ -137,7 +137,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1175
+        rbs_at: rbs/stdlib/date/0/date.rbs:1178
       year:
         source: c
         cfunc: d_lite_year
@@ -148,7 +148,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1548
+        rbs_at: rbs/stdlib/date/0/date.rbs:1551
       yday:
         source: c
         cfunc: d_lite_yday
@@ -159,7 +159,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1537
+        rbs_at: rbs/stdlib/date/0/date.rbs:1540
       mon:
         source: c
         cfunc: d_lite_mon
@@ -170,7 +170,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1218
+        rbs_at: rbs/stdlib/date/0/date.rbs:1221
       month:
         source: c
         cfunc: d_lite_mon
@@ -181,7 +181,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1233
+        rbs_at: rbs/stdlib/date/0/date.rbs:1236
       mday:
         source: c
         cfunc: d_lite_mday
@@ -192,7 +192,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1196
+        rbs_at: rbs/stdlib/date/0/date.rbs:1199
       day:
         source: c
         cfunc: d_lite_mday
@@ -203,7 +203,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/stdlib/date/0/date.rbs:979
+        rbs_at: rbs/stdlib/date/0/date.rbs:982
       day_fraction:
         source: c
         cfunc: d_lite_day_fraction
@@ -214,7 +214,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> (Rational | Integer)"
-        rbs_at: rbs/stdlib/date/0/date.rbs:990
+        rbs_at: rbs/stdlib/date/0/date.rbs:993
       cwyear:
         source: c
         cfunc: d_lite_cwyear
@@ -225,7 +225,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/stdlib/date/0/date.rbs:972
+        rbs_at: rbs/stdlib/date/0/date.rbs:975
       cweek:
         source: c
         cfunc: d_lite_cweek
@@ -236,7 +236,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/stdlib/date/0/date.rbs:961
+        rbs_at: rbs/stdlib/date/0/date.rbs:964
       cwday:
         source: c
         cfunc: d_lite_cwday
@@ -247,7 +247,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/stdlib/date/0/date.rbs:951
+        rbs_at: rbs/stdlib/date/0/date.rbs:954
       wday:
         source: c
         cfunc: d_lite_wday
@@ -258,7 +258,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1509
+        rbs_at: rbs/stdlib/date/0/date.rbs:1512
       sunday?:
         source: c
         cfunc: d_lite_sunday_p
@@ -269,7 +269,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1431
+        rbs_at: rbs/stdlib/date/0/date.rbs:1434
       monday?:
         source: c
         cfunc: d_lite_monday_p
@@ -280,7 +280,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1226
+        rbs_at: rbs/stdlib/date/0/date.rbs:1229
       tuesday?:
         source: c
         cfunc: d_lite_tuesday_p
@@ -291,7 +291,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1490
+        rbs_at: rbs/stdlib/date/0/date.rbs:1493
       wednesday?:
         source: c
         cfunc: d_lite_wednesday_p
@@ -302,7 +302,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1517
+        rbs_at: rbs/stdlib/date/0/date.rbs:1520
       thursday?:
         source: c
         cfunc: d_lite_thursday_p
@@ -313,7 +313,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1439
+        rbs_at: rbs/stdlib/date/0/date.rbs:1442
       friday?:
         source: c
         cfunc: d_lite_friday_p
@@ -324,7 +324,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1050
+        rbs_at: rbs/stdlib/date/0/date.rbs:1053
       saturday?:
         source: c
         cfunc: d_lite_saturday_p
@@ -335,7 +335,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1346
+        rbs_at: rbs/stdlib/date/0/date.rbs:1349
       nth_kday?:
         source: c
         cfunc: d_lite_nth_kday_p
@@ -354,7 +354,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1163
+        rbs_at: rbs/stdlib/date/0/date.rbs:1166
       gregorian?:
         source: c
         cfunc: d_lite_gregorian_p
@@ -365,7 +365,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1070
+        rbs_at: rbs/stdlib/date/0/date.rbs:1073
       leap?:
         source: c
         cfunc: d_lite_leap_p
@@ -376,7 +376,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1186
+        rbs_at: rbs/stdlib/date/0/date.rbs:1189
       start:
         source: c
         cfunc: d_lite_start
@@ -387,7 +387,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Float"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1368
+        rbs_at: rbs/stdlib/date/0/date.rbs:1371
       new_start:
         source: c
         cfunc: d_lite_new_start
@@ -398,7 +398,7 @@ classes:
         purity: leaf
         rbs:
         - "(?Integer start) -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1248
+        rbs_at: rbs/stdlib/date/0/date.rbs:1251
       italy:
         source: c
         cfunc: d_lite_italy
@@ -409,7 +409,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1121
+        rbs_at: rbs/stdlib/date/0/date.rbs:1124
       england:
         source: c
         cfunc: d_lite_england
@@ -420,7 +420,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1042
+        rbs_at: rbs/stdlib/date/0/date.rbs:1045
       julian:
         source: c
         cfunc: d_lite_julian
@@ -431,7 +431,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1151
+        rbs_at: rbs/stdlib/date/0/date.rbs:1154
       gregorian:
         source: c
         cfunc: d_lite_gregorian
@@ -442,7 +442,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1058
+        rbs_at: rbs/stdlib/date/0/date.rbs:1061
       "+":
         source: c
         cfunc: d_lite_plus
@@ -454,7 +454,7 @@ classes:
         purity: leaf
         rbs:
         - "(Numeric & _ToR other) -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:735
+        rbs_at: rbs/stdlib/date/0/date.rbs:736
       "-":
         source: c
         cfunc: d_lite_minus
@@ -466,7 +466,7 @@ classes:
         rbs:
         - "(Numeric & _ToR other) -> Date"
         - "(Date other) -> Rational"
-        rbs_at: rbs/stdlib/date/0/date.rbs:754
+        rbs_at: rbs/stdlib/date/0/date.rbs:757
       next_day:
         source: c
         cfunc: d_lite_next_day
@@ -477,7 +477,7 @@ classes:
         purity: leaf
         rbs:
         - "(?Integer day) -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1268
+        rbs_at: rbs/stdlib/date/0/date.rbs:1271
       prev_day:
         source: c
         cfunc: d_lite_prev_day
@@ -488,7 +488,7 @@ classes:
         purity: leaf
         rbs:
         - "(?Integer day) -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1292
+        rbs_at: rbs/stdlib/date/0/date.rbs:1295
       next:
         source: c
         cfunc: d_lite_next
@@ -499,7 +499,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1260
+        rbs_at: rbs/stdlib/date/0/date.rbs:1263
       succ:
         source: c
         cfunc: d_lite_next
@@ -510,7 +510,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1423
+        rbs_at: rbs/stdlib/date/0/date.rbs:1426
       ">>":
         source: c
         cfunc: d_lite_rshift
@@ -522,7 +522,7 @@ classes:
         purity: leaf
         rbs:
         - "(Integer month) -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:889
+        rbs_at: rbs/stdlib/date/0/date.rbs:892
       !!str '<<':
         source: c
         cfunc: d_lite_lshift
@@ -533,7 +533,7 @@ classes:
         purity: leaf
         rbs:
         - "(Integer month) -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:783
+        rbs_at: rbs/stdlib/date/0/date.rbs:786
       next_month:
         source: c
         cfunc: d_lite_next_month
@@ -544,7 +544,7 @@ classes:
         purity: leaf
         rbs:
         - "(?Integer month) -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1276
+        rbs_at: rbs/stdlib/date/0/date.rbs:1279
       prev_month:
         source: c
         cfunc: d_lite_prev_month
@@ -555,7 +555,7 @@ classes:
         purity: leaf
         rbs:
         - "(?Integer month) -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1300
+        rbs_at: rbs/stdlib/date/0/date.rbs:1303
       next_year:
         source: c
         cfunc: d_lite_next_year
@@ -566,7 +566,7 @@ classes:
         purity: leaf
         rbs:
         - "(?Integer year) -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1284
+        rbs_at: rbs/stdlib/date/0/date.rbs:1287
       prev_year:
         source: c
         cfunc: d_lite_prev_year
@@ -577,7 +577,7 @@ classes:
         purity: leaf
         rbs:
         - "(?Integer year) -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1308
+        rbs_at: rbs/stdlib/date/0/date.rbs:1311
       step:
         source: c
         cfunc: d_lite_step
@@ -591,7 +591,7 @@ classes:
         rbs:
         - "(Date limit, ?Integer step) { (Date) -> untyped } -> Date"
         - "(Date limit, ?Integer step) -> ::Enumerator[Date, Date]"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1399
+        rbs_at: rbs/stdlib/date/0/date.rbs:1402
       upto:
         source: c
         cfunc: d_lite_upto
@@ -604,7 +604,7 @@ classes:
         rbs:
         - "(Date max) { (Date) -> untyped } -> Date"
         - "(Date max) -> ::Enumerator[Date, Date]"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1498
+        rbs_at: rbs/stdlib/date/0/date.rbs:1501
       downto:
         source: c
         cfunc: d_lite_downto
@@ -617,7 +617,7 @@ classes:
         rbs:
         - "(Date min) { (Date) -> untyped } -> Date"
         - "(Date min) -> Enumerator[Date, Date]"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1033
+        rbs_at: rbs/stdlib/date/0/date.rbs:1036
       "<=>":
         source: c
         cfunc: d_lite_cmp
@@ -628,7 +628,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped other) -> Integer?"
-        rbs_at: rbs/stdlib/date/0/date.rbs:824
+        rbs_at: rbs/stdlib/date/0/date.rbs:827
       "===":
         source: c
         cfunc: d_lite_equal
@@ -639,7 +639,7 @@ classes:
         purity: leaf
         rbs:
         - "(Date other) -> bool"
-        rbs_at: rbs/stdlib/date/0/date.rbs:861
+        rbs_at: rbs/stdlib/date/0/date.rbs:864
       eql?:
         source: c
         cfunc: d_lite_eql_p
@@ -666,7 +666,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1470
+        rbs_at: rbs/stdlib/date/0/date.rbs:1473
       inspect_raw:
         source: c
         cfunc: d_lite_inspect_raw
@@ -685,7 +685,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1100
+        rbs_at: rbs/stdlib/date/0/date.rbs:1103
       strftime:
         source: c
         cfunc: d_lite_strftime
@@ -696,7 +696,7 @@ classes:
         purity: leaf
         rbs:
         - "(?String format) -> String"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1414
+        rbs_at: rbs/stdlib/date/0/date.rbs:1417
       asctime:
         source: c
         cfunc: d_lite_asctime
@@ -707,7 +707,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/stdlib/date/0/date.rbs:928
+        rbs_at: rbs/stdlib/date/0/date.rbs:931
       ctime:
         source: c
         cfunc: d_lite_asctime
@@ -718,7 +718,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/stdlib/date/0/date.rbs:940
+        rbs_at: rbs/stdlib/date/0/date.rbs:943
       iso8601:
         source: c
         cfunc: d_lite_iso8601
@@ -729,7 +729,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1113
+        rbs_at: rbs/stdlib/date/0/date.rbs:1116
       xmlschema:
         source: c
         cfunc: d_lite_iso8601
@@ -740,7 +740,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1527
+        rbs_at: rbs/stdlib/date/0/date.rbs:1530
       rfc3339:
         source: c
         cfunc: d_lite_rfc3339
@@ -751,7 +751,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1330
+        rbs_at: rbs/stdlib/date/0/date.rbs:1333
       rfc2822:
         source: c
         cfunc: d_lite_rfc2822
@@ -762,7 +762,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1319
+        rbs_at: rbs/stdlib/date/0/date.rbs:1322
       rfc822:
         source: c
         cfunc: d_lite_rfc2822
@@ -773,7 +773,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1338
+        rbs_at: rbs/stdlib/date/0/date.rbs:1341
       httpdate:
         source: c
         cfunc: d_lite_httpdate
@@ -784,7 +784,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1081
+        rbs_at: rbs/stdlib/date/0/date.rbs:1084
       jisx0301:
         source: c
         cfunc: d_lite_jisx0301
@@ -795,7 +795,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1143
+        rbs_at: rbs/stdlib/date/0/date.rbs:1146
       deconstruct_keys:
         source: c
         cfunc: d_lite_deconstruct_keys
@@ -806,7 +806,7 @@ classes:
         purity: leaf
         rbs:
         - "(Array[Symbol]?) -> Hash[Symbol, Integer]"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1025
+        rbs_at: rbs/stdlib/date/0/date.rbs:1028
       marshal_dump_old:
         source: c
         cfunc: d_lite_marshal_dump_old
@@ -843,7 +843,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Time"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1482
+        rbs_at: rbs/stdlib/date/0/date.rbs:1485
       to_date:
         source: c
         cfunc: date_to_date
@@ -854,7 +854,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Date"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1447
+        rbs_at: rbs/stdlib/date/0/date.rbs:1450
       to_datetime:
         source: c
         cfunc: date_to_datetime
@@ -865,7 +865,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> DateTime"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1457
+        rbs_at: rbs/stdlib/date/0/date.rbs:1460
       infinite?:
         source: prelude
         prelude_attrs: []
@@ -878,7 +878,7 @@ classes:
         defined_at: references/ruby/ext/date/lib/date.rb:13
         rbs:
         - "() -> false"
-        rbs_at: rbs/stdlib/date/0/date.rbs:1089
+        rbs_at: rbs/stdlib/date/0/date.rbs:1092
     singleton_methods:
       valid_jd?:
         source: c

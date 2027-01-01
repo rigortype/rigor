@@ -17,9 +17,9 @@ assertions:
   '12': Hash[Symbol, Dynamic[top]]
   '13': Integer
   '14': Integer
-  '15': Range[Integer]
-  '16': Range[Integer]
-  '17': Range[Dynamic[top]]
+  '15': Range[Dynamic[top] | Integer]
+  '16': Range[Dynamic[top] | Integer]
+  '17': Range[Dynamic[top] | Integer]
   '18': Integer?
   '19': Ruby::SourceRange
   '20': String?

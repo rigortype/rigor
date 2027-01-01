@@ -4,7 +4,7 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/numeric.c
   ruby_prelude: references/ruby/numeric.rb
-  rbs_version: 4.3.0
+  rbs_version: 4.4.0
   rbs:
   - rbs/core/numeric.rbs
   - rbs/core/integer.rbs
@@ -497,7 +497,7 @@ classes:
         purity: leaf
         rbs:
         - "(?int base) -> String"
-        rbs_at: rbs/core/integer.rbs:1292
+        rbs_at: rbs/core/integer.rbs:1309
       allbits?:
         source: c
         cfunc: int_allbits_p
@@ -509,7 +509,7 @@ classes:
         purity: dispatch
         rbs:
         - "(int mask) -> bool"
-        rbs_at: rbs/core/integer.rbs:582
+        rbs_at: rbs/core/integer.rbs:584
       anybits?:
         source: c
         cfunc: int_anybits_p
@@ -521,7 +521,7 @@ classes:
         purity: dispatch
         rbs:
         - "(int mask) -> bool"
-        rbs_at: rbs/core/integer.rbs:605
+        rbs_at: rbs/core/integer.rbs:607
       nobits?:
         source: c
         cfunc: int_nobits_p
@@ -533,7 +533,7 @@ classes:
         purity: dispatch
         rbs:
         - "(int mask) -> bool"
-        rbs_at: rbs/core/integer.rbs:1036
+        rbs_at: rbs/core/integer.rbs:1053
       upto:
         source: c
         cfunc: int_upto
@@ -547,7 +547,7 @@ classes:
         rbs:
         - "(Numeric limit) { (Integer) -> void } -> Integer"
         - "(Numeric limit) -> ::Enumerator[Integer, self]"
-        rbs_at: rbs/core/integer.rbs:1335
+        rbs_at: rbs/core/integer.rbs:1352
       downto:
         source: c
         cfunc: int_downto
@@ -562,7 +562,7 @@ classes:
         rbs:
         - "(Numeric limit) { (Integer) -> void } -> Integer"
         - "(Numeric limit) -> ::Enumerator[Integer, self]"
-        rbs_at: rbs/core/integer.rbs:835
+        rbs_at: rbs/core/integer.rbs:852
       succ:
         source: c
         cfunc: int_succ
@@ -574,7 +574,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/integer.rbs:1213
+        rbs_at: rbs/core/integer.rbs:1230
       next:
         source: c
         cfunc: int_succ
@@ -595,7 +595,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/integer.rbs:1093
+        rbs_at: rbs/core/integer.rbs:1110
       chr:
         source: c
         cfunc: int_chr
@@ -607,7 +607,7 @@ classes:
         purity: leaf
         rbs:
         - "(?encoding encoding) -> String"
-        rbs_at: rbs/core/integer.rbs:730
+        rbs_at: rbs/core/integer.rbs:747
       to_f:
         source: c
         cfunc: int_to_f
@@ -619,7 +619,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Float"
-        rbs_at: rbs/core/integer.rbs:1246
+        rbs_at: rbs/core/integer.rbs:1263
       floor:
         source: c
         cfunc: int_floor
@@ -630,7 +630,7 @@ classes:
         purity: leaf
         rbs:
         - "(?int digits) -> Integer"
-        rbs_at: rbs/core/integer.rbs:902
+        rbs_at: rbs/core/integer.rbs:919
       ceil:
         source: c
         cfunc: int_ceil
@@ -641,7 +641,7 @@ classes:
         purity: leaf
         rbs:
         - "(?int digits) -> Integer"
-        rbs_at: rbs/core/integer.rbs:692
+        rbs_at: rbs/core/integer.rbs:709
       truncate:
         source: c
         cfunc: int_truncate
@@ -652,7 +652,7 @@ classes:
         purity: leaf
         rbs:
         - "(?int ndigits) -> Integer"
-        rbs_at: rbs/core/integer.rbs:1315
+        rbs_at: rbs/core/integer.rbs:1332
       round:
         source: c
         cfunc: int_round
@@ -663,7 +663,7 @@ classes:
         purity: leaf
         rbs:
         - "(?int digits, ?half: Numeric::round_mode) -> Integer"
-        rbs_at: rbs/core/integer.rbs:1184
+        rbs_at: rbs/core/integer.rbs:1201
       "<=>":
         source: c
         cfunc: rb_int_cmp
@@ -676,7 +676,7 @@ classes:
         rbs:
         - "(Integer | Rational) -> Integer"
         - "(untyped) -> Integer?"
-        rbs_at: rbs/core/integer.rbs:415
+        rbs_at: rbs/core/integer.rbs:416
       "+":
         source: c
         cfunc: rb_int_plus
@@ -735,7 +735,7 @@ classes:
         - "(Float) -> Float"
         - "(Rational) -> Rational"
         - "(Complex) -> Complex"
-        rbs_at: rbs/core/integer.rbs:335
+        rbs_at: rbs/core/integer.rbs:336
       div:
         source: c
         cfunc: rb_int_idiv
@@ -746,7 +746,7 @@ classes:
         purity: leaf
         rbs:
         - "(Numeric) -> Integer"
-        rbs_at: rbs/core/integer.rbs:786
+        rbs_at: rbs/core/integer.rbs:803
       "%":
         source: c
         cfunc: rb_int_modulo
@@ -782,7 +782,7 @@ classes:
         - "(Float) -> Float"
         - "(Rational) -> Rational"
         - "(Numeric) -> Numeric"
-        rbs_at: rbs/core/integer.rbs:1133
+        rbs_at: rbs/core/integer.rbs:1150
       divmod:
         source: c
         cfunc: rb_int_divmod
@@ -796,7 +796,7 @@ classes:
         - "(Float) -> [ Integer, Float ]"
         - "(Rational) -> [ Integer, Rational ]"
         - "(Numeric) -> [ Numeric, Numeric ]"
-        rbs_at: rbs/core/integer.rbs:812
+        rbs_at: rbs/core/integer.rbs:829
       fdiv:
         source: c
         cfunc: rb_int_fdiv
@@ -807,7 +807,7 @@ classes:
         purity: leaf
         rbs:
         - "(Numeric) -> Float"
-        rbs_at: rbs/core/integer.rbs:860
+        rbs_at: rbs/core/integer.rbs:877
       "**":
         source: c
         cfunc: rb_int_pow
@@ -837,7 +837,7 @@ classes:
         - "(Float) -> (Float | Complex)"
         - "(Rational) -> (Float | Rational | Complex)"
         - "(Complex) -> Complex"
-        rbs_at: rbs/core/integer.rbs:1076
+        rbs_at: rbs/core/integer.rbs:1093
       "===":
         source: c
         cfunc: rb_int_equal
@@ -856,7 +856,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped other) -> bool"
-        rbs_at: rbs/core/integer.rbs:426
+        rbs_at: rbs/core/integer.rbs:427
       ">":
         source: c
         cfunc: rb_int_gt
@@ -867,7 +867,7 @@ classes:
         purity: leaf
         rbs:
         - "(Numeric) -> bool"
-        rbs_at: rbs/core/integer.rbs:455
+        rbs_at: rbs/core/integer.rbs:457
       ">=":
         source: c
         cfunc: rb_int_ge
@@ -878,7 +878,7 @@ classes:
         purity: leaf
         rbs:
         - "(Numeric) -> bool"
-        rbs_at: rbs/core/integer.rbs:472
+        rbs_at: rbs/core/integer.rbs:474
       "<":
         source: c
         cfunc: int_lt
@@ -889,7 +889,7 @@ classes:
         purity: leaf
         rbs:
         - "(Numeric) -> bool"
-        rbs_at: rbs/core/integer.rbs:353
+        rbs_at: rbs/core/integer.rbs:354
       "<=":
         source: c
         cfunc: int_le
@@ -900,7 +900,7 @@ classes:
         purity: leaf
         rbs:
         - "(Numeric) -> bool"
-        rbs_at: rbs/core/integer.rbs:387
+        rbs_at: rbs/core/integer.rbs:388
       "&":
         source: c
         cfunc: rb_int_and
@@ -922,7 +922,7 @@ classes:
         purity: leaf
         rbs:
         - "(Integer) -> Integer"
-        rbs_at: rbs/core/integer.rbs:1359
+        rbs_at: rbs/core/integer.rbs:1376
       "^":
         source: c
         cfunc: rb_int_xor
@@ -933,7 +933,7 @@ classes:
         purity: leaf
         rbs:
         - "(Integer) -> Integer"
-        rbs_at: rbs/core/integer.rbs:547
+        rbs_at: rbs/core/integer.rbs:549
       "[]":
         source: c
         cfunc: int_aref
@@ -946,7 +946,7 @@ classes:
         - "(int) -> Integer"
         - "(int i, int len) -> Integer"
         - "(Range[int?]) -> Integer"
-        rbs_at: rbs/core/integer.rbs:530
+        rbs_at: rbs/core/integer.rbs:532
       !!str '<<':
         source: c
         cfunc: rb_int_lshift
@@ -957,7 +957,7 @@ classes:
         purity: leaf
         rbs:
         - "(int) -> Integer"
-        rbs_at: rbs/core/integer.rbs:370
+        rbs_at: rbs/core/integer.rbs:371
       ">>":
         source: c
         cfunc: rb_int_rshift
@@ -968,7 +968,7 @@ classes:
         purity: leaf
         rbs:
         - "(int) -> Integer"
-        rbs_at: rbs/core/integer.rbs:489
+        rbs_at: rbs/core/integer.rbs:491
       digits:
         source: c
         cfunc: rb_int_digits
@@ -981,7 +981,7 @@ classes:
         purity: dispatch
         rbs:
         - "(?int base) -> Array[Integer]"
-        rbs_at: rbs/core/integer.rbs:768
+        rbs_at: rbs/core/integer.rbs:785
       "-@":
         source: prelude
         prelude_attrs:
@@ -1013,7 +1013,7 @@ classes:
         c_effects: []
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/integer.rbs:1373
+        rbs_at: rbs/core/integer.rbs:1390
       abs:
         source: prelude
         prelude_attrs:
@@ -1029,7 +1029,7 @@ classes:
         c_effects: []
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/integer.rbs:559
+        rbs_at: rbs/core/integer.rbs:561
       bit_length:
         source: prelude
         prelude_attrs:
@@ -1045,7 +1045,7 @@ classes:
         c_effects: []
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/integer.rbs:650
+        rbs_at: rbs/core/integer.rbs:667
       even?:
         source: prelude
         prelude_attrs:
@@ -1061,7 +1061,7 @@ classes:
         c_effects: []
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/integer.rbs:844
+        rbs_at: rbs/core/integer.rbs:861
       integer?:
         source: prelude
         prelude_attrs: []
@@ -1074,7 +1074,7 @@ classes:
         defined_at: references/ruby/numeric.rb:202
         rbs:
         - "() -> true"
-        rbs_at: rbs/core/integer.rbs:954
+        rbs_at: rbs/core/integer.rbs:971
       odd?:
         source: prelude
         prelude_attrs:
@@ -1090,7 +1090,7 @@ classes:
         c_effects: []
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/integer.rbs:1052
+        rbs_at: rbs/core/integer.rbs:1069
       ord:
         source: prelude
         prelude_attrs: []
@@ -1103,7 +1103,7 @@ classes:
         defined_at: references/ruby/numeric.rb:222
         rbs:
         - "() -> self"
-        rbs_at: rbs/core/integer.rbs:1060
+        rbs_at: rbs/core/integer.rbs:1077
       size:
         source: prelude
         prelude_attrs:
@@ -1119,7 +1119,7 @@ classes:
         c_effects: []
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/integer.rbs:1200
+        rbs_at: rbs/core/integer.rbs:1217
       times:
         source: prelude
         prelude_attrs:
@@ -1134,7 +1134,7 @@ classes:
         rbs:
         - "() { (Integer i) -> void } -> self"
         - "() -> Enumerator[Integer, self]"
-        rbs_at: rbs/core/integer.rbs:1229
+        rbs_at: rbs/core/integer.rbs:1246
       to_i:
         source: prelude
         prelude_attrs: []
@@ -1147,7 +1147,7 @@ classes:
         defined_at: references/ruby/numeric.rb:272
         rbs:
         - "() -> self"
-        rbs_at: rbs/core/integer.rbs:1254
+        rbs_at: rbs/core/integer.rbs:1271
       to_int:
         source: prelude
         prelude_attrs: []
@@ -1173,7 +1173,7 @@ classes:
         c_effects: []
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/integer.rbs:1344
+        rbs_at: rbs/core/integer.rbs:1361
       ceildiv:
         source: prelude
         prelude_attrs: []
@@ -1186,7 +1186,7 @@ classes:
         defined_at: references/ruby/numeric.rb:308
         rbs:
         - "(Numeric other) -> Integer"
-        rbs_at: rbs/core/integer.rbs:710
+        rbs_at: rbs/core/integer.rbs:727
       numerator:
         source: prelude
         prelude_attrs: []
@@ -1199,7 +1199,7 @@ classes:
         defined_at: references/ruby/numeric.rb:318
         rbs:
         - "() -> self"
-        rbs_at: rbs/core/integer.rbs:1044
+        rbs_at: rbs/core/integer.rbs:1061
       denominator:
         source: prelude
         prelude_attrs: []
@@ -1212,7 +1212,7 @@ classes:
         defined_at: references/ruby/numeric.rb:326
         rbs:
         - "() -> 1"
-        rbs_at: rbs/core/integer.rbs:753
+        rbs_at: rbs/core/integer.rbs:770
     singleton_methods:
       sqrt:
         source: c
@@ -1301,7 +1301,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/core/float.rbs:1030
+        rbs_at: rbs/core/float.rbs:1032
       coerce:
         source: c
         cfunc: flo_coerce
@@ -1313,7 +1313,7 @@ classes:
         purity: dispatch
         rbs:
         - "(Numeric) -> [ Float, Float ]"
-        rbs_at: rbs/core/float.rbs:488
+        rbs_at: rbs/core/float.rbs:490
       "+":
         source: c
         cfunc: rb_float_plus
@@ -1378,7 +1378,7 @@ classes:
         rbs:
         - "(Complex) -> Complex"
         - "(Numeric) -> Float"
-        rbs_at: rbs/core/float.rbs:870
+        rbs_at: rbs/core/float.rbs:872
       fdiv:
         source: c
         cfunc: flo_quo
@@ -1391,7 +1391,7 @@ classes:
         rbs:
         - "(Complex) -> Complex"
         - "(Numeric) -> Float"
-        rbs_at: rbs/core/float.rbs:556
+        rbs_at: rbs/core/float.rbs:558
       "%":
         source: c
         cfunc: flo_mod
@@ -1418,7 +1418,7 @@ classes:
         purity: leaf_when_numeric
         rbs:
         - "(Numeric) -> Float"
-        rbs_at: rbs/core/float.rbs:725
+        rbs_at: rbs/core/float.rbs:727
       divmod:
         source: c
         cfunc: flo_divmod
@@ -1431,7 +1431,7 @@ classes:
         rbs:
         - "(Integer | Float | Rational) -> [ Integer, Float ]"
         - "(Numeric) -> [ Numeric, Numeric ]"
-        rbs_at: rbs/core/float.rbs:524
+        rbs_at: rbs/core/float.rbs:526
       "**":
         source: c
         cfunc: rb_float_pow
@@ -1492,7 +1492,7 @@ classes:
         purity: leaf_when_numeric
         rbs:
         - "(Numeric) -> bool"
-        rbs_at: rbs/core/float.rbs:368
+        rbs_at: rbs/core/float.rbs:369
       ">=":
         source: c
         cfunc: flo_ge
@@ -1504,7 +1504,7 @@ classes:
         purity: leaf_when_numeric
         rbs:
         - "(Numeric) -> bool"
-        rbs_at: rbs/core/float.rbs:385
+        rbs_at: rbs/core/float.rbs:387
       "<":
         source: c
         cfunc: flo_lt
@@ -1539,7 +1539,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped) -> bool"
-        rbs_at: rbs/core/float.rbs:545
+        rbs_at: rbs/core/float.rbs:547
       hash:
         source: c
         cfunc: flo_hash
@@ -1550,7 +1550,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/float.rbs:648
+        rbs_at: rbs/core/float.rbs:650
       to_i:
         source: c
         cfunc: flo_to_i
@@ -1561,7 +1561,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/float.rbs:971
+        rbs_at: rbs/core/float.rbs:973
       to_int:
         source: c
         cfunc: flo_to_i
@@ -1581,7 +1581,7 @@ classes:
         rbs:
         - "() -> Integer"
         - "(int digits) -> (Integer | Numeric)"
-        rbs_at: rbs/core/float.rbs:637
+        rbs_at: rbs/core/float.rbs:639
       ceil:
         source: c
         cfunc: flo_ceil
@@ -1593,7 +1593,7 @@ classes:
         rbs:
         - "() -> Integer"
         - "(int digits) -> (Integer | Float)"
-        rbs_at: rbs/core/float.rbs:471
+        rbs_at: rbs/core/float.rbs:473
       round:
         source: c
         cfunc: flo_round
@@ -1605,7 +1605,7 @@ classes:
         rbs:
         - "(?half: Numeric::round_mode) -> Integer"
         - "(int digits, ?half: Numeric::round_mode) -> (Integer | Float)"
-        rbs_at: rbs/core/float.rbs:946
+        rbs_at: rbs/core/float.rbs:948
       truncate:
         source: c
         cfunc: flo_truncate
@@ -1617,7 +1617,7 @@ classes:
         rbs:
         - "() -> Integer"
         - "(Integer ndigits) -> (Integer | Float)"
-        rbs_at: rbs/core/float.rbs:1066
+        rbs_at: rbs/core/float.rbs:1068
       nan?:
         source: c
         cfunc: flo_is_nan_p
@@ -1628,7 +1628,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/float.rbs:738
+        rbs_at: rbs/core/float.rbs:740
       infinite?:
         source: c
         cfunc: rb_flo_is_infinite_p
@@ -1639,7 +1639,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer?"
-        rbs_at: rbs/core/float.rbs:671
+        rbs_at: rbs/core/float.rbs:673
       finite?:
         source: c
         cfunc: rb_flo_is_finite_p
@@ -1650,7 +1650,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/float.rbs:575
+        rbs_at: rbs/core/float.rbs:577
       next_float:
         source: c
         cfunc: flo_next_float
@@ -1661,7 +1661,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Float"
-        rbs_at: rbs/core/float.rbs:791
+        rbs_at: rbs/core/float.rbs:793
       prev_float:
         source: c
         cfunc: flo_prev_float
@@ -1672,7 +1672,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Float"
-        rbs_at: rbs/core/float.rbs:856
+        rbs_at: rbs/core/float.rbs:858
       to_f:
         source: prelude
         prelude_attrs: []
@@ -1685,7 +1685,7 @@ classes:
         defined_at: references/ruby/numeric.rb:360
         rbs:
         - "() -> Float"
-        rbs_at: rbs/core/float.rbs:955
+        rbs_at: rbs/core/float.rbs:957
       abs:
         source: prelude
         prelude_attrs:
@@ -1701,7 +1701,7 @@ classes:
         c_effects: []
         rbs:
         - "() -> Float"
-        rbs_at: rbs/core/float.rbs:397
+        rbs_at: rbs/core/float.rbs:399
       "-@":
         source: prelude
         prelude_attrs:
@@ -1732,7 +1732,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/float.rbs:1075
+        rbs_at: rbs/core/float.rbs:1077
       positive?:
         source: prelude
         prelude_attrs:
@@ -1747,7 +1747,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/float.rbs:820
+        rbs_at: rbs/core/float.rbs:822
       negative?:
         source: prelude
         prelude_attrs:
@@ -1762,7 +1762,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/float.rbs:746
+        rbs_at: rbs/core/float.rbs:748
     singleton_methods: {}
     undefined:
     - new

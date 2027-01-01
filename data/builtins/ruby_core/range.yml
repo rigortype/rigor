@@ -4,7 +4,7 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/range.c
   ruby_prelude:
-  rbs_version: 4.3.0
+  rbs_version: 4.4.0
   rbs:
   - rbs/core/range.rbs
 purity_levels:
@@ -39,7 +39,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(E from, E to, ?boolish exclude_end) -> void"
-        rbs_at: rbs/core/range.rbs:608
+        rbs_at: rbs/core/range.rbs:705
       initialize_copy:
         source: c
         cfunc: range_initialize_copy
@@ -60,7 +60,7 @@ classes:
         purity: dispatch
         rbs:
         - "(untyped obj) -> bool"
-        rbs_at: rbs/core/range.rbs:296
+        rbs_at: rbs/core/range.rbs:350
       "===":
         source: c
         cfunc: range_eqq
@@ -71,7 +71,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped obj) -> bool"
-        rbs_at: rbs/core/range.rbs:335
+        rbs_at: rbs/core/range.rbs:389
       eql?:
         source: c
         cfunc: range_eql
@@ -83,7 +83,7 @@ classes:
         purity: dispatch
         rbs:
         - "(untyped obj) -> bool"
-        rbs_at: rbs/core/range.rbs:1155
+        rbs_at: rbs/core/range.rbs:1254
       hash:
         source: c
         cfunc: range_hash
@@ -94,7 +94,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/range.rbs:566
+        rbs_at: rbs/core/range.rbs:663
       each:
         source: c
         cfunc: range_each
@@ -109,7 +109,7 @@ classes:
         rbs:
         - "() { (E arg0) -> untyped } -> self"
         - "() -> ::Enumerator[E, self]"
-        rbs_at: rbs/core/range.rbs:503
+        rbs_at: rbs/core/range.rbs:603
       step:
         source: c
         cfunc: range_step
@@ -126,7 +126,7 @@ classes:
         - "(?Numeric | int) { (E element) -> void } -> self"
         - "(untyped) -> Enumerator[E, self]"
         - "(untyped) { (E element) -> void } -> self"
-        rbs_at: rbs/core/range.rbs:1099
+        rbs_at: rbs/core/range.rbs:1198
       "%":
         source: c
         cfunc: range_percent_step
@@ -138,7 +138,7 @@ classes:
         rbs:
         - "(Numeric | int n) -> (Enumerator::ArithmeticSequence | Enumerator[E, self])"
         - "(Numeric | int n) { (E element) -> void } -> self"
-        rbs_at: rbs/core/range.rbs:263
+        rbs_at: rbs/core/range.rbs:317
       reverse_each:
         source: c
         cfunc: range_reverse_each
@@ -151,7 +151,7 @@ classes:
         rbs:
         - "() { (E) -> void } -> self"
         - "() -> ::Enumerator[E, self]"
-        rbs_at: rbs/core/range.rbs:961
+        rbs_at: rbs/core/range.rbs:1060
       bsearch:
         source: c
         cfunc: range_bsearch
@@ -166,7 +166,7 @@ classes:
         - "() -> ::Enumerator[E, E?]"
         - "() { (E) -> (true | false | nil) } -> E?"
         - "() { (E) -> ::Numeric } -> E?"
-        rbs_at: rbs/core/range.rbs:358
+        rbs_at: rbs/core/range.rbs:409
       begin:
         source: c
         cfunc: range_begin
@@ -177,7 +177,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> E"
-        rbs_at: rbs/core/range.rbs:348
+        rbs_at: rbs/core/range.rbs:399
       end:
         source: c
         cfunc: range_end
@@ -188,7 +188,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> E"
-        rbs_at: rbs/core/range.rbs:518
+        rbs_at: rbs/core/range.rbs:615
       first:
         source: c
         cfunc: range_first
@@ -202,7 +202,7 @@ classes:
         rbs:
         - "() -> E"
         - "(int n) -> ::Array[E]"
-        rbs_at: rbs/core/range.rbs:554
+        rbs_at: rbs/core/range.rbs:651
       last:
         source: c
         cfunc: range_last
@@ -216,7 +216,7 @@ classes:
         rbs:
         - "() -> E"
         - "(int n) -> ::Array[E]"
-        rbs_at: rbs/core/range.rbs:664
+        rbs_at: rbs/core/range.rbs:761
       min:
         source: c
         cfunc: range_min
@@ -228,7 +228,7 @@ classes:
         - raises
         purity: block_dependent
         rbs: []
-        rbs_at: rbs/core/range.rbs:829
+        rbs_at: rbs/core/range.rbs:928
       max:
         source: c
         cfunc: range_max
@@ -241,7 +241,7 @@ classes:
         - raises
         purity: block_dependent
         rbs: []
-        rbs_at: rbs/core/range.rbs:747
+        rbs_at: rbs/core/range.rbs:845
       minmax:
         source: c
         cfunc: range_minmax
@@ -253,7 +253,7 @@ classes:
         - dispatch
         purity: block_dependent
         rbs: []
-        rbs_at: rbs/core/range.rbs:875
+        rbs_at: rbs/core/range.rbs:974
       size:
         source: c
         cfunc: range_size
@@ -264,7 +264,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> (Integer | Float | nil)"
-        rbs_at: rbs/core/range.rbs:983
+        rbs_at: rbs/core/range.rbs:1082
       to_a:
         source: c
         cfunc: range_to_a
@@ -275,7 +275,7 @@ classes:
         - raises
         purity: leaf
         rbs: []
-        rbs_at: rbs/core/range.rbs:1198
+        rbs_at: rbs/core/range.rbs:1297
       to_set:
         source: c
         cfunc: range_to_set
@@ -304,7 +304,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/core/range.rbs:1123
+        rbs_at: rbs/core/range.rbs:1222
       inspect:
         source: c
         cfunc: range_inspect
@@ -316,7 +316,7 @@ classes:
         purity: dispatch
         rbs:
         - "() -> String"
-        rbs_at: rbs/core/range.rbs:629
+        rbs_at: rbs/core/range.rbs:726
       exclude_end?:
         source: c
         cfunc: range_exclude_end_p
@@ -327,7 +327,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/range.rbs:531
+        rbs_at: rbs/core/range.rbs:628
       member?:
         source: c
         cfunc: range_include
@@ -338,7 +338,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped obj) -> bool"
-        rbs_at: rbs/core/range.rbs:1185
+        rbs_at: rbs/core/range.rbs:1284
       include?:
         source: c
         cfunc: range_include
@@ -349,7 +349,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped obj) -> bool"
-        rbs_at: rbs/core/range.rbs:593
+        rbs_at: rbs/core/range.rbs:690
       cover?:
         source: c
         cfunc: range_cover
@@ -360,7 +360,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped obj) -> bool"
-        rbs_at: rbs/core/range.rbs:486
+        rbs_at: rbs/core/range.rbs:586
       count:
         source: c
         cfunc: range_count
@@ -374,7 +374,7 @@ classes:
         - "() -> (Integer | Float)"
         - "(untyped) -> Integer"
         - "() { (E) -> boolish } -> Integer"
-        rbs_at: rbs/core/range.rbs:1017
+        rbs_at: rbs/core/range.rbs:1116
       overlap?:
         source: c
         cfunc: range_overlap
@@ -387,6 +387,6 @@ classes:
         purity: dispatch
         rbs:
         - "(Range[untyped]) -> bool"
-        rbs_at: rbs/core/range.rbs:941
+        rbs_at: rbs/core/range.rbs:1040
     singleton_methods: {}
     undefined: []

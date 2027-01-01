@@ -112,7 +112,12 @@ RSpec.describe "Enumerator::Lazy chained calls", type: :runner do
       {
         "[1, 2, 3].lazy.each_slice(2)" => "Enumerator::Lazy[Array[1 | 2 | 3], Enumerator::Lazy[Integer]]",
         "[1, 2, 3].lazy.each_cons(2)" => "Enumerator::Lazy[Array[1 | 2 | 3], Enumerator::Lazy[Integer]]",
-        "[1, 2, 3].lazy.each_with_index" => "Enumerator::Lazy[[1 | 2 | 3, Integer], Enumerator::Lazy[Integer]]",
+        # rbs 4.4 declares a blockless `Lazy#each_with_index` itself, as `Enumerator::Lazy[[E, Integer]]`.
+        "[1, 2, 3].lazy.each_with_index" => if RbsLine.v4_4?
+                                              "Enumerator::Lazy[[1 | 2 | 3, Integer]]"
+                                            else
+                                              "Enumerator::Lazy[[1 | 2 | 3, Integer], Enumerator::Lazy[Integer]]"
+                                            end,
         "[1, 2, 3].lazy.each_entry" => "Enumerator::Lazy[1 | 2 | 3, Enumerator::Lazy[Integer]]",
         "[1, 2, 3].lazy.each_with_object([])" => "Enumerator::Lazy[[1 | 2 | 3, []], []]",
         "[1, 2, 3].lazy.to_enum" => "Enumerator::Lazy[1 | 2 | 3, Enumerator::Lazy[Integer]]",

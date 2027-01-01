@@ -4,7 +4,7 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/set.c
   ruby_prelude:
-  rbs_version: 4.3.0
+  rbs_version: 4.4.0
   rbs:
   - rbs/core/set.rbs
 purity_levels:
@@ -106,7 +106,7 @@ classes:
         - "(_Each[A]) -> untyped"
         - "[X] (_Each[X]) { (X) -> A } -> untyped"
         - "(?nil) -> untyped"
-        rbs_at: rbs/core/set.rbs:215
+        rbs_at: rbs/core/set.rbs:207
       initialize_copy:
         source: c
         cfunc: set_i_initialize_copy
@@ -127,7 +127,7 @@ classes:
         purity: block_dependent
         rbs:
         - "(_Each[A]) -> self"
-        rbs_at: rbs/core/set.rbs:237
+        rbs_at: rbs/core/set.rbs:244
       "-":
         source: c
         cfunc: set_i_difference
@@ -138,7 +138,7 @@ classes:
         purity: leaf
         rbs:
         - "(_Each[A]) -> self"
-        rbs_at: rbs/core/set.rbs:288
+        rbs_at: rbs/core/set.rbs:325
       "^":
         source: c
         cfunc: set_i_xor
@@ -149,7 +149,7 @@ classes:
         purity: leaf
         rbs:
         - "(_Each[A]) -> self"
-        rbs_at: rbs/core/set.rbs:395
+        rbs_at: rbs/core/set.rbs:458
       "|":
         source: c
         cfunc: set_i_union
@@ -160,7 +160,7 @@ classes:
         purity: leaf
         rbs:
         - "(_Each[A]) -> self"
-        rbs_at: rbs/core/set.rbs:258
+        rbs_at: rbs/core/set.rbs:277
       "<=>":
         source: c
         cfunc: set_i_compare
@@ -189,7 +189,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(A) -> self"
-        rbs_at: rbs/core/set.rbs:310
+        rbs_at: rbs/core/set.rbs:354
       add?:
         source: c
         cfunc: set_i_add_p
@@ -201,7 +201,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(A) -> self?"
-        rbs_at: rbs/core/set.rbs:333
+        rbs_at: rbs/core/set.rbs:380
       classify:
         source: c
         cfunc: set_i_classify
@@ -213,7 +213,7 @@ classes:
         rbs:
         - "[X] () { (A) -> X } -> Hash[X, self]"
         - "() -> Enumerator[A, Hash[untyped, self]]"
-        rbs_at: rbs/core/set.rbs:414
+        rbs_at: rbs/core/set.rbs:479
       clear:
         source: c
         cfunc: set_i_clear
@@ -225,7 +225,7 @@ classes:
         purity: mutates_self
         rbs:
         - "() -> self"
-        rbs_at: rbs/core/set.rbs:427
+        rbs_at: rbs/core/set.rbs:492
       collect!:
         source: c
         cfunc: set_i_collect
@@ -238,7 +238,7 @@ classes:
         rbs:
         - "() { (A) -> A } -> self"
         - "() -> Enumerator[A, self]"
-        rbs_at: rbs/core/set.rbs:437
+        rbs_at: rbs/core/set.rbs:509
       compare_by_identity:
         source: c
         cfunc: set_i_compare_by_identity
@@ -250,7 +250,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: rbs/core/set.rbs:492
+        rbs_at: rbs/core/set.rbs:619
       compare_by_identity?:
         source: c
         cfunc: set_i_compare_by_identity_p
@@ -261,7 +261,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/set.rbs:501
+        rbs_at: rbs/core/set.rbs:636
       delete:
         source: c
         cfunc: set_i_delete
@@ -273,7 +273,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(A) -> self"
-        rbs_at: rbs/core/set.rbs:453
+        rbs_at: rbs/core/set.rbs:538
       delete?:
         source: c
         cfunc: set_i_delete_p
@@ -285,7 +285,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(A) -> self?"
-        rbs_at: rbs/core/set.rbs:462
+        rbs_at: rbs/core/set.rbs:552
       delete_if:
         source: c
         cfunc: set_i_delete_if
@@ -298,7 +298,7 @@ classes:
         rbs:
         - "() { (A) -> untyped } -> self"
         - "() -> Enumerator[A, self]"
-        rbs_at: rbs/core/set.rbs:472
+        rbs_at: rbs/core/set.rbs:571
       disjoint?:
         source: c
         cfunc: set_i_disjoint
@@ -309,7 +309,7 @@ classes:
         purity: leaf
         rbs:
         - "(Set[A] | Enumerable[A]) -> bool"
-        rbs_at: rbs/core/set.rbs:515
+        rbs_at: rbs/core/set.rbs:650
       divide:
         source: c
         cfunc: set_i_divide
@@ -322,7 +322,7 @@ classes:
         - "() { (A, A) -> Hash::_Key } -> Set[self]"
         - "() { (A) -> Hash::_Key } -> Set[self]"
         - "() -> Enumerator[A, Set[self]]"
-        rbs_at: rbs/core/set.rbs:539
+        rbs_at: rbs/core/set.rbs:695
       each:
         source: c
         cfunc: set_i_each
@@ -334,7 +334,7 @@ classes:
         rbs:
         - "() { (A) -> void } -> self"
         - "() -> Enumerator[A, self]"
-        rbs_at: rbs/core/set.rbs:551
+        rbs_at: rbs/core/set.rbs:713
       empty?:
         source: c
         cfunc: set_i_empty
@@ -345,7 +345,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/set.rbs:560
+        rbs_at: rbs/core/set.rbs:727
       flatten:
         source: c
         cfunc: set_i_flatten
@@ -356,7 +356,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Set[untyped]"
-        rbs_at: rbs/core/set.rbs:569
+        rbs_at: rbs/core/set.rbs:748
       flatten!:
         source: c
         cfunc: set_i_flatten_bang
@@ -368,7 +368,7 @@ classes:
         purity: mutates_self
         rbs:
         - "() -> self?"
-        rbs_at: rbs/core/set.rbs:578
+        rbs_at: rbs/core/set.rbs:768
       hash:
         source: c
         cfunc: set_i_hash
@@ -387,7 +387,7 @@ classes:
         purity: leaf
         rbs:
         - "(Hash::_Key) -> bool"
-        rbs_at: rbs/core/set.rbs:359
+        rbs_at: rbs/core/set.rbs:408
       inspect:
         source: c
         cfunc: set_i_inspect
@@ -409,7 +409,7 @@ classes:
         purity: dispatch
         rbs:
         - "(Set[A] | Enumerable[A]) -> bool"
-        rbs_at: rbs/core/set.rbs:592
+        rbs_at: rbs/core/set.rbs:783
       join:
         source: c
         cfunc: set_i_join
@@ -420,7 +420,7 @@ classes:
         purity: leaf
         rbs:
         - "(?string? separator) -> String"
-        rbs_at: rbs/core/set.rbs:744
+        rbs_at: rbs/core/set.rbs:1074
       keep_if:
         source: c
         cfunc: set_i_keep_if
@@ -433,7 +433,7 @@ classes:
         rbs:
         - "() { (A) -> untyped } -> self"
         - "() -> Enumerator[A, self]"
-        rbs_at: rbs/core/set.rbs:602
+        rbs_at: rbs/core/set.rbs:801
       merge:
         source: c
         cfunc: set_i_merge
@@ -446,7 +446,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(*_Each[A]) -> self"
-        rbs_at: rbs/core/set.rbs:625
+        rbs_at: rbs/core/set.rbs:838
       proper_subset?:
         source: c
         cfunc: set_i_proper_subset
@@ -457,7 +457,7 @@ classes:
         purity: leaf
         rbs:
         - "(self) -> bool"
-        rbs_at: rbs/core/set.rbs:646
+        rbs_at: rbs/core/set.rbs:882
       proper_superset?:
         source: c
         cfunc: set_i_proper_superset
@@ -468,7 +468,7 @@ classes:
         purity: leaf
         rbs:
         - "(self) -> bool"
-        rbs_at: rbs/core/set.rbs:672
+        rbs_at: rbs/core/set.rbs:938
       reject!:
         source: c
         cfunc: set_i_reject
@@ -481,7 +481,7 @@ classes:
         rbs:
         - "() { (A) -> untyped } -> self?"
         - "() -> Enumerator[A, self?]"
-        rbs_at: rbs/core/set.rbs:483
+        rbs_at: rbs/core/set.rbs:591
       replace:
         source: c
         cfunc: set_i_replace
@@ -494,7 +494,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(_Each[A]) -> self"
-        rbs_at: rbs/core/set.rbs:690
+        rbs_at: rbs/core/set.rbs:964
       reset:
         source: c
         cfunc: set_i_reset
@@ -506,7 +506,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: rbs/core/set.rbs:699
+        rbs_at: rbs/core/set.rbs:986
       size:
         source: c
         cfunc: set_i_size
@@ -517,7 +517,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/set.rbs:611
+        rbs_at: rbs/core/set.rbs:814
       select!:
         source: c
         cfunc: set_i_select
@@ -530,7 +530,7 @@ classes:
         rbs:
         - "() { (A) -> untyped } -> self?"
         - "() -> Enumerator[A, self?]"
-        rbs_at: rbs/core/set.rbs:709
+        rbs_at: rbs/core/set.rbs:1004
       subset?:
         source: c
         cfunc: set_i_subset
@@ -541,7 +541,7 @@ classes:
         purity: leaf
         rbs:
         - "(self) -> bool"
-        rbs_at: rbs/core/set.rbs:633
+        rbs_at: rbs/core/set.rbs:854
       subtract:
         source: c
         cfunc: set_i_subtract
@@ -553,7 +553,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(_Each[A]) -> self"
-        rbs_at: rbs/core/set.rbs:725
+        rbs_at: rbs/core/set.rbs:1034
       superset?:
         source: c
         cfunc: set_i_superset
@@ -564,7 +564,7 @@ classes:
         purity: leaf
         rbs:
         - "(self) -> bool"
-        rbs_at: rbs/core/set.rbs:659
+        rbs_at: rbs/core/set.rbs:910
       to_a:
         source: c
         cfunc: set_i_to_a
@@ -575,7 +575,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Array[A]"
-        rbs_at: rbs/core/set.rbs:736
+        rbs_at: rbs/core/set.rbs:1047
       to_set:
         source: c
         cfunc: set_i_to_set
@@ -597,5 +597,5 @@ classes:
         purity: leaf
         rbs:
         - "[X] (*X) -> Set[X]"
-        rbs_at: rbs/core/set.rbs:225
+        rbs_at: rbs/core/set.rbs:226
     undefined: []

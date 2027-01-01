@@ -61,7 +61,7 @@ module Rigor
         # `result` itself when the block is no `nil?` test or the call may not run Ruby's own methods.
         def reject_result(result, receiver, block, scope)
           arity, position = position(block)
-          return result if arity.nil? || !core_reject?(receiver, scope) || !core?(block, scope)
+          return result if arity.nil? || !RemoverNarrowing.core_call?(receiver, :reject, scope) || !core?(block, scope)
 
           members = RemoverNarrowing.members_of(result)
           kept = members.map { |member| without_nil(member, arity, position) }
@@ -77,18 +77,6 @@ module Rigor
           return member unless RemoverNarrowing.usable?(args[position])
 
           Type::Combinator.nominal_of(member.class_name, type_args: args)
-        end
-
-        def core_reject?(receiver, scope)
-          RemoverNarrowing.members_of(receiver).all? do |member|
-            class_name = RemoverNarrowing.carrier_name(member)
-            # `Set`'s signature is the standard library's, which the core test counts as a redefinition.
-            case class_name
-            when "Array", "Hash" then UnmodelledUse.core_method?(class_name, :reject, scope)
-            when "Set" then !UnmodelledUse.project_definer?(scope, class_name, :reject)
-            else false
-            end
-          end
         end
       end
     end

@@ -168,7 +168,8 @@ module Rigor
         if narrowed.nil?
           synthesised = synthesised_binding?(scope, getter, name)
           base = widen_for_mutator(current, call_node.name, arg_types:, synthesised:)
-          narrowed = RemoverNarrowing.narrow(base || current, call_node, scope)
+          gradual = RemoverNarrowing.nil_remover?(call_node) && !RemoverHolderScan::NilRemoval.owned?(scope, name)
+          narrowed = RemoverNarrowing.narrow(base || current, call_node, scope, gradual:)
         end
         return nil if narrowed.nil?
         return scope if narrowed == current
@@ -180,7 +181,7 @@ module Rigor
       def remover_receiver_held?(call_node, scope, name, current)
         return RemoverHolderScan.unsafe_receiver?(scope, name) unless RemoverNarrowing.nil_remover?(call_node)
 
-        RemoverHolderScan::NilRemoval.unsafe?(scope, name, current)
+        RemoverHolderScan::NilRemoval.held?(scope, name, current)
       end
 
       # Issue #2555 — the removers that may take a `nil` out, which is every one but a `delete` / `delete?` given a

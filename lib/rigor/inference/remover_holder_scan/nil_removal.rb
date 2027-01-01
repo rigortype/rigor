@@ -11,67 +11,76 @@ require_relative "../../effects/object_effects"
 module Rigor
   module Inference
     module RemoverHolderScan
-      # Issue #4185 — the holders that matter to a remover that takes out only top-level `nil`s (`compact!`,
-      # `delete(nil)`, a `nil?` test block). Such a remover says nothing about the members themselves, so a reader that
-      # hands a *member* on (`first, = list`, `x = list.first`, `in [x]`) cannot undo it; only another holder of the
-      # collection can. {RemoverHolderScan} counts any read inside a write's value or a pattern's subject, since a
-      # predicate filter may narrow inside a member. This collector, in the same walk, counts a read there only when
-      # the value may be, or hold, the collection:
+      # Issue #4185 — what a remover that takes out only top-level `nil`s (`compact!`, `delete(nil)`, a `nil?` test
+      # block) may say of the local it runs on. Such a remover says nothing about the members, so only another holder
+      # of the collection itself can undo it, and three answers are left:
       #
-      # - the receiver of a core call whose result never is or holds its receiver ({.reads_only?}) is not held, in a
-      #   write's value and in an argument alike: `n = list.size`, `r = list.map { |x| x.succ }`;
-      # - a multiple assignment reads the elements of a bare local on its right (`first, = list`), of an Array only:
-      #   Ruby hands any other object on whole;
-      # - a pattern holds its subject only where it binds it whole (`in al`, `in Array => al`).
-      #
-      # A local bound to a value that reads any local is held too, since it may be another name for a collection that
-      # local reaches, or for a member of one. Two whole values are exempt, and no part taken from one (a multiple
-      # assignment, a pattern) is:
-      #
-      # - a new container, judged by the outermost call alone ({.new_value?}) or {RemoverHolderScan.fresh_value?}:
-      #   `b = a.map { |x| x }`, where `rows.select { … }.first` is a member of `rows`;
-      # - the answer of a method no core collection has, called on a local nothing else can reach it through
-      #   ({SoleAnswer}): `pa = s.pad(s.strs)`. What the project and its signatures define is for the scope to say, so
-      #   {Holders#foreign} keeps the selectors and {.unsafe?} asks it.
+      # - the local is *held* ({.held?}): this body hands the collection on. The remover says nothing, as for every
+      #   other filter. {RemoverHolderScan} counts any read inside a write's value or a pattern's subject; here the
+      #   receiver of a core call that answers neither its receiver nor a holder of it (`n = list.size`), an Array a
+      #   multiple assignment takes apart and the subject of a pattern that binds only parts of it do not count;
+      # - the local *owns* the collection ({.owned?}): every write binds it to a literal, a core constructor's answer,
+      #   or a new container a core collection's method answers. A parameter, which no write binds, counts as it does
+      #   for the other filters. The `nil` is gone;
+      # - anything else (`box.items`, `take(list)`, `@rows`) may have another name this body does not show, so the
+      #   element is left gradual ({RemoverNarrowing.narrow}).
       module NilRemoval
         CARRIERS = %w[Array Hash Set].freeze
         HOLDING_RESULTS = %w[self self_block holds_self].freeze
-        NEW_RESULTS = %w[value fresh fresh_parts].freeze
-        LOCAL_BINDS = [Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode,
-                       Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode].freeze
+        NEW_RESULTS = %w[fresh fresh_parts holds_self].freeze
+        LOCAL_BINDS = [Prism::LocalVariableWriteNode, Prism::LocalVariableOrWriteNode,
+                       Prism::LocalVariableAndWriteNode].freeze
         ELEMENT_PATTERNS = [Prism::ArrayPatternNode, Prism::FindPatternNode, Prism::HashPatternNode].freeze
-        REST_TARGETS = [Prism::SplatNode, Prism::AssocSplatNode].freeze
         # ADR-129 WD1 — as {RemoverHolderScan}'s own memo: a pure function of the body and its frame's parameters.
         CACHE = TypingState.memo(
           :nil_removal_holders,
           run_scoped: true, audit: "nil removal holders",
           reason: "keyed by the body node; the holders are a pure function of the body"
         )
-        # `names`: the locals another holder may write; `destructured`: the right-hand locals of a multiple assignment,
-        # held unless an Array; `foreign`: per local, the selectors whose answer it is bound to on the premise that no
-        # collection has them.
-        Holders = Data.define(:names, :destructured, :foreign)
-        private_constant :CARRIERS, :HOLDING_RESULTS, :NEW_RESULTS, :LOCAL_BINDS, :ELEMENT_PATTERNS, :REST_TARGETS,
-                         :CACHE
+        private_constant :CARRIERS, :HOLDING_RESULTS, :NEW_RESULTS, :LOCAL_BINDS, :ELEMENT_PATTERNS, :CACHE
 
         module_function
 
-        # Whether another holder of the collection the local `name` holds, now of type `type`, may write it somewhere
-        # in the body `scope` runs. A scope with no known body answers true.
-        def unsafe?(scope, name, type)
-          frame = scope.match_frame
-          body = frame&.body
-          return true if body.nil?
+        # Whether the body `scope` runs hands on the collection the local `name` holds, now of type `type`. A scope with
+        # no known body answers true.
+        def held?(scope, name, type)
+          holders = holders(scope)
+          return true if holders.nil? || holders.names.include?(name)
 
-          holders = memoised(body, frame.parameters)
-          return true if holders.equal?(ALL) || holders.names.include?(name)
-          return true if holders.destructured.include?(name) && !array?(type)
-
-          holders.foreign.fetch(name, NO_ARGUMENTS).any? { |selector| !foreign?(scope, selector) }
+          holders.destructured.include?(name) && !array?(type)
         end
 
-        def memoised(body, parameters)
-          scan = -> { holders(body, parameters) }
+        def owned?(scope, name)
+          holders = holders(scope)
+          return false if holders.shared.include?(name)
+          return true if scope.construction_fact?(name, :own_container)
+          return false if holders.unproven.include?(name)
+
+          holders.literal.include?(name) || !RemoverHolderScan.unsafe_receiver?(scope, name)
+        end
+
+        # Whether the write `node` binds a local some remover here runs on to a new container: the call is Ruby's own,
+        # on a receiver typed as a core collection (a `Data` member may be named `values`).
+        def own_answer?(node, type, scope)
+          call = RemoverHolderScan.unparenthesised(node.value)
+          return false unless call.is_a?(Prism::CallNode) && call.receiver && new_container?(call)
+          return false unless RemoverNarrowing.carriers?(type) && holders(scope)&.removed&.include?(node.name)
+
+          RemoverNarrowing.core_call?(scope.type_of(call.receiver), call.name, scope)
+        end
+
+        # The {Collector} of the body `scope` runs, or nil when there is none or it reaches its locals reflectively.
+        def holders(scope)
+          frame = scope.match_frame
+          body = frame&.body
+          return nil if body.nil?
+
+          scan = -> { RemoverHolderScan.unsafe_names(body, frame.parameters, Collector.new(body)) }
+          found = memoised(body, scan)
+          found.equal?(ALL) ? nil : found
+        end
+
+        def memoised(body, scan)
           return scan.call if MemoAudit.enabled? && MemoAudit.suspended?
 
           table = TypingState.current.weak_key_map(CACHE)
@@ -81,49 +90,24 @@ module Rigor
           MemoAudit.check("nil removal holders", stored, body, &scan)
         end
 
-        def holders(body, parameters)
-          collected = RemoverHolderScan.unsafe_names(body, parameters, Collector.new)
-          return collected if collected.equal?(ALL)
-
-          sole = SoleAnswer.among(collected, body)
-          names = collected.names | (collected.answers - sole).map(&:local)
-          foreign = sole.group_by(&:local).transform_values { |bindings| bindings.map { |binding| binding.call.name } }
-          Holders.new(names:, destructured: collected.destructured, foreign:)
-        end
-
         def array?(type)
-          case type
-          when Type::Tuple then true
-          when Type::Nominal then type.class_name == "Array"
-          when Type::Difference then array?(type.base)
-          when Type::Union then type.members.all? { |member| array?(member) }
-          else false
-          end
-        end
-
-        # Whether no core collection answers `selector`, as Ruby, a loaded signature or the project defines them.
-        def foreign?(scope, selector)
-          CARRIERS.all? { |class_name| UnmodelledUse.unknown_method?(class_name, selector, scope) }
+          RemoverNarrowing.members_of(type).all? { |member| RemoverNarrowing.carrier_name(member) == "Array" }
         end
 
         # The object-effects rows a core collection answers `call` with.
         def rows(call) = CARRIERS.filter_map { |class_name| Effects::ObjectEffects.row(class_name, call.name) }
 
-        # Whether `call` on a core collection only reads it: the result is neither the receiver nor a holder of it. An
-        # Enumerator holds it (`a.enum_for(:map!)` writes it), so the block form is the one that qualifies. A call that
-        # hands the receiver to its block is a reflective one, which the walk counts itself.
-        def reads_only?(call, rows = rows(call))
+        # Whether no core collection answers `call` with itself or a holder of itself. An Enumerator holds its receiver
+        # (`a.enum_for(:map!)` writes it), so the block form is the one that qualifies.
+        def keeps_receiver?(call)
           holding = ConstructionEscape.given_block?(call) ? HOLDING_RESULTS - ["holds_self"] : HOLDING_RESULTS
-          rows.any? && rows.all? do |row|
-            row.values("receiver") == ["reads"] && row.values("result").any? &&
-              !row.values("result").intersect?(holding)
-          end
+          rows = rows(call)
+          rows.empty? || rows.any? { |row| row.values("result").empty? || row.values("result").intersect?(holding) }
         end
 
-        # Whether `call` on a core collection answers a new object, whatever members it shares.
-        def new_value?(call, rows = rows(call))
-          reads_only?(call, rows) &&
-            rows.all? { |row| (row.values("result") - NEW_RESULTS - ["holds_self"]).empty? }
+        # Whether `call` on a core collection answers a new one, whatever members it shares.
+        def new_container?(call)
+          !keeps_receiver?(call) && rows(call).all? { |row| (row.values("result") - NEW_RESULTS).empty? }
         end
 
         # Whether `pattern` binds the value it matches whole. A local under an array, find or hash pattern binds a part.
@@ -135,63 +119,61 @@ module Rigor
           false
         end
 
-        # The locals targets bind to the value or a part of it. A splat binds a new Array or Hash.
-        def part_targets(node, names)
-          return if REST_TARGETS.any? { |klass| node.is_a?(klass) }
+        # The branches `value` is one of, itself when it selects nothing.
+        def results(value)
+          value = RemoverHolderScan.unparenthesised(value)
+          branches = AliasMutationFloor.selection_branches(value) unless value.nil?
+          branches ? branches.flat_map { |branch| results(branch) } : [value]
+        end
 
-          names << node.name if node.is_a?(Prism::LocalVariableTargetNode)
-          node.rigor_each_child { |child| part_targets(child, names) }
+        def literal?(value)
+          value.nil? || value.is_a?(Prism::NilNode) || RemoverHolderScan.fresh_value?(value)
         end
 
         # The {RemoverHolderScan} collector ({RemoverHolderScan.precise?}).
         class Collector
-          # `names` and `destructured` as in {Holders}; `captured`: the locals the walk itself counts (a deferred
-          # closure, a reflective call, a bare `super`); `handed`: those a value or an
-          # argument hands on whole; `answers`: the bindings {SoleAnswer} judges; `links`: for each
-          # binding that reads a local, the locals it binds and those it reads.
-          attr_reader :names, :destructured, :captured, :handed, :answers, :links
+          # `names`: the held locals; `destructured`: the right-hand locals of a multiple assignment, held unless an
+          # Array, since Ruby hands any other object on whole; `literal` and `unproven`: the locals some write binds to
+          # a literal, and to a value that may have another name; `shared`: the locals written inside another value
+          # (`@rows = a = []`); `removed`: the locals a `nil` remover runs on.
+          attr_reader :names, :destructured, :literal, :unproven, :shared, :removed
 
-          def initialize
+          def initialize(body)
             @names = Set.new
             @destructured = Set.new
-            @captured = Set.new
-            @handed = Set.new
-            @answers = []
-            @links = []
+            @literal = Set.new
+            @unproven = Set.new
+            @shared = Set.new
+            @removed = Set.new
+            note_removed(body)
           end
 
           def <<(name)
             @names << name
-            @captured << name
             self
           end
 
           def freeze
-            [@names, @destructured, @captured, @handed, @answers, @links].each(&:freeze)
+            [@names, @destructured, @literal, @unproven, @shared, @removed].each(&:freeze)
             super
           end
 
-          # Every local read inside `node` but the receiver of a call that only reads it.
+          # Every local read inside `node` but the receiver of a call that does not keep it.
           def value_held(node)
             return if node.nil?
-            return hand_on(node.name) if node.is_a?(Prism::LocalVariableReadNode)
 
-            receiver = node.receiver if node.is_a?(Prism::CallNode)
-            receiver = nil unless receiver.is_a?(Prism::LocalVariableReadNode)
-            @names << receiver.name if receiver && !NilRemoval.reads_only?(node)
-            node.rigor_each_child { |child| value_held(child) unless child.equal?(receiver) }
+            @names << node.name if node.is_a?(Prism::LocalVariableReadNode)
+            @shared << node.name if LOCAL_BINDS.any? { |klass| node.is_a?(klass) }
+            skipped = node.receiver if node.is_a?(Prism::CallNode) && local_read?(node.receiver) &&
+                                       !NilRemoval.keeps_receiver?(node)
+            node.rigor_each_child { |child| value_held(child) unless child.equal?(skipped) }
           end
 
           def value_written(node)
             value_held(node.value)
-            return if LOCAL_BINDS.none? { |klass| node.is_a?(klass) } || link([node.name], node.value).empty?
+            return if LOCAL_BINDS.none? { |klass| node.is_a?(klass) }
 
-            value = RemoverHolderScan.unparenthesised(node.value)
-            return if RemoverHolderScan.fresh_value?(value)
-            return if value.is_a?(Prism::CallNode) && NilRemoval.new_value?(value)
-
-            answer = SoleAnswer.binding_of(node.name, value, node.location.end_offset)
-            answer ? @answers << answer : @names << node.name
+            NilRemoval.results(node.value).each { |result| bind(node.name, result) }
           end
 
           def value_bound(value, targets)
@@ -208,26 +190,31 @@ module Rigor
 
           private
 
-          # The local itself goes to another holder, not what a call on it answers.
-          def hand_on(name)
-            @names << name
-            @handed << name
-          end
-
           def local_read?(node) = node.is_a?(Prism::LocalVariableReadNode)
 
-          def bind_parts(value, targets)
-            locals = []
-            targets.each { |target| NilRemoval.part_targets(target, locals) if target }
-            @names.merge(locals) if link(locals, value).any?
+          def note_removed(node)
+            if node.is_a?(Prism::CallNode) && RemoverNarrowing.candidate?(node) && RemoverNarrowing.nil_remover?(node)
+              @removed << node.receiver.name
+            end
+            node.rigor_each_child { |child| note_removed(child) }
           end
 
-          # Records that a binding ties `locals` to the locals `value` reads, and answers those.
-          def link(locals, value)
-            read = Set.new
-            RemoverHolderScan.every_read(value, read) unless locals.empty?
-            @links << [locals.to_set, read] if read.any?
-            read
+          # A call's answer may have another name; any other value that reads a local is taken for that local's own.
+          def bind(name, result)
+            if NilRemoval.literal?(result) then @literal << name
+            elsif result.is_a?(Prism::CallNode) then @unproven << name
+            else bind_part(name, result)
+            end
+          end
+
+          def bind_part(name, value)
+            (RemoverHolderScan.every_read(value, Set.new) ? @names : @unproven) << name
+          end
+
+          def bind_parts(value, targets)
+            locals = Set.new
+            RemoverHolderScan.local_targets(targets, locals)
+            locals.each { |name| bind_part(name, value) }
           end
         end
       end

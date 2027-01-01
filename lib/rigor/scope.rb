@@ -623,6 +623,7 @@ module Rigor
     # ({Inference::ConstructionEscape}). Within an entry `:synthesised` intersects at a merge and `:grown` (a store
     # has grown the carrier since construction) unions. `:nil_removed` (#4185) marks a local whatever built its object:
     # a remover took the `nil` out of its element type, so a later store of a `nil` puts it back.
+    # `:own_container` (#4185) marks one bound to a new collection a core collection's method answered.
     CONSTRUCTION_FACT_SETS = Ractor.make_shareable({ synthesised: Set[:synthesised] })
     NO_CONSTRUCTION_FACTS = Set.new.freeze
     private_constant :CONSTRUCTION_FACT_SETS, :NO_CONSTRUCTION_FACTS

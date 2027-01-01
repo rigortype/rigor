@@ -533,20 +533,122 @@ RSpec.describe "collection remover narrowing", type: :runner do
         .to all(end_with("?"))
     end
 
+    # The element a call's answer keeps is gradual: another name may put the `nil` back.
     {
-      "Array#compact!" => ["mstrs", "compact!", "Array[String]"],
-      "Array#reject!(&:nil?)" => ["mstrs", "reject!(&:nil?)", "Array[String]"],
-      "Array#delete(nil)" => ["mstrs", "delete(nil)", "Array[String]"],
-      "Hash#compact!" => ["mh", "compact!", "Hash[Symbol, String]"],
-      "Set#delete(nil)" => ["mset", "delete(nil)", "Set[String]"]
+      "Array#compact!" => ["mstrs", "compact!", "Array[Dynamic[String]]"],
+      "Array#reject!(&:nil?)" => ["mstrs", "reject!(&:nil?)", "Array[Dynamic[String]]"],
+      "Array#delete(nil)" => ["mstrs", "delete(nil)", "Array[Dynamic[String]]"],
+      "Hash#compact!" => ["mh", "compact!", "Hash[Symbol, Dynamic[String]]"],
+      "Hash#delete(nil)" => ["nil_keyed", "delete(nil)", "Hash[Dynamic[String], Integer]"],
+      "Set#delete(nil)" => ["mset", "delete(nil)", "Set[Dynamic[String]]"]
     }.each do |form, (reader, call, expected)|
-      it "drops the nil under #{form} on what a method of a local answers" do
+      it "leaves the element gradual under #{form} on what a method answers" do
         expect(types("a = s.#{reader}\na.#{call}\ndump_type(a.dup)")).to eq([expected])
       end
     end
 
     {
+      "a getter of a getter" => "b = s.odd.items",
+      "a selection of answers" => "b = gets ? s.items : s.mstrs",
+      "a method given another local" => "a = s.strs\nb = s.pad(a)",
+      "a member of a filtered copy" => "a = s.rows\nb = a.select { |r| r.size > 1 }.first",
+      "a member of a literal's copy" => "a = s.mstrs\nb = [a].dup.last",
+      "an Enumerator's next" => "a = s.mstrs\nb = [a].each.next",
+      "a self-returning call" => "a = s.mstrs\nb = a.push(\"b\")",
+      "a method the project adds to Array" => "a = s.mstrs\nb = a.mine",
+      "an instance variable" => "@b = s.mstrs\nb = @b",
+      "an `||=` of an answer" => "b = nil\nb ||= s.mstrs",
+      "an `&&=` of an answer" => "b = []\nb &&= s.mstrs",
+      "a multiple assignment from a call" => "b, _c = Src.new.items, 1",
+      "a write whose value an instance variable takes" => "@b = b = [ms, \"b\"]",
+      "a copy an instance variable takes" => "a = s.mstrs\n@b = b = a.map { |x| x }",
+      "a Data member named as a core method" => "t = Table.new(keys: [1], values: [ms, \"b\"])\nb = t.values"
+    }.each do |value, code|
+      it "leaves the element gradual in #{value}" do
+        prelude = "#{maybe_one}Table = Data.define(:keys, :values)\nclass Array\n  def mine = self\nend"
+        expect(types("#{code}\nb.compact!\ndump_type(b.dup)", prelude)).to eq(["Array[Dynamic[String]]"])
+      end
+    end
+
+    # Ruby takes each of these branches: another name of the collection pushed a `nil` after the remover.
+    describe "a test for a nil another name put back" do
+      let(:prelude) do
+        <<~RUBY
+          def mk = gets ? 1 : nil
+          Table = Data.define(:keys, :values)
+          Box = Struct.new(:items) do
+            def wrapper = Wrap.new(self)
+          end
+          Wrap = Struct.new(:box) do
+            def fill = box.items.push(nil)
+          end
+          def take(list) = list.size < 3 ? list : list.first(3)
+          def refill = @box.items.push(nil)
+        RUBY
+      end
+
+      {
+        "a Data member named as a core method" =>
+          "t = Table.new(keys: [1], values: [mk, 2])\nseen = t.values\nkept = t.values\nkept.compact!\nseen.push(nil)",
+        "a method that answers its argument" => "a = [mk, 2]\nkept = take(a)\nkept.compact!\na << nil",
+        "an object that keeps the owner" =>
+          "box = Box.new([mk, 2])\nw = box.wrapper\nkept = box.items\nkept.compact!\nw.fill",
+        "a Struct's `to_h`" =>
+          "box = Box.new([mk, 2])\nh = box.to_h\nkept = box.items\nkept.compact!\nh[:items] << nil",
+        "an instance variable's owner" =>
+          "@box = Box.new([mk, 2])\nbox = @box\nkept = box.items\nkept.compact!\nrefill",
+        "a remover in a condition" =>
+          "box = Box.new([mk, 2])\nbox.to_h[:items].push(nil) if (kept = box.items) && kept.compact!",
+        "a member of a filtered copy" =>
+          "rows = [[mk, 2], [3]]\nkept = rows.select { |r| r.size > 1 }.first\nreturn if kept.nil?\nkept.compact!\n" \
+          "rows.each { |r| r.push(nil) }",
+        "a getter read twice" => "box = Box.new([mk, 2])\nkept = box.items\nkept.compact!\nbox.items.push(nil)"
+      }.each do |holder, body|
+        it "folds nothing through #{holder}" do
+          source = "#{prelude}def run\n#{body}\nputs 1 if kept.fetch(-1) == nil\nputs 1 if kept.last.nil?\nkept\nend\n"
+          expect(rules(source, "")).not_to include("flow.always-truthy-condition", "call.possible-nil-receiver")
+        end
+      end
+    end
+
+    {
+      "a getter read in a block" => "[s].each do |t|\n  a = t.mstrs\n  a.compact!\n  a.each { |x| x.upcase }\nend",
+      "a getter read elsewhere too" => "puts s.mstrs.size\na = s.mstrs\na.compact!\na.each { |x| x.upcase }",
+      "a Hash getter" => "h = s.mh\nh.compact!\nh.each_value { |x| x.upcase }\nputs s.mh.size"
+    }.each do |place, code|
+      it "reports no nil the remover took out of #{place}" do
+        expect(nil_reports(code)).to be_empty
+      end
+    end
+
+    {
+      "a literal" => "a = [ms, \"b\"]",
+      "a literal a selection picks" => "a = gets ? [ms, \"b\"] : [\"c\", ms]",
+      "a core constructor" => "a = Array.new(2, ms)",
+      "a literal an operator write adds to" => "a = [ms]\na += [ms, \"b\"]",
+      "a new container of a core collection" => "b = s.mstrs\na = b.map { |x| x }",
+      "a new container in parentheses" => "a = (s.mstrs.map { |x| x })"
+    }.each do |value, code|
+      it "drops the nil from #{value}, which has one name" do
+        expect(types("#{code}\na.compact!\ndump_type(a.dup)")).to eq(["Array[String]"])
+      end
+    end
+
+    it "drops the nil from a parameter, and leaves it gradual where the body reads it into a value" do
+      source = "class C\n  def one(xs)\n    xs.compact!\n    dump_type(xs.dup)\n  end\n\n  " \
+               "def two(xs)\n    n = xs.size\n    xs.compact!\n    dump_type(xs.dup)\n    n\n  end\nend\n"
+      signature = "class C\n  def one: (Array[String?]) -> void\n  def two: (Array[String?]) -> Integer\nend\n"
+      expect(dumped_types(source, sig: { "c.rbs" => signature })).to eq(["Array[String]", "Array[Dynamic[String]]"])
+    end
+
+    it "leaves a copy gradual where the project defines the method that made it" do
+      expect(types("b = s.mstrs\na = b.map { |x| x }\na.compact!\ndump_type(a.dup)",
+                   "class Array\n  def map = self\nend")).to eq(["Array[Dynamic[String]]"])
+    end
+
+    {
       "a size" => "n = a.size\nputs n",
+      "a popped element" => "n = a.pop\nputs n",
       "a mapped copy" => "b = a.map { |x| x }\nputs b",
       "a filtered copy handed on" => "puts(a.select { |x| x })",
       "a first element" => "b = a.first\nputs b",
@@ -557,15 +659,11 @@ RSpec.describe "collection remover narrowing", type: :runner do
       "a class pattern" => "case a\nin Array then nil\nend"
     }.each do |reader, code|
       it "keeps the narrowing past #{reader}" do
-        expect(types("a = s.mstrs\na.compact!\n#{code}\ndump_type(a.dup)")).to eq(["Array[String]"])
+        expect(types("a = [ms, \"b\", ms]\na.compact!\n#{code}\ndump_type(a.dup)")).to eq(["Array[String]"])
       end
     end
 
-    it "narrows a new container built from another local, a rest target included" do
-      expect(types("a = s.mstrs\nb = a.map { |x| x }\nb.compact!\ndump_type(b.dup)")).to eq(["Array[String]"])
-      expect(types("a = s.mstrs\n_, *b = a\nb.compact!\ndump_type(b.dup)")).to eq(["Array[String]"])
-    end
-
+    # A collection this body hands on keeps its earlier reading, and with it a true report.
     {
       "a copy" => ["b = a", "b << nil"],
       "a self-returning call's value" => ["b = a.push(\"b\")", "b << nil"],
@@ -576,7 +674,8 @@ RSpec.describe "collection remover narrowing", type: :runner do
       "a pattern that binds it whole" => ["", "case a\nin Array => b then b << nil\nend"],
       "a pattern variable" => ["", "a => b\nb << nil"],
       "the value of a multiple assignment" => ["b = (c, = a)", "b << nil\nputs c"],
-      "a tap block" => ["", "a.tap { |t| t << nil }"]
+      "a tap block" => ["", "a.tap { |t| t << nil }"],
+      "a closure" => ["", "f = -> { a << nil }\nf.call"]
     }.each do |holder, (before, after)|
       it "does not narrow past #{holder} (guard)" do
         expect(types("a = s.mstrs\n#{before}\na.compact!\ndump_type(a.dup)\n#{after}")).to eq(["Array[String?]"])
@@ -584,80 +683,21 @@ RSpec.describe "collection remover narrowing", type: :runner do
     end
 
     {
-      "a copy" => "b = a",
-      "the answer of a method given the collection" => "b = s.keep(a)",
-      "the first element of a collection" => "b, = s.rows.push(a)"
-    }.each do |binding, code|
-      it "does not narrow #{binding} (guard)" do
-        expect(types("a = s.mstrs\n#{code}\nb.compact!\ndump_type(b.dup)\na << nil")).to eq(["Array[String?]"])
+      "a copy" => ["a = s.mstrs", "b = a"],
+      "a copy a selection picks" => ["a = s.mstrs", "b = gets ? a : Src.new.mstrs"],
+      "a member a multiple assignment takes" => ["a = s.rows", "b, = a"],
+      "a member a multiple assignment takes from a copy" => ["a = s.rows", "b, = a.sort.reverse"],
+      "a member a pattern takes" => ["a = s.rows", "a => [b, *]"],
+      "the rest of a multiple assignment" => ["a = s.mstrs", "_, *b = a"]
+    }.each do |value, (before, binding)|
+      it "does not narrow #{value} (guard)" do
+        expect(types("#{before}\n#{binding}\nb.compact!\ndump_type(b.dup)\na.clear")).to eq(["Array[String?]"])
       end
     end
 
-    it "does not narrow an element a multiple assignment or a reader takes from a local (guard)" do
-      tail = "b.compact!\ndump_type(b.dup)\na.each { |r| r << nil }"
-      expect(types("a = s.rows\nb, = a\n#{tail}")).to eq(["Array[String?]"])
-      expect(types("a = s.rows\nb, = a.reverse\n#{tail}")).to eq(["Array[String?]"])
-      expect(types("a = s.rows\nb = a.fetch(0)\n#{tail}")).to eq(["Array[String?]"])
-    end
-
-    # A local bound to a value that reads a local is another name for what it reaches, unless the whole value is a new
-    # container or the one answer of a method no collection has.
-    describe "a local bound to a value that reads another" do
-      {
-        "a member of a filtered copy" => ["a = s.rows", "b = a.select { |r| r.size > 1 }.first", "a[0] << nil"],
-        "a member of a literal's copy" => ["a = s.mstrs", "b = [a].dup.last", "a << nil"],
-        "a Hash literal's value" => ["a = s.mstrs", "b = { k: a }.values.first", "a << nil"],
-        "an Enumerator's next" => ["a = s.mstrs", "b = [a].each.next", "a << nil"],
-        "a member a multiple assignment takes from a copy" => ["a = s.rows", "b, = a.sort.reverse", "a.last << nil"],
-        "a member a pattern takes" => ["a = s.rows", "a => [b, *]", "a.each { |r| r << nil }"],
-        "a getter read twice" => ["", "b = s.items", "s.items << nil"],
-        "a getter another receiver reads too" => ["t = Src.new", "b = s.items", "t.items << nil"],
-        "a getter an operator write reads too" => ["t = Src.new", "b = s.items", "t.items ||= [nil]"],
-        "a getter two locals read" => ["", "b = s.mstrs\nc = s.mstrs", "c << nil"],
-        "a getter whose owner refills it" => ["", "b = s.items", "s.fill_gaps"],
-        "a getter whose owner is handed on" => ["", "b = s.items", "puts(s)"],
-        "a getter whose owner a closure holds" => ["f = -> { s.fill_gaps }", "b = s.items", "f.call"],
-        "a getter whose owner another object holds" => ["t = Holder.new(s)", "b = s.items", "t.fill_gaps"],
-        "a getter whose owner has another name" => ["t = s", "b = s.items", "t.fill_gaps"],
-        "a getter whose owner was built from a local" => ["a = s.strs\nt = Holder.new(a)", "b = t.items", "a << nil"],
-        "a getter whose owner was given a local" => ["a = [nil, \"x\"]\ns.items = a", "b = s.items", "a << nil"],
-        "a getter whose owner was given a copied local" => ["a = s.strs\nc = a\ns.keep(c)", "b = s.items", "a << nil"],
-        "a getter of a getter" => ["", "b = s.odd.items", ""],
-        "a getter in a selection" => ["", "b = gets ? s.items : Src.new.items", ""]
-      }.each do |value, (before, binding, after)|
-        it "does not narrow #{value} (guard)" do
-          expect(types("#{before}\n#{binding}\nb.compact!\ndump_type(b.dup)\n#{after}"))
-            .to eq(["Array[String?]"])
-        end
-      end
-
-      {
-        "a `while`" => "while gets\n  b = s.items\n  b.compact!\n  dump_type(b.dup)\nend",
-        "an `until`" => "until gets\n  b = s.items\n  b.compact!\n  dump_type(b.dup)\nend",
-        "a `for`" => "for _ in [1, 2]\n  b = s.items\n  b.compact!\n  dump_type(b.dup)\nend",
-        "a block" => "2.times do\n  b = s.items\n  b.compact!\n  dump_type(b.dup)\nend"
-      }.each do |place, code|
-        it "does not narrow a getter's answer in #{place} (guard)" do
-          expect(types(code)).to eq(["Array[String?]"])
-        end
-      end
-
-      it "narrows the one answer of a method, whose owner and arguments are read only before it" do
-        expect(types("s.fill_gaps\na = s.strs\nc = s.ints\nputs(a)\nb = (s.pad(a))\nb.compact!\n" \
-                     "dump_type(b.dup)\nputs c"))
-          .to eq(["Array[String]"])
-      end
-
-      it "keeps calling a test of the last element undecided where another name pushed a nil" do
-        prelude = "def mk = gets ? 1 : nil\nBox = Data.define(:items)\n"
-        member = "rows = [[mk, 2], [3]]\nb = rows.select { |r| r.size > 1 }.first\nreturn if b.nil?\n" \
-                 "b.compact!\nrows.each { |r| r.push(nil) }"
-        getter = "box = Box.new(items: [mk, 2])\nb = box.items\nb.compact!\nbox.items.push(nil)"
-        found = [member, getter].map do |body|
-          rules("#{prelude}def run\n#{body}\nputs 1 if b.fetch(-1) == nil\nb\nend\n", "flow.")
-        end
-        expect(found).to eq([[], []])
-      end
+    it "keeps the true report through a copy" do
+      source = "def run\n  a = [nil, 1]\n  b = a\n  a.compact!\n  b << nil\n  a.each { |x| x.succ }\nend\n"
+      expect(rules(source)).to eq(["call.possible-nil-receiver"])
     end
 
     # Ruby hands a Hash to the first target whole.
@@ -665,20 +705,9 @@ RSpec.describe "collection remover narrowing", type: :runner do
       expect(types("a = s.mh\nb, = a\na.compact!\ndump_type(a.dup)\nb[:k] = nil")).to eq(["Hash[Symbol, String?]"])
     end
 
-    it "does not narrow the answer of a method a signature adds to Array (guard)" do
-      added = sig.merge("array.rbs" => "class Array[unchecked out Elem]\n  def mine: () -> self\nend\n")
-      source = in_method("a = s.mstrs\nb = a.mine\nb.compact!\ndump_type(b.dup)\na << nil", maybe_one)
-      expect(dumped_types(source, sig: added)).to eq(["Array[String?]"])
-    end
-
-    it "does not narrow a chain of two methods the project adds to Array (guard)" do
-      expect(types("a = s.mstrs\nb = a.mine.mine\nb.compact!\ndump_type(b.dup)\na << nil",
-                   "class Array\n  def mine = self\nend")).to eq(["Array[String?]"])
-    end
-
     it "narrows a union of Arrays a multiple assignment reads, which hands on its elements" do
       expect(types("a = gets ? Src.new.mstrs : Src.new.ints\na.compact!\nb, = a\nputs b\ndump_type(a.dup)"))
-        .to eq(["Array[Integer] | Array[String]"])
+        .to eq(["Array[Dynamic[Integer]] | Array[Dynamic[String]]"])
     end
 
     it "keeps a Hash's key type under a one-parameter `nil?` test (guard)" do
@@ -707,13 +736,9 @@ RSpec.describe "collection remover narrowing", type: :runner do
     end
 
     it "keeps a Hash value precise past a mutator that writes none (control)" do
-      expect(types("h = s.mh\nh.compact!\nh.shift\nh.delete(:a)\nh.transform_keys!(&:to_sym)\ndump_type(h.dup)"))
+      expect(types("h = s.mh.select { |_, v| v != \"c\" }\nh.compact!\nh.shift\n" \
+                   "h.delete(:a)\nh.transform_keys!(&:to_sym)\ndump_type(h.dup)"))
         .to eq(["Hash[Symbol, String]"])
-    end
-
-    it "does not narrow the answer of a method the project adds to Array (guard)" do
-      expect(types("a = s.mstrs\na.compact!\ndump_type(a.dup)", "class Array\n  def mstrs = self\nend"))
-        .to eq(["Array[String?]"])
     end
 
     {
@@ -731,28 +756,30 @@ RSpec.describe "collection remover narrowing", type: :runner do
 
     it "brings the nil back after a store in a block (guard)" do
       expect(types("a = s.mstrs\na.compact!\n1.times { a << nil }\ndump_type(a.dup)\nh = Src.new.mh\nh.compact!\n" \
-                   "1.times { h[:k] = nil }\ndump_type(h.dup)")).to eq(["Array[String?]", "Hash[Symbol, String?]"])
+                   "1.times { h[:k] = nil }\ndump_type(h.dup)"))
+        .to eq(["Array[Dynamic[String]?]", "Hash[Symbol, Dynamic[String]?]"])
     end
 
     it "does not bring it back after a store that holds none (control)" do
-      expect(types("a = s.mstrs\na.compact!\na << \"b\"\ndump_type(a.dup)\n" \
-                   "h = Src.new.mh\nh.compact!\nh[:k] = \"b\"\ndump_type(h.dup)")).to eq(["Array[String]",
-                                                                                          "Hash[Symbol, String]"])
+      expect(types("a = s.mstrs.map { |x| x }\na.compact!\na << \"b\"\ndump_type(a.dup)\n" \
+                   "h = s.mh.reject { |_, v| v == \"c\" }\nh.compact!\nh[:k] = \"b\"\ndump_type(h.dup)"))
+        .to eq(["Array[String]", "Hash[Symbol, String]"])
     end
 
     it "brings a nil key back after a store under one" do
-      expect(types("h = s.nil_keyed\nh.delete(nil)\ndump_type(h.dup)\nh[nil] = 1\ndump_type(h.dup)"))
+      expect(types("h = s.nil_keyed.select { |_, v| v > 1 }\nh.delete(nil)\ndump_type(h.dup)\n" \
+                   "h[nil] = 1\ndump_type(h.dup)"))
         .to eq(["Hash[String, Integer]", "Hash[String?, Integer]"])
     end
 
     it "leaves a Hash value gradual after a store whose values it does not read" do
-      expect(types("h = s.mh\nh.compact!\nh.merge!(a: nil)\ndump_type(h.dup)"))
+      expect(types("h = s.mh.select { |_, v| v != \"c\" }\nh.compact!\nh.merge!(a: nil)\ndump_type(h.dup)"))
         .to eq(["Hash[Symbol, Dynamic[top] | String]"])
     end
 
     {
-      "an `if`" => ["a.compact! if gets", "Array[String?] | Array[String]"],
-      "a loop" => ["while gets\n  a.compact!\nend", "Array[String?] | Array[String]"],
+      "an `if`" => ["a.compact! if gets", "Array[Dynamic[String]] | Array[String?]"],
+      "a loop" => ["while gets\n  a.compact!\nend", "Array[Dynamic[String]] | Array[String?]"],
       "a block" => ["1.times { a.compact! }", "Array[String?]"],
       "a rescued body" => ["begin\n  Integer(gets)\n  a.compact!\nrescue ArgumentError\n  nil\nend", "Dynamic[top]"]
     }.each do |place, (code, expected)|

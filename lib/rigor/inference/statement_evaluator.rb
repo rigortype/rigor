@@ -1486,6 +1486,8 @@ module Rigor
         rhs_type, post_rhs = sub_eval(node.value, scope)
         bound = bind_local_write(node, rhs_type, post_rhs)
         bound = bound.with_construction_fact(node.name, :synthesised) if synthesised_write?(node, rhs_type)
+        own = RemoverHolderScan::NilRemoval.own_answer?(node, rhs_type, scope)
+        bound = bound.with_construction_fact(node.name, :own_container) if own
         bound = with_match_group_facts(bound, node)
         # Issue #667 — `m = AppConfig::MODE` makes `m` a copy of a constant the reader's file does not
         # declare, so `m == :production` folding to `true` is the project's configuration and not a logic

@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../type"
+require_relative "dynamic_origin"
 require_relative "remover_holder_scan"
 require_relative "../effects/object_effects"
 # `Narrowing` is resolved at call time: requiring it here closes a load cycle through `KeyPresenceGuard`.
@@ -93,6 +94,22 @@ module Rigor
         type.is_a?(Type::Nominal) && type.class_name == "Set" ? "Set" : UnmodelledUse.carrier_class(type)
       end
 
+      # Whether `type` is a core collection in every member.
+      def carriers?(type) = members_of(type).all? { |member| CARRIERS.include?(carrier_name(member)) }
+
+      # Whether `selector` on a receiver of type `type` runs a core collection's own method.
+      def core_call?(type, selector, scope)
+        members_of(type).all? do |member|
+          class_name = carrier_name(member)
+          # `Set`'s signature is the standard library's, which the core test counts as a redefinition.
+          case class_name
+          when "Array", "Hash" then UnmodelledUse.core_method?(class_name, selector, scope)
+          when "Set" then !UnmodelledUse.project_definer?(scope, class_name, selector)
+          else false
+          end
+        end
+      end
+
       # The closed `HashShape` `shape` without the key a literal `delete(:k)` names, or `nil` when the call is no such
       # delete or the shape is open (an unseen key may be the one deleted, and the opened default reads it back).
       def narrow_shape(shape, call_node)
@@ -113,17 +130,25 @@ module Rigor
       # `type` with each Array / Hash / Set member narrowed by what `call_node` removes, member-wise through a union.
       # `nil` when the call narrows no member (it is no exact remover for the member's class, or its block predicate
       # says nothing about the element). A member the call answers for without change (`compact!` on `Array[Integer]`)
-      # still counts as answered: the caller then keeps the precise reading rather than a floored one.
-      def narrow(type, call_node, scope)
+      # still counts as answered: the caller then keeps the precise reading rather than a floored one. With `gradual`,
+      # each type argument the call changes is left `Dynamic`: another holder may put the `nil` back unseen.
+      def narrow(type, call_node, scope, gradual: false)
         answered = false
         members = members_of(type).map do |member|
           narrowed = narrow_member(member, call_node, scope)
           next member if narrowed.nil?
 
           answered = true
-          narrowed
+          gradual ? soften(member, narrowed) : narrowed
         end
         answered ? Type::Combinator.union(*members) : nil
+      end
+
+      def soften(member, narrowed)
+        args = member.type_args.zip(narrowed.type_args).map do |before, after|
+          before == after ? after : DynamicOrigin.dynamic(after, DynamicOrigin::WITHHELD_MUTATION_FLOOR)
+        end
+        Type::Combinator.nominal_of(narrowed.class_name, type_args: args)
       end
 
       def members_of(type)

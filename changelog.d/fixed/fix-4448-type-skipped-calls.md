@@ -1,3 +1,4 @@
 - **[engine]** `rigor effects` now follows calls in a `return` value, in the arguments of `yield` and `super`, in later parts of an interpolated string, and in a splat. ([#4448](https://github.com/rigortype/rigor/issues/4448))
-  - Their effects now reach the method's summary, so a committed snapshot may gain labels, and a declared effect limit such as `%a{pure}` may report a call it missed before.
+  - **After upgrading, `rigor effects check` can exit 1 with no change to your code.** Run `rigor effects update`, review the diff, and commit the new snapshot.
+  - The effects of those calls now reach the method's summary, and a declared effect limit such as `%a{pure}` may report a call it missed before.
   - `rigor check` reports nothing else new.

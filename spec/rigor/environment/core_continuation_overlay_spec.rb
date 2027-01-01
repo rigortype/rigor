@@ -31,6 +31,8 @@ module CoreContinuationOverlaySpec
     ["Range", :%, "range.rbs", "range_percent.rbs",
      "class Range[out Elem]\n  def %: (Numeric n) -> Enumerator[Elem, self]\nend\n"],
     ["IO", :pid, "io.rbs", "io_pid.rbs", "class IO\n  def pid: () -> Integer?\nend\n"],
+    ["IO", :popen, "io.rbs", "io_popen_options.rbs",
+     "class IO\n  def self.popen: (string cmd, string mode) -> IO\nend\n"],
     ["SystemCallError", :errno, "errors.rbs", "system_call_error_errno.rbs",
      "class SystemCallError\n  def errno: () -> Integer?\nend\n"],
     ["Thread", :native_thread_id, "thread.rbs", "thread_native_thread_id.rbs",
@@ -52,7 +54,7 @@ RSpec.describe "core overlays that continue a core method", type: :runner do
   let(:tmp) { Dir.mktmpdir("rigor-core-continuation-") }
   let(:core) { File.join(tmp, "core") }
   # The singleton methods among the continuations; the rest are instance methods.
-  let(:singleton_methods) { %i[runtime_stats handle_interrupt] }
+  let(:singleton_methods) { %i[runtime_stats handle_interrupt popen] }
 
   before { FileUtils.cp_r(RBS::EnvironmentLoader::DEFAULT_CORE_ROOT.to_s, core) }
 

@@ -1,0 +1,2 @@
+- **[container]** The container image now reads inline `# @rbs` comments, which it ignored for anyone running `ghcr.io/rigortype/rigor` on a project that uses them. ([#4543](https://github.com/rigortype/rigor/pull/4543))
+  - It installs `rbs` 4.1 or newer instead of keeping the 3.10 that Ruby 4.0 bundles.

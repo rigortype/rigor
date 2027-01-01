@@ -32,8 +32,11 @@ after gates. You do not replace ADR-98’s backlog; you consume it.
   required` is SKIPPED by design
 - Merge judgment (human may still be required for push/PR approval —
   see ADR-115 trial findings)
-- On an `acp/muse-*` model, never mark a PR ready, queue it or merge it, by any command
-  (`land-when-green.sh` included): hand the `Approved` PR to a human. Whether Muse may land is the maintainer's open decision ([#3922](https://github.com/rigortype/rigor/issues/3922)).
+- On `acp/muse-spark` you land as well (the maintainer's decision of 2027-01-01,
+  [ADR-115](../../../docs/adr/115-pi-multi-model-harness.md)), only as the orchestrator and only with
+  `agents/pi-harness/scripts/land-when-green.sh <pr> <reviewed-head-sha>`, when every condition that
+  `docs/agents/contribution-flow.md` § "Landing a pull request" step 3 sets for an unattended loop
+  holds. Otherwise, or when the script stops without landing, hand the PR to a human
 - Landing: `Approved` means every pass that [`reviewer.md`](reviewer.md)
   § "Selection rule" requires returned it. The orchestrator that owns such a PR lands it itself
   (`gh pr ready`, then `bin/land-pr N <reviewed-head-sha>`) under

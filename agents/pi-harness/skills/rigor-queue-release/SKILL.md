@@ -152,8 +152,11 @@ The reviewer never merges. The orchestrator that owns the PR lands it after
 request", step 6 (`gh pr ready`, then `bin/land-pr N <reviewed-head-sha>`);
 anything that section holds as Draft waits for a human.
 
-On an `acp/muse-*` model, never mark a PR ready, queue it or merge it, by any command
-(`land-when-green.sh` included): hand the `Approved` PR to a human. Whether Muse may land is the maintainer's open decision ([#3922](https://github.com/rigortype/rigor/issues/3922)).
+On `acp/muse-spark` this parent lands as well (the maintainer's decision of 2027-01-01,
+[ADR-115](../../../../docs/adr/115-pi-multi-model-harness.md)), only with
+`agents/pi-harness/scripts/land-when-green.sh <pr> <reviewed-head-sha>`, when every condition that
+step 3 of that section sets for an unattended loop holds. Otherwise, or when the script stops without
+landing, hand the PR to a human.
 
 ## When to call architect / lane vs stay here
 

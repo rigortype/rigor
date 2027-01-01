@@ -35,27 +35,6 @@ RSpec.describe Rigor::Analysis::CheckRules::UndefinedMethod do
     expect(diagnostic_for("{ a: 1 }.no_such_method\n")&.message).to include("undefined method `no_such_method'")
   end
 
-  # The stdlib's RBS declares `module Find`, and a program that loads it cannot open `class Find`.
-  describe "a project class named like a library module" do
-    def environment_scope = Rigor::Scope.empty(environment: Rigor::Environment.for_project)
-
-    def message_for(source)
-      program = Prism.parse(source).value
-      scope_index = Rigor::Inference::ScopeIndexer.index(program, default_scope: environment_scope)
-      facts = Rigor::Analysis::CheckRules::CallFacts.new(program.statements.body.last, scope_index)
-      described_class.diagnostic("mem.rb", program.statements.body.last, facts)&.message
-    end
-
-    it "is silent, since the library's surface is not the class's" do
-      expect(message_for("class Find\nend\nFind.new\n")).to be_nil
-    end
-
-    it "reports where the project reopens the module, or does not declare the name" do
-      expect(message_for("module Find\nend\nFind.new\n")).to include("undefined method `new'")
-      expect(message_for("Find.new\n")).to include("undefined method `new'")
-    end
-  end
-
   describe "a union arm typed as the generic metaclass" do
     let(:scope) { Rigor::Scope.empty }
 

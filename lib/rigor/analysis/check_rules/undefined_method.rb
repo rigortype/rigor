@@ -186,7 +186,6 @@ module Rigor
 
           return nil if last_resort_surface_answers?(receiver_type, class_name, call_node, scope, kind, lexical_sites)
           return nil if open_project_singleton?(receiver_type, class_name, call_node, scope)
-          return nil if library_module_of_same_name?(class_name, scope)
           return nil if subclass_instance_may_answer?(rendered_receiver, class_name, call_node.name, scope,
                                                       call_node.receiver)
 
@@ -687,19 +686,6 @@ module Rigor
           return false if loader.nil? || !loader.respond_to?(:memberless_project_class?)
 
           loader.memberless_project_class?(class_name) && open_source_class?(class_name, scope, loader)
-        end
-
-        # Whether the project opens `class_name` with `class` while the signature that names it declares a module no
-        # project signature wrote. Ruby raises `TypeError` where a program does both, so the library is not loaded
-        # there and its module's surface says nothing about the project's class (`class Find` beside the stdlib's
-        # `module Find`).
-        def library_module_of_same_name?(class_name, scope)
-          loader = scope.environment&.rbs_loader
-          return false if loader.nil? || !loader.rbs_module?(class_name) || loader.project_declared_class?(class_name)
-
-          # Read first: it records the edge that re-checks this file when another one starts to declare the class.
-          marks = scope.parameter_envelopes_of(class_name)
-          scope.declared_class?(class_name) && !marks.key?(Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK)
         end
 
         OPENING_HOOKS = %i[inherited included extended prepended method_missing respond_to_missing?].freeze

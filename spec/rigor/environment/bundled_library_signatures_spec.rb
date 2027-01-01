@@ -115,37 +115,73 @@ RSpec.describe Rigor::Environment::BundledLibrarySignatures, :fresh_rbs_env do
     prism_buffers(environment(**inputs)).grep(%r{/library_sigs/}).any?
   end
 
-  { "a method" => "module Prism\n  def self.parse: (String) -> Integer\nend",
-    "a nested class's attribute" => "class Prism::CallNode\n  attr_reader name: String\nend",
+  # Each declares something at or below `Prism`, so the copy is no part of what the project wrote.
+  { "a method of the copy" => "module Prism\n  def self.parse: (String) -> Integer\nend",
+    "a method the copy lacks" => "module Prism\n  class CallNode < Node\n    def mine: () -> String\n  end\nend",
+    "a class the copy lacks" => "class Prism::Extra\nend",
     "a constant" => "Prism::VERSION: String",
-    "another superclass" => "class Prism::CallNode < String\nend",
-    "a module as a class" => "class Prism\nend",
-    "type parameters" => "class ::Prism::CallNode[T]\nend",
-    "a module as an alias" => "module Other\nend\nmodule Prism = Other",
-    "a class as an alias" => "module Prism\n  class CallNode = String\nend" }.each do |label, declaration|
-    it "stands the copy down to a signature that declares #{label} of the copy again" do
+    "a type alias" => "module Prism\n  type mine = Integer\nend",
+    "the namespace as a class" => "class ::Prism\nend",
+    "the namespace as an alias" => "module Other\nend\nmodule Prism = Other" }.each do |label, declaration|
+    it "stands the copy down to a signature that declares #{label}" do
       without_prism_sig
 
       expect(copy_loaded?(virtual_rbs: [["inline.rb", declaration]])).to be(false)
     end
   end
 
-  { "a method" => "module Prism\n  class CallNode < Prism::Node\n    def my_label: () -> String\n  end\nend",
-    "an overload" => "module Prism\n  def self.parse: (Integer) -> Integer | ...\nend",
-    "a class" => "class Prism::Extra\nend",
-    "nothing, and only names it" => "class Mine < Prism::Visitor\nend",
-    "a nested namespace of that name" => "module App\n  module Prism\n    VERSION: String\n  end\nend" }
+  { "only names the namespace" => "class Mine < Prism::Visitor\nend",
+    "declares a nested namespace of that name" => "module App\n  module Prism\n    VERSION: String\n  end\nend" }
     .each do |label, declaration|
-    it "keeps the copy beside a signature that adds #{label}" do
+    it "keeps the copy beside a signature that #{label}" do
       without_prism_sig
-      env = environment(virtual_rbs: [["inline.rb", declaration]])
-      builder = RBS::DefinitionBuilder.new(env: env)
 
-      expect(prism_buffers(env)).to include(%r{/library_sigs/})
-      %w[::Prism ::Prism::CallNode].each do |name|
-        expect(builder.build_singleton(RBS::TypeName.parse(name))).not_to be_nil
+      expect(copy_loaded?(virtual_rbs: [["inline.rb", declaration]])).to be(true)
+    end
+  end
+
+  # Beside the copy, `Token.new` took the four parameters of the library's class.
+  it "leaves a project's own signed Prism classes as the project wrote them" do
+    without_prism_sig
+    sig = "module Prism\n  class Token\n    def kind: () -> Symbol\n  end\nend\n"
+    source = "tok = Prism::Token.new(:kw, \"def\")\ntok.kind\n\"ruby\".lenght\n"
+
+    expect(findings("sig/prism.rbs" => sig, "a.rb" => source)).to eq([[3, "call.undefined-method"]])
+  end
+
+  describe "a project whose source opens the namespace" do
+    { "class" => "class Prism\n  def self.parse(text, lang) = text + lang\nend\n",
+      "module" => "module Prism\n  def self.parse(text, lang) = text + lang\nend\n",
+      "assigned class" => "Prism = Class.new do\n  def self.parse(text, lang) = text + lang\nend\n" }
+      .each do |label, source|
+      it "is not checked against the copy, for a #{label} in another file" do
+        without_prism_sig
+        calls = "Prism.parse(\"a\", \"b\").upcase\n\"ruby\".lenght\n"
+
+        expect(findings("own.rb" => source, "use.rb" => calls)).to eq([[2, "call.undefined-method"]])
       end
     end
+
+    it "keeps the copy for a class under the library's namespace" do
+      without_prism_sig
+      source = "require \"prism\"\nclass Prism::Mine < Prism::Visitor\nend\nPrism.pares(\"1\")\n"
+
+      expect(findings("a.rb" => source)).to eq([[4, "call.undefined-method"]])
+    end
+  end
+
+  # Prism 1.9 added `Node#find`. The project runs the prism it locks, not the one Rigor runs on.
+  it "does not check a project that locks another line against this line's copy" do
+    without_prism_sig
+    stub_const("Prism::VERSION", "1.8.2")
+    source = "require \"prism\"\nPrism.parse(\"1\").value.find { true }\n\"ruby\".lenght\n"
+    lock = lambda do |version|
+      "GEM\n  remote: https://rubygems.org/\n  specs:\n    prism (#{version})\n\n" \
+        "PLATFORMS\n  ruby\n\nDEPENDENCIES\n  prism\n"
+    end
+
+    expect(findings("a.rb" => source, "Gemfile.lock" => lock["1.9.0"])).to eq([[3, "call.undefined-method"]])
+    expect(findings("a.rb" => source, "Gemfile.lock" => lock["1.8.1"]).map(&:first)).to eq([2, 3])
   end
 
   # A plugin's deferred file stands down to the copy, not the other way round.

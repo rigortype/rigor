@@ -343,11 +343,14 @@ module Rigor
 
         # An `RBS::EnvironmentLoader` with every library of `libraries` that resolves added, and those libraries.
         #
+        # @param libraries — library names and `RequiredFeatures` tokens; a token for a project that opens a bundled
+        #   library's namespace in its source stands that copy down too.
         # @param signature_files — the build's own signature files, to which a bundled library copy stands down
         #   ({BundledLibrarySignatures.standing_down}).
         # @param virtual_rbs — the build's inline RBS, which it stands down to as well.
         def library_loader(libraries, signature_files = [], virtual_rbs = [])
-          standing_down = BundledLibrarySignatures.standing_down(signature_files, virtual_rbs)
+          standing_down = BundledLibrarySignatures.standing_down(signature_files, virtual_rbs) |
+                          OwnRoots.libraries(libraries)
           core_root = TypingState.current[CORE_ROOT]
           options = { repository: BundledLibrarySignatures.repository(standing_down) }
           options[:core_root] = Pathname(core_root) if core_root

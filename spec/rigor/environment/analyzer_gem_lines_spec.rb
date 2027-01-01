@@ -26,9 +26,20 @@ RSpec.describe Rigor::Environment::AnalyzerGemLines do
     end
 
     it "lists neither a gem locked on the same major nor one the lockfile does not lock" do
-      lock = locked("prism", "1.4.0").merge(locked("json", "2.7.0"))
+      lock = locked("prism", "1.9.1").merge(locked("json", "2.7.0"))
 
       expect(described_class.mismatched(lock, running: running)).to eq([])
+    end
+
+    # Issue #4166 — prism 1.9 added `Node#find` and dropped `Prism.lex_ripper`, so each side has a copy of its own.
+    it "lists prism when the two versions read different bundled copies, in either direction" do
+      expect(described_class.mismatched(locked("prism", "1.8.2"), running: running)).to eq(%w[prism])
+      expect(described_class.mismatched(locked("prism", "1.9.0"), running: running.merge("prism" => "1.8.2")))
+        .to eq(%w[prism])
+    end
+
+    it "lists no gem whose locked version it cannot read" do
+      expect(described_class.mismatched(locked("prism", "1.x!"), running: running)).to eq([])
     end
   end
 

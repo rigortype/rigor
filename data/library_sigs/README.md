@@ -8,9 +8,9 @@ the `RBS::*` classes that name `Prism::Comment` fail to build
 
 The copies here fill that hole. `Rigor::Environment::BundledLibrarySignatures` adds the one for the running `prism`'s
 release line to the RBS repository that `prism` is looked up in. RBS asks the gem's own `sig/` first, so a `prism`
-that ships one is read from there and the copy is not loaded. Nor is it loaded when it
-collides with a signature of the project, its bundle, its RBS collection or its inline RBS: two declarations of one
-constant would cost the environment on `rbs` 3.x. A signature that only adds to `Prism` keeps the copy.
+that ships one is read from there and the copy is not loaded. Nor is it loaded when the
+project declares `Prism` itself, in a signature, in inline RBS or in Ruby source: the copy then says nothing about the
+project's `Prism`, and two declarations of one constant would cost the environment on `rbs` 3.x.
 
 ```
 data/library_sigs/

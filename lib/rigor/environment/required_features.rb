@@ -2,6 +2,7 @@
 
 require_relative "../analysis/path_expansion"
 require_relative "../rooted_glob"
+require_relative "own_roots"
 
 module Rigor
   class Environment
@@ -141,12 +142,17 @@ module Rigor
       # ({RubyLibraryRoots}). Only such a feature can open a class (`RbsLoader#ruby_library_reopen?` asks it of a
       # class every declaration of which is the project's), so dropping the rest changes no diagnostic, and keeps a
       # `require "json"` edit in a project that reopens no library class out of the incremental snapshot's
-      # fingerprint and the language server's environment key. The listed features ({VENDORED_DIRS}) are kept.
+      # fingerprint and the language server's environment key. The listed features ({VENDORED_DIRS}) and the
+      # opened roots ({OwnRoots}) are kept.
       def relevant(features, names)
-        return features.to_a if features.all? { |feature| VENDORED_DIRS.key?(feature) }
+        return features.to_a if features.all? { |feature| always_relevant?(feature) }
 
         segments = names.empty? ? EMPTY_SEGMENTS : library_segments(names)
-        features.select { |feature| VENDORED_DIRS.key?(feature) || segments.include?(feature.split("/").first) }
+        features.select { |feature| always_relevant?(feature) || segments.include?(feature.split("/").first) }
+      end
+
+      def always_relevant?(feature)
+        VENDORED_DIRS.key?(feature) || OwnRoots.feature?(feature)
       end
 
       # The feature segments of the libraries that declare one of `names` as a root. Loaded lazily: the roots read
@@ -252,10 +258,11 @@ module Rigor
         NOTHING
       end
 
-      # @return `[features, declared names]`: what {.features_of} reads, and the constant names a `class` or
-      # `module` header in `source` spells, each segment on its own (`class Net::SMTP` gives `Net` and `SMTP`).
+      # @return `[features, declared names]`: what {.features_of} and {OwnRoots.features_of} read, and the constant
+      # names a `class` or `module` header in `source` spells, each segment on its own (`class Net::SMTP` gives `Net`
+      # and `SMTP`).
       def scan_source(source)
-        [features_of(source), declared_names(source)].freeze
+        [(features_of(source) + OwnRoots.features_of(source)).freeze, declared_names(source)].freeze
       end
 
       # A header on a line of its own, or inside a comment (an rbs-inline `# @rbs!` block declares

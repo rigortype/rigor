@@ -1,4 +1,4 @@
 - **[engine]** `rigor effects` no longer reports a method as exhaustive when it contains a call Rigor never evaluated. ([#4441](https://github.com/rigortype/rigor/issues/4441))
-  - **After upgrading, `rigor effects check` can exit 1 with no change to your code.** Run `rigor effects update`, review the diff, and commit the new snapshot.
+  - **Upgrade note:** after upgrading, `rigor effects check` exits 1 on a snapshot an older version wrote, with no change to your code. Run `rigor effects update`, review the diff, and commit the new snapshot.
   - An example of such a call is one in a branch whose condition Rigor folds.
-  - A method that contains one now carries the new cause `unevaluated-call`.
+  - A method that contains one now carries the new cause `unevaluated-call`, and its row in the snapshot may turn to `exhaustive: false`.

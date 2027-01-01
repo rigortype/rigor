@@ -1,2 +1,2 @@
 - **[inference]** An `Enumerator` passed to a parameter declared `Enumerable[...]` is accepted when its element type fits, so `count([1].each)` against `(Enumerable[Integer]) -> Integer` no longer reports `call.argument-type-mismatch`. ([#4527](https://github.com/rigortype/rigor/pull/4527))
-  - An instance of a generic class that has another number of type arguments than the ancestor the parameter names, such as `StrMap[Integer]` where `class StrMap[V] < Hash[String, V]` meets `Hash[String, Integer]`, is no longer reported either; its element types are not compared.
+  - An `Enumerator::Lazy` is read the same way, and an `Enumerator::Chain` is accepted where `Enumerator[...]` is expected.

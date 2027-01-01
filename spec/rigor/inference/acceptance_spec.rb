@@ -517,10 +517,11 @@ RSpec.describe Rigor::Inference::Acceptance do
       end
     end
 
-    it "is maybe when a subclass declares another number of type_args than its ancestor" do
-      enumerator = Rigor::Type::Combinator.nominal_of("Enumerator", type_args: [int_nominal, str_nominal])
+    it "projects a chain's element onto a two-argument Enumerator" do
       chain = Rigor::Type::Combinator.nominal_of("Enumerator::Chain", type_args: [int_nominal])
-      expect(accepts(enumerator, chain)).to be_maybe
+      enum = ->(arg) { Rigor::Type::Combinator.nominal_of("Enumerator", type_args: [arg, Rigor::Type::Combinator.top]) }
+      expect(accepts(enum.call(int_nominal), chain)).to be_yes
+      expect(accepts(enum.call(str_nominal), chain)).to be_no
     end
   end
 

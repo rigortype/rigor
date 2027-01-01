@@ -187,6 +187,12 @@ lib/rigor/inference/direct_ivar_writes.rb:
   producers:
     Rigor::Inference::DirectIvarWrites: NON_RUNNING_NODES lists a def and a class, module or singleton class body only as code that does not run on the callee's self; it derives no declaration context
     Rigor::Inference::DirectIvarWrites#collect: stops the write search at a def, class, module or singleton class body (#2039); the callee it reads comes from Scope#user_def_for and the resolution chain, and it derives no declaration context
+lib/rigor/inference/erased_key_lookup/census.rb:
+  computes: the parent of each node and every mention of each local and instance variable of one file, for call.possible-nil-receiver's lookup by an array's element (#4226)
+  producers:
+    Rigor::Inference::ErasedKeyLookup::Census: 'issue #4226, FRAMES lists the nodes that open a local scope (a def, a class, module or class << body, a block, a lambda, the program) and OUTER_PARTS the part of one that runs outside it; it names no class and derives no declaration context'
+    Rigor::Inference::ErasedKeyLookup::Census#open_name?: 'issue #4226, asks only whether an interpolated string stands in a class, module or class << body outside a def, where a macro may take it as a name; it names no class and derives no declaration context'
+    Rigor::Inference::ErasedKeyLookup::Census#visit: 'issue #4226, keeps the stack of those nodes to find the one that declares a local by its depth; it names no class, computes no Module.nesting and derives no declaration context'
 lib/rigor/inference/exited_arm_locals.rb:
   computes: the locals an exiting branch declares that read nil after the merge
   producers:

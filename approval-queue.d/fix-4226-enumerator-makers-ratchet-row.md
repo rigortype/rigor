@@ -21,7 +21,7 @@ list of two of its selectors.
 ## Decision
 
 Record the row with the reason `NAMED_ENUMERATION`. The list says which calls take a method's name, not what they do to
-their receiver. #3717 introduced the ratchet with rows of this kind.
+their receiver. #3717, ratified on 2026-12-08, introduced the ratchet with rows of this kind.
 
 The entry first named issue #4367 as its precedent, whose own row was still waiting in this queue. The gate compared PR
 numbers only and let it pass; it now takes no issue as a precedent.

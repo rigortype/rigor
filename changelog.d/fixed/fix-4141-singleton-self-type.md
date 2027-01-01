@@ -1,1 +1,2 @@
 - **[environment]** A signature that gives a module a singleton self type (`module M : singleton(X)`) no longer aborts the run with a `NoMethodError`. ([#4146](https://github.com/rigortype/rigor/pull/4146))
+  - Where such a self type leads back to itself, the class reads `Dynamic[top]` and `rbs.coverage.definition-build-failed` names the chain ([#4348](https://github.com/rigortype/rigor/pull/4348)).

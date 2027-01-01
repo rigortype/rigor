@@ -1,0 +1,1 @@
+- **[rbs]** `minmax_by` without a block now answers an `Enumerator`, so `[1, 2].minmax_by.peek` is no longer reported as an undefined method. ([#4096](https://github.com/rigortype/rigor/pull/4096))

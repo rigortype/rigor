@@ -347,7 +347,8 @@ through that script needs no separate run):
    `agents/pi-harness/scripts/land-when-green.sh` marks the PR ready, waits for that run, and runs
    `bin/land-pr` only when step 3's advisory jobs finished on it without a warning; when one warned
    or has no verdict, it stops (exit 6) with the run's link: read the summary, and land by hand once the warning is answered or
-   accepted. Re-push it (`bin/lane-push`) only when it is `CONFLICTING`, which starts no CI
+   accepted. A Muse Spark orchestrator lands only through `land-approved.sh` beside it, which first checks both
+   co-primary approvals ([ADR-115](../adr/115-pi-multi-model-harness.md)). Re-push it (`bin/lane-push`) only when it is `CONFLICTING`, which starts no CI
    and cannot enter the queue, or when the queue drops it. A PR held by step 3's allocation rule
    (read on the full run, so after `gh pr ready`) is not queued until that hold is resolved. A PR
    that changes a skill also needs its `waza` review comment; until one is posted it stays Draft. A

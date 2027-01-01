@@ -48,12 +48,17 @@ decision, a skill PR without its `waza` comment) waits for a human, whatever you
   holds, and only this way:
   1. `RIGOR_CLAIM_SESSION=<id> bin/rigor-claim take --pr N`, with one id of your own for the whole
      landing. If another session holds the PR, leave it.
-  2. `RIGOR_CLAIM_SESSION=<id> agents/pi-harness/scripts/land-when-green.sh N <reviewed-head-sha>`, in
-     the background with its output in a log, followed by `echo "exit $?"` into the same log. It marks the PR ready and
+  2. Post every review as a [review record](../contracts/README.md#review-record), then run
+     `RIGOR_CLAIM_SESSION=<id> agents/pi-harness/scripts/land-approved.sh N <reviewed-head-sha>`, in
+     the background with its output in a log, followed by `echo "exit $?"` into the same log. It stops
+     unless the records show that both co-primaries approved that head. It then marks the PR ready and
      waits for CI itself, so do not poll CI beside it. A merge releases the claim.
   3. Read the exit status in the log. 0: merged. 3: the head moved, so the new commits need a review
-     first. 4: CI is red, so the PR goes back to the lane. Anything else: hand the PR to a human with
-     the log.
+     first. 4: CI is red, so the PR goes back to the lane. 7: the records do not show the approvals,
+     and the log says why. Post a record you left out, correct one whose form does not match its own
+     report, or get the missing review. Never write a record for a review that did not happen, and
+     never change what a report said. Anything else (8: the check could not run), and a 7 you cannot
+     resolve that way: hand the PR to a human with the log.
   4. On every status but 0, run `RIGOR_CLAIM_SESSION=<id> bin/rigor-claim drop --pr N`, and take the
      claim again before the next try. The PR may by then be marked ready, or still be in the merge
      queue: check with `gh pr view N` and the log, and say which in the hand-over.

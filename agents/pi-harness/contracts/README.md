@@ -73,6 +73,32 @@ ReviewOutput:
 checklist carried neither. One report shape means a review run here can be landed by a coordinator
 reading the same fields, and a review run under Claude Code can be landed by this harness.
 
+### Review record
+
+As each report returns, before any fix or landing, the orchestrator posts it as a PR comment of its
+own. A pass that did not run gets none. `scripts/check-approvals.rb` reads these comments before a
+Muse Spark landing:
+
+```text
+This comment was written by an AI agent (<model>).
+
+Review report <k> (head <the 40-character SHA the report names>)
+Reviewer: <the model id the pass ran on: xai/grok-4.6 | acp/muse-wonder | acp/muse-spark | …>
+
+<the fixed report, verbatim: its counts, `Verdict (head <sha>)` and `Severe remaining` lines included>
+
+Verdict: Approved | Needs fix
+```
+
+- Every line in the comment that looks like one of these fields has to parse and agree with the
+  others. A comment that looks like a report and is not a clear record stops the landing, so quote
+  no other report's counts or verdict in it.
+- In any other PR comment, start no line with `Review report` and put in no counts, `Severe remaining`
+  or verdict line.
+- Correct a record's form when the check cannot read it, and only to match the report it carries.
+- `<k>` counts every report on the PR (`docs/agents/contribution-flow.md` § "Landing a pull request"
+  step 5), so a co-primary round posts two.
+
 ## Interactive queues (QueueTurn)
 
 Used by `/queue-release` and `/queue-survey` (skills `rigor-queue-release`,

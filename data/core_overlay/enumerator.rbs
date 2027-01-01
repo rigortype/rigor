@@ -9,7 +9,7 @@
 # `grep`, `grep_v`, `flat_map` / `collect_concat`, `take`, `take_while`,
 # `drop`, `drop_while`, `uniq`, `zip`, `filter_map`). Upstream `ruby/rbs`
 # declares none of them on `Enumerator::Lazy` — its whole body is `force`
-# plus `compact` and `eager` — so dispatch walks up to `Enumerable` and
+# plus `compact` and, from rbs 4.0, `eager` — so dispatch walks up to `Enumerable` and
 # adopts THAT class's eager return type:
 #
 #   [1, 2, 3].lazy.map { |x| x * 2 }   # Enumerable#map -> Array[U], not Lazy
@@ -44,7 +44,7 @@
 # Issue #3954 — this file loads only under rbs `< 4.3` (`RBS_LINE_CORE_OVERLAYS`): 4.3.0 core
 # declares all of these methods itself (aliases included), and redeclaring them here degraded
 # the whole class.
-# `compact`, `eager` and `force` are upstream already and MUST NOT be
+# `compact`, `force` and, from rbs 4.0, `eager` are upstream and MUST NOT be
 # duplicated in the class — a second declaration of a method `rbs` core
 # already declares in this class is a `DuplicatedMethodDefinitionError`,
 # which degrades the whole class to `Dynamic[top]`.

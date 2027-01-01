@@ -75,6 +75,48 @@ RSpec.describe "the Ruby 4.0 surface rbs 4.4 no longer declares", type: :runner 
       end
     end
 
+    it "finds the methods the project adds to the class on every guard's true edge" do
+      sig = { "lock.rbs" => "class Lock\n  def monitor: () -> Monitor\n  def queue: () -> Queue\nend\n" }
+      expect(reports(<<~RUBY, sig: sig)).to eq([[14, "call.undefined-method"]])
+        class Monitor
+          def mine = 1
+        end
+        class Queue
+          def mine = 1
+        end
+        monitor = Lock.new.monitor
+        queue = Lock.new.queue
+        monitor.mine if monitor.is_a?(Monitor)
+        monitor.mine if monitor.instance_of?(Monitor)
+        queue.mine if Queue === queue
+        case queue
+        when Queue then queue.mine
+        end; monitor.no_such_method if monitor.is_a?(Monitor)
+      RUBY
+    end
+
+    it "finds a refinement of the class on a value typed from a signature" do
+      sig = { "lock.rbs" => "class Lock\n  def monitor: () -> Monitor\n  def mutex: () -> Mutex\nend\n" }
+      # rbs 3.x does not declare the top-level `using`, which is another rule's report.
+      undefined = reports(<<~RUBY, sig: sig).select { |_, rule| rule == "call.undefined-method" }
+        module Twice
+          refine Monitor do
+            def twice = 2
+          end
+          refine Mutex do
+            def twice = 2
+          end
+        end
+        using Twice
+        Lock.new.monitor.twice
+        Lock.new.mutex.twice
+        monitor = Lock.new.monitor
+        monitor.twice
+        monitor.no_such_method
+      RUBY
+      expect(undefined).to eq([[14, "call.undefined-method"]])
+    end
+
     it "keeps the class's methods on the true edge, and another class on the false edge" do
       sig = { "holder.rbs" => <<~RBS }
         class Holder

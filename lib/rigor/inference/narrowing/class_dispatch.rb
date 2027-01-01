@@ -122,9 +122,11 @@ module Rigor
           return exact_nominal_to_class(nominal, class_name, context) if context.exact
 
           case class_ordering(nominal.class_name, class_name, context)
-          when :superclass then Type::Combinator.nominal_of(class_name)
+          # `:equal` is an RBS alias of the nominal's class. The edge takes the guard's spelling, under which the
+          # project's own reopening of the class is recorded.
+          when :equal, :superclass then Type::Combinator.nominal_of(class_name)
           when :disjoint then Type::Combinator.bot
-          when :equal, :subclass then nominal
+          when :subclass then nominal
           else
             # :unknown — the guard proved membership in a class the environment cannot order against the
             # bound (an RBS-less gem class, typically). Keeping the old bound licenses `undefined-method`
@@ -142,8 +144,7 @@ module Rigor
           return Type::Combinator.bot if context.environment.rbs_module?(class_name)
 
           case class_ordering(nominal.class_name, class_name, context)
-          when :equal then nominal
-          when :superclass then Type::Combinator.nominal_of(class_name)
+          when :equal, :superclass then Type::Combinator.nominal_of(class_name)
           else Type::Combinator.bot
           end
         end

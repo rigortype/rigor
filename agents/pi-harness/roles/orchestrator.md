@@ -49,7 +49,7 @@ decision, a skill PR without its `waza` comment) waits for a human, whatever you
   1. `RIGOR_CLAIM_SESSION=<id> bin/rigor-claim take --pr N`, with one id of your own for the whole
      landing. If another session holds the PR, leave it.
   2. `RIGOR_CLAIM_SESSION=<id> agents/pi-harness/scripts/land-when-green.sh N <reviewed-head-sha>`, in
-     the background, with its output and then `exit $?` written to a log. It marks the PR ready and
+     the background with its output in a log, followed by `echo "exit $?"` into the same log. It marks the PR ready and
      waits for CI itself, so do not poll CI beside it. A merge releases the claim.
   3. Read the exit status in the log. 0: merged. 3: the head moved, so the new commits need a review
      first. 4: CI is red, so the PR goes back to the lane. Anything else: hand the PR to a human with

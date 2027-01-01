@@ -36,8 +36,10 @@ RSpec.describe Rigor::Environment::BundledLibrarySignatures, :fresh_rbs_env do
   end
 
   def prism_buffers(env)
-    env.class_decls.select { |name, _| name.to_s.start_with?("::Prism") }.values
-       .flat_map { |entry| entry.each_decl.map { |decl| decl.location.buffer.name.to_s } }.uniq
+    entries = env.class_decls.select { |name, _| name.to_s.start_with?("::Prism") }.values
+    # rbs 3.x has no `each_decl`.
+    decls = entries.flat_map { |entry| entry.respond_to?(:each_decl) ? entry.each_decl.to_a : entry.decls.map(&:decl) }
+    decls.map { |decl| decl.location.buffer.name.to_s }.uniq
   end
 
   def copy_of(line)
@@ -60,7 +62,10 @@ RSpec.describe Rigor::Environment::BundledLibrarySignatures, :fresh_rbs_env do
       names = env.class_decls.keys.map { |name| name.to_s.delete_prefix("::") }.grep(/\A(?:Prism|RBS)(?:::|\z)/)
       loader = Rigor::Environment::RbsLoader.new(libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: [])
 
-      expect(names).to include("Prism::ParseResult", "Prism::CallNode", "RBS::AST::Ruby::CommentBlock")
+      expect(names).to include("Prism::ParseResult", "Prism::CallNode")
+      # An RBS class that names a Prism one. rbs 3.x has none.
+      rbs4 = Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.0")
+      expect(names).to include("RBS::AST::Ruby::CommentBlock") if rbs4
       undefined = names.reject { |name| loader.instance_definition(name) && loader.singleton_definition(name) }
       expect(undefined).to be_empty
       expect(loader.definition_build_failures).to be_empty

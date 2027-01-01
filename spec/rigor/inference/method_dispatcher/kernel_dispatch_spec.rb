@@ -47,6 +47,18 @@ RSpec.describe Rigor::Inference::MethodDispatcher::KernelDispatch do
       expect(dispatch(Rigor::Type::Combinator.bot)).to be_nil
     end
 
+    it "keeps a Dynamic's static part gradual, and answers no empty Array for Dynamic[nil]" do
+      dynamic = ->(facet) { Rigor::Type::Combinator.dynamic(facet) }
+      expect(dispatch(dynamic.call(array_of(nominal("String"))))).to eq(array_of(dynamic.call(nominal("String"))))
+      expect(dispatch(dynamic.call(nominal("String")))).to eq(array_of(dynamic.call(nominal("String"))))
+      expect(dispatch(dynamic.call(constant_of(nil)))).to eq(array_of(Rigor::Type::Combinator.untyped))
+    end
+
+    it "gives a union member it cannot prove an unknown element" do
+      union = union_of(nominal("Integer"), Rigor::Type::Combinator.untyped)
+      expect(dispatch(union)).to eq(array_of(union))
+    end
+
     it "converts a Hash shape through to_a, keeping the per-entry tuple" do
       shape = Rigor::Type::Combinator.hash_shape_of({ a: constant_of(1) })
       expect(dispatch(shape)).to eq(tuple_of(tuple_of(constant_of(:a), constant_of(1))))

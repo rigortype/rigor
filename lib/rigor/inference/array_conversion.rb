@@ -55,7 +55,7 @@ module Rigor
         def array_conversion_free?(class_name, scope, to_a: nil)
           name = class_name.to_s.delete_prefix("::")
           return kernel_array_free?(name, scope) if to_a == :any
-          return false if project_defines_array_conversion?(name, scope, to_a ? KERNEL_ARRAY_HOOKS : ARRAY_CONVERSION_HOOKS)
+          return false if to_a ? project_converts?(name, scope) : project_defines_array_conversion?(name, scope)
           return true if ARRAY_CONVERSION_FREE_CORE_CLASSES.include?(name)
           return false if scope.nil? || ARRAY_SUPERCLASSES.include?(name)
 
@@ -64,10 +64,34 @@ module Rigor
 
         private
 
+        # {.project_defines_array_conversion?} with `to_a`, and with the `def`s other files write, which the existence
+        # table that one reads leaves out. Only a name the project defines somewhere is looked up, and asking that files
+        # the edge a later `def` of it fires, on whichever owner it lands (ADR-46).
+        def project_converts?(name, scope)
+          hooks = KERNEL_ARRAY_HOOKS.select { |hook| scope.project_method_name?(hook) }
+          return true if hooks.any? { |hook| project_def?(name, hook, scope) }
+
+          patched = scope.environment&.project_patched_methods
+          hooks = KERNEL_ARRAY_HOOKS unless patched.nil? || patched.empty?
+          project_defines_array_conversion?(name, scope, hooks)
+        end
+
+        def project_def?(name, hook, scope)
+          return true unless scope.user_def_through_ancestors(name, hook).first.nil?
+
+          owners_beside(name, scope).any? { |owner| !scope.user_def_for(owner, hook).nil? }
+        end
+
+        # The RBS ancestors of `name` and the default owners, whose reopening reaches the instance.
+        def owners_beside(name, scope)
+          [*MethodDispatcher::RbsDispatch::MethodLookup.rbs_instance_ancestor_names(name, scope.environment),
+           *ARRAY_CONVERSION_DEFAULT_OWNERS.map { |owner| owner.delete_prefix("::") }]
+        end
+
         def kernel_array_free?(name, scope)
           return false if ARRAY_SUPERCLASSES.include?(name) || scope.discovery.declared_module?(name)
           return false if scope.environment&.rbs_module?(name)
-          return false if project_defines_array_conversion?(name, scope, KERNEL_ARRAY_HOOKS)
+          return false if project_converts?(name, scope)
 
           known = Rigor::Reflection.rbs_class_known?(name, environment: scope.environment)
           return false if known && !rbs_hooks_absent?(name, scope.environment, KERNEL_ARRAY_HOOKS)
@@ -76,21 +100,27 @@ module Rigor
         end
 
         # Whether the ancestry the project's source gives `name` is known to its end and nothing RBS declares on it
-        # converts. The `def`s on it are {.project_defines_array_conversion?}'s. `settle` declines a chain that may hold a
-        # module it does not list, and files the classes read (ADR-46).
+        # converts. The `def`s on it are {.project_converts?}'s. Whichever way it answers it files the
+        # classes it read and the names it missed (ADR-46).
         def source_ancestry_free?(name, scope)
           chain = Scope::ResolutionChain.for(scope, name, :instance, :methods)
+          chain.record(scope)
           chain.record_external_absence
-          return false if opaque_ancestry?(chain, scope)
-          return false unless %i[to_ary to_a].all? { |hook| chain.settle(scope, nil, unknown_for: hook) { nil } == :chain }
-
-          chain.entries.all? { |entry| !entry.external? || external_free?(entry, scope) }
+          chain.entries.each do |entry|
+            Analysis::DependencyRecorder.read_missing(:class, entry.last_segment) unless entry.external?
+          end
+          !open_ancestry?(chain, scope) &&
+            chain.entries.all? { |entry| !entry.external? || external_free?(entry, scope) }
         end
 
-        # A `Data.define` superclass is not in the tables but is known: `Data` has no conversion.
-        def opaque_ancestry?(chain, scope)
-          chain.truncated? ||
-            (chain.opaque_tail?(scope) && chain.level_classes.none? { |name| name && scope.data_member_layout(name) })
+        # Whether the chain may hold an ancestor it does not list: it was cut, it ends in a superclass no table names,
+        # or a mixin may add a module to it. A `Data.define` superclass is not in the tables but is known: `Data` has
+        # no conversion.
+        def open_ancestry?(chain, scope)
+          return true if chain.truncated? || chain.wildcard_mixin?
+          return true if chain.opaque_tail?(scope) && scope.data_member_layout(chain.level_classes.last).nil?
+
+          %i[to_ary to_a].any? { |hook| Scope::ResolutionChain::ClassMixed.open?(scope, chain, hook) }
         end
 
         # An ancestor the chain does not walk: one RBS declares, or a project class or module with an empty body.
@@ -99,7 +129,7 @@ module Rigor
           known = entry.candidates.find { |name| Rigor::Reflection.rbs_class_known?(name, environment: environment) }
           return !entry.declared_name(scope).nil? if known.nil?
 
-          !project_defines_array_conversion?(known, scope, KERNEL_ARRAY_HOOKS) &&
+          !project_converts?(known, scope) &&
             rbs_hooks_absent?(known, environment, KERNEL_ARRAY_HOOKS)
         end
 
@@ -110,9 +140,7 @@ module Rigor
         def project_defines_array_conversion?(name, scope, hooks = ARRAY_CONVERSION_HOOKS)
           return false if scope.nil?
 
-          owners = [name,
-                    *MethodDispatcher::RbsDispatch::MethodLookup.rbs_instance_ancestor_names(name, scope.environment),
-                    *ARRAY_CONVERSION_DEFAULT_OWNERS.map { |owner| owner.delete_prefix("::") }].uniq
+          owners = [name, *owners_beside(name, scope)].uniq
           patched = scope.environment&.project_patched_methods
           patched = nil if patched && patched.empty?
           hooks.any? do |hook|

@@ -126,7 +126,8 @@ module Rigor
           Type::Combinator.nominal_of("Array", type_args: [unknown_element])
         end
 
-        # The elements come from a conversion the project or a gem wrote, or may have written, whose return this tier does not infer.
+        # The elements come from a conversion the project or a gem wrote, or may have written. This tier does not
+        # infer its return.
         def unknown_element = DynamicOrigin.untyped(DynamicOrigin::INFERRED_RETURN_UNTYPED)
 
         def below_hash?(class_name, environment)

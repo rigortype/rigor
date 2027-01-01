@@ -1,0 +1,142 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+# Issue #4544 — `Kernel#Array(v)` is `[]` for nil, then what `to_ary` answers, then what `to_a` answers, then `[v]`.
+# Every row was run on Ruby 4.0.10. `Array[Dynamic[top]]` is the answer where a conversion exists, or may exist, whose
+# elements Rigor does not know.
+RSpec.describe "Kernel#Array over a value that converts (#4544)", type: :runner do
+  def findings(source, **)
+    analyze(source, **).diagnostics.reject { |d| d.severity == :info }.map(&:message)
+  end
+
+  def dumped(source, sig: {})
+    analyze(%(require "rigor/testing"\ninclude Rigor::Testing\n#{source}), sig: sig)
+      .diagnostics.filter_map do |diagnostic|
+        diagnostic.message.delete_prefix("dump_type: ") if diagnostic.message.start_with?("dump_type")
+      end
+  end
+
+  # The type of `Array(v)` for a parameter `v` a signature types.
+  def dumped_param(type, source: "", sig: "")
+    dumped("#{source}\nclass Holder\n  def run(v)\n    dump_type(Array(v))\n  end\nend\n",
+           sig: { "holder.rbs" => "class Holder\n  def run: [T] (#{type} v) -> void\nend\n#{sig}" })
+  end
+
+  let(:unknown) { ["Array[Dynamic[top]]"] }
+
+  it "reports nothing for the issue's programs, and still reports a misspelling on an element" do
+    expect(findings("a = Array(1..3)\nputs a.first + 1\n")).to eq([])
+    mutated = "TABLE = { a: 1 }\ndef grow = TABLE[:b] = 2\nArray(TABLE).first.last\n" \
+              "LIST = [1]\ndef more = LIST << 2\nArray(LIST).first.succ\n"
+    expect(findings(mutated)).to eq([])
+    expect(findings("Array(1..3).first.upcasex\n")).to eq(["undefined method `upcasex' for 1"])
+    expect(findings("Array(1).first.upcase\n")).to eq(["undefined method `upcase' for 1"])
+  end
+
+  {
+    "Range[Integer]" => "Array[Integer]",
+    "Set[Symbol]" => "Array[Symbol]",
+    "Enumerator[Integer, void]" => "Array[Integer]",
+    "Enumerator::Lazy[Integer, void]" => "Array[Integer]",
+    "MatchData" => "Array[String?]",
+    "Integer | Range[String] | nil" => "Array[Integer | String]"
+  }.each do |type, answer|
+    it "answers the elements of a #{type} typed by a signature" do
+      expect(dumped_param(type)).to eq([answer])
+    end
+  end
+
+  it "answers a literal Range, ENV and a Time as their to_a does" do
+    %w[(1..3) ("a".."c") ENV Time.now].each do |value|
+      converted, explicit = dumped("dump_type(Array(#{value}))\ndump_type(#{value}.to_a)\n")
+      expect(converted).to eq(explicit)
+    end
+  end
+
+  {
+    "a Struct" => "V = Struct.new(:a)",
+    "a to_a" => "class V; def initialize(*) = nil; def to_a = [1]; end",
+    "a to_ary" => "class V; def initialize(*) = nil; def to_ary = [1]; end",
+    "a private to_a" => "class V; def initialize(*) = nil; private def to_a = [1]; end",
+    "an inherited to_a" => "class B; def initialize(*) = nil; def to_a = [1]; end\nclass V < B; end",
+    "a mixed-in to_a" => "module M; def to_a = [1]; end\nclass V; include M; def initialize(*) = nil; end",
+    "an aliased to_a" => "class V; def initialize(*) = nil; def xs = [1]; alias to_a xs; end",
+    "method_missing" => "class V; def initialize(*) = nil; def method_missing(n, *) = n == :to_a ? [7] : super; end",
+    "Enumerable" => "class V; include Enumerable; def initialize(*) = nil; def each = yield(1); end",
+    "an unnamed mixin" => "MODS = [Enumerable]\nclass V; include(*MODS); def initialize(*) = nil; end",
+    "a superclass with no RBS" => "class V < ActiveSupport::HashWithIndifferentAccess; end",
+    "a mixin with no RBS" => "class V; include Unknown::Mod; def initialize(*) = nil; end",
+    "a Class.new(Hash) superclass" => "V = Class.new(Hash)",
+    "a Data with its own to_a" => "V = Data.define(:a) { def to_a = [1] }"
+  }.each do |label, source|
+    it "claims no element for a class with #{label}" do
+      expect(dumped("#{source}\ndump_type(Array(V.new(1)))\n")).to eq(unknown)
+    end
+  end
+
+  it "claims no element where the value may be anything" do
+    %w[Object Kernel Comparable].each { |type| expect(dumped_param(type)).to eq(unknown) }
+    expect(dumped_param("M", source: "module M; def hi = 1; end", sig: "module M\nend\n")).to eq(unknown)
+  end
+
+  it "claims no element for a signature's to_ary, or a to_a that answers no Array" do
+    sig = "class Ary\n  def to_ary: () -> Array[Symbol]\nend\nclass Odd\n  def to_a: () -> nil\nend\n"
+    expect(dumped_param("Ary", sig: sig)).to eq(unknown)
+    expect(dumped_param("Odd", sig: sig)).to eq(unknown)
+  end
+
+  it "claims no element for a core class whose to_a, or Object's, the project writes" do
+    expect(dumped("class Range\n  def to_a = [:x]\nend\ndump_type(Array(1..3))\n")).to eq(unknown)
+    expect(dumped("class Object\n  def to_a = [:x]\nend\ndump_type(Array(1))\n")).to eq(unknown)
+  end
+
+  it "claims no element when a pre_eval: file writes Range#to_a" do
+    files = { "code.rb" => %(require "rigor/testing"\ninclude Rigor::Testing\ndump_type(Array(1..3))\n),
+              "patches/range.rb" => "class Range\n  def to_a = [:x]\nend\n" }
+    dumps = analyze(files: files, config: { "pre_eval" => ["patches/range.rb"] }).diagnostics.map(&:message)
+    expect(dumps.grep(/\Adump_type: /)).to eq(["dump_type: Array[Dynamic[top]]"])
+  end
+
+  # `[v]`, as before.
+  {
+    "no conversion" => "class V; def initialize(*) = nil; end",
+    "an empty body" => "class V; end",
+    "a superclass RBS knows" => "class V < StandardError; end",
+    "mixins that do not convert" =>
+      "module M; end\nmodule N; def n = 1; end\n" \
+      "class V; include Comparable; include M; include N; def initialize(*) = nil; end"
+  }.each do |label, source|
+    it "keeps the one element for a class with #{label}" do
+      expect(dumped("#{source}\ndump_type(Array(V.new))\n")).to eq(["Array[V]"])
+    end
+  end
+
+  it "keeps the one element for a scalar, a Proc, a class and a Data" do
+    source = "P = Data.define(:a)\nclass Q < Data.define(:a); def q = 1; end\n" \
+             "dump_type(Array(1))\ndump_type(Array(\"a\"))\ndump_type(Array(:a))\ndump_type(Array(-> {}))\n" \
+             "dump_type(Array(String))\ndump_type(Array(P.new(a: 1)))\ndump_type(Array(Q.new(a: 1)))\n"
+    expect(dumped(source)).to eq(["Array[1]", "Array[\"a\"]", "Array[:a]", "Array[Proc]", "[singleton(String)]",
+                                  "[P(a: 1)]", "[Q(a: 1)]"])
+  end
+
+  it "joins what each member of a union contributes" do
+    source = "class V; def to_a = [1]; end\nclass W; end\nP = Data.define(:a)\n" \
+             "dump_type(Array(rand > 0.5 ? V.new : W.new))\ndump_type(Array(rand > 0.5 ? 1 : P.new(a: 1)))\n"
+    expect(dumped(source)).to eq(["Array[Dynamic[top] | W]", "Array[1 | P(a: 1)]"])
+  end
+
+  it "keeps the elements of a constant a method mutates gradual, and never answers an empty Array" do
+    source = "H = { a: 1 }\ndef h = H[:b] = 2\nL = [1]\ndef l = L << 2\nS = +\"x\"\ndef s = S << \"y\"\n" \
+             "E = {}\ndef e = E[:b] = 2\n" \
+             "dump_type(Array(H))\ndump_type(Array(L))\ndump_type(Array(S))\ndump_type(Array(E))\n"
+    pairs = "Array[Dynamic[[Dynamic[top], Dynamic[top]]]]"
+    expect(dumped(source)).to eq([pairs, "Array[Dynamic[top]]", "Array[Dynamic[String]]", pairs])
+  end
+
+  # Guard: these never reach a conversion.
+  it "leaves an untyped value, an interface and a type variable to the RBS overloads" do
+    answers = ["untyped", "_Each[Integer]", "T"].map { |type| dumped_param(type) }
+    expect(answers).to all(eq(["Dynamic[Array[Dynamic[top]] | [Dynamic[top]]]"]))
+  end
+end

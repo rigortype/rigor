@@ -160,7 +160,8 @@ RSpec.describe "Kernel#Array over a value that converts (#4544)", type: :runner 
   end
 
   it "keeps each pair of a Hash whose values differ" do
-    expect(dumped("dump_type(Array({ a: 1, \"b\" => :c }).first.size)\n")).to eq(["2"])
+    expect(dumped("dump_type(Array({ a: 1, \"b\" => :c }))\n"))
+      .to eq(["Array[[Dynamic[top] | String, Dynamic[top] | Symbol] | [Dynamic[top] | Symbol, Dynamic[top] | Integer]]"])
   end
 
   it "keeps no literal of a Set of nil" do

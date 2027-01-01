@@ -10,8 +10,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::KernelDispatch do
   def tuple_of(*elements) = Rigor::Type::Combinator.tuple_of(*elements)
   def union_of(*members) = Rigor::Type::Combinator.union(*members)
 
-  def dispatch(arg)
-    described_class.try_dispatch(cc(receiver: receiver, method_name: :Array, args: [arg]))
+  def dispatch(arg, **rest)
+    described_class.try_dispatch(cc(receiver: receiver, method_name: :Array, args: [arg], **rest))
   end
 
   describe ".try_dispatch on Kernel#Array" do
@@ -80,14 +80,15 @@ RSpec.describe Rigor::Inference::MethodDispatcher::KernelDispatch do
 
     it "widens every half of a narrowed Hash shape, a class among them" do
       shape = Rigor::Type::Combinator.hash_shape_of({ a: nominal("Integer") })
-      expect(dispatch(Rigor::Type::Combinator.difference(shape, Rigor::Type::Combinator.hash_shape_of({}))))
-        .to eq(array_of(grown_pair))
+      narrowed = Rigor::Type::Combinator.difference(shape, Rigor::Type::Combinator.hash_shape_of({}))
+      expect(dispatch(narrowed, environment: Rigor::Environment.default)).to eq(array_of(grown_pair))
     end
 
     it "converts a Range and a Set without a scope, as RBS declares their to_a" do
       set = Rigor::Type::Combinator.nominal_of("Set", type_args: [nominal("Symbol")])
-      expect(dispatch(constant_of(1..2))).to eq(tuple_of(constant_of(1), constant_of(2)))
-      expect(dispatch(set)).to eq(array_of(nominal("Symbol")))
+      environment = Rigor::Environment.default
+      expect(dispatch(constant_of(1..2), environment: environment)).to eq(tuple_of(constant_of(1), constant_of(2)))
+      expect(dispatch(set, environment: environment)).to eq(array_of(nominal("Symbol")))
     end
 
     it "declines methods other than :Array (Integer with non-refined arg falls through to RBS)" do

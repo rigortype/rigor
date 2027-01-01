@@ -109,8 +109,6 @@ RSpec.describe "agents/pi-harness/scripts/land-approved.sh" do
     "Muse Wonder on this head after Muse Spark on an earlier one" => -> { [[spark(head: old_sha), grok, wonder]] },
     "a comment that talks about a review without reporting one" =>
       -> { [[comment("The severe finding of the last review is fixed; its verdict stands."), grok, wonder]] },
-    "an answer to an earlier report" =>
-      -> { [[comment("Review report 2's three older gaps are filed: see the issue."), grok, wonder]] },
     "a Needs fix by someone outside the repository" =>
       -> { [[grok, wonder, opus(verdict: "Needs fix", by: "CONTRIBUTOR")]] }
   }.each do |name, pages|
@@ -179,6 +177,11 @@ RSpec.describe "agents/pi-harness/scripts/land-approved.sh" do
     "a refusal" => "Not approved",
     "a verdict in a table" => "| Verdict | Needs fix |",
     "a verdict in HTML" => "<b>Verdict:</b> Needs fix",
+    "a verdict in an HTML table" => "<td>Verdict</td><td>Needs fix</td>",
+    "a verdict between code marks that read as a tag" => "Checked `a <b`. Verdict: Needs fix -> S1 open",
+    "a remaining line between code marks that read as a tag" => "for i <n: Severe remaining: yes, see x -> y",
+    "a Needs fix in a numbered list" => "2. Needs fix",
+    "a report titled after an earlier one" => "### Review report 3's findings\n\n1. [Severe] the gate passes",
     "the report's own verdict line" => "Verdict (head #{'a' * 40}): broken",
     "a heading with no report" => "> Review report (to follow)"
   }.each do |name, text|
@@ -208,6 +211,7 @@ RSpec.describe "agents/pi-harness/scripts/land-approved.sh" do
                       ["Verdict (head #{'a' * 40})", "Verdict (head #{'b' * 40})"],
                       ["Verdict (head #{'a' * 40})", "Verdict (head #{'a' * 9})"]],
     "verdict" => [["- Verdict: Approved\n", ""], ["- Verdict: Approved", "- Verdict: Approved with changes"],
+                  ["- Verdict: Approved", "- [ ] Verdict: Approved"], ["- Verdict: Approved", "❌ Verdict: Approved"],
                   ["Findings:", "**Verdict:** Needs fix"], ["Findings:", "Verdict: Needs fix (body)"],
                   ["Findings:", "Needs fix: S1 is open"], ["the parser is sound", "needs a fix"],
                   ["the parser is sound", "not approved"]]

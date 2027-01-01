@@ -36,14 +36,14 @@ TRUSTED = %w[OWNER MEMBER COLLABORATOR].freeze
 # The rule bin/land-pr counts reports by: such a line among the comment's first six.
 HEADING = /\A[#* ]*Review report [0-9]{1,2}(?:[^0-9]|\z)/
 
-# Each field: the lines that claim to give it, and the form that gives its value. Both read a line without its
-# Markdown decoration. The report's own verdict line (`Verdict (head <sha>): …`) gives two fields.
+# Each field: the lines that claim to give it, tried on every rendering of a line (`renderings`), and the form
+# that gives its value, read from the plain one only. A claim with no value makes the record unclear. The
+# report's own verdict line (`Verdict (head <sha>): …`) gives two fields.
 REPORT_VERDICT = /\Averdict \(head/i
 FIELDS = {
-  # `Review report 2's gaps are filed` answers a report and is none.
-  "heading" => [/\Areview report\b(?! \d+['’]s)/i, /\AReview report \d{1,2}\b.*\bhead ([0-9a-f]{40})\b/],
+  "heading" => [/\A(?:\d\W+)?review report\b/i, /\AReview report \d{1,2}\b.*\bhead ([0-9a-f]{40})\b/],
   "reviewer" => [/\Areviewer:/i, %r{\AReviewer: ([\w.-]+/[\w.-]+?)(?::\w+)?\z}],
-  "severe" => [/\Asevere\W*\d|severe\W*\d+\W+(?:moderate|minor|nit)|\d+\W+severe\W+\d+\W+(?:moderate|minor|nit)/i,
+  "severe" => [/\Asevere\W*\d|severe\W*\d+\W+(?:moderate|minor|nit)/i,
                /\ASevere (\d+) \| Moderate \d+ \| Minor \d+ \| Nit \d+/i],
   "remaining" => [/\Asevere (?:\w+ )?remaining|severe (?:\w+ )?remaining\W*(?:yes|no)\b/i,
                   /\ASevere remaining: (yes|no)\b/i],
@@ -68,22 +68,28 @@ def utf8(text)
   text.dup.force_encoding(Encoding::UTF_8).scrub
 end
 
-# A line without its Markdown: HTML tags, emphasis, code and quote marks anywhere, then whatever precedes its
-# first word (a heading, list or table mark, an emoji).
+# A line without its Markdown: emphasis, code and quote marks anywhere, then a heading or list marker in front.
 def plain(line)
-  line.gsub(%r{</?\w[^>]*>|[*_`>#~]}, "").sub(/\A(?:[^\p{L}\p{N}]+|\d+[.)]\s+)*/, "").strip
+  line.gsub(/[*_`>#~]/, "").sub(/\A\s*(?:[-+]\s+|\d+[.)]\s+)*/, "").strip
 end
 
-# The distinct values the lines give for one field; an unparsed line gives nil.
-def values(lines, claim, form)
-  lines.grep(claim).map { |line| line[form, 1] }.uniq
+# The ways a line may read to a person: plain, from its first word (past an emoji, a checkbox or a table mark),
+# and the same with each HTML tag a blank. They only add claims, so a mark or a stray `<` hides nothing.
+def renderings(line)
+  [line, line.gsub(%r{</?\w[^>]*>}, " ")].map { |text| plain(text) }
+                                         .flat_map { |text| [text, text.sub(/\A[^\p{L}\p{N}]+/, "")] }
+end
+
+# The distinct values the lines give for one field; a line that claims it in another form gives nil.
+def values(raw, claim, form)
+  raw.select { |line| renderings(line).any?(claim) }.map { |line| plain(line)[form, 1] }.uniq
 end
 
 # The comment's fields, or nil when nothing in it looks like a report (a `Reviewer:` line alone does not).
 def record(comment)
   raw = comment["body"].to_s.split(/\r?\n/)
   lines = raw.map { |line| plain(line) }
-  found = FIELDS.transform_values { |claim, form| values(lines, claim, form) }
+  found = FIELDS.transform_values { |claim, form| values(raw, claim, form) }
   return if (found.keys - ["reviewer"]).all? { |name| found[name].empty? }
 
   found.transform_values(&:first).merge("url" => comment["html_url"], "unclear" => unclear(found, raw, lines))

@@ -4,7 +4,7 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/rational.c
   ruby_prelude:
-  rbs_version: 4.4.0
+  rbs_version: 4.4.1
   rbs:
   - rbs/core/rational.rbs
 purity_levels:

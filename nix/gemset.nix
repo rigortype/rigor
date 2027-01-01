@@ -35,10 +35,10 @@
     platforms = [];
     source = {
       remotes = ["https://rubygems.org"];
-      sha256 = "0fj6nmcpyc8bgk15x2fhgp209i0c9z1jdixcx2xa181mczxyacsf";
+      sha256 = "16jk7k7jbhz44b86wnyy1x4adp4cxfljb69s3mb20bhxc1f1sala";
       type = "gem";
     };
-    version = "4.4.0";
+    version = "4.4.1";
   };
   tsort = {
     groups = ["default"];

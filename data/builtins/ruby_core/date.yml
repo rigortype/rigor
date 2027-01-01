@@ -4,7 +4,7 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/ext/date/date_core.c
   ruby_prelude: references/ruby/ext/date/lib/date.rb
-  rbs_version: 4.4.0
+  rbs_version: 4.4.1
   rbs:
   - rbs/stdlib/date/0/date.rbs
   - rbs/stdlib/date/0/date_time.rbs

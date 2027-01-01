@@ -1,0 +1,3 @@
+- **[rbs]** Correct Ruby 4.0 code is no longer reported when rbs 4.4 is installed. ([#4414](https://github.com/rigortype/rigor/pull/4414))
+  - A `Monitor` passed or returned where a signature says `Monitor` was a type mismatch, because rbs 4.4 makes it an alias of Ruby 4.1's `Thread::Monitor`.
+  - Methods rbs 4.4 dropped or moved to Ruby 4.1 classes were undefined: `IO::Buffer#free`, `#resize`, `#transfer` and the other memory methods, `ObjectSpace._id2ref`, `Socket.gethostbyname`, `.gethostbyaddr`, `TCPSocket.gethostbyname`, `Delegator.delegating_block`, and `OpenSSL::SSL::SSLServer#timeout`.

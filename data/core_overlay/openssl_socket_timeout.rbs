@@ -1,0 +1,22 @@
+# Rigor core overlay — supplemental signatures, rbs >= 4.4 only, loaded with
+# the `openssl` library (see `CoreOverlayTables`).
+#
+# --- OpenSSL::SSL::SocketForwarder#timeout / #timeout= ---
+#
+# rbs 4.4.0 no longer declares them on the module. Ruby 4.0's
+# `openssl/ssl.rb` defines both there, so `OpenSSL::SSL::SSLServer#timeout`
+# reported `call.undefined-method`. The signatures are rbs 4.3.0's.
+#
+# Declared on a module, so a direct `def` in a project `sig/` overrides it
+# instead of colliding (see `process.rbs`).
+module RigorCoreOverlay
+  module OpenSSLSocketTimeout
+    def timeout: () -> IO::io_timeout
+
+    def timeout=: (IO::io_timeout value) -> IO::io_timeout
+  end
+end
+
+module OpenSSL::SSL::SocketForwarder
+  include RigorCoreOverlay::OpenSSLSocketTimeout
+end

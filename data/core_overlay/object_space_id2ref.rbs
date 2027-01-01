@@ -1,0 +1,23 @@
+# Rigor core overlay — supplemental core signatures, rbs >= 4.4 only (see
+# `CoreOverlayTables::RBS_LINE_CORE_OVERLAYS`).
+#
+# --- ObjectSpace._id2ref on Ruby 4.0 ---
+#
+# rbs 4.4.0 no longer declares it. Ruby 4.0 still has it, deprecated, so a call
+# reported `call.undefined-method`. The signature is rbs 4.3.0's.
+#
+# Declared unconditionally on those lines, not gated on `target_ruby` (ADR-121
+# § Rejected alternatives; false positives outrank), and on a module, so a
+# direct `def` in a project `sig/` overrides it instead of colliding (see
+# `process.rbs`).
+#
+# Delete this file once Rigor drops Ruby 4.0.
+module RigorCoreOverlay
+  module Ruby40ObjectSpace
+    def _id2ref: (Integer id) -> untyped
+  end
+end
+
+module ObjectSpace
+  extend RigorCoreOverlay::Ruby40ObjectSpace
+end

@@ -1,0 +1,1 @@
+- **[rbs]** The Nix package and the development bundle now use rbs 4.4.0. ([#4414](https://github.com/rigortype/rigor/pull/4414))

@@ -1,0 +1,35 @@
+# Rigor core overlay — supplemental signatures, rbs >= 4.4 only, loaded with
+# the `resolv` library, whose manifest brings in `socket` (see
+# `CoreOverlayTables`).
+#
+# --- Socket's gethostby* on Ruby 4.0 ---
+#
+# rbs 4.4.0 no longer declares `Socket.gethostbyname`, `Socket.gethostbyaddr`
+# and `TCPSocket.gethostbyname`. Ruby 4.0 still has them, deprecated, so a call
+# reported `call.undefined-method`. The signatures are rbs 4.3.0's.
+#
+# Declared unconditionally on those lines, not gated on `target_ruby` (ADR-121
+# § Rejected alternatives; false positives outrank), and on a module, so a
+# direct `def` in a project `sig/` overrides it instead of colliding (see
+# `process.rbs`).
+#
+# Delete this file once Rigor drops Ruby 4.0.
+module RigorCoreOverlay
+  module Ruby40Socket
+    def gethostbyaddr: (String ip) -> [ String, Array[String], Integer, String ]
+
+    def gethostbyname: (String name) -> [ String, Array[String], Integer, String ]
+  end
+
+  module Ruby40TCPSocket
+    def gethostbyname: (String host) -> [ String, Array[String], Integer, String ]
+  end
+end
+
+class Socket
+  extend RigorCoreOverlay::Ruby40Socket
+end
+
+class TCPSocket
+  extend RigorCoreOverlay::Ruby40TCPSocket
+end

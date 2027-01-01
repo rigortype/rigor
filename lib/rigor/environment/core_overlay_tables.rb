@@ -21,6 +21,9 @@ module Rigor
         "openssl.rbs" => "openssl",
         # `socket` is not requested by name: it comes in as `resolv`'s manifest dependency.
         "addrinfo.rbs" => "resolv",
+        "socket_gethostby.rbs" => "resolv",
+        "delegator.rbs" => "delegate",
+        "openssl_socket_timeout.rbs" => "openssl",
         "csv_gaps.rbs" => "csv"
       }.freeze
       private_constant :LIBRARY_SUPPLEMENT_CORE_OVERLAYS
@@ -72,7 +75,13 @@ module Rigor
         "string.rbs" => "< 4.4",
         "json_fragment.rbs" => ">= 4.3",
         # Issue #4509 — below 4.3 rbs declares the parameter and the return `untyped`, which reports nothing.
-        "thread_handle_interrupt.rbs" => ">= 4.3"
+        "thread_handle_interrupt.rbs" => ">= 4.3",
+        # rbs 4.4.0 follows Ruby 4.1 and no longer declares these methods, or declares them on a class Ruby 4.0
+        # does not have. Ruby 4.0 still answers every one.
+        "delegator.rbs" => ">= 4.4",
+        "object_space_id2ref.rbs" => ">= 4.4",
+        "openssl_socket_timeout.rbs" => ">= 4.4",
+        "socket_gethostby.rbs" => ">= 4.4"
       }.freeze
       private_constant :RBS_LINE_CORE_OVERLAYS
 

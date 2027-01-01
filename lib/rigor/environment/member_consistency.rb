@@ -105,6 +105,17 @@ module Rigor
           "Tempfile" => %w[File IO Enumerable File::Constants Object Kernel PP::ObjectMixin].to_set.freeze
         }.freeze
 
+        # Classes RBS declares under a name the running Ruby may lack, with the name that Ruby has: rbs 4.4 follows
+        # Ruby 4.1, where `Monitor` is an alias of the core class `Thread::Monitor`, and Ruby 4.0 has `Monitor` alone.
+        # A `Monitor` written in a signature resolves to the alias's target, so a subtype check that looks classes up
+        # in the analyzer process (`Inference::HostClasses`) tries the other name before it calls the class missing.
+        # The ancestry guard spec derives the table afresh and fails on an alias missing from it.
+        HOST_NAMES_OF_RBS_CLASSES = {
+          "Thread::Monitor" => "Monitor",
+          "Thread::Monitor::ConditionVariable" => "MonitorMixin::ConditionVariable",
+          "IO::Console::Mode" => "IO::ConsoleMode"
+        }.freeze
+
         # @param loader — the project's {RbsLoader}, whose built environment answers the hierarchy.
         def initialize(loader)
           @loader = loader

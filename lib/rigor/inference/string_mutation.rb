@@ -24,8 +24,8 @@ module Rigor
       # own (ADR-103 WD3). A spec holds it to every bang method `String` defines plus the non-bang mutators reflection
       # cannot find by name.
       #
-      # The last row is Ruby 4.1's bit operations (#1691), which `data/core_overlay/string.rbs` declares whatever Ruby
-      # runs the analysis; they rewrite bytes in place and keep the byte length.
+      # The last row is Ruby 4.1's bit operations (#1691), which rbs 4.4 declares, and `data/core_overlay/string.rbs`
+      # below it, whatever Ruby runs the analysis; they rewrite bytes in place and keep the byte length.
       MUTATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:string_mutators))
 
       # The {MUTATORS} that CANNOT leave a non-empty receiver empty, and so keep a `non-empty-string` refinement:

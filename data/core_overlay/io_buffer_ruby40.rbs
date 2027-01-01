@@ -1,0 +1,43 @@
+# Rigor core overlay — supplemental core signatures.
+#
+# --- IO::Buffer's memory methods on Ruby 4.0 ---
+#
+# Ruby 4.1 splits `IO::Buffer` into `IO::Buffer::Storage` and
+# `IO::Buffer::Slice`, and rbs 4.4.0 declares these methods on the subclasses
+# only. On Ruby 4.0 neither subclass exists and `IO::Buffer` has them all, so
+# `IO::Buffer.new(8).slice(0, 4).free` and `io_buffer.free` under an
+# `is_a?(IO::Buffer)` guard reported `call.undefined-method` on correct code.
+#
+# The signatures are rbs 4.3.0's. Ruby 4.1's subclasses override them with
+# upstream's own, and so does `IO::Buffer` itself below rbs 4.4, apart from
+# `private?` and `shared?`, which rbs 3.10 does not declare anywhere.
+#
+# Declared unconditionally, not gated on `target_ruby` (ADR-121
+# § Rejected alternatives; false positives outrank), and on a module, so a
+# direct `def` in a project `sig/` overrides it instead of colliding (see
+# `process.rbs`).
+#
+# Delete this file once Rigor drops Ruby 4.0.
+module RigorCoreOverlay
+  module Ruby40IOBuffer
+    def external?: () -> bool
+
+    def free: () -> self
+
+    def internal?: () -> bool
+
+    def mapped?: () -> bool
+
+    def private?: () -> bool
+
+    def resize: (Integer) -> self
+
+    def shared?: () -> bool
+
+    def transfer: () -> IO::Buffer
+  end
+end
+
+class IO::Buffer
+  include RigorCoreOverlay::Ruby40IOBuffer
+end

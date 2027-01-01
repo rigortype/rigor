@@ -53,6 +53,47 @@ RSpec.describe "the Ruby 4.0 surface rbs 4.4 no longer declares", type: :runner 
     end
   end
 
+  # A signature resolves the alias `Monitor` to its target while the guard spells the alias. `Mutex` and `Queue` are
+  # aliases on every rbs line, and had the same gap.
+  describe "a guard that names an aliased class" do
+    %w[Monitor MonitorMixin::ConditionVariable Mutex Queue].each do |name|
+      {
+        "is_a?" => "raise if value.is_a?(#{name})\nholder.str(value)",
+        "instance_of?" => "raise if value.instance_of?(#{name})\nholder.str(value)",
+        "===" => "raise if #{name} === value\nholder.str(value)",
+        "case" => "case value\nwhen #{name} then value.hash\nelse holder.str(value)\nend"
+      }.each do |guard, body|
+        it "rules #{name} out of the false edge of #{guard}" do
+          sig = { "holder.rbs" => <<~RBS }
+            class Holder
+              def value: () -> (String | #{name})
+              def str: (String s) -> void
+            end
+          RBS
+          expect(reports("holder = Holder.new\nvalue = holder.value\n#{body}\n", sig: sig)).to eq([])
+        end
+      end
+    end
+
+    it "keeps the class's methods on the true edge, and another class on the false edge" do
+      sig = { "holder.rbs" => <<~RBS }
+        class Holder
+          def value: () -> (String | Mutex)
+          def other: () -> (String | Queue)
+          def str: (String s) -> void
+        end
+      RBS
+      expect(reports(<<~RUBY, sig: sig)).to eq([[3, "call.undefined-method"], [6, "call.argument-type-mismatch"]])
+        value = Holder.new.value
+        value.lock if value.instance_of?(Mutex)
+        value.no_such_method if value.is_a?(Mutex)
+        other = Holder.new.other
+        raise if other.is_a?(Mutex)
+        Holder.new.str(other)
+      RUBY
+    end
+  end
+
   describe "methods Ruby 4.0 still answers" do
     {
       "IO::Buffer.new(8).slice(0, 4)" => %w[free external? internal? mapped? private? resize(4) shared? transfer],
@@ -89,6 +130,13 @@ RSpec.describe "the Ruby 4.0 surface rbs 4.4 no longer declares", type: :runner 
         end
       RUBY
     end
+  end
+
+  # `Socket` and `Delegator` would otherwise be classes nothing else declares.
+  it "opens no class whose library is not loaded" do
+    loader = Rigor::Environment::RbsLoader.new(libraries: [])
+    expect(%w[Delegator Socket TCPSocket OpenSSL::SSL::SocketForwarder].select { |name| loader.class_known?(name) })
+      .to eq([])
   end
 
   # A second direct `def` of an overlay's method would take the whole class down to `Dynamic[top]` from rbs 4.4 on.

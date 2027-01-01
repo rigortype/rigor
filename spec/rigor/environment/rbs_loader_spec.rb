@@ -893,12 +893,13 @@ RSpec.describe Rigor::Environment::RbsLoader do
       loaders = [described_class.new(signature_paths: [tmpdir], cache_store: Rigor::Cache::Store.new(root: root)),
                  described_class.new(signature_paths: [tmpdir], cache_store: Rigor::Cache::Store.new(root: root)),
                  described_class.new(signature_paths: [tmpdir], cache_store: nil)]
-      pairs = [%w[String Object], %w[Object String], %w[String Integer], %w[StandardError Exception]]
+      pairs = [%w[String Object], %w[Object String], %w[String Integer], %w[StandardError Exception],
+               %w[Mutex Thread::Mutex], %w[SizedQueue Queue], %w[Queue SizedQueue], %w[Queue Mutex]]
 
       answers = loaders.map { |loader| pairs.map { |l, r| loader.class_ordering(l, r) } }
 
       expect(answers.uniq.size).to eq(1)
-      expect(answers.first).to eq(%i[subclass superclass disjoint subclass])
+      expect(answers.first).to eq(%i[subclass superclass disjoint subclass equal subclass superclass disjoint])
     end
 
     it "does not record from the eager definitions table either" do

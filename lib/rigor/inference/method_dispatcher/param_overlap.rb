@@ -139,8 +139,11 @@ module Rigor
         end
 
         # Classes the core signatures declare that `ruby --disable-gems` does not define: RubyGems', RBS's stand-ins
-        # for unnamed classes, and one Ruby no longer has. A spec compares the rest with a Ruby started that way.
-        NOT_AT_BOOT = /\A(?:Gem|RBS::Unnamed)::|\ARactor::Selector\z/
+        # for unnamed classes, one Ruby no longer has, and those rbs 4.4 declares for Ruby 4.1 alone, whose names an
+        # older Ruby leaves to the project. A spec compares the rest with a Ruby started that way.
+        NOT_AT_BOOT = /\A(?:Gem|RBS::Unnamed)::|
+                       \A(?:Ractor::Selector|AbstractMethodError|IO::Buffer::(?:Slice|Storage)|Ruby::SourceRange|
+                       Thread::Monitor(?:::ConditionVariable)?)\z/x
 
         module_function
 

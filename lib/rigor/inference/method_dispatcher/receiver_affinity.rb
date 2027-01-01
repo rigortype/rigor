@@ -95,7 +95,7 @@ module Rigor
           def class_in_ancestry?(param_class_name, self_class_name, environment)
             return true if param_class_name == self_class_name
 
-            environment.class_ordering(self_class_name, param_class_name) == :subclass
+            %i[equal subclass].include?(environment.class_ordering(self_class_name, param_class_name))
           end
         end
       end

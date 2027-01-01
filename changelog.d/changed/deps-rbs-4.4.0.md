@@ -1,1 +1,2 @@
 - **[rbs]** The Nix package and the development bundle now use rbs 4.4.0. ([#4414](https://github.com/rigortype/rigor/pull/4414))
+  - rbs 4.4 declares `Monitor` as an alias, so a project signature that reopens it has to say `class Thread::Monitor`. Rigor skips a file that says `class Monitor` and names it in a warning.

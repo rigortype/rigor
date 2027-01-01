@@ -239,7 +239,7 @@ module Rigor
         def rbs_subclass?(scope, refined, class_name)
           environment = scope.environment
           !environment.nil? && environment.class_known?(refined) &&
-            environment.class_ordering(refined, class_name) == :subclass
+            %i[equal subclass].include?(environment.class_ordering(refined, class_name))
         end
 
         # Does a project subclass of `class_name` (the `discovered_superclasses` walk `SourceArity` makes, its

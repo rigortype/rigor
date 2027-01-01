@@ -85,7 +85,7 @@ module Rigor
           collected = RemoverHolderScan.unsafe_names(body, parameters, Collector.new)
           return collected if collected.equal?(ALL)
 
-          sole = SoleAnswer.among(collected.answers, body, collected.links, collected.captured)
+          sole = SoleAnswer.among(collected, body)
           names = collected.names | (collected.answers - sole).map(&:local)
           foreign = sole.group_by(&:local).transform_values { |bindings| bindings.map { |binding| binding.call.name } }
           Holders.new(names:, destructured: collected.destructured, foreign:)
@@ -146,14 +146,16 @@ module Rigor
         # The {RemoverHolderScan} collector ({RemoverHolderScan.precise?}).
         class Collector
           # `names` and `destructured` as in {Holders}; `captured`: the locals the walk itself counts (a deferred
-          # closure, a reflective call, a bare `super`); `answers`: the bindings {SoleAnswer} judges; `links`: for each
+          # closure, a reflective call, a bare `super`); `handed`: those a value or an
+          # argument hands on whole; `answers`: the bindings {SoleAnswer} judges; `links`: for each
           # binding that reads a local, the locals it binds and those it reads.
-          attr_reader :names, :destructured, :captured, :answers, :links
+          attr_reader :names, :destructured, :captured, :handed, :answers, :links
 
           def initialize
             @names = Set.new
             @destructured = Set.new
             @captured = Set.new
+            @handed = Set.new
             @answers = []
             @links = []
           end
@@ -165,18 +167,18 @@ module Rigor
           end
 
           def freeze
-            [@names, @destructured, @captured, @answers, @links].each(&:freeze)
+            [@names, @destructured, @captured, @handed, @answers, @links].each(&:freeze)
             super
           end
 
           # Every local read inside `node` but the receiver of a call that only reads it.
           def value_held(node)
             return if node.nil?
+            return hand_on(node.name) if local_read?(node)
 
-            @names << node.name if node.is_a?(Prism::LocalVariableReadNode)
-            skipped = node.receiver if node.is_a?(Prism::CallNode) && local_read?(node.receiver) &&
-                                       NilRemoval.reads_only?(node)
-            node.rigor_each_child { |child| value_held(child) unless child.equal?(skipped) }
+            receiver = node.receiver if node.is_a?(Prism::CallNode) && local_read?(node.receiver)
+            @names << receiver.name if receiver && !NilRemoval.reads_only?(node)
+            node.rigor_each_child { |child| value_held(child) unless child.equal?(receiver) }
           end
 
           def value_written(node)
@@ -204,6 +206,12 @@ module Rigor
           end
 
           private
+
+          # The local itself goes to another holder, not what a call on it answers.
+          def hand_on(name)
+            @names << name
+            @handed << name
+          end
 
           def local_read?(node) = node.is_a?(Prism::LocalVariableReadNode)
 

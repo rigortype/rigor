@@ -15,7 +15,7 @@ module Rigor
       # - `selector` is called once in the body, whatever the receiver, outside any loop or block (a lambda captures
       #   `owner`);
       # - nothing reads `owner` after the binding, no closure that may run later captures it, and it is itself bound to
-      #   no value that reads a local (`st = Holder.new(list)`);
+      #   no value that reads a local (`st = Holder.new(list)`), nor handed on whole anywhere (`w = Wrap.new(owner)`);
       # - nothing reads a local that any call on `owner` was given (`s.keep(list)`, `s.list = list`), or a local that
       #   shares a binding with one (`x = list`), after the binding, and no such closure captures it.
       #
@@ -37,21 +37,22 @@ module Rigor
           Binding.new(local:, call: value, owner: owner.name, offset:) if owner.is_a?(Prism::LocalVariableReadNode)
         end
 
-        # The `bindings` that qualify in `body`. `links` are the groups of locals one binding names, the bound ones
-        # first; `captured` the locals a deferred closure, a reflective call or a bare `super` reaches.
-        def among(bindings, body, links, captured)
-          return bindings if bindings.empty?
+        # The bindings {NilRemoval::Collector} `collected` in `body` that qualify.
+        def among(collected, body)
+          return collected.answers if collected.answers.empty?
 
           uses = Uses.new(body)
-          bindings.select { |binding| sole?(binding, uses, links, captured) }
+          collected.answers.select { |binding| sole?(binding, uses, collected) }
         end
 
-        def sole?(binding, uses, links, captured)
+        def sole?(binding, uses, collected)
           owner = binding.owner
-          return false if uses.repeated?(binding.call) || links.any? { |bound, _| bound.include?(owner) }
+          links = collected.links
+          return false if uses.repeated?(binding.call) || collected.handed.include?(owner)
+          return false if links.any? { |bound, _| bound.include?(owner) }
 
           others = connected(uses.given_to(owner), links, [owner, binding.local])
-          [owner, *others].none? { |name| captured.include?(name) || uses.read_after?(name, binding.offset) }
+          [owner, *others].none? { |name| collected.captured.include?(name) || uses.read_after?(name, binding.offset) }
         end
 
         # `names` and every local a chain of bindings ties to one of them, except through the locals `apart`.

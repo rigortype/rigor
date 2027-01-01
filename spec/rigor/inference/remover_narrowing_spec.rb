@@ -617,6 +617,8 @@ RSpec.describe "collection remover narrowing", type: :runner do
         "a getter whose owner refills it" => ["", "b = s.items", "s.fill_gaps"],
         "a getter whose owner is handed on" => ["", "b = s.items", "puts(s)"],
         "a getter whose owner a closure holds" => ["f = -> { s.fill_gaps }", "b = s.items", "f.call"],
+        "a getter whose owner another object holds" => ["t = Holder.new(s)", "b = s.items", "t.fill_gaps"],
+        "a getter whose owner has another name" => ["t = s", "b = s.items", "t.fill_gaps"],
         "a getter whose owner was built from a local" => ["a = s.strs\nt = Holder.new(a)", "b = t.items", "a << nil"],
         "a getter whose owner was given a local" => ["a = [nil, \"x\"]\ns.items = a", "b = s.items", "a << nil"],
         "a getter whose owner was given a copied local" => ["a = s.strs\nc = a\ns.keep(c)", "b = s.items", "a << nil"],

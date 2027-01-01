@@ -29,7 +29,7 @@ lib/rigor/inference/method_dispatcher/discovered_method.rb: 1
 lib/rigor/inference/method_dispatcher/hash_transform_keys_folding.rb: 1
 lib/rigor/inference/method_dispatcher/imprecise_argument.rb: 1
 lib/rigor/inference/method_dispatcher/integer_step_block_params.rb: 1
-lib/rigor/inference/method_dispatcher/kernel_dispatch.rb: 1
+lib/rigor/inference/method_dispatcher/kernel_array.rb: 1
 lib/rigor/inference/method_dispatcher/meta_introspection.rb: 5
 lib/rigor/inference/method_dispatcher/method_folding.rb: 1
 lib/rigor/inference/method_dispatcher/process_folding.rb: 1

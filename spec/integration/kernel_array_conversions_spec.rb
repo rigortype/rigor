@@ -67,6 +67,8 @@ RSpec.describe "Kernel#Array over a value that converts (#4544)", type: :runner 
     "a to_a on an RBS ancestor of its superclass" =>
       "class Exception; def to_a = [1]; end\nclass V < ArgumentError; end",
     "method_missing" => "class V; def initialize(*) = nil; def method_missing(n, *) = n == :to_a ? [7] : super; end",
+    "respond_to_missing? alone" =>
+      "class V; def initialize(*) = nil; def respond_to_missing?(n, _p = false) = n == :to_a; end",
     "Enumerable" => "class V; include Enumerable; def initialize(*) = nil; def each = yield(1); end",
     "an unnamed mixin" => "MODS = [Enumerable]\nclass V; include(*MODS); def initialize(*) = nil; end",
     "a superclass with no RBS" => "class V < ActiveSupport::HashWithIndifferentAccess; end",
@@ -93,6 +95,8 @@ RSpec.describe "Kernel#Array over a value that converts (#4544)", type: :runner 
   it "claims no element for a core class whose to_a, or Object's, the project writes" do
     expect(dumped("class Range\n  def to_a = [:x]\nend\ndump_type(Array(1..3))\n")).to eq(unknown)
     expect(dumped("class Object\n  def to_a = [:x]\nend\ndump_type(Array(1))\n")).to eq(unknown)
+    mixed = "module M; def to_a = [:x]; end\nclass Object; include M; end\n"
+    expect(dumped("#{mixed}dump_type(Array(1))\n")).to eq(unknown)
   end
 
   # The patch file sits outside `paths:`, so only the pre_eval registry knows its `def`.
@@ -101,6 +105,93 @@ RSpec.describe "Kernel#Array over a value that converts (#4544)", type: :runner 
               "patches/range.rb" => "class Range\n  def to_a = [:x]\nend\n" }
     result = analyze(files: files, config: { "paths" => ["lib"], "pre_eval" => ["patches/range.rb"] })
     expect(result.diagnostics.map(&:message).grep(/\Adump_type: /)).to eq(["dump_type: Array[Dynamic[top]]"])
+  end
+
+  # A Set or Hash literal may have grown by the time it is converted, so no program here may be reported. `V` is the
+  # value, `N` / `O` an added and an original element.
+  {
+    "a length test" => 'puts "x" if Array(V).size > 1',
+    "a destructuring" => "_first, second = Array(V)\n  second.length",
+    "a comparison of the first element" => 'puts "x" if Array(V).first == N',
+    "include?" => 'puts "x" if Array(V).include?(N)',
+    "a comparison in each" => 'Array(V).each { |x| puts "x" if x == N }',
+    "find" => 'puts "x" if Array(V).find { |x| x == N }',
+    "a class test" => 'Array(V).each { |x| puts "x" if x.is_a?(String) }',
+    "a case over the elements" =>
+      "Array(V).each do |x|\n    case x\n    when O then puts 1\n    when N then puts 2\n    end\n  end"
+  }.each do |label, read|
+    {
+      "Set" => ["Set[:a]", "add(:b)", "merge([:b])", ":b", ":a"],
+      "empty Set" => ["Set.new", "add(:b)", "merge([:b])", ":b", ":a"],
+      "Hash" => ["{ a: 1 }", "store(:b, 1)", "merge!(b: 1)", "[:b, 1]", "[:a, 1]"]
+    }.each do |type, (literal, add, merge, new, old)|
+      it "reports nothing for #{label} of a #{type} that grows elsewhere" do
+        body = ->(value) { read.gsub(/\bV\b/, value).gsub(/\bN\b/, new).gsub(/\bO\b/, old) }
+        programs = [add, merge].flat_map do |grow|
+          ["SEEN = #{literal}\ndef mark = SEEN.#{grow}\ndef report\n  #{body['SEEN']}\nend\n",
+           "$seen = #{literal}\ndef mark = $seen.#{grow}\ndef report\n  #{body['$seen']}\nend\n",
+           "class Box\n  attr_reader :names\n  def initialize = @names = #{literal}\n  " \
+           "def report\n  #{body['@names']}\n  end\nend\nb = Box.new\nb.names.#{grow}\nb.report\n",
+           "def report\n  mine = #{literal}\n  other = mine\n  other.#{grow}\n  #{body['mine']}\nend\n"]
+        end
+        expect(programs.to_h { |program| [program, findings(program)] }.reject { |_, found| found.empty? }).to eq({})
+      end
+    end
+  end
+
+  it "reports nothing for a method of a class added later" do
+    grown = "SEEN = Set[:a]\ndef mark = SEEN.add(\"b\")\ndef report = Array(SEEN).last.unpack(\"C\")\n"
+    expect(findings(grown)).to eq([])
+    grown = "$seen = { a: 1 }\ndef mark = $seen.store(:b, \"s\")\n" \
+            "def report = Array($seen).each { |_, v| v.unpack(\"C\") }\n"
+    expect(findings(grown)).to eq([])
+  end
+
+  it "keeps the Tuple of a Range literal and a Time, and the pair of a Hash" do
+    source = "dump_type(Array(1..3))\ndump_type(Array(Time.now).size)\ndump_type(Array({ a: 1 }))\n" \
+             "dump_type(Array(Set[:a]))\ndump_type(Array(Set[[1]]))\n"
+    expect(dumped(source)).to eq(["[1, 2, 3]", "10", "Array[[Dynamic[top] | Symbol, Dynamic[top] | Integer]]",
+                                  "Array[Dynamic[top] | Symbol]", "Array[Array[Integer] | Dynamic[top]]"])
+  end
+
+  it "keeps the elements a signature states, literal ones excepted" do
+    expect(dumped_param("Set[[Integer, String]]")).to eq(["Array[[Integer, String]]"])
+    expect(dumped_param("Hash[:a, Integer]")).to eq(["Array[[Dynamic[top] | Symbol, Integer]]"])
+  end
+
+  it "answers an empty Array for a value typed NilClass, as for nil" do
+    expect(dumped_param("NilClass")).to eq(["Array[bot]"])
+    expect(dumped("dump_type(Array(nil))\n")).to eq(["Array[bot]"])
+  end
+
+  it "keeps a class object whole, whatever its instances convert to" do
+    source = "class V; def to_a = [1]; end\nS = Struct.new(:a)\nclass D < Data.define(:a); def to_a = [1]; end\n" \
+             "%w[x].each { dump_type(Array(Set)) }\ndump_type(Array(Range))\ndump_type(Array(Hash))\n" \
+             "dump_type(Array(V))\ndump_type(Array(rand > 0.5 ? 1 : S))\ndump_type(Array(rand > 0.5 ? 1 : D))\n"
+    expect(dumped(source)).to eq(["[singleton(Set)]", "[singleton(Range)]", "[singleton(Hash)]", "[singleton(V)]",
+                                  "Array[1 | singleton(S)]", "Array[1 | singleton(D)]"])
+  end
+
+  it "claims no element for self in a module no signature declares" do
+    expect(dumped("module M; def me = dump_type(Array(self)); end\n")).to eq(unknown)
+  end
+
+  it "claims no element where a to_ary reaches the class through a variable" do
+    source = "module M; def to_ary = [1]; end\nclass V; def v = 1; end\nk = V\nk.include(M)\n"
+    expect(dumped("#{source}dump_type(Array(V.new))\n")).to eq(unknown)
+  end
+
+  %w[to_a to_ary].each do |hook|
+    %w[Object Kernel].each do |owner|
+      it "counts a #{hook} a signature declares on #{owner}" do
+        keyword = owner == "Object" ? "class" : "module"
+        sig = "#{keyword} #{owner}\n  def #{hook}: () -> Array[Symbol]\nend\n"
+        answer = hook == "to_a" ? ["Array[Symbol]"] : unknown
+        expect(dumped_param("Integer", sig: sig)).to eq(answer)
+        source = "class V < StandardError; end\ndump_type(Array(V.new))\n"
+        expect(dumped(source, sig: { "object.rbs" => sig })).to eq(unknown)
+      end
+    end
   end
 
   # `[v]`, as before.

@@ -75,6 +75,11 @@ RSpec.describe "Array() over a value that converts — incremental (#4544)" do
        { "b.rb" => "k = Leaf\nk.include(Enumerable)\n" }, "Array[Leaf]"],
     "a new file writes Object#to_a" =>
       ["1", {}, { "b.rb" => "class Object\n  def to_a = [:x]\nend\n" }, "Array[1]"],
+    "a new file writes an attr_reader named to_a on Kernel" =>
+      ["1", {}, { "b.rb" => "module Kernel\n  attr_reader :to_a\nend\n" }, "Array[1]"],
+    "a file that reopens Object gains an attr_reader named to_a" =>
+      ["1", { "b.rb" => "class Object\n  def other = 1\nend\n" },
+       { "b.rb" => "class Object\n  def other = 1\n  attr_reader :to_a\nend\n" }, "Array[1]"],
     "a new file writes Range#to_a" =>
       ["(1..3)", {}, { "b.rb" => "class Range\n  def to_a = [:x]\nend\n" }, "[1, 2, 3]"],
     "a Data gains a to_a" =>
@@ -103,13 +108,26 @@ RSpec.describe "Array() over a value that converts — incremental (#4544)" do
     end
   end
 
+  it "re-checks no reader of Array(1) when a file defines the hooks on an unrelated class" do
+    Dir.mktmpdir do |dir|
+      write(dir, "a.rb" => "Rigor.dump_type(Array(1))\n", "c.rb" => "class Leaf\n  def leaf = 1\nend\n")
+      session = session_for(dir)
+      guarded_baseline(session)
+
+      write(dir, "c.rb" => "class Leaf\n  def to_ary = [1]\n  def to_a = [1]\n  " \
+                           "def method_missing(name, *) = super\n  " \
+                           "def respond_to_missing?(*) = super\nend\n")
+      expect(guarded_recheck(session).affected).not_to include(File.join(dir, "a.rb"))
+    end
+  end
+
   it "does not re-check the reader when a file adds a class off the value's ancestry" do
     Dir.mktmpdir do |dir|
       write(dir, "a.rb" => "Rigor.dump_type(Array(Leaf.new))\n", "c.rb" => "class Leaf\n  def leaf = 1\nend\n")
       session = session_for(dir)
       guarded_baseline(session)
 
-      write(dir, "b.rb" => "class Other\n  include Enumerable\n  def other = 1\nend\n")
+      write(dir, "b.rb" => "class Other\n  include Enumerable\n  def to_a = [1]\nend\n")
       expect(guarded_recheck(session).affected).not_to include(File.join(dir, "a.rb"))
     end
   end

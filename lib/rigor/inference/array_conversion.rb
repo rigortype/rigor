@@ -65,21 +65,17 @@ module Rigor
         private
 
         # {.project_defines_array_conversion?} with `to_a`, and with the `def`s other files write, which the existence
-        # table that one reads leaves out. Only a name the project defines somewhere is looked up, and asking that files
-        # the edge a later `def` of it fires, on whichever owner it lands (ADR-46).
+        # table that one reads leaves out. Each owner is asked through its own source ancestry, whose miss files the
+        # edges a later definition on it fires (ADR-46); a definition on any other class fires none of them.
         def project_converts?(name, scope)
-          hooks = KERNEL_ARRAY_HOOKS.select { |hook| scope.project_method_name?(hook) }
-          return true if hooks.any? { |hook| project_def?(name, hook, scope) }
-
-          patched = scope.environment&.project_patched_methods
-          hooks = KERNEL_ARRAY_HOOKS unless patched.nil? || patched.empty?
-          project_defines_array_conversion?(name, scope, hooks)
+          owners = [name, *owners_beside(name, scope)].uniq
+          KERNEL_ARRAY_HOOKS.any? { |hook| owners.any? { |owner| project_def?(owner, hook, scope) } } ||
+            project_defines_array_conversion?(name, scope, KERNEL_ARRAY_HOOKS)
         end
 
-        def project_def?(name, hook, scope)
-          return true unless scope.user_def_through_ancestors(name, hook).first.nil?
-
-          owners_beside(name, scope).any? { |owner| !scope.user_def_for(owner, hook).nil? }
+        def project_def?(owner, hook, scope)
+          !scope.user_def_through_ancestors(owner, hook).first.nil? ||
+            scope.discovered_method_through_ancestors?(owner, hook, :instance)
         end
 
         # The RBS ancestors of `name` and the default owners, whose reopening reaches the instance.
@@ -94,7 +90,7 @@ module Rigor
           return false if project_converts?(name, scope)
 
           known = Rigor::Reflection.rbs_class_known?(name, environment: scope.environment)
-          return false if known && !rbs_hooks_absent?(name, scope.environment, KERNEL_ARRAY_HOOKS)
+          return false if known && rbs_converts?(name, scope.environment)
 
           source_ancestry_free?(name, scope)
         end
@@ -113,11 +109,11 @@ module Rigor
             chain.entries.all? { |entry| !entry.external? || external_free?(entry, scope) }
         end
 
-        # Whether the chain may hold an ancestor it does not list: it was cut, it ends in a superclass no table names,
+        # Whether the chain may hold an ancestor it does not list: it ends in a superclass no table names,
         # or a mixin may add a module to it. A `Data.define` superclass is not in the tables but is known: `Data` has
         # no conversion.
         def open_ancestry?(chain, scope)
-          return true if chain.truncated? || chain.wildcard_mixin?
+          return true if chain.wildcard_mixin?
           return true if chain.opaque_tail?(scope) && scope.data_member_layout(chain.level_classes.last).nil?
 
           %i[to_ary to_a].any? { |hook| Scope::ResolutionChain::ClassMixed.open?(scope, chain, hook) }
@@ -129,8 +125,16 @@ module Rigor
           known = entry.candidates.find { |name| Rigor::Reflection.rbs_class_known?(name, environment: environment) }
           return !entry.declared_name(scope).nil? if known.nil?
 
-          !project_converts?(known, scope) &&
-            rbs_hooks_absent?(known, environment, KERNEL_ARRAY_HOOKS)
+          !project_converts?(known, scope) && !rbs_converts?(known, environment)
+        end
+
+        # Whether RBS gives `name` a conversion. `BasicObject` and `Kernel` declare the other two hooks by default, but
+        # no default owner declares `to_ary` or `to_a`, so a signature that does gives every object one.
+        def rbs_converts?(name, environment)
+          definition = Rigor::Reflection.instance_definition(name, environment: environment)
+          return true if definition.nil?
+
+          %i[to_ary to_a].any? { |hook| definition.methods.key?(hook) } || overridden_hook?(definition)
         end
 
         # ADR-17's boundary for what the project's source can add to a class: a `def` in the analysed file
@@ -157,14 +161,13 @@ module Rigor
           return false unless Rigor::Reflection.rbs_class_known?(name, environment: environment)
           return false if environment.rbs_module?(name)
 
-          rbs_hooks_absent?(name, environment, ARRAY_CONVERSION_HOOKS)
+          definition = Rigor::Reflection.instance_definition(name, environment: environment)
+          !definition.nil? && !overridden_hook?(definition)
         end
 
-        def rbs_hooks_absent?(name, environment, hooks)
-          definition = Rigor::Reflection.instance_definition(name, environment: environment)
-          return false if definition.nil?
-
-          hooks.none? do |hook|
+        # Whether an owner other than the default ones declares an implicit hook.
+        def overridden_hook?(definition)
+          ARRAY_CONVERSION_HOOKS.any? do |hook|
             method = definition.methods[hook]
             method && !ARRAY_CONVERSION_DEFAULT_OWNERS.include?(method.defined_in.to_s)
           end

@@ -2,6 +2,7 @@
 
 require_relative "../../type"
 require_relative "../array_conversion"
+require_relative "../deep_erasure"
 require_relative "../dynamic_origin"
 
 module Rigor
@@ -31,7 +32,7 @@ module Rigor
           return nil if args.length != 1
 
           arg = args.first
-          return to_a_type(arg, context) if declared_to_a?(arg, context)
+          return converted_type(arg, context) if declared_to_a?(arg, context)
 
           element = element_type_of(arg, context)
           return nil if element.nil?
@@ -57,8 +58,15 @@ module Rigor
           when Type::Constant
             type.value.nil? ? Type::Combinator.bot : object_element(type, context)
           when Type::Nominal
-            type.class_name == "Array" ? array_element(type) : object_element(type, context)
-          when Type::Singleton, Type::DataClass, Type::StructClass, Type::BoundMethod then type
+            nominal_element(type, context)
+          else object_element(type, context)
+          end
+        end
+
+        def nominal_element(type, context)
+          case type.class_name
+          when "Array" then array_element(type)
+          when "NilClass" then Type::Combinator.bot
           else object_element(type, context)
           end
         end
@@ -81,32 +89,70 @@ module Rigor
           DynamicOrigin.dynamic(element, DynamicOrigin::INFERRED_RETURN_UNTYPED)
         end
 
-        # The contribution of a value that is no Array: nil when the carrier names no class.
+        # The contribution of a value that is no Array: nil when the carrier names no class. A class object is not asked
+        # for a conversion.
         def object_element(type, context)
-          name, = RbsDispatch::ReceiverProjection.receiver_descriptor(type)
+          name, kind = RbsDispatch::ReceiverProjection.receiver_descriptor(type)
           return nil if name.nil?
-          return array_elements(to_a_type(type, context)) if declared_to_a?(type, context)
+          return type if kind == :singleton
+          return array_elements(converted_type(type, context)) if declared_to_a?(type, context)
 
           wrapped?(name, context) ? type : unknown_element
         end
 
         def wrapped?(name, context)
-          return !below_hash?(name, context.environment) if context.scope.nil?
-
-          ArrayConversion.array_conversion_free?(name, context.scope, to_a: :any)
+          context.scope.nil? || ArrayConversion.array_conversion_free?(name, context.scope, to_a: :any)
         end
 
         # Whether RBS declares the `to_a` Ruby calls on the value. A subclass of Hash may convert its own way
-        # (#4160), and a class whose `to_a` or `to_ary` the project writes does.
+        # (#4160), and a class whose `to_a` or `to_ary` the project writes does. An RBS `to_ary` runs first.
         def declared_to_a?(type, context)
-          return false if type.is_a?(Type::Dynamic) || type.is_a?(Type::Singleton)
+          return false if type.is_a?(Type::Dynamic)
 
-          name, = RbsDispatch::ReceiverProjection.receiver_descriptor(type)
-          return false if name.nil? || %w[Array NilClass].include?(name) || below_hash?(name, context.environment)
+          name, kind = RbsDispatch::ReceiverProjection.receiver_descriptor(type)
+          environment = context.environment
+          return false if kind != :instance || %w[Array NilClass].include?(name) || below_hash?(name, environment)
           return true if name == "Hash" && context.scope.nil?
-          return false if Reflection.instance_method_definition(name, :to_a, environment: context.environment).nil?
+          return false if Reflection.instance_method_definition(name, :to_a, environment: environment).nil?
+          return false unless Reflection.instance_method_definition(name, :to_ary, environment: environment).nil?
 
           context.scope.nil? || ArrayConversion.array_conversion_free?(name, context.scope, to_a: :redefined)
+        end
+
+        # A Tuple states a length, which holds only for a value that cannot change: a Range is frozen, and a Time
+        # answers the same ten fields whatever it holds. A Set or Hash may have grown in another method, through a
+        # reader or through an alias by the time it is converted, so it answers an Array of elements.
+        def converted_type(type, context)
+          answer = to_a_type(type, context)
+          name, = RbsDispatch::ReceiverProjection.receiver_descriptor(type)
+          return answer if %w[Range Time].include?(name)
+
+          Type::Combinator.nominal_of("Array", type_args: [growable_element(type, array_elements(answer))])
+        end
+
+        # The elements a literal was written with say nothing of the ones added since, so they take the mutation
+        # floors' `E | Dynamic[top]`. A Hash literal's element stays a pair. Where a class states the elements
+        # (`Set[Symbol]`), only a literal among them does.
+        def growable_element(type, element)
+          return mutation_floor(element) if type.is_a?(Type::Constant)
+
+          shape = type.is_a?(Type::HashShape) || (type.is_a?(Type::Difference) && type.base.is_a?(Type::HashShape))
+          each_position(element) { |part| shape || literal?(part) ? mutation_floor(part) : part }
+        end
+
+        def each_position(type, &)
+          case type
+          when Type::Bot then mutation_floor(type)
+          when Type::Union then Type::Combinator.union(*type.members.map { |member| each_position(member, &) })
+          when Type::Tuple then Type::Combinator.tuple_of(*type.elements.map(&))
+          else yield type
+          end
+        end
+
+        def literal?(type) = type != Type::Combinator.widen_value_pinned(type)
+
+        def mutation_floor(type)
+          Type::Combinator.union(DeepErasure.widen(type), DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR))
         end
 
         # What `to_a` answers, or `Array[untyped]` where that is not an Array.

@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require_relative "../../type"
+require_relative "../narrowing"
+require_relative "../optimistic_origin"
 require_relative "argument_nodes"
 require_relative "call_context"
 require_relative "range_size"
@@ -925,12 +927,24 @@ module Rigor
             Type::Combinator.constant_of(tuple.elements.empty?)
           end
 
-          # `tuple.any?` (no-arg, no-block) — empty tuple → false, non-empty → true. The block / arg forms
-          # flow through `BlockFolding` and the RBS tier.
+          # `tuple.any?` (no-arg, no-block) — true when some element is provably truthy, false when every element
+          # is provably falsey (the empty tuple included), otherwise it declines to the RBS tier. The block / arg
+          # forms flow through `BlockFolding` and the RBS tier.
           def tuple_any?(tuple, _method_name, args)
             return nil unless args.empty?
+            return Type::Combinator.constant_of(true) if tuple.elements.any? { |e| provably_truthy_element?(e) }
+            return nil unless tuple.elements.all? { |e| provably_falsey_element?(e) }
 
-            Type::Combinator.constant_of(!tuple.elements.empty?)
+            Type::Combinator.constant_of(false)
+          end
+
+          # A declared `Object`, `Kernel` or `BasicObject` is not a proof, since `nil` is one of them.
+          def provably_truthy_element?(type)
+            OptimisticOrigin.truthy_witness?(type)
+          end
+
+          def provably_falsey_element?(type)
+            Narrowing.narrow_truthy(type).is_a?(Type::Bot)
           end
 
           # `tuple.all?` (no-arg, no-block) — true for empty tuple (vacuous truth) AND for non-empty tuples

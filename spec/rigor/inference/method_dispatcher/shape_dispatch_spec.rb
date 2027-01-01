@@ -142,6 +142,40 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
         expect(dispatch(receiver: numeric_t, method_name: :any?)).to eq(constant(true))
       end
 
+      # Issue #4515 — `any?` answers from the elements' truthiness, never from the arity alone.
+      def nominal(name) = Rigor::Type::Combinator.nominal_of(name)
+
+      def union(*types) = Rigor::Type::Combinator.union(*types)
+
+      it "folds any? to false when every element is provably falsey" do
+        expect(dispatch(receiver: tuple(constant(nil)), method_name: :any?)).to eq(constant(false))
+        expect(dispatch(receiver: tuple(constant(nil), constant(false)), method_name: :any?)).to eq(constant(false))
+        expect(dispatch(receiver: tuple(nominal("NilClass"), union(constant(nil), constant(false))),
+                        method_name: :any?)).to eq(constant(false))
+      end
+
+      it "folds any? to true on one provably truthy element, whatever the others are" do
+        untyped = Rigor::Type::Combinator.untyped
+        expect(dispatch(receiver: tuple(constant(nil), constant(1)), method_name: :any?)).to eq(constant(true))
+        expect(dispatch(receiver: tuple(untyped, constant(1)), method_name: :any?)).to eq(constant(true))
+        expect(dispatch(receiver: tuple(nominal("Integer")), method_name: :any?)).to eq(constant(true))
+      end
+
+      it "declines any? when no element is provably truthy and some element may be" do
+        may_be = [
+          union(nominal("Integer"), constant(nil)),
+          union(constant(true), constant(false)),
+          Rigor::Type::Combinator.untyped,
+          nominal("Object"),
+          nominal("Kernel"),
+          nominal("BasicObject")
+        ]
+        may_be.each do |element|
+          expect(dispatch(receiver: tuple(element), method_name: :any?)).to be_nil
+          expect(dispatch(receiver: tuple(constant(nil), element), method_name: :any?)).to be_nil
+        end
+      end
+
       it "folds all? to true on a tuple whose every element is provably truthy" do
         expect(dispatch(receiver: numeric_t, method_name: :all?)).to eq(constant(true))
         expect(dispatch(receiver: tuple, method_name: :all?)).to eq(constant(true))

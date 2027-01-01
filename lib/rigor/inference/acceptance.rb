@@ -541,10 +541,11 @@ module Rigor
         end
 
         # Returns `other_type` rewritten so its type_args have the same arity as `self_type.type_args`, or
-        # `nil` if no projection is known. Today the Hash → Enumerable and ArithmeticSequence → Enumerator
-        # projections are hand-rolled; a general RBS-driven implementation that consults
+        # `nil` if no projection is known. The Hash → Enumerable, Enumerator → Enumerable and ArithmeticSequence /
+        # Chain → Enumerator projections are hand-rolled; a general RBS-driven implementation that consults
         # `definition.ancestors[i].args` for arbitrary subclass / module-include relations is the principled
-        # follow-up.
+        # follow-up. Without one the count mismatch stays a refusal: a `maybe` lets overload selection take the
+        # wrong overload.
         def project_to_target_arity(self_type, other_type)
           return nil if self_type.type_args.size == other_type.type_args.size
           return nil if self_type.type_args.empty? || other_type.type_args.empty?
@@ -559,15 +560,27 @@ module Rigor
             )
           end
 
-          project_sequence_to_enumerator(self_type, other_type)
+          project_enumerator_to_enumerable(self_type, other_type) ||
+            project_sequence_to_enumerator(self_type, other_type)
+        end
+
+        # Issue #4161 — `Enumerator[E, R]` and `Enumerator::Lazy[E, R]` are an `Enumerable[E]`; `R` is what `each`
+        # returns.
+        def project_enumerator_to_enumerable(self_type, other_type)
+          return nil unless self_type.class_name == "Enumerable" && self_type.type_args.size == 1
+          return nil unless %w[Enumerator Enumerator::Lazy].include?(other_type.class_name)
+
+          Type::Combinator.nominal_of(other_type.class_name, type_args: other_type.type_args.first(1))
         end
 
         # `Enumerator::ArithmeticSequence[E]` carries only the element of its `Enumerator[Numeric, void]` superclass
         # (#1794), so against a two-argument `Enumerator` it projects to `Enumerator[E, top]`, `top` being what RBS
         # `void` translates to: `Enumerator[Integer, void]` and `[Integer, untyped]` accept it, as RBS would.
+        # `Enumerator::Chain[E]` is an `Enumerator[E, void]` in the same way (#4161).
         def project_sequence_to_enumerator(self_type, other_type)
           return nil unless self_type.class_name == "Enumerator" && self_type.type_args.size == 2
-          return nil unless other_type.class_name == "Enumerator::ArithmeticSequence" && other_type.type_args.size == 1
+          return nil unless other_type.type_args.size == 1
+          return nil unless %w[Enumerator::ArithmeticSequence Enumerator::Chain].include?(other_type.class_name)
 
           Type::Combinator.nominal_of("Enumerator", type_args: [other_type.type_args.first, Type::Combinator.top])
         end

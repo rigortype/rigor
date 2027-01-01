@@ -164,8 +164,8 @@ RSpec.describe Rigor::Inference::SlotContentsDoubt, type: :runner do
     end
 
     it "stays on a value with another mark alone" do
-      source = "class T\n  def m\n    $q = 1\n    while foo\n      $q = 2\n    end\n    $q\n  end\nend\n"
-      found = analyze(source, sig: { "t.rbs" => "class T\n  def m: () -> Symbol\n  def foo: () -> bool\nend\n" })
+      source = "class T\n  def m\n    $q = nil\n    while foo\n      $q = 2\n    end\n    w = $q\n    w\n  end\nend\n"
+      found = analyze(source, sig: { "t.rbs" => "class T\n  def m: () -> Array[String]\n  def foo: () -> bool\nend\n" })
       expect(found.diagnostics.map(&:qualified_rule)).to include("def.return-type-mismatch")
     end
 

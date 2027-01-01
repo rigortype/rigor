@@ -25,4 +25,4 @@ The third: a false report on a correct program outranks a lost true one (ADR-5),
 
 ## To undo
 
-Revert the commit that adds `SlotContentsDoubt`.
+Revert the PR.

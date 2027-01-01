@@ -6,6 +6,7 @@ require_relative "../configuration_error"
 require_relative "../type"
 require_relative "../inference/rbs_type_translator"
 require_relative "../builtins/imported_refinements"
+require_relative "alias_productivity"
 require_relative "ancestor_capture"
 require_relative "rbs_hierarchy"
 require_relative "rbs_descendants"
@@ -3168,6 +3169,9 @@ module Rigor
       #   {Inference::RbsTypeTranslator} otherwise degrades to `untyped`, which is why an interface/alias
       #   parameter does not reject `nil`. `expand_alias2` handles the (rarer) generic case — a `range[T]`
       #   param previously fell back to "admits", which suppressed e.g. `MatchData#[](nil)`.
+      #
+      # An alias whose expansion never ends (`type spin[T] = spin[T]?`, {AliasProductivity}, issue #4162) answers nil
+      # too. Every walk that sees through an alias asks here, so none of them can follow one forever.
       def expand_type_alias(rbs_alias)
         return nil if env.nil?
 
@@ -3182,7 +3186,8 @@ module Rigor
         key = [name, rbs_alias.args]
         return memo[key] if memo.key?(key)
 
-        memo[key] = builder.expand_alias2(name, rbs_alias.args)
+        productivity = (@state[:alias_productivity] ||= AliasProductivity.new(env))
+        memo[key] = (builder.expand_alias2(name, rbs_alias.args) if productivity.productive?(name))
       rescue ::RBS::BaseError, StandardError
         nil
       end

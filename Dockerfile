@@ -18,6 +18,8 @@ FROM ruby:4.0-slim
 # explicitly. The last command fails the build when the rbs that
 # rigortype activates is older than that; it runs after the purge, so
 # it also loads the C extension without the compiler packages.
+# Build this file for 0.5.1 or later: rigortype 0.4.0 to 0.5.0 clash
+# with the rbs installed here.
 ARG RIGOR_VERSION
 RUN set -eux; \
     apt-get update; \

@@ -367,6 +367,19 @@ RSpec.describe Rigor::Inference::TypedOperandDoubt, type: :runner do
       expect(rules.map { |found| found.include?("def.return-type-mismatch") }).to eq([false, true])
     end
 
+    # As the mark of a variable a loop rebinds, it says nothing of the class the value has.
+    it "is reported on as a returned value refused for more than a `nil`, and a slot is" do
+      sig = { "k.rbs" => "class K\n  def m: (untyped) -> String\nend\n" }
+      found = { "x" => %w[nil 0], "h[:k]" => %w[nil 0] }.to_h do |name, values|
+        rules = values.map do |value|
+          body = "h = {}\n    #{name} #{name == 'x' ? '=' : '||='} #{value}\n    c.n += (#{name} = 's'; 1)\n    #{name}"
+          analyze("class K\n  def m(c)\n    #{body}\n  end\nend\n", sig: sig).diagnostics.map(&:rule)
+        end
+        [name, rules.map { |list| list.include?("def.return-type-mismatch") }]
+      end
+      expect(found).to eq("x" => [false, true], "h[:k]" => [false, true])
+    end
+
     it "is not reported on where only one branch binds it by a write the evaluator runs" do
       expect(reports(<<~RUBY)).to eq([])
         def m(c)

@@ -1,6 +1,6 @@
 # An `Object` argument is judged against several overloads as against one, so class parameters still report it
 
-- **PR:** none
+- **PR:** [#4564](https://github.com/rigortype/rigor/pull/4564)
 - **Issue:** [#4528](https://github.com/rigortype/rigor/issues/4528)
 - **Class:** open-choice
 - **Precedent:** none — sets one

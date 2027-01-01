@@ -1,0 +1,2 @@
+- **[check]** `call.argument-type-mismatch` no longer reports an `Object` argument to an overloaded method whose parameters are type aliases, such as `File.read` on rbs 4.4. ([#4564](https://github.com/rigortype/rigor/pull/4564))
+  - A one-overload method already accepted it; `String#tr`, `String#sub` and `IO.readlines` are quiet too.

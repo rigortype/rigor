@@ -15,6 +15,10 @@ Rigor::Inference::MutationWidening::ARGUMENT_REMOVERS:
   - issue: 3719
     new: { set: [":delete", ":delete?"] }
     why: The inline list of MutationWidening.removes_nil?, now the table's argument removers.
+Rigor::Inference::RemoverNarrowing::END_REMOVERS:
+  - issue: 4185
+    new: { set: [":pop", ":shift"] }
+    why: Called with no argument, each takes exactly the last or the first element of an Array.
 Rigor::Inference::MutationWidening::VALUE_REWRITING_MUTATORS:
   - issue: 3719
     added: [":flatten!"]

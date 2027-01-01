@@ -168,8 +168,8 @@ module Rigor
 
       # A collector that reads a value position itself ({AliasMutationFloor}): `value_held(node)` for a value handed
       # to another holder (an element, an argument, an index or attribute write's value), `value_written(node)` for a
-      # write node, and `value_bound(value, targets)` for a multiple assignment or a pattern. The default collector
-      # reads every local inside the value instead.
+      # write node, `value_bound(value, targets)` for a multiple assignment and `value_matched(subject, patterns)` for a
+      # pattern. The default collector reads every local inside the value instead.
       def precise?(names) = names.respond_to?(:value_held)
 
       # A zero-argument `super` passes every parameter of the method on, implicitly. (A `...` forward passes only the
@@ -240,7 +240,7 @@ module Rigor
       end
 
       def record_pattern(subject, patterns, names)
-        return names.value_bound(subject, patterns) if precise?(names)
+        return names.value_matched(subject, patterns) if precise?(names)
         return unless every_read(subject, names)
 
         local_targets(patterns, names)
@@ -290,3 +290,5 @@ module Rigor
     end
   end
 end
+
+require_relative "remover_holder_scan/nil_removal"

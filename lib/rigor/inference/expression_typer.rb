@@ -1285,7 +1285,16 @@ module Rigor
         return safe_navigation_call_type(node) if node.safe_navigation?
 
         result = SingletonOpenedResult.apply(node, call_dispatch_type_for(node), scope)
-        memo_object_value(node, class_test_find_value(node, attribute_write_value(node, result)))
+        result = class_test_find_value(node, attribute_write_value(node, result))
+        memo_object_value(node, nil_rejected_value(node, result))
+      end
+
+      # Issue #4185 — `xs.reject(&:nil?)` answers the kept elements, none of them `nil` ({RemoverNarrowing}).
+      def nil_rejected_value(node, result, receiver = nil)
+        return result if node.name != :reject || node.receiver.nil?
+        return result if RemoverNarrowing::NilTest.position(node.block).nil?
+
+        RemoverNarrowing::NilTest.reject_result(result, receiver || type_of(node.receiver), node.block, scope)
       end
 
       CLASS_TEST_FINDERS = Set[:find, :detect, :rfind].freeze
@@ -1480,6 +1489,7 @@ module Rigor
         return call_dispatch_type_for(node) if non_nil.is_a?(Type::Bot) || non_nil.is_a?(Type::Dynamic)
 
         result = attribute_write_value(node, call_dispatch_type_for(node, receiver_override: non_nil))
+        result = nil_rejected_value(node, result, non_nil)
         # Structural equality: `narrow_non_nil` rebuilds a Union even when it removed nothing, and a
         # receiver that cannot be nil must not have a phantom nil unioned into its result.
         return result if non_nil == receiver

@@ -160,7 +160,9 @@ module Rigor
         getter, builder = ALIAS_ACCESSORS[read.class]
         name = ReceiverAlias.read_name(read)
         current = scope.public_send(getter, name)
-        return nil if current.nil? || RemoverHolderScan.unsafe_receiver?(scope, name)
+        return nil if RemoverNarrowing.end_remover?(call_node) && !RemoverNarrowing.takes_last_nil?(current, call_node)
+        return nil if current.nil? || remover_receiver_held?(call_node, scope, name, current)
+        return nil unless RemoverNarrowing.core_remover?(current, call_node, scope)
 
         narrowed = RemoverNarrowing.narrow_shape(current, call_node)
         if narrowed.nil?
@@ -171,7 +173,14 @@ module Rigor
         return nil if narrowed.nil?
         return scope if narrowed == current
 
-        MutationRejoin.rebind(scope, builder, name, narrowed, pre_state: current, kind: getter)
+        rebound = MutationRejoin.rebind(scope, builder, name, narrowed, pre_state: current, kind: getter)
+        RemoverNarrowing.nil_remover?(call_node) ? rebound.with_construction_fact(name, :nil_removed) : rebound
+      end
+
+      def remover_receiver_held?(call_node, scope, name, current)
+        return RemoverHolderScan.unsafe_receiver?(scope, name) unless RemoverNarrowing.nil_remover?(call_node)
+
+        RemoverHolderScan::NilRemoval.unsafe?(scope, name, current)
       end
 
       # Issue #2555 — the removers that may take a `nil` out, which is every one but a `delete` / `delete?` given a
@@ -207,7 +216,8 @@ module Rigor
           next false if getter.nil?
 
           name = ReceiverAlias.read_name(read)
-          shape_carrier?(scope.public_send(getter, name), synthesised: synthesised_binding?(scope, getter, name))
+          nil_removed?(scope, getter, name) ||
+            shape_carrier?(scope.public_send(getter, name), synthesised: synthesised_binding?(scope, getter, name))
         end
       end
 
@@ -216,6 +226,10 @@ module Rigor
       def synthesised_binding?(scope, getter, name)
         getter == :local && scope.construction_fact?(name)
       end
+
+      # Issue #4185 — whether a remover took the `nil` out of what the local `name` holds, so the element type is no
+      # declaration's claim and a stored `nil` joins it again ({RemoverNarrowing::StoredNil}).
+      def nil_removed?(scope, getter, name) = getter == :local && scope.construction_fact?(name, :nil_removed)
 
       # A union carrying a shape member is joinable too (issue #645): {#widen_union} widens that
       # member through the same join, so the arguments the caller would skip are the evidence it
@@ -394,6 +408,9 @@ module Rigor
 
         widened = widen_for_mutator(current, method_name, values:, arg_types:, unread_arguments:, rewritten_element:,
                                                           synthesised:)
+        if nil_removed?(scope, getter, name)
+          widened = RemoverNarrowing::StoredNil.restore(widened || current, method_name, arg_types)
+        end
         scope = MutationRejoin.rebind(scope, builder, name, widened, pre_state: current, kind: getter) if widened
         return scope unless synthesised && MutationRejoin.content_adder?(method_name)
 

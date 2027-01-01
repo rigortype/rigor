@@ -5,6 +5,7 @@ require "prism"
 require_relative "captured_locals"
 require_relative "indexed_narrowing"
 require_relative "sequence_doubt"
+require_relative "slot_contents_doubt"
 require_relative "value_capture_doubt"
 require_relative "../source/node_children"
 
@@ -35,14 +36,18 @@ module Rigor
     # capture over a value pattern, the retry edge of a `begin` (`StatementEvaluator`) for class variables and globals,
     # `Scope#doubt_match_globals` for a match that is not followed, {LoopHeadDoubt} for the globals and class variables
     # a loop rebinds, and {TypedOperandDoubt} for a slot written in an operand no pass evaluates. {.bind} carries the
-    # marks to the variables bound from them.
+    # marks to the variables bound from them, and {SlotContentsDoubt} says which of those hold something read out of a
+    # marked slot's value.
     #
     # One doubt is a node's and needs no mark in the scope: the value of a statement list ({SequenceDoubt}). Every
     # question here answers for it with the reason `:sequence`, and {.bind} marks the variables written from it.
     module ReportDoubt # rubocop:disable Metrics/ModuleLength
       # The rules that report on a call for what one name holds.
       CALL_RULES = Set["call.undefined-method", "call.possible-nil-receiver", "call.argument-type-mismatch"].freeze
-      private_constant :CALL_RULES
+      # Those, and the rules that report on what a value is.
+      VALUE_RULES = (CALL_RULES | ["def.return-type-mismatch", "flow.always-raises", "call.wrong-arity",
+                                   "call.raise-non-exception"]).freeze
+      private_constant :CALL_RULES, :VALUE_RULES
 
       # By reason, the rules that decline on it besides the `:report` readers. A rule a row leaves out still reports
       # over a mark that carries only that reason.
@@ -66,8 +71,11 @@ module Rigor
         status: CALL_RULES,
         # A later pass of a loop, or a `break`, may have left the class variable or global another value
         # ({LoopHeadDoubt}).
-        loop: (CALL_RULES | ["def.return-type-mismatch", "flow.always-raises", "call.wrong-arity",
-                             "call.raise-non-exception"]).freeze,
+        loop: VALUE_RULES,
+        # The value holds an object that may have changed since its slot was narrowed, or something read out of one
+        # ({SlotContentsDoubt}).
+        contents: Set[].freeze,
+        element: VALUE_RULES,
         # A write in an operand no pass evaluates stored into the slot (#4097).
         typed: CALL_RULES,
         # A mark set without a reason, where `:typed` stands beside it.
@@ -138,16 +146,19 @@ module Rigor
       def declines?(node, scope, rule)
         return false if node.nil? || !any?(scope)
 
-        reasons = mark_of(node, scope)
-        return true if reasons&.any? { |reason| DECLINING_RULES.fetch(reason).include?(rule) }
+        mark_declines?(node, scope, rule) || SlotContentsDoubt.declines?(node, scope, rule) ||
+          (DECLINING_RULES.fetch(:sequence).include?(rule) && reasons_of(node, scope)&.include?(:sequence) == true)
+      end
 
-        DECLINING_RULES.fetch(:sequence).include?(rule) && reasons_of(node, scope)&.include?(:sequence) == true
+      # {.declines?} for the mark `node` itself reads alone, not for what it is computed from.
+      def mark_declines?(node, scope, rule)
+        mark_of(node, scope)&.any? { |reason| DECLINING_RULES.fetch(reason).include?(rule) } == true
       end
 
       # The reasons of the mark `node` itself reads, or nil where it reads none. Parentheses around one expression are
       # that expression.
       def mark_of(node, scope)
-        node = node.body.body.first while wrapper?(node)
+        node = unwrapped(node)
         kind = READS[node.class]
         return variable_mark(kind, node, scope) if kind
 
@@ -206,6 +217,11 @@ module Rigor
             receiver.name == :Regexp
         else false
         end
+      end
+
+      def unwrapped(node)
+        node = node.body.body.first while wrapper?(node)
+        node
       end
 
       def wrapper?(node)
@@ -270,11 +286,28 @@ module Rigor
         ref = slot || written_ref(node)
         return post if ref.nil?
 
-        reasons = TypedOperandDoubt.passed_on(reasons_of(node.value, post), replace)
         # A slot no narrowing described before the write is stored fresh, so a mark an earlier one left is not its own.
         fresh = replace && (slot ? entry.indexed_narrowing(*slot).nil? : PLAIN_WRITES.key?(node.class))
+        reasons = reasons_past_write(node.value, post, replace: replace)
         post = unmark(ref, post) if fresh
-        reasons ? post.with_report_doubt(ref, *reasons) : post
+        reasons ? with_reasons(ref, reasons, post, moved: !post.equal?(entry)) : post
+      end
+
+      # `scope` with `reasons` under `ref`. `Scope#with_report_doubt` adds none of {SlotContentsDoubt}'s to a mark that
+      # is there, since that alone must not make another scope (`StatementEvaluator#thread_operand`); where the write
+      # `moved` the scope, it is another one already.
+      def with_reasons(ref, reasons, scope, moved:)
+        held = scope.report_doubts[ref] if moved
+        # Where the mark has them all, {TypedOperandDoubt.added} says whether there is anything to add.
+        return scope.with_report_doubt(ref, *reasons) if held.nil? || reasons.subset?(held)
+
+        scope.without_report_doubt(ref).with_report_doubt(ref, *unite(held, reasons))
+      end
+
+      # The reasons a write of `value` leaves on what it wrote, or nil. `part` is {SlotContentsDoubt.with}'s.
+      def reasons_past_write(value, scope, replace:, part: false)
+        reasons = TypedOperandDoubt.passed_on(reasons_of(value, scope), replace)
+        reasons && SlotContentsDoubt.with(reasons, value, scope, part: part)
       end
 
       # `scope` past a write of `ref`, which ends what a loop's head says of a global too (`$~ = nil`).
@@ -295,7 +328,7 @@ module Rigor
         return scope if targets.nil?
 
         if any?(scope)
-          reasons = TypedOperandDoubt.passed_on(reasons_of(value, scope), replace)
+          reasons = reasons_past_write(value, scope, replace: replace, part: true)
           scope = target_refs(targets).reduce(scope) do |acc, ref|
             acc = unmark(ref, acc) if replace
             reasons ? acc.with_report_doubt(ref, *reasons) : acc

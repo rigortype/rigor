@@ -5,6 +5,7 @@ require "prism"
 require_relative "../source/node_children"
 require_relative "indexed_narrowing"
 require_relative "report_doubt"
+require_relative "slot_contents_doubt"
 require_relative "slot_narrowing_escape"
 
 module Rigor
@@ -19,7 +20,8 @@ module Rigor
     #
     # Whether an operand is typed apart from the one before it rests on whether the scope between them is another object
     # (`StatementEvaluator#thread_operand`), so a `:typed` mark MUST NOT make or save a scope that another rule's mark
-    # would not: {.passed_on} and {.added} keep the two apart, and a mark without a reason beside it is `:plain`.
+    # would not: {.passed_on} and {.added} keep the two apart, and a mark without a reason beside it is `:plain`. What
+    # {SlotContentsDoubt} adds to a mark decides no scope either, so each of them judges the mark without it.
     #
     # A write through another name, a mutation of the object in the slot, and a call that may write the receiver unseen
     # are {SlotNarrowingEscape}'s. A rebind of the receiver itself in such an operand marks nothing.
@@ -49,23 +51,29 @@ module Rigor
       def passed_on(reasons, replaced)
         return reasons if replaced || reasons.nil? || !reasons.include?(:typed)
 
-        reasons - ALONE unless reasons == ALONE
+        reasons - ALONE unless deciding(reasons) == ALONE
       end
 
       # The mark `current`, or nil, with `reasons` added: `current` itself where that adds nothing.
       def added(current, reasons)
         return reasons if current.nil?
 
-        new = reasons - current
-        new = new.reject { |reason| reason == :plain } unless current == ALONE
-        new.empty? && !(current == ALONE && reasons.empty?) ? current : unite(current, reasons)
+        held = deciding(current)
+        added = deciding(reasons)
+        new = added - held
+        new = new.reject { |reason| reason == :plain } unless held == ALONE
+        new.empty? && !(held == ALONE && added.empty?) ? current : unite(current, reasons)
       end
 
       # The reasons of two marks together. A mark without a reason leaves `:plain` beside `:typed`.
       def unite(mine, theirs)
         united = mine | theirs
-        (united == ALONE && (mine.empty? || theirs.empty?) ? united | PLAIN : united).freeze
+        bare = deciding(united) == ALONE && (deciding(mine).empty? || deciding(theirs).empty?)
+        (bare ? united | PLAIN : united).freeze
       end
+
+      # `reasons` without those that MUST NOT decide whether a scope is another object.
+      def deciding(reasons) = reasons - SlotContentsDoubt::REASONS
 
       # `scope` with a mark on each slot narrowing a write in `operands` may have made stale. `nesting` counts the
       # blocks and lambdas between the operand and the node, past which a block's own local is not the receiver.
@@ -114,7 +122,7 @@ module Rigor
         key = IndexedNarrowing.stable_key(indexes.first) if indexes.size == 1
         key unless IndexedNarrowing.negative_index?(key)
       end
-      private_class_method :deeper, :mark_write, :writer?, :stored_key
+      private_class_method :deciding, :deeper, :mark_write, :writer?, :stored_key
     end
   end
 end

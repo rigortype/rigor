@@ -23,6 +23,10 @@ module Rigor
       # {OverrideSupport} (`declared_return_union`, `dynamic_top?` and `defined_on?`, which the override
       # rules call too) and {DeclarationSourcedGuard}, and calls nothing in `CheckRules`.
       module ReturnType
+        # The values {#rests_on_slot_element?} asks about, parentheses aside.
+        PLAIN_VALUES = [Prism::CallNode, Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode].freeze
+        private_constant :PLAIN_VALUES
+
         module_function
 
         # Issue #1120, maintainer ruling a′ — a `def` in a `refine X do … end` body redefines X's method by design, so
@@ -87,7 +91,22 @@ module Rigor
         # Whether the mismatch is only that of a value the run may not produce.
         def rests_on_unproduced_value?(declared, inferred, last_expr, scope)
           rests_on_falsey_edge?(declared, inferred, last_expr, scope) ||
+            rests_on_slot_element?(last_expr, scope) ||
             rests_on_doubtful_nil?(declared, inferred, last_expr, scope)
+        end
+
+        # Issue #3109 — whether the returned value is read out of a mutated slot's value, which may be of any class;
+        # every other mark speaks of a `nil` alone. Asked of a {PLAIN_VALUES} node without the block it is given: a
+        # compound statement may only mention the slot, and which of its arms mismatches is not recorded.
+        def rests_on_slot_element?(last_expr, scope)
+          node = unparenthesized(last_expr)
+          return false unless PLAIN_VALUES.include?(node.class)
+
+          unless node.is_a?(Prism::CallNode) && node.block
+            return Inference::SlotContentsDoubt.declines?(node, scope, RULE_RETURN_TYPE)
+          end
+
+          [node.receiver, node.arguments].any? { |part| Inference::SlotContentsDoubt.read_of(part, scope) }
         end
 
         # Issue #4165 — whether the mismatch is only that of members a falsey edge put there, which no run produces.
@@ -106,7 +125,7 @@ module Rigor
         # Issue #4131 — whether a mark stands on the returned read and only its `nil` is refused. The mark says the
         # value may not be `nil`; a declared type the rest is no part of either still reports.
         def rests_on_doubtful_nil?(declared, inferred, last_expr, scope)
-          Inference::ReportDoubt.declines?(last_expr, scope, RULE_RETURN_TYPE) &&
+          Inference::ReportDoubt.mark_declines?(last_expr, scope, RULE_RETURN_TYPE) &&
             compare_return(declared, Inference::Narrowing.narrow_non_nil(inferred)).nil?
         end
 
@@ -254,7 +273,7 @@ module Rigor
                              :declared_return_type, :receiverless_def_side, :replaced_receiver_def?,
                              :receiver_def_side, :same_def_node?, :compare_return,
                              :build_return_type_mismatch_diagnostic, :rests_on_falsey_edge?, :unparenthesized,
-                             :rests_on_doubtful_nil?, :rests_on_unproduced_value?
+                             :rests_on_slot_element?, :rests_on_doubtful_nil?, :rests_on_unproduced_value?
       end
     end
   end

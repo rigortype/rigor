@@ -135,6 +135,17 @@ RSpec.describe "bin/verify-changed spec selection" do
       expect(specs).to be_empty
       expect(uncovered).to eq([harness("takt", "-ledger.sh")])
     end
+
+    it "takes the file name literally and whole" do
+      named = { "own" => "zed.sh", "left" => "pre-zed.sh", "right" => "zed.sh-old", "dot" => "zedXsh" }
+      specs = named.to_h { |spec, text| ["spec/tool/#{spec}_spec.rb", "#{text}\n"] }
+      with_temp_repo(specs) do |dir|
+        env = clean_env.merge("VERIFY_CHANGED_PATHS" => harness("zed.sh"))
+        out, err, status = Open3.capture3(env, "bin/verify-changed", "HEAD", "--list-specs", chdir: dir)
+        expect(status.exitstatus).to eq(0), "#{out}\n#{err}"
+        expect(out.lines(chomp: true)).to eq(["spec/tool/own_spec.rb"])
+      end
+    end
   end
 
   # The pin's two specs and the port's two (ADR-116 WD12) read the typer and the rung modules through two readers

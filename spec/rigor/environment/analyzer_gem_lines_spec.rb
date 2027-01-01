@@ -38,6 +38,10 @@ RSpec.describe Rigor::Environment::AnalyzerGemLines do
         .to eq(%w[prism])
     end
 
+    it "lists no gem without a bundled copy for another version of the same major" do
+      expect(described_class.mismatched(locked("rbs", "4.2.0"), running: running)).to eq([])
+    end
+
     it "lists no gem whose locked version it cannot read" do
       expect(described_class.mismatched(locked("prism", "1.x!"), running: running)).to eq([])
     end

@@ -16,7 +16,8 @@ module Rigor
 
       # `class Prism`, `module ::Prism`, `Prism = …` or `Prism ||= …` at the start of a line, and not
       # `class Prism::Mine`, which names the library's. Textual: a nested `module App; class Prism` counts too, and a
-      # root opened by `const_set` or outside `paths:` does not.
+      # root opened by `const_set`, outside `paths:`, by a multiple assignment, after a `;`, or on the first line of
+      # a file behind a byte order mark does not (issue #4545).
       OPENED = begin
         root = "(#{ROOTS.keys.join('|')})"
         /^[ \t]*(?:(?:class|module)[ \t]+(?:::)?#{root}\b(?![ \t]*::)|(?:::)?#{root}[ \t]*(?:\|\|)?=(?![=~>]))/

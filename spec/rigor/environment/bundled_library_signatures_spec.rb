@@ -67,7 +67,7 @@ RSpec.describe Rigor::Environment::BundledLibrarySignatures, :fresh_rbs_env do
       RUBY
       Dir.chdir(dir) do
         configuration = Rigor::Configuration.new("paths" => ["."])
-        result = Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil).run
+        result = guarded_run(Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil))
 
         expect(result.diagnostics.map { |row| [row.line, row.rule] }).to eq([[4, "call.undefined-method"]])
       end

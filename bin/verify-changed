@@ -22,6 +22,7 @@
 #      the unit-spec root itself (`lib/rigor.rb`), and only as many of its specs,
 #      cheapest first by tool/spec_costs.tsv, as fit the tier's time budget
 #      (20 s for --quick, 330 s otherwise); the rest are reported by name;
+#      the specs that name a changed script of bin/ or agents/pi-harness/scripts/;
 #      the specs that name a changed fixture — by its directory path when it
 #      lives under a fixtures/ tree, since `demo.rb` alone names dozens of
 #      fixture directories; for a changed plugin or example,
@@ -738,6 +739,13 @@ for path in ${changed[@]+"${changed[@]}"} ${deleted[@]+"${deleted[@]}"}; do
       script="${path#bin/}"
       before="$specs"
       add_specs_matching "bin/${script}([^a-z0-9_-]|\$)"
+      [[ "$specs" == "$before" ]] && not_covered "$path" "no spec names it"
+      ;;
+    # Issue #4506 — a Pi harness script, by the same rule. Its specs build the path from the directory and name a
+    # script by file name alone (`launch("run-role.sh", …)`), so the file name is what is searched for.
+    agents/pi-harness/scripts/*)
+      before="$specs"
+      add_specs_matching "(^|[^A-Za-z0-9_-])$(ere_literal "${path##*/}")([^A-Za-z0-9_-]|\$)"
       [[ "$specs" == "$before" ]] && not_covered "$path" "no spec names it"
       ;;
     sig/*.rbs)

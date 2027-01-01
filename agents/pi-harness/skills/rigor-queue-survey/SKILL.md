@@ -106,7 +106,8 @@ Every turn:
 
 6. **After children return:** collect head SHAs / handoff manifests; parent
    owns sparse CI polls; children must not CI-watch. A Draft is not done until it passes
-   [`rigor-queue-release`](../rigor-queue-release/SKILL.md) § "Approved gate". Refresh queue, print
+   [`rigor-queue-release`](../rigor-queue-release/SKILL.md) § "Approved gate"; this parent then lands it or hands it to a human, as
+   [`roles/orchestrator.md`](../../roles/orchestrator.md) § "Landing" says. Refresh queue, print
    `Queue: N remaining | Next candidate: … | say next/stop`.
 7. Stay in this session — no wrapper restart. Resume with `pi -c` then
    `/queue-survey` if needed.

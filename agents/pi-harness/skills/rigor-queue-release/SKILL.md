@@ -144,7 +144,7 @@ After the light CI on a draft PR is green (change detection plus `lint` or
 3. **Complex design:** also spawn `rigor-reviewer` (Fable:medium), never in place of the co-primaries — reserve for
    architecture / API / inference-shape; do not use on routine tidies.
 4. On `Approved`, require `pr_body_draft` + `pr_comment_drafts` from each
-   reviewer. Merge them, checked against the diff, and apply / post them (or hand to human) before treating the
+   reviewer. Combine them, checked against the diff, and apply / post them (or hand to human) before treating the
    PR as merge-ready — Approved without matching PR text is incomplete.
 
 The reviewer never merges. This parent lands an `Approved` PR or hands it to a human, as

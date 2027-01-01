@@ -46,13 +46,17 @@ decision, a skill PR without its `waza` comment) waits for a human, whatever you
 - **On `acp/muse-spark`** ([ADR-115](../../../docs/adr/115-pi-multi-model-harness.md)
   § "Amendment 2027-01-01"): land only when every condition step 3 there sets for an unattended loop
   holds, and only this way:
-  1. `bin/rigor-claim take --pr N`, with `RIGOR_CLAIM_SESSION` set to an id of your own. If another
-     session holds the PR, leave it.
-  2. `agents/pi-harness/scripts/land-when-green.sh N <reviewed-head-sha>`, in the background with its
-     output in a log. It marks the PR ready and waits for CI itself, so do not poll CI beside it.
-  3. Read its exit status. 0: merged. 3: the head moved, so the new commits need a review first.
-     4: CI is red, so the PR goes back to the lane. Anything else: hand the PR to a human with the
-     log. After exit 4, 5 or 6 the PR stays ready, not Draft; say so in the hand-over.
+  1. `RIGOR_CLAIM_SESSION=<id> bin/rigor-claim take --pr N`, with one id of your own for the whole
+     landing. If another session holds the PR, leave it.
+  2. `RIGOR_CLAIM_SESSION=<id> agents/pi-harness/scripts/land-when-green.sh N <reviewed-head-sha>`, in
+     the background, with its output and then `exit $?` written to a log. It marks the PR ready and
+     waits for CI itself, so do not poll CI beside it. A merge releases the claim.
+  3. Read the exit status in the log. 0: merged. 3: the head moved, so the new commits need a review
+     first. 4: CI is red, so the PR goes back to the lane. Anything else: hand the PR to a human with
+     the log.
+  4. On every status but 0, run `RIGOR_CLAIM_SESSION=<id> bin/rigor-claim drop --pr N`, and take the
+     claim again before the next try. The PR may by then be marked ready, or still be in the merge
+     queue: check with `gh pr view N` and the log, and say which in the hand-over.
 - **On any other `acp/muse-*` model:** never mark a PR ready, queue it or merge it, by any command.
   Hand the `Approved` PR to a human.
 

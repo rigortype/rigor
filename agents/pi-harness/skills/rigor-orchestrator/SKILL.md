@@ -46,7 +46,7 @@ CiWatchOutput:
   all mean pending. Call it `CI stalled` 45 minutes after ready. A failed light job is `CI red`
 - Human may still be required for push/PR approval (ADR-115 trial findings)
 - Landing an `Approved` PR: follow [`roles/orchestrator.md`](../../roles/orchestrator.md)
-  § "Landing". The path depends on your model, and some Muse models may not land at all
+  § "Landing". The path depends on your model; among Muse models only Muse Spark lands
 
 Model band: Muse Spark, Opus / Grok-class fallback (bound by `scripts/run-role.sh`).
 

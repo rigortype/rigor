@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../../type"
+require_relative "../narrowing"
 require_relative "../optimistic_origin"
 require_relative "argument_nodes"
 require_relative "call_context"

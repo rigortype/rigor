@@ -1,1 +1,2 @@
-- **[inference]** `any?` on an Array literal is no longer folded to `true` when none of its elements is known to be truthy, so a condition on `[nil].any?` no longer reports `flow.always-truthy-condition`. ([#4548](https://github.com/rigortype/rigor/pull/4548))
+- **[inference]** `any?` on an Array literal is no longer taken as always true when its elements may be `nil` or `false`, so a condition on `[name, email].any?` is not reported. ([#4548](https://github.com/rigortype/rigor/pull/4548))
+  - A literal of only `nil` and `false` now counts as always false.

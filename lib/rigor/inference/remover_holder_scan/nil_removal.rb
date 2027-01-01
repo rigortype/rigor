@@ -59,8 +59,8 @@ module Rigor
           holders.literal.include?(name) || !RemoverHolderScan.unsafe_receiver?(scope, name)
         end
 
-        # Whether the write `node` binds its local to a new container: the call is Ruby's own,
-        # on a receiver typed as a core collection (a `Data` member may be named `values`).
+        # Whether the write `node` binds its local to a new container: the call is Ruby's own, on a receiver typed as a
+        # core collection (a `Data` member may be named `values`).
         def own_answer?(node, scope)
           call = RemoverHolderScan.unparenthesised(node.value)
           call.is_a?(Prism::CallNode) && new_container?(call) &&

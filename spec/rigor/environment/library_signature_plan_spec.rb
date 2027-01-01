@@ -16,10 +16,10 @@ RSpec.describe Rigor::Environment::LibrarySignaturePlan do
     sig
   end
 
-  def loader_for(*gems, project: [], libraries: [], cache_store: nil)
+  def loader_for(*gems, project: [], libraries: [], cache_store: nil, behind: [])
     Rigor::Environment::RbsLoader.new(
       libraries: Rigor::Environment::DEFAULT_LIBRARIES + libraries, signature_paths: gems + project,
-      library_signature_paths: gems, cache_store: cache_store
+      library_signature_paths: gems, subordinate_signature_paths: behind, cache_store: cache_store
     )
   end
 
@@ -131,6 +131,22 @@ RSpec.describe Rigor::Environment::LibrarySignaturePlan do
     end
   end
 
+  # rbs has `alias append push`.
+  it "keeps an alias whose target differs from rbs's" do
+    with_gem("class Array[unchecked out Elem]\n  alias append concat\nend\n") do |loader|
+      expect(types(loader, :append, class_name: "Array").first).to eq(any_call)
+    end
+  end
+
+  # rbs 4.4 has `alias rfc3339 xmlschema` and a `def self.rfc3339`.
+  it "keeps a singleton alias rbs spells the same on the instance side only" do
+    skip "rbs declares Time.rfc3339 from 4.4 on" if Gem::Version.new(RBS::VERSION) < Gem::Version.new("4.4")
+
+    with_gem("class Time\n  alias self.rfc3339 self.xmlschema\nend\n") do |loader|
+      expect(types(loader, :rfc3339, kind: :singleton)).to eq([any_call, "(::String time) -> ::Time"])
+    end
+  end
+
   it "continues a method of Rigor's core overlay" do
     with_gem("class Numeric\n  def to_f: () -> Float\nend\n") do |loader|
       expect(types(loader, :to_f, class_name: "Numeric").size).to eq(2)
@@ -154,6 +170,75 @@ RSpec.describe Rigor::Environment::LibrarySignaturePlan do
         loader = loader_for(gem, project: [project])
         expect(types(loader, :year)).to eq(["() -> ::String", "() -> ::Symbol", "() -> ::Integer"])
       end
+    end
+  end
+
+  it "ranks the project's overloads before a continuation the gem wrote itself" do
+    Dir.mktmpdir do |dir|
+      gem = write_sig(dir, "class Time\n  def year: () -> Symbol\n          | ...\nend\n", name: "z_gem")
+      project = write_sig(dir, "class Time\n  def year: () -> String\n          | ...\nend\n", name: "project")
+      expect(types(loader_for(gem, project: [project]), :year).first).to eq("() -> ::String")
+    end
+  end
+
+  # A duplicate constant quarantines the file that loads second.
+  it "keeps the project's file where a colliding gem's file also repeats a declaration of it" do
+    skip "a duplicate constant fails the whole environment on rbs 3.x" if RBS::VERSION.start_with?("3.")
+
+    Dir.mktmpdir do |dir|
+      gem = write_sig(dir, "class Time\n  def year: () -> Symbol\nend\nmodule Foo\n  V: String\nend\n", name: "z_gem")
+      project = write_sig(dir, "module Foo\n  V: String\n  def self.mine: () -> String\nend\n", name: "project")
+      loader = loader_for(gem, project: [project])
+      expect { expect(types(loader, :mine, kind: :singleton, class_name: "Foo")).to eq(["() -> ::String"]) }
+        .to output(/z_gem/).to_stderr
+      expect(types(loader, :month)).to eq(["() -> ::Integer"])
+    end
+  end
+
+  it "keeps the wider overloads of a collection copy that sits behind the gem's own sig/" do
+    Dir.mktmpdir do |dir|
+      gem = write_sig(dir, "class FooGem\n  def a: () -> String\nend\n")
+      copy = write_sig(dir, <<~RBS, name: "copy")
+        class FooGem
+          def a: () -> Symbol
+          def b: () -> Symbol
+        end
+        class Time
+          def to_formatted_s: (?Symbol format) -> String
+          alias to_s to_formatted_s
+        end
+      RBS
+      loader = loader_for(gem, copy, behind: [copy])
+      expect(types(loader, :to_s)).to eq(["(?::Symbol format) -> ::String", "() -> ::String"])
+      expect(types(loader, :to_formatted_s)).to eq(["(?::Symbol format) -> ::String"])
+      expect(types(loader, :a, class_name: "FooGem")).to eq(["() -> ::String"])
+      expect(types(loader, :b, class_name: "FooGem")).to eq(["() -> ::Symbol"])
+    end
+  end
+
+  it "ranks the gem's own sig/ before its collection copy" do
+    Dir.mktmpdir do |dir|
+      gem = write_sig(dir, "class Time\n  def year: () -> String\nend\n")
+      copy = write_sig(dir, "class Time\n  def year: () -> Symbol\nend\n", name: "copy")
+      expect(types(loader_for(gem, copy, behind: [copy]), :year))
+        .to eq(["() -> ::String", "() -> ::Symbol", "() -> ::Integer"])
+    end
+  end
+
+  # The copy's header stands down, so a continuation must not bring it back.
+  it "builds a class whose collection copy has another superclass or arity" do
+    Dir.mktmpdir do |dir|
+      copy = write_sig(dir, "class Integer < Object\n  def succ: () -> Symbol\nend\n", name: "copy")
+      other = write_sig(dir, "class Array[A, B]\n  def length: () -> Symbol\nend\n", name: "other")
+      loader = loader_for(copy, other, behind: [copy, other])
+      expect(types(loader, :succ, class_name: "Integer")).to eq(["() -> ::Symbol", "() -> ::Integer"])
+      expect(types(loader, :length, class_name: "Array")).to eq(["() -> ::Integer"])
+    end
+  end
+
+  it "resolves a cycle of colliding aliases" do
+    with_gem("class Time\n  alias to_s year\n  alias year to_s\nend\n") do |loader|
+      expect(types(loader, :to_s)).to include(any_call, "() -> ::String")
     end
   end
 

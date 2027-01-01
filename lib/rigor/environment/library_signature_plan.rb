@@ -33,48 +33,83 @@ module Rigor
       Members = ::RBS::AST::Members
       private_constant :Members
 
-      # @param env — the environment before any signature file of the project or its gems is added.
+      # `files` (`{file => [buffer, directives, decls]}`) planned against `env`, which holds no signature file of the
+      # project or its gems yet: the sources holding only the continuations, and `files` without what those took.
+      #
+      # The continuations load ahead of every other file, because RBS puts the last one's overloads first and the
+      # project's own `def m: ... | ...` has to outrank a gem's wherever the gem's directory sorts. The rest of a gem's
+      # file keeps its place, which decides whose file is quarantined on a duplicate declaration. A gem's own
+      # `| ...` of a method the other side declares moves with them.
+      #
+      # @param library — the gems' files, each outranked by the ones after it.
+      def self.split(env, files, library)
+        plan = new(env)
+        ahead = []
+        rest = files.dup
+        library.each do |file|
+          buffer, directives, decls = files[file]
+          next if buffer.nil? || RbsLoader.generic_arity_conflict(env, decls)
+
+          continued, left = plan.split_decls(decls)
+          rest[file] = [buffer, directives, left]
+          next if continued.empty?
+
+          ahead << [::RBS::Buffer.new(name: buffer.name, content: buffer.content), directives, continued]
+        end
+        [ahead, rest]
+      end
+
       def initialize(env)
         @env = env
         @others = {}
       end
 
-      # `decls`, or itself where no member collides.
-      def plan(decls, namespace = nil)
-        planned = decls.map do |decl|
+      # `[continuations, rest]`: the types of `decls` that declare a colliding method, holding those alone, and `decls`
+      # without them.
+      def split_decls(decls, namespace = nil)
+        continued = []
+        rest = decls.map do |decl|
           next decl unless GatedSignaturePlan.type_declaration?(decl)
 
-          plan_type(decl, GatedSignaturePlan.qualify(namespace, decl.name))
+          ahead, left = split_type(decl, GatedSignaturePlan.qualify(namespace, decl.name))
+          continued << ahead if ahead
+          left
         end
-        DeferredSignaturePlan.same?(planned, decls) ? decls : planned
+        [continued, rest]
       end
 
       private
 
-      def plan_type(decl, name)
+      def split_type(decl, name)
         taken = GatedSignaturePlan.declared_keys(others(name))
-        members = decl.members.flat_map do |member|
-          if GatedSignaturePlan.type_declaration?(member)
-            [plan_type(member, GatedSignaturePlan.qualify(name, member.name))]
-          else
-            plan_member(member, taken, decl, name)
-          end
+        nested, rest = split_decls(decl.members, name)
+        continued = []
+        rest = rest.filter_map do |member|
+          ahead, left = split_member(member, taken, decl, name)
+          continued.concat(ahead)
+          left
         end
-        return decl if DeferredSignaturePlan.same?(members, decl.members)
+        return [nil, decl] if nested.empty? && DeferredSignaturePlan.same?(rest, decl.members)
 
-        GatedSignaturePlan.rebuild(decl, members: members)
+        ahead = [*continued, *nested]
+        [(GatedSignaturePlan.rebuild(decl, members: ahead, drop_super_class: true) unless ahead.empty?),
+         GatedSignaturePlan.rebuild(decl, members: rest)]
       end
 
-      def plan_member(member, taken, decl, name)
-        keys = RbsLoader.member_method_keys(member)
-        return [member] if keys.none? { |key| taken.include?(key) }
+      # `[continuations, what is left of the member or nil]`.
+      def split_member(member, taken, decl, name)
+        return [[member], nil] if continues?(member, taken)
 
-        keys.filter_map do |key|
-          next GatedSignaturePlan.untaken(member, taken) unless taken.include?(key)
-          next if member.is_a?(Members::Alias) && same_alias?(member, name)
+        keys = RbsLoader.member_method_keys(member).select { |key| taken.include?(key) }
+        return [[], member] if keys.empty?
+        return [[], nil] if member.is_a?(Members::Alias) && same_alias?(member, name)
 
-          continuation(member, key, overloads(member, key, decl, taken))
-        end
+        [keys.map { |key| continuation(member, key, overloads(member, key, decl, taken)) },
+         GatedSignaturePlan.untaken(member, taken)]
+      end
+
+      def continues?(member, taken)
+        member.is_a?(Members::MethodDefinition) && member.overloading? && taken.include?([member.name, member.kind])
       end
 
       def others(name)
@@ -95,8 +130,7 @@ module Rigor
       def continuation(member, (method_name, kind), overloads)
         Members::MethodDefinition.new(
           name: method_name, kind: kind, overloads: overloads, annotations: member.annotations,
-          location: member.location, comment: member.comment, overloading: true,
-          visibility: member.is_a?(Members::Alias) ? nil : member.visibility
+          location: member.location, comment: member.comment, overloading: true, visibility: nil
         )
       end
 

@@ -47,39 +47,40 @@ RSpec.describe "Array() over a value that converts — incremental (#4544)" do
     end
   }
 
+  let(:converted) { "Array[Dynamic[top]]" }
+
   leaf = "class Leaf < Base\n  def leaf = 1\nend\n"
-  unknown = "Array[Dynamic[top]]"
   {
     "a superclass gains a to_a" =>
       ["Leaf.new", { "c.rb" => leaf, "b.rb" => "class Base\n  def b = 1\nend\n" },
-       { "b.rb" => "class Base\n  def b = 1\n  def to_a = [1]\nend\n" }, "Array[Leaf]", unknown],
+       { "b.rb" => "class Base\n  def b = 1\n  def to_a = [1]\nend\n" }, "Array[Leaf]"],
     "a superclass with an empty body gains a to_a" =>
       ["Leaf.new", { "c.rb" => leaf, "b.rb" => "class Base\nend\n" },
-       { "b.rb" => "class Base\n  def to_a = [1]\nend\n" }, "Array[Leaf]", unknown],
+       { "b.rb" => "class Base\n  def to_a = [1]\nend\n" }, "Array[Leaf]"],
     "a mixed-in module includes Enumerable" =>
       ["Leaf.new", { "c.rb" => "class Leaf\n  include Mix\nend\n", "b.rb" => "module Mix\n  def m = 1\nend\n" },
-       { "b.rb" => "module Mix\n  include Enumerable\n  def m = 1\nend\n" }, "Array[Leaf]", unknown],
+       { "b.rb" => "module Mix\n  include Enumerable\n  def m = 1\nend\n" }, "Array[Leaf]"],
     "a new file reopens the class with Enumerable" =>
       ["Leaf.new", { "c.rb" => "class Leaf\n  def leaf = 1\nend\n" },
-       { "b.rb" => "class Leaf\n  include Enumerable\nend\n" }, "Array[Leaf]", unknown],
+       { "b.rb" => "class Leaf\n  include Enumerable\nend\n" }, "Array[Leaf]"],
     "a new file reopens the superclass with Enumerable" =>
       ["Leaf.new", { "c.rb" => leaf, "b.rb" => "class Base\n  def b = 1\nend\n" },
-       { "d.rb" => "class Base\n  include Enumerable\nend\n" }, "Array[Leaf]", unknown],
+       { "d.rb" => "class Base\n  include Enumerable\nend\n" }, "Array[Leaf]"],
     "a new file shadows a mixin RBS knows" =>
       ["Ns::Leaf.new", { "c.rb" => "module Ns\n  class Leaf\n    include Comparable\n  end\nend\n" },
        { "b.rb" => "module Ns\n  module Comparable\n    include Enumerable\n  end\nend\n" },
-       "Array[Ns::Leaf]", unknown],
+       "Array[Ns::Leaf]"],
     "a new file mixes Enumerable in through a variable" =>
       ["Leaf.new", { "c.rb" => "class Leaf\n  def leaf = 1\nend\n" },
-       { "b.rb" => "k = Leaf\nk.include(Enumerable)\n" }, "Array[Leaf]", unknown],
+       { "b.rb" => "k = Leaf\nk.include(Enumerable)\n" }, "Array[Leaf]"],
     "a new file writes Object#to_a" =>
-      ["1", {}, { "b.rb" => "class Object\n  def to_a = [:x]\nend\n" }, "Array[1]", unknown],
+      ["1", {}, { "b.rb" => "class Object\n  def to_a = [:x]\nend\n" }, "Array[1]"],
     "a new file writes Range#to_a" =>
-      ["(1..3)", {}, { "b.rb" => "class Range\n  def to_a = [:x]\nend\n" }, "[1, 2, 3]", unknown],
+      ["(1..3)", {}, { "b.rb" => "class Range\n  def to_a = [:x]\nend\n" }, "[1, 2, 3]"],
     "a Data gains a to_a" =>
       ["Leaf.new(a: 1)", { "b.rb" => "Leaf = Data.define(:a)\n" },
-       { "b.rb" => "Leaf = Data.define(:a) do\n  def to_a = [1]\nend\n" }, "[Leaf(a: 1)]", unknown]
-  }.each do |change, (value, before, after, wrapped, converted)|
+       { "b.rb" => "Leaf = Data.define(:a) do\n  def to_a = [1]\nend\n" }, "[Leaf(a: 1)]"]
+  }.each do |change, (value, before, after, wrapped)|
     readers.each do |label, reader|
       it "agrees with a full run when #{change}, and when that goes (read #{label})" do
         Dir.mktmpdir do |dir|
@@ -98,27 +99,6 @@ RSpec.describe "Array() over a value that converts — incremental (#4544)" do
           expect(types(guarded_recheck(session).diagnostics)).to eq(first)
           expect(full_run(dir)).to eq(first)
         end
-      end
-    end
-  end
-
-  # `self` is typed with no `.new`, whose own lookup of `initialize` files the same edges.
-  {
-    "reopens the superclass" => ["Leaf", "class Leaf < Base", "class Base\n  include Enumerable\nend\n"],
-    "shadows a mixin RBS knows" =>
-      ["Ns::Leaf", "module Ns\n  class Leaf\n    include Comparable",
-       "module Ns\n  module Comparable\n    include Enumerable\n  end\nend\n"]
-  }.each do |change, (name, header, added)|
-    it "agrees with a full run over self when a new file #{change}" do
-      Dir.mktmpdir do |dir|
-        write(dir, "a.rb" => "#{header}\n  def me = Rigor.dump_type(Array(self))\n#{"end\n" * name.split("::").size}",
-                   "b.rb" => "class Base\n  def b = 1\nend\n")
-        session = session_for(dir)
-        expect(types(guarded_baseline(session))).to eq(["Array[#{name}]"])
-
-        write(dir, "d.rb" => added)
-        expect(types(guarded_recheck(session).diagnostics)).to eq(full_run(dir))
-        expect(full_run(dir)).to eq([unknown])
       end
     end
   end

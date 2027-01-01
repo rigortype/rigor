@@ -99,8 +99,8 @@ RSpec.describe "Kernel#Array over a value that converts (#4544)", type: :runner 
   it "claims no element when a pre_eval: file writes Range#to_a" do
     files = { "lib/code.rb" => %(require "rigor/testing"\ninclude Rigor::Testing\ndump_type(Array(1..3))\n),
               "patches/range.rb" => "class Range\n  def to_a = [:x]\nend\n" }
-    dumps = analyze(files: files, config: { "paths" => ["lib"], "pre_eval" => ["patches/range.rb"] }).diagnostics.map(&:message)
-    expect(dumps.grep(/\Adump_type: /)).to eq(["dump_type: Array[Dynamic[top]]"])
+    result = analyze(files: files, config: { "paths" => ["lib"], "pre_eval" => ["patches/range.rb"] })
+    expect(result.diagnostics.map(&:message).grep(/\Adump_type: /)).to eq(["dump_type: Array[Dynamic[top]]"])
   end
 
   # `[v]`, as before.

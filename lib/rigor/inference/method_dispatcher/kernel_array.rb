@@ -112,7 +112,6 @@ module Rigor
           name, kind = RbsDispatch::ReceiverProjection.receiver_descriptor(type)
           environment = context.environment
           return false if kind != :instance || %w[Array NilClass].include?(name) || below_hash?(name, environment)
-          return true if name == "Hash" && context.scope.nil?
           return false if Reflection.instance_method_definition(name, :to_a, environment: environment).nil?
           return false unless Reflection.instance_method_definition(name, :to_ary, environment: environment).nil?
 

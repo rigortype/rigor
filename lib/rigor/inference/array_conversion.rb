@@ -96,15 +96,10 @@ module Rigor
         end
 
         # Whether the ancestry the project's source gives `name` is known to its end and nothing RBS declares on it
-        # converts. The `def`s on it are {.project_converts?}'s. Whichever way it answers it files the
-        # classes it read and the names it missed (ADR-46).
+        # converts. The `def`s on it are {.project_converts?}'s, which walks the same chain first and files the classes
+        # read and the names missed on it (ADR-46).
         def source_ancestry_free?(name, scope)
           chain = Scope::ResolutionChain.for(scope, name, :instance, :methods)
-          chain.record(scope)
-          chain.record_external_absence
-          chain.entries.each do |entry|
-            Analysis::DependencyRecorder.read_missing(:class, entry.last_segment) unless entry.external?
-          end
           !open_ancestry?(chain, scope) &&
             chain.entries.all? { |entry| !entry.external? || external_free?(entry, scope) }
         end

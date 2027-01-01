@@ -159,6 +159,26 @@ RSpec.describe "Kernel#Array over a value that converts (#4544)", type: :runner 
     expect(dumped_param("Hash[:a, Integer]")).to eq(["Array[[Dynamic[top] | Symbol, Integer]]"])
   end
 
+  it "keeps each pair of a Hash whose values differ" do
+    expect(dumped("dump_type(Array({ a: 1, \"b\" => :c }).first.size)\n")).to eq(["2"])
+  end
+
+  it "keeps no literal of a Set of nil" do
+    source = "SEEN = Set[nil]\ndef mark = SEEN.add(:b)\n" \
+             "def report\n  puts \"x\" if Array(SEEN).first.nil?\n  puts \"y\" if Array(SEEN).all?(&:nil?)\nend\n"
+    expect(findings(source)).to eq([])
+  end
+
+  it "counts a method_missing a signature declares" do
+    sig = "class V\n  def method_missing: (*untyped) -> untyped\nend\n"
+    expect(dumped_param("V", source: "class V; end", sig: sig)).to eq(unknown)
+  end
+
+  it "claims no element where a module included in Object declares a to_a reader" do
+    source = "module M; attr_reader :to_a; end\nclass Object; include M; end\n"
+    expect(dumped("#{source}dump_type(Array(1))\n")).to eq(unknown)
+  end
+
   it "answers an empty Array for a value typed NilClass, as for nil" do
     expect(dumped_param("NilClass")).to eq(["Array[bot]"])
     expect(dumped("dump_type(Array(nil))\n")).to eq(["Array[bot]"])
@@ -188,6 +208,7 @@ RSpec.describe "Kernel#Array over a value that converts (#4544)", type: :runner 
         sig = "#{keyword} #{owner}\n  def #{hook}: () -> Array[Symbol]\nend\n"
         answer = hook == "to_a" ? ["Array[Symbol]"] : unknown
         expect(dumped_param("Integer", sig: sig)).to eq(answer)
+        expect(dumped_param("Set[Integer]", sig: sig)).to eq(hook == "to_a" ? ["Array[Integer]"] : unknown)
         source = "class V < StandardError; end\ndump_type(Array(V.new))\n"
         expect(dumped(source, sig: { "object.rbs" => sig })).to eq(unknown)
       end

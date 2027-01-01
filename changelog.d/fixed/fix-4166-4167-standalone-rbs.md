@@ -1,2 +1,3 @@
 - **[rbs]** A plain `gem install rigortype` checks calls on `Prism` objects again, because Rigor now ships the RBS that Ruby's default `prism` gem leaves out. ([#4538](https://github.com/rigortype/rigor/pull/4538))
   - The notice about inline RBS comments that are not read also covers `# @extrbs`, and names the loaded `rbs` version and how to replace it.
+  - A project's own class that shares its name with a standard library module, such as `class Find`, is no longer checked against the module.

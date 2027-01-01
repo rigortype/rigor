@@ -344,12 +344,12 @@ module Rigor
         # An `RBS::EnvironmentLoader` with every library of `libraries` that resolves added, and those libraries.
         #
         # @param signature_files — the build's own signature files, to which a bundled library copy stands down
-        #   ({BundledLibrarySignatures.declared_by}).
+        #   ({BundledLibrarySignatures.standing_down}).
         # @param virtual_rbs — the build's inline RBS, which it stands down to as well.
         def library_loader(libraries, signature_files = [], virtual_rbs = [])
-          declared = BundledLibrarySignatures.declared_by(signature_files, virtual_rbs)
+          standing_down = BundledLibrarySignatures.standing_down(signature_files, virtual_rbs)
           core_root = TypingState.current[CORE_ROOT]
-          options = { repository: BundledLibrarySignatures.repository(declared) }
+          options = { repository: BundledLibrarySignatures.repository(standing_down) }
           options[:core_root] = Pathname(core_root) if core_root
           rbs_loader = RBS::EnvironmentLoader.new(**options)
           # Issue #1700 — a `RequiredFeatures` token names a gated vendored directory, never an RBS library.

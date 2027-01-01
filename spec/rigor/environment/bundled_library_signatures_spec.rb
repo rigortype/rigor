@@ -111,22 +111,54 @@ RSpec.describe Rigor::Environment::BundledLibrarySignatures, :fresh_rbs_env do
     expect(findings(files)).to eq([[3, "call.undefined-method"]])
   end
 
-  { "a module" => "module Prism\n  def self.parse: (String) -> Integer\nend",
-    "a qualified constant" => "Prism::VERSION: String",
-    "a qualified class" => "class ::Prism::Extra\nend" }.each do |label, declaration|
-    it "stands the copy down to inline RBS that declares #{label}" do
-      without_prism_sig
-      buffers = prism_buffers(environment(virtual_rbs: [["inline.rb", declaration]]))
+  def copy_loaded?(**inputs)
+    prism_buffers(environment(**inputs)).grep(%r{/library_sigs/}).any?
+  end
 
-      expect(buffers.grep(%r{/library_sigs/})).to be_empty
+  { "a method" => "module Prism\n  def self.parse: (String) -> Integer\nend",
+    "a nested class's attribute" => "class Prism::CallNode\n  attr_reader name: String\nend",
+    "a constant" => "Prism::VERSION: String",
+    "another superclass" => "class Prism::CallNode < String\nend",
+    "a module as a class" => "class Prism\nend",
+    "type parameters" => "class ::Prism::CallNode[T]\nend",
+    "a module as an alias" => "module Other\nend\nmodule Prism = Other",
+    "a class as an alias" => "module Prism\n  class CallNode = String\nend" }.each do |label, declaration|
+    it "stands the copy down to a signature that declares #{label} of the copy again" do
+      without_prism_sig
+
+      expect(copy_loaded?(virtual_rbs: [["inline.rb", declaration]])).to be(false)
     end
   end
 
-  it "keeps the copy when a signature only names the namespace or nests one of the same name" do
-    without_prism_sig
-    source = "class Mine < Prism::Visitor\nend\nmodule App\n  module Prism\n  end\nend"
+  { "a method" => "module Prism\n  class CallNode < Prism::Node\n    def my_label: () -> String\n  end\nend",
+    "an overload" => "module Prism\n  def self.parse: (Integer) -> Integer | ...\nend",
+    "a class" => "class Prism::Extra\nend",
+    "nothing, and only names it" => "class Mine < Prism::Visitor\nend",
+    "a nested namespace of that name" => "module App\n  module Prism\n    VERSION: String\n  end\nend" }
+    .each do |label, declaration|
+    it "keeps the copy beside a signature that adds #{label}" do
+      without_prism_sig
+      env = environment(virtual_rbs: [["inline.rb", declaration]])
+      builder = RBS::DefinitionBuilder.new(env: env)
 
-    expect(prism_buffers(environment(virtual_rbs: [["inline.rb", source]]))).to include(%r{/library_sigs/})
+      expect(prism_buffers(env)).to include(%r{/library_sigs/})
+      %w[::Prism ::Prism::CallNode].each do |name|
+        expect(builder.build_singleton(RBS::TypeName.parse(name))).not_to be_nil
+      end
+    end
+  end
+
+  # A plugin's deferred file stands down to the copy, not the other way round.
+  it "keeps the copy beside a deferred plugin signature that declares a constant of the copy" do
+    without_prism_sig
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "plugin.rbs"), "module Prism\n  VERSION: Integer\nend\n")
+      env = Rigor::Environment::RbsLoader.build_env_for(
+        libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: [dir], deferred_signature_paths: [dir]
+      )
+
+      expect(prism_buffers(env)).to include(%r{/library_sigs/})
+    end
   end
 
   it "counts a covered library as loadable for the configuration audit" do

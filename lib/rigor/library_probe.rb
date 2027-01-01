@@ -25,7 +25,7 @@ module Rigor
       ->(lib) { bundled?(lib) || gem_sig_dir?(lib) || stdlib_library?(stdlib, lib) }
     end
 
-    # Issue #4166 — Rigor ships this library's RBS, so it loads whether or not the gem has a `sig/`.
+    # Issue #4166 — Rigor ships this library's RBS, so the name is available even where the gem has no `sig/`.
     def bundled?(name)
       Environment::BundledLibrarySignatures.covers?(name)
     end

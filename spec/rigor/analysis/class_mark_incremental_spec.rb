@@ -71,6 +71,20 @@ RSpec.describe "class marks — incremental" do
     it_behaves_like "a mark-only file", reported_without_mark: [["use.rb", 1]]
   end
 
+  # `UndefinedMethod.library_module_of_same_name?` asks whether the project opens the stdlib's `Find` as a class.
+  describe "a class named like a library module" do
+    let(:base) { { "use.rb" => "Find.new\n" } }
+    let(:mark) { "class Find\nend\n" }
+
+    it_behaves_like "a mark-only file", reported_without_mark: [["use.rb", 1]]
+
+    it "re-checks the consumer when the class becomes a module" do
+      baseline, warm, cold = warm_and_cold(base.merge("mark.rb" => mark), "mark.rb" => "module Find\nend\n")
+
+      expect([baseline, warm, cold]).to eq([[], [["use.rb", 1]], [["use.rb", 1]]])
+    end
+  end
+
   # The refinement own-definer proof (`RefinedDispatch::OwnMethod#object_prepended?`).
   describe "a singleton prepend on an object" do
     let(:base) do

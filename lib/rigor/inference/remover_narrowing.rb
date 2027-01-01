@@ -99,15 +99,8 @@ module Rigor
 
       # Whether `selector` on a receiver of type `type` runs a core collection's own method.
       def core_call?(type, selector, scope)
-        members_of(type).all? do |member|
-          class_name = carrier_name(member)
-          # `Set`'s signature is the standard library's, which the core test counts as a redefinition.
-          case class_name
-          when "Array", "Hash" then UnmodelledUse.core_method?(class_name, selector, scope)
-          when "Set" then !UnmodelledUse.project_definer?(scope, class_name, selector)
-          else false
-          end
-        end
+        carriers?(type) &&
+          members_of(type).none? { |member| UnmodelledUse.project_definer?(scope, carrier_name(member), selector) }
       end
 
       # The closed `HashShape` `shape` without the key a literal `delete(:k)` names, or `nil` when the call is no such

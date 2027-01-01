@@ -63,7 +63,7 @@ module Rigor
         # on a receiver typed as a core collection (a `Data` member may be named `values`).
         def own_answer?(node, type, scope)
           call = RemoverHolderScan.unparenthesised(node.value)
-          return false unless call.is_a?(Prism::CallNode) && call.receiver && new_container?(call)
+          return false unless call.is_a?(Prism::CallNode) && new_container?(call)
           return false unless RemoverNarrowing.carriers?(type) && holders(scope)&.removed&.include?(node.name)
 
           RemoverNarrowing.core_call?(scope.type_of(call.receiver), call.name, scope)
@@ -102,7 +102,7 @@ module Rigor
         def keeps_receiver?(call)
           holding = ConstructionEscape.given_block?(call) ? HOLDING_RESULTS - ["holds_self"] : HOLDING_RESULTS
           rows = rows(call)
-          rows.empty? || rows.any? { |row| row.values("result").empty? || row.values("result").intersect?(holding) }
+          rows.empty? || rows.any? { |row| row.values("result").intersect?(holding) }
         end
 
         # Whether `call` on a core collection answers a new one, whatever members it shares.

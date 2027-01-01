@@ -258,15 +258,6 @@ module Rigor
         project_definer?(scope, class_name, selector) ? DEFINED : ANSWERED
       end
 
-      # Whether a call of `selector` on an instance of the core class `class_name` runs Ruby's own method.
-      def core_method?(class_name, selector, scope)
-        loader = scope.environment&.rbs_loader
-        return false if loader.nil? || loader.instance_method(class_name: class_name, method_name: selector).nil?
-
-        !loader.instance_method_declared_outside_core?(class_name, selector) &&
-          !project_definer?(scope, class_name, selector)
-      end
-
       # Whether the project defines `selector` where a call on an instance of the core class `class_name` finds it:
       #
       # - in a refinement that reaches the class, wherever a `using` is in effect and a refine body the walk could

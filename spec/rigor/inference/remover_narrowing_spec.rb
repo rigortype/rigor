@@ -625,6 +625,8 @@ RSpec.describe "collection remover narrowing", type: :runner do
       "a literal" => "a = [ms, \"b\"]",
       "a literal a selection picks" => "a = gets ? [ms, \"b\"] : [\"c\", ms]",
       "a core constructor" => "a = Array.new(2, ms)",
+      "a literal after a nil" => "a = nil\na = [ms, \"b\"]",
+      "a literal under a condition" => "a = ([ms, \"b\"] if gets)\nreturn if a.nil?",
       "a literal an operator write adds to" => "a = [ms]\na += [ms, \"b\"]",
       "a new container of a core collection" => "b = s.mstrs\na = b.map { |x| x }",
       "a new container in parentheses" => "a = (s.mstrs.map { |x| x })"
@@ -675,6 +677,7 @@ RSpec.describe "collection remover narrowing", type: :runner do
       "a pattern variable" => ["", "a => b\nb << nil"],
       "the value of a multiple assignment" => ["b = (c, = a)", "b << nil\nputs c"],
       "a tap block" => ["", "a.tap { |t| t << nil }"],
+      "a method no core collection has" => ["b = a.mine", "b << nil"],
       "a closure" => ["", "f = -> { a << nil }\nf.call"]
     }.each do |holder, (before, after)|
       it "does not narrow past #{holder} (guard)" do
@@ -693,6 +696,10 @@ RSpec.describe "collection remover narrowing", type: :runner do
       it "does not narrow #{value} (guard)" do
         expect(types("#{before}\n#{binding}\nb.compact!\ndump_type(b.dup)\na.clear")).to eq(["Array[String?]"])
       end
+    end
+
+    it "leaves a filter that reads more than the nil as it was on a method's answer (control)" do
+      expect(types("a = Src.new.mstrs\na.select! { |x| x }\ndump_type(a.dup)")).to eq(["Array[String]"])
     end
 
     it "keeps the true report through a copy" do
@@ -777,6 +784,7 @@ RSpec.describe "collection remover narrowing", type: :runner do
         .to eq(["Hash[Symbol, Dynamic[top] | String]"])
     end
 
+    # The rescued body's `Dynamic[top]` is issue #4562's, and older than this narrowing.
     {
       "an `if`" => ["a.compact! if gets", "Array[Dynamic[String]] | Array[String?]"],
       "a loop" => ["while gets\n  a.compact!\nend", "Array[Dynamic[String]] | Array[String?]"],

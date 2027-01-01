@@ -2,6 +2,7 @@
 
 require_relative "../../type"
 require_relative "../array_conversion"
+require_relative "../dynamic_origin"
 
 module Rigor
   module Inference
@@ -104,9 +105,8 @@ module Rigor
           Type::Combinator.nominal_of("Array", type_args: [unknown_element])
         end
 
-        # Withheld by rule. No `DynamicOrigin` cause says that of a subclass or a redefinition: the one
-        # withheld cause names the mutation floor, and the others read as a gap someone can close.
-        def unknown_element = Type::Combinator.untyped
+        # The elements come from a conversion the project or a gem wrote, whose return this tier does not infer.
+        def unknown_element = DynamicOrigin.untyped(DynamicOrigin::INFERRED_RETURN_UNTYPED)
 
         # `Kernel#Array` asks `to_ary` first and then `to_a`.
         def hash_conversion_redefined?(context)

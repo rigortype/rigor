@@ -119,6 +119,8 @@ module Rigor
     end
 
     class RbsHierarchy
+      # authored: `ordering` names the closed set of answers, as it does for `#class_ordering`.
+      def self.order: (String lhs, Array[String] lhs_ancestors, String rhs, Array[String] rhs_ancestors) -> ordering
       def initialize: (RbsLoader loader) -> void
       def class_ordering: (String | Symbol lhs, String | Symbol rhs) -> ordering
       def loader: () -> RbsLoader

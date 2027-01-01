@@ -4,7 +4,7 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/string.c
   ruby_prelude:
-  rbs_version: 4.3.0
+  rbs_version: 4.4.0
   rbs:
   - rbs/core/string.rbs
   - rbs/core/symbol.rbs
@@ -56,7 +56,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(string other_string) -> self"
-        rbs_at: rbs/core/string.rbs:3540
+        rbs_at: rbs/core/string.rbs:4004
       initialize_copy:
         source: c
         cfunc: rb_str_replace
@@ -110,7 +110,7 @@ classes:
         purity: leaf
         rbs:
         - "(untyped other) -> bool"
-        rbs_at: rbs/core/string.rbs:2701
+        rbs_at: rbs/core/string.rbs:3178
       hash:
         source: c
         cfunc: rb_str_hash_m
@@ -121,7 +121,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/string.rbs:2886
+        rbs_at: rbs/core/string.rbs:3359
       casecmp:
         source: c
         cfunc: rb_str_casecmp
@@ -134,7 +134,7 @@ classes:
         rbs:
         - "(string other) -> (-1 | 0 | 1)"
         - "(untyped) -> (-1 | 0 | 1)?"
-        rbs_at: rbs/core/string.rbs:1613
+        rbs_at: rbs/core/string.rbs:2136
       casecmp?:
         source: c
         cfunc: rb_str_casecmp_p
@@ -147,7 +147,7 @@ classes:
         rbs:
         - "(string other) -> bool"
         - "(untyped) -> bool?"
-        rbs_at: rbs/core/string.rbs:1637
+        rbs_at: rbs/core/string.rbs:2160
       "+":
         source: c
         cfunc: rb_str_plus
@@ -198,7 +198,7 @@ classes:
         - "(range[int?] range) -> String?"
         - "(Regexp regexp, ?MatchData::capture backref) -> String?"
         - "(String substring) -> String?"
-        rbs_at: rbs/core/string.rbs:937
+        rbs_at: rbs/core/string.rbs:940
       "[]=":
         source: c
         cfunc: rb_str_aset_m
@@ -216,7 +216,7 @@ classes:
         - "[T < _ToStr] (Regexp regexp, MatchData::capture backref, T replacement)
           -> T"
         - "[T < _ToStr] (String substring, T replacement) -> T"
-        rbs_at: rbs/core/string.rbs:1132
+        rbs_at: rbs/core/string.rbs:1131
       insert:
         source: c
         cfunc: rb_str_insert
@@ -228,7 +228,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(int index, string other_str) -> self"
-        rbs_at: rbs/core/string.rbs:3028
+        rbs_at: rbs/core/string.rbs:3496
       length:
         source: c
         cfunc: rb_str_length
@@ -239,7 +239,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/string.rbs:3112
+        rbs_at: rbs/core/string.rbs:3576
       size:
         source: c
         cfunc: rb_str_length
@@ -258,7 +258,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/string.rbs:1393
+        rbs_at: rbs/core/string.rbs:1918
       empty?:
         source: c
         cfunc: rb_str_empty
@@ -269,7 +269,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/string.rbs:2548
+        rbs_at: rbs/core/string.rbs:3026
       "=~":
         source: c
         cfunc: rb_str_match
@@ -283,7 +283,7 @@ classes:
         rbs:
         - "(Regexp regex) -> Integer?"
         - "[T] (_MatchAgainst[self, T] object) -> T"
-        rbs_at: rbs/core/string.rbs:825
+        rbs_at: rbs/core/string.rbs:830
       match:
         source: c
         cfunc: rb_str_match_m
@@ -298,7 +298,7 @@ classes:
         - "(Regexp | string pattern, ?int offset) -> MatchData?"
         - "[T] (Regexp | string pattern, ?int offset) { (MatchData matchdata) -> T
           } -> T?"
-        rbs_at: rbs/core/string.rbs:3270
+        rbs_at: rbs/core/string.rbs:3734
       match?:
         source: c
         cfunc: rb_str_match_m_p
@@ -309,7 +309,7 @@ classes:
         purity: leaf
         rbs:
         - "(Regexp | string pattern, ?int offset) -> bool"
-        rbs_at: rbs/core/string.rbs:3295
+        rbs_at: rbs/core/string.rbs:3762
       succ:
         source: c
         cfunc: rb_str_succ
@@ -320,7 +320,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/core/string.rbs:4365
+        rbs_at: rbs/core/string.rbs:4816
       succ!:
         source: c
         cfunc: rb_str_succ_bang
@@ -332,7 +332,7 @@ classes:
         purity: mutates_self
         rbs:
         - "() -> self"
-        rbs_at: rbs/core/string.rbs:4375
+        rbs_at: rbs/core/string.rbs:4826
       next:
         source: c
         cfunc: rb_str_succ
@@ -361,7 +361,7 @@ classes:
         rbs:
         - "(string other_string, ?boolish exclusive) -> Enumerator[String, self]"
         - "(string other_string, ?boolish exclusive) { (String s) -> void } -> self"
-        rbs_at: rbs/core/string.rbs:5036
+        rbs_at: rbs/core/string.rbs:5506
       index:
         source: c
         cfunc: rb_str_index_m
@@ -372,7 +372,7 @@ classes:
         purity: leaf
         rbs:
         - "(Regexp | string pattern, ?int offset) -> Integer?"
-        rbs_at: rbs/core/string.rbs:3004
+        rbs_at: rbs/core/string.rbs:3473
       byteindex:
         source: c
         cfunc: rb_str_byteindex_m
@@ -383,7 +383,7 @@ classes:
         purity: leaf
         rbs:
         - "(Regexp | string pattern, ?int offset) -> Integer?"
-        rbs_at: rbs/core/string.rbs:1266
+        rbs_at: rbs/core/string.rbs:1795
       rindex:
         source: c
         cfunc: rb_str_rindex_m
@@ -394,7 +394,7 @@ classes:
         purity: leaf
         rbs:
         - "(Regexp | string pattern, ?int offset) -> Integer?"
-        rbs_at: rbs/core/string.rbs:3631
+        rbs_at: rbs/core/string.rbs:4094
       byterindex:
         source: c
         cfunc: rb_str_byterindex_m
@@ -405,7 +405,7 @@ classes:
         purity: leaf
         rbs:
         - "(Regexp | string pattern, ?int offset) -> Integer?"
-        rbs_at: rbs/core/string.rbs:1353
+        rbs_at: rbs/core/string.rbs:1882
       clear:
         source: c
         cfunc: rb_str_clear
@@ -416,7 +416,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: rbs/core/string.rbs:1811
+        rbs_at: rbs/core/string.rbs:2328
       chr:
         source: c
         cfunc: rb_str_chr
@@ -427,7 +427,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/core/string.rbs:1797
+        rbs_at: rbs/core/string.rbs:2314
       getbyte:
         source: c
         cfunc: rb_str_getbyte
@@ -438,7 +438,7 @@ classes:
         purity: leaf
         rbs:
         - "(int index) -> Integer?"
-        rbs_at: rbs/core/string.rbs:2769
+        rbs_at: rbs/core/string.rbs:3242
       setbyte:
         source: c
         cfunc: rb_str_setbyte
@@ -451,7 +451,7 @@ classes:
         purity: dispatch
         rbs:
         - "[T < _ToInt] (int index, T byte) -> T"
-        rbs_at: rbs/core/string.rbs:3870
+        rbs_at: rbs/core/string.rbs:4329
       byteslice:
         source: c
         cfunc: rb_str_byteslice
@@ -463,7 +463,7 @@ classes:
         rbs:
         - "(int start, ?int length) -> String?"
         - "(range[int?] range) -> String?"
-        rbs_at: rbs/core/string.rbs:1454
+        rbs_at: rbs/core/string.rbs:1979
       bytesplice:
         source: c
         cfunc: rb_str_bytesplice
@@ -477,7 +477,7 @@ classes:
         - "(Integer start, int length, string str) -> String"
         - "(int start, int length, string str, int str_start, int str_length) -> String"
         - "(range[int?] range, string str, ?range[int?] str_range) -> String"
-        rbs_at: rbs/core/string.rbs:1527
+        rbs_at: rbs/core/string.rbs:2052
       scrub:
         source: c
         cfunc: str_scrub
@@ -489,7 +489,7 @@ classes:
         rbs:
         - "(?string? replacement) -> String"
         - "(?nil) { (String bytes) -> string } -> String"
-        rbs_at: rbs/core/string.rbs:3839
+        rbs_at: rbs/core/string.rbs:4298
       scrub!:
         source: c
         cfunc: str_scrub_bang
@@ -502,7 +502,7 @@ classes:
         rbs:
         - "(?string? replacement) -> self"
         - "(?nil) { (String bytes) -> string } -> self"
-        rbs_at: rbs/core/string.rbs:3854
+        rbs_at: rbs/core/string.rbs:4313
       freeze:
         source: c
         cfunc: rb_str_freeze
@@ -514,7 +514,7 @@ classes:
         purity: mutates_self
         rbs:
         - "() -> self"
-        rbs_at: rbs/core/string.rbs:2735
+        rbs_at: rbs/core/string.rbs:3211
       "+@":
         source: c
         cfunc: str_uplus
@@ -556,7 +556,7 @@ classes:
         purity: leaf
         rbs:
         - "(?int radix) -> Integer"
-        rbs_at: rbs/core/string.rbs:4666
+        rbs_at: rbs/core/string.rbs:5115
       to_f:
         source: c
         cfunc: rb_str_to_f
@@ -567,7 +567,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Float"
-        rbs_at: rbs/core/string.rbs:4630
+        rbs_at: rbs/core/string.rbs:5079
       to_s:
         source: c
         cfunc: rb_str_to_s
@@ -578,7 +578,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/core/string.rbs:4711
+        rbs_at: rbs/core/string.rbs:5160
       to_str:
         source: c
         cfunc: rb_str_to_s
@@ -596,7 +596,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "() -> String"
-        rbs_at: rbs/core/string.rbs:3076
+        rbs_at: rbs/core/string.rbs:3543
       dump:
         source: c
         cfunc: rb_str_dump
@@ -608,7 +608,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/core/string.rbs:2338
+        rbs_at: rbs/core/string.rbs:2835
       undump:
         source: c
         cfunc: str_undump
@@ -620,7 +620,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/core/string.rbs:4831
+        rbs_at: rbs/core/string.rbs:5301
       upcase:
         source: c
         cfunc: rb_str_upcase
@@ -634,7 +634,7 @@ classes:
         - "(:ascii | :lithuanian | :turkic) -> String"
         - "(:lithuanian, :turkic) -> String"
         - "(:turkic, :lithuanian) -> String"
-        rbs_at: rbs/core/string.rbs:4971
+        rbs_at: rbs/core/string.rbs:5441
       downcase:
         source: c
         cfunc: rb_str_downcase
@@ -648,7 +648,7 @@ classes:
         - "(:ascii | :fold | :lithuanian | :turkic) -> String"
         - "(:lithuanian, :turkic) -> String"
         - "(:turkic, :lithuanian) -> String"
-        rbs_at: rbs/core/string.rbs:2213
+        rbs_at: rbs/core/string.rbs:2718
       capitalize:
         source: c
         cfunc: rb_str_capitalize
@@ -662,7 +662,7 @@ classes:
         - "(:ascii | :lithuanian | :turkic) -> String"
         - "(:lithuanian, :turkic) -> String"
         - "(:turkic, :lithuanian) -> String"
-        rbs_at: rbs/core/string.rbs:1565
+        rbs_at: rbs/core/string.rbs:2088
       swapcase:
         source: c
         cfunc: rb_str_swapcase
@@ -676,7 +676,7 @@ classes:
         - "(:ascii | :lithuanian | :turkic) -> String"
         - "(:lithuanian, :turkic) -> String"
         - "(:turkic, :lithuanian) -> String"
-        rbs_at: rbs/core/string.rbs:4435
+        rbs_at: rbs/core/string.rbs:4884
       upcase!:
         source: c
         cfunc: rb_str_upcase_bang
@@ -690,7 +690,7 @@ classes:
         - "(:ascii | :lithuanian | :turkic) -> self?"
         - "(:lithuanian, :turkic) -> self?"
         - "(:turkic, :lithuanian) -> self?"
-        rbs_at: rbs/core/string.rbs:4987
+        rbs_at: rbs/core/string.rbs:5457
       downcase!:
         source: c
         cfunc: rb_str_downcase_bang
@@ -704,7 +704,7 @@ classes:
         - "(:ascii | :fold | :lithuanian | :turkic) -> self?"
         - "(:lithuanian, :turkic) -> self?"
         - "(:turkic, :lithuanian) -> self?"
-        rbs_at: rbs/core/string.rbs:2229
+        rbs_at: rbs/core/string.rbs:2734
       capitalize!:
         source: c
         cfunc: rb_str_capitalize_bang
@@ -718,7 +718,7 @@ classes:
         - "(:ascii | :lithuanian | :turkic) -> self?"
         - "(:lithuanian, :turkic) -> self?"
         - "(:turkic, :lithuanian) -> self?"
-        rbs_at: rbs/core/string.rbs:1581
+        rbs_at: rbs/core/string.rbs:2104
       swapcase!:
         source: c
         cfunc: rb_str_swapcase_bang
@@ -732,7 +732,7 @@ classes:
         - "(:ascii | :lithuanian | :turkic) -> self?"
         - "(:lithuanian, :turkic) -> self?"
         - "(:turkic, :lithuanian) -> self?"
-        rbs_at: rbs/core/string.rbs:4451
+        rbs_at: rbs/core/string.rbs:4900
       hex:
         source: c
         cfunc: rb_str_hex
@@ -743,7 +743,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/string.rbs:2937
+        rbs_at: rbs/core/string.rbs:3410
       oct:
         source: c
         cfunc: rb_str_oct
@@ -754,7 +754,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/string.rbs:3443
+        rbs_at: rbs/core/string.rbs:3909
       split:
         source: c
         cfunc: rb_str_split_m
@@ -769,7 +769,7 @@ classes:
         - "(?Regexp | string | nil pattern, ?int limit) -> Array[String]"
         - "(?Regexp | string | nil pattern, ?int limit) { (String substring) -> void
           } -> self"
-        rbs_at: rbs/core/string.rbs:4124
+        rbs_at: rbs/core/string.rbs:4577
       lines:
         source: c
         cfunc: rb_str_lines
@@ -781,7 +781,7 @@ classes:
         rbs:
         - "(?string? separator, ?chomp: boolish) -> Array[String]"
         - "(?string? separator, ?chomp: boolish) { (String line) -> void } -> self"
-        rbs_at: rbs/core/string.rbs:3164
+        rbs_at: rbs/core/string.rbs:3628
       bytes:
         source: c
         cfunc: rb_str_bytes
@@ -793,7 +793,7 @@ classes:
         rbs:
         - "() -> Array[Integer]"
         - "() { (Integer byte) -> void } -> self"
-        rbs_at: rbs/core/string.rbs:1369
+        rbs_at: rbs/core/string.rbs:1897
       chars:
         source: c
         cfunc: rb_str_chars
@@ -805,7 +805,7 @@ classes:
         rbs:
         - "() -> Array[String]"
         - "() { (String char) -> void } -> self"
-        rbs_at: rbs/core/string.rbs:1683
+        rbs_at: rbs/core/string.rbs:2204
       codepoints:
         source: c
         cfunc: rb_str_codepoints
@@ -817,7 +817,7 @@ classes:
         rbs:
         - "() -> Array[Integer]"
         - "() { (Integer codepoint) -> void } -> self"
-        rbs_at: rbs/core/string.rbs:1828
+        rbs_at: rbs/core/string.rbs:2344
       grapheme_clusters:
         source: c
         cfunc: rb_str_grapheme_clusters
@@ -829,7 +829,7 @@ classes:
         rbs:
         - "() -> Array[String]"
         - "() { (String grapheme_cluter) -> void } -> self"
-        rbs_at: rbs/core/string.rbs:2798
+        rbs_at: rbs/core/string.rbs:3271
       reverse:
         source: c
         cfunc: rb_str_reverse
@@ -840,7 +840,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/core/string.rbs:3556
+        rbs_at: rbs/core/string.rbs:4020
       reverse!:
         source: c
         cfunc: rb_str_reverse_bang
@@ -851,7 +851,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self"
-        rbs_at: rbs/core/string.rbs:3571
+        rbs_at: rbs/core/string.rbs:4035
       concat:
         source: c
         cfunc: rb_str_concat_multi
@@ -863,7 +863,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(*string | Integer string_or_codepoints) -> self"
-        rbs_at: rbs/core/string.rbs:1849
+        rbs_at: rbs/core/string.rbs:2364
       append_as_bytes:
         source: c
         cfunc: rb_str_append_as_bytes
@@ -875,7 +875,7 @@ classes:
         purity: leaf
         rbs:
         - "(*String | Integer) -> String"
-        rbs_at: rbs/core/string.rbs:1162
+        rbs_at: rbs/core/string.rbs:1161
       !!str '<<':
         source: c
         cfunc: rb_str_concat
@@ -900,7 +900,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(*string other_strings) -> self"
-        rbs_at: rbs/core/string.rbs:3526
+        rbs_at: rbs/core/string.rbs:3990
       crypt:
         source: c
         cfunc: rb_str_crypt
@@ -912,7 +912,7 @@ classes:
         purity: leaf
         rbs:
         - "(string salt_str) -> String"
-        rbs_at: rbs/core/string.rbs:1993
+        rbs_at: rbs/core/string.rbs:2504
       intern:
         source: c
         cfunc: rb_str_intern
@@ -922,7 +922,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "() -> Symbol"
-        rbs_at: rbs/core/string.rbs:3092
+        rbs_at: rbs/core/string.rbs:3558
       to_sym:
         source: c
         cfunc: rb_str_intern
@@ -940,7 +940,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/string.rbs:3459
+        rbs_at: rbs/core/string.rbs:3924
       include?:
         source: c
         cfunc: rb_str_include
@@ -951,7 +951,7 @@ classes:
         purity: leaf
         rbs:
         - "(string other_string) -> bool"
-        rbs_at: rbs/core/string.rbs:2955
+        rbs_at: rbs/core/string.rbs:3428
       start_with?:
         source: c
         cfunc: rb_str_start_with
@@ -962,7 +962,7 @@ classes:
         purity: leaf
         rbs:
         - "(*Regexp | string prefixes) -> bool"
-        rbs_at: rbs/core/string.rbs:4203
+        rbs_at: rbs/core/string.rbs:4655
       end_with?:
         source: c
         cfunc: rb_str_end_with
@@ -973,7 +973,7 @@ classes:
         purity: leaf
         rbs:
         - "(*string suffixes) -> bool"
-        rbs_at: rbs/core/string.rbs:2676
+        rbs_at: rbs/core/string.rbs:3153
       scan:
         source: c
         cfunc: rb_str_scan
@@ -988,7 +988,7 @@ classes:
         - "(Regexp pattern) { (String | Array[String?] matches) -> void } -> self"
         - "(string pattern) -> Array[String]"
         - "(string pattern) { (String match) -> void } -> self"
-        rbs_at: rbs/core/string.rbs:3805
+        rbs_at: rbs/core/string.rbs:4264
       ljust:
         source: c
         cfunc: rb_str_ljust
@@ -999,7 +999,7 @@ classes:
         purity: leaf
         rbs:
         - "(int size, ?string pad_string) -> String"
-        rbs_at: rbs/core/string.rbs:3188
+        rbs_at: rbs/core/string.rbs:3651
       rjust:
         source: c
         cfunc: rb_str_rjust
@@ -1010,7 +1010,7 @@ classes:
         purity: leaf
         rbs:
         - "(int size, ?string pad_string) -> String"
-        rbs_at: rbs/core/string.rbs:3657
+        rbs_at: rbs/core/string.rbs:4119
       center:
         source: c
         cfunc: rb_str_center
@@ -1021,7 +1021,7 @@ classes:
         purity: leaf
         rbs:
         - "(int width, ?string pad_string) -> String"
-        rbs_at: rbs/core/string.rbs:1667
+        rbs_at: rbs/core/string.rbs:2189
       sub:
         source: c
         cfunc: rb_str_sub
@@ -1033,7 +1033,7 @@ classes:
         rbs:
         - "(Regexp | string pattern, string | hash[String, _ToS] replacement) -> String"
         - "(Regexp | string pattern) { (String match) -> _ToS } -> String"
-        rbs_at: rbs/core/string.rbs:4289
+        rbs_at: rbs/core/string.rbs:4741
       gsub:
         source: c
         cfunc: rb_str_gsub
@@ -1046,7 +1046,7 @@ classes:
         - "(Regexp | string pattern, string | hash[String, _ToS] replacement) -> String"
         - "(Regexp | string pattern) -> Enumerator[String, String]"
         - "(Regexp | string pattern) { (String match) -> _ToS } -> String"
-        rbs_at: rbs/core/string.rbs:2841
+        rbs_at: rbs/core/string.rbs:3314
       chop:
         source: c
         cfunc: rb_str_chop
@@ -1057,7 +1057,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/core/string.rbs:1768
+        rbs_at: rbs/core/string.rbs:2286
       chomp:
         source: c
         cfunc: rb_str_chomp
@@ -1068,7 +1068,7 @@ classes:
         purity: leaf
         rbs:
         - "(?string? separator) -> String"
-        rbs_at: rbs/core/string.rbs:1725
+        rbs_at: rbs/core/string.rbs:2245
       strip:
         source: c
         cfunc: rb_str_strip
@@ -1079,7 +1079,7 @@ classes:
         purity: leaf
         rbs:
         - "(*selector) -> String"
-        rbs_at: rbs/core/string.rbs:4234
+        rbs_at: rbs/core/string.rbs:4686
       lstrip:
         source: c
         cfunc: rb_str_lstrip
@@ -1090,7 +1090,7 @@ classes:
         purity: leaf
         rbs:
         - "(*selector) -> String"
-        rbs_at: rbs/core/string.rbs:3219
+        rbs_at: rbs/core/string.rbs:3682
       rstrip:
         source: c
         cfunc: rb_str_rstrip
@@ -1101,7 +1101,7 @@ classes:
         purity: leaf
         rbs:
         - "(*selector) -> String"
-        rbs_at: rbs/core/string.rbs:3746
+        rbs_at: rbs/core/string.rbs:4206
       delete_prefix:
         source: c
         cfunc: rb_str_delete_prefix
@@ -1112,7 +1112,7 @@ classes:
         purity: leaf
         rbs:
         - "(string prefix) -> String"
-        rbs_at: rbs/core/string.rbs:2144
+        rbs_at: rbs/core/string.rbs:2650
       delete_suffix:
         source: c
         cfunc: rb_str_delete_suffix
@@ -1123,7 +1123,7 @@ classes:
         purity: leaf
         rbs:
         - "(string suffix) -> String"
-        rbs_at: rbs/core/string.rbs:2174
+        rbs_at: rbs/core/string.rbs:2679
       sub!:
         source: c
         cfunc: rb_str_sub_bang
@@ -1138,7 +1138,7 @@ classes:
         rbs:
         - "(Regexp | string pattern, string | hash[String, _ToS] replacement) -> self?"
         - "(Regexp | string pattern) { (String match) -> _ToS } -> self?"
-        rbs_at: rbs/core/string.rbs:4304
+        rbs_at: rbs/core/string.rbs:4756
       gsub!:
         source: c
         cfunc: rb_str_gsub_bang
@@ -1151,7 +1151,7 @@ classes:
         - "(Regexp | string pattern, string | hash[String, _ToS] replacement) -> self?"
         - "(Regexp | string pattern) -> Enumerator[String, self?]"
         - "(Regexp | string pattern) { (String match) -> _ToS } -> self?"
-        rbs_at: rbs/core/string.rbs:2858
+        rbs_at: rbs/core/string.rbs:3331
       chop!:
         source: c
         cfunc: rb_str_chop_bang
@@ -1162,7 +1162,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> self?"
-        rbs_at: rbs/core/string.rbs:1781
+        rbs_at: rbs/core/string.rbs:2299
       chomp!:
         source: c
         cfunc: rb_str_chomp_bang
@@ -1175,7 +1175,7 @@ classes:
         rbs:
         - "(nil) -> nil"
         - "(?string? separator) -> self?"
-        rbs_at: rbs/core/string.rbs:1738
+        rbs_at: rbs/core/string.rbs:2258
       strip!:
         source: c
         cfunc: rb_str_strip_bang
@@ -1186,7 +1186,7 @@ classes:
         purity: leaf
         rbs:
         - "(*selector) -> self?"
-        rbs_at: rbs/core/string.rbs:4247
+        rbs_at: rbs/core/string.rbs:4699
       lstrip!:
         source: c
         cfunc: rb_str_lstrip_bang
@@ -1197,7 +1197,7 @@ classes:
         purity: leaf
         rbs:
         - "(*selector) -> self?"
-        rbs_at: rbs/core/string.rbs:3232
+        rbs_at: rbs/core/string.rbs:3695
       rstrip!:
         source: c
         cfunc: rb_str_rstrip_bang
@@ -1208,7 +1208,7 @@ classes:
         purity: leaf
         rbs:
         - "(*selector) -> self?"
-        rbs_at: rbs/core/string.rbs:3759
+        rbs_at: rbs/core/string.rbs:4219
       delete_prefix!:
         source: c
         cfunc: rb_str_delete_prefix_bang
@@ -1219,7 +1219,7 @@ classes:
         purity: leaf
         rbs:
         - "(string prefix) -> self?"
-        rbs_at: rbs/core/string.rbs:2155
+        rbs_at: rbs/core/string.rbs:2661
       delete_suffix!:
         source: c
         cfunc: rb_str_delete_suffix_bang
@@ -1231,7 +1231,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(string suffix) -> self?"
-        rbs_at: rbs/core/string.rbs:2185
+        rbs_at: rbs/core/string.rbs:2690
       tr:
         source: c
         cfunc: rb_str_tr
@@ -1242,7 +1242,8 @@ classes:
         purity: leaf
         rbs:
         - "(selector source, string replacement) -> String"
-        rbs_at: rbs/core/string.rbs:4772
+        - "(Hash[string, string] pairs) -> String"
+        rbs_at: rbs/core/string.rbs:5239
       tr_s:
         source: c
         cfunc: rb_str_tr_s
@@ -1253,7 +1254,7 @@ classes:
         purity: leaf
         rbs:
         - "(selector source, string replacement) -> String"
-        rbs_at: rbs/core/string.rbs:4806
+        rbs_at: rbs/core/string.rbs:5276
       delete:
         source: c
         cfunc: rb_str_delete
@@ -1264,7 +1265,7 @@ classes:
         purity: leaf
         rbs:
         - "(selector selector_0, *selector more_selectors) -> String"
-        rbs_at: rbs/core/string.rbs:2115
+        rbs_at: rbs/core/string.rbs:2622
       squeeze:
         source: c
         cfunc: rb_str_squeeze
@@ -1275,7 +1276,7 @@ classes:
         purity: leaf
         rbs:
         - "(*selector selectors) -> String"
-        rbs_at: rbs/core/string.rbs:4166
+        rbs_at: rbs/core/string.rbs:4619
       count:
         source: c
         cfunc: rb_str_count
@@ -1286,7 +1287,7 @@ classes:
         purity: leaf
         rbs:
         - "(selector selector_0, *selector more_selectors) -> Integer"
-        rbs_at: rbs/core/string.rbs:1937
+        rbs_at: rbs/core/string.rbs:2448
       tr!:
         source: c
         cfunc: rb_str_tr_bang
@@ -1297,7 +1298,8 @@ classes:
         purity: leaf
         rbs:
         - "(selector source, string replacement) -> self?"
-        rbs_at: rbs/core/string.rbs:4785
+        - "(Hash[string, string] pairs) -> self?"
+        rbs_at: rbs/core/string.rbs:5254
       tr_s!:
         source: c
         cfunc: rb_str_tr_s_bang
@@ -1308,7 +1310,7 @@ classes:
         purity: leaf
         rbs:
         - "(selector source, string replacement) -> self?"
-        rbs_at: rbs/core/string.rbs:4819
+        rbs_at: rbs/core/string.rbs:5289
       delete!:
         source: c
         cfunc: rb_str_delete_bang
@@ -1319,7 +1321,7 @@ classes:
         purity: leaf
         rbs:
         - "(selector selector_0, *selector more_selectors) -> self?"
-        rbs_at: rbs/core/string.rbs:2126
+        rbs_at: rbs/core/string.rbs:2633
       squeeze!:
         source: c
         cfunc: rb_str_squeeze_bang
@@ -1330,7 +1332,7 @@ classes:
         purity: leaf
         rbs:
         - "(*selector selectors) -> self?"
-        rbs_at: rbs/core/string.rbs:4179
+        rbs_at: rbs/core/string.rbs:4632
       each_line:
         source: c
         cfunc: rb_str_each_line
@@ -1342,7 +1344,7 @@ classes:
         rbs:
         - "(?string? separator, ?chomp: boolish) -> Enumerator[String, self]"
         - "(?string? separator, ?chomp: boolish) { (String line) -> void } -> self"
-        rbs_at: rbs/core/string.rbs:2533
+        rbs_at: rbs/core/string.rbs:3011
       each_byte:
         source: c
         cfunc: rb_str_each_byte
@@ -1354,7 +1356,7 @@ classes:
         rbs:
         - "() -> Enumerator[Integer, self]"
         - "() { (Integer byte) -> void } -> self"
-        rbs_at: rbs/core/string.rbs:2362
+        rbs_at: rbs/core/string.rbs:2856
       each_char:
         source: c
         cfunc: rb_str_each_char
@@ -1366,7 +1368,7 @@ classes:
         rbs:
         - "() -> Enumerator[String, self]"
         - "() { (String char) -> void } -> self"
-        rbs_at: rbs/core/string.rbs:2393
+        rbs_at: rbs/core/string.rbs:2882
       each_codepoint:
         source: c
         cfunc: rb_str_each_codepoint
@@ -1378,7 +1380,7 @@ classes:
         rbs:
         - "() -> Enumerator[Integer, self]"
         - "() { (Integer codepoint) -> void } -> self"
-        rbs_at: rbs/core/string.rbs:2425
+        rbs_at: rbs/core/string.rbs:2909
       each_grapheme_cluster:
         source: c
         cfunc: rb_str_each_grapheme_cluster
@@ -1390,7 +1392,7 @@ classes:
         rbs:
         - "() -> Enumerator[String, self]"
         - "() { (String grapheme_cluter) -> void } -> self"
-        rbs_at: rbs/core/string.rbs:2460
+        rbs_at: rbs/core/string.rbs:2938
       sum:
         source: c
         cfunc: rb_str_sum
@@ -1402,7 +1404,7 @@ classes:
         purity: dispatch
         rbs:
         - "(?int bits) -> Integer"
-        rbs_at: rbs/core/string.rbs:4395
+        rbs_at: rbs/core/string.rbs:4845
       slice:
         source: c
         cfunc: rb_str_aref_m
@@ -1424,7 +1426,7 @@ classes:
         - "(range[int?] range) -> String?"
         - "(String substring) -> String?"
         - "(Regexp regexp, ?MatchData::capture backref) -> String?"
-        rbs_at: rbs/core/string.rbs:4013
+        rbs_at: rbs/core/string.rbs:4468
       partition:
         source: c
         cfunc: rb_str_partition
@@ -1435,7 +1437,7 @@ classes:
         purity: leaf
         rbs:
         - "(Regexp | string pattern) -> [ String, String, String ]"
-        rbs_at: rbs/core/string.rbs:3513
+        rbs_at: rbs/core/string.rbs:3977
       rpartition:
         source: c
         cfunc: rb_str_rpartition
@@ -1446,7 +1448,7 @@ classes:
         purity: leaf
         rbs:
         - "(Regexp | string pattern) -> [ String, String, String ]"
-        rbs_at: rbs/core/string.rbs:3716
+        rbs_at: rbs/core/string.rbs:4176
       encoding:
         source: c
         cfunc: rb_obj_encoding
@@ -1456,7 +1458,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "() -> Encoding"
-        rbs_at: rbs/core/string.rbs:2659
+        rbs_at: rbs/core/string.rbs:3137
       force_encoding:
         source: c
         cfunc: rb_str_force_encoding
@@ -1468,7 +1470,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(encoding enc) -> self"
-        rbs_at: rbs/core/string.rbs:2728
+        rbs_at: rbs/core/string.rbs:3204
       b:
         source: c
         cfunc: rb_str_b
@@ -1479,7 +1481,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> String"
-        rbs_at: rbs/core/string.rbs:1199
+        rbs_at: rbs/core/string.rbs:1198
       valid_encoding?:
         source: c
         cfunc: rb_str_valid_encoding_p
@@ -1490,7 +1492,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/string.rbs:5052
+        rbs_at: rbs/core/string.rbs:5522
       ascii_only?:
         source: c
         cfunc: rb_str_is_ascii_only_p
@@ -1501,7 +1503,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> bool"
-        rbs_at: rbs/core/string.rbs:1175
+        rbs_at: rbs/core/string.rbs:1174
       unicode_normalize:
         source: c
         cfunc: rb_str_unicode_normalize
@@ -1512,7 +1514,7 @@ classes:
         purity: leaf
         rbs:
         - "(?:nfc | :nfd | :nfkc | :nfkd form) -> String"
-        rbs_at: rbs/core/string.rbs:4869
+        rbs_at: rbs/core/string.rbs:5339
       unicode_normalize!:
         source: c
         cfunc: rb_str_unicode_normalize_bang
@@ -1524,7 +1526,7 @@ classes:
         purity: mutates_self
         rbs:
         - "(?:nfc | :nfd | :nfkc | :nfkd form) -> self"
-        rbs_at: rbs/core/string.rbs:4880
+        rbs_at: rbs/core/string.rbs:5350
       unicode_normalized?:
         source: c
         cfunc: rb_str_unicode_normalized_p
@@ -1535,7 +1537,7 @@ classes:
         purity: leaf
         rbs:
         - "(?:nfc | :nfd | :nfkc | :nfkd) -> bool"
-        rbs_at: rbs/core/string.rbs:4906
+        rbs_at: rbs/core/string.rbs:5376
     singleton_methods:
       new:
         source: c
@@ -1770,7 +1772,7 @@ classes:
         - "(:ascii | :lithuanian | :turkic) -> Symbol"
         - "(:lithuanian, :turkic) -> Symbol"
         - "(:turkic, :lithuanian) -> Symbol"
-        rbs_at: rbs/core/symbol.rbs:478
+        rbs_at: rbs/core/symbol.rbs:480
       downcase:
         source: c
         cfunc: sym_downcase

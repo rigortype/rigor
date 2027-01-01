@@ -1,0 +1,4 @@
+- **[rbs]** With rbs 4.4 installed, a `Monitor` and methods only Ruby 4.0 has are no longer reported on correct code. ([#4414](https://github.com/rigortype/rigor/pull/4414))
+  - A `Monitor` passed or returned where a signature says `Monitor` was a type mismatch, because rbs 4.4 makes it an alias of Ruby 4.1's `Thread::Monitor`.
+  - Methods rbs 4.4 dropped or moved to Ruby 4.1 classes were undefined: `IO::Buffer#free`, `#resize`, `#transfer` and the other memory methods, `ObjectSpace._id2ref`, `Socket.gethostbyname`, `.gethostbyaddr`, `TCPSocket.gethostbyname`, `Delegator.delegating_block`, and `OpenSSL::SSL::SSLServer#timeout`.
+  - After a guard such as `raise if x.is_a?(Mutex)`, a `String | Mutex` value is now a `String`. `Mutex`, `Queue` and the other aliases of `Thread::` classes were affected on every rbs version.

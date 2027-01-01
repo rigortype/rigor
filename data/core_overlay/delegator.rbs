@@ -1,0 +1,21 @@
+# Rigor core overlay — supplemental signatures, rbs >= 4.4 only, loaded with
+# the `delegate` library (see `CoreOverlayTables`).
+#
+# --- Delegator.delegating_block ---
+#
+# rbs 4.4.0 no longer declares it. Ruby 4.0's `delegate.rb` defines it, so a
+# call reported `call.undefined-method`. The signature is rbs 4.3.0's.
+#
+# Declared unconditionally on those lines, not gated on `target_ruby` (ADR-121
+# § Rejected alternatives; false positives outrank), and on a module, so a
+# direct `def` in a project `sig/` overrides it instead of colliding (see
+# `process.rbs`).
+module RigorCoreOverlay
+  module DelegatorDelegatingBlock
+    def delegating_block: (Symbol mid) -> Proc
+  end
+end
+
+class Delegator
+  extend RigorCoreOverlay::DelegatorDelegatingBlock
+end

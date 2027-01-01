@@ -4,7 +4,7 @@ schema_version: 1
 generated_from:
   ruby_init_c: references/ruby/file.c
   ruby_prelude:
-  rbs_version: 4.3.0
+  rbs_version: 4.4.0
   rbs:
   - rbs/core/file.rbs
   - rbs/core/file_test.rbs
@@ -59,7 +59,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> (File::Stat | nil)"
-        rbs_at: rbs/core/file.rbs:1972
+        rbs_at: rbs/core/file.rbs:2546
       atime:
         source: c
         cfunc: rb_file_atime
@@ -71,7 +71,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Time"
-        rbs_at: rbs/core/file.rbs:1869
+        rbs_at: rbs/core/file.rbs:2406
       mtime:
         source: c
         cfunc: rb_file_mtime
@@ -83,7 +83,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Time"
-        rbs_at: rbs/core/file.rbs:1982
+        rbs_at: rbs/core/file.rbs:2565
       ctime:
         source: c
         cfunc: rb_file_ctime
@@ -95,7 +95,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Time"
-        rbs_at: rbs/core/file.rbs:1922
+        rbs_at: rbs/core/file.rbs:2487
       birthtime:
         source: c
         cfunc: rb_file_birthtime
@@ -105,7 +105,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "() -> Time"
-        rbs_at: rbs/core/file.rbs:1881
+        rbs_at: rbs/core/file.rbs:2426
       size:
         source: c
         cfunc: file_size
@@ -116,7 +116,7 @@ classes:
         purity: leaf
         rbs:
         - "() -> Integer"
-        rbs_at: rbs/core/file.rbs:2011
+        rbs_at: rbs/core/file.rbs:2594
       chmod:
         source: c
         cfunc: rb_file_chmod
@@ -128,7 +128,7 @@ classes:
         purity: leaf
         rbs:
         - "(int mode) -> (0 | nil)"
-        rbs_at: rbs/core/file.rbs:1895
+        rbs_at: rbs/core/file.rbs:2446
       chown:
         source: c
         cfunc: rb_file_chown
@@ -140,7 +140,7 @@ classes:
         purity: leaf
         rbs:
         - "(int? owner, int? group) -> (0 | nil)"
-        rbs_at: rbs/core/file.rbs:1909
+        rbs_at: rbs/core/file.rbs:2460
       truncate:
         source: c
         cfunc: rb_file_truncate
@@ -150,7 +150,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "(int length) -> 0"
-        rbs_at: rbs/core/file.rbs:2041
+        rbs_at: rbs/core/file.rbs:2635
       flock:
         source: c
         cfunc: rb_file_flock
@@ -162,7 +162,7 @@ classes:
         purity: leaf
         rbs:
         - "(int locking_constant) -> (0 | false)"
-        rbs_at: rbs/core/file.rbs:1958
+        rbs_at: rbs/core/file.rbs:2523
     singleton_methods:
       stat:
         source: c
@@ -175,7 +175,7 @@ classes:
         purity: leaf
         rbs:
         - "(path file_name) -> File::Stat"
-        rbs_at: rbs/core/file.rbs:1702
+        rbs_at: rbs/core/file.rbs:2079
       lstat:
         source: c
         cfunc: rb_file_s_lstat
@@ -187,7 +187,7 @@ classes:
         purity: leaf
         rbs:
         - "(path file_name) -> File::Stat"
-        rbs_at: rbs/core/file.rbs:1408
+        rbs_at: rbs/core/file.rbs:1625
       ftype:
         source: c
         cfunc: rb_file_s_ftype
@@ -199,7 +199,7 @@ classes:
         purity: leaf
         rbs:
         - "(path file_name) -> String"
-        rbs_at: rbs/core/file.rbs:1317
+        rbs_at: rbs/core/file.rbs:1459
       atime:
         source: c
         cfunc: rb_file_s_atime
@@ -211,7 +211,7 @@ classes:
         purity: leaf
         rbs:
         - "(path | IO file_name) -> Time"
-        rbs_at: rbs/core/file.rbs:934
+        rbs_at: rbs/core/file.rbs:970
       mtime:
         source: c
         cfunc: rb_file_s_mtime
@@ -223,7 +223,7 @@ classes:
         purity: leaf
         rbs:
         - "(path | IO file_name) -> Time"
-        rbs_at: rbs/core/file.rbs:1441
+        rbs_at: rbs/core/file.rbs:1715
       ctime:
         source: c
         cfunc: rb_file_s_ctime
@@ -235,7 +235,7 @@ classes:
         purity: leaf
         rbs:
         - "(path | IO file_name) -> Time"
-        rbs_at: rbs/core/file.rbs:1028
+        rbs_at: rbs/core/file.rbs:1155
       birthtime:
         source: c
         cfunc: rb_file_s_birthtime
@@ -245,7 +245,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "(path | IO file_name) -> Time"
-        rbs_at: rbs/core/file.rbs:964
+        rbs_at: rbs/core/file.rbs:1022
       utime:
         source: c
         cfunc: rb_file_s_utime
@@ -257,7 +257,7 @@ classes:
         rbs:
         - "(Time | Numeric | nil atime, Time | Numeric | nil mtime, *path file_name)
           -> Integer"
-        rbs_at: rbs/core/file.rbs:1792
+        rbs_at: rbs/core/file.rbs:2274
       chmod:
         source: c
         cfunc: rb_file_s_chmod
@@ -268,7 +268,7 @@ classes:
         purity: leaf
         rbs:
         - "(int mode, *path file_name) -> Integer"
-        rbs_at: rbs/core/file.rbs:999
+        rbs_at: rbs/core/file.rbs:1080
       chown:
         source: c
         cfunc: rb_file_s_chown
@@ -279,7 +279,7 @@ classes:
         purity: leaf
         rbs:
         - "(int? owner, int? group, *path file_name) -> Integer"
-        rbs_at: rbs/core/file.rbs:1013
+        rbs_at: rbs/core/file.rbs:1125
       lchmod:
         source: c
         cfunc: rb_file_s_lchmod
@@ -289,7 +289,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "(int mode, *path file_name) -> Integer"
-        rbs_at: rbs/core/file.rbs:1372
+        rbs_at: rbs/core/file.rbs:1543
       lchown:
         source: c
         cfunc: rb_file_s_lchown
@@ -299,7 +299,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "(int? owner, int? group, *path file_name) -> Integer"
-        rbs_at: rbs/core/file.rbs:1382
+        rbs_at: rbs/core/file.rbs:1584
       lutime:
         source: c
         cfunc: rb_file_s_lutime
@@ -310,7 +310,7 @@ classes:
         rbs:
         - "(Time | Numeric | nil atime, Time | Numeric | nil mtime, *path file_name)
           -> Integer"
-        rbs_at: rbs/core/file.rbs:1419
+        rbs_at: rbs/core/file.rbs:1671
       link:
         source: c
         cfunc: rb_file_s_link
@@ -320,7 +320,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "(path old_name, path new_name) -> 0"
-        rbs_at: rbs/core/file.rbs:1395
+        rbs_at: rbs/core/file.rbs:1604
       symlink:
         source: c
         cfunc: rb_file_s_symlink
@@ -330,7 +330,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "(path old_name, path new_name) -> 0"
-        rbs_at: rbs/core/file.rbs:1724
+        rbs_at: rbs/core/file.rbs:2124
       readlink:
         source: c
         cfunc: rb_file_s_readlink
@@ -340,7 +340,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "(path link_name) -> String"
-        rbs_at: rbs/core/file.rbs:1589
+        rbs_at: rbs/core/file.rbs:1868
       unlink:
         source: c
         cfunc: rb_file_s_unlink
@@ -350,8 +350,8 @@ classes:
         c_effects: []
         purity: leaf
         rbs:
-        - "(*path file_name) -> Integer"
-        rbs_at: rbs/core/file.rbs:1781
+        - "(*path file_name, ?recursive: bool) -> Integer"
+        rbs_at: rbs/core/file.rbs:2239
       delete:
         source: c
         cfunc: rb_file_s_unlink
@@ -370,7 +370,7 @@ classes:
         purity: leaf
         rbs:
         - "(path old_name, path new_name) -> 0"
-        rbs_at: rbs/core/file.rbs:1628
+        rbs_at: rbs/core/file.rbs:1945
       umask:
         source: c
         cfunc: rb_file_s_umask
@@ -382,7 +382,7 @@ classes:
         purity: leaf
         rbs:
         - "(?int umask) -> Integer"
-        rbs_at: rbs/core/file.rbs:1766
+        rbs_at: rbs/core/file.rbs:2173
       truncate:
         source: c
         cfunc: rb_file_s_truncate
@@ -392,7 +392,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "(path file_name, int length) -> 0"
-        rbs_at: rbs/core/file.rbs:1751
+        rbs_at: rbs/core/file.rbs:2158
       mkfifo:
         source: c
         cfunc: rb_file_s_mkfifo
@@ -402,7 +402,7 @@ classes:
         c_body_at: not_found
         rbs:
         - "(path file_name, ?int mode) -> 0"
-        rbs_at: rbs/core/file.rbs:1429
+        rbs_at: rbs/core/file.rbs:1688
       expand_path:
         source: c
         cfunc: s_expand_path
@@ -413,7 +413,7 @@ classes:
         purity: leaf
         rbs:
         - "(path file_name, ?path? dir_string) -> String"
-        rbs_at: rbs/core/file.rbs:1153
+        rbs_at: rbs/core/file.rbs:1368
       absolute_path:
         source: c
         cfunc: s_absolute_path
@@ -424,7 +424,7 @@ classes:
         purity: leaf
         rbs:
         - "(path file_name, ?path? dir_string) -> String"
-        rbs_at: rbs/core/file.rbs:912
+        rbs_at: rbs/core/file.rbs:920
       absolute_path?:
         source: c
         cfunc: s_absolute_path_p
@@ -435,7 +435,7 @@ classes:
         purity: leaf
         rbs:
         - "(path file_name) -> bool"
-        rbs_at: rbs/core/file.rbs:922
+        rbs_at: rbs/core/file.rbs:934
       realpath:
         source: c
         cfunc: rb_file_s_realpath
@@ -446,7 +446,7 @@ classes:
         purity: leaf
         rbs:
         - "(path pathname, ?path dir_string) -> String"
-        rbs_at: rbs/core/file.rbs:1617
+        rbs_at: rbs/core/file.rbs:1896
       realdirpath:
         source: c
         cfunc: rb_file_s_realdirpath
@@ -457,7 +457,7 @@ classes:
         purity: leaf
         rbs:
         - "(path pathname, ?path dir_string) -> String"
-        rbs_at: rbs/core/file.rbs:1603
+        rbs_at: rbs/core/file.rbs:1882
       basename:
         source: c
         cfunc: rb_file_s_basename
@@ -468,7 +468,7 @@ classes:
         purity: leaf
         rbs:
         - "(path file_name, ?string suffix) -> String"
-        rbs_at: rbs/core/file.rbs:950
+        rbs_at: rbs/core/file.rbs:1007
       dirname:
         source: c
         cfunc: rb_file_s_dirname
@@ -479,7 +479,7 @@ classes:
         purity: leaf
         rbs:
         - "(path file_name, ?int level) -> String"
-        rbs_at: rbs/core/file.rbs:1075
+        rbs_at: rbs/core/file.rbs:1251
       extname:
         source: c
         cfunc: rb_file_s_extname
@@ -490,7 +490,7 @@ classes:
         purity: leaf
         rbs:
         - "(path path) -> String"
-        rbs_at: rbs/core/file.rbs:1179
+        rbs_at: rbs/core/file.rbs:1394
       path:
         source: c
         cfunc: rb_file_s_path
@@ -501,7 +501,7 @@ classes:
         purity: leaf
         rbs:
         - "(path path) -> String"
-        rbs_at: rbs/core/file.rbs:1541
+        rbs_at: rbs/core/file.rbs:1810
       split:
         source: c
         cfunc: rb_file_s_split
@@ -512,7 +512,7 @@ classes:
         purity: leaf
         rbs:
         - "(path file_name) -> [ String, String ]"
-        rbs_at: rbs/core/file.rbs:1692
+        rbs_at: rbs/core/file.rbs:2057
       join:
         source: c
         cfunc: rb_file_s_join
@@ -523,5 +523,5 @@ classes:
         purity: leaf
         rbs:
         - "(*join_path) -> String"
-        rbs_at: rbs/core/file.rbs:1358
+        rbs_at: rbs/core/file.rbs:1518
     undefined: []

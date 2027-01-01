@@ -105,7 +105,7 @@ RSpec.describe "ADR-129 G3: typing state outside a declared slot" do
       lib/rigor/inference/definers_index.rb
       lib/rigor/inference/expression_typer.rb lib/rigor/inference/expression_typer/writes.rb
       lib/rigor/inference/expression_typer/composites.rb lib/rigor/inference/expression_typer/per_element_assemblers.rb
-      lib/rigor/inference/flow_tracer.rb
+      lib/rigor/inference/flow_tracer.rb lib/rigor/inference/host_classes.rb
       lib/rigor/inference/key_presence_guard.rb
       lib/rigor/inference/loop_jumps.rb lib/rigor/inference/loop_value_record.rb
       lib/rigor/memo_audit.rb
@@ -248,7 +248,7 @@ RSpec.describe "ADR-129 G3: typing state outside a declared slot" do
   #    sink as a Resource before a capture opens around plugin code (#2814).
   def storage_rows
     loader = "lib/rigor/environment/rbs_loader.rb"
-    acceptance = "lib/rigor/inference/acceptance.rb"
+    host_classes = "lib/rigor/inference/host_classes.rb"
     memo = "WD5 shape 1, a process-wide memo pure in its key"
     default = "#{memo}: RbsLoader.default's `@default` is `RbsLoader.new` with no argument, which reads no scope, " \
               "environment, run option or typing state, and stays shared by every thread"
@@ -262,8 +262,8 @@ RSpec.describe "ADR-129 G3: typing state outside a declared slot" do
       [loader, :module_ivar_write, "@default"] => [2, default],
       [translator, :module_ivar_write, "@relative_names"] => [1, names],
       [translator, :module_ivar_mutation, "@relative_names"] => [1, names],
-      [acceptance, :module_ivar_write, "@class_name_parts"] => [1, parts],
-      [acceptance, :module_ivar_mutation, "@class_name_parts"] => [1, parts]
+      [host_classes, :module_ivar_write, "@class_name_parts"] => [1, parts],
+      [host_classes, :module_ivar_mutation, "@class_name_parts"] => [1, parts]
     }.merge(sink_rows)
   end
 

@@ -78,13 +78,7 @@ module Rigor
         rhs_ancestors = @ancestor_names[rhs]
         return :unknown if lhs_ancestors.nil? || rhs_ancestors.nil? || lhs_ancestors.empty? || rhs_ancestors.empty?
 
-        if lhs_ancestors.include?(rhs)
-          :subclass
-        elsif rhs_ancestors.include?(lhs)
-          :superclass
-        else
-          :disjoint
-        end
+        RbsHierarchy.order(lhs, lhs_ancestors, rhs, rhs_ancestors)
       end
 
       # Yields every known class / module / alias name in the loader's canonical rooted form (`"::Hash"`).

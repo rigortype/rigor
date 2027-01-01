@@ -10,6 +10,27 @@ module Rigor
                              reason: "keyed on the class names; answered from the loader's RBS environment, fixed " \
                                      "for the loader's lifetime")
 
+      # Orders two classes by their RBS ancestor lists, each of which names the class itself.
+      #
+      # An RBS class alias (`class Mutex = Thread::Mutex`) shares its target's list, and every list names the target
+      # only. A signature resolves `Mutex` to `Thread::Mutex` while a guard in the program spells it `Mutex`, so the
+      # two names are one class here, and a subclass of either is a subclass of both.
+      def self.order(lhs, lhs_ancestors, rhs, rhs_ancestors)
+        return :equal if lhs_ancestors == rhs_ancestors
+        return :subclass if descends?(lhs_ancestors, rhs, rhs_ancestors)
+        return :superclass if descends?(rhs_ancestors, lhs, lhs_ancestors)
+
+        :disjoint
+      end
+
+      # `name` missing from its own list is an alias, whose target a descendant reaches with the rest of that list.
+      def self.descends?(ancestors, name, name_ancestors)
+        return true if ancestors.include?(name)
+
+        !name_ancestors.include?(name) && (name_ancestors - ancestors).empty?
+      end
+      private_class_method :descends?
+
       def initialize(loader)
         @loader = loader
         @ancestor_names_cache = {}
@@ -38,13 +59,7 @@ module Rigor
         rhs_ancestors = ancestor_names(rhs)
         return :unknown if lhs_ancestors.empty? || rhs_ancestors.empty?
 
-        if lhs_ancestors.include?(rhs)
-          :subclass
-        elsif rhs_ancestors.include?(lhs)
-          :superclass
-        else
-          :disjoint
-        end
+        self.class.order(lhs, lhs_ancestors, rhs, rhs_ancestors)
       end
 
       # Issue #696 review, second pass — the ancestry lookup lives in {RbsLoader#ancestor_names_for}.

@@ -266,7 +266,7 @@ module Rigor
           return true if class_name == refined
 
           environment = scope.environment
-          !environment.nil? && environment.class_ordering(class_name, refined) == :subclass
+          !environment.nil? && %i[equal subclass].include?(environment.class_ordering(class_name, refined))
         end
 
         def record_chain(scope, name, chain)

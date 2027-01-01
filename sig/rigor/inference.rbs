@@ -476,6 +476,10 @@ module Rigor
       def self?.accepts: (Type::t self_type, Type::t other_type, ?mode: Type::accepts_mode) -> Type::AcceptsResult
     end
 
+    module HostClasses
+      def self.resolve: (untyped name) -> Module?
+    end
+
     module RbsTypeTranslator
       def self.translate: (untyped rbs_type, ?self_type: Type::t?, ?instance_type: Type::t?, ?type_vars: Hash[Symbol, Type::t], ?alias_expander: untyped) -> Type::t
     end

@@ -764,7 +764,7 @@ jobs:
           path: tmp/binpacker.timings
           key: binpacker-timings-v3-${{ runner.os }}-ruby4.0-${{ github.run_id }}-${{ github.run_attempt }}-merged
 
-  # ── 2. RBS compatibility (3.x + 4.x) ────────────────────────────
+  # ── 2. RBS compatibility (3.x, 4.3, 4.x) ────────────────────────────
   rbs-compat:
     name: RBS compatibility (RBS ${{ matrix.rbs }})
     needs: changes
@@ -776,10 +776,16 @@ jobs:
         include:
           - rbs: "3.x"
             constraint: "~> 3.10"
-            expected_major: "3"
+            expected_line: "3"
+          # The last line below 4.4, where the overlays for Ruby 4.1's methods still load. `4.x` resolves to
+          # the newest release, so without this row nothing runs them on rbs 4.
+          - rbs: "4.3"
+            constraint: "~> 4.3.0"
+            expected_line: "4.3"
+            extra_specs: spec/rigor/inference/enumerator_lazy_chain_spec.rb spec/rigor/inference/string_mutation_widening_spec.rb
           - rbs: "4.x"
             constraint: "~> 4.0"
-            expected_major: "4"
+            expected_line: "4"
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -807,7 +813,7 @@ jobs:
       # rewrites the repo's Gemfile.lock.
       #
       # The two integration specs pin what the Ruby 4.1 overlays answer on each line
-      # (#4189); the fixture reads differently on rbs 4.4.0, which the lock does not carry.
+      # (#4189); rbs 4.4 declares those methods itself, so the fixture reads differently there.
       - name: Install RBS compatibility bundle
         env:
           RBS_CONSTRAINT: ${{ matrix.constraint }}
@@ -823,17 +829,17 @@ jobs:
 
       - name: Assert selected RBS version
         env:
-          EXPECTED_RBS_MAJOR: ${{ matrix.expected_major }}
+          EXPECTED_RBS_LINE: ${{ matrix.expected_line }}
         run: |
           BUNDLE_GEMFILE=Gemfile.rbs-compat bundle exec ruby -e '
             require "rbs"
-            expected = ENV.fetch("EXPECTED_RBS_MAJOR")
+            expected = ENV.fetch("EXPECTED_RBS_LINE")
             abort "expected RBS #{expected}.x, got #{RBS::VERSION}" unless RBS::VERSION.start_with?("#{expected}.")
             puts "RBS #{RBS::VERSION}"
           '
 
       - name: Run RBS environment compatibility specs
-        run: BUNDLE_GEMFILE=Gemfile.rbs-compat bundle exec rspec spec/rigor/environment spec/integration/proc_refined_spec.rb spec/integration/ruby41_core_methods_spec.rb
+        run: BUNDLE_GEMFILE=Gemfile.rbs-compat bundle exec rspec spec/rigor/environment spec/integration/proc_refined_spec.rb spec/integration/ruby41_core_methods_spec.rb ${{ matrix.extra_specs }}
 
   # The gemspec admits `prism >= 1.0, < 3.0` and the lock carries 2.x, so
   # nothing else in CI loads prism 1.x. The two majors differ in their node

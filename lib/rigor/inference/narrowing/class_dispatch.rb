@@ -122,7 +122,9 @@ module Rigor
           return exact_nominal_to_class(nominal, class_name, context) if context.exact
 
           case class_ordering(nominal.class_name, class_name, context)
-          when :superclass then Type::Combinator.nominal_of(class_name)
+          # `:equal` is an RBS alias of the nominal's class. The edge takes the guard's spelling, under which the
+          # project's own reopening of the class is recorded.
+          when :equal, :superclass then Type::Combinator.nominal_of(class_name)
           when :disjoint then Type::Combinator.bot
           when :subclass then nominal
           else
@@ -140,18 +142,19 @@ module Rigor
         # object's class, and any other ordering leaves no class the object can have, so those stay `Bot`.
         def exact_nominal_to_class(nominal, class_name, context)
           return Type::Combinator.bot if context.environment.rbs_module?(class_name)
-          return Type::Combinator.bot unless class_ordering(nominal.class_name, class_name, context) == :superclass
 
-          Type::Combinator.nominal_of(class_name)
+          case class_ordering(nominal.class_name, class_name, context)
+          when :equal, :superclass then Type::Combinator.nominal_of(class_name)
+          else Type::Combinator.bot
+          end
         end
 
         def narrow_nominal_not_class(nominal, class_name, context)
           return Type::Combinator.bot if nominal.class_name == class_name
-          return nominal if context.exact
 
-          ordering = class_ordering(nominal.class_name, class_name, context)
-          case ordering
-          when :subclass then Type::Combinator.bot
+          case class_ordering(nominal.class_name, class_name, context)
+          when :equal then Type::Combinator.bot
+          when :subclass then context.exact ? nominal : Type::Combinator.bot
           else nominal
           end
         end

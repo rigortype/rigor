@@ -105,6 +105,15 @@ RSpec.describe Rigor::Environment::Reflection do
       expect(reflection.class_ordering("Integer", "String")).to eq(:disjoint)
     end
 
+    it "reads an RBS class alias as its target, from either side" do
+      expect(reflection.class_ordering("Mutex", "Thread::Mutex")).to eq(:equal)
+      expect(reflection.class_ordering("Thread::Mutex", "Mutex")).to eq(:equal)
+      expect(reflection.class_ordering("SizedQueue", "Queue")).to eq(:subclass)
+      expect(reflection.class_ordering("Queue", "Thread::SizedQueue")).to eq(:superclass)
+      expect(reflection.class_ordering("Queue", "Mutex")).to eq(:disjoint)
+      expect(reflection.class_ordering("Object", "Mutex")).to eq(:superclass)
+    end
+
     it "returns :unknown for unknown classes" do
       expect(reflection.class_ordering("Nope", "Integer")).to eq(:unknown)
     end

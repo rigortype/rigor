@@ -813,7 +813,7 @@ RSpec.describe Rigor::Inference::Acceptance do
     end
   end
 
-  # Issues #680, #689. `resolve_class` resolves a class name taken from the ANALYSED PROGRAM without triggering
+  # Issues #680, #689. `HostClasses.resolve` resolves a class name taken from the ANALYSED PROGRAM without triggering
   # `const_missing` or executing pending autoloads inside the analyzer.
   describe "resolving class names safely (#680, #689)" do
     describe "guarding against pending autoloads (#689)" do
@@ -835,7 +835,7 @@ RSpec.describe Rigor::Inference::Acceptance do
       it "returns nil without firing a pending autoload" do
         stub_const("RigorSpecAutoloadProbe", probe)
 
-        resolved = described_class.send(:resolve_class, "RigorSpecAutoloadProbe::Target")
+        resolved = Rigor::Inference::HostClasses.resolve("RigorSpecAutoloadProbe::Target")
         expect(resolved).to be_nil
         expect(File.exist?(marker_path)).to be(false)
         expect(probe.autoload?(:Target)).to eq(target_path)
@@ -851,16 +851,16 @@ RSpec.describe Rigor::Inference::Acceptance do
       end
 
       it "resolves a class that was already genuinely loaded" do
-        expect(described_class.send(:resolve_class, "String")).to eq(String)
-        expect(described_class.send(:resolve_class, "Process::Status")).to eq(Process::Status)
+        expect(Rigor::Inference::HostClasses.resolve("String")).to eq(String)
+        expect(Rigor::Inference::HostClasses.resolve("Process::Status")).to eq(Process::Status)
       end
 
       it "returns nil for non-module constants, unknown constants, and malformed names" do
-        expect(described_class.send(:resolve_class, "File::SEPARATOR")).to be_nil
-        expect(described_class.send(:resolve_class, "RigorSpecNonExistentConstant")).to be_nil
-        expect(described_class.send(:resolve_class, "")).to be_nil
-        expect(described_class.send(:resolve_class, "::")).to be_nil
-        expect(described_class.send(:resolve_class, nil)).to be_nil
+        expect(Rigor::Inference::HostClasses.resolve("File::SEPARATOR")).to be_nil
+        expect(Rigor::Inference::HostClasses.resolve("RigorSpecNonExistentConstant")).to be_nil
+        expect(Rigor::Inference::HostClasses.resolve("")).to be_nil
+        expect(Rigor::Inference::HostClasses.resolve("::")).to be_nil
+        expect(Rigor::Inference::HostClasses.resolve(nil)).to be_nil
       end
     end
 

@@ -83,12 +83,26 @@ RSpec.describe "MemberConsistency::RbsProof ancestry guard" do
         only = rbs.reject { |ancestor| host.include?(ancestor) || ancestor.start_with?("RBS::Unnamed") }
         rbs_only[name] = only.sort unless only.empty?
       end
-      puts JSON.generate("compared" => compared, "mismatches" => mismatches.uniq.sort, "rbs_only" => rbs_only)
+      # Class aliases whose target this Ruby lacks and whose own name it has (rbs 4.4's `Monitor = Thread::Monitor`).
+      loadable = lambda do |type_name|
+        Object.const_get(type_name.to_s)
+      rescue NameError, LoadError
+        nil
+      end
+      host_names = env.class_alias_decls.each_key.filter_map do |alias_name|
+        target = env.normalize_module_name(alias_name)
+        next if loadable.call(target) || !loadable.call(alias_name)
+
+        [target.to_s.delete_prefix("::"), alias_name.to_s.delete_prefix("::")]
+      end
+      puts JSON.generate("compared" => compared, "mismatches" => mismatches.uniq.sort, "rbs_only" => rbs_only,
+                         "host_names" => host_names.to_h)
     RUBY
   end
 
   let(:libraries) do
-    (Rigor::Environment::DEFAULT_LIBRARIES + %w[set weakref ostruct socket net-http zlib openssl]).uniq
+    (Rigor::Environment::DEFAULT_LIBRARIES +
+      %w[set weakref ostruct socket net-http zlib openssl monitor io-console]).uniq
   end
 
   let(:result) do
@@ -104,6 +118,15 @@ RSpec.describe "MemberConsistency::RbsProof ancestry guard" do
   it "matches RbsProof::RBS_ONLY_ANCESTORS to the ancestors RBS declares and Ruby lacks" do
     table = Rigor::Environment::MemberConsistency::RbsProof::RBS_ONLY_ANCESTORS.transform_values { |set| set.to_a.sort }
     expect(result.fetch("rbs_only")).to eq(table)
+  end
+
+  # A missing row reports a value of the alias's class as a mismatch against the alias itself.
+  it "lists every RBS class alias whose target this Ruby lacks in RbsProof::HOST_NAMES_OF_RBS_CLASSES" do
+    table = Rigor::Environment::MemberConsistency::RbsProof::HOST_NAMES_OF_RBS_CLASSES
+    expect(table).to include(result.fetch("host_names"))
+    next unless RbsLine.v4_4? && !defined?(Thread::Monitor)
+
+    expect(result.fetch("host_names")).to eq(table)
   end
 
   it "finds no RBS / Ruby ancestry disagreement outside RbsProof::UNRELIABLE_ANCESTRY" do

@@ -40,8 +40,8 @@ Requires project package `npm:pi-subagents` (listed in `.pi/settings.json`).
   `CI required` as passing.
 - Never mutate release metadata in this queue.
 - Managed worktree fanout needs a **clean** source checkout (excluding
-  `.pi/subagents/` runtime state). Do not auto-merge worktree patches into
-  master without a human.
+  `.pi/subagents/` runtime state). Never apply a worktree patch
+  straight to master: a lane's work lands as a reviewed PR (§ "Approved gate").
 
 ## Turn protocol (in this same session)
 
@@ -147,16 +147,8 @@ After the light CI on a draft PR is green (change detection plus `lint` or
    reviewer. Merge them, checked against the diff, and apply / post them (or hand to human) before treating the
    PR as merge-ready — Approved without matching PR text is incomplete.
 
-The reviewer never merges. The orchestrator that owns the PR lands it after
-`Approved`, under `docs/agents/contribution-flow.md` § "Landing a pull
-request", step 6 (`gh pr ready`, then `bin/land-pr N <reviewed-head-sha>`);
-anything that section holds as Draft waits for a human.
-
-On `acp/muse-spark` this parent lands as well (the maintainer's decision of 2027-01-01,
-[ADR-115](../../../../docs/adr/115-pi-multi-model-harness.md)), only with
-`agents/pi-harness/scripts/land-when-green.sh <pr> <reviewed-head-sha>`, when every condition that
-step 3 of that section sets for an unattended loop holds. Otherwise, or when the script stops without
-landing, hand the PR to a human.
+The reviewer never merges. This parent lands an `Approved` PR or hands it to a human, as
+[`roles/orchestrator.md`](../../roles/orchestrator.md) § "Landing" says for the model it runs on.
 
 ## When to call architect / lane vs stay here
 
@@ -182,4 +174,4 @@ landing, hand the PR to a human.
 - Not opening `release/x.y.z`
 - Not parallel host `make verify` or long CI sleep loops
 - Not a second backlog outside Issues (ADR-98)
-- Not auto-merging managed worktree patches without a human
+- Not applying managed worktree patches straight to master

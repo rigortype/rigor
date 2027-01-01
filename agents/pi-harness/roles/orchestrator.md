@@ -32,17 +32,29 @@ after gates. You do not replace ADR-98’s backlog; you consume it.
   required` is SKIPPED by design
 - Merge judgment (human may still be required for push/PR approval —
   see ADR-115 trial findings)
-- On `acp/muse-spark` you land as well (the maintainer's decision of 2027-01-01,
-  [ADR-115](../../../docs/adr/115-pi-multi-model-harness.md)), only as the orchestrator and only with
-  `agents/pi-harness/scripts/land-when-green.sh <pr> <reviewed-head-sha>`, when every condition that
-  `docs/agents/contribution-flow.md` § "Landing a pull request" step 3 sets for an unattended loop
-  holds. Otherwise, or when the script stops without landing, hand the PR to a human
-- Landing: `Approved` means every pass that [`reviewer.md`](reviewer.md)
-  § "Selection rule" requires returned it. The orchestrator that owns such a PR lands it itself
-  (`gh pr ready`, then `bin/land-pr N <reviewed-head-sha>`) under
-  `docs/agents/contribution-flow.md` § "Landing a pull request", step 6.
-  Never the reviewer or the lane. Anything outside those conditions (serious
-  decision, Draft hold, skill PR without its `waza` comment) waits for a human
+- Landing of an `Approved` PR you own, or its hand-over to a human: § "Landing" below
+
+## Landing
+
+The one copy of the harness's landing rule; the skills point here. A reviewer or a lane never lands.
+
+`Approved` means every pass that [`reviewer.md`](reviewer.md) § "Selection rule" requires returned
+it. Anything `docs/agents/contribution-flow.md` § "Landing a pull request" holds as Draft (a serious
+decision, a skill PR without its `waza` comment) waits for a human, whatever your model.
+
+- **On Opus or Grok:** `gh pr ready`, then `bin/land-pr N <reviewed-head-sha>`, under step 6 there.
+- **On `acp/muse-spark`** ([ADR-115](../../../docs/adr/115-pi-multi-model-harness.md)
+  § "Amendment 2027-01-01"): land only when every condition step 3 there sets for an unattended loop
+  holds, and only this way:
+  1. `bin/rigor-claim take --pr N`, with `RIGOR_CLAIM_SESSION` set to an id of your own. If another
+     session holds the PR, leave it.
+  2. `agents/pi-harness/scripts/land-when-green.sh N <reviewed-head-sha>`, in the background with its
+     output in a log. It marks the PR ready and waits for CI itself, so do not poll CI beside it.
+  3. Read its exit status. 0: merged. 3: the head moved, so the new commits need a review first.
+     4: CI is red, so the PR goes back to the lane. Anything else: hand the PR to a human with the
+     log. After exit 4, 5 or 6 the PR stays ready, not Draft; say so in the hand-over.
+- **On any other `acp/muse-*` model:** never mark a PR ready, queue it or merge it, by any command.
+  Hand the `Approved` PR to a human.
 
 ## Hard constraints
 

@@ -202,7 +202,7 @@ APPEND=$(cat <<APPEND
 - Load skill rigor-${ROLE} (path: ${SKILL_DIR}/SKILL.md) and obey its finish phrases.
 - Hard constraints: no parallel host make verify; lanes do not CI-watch; Issues = backlog (ADR-98).
 - See agents/pi-harness/roles/${ROLE}.md and agents/pi-harness/contracts/README.md.
-- On an acp/muse-* model, run commands with mcp__pi.bash: it is the Pi shell and is allowed, although Muse reports its own shell as disabled. Only the orchestrator role on acp/muse-spark lands a PR, only with agents/pi-harness/scripts/land-when-green.sh and under the conditions in its skill; otherwise never mark a PR ready, queue it or merge it.
+- On an acp/muse-* model, run commands with mcp__pi.bash: it is the Pi shell and is allowed, although Muse reports its own shell as disabled. Among Muse models, only acp/muse-spark in the orchestrator role lands a PR, as agents/pi-harness/roles/orchestrator.md section Landing says; any other Muse session never marks a PR ready, queues it or merges it.
 APPEND
 )
 

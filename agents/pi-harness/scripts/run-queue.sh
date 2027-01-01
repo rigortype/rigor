@@ -113,7 +113,7 @@ APPEND=$(cat <<APPEND
 - Hard: no silent /rigor-release-prep; survey targets must be disjoint checkouts.
 - No parallel host make verify; lanes push SHA and stop; Issues = backlog (ADR-98).
 - Sparse CI polls only (bin/ci-required <head-sha> after gh pr ready, ≤1/min/PR).
-- On an acp/muse-* model, run commands with mcp__pi.bash: it is the Pi shell and is allowed, although Muse reports its own shell as disabled. Only acp/muse-spark lands a PR, only with agents/pi-harness/scripts/land-when-green.sh and under the Approved gate of the rigor-queue-release skill; otherwise never mark a PR ready, queue it or merge it, and hand it to a human.
+- On an acp/muse-* model, run commands with mcp__pi.bash: it is the Pi shell and is allowed, although Muse reports its own shell as disabled. Among Muse models, only acp/muse-spark lands a PR, as agents/pi-harness/roles/orchestrator.md section Landing says; any other Muse session never marks a PR ready, queues it or merges it.
 APPEND
 )
 

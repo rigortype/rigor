@@ -45,8 +45,8 @@ Requires project package `npm:pi-subagents` (listed in `.pi/settings.json`).
 - GitHub API: sparse CI polls, ≤1/min/PR: `bin/ci-required <head-sha>` after `gh pr ready`, the light
   run's own jobs on a Draft; never the `statusCheckRollup`, which counts a Draft's SKIPPED
   `CI required` as passing.
-- Managed worktree fanout needs a **clean** source *rigor* checkout. Do not
-  auto-merge worktree patches without a human.
+- Managed worktree fanout needs a **clean** source *rigor* checkout. Never
+  apply a worktree patch straight to master: a lane's work lands as a reviewed PR.
 
 ## Turn protocol (in this same session)
 
@@ -133,4 +133,4 @@ Every turn:
 - Not parallel host `make verify` or long CI sleep loops
 - Not a one-shot architect→lane without the wait step
 - Not inventing a backlog outside Issues when an Issue can be filed (ADR-98)
-- Not auto-merging managed worktree patches without a human
+- Not applying managed worktree patches straight to master

@@ -728,19 +728,33 @@ module Rigor
                                    library_paths: [])
           subordinate = project_sig_files(subordinate_paths, library_paths) - project_sig_files(deferred_paths)
           eager = project_sig_files(signature_paths, library_paths) - project_sig_files(deferred_paths) - subordinate
-          # Issue #4510 — a gem's file yields member by member to the rbs gem's own signatures.
-          library = project_sig_files(library_paths, library_paths)
-          library_plan = LibrarySignaturePlan.new(env, eager)
-          eager.sort.each do |file|
-            parsed = parse_signature_file(file)
-            next if parsed.nil? # quarantined (unparseable) or unreadable — skip so the env survives
+          parsed = eager.sort.filter_map do |file|
+            source = parse_signature_file(file)
+            next if source.nil? # quarantined (unparseable) or unreadable — skip so the env survives
 
-            buffer, directives, decls = parsed
+            buffer, directives, decls = source
             strip_members!(decls, standdowns[file], MemberConsistency::Imports.of(directives)) if standdowns.key?(file)
-            decls = library_plan.plan(decls) if library.include?(file)
-            add_project_parsed_decls(env, buffer, directives, decls)
+            [file, buffer, directives, decls]
+          end
+          planned_library_sources(env, parsed, project_sig_files(library_paths, library_paths)).each do |source|
+            add_project_parsed_decls(env, *source)
           end
           add_deferred_signatures(env, subordinate, eager, standdowns: standdowns)
+        end
+
+        # Issue #4510 — `parsed` (`[file, buffer, directives, decls]` rows) as sources to add, each `library` file with
+        # its methods planned against `env` ({LibrarySignaturePlan}). The files the plan rewrote go first: RBS puts
+        # the last continuation's overloads first, and a project's own `def m: ... | ...` has to outrank a gem's
+        # wherever the gem's directory sorts.
+        def planned_library_sources(env, parsed, library)
+          plan = LibrarySignaturePlan.new(env)
+          rewritten = []
+          rest = []
+          parsed.each do |file, buffer, directives, decls|
+            planned = library.include?(file) ? plan.plan(decls) : decls
+            (planned.equal?(decls) ? rest : rewritten) << [buffer, directives, planned]
+          end
+          rewritten + rest
         end
 
         # Issue #777 — add one project signature transactionally. `RBS::Environment#add_source` appends to

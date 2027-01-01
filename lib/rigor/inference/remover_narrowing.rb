@@ -73,10 +73,9 @@ module Rigor
 
       def end_remover?(call_node) = END_REMOVERS.include?(call_node.name)
 
-      # Whether the argumentless `shift` or `pop` `call_node` takes the only element of the tuple `type` that may be
-      # `nil`, leaving at least one.
+      # Whether the argumentless `shift` or `pop` `call_node` leaves the tuple `type` no element that may be `nil`.
       def takes_last_nil?(type, call_node)
-        return false unless type.is_a?(Type::Tuple) && call_node.arguments.nil? && type.elements.size > 1
+        return false unless type.is_a?(Type::Tuple) && call_node.arguments.nil?
 
         kept = call_node.name == :shift ? type.elements.drop(1) : type.elements[0...-1]
         kept.all? { |element| Narrowing.narrow_non_nil(element) == element }

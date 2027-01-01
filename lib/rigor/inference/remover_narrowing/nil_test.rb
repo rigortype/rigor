@@ -49,7 +49,7 @@ module Rigor
           tested = RemoverHolderScan.unparenthesised(test.receiver)
           return :it if tested.is_a?(Prism::ItLocalVariableReadNode)
 
-          tested.name if tested.is_a?(Prism::LocalVariableReadNode) && tested.depth.zero?
+          tested.name if tested.is_a?(Prism::LocalVariableReadNode)
         end
 
         # Whether `block` is no such test, or runs Ruby's own `NilClass#nil?`.

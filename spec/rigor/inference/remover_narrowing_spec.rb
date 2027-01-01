@@ -456,6 +456,19 @@ RSpec.describe "collection remover narrowing", type: :runner do
           def pad: [T] (Array[T]) -> Array[T?]
           def keep: (Array[String?]) -> Array[String?]
           def rows: () -> Array[Array[String?]]
+          def items: () -> Array[String?]
+          def items=: (Array[String?]) -> Array[String?]
+          def fill_gaps: () -> void
+          def ints: () -> Array[Integer?]
+          def nils_or_strs: () -> (Array[nil] | Array[String?])
+          def odd: () -> Odd
+        end
+        class Holder < Src
+          def initialize: (Array[String?]) -> void
+        end
+        class Odd
+          def items: () -> Array[String?]
+          def reject: () { (String?) -> boolish } -> Array[String?]
         end
       RBS
     end
@@ -557,7 +570,8 @@ RSpec.describe "collection remover narrowing", type: :runner do
       "a copy" => ["b = a", "b << nil"],
       "a self-returning call's value" => ["b = a.push(\"b\")", "b << nil"],
       "a block form that answers its receiver" => ["b = a.each { |x| x }", "b << nil"],
-      "an argument" => ["", "s.keep(a)"],
+      "an argument" => ["", "Src.new.keep(a)"],
+      "an Enumerator over it" => ["e = a.enum_for(:map!)", "e.each { nil }"],
       "an instance variable" => ["@b = a", "@b << nil"],
       "a pattern that binds it whole" => ["", "case a\nin Array => b then b << nil\nend"],
       "a pattern variable" => ["", "a => b\nb << nil"],
@@ -565,7 +579,7 @@ RSpec.describe "collection remover narrowing", type: :runner do
       "a tap block" => ["", "a.tap { |t| t << nil }"]
     }.each do |holder, (before, after)|
       it "does not narrow past #{holder} (guard)" do
-        expect(types("a = s.mstrs\n#{before}\na.compact!\ndump_type(a.dup)\n#{after}").first).not_to eq("Array[String]")
+        expect(types("a = s.mstrs\n#{before}\na.compact!\ndump_type(a.dup)\n#{after}")).to eq(["Array[String?]"])
       end
     end
 
@@ -575,7 +589,7 @@ RSpec.describe "collection remover narrowing", type: :runner do
       "the first element of a collection" => "b, = s.rows.push(a)"
     }.each do |binding, code|
       it "does not narrow #{binding} (guard)" do
-        expect(types("a = s.mstrs\n#{code}\nb.compact!\ndump_type(b.dup)\na << nil")).not_to eq(["Array[String]"])
+        expect(types("a = s.mstrs\n#{code}\nb.compact!\ndump_type(b.dup)\na << nil")).to eq(["Array[String?]"])
       end
     end
 
@@ -584,6 +598,60 @@ RSpec.describe "collection remover narrowing", type: :runner do
       expect(types("a = s.rows\nb, = a\n#{tail}")).to eq(["Array[String?]"])
       expect(types("a = s.rows\nb, = a.reverse\n#{tail}")).to eq(["Array[String?]"])
       expect(types("a = s.rows\nb = a.fetch(0)\n#{tail}")).to eq(["Array[String?]"])
+    end
+
+    # A local bound to a value that reads a local is another name for what it reaches, unless the whole value is a new
+    # container or the one answer of a method no collection has.
+    describe "a local bound to a value that reads another" do
+      {
+        "a member of a filtered copy" => ["a = s.rows", "b = a.select { |r| r.size > 1 }.first", "a[0] << nil"],
+        "a member of a literal's copy" => ["a = s.mstrs", "b = [a].dup.last", "a << nil"],
+        "a Hash literal's value" => ["a = s.mstrs", "b = { k: a }.values.first", "a << nil"],
+        "an Enumerator's next" => ["a = s.mstrs", "b = [a].each.next", "a << nil"],
+        "a member a multiple assignment takes from a copy" => ["a = s.rows", "b, = a.sort.reverse", "a.last << nil"],
+        "a member a pattern takes" => ["a = s.rows", "a => [b, *]", "a.each { |r| r << nil }"],
+        "a getter read twice" => ["", "b = s.items", "s.items << nil"],
+        "a getter another receiver reads too" => ["t = Src.new", "b = s.items", "t.items << nil"],
+        "a getter two locals read" => ["", "b = s.mstrs\nc = s.mstrs", "c << nil"],
+        "a getter whose owner refills it" => ["", "b = s.items", "s.fill_gaps"],
+        "a getter whose owner is handed on" => ["", "b = s.items", "puts(s)"],
+        "a getter whose owner a closure holds" => ["f = -> { s.fill_gaps }", "b = s.items", "f.call"],
+        "a getter whose owner was built from a local" => ["a = s.strs\nt = Holder.new(a)", "b = t.items", "a << nil"],
+        "a getter whose owner was given a local" => ["a = [nil, \"x\"]\ns.items = a", "b = s.items", "a << nil"],
+        "a getter whose owner was given a copied local" => ["a = s.strs\nc = a\ns.keep(c)", "b = s.items", "a << nil"],
+        "a getter of a getter" => ["", "b = s.odd.items", ""],
+        "a getter in a selection" => ["", "b = gets ? s.items : Src.new.items", ""]
+      }.each do |value, (before, binding, after)|
+        it "does not narrow #{value} (guard)" do
+          expect(types("#{before}\n#{binding}\nb.compact!\ndump_type(b.dup)\n#{after}"))
+            .to eq(["Array[String?]"])
+        end
+      end
+
+      {
+        "a loop" => "while gets\n  b = s.items\n  b.compact!\n  dump_type(b.dup)\nend",
+        "a block" => "2.times do\n  b = s.items\n  b.compact!\n  dump_type(b.dup)\nend"
+      }.each do |place, code|
+        it "does not narrow a getter's answer in #{place} (guard)" do
+          expect(types(code)).to eq(["Array[String?]"])
+        end
+      end
+
+      it "narrows the one answer of a method, whose owner and arguments are read only before it" do
+        expect(types("s.fill_gaps\na = s.strs\nputs(a)\nb = (s.pad(a))\nb.compact!\ndump_type(b.dup)"))
+          .to eq(["Array[String]"])
+      end
+
+      it "keeps calling a test of the last element undecided where another name pushed a nil" do
+        prelude = "def mk = gets ? 1 : nil\nBox = Data.define(:items)\n"
+        member = "rows = [[mk, 2], [3]]\nb = rows.select { |r| r.size > 1 }.first\nreturn if b.nil?\n" \
+                 "b.compact!\nrows.each { |r| r.push(nil) }"
+        getter = "box = Box.new(items: [mk, 2])\nb = box.items\nb.compact!\nbox.items.push(nil)"
+        found = [member, getter].map do |body|
+          rules("#{prelude}def run\n#{body}\nputs 1 if b.fetch(-1) == nil\nb\nend\n", "flow.")
+        end
+        expect(found).to eq([[], []])
+      end
     end
 
     # Ruby hands a Hash to the first target whole.
@@ -595,6 +663,41 @@ RSpec.describe "collection remover narrowing", type: :runner do
       added = sig.merge("array.rbs" => "class Array[unchecked out Elem]\n  def mine: () -> self\nend\n")
       source = in_method("a = s.mstrs\nb = a.mine\nb.compact!\ndump_type(b.dup)\na << nil", maybe_one)
       expect(dumped_types(source, sig: added)).to eq(["Array[String?]"])
+    end
+
+    it "does not narrow a chain of two methods the project adds to Array (guard)" do
+      expect(types("a = s.mstrs\nb = a.mine.mine\nb.compact!\ndump_type(b.dup)\na << nil",
+                   "class Array\n  def mine = self\nend")).to eq(["Array[String?]"])
+    end
+
+    it "narrows a union of Arrays a multiple assignment reads, which hands on its elements" do
+      expect(types("a = gets ? Src.new.mstrs : Src.new.ints\na.compact!\nb, = a\nputs b\ndump_type(a.dup)"))
+        .to eq(["Array[Integer] | Array[String]"])
+    end
+
+    it "keeps a Hash's key type under a one-parameter `nil?` test (guard)" do
+      expect(types("h = s.nil_keyed\nh.reject!(&:nil?)\ndump_type(h.dup)")).to eq(["Hash[String?, Integer]"])
+    end
+
+    it "keeps what `reject` answers when it is no collection's, holds only nil, or has no receiver (guard)" do
+      expect(types("dump_type(s.odd.reject(&:nil?))")).to eq(["Array[String?]"])
+      expect(types("dump_type(s.nils_or_strs.reject(&:nil?))")).to eq(["Array[String] | Array[nil]"])
+      expect(types("dump_type(reject(&:nil?))", "def reject = Src.new.mstrs")).to eq(["Array[String?]"])
+    end
+
+    it "keeps the nil under `reject` on a Set where the project defines it (guard)" do
+      expect(types("dump_type(s.mset.reject(&:nil?))", "class Set\n  def reject = to_a\nend"))
+        .to eq(["Array[String?]"])
+    end
+
+    it "counts a keyed delete as a filter, which a read inside a write's value stops (guard)" do
+      expect(dumped_types("h = { a: 1, b: 2 }\nn = h.map { |_, v| v }\nh.delete(:a)\ndump_type(h.dup)\nputs n\n"))
+        .to eq(["Hash[Symbol, Integer]"])
+    end
+
+    it "keeps a Hash value precise past a mutator that writes none (control)" do
+      expect(types("h = s.mh\nh.compact!\nh.shift\nh.delete(:a)\nh.transform_keys!(&:to_sym)\ndump_type(h.dup)"))
+        .to eq(["Hash[Symbol, String]"])
     end
 
     it "does not narrow the answer of a method the project adds to Array (guard)" do
@@ -616,13 +719,14 @@ RSpec.describe "collection remover narrowing", type: :runner do
     end
 
     it "brings the nil back after a store in a block (guard)" do
-      expect(types("a = s.mstrs\na.compact!\n1.times { a << nil }\ndump_type(a.dup)\nh = s.mh\nh.compact!\n" \
+      expect(types("a = s.mstrs\na.compact!\n1.times { a << nil }\ndump_type(a.dup)\nh = Src.new.mh\nh.compact!\n" \
                    "1.times { h[:k] = nil }\ndump_type(h.dup)")).to eq(["Array[String?]", "Hash[Symbol, String?]"])
     end
 
     it "does not bring it back after a store that holds none (control)" do
-      expect(types("a = s.mstrs\na.compact!\na << \"b\"\ndump_type(a.dup)\nh = s.mh\nh.compact!\nh[:k] = \"b\"\n" \
-                   "dump_type(h.dup)")).to eq(["Array[String]", "Hash[Symbol, String]"])
+      expect(types("a = s.mstrs\na.compact!\na << \"b\"\ndump_type(a.dup)\n" \
+                   "h = Src.new.mh\nh.compact!\nh[:k] = \"b\"\ndump_type(h.dup)")).to eq(["Array[String]",
+                                                                                          "Hash[Symbol, String]"])
     end
 
     it "brings a nil key back after a store under one" do
@@ -636,13 +740,13 @@ RSpec.describe "collection remover narrowing", type: :runner do
     end
 
     {
-      "an `if`" => "a.compact! if gets",
-      "a loop" => "while gets\n  a.compact!\nend",
-      "a block" => "1.times { a.compact! }",
-      "a rescued body" => "begin\n  Integer(gets)\n  a.compact!\nrescue ArgumentError\n  nil\nend"
-    }.each do |place, code|
+      "an `if`" => ["a.compact! if gets", "Array[String?] | Array[String]"],
+      "a loop" => ["while gets\n  a.compact!\nend", "Array[String?] | Array[String]"],
+      "a block" => ["1.times { a.compact! }", "Array[String?]"],
+      "a rescued body" => ["begin\n  Integer(gets)\n  a.compact!\nrescue ArgumentError\n  nil\nend", "Dynamic[top]"]
+    }.each do |place, (code, expected)|
       it "keeps the nil when the remover sits in #{place} and may not run (guard)" do
-        expect(types("a = s.mstrs\n#{code}\ndump_type(a.dup)").first).not_to eq("Array[String]")
+        expect(types("a = s.mstrs\n#{code}\ndump_type(a.dup)")).to eq([expected])
       end
     end
 
@@ -669,7 +773,7 @@ RSpec.describe "collection remover narrowing", type: :runner do
         "`nil?` in a refinement" => ["module R\n  refine(NilClass) { def nil? = false }\nend\nusing R", :reject_block]
       }.each do |redefinition, (prelude, form)|
         it "keeps its reading with #{redefinition} (guard)" do
-          expect(types(forms.fetch(form), prelude)).not_to eq(["Array[String]"])
+          expect(types(forms.fetch(form), prelude)).to eq(["Array[String?]"])
         end
       end
 

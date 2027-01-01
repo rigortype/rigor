@@ -291,4 +291,5 @@ module Rigor
   end
 end
 
+require_relative "remover_holder_scan/sole_answer"
 require_relative "remover_holder_scan/nil_removal"

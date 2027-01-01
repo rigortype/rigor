@@ -42,6 +42,12 @@ If an internal type contains one of these markers in an invalid RBS context, the
 
 ## Notes on individual forms
 
+### Type aliases
+
+An alias MUST be read as `untyped` (`Dynamic[top]`) when expanding it never ends ([#4162](https://github.com/rigortype/rigor/issues/4162)). That is an alias that reaches itself through optionals, unions, intersections and other aliases alone, such as `type spin[T] = spin[T]?`, `type a = a | Integer`, or the pair `type a = b` and `type b = a?`, and an alias that reaches one of those the same way, such as `type c = Integer | a`. Only the alias is lost: the rest of the signature and of the file is read as usual. Rigor reports no diagnostic for the alias.
+
+A class or interface type argument, a tuple, a record and a proc end the expansion, so `type json = nil | String | Array[json]` keeps its type. An argument of a generic alias counts only where the alias's body puts the parameter: with `type id[T] = T`, `type a = id[a]` never ends, and with `type box[T] = Array[T]`, `type a = box[a]` does.
+
 ### Optionals
 
 `T?` is normalized to `T | nil` internally (see [normalization.md](normalization.md)). On export, Rigor SHOULD prefer the `T?` syntax when valid; otherwise it falls back to the explicit union.

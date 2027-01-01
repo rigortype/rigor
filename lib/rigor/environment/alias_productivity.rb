@@ -1,0 +1,81 @@
+# frozen_string_literal: true
+
+require "rbs"
+
+module Rigor
+  class Environment
+    # Issue #4162 — which type aliases expand to a type at all. `type spin[T] = spin[T]?` never reaches a
+    # constructor: each expansion yields another `spin` under a `?`, so a walk that expands until it meets one does
+    # not end. `type json = nil | Array[json]` does: its recursion sits inside `Array`, where a walk may stop.
+    #
+    # An alias is productive when expanding it, and every alias the expansion leaves in HEAD position, ends. Head
+    # position is what an optional, a union, an intersection and an alias's own body keep; a type argument of a class
+    # or an interface, a tuple, a record and a proc leave it. An argument of an alias is in head position exactly when
+    # the alias's body puts that parameter there, so `id[a]` exposes `a` for `type id[T] = T`, and `box[a]` does not
+    # for `type box[T] = Array[T]`.
+    #
+    # The question is asked of names, never of applied arguments, so `type g[T] = g[Array[T]]?`, whose arguments never
+    # repeat, is answered like any other. Each declaration is walked once per instance.
+    class AliasProductivity
+      # An alias being walked: reaching it again in head position is the cycle.
+      IN_PROGRESS = :in_progress
+      # An alias whose expansion never ends, or whose expansion reaches such an alias in head position.
+      ENDLESS = :endless
+      private_constant :IN_PROGRESS, :ENDLESS
+
+      # @param declarations — the environment's alias table, `TypeName => entry` with a `decl`.
+      def initialize(declarations)
+        @declarations = declarations
+        # `TypeName => ENDLESS`, or the parameter names the alias's body puts in head position.
+        @answers = {}
+      end
+
+      # @param name — the absolute name of an alias. A name nothing declares is a leaf no walk expands, so it is
+      #   productive.
+      def productive?(name)
+        head_params(name) != ENDLESS
+      end
+
+      private
+
+      def head_params(name)
+        known = @answers[name]
+        return known == IN_PROGRESS ? ENDLESS : known if known
+
+        entry = @declarations[name]
+        return [] if entry.nil?
+
+        @answers[name] = IN_PROGRESS
+        params = []
+        @answers[name] = heads_end?(entry.decl.type, params) ? params : ENDLESS
+      end
+
+      # False when `type` puts an endless alias in head position. Otherwise collects into `params` the type variables
+      # it puts there.
+      def heads_end?(type, params)
+        case type
+        when ::RBS::Types::Variable
+          params << type.name unless params.include?(type.name)
+          true
+        when ::RBS::Types::Optional then heads_end?(type.type, params)
+        when ::RBS::Types::Union, ::RBS::Types::Intersection
+          type.types.all? { |member| heads_end?(member, params) }
+        when ::RBS::Types::Alias then alias_heads_end?(type, params)
+        else true
+        end
+      end
+
+      def alias_heads_end?(type, params)
+        name = type.name.absolute? ? type.name : type.name.absolute!
+        exposed = head_params(name)
+        return false if exposed == ENDLESS
+        return true if exposed.empty?
+
+        # The loader expands no application with the wrong number of arguments; a missing one is a leaf here.
+        @declarations[name].decl.type_params.zip(type.args).all? do |formal, argument|
+          !exposed.include?(formal.name) || heads_end?(argument, params)
+        end
+      end
+    end
+  end
+end

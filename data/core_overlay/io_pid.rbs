@@ -1,0 +1,21 @@
+# Rigor core overlay — supplemental core signatures, loaded on every rbs line
+# where the core declares `IO#pid` (see `CoreContinuationOverlays`).
+#
+# --- IO#pid answers Integer, and its nil is a miss ---
+#
+# Issue #4509. Ruby answers `nil` for an IO that `IO.popen` did not make. rbs
+# through 4.2 declares `() -> Integer`; 4.3.0 and 4.4.0 declare
+# `() -> Integer?`, so `Process.detach(io.pid)` on a `popen` pipe reported
+# `call.argument-type-mismatch` on correct code.
+#
+# The arm is annotated as rbs annotates `Array#first` and
+# `Exception#backtrace`: the value reads as `Integer`, and a condition on it
+# (`if io.pid`, `io.pid.nil?`) is not reported as constant. It is prepended to
+# upstream's (`| ...`), because a second direct `def` does not build.
+#
+# The cost: `Process.detach(IO.for_fd(0).pid)`, a `TypeError` in Ruby, is not
+# reported.
+class IO
+  def pid: %a{implicitly-returns-nil} () -> Integer
+         | ...
+end

@@ -29,11 +29,18 @@ module CoreContinuationOverlaySpec
     ["IO::Buffer", :hexdump, "io/buffer.rbs", "io_buffer_offsets.rbs",
      "class IO\n  class Buffer\n    def hexdump: () -> String\n  end\nend\n"],
     ["Range", :%, "range.rbs", "range_percent.rbs",
-     "class Range[out Elem]\n  def %: (Numeric n) -> Enumerator[Elem, self]\nend\n"]
+     "class Range[out Elem]\n  def %: (Numeric n) -> Enumerator[Elem, self]\nend\n"],
+    ["IO", :pid, "io.rbs", "io_pid.rbs", "class IO\n  def pid: () -> Integer?\nend\n"],
+    ["SystemCallError", :errno, "errors.rbs", "system_call_error_errno.rbs",
+     "class SystemCallError\n  def errno: () -> Integer?\nend\n"]
   ].then do |rows|
     if Gem::Version.new(RBS::VERSION) < Gem::Version.new("4.4")
       rows << ["Ractor::Port", :receive, "ractor.rbs", "ractor_port_timeout.rbs",
                "class Ractor\n  class Port[T = untyped]\n    def receive: () -> T\n  end\nend\n"]
+    end
+    if Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.3")
+      rows << ["Thread", :handle_interrupt, "thread.rbs", "thread_handle_interrupt.rbs",
+               "class Thread\n  def self.handle_interrupt: (untyped hash) -> untyped\nend\n"]
     end
     rows
   end.freeze
@@ -42,6 +49,8 @@ end
 RSpec.describe "core overlays that continue a core method", type: :runner do
   let(:tmp) { Dir.mktmpdir("rigor-core-continuation-") }
   let(:core) { File.join(tmp, "core") }
+  # The singleton methods among the continuations; the rest are instance methods.
+  let(:singleton_methods) { %i[runtime_stats handle_interrupt] }
 
   before { FileUtils.cp_r(RBS::EnvironmentLoader::DEFAULT_CORE_ROOT.to_s, core) }
 
@@ -80,9 +89,10 @@ RSpec.describe "core overlays that continue a core method", type: :runner do
     Rigor::Environment::RbsLoader.new(libraries: [], core_root: core)
   end
 
-  # `runtime_stats` is the one singleton method among the continuations.
   def definition_of(class_name, method_name)
-    method_name == :runtime_stats ? loader.singleton_definition(class_name) : loader.instance_definition(class_name)
+    return loader.singleton_definition(class_name) if singleton_methods.include?(method_name)
+
+    loader.instance_definition(class_name)
   end
 
   def sources(definition, method_name)

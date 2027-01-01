@@ -96,6 +96,10 @@ Verdict: Approved | Needs fix
 - In any other PR comment, start no line with `Review report` and put in no counts, `Severe remaining`
   or verdict line.
 - Correct a record's form when the check cannot read it, and only to match the report it carries.
+- The comment is public. Before posting it, or a reviewer's PR body or comment draft, search the text
+  for your home directory's path, links, commands and output included. Shorten a repository file to its
+  path from the repository root, and put `<worktree>` or `<home>` for the start of any other such path.
+  That is the one change a verbatim report may get; say in the disclosure line that you made it.
 - `<k>` counts every report on the PR (`docs/agents/contribution-flow.md` § "Landing a pull request"
   step 5), so a co-primary round posts two.
 

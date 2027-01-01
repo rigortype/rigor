@@ -110,4 +110,8 @@ principle (wording, guidance), write `read, not run` in its place; a probe that 
 under "When something blocks" instead. `read, not run` is not a repro: the coordinator files only
 scope expansion that carries one, and the rest stays a comment on the PR.
 
+The report is posted on a public PR, so it shows no path under your home directory, whether in prose,
+a link, a command or its output. Write a repository file as `path:line` from the repository root, and
+put `<worktree>` or `<home>` for the start of any other such path.
+
 Done when the report above is sent and the review worktree is removed.

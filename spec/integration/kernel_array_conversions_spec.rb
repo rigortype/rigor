@@ -160,14 +160,14 @@ RSpec.describe "Kernel#Array over a value that converts (#4544)", type: :runner 
   end
 
   it "keeps each pair of a Hash whose values differ" do
-    expect(dumped("dump_type(Array({ a: 1, \"b\" => :c }))\n"))
-      .to eq(["Array[[Dynamic[top] | String, Dynamic[top] | Symbol] | [Dynamic[top] | Symbol, Dynamic[top] | Integer]]"])
+    pairs = "[Dynamic[top] | String, Dynamic[top] | Symbol] | [Dynamic[top] | Symbol, Dynamic[top] | Integer]"
+    expect(dumped("dump_type(Array({ a: 1, \"b\" => :c }))\n")).to eq(["Array[#{pairs}]"])
   end
 
-  it "keeps no literal of a Set of nil" do
-    source = "SEEN = Set[nil]\ndef mark = SEEN.add(:b)\n" \
-             "def report\n  puts \"x\" if Array(SEEN).first.nil?\n  puts \"y\" if Array(SEEN).all?(&:nil?)\nend\n"
+  it "keeps no lone nil of a Set of nil" do
+    source = "SEEN = Set[nil]\ndef mark = SEEN.add(\"b\")\ndef report = Array(SEEN).last.upcase\n"
     expect(findings(source)).to eq([])
+    expect(dumped("dump_type(Array(Set[nil]))\n")).to eq(["Array[Dynamic[top]?]"])
   end
 
   it "counts a method_missing a signature declares" do

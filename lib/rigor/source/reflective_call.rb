@@ -51,13 +51,15 @@ module Rigor
       # `Method#call` / `#[]` / `#===`; `.()` parses as `call`. `Method` has no `yield`.
       INVOKERS = Set[:call, :[], :===].freeze
       BINDERS = Set[:bind, :bind_call].freeze
+      # `o.enum_for(:m)` calls `m` for each step.
+      ENUMERATOR_MAKERS = Set[:enum_for, :to_enum].freeze
       # Every name `invocation` may answer for on the node itself: one frozen-Set lookup decides that a node is not
       # reflective.
       ENTRY_NAMES = (SENDERS | INVOKERS | Set[:bind_call]).freeze
       SPLATS = [Prism::SplatNode, Prism::ForwardingArgumentsNode].freeze
       NO_ARGUMENTS = [].freeze
       private_constant :SENDERS, :PUBLIC_SENDERS, :BOUND_READERS, :UNBOUND_READERS, :PUBLIC_READERS, :INVOKERS,
-                       :BINDERS, :ENTRY_NAMES, :SPLATS, :NO_ARGUMENTS
+                       :BINDERS, :ENUMERATOR_MAKERS, :ENTRY_NAMES, :SPLATS, :NO_ARGUMENTS
 
       module_function
 
@@ -116,6 +118,12 @@ module Rigor
 
         literal_name(node.arguments&.arguments&.first)
       end
+
+      # Whether `node` calls a method that may reach a variable, a constant or a method by a name no literal of the
+      # call has to show: a sender, a handle reader, an evaluator of a String, or a role that takes the name of what it
+      # enumerates, reads, writes, defines or removes. For a consumer that reads names off the syntax and gives up on
+      # such a call.
+      def reaches_by_name?(node) = node.is_a?(Prism::CallNode) && NAME_REACHERS.include?(node.name)
 
       # The tree's own argument nodes the target receives, or nil when `argument_offset` is not an Integer.
       def argument_nodes(inv)
@@ -340,6 +348,11 @@ module Rigor
         # Every role above, by name, for the spelling spec's witness and for a consumer that lists them.
         ROLES = constants.reject { it == :ROLES }.to_h { [it, const_get(it)] }.freeze
       end
+
+      NAME_REACHERS = (SENDERS | BOUND_READERS | UNBOUND_READERS | ENUMERATOR_MAKERS | Spellings::STRING_EVALUATORS |
+                       Spellings::FRAME_ACCESSORS | Spellings::IVAR_READERS | Spellings::IVAR_WRITERS |
+                       Spellings::CONST_WRITERS | Spellings::CONST_REMOVERS | Spellings::SINGLETON_DEFINERS).freeze
+      private_constant :NAME_REACHERS
     end
   end
 end

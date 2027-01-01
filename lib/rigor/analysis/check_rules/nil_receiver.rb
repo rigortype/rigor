@@ -95,6 +95,9 @@ module Rigor
 
         # The declines `call.possible-nil-receiver` asks only once a report would fire.
         def nil_receiver_withheld?(call_node, receiver_type, scope, scope_index, lexical_sites)
+          # Issue #4226 — a miss `nil` that no element of the array gives, by the syntax of the file.
+          return true if lexical_sites&.erased_key_lookup&.withholds_nil?(call_node, scope_index)
+
           # Issue #1703 — a `nil` that only a `key?` guard on the same receiver and key rules out. It re-walks the file
           # once with guards on, and only to withhold this report.
           return true if Inference::KeyPresenceGuard.withholds_nil?(call_node, receiver_type, lexical_sites&.root,

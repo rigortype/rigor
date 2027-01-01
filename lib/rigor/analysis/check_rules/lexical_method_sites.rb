@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../../inference/erased_key_lookup"
 require_relative "../../inference/scope_indexer"
 require_relative "../../source/node_children"
 require_relative "../../source/symbol_name"
@@ -56,6 +57,10 @@ module Rigor
         # Issue #4239 — the file's census of local reads and writes, for `call.argument-type-mismatch`'s direct-flow
         # condition on a class-object argument.
         def class_object_flow = (@class_object_flow ||= ClassObjectFlow.new(@root))
+
+        # Issue #4226 — the file's census of locals and instance variables, for `call.possible-nil-receiver`'s question
+        # about a lookup by an array's element.
+        def erased_key_lookup = (@erased_key_lookup ||= Inference::ErasedKeyLookup.new(@root))
 
         # Does a `def <local>.<name>` for this call's local receiver and method name — or a call that gives the
         # local's object methods Rigor does not enumerate (issue #1722) — sit in the scope the call is in?

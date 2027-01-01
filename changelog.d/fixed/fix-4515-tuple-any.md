@@ -1,0 +1,1 @@
+- **[inference]** `any?` on an Array literal is no longer folded to `true` when none of its elements is known to be truthy, so a condition on `[nil].any?` no longer reports `flow.always-truthy-condition`. ([#4548](https://github.com/rigortype/rigor/pull/4548))

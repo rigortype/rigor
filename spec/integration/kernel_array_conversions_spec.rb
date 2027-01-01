@@ -62,6 +62,10 @@ RSpec.describe "Kernel#Array over a value that converts (#4544)", type: :runner 
     "an inherited to_a" => "class B; def initialize(*) = nil; def to_a = [1]; end\nclass V < B; end",
     "a mixed-in to_a" => "module M; def to_a = [1]; end\nclass V; include M; def initialize(*) = nil; end",
     "an aliased to_a" => "class V; def initialize(*) = nil; def xs = [1]; alias to_a xs; end",
+    "an attr_reader named to_a" => "class V; attr_reader :to_a; def initialize(*) = nil; end",
+    "a define_method of to_a" => "class V; define_method(:to_a) { [1] }; def initialize(*) = nil; end",
+    "a to_a on an RBS ancestor of its superclass" =>
+      "class Exception; def to_a = [1]; end\nclass V < ArgumentError; end",
     "method_missing" => "class V; def initialize(*) = nil; def method_missing(n, *) = n == :to_a ? [7] : super; end",
     "Enumerable" => "class V; include Enumerable; def initialize(*) = nil; def each = yield(1); end",
     "an unnamed mixin" => "MODS = [Enumerable]\nclass V; include(*MODS); def initialize(*) = nil; end",
@@ -91,10 +95,11 @@ RSpec.describe "Kernel#Array over a value that converts (#4544)", type: :runner 
     expect(dumped("class Object\n  def to_a = [:x]\nend\ndump_type(Array(1))\n")).to eq(unknown)
   end
 
+  # The patch file sits outside `paths:`, so only the pre_eval registry knows its `def`.
   it "claims no element when a pre_eval: file writes Range#to_a" do
-    files = { "code.rb" => %(require "rigor/testing"\ninclude Rigor::Testing\ndump_type(Array(1..3))\n),
+    files = { "lib/code.rb" => %(require "rigor/testing"\ninclude Rigor::Testing\ndump_type(Array(1..3))\n),
               "patches/range.rb" => "class Range\n  def to_a = [:x]\nend\n" }
-    dumps = analyze(files: files, config: { "pre_eval" => ["patches/range.rb"] }).diagnostics.map(&:message)
+    dumps = analyze(files: files, config: { "paths" => ["lib"], "pre_eval" => ["patches/range.rb"] }).diagnostics.map(&:message)
     expect(dumps.grep(/\Adump_type: /)).to eq(["dump_type: Array[Dynamic[top]]"])
   end
 

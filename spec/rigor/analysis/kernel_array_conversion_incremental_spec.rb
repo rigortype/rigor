@@ -62,6 +62,13 @@ RSpec.describe "Array() over a value that converts — incremental (#4544)" do
     "a new file reopens the class with Enumerable" =>
       ["Leaf.new", { "c.rb" => "class Leaf\n  def leaf = 1\nend\n" },
        { "b.rb" => "class Leaf\n  include Enumerable\nend\n" }, "Array[Leaf]", unknown],
+    "a new file reopens the superclass with Enumerable" =>
+      ["Leaf.new", { "c.rb" => leaf, "b.rb" => "class Base\n  def b = 1\nend\n" },
+       { "d.rb" => "class Base\n  include Enumerable\nend\n" }, "Array[Leaf]", unknown],
+    "a new file shadows a mixin RBS knows" =>
+      ["Ns::Leaf.new", { "c.rb" => "module Ns\n  class Leaf\n    include Comparable\n  end\nend\n" },
+       { "b.rb" => "module Ns\n  module Comparable\n    include Enumerable\n  end\nend\n" },
+       "Array[Ns::Leaf]", unknown],
     "a new file mixes Enumerable in through a variable" =>
       ["Leaf.new", { "c.rb" => "class Leaf\n  def leaf = 1\nend\n" },
        { "b.rb" => "k = Leaf\nk.include(Enumerable)\n" }, "Array[Leaf]", unknown],
@@ -91,6 +98,27 @@ RSpec.describe "Array() over a value that converts — incremental (#4544)" do
           expect(types(guarded_recheck(session).diagnostics)).to eq(first)
           expect(full_run(dir)).to eq(first)
         end
+      end
+    end
+  end
+
+  # `self` is typed with no `.new`, whose own lookup of `initialize` files the same edges.
+  {
+    "reopens the superclass" => ["Leaf", "class Leaf < Base", "class Base\n  include Enumerable\nend\n"],
+    "shadows a mixin RBS knows" =>
+      ["Ns::Leaf", "module Ns\n  class Leaf\n    include Comparable",
+       "module Ns\n  module Comparable\n    include Enumerable\n  end\nend\n"]
+  }.each do |change, (name, header, added)|
+    it "agrees with a full run over self when a new file #{change}" do
+      Dir.mktmpdir do |dir|
+        write(dir, "a.rb" => "#{header}\n  def me = Rigor.dump_type(Array(self))\n#{"end\n" * name.split("::").size}",
+                   "b.rb" => "class Base\n  def b = 1\nend\n")
+        session = session_for(dir)
+        expect(types(guarded_baseline(session))).to eq(["Array[#{name}]"])
+
+        write(dir, "d.rb" => added)
+        expect(types(guarded_recheck(session).diagnostics)).to eq(full_run(dir))
+        expect(full_run(dir)).to eq([unknown])
       end
     end
   end

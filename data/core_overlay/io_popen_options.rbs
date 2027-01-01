@@ -15,9 +15,12 @@
 # are prepended to upstream's (`| ...`), because a second direct `def` does not
 # build.
 #
-# The cost: a wrong fourth argument is not reported (`IO.popen(env, "ls", "r",
-# 5)` is quiet), and any key in the options Hash passes. The four-argument form
-# is the only one this overlay changes.
+# The cost: a call with four positional arguments has a matching arity now, and
+# the argument check does not compare a position that some overload lacks, so
+# the wrong ones among them are quiet too (`IO.popen("a", "b", "c", "d")`,
+# `IO.popen(env, "ls", "r", 5)`). Any key in the options Hash passes. Messages
+# about other calls change their text: "expected 1..4", and the order of the
+# expected types.
 class IO
   def self.popen: (Hash[string, string?] env, string | cmd_array cmd, string | int mode, Hash[untyped, untyped] options) -> instance
                 | [X] (Hash[string, string?] env, string | cmd_array cmd, string | int mode, Hash[untyped, untyped] options) { (instance) -> X } -> X

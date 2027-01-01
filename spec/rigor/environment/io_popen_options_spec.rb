@@ -52,6 +52,18 @@ RSpec.describe "IO.popen with a braced options Hash (#4516)", type: :runner do
     end
   end
 
+  # No checked program tells these apart: the argument check skips the fourth position, and a block-less call fits the
+  # block arm too. So the two arms are read as the loader holds them.
+  it "takes any options key and answers the receiver's own class, without and with a block" do
+    loader = Rigor::Environment.default.rbs_loader
+    arms = loader.singleton_method(class_name: "IO", method_name: :popen).method_types
+                 .select { |arm| arm.type.required_positionals.size == 4 }
+
+    expect(arms.map { |arm| arm.type.required_positionals.last.type.to_s }).to eq(["::Hash[untyped, untyped]"] * 2)
+    expect(arms.map { |arm| [arm.type.return_type.to_s, arm.block&.type&.param_to_s] })
+      .to eq([["instance", nil], %w[X instance]])
+  end
+
   describe "the arity and the argument type" do
     it "still reports five positional arguments as wrong arity" do
       expect(reports(<<~RUBY)).to eq([[1, "call.wrong-arity"]])

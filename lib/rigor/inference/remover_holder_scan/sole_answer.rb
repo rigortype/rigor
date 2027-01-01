@@ -12,7 +12,8 @@ module Rigor
       # where the body gives nothing else the chance to reach it. The value must be `owner.selector(…)` on a bare local,
       # and:
       #
-      # - `selector` is called once in the body, whatever the receiver, outside any loop, block or lambda;
+      # - `selector` is called once in the body, whatever the receiver, outside any loop or block (a lambda captures
+      #   `owner`);
       # - nothing reads `owner` after the binding, no closure that may run later captures it, and it is itself bound to
       #   no value that reads a local (`st = Holder.new(list)`);
       # - nothing reads a local that any call on `owner` was given (`s.keep(list)`, `s.list = list`), or a local that
@@ -22,7 +23,8 @@ module Rigor
       module SoleAnswer
         # A local `local` bound to the answer of `call` on the local `owner`; the binding ends at `offset`.
         Binding = Data.define(:local, :call, :owner, :offset)
-        REPEATED = [Prism::WhileNode, Prism::UntilNode, Prism::ForNode, Prism::BlockNode, Prism::LambdaNode].freeze
+        # What may run a call in it more than once.
+        REPEATED = [Prism::WhileNode, Prism::UntilNode, Prism::ForNode, Prism::BlockNode].freeze
         private_constant :REPEATED
 
         module_function

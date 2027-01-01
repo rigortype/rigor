@@ -612,6 +612,7 @@ RSpec.describe "collection remover narrowing", type: :runner do
         "a member a pattern takes" => ["a = s.rows", "a => [b, *]", "a.each { |r| r << nil }"],
         "a getter read twice" => ["", "b = s.items", "s.items << nil"],
         "a getter another receiver reads too" => ["t = Src.new", "b = s.items", "t.items << nil"],
+        "a getter an operator write reads too" => ["t = Src.new", "b = s.items", "t.items ||= [nil]"],
         "a getter two locals read" => ["", "b = s.mstrs\nc = s.mstrs", "c << nil"],
         "a getter whose owner refills it" => ["", "b = s.items", "s.fill_gaps"],
         "a getter whose owner is handed on" => ["", "b = s.items", "puts(s)"],
@@ -629,7 +630,9 @@ RSpec.describe "collection remover narrowing", type: :runner do
       end
 
       {
-        "a loop" => "while gets\n  b = s.items\n  b.compact!\n  dump_type(b.dup)\nend",
+        "a `while`" => "while gets\n  b = s.items\n  b.compact!\n  dump_type(b.dup)\nend",
+        "an `until`" => "until gets\n  b = s.items\n  b.compact!\n  dump_type(b.dup)\nend",
+        "a `for`" => "for _ in [1, 2]\n  b = s.items\n  b.compact!\n  dump_type(b.dup)\nend",
         "a block" => "2.times do\n  b = s.items\n  b.compact!\n  dump_type(b.dup)\nend"
       }.each do |place, code|
         it "does not narrow a getter's answer in #{place} (guard)" do
@@ -638,7 +641,8 @@ RSpec.describe "collection remover narrowing", type: :runner do
       end
 
       it "narrows the one answer of a method, whose owner and arguments are read only before it" do
-        expect(types("s.fill_gaps\na = s.strs\nputs(a)\nb = (s.pad(a))\nb.compact!\ndump_type(b.dup)"))
+        expect(types("s.fill_gaps\na = s.strs\nc = s.ints\nputs(a)\nb = (s.pad(a))\nb.compact!\n" \
+                     "dump_type(b.dup)\nputs c"))
           .to eq(["Array[String]"])
       end
 
@@ -679,10 +683,15 @@ RSpec.describe "collection remover narrowing", type: :runner do
       expect(types("h = s.nil_keyed\nh.reject!(&:nil?)\ndump_type(h.dup)")).to eq(["Hash[String?, Integer]"])
     end
 
-    it "keeps what `reject` answers when it is no collection's, holds only nil, or has no receiver (guard)" do
+    it "keeps what `reject` answers when it is no collection's or holds only nil (guard)" do
       expect(types("dump_type(s.odd.reject(&:nil?))")).to eq(["Array[String?]"])
       expect(types("dump_type(s.nils_or_strs.reject(&:nil?))")).to eq(["Array[String] | Array[nil]"])
-      expect(types("dump_type(reject(&:nil?))", "def reject = Src.new.mstrs")).to eq(["Array[String?]"])
+    end
+
+    it "types no receiver for a `reject` without one (guard)" do
+      tracer = Rigor::Inference::FallbackTracer.new
+      Rigor::Scope.empty.type_of(Prism.parse("reject(&:nil?)").value.statements.body.first, tracer: tracer)
+      expect(tracer.kinds).to eq([Prism::CallNode])
     end
 
     it "keeps the nil under `reject` on a Set where the project defines it (guard)" do

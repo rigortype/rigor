@@ -37,7 +37,9 @@ RSpec.describe Rigor::Environment::AliasProductivity do
     end
   end
 
-  # Guards: recursion behind a constructor, and repeated use of one alias, are no cycle. Each keeps its type.
+  # Guards: recursion behind a constructor, and repeated use of one alias, are no cycle. Each keeps its type. The
+  # three that use one alias twice hold whatever line of the walk goes: they refuse a design that only asks whether a
+  # name was seen before.
   {
     "a JSON type" =>
       ["type json = nil | ::String | ::Array[::json]", "::json",
@@ -59,6 +61,11 @@ RSpec.describe Rigor::Environment::AliasProductivity do
        "#{'Array[' * 4}Dynamic[top]#{'] | Integer' * 4}"],
     "an application with an argument missing" =>
       ["type id[T] = T\ntype short = ::id | ::Integer", "::short", "Dynamic[top] | Integer"],
+    "an application with an argument too many" =>
+      ["type id[T] = T\ntype long = ::id[::long, ::Integer] | ::Integer", "::long", "Dynamic[top] | Integer"],
+    "a cycle whose application has the wrong number of arguments" =>
+      ["type a[T] = ::a | ::Integer", "::a[::String]", "Dynamic[top] | Integer"],
+    "a union with an undeclared alias" => ["type u = ::nosuch | ::Integer", "::u", "Dynamic[top] | Integer"],
     "an endless alias inside a constructor" =>
       ["type a = ::a?\ntype list = ::Array[::a]", "::list", "Array[Dynamic[top]]"]
   }.each do |shape, (rbs, source, expected)|
@@ -77,7 +84,27 @@ RSpec.describe Rigor::Environment::AliasProductivity do
     end
   end
 
-  # Each alias names the next twice, so without kept answers the last is looked up 2**12 times.
+  it "answers a walk that was cut short afresh" do
+    declarations = loader_for("type outer = ::inner | ::Integer\ntype inner = ::String\n").each_type_alias_decl.to_h
+    overflows = 1
+    cutting = Object.new
+    cutting.define_singleton_method(:[]) do |name|
+      raise SystemStackError if name.to_s == "::inner" && (overflows -= 1) >= 0
+
+      declarations[name]
+    end
+    productivity = described_class.new(cutting)
+
+    expect { productivity.productive?(parse("::outer").name) }.to raise_error(SystemStackError)
+    expect(productivity.productive?(parse("::outer").name)).to be(true)
+  end
+
+  it "takes a name nothing declares for productive" do
+    expect(described_class.new({}).productive?(parse("::nosuch").name)).to be(true)
+  end
+
+  # Each alias names the next twice, so without kept answers the last is looked up 2**12 times and more. With them it
+  # is looked up once for its walk and once at each of the two applications, for the number of its parameters.
   it "walks each alias once" do
     chain = (0...12).map { |i| "type n#{i} = ::n#{i + 1} | ::n#{i + 1}?" }
     declarations = loader_for("#{chain.join("\n")}\ntype n12 = ::Integer\n").each_type_alias_decl.to_h
@@ -86,6 +113,6 @@ RSpec.describe Rigor::Environment::AliasProductivity do
     counting.define_singleton_method(:[]) { |name| (lookups[name.to_s] += 1) && declarations[name] }
 
     expect(described_class.new(counting).productive?(parse("::n0").name)).to be(true)
-    expect(lookups.fetch("::n12")).to eq(1)
+    expect(lookups.fetch("::n12")).to eq(3)
   end
 end

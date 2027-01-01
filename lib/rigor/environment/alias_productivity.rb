@@ -17,22 +17,24 @@ module Rigor
     # The question is asked of names, never of applied arguments, so `type g[T] = g[Array[T]]?`, whose arguments never
     # repeat, is answered like any other. Each declaration is walked once per instance.
     class AliasProductivity
-      # An alias being walked: reaching it again in head position is the cycle.
-      IN_PROGRESS = :in_progress
       # An alias whose expansion never ends, or whose expansion reaches such an alias in head position.
       ENDLESS = :endless
-      private_constant :IN_PROGRESS, :ENDLESS
+      private_constant :ENDLESS
 
       # @param declarations — the environment's alias table, `TypeName => entry` with a `decl`.
       def initialize(declarations)
         @declarations = declarations
         # `TypeName => ENDLESS`, or the parameter names the alias's body puts in head position.
         @answers = {}
+        # The aliases the current question is walking: reaching one again in head position is the cycle. Kept apart
+        # from the answers, so a walk that a stack overflow cut short leaves none of them answered.
+        @open = Set.new
       end
 
       # @param name — the absolute name of an alias. A name nothing declares is a leaf no walk expands, so it is
       #   productive.
       def productive?(name)
+        @open.clear
         head_params(name) != ENDLESS
       end
 
@@ -40,12 +42,13 @@ module Rigor
 
       def head_params(name)
         known = @answers[name]
-        return known == IN_PROGRESS ? ENDLESS : known if known
+        return known if known
+        return ENDLESS if @open.include?(name)
 
         entry = @declarations[name]
         return [] if entry.nil?
 
-        @answers[name] = IN_PROGRESS
+        @open << name
         params = []
         @answers[name] = heads_end?(entry.decl.type, params) ? params : ENDLESS
       end
@@ -67,12 +70,15 @@ module Rigor
 
       def alias_heads_end?(type, params)
         name = type.name.absolute? ? type.name : type.name.absolute!
+        # The loader expands no application with the wrong number of arguments, so it is a leaf.
+        formals = @declarations[name]&.decl&.type_params
+        return true unless formals&.size == type.args.size
+
         exposed = head_params(name)
         return false if exposed == ENDLESS
         return true if exposed.empty?
 
-        # The loader expands no application with the wrong number of arguments; a missing one is a leaf here.
-        @declarations[name].decl.type_params.zip(type.args).all? do |formal, argument|
+        formals.zip(type.args).all? do |formal, argument|
           !exposed.include?(formal.name) || heads_end?(argument, params)
         end
       end

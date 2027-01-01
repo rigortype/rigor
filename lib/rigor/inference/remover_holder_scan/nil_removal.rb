@@ -59,14 +59,12 @@ module Rigor
           holders.literal.include?(name) || !RemoverHolderScan.unsafe_receiver?(scope, name)
         end
 
-        # Whether the write `node` binds a local some remover here runs on to a new container: the call is Ruby's own,
+        # Whether the write `node` binds its local to a new container: the call is Ruby's own,
         # on a receiver typed as a core collection (a `Data` member may be named `values`).
-        def own_answer?(node, type, scope)
+        def own_answer?(node, scope)
           call = RemoverHolderScan.unparenthesised(node.value)
-          return false unless call.is_a?(Prism::CallNode) && new_container?(call)
-          return false unless RemoverNarrowing.carriers?(type) && holders(scope)&.removed&.include?(node.name)
-
-          RemoverNarrowing.core_call?(scope.type_of(call.receiver), call.name, scope)
+          call.is_a?(Prism::CallNode) && new_container?(call) &&
+            RemoverNarrowing.core_call?(scope.type_of(call.receiver), call.name, scope)
         end
 
         # The {Collector} of the body `scope` runs, or nil when there is none or it reaches its locals reflectively.
@@ -75,7 +73,7 @@ module Rigor
           body = frame&.body
           return nil if body.nil?
 
-          scan = -> { RemoverHolderScan.unsafe_names(body, frame.parameters, Collector.new(body)) }
+          scan = -> { RemoverHolderScan.unsafe_names(body, frame.parameters, Collector.new) }
           found = memoised(body, scan)
           found.equal?(ALL) ? nil : found
         end
@@ -135,17 +133,15 @@ module Rigor
           # `names`: the held locals; `destructured`: the right-hand locals of a multiple assignment, held unless an
           # Array, since Ruby hands any other object on whole; `literal` and `unproven`: the locals some write binds to
           # a literal, and to a value that may have another name; `shared`: the locals written inside another value
-          # (`@rows = a = []`); `removed`: the locals a `nil` remover runs on.
-          attr_reader :names, :destructured, :literal, :unproven, :shared, :removed
+          # (`@rows = a = []`).
+          attr_reader :names, :destructured, :literal, :unproven, :shared
 
-          def initialize(body)
+          def initialize
             @names = Set.new
             @destructured = Set.new
             @literal = Set.new
             @unproven = Set.new
             @shared = Set.new
-            @removed = Set.new
-            note_removed(body)
           end
 
           def <<(name)
@@ -154,7 +150,7 @@ module Rigor
           end
 
           def freeze
-            [@names, @destructured, @literal, @unproven, @shared, @removed].each(&:freeze)
+            [@names, @destructured, @literal, @unproven, @shared].each(&:freeze)
             super
           end
 
@@ -191,13 +187,6 @@ module Rigor
           private
 
           def local_read?(node) = node.is_a?(Prism::LocalVariableReadNode)
-
-          def note_removed(node)
-            if node.is_a?(Prism::CallNode) && RemoverNarrowing.candidate?(node) && RemoverNarrowing.nil_remover?(node)
-              @removed << node.receiver.name
-            end
-            node.rigor_each_child { |child| note_removed(child) }
-          end
 
           # A call's answer may have another name; any other value that reads a local is taken for that local's own.
           def bind(name, result)

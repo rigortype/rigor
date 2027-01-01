@@ -26,12 +26,11 @@ RSpec.describe "signatures rbs 4.3 narrowed (#4509)", type: :runner do
       RUBY
     end
 
-    # Ruby answers `nil` for an IO `popen` did not make, as here, so neither answer of a condition is constant. Without
-    # the overlay's annotation, the three uses after the comment below draw `flow.always-truthy-condition`.
+    # Ruby answers `nil` for an IO `popen` did not make, as here, so neither answer of a condition is constant.
     [
       "puts 1 if io.pid", "puts 1 unless io.pid", "puts 1 if io.pid == nil", "puts io.pid&.to_s", "puts(io.pid || 0)",
       "case io.pid\nwhen nil then puts 1\nwhen Integer then puts 2\nend",
-      # Each keeps what the nil test answered.
+      # Each keeps what the nil test answered, which a plain `Integer` return would make constant.
       "none = io.pid.nil?\nputs 1 if none",
       "none = false\nnone = true unless io.pid\nputs 1 if none",
       "pid = io.pid\nchild = pid.nil? ? nil : 1\nputs 1 unless child"
@@ -60,6 +59,49 @@ RSpec.describe "signatures rbs 4.3 narrowed (#4509)", type: :runner do
       RUBY
     end
 
+    # Each value leaves the method or the local that read it, where the mark of `%a{implicitly-returns-nil}` is lost.
+    it "keeps the nil possible through a method's return" do
+      expect(reports(<<~RUBY)).to eq([])
+        module Pipes
+          def self.pid_of(io) = io.pid
+          def self.child?(io) = !pid_of(io).nil?
+        end
+        puts(Pipes.child?(IO.popen("true")) ? "child" : "none")   # child
+        puts "child" if Pipes.child?(IO.popen("true"))            # child
+        puts "none" unless Pipes.child?(File.open("/dev/null"))   # none
+      RUBY
+    end
+
+    it "keeps the nil possible through a global variable" do
+      expect(reports(<<~RUBY)).to eq([])
+        $child = IO.for_fd(0, autoclose: false).pid
+        missing = $child.nil?
+        puts "none" if missing   # none
+      RUBY
+    end
+
+    it "keeps the nil possible through the block of handle_interrupt" do
+      expect(reports(<<~RUBY)).to eq([])
+        MASK = { Exception => :never }.freeze
+        def guarded(io) = Thread.handle_interrupt(MASK) { io.pid }
+        missing = guarded(File.open("/dev/null")).nil?
+        puts "none" if missing   # none
+      RUBY
+    end
+
+    it "accepts a method that only nil has" do
+      expect(reports("puts IO.for_fd(0, autoclose: false).pid.to_a.size\n")).to eq([]) # 0
+    end
+
+    it "accepts a project's own pid that answers another type" do
+      rules = reports(<<~RUBY).map(&:last)
+        class IO; def pid = "x"; end
+        puts IO.for_fd(0, autoclose: false).pid.upcase   # X
+      RUBY
+
+      expect(rules).not_to include("call.undefined-method")
+    end
+
     it "still reports a wrong argument to Process.detach" do
       expect(reports("Process.detach(\"x\")\nProcess.detach(nil)\n"))
         .to eq([[1, "call.argument-type-mismatch"], [2, "call.argument-type-mismatch"]])
@@ -81,6 +123,18 @@ RSpec.describe "signatures rbs 4.3 narrowed (#4509)", type: :runner do
           puts code + 1
           none = e.errno.nil?
           puts 1 if none
+        end
+      RUBY
+    end
+
+    it "keeps the nil of an error without a number possible through a method's return" do
+      expect(reports(<<~RUBY)).to eq([])
+        def code_of(error) = error.errno
+        begin
+          raise SystemCallError, "b"
+        rescue SystemCallError => e
+          missing = code_of(e).nil?
+          puts "no number" if missing   # no number
         end
       RUBY
     end
@@ -133,6 +187,16 @@ RSpec.describe "signatures rbs 4.3 narrowed (#4509)", type: :runner do
       expected.unshift([1, "call.argument-type-mismatch"]) if rbs43
 
       expect(reports("Thread.handle_interrupt(1) { 1 }\nThread.handle_interrupt { 1 }\n")).to eq(expected)
+    end
+
+    # Known limits, not the wanted answers: CRuby raises `TypeError` for a class in place of the mask and
+    # `ArgumentError` for an unknown one.
+    it "does not report a class in place of the mask, or an unknown mask in a constant" do
+      expect(reports(<<~RUBY)).to eq([])
+        Thread.handle_interrupt(Exception) { 1 }
+        BAD = { Exception => :bogus }.freeze
+        Thread.handle_interrupt(BAD) { 1 }
+      RUBY
     end
   end
 end

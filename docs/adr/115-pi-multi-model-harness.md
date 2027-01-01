@@ -74,9 +74,8 @@ role, and (2) failure modes are local (a bad lane is discarded or
 rewritten), not policy-setting. If a task sets direction, contracts, or
 merge judgment, it stays on Opus/Grok-class (or Fable for adversarial
 engine review); the maintainer assigned the orchestrator to Muse Spark on
-2027-01-01. A Muse
-orchestrator does not land PRs until the maintainer decides #3922: it hands an
-`Approved` one to a human. Docs-only quality work may use Gemini.
+2027-01-01, landing included (§ "Amendment 2027-01-01"). Docs-only quality
+work may use Gemini.
 
 ### WD1 — Own-software first
 
@@ -132,6 +131,45 @@ v1 succeeds when this path works **once**:
 
 Survey (B) and docs (C) wait until that path has landed once. Stubs in
 `agents/pi-harness/` are not the acceptance proof; the end-to-end run is.
+
+## Amendment 2027-01-01 — a Muse Spark orchestrator may land PRs
+
+*Maintainer's decision on whether Muse may land PRs at all, the first question of
+decision 1 in [#3922](https://github.com/rigortype/rigor/issues/3922).* Muse Spark
+as the orchestrator, which includes the parent of a queue session (the same band),
+may mark a PR ready and queue it without a human confirming each one. Until now it
+handed every `Approved` PR to a human.
+
+- **Conditions.** They are the ones
+  [`contribution-flow.md`](../agents/contribution-flow.md) § "Landing a pull
+  request" step 3 sets for any unattended loop, which include step 6. Everything
+  else waits for a human: a serious decision, a severe finding, an
+  outstanding `Needs fix`, an advisory warning, a pass done by a stand-in reviewer.
+  An advisory warning shows only in the full run, so that PR waits marked ready,
+  not as a Draft.
+- **Independence.** Both co-primaries must approve, so Grok, from another model
+  family, has approved every PR that Spark lands. This matters most on a
+  standard-tier PR, where the Muse pass runs on Spark itself.
+- **Mechanism.** Spark lands only with
+  `agents/pi-harness/scripts/land-when-green.sh`, which refuses a moved head, a
+  failed `CI required` and an advisory warning, then runs `bin/land-pr`. No script
+  reads the reviewers' verdicts: that condition rests on the orchestrator's
+  instructions.
+- **Who else.** No other Muse model lands, in any role, and no reviewer or lane
+  lands on any model. The rule is in `agents/pi-harness/roles/orchestrator.md`
+  § "Landing".
+- **Human record.** The maintainer still makes serious decisions first and
+  ratifies the others from the approval queue before a release (ADR-123).
+
+Alternatives: a human lands every PR (the previous rule), or a trial of Muse
+Wonder's review on one real PR before deciding. The maintainer chose neither.
+Neither Wonder's review nor Spark's landing had run on a real PR when this was
+decided. To undo it, restore the hand-over to a human in the harness's
+orchestrator and queue instructions.
+
+This amendment does not say whether the flow meets the human-oversight clause of
+Meta's Acceptable Use Policy, which the same decision in #3922 also asks. That
+question stays open there.
 
 ## Rejected / deferred alternatives
 

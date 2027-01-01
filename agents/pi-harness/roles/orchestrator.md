@@ -32,14 +32,33 @@ after gates. You do not replace ADR-98’s backlog; you consume it.
   required` is SKIPPED by design
 - Merge judgment (human may still be required for push/PR approval —
   see ADR-115 trial findings)
-- On an `acp/muse-*` model, never mark a PR ready, queue it or merge it, by any command
-  (`land-when-green.sh` included): hand the `Approved` PR to a human. Whether Muse may land is the maintainer's open decision ([#3922](https://github.com/rigortype/rigor/issues/3922)).
-- Landing: `Approved` means every pass that [`reviewer.md`](reviewer.md)
-  § "Selection rule" requires returned it. The orchestrator that owns such a PR lands it itself
-  (`gh pr ready`, then `bin/land-pr N <reviewed-head-sha>`) under
-  `docs/agents/contribution-flow.md` § "Landing a pull request", step 6.
-  Never the reviewer or the lane. Anything outside those conditions (serious
-  decision, Draft hold, skill PR without its `waza` comment) waits for a human
+- Landing of an `Approved` PR you own, or its hand-over to a human: § "Landing" below
+
+## Landing
+
+The one copy of the harness's landing rule; the skills point here. A reviewer or a lane never lands.
+
+`Approved` means every pass that [`reviewer.md`](reviewer.md) § "Selection rule" requires returned
+it. Anything `docs/agents/contribution-flow.md` § "Landing a pull request" holds as Draft (a serious
+decision, a skill PR without its `waza` comment) waits for a human, whatever your model.
+
+- **On Opus or Grok:** `gh pr ready`, then `bin/land-pr N <reviewed-head-sha>`, under step 6 there.
+- **On `acp/muse-spark`** ([ADR-115](../../../docs/adr/115-pi-multi-model-harness.md)
+  § "Amendment 2027-01-01"): land only when every condition step 3 there sets for an unattended loop
+  holds, and only this way:
+  1. `RIGOR_CLAIM_SESSION=<id> bin/rigor-claim take --pr N`, with one id of your own for the whole
+     landing. If another session holds the PR, leave it.
+  2. `RIGOR_CLAIM_SESSION=<id> agents/pi-harness/scripts/land-when-green.sh N <reviewed-head-sha>`, in
+     the background with its output in a log, followed by `echo "exit $?"` into the same log. It marks the PR ready and
+     waits for CI itself, so do not poll CI beside it. A merge releases the claim.
+  3. Read the exit status in the log. 0: merged. 3: the head moved, so the new commits need a review
+     first. 4: CI is red, so the PR goes back to the lane. Anything else: hand the PR to a human with
+     the log.
+  4. On every status but 0, run `RIGOR_CLAIM_SESSION=<id> bin/rigor-claim drop --pr N`, and take the
+     claim again before the next try. The PR may by then be marked ready, or still be in the merge
+     queue: check with `gh pr view N` and the log, and say which in the hand-over.
+- **On any other `acp/muse-*` model:** never mark a PR ready, queue it or merge it, by any command.
+  Hand the `Approved` PR to a human.
 
 ## Hard constraints
 

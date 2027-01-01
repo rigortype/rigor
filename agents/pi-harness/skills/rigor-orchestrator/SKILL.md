@@ -45,12 +45,8 @@ CiWatchOutput:
   `bin/ci-required` still prints the light run's result: `NULL`, `SKIPPED`, `CANCELLED` and `MISSING`
   all mean pending. Call it `CI stalled` 45 minutes after ready. A failed light job is `CI red`
 - Human may still be required for push/PR approval (ADR-115 trial findings)
-- On an `acp/muse-*` model, never mark a PR ready, queue it or merge it, by any command
-  (`land-when-green.sh` included): hand the `Approved` PR to a human. Whether Muse may land is the maintainer's open decision ([#3922](https://github.com/rigortype/rigor/issues/3922)).
-- Landing: `Approved` means every pass required by
-  [`roles/reviewer.md`](../../roles/reviewer.md) § "Selection rule" returned it. The orchestrator owning such a PR lands it via
-  `bin/land-pr N <reviewed-head-sha>` per `docs/agents/contribution-flow.md`
-  step 6; the reviewer and the lane never merge
+- Landing an `Approved` PR: follow [`roles/orchestrator.md`](../../roles/orchestrator.md)
+  § "Landing". The path depends on your model; among Muse models only Muse Spark lands
 
 Model band: Muse Spark, Opus / Grok-class fallback (bound by `scripts/run-role.sh`).
 

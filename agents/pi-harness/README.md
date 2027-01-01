@@ -39,7 +39,7 @@ slash prompts as `/architect`, `/lane`, `/reviewer`, `/docs`,
 | `lane` | DeepSeek V4.1 Flash | `rigor-lane` | Worktree imitation; push head SHA and stop |
 | `reviewer` | co-primary Grok 4.6:xhigh + Muse Wonder (Muse Spark on a standard-tier PR); +Opus if complex; Fable for design | `rigor-reviewer-grok` / `-muse` / `-opus` / `rigor-reviewer` | Adversarial Approved with Fable reserved |
 | `docs` | Gemini 4 Hydrogen | `rigor-docs` | JA publish + EN docs finish; docs-only |
-| `orchestrator` | Muse Spark (Opus / Grok-class fallback) | `rigor-orchestrator` | Issue selection, CI watch, merge judgment (Muse hands landing to a human, #3922) |
+| `orchestrator` | Muse Spark (Opus / Grok-class fallback) | `rigor-orchestrator` | Issue selection, CI watch, merge judgment, landing ([rule](roles/orchestrator.md#landing)) |
 | queue (release) | Muse Spark / claude-bridge opus / Grok | `rigor-queue-release` | Interactive pre-clear before a cut (`/queue-release`) |
 | queue (survey) | Muse Spark / claude-bridge opus / Grok | `rigor-queue-survey` | Interactive survey coverage holes (`/queue-survey`) |
 
@@ -151,7 +151,7 @@ subagent({
 
 - Source checkout must be **clean** before managed worktree fanout (excluding
   `.pi/subagents/` runtime state). Isolation is rejected for a dirty tree.
-- Do **not** auto-merge worktree patches into master without a human.
+- Never apply a worktree patch straight to master: a lane's work lands as a reviewed PR.
 - Lane model default is `opendesign/deepseek-v4.1-flash` (`thinking: high`);
   `opencode-go/deepseek-v4.1-flash` is the fallback.
   Approved: co-primary Grok 4.6:xhigh + Muse Wonder; add Opus:high when complex; reserve Fable:medium

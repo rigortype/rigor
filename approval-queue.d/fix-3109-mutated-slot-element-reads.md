@@ -21,7 +21,7 @@ After `h[:k] ||= [1]; h[:k] << "s"` the slot's type still reads `Array[1]`, so `
 
 ## Decision
 
-The third: a false report on a correct program outranks a lost true one (ADR-5), and the marks for guarded `in` clauses ([#4327](https://github.com/rigortype/rigor/pull/4327)) and value captures ([#4382](https://github.com/rigortype/rigor/pull/4382)) made the same choice. A type that says nothing of the contents is left out, so the reports after `h[:k] ||= []; h[:k] << x` stay. On eleven projects, `lib`, redmine, mastodon and rails among them, no row went.
+The third: a false report on a correct program outranks a lost true one (ADR-5), and the marks for guarded `in` clauses ([#4327](https://github.com/rigortype/rigor/pull/4327)) and value captures ([#4382](https://github.com/rigortype/rigor/pull/4382)) made the same choice. A type that says nothing of the contents is left out, so the reports after `h[:k] ||= []; h[:k] << x` stay. `def.return-type-mismatch` declines only on a call or a variable as the method's last expression: an `if` or `begin` may return something else beside the slot, so its reports stay, the false ones included. On eleven projects, `lib`, redmine, mastodon and rails among them, no row went.
 
 ## To undo
 

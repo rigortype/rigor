@@ -146,11 +146,13 @@ module Rigor
       def declines?(node, scope, rule)
         return false if node.nil? || !any?(scope)
 
-        reasons = mark_of(node, scope)
-        return true if reasons&.any? { |reason| DECLINING_RULES.fetch(reason).include?(rule) }
-
-        SlotContentsDoubt.declines?(node, scope, rule) ||
+        mark_declines?(node, scope, rule) || SlotContentsDoubt.declines?(node, scope, rule) ||
           (DECLINING_RULES.fetch(:sequence).include?(rule) && reasons_of(node, scope)&.include?(:sequence) == true)
+      end
+
+      # {.declines?} for the mark `node` itself reads alone, not for what it is computed from.
+      def mark_declines?(node, scope, rule)
+        mark_of(node, scope)&.any? { |reason| DECLINING_RULES.fetch(reason).include?(rule) } == true
       end
 
       # The reasons of the mark `node` itself reads, or nil where it reads none. Parentheses around one expression are

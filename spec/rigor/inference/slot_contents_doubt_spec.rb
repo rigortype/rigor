@@ -105,6 +105,7 @@ RSpec.describe Rigor::Inference::SlotContentsDoubt, type: :runner do
       "itself" => "h[:k].last",
       "in parentheses" => "(h[:k].last)",
       "through a local" => "v = h[:k].last\nv",
+      "through an instance variable" => "@v = h[:k].last\n@v",
       "through a local that holds the value" => "v = h[:k]\nv.last"
     }.each do |form, result|
       it "is held back on an element returned #{form}" do
@@ -117,6 +118,55 @@ RSpec.describe Rigor::Inference::SlotContentsDoubt, type: :runner do
       expect(returned('h[:k] << "s"', "h[:k]")).to eq(["def.return-type-mismatch"])
       expect(returned('h[:k] << "s"', "5")).to eq(["def.return-type-mismatch"])
       expect(returned('v = h[:k].last; h[:k] << "s"; v = 5', "v")).to eq(["def.return-type-mismatch"])
+    end
+
+    # The message of the one report on `def m(yes)`, whose slot `h[:k]` holds a mutated `[1]` before `statement`.
+    def message(statement, before: 'h[:k] << "s"')
+      source = "class T\n  def m(yes)\n    h = {}\n    h[:k] ||= [1]\n    #{before}\n    #{statement}\n  end\nend\n"
+      found = analyze(source, sig: { "t.rbs" => "class T\n  def m: (untyped) -> String\nend\n" }).diagnostics
+      found.select { |diagnostic| diagnostic.qualified_rule == "def.return-type-mismatch" }.map(&:message)
+    end
+
+    def mismatch(inferred) = ["return-type mismatch on `m': declared String, inferred #{inferred}"]
+
+    # A statement that only mentions the slot returns something else.
+    {
+      "in an arm of an `if`" => ["if yes; puts h[:k].last; 5; else 6 end", "5 | 6"],
+      "in an arm of an `if` that gives `nil`" => ["if yes; puts h[:k].last; nil else nil end", "nil"],
+      "in a loop" => ["i = 0; until i > 1; i += 1; puts h[:k].last; end", "nil"],
+      "in a predicate" => ["if h[:k].empty? then 5 else 6 end", "5 | 6"],
+      "in an arm of a `case`" => ["case yes when 1 then puts(h[:k].size); 5 else 6 end", "5 | 6"],
+      "in a `begin` with a `rescue`" => ["begin; puts h[:k].last; 5; rescue; 6; end", "5 | 6"],
+      "in a block" => ["[1, 2].each { |q| puts h[:k].last }", "Array[Integer]"],
+      "in a local an arm writes again" => ["v = h[:k].last; if yes then v = 5; v else 6 end", "5 | 6"]
+    }.each do |place, (statement, inferred)|
+      it "stays where the element is read #{place}" do
+        expect(message(statement)).to eq(mismatch(inferred))
+      end
+    end
+
+    # Known limit: which arm mismatches is not recorded, so these reports, false where the element is a String, stay.
+    {
+      "an `if`" => 'if yes; h[:k] << "s"; h[:k].last; else "q" end',
+      "a `case`" => 'case yes when 1 then h[:k] << "s"; h[:k].last; else "q" end',
+      "a `begin`" => 'begin; h[:k] << "s"; h[:k].last; end',
+      "a `begin` with a `rescue`" => 'begin; h[:k] << "s"; h[:k].last; rescue; "q"; end',
+      "an `if`, through a local" => 'if yes; h[:k] << "s"; v = h[:k].last; v; else "q" end'
+    }.each do |kind, statement|
+      it "stays on an element that is an arm's value in #{kind}" do
+        expect(message(statement, before: "puts 1").size).to eq(1)
+      end
+    end
+
+    it "is held back on a call given a block where its receiver or an argument reads the element" do
+      expect(message("h[:k].last.then { |q| 5 }")).to eq([])
+      expect(message("Integer(h[:k].last) { |q| 5 }")).to eq([])
+    end
+
+    it "stays on a value with another mark alone" do
+      source = "class T\n  def m\n    $q = 1\n    while foo\n      $q = 2\n    end\n    $q\n  end\nend\n"
+      found = analyze(source, sig: { "t.rbs" => "class T\n  def m: () -> Symbol\n  def foo: () -> bool\nend\n" })
+      expect(found.diagnostics.map(&:qualified_rule)).to include("def.return-type-mismatch")
     end
 
     # The other marks say that the value may not be `nil`, and nothing of its class (#4131).

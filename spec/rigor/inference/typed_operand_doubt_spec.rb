@@ -2,8 +2,9 @@
 
 require "spec_helper"
 
-# Issue #4097 — a slot write inside an operand the evaluator types rather than evaluates is not applied to the scope, so
-# a later test on the slot was reported on correct programs. The types stay; the slot is marked and no report made.
+# Issues #4097 and #4303 — a write of a slot or variable inside an operand the evaluator types rather than evaluates is
+# not applied to the scope, so a later use was reported on correct programs. The types stay; the slot or variable is
+# marked and no report made.
 RSpec.describe Rigor::Inference::TypedOperandDoubt, type: :runner do
   let(:attribute) { "class C\n  attr_accessor :n\n  def initialize = @n = 0\nend\n" }
 
@@ -282,6 +283,345 @@ RSpec.describe Rigor::Inference::TypedOperandDoubt, type: :runner do
     end
   end
 
+  # Issue #4303 — the same for a variable the operand rebinds.
+  describe "a variable written in such an operand" do
+    # `statement` after `name` is 0, then a call only a String answers.
+    def rebinding(statement, name: "x", before: "0")
+      <<~RUBY
+        def m(c, list)
+          y = 0
+          #{name} = #{before}
+          #{statement}
+          #{name}.upcase
+        end
+      RUBY
+    end
+
+    {
+      "the value of an attribute operator write" => "c.n += (x = 's'; 1)",
+      "a regexp interpolation" => "/\#{x = 's'}/",
+      "a block in the operand" => "c.n ||= list.each { x = 's' }",
+      "a multiple assignment there" => "c.n ||= (x, y = 's', 1)",
+      "a `for` index there" => "c.n ||= (for x in ['s'] do end)",
+      "a `rescue` reference there" => "c.n ||= (begin; raise 's'; rescue => x; 1; end)",
+      "a pattern there" => "c.n ||= (case 's'; in x then 1; end)",
+      "a pattern test there" => "c.n ||= ('s' in x)",
+      "a pattern match there" => "c.n ||= ('s' => x; 1)",
+      "a named capture there" => "c.n ||= (/(?<x>s)/ =~ 's')",
+      "an attribute target's receiver" => "(x = 's'; c).n, y = 1, 2",
+      "a splat test of a `when`" => "case c when *(x = 's'; [c]) then x.upcase end",
+      "a splat test of a `when`, after another test, for the later clauses" =>
+        "case c when 5, *(x = 's'; [1]) then 1 when 6 then x.upcase else x.upcase end",
+      "a splat test of a `when`, in a call the splat makes" => "case c when *list.push(x = 's') then x.upcase end",
+      "a splat test of a `when`, of a `case` without a subject" =>
+        "case when *list.push(x = 's') then x.upcase when c then x.upcase end",
+      "a splat test of a `when`, after a test that writes it" => "case c when (x = 0), *(x = 's'; [1]) then 1 end",
+      "a splat test of a `when`, in a `case` that is an operand" =>
+        "c.n += (case c when *(x = 's'; [1]) then 1 else 2 end)",
+      "a splat test of a `when`, in a block" => "list.each { case c when *(x = 's'; [1]) then x.upcase end }",
+      "a splat test of a `when`, in a loop that reads it first" =>
+        "while c.more?\n  x.upcase\n  case c when *(x = 's'; [1]) then 1 end\nend"
+    }.each do |form, statement|
+      it "is not reported on after a write in #{form}" do
+        expect(reports(rebinding(statement))).to eq([])
+      end
+    end
+
+    {
+      "an instance variable" => "@q", "a class variable" => "@@q", "a global" => "$q"
+    }.each do |kind, name|
+      it "is not reported on where it is #{kind}" do
+        source = "class K\n#{rebinding("c.n += (#{name} = 's'; 1)", name: name)}end\n"
+        expect(reports(source)).to eq([])
+        expect(reports(source.sub("(#{name} = 's'; 1)", "1"))).to eq(["call.undefined-method"])
+      end
+    end
+
+    it "is not reported on where a literal `instance_variable_set` writes it" do
+      expect(reports(rebinding("c.n += (instance_variable_set(:@q, 's'); 1)", name: "@q"))).to eq([])
+    end
+
+    it "is not reported on as an operand the rules about values read" do
+      expect(reports(<<~RUBY)).to eq([])
+        def m(c)
+          x = 0
+          c.n += (x = 5)
+          puts "x" if x == 0
+          10 / x
+          x = 0
+          c.n += (x = "s"; 1)
+          raise x if c.odd?
+          x = "s"
+          c.n += (x = ->(a) { a }; 1)
+          x.length(1)
+        end
+      RUBY
+    end
+
+    it "is not reported on as a `nil` a method returns" do
+      sig = { "k.rbs" => "class K\n  def m: (untyped) -> String\nend\n" }
+      rules = ["(x = 's'; 1)", "1"].map do |value|
+        source = "class K\n  def m(c)\n    x = nil\n    c.n += #{value}\n    x\n  end\nend\n"
+        analyze(source, sig: sig).diagnostics.map(&:rule)
+      end
+      expect(rules.map { |found| found.include?("def.return-type-mismatch") }).to eq([false, true])
+    end
+
+    # As the mark of a variable a loop rebinds, it says nothing of the class the value has.
+    it "is reported on as a returned value refused for more than a `nil`, and a slot is" do
+      sig = { "k.rbs" => "class K\n  def m: (untyped) -> String\nend\n" }
+      found = { "x" => %w[nil 0], "h[:k]" => %w[nil 0] }.to_h do |name, values|
+        rules = values.map do |value|
+          body = "h = {}\n    #{name} #{name == 'x' ? '=' : '||='} #{value}\n    c.n += (#{name} = 's'; 1)\n    #{name}"
+          analyze("class K\n  def m(c)\n    #{body}\n  end\nend\n", sig: sig).diagnostics.map(&:rule)
+        end
+        [name, rules.map { |list| list.include?("def.return-type-mismatch") }]
+      end
+      expect(found).to eq("x" => [false, true], "h[:k]" => [false, true])
+    end
+
+    it "is not reported on where only one branch binds it by a write the evaluator runs" do
+      expect(reports(<<~RUBY)).to eq([])
+        def m(c)
+          if c
+            c.n += (x = 1)
+          else
+            x = nil
+            return if c.nil?
+          end
+          x + 1
+        end
+      RUBY
+    end
+
+    it "is not reported on at the head of a loop whose body holds the operand" do
+      expect(reports(<<~RUBY)).to eq([])
+        def m(c, list)
+          x = y = z = nil
+          while c.more?
+            x + 1 if c.odd?
+            c.n += (x = 7)
+          end
+          until c.more?
+            y + 1 if c.odd?
+            c.n += (y = 7)
+          end
+          for item in list do
+            z + 1 if item
+            c.n += (z = 7)
+          end
+        end
+      RUBY
+    end
+
+    it "is not reported on in the body of a `for` whose index holds the operand" do
+      %w[x @x @@x $x].each do |name|
+        expect(reports(<<~RUBY)).to eq([])
+          class K
+            def m(list)
+              #{name} = nil
+              for list[(#{name} = "s"; 0)] in [1, 2]
+                #{name}.upcase
+              end
+            end
+          end
+        RUBY
+      end
+    end
+
+    it "is not reported on after a write in the header of a `class <<` in the operand" do
+      expect(reports(rebinding("c.n += (class << (x = 's'; c); 1; end)"))).to eq([])
+    end
+
+    it "takes no slot's mark away where the slot's receiver has the name of another variable" do
+      ["c.n += (class << c; h = {}; h[:k] = 5; 1; end)", "list.each { |h, z = (h[:k] = 5)| z }"].each do |write|
+        expect(reports("def m(c, list)\n  h = {}\n  h[:k] ||= 0\n  #{write}\n  h[:k].upcase\nend\n")).to eq([])
+      end
+    end
+
+    it "is not reported on where it is a global the body of a `class <<` in the operand writes" do
+      expect(reports(rebinding("c.n += (class << c; $q = 's'; 1; end)", name: "$q"))).to eq([])
+    end
+
+    # Ruby looks a class variable up past a `class <<`, and a subclass writes its parent's.
+    it "is not reported on where it is a class variable the body of a `class <<` or subclass writes" do
+      expect(reports(<<~RUBY)).to eq([])
+        class K
+          @@q = nil
+          def m(c)
+            @@q = nil
+            c.n += (class << c; @@q = 5; end)
+            @@q + 1
+          end
+        end
+      RUBY
+      expect(reports(<<~RUBY)).to eq([])
+        class K
+          @@q = nil
+          c = Struct.new(:n).new(1)
+          c.n += (class Sub < K; @@q = 5; end)
+          @@q + 1
+        end
+      RUBY
+    end
+
+    it "is not reported on after a write in the path of a `module` in the operand" do
+      source = "x = nil\nc = Struct.new(:n).new(1)\nc.n += (module (x = Object)::Foo; 1; end)\nx.name\n"
+      expect(reports(source)).to eq([])
+    end
+
+    it "is not reported on after a write in the value of a constant" do
+      ["Y ||= (x = 1)", "Object::Y ||= (x = 1)", "Y = (x = 1)", "Object::Y = (x = 1)"].each do |write|
+        expect(reports("x = nil\n#{write}\nx + 1\n")).to eq([])
+      end
+    end
+
+    it "keeps its type" do
+      expect(dumps("def m(c)\n  x = nil\n  c.n += (x = 1)\n  dump_type(x)\nend\n")).to eq(["nil"])
+    end
+
+    # The call raises in each, and is still reported.
+    {
+      "an operand that writes another" => "c.n += (y = 's'; 1)",
+      "an operand that reads it" => "c.n += x",
+      "a block parameter of the same name" => "c.n ||= list.map { |x| x = 's' }",
+      "a default that writes a block's own parameter" => "list.each { |x, z = (x = 's')| z }",
+      "a class body's own local" => "c.n += (class << c; x = 's'; 1; end)",
+      "an operand in a class body" => "y = class << c; c.n += (x = 's'; 1); end",
+      "an exception list in a class body" => "y = class << c; begin; 1; rescue (x = 's'; KeyError); 2; end; end",
+      "a rescue reference in a class body" => "y = class << c; begin; 1; rescue => list[x = 's']; 2; end; end",
+      "a splat test of a `when` in a class body" => "y = class << c; case 1 when *(x = 's'; [1]) then 1 end; end",
+      "a write `defined?` never runs" => "c.n += (defined?(x = 's') ? 1 : 2)",
+      "a regexp in `defined?`" => "defined?(/\#{x = 's'}/)",
+      "a method definition's own local" => "c.n ||= (def o = (x = 's'))",
+      "a sure write past the operand" => "c.n += (x = 's'; 1)\n  x = 0",
+      "a multiple assignment past the operand" => "c.n += (x = 's'; 1)\n  x, y = 0, 1",
+      "a write the evaluator runs" => "y = (x = 1)",
+      "a multiple assignment that reads it" => "x, y = x, 1",
+      "a pattern that reads and binds it" => "x => Integer => x"
+    }.each do |form, statement|
+      it "is still reported on after #{form}" do
+        expect(reports(rebinding(statement))).to include("call.undefined-method")
+      end
+    end
+
+    it "is still reported on after a nested multiple assignment that reads and binds it" do
+      expect(reports(rebinding("(@q, z), y = [@q, 1], 1", name: "@q"))).to eq(["call.undefined-method"])
+    end
+
+    it "is still reported on before a test of a `when` that the evaluator runs writes it" do
+      source = rebinding("y = (x.upcase; case c when (x = 's') then 1 end)\n  x = 's'")
+      expect(reports(source)).to eq(["call.undefined-method"])
+    end
+
+    it "is still reported on after a write of the same name in the body of a `class` or `module`" do
+      %w[class module].each do |keyword|
+        source = "x = nil\nc = Struct.new(:n).new(1)\nc.n += (#{keyword} Foo; x = 5; end)\nx + 1\n"
+        expect(reports(source)).to include("call.undefined-method")
+      end
+    end
+
+    it "is still reported on after a write of the instance variable of another `self`" do
+      expect(reports(rebinding("c.n += (class << c; @q = 's'; 1; end)", name: "@q"))).to eq(["call.undefined-method"])
+      expect(reports(rebinding("y = class << c; c.n += (@q = 's'; 1); end", name: "@q")))
+        .to eq(["call.undefined-method"])
+    end
+
+    it "marks no instance variable the scope does not bind" do
+      scope = Rigor::Scope.empty(environment: Rigor::Environment.default)
+      write = Prism.parse("@q = 1").value.statements.body.last
+      expect(described_class.mark(write, scope).report_doubts).to be_empty
+    end
+  end
+
+  describe "a `rescue` exception list that writes" do
+    it "marks the variable and the slot in its clause" do
+      expect(reports(<<~RUBY)).to eq([])
+        def m
+          x = nil
+          h = {}
+          h[:k] ||= 0
+          begin
+            work
+          rescue (x = h[:k] = "s"; ArgumentError)
+            x.upcase
+            h[:k].upcase
+          end
+        end
+      RUBY
+    end
+
+    it "marks the variable in a later clause and past the `begin`" do
+      expect(reports(<<~RUBY)).to eq([])
+        def m
+          x = 0
+          begin
+            work
+          rescue TypeError, (x = "s"; ArgumentError)
+            1
+          rescue KeyError
+            x.upcase
+          end
+          x.upcase
+        end
+      RUBY
+    end
+
+    # A body that writes has its clauses entered from two scopes ({StatementEvaluator#raised_entries}).
+    it "marks the variable in the rest of the list, whether or not the body writes" do
+      ["work", "y = work"].each do |body|
+        expect(reports(<<~RUBY)).to eq([])
+          def m
+            x = 0
+            begin
+              #{body}
+            rescue (x = "s"; ArgumentError), (x.upcase; KeyError)
+              y
+            end
+          end
+        RUBY
+      end
+    end
+
+    it "marks the variable where the `begin` is an operand" do
+      expect(reports(<<~RUBY)).to eq([])
+        def m
+          x = 0
+          puts(begin; work; rescue (x = "s"; ArgumentError); x.upcase; end)
+        end
+      RUBY
+    end
+
+    it "marks the variable written in an operand of the clause's reference" do
+      expect(reports(<<~RUBY)).to eq([])
+        def m(h)
+          x = nil
+          begin
+            work
+          rescue => h[x = 1]
+            x + 1
+          end
+        end
+      RUBY
+    end
+
+    it "leaves the body and the clauses before it alone" do
+      expect(reports(<<~RUBY)).to eq(%w[call.undefined-method call.undefined-method])
+        def m
+          x = 0
+          begin
+            x.upcase
+          rescue KeyError
+            x.upcase
+            raise
+          rescue (x = "s"; ArgumentError)
+            x.upcase
+          end
+        end
+      RUBY
+    end
+  end
+
   describe "the marks a scope leaves with" do
     def left(source, scope: Rigor::Scope.empty(environment: Rigor::Environment.default), **)
       root = Prism.parse(source).value
@@ -324,6 +664,9 @@ RSpec.describe Rigor::Inference::TypedOperandDoubt, type: :runner do
                           .with_indexed_narrowing(:ivar, :@h, :k, Rigor::Type::Combinator.constant_of(0))
       expect(left("/\#{@h[:k] = 5}/", scope: scope)).to eq(%i[ivar @h k] => Set[:typed])
       expect(left("/\#{@h[:k] = 5}/", scope: scope, in_operand: true)).to be_empty
+      clause = "begin\nwork\nrescue (@h[:k] = 5; ArgumentError)\n1\nend"
+      expect(left(clause, scope: scope)[%i[ivar @h k]]).to include(:typed)
+      expect(left(clause, scope: scope, in_operand: true)[%i[ivar @h k]].to_a).not_to include(:typed)
     end
   end
 

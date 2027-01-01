@@ -35,9 +35,9 @@ module Rigor
     # {StatementEvaluator::GuardDoubt} for what a guarded `in` clause may rebind or change, {ValueCaptureDoubt} for a
     # capture over a value pattern, the retry edge of a `begin` (`StatementEvaluator`) for class variables and globals,
     # `Scope#doubt_match_globals` for a match that is not followed, {LoopHeadDoubt} for the globals and class variables
-    # a loop rebinds, and {TypedOperandDoubt} for a slot written in an operand no pass evaluates. {.bind} carries the
-    # marks to the variables bound from them, and {SlotContentsDoubt} says which of those hold something read out of a
-    # marked slot's value.
+    # a loop rebinds, and {TypedOperandDoubt} for a variable or slot written in an operand no pass evaluates. {.bind}
+    # carries the marks to the variables bound from them, and {SlotContentsDoubt} says which of those hold something
+    # read out of a marked slot's value.
     #
     # One doubt is a node's and needs no mark in the scope: the value of a statement list ({SequenceDoubt}). Every
     # question here answers for it with the reason `:sequence`, and {.bind} marks the variables written from it.
@@ -76,8 +76,8 @@ module Rigor
         # ({SlotContentsDoubt}).
         contents: Set[].freeze,
         element: VALUE_RULES,
-        # A write in an operand no pass evaluates stored into the slot (#4097).
-        typed: CALL_RULES,
+        # A write in an operand no pass evaluates stored into the slot (#4097) or rebound the variable (#4303).
+        typed: VALUE_RULES,
         # A mark set without a reason, where `:typed` stands beside it.
         plain: Set[].freeze
       }.freeze

@@ -264,6 +264,8 @@ RSpec.describe Rigor::Environment::LibrarySignaturePlan do
   end
 
   it "continues the other classes of a file that gives one class another arity" do
+    skip "another arity fails the whole environment on rbs 3.x" if RBS::VERSION.start_with?("3.")
+
     Dir.mktmpdir do |dir|
       gem = write_sig(dir, <<~RBS)
         class Array[A, B]

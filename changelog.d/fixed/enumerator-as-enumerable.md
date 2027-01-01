@@ -1,0 +1,2 @@
+- **[inference]** An `Enumerator` passed to a parameter declared `Enumerable[...]` is accepted when its element type fits, so `count([1].each)` against `(Enumerable[Integer]) -> Integer` no longer reports `call.argument-type-mismatch`. ([#PRNUM](https://github.com/rigortype/rigor/pull/PRNUM))
+  - An instance of a generic class that has another number of type arguments than the ancestor the parameter names, such as `StrMap[Integer]` where `class StrMap[V] < Hash[String, V]` meets `Hash[String, Integer]`, is no longer reported either; its element types are not compared.

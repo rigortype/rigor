@@ -506,6 +506,22 @@ RSpec.describe Rigor::Inference::Acceptance do
       expect(accepts(enum.call(int_nominal), seq)).to be_yes
       expect(accepts(enum.call(str_nominal, Rigor::Type::Combinator.untyped), seq)).to be_no
     end
+
+    # Issue #4161 — `Enumerator[E, R]` is an `Enumerable[E]`; `R` is what `each` returns, not an element.
+    it "projects an Enumerator's element onto Enumerable" do
+      enumerable = ->(arg) { Rigor::Type::Combinator.nominal_of(Enumerable, type_args: [arg]) }
+      %w[Enumerator Enumerator::Lazy].each do |name|
+        actual = Rigor::Type::Combinator.nominal_of(name, type_args: [int_nominal, str_nominal])
+        expect(accepts(enumerable.call(int_nominal), actual)).to be_yes, name
+        expect(accepts(enumerable.call(str_nominal), actual)).to be_no, name
+      end
+    end
+
+    it "is maybe when a subclass declares another number of type_args than its ancestor" do
+      enumerator = Rigor::Type::Combinator.nominal_of("Enumerator", type_args: [int_nominal, str_nominal])
+      chain = Rigor::Type::Combinator.nominal_of("Enumerator::Chain", type_args: [int_nominal])
+      expect(accepts(enumerator, chain)).to be_maybe
+    end
   end
 
   describe "Tuple acceptance (Slice 5 phase 1)" do

@@ -541,8 +541,8 @@ module Rigor
         end
 
         # Returns `other_type` rewritten so its type_args have the same arity as `self_type.type_args`, or
-        # `nil` if no projection is known. Today the Hash → Enumerable and ArithmeticSequence → Enumerator
-        # projections are hand-rolled; a general RBS-driven implementation that consults
+        # `nil` if no projection is known. Today the Hash → Enumerable, Enumerator → Enumerable and
+        # ArithmeticSequence → Enumerator projections are hand-rolled; a general RBS-driven implementation that consults
         # `definition.ancestors[i].args` for arbitrary subclass / module-include relations is the principled
         # follow-up.
         def project_to_target_arity(self_type, other_type)
@@ -559,7 +559,17 @@ module Rigor
             )
           end
 
-          project_sequence_to_enumerator(self_type, other_type)
+          project_enumerator_to_enumerable(self_type, other_type) ||
+            project_sequence_to_enumerator(self_type, other_type)
+        end
+
+        # Issue #4161 — `Enumerator[E, R]` and `Enumerator::Lazy[E, R]` are an `Enumerable[E]`; `R` is what `each`
+        # returns.
+        def project_enumerator_to_enumerable(self_type, other_type)
+          return nil unless self_type.class_name == "Enumerable" && self_type.type_args.size == 1
+          return nil unless %w[Enumerator Enumerator::Lazy].include?(other_type.class_name)
+
+          Type::Combinator.nominal_of(other_type.class_name, type_args: other_type.type_args.first(1))
         end
 
         # `Enumerator::ArithmeticSequence[E]` carries only the element of its `Enumerator[Numeric, void]` superclass
@@ -631,6 +641,15 @@ module Rigor
           end
 
           return nil if self_type.type_args.size == other_type.type_args.size
+
+          # Issue #4161 — `class StrMap[V] < Hash[String, V]` has one argument where `Hash` has two. The class
+          # relation holds, and counting arguments across two classes proves nothing about their elements.
+          if self_type.class_name != other_type.class_name
+            return Type::AcceptsResult.maybe(
+              mode: mode,
+              reasons: "no projection of #{other_type.class_name}'s type_args onto #{self_type.class_name}"
+            )
+          end
 
           Type::AcceptsResult.no(
             mode: mode,

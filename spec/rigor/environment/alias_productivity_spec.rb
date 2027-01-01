@@ -10,6 +10,9 @@ RSpec.describe Rigor::Environment::AliasProductivity do
     Rigor::Environment::RbsLoader.new(virtual_rbs: [["(spec: #4162)", rbs]])
   end
 
+  # Stands for the RBS environment, with an alias table the example controls.
+  let(:environment) { Struct.new(:type_alias_decls) }
+
   def parse(source) = RBS::Parser.parse_type(source)
 
   def translated(rbs, source)
@@ -93,14 +96,14 @@ RSpec.describe Rigor::Environment::AliasProductivity do
 
       declarations[name]
     end
-    productivity = described_class.new(cutting)
+    productivity = described_class.new(environment.new(cutting))
 
     expect { productivity.productive?(parse("::outer").name) }.to raise_error(SystemStackError)
     expect(productivity.productive?(parse("::outer").name)).to be(true)
   end
 
   it "takes a name nothing declares for productive" do
-    expect(described_class.new({}).productive?(parse("::nosuch").name)).to be(true)
+    expect(described_class.new(environment.new({})).productive?(parse("::nosuch").name)).to be(true)
   end
 
   # Each alias names the next twice, so without kept answers the last is looked up 2**12 times and more. With them it
@@ -112,7 +115,7 @@ RSpec.describe Rigor::Environment::AliasProductivity do
     counting = Object.new
     counting.define_singleton_method(:[]) { |name| (lookups[name.to_s] += 1) && declarations[name] }
 
-    expect(described_class.new(counting).productive?(parse("::n0").name)).to be(true)
+    expect(described_class.new(environment.new(counting)).productive?(parse("::n0").name)).to be(true)
     expect(lookups.fetch("::n12")).to eq(3)
   end
 end

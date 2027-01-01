@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rbs"
+require_relative "../typing_state"
 
 module Rigor
   class Environment
@@ -21,65 +22,69 @@ module Rigor
       ENDLESS = :endless
       private_constant :ENDLESS
 
-      # @param declarations — the environment's alias table, `TypeName => entry` with a `decl`.
-      def initialize(declarations)
-        @declarations = declarations
+      TypingState.memo_field(self, :@answers,
+                             reason: "keyed on the alias name; the answer is a function of the name and the " \
+                                     "environment's alias declarations, which do not change")
+
+      # @param env — the RBS environment, for its alias table (`TypeName => entry` with a `decl`).
+      def initialize(env)
+        @env = env
         # `TypeName => ENDLESS`, or the parameter names the alias's body puts in head position.
         @answers = {}
-        # The aliases the current question is walking: reaching one again in head position is the cycle. Kept apart
-        # from the answers, so a walk that a stack overflow cut short leaves none of them answered.
-        @open = Set.new
       end
 
       # @param name — the absolute name of an alias. A name nothing declares is a leaf no walk expands, so it is
       #   productive.
       def productive?(name)
-        @open.clear
-        head_params(name) != ENDLESS
+        head_params(name, Set.new) != ENDLESS
       end
 
       private
 
-      def head_params(name)
+      def declaration(name) = @env.type_alias_decls[name]&.decl
+
+      # `open` holds the aliases the current question is walking: reaching one again in head position is the cycle. It
+      # is not kept with the answers, so a walk that a stack overflow cut short leaves none of them answered.
+      def head_params(name, open)
         known = @answers[name]
         return known if known
-        return ENDLESS if @open.include?(name)
+        return ENDLESS if open.include?(name)
 
-        entry = @declarations[name]
-        return [] if entry.nil?
+        declared = declaration(name)
+        return [] if declared.nil?
 
-        @open << name
+        open << name
         params = []
-        @answers[name] = heads_end?(entry.decl.type, params) ? params : ENDLESS
+        @answers[name] = heads_end?(declared.type, params, open) ? params : ENDLESS
       end
 
       # False when `type` puts an endless alias in head position. Otherwise collects into `params` the type variables
       # it puts there.
-      def heads_end?(type, params)
+      def heads_end?(type, params, open)
         case type
         when ::RBS::Types::Variable
           params << type.name unless params.include?(type.name)
           true
-        when ::RBS::Types::Optional then heads_end?(type.type, params)
+        when ::RBS::Types::Optional then heads_end?(type.type, params, open)
         when ::RBS::Types::Union, ::RBS::Types::Intersection
-          type.types.all? { |member| heads_end?(member, params) }
-        when ::RBS::Types::Alias then alias_heads_end?(type, params)
+          type.types.all? { |member| heads_end?(member, params, open) }
+        when ::RBS::Types::Alias then alias_heads_end?(type, params, open)
         else true
         end
       end
 
-      def alias_heads_end?(type, params)
+      def alias_heads_end?(type, params, open)
         name = type.name.absolute? ? type.name : type.name.absolute!
         # The loader expands no application with the wrong number of arguments, so it is a leaf.
-        formals = @declarations[name]&.decl&.type_params
+        formals = declaration(name)&.type_params
         return true unless formals&.size == type.args.size
 
-        exposed = head_params(name)
+        exposed = head_params(name, open)
         return false if exposed == ENDLESS
         return true if exposed.empty?
 
         formals.zip(type.args).all? do |formal, argument|
-          !exposed.include?(formal.name) || heads_end?(argument, params)
+          !exposed.include?(formal.name) || heads_end?(argument, params, open)
         end
       end
     end

@@ -3220,7 +3220,7 @@ module Rigor
 
       # The env is immutable for the loader's lifetime, so each alias is judged once.
       def alias_productivity
-        @state[:alias_productivity] ||= AliasProductivity.new(env.type_alias_decls)
+        @state[:alias_productivity] ||= AliasProductivity.new(env)
       end
       private :alias_productivity
 

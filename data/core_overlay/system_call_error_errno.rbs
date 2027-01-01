@@ -1,0 +1,16 @@
+# Rigor core overlay — supplemental core signatures, loaded on every rbs line
+# where the core declares `SystemCallError#errno` (see
+# `CoreContinuationOverlays`).
+#
+# --- SystemCallError#errno answers Integer, or nil for an error without one ---
+#
+# Issue #4509. An error that a system call raised, and every `Errno` class,
+# has a number; only `SystemCallError.new("message")` answers `nil`. rbs
+# through 4.2 declares `() -> Integer`; 4.3.0 declares `() -> Integer?`, so
+# `code = e.errno; code + 1` in a `rescue SystemCallError => e` reported
+# `call.possible-nil-receiver` on correct code. `io_pid.rbs`
+# explains the arm and what it costs.
+class SystemCallError
+  def errno: () -> (Integer | untyped)
+           | ...
+end

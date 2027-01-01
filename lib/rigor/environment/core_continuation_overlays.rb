@@ -26,7 +26,11 @@ module Rigor
           "io_buffer_offsets.rbs" => ["io/buffer.rbs", "IO::Buffer", :get_string, :clear, :hexdump],
           "proc_rbs44.rbs" => ["proc.rbs", "Proc", :refined],
           # Issue #4399 — `Ractor::Port#receive` `timeout:` on rbs < 4.4 where core declares `Ractor::Port`.
-          "ractor_port_timeout.rbs" => ["ractor.rbs", "Ractor::Port", :receive]
+          "ractor_port_timeout.rbs" => ["ractor.rbs", "Ractor::Port", :receive],
+          # Issue #4509 — returns rbs 4.3 made optional, and a parameter it narrowed.
+          "io_pid.rbs" => ["io.rbs", "IO", :pid],
+          "system_call_error_errno.rbs" => ["errors.rbs", "SystemCallError", :errno],
+          "thread_handle_interrupt.rbs" => ["thread.rbs", "Thread", :"self.handle_interrupt"]
         }
       )
       private_constant :BASES

@@ -70,7 +70,9 @@ module Rigor
         "ruby_vm_yjit.rbs" => "< 4.4",
         "source_range.rbs" => "< 4.4",
         "string.rbs" => "< 4.4",
-        "json_fragment.rbs" => ">= 4.3"
+        "json_fragment.rbs" => ">= 4.3",
+        # Issue #4509 — below 4.3 rbs declares the parameter and the return `untyped`, which reports nothing.
+        "thread_handle_interrupt.rbs" => ">= 4.3"
       }.freeze
       private_constant :RBS_LINE_CORE_OVERLAYS
 

@@ -1,0 +1,21 @@
+# Rigor core overlay — supplemental core signatures, rbs 4.3 and later (see
+# `CoreOverlayTables::RBS_LINE_CORE_OVERLAYS`), and only where the core
+# declares the method (see `CoreContinuationOverlays`).
+#
+# --- Thread.handle_interrupt takes any Symbol value and a Module key ---
+#
+# Issue #4509. rbs through 4.2 declares `(untyped hash) -> untyped`; 4.3.0 and
+# 4.4.0 declare the parameter
+# `Hash[Class, :immediate | :on_blocking | :never]`. A Hash read from a
+# constant holds `Symbol` values, so `Thread.handle_interrupt(MASK) { }`
+# reported `call.argument-type-mismatch` on correct code. Ruby matches a key
+# against the ancestors of the interrupt's class, so a module is a key too.
+#
+# The arm is prepended to upstream's (`| ...`), because a second direct `def`
+# does not build. Two mistakes are not reported: an unknown mask Symbol in a
+# constant (an `ArgumentError` in Ruby), and a class in place of the Hash (a
+# `TypeError`).
+class Thread
+  def self.handle_interrupt: [T] (Hash[Module, Symbol] hash) { (nil) -> T } -> T
+                           | ...
+end

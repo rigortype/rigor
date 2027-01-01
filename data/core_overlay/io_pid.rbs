@@ -1,0 +1,24 @@
+# Rigor core overlay — supplemental core signatures, loaded on every rbs line
+# where the core declares `IO#pid` (see `CoreContinuationOverlays`).
+#
+# --- IO#pid answers Integer, or nil for an IO popen did not make ---
+#
+# Issue #4509. Ruby answers `nil` for an IO that `IO.popen` did not make. rbs
+# through 4.2 declares `() -> Integer`; 4.3.0 and 4.4.0 declare
+# `() -> Integer?`, so `Process.detach(io.pid)` on a `popen` pipe reported
+# `call.argument-type-mismatch` on correct code.
+#
+# `Integer | untyped` lets the value pass where an `Integer` is wanted and
+# keeps the `nil` possible wherever the value goes. `Integer` alone, annotated
+# `%a{implicitly-returns-nil}` or not, would not: that mark is lost when a
+# method returns the value (#3394), and `pid_of(io).nil?` was reported as
+# constant. The arm is prepended to upstream's (`| ...`), because a second
+# direct `def` does not build.
+#
+# The cost: a wrong call on the value (`io.pid.upcase`) is not reported, nor is
+# `Process.detach(IO.for_fd(0).pid)`, a `TypeError` in Ruby. `rigor sig-gen`
+# skips a method whose return contains the value.
+class IO
+  def pid: () -> (Integer | untyped)
+         | ...
+end

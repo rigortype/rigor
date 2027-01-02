@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../type"
+require_relative "dynamic_origin"
 require_relative "remover_holder_scan"
 require_relative "../effects/object_effects"
 # `Narrowing` is resolved at call time: requiring it here closes a load cycle through `KeyPresenceGuard`.
@@ -18,11 +19,19 @@ module Rigor
     # - `reject!` / `delete_if` keep the elements the block answers falsey for, and `select!` / `filter!` / `keep_if`
     #   the ones it answers truthy for. The block's one expression is read by the engine's own predicate narrowing
     #   ({Narrowing.predicate_scopes}) with its parameter bound to the element (the Hash `|k, v|` form binds both), and
-    #   the surviving element is that parameter's binding on the matching edge. `&:nil?` reads as `{ |x| x.nil? }`;
-    # - a closed `HashShape` loses the key a literal `delete(:k)` names.
+    #   the surviving element is that parameter's binding on the matching edge. `&:nil?`, `{ _1.nil? }` and
+    #   `{ it.nil? }` read as `{ |x| x.nil? }`;
+    # - a closed `HashShape` loses the key a literal `delete(:k)` names;
+    # - `shift` / `pop` on an Array literal still read element by element drops `nil` when every `nil` of it sat at the
+    #   end the call takes off ({.takes_last_nil?}, #4185).
     #
-    # Everything else (`pop`, `shift`, `slice!`, `subtract`, `delete` of a non-literal, a block whose predicate the
-    # narrowing does not read) answers `nil`: which members remain is not provable, and the caller keeps its reading.
+    # Everything else (`pop` and `shift` on any other carrier, `slice!`, `subtract`, `delete` of a non-literal, a block
+    # whose predicate the narrowing does not read) answers `nil`: which members remain is not provable, and the caller
+    # keeps its reading.
+    #
+    # Issue #4185 — `reject` with a `nil?` test answers a new carrier without the `nil`s ({NilTest.reject_result}),
+    # whatever its receiver. A project or refinement that redefines the remover on the carrier, or `nil?` on
+    # `NilClass`, keeps the ordinary reading of either form.
     #
     # Only a receiver that is itself a local read narrows, and only when no other holder in its body may write the
     # object ({RemoverHolderScan}): the narrowing is a fact about the object. A receiver selecting among bindings
@@ -33,7 +42,8 @@ module Rigor
       NIL_LITERAL_DELETERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:nil_literal_deleters))
       FALSEY_KEEPERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:falsey_keepers))
       TRUTHY_KEEPERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:truthy_keepers))
-      CANDIDATES = (NIL_REJECTORS | NIL_LITERAL_DELETERS | FALSEY_KEEPERS | TRUTHY_KEEPERS).freeze
+      END_REMOVERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:end_removers))
+      CANDIDATES = (NIL_REJECTORS | NIL_LITERAL_DELETERS | FALSEY_KEEPERS | TRUTHY_KEEPERS | END_REMOVERS).freeze
       NARROWING_RECEIVERS = [Prism::LocalVariableReadNode].freeze
       CARRIERS = %w[Array Hash Set].freeze
       # Nodes that make a one-expression block's value something other than its predicate, or rebind a parameter.
@@ -42,14 +52,56 @@ module Rigor
         Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode,
         Prism::LocalVariableAndWriteNode, Prism::LocalVariableTargetNode
       ].freeze
-      private_constant :NIL_REJECTORS, :NIL_LITERAL_DELETERS, :FALSEY_KEEPERS, :TRUTHY_KEEPERS, :NARROWING_RECEIVERS,
-                       :CARRIERS, :OPAQUE_BLOCK_NODES
+      private_constant :NIL_REJECTORS, :NIL_LITERAL_DELETERS, :FALSEY_KEEPERS, :TRUTHY_KEEPERS, :END_REMOVERS,
+                       :NARROWING_RECEIVERS, :CARRIERS, :OPAQUE_BLOCK_NODES
 
       module_function
 
       # Whether `call_node` may narrow its receiver at all: a cheap syntactic gate for {.narrow}.
       def candidate?(call_node)
         CANDIDATES.include?(call_node.name) && NARROWING_RECEIVERS.any? { |klass| call_node.receiver.is_a?(klass) }
+      end
+
+      # Whether `call_node` removes top-level `nil`s and nothing its members hold, so only another holder of the
+      # collection itself can undo it ({RemoverHolderScan::NilRemoval}).
+      def nil_remover?(call_node)
+        name = call_node.name
+        return true if NIL_REJECTORS.include?(name) || END_REMOVERS.include?(name)
+        return nil_argument?(call_node) if NIL_LITERAL_DELETERS.include?(name)
+
+        FALSEY_KEEPERS.include?(name) && !NilTest.position(call_node.block).nil?
+      end
+
+      def end_remover?(call_node) = END_REMOVERS.include?(call_node.name)
+
+      # Whether the argumentless `shift` or `pop` `call_node` leaves the tuple `type` no element that may be `nil`.
+      def takes_last_nil?(type, call_node)
+        return false unless type.is_a?(Type::Tuple) && call_node.arguments.nil?
+
+        kept = call_node.name == :shift ? type.elements.drop(1) : type.elements[0...-1]
+        kept.all? { |element| Narrowing.narrow_non_nil(element) == element }
+      end
+
+      # Whether Ruby's own remover runs on a receiver of type `type`, with Ruby's own `nil?` where its block tests that.
+      def core_remover?(type, call_node, scope)
+        members_of(type).all? do |member|
+          class_name = carrier_name(member)
+          class_name.nil? || !UnmodelledUse.project_definer?(scope, class_name, call_node.name)
+        end && NilTest.core?(call_node.block, scope)
+      end
+
+      def carrier_name(type)
+        type.is_a?(Type::Nominal) && type.class_name == "Set" ? "Set" : UnmodelledUse.carrier_class(type)
+      end
+
+      # Whether `type` is a core collection in every member.
+      def carriers?(type) = members_of(type).all? { |member| CARRIERS.include?(carrier_name(member)) }
+
+      # Whether `selector` on a receiver of type `type` runs a core collection's own method.
+      def core_call?(type, selector, scope)
+        carriers?(type) && members_of(type).none? do |member|
+          UnmodelledUse.project_definer?(scope, carrier_name(member), selector)
+        end
       end
 
       # The closed `HashShape` `shape` without the key a literal `delete(:k)` names, or `nil` when the call is no such
@@ -72,17 +124,28 @@ module Rigor
       # `type` with each Array / Hash / Set member narrowed by what `call_node` removes, member-wise through a union.
       # `nil` when the call narrows no member (it is no exact remover for the member's class, or its block predicate
       # says nothing about the element). A member the call answers for without change (`compact!` on `Array[Integer]`)
-      # still counts as answered: the caller then keeps the precise reading rather than a floored one.
-      def narrow(type, call_node, scope)
+      # still counts as answered: the caller then keeps the precise reading rather than a floored one. With `gradual`,
+      # each type argument the call changes also takes the `Dynamic[top]` floor: another holder may put the `nil` back
+      # unseen.
+      def narrow(type, call_node, scope, gradual: false)
         answered = false
         members = members_of(type).map do |member|
           narrowed = narrow_member(member, call_node, scope)
           next member if narrowed.nil?
 
           answered = true
-          narrowed
+          gradual ? soften(member, narrowed) : narrowed
         end
         answered ? Type::Combinator.union(*members) : nil
+      end
+
+      def soften(member, narrowed)
+        args = member.type_args.zip(narrowed.type_args).map do |before, after|
+          next after if before == after
+
+          Type::Combinator.union(after, DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR))
+        end
+        Type::Combinator.nominal_of(narrowed.class_name, type_args: args)
       end
 
       def members_of(type)
@@ -101,7 +164,9 @@ module Rigor
 
       def narrow_elements(member, call_node, scope)
         element = member.type_args.first
-        narrowed =
+        # {.takes_last_nil?} has vouched for the call.
+        narrowed = Narrowing.narrow_non_nil(element) if end_remover?(call_node)
+        narrowed ||=
           case call_node.name
           when :compact! then Narrowing.narrow_non_nil(element)
           when :delete, :delete? then nil_argument?(call_node) ? Narrowing.narrow_non_nil(element) : nil
@@ -155,9 +220,12 @@ module Rigor
         return nil if keep.nil?
 
         block = call_node.block
-        return symbol_nil_narrowed(block, keep, types) if block.is_a?(Prism::BlockArgumentNode)
+        arity, position = NilTest.position(block)
+        return nil_tested(types, position, keep) if arity == types.size
+        return nil unless block.is_a?(Prism::BlockNode) && block.parameters.is_a?(Prism::BlockParametersNode)
 
-        names = block_parameter_names(block, types.size)
+        names = parameter_names(block.parameters)
+        names = nil unless names&.size == types.size
         predicate = names && block_predicate(block)
         return nil if predicate.nil?
 
@@ -170,21 +238,16 @@ module Rigor
         end
       end
 
-      def symbol_nil_narrowed(block, keep, types)
-        symbol = block.expression
-        return nil unless types.size == 1 && symbol.is_a?(Prism::SymbolNode) && symbol.unescaped == "nil?"
-
-        [keep == :falsey ? Narrowing.narrow_non_nil(types.first) : Narrowing.narrow_nil(types.first)]
+      def nil_tested(types, position, keep)
+        tested = types[position]
+        kept = keep == :falsey ? Narrowing.narrow_non_nil(tested) : Narrowing.narrow_nil(tested)
+        types.each_with_index.map { |type, index| index == position ? kept : type }
       end
 
-      def block_parameter_names(block, arity)
-        return nil unless block.is_a?(Prism::BlockNode)
-
-        parameters = block.parameters
-        return nil unless parameters.is_a?(Prism::BlockParametersNode)
-
+      # The names of a block's parameters when each is a plain required one.
+      def parameter_names(parameters)
         list = parameters.parameters
-        return nil if list.nil? || !simple_parameters?(list) || list.requireds.size != arity
+        return nil if list.nil? || !simple_parameters?(list)
         return nil unless list.requireds.all?(Prism::RequiredParameterNode)
 
         list.requireds.map(&:name)
@@ -223,3 +286,6 @@ module Rigor
     end
   end
 end
+
+require_relative "remover_narrowing/nil_test"
+require_relative "remover_narrowing/stored_nil"

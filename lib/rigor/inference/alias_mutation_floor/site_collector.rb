@@ -189,6 +189,7 @@ module Rigor
           values = value.is_a?(Prism::ArrayNode) ? value.elements : [value]
           names.each { |name| values.each { |part| bind(name, part) } }
         end
+        alias value_matched value_bound
 
         def enter(node, parent)
           if @outer.nil? && LOOPS.any? { |klass| node.is_a?(klass) }

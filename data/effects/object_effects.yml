@@ -607,6 +607,12 @@ projections:
     constant: Rigor::Inference::RemoverNarrowing::TRUTHY_KEEPERS
     of: [Array, Hash, Set]
     where: { removes: [block_falsey] }
+  end_removers:
+    constant: Rigor::Inference::RemoverNarrowing::END_REMOVERS
+    why: The removers that, called with no argument, take exactly the first or the last element.
+    of: [Array]
+    names: [shift, pop]
+    where: { removes: [position] }
   array_content_adders:
     constant: Rigor::Inference::ContentJoin::ARRAY_CONTENT_ADDERS
     of: [Array]

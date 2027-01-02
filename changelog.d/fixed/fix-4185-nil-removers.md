@@ -1,0 +1,5 @@
+- **[inference]** `reject(&:nil?)`, `compact!` and `reject!(&:nil?)` now take `nil` out of an element type, so a call on a kept element no longer reports `call.possible-nil-receiver`. ([#4551](https://github.com/rigortype/rigor/pull/4551))
+  - `reject { |x| x.nil? }`, `{ _1.nil? }` and `{ it.nil? }` read the same, and so does `reject { |_, v| v.nil? }` on a Hash. `Hash#compact!` takes `nil` out of the value type.
+  - After an in-place call on what a method of a local answers (`a = box.items; a.compact!`, or a copy such as `list.dup`), the element reads as `Dynamic[top] | String`: a `nil` may come back where the code does not show it. A call on that element reports neither a possible `nil` nor a method `String` lacks.
+  - `first, = list` and `case list; in [x]` see the narrowed element too, and `[nil, 1].shift` leaves no `nil` behind.
+  - A `nil` stored through the same local afterwards (`list << nil`) is part of the element type again, so a call on an element reports it.

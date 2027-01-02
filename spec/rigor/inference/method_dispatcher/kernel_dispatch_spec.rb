@@ -10,8 +10,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::KernelDispatch do
   def tuple_of(*elements) = Rigor::Type::Combinator.tuple_of(*elements)
   def union_of(*members) = Rigor::Type::Combinator.union(*members)
 
-  def dispatch(arg)
-    described_class.try_dispatch(cc(receiver: receiver, method_name: :Array, args: [arg]))
+  def dispatch(arg, **rest)
+    described_class.try_dispatch(cc(receiver: receiver, method_name: :Array, args: [arg], **rest))
   end
 
   describe ".try_dispatch on Kernel#Array" do
@@ -47,17 +47,48 @@ RSpec.describe Rigor::Inference::MethodDispatcher::KernelDispatch do
       expect(dispatch(Rigor::Type::Combinator.bot)).to be_nil
     end
 
-    it "converts a Hash shape through to_a, keeping the per-entry tuple" do
+    it "keeps a Dynamic's static part gradual, and answers no empty Array for Dynamic[nil]" do
+      dynamic = ->(facet) { Rigor::Type::Combinator.dynamic(facet) }
+      expect(dispatch(dynamic.call(array_of(nominal("String"))))).to eq(array_of(dynamic.call(nominal("String"))))
+      expect(dispatch(dynamic.call(nominal("String")))).to eq(array_of(dynamic.call(nominal("String"))))
+      expect(dispatch(dynamic.call(constant_of(nil)))).to eq(array_of(Rigor::Type::Combinator.untyped))
+    end
+
+    it "gives a union member it cannot prove an unknown element" do
+      union = union_of(nominal("Integer"), Rigor::Type::Combinator.untyped)
+      expect(dispatch(union)).to eq(array_of(union))
+    end
+
+    # A Hash literal may have grown since, so its pairs take the mutation floor (#4544).
+    def grown_pair
+      parts = [nominal("Symbol"), nominal("Integer")]
+      tuple_of(*parts.map { |part| union_of(part, Rigor::Type::Combinator.untyped) })
+    end
+
+    it "converts a Hash shape through to_a, keeping the pair" do
       shape = Rigor::Type::Combinator.hash_shape_of({ a: constant_of(1) })
-      expect(dispatch(shape)).to eq(tuple_of(tuple_of(constant_of(:a), constant_of(1))))
-      expect(dispatch(Rigor::Type::Combinator.hash_shape_of({}))).to eq(tuple_of)
+      expect(dispatch(shape)).to eq(array_of(grown_pair))
+      expect(dispatch(Rigor::Type::Combinator.hash_shape_of({}))).to eq(array_of(Rigor::Type::Combinator.untyped))
     end
 
     it "converts a Hash shape narrowed to non-empty through to_a too" do
       shape = Rigor::Type::Combinator.hash_shape_of({ a: constant_of(1) })
       narrowed = Rigor::Type::Combinator.difference(shape, Rigor::Type::Combinator.hash_shape_of({}))
       context = cc(receiver: receiver, method_name: :Array, args: [narrowed], environment: Rigor::Environment.default)
-      expect(described_class.try_dispatch(context)).to eq(array_of(tuple_of(constant_of(:a), constant_of(1))))
+      expect(described_class.try_dispatch(context)).to eq(array_of(grown_pair))
+    end
+
+    it "widens every half of a narrowed Hash shape, a class among them" do
+      shape = Rigor::Type::Combinator.hash_shape_of({ a: nominal("Integer") })
+      narrowed = Rigor::Type::Combinator.difference(shape, Rigor::Type::Combinator.hash_shape_of({}))
+      expect(dispatch(narrowed, environment: Rigor::Environment.default)).to eq(array_of(grown_pair))
+    end
+
+    it "converts a Range and a Set without a scope, as RBS declares their to_a" do
+      set = Rigor::Type::Combinator.nominal_of("Set", type_args: [nominal("Symbol")])
+      environment = Rigor::Environment.default
+      expect(dispatch(constant_of(1..2), environment: environment)).to eq(tuple_of(constant_of(1), constant_of(2)))
+      expect(dispatch(set, environment: environment)).to eq(array_of(nominal("Symbol")))
     end
 
     it "declines methods other than :Array (Integer with non-refined arg falls through to RBS)" do

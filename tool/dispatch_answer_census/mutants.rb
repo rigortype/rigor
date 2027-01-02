@@ -167,7 +167,7 @@ module DispatchAnswerCensus
     {
       id: "conv-core-order",
       rule: "Slip: `array_conversion_free?` asks the core free list before the project's hooks",
-      find: [[/^( +return false if project_defines_array_conversion\?\(name, scope\)\n)( +return true if ARRAY_CONVERSION_FREE_CORE_CLASSES\.include\?\(name\)\n)/,
+      find: [[/^( +return false if to_a \? project_converts\?\(name, scope\) : project_defines_array_conversion\?\(name, scope\)\n)( +return true if ARRAY_CONVERSION_FREE_CORE_CLASSES\.include\?\(name\)\n)/,
               "\\2\\1"]]
     },
     {

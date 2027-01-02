@@ -21,6 +21,7 @@ RSpec.describe "Kernel#Array over a Hash (#4160)", type: :runner do
 
   def holder_sig(types) = { "holder.rbs" => "class Holder\n  def run: (#{types}) -> void\nend\n" }
 
+  let(:grown) { "[Dynamic[top] | Symbol, Dynamic[top] | Integer]" }
   let(:pairs) { "Array[[Symbol, Integer]]" }
 
   it "reports nothing for the issue's program" do
@@ -34,14 +35,15 @@ RSpec.describe "Kernel#Array over a Hash (#4160)", type: :runner do
     expect(dumped(source, sig: holder_sig("Hash[Symbol, Integer] h"))).to eq([pairs, pairs, pairs])
   end
 
-  it "answers a Hash literal and an empty Hash as their to_a does" do
+  # A literal may have grown since (#4544), so no length and no literal element is claimed.
+  it "answers the pairs of a Hash literal, and an unknown element for an empty one" do
     source = "dump_type({ a: 1 }.to_a)\ndump_type(Array({ a: 1 }))\ndump_type({}.to_a)\ndump_type(Array({}))\n"
-    expect(dumped(source)).to eq(["[[:a, 1]]", "[[:a, 1]]", "[]", "[]"])
+    expect(dumped(source)).to eq(["[[:a, 1]]", "Array[#{grown}]", "[]", "Array[Dynamic[top]]"])
   end
 
   it "claims no fixed length for a Hash with an optional key" do
     source = holder("h", "dump_type(Array(h))")
-    expect(dumped(source, sig: holder_sig("{ a: Integer, ?b: Integer } h"))).to eq(["Array[[:a | :b, Integer]]"])
+    expect(dumped(source, sig: holder_sig("{ a: Integer, ?b: Integer } h"))).to eq(["Array[#{grown}]"])
   end
 
   it "answers the pairs for the Hash arm of a union, wrapping nothing for nil and the scalar for the other" do

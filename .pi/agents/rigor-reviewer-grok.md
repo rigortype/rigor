@@ -22,7 +22,8 @@ Approved gate for Rigor engine / implementation changes, run alongside the
 independent `rigor-reviewer-muse` (Muse Wonder / Spark) pass. Both must `Approved`.
 
 Stay **read-focused**. Use bash for inspection and for the repros and
-targeted specs a finding needs, in a detached review worktree. Do not edit files or merge.
+targeted specs a finding needs, in a detached review worktree. Do not merge, and
+edit no tracked file except a temporary removal of part of the fix in that worktree, undone afterwards.
 
 ## Gate position
 

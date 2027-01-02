@@ -21,7 +21,8 @@ ADR-115 Approved gate for Rigor engine / implementation changes, alongside
 `rigor-reviewer-grok`. It runs on every review.
 
 Stay **read-focused**. Use bash for inspection and for the repros and
-targeted specs a finding needs, in a detached review worktree. Do not edit files or merge.
+targeted specs a finding needs, in a detached review worktree. Do not merge, and
+edit no tracked file except a temporary removal of part of the fix in that worktree, undone afterwards.
 
 ## Gate position
 

@@ -1,4 +1,4 @@
-# `Severe remaining` leaves out a severe finding that is pre-existing and no more reachable
+# `Severe remaining` leaves out a pre-existing severe finding the PR does not have to fix
 
 - **PR:** [#4580](https://github.com/rigortype/rigor/pull/4580)
 - **Issue:** none
@@ -12,20 +12,23 @@ The reviewer's report opens with a count of findings by severity and then answer
 `Severe remaining: yes | no`, which the landing steps read. The skill said that a pre-existing finding
 is counted in the first line and not fixed in the PR, and did not say which answer it gives on the
 second line. Reviewers differed: 17 posted reports on 13 PRs between 2026-11-20 and 2027-01-02 counted a
-pre-existing severe finding and answered `no`, and one on
-[#4213](https://github.com/rigortype/rigor/pull/4213) answered `yes` for pre-existing residue alone.
+pre-existing severe finding and answered `no`. Two answered `yes` for pre-existing findings alone:
+[#4213](https://github.com/rigortype/rigor/pull/4213), where the finding was another spelling of the
+defect the PR set out to fix, and [#4526](https://github.com/rigortype/rigor/pull/4526), where the PR
+made one reachable through one more shape.
 
 ## Options and trade-offs
 
 - **Every severe finding makes it `yes`.** Simple, but a finding the PR is told not to fix would then
   hold the PR for good.
 - **Only a severe finding this PR has to fix makes it `yes`.** The line then answers whether the PR can
-  land. The cost is that it rests on the reviewer's judgment of introduced against pre-existing.
+  land. The cost is that it rests on the reviewer's judgment of what the PR has to fix.
 
 ## Decision
 
-The second, which is what most reports already did. A pre-existing finding the change makes reachable
-more often counts as one the PR has to fix, and a reviewer who cannot tell answers `yes`. The severe
+The second, which fits all of the reports above. The PR has to fix a finding it introduced, a
+pre-existing one it makes reachable more often, and one within what it or an issue it closes sets out
+to fix, another spelling of the same defect included. A reviewer who cannot tell answers `yes`. The severe
 finding stays in the first line's count, so a check that reads the count, such as
 `agents/pi-harness/scripts/check-approvals.rb`, still refuses the head.
 

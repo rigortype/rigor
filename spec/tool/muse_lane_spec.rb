@@ -131,7 +131,8 @@ RSpec.describe "bin/muse-lane" do
     expect(status.exitstatus).to eq(0)
     expect(out).to include("worktree   : ", "/wt/review-55", "PR 55 at head #{'a' * 40} (base #{'b' * 40})",
                            "muse --model muse-wonder-1.0", "the issues it closes: 12 13",
-                           "Load the rigor-reviewer skill first", "make no edits, pushes or comments",
+                           "Load the rigor-reviewer skill first", "make no commits, pushes or comments",
+                           "except a temporary one in this worktree",
                            "Severe N | Moderate N | Minor N | Nit N", "Edge: an empty tuple.")
     expect(out).not_to include("origin/master:.claude/skills/rigor-reviewer/SKILL.md` and do not load")
   end

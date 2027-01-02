@@ -20,7 +20,8 @@ bullet under Set up, which no brief loosens.
 
 - **Read-only.** Make no commits, pushes or comments on the PR. The one edit allowed to a tracked file
   is a temporary one in the review worktree, to remove a part of the fix ("Prove the specs" below).
-  Undo each before the next probe with `git checkout HEAD -- <path>`, and before you report check that
+  Undo each before the next probe with `git checkout HEAD -- <path>`
+  (`git rm -f <path>` for a file the PR deletes and you put back), and before you report check that
   `git status --short` lists no tracked file. Every command goes through
   `bin/dev` (`nix develop --command` when the head under review predates that script), and rspec and
   `rigor` get stdin from `/dev/null`. `references/` is read-only. Never run
@@ -43,8 +44,8 @@ bullet under Set up, which no brief loosens.
   run such a spec, run `bin/dev bin/sync-references` in the review worktree, and check that the
   examples ran and are not pending.
 
-  Remove the worktree with `git worktree remove --force <path>` just before you send the report, unless the brief says
-  that whoever started you removes it.
+  Remove the worktree with `git worktree remove --force <path>` just before you send the report,
+  unless the brief says that whoever started you removes it.
 
 ## Review
 
@@ -66,18 +67,20 @@ bullet under Set up, which no brief loosens.
 - **Severity** is defined in `docs/agents/contribution-flow.md` § "Landing a pull request". Mark each
   finding *introduced* or *pre-existing*, and reproduce a pre-existing one on the base commit, in a
   second detached worktree set up the same way and removed with the first. A
-  pre-existing finding is not fixed in the PR, unless the change makes it reachable more often. It
-  is counted in the first line and listed under `Findings` as pre-existing like any other. One this PR
+  pre-existing finding is not fixed in the PR, unless the change makes it reachable more often or it
+  falls within what the PR, or an issue it closes, sets out to fix. It is counted in the first line and listed under `Findings` as pre-existing like any other. One this PR
   does not have to fix also goes on the `Scope expansion` line, where the coordinator routes it
   (`docs/agents/parallel-lanes.md` step 9). Search the open issues for one that already tracks its
   mechanism and name it when one does.
 - **`Severe remaining`** is `yes` while the head has a severe finding this PR has to fix: one it
-  introduced, or a pre-existing one it makes reachable more often. A severe finding that is
-  pre-existing and no more reachable than on the base stays in the first line's count and does not
-  make it `yes`. When you cannot tell which it is, answer `yes`.
+  introduced, a pre-existing one it makes reachable more often, or one within what the PR or an issue
+  it closes sets out to fix, another spelling of the same defect included. Any other pre-existing
+  severe finding stays in the first line's count and does not make it `yes`. When you cannot tell
+  which it is, answer `yes`.
 - **Delta rounds** come back to you by message. Set up a new worktree at the new head SHA, as
   under Set up; in one that was kept, run `git fetch origin` and `git checkout --detach <new sha>`.
-  Re-check every earlier finding with its original repro, then hunt for regressions the fix introduced, around the fix and in the code next to it.
+  Re-check every earlier finding with its original repro, then hunt for regressions the fix
+  introduced, around the fix and in the code next to it.
 
 ## When something blocks
 

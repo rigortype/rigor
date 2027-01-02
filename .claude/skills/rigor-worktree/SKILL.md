@@ -131,8 +131,10 @@ directories, or one survey target per run. Only a job that cannot be
 split goes to the background, with its output and then its exit status
 written to files under the worktree's `tmp/`; delete an older status file
 first. Stay in your turn and poll for the status file with short
-foreground calls; do not report, or start another heavy job, until it is
-there.
+foreground calls; do not start another heavy job until it is there. Set a
+cap on the wait and check on each poll that the job's process is alive.
+When it died without a status file, or the cap passes, stop what you
+started and report the job as not run.
 
 ## Removing a worktree
 

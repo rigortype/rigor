@@ -263,7 +263,7 @@ You are the reviewer of pull request #${review_pr}, a fresh agent that did not w
 
 ${contract_line}
 
-Floor, whether or not the skill loads: run every command as \`bin/dev <cmd>\` (\`nix develop --command <cmd>\` when this tree has no bin/dev) with stdin from /dev/null; make no edits, pushes or comments on the PR; never run make verify, make check or the whole suite; references/ is read-only; put fixtures and scratch files under tmp/ in this worktree. Do not remove this worktree; whoever started you does. If a command fails with a DNS or sandbox error, say which check could not run and never count it as passed. PR #${review_pr} is held by the coordinator for this round, or by nobody; it is not yours to take, drop or steal, and neither is any other number.
+Floor, whether or not the skill loads: run every command as \`bin/dev <cmd>\` (\`nix develop --command <cmd>\` when this tree has no bin/dev) with stdin from /dev/null; make no commits, pushes or comments on the PR, and no edit to a tracked file except a temporary one in this worktree that removes part of the fix and is undone; never run make verify, make check or the whole suite; references/ is read-only; put fixtures and scratch files under tmp/ in this worktree. Do not remove this worktree; whoever started you does. If a command fails with a DNS or sandbox error, say which check could not run and never count it as passed. PR #${review_pr} is held by the coordinator for this round, or by nobody; it is not yours to take, drop or steal, and neither is any other number.
 
 Return the report in the skill's fixed shape, its first line exactly \`Severe N | Moderate N | Minor N | Nit N\`, and write the same report to tmp/review-report.md in this worktree.${extra}
 EOF

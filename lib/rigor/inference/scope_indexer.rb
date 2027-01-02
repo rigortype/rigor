@@ -88,27 +88,19 @@ require_relative "scope_indexer/surface_writes"
 
 module Rigor
   module Inference
-    # Builds a per-node scope index for a Prism program by running `Rigor::Inference::StatementEvaluator` over the root
-    # and recording the entry scope visible at every node. Expression-interior nodes the evaluator does not specialise
-    # (call receivers, arguments, array/hash elements, ...) inherit their nearest statement-y ancestor's recorded scope,
-    # so a downstream caller that looks up the scope for any Prism node in the tree always gets the scope that was
-    # effectively visible at that point.
+    # Per-node scope index for a Prism program: runs `Rigor::Inference::StatementEvaluator` over the root
+    # and records the entry scope at every node. Expression-interior nodes the evaluator does not specialise
+    # (receivers, arguments, array/hash elements, ...) inherit their nearest statement-y ancestor's scope.
     #
-    # The CLI commands `rigor type-of` and `rigor type-scan` consume the index so that local-variable bindings
-    # established earlier in the program are visible to the typer when probing later nodes. Without the index, both
-    # commands would type every node under an empty scope and miss the constant-folding / dispatch precision that Slice
-    # 3 phase 2's StatementEvaluator unlocks.
-    #
-    # The returned object is an identity-comparing Hash:
+    # `rigor type-of` and `rigor type-scan` consume the index so earlier local bindings stay visible to later probes.
     #
     # ```ruby
     # index = Rigor::Inference::ScopeIndexer.index(program, default_scope: Scope.empty)
     # index[some_prism_node] #=> the Rigor::Scope visible at that node
     # ```
     #
-    # Nodes that are not part of the program subtree (e.g. synthesised virtual nodes that the caller looks up after the
-    # fact) yield the seeded `default_scope`. The returned Hash is mutable in principle but callers MUST treat it as
-    # read-only; the indexer itself never exposes a way to update it past construction.
+    # Nodes outside the program subtree yield the seeded `default_scope`. The returned identity-comparing Hash
+    # is mutable in principle but callers MUST treat it as read-only.
     # rubocop:disable-next Metrics/ModuleLength
     module ScopeIndexer
       # Issue #617 — the descriptor for a name a file writes ONLY through `||=`. It publishes nothing either,
@@ -168,53 +160,35 @@ module Rigor
 
       # Build the scope index for a Prism program subtree.
       #
-      # @param root — usually a `Prism::ProgramNode`, but any
-      #   subtree the caller wants the indexer to walk works.
-      # @param default_scope — the scope used for the root,
-      #   and the fallback returned for any Prism node not contained in
+      # @param root — usually a `Prism::ProgramNode`; any walkable subtree works.
+      # @param default_scope — the scope used for the root, and the fallback for nodes outside
       #   `root`'s subtree.
-      # @param converged_loop_recording — display-path flag —
-      #   when true the evaluator re-records fixpoint-tracked loop
-      #   bodies from their CONVERGED bindings so per-line probes
-      #   (`rigor annotate`) reflect the post-writeback state, not the
-      #   cap-N intermediate constants. Off for the check path.
-      # @param widen_clauses — check-path flag (issue #1231): a rescue or
-      #   `ensure` clause records the variables the `begin` body writes as
-      #   `Dynamic[top]`. Off for every other reader, so parameter inference
-      #   and sig-gen observe the clause's plain entry.
-      # @return identity-comparing
-      #   table whose default value is the seeded `default_scope`.
+      # @param converged_loop_recording — display-path flag: re-record fixpoint-tracked loop bodies from
+      #   their CONVERGED bindings so `rigor annotate` shows the post-writeback state. Off for check.
+      # @param widen_clauses — check-path flag (issue #1231): a rescue or `ensure` clause records the
+      #   `begin` body's writes as `Dynamic[top]`. Off for every other reader.
+      # @return identity-comparing table whose default value is the seeded `default_scope`.
       #
       # `declared_ivar_types:` — whether an RBS-declared ivar type replaces the census's join of the writes (#1406).
       # `rigor sig-gen` passes false: it proposes what the code says, and reading a declaration back would make a row
       # count as generated only because it is declared.
-      # `ivar_writer_scope:` — the scope whose project tables the #1154 declared-parameter credit reads to find the
-      # ivar writers outside this file ({DeclaredParamWrites}); defaults to `default_scope`. `rigor sig-gen` indexes
-      # each file under an unseeded scope, so it passes one carrying the project's tables.
-      # `skipped_defs:` — `DefNode`s of `root`, by identity, whose receiver, parameters and body the caller reads
-      # nothing of. The evaluation does not enter them, and the walk leaves out each one the evaluation reached. The
-      # file's tables are still built from every `def`, and a `def` binds nothing outside itself, so every other node
-      # keeps the scope a full index gives it, but for one thing: a method return inferred inside a recursion cycle
-      # depends on which method of the cycle is asked first (ADR-84 WD6), and a skipped `def` asks nothing, so such a
-      # return may read `Dynamic[top]` in one index and a type in the other. A node the index left out answers nil
-      # (`Hash#default` is nil), so a reader that asks for one cannot mistake the file's entry scope for it.
+      # `ivar_writer_scope:` — the scope whose project tables the #1154 declared-parameter credit reads for
+      # ivar writers outside this file ({DeclaredParamWrites}); defaults to `default_scope`.
+      # `skipped_defs:` — `DefNode`s of `root`, by identity, the evaluation does not enter and the walk leaves
+      # out. Every other node keeps its full-index scope (a `def` binds nothing outside itself), except a method
+      # return inferred inside a recursion cycle, which depends on which method of the cycle is asked first
+      # (ADR-84 WD6). A node the index left out answers nil, so no reader mistakes the entry scope for it.
       def index(root, default_scope:, converged_loop_recording: false, widen_clauses: false, # rubocop:disable Metrics/AbcSize
                 declared_ivar_types: true, ivar_writer_scope: nil, skipped_defs: nil)
-        # Slice A-declarations. Build the declaration overrides first so every scope handed to the StatementEvaluator
-        # already carries the table; structural sharing through `Scope#with_local` / `#with_fact` / `#with_self_type`
-        # propagates it across every derived scope.
-        # Issue #722 residue 2, issue #3538 — the file's compact headers take the names the fold settled
-        # (`header_anchors`). The file does not adjudicate them: the fold read every declared name of the project,
-        # and a second adjudication against this scope's class table (which also holds the namespaces #528
-        # synthesizes) could name a class differently from the project tables it is looked up in.
+        # Build the declaration overrides first so every scope handed to the StatementEvaluator already carries
+        # them. Issue #722 residue 2, issue #3538 — the file's compact headers take the names the fold settled
+        # (`header_anchors`); re-adjudicating here could name a class differently from the project tables.
         declared_types, discovered_classes =
           DeclarationArtifacts.build_declaration_artifacts(root, default_scope.header_anchors)
         ReentrantBranches.prime(root)
         EnsureEntryDoubt.prime(root)
-        # Merge the indexer's findings on top of whatever the base scope already carries so callers that seed cross-file
-        # class knowledge (e.g. the ADR-14 `SigGen::ObservationCollector` pre-walking project `lib/` before scanning
-        # `spec/`) keep their seeds alongside the per-file declarations the indexer itself discovers. Indexer-found
-        # entries win on collision — same-file declarations are the most specific authority.
+        # Merge the indexer's findings over the base scope's cross-file seeds; indexer-found entries win on
+        # collision — same-file declarations are the most specific authority.
         merged_classes = default_scope.discovered_classes.merge(discovered_classes)
         seeded_scope = default_scope.with_discovery(
           default_scope.discovery.with(declared_types: declared_types,
@@ -227,34 +201,24 @@ module Rigor
           seed_written_value_tables(root, seeded_scope, default_scope, declared_ivar_types, ivar_writer_scope)
         end
 
-        # Slice 7 phase 12. In-source method discovery. Walks every class/module body for `Prism::DefNode` and
-        # recognised `define_method` calls and records the introduced method names. `rigor check` consults the table to
-        # suppress false positives for methods the user has defined but no RBS sig describes. Merged UNDER the
-        # cross-file pre-pass seed; details: merge_project_method_indexes. One combined descent yields both the
-        # discovered-methods existence table and the instance def-node table — see {#build_methods_and_def_nodes}.
-        # `seed_discovered_methods` seeds the former onto the scope and returns the def-node table for
-        # `merge_project_method_indexes` below.
-        # ADR-119 WD3 — the file's possible contributions, classified once for both def-contribution walks.
+        # In-source method discovery: records `def` / recognised `define_method` names so `rigor check`
+        # suppresses undefined-method false positives for user-defined methods without RBS sigs. Merged UNDER the
+        # cross-file pre-pass seed; one descent yields both the existence table and the def-node table
+        # (see {#build_methods_and_def_nodes}). ADR-119 WD3 — the file's possible contributions, classified once.
         certainty = Certainty.possible_nodes(root)
         seeded_scope, file_tables = seed_discovered_methods(seeded_scope, default_scope, root, certainty)
 
-        # v0.0.2 #5 + ADR-24 slice 2 — record per-instance-method def nodes, the class -> superclass map, and the
-        # class/module -> included-modules map, each merged under the cross-file pre-pass seed (see below). v0.1.2 —
-        # per-class table of method visibilities (`:public` / `:private` / `:protected`). The
-        # `def.method-visibility-mismatch` and ADR-35 `def.override-visibility-reduced` CheckRules consult the table.
-        # Seeded inside `merge_project_method_indexes` so the per-file visibilities merge OVER the cross-file project
-        # seed rather than overwriting it.
+        # Record per-instance-method def nodes, the superclass map, the mixin map, and the per-class
+        # visibility table (`def.method-visibility-mismatch` and ADR-35 `def.override-visibility-reduced`
+        # consult it), each merged under the cross-file pre-pass seed inside `merge_project_method_indexes`.
         seeded_scope = merge_project_method_indexes(seeded_scope, default_scope, root, file_tables, certainty)
 
         table = {}.compare_by_identity
         table.default = seeded_scope
 
-        # Last-visit-wins, not first: when `StatementEvaluator` internally re-evaluates a subtree (notably
-        # `eval_begin`'s retry-edge widening pass), the LATER visit carries the corrected entry scope (e.g. a `tries`
-        # widened to `Nominal[Integer]` after the rescue body's `tries += 1; retry` is observed). The diagnostic layer
-        # reads `table[node]` to type predicates; the second pass's entry is the one that reflects all flow-derived
-        # rebinds, so it MUST overwrite the first. ADR-48 Struct slice 3 — install the top-level fold-safe-local set so
-        # a member read off a mutation-free top-level struct binding folds.
+        # Last-visit-wins: a re-evaluated subtree's LATER visit carries the corrected entry scope (e.g. the
+        # retry-edge widening pass), so it MUST overwrite the first. ADR-48 — install the top-level
+        # fold-safe-local set so member reads off mutation-free top-level struct bindings fold.
         # Issue #1358 — the file's top level runs in a frame of its own, whose match globals its blocks and closures
         # share.
         seeded_scope = seed_struct_fold_safe(seeded_scope, root).with_match_frame(root)
@@ -271,25 +235,20 @@ module Rigor
         table
       end
 
-      # Seeds the tables of what the file writes to instance, class and global variables and to constants, each typed
-      # from its right-hand side, and returns the scope that carries them.
+      # Seeds the tables of what the file writes to ivars, cvars, globals and constants, each typed from
+      # its right-hand side, and returns the scope that carries them.
       def seed_written_value_tables(root, seeded_scope, default_scope, declared_ivar_types, ivar_writer_scope)
-        # Slice 7 phase 2. Pre-pass over every class/module body to collect the per-class ivar accumulator. Seeded after
-        # declared_types so the rvalue typer in the pre-pass can see declaration overrides.
+        # Seeded after declared_types so the pre-pass rvalue typer sees declaration overrides.
         class_ivars = DeclaredParamWrites.with_writer_scope(ivar_writer_scope) do
           ClassIvarIndex.build_class_ivar_index(root, seeded_scope, declared_ivar_types: declared_ivar_types)
         end
         seeded_scope = seeded_scope.with_discovery(seeded_scope.discovery.with(class_ivars: class_ivars))
 
-        # Slice 7 phase 6. Same pre-pass shape for cvars (per class) and globals (program-wide). Globals are also
-        # materialised into the top-level scope's `globals` map so reads at the top level (and in CLI probes that do not
-        # enter a method body) observe the precise type without consulting the accumulator on every lookup.
-        # Issue #540 — a literal-shape carrier assigned to a constant or class variable is only as good as
-        # the file's OWN mutations of it: `ISPELL_STATUS = {}` with a sibling method writing
-        # `ISPELL_STATUS[:key] = param` must not fold reads through the closed empty shape. One census walk
-        # collects the mutated names; the two accumulators below widen their entries to the Dynamic-wrapped
-        # form, contents unpinned ({MutatedCarrierWidening.census_mutated_type}), so reads stay honest without
-        # licensing the negative rules.
+        # Same pre-pass shape for cvars and globals; globals are also materialised into the top-level scope's
+        # `globals` map so top-level reads observe the precise type directly.
+        # Issue #540 — a literal-shape carrier assigned to a constant or cvar is only as good as the file's OWN
+        # mutations of it; the census walk below widens mutated names ({MutatedCarrierWidening.census_mutated_type})
+        # so reads stay honest without licensing the negative rules.
         mutations = LiteralReceiverMutations.collect_literal_receiver_mutations(root)
 
         class_cvars = MutatedCarrierWidening.widen_mutated_cvars(
@@ -298,14 +257,10 @@ module Rigor
         seeded_scope = seeded_scope.with_discovery(seeded_scope.discovery.with(class_cvars: class_cvars))
         seeded_scope = ProgramGlobals.seed_program_globals(root, seeded_scope)
 
-        # Slice 7 phase 9. In-source constant value tracking. Walks every ConstantWriteNode/ConstantPathWriteNode in the
-        # program and types its rvalue under a scope that carries the surrounding qualified prefix as `self_type`, so
-        # the rvalue typer sees in-class references resolve correctly. Multiple writes to the same qualified name union
-        # via `Type::Combinator.union`.
-        # Issue #352 — the per-file table merges OVER whatever the base scope already published (the
-        # `pre_eval:` constant seed `Runner#project_scope_seed_tables` applies). Same-file declarations are the
-        # most specific authority, exactly as `merged_classes` above resolves the same collision. Without the
-        # merge, the assignment below would silently drop the project seed on every file.
+        # In-source constant value tracking: types each constant write's rvalue under the surrounding qualified
+        # prefix as `self_type`; multiple writes to one name union via `Type::Combinator.union`.
+        # Issue #352 — the per-file table merges OVER the base scope's published seed; same-file declarations are
+        # the most specific authority, as with `merged_classes` above.
         in_source_constants = MutatedCarrierWidening.widen_mutated_constants(
           ConstantTables.build_in_source_constants(root, seeded_scope),
           *mutations.values_at(:constants, :constant_elements)
@@ -723,35 +678,21 @@ module Rigor
       OPAQUE_SELF = :__rigor_opaque_self__
       private_constant :OPAQUE_SELF
 
-      # Slice 7 phase 12 — in-source method discovery pre-pass, fused with the instance-method def-node pre-pass (v0.0.2
-      # #5). One descent produces BOTH tables the per-file `index` and the cross-file pre-pass each need together:
+      # In-source method-discovery pre-pass, fused with the instance-method def-node pre-pass: one descent
+      # produces the tables the per-file `index` and the cross-file pre-pass each need together:
       #
-      #   - `methods`   : `{class_name => {method => :instance | :singleton}}`
-      #     for every `def` / `define_method(:name)` / `attr_*` / `alias` /
-      #     Data/Struct-member reader (the undefined-method existence table).
-      #   - `def_nodes` : `{class_name => {method => Prism::DefNode}}` for
-      #     every instance-side `def` (the inter-procedural return-inference
-      #     table; singleton defs and `define_method` are intentionally
-      #     skipped — `record_def_node` filters them).
+      #   - `methods`   : `{class_name => {method => :instance | :singleton}}` for every `def` /
+      #     `define_method` / `attr_*` / `alias` / Data/Struct-member reader (the existence table).
+      #   - `def_nodes` : `{class_name => {method => Prism::DefNode}}` for every instance-side `def`
+      #     (singleton defs and `define_method` are skipped — `record_def_node` filters them).
       #
-      # Both tables share the class / module / singleton / meta-block descent (it stops at `DefNode`), so one combined
-      # walk records both accumulators instead of traversing every file twice.
-      #
-      # Issue #992 — and a third, `envelopes`: `{class_name => {[kind, method] => envelope}}`, the
-      # {Source::ParameterEnvelope} of every name the existence table records, plus the class-wide
-      # {Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK} / {Scope::DiscoveryIndex::ENVELOPE_DYNAMIC_MARK} keys.
-      # It is written by the SAME recorder that writes the existence table ({#record_method}), so a name the
-      # walk learns from an `alias`, an `attr_*` or a `define_method` can never be missing from it: those
-      # record {Source::ParameterEnvelope::OPAQUE}, and only a `def` records a real envelope.
-      #
-      # Issue #1120 — and a fourth, `refinements`: `{refined class => {method => [refining modules]}}`, the
-      # `def`s of every `refine X do … end` body ({#record_refinement_defs}). Those are kept OUT of the first
-      # three tables, which answer everywhere: a refined method exists only where a `using` is in effect.
-      #
-      # ADR-119 WD3 — and a fifth, the file's def-contribution siblings ({MethodTables#siblings}):
-      # `possible_discovered_methods`, `contested_discovered_def_nodes` and
-      # `contested_discovered_parameter_envelopes`, from the {Certainty} classification `certainty` (computed here
-      # when the caller has none).
+      # Issue #992 — plus `envelopes`: the {Source::ParameterEnvelope} of every recorded name, written by the
+      # SAME recorder as the existence table so no name is ever missing from it (`def` records a real
+      # envelope; `alias` / `attr_*` / `define_method` record {Source::ParameterEnvelope::OPAQUE}).
+      # Issue #1120 — plus `refinements`: the `def`s of every `refine X do … end` body, kept OUT of the first
+      # three tables, which answer everywhere — a refined method exists only where a `using` is in effect.
+      # ADR-119 WD3 — plus the file's def-contribution siblings ({MethodTables#siblings}), from the {Certainty}
+      # classification `certainty` (computed here when the caller has none).
       def build_methods_and_def_nodes(root, source_path = nil, certainty: Certainty.possible_nodes(root), census: nil)
         tables = MethodTables.new({}, {}, nil, certainty, true)
         tables.root = root
@@ -792,24 +733,14 @@ module Rigor
       end
 
       # The accumulator {#walk_methods_and_def_nodes} threads: the existence table and its issue #992
-      # envelope twin, which only {#record_method} and {#record_surface_mark} write, and the issue #1120
-      # refinement table, which only {#record_refinement_defs} writes. That last one stays nil until a
-      # `refine` block is seen, so a file without one allocates nothing for it.
-      #
-      # ADR-119 WD3 — `certainty` is the file's {Certainty} answer and `certain` whether the contribution being
-      # recorded is certain ({#at} sets it before each recorder). `possible`, `contested_envelopes` and
-      # `contested_def_nodes` are the siblings the recorders fill, each nil until a possible contribution writes it.
-      #
-      # Issue #1689 — `root` is the walked tree, and `in_effect` its {InEffectRefinements}, built the first time a
-      # `refine`-shaped call asks {#refine_target_of}, so a file without one never builds it.
-      #
-      # ADR-121 WD7 — `census`, when an Array, collects `[start offset, outcome]` for every `refine`-shaped node the
-      # walk accounts for ({ScopeIndexer.refine_census}); `refine_text` memoises the byte offsets of the `refine`
-      # words in the file's text, so a file with none skips every census scan and a `def` with none is not scanned;
-      # `literal_seen` holds the offsets of the refine literals a call's arguments already accounted for;
-      # `source_bytes` memoises the byte offsets of the file's heredoc openers; `loose_constants` memoises
-      # {ScopeIndexer.loose_constant_segments}. The module a `refine`-shaped node is charged to is what the in-effect
-      # walk worked out for it ({#refine_context}).
+      # envelope twin (only {#record_method} / {#record_surface_mark} write), and the issue #1120 refinement
+      # table (only {#record_refinement_defs} writes; nil until a `refine` block is seen).
+      # ADR-119 WD3 — `certainty` is the file's {Certainty} answer, `certain` whether the contribution being
+      # recorded is certain; `possible`, `contested_envelopes` and `contested_def_nodes` are the siblings the
+      # recorders fill, each nil until a possible contribution writes it.
+      # Issue #1689 — `in_effect` is the tree's {InEffectRefinements}, built lazily on the first `refine`-shaped call.
+      # ADR-121 WD7 — `census` collects `[start offset, outcome]` per `refine`-shaped node; the `refine_text`,
+      # `source_bytes` and `loose_constants` slots memoise byte offsets so files without them skip every scan.
       MethodTables = Struct.new(:existence, :envelopes, :refinements, :certainty, :certain, :possible,
                                 :contested_envelopes, :contested_def_nodes, :root, :in_effect, :census,
                                 :refine_text, :literal_seen, :source_bytes, :loose_constants, :block_spans,
@@ -1435,22 +1366,15 @@ module Rigor
       end
 
       # rubocop:disable Metrics/CyclomaticComplexity, Metrics/MethodLength
-      # Combined methods / def-nodes descent: both tables share one class / module / singleton-class / meta-block
-      # traversal that stops at `DefNode`; only the leaf actions differ (each recorded into its own accumulator). An
-      # `AliasMethodNode` is not descended (its symbol-only children carry no def / class node). See
-      # {#build_methods_and_def_nodes}.
-      # `def_owner_prefix` overrides the prefix def-ish leaves record under — inside a
-      # `*_eval` / `*_exec` block body it is the receiver's prefix while `qualified_prefix`
-      # stays LEXICAL: `Module.nesting` does not change in an eval block, so `def` binds
-      # to the receiver but `class` / `module` / constant writes still file under the
-      # enclosing namespace. Declaration branches recurse with the override cleared —
-      # inside `X.class_eval { class Inner; def h }` the def belongs to `M::Inner` again.
-      # A `self::`-headed declaration inside an eval body (`class self::Inner`) is the one
-      # header whose runtime target ISN'T lexical — self is the receiver there — but every
-      # declaration walk ({Source::ConstantPath.pushed_nesting} callers, the evaluator among
-      # them) qualifies headers against the lexical prefix uniformly. Keeping this walk on
-      # the same approximation is the consistent answer; resolving it here alone would split
-      # the def tables from the declaration tables they must agree with.
+      # Combined methods / def-nodes descent: one class / module / singleton / meta-block traversal stopping at
+      # `DefNode`; only the leaf actions differ. See {#build_methods_and_def_nodes}.
+      # `def_owner_prefix` overrides the prefix def-ish leaves record under — inside an `*_eval` / `*_exec`
+      # body it is the receiver's prefix while `qualified_prefix` stays LEXICAL (`Module.nesting` is unchanged,
+      # so `def` binds to the receiver but `class` / `module` / constant writes file under the enclosing
+      # namespace). Declaration branches recurse with the override cleared.
+      # A `self::`-headed declaration inside an eval body is the one header whose runtime target ISN'T lexical,
+      # but every declaration walk qualifies headers against the lexical prefix uniformly; matching that
+      # approximation keeps the def tables agreeing with the declaration tables.
       def walk_methods_and_def_nodes(node, qualified_prefix, in_singleton_class, methods_acc, def_nodes_acc, # rubocop:disable Metrics/AbcSize, Metrics/ParameterLists, Metrics/PerceivedComplexity
                                      source_path = nil, def_owner_prefix = nil, singleton_cref: false,
                                      defs_singleton: false)

@@ -81,39 +81,22 @@ module Rigor
   module Inference
     # Translates AST nodes into Rigor::Type values, consulting the surrounding Rigor::Scope for local-variable
     # bindings and the environment registry for nominal-type resolution. Pure: never mutates the receiver
-    # scope.
+    # scope. Accepts synthetic Rigor::AST::Node instances as well as real Prism nodes, so callers and
+    # plugins can ask what the analyzer would infer for a value of type T without building an expression.
     #
-    # Accepts both real Prism nodes and synthetic Rigor::AST::Node instances; the synthetic family lets
-    # callers and plugins ask "what would the analyzer infer if a value of type T appeared here?" without
-    # building a real Prism expression.
-    #
-    # Slice 1 recognises literal expressions, local-variable reads/writes, shallow Array literals, and
-    # Rigor::AST::TypeNode. Slice 2 adds Prism::CallNode (routed through Rigor::Inference::MethodDispatcher),
-    # Prism::ArgumentsNode (a non-value position whose children are typed individually by the CallNode
-    # handler), constant references resolved through Rigor::Environment::ClassRegistry, hash and interpolated
-    # string/symbol literals, definition expressions (def/class/module), and explicit handlers for parameter,
-    # block, splat, instance/class/global-variable, and self positions. Many of those handlers return
-    # Dynamic[Top] silently because they are non-value or out-of-scope positions for Slice 2; later slices
-    # refine them in place.
-    #
-    # Slice 4 phase 2b types bare-constant references (`Foo`, `Foo::Bar`) as `Singleton[Foo]` rather than
-    # `Nominal[Foo]`, so that method dispatch on the constant correctly looks up *class* methods. The
-    # corresponding instance type is reachable through `Foo.new` and the value-lattice projections.
-    #
-    # Every other node falls back to Dynamic[Top] per the fail-soft policy in
-    # docs/internal-spec/inference-engine.md. The optional tracer is a Rigor::Inference::FallbackTracer (or
-    # any object answering #record_fallback) that receives a Fallback event for each fallback; the tracer
-    # MUST NOT change the return value of type_of.
+    # Bare constants answer `Singleton` (class-method dispatch reads the instance from `.new` and the
+    # value-lattice projections). Every other unhandled node falls back to Dynamic[Top] per the fail-soft
+    # policy in docs/internal-spec/inference-engine.md. The optional tracer (a FallbackTracer, or any
+    # object answering #record_fallback) receives a Fallback event per fallback and MUST NOT change the
+    # return value of type_of.
     # rubocop:disable-next Metrics/ClassLength
     class ExpressionTyper
-      # Hash-based dispatch keeps `type_of` linear and lets future slices add node kinds without growing a
-      # single case statement past RuboCop's cyclomatic budget. Anonymous Prism subclasses are not expected.
+      # Hash-based dispatch keeps `type_of` linear; anonymous Prism subclasses are not expected.
       PRISM_DISPATCH = {
         # Literals
         Prism::IntegerNode => :type_of_literal_value,
         Prism::FloatNode => :type_of_literal_value,
-        # `1i` / `2.5ri` lift via `node.value` which is already a `Complex` Ruby value; same for `1r` / `1.5r`
-        # whose value is a `Rational`. `Type::Constant` accepts both via `SCALAR_CLASSES`.
+        # `1i` / `1r` values are already `Complex` / `Rational`, which `Type::Constant` accepts.
         Prism::ImaginaryNode => :type_of_literal_value,
         Prism::RationalNode => :type_of_literal_value,
         Prism::SymbolNode => :symbol_type_for,
@@ -827,29 +810,18 @@ module Rigor
 
       # ADR-46 slice 3 / issue #622 — a constant reference that resolved to NOTHING is a negative cross-file
       # dependency: a file declaring that constant later must re-check every file that read it as missing.
-      # Without this edge the structural tier had no record of the read at all — `read_missing(:method, …)`
-      # fires only once the receiver constant has RESOLVED and the method lookup misses, so a missing
-      # constant short-circuited before any edge existed, and a warm `--incremental` run kept
-      # `Rails.logger`'s `Dynamic[top]` (and missed the `call.undefined-method` a full run fires) after a
-      # later edit added `module Rails`.
+      # Without this edge a missing constant short-circuited before any edge existed, and a warm
+      # `--incremental` run kept the stale `Dynamic[top]` after a later edit declared the constant.
       #
-      # Reuses the existing `class:Name` negative kind (`CheckRules`'s override-ancestor miss records the
-      # same one) rather than adding a `constant:` kind, because the producer that has to invert it already
-      # exists: `Incremental.appeared_classes` reports a newly declared class / module by its QUALIFIED name
-      # and `negative_affected` matches it by simple (last-segment) name. The snapshot row grammar is
-      # therefore unchanged — no `IncrementalSnapshot::SCHEMA` bump — and a snapshot recorded by an engine
-      # without this edge is already dropped by the fingerprint's engine-source part.
+      # Reuses the existing `class:Name` negative kind rather than adding a `constant:` kind, because the
+      # producer that inverts it already exists (`Incremental.appeared_classes` reports by qualified name,
+      # `negative_affected` matches by last segment). The snapshot row grammar is therefore unchanged — no
+      # `IncrementalSnapshot::SCHEMA` bump.
       #
-      # The LAST segment is the whole key, and one row per reference is the whole cost: a qualified read
-      # resolves only once its final segment is declared, and every constant form that resolves cross-file —
-      # a `class` / `module`, and the constant-assigned `Data.define` / `Struct.new` forms — registers in the
-      # discovery pre-pass's class sources under its qualified name, so its final segment always appears.
-      # (A plain value constant, `FOO = 1` or a `VERSION` nested in a module, resolves in NO cross-file read
-      # today, so there is nothing for a root-segment or a `constant:` key to salvage; if that changes, the
-      # answer is a producer that reports appeared value constants, not a wider key here.) Simple-name
-      # matching over-invalidates — a nested `MyApp::Rails` also re-checks a reader of the top-level `Rails`
-      # — which is the sound direction and the grammar the class negatives already use. Consumers hold
-      # `missing` as a Set, so a name repeated across a file still costs one row.
+      # The LAST segment is the whole key: a qualified read resolves only once its final segment is declared,
+      # and every constant form that resolves cross-file registers under its qualified name. Simple-name
+      # matching over-invalidates (a nested `MyApp::Rails` re-checks a top-level `Rails` reader) — the sound
+      # direction, and the grammar the class negatives already use.
       def record_missing_constant(full_name)
         segments = full_name.delete_prefix("::").split("::")
         return if segments.empty?
@@ -877,23 +849,17 @@ module Rigor
         Type::Combinator.constant_of(nil)
       end
 
-      # `if` / `unless` in value position — the ternary `c ? a : b`, a modifier `(a unless c)`, or a
-      # conditional written as an argument, a receiver, or a literal element. Issue #1003: this handler used
-      # to type both arms in the receiver scope and union them, so the predicate's narrowing reached a
-      # statement-position conditional (through `StatementEvaluator#eval_if`) and never a value-position
-      # one: `f.finite? ? f : 0.0` read `0.0 | Float` while the `if` statement bound `0.0 | finite-float`.
-      # It delegates to the statement evaluator instead of re-deriving the edges, so the two positions share
-      # one narrowing application, one branch elision (ADR-47 WD5 version guards, the ADR-101
-      # optimistic-carrier decline) and one terminating-arm rule, and cannot drift apart again. Only the
-      # value is read; the post-scope belongs to whichever walk owns the statement.
+      # `if` / `unless` in value position. Issue #1003: delegates to the statement evaluator instead of
+      # re-deriving the edges, so value and statement positions share one narrowing application, one branch
+      # elision (ADR-47 WD5 version guards, the ADR-101 optimistic-carrier decline) and one terminating-arm
+      # rule. Only the value is read; the post-scope belongs to the walk that owns the statement.
       def type_of_conditional(node)
         LoopValueRecord.fetch(node, scope) || LoopValueRecord.miss { scope.evaluate(node, tracer: tracer).first }
       end
 
-      # `a && b` / `a || b` in value position. Issue #1016: this handler used to type both operands in the
-      # receiver scope, so `x.finite? && x` read `Float | false` while the statement form bound
-      # `false | finite-float`. Like `type_of_conditional`, it delegates to the statement evaluator, which owns
-      # the RHS narrowing, the constant short-circuit and its issue #313 optimistic-carrier decline.
+      # `a && b` / `a || b` in value position. Issue #1016: delegates to the statement evaluator like
+      # `type_of_conditional`, which owns the RHS narrowing, the constant short-circuit and its issue #313
+      # optimistic-carrier decline.
       def type_of_and_or(node)
         scope.evaluate(node, tracer: tracer).first
       end
@@ -2712,30 +2678,15 @@ module Rigor
 
       # @api private — a member of {CallLadder::PORT}, made public at the end of this class.
       #
-      # `self_fold_safe` (issue #525) is the caller's statement that its RECEIVER EXPRESSION was foldable;
-      # {#build_user_method_body_scope} turns it into the body scope's `:self` sentinel when the carrier and
-      # the body both qualify. It does NOT need its own memo-key slot here — the bit is observable on the
-      # built `body_scope`, which is where every downstream consumer (the memo key, the recursion context)
-      # reads it from, so the two can never disagree.
-      #
-      # `yield_type` (issue #720) is the OTHER call-site-varying input, and unlike `self_fold_safe` it is
-      # not observable on the body scope, so it does need its own memo-key slot. It is dropped for a def
-      # that cannot reach a `yield` — nearly all of them — which keeps the key shape constant for the
-      # methods the memo actually carries and confines the extra dimension to yielding callees.
-      # Issue #1703 — inside the guarded re-walk a callee's return summary is still computed with `key?` guards off
-      # ({KeyPresenceGuard.without_guards}): summaries are memoised for the whole run, and one computed with a guard
-      # would reach the analysis every rule reads.
-      #
-      # Issue #1664 — `refinements` are the modules in effect in a refine body another file wrote, which the body scope
-      # carries as declared refinements: its nodes are not this file's, so this file's lexical list cannot answer them.
-      # The return memo and the recursion guard do not key on them, which holds because such a node comes only from
-      # `DefNodeResolver.refinement_query`'s own parse and always carries that file's one list; a caller that types
-      # the same node under another list must add it to the key.
-      #
-      # Issue #1237 — `positionals_unknown:` re-types the body with no positional correspondence
-      # ({#positional_correspondence}): `arg_types` is then the call's keyword shape alone. Such a frame reads and
-      # stores the return memo under a key of its own ({#return_memo_key}), which the incremental session re-drives
-      # with the same flag ({#return_type_for}), and installs no `...` forwarding list.
+      # `self_fold_safe` (issue #525) — the caller's receiver expression was foldable; it needs no
+      #   memo-key slot because the built body scope carries it where every consumer reads it.
+      # `yield_type` (issue #720) — the other call-site-varying input; it needs its own memo-key slot because
+      #   the body scope does not carry it. Dropped for a def that cannot reach a `yield`.
+      # Issue #1703 — inside the guarded re-walk a callee's return summary is computed with `key?` guards off.
+      # Issue #1664 — `refinements` are the modules in effect in a refine body another file wrote, which this
+      #   file's lexical list cannot answer; the memo and the guard do not key on them.
+      # Issue #1237 — `positionals_unknown:` re-types the body with no positional correspondence, under a memo
+      #   key of its own, and installs no `...` forwarding list.
       #
       # Issue #4247 — `owner:` is the class the asking rung resolved the `def` to, read by {SignedReturn} alone.
       def infer_user_method_return(def_node, receiver, arg_types, self_fold_safe: false, # rubocop:disable Metrics/ParameterLists
@@ -3845,31 +3796,21 @@ module Rigor
       end
 
       # Builds the body scope for a user-defined instance method call: a fresh `Scope` with `self_type` set
-      # to the receiver's nominal type, the project-wide accumulators inherited (so the body sees the same
-      # `discovered_classes` / `class_ivars` / etc. the caller does), and the call's `arg_types` bound to
-      # the parameters. Returns nil when the binding is truly ambiguous (arity mismatch, trailing `post`
+      # to the receiver's nominal, the project-wide accumulators inherited, and the call's `arg_types` bound
+      # to the parameters. Returns nil when the binding is truly ambiguous (arity mismatch, trailing `post`
       # params).
       #
-      # Issue #524 — the binder is per-PARAMETER, not per-signature. The first iteration declined any def
-      # with an optional / rest / keyword / block parameter outright, so ONE `options = {}` default zeroed
-      # out an otherwise-inferable return at every call site (the widest engine lever the 2026-09-01 sweep
-      # measured, verified on ten targets). Now: requireds bind by index; supplied optionals by index and
-      # unsupplied ones from a LITERAL default (else `Dynamic`); `*rest` collects the leftover positionals
-      # as a Tuple; keywords bind by name from a trailing keyword-hash shape, falling back to their literal
-      # default — or `Dynamic` when the shape is open or absent; `**kwrest`, `&block`, and destructured
-      # positionals bind `Dynamic`. Binding `Dynamic` is monotone-safe (wider in → wider out), so the only
-      # declines left are the shapes where positional CORRESPONDENCE itself is unknowable.
+      # Issue #524 — the binder is per-parameter: requireds bind by index; supplied optionals by index and
+      # unsupplied ones from a literal default (else `Dynamic`); `*rest` collects leftover positionals;
+      # keywords bind by name with literal-default fallback; `**kwrest`, `&block`, and destructured
+      # positionals bind `Dynamic`. Only an unknowable positional correspondence still declines.
       #
-      # The scope carries no `source_path:`: the body is re-typed for call sites in any file, so a rule that
-      # asks "did this file write it?" by comparing `scope.source_path` with census paths answers wrongly
-      # through it. Record a per-file write kind in the census instead, as {ScopeIndexer::CONSTANT_MEMO} does
-      # (#1276). Setting `source_path` here was rejected: plugins read it, and the return memo would become
-      # caller-dependent.
+      # The scope carries no `source_path:` — the body is re-typed per call site, so a file-identity question
+      # answers wrongly through it (#1276 records per-file write kinds in the census instead). Setting it was
+      # rejected: plugins read it, and the return memo would become caller-dependent.
       #
-      # Issue #3115 — `rebound:` is the widened retry's set ({#widened_user_method_body_scope}): the parameters
-      # the def's own recursive calls rebind ({RecursionRebinding}), each bound `Dynamic[top]` whether the call
-      # wrote the slot or a default filled it. The retry types the body for every call the recursion makes,
-      # and such a slot holds whatever a recursive call passes (`tog(n: n - 1, f: !f)` against `f: false`).
+      # Issue #3115 — `rebound:` is the widened retry's set, each bound `Dynamic[top]` whether the call wrote
+      # the slot or a default filled it.
       def build_user_method_body_scope(def_node, receiver, arg_types, self_fold_safe: false,
                                        positionals_unknown: false, rebound: nil)
         params = def_node.parameters
@@ -4754,32 +4695,19 @@ module Rigor
       JUMP_BOUNDARY_NODES = JumpTargets::BOUNDARY_NODES
       private_constant :JUMP_BOUNDARY_NODES
 
-      # True when the tail statement observes a variable name one of the earlier statements binds OR mutates
-      # in place — the two ways threading the scope through the body can change the tail's type — AND no
-      # earlier statement can jump out of the block with a value. The name sets are compared sigil-and-all
-      # across kinds, so the answer over-approximates (an `@x` write plus an `x` read threads needlessly);
-      # over-approximating only spends the fold, it never changes an answer.
+      # True when the tail statement observes a name the prefix binds or mutates in place, and no earlier
+      # statement can jump out of the block with a value. Name sets compare sigil-and-all, so the answer
+      # over-approximates; that only spends the fold, never changes an answer.
       #
-      # The in-place half is issue #587. `outer = []; m.synchronize do outer.push(1); outer end` binds no
-      # variable in its prefix — `push` is a call, not a write node — so a write-only scan declined and the
-      # tail kept the entry scope's empty `Tuple[]`, a wrong-precise answer (the runtime value is `[1]`) that
-      # hands downstream rules a provably-empty array. Threading is the fix, not a cost: `StatementEvaluator`
-      # runs `MutationWidening.widen_after_call` on the `push`, so the threaded tail reads the widened
-      # `Array[…]`. A call therefore contributes every variable its receiver can evaluate to
-      # ({ReceiverAlias.mutated_reads} — the ternary-selected receiver of issue #277 included) whenever its
-      # name is one the widening responds to ({MutationWidening::SHAPE_MUTATORS}); keying on the widening's own
-      # tables and receiver answer is what keeps "the scan says thread" and "threading changes something" the
-      # same predicate. The index-write nodes ({INDEX_WRITE_NODES}) store through `[]=` without being a call,
-      # so a name-keyed scan missed them and `h[:a] += 1; h[:a]` kept the literal's `0`; they contribute their
-      # receiver the same way. A scan that read only local and instance-variable receivers missed `$g << w; $g`
-      # and `it << w; it` the same way, while the tail kept the entry `"k"` / `[]`.
+      # The in-place half is issue #587: `outer = []; m.synchronize do outer.push(1); outer end` binds
+      # nothing in its prefix, so a write-only scan kept the entry scope's empty `Tuple[]` — a wrong-precise
+      # answer. A call therefore contributes every variable its receiver can evaluate to whenever its name
+      # is one the widening responds to; index writes (`h[:a] += 1`) contribute their receiver the same way,
+      # as do global and `it` receivers.
       #
-      # Cost is two walks of the body, the second only when the first found a write and no jump — the same
-      # order of cost `StatementEvaluator`'s own per-call captured-write scan already pays, and far below
-      # re-typing. The prefix walk is hand-rolled rather than `Source::NodeWalker.each` because the two
-      # questions it answers have different depths: a write is collected at ANY depth (a block is a closure,
-      # so `[1].each { v = 5 }` really does bind the outer `v`, and `[1].each { outer << 1 }` really does
-      # mutate the outer `outer`), while a jump counts only above the nearest {JUMP_BOUNDARY_NODES} boundary.
+      # Cost is two walks of the body, the second only when the first found a write and no jump. The prefix
+      # walk is hand-rolled because the two questions differ in depth: a write counts at any depth (a block
+      # is a closure), a jump only above the nearest boundary.
       def tail_depends_on_body_binding?(statements)
         written = prefix_written_names(statements)
         return false if written.nil?

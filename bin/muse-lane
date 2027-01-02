@@ -58,7 +58,8 @@
 #   --start-point <ref> where a new branch starts (default origin/master)
 #   --model <id>        Muse Code model id, over any tier (lane: $RIGOR_MUSE_MODEL, else muse-ember-1.1)
 #   --effort <level>    pass --reasoning-effort <level> (default: Muse Code's own)
-#   --dry-run           print the plan and the first prompt; claim, create and start nothing
+#   --dry-run           print the plan and the first prompt; claim, create and start nothing (with --review
+#                       it still fetches the PR's base branch and head, to find the base commit)
 #
 # Environment: REX_BIN overrides the rex binary (default: `rex` on PATH, else the one inside
 # /Applications/Rex.app). RIGOR_WT_ROOT is bin/rigor-worktree's own variable.
@@ -197,11 +198,12 @@ standard_path() {
   return 1
 }
 
-head_sha='' base_sha='' closing='' contract_changed=0 strong_path='' tier_line=''
+head_sha='' base_ref='' base_sha='' closing='' contract_changed=0 strong_path='' tier_line=''
 if [[ -n $review_pr ]]; then
   command -v gh >/dev/null 2>&1 || die 'gh not found'
   head_sha=$(gh pr view "$review_pr" --json headRefOid --jq .headRefOid 2>/dev/null) || die "cannot read PR $review_pr"
-  base_sha=$(gh pr view "$review_pr" --json baseRefOid --jq .baseRefOid 2>/dev/null) || die "cannot read PR $review_pr"
+  base_ref=$(gh pr view "$review_pr" --json baseRefName --jq .baseRefName 2>/dev/null) || die "cannot read PR $review_pr"
+  [[ -n $head_sha && -n $base_ref ]] || die "cannot read the head and base branch of PR $review_pr"
   closing=$(gh pr view "$review_pr" --json closingIssuesReferences --jq '[.closingIssuesReferences[].number] | join(" ")' 2>/dev/null) || die "cannot read PR $review_pr"
   # `gh pr view --json files` stops at 100 files, and a silent miss would skip the contract check.
   # A rename counts under both names, so moving a file out of the engine does not lower the tier.
@@ -240,6 +242,18 @@ if [[ -n $review_pr ]]; then
       die "PR $review_pr edits the reviewer contract; --model may only name the strong model ($strong_model)"
     tier_line="$tier_line; model set by --model"
   fi
+fi
+
+# The base is the commit the branch forked from. The PR's `baseRefOid` can be newer, and a diff against it
+# shows other PRs' changes reversed. Fetch first, under --dry-run too: a stale base branch gives an older
+# fork point, and the head is needed locally for the merge base and for the worktree cut at it.
+if [[ -n $review_pr ]]; then
+  git fetch --quiet origin "+refs/heads/$base_ref:refs/remotes/origin/$base_ref" "refs/pull/$review_pr/head" ||
+    die "cannot fetch the base branch $base_ref and the head of PR $review_pr"
+  base_sha=$(git merge-base "refs/remotes/origin/$base_ref" "$head_sha") ||
+    die "cannot compute the merge base of origin/$base_ref and $head_sha, the head of PR $review_pr"
+  [[ $base_sha != "$head_sha" ]] ||
+    die "origin/$base_ref already contains $head_sha, the head of PR $review_pr (merged?); there is no diff to review"
 fi
 
 # The lane and reviewer floors live in the repository docs; this names where, instead of copying rules that
@@ -351,11 +365,6 @@ if [[ -n $review_pr ]]; then
 fi
 
 [[ -z $review_pr ]] || printf '%s: review tier %s, model %s\n' "$prog" "$tier_line" "$model" >&2
-
-# The PR head must exist locally before a worktree can be cut at it.
-if [[ -n $review_pr ]]; then
-  git fetch --quiet origin "pull/$review_pr/head" || die "cannot fetch the head of PR $review_pr"
-fi
 
 # A copy-on-write clone of a directory: macOS `cp -c`, GNU `--reflink=auto`, else a plain copy. Which cp this
 # is depends on the PATH (the Flake puts GNU coreutils first), so probe rather than read `uname`.

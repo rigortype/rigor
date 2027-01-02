@@ -855,7 +855,9 @@ jobs:
     name: Prism compatibility (Prism 1.x)
     needs: changes
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    # Blacksmith: one rspec run and one sequential self-check (`--jobs 4` only for bundle install),
+    # leaving a GitHub-hosted runner for the four-vCPU jobs.
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -1218,10 +1220,11 @@ jobs:
   # the workflow queues for some 20 runners. Two, not four: the memo audit's
   # four parts took 985-1428s of a runner side by side and 1116s two to a job
   # (runs 52911999323, 52915881944, 52930393407), so a third and fourth
-  # process add next to nothing. Longest first, by run 52930393407's times:
-  # bleeding-edge 430s, incremental 428s, coverage 244s, the shadow 175s,
-  # plugin contract 48s. tool/gate_lanes.rb runs them, and a step per gate
-  # prints its output and fails with it.
+  # process add next to nothing. Longest first, by run 53304201882's times:
+  # incremental 533s, bleeding-edge 354s, coverage 228s, the shadow 216s,
+  # mutation-cache 56s (isolated temp cache), plugin contract 40s.
+  # tool/gate_lanes.rb runs them, and a step per gate prints its output and
+  # fails with it.
   #
   # The job keeps the name agents/pi-harness/scripts/land-when-green.sh reads
   # the shadow's advisory warning by (pinned by spec/tool/land_when_green_spec.rb).
@@ -1244,11 +1247,10 @@ jobs:
           ruby-version: "4.0"
           bundler-cache: true
 
-      # The gates that open a cache store can run together: bleeding-edge has a
-      # directory of its own, and the RBS entries the incremental gate writes to
-      # .rigor/cache are keyed by content and written atomically, so coverage
-      # reads a whole one or none. The mutation-cache gate clears and refills
-      # parts of that directory, so it runs after these, by itself.
+      # The gates can all run together: bleeding-edge and mutation-cache each
+      # use a cache directory of their own, and the RBS entries the incremental
+      # gate writes to .rigor/cache are keyed by content and written atomically,
+      # so coverage reads a whole one or none.
       - name: Run the analysis gates, two at a time
         env:
           # ADR-129 stage 3 — G1's shadow over Rigor's own source and the integration fixtures: every would-be hit of
@@ -1269,10 +1271,11 @@ jobs:
               "$RUNNER_TEMP/type-of-shadow-lib.jsonl" "$RUNNER_TEMP/type-of-shadow-fixtures.jsonl"
         run: |
           bundle exec ruby tool/gate_lanes.rb run "$RUNNER_TEMP/gates" 2 \
-            bleeding-edge="make check-bleeding-edge" \
             incremental="make check-incremental" \
+            bleeding-edge="make check-bleeding-edge" \
             coverage="make coverage" \
             shadow="$SHADOW" \
+            mutation-cache="make check-mutation-cache" \
             plugin-contract="make check-plugins"
 
       # ADR-50 § WD2's "Rigor's own CI exercises the overlay" made real: `rigor
@@ -1345,7 +1348,7 @@ jobs:
       # itself. It warms its own snapshot.
       - name: Run mutation-cache gate
         if: "!cancelled()"
-        run: make check-mutation-cache
+        run: ruby tool/gate_lanes.rb result "$RUNNER_TEMP/gates" mutation-cache
 
   # The callee-floor memo audit alone: the longest gate, so it has jobs of its
   # own. 428s when the split was made; 13-18 min on CI by
@@ -1359,19 +1362,22 @@ jobs:
   # 783s on CI (run 48506545500, parts 487-771s, the four contending for the
   # runner's four vCPUs). The timeout is about twice the split CI duration,
   # so a hang or a regression of this kind fails the job instead of running
-  # for six hours. 985-1405s by 2026-12-31 (runs 52911999323, 52912083155), the
-  # longest job after the Tests shards, so the same four parts now run two to
-  # a job.
+  # for six hours. 985-1405s by 2026-12-31 (runs 52911999323, 52912083155), and
+  # 1003s/957s on shares 1/2 and 2/2 by 2027-01-02 (run 53304201882: part 1/4
+  # 1003s, 2/4 957s, 3/4 663s, 4/4 419s), the longest job after Tests shrank.
+  # The same four parts now run one per `blacksmith-2vcpu-ubuntu-2404` runner
+  # (zero coverage change from `--parts 4`, zero sibling-process contention,
+  # and two more `ubuntu-latest` slots freed for the four-vCPU jobs).
   acceptance-memo-audit:
-    name: Acceptance gates (memo audit, share ${{ matrix.share }}/2)
+    name: Acceptance gates (memo audit, share ${{ matrix.share }}/4)
     needs: changes
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        share: [1, 2]
+        share: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -1389,10 +1395,10 @@ jobs:
       # compared (`MemoAudit`), and a key that misses an input raises. A raise surfaces as an `internal analyzer
       # error` diagnostic, so the output is kept; the exit status is the gate. `.rigor.gates.yml` keeps
       # `parameter_inference:` off here, as for the type_of shadow in acceptance-gates: with it on, this step would
-      # take ~2.4x as long (#3324). The split tool cuts four `--workers 0` processes, two per job, each over a share of
+      # take ~2.4x as long (#3324). The split tool cuts four `--workers 0` processes, one per job, each over a share of
       # `lib/` checked against the whole project, prints each part's output and fails when any part does.
       - name: Run the callee-floor memo audit
-        run: bundle exec ruby tool/memo_audit_split.rb --config .rigor.gates.yml --parts 4 --share ${{ matrix.share }}/2 lib
+        run: bundle exec ruby tool/memo_audit_split.rb --config .rigor.gates.yml --parts 4 --share ${{ matrix.share }}/4 lib
 
   # ── 5. Warm-vs-cold diagnostic diff ─────────────────────────────
   # The two self-check variants must agree on every diagnostic.  Any

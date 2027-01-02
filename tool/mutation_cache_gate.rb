@@ -25,11 +25,17 @@
 # suite instead (`spec/rigor/cli/coverage_command_spec.rb`, "re-measures the edited file and its dependents"),
 # where it runs against a throwaway fixture project rather than against the checkout the gate is measuring.
 #
+# Each run writes its own temporary config and cache directory so it neither
+# replaces `.rigor/cache/incremental/snapshot.bin` nor contends with sibling CI
+# gates running in `tool/gate_lanes.rb`.
+#
 # Usage: bundle exec ruby tool/mutation_cache_gate.rb [--limit N] [PATH...]
 
 require "English"
 require "fileutils"
 require "open3"
+require "tmpdir"
+require "yaml"
 
 require_relative "../lib/rigor/configuration"
 
@@ -47,19 +53,43 @@ class MutationCacheGate
   end
 
   def run
-    warm_snapshot
-    clear_mutation_entries
+    with_isolated_config do
+      warm_snapshot
+      clear_mutation_entries
 
-    cold = arm("cold", "--no-cache")
-    fill = arm("fill")
-    warm = arm("warm")
+      cold = arm("cold", "--no-cache")
+      fill = arm("fill")
+      warm = arm("warm")
 
-    ok = identical?(cold, fill, warm) & served_everything?(warm)
-    puts("rigor: mutation-cache gate OK — warm == fill == cold over #{@paths.join(' ')}") if ok
-    ok ? 0 : 1
+      ok = identical?(cold, fill, warm) & served_everything?(warm)
+      puts("rigor: mutation-cache gate OK — warm == fill == cold over #{@paths.join(' ')}") if ok
+      ok ? 0 : 1
+    end
   end
 
   private
+
+  # Run every arm against a throwaway cache directory so this gate neither replaces a whole-project
+  # `.rigor/cache/incremental/snapshot.bin` nor contends with sibling CI gates in `gate_lanes.rb`.
+  def with_isolated_config
+    Dir.mktmpdir("mutation-cache-gate-") do |dir|
+      @cache_dir = File.join(dir, "cache")
+      @config_path = File.join(dir, "rigor.yml")
+      File.write(@config_path, YAML.dump(isolated_config_hash))
+      yield
+    end
+  end
+
+  def isolated_config_hash
+    base = Rigor::Configuration.discover
+    config = { "cache" => { "path" => @cache_dir } }
+    config["includes"] = [File.expand_path(base)] if base
+    config
+  end
+
+  def config_flags
+    @config_path ? ["--config", @config_path] : []
+  end
 
   def parse(argv)
     until argv.empty?
@@ -81,8 +111,8 @@ class MutationCacheGate
   # without the rest of it in scope, so it may legitimately report diagnostics. What the gate needs from this
   # step is the snapshot, and that is what it asserts.
   def warm_snapshot
-    system(RIGOR, "check", "--incremental", "--no-stats", *@paths, out: File::NULL)
-    snapshot = File.join(Rigor::Configuration.load(nil).cache_path, "incremental", "snapshot.bin")
+    system(RIGOR, "check", *config_flags, "--incremental", "--no-stats", *@paths, out: File::NULL)
+    snapshot = File.join(@cache_dir || Rigor::Configuration.load(nil).cache_path, "incremental", "snapshot.bin")
     return if File.file?(snapshot)
 
     abort("rigor: mutation-cache gate could not warm the incremental snapshot (#{snapshot} absent)")
@@ -92,12 +122,13 @@ class MutationCacheGate
   # entries are dropped — the RBS-environment and plugin-producer slices are unrelated to what is being
   # gated, and rebuilding them would triple the gate's wall time for nothing.
   def clear_mutation_entries
-    root = Rigor::Configuration.load(nil).cache_path
+    root = @cache_dir || Rigor::Configuration.load(nil).cache_path
     FileUtils.rm_rf(File.join(root, "protection.mutation-file-result"))
   end
 
   def arm(name, *extra)
-    command = [RIGOR, "coverage", "--protection", "--mutation", "--format", "json", *sampling, *extra, *@paths]
+    command = [RIGOR, "coverage", *config_flags, "--protection", "--mutation", "--format", "json", *sampling, *extra,
+               *@paths]
     out, err, status = Open3.capture3(*command)
     abort("rigor: mutation-cache gate arm #{name} exited #{status.exitstatus}\n#{err}") unless status.success?
     warn("  #{name}: #{err[CACHE_LINE] || err.lines.grep(/mutation cache/).first&.strip}")

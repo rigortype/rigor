@@ -25,7 +25,6 @@ RSpec.describe "The self-check's gates configuration" do
   # assert), or `[:off, <number of rigor commands>]` for a step that runs rigor itself with the key off.
   def self.ci_steps
     {
-      "Run mutation-cache gate" => "make check-mutation-cache",
       "Run the callee-floor memo audit" => [:off, 1]
     }
   end
@@ -33,13 +32,14 @@ RSpec.describe "The self-check's gates configuration" do
   def self.lanes_step = "Run the analysis gates, two at a time"
 
   # Each gate that step starts side by side, by name: the Makefile target it runs, or the variable of the step's `env:`
-  # that holds its script, with the number of rigor commands there, all with the key off.
+  # that holds its script, with the number of rigor commands there.
   def self.ci_lanes
     {
-      "bleeding-edge" => "make check-bleeding-edge",
       "incremental" => "make check-incremental",
+      "bleeding-edge" => "make check-bleeding-edge",
       "coverage" => "make coverage",
       "shadow" => ["SHADOW", 2],
+      "mutation-cache" => "make check-mutation-cache",
       "plugin-contract" => "make check-plugins"
     }
   end

@@ -136,8 +136,9 @@ check-incremental:
 #
 # The corpus is a bounded subtree with `--limit` rather than all of `lib`: the
 # gate is about warm==cold, and a 350-file measurement would cost minutes per
-# arm without making the equality any harder to violate. It writes an ADR-46
-# snapshot for those roots, replacing any whole-project one in `.rigor/cache`.
+# arm without making the equality any harder to violate. It runs against an
+# isolated temp cache directory so it neither clobbers `.rigor/cache` nor
+# collides with the other gates in `acceptance-gates`.
 check-mutation-cache:
 	bundle exec ruby tool/mutation_cache_gate.rb --limit 5 lib/rigor/protection lib/rigor/cache
 

@@ -1,2 +1,0 @@
-- **[engine]** An element read such as `h[k]` assigned inside a `while` or `until` loop can miss, and a condition on such a value is in most cases no longer reported. ([#4354](https://github.com/rigortype/rigor/pull/4354))
-  - `x = v ? :hit : :miss; if x == :miss` after such a loop was reported as an always-false condition. The type of `x` is unchanged and still reads `:hit` ([#4032](https://github.com/rigortype/rigor/issues/4032)).

@@ -1,2 +1,0 @@
-- **[engine]** An Array, Hash or String assigned inside a call's argument is no longer read with its literal contents after the call. ([#4477](https://github.com/rigortype/rigor/issues/4477))
-  - `foo(h = {}); h[:a].upcase` no longer reports `call.undefined-method` on `nil`. The same holds for a local passed in parentheses, as in `foo((h))`.

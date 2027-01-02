@@ -1,4 +1,0 @@
-- **[inference]** A variable that a `yield`'s block, a `super` or a call inside a literal may change is no longer read at its old value, which reported a false `undefined method … for nil`. ([#4478](https://github.com/rigortype/rigor/issues/4478))
-  - A local changed in a block given to `super`: `n = []; super { n << "a" }; n.first.upcase`.
-  - A global that some method of the project writes, past a `yield`, a `super`, `blk.call` or `each(&blk)`.
-  - An instance variable or such a global past a statement or assigned value that holds the call in an array, a hash, an interpolation or a `rescue` modifier: `[reset]`, `x = "#{reset}"`.

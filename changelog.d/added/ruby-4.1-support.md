@@ -1,1 +1,0 @@
-- **[packaging]** Rigor now installs and runs on Ruby 4.1 as well as 4.0. ([#4349](https://github.com/rigortype/rigor/pull/4349))

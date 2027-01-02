@@ -1,1 +1,0 @@
-- **[checks]** Report deprecated `String#crypt` calls (`call.deprecated-string-crypt`) when `target_ruby` is explicitly set to `4.1` or later, respecting `RUBY_VERSION` guards and project-defined `crypt` overrides. ([#4409](https://github.com/rigortype/rigor/pull/4409))

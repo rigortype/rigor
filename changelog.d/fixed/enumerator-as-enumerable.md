@@ -1,2 +1,0 @@
-- **[inference]** An `Enumerator` passed to a parameter declared `Enumerable[...]` is accepted when its element type fits, so `count([1].each)` against `(Enumerable[Integer]) -> Integer` no longer reports `call.argument-type-mismatch`. ([#4527](https://github.com/rigortype/rigor/pull/4527))
-  - An `Enumerator::Lazy` is read the same way, and an `Enumerator::Chain` is accepted where `Enumerator[...]` is expected.

@@ -23,7 +23,7 @@ With [mise](https://mise.jdx.dev/) installed, run this in your project:
 
 ```sh
 mise install ruby@4.0
-MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.5.1 -- rigor check
+MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.5.2 -- rigor check
 ```
 
 Neither command alters your project's Ruby or mise config; `rigor check` writes its cache under `.rigor/`. `MISE_RUBY_VERSION=4.0` is needed on the first run so mise installs `rigortype` with Ruby 4.0 instead of the project's Ruby. Without mise, use [Nix](#nix) or the [container image](11-ci.md#container-image).
@@ -157,7 +157,7 @@ Commit both files. Because this `Gemfile` pins `= X.Y.Z`, upgrade by repeating t
 In a disposable environment already on Ruby 4.0 (a CI job or container):
 
 ```sh
-gem install rigortype -v 0.5.1
+gem install rigortype -v 0.5.2
 ```
 
 If your code has inline RBS comments (`# @rbs`, `#:`, `# @extrbs`), also run `gem install rbs`. Rigor reads them with the parser in `rbs` 4.1 or newer, and a Ruby that already bundles an older `rbs` keeps using it.
@@ -170,10 +170,10 @@ Rigor's flake exposes the executable with Ruby 4.0 in its closure:
 
 ```sh
 # Run without installing:
-nix run github:rigortype/rigor/v0.5.1#rigor -- check
+nix run github:rigortype/rigor/v0.5.2#rigor -- check
 
 # Or install into your profile:
-nix profile install github:rigortype/rigor/v0.5.1
+nix profile install github:rigortype/rigor/v0.5.2
 ```
 
 ## Developing inside a container

@@ -1,2 +1,0 @@
-- **[inference]** An instance variable set to `nil` is no longer read as `nil` after a method called inside another call's receiver or arguments assigns it, which reported a false `undefined method … for nil`. ([#4501](https://github.com/rigortype/rigor/issues/4501))
-  - `@x = nil; $stdout.puts(reset); @x.upcase` and `[reset].each { @x.upcase }` are quiet when `reset` assigns `@x`.

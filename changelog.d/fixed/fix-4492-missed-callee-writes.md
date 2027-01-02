@@ -1,4 +1,0 @@
-- **[inference]** A literal's first contents are no longer read where a method of the project, or an earlier pass of a `for` loop, has changed them, which reported a false `undefined method … for nil`. ([#4492](https://github.com/rigortype/rigor/issues/4492))
-  - A `for` body that reads a local an earlier pass rebound: `h = nil; for x in xs; h.size if x > 1; h = {}; end`. A condition on a counter a `for` loop increments is also no longer reported as always true or false.
-  - A loop body that hands a method `**h`, `&h` or `*a` after reading the local.
-  - Code after a call nested in a larger expression: `puts(fill(h))`, `[fill(h)]`, `"#{fill(h)}"`.

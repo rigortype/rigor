@@ -1,1 +1,0 @@
-- **[types]** `[]` on a `Data.define` or `Struct.new` class assigned to a constant is no longer reported as an undefined method. ([#4434](https://github.com/rigortype/rigor/pull/4434))

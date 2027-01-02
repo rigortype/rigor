@@ -1,1 +1,0 @@
-- **[types]** A `method(:name)` value is no longer reported as a mismatch where `Method` or `Object` is declared. ([#4429](https://github.com/rigortype/rigor/pull/4429))

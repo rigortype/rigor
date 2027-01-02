@@ -34,8 +34,13 @@ in-flight work, and every stop these rules name, the one for rejecting a severe 
 Run every development command through the Nix Flake:
 
 ```sh
-nix develop --command <cmd>
+bin/dev <cmd>
 ```
+
+[`bin/dev`](bin/dev) gives the command the environment `nix develop --command <cmd>` gives it, from a
+copy saved until `flake.nix` or `flake.lock` changes, so an edit to the tree costs no new evaluation. A
+document that still spells a command `nix develop --command <cmd>` means the same thing; use that
+spelling in a checkout older than the script.
 
 Nix must have the `nix-command` and `flakes` experimental features enabled, once per machine. The
 Determinate Systems installer enables both; otherwise add this line to `~/.config/nix/nix.conf`
@@ -45,9 +50,9 @@ Determinate Systems installer enables both; otherwise add this line to `~/.confi
 extra-experimental-features = nix-command flakes
 ```
 
-Where that is not set, insert `--extra-experimental-features 'nix-command flakes'` after `nix`. Use an
-interactive `nix develop` shell when useful. The Flake owns Ruby 4.0.10 and the vendored
-`vendor/bundle`; `make setup` is the first-time setup. For isolated work, read
+Where that is not set, insert `--extra-experimental-features 'nix-command flakes'` after `nix`
+(`bin/dev` passes it itself). Use an interactive `nix develop` shell when useful. The Flake owns Ruby
+4.0.10 and the vendored `vendor/bundle`; `make setup` is the first-time setup. For isolated work, read
 [`rigor-worktree`](.claude/skills/rigor-worktree/SKILL.md). CI is the exception: it installs Ruby
 with `ruby/setup-ruby` and runs the targets `make verify` chains, plus further acceptance gates. Shell
 traps that fail silently (zsh, `grep -q` under `pipefail`) are in

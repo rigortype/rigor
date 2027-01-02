@@ -17,7 +17,7 @@ brief that contradicts this skill wins for that lane.
 
 ## Before you write code
 
-1. Create the worktree the brief names with `nix develop --command bin/rigor-worktree <branch>
+1. Create the worktree the brief names with `bin/dev bin/rigor-worktree <branch>
    origin/master` (add `--with-references` when a gate you run reads `references/`) and work only
    there.
 2. Reproduce the issue on the fresh `origin/master`. When the premise is already fixed, or the work
@@ -29,7 +29,7 @@ brief that contradicts this skill wins for that lane.
   naming the open issue that already tracks its mechanism where you found one. Leave
   the review, `gh pr ready`, the merge, `bin/land-pr` and other PRs to the coordinator, whatever
   `AGENTS.md` says about landing.
-- **Environment.** Every command through `nix develop --command`; stdin from `/dev/null` for rspec and
+- **Environment.** Every command through `bin/dev`; stdin from `/dev/null` for rspec and
   `rigor`; this worktree's `bundle exec exe/rigor` as the oracle; `references/` read-only; scratch
   files under the worktree's `tmp/`. No `git stash`, no `pkill`/`killall`;
   stop only processes you started, and leave none running when you report. No version bump, no edit
@@ -100,7 +100,7 @@ brief that contradicts this skill wins for that lane.
 
 ## Hand back
 
-Push only with `nix develop --command bin/lane-push`, for every push: the first, the fragment and
+Push only with `bin/dev bin/lane-push`, for every push: the first, the fragment and
 each fix round. Open the PR as a Draft after the first push. Fix rounds come back to you by message.
 
 Report in this shape, and put the detail in the PR body, not the report:

@@ -42,14 +42,16 @@ cd rigor
 # With Nix (recommended). Single-command setup that installs
 # gems and checks out the read-only CRuby source the
 # builtin-catalog extraction reads.
-nix develop --command make setup
+# `bin/dev <cmd>` runs a command in the Flake's shell, like
+# `nix develop --command <cmd>` without evaluating it each time.
+bin/dev make setup
 
 # Without Nix. Equivalent commands run directly:
 bundle install
 make sync-references
 ```
 
-If `nix` is not on `PATH`, substitute
+If `nix` is not on `PATH`, `bin/dev` uses
 `/nix/var/nix/profiles/default/bin/nix`.
 
 `make sync-references` checks out the CRuby files the
@@ -61,7 +63,7 @@ builtin-catalog extraction and its gates read, at the commit
 
 ```sh
 # With Nix (recommended).
-nix develop --command make verify
+bin/dev make verify
 
 # Or inside the Flake shell:
 nix develop

@@ -20,7 +20,7 @@ the Rigor repo instead writes `../rigor-survey/...` into `.rigor-baseline.yml`, 
 match the diagnostic stream, and the baseline silently suppresses nothing.
 
 ```sh
-nix develop --command bash -c '
+bin/dev bash -c '
   cd ~/repo/ruby/rigor-survey/<project> &&
   BUNDLE_GEMFILE=<rigor>/Gemfile bundle exec <rigor>/exe/rigor <subcommand>'
 ```
@@ -331,7 +331,7 @@ The registry is the network-free copy of "this issue is open", so it needs keepi
 - a PR that closes an issue `registry.yml` pins runs `tool/oracle_rows.rb --check-issues` and repins
   the rows citing it, in the same PR;
 - an issue closed for another reason (a duplicate, a re-scope) leaves a pinned issue that is no longer
-  open. `nix develop --command ruby tool/oracle_rows.rb --check-issues` asks `gh` about every pinned
+  open. `bin/dev ruby tool/oracle_rows.rb --check-issues` asks `gh` about every pinned
   issue and exits 1 naming the closed ones and the rows citing them: re-point each row to the open
   issue that now tracks its mechanism, or to #601 for a content-fact row with none.
 
@@ -583,7 +583,7 @@ too (to 50,731). The 8-site gap comes from the two scope sources, not from the d
 
 `tool/spec_costs.tsv` prices each spec under or beside a mirror directory for `bin/verify-changed`'s
 time budget (#3289). No ordinary PR edits it: a new spec is priced at the default and a deleted
-one's row is ignored. Refresh it with `nix develop --command bundle exec ruby tool/spec_costs.rb`
+one's row is ignored. Refresh it with `bin/dev bundle exec ruby tool/spec_costs.rb`
 (or name spec directories and files to refresh only those) when the not-covered line keeps naming
 a spec you know is cheap, after a split or move of many spec files, or when `spec_costs_spec`
 says the table is no longer mostly live or covering. Anyone may run it; run one at a time, on a

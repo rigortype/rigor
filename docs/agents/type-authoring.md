@@ -104,7 +104,7 @@ every method row was compared or put in one of those buckets, not that a buckete
 types stay the author's.
 
 Print the report with
-`nix develop --command bundle exec ruby -Ilib -Ispec/support -e 'require "sig_provenance_auditor"; SigProvenanceAuditor.report'`.
+`bin/dev bundle exec ruby -Ilib -Ispec/support -e 'require "sig_provenance_auditor"; SigProvenanceAuditor.report'`.
 
 ### Respect a declared `void`
 

@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Run one command in the Flake's dev shell without evaluating the Flake each time.
+#
+#   bin/dev <command> [args...]
+#
+# It gives the command the environment `nix develop --command` gives it. The difference is cost:
+# `nix develop` copies the whole repository into the Nix store and evaluates the Flake again
+# after every edit to a tracked file, which took about 5 s per call when measured (2027-01-02).
+# This script saves the output of `nix print-dev-env` once per content of flake.nix + flake.lock
+# and sources it afterwards.
+#
+# - The Flake used is the one beside this script, whatever the current directory is; the command
+#   runs in the current directory.
+# - The environment is evaluated from a copy of flake.nix and flake.lock alone, so the dev shell must
+#   depend on no other file of the repository. Reading one fails here; `builtins.pathExists` on one
+#   answers false.
+# - The cache is ${XDG_CACHE_HOME:-~/.cache}/rigor-dev/<key>, shared by every worktree. Each
+#   entry holds a Nix profile, which is a garbage-collector root, so `nix-collect-garbage`
+#   cannot delete the tools under a running command.
+# - Building an entry removes entries no call has used for 14 days. Deleting the directory by
+#   hand is always safe; the next call rebuilds it.
+#
+# For an interactive shell use `nix develop`.
+
+set -euo pipefail
+
+die() {
+  echo "bin/dev: $*" >&2
+  exit 1
+}
+
+if [[ $# -eq 0 || $1 == -h || $1 == --help ]]; then
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
+  [[ $# -gt 0 ]] && exit 0
+  exit 2
+fi
+
+[[ ! -L ${BASH_SOURCE[0]} ]] || die "run it by its own path, not through a link: the Flake is found beside it"
+root=$(dirname "${BASH_SOURCE[0]}")/..
+# The layout of an entry; raise it when this script changes what an entry holds.
+format=1
+# --no-filters: the key is the bytes Nix reads, not what a git attribute would make of them.
+hashes=$(git hash-object --no-filters "$root/flake.nix" "$root/flake.lock") || die "cannot hash $root/flake.nix and flake.lock"
+platform=$(uname -sm)
+key=$format-${platform// /-}-${hashes//$'\n'/-}
+# The XDG specification says to ignore a relative path.
+cache=${XDG_CACHE_HOME:-}
+[[ $cache == /* ]] || cache=$HOME/.cache
+cache=$cache/rigor-dev
+entry=$cache/$key
+
+tmp=
+build_entry() {
+  local nix old
+  nix=$(command -v nix || true)
+  [[ -n $nix ]] || nix=/nix/var/nix/profiles/default/bin/nix
+  [[ -x $nix ]] || die "nix not found; CONTRIBUTING.md says how to work without it"
+
+  echo "bin/dev: building the dev shell cache (once per flake.nix/flake.lock change)" >&2
+  mkdir -p "$entry"
+  # Written first, so an interrupted build is pruned like any other entry.
+  echo >"$entry/last-used"
+  # Under /tmp because Nix reads the path as a URL, where a space or `#` in the cache's path would break it.
+  trap 'rm -rf "$tmp" "$entry/env.sh.$$"' EXIT
+  tmp=$(mktemp -d /tmp/rigor-dev.XXXXXX)
+  tmp=$(cd "$tmp" && pwd -P)
+  cp "$root/flake.nix" "$root/flake.lock" "$tmp/"
+  [[ $(git hash-object --no-filters "$tmp/flake.nix" "$tmp/flake.lock") == "$hashes" ]] ||
+    die "flake.nix or flake.lock changed while it was being read; run the command again"
+
+  (cd "$tmp" && "$nix" --extra-experimental-features 'nix-command flakes' print-dev-env \
+    --no-update-lock-file --profile "$entry/profile" "path:$tmp") </dev/null >"$entry/env.sh.$$" ||
+    die "nix could not build the dev shell (the error is above)"
+  [[ -s $entry/env.sh.$$ ]] || die "nix print-dev-env printed nothing"
+  mv -f "$entry/env.sh.$$" "$entry/env.sh"
+  rm -rf "$tmp"
+  trap - EXIT
+
+  for old in "$cache"/"$format"-*/; do
+    old=${old%/}
+    [[ $old != "$entry" && -f $old/last-used ]] || continue
+    [[ -n $(find "$old/last-used" -mtime +14) ]] && rm -rf "$old"
+  done
+  return 0
+}
+
+# `-e` follows the profile link, so an entry whose store paths are gone is rebuilt.
+[[ -s $entry/env.sh && -e $entry/profile ]] || build_entry
+# A sandbox may allow reading the cache but not writing it.
+{ echo >"$entry/last-used"; } 2>/dev/null || true
+
+# The saved script makes its temporary directory under TMPDIR. As `nix` does on macOS, prefer /tmp to
+# the per-user directory, whose length leaves little room for a UNIX socket's path.
+[[ ${TMPDIR:-} != /var/folders/* ]] || unset TMPDIR
+
+# The saved script is written for the Flake's bash, not for macOS's 3.2.
+bash=$(sed -n "s/^BASH='\(.*\)'\$/\1/p;/^BASH=/q" "$entry/env.sh")
+[[ -x $bash ]] || die "no usable bash in $entry/env.sh; delete $entry and run the command again"
+# A script that does not load to its end must not leave the command to the host's tools. Its last lines
+# set NIX_BUILD_TOP, to nothing when TMPDIR cannot be written.
+# shellcheck disable=SC2016 # expanded by the inner bash
+exec "$bash" -c '
+  unset NIX_BUILD_TOP
+  source "$0" && [[ -n ${NIX_BUILD_TOP:-} ]] || {
+    echo "bin/dev: the dev shell did not load, so the command was not run; check TMPDIR, or delete ${0%/*}" >&2
+    exit 1
+  }
+  exec "$@"' "$entry/env.sh" "$@"

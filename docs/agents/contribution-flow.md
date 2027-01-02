@@ -94,8 +94,7 @@ silently".
   superseding the head makes this harmless. The trap is a push followed within seconds by
   `gh pr ready` on a non-release PR: both runs start in the same second, and the push's draft run
   can cancel the full one. `bin/ci-required` then prints FAILURE, and once the light run finishes
-  SKIPPED, so the head never gets a full result (#3267, 2026-11-15). A `release/**` PR is exempt,
-  because `cancel-in-progress` is off for it. To recover, re-run the run whose `CI required` job
+  SKIPPED, so the head never gets a full result (#3267, 2026-11-15). To recover, re-run the run whose `CI required` job
   concluded FAILURE. List the head's `CI required` checks with their suites (`gh api
   "repos/rigortype/rigor/commits/<full-head-sha>/check-runs?check_name=CI%20required&filter=all"
   --jq '.check_runs[]|[.conclusion,.check_suite.id]'`), then map the FAILURE one's suite to its

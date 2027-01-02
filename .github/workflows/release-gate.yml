@@ -44,12 +44,73 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
+  # ── Change detection ────────────────────────────────────────────
+  # Skip the heavy benchmark and OSS sweep when every file changed since
+  # the branch's last passing release-gate run is documentation, changelog
+  # or approval-queue metadata. Compares the two commits' trees directly
+  # (not merge-base) so a rebase that pulls in code changes still runs.
+  # Fails safe to run_heavy=true on workflow_dispatch, missing prior run,
+  # unreachable SHA, or any diff error.
+  changes:
+    name: Detect changes since last passing release gate
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run_heavy: ${{ steps.detect.outputs.run_heavy }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: false
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check changed files
+        id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if [ "${{ github.event_name }}" != "push" ]; then
+            echo "Non-push event (${{ github.event_name }}) — running all release-gate checks."
+            echo "run_heavy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          prev_sha=$(gh api "repos/$REPO/actions/workflows/release-gate.yml/runs?branch=$BRANCH&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null || true)
+          if [ -z "$prev_sha" ] || ! git cat-file -e "$prev_sha^{commit}" 2>/dev/null; then
+            echo "No reachable previous passing run (prev: '${prev_sha:-none}') — running all checks."
+            echo "run_heavy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! changed=$(git diff --name-only --no-renames "$prev_sha" "$GITHUB_SHA"); then
+            echo "Diff failed — failing safe to running all checks."
+            echo "run_heavy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Changed files since passing run $prev_sha:"
+          printf '%s\n' "$changed"
+          skip_re='^(CHANGELOG\.md|README\.md|plugins/README\.md|changelog\.d/.*|approval-queue\.d/.*|docs/.*)$'
+          non_docs=$(printf '%s\n' "$changed" | grep -vE "$skip_re" || true)
+          if [ -n "$non_docs" ]; then
+            echo "Non-doc files changed — running perf-bench and oss-sweep."
+            echo "run_heavy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only docs/changelog/approval-queue files changed since $prev_sha — skipping perf-bench and oss-sweep."
+            echo "run_heavy=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # ── Perf-regression benchmark (ADR-50 WD4) ──────────────────────
   perf-bench:
     name: Perf benchmark
+    needs: changes
+    if: needs.changes.outputs.run_heavy == 'true'
     runs-on: ubuntu-latest
     steps:
       # Full history, for its tags: tool/bench.rb `git archive`s the corpus
@@ -89,9 +150,10 @@ jobs:
           retention-days: 30
 
   # ── Gem build validation ────────────────────────────────────────
+  # Always runs because rigortype.gemspec ships README.md and docs/.
   gem-build:
     name: Gem build (advisory)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -122,6 +184,8 @@ jobs:
   # publish blocker.
   oss-sweep:
     name: OSS corpus sweep (advisory)
+    needs: changes
+    if: needs.changes.outputs.run_heavy == 'true'
     uses: ./.github/workflows/oss-sweep.yml
     with:
       ruby_version: ${{ inputs.oss_sweep_ruby || '4.0' }}
@@ -129,9 +193,9 @@ jobs:
   # ── Gate summary ─────────────────────────────────────────────────
   release-gate-summary:
     name: Release gate summary
-    needs: [perf-bench, gem-build, oss-sweep]
+    needs: [changes, perf-bench, gem-build, oss-sweep]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - name: Summarise
         env:

@@ -58,17 +58,16 @@ on:
 # commit-level status.
 #
 # Cancel an in-progress run on the same ref when a new commit arrives,
-# except for master and release-branch PRs, which run to completion (a
-# release PR is a publish candidate — its base gate must not be
-# cancelled mid-run; matched via head_ref now that release/** no longer
-# triggers a push run). Other PR heads cancel the stale run.
+# except on master itself (whose push commits keep their own completed
+# run). Superseded release-branch PR runs are cancelled too so a rebase
+# or metadata fix does not leave stale runs competing for runners.
 concurrency:
   # Master push runs get a per-commit group (#2140) so every merge commit keeps its own
   # completed run; every other ref, merge_group included, keeps the ref-keyed group.
   # master runs are no longer serialized: a burst of merges starts that many runs in parallel
   # (the maintainer's chosen trade-off, #2140).
   group: ${{ github.ref == 'refs/heads/master' && format('{0}-{1}-{2}', github.workflow, github.ref, github.sha) || format('{0}-{1}', github.workflow, github.ref) }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' && !startsWith(github.head_ref, 'release/') }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 permissions:
   contents: read

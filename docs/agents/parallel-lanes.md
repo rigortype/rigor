@@ -370,8 +370,9 @@ it. The earlier reviewer does not review the same head again.
 The reviewer is a fresh agent that did not write the change. Its brief gives
 the base commit, the PR and its issue, any edge-case table from coordinator step 2, and a first line
 telling it to load the skill. It also carries this floor inline, for a reviewer that cannot load the
-skill: every command through `bin/dev` (`nix develop --command` in a tree without it); no edits,
-pushes or comments on the PR; never `make verify`, `make check` or the whole suite; `references/` read-only; and "if the skill does not
+skill: every command through `bin/dev` (`nix develop --command` in a tree without it); no commits,
+pushes or comments on the PR, and no edit to a tracked file except a temporary one in the review
+worktree that removes part of the fix and is undone; never `make verify`, `make check` or the whole suite; `references/` read-only; and "if the skill does not
 load, read it with `git show origin/master:.claude/skills/rigor-reviewer/SKILL.md`; if that fails,
 stop and report". **When the PR edits the reviewer contract itself** — that skill, or the Pi harness
 and takt files that point at its § Report — the brief says to read the contract from `origin/master`

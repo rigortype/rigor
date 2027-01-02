@@ -11,7 +11,7 @@ module Rigor
   module Inference
     # Issue #4501 — an instance variable bound to `nil` past the self-calls in a statement call's receiver and
     # arguments (`$stdout.puts(reset)`, `[reset].size`). One such a call is proven ({SelfCallIvarWrites}) or seen
-    # ({.seen_writes}) to assign becomes untyped.
+    # ({.written_names}) to assign becomes untyped.
     #
     # It does not take its class-ivar seed, as past a bare `reset` ({InterveningIvarReset.widen}): the seed names
     # every type the class ever stores there, and a declared return type then disagrees with the ones `reset` does not

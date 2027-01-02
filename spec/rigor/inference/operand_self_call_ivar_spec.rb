@@ -108,6 +108,23 @@ RSpec.describe "An instance variable past a self-call in another call's operands
     expect(analyze(files: { "code.rb" => source }).diagnostics.map(&:rule)).not_to include("call.undefined-method")
   end
 
+  it "makes the variable untyped, so a branch on it may go either way" do
+    expect(rows("@x = nil\n$stdout.puts(reset)\nv = @x\ndump_type(v)")).to eq(["dump_type: Dynamic[top]"])
+    branch = "@x = nil\n$stdout.puts(%s)\nt = @x.nil? ? \"ok\" : nil\nt.upcase"
+    expect(rows(format(branch, "reset"), rule: "call.possible-nil-receiver")).to match([/possible nil receiver/])
+    expect(rows(format(branch, "quiet"), rule: "call.possible-nil-receiver")).to eq([])
+  end
+
+  it "counts any value a callee assigns, whatever it assigns last" do
+    expect(after("def callee = (@x = build; @x = nil)")).to eq([])
+  end
+
+  it "stops following self-calls at a budget" do
+    chain = ->(size) { (1..size).map { |i| "def c#{i} = c#{i + 1}" }.join("\n") + "\ndef c#{size + 1} = (@x = build)" }
+    expect(after("def callee = c1\n#{chain.call(5)}")).to eq([])
+    expect(after("def callee = c1\n#{chain.call(40)}")).to match(nil_report)
+  end
+
   it "holds in a class method" do
     methods = "1\nend\ndef self.fill = (@z = 1.to_s)\ndef self.idle = 1\ndef self.go\n@z = nil\n" \
               "$stdout.puts(%s)\n@z.upcase"
@@ -117,7 +134,9 @@ RSpec.describe "An instance variable past a self-call in another call's operands
 
   it "leaves a variable that is not nil at its type" do
     ["$stdout.puts(reset)", "$stdout.puts(build)", "[reset].each { 1 }"].each do |call|
-      expect(rows("@x = 2\n#{call}\nv = @x\ndump_type(v)")).to eq(["dump_type: 2"])
+      %w[2 false].each do |value|
+        expect(rows("@x = #{value}\n#{call}\nv = @x\ndump_type(v)")).to eq(["dump_type: #{value}"])
+      end
     end
   end
 

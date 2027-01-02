@@ -199,8 +199,8 @@ number. The script's header has the design and its limits, including why claims 
    [`rigor-lane`](../../.claude/skills/rigor-lane/SKILL.md) skill. Do not paste the contract; the
    skill is the one copy. Every brief still carries this floor inline, because a lane that cannot load
    the skill falls back on `AGENTS.md`, which ends a change at its landing: every command through
-   `bin/dev`; never `make verify`, `make check` or the whole suite; `references/`
-   read-only; push only with `bin/lane-push`; never `gh pr ready`, a merge or `bin/land-pr`; no version
+   `bin/dev` (`nix develop --command` in a tree without it); never `make verify`, `make check` or
+   the whole suite; `references/` read-only; push only with `bin/lane-push`; never `gh pr ready`, a merge or `bin/land-pr`; no version
    bump, `CHANGELOG.md` edit or `rake release`; commit with the configured identity, never `--author=`
    or `GIT_*`; and "if the skill does not load, read it with
    `git show origin/master:.claude/skills/rigor-lane/SKILL.md`; if that fails, stop and report".
@@ -370,8 +370,8 @@ it. The earlier reviewer does not review the same head again.
 The reviewer is a fresh agent that did not write the change. Its brief gives
 the base commit, the PR and its issue, any edge-case table from coordinator step 2, and a first line
 telling it to load the skill. It also carries this floor inline, for a reviewer that cannot load the
-skill: every command through `bin/dev`; no edits, pushes or comments on the PR; never
-`make verify`, `make check` or the whole suite; `references/` read-only; and "if the skill does not
+skill: every command through `bin/dev` (`nix develop --command` in a tree without it); no edits,
+pushes or comments on the PR; never `make verify`, `make check` or the whole suite; `references/` read-only; and "if the skill does not
 load, read it with `git show origin/master:.claude/skills/rigor-reviewer/SKILL.md`; if that fails,
 stop and report". **When the PR edits the reviewer contract itself** — that skill, or the Pi harness
 and takt files that point at its § Report — the brief says to read the contract from `origin/master`

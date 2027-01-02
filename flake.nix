@@ -29,6 +29,8 @@
         };
     in
     {
+      # `bin/dev` evaluates this shell from flake.nix and flake.lock alone and
+      # caches it by their content, so it must read no other file here.
       devShells = forAllSystems (system:
         let
           pkgs = import nixpkgs { inherit system; };

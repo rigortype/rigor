@@ -28,6 +28,7 @@ RSpec.describe "bin/dev" do
     File.write(File.join(tmp, "stub", "nix"), <<~SH)
       #!/usr/bin/env bash
       [[ -z ${NIX_FAIL:-} ]] || { echo "error: stub failure" >&2; exit 1; }
+      args="$*"
       while [[ $# -gt 0 ]]; do
         case $1 in
           --profile) profile=$2; shift ;;
@@ -38,7 +39,10 @@ RSpec.describe "bin/dev" do
       echo "$(cd "$flake" && ls *.* | grep -v '^env.sh$' | xargs)" >>"$NIX_LOG"
       ln -sfn "$NIX_STORE_STUB" "$profile"
       echo "BASH='$(command -v bash)'"
+      echo "$args" >"$NIX_LOG.args"
       echo "export DEV_SHELL='$(cat "$flake/flake.lock")'"
+      echo 'export SEEN_TMPDIR="${TMPDIR-unset}"'
+      echo 'export NIX_BUILD_TOP="${BUILD_TOP_STUB-set}"'
     SH
     FileUtils.chmod(0o755, File.join(tmp, "stub", "nix"))
   end
@@ -114,6 +118,71 @@ RSpec.describe "bin/dev" do
     expect(out).to eq("")
     expect(err).to include("error: stub failure", "could not build the dev shell")
     expect(dev("echo", "ran").first).to eq("ran\n")
+  end
+
+  it "does not run the command when the saved script is damaged, even inside a dev shell" do
+    dev("true")
+    script = Dir.glob(File.join(cache, "*", "env.sh")).first
+    whole = File.read(script)
+    [whole.lines.first(2).join, "#{whole.lines.first}X='unterminated\n"].each do |damaged|
+      File.write(script, damaged)
+      out, err, status = dev("echo", "ran", with: { "NIX_BUILD_TOP" => "outer" })
+      expect(status).not_to be_success
+      expect(out).to eq("")
+      expect(err).to include("the command was not run", File.dirname(script))
+    end
+  end
+
+  it "does not run the command when the shell could not make its temporary directory" do
+    out, err, status = dev("echo", "ran", with: { "BUILD_TOP_STUB" => "" })
+    expect(status).not_to be_success
+    expect(out).to eq("")
+    expect(err).to include("check TMPDIR")
+  end
+
+  it "saves nothing when the Flake changes while it is being copied" do
+    cp = File.join(tmp, "stub", "cp")
+    File.write(cp, "#!/bin/sh\nPATH=/usr/bin:/bin cp \"$@\"\nfor d; do :; done\necho changed >\"$d/flake.nix\"\n")
+    FileUtils.chmod(0o755, cp)
+    out, err, status = dev("echo", "ran")
+    expect(status).not_to be_success
+    expect(out).to eq("")
+    expect(err).to include("changed while it was being read")
+    expect(evaluations).to be_empty
+  end
+
+  it "asks nix to fail rather than resolve a lock other than the committed one" do
+    dev("true")
+    expect(File.read("#{log}.args")).to include("--no-update-lock-file")
+  end
+
+  it "drops macOS's long per-user TMPDIR, as nix does, and keeps any other" do
+    seen = ["/var/folders/x/T", tmp].map do |dir|
+      dev("sh", "-c", 'echo "$SEEN_TMPDIR"', with: { "TMPDIR" => dir }).first.chomp
+    end
+    expect(seen).to eq(["unset", tmp])
+  end
+
+  it "works with a cache path that is not a valid URL" do
+    odd = File.join(tmp, "o'b #1 50%")
+    2.times { expect(dev("echo", "ran", with: { "XDG_CACHE_HOME" => odd }).first).to eq("ran\n") }
+    expect(evaluations.size).to eq(1)
+    expect(File.read("#{log}.args")[/path:.*/]).to match(%r{\Apath:[\w./-]+\Z})
+  end
+
+  it "refuses to run through a link, which would look for the Flake beside the link" do
+    link = File.join(tmp, "dev-link")
+    File.symlink(File.join(root, "bin/dev"), link)
+    out, err, status = Open3.capture3(env, link, "echo", "ran")
+    expect(status).not_to be_success
+    expect(out).to eq("")
+    expect(err).to include("not through a link")
+  end
+
+  it "marks a failed build's entry as used, so a later build prunes it" do
+    dev("true", with: { "NIX_FAIL" => "1" })
+    expect(Dir.glob(File.join(cache, "*", "last-used")).size).to eq(1)
+    expect(Dir.glob(File.join(cache, "*", "env.sh*"))).to be_empty
   end
 
   it "removes an entry unused for 14 days when it builds another, and keeps a recent one" do

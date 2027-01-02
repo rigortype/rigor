@@ -16,7 +16,7 @@ the code being rewritten under it, and a branch with its own
 `Gemfile.lock` can `bundle install` without touching anyone else.
 
 ```sh
-bin/rigor-worktree [--with-references] [--with-tools] <branch> [start-point]
+bin/dev bin/rigor-worktree [--with-references] [--with-tools] <branch> [start-point]
 ```
 
 - `<branch>` — an existing branch is checked out; a new name is created
@@ -139,7 +139,7 @@ The CoW clone's disk is reclaimed with the directory.
 
 ## Quick checklist
 
-- `bin/rigor-worktree <branch>` — bundle cloned, `.bundle/config` copied,
+- `bin/dev bin/rigor-worktree <branch>` — bundle cloned, `.bundle/config` copied,
   `git status` clean.
 - Add `--with-references` if any gate this branch runs reads a
   `references/` checkout; otherwise expect silent skips.

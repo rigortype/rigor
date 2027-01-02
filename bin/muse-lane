@@ -263,7 +263,7 @@ You are the reviewer of pull request #${review_pr}, a fresh agent that did not w
 
 ${contract_line}
 
-Floor, whether or not the skill loads: run every command as \`bin/dev <cmd>\` with stdin from /dev/null; make no edits, pushes or comments on the PR; never run make verify, make check or the whole suite; references/ is read-only; put fixtures and scratch files under tmp/ in this worktree. Do not remove this worktree; whoever started you does. If a command fails with a DNS or sandbox error, say which check could not run and never count it as passed. PR #${review_pr} is held by the coordinator for this round, or by nobody; it is not yours to take, drop or steal, and neither is any other number.
+Floor, whether or not the skill loads: run every command as \`bin/dev <cmd>\` (\`nix develop --command <cmd>\` when this tree has no bin/dev) with stdin from /dev/null; make no edits, pushes or comments on the PR; never run make verify, make check or the whole suite; references/ is read-only; put fixtures and scratch files under tmp/ in this worktree. Do not remove this worktree; whoever started you does. If a command fails with a DNS or sandbox error, say which check could not run and never count it as passed. PR #${review_pr} is held by the coordinator for this round, or by nobody; it is not yours to take, drop or steal, and neither is any other number.
 
 Return the report in the skill's fixed shape, its first line exactly \`Severe N | Moderate N | Minor N | Nit N\`, and write the same report to tmp/review-report.md in this worktree.${extra}
 EOF
@@ -282,7 +282,7 @@ else
   IFS= read -r -d '' prompt <<EOF || true
 You are a Rigor lane. Your workspace is this git worktree (branch ${branch}); work only here. Load the rigor-lane skill first (read .claude/skills/rigor-lane/SKILL.md if your harness does not load it); the worktree it tells you to create already exists, so skip that step and work here. Then read AGENTS.md and docs/agents/parallel-lanes.md before you act.
 
-Rules that bind you: run every development command as \`bin/dev <cmd>\` with stdin from /dev/null; do not run make verify, make check or the whole suite (use make verify-quick between edits; bin/lane-push runs make verify-changed before it pushes, so do not run that separately first); never edit references/; push only with bin/lane-push and open a Draft PR; never merge. The numbers claimed for session ${session_id}: ${claimed_line}. Take the claim for the pull request you open, at gh pr create, with bin/rigor-claim take --pr <number>; do not take, drop or steal any other number. If a network command fails with a DNS or sandbox error, report it and stop instead of working around it.
+Rules that bind you: run every development command as \`bin/dev <cmd>\` (\`nix develop --command <cmd>\` when this tree has no bin/dev) with stdin from /dev/null; do not run make verify, make check or the whole suite (use make verify-quick between edits; bin/lane-push runs make verify-changed before it pushes, so do not run that separately first); never edit references/; push only with bin/lane-push and open a Draft PR; never merge. The numbers claimed for session ${session_id}: ${claimed_line}. Take the claim for the pull request you open, at gh pr create, with bin/rigor-claim take --pr <number>; do not take, drop or steal any other number. If a network command fails with a DNS or sandbox error, report it and stop instead of working around it.
 
 Your task:
 

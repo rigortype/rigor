@@ -459,8 +459,7 @@ context one click away.
 - [`docs/adr/3-type-representation.md`](3-type-representation.md) — type-object representation and OQ1/OQ2 rationale.
 - [`docs/adr/15-ractor-concurrency.md`](15-ractor-concurrency.md) — Environment-split / Ractor-pool migration plan.
 - [`docs/internal-spec/internal-type-api.md`](../internal-spec/internal-type-api.md) — type-object public contract.
-- [`docs/internal-spec/implementation-expectations.md`](../internal-spec/implementation-expectations.md) — engine-surface contract.
-- [`docs/internal-spec/inference-engine.md`](../internal-spec/inference-engine.md) — `Scope#type_of` public contract.
+- [`docs/internal-spec/inference-engine.md`](../internal-spec/inference-engine.md) — `Scope#type_of` and engine-surface public contract.
 - [`docs/type-specification/relations-and-certainty.md`](../type-specification/relations-and-certainty.md) — subtyping, gradual consistency, trinary semantics.
 - [`docs/type-specification/value-lattice.md`](../type-specification/value-lattice.md) — `Dynamic[T]` algebra.
 - [`docs/type-specification/normalization.md`](../type-specification/normalization.md) — deterministic normalization rules.

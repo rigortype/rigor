@@ -122,14 +122,11 @@ corpus. Cross-references:
 
 - **ADR-2 — Extension API** ([`docs/adr/2-extension-api.md`](../docs/adr/2-extension-api.md))
   is the binding design document for the plugin contract.
-- **`docs/internal-spec/plugin.md`** — slice-1 normative
-  surface (registration, manifest, services, registry).
-- **`docs/internal-spec/plugin-trust.md`** — slice-2 normative
-  surface (`TrustPolicy`, `IoBoundary`).
-- **`docs/internal-spec/flow-contribution-merger.md`** — slice-3
-  contribution merger.
-- **`docs/internal-spec/plugin-cache-producers.md`** — slice-6
+- **`docs/internal-spec/plugin.md`** — registration, manifest, services,
+  registry, trust / I/O policy (`TrustPolicy`, `IoBoundary`), and
   cache-producer surface (`producer` DSL, `cache_for`).
+- **`docs/internal-spec/flow-contribution.md`** — flow-contribution
+  bundle and merger policy.
 - **`spec/rigor/public_api_drift_spec.rb`** pins every public
   namespace these walkthroughs touch.
 

@@ -9,7 +9,7 @@ module Rigor
     # The merge result is a sibling shape of {FlowContribution} — the analyzer reads from it to drive narrowing
     # / dispatch / diagnostics, and the formatter reads from it to surface plugin / RBS::Extended provenance.
     # The shape is derived per ADR-2 § "Plugin Contribution Merging"; see
-    # [`docs/internal-spec/flow-contribution-merger.md`](../../../docs/internal-spec/flow-contribution-merger.md)
+    # [`docs/internal-spec/flow-contribution.md`](../../../docs/internal-spec/flow-contribution.md)
     # for the slice-3 normative description.
     class MergeResult
       attr_reader :return_type, :truthy_facts, :falsey_facts, :post_return_facts,

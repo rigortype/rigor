@@ -83,7 +83,7 @@ does in Steins and the RFC); no class-body / load-time effects in v1 (method bod
 
 | Existing term | Where | Meaning today |
 | --- | --- | --- |
-| **effect model** | [implementation-expectations.md](../internal-spec/implementation-expectations.md) § engine surface; handbook [appendix-type-theory § Effect systems](../handbook/appendix-type-theory.md) | engine-internal mutation / non-local-exit / closure-escape / invalidation facts, "not part of an authored signature" |
+| **effect model** | [inference-engine.md](../internal-spec/inference-engine.md); handbook [appendix-type-theory § Effect systems](../handbook/appendix-type-theory.md) | engine-internal mutation / non-local-exit / closure-escape / invalidation facts, "not part of an authored signature" |
 | **flow effect**, **flow-effect bundle** | [rbs-extended.md § Flow effects](../type-specification/rbs-extended.md), `Rigor::FlowContribution` | narrowing facts (predicate / assert) plus the mutation / invalidation / exceptional slots |
 | **envelope** | `CONTEXT.md` (`Dynamic[T]` "believed within envelope `T`"), ADR-100 "FP envelope", dependency-source "implementation envelope" | three unrelated senses already |
 

@@ -20,7 +20,7 @@ in § Consequences ("`internal-spec`'s other documents were not swept") was work
 ([#163](https://github.com/rigortype/rigor/issues/163); ledger:
 [`docs/notes/20260725-internal-spec-status-fidelity-sweep.md`](../notes/20260725-internal-spec-status-fidelity-sweep.md)).
 The *claimed-but-never-implemented* class recurred exactly once —
-[`implementation-expectations.md`](../internal-spec/implementation-expectations.md) § Engine surface,
+`implementation-expectations.md` (since retired into [`inference-engine.md`](../internal-spec/inference-engine.md)) § Engine surface,
 where the incomplete-inference result carrier and the *inference* half of capability roles both name
 surfaces absent from all of `lib/`. Three of the five findings were a class this ADR did not
 anticipate:

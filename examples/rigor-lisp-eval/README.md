@@ -93,10 +93,9 @@ in-repo source.
 These surfaces exist in v0.1.0 but the example does not use
 them. Each is documented separately:
 
-- `Plugin::Base.producer` / `#cache_for` — cache producers
-  (`docs/internal-spec/plugin-cache-producers.md`).
-- `Plugin::TrustPolicy` / `Plugin::IoBoundary` — declarative
-  read-scope policy (`docs/internal-spec/plugin-trust.md`).
+- `Plugin::Base.producer` / `#cache_for` and `Plugin::TrustPolicy` /
+  `Plugin::IoBoundary` — cache producers and declarative read-scope
+  policy (`docs/internal-spec/plugin.md`).
 
 The Lisp interpreter is purely AST-driven, has no I/O, and is
 fast enough not to need caching, so the example stays

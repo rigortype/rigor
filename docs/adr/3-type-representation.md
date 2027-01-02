@@ -50,7 +50,7 @@ The rest of this ADR records the design rationale, the working decisions, the re
 
 The decided parts of the internal type representation — immutable value objects, structural equality, no inheritance between type classes, capability queries returning `Rigor::Trinary`, refinement projections returning `Array<Type>`, compound forms as wrappers, relational queries returning result objects, factory-routed normalization, the method surface, the module layout, and the diagnostics-display routing — are normative in [`docs/internal-spec/internal-type-api.md`](../internal-spec/internal-type-api.md). Engine and plugin code MUST follow that document. This ADR is retained for design rationale, the rejected/deferred options below, and the planning checklist; it MUST NOT be treated as binding for the contracts that have moved.
 
-The engine-surface contract that surrounds those type objects (`Scope`, fact store, effect model, capability-role inference, normalization, RBS erasure routing, public stability rules) is normative in [`docs/internal-spec/implementation-expectations.md`](../internal-spec/implementation-expectations.md).
+The engine-surface contract that surrounds those type objects (`Scope`, fact store, effect model, normalization, RBS erasure routing, public stability rules) is normative in [`docs/internal-spec/inference-engine.md`](../internal-spec/inference-engine.md) and [`docs/internal-spec/effect-summaries.md`](../internal-spec/effect-summaries.md).
 
 ## Working Decisions
 
@@ -217,7 +217,7 @@ After the OQ3 slices land, subsequent work expands the catalogue: container shap
 Rigor documents:
 
 - [`docs/internal-spec/internal-type-api.md`](../internal-spec/internal-type-api.md) — normative public contract for the type-object surface decided by this ADR.
-- [`docs/internal-spec/implementation-expectations.md`](../internal-spec/implementation-expectations.md) — engine-surface contract that surrounds the type objects.
+- [`docs/internal-spec/inference-engine.md`](../internal-spec/inference-engine.md) — engine-surface contract that surrounds the type objects.
 - [`docs/adr/1-types.md`](1-types.md) — type-model semantics, dynamic-origin algebra, trinary certainty.
 - [`docs/adr/2-extension-api.md`](2-extension-api.md) — extension surface that consumes Type values; *Type System Object Model* and *Scope Object* sections.
 - [`docs/type-specification/relations-and-certainty.md`](../type-specification/relations-and-certainty.md) — subtyping, gradual consistency, trinary certainty.

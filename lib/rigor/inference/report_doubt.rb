@@ -118,7 +118,8 @@ module Rigor
       BINDERS = Set[*PLAIN_WRITES.keys, *COMPOUND_WRITES.keys, *SLOT_WRITES, *DESTRUCTURING].freeze
       SEQUENCE = Set[:sequence].freeze
       NONE = [].freeze
-      private_constant :SEQUENCE, :NONE, :MATCH_DATA_REF, :READS, :TARGETS, :PLAIN_WRITES, :COMPOUND_WRITES, :SLOT_WRITES,
+      private_constant :SEQUENCE, :NONE, :MATCH_DATA_REF, :READS, :TARGETS, :PLAIN_WRITES, :COMPOUND_WRITES,
+                       :SLOT_WRITES,
                        :DESTRUCTURING, :BINDERS
 
       module_function

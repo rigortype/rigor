@@ -26,21 +26,22 @@ module Rigor
       #   element is left gradual ({RemoverNarrowing.narrow}).
       module NilRemoval
         CARRIERS = %w[Array Hash Set].freeze
-        # The selectors every core collection that has them answers with no result but the ones a block admits
-        # ({.releases_receiver?}, {.new_container?}), by whether the call has a block. An Enumerator holds its receiver
-        # (`a.enum_for(:map!)` writes it), and the block form of a call that answers one does not.
-        SELECTORS = lambda do |&test|
-          names = CARRIERS.flat_map { |class_name| Effects::ObjectEffects::TABLE.selectors(class_name) }.uniq
-          [true, false].to_h do |block|
-            found = names.select do |name|
-              CARRIERS.filter_map { |class_name| Effects::ObjectEffects.row(class_name, name) }
-                      .all? { |row| test.call(row.values("result") - (block ? ["holds_self"] : [])) }
-            end
-            [block, found.to_set.freeze]
-          end.freeze
-        end
-        RELEASING = SELECTORS.call { |results| !results.intersect?(%w[self self_block holds_self]) }
-        COPYING = SELECTORS.call { |results| (results - %w[fresh fresh_parts]).empty? }
+        SELECTORS = CARRIERS.flat_map { |name| Effects::ObjectEffects::TABLE.selectors(name) }.uniq.freeze
+        # What the core collections that have a selector answer it with, by selector.
+        RESULTS = SELECTORS.to_h do |name|
+          rows = CARRIERS.filter_map { |class_name| Effects::ObjectEffects.row(class_name, name) }
+          [name, rows.flat_map { |row| row.values("result") }.freeze]
+        end.freeze
+        # The selectors of {.releases_receiver?} and {.new_container?}, by whether the call has a block. An Enumerator
+        # holds its receiver (`a.enum_for(:map!)` writes it), and the block form of a call that answers one does not.
+        RELEASING = {
+          true => RESULTS.reject { |_, results| results.intersect?(%w[self self_block]) }.keys.to_set.freeze,
+          false => RESULTS.reject { |_, results| results.intersect?(%w[self self_block holds_self]) }.keys.to_set.freeze
+        }.freeze
+        COPYING = {
+          true => RESULTS.select { |_, found| (found - %w[fresh fresh_parts holds_self]).empty? }.keys.to_set.freeze,
+          false => RESULTS.select { |_, found| (found - %w[fresh fresh_parts]).empty? }.keys.to_set.freeze
+        }.freeze
         LOCAL_BINDS = [Prism::LocalVariableWriteNode, Prism::LocalVariableOrWriteNode,
                        Prism::LocalVariableAndWriteNode].freeze
         ELEMENT_PATTERNS = [Prism::ArrayPatternNode, Prism::FindPatternNode, Prism::HashPatternNode].freeze
@@ -50,7 +51,7 @@ module Rigor
           run_scoped: true, audit: "nil removal holders",
           reason: "keyed by the body node; the holders are a pure function of the body"
         )
-        private_constant :CARRIERS, :SELECTORS, :RELEASING, :COPYING, :LOCAL_BINDS, :ELEMENT_PATTERNS, :CACHE
+        private_constant :CARRIERS, :SELECTORS, :RESULTS, :RELEASING, :COPYING, :LOCAL_BINDS, :ELEMENT_PATTERNS, :CACHE
 
         module_function
 

@@ -3,7 +3,6 @@
 require "prism"
 
 require_relative "../type"
-require_relative "operand_ivar_rewrites"
 require_relative "reflective_ivar_write"
 require_relative "refined_dispatch/own_method"
 require_relative "self_call_ivar_writes"
@@ -132,26 +131,6 @@ module Rigor
       end
       private_class_method :plain_class?, :module_subclass?, :module_entry?, :module_like?
 
-      # `scope` past the calls in a statement call's receiver and arguments, none of which reset anything by itself:
-      # issue #1402 — a `yield`, a `super` or a proc's call (`@items << yield`, `log(blk.call)`, `items.each(&blk)`)
-      # widens every narrowed name; issue #4501 — an implicit-self or `self.` call (`$stdout.puts(reset)`,
-      # `[reset].size`) widens the names it may write. Both widen as {.after_operand} does past a condition's calls,
-      # but for what the calls are not seen to write ({OperandIvarRewrites.unshown}).
-      def after_operands(call_node, scope)
-        return scope unless narrowed_ivars?(scope)
-
-        block = call_node.block if call_node.block.is_a?(Prism::BlockArgumentNode)
-        operands = [call_node.receiver, call_node.arguments, block].compact
-        calls = operands.flat_map { |operand| candidate_calls(operand, false, scope) }
-                        .reject { |call| OperandIvarRewrites.identity_call?(call, scope) }
-        calls << block if block&.expression.is_a?(Prism::LocalVariableReadNode)
-        return scope if calls.empty?
-
-        kept = OperandIvarRewrites.after_all(operands, calls)
-        unshown = OperandIvarRewrites.unshown(scope, calls) - kept
-        OperandIvarRewrites.bounded(scope, widen_past(calls, scope, kept: kept | unshown), unshown)
-      end
-
       # Issue #1402 — `scope` past a call on another receiver whose literal block may make a {.candidate?} call
       # (`[1].each { reset }`, `items.each { yield }`): {.widen} over the names those calls may write, as
       # {.after_operand} widens past the calls in a condition. In a block that runs on another object
@@ -188,7 +167,6 @@ module Rigor
           effects.with(written: effects.written - kept)
         end
       end
-      private_class_method :widen_past
 
       # `scope` with each instance variable narrowed below its class-ivar seed widened back over the seed. The block
       # answers the names the call may write, or nil for any; it runs at most once, and only when an instance
@@ -354,7 +332,6 @@ module Rigor
           !local_type.nil? && local_type != seed_type
         end
       end
-      private_class_method :narrowed_ivars?
 
       def class_ivar_seed(scope)
         self_type = scope.self_type

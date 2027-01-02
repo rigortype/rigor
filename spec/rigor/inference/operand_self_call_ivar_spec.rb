@@ -110,6 +110,33 @@ RSpec.describe "An instance variable past a self-call in another call's operands
     end
   end
 
+  it "takes a proven write from a method the class's own hides" do
+    source = <<~RUBY
+      module Pre
+        def reset = (@x = "s")
+      end
+
+      class Prepended
+        prepend Pre
+        def initialize = (@x = 0)
+        def reset = 1
+
+        def run
+          @x = 0
+          $stdout.puts(reset)
+          @x.upcase
+        end
+      end
+    RUBY
+    expect(analyze(files: { "code.rb" => source }).diagnostics.map(&:rule)).not_to include("call.undefined-method")
+  end
+
+  it "may be nil in a test past a `yield`, whose block may write anything" do
+    ["$stdout.puts(yield)", "[yield].each { 1 }"].each do |call|
+      expect(rows("@x = \"a\"\n#{call}\nr = @x ? 1 : 2\ndump_type(r)")).to eq(["dump_type: 1 | 2"])
+    end
+  end
+
   it "keeps the value's truthiness in a type" do
     expect(rows("@x = 2\n$stdout.puts(build)\nv = @x || [nil, 1].sample\ndump_type(v)")).to eq(["dump_type: 2"])
   end

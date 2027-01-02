@@ -74,6 +74,7 @@ require_relative "mutation_widening"
 require_relative "out_buffer_mutation"
 require_relative "narrowing"
 require_relative "operand_chain_effects"
+require_relative "operand_ivar_rewrites"
 require_relative "popped_element"
 require_relative "unmatched_case"
 require_relative "operand_walk"
@@ -5396,7 +5397,7 @@ module Rigor
           invoked = invoked.forget_guard_narrowings
         end
         # Issue #4501 — the block reads the instance variables as the operands left them: `[reset].each { @x.size }`.
-        invoked = InterveningIvarReset.after_operands(node, invoked) if node.block.is_a?(Prism::BlockNode)
+        invoked = OperandIvarRewrites.before_block(node, invoked) if node.block.is_a?(Prism::BlockNode)
         return invoked unless invoked.last_line_bound? && LastLine.operands_may_set?(node, scope)
 
         invoked.forget_last_line
@@ -5487,7 +5488,7 @@ module Rigor
       # block makes one ({InterveningIvarReset.after_block}: `[1].each { reset }`). Both widen as a condition's
       # calls do, marking a binding whose narrowing had ruled `nil` out, since the code they run is far more often
       # code that leaves the variable alone. A call in the call's receiver or arguments widens the same way
-      # ({InterveningIvarReset.after_operands}: `puts(yield)`, and since issue #4501 `$stdout.puts(reset)`); for a
+      # ({OperandIvarRewrites.after_operands}: `puts(yield)`, and since issue #4501 `$stdout.puts(reset)`); for a
       # call with a literal block {#forget_operand_specials} did it before the block ran.
       #
       # Issue #2039 — an implicit-self or `self.` call marks on the same rule only when its write set is unproven
@@ -5505,9 +5506,8 @@ module Rigor
           else
             InterveningIvarReset.after_block(call_node, current_scope)
           end
-        return widened if call_node.block.is_a?(Prism::BlockNode)
 
-        InterveningIvarReset.after_operands(call_node, widened)
+        OperandIvarRewrites.after_operands(call_node, widened)
       end
 
       # Issue #1596 — the ivars the implicit-self / `self.` call `call_node` may write, or nil when that is not proven

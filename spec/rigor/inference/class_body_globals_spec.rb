@@ -176,6 +176,16 @@ RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
       "$c.nil?" => %w[nil nil nil nil] }.each { |body, types| expect(dumps(format(source, body))).to eq(types) }
   end
 
+  # No `def` table places the write in the block, so a method name reaches it nowhere; a proc's call may run it.
+  it "reaches a write in a block at the top level through a proc's call alone" do
+    source = "$a = nil\n[1].each { $a = 1 } if ARGV.any?\n$a = nil\nblk = proc { 1 }\n%s\ndump_type($a)"
+    { "class Foo; send(ARGV.join); end" => ["nil"], "class << blk; send(ARGV.join); end" => ["nil"],
+      "class Foo; b = proc { 1 }; b.call; end" => [untyped],
+      "class Foo; b = proc { 1 }; [1].each(&b); end" => [untyped] }.each do |body, types|
+      expect(dumps(format(source, body))).to eq(types)
+    end
+  end
+
   it "follows a call in a nested body, and one on a receiver nothing types" do
     prologue = "def set_x = $x = 5\n$x = nil\n"
     ["class << self; puts set_x; end", "ARGV.frozen?.then { |a| UNKNOWN.run(a) }"].each do |body|

@@ -70,32 +70,25 @@ module Rigor
       # True when running `node`, typed in `scope`, may reach a project method that writes `name` (see the module
       # comment).
       def may_write?(node, name, scope)
-        writers = writers(scope, name)
-        # Asked first: a program's test files write many globals only in blocks, and the scan below is the dear part.
-        return false if writers.empty? || (writers == UNPLACED && !runs_unseen_code?(node, scope))
-
-        !reached(node, [name], scope).empty?
+        !writers(scope, name).empty? && !reached(node, [name], scope).empty?
       end
 
       # Those of `names`, each a global some project method writes, that {.may_write?} answers true for. The node is
       # scanned and searched once, however many names it is asked about.
       def reached(node, names, scope)
-        return NONE unless GuardRebinding.may_rebind?(node, scope)
-
         table = writer_table(scope)
-        unseen = runs_unseen_code?(node, scope)
-        unresolved = unresolved_call?(node, scope)
-        open = names.select do |name|
-          writers = table[name]
-          next false if writers == UNPLACED && !unseen
+        # Asked first: a program's test files write many globals only in blocks, and the scan below is the dear part.
+        names = names.reject { |name| table[name] == UNPLACED && !runs_unseen_code?(node, scope) }
+        return NONE if names.empty? || !GuardRebinding.may_rebind?(node, scope)
+        return names if unresolved_call?(node, scope)
 
-          unresolved || writers.include?(nil) || (unseen && unseen_writer?(writers, name, node, scope))
+        unseen = runs_unseen_code?(node, scope)
+        open = names.select do |name|
+          table[name].include?(nil) || (unseen && unseen_writer?(table[name], name, node, scope))
         end
         return open if open.size == names.size
 
-        sought = names.reject { |name| open.include?(name) || table[name] == UNPLACED }
-        found = Search.new(scope, sought).reached(node)
-        open.empty? ? found : open + found
+        open + Search.new(scope, names - open).reached(node)
       end
 
       # Whether `node` holds a `yield` or a `super` of its own method, or runs or forwards a block it holds in a local.
@@ -273,8 +266,6 @@ module Rigor
 
         # The globals sought that `node` may reach a writer of.
         def reached(node)
-          return @found if @sought.empty?
-
           scan(node)
           until @queue.empty?
             name = @queue.shift

@@ -33,7 +33,6 @@ open_issues:
   2701: "Alias floor: a local copied from a method parameter a callee writes"
   2702: "Alias floor: a mutation by name leaves a non-local holder, Hash value or block parameter stale"
   2703: "Alias floor: a conversion or bound-method receiver is not traced to the local"
-  2806: A literal instance_variable_set before a raising call is not seen by the rescue clause
   2913: Constant[Set] is not widened by closure, &:sym, method(...), instance_eval or def-mutated-global escapes
   2923: Rescue/ensure raise-point set does not cover ensure entries or block-body raises
   3106: ensure reads the body's normal-exit slot narrowing, missing the raise path
@@ -44,7 +43,6 @@ open_issues:
   3134: String-form instance_eval/class_eval that mutates a cvar is invisible
   3136: A cvar or global that a block only rewrites (map!) keeps its pre-call contents
   3172: Non-local content mutation is missed through an alias, an element receiver, an argument pass, or a def
-  3343: "Loop content join: for has no rebind fixpoint, a nested block local counts as the loop's, and a block-introduced local stores as Dynamic"
   3351: "Known limitation: the non-empty-array fact can be stale after a mutation through an unlinked alias"
   3630: "Unique-borrow floor: two call results, a callee default alias and a constant holder keep the argument precise"
   3646: "MUT floor (ADR-135 option 1b): key-set folds stay after a callee adds or removes a hash key"
@@ -52,6 +50,7 @@ open_issues:
   3779: Make the run-point predicate total and conversion-aware; one deferred-body entry rule
   3789: Route control-flow edges from whole source scopes, not name lists (ADR-139)
   3794: A global written in a block reads stale or Dynamic depending on unrelated project code
+  4303: "Writes in operand positions the evaluator still does not thread: compound attribute write, rescue exception list, yield, super, regexp interpolation, reflective ivar write"
 
 # Rules a `withheld(rule)` row may name: the floor that gave up the precise fact.
 withheld_rules:

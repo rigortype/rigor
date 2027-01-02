@@ -85,7 +85,8 @@ class MutationCacheGate
 
   # Writing the wrapper in a temp directory shifts `exclude_base` there (and `config_display_path` to the
   # wrapper, which `warm_snapshot` discards and all three `coverage` arms share), so relative `exclude:`
-  # patterns that do not start with `**/` are anchored to the discovered config's directory.
+  # patterns are anchored to the discovered config's directory. Leading `**/` patterns expand to both
+  # `<base>/<rest>` and `<base>/**/<rest>` so they match top-level paths without matching ancestor dirs.
   def isolated_config_hash
     base = Rigor::Configuration.discover
     config = { "cache" => { "path" => @cache_dir } }
@@ -104,11 +105,17 @@ class MutationCacheGate
     return nil if patterns.empty?
 
     base_dir = File.dirname(base_abs)
-    patterns.map do |pattern|
+    patterns.flat_map do |pattern|
       text = pattern.to_s
-      next text if text.start_with?("/", "**/")
+      next [text] if text.start_with?("/")
 
-      File.expand_path(text.sub(%r{\A(?:\./+)+}, ""), base_dir)
+      cleaned = text.sub(%r{\A(?:\./+)+}, "")
+      if cleaned.start_with?("**/")
+        rest = cleaned.delete_prefix("**/")
+        [File.join(base_dir, rest), File.join(base_dir, "**", rest)]
+      else
+        [File.expand_path(cleaned, base_dir)]
+      end
     end
   end
 

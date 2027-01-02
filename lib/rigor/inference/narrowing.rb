@@ -29,30 +29,16 @@ require_relative "receiver_alias"
 
 module Rigor
   module Inference
-    # Control-flow predicate narrowing and type-lattice narrowing primitives.
-    #
-    # `Rigor::Inference::Narrowing` answers two related questions:
-    #
-    # 1. Type-level narrowing: given a `Rigor::Type` value, what is its truthy fragment, its
-    #    falsey fragment, its nil fragment, and its non-nil fragment? These primitives
-    #    understand the value-lattice algebra (`Constant`, `Nominal`, `Singleton`, `Tuple`,
-    #    `HashShape`, `Union`) and stay conservative on `Top` and `Dynamic[T]`.
-    # 2. Predicate-level narrowing: given a Prism predicate node and an entry scope, what are the
-    #    truthy-edge scope and the falsey-edge scope? The catalogue covers truthiness, `nil?`,
-    #    `!`, `&&`/`||`, class-membership (`is_a?`, `kind_of?`, `instance_of?`), trusted
-    #    equality/inequality against static literals, `case`/`when`, regex match globals, string
-    #    predicates (`start_with?` etc.), key-presence, array emptiness, numeric comparison, and
-    #    `respond_to?`.
-    #
-    # Consumed by `Rigor::Inference::StatementEvaluator` to refine `then`/`else` scopes of
-    # `IfNode`/`UnlessNode` and `case`/`when` branches.
+    # Control-flow predicate narrowing and type-lattice narrowing primitives: the truthy /
+    # falsey / nil / non-nil fragment of a `Rigor::Type` value, and the truthy-edge / falsey-edge
+    # scopes of a Prism predicate node under an entry scope. Consumed by
+    # `Rigor::Inference::StatementEvaluator` to refine `then`/`else` scopes of conditionals and
+    # `case`/`when` branches.
     #
     # The module is pure: every public function returns fresh values and MUST NOT mutate its
-    # inputs. Unrecognised predicate shapes degrade silently to "no narrowing" by returning
-    # `nil` from the internal analyser; the public `predicate_scopes` always returns an
-    # `[truthy_scope, falsey_scope]` pair (the entry scope twice when no rule matches).
-    #
-    # See docs/internal-spec/inference-engine.md (Narrowing) and
+    # inputs. Unrecognised predicate shapes degrade silently to "no narrowing" (`nil` from the
+    # internal analyser); the public `predicate_scopes` always returns a `[truthy_scope,
+    # falsey_scope]` pair. See docs/internal-spec/inference-engine.md (Narrowing) and
     # docs/type-specification/control-flow-analysis.md for the binding contract.
     # rubocop:disable-next Metrics/ModuleLength
     module Narrowing
@@ -240,39 +226,23 @@ module Rigor
         end
       end
 
-      # Integer-comparison fragment of `type` against an Integer literal `bound`. Narrows the
-      # receiver of `x < n`, `x <= n`, `x > n`, `x >= n` (and the reversed forms) to the subset
-      # of the existing domain that satisfies the comparison. Hooks in:
-      # - `Constant<Integer>` is preserved when it satisfies the comparison, otherwise collapsed
-      #   to `Bot`.
-      # - `IntegerRange[a..b]` becomes the intersection with the half-line implied by the
-      #   comparison; an empty intersection collapses to `Bot`, a single-point intersection
-      #   collapses to `Constant<Integer>`.
-      # - `Nominal[Integer]` becomes the half-line itself (e.g. `x > 0` on `Nominal[Integer]` is
-      #   `positive_int`).
-      # - `Union` narrows each member independently.
-      # - Other carriers (Float, String, Top, Dynamic) flow through unchanged: the analyzer does
-      #   not have a Float-range carrier today, and no other carrier participates in numeric
-      #   ordering.
+      # Integer-comparison fragment of `type` against an Integer literal `bound`: the subset of
+      # the existing domain satisfying the comparison. `Constant<Integer>` collapses to `Bot`
+      # unless it satisfies it; `IntegerRange` intersects the implied half-line; `Nominal[Integer]`
+      # becomes the half-line itself; `Union` narrows each member. Other carriers flow through
+      # unchanged (no Float-range carrier; nothing else participates in numeric ordering).
       def narrow_integer_comparison(type, comparator, bound)
         return type unless bound.is_a?(Integer) && %i[< <= > >=].include?(comparator)
 
         narrow_integer_comparison_dispatch(type, comparator, bound)
       end
 
-      # Float-comparison fragment of `type` against a numeric literal `bound` (ADR-109 WD5). This
-      # is a TRUTHY-EDGE rule only: `x > c` is false for NaN, so the set that satisfies it is the
-      # range `Float[c..]`, but the set that fails it is that range's complement PLUS NaN, which no
-      # range spells. Callers apply it to the truthy edge and keep the entry type on the falsy edge.
-      # `x > c` narrows to the closed envelope `Float[c..]` rather than the exact `(c, ∞]` (one
-      # double wider; the exact form is deferred until a rule demands the removed point), `x < c`
-      # to the exact `Float[...c]`. Hooks in:
-      # - `Constant<Float>` is preserved when it satisfies the comparison, otherwise collapsed to
-      #   `Bot` (a NaN constant satisfies nothing);
-      # - `FloatRange` becomes its intersection with the half-line, `Bot` when empty;
-      # - `Nominal[Float]` becomes the half-line itself;
-      # - `Union` narrows each member independently; Integer-rooted and other carriers flow
-      #   through unchanged (the Integer rule above owns them).
+      # Float-comparison fragment of `type` against a numeric literal `bound` (ADR-109 WD5).
+      # TRUTHY-EDGE ONLY: the falsy set is the range's complement PLUS NaN, which no range
+      # spells, so callers keep the entry type on the falsy edge. `Constant<Float>` collapses to
+      # `Bot` unless it satisfies the comparison (a NaN constant satisfies nothing); `FloatRange`
+      # intersects the half-line; `Nominal[Float]` becomes the half-line; `Union` narrows each
+      # member. Integer-rooted and other carriers flow through unchanged.
       def narrow_float_comparison(type, comparator, bound)
         return type unless (bound.is_a?(Integer) || bound.is_a?(Float)) && %i[< <= > >=].include?(comparator)
 
@@ -383,28 +353,15 @@ module Rigor
       end
 
       # Negation pair for `assert_value is ~refinement` / `predicate-if-* … is ~refinement`
-      # directives. Computes the complement of `refinement` within the current local's domain
-      # `current_type`.
-      #
-      # Carrier-by-carrier rules:
-      #
-      # - `Difference[base, Constant[v]]`. Complement of `base \ {v}` within `current_type`.
-      #   Walk the current type's union members, keep each part disjoint from `base`, and add
-      #   the removed-value Constant once when any current member covers it. `assert s is
-      #   ~non-empty-string` over `s: String | nil` narrows to `Constant[""] | NilClass`.
-      # - `IntegerRange[a, b]` (v0.0.5+ slice). Complement is the two open halves
-      #   `Integer[..a-1]` and `Integer[b+1..]`, each intersected with the integer-domain parts of
-      #   `current_type`. Non-integer parts (nil, String, …) of a Union receiver survive
-      #   unchanged. `assert n is ~Integer[5..10]` over `n: Integer | nil` narrows to `Integer[..4] |
-      #   Integer[11..] | NilClass`.
-      # - `Type::Intersection[M1, M2, …]` (v0.0.5+ slice). De Morgan: `D \ (M1 ∩ M2) = (D \ M1)
-      #   ∪ (D \ M2)`. Each member's complement is computed independently within
-      #   `current_type` and the results are unioned. Members the algebra cannot complement
-      #   (Refined, non-Constant Difference, …) contribute `current_type` itself, so the union
-      #   widens the answer to `current_type` — sound but imprecise.
-      # - `Refined[base, predicate]`. Predicate complements are not reducible to a finite
-      #   carrier without a richer shape (e.g. `~lowercase-string` is "uppercase OR
-      #   mixed-case"); `current_type` is returned unchanged.
+      # directives: the complement of `refinement` within the current local's domain
+      # `current_type`. `Difference[base, Constant[v]]` keeps each current union member disjoint
+      # from `base` and re-adds the removed Constant once when covered (`assert s is
+      # ~non-empty-string` over `s: String | nil` narrows to `Constant[""] | NilClass`).
+      # `IntegerRange[a, b]` complements to the two open halves intersected with the
+      # integer-domain parts; non-integer members survive unchanged. `Intersection` applies De
+      # Morgan per member, with uncomplementable members contributing `current_type` itself
+      # (sound but imprecise). `Refined` complements need a richer shape, so `current_type` is
+      # returned unchanged.
       def narrow_not_refinement(current_type, refinement_type)
         case refinement_type
         when Type::Difference
@@ -509,26 +466,14 @@ module Rigor
         safe_navigation_scope(call_node, scope)
       end
 
-      # Slice 7 phase 5 — `case`/`when` narrowing.
-      #
-      # Given the subject of a `case` (the expression after the `case` keyword) and an array of
-      # `when`-clause condition nodes (`when_clause.conditions`), returns a pair of scopes:
-      #
-      # - `body_scope`: the scope under which the body of the `when` clause MUST be evaluated.
-      #   The subject local is narrowed by the union of every condition's truthy edge so the
-      #   body sees the most specific type compatible with "any of the conditions matched".
-      # - `falsey_scope`: the scope under which the next branch (the next `when` or the `else`)
-      #   MUST be evaluated. The subject is narrowed by the conjunction of every condition's
-      #   falsey edge.
-      #
-      # The narrowing is best-effort: if the subject is not a slot a guard narrows
-      # ({.case_subject_slot}: a local, instance variable, global or constant read, or a write to a
-      # local or instance variable) or none of the condition shapes are recognised, both returned
-      # scopes equal the input scope. The catalogue mirrors {.case_equality_target_class}: static class/module
-      # constants narrow as `is_a?`; integer/float-endpoint ranges narrow to `Numeric`;
-      # string-endpoint ranges narrow to `String`; regexp literals narrow as
-      # {.regexp_case_equality_type} says; a `nil`, `true` or `false` literal narrows as its
-      # class does ({.when_condition_class}).
+      # `case`/`when` narrowing over the subject and an array of `when`-clause condition
+      # nodes: `[body_scope, falsey_scope]`. The body narrows the subject by the union of every
+      # condition's truthy edge; the next branch by the conjunction of every falsey edge.
+      # Best-effort: an unnarrowable subject or unrecognised conditions return the input scope
+      # twice. The catalogue mirrors {.case_equality_target_class}: static class/module
+      # constants narrow as `is_a?`, integer/float-endpoint ranges to `Numeric`, string-endpoint
+      # ranges to `String`, regexp literals as {.regexp_case_equality_type} says, `nil` / `true` /
+      # `false` literals as their class does ({.when_condition_class}).
       # Issue #3773 S5 — keeps the subject's optimistic mark per {CaseMissVerdict.clause}'s three-valued verdict.
       def case_when_scopes(subject, conditions, scope)
         edges = case_clause_edges(subject, conditions, scope)
@@ -688,21 +633,12 @@ module Rigor
         InPatterns.clause_scopes(subject, pattern, scope, place) || in_pattern_regex_scopes(pattern, scope)
       end
 
-      # When every condition is a `RegularExpressionNode` literal, the body edge narrows the
-      # match-data globals as `RegexMatch.analyse_regex_match_predicate`'s truthy edge does. With multiple
-      # regex conditions (`when /a/, /b/`) the body is reachable through any of them, so only
-      # `$~`/`$&` are safely non-nil; numbered groups whose presence differs per alternative stay
-      # `String | nil`. With no regex condition the entry scope passes through unchanged.
-      #
-      # Issue #1474 — a clause that mixes a regex literal with another condition (`when /(a)/,
-      # "lit"`) is also entered through the other conditions: each regex literal before them ran
-      # its `===` and failed, leaving the globals nil, and a condition before any regex leaves
-      # them as they were. The body scope then joins the match globals of every way in rather
-      # than claiming the regex matched: each condition contributes the scope its own `===`
-      # leaves — a regex literal's truthy edge, the falsey edge of the regex literals that
-      # failed before it, the entry state where none ran, and the unknown-match edges for a
-      # condition that may itself be or run a Regexp ({MatchRebinding::Operands.pattern_value?},
-      # {MatchRebinding.may_match?}).
+      # When every condition is a regex literal, the body edge narrows the match-data globals as
+      # the regex-match truthy edge does; with several alternatives only `$~`/`$&` are safely
+      # non-nil. Issue #1474 — a clause mixing a regex with another condition is also entered
+      # through the other conditions, so the body joins the globals each path leaves: a regex
+      # literal's truthy edge, the falsey edge of earlier failed regexes, the entry state where
+      # none ran, and the unknown-match edges for a condition that may itself be or run a Regexp.
       def apply_when_regex_globals(conditions, scope)
         regexes = conditions.grep(Prism::RegularExpressionNode)
         return scope if regexes.empty?
@@ -1076,27 +1012,19 @@ module Rigor
         end
 
         # `if /(?<x>...)/ =~ str` — Prism wraps the `=~` call in a `MatchWriteNode` listing the
-        # named-capture targets. The parent `eval_match_write` has already bound each target to
-        # `String | nil`; in the truthy branch (the regex matched) each target reads `String` (or its
-        # refinement) where every match sets it, `nil` where no match ever sets it (inside a negative
-        # lookahead, #4053), and the set-or-nil union where a match may leave it unset or the walk leaves
-        # it unstatused (optional, alternation-set, an unmodelled occurrence, #4055, #4058); in the falsey
-        # branch (no match) every capture is `nil`. Only an unread pattern keeps the `String`-or-refinement
-        # baseline.
-        # Subtract the dead half on each edge so callers like `year.upcase` inside the truthy
-        # branch no longer fire `possible-nil-receiver`.
+        # named-capture targets, already bound to `String | nil`. On the truthy edge each target
+        # reads `String` (or its refinement) where every match sets it, `nil` where no match ever
+        # sets it (#4053), the set-or-nil union where a match may leave it unset (#4055, #4058);
+        # on the falsey edge every capture is `nil`, so `year.upcase` in the truthy branch no
+        # longer fires `possible-nil-receiver`.
         #
-        # v0.1.1 Track 1 slice 1 — when the regex source is a statically known
-        # `RegularExpressionNode` and a named capture's body matches one of the curated shapes
-        # in {Rigor::Builtins::RegexRefinement::RULES}, the truthy branch narrows further than
-        # `String` to the matching imported refinement (e.g. `decimal-int-string` for `\d+`).
-        # Bodies outside the table fall back to the v0.1.0 baseline (plain `String`).
+        # A statically known regex whose capture body matches a curated shape in
+        # {Rigor::Builtins::RegexRefinement::RULES} narrows further to the imported refinement
+        # (e.g. `decimal-int-string` for `\d+`); other bodies fall back to plain `String`.
         #
-        # The match rebinds `$~` and the other match globals on both edges, and this rule layers
-        # the plain `=~` edges underneath its named locals (#1482), so each edge forgets what an
-        # earlier match bound. The statement evaluator's walk already forgets them in the
-        # scope the match leaves; the per-node scope walk of a conditional it did not enter narrows from the scope
-        # before the match, where the falsey edge of an earlier `=~` had bound `$1` to `nil` (#1495).
+        # The plain `=~` edges run underneath the named locals (#1482), so each edge forgets
+        # what an earlier match bound — from the match's own scope, or from the scope before it
+        # for a conditional the statement walk did not enter (#1495).
         def analyse_match_write(node, scope)
           string_t = Type::Combinator.nominal_of("String")
           nil_t = Type::Combinator.constant_of(nil)
@@ -1178,12 +1106,10 @@ module Rigor
           refinements
         end
 
-        # Issue #1223 — `(x = e).nil?`, `(x ||= e).empty?`, `(@x = e).is_a?(C)`. A write's value is the binding
-        # it leaves, and a predicate is narrowed in the scope after its receiver ran, so the call narrows the
-        # variable exactly as the same call on a read of it would. Every analyser keys its receiver on a read
-        # node, so the call is analysed with its receiver replaced by one ({ReceiverAlias.read_of}). Before #1223
-        # the statement evaluator did not thread a receiver's write at all, so the local was unbound and there
-        # was nothing to narrow; nil when the receiver is not such a write, bare or parenthesised on its own.
+        # Issue #1223 — `(x = e).nil?`, `(x ||= e).empty?`, `(@x = e).is_a?(C)`. A write's value is
+        # the binding it leaves, so the call narrows the variable exactly as the same call on a
+        # read would — analysed with the receiver replaced by one ({ReceiverAlias.read_of}).
+        # Nil when the receiver is not such a write, bare or parenthesised on its own.
         def write_receiver_as_read(node)
           write = written_receiver(node.receiver)
           write && node.copy(receiver: ReceiverAlias.read_of(write))
@@ -1383,25 +1309,19 @@ module Rigor
           end
         end
 
-        # T3 (template-corpora survey) — `recv.respond_to?(sym)` truthy edge narrows `recv`
-        # non-nil. `nil.respond_to?(m)` is `false` for every method `m` that `NilClass` does not
-        # define, so a truthy `respond_to?` proves the receiver was not `nil` UNLESS the queried
-        # symbol is one of `NilClass`'s own methods (`:to_s`, `:inspect`, `:nil?`, …) — `nil`
-        # DOES respond to those, so the truthy edge admits a nil receiver and we narrow nothing.
+        # `recv.respond_to?(sym)` truthy edge narrows `recv` non-nil — `nil.respond_to?(m)` is
+        # `false` for every method `NilClass` does not define — unless the queried symbol is one
+        # of `NilClass`'s own methods, which admits a nil receiver and narrows nothing.
         #
-        # Issue #1429 — the truthy edge also admits `m` itself. `respond_to?` is a guard written in the code
-        # (ADR-117 Decision point 3), so a member of the receiver's type whose class Rigor knows to lack `m`
-        # is not what the edge holds: members that may respond keep their type, and when no member may, the
-        # receiver reads `Dynamic[top]` ({#respond_to_admitted}). `$stdout.respond_to?(:string) ?
-        # $stdout.string : ""` on an `IO`-typed `$stdout` therefore does not report `undefined method`.
-        # `Dynamic[top]` rather than `Dynamic[IO]`: method availability on a `Dynamic[T]` is checked against
-        # `T` (special-types.md), so only the untyped carrier is sure to keep the guarded call quiet.
+        # Issue #1429 — the truthy edge also admits `m` itself (ADR-117 Decision point 3): members
+        # that may respond keep their type, and when no member may, the receiver reads
+        # `Dynamic[top]` ({#respond_to_admitted}) — the untyped carrier, since method availability
+        # on a `Dynamic[T]` is checked against `T` (special-types.md).
         #
         # Conservative floor: narrow only on a literal `Symbol`/`String` argument resolved
-        # against the RBS environment; a non-literal symbol, a missing argument, or a symbol
-        # that IS in `NilClass`'s method set declines. The falsey edge is always the no-op
-        # ("does not respond" proves little about the receiver's type). A local, instance variable,
-        # global or constant receiver narrows ({#receiver_slot}).
+        # against the RBS environment; anything else, or a symbol in `NilClass`'s method set,
+        # declines. The falsey edge is always the no-op. A local, instance variable, global or
+        # constant receiver narrows ({#receiver_slot}).
         def analyse_respond_to_predicate(node, scope)
           return nil if node.block
           return nil if node.arguments.nil? || node.arguments.arguments.size != 1
@@ -2108,35 +2028,19 @@ module Rigor
 
         # Walks the lexical-nesting chain derived from `scope.self_type` and returns the first
         # `<prefix>::<bare_name>` (or bare `<bare_name>` at the top level) that the environment
-        # recognises. Falls back to `bare_name` itself when nothing in the chain resolves; the
-        # downstream `narrow_class` then yields the conservative answer for unknown receivers.
+        # recognises, else `bare_name` itself. A MULTI-SEGMENT spelling is relative too (#635):
+        # Ruby anchors the path's FIRST segment through `Module.nesting`, so only a candidate the
+        # scope actually knows is adopted and a genuinely absolute spelling falls through.
         #
-        # A MULTI-SEGMENT spelling is relative too and gets the same walk (#635). `Type::Nominal`
-        # written inside `module Rigor` is not "already qualified": Ruby anchors the path's FIRST
-        # segment through `Module.nesting`, so the constant it names is `Rigor::Type::Nominal`.
-        # Treating any `::` as absolute would narrow every such guard to a name no environment
-        # knows, degrading each subsequent reader call on the receiver to
-        # `Dynamic[top]`. Trying the whole path under
-        # each prefix is the same rule the single-segment case already applies, and it adopts a
-        # candidate only when the scope actually knows it, so a genuinely absolute spelling still
-        # falls through to `bare_name` unchanged.
+        # The chain IS `Module.nesting` wherever a declaration walk recorded one (#652): a compact
+        # `class Admin::UsersController` contributes one entry, so a bare `User` guard there narrows
+        # to top-level `::User` exactly as Ruby resolves it. `is_a?`, `case`/`when`, `===` and the
+        # constant typer share this derivation ({Reflection.lexical_nesting_chain}).
         #
-        # The chain IS `Module.nesting` wherever a declaration walk recorded one (#652): a COMPACT
-        # `class Admin::UsersController` contributes the single entry `["Admin::UsersController"]`, so a
-        # bare `User` guard there narrows to the top-level `::User` exactly as Ruby resolves it, while
-        # the nested `module Admin; class UsersController` spelling still reaches `Admin::User`. Peeling
-        # `scope.self_type.class_name` cannot tell the two apart (the string is identical), so a scope no
-        # declaration walk built still falls back to the peel; see {Reflection.lexical_nesting_chain}.
-        # `is_a?`, `case`/`when`, `===` and the constant typer share this derivation.
-        #
-        # A path whose head and tail have DIFFERENT owners is the one shape no `<prefix>::<full path>`
-        # candidate can name (#656), so the whole-path loop falls through to the segment-wise walk
-        # before it gives up: `A::B` guarded inside `P::Guard` with `P::A < P::Base` is `P::Base::B`,
-        # which the loop above only ever reached as the top-level `A::B` — a real but different class,
-        # and every reader call on the narrowed receiver was then checked against it. The walk is
-        # {Reflection.resolve_constant_path_name}, shared with the constant typer so the guard and the
-        # value it guards cannot name two classes, and it takes this scope's acceptance test so a
-        # candidate is still adopted only when the environment or discovery knows it as a class.
+        # A path whose head and tail have DIFFERENT owners (#656) falls through to the
+        # segment-wise walk {Reflection.resolve_constant_path_name} — shared with the constant
+        # typer so guard and guarded value cannot name two classes — under this scope's
+        # acceptance test.
         def resolve_class_name_lexically(bare_name, scope)
           chain = lexical_nesting_for(scope)
           chain.each do |prefix|
@@ -2171,26 +2075,13 @@ module Rigor
           class_slot_scopes(scope, slot, class_name, exact: exact)
         end
 
-        # Slice 7 phase 4 — `===`-narrowing. The case-equality predicate `<receiver> === local`
-        # is the operator that backs Ruby's `case`/`when` dispatch. A literal test ({.analyse_literal_test}: a value
-        # literal on either side of `===`) is read first; otherwise three receiver shapes produce sound narrowing
-        # rules:
-        #
-        # - **Class / Module receiver**: `Foo === x` is isomorphic to `x.is_a?(Foo)` (the
-        #   default behaviour of `Module#===`). Reuse `class_predicate_scopes` so the truthy
-        #   edge narrows down to `Foo` and the falsey edge subtracts `Foo` from a union.
-        # - **Range literal receiver** (`(1..10) === x`): the default `Range#===` includes `x`
-        #   iff the endpoints compare it. We conservatively narrow `x` to `Numeric` for
-        #   integer- or float-endpoint ranges and to `String` for string-endpoint ranges; other endpoint
-        #   types fall through.
-        # - **Regexp literal receiver** (`/foo/ === x`): the truthy edge narrows `x` as
-        #   {#regexp_case_equality_type} says (its String and Symbol parts, #1955). The falsey edge
-        #   keeps the entry type unchanged because `Regexp#===` returns false for non-Strings AND
-        #   for Strings that simply do not match.
-        #
-        # Anything else — an argument that is not a local, a single-hop chain or an instance
-        # variable, global or constant read, a dynamic receiver, a custom `===` method — falls
-        # through to the no-narrowing branch (nil), preserving the entry scope on both edges.
+        # `===`-narrowing: `<receiver> === local` backs Ruby's `case`/`when` dispatch. A literal
+        # test ({.analyse_literal_test}) is read first; otherwise three receiver shapes narrow:
+        # `Foo === x` as `x.is_a?(Foo)` (the default `Module#===`); a Range literal to `Numeric`
+        # (integer/float endpoints) or `String` (string endpoints); a Regexp literal on the truthy
+        # edge as {#regexp_case_equality_type} says (#1955), with the falsey edge unchanged
+        # (`Regexp#===` is false for non-Strings AND non-matching Strings). Anything else — a
+        # dynamic receiver, a custom `===`, an unnarrowable argument — falls through to nil.
         def analyse_case_equality_predicate(node, scope, miss_target = nil)
           return nil if node.arguments.nil? || node.arguments.arguments.size != 1
 
@@ -2756,27 +2647,14 @@ module Rigor
         POLARITY_ARM_CLASSES = { nil => "NilClass", true => "TrueClass", false => "FalseClass" }.freeze
         private_constant :POLARITY_ARM_CLASSES
 
-        # Drops union arms a zero-argument predicate's own signature rules out on each edge.
-        #
-        # `if x.present?` with `x: String | nil` must see `String` in the body. Rigor could not:
-        # `present?` is an ActiveSupport method (so the engine must not join the hardcoded
-        # `nil?` / `empty?` catalogue with it), and `resolve_rbs_extended_method` hands a union
-        # receiver no `rigor:v1:predicate-if-true` facts, so annotating the RBS would not help
-        # either. But the answer is already written down: the bundled ActiveSupport signature
-        # declares `NilClass#present?: () -> false`, and a method that always returns `false` for
-        # `nil` cannot have answered truthily on a `nil` receiver.
-        #
-        # Soundness rests on the arm being a value-pinned `nil` / `true` / `false`. For an
-        # ordinary `Nominal[Foo]` arm the static type admits Foo's subclasses, any of which may
-        # override the predicate and return the other polarity; the three classes here have no
-        # subclasses, so the declared return is the runtime return.
-        #
-        # Safe navigation is excluded: `x&.blank?` yields `nil` (falsey) for a nil receiver
-        # rather than `NilClass#blank?`'s declared `true`, so the falsey edge would wrongly drop
-        # the nil arm. `analyse_safe_nav_receiver` below handles that shape's truthy edge.
-        #
-        # Returns `[truthy_scope, falsey_scope]`, or nil when no arm is ruled out, when an edge
-        # would be emptied, or when the receiver has no scope binding to narrow.
+        # Drops union arms a zero-argument predicate's own signature rules out on each edge
+        # (`NilClass#present?: () -> false` over `String | nil`: annotating the RBS would not help
+        # — a union receiver gets no `predicate-if-true` facts — but the declared return is
+        # already the answer). Sound only for the value-pinned `nil` / `true` / `false` arms, which
+        # have no subclasses to override the predicate; an ordinary `Nominal[Foo]` arm admits
+        # subclasses. Safe navigation is excluded (`x&.blank?` answers `nil`, not the declared
+        # `true`, for a nil receiver). Returns `[truthy_scope, falsey_scope]`, or nil when no arm
+        # is ruled out, an edge would empty, or the receiver has no binding to narrow.
         def analyse_union_predicate_polarity(node, scope)
           return nil if node.safe_navigation? || !argument_free?(node)
           return nil unless node.name.end_with?("?")
@@ -2901,36 +2779,20 @@ module Rigor
           non_nil == slot.current ? nil : narrow_slot(scope, slot, non_nil)
         end
 
-        # Issue #606 slice 1 — the SAFE-NAV CHAIN forms. {.analyse_safe_nav_receiver} above proves
-        # the receiver non-nil when the `&.` call is itself the predicate (`if v&.foo`). It cannot
-        # see the far more common shape where the `&.` result is fed to one more call:
+        # Issue #606 slice 1 — the SAFE-NAV CHAIN forms: the `&.` result fed to one more call
+        # (`custom&.value.present?`, `backup&.user.nil?`), which {.analyse_safe_nav_receiver} cannot
+        # see. Both fired `call.possible-nil-receiver` on correct code (#574's matrix).
         #
-        #   if custom&.value.present?          # mastodon extended_description.rb / privacy_policy.rb
-        #   return true if backup&.user.nil?   # mastodon backup_worker.rb  (the FALL-THROUGH proves it)
+        # If the root IS nil, every suffix runs ON nil, so reaching the guarded branch needs each
+        # suffix to have returned and the outermost truthily. Sound to rely on only when the
+        # outermost either is undefined on `NilClass` (the call raises, so the branch is
+        # vacuously correct) or is documented falsey there ({NIL_FALSEY_SUFFIXES}: `nil.present?`
+        # is `false`). Most of what `NilClass` DOES define returns something truthy (`to_s`,
+        # `to_a`, `nil?` itself), so `nil?` takes the opposite edge instead: a FALSEY `x&.y.nil?`
+        # says `x&.y` is not nil, which no nil root can produce.
         #
-        # Both were measured firing `call.possible-nil-receiver` on correct code (#574's matrix).
-        #
-        # ## Why a truthy chain proves the root non-nil, and when it does not
-        #
-        # If the root IS nil, `root&.y` is nil and every suffix runs ON nil. Reaching the guarded
-        # branch then requires each of them to have returned — and the outermost to have returned
-        # TRUTHY. Two things can stop that, and only these two are sound to rely on:
-        #
-        # 1. `NilClass` does not define the method. The call raises, so control never reaches the
-        #    branch at all, and narrowing the branch body is vacuously correct.
-        # 2. The method is defined on `NilClass` and documented falsey there — {NIL_FALSEY_SUFFIXES}.
-        #    ActiveSupport's `nil.present?` is `false`, so a truthy answer excludes the nil root.
-        #
-        # Anything else must decline, and the temptation to wave this through is exactly where the
-        # bug would be: most of what `NilClass` DOES define returns something truthy. `nil.to_s` is
-        # `""`, `nil.to_a` is `[]`, `nil.to_i` is `0`, `nil.inspect` is `"nil"` — all truthy — and
-        # `nil.nil?` and `nil.blank?` are literally `true`. Narrowing on `x&.y.nil?`'s TRUTHY edge
-        # would invert the guard's meaning. `nil?` therefore gets the opposite edge instead: a
-        # FALSEY `x&.y.nil?` says `x&.y` is not nil, which no nil root can produce.
-        #
-        # Scoped to chains that actually contain `&.`. The same raise-based argument would license
-        # narrowing a plain `x.y.present?` chain, but there `x.y` is itself the latent nil bug this
-        # rule exists to report, and suppressing it is the opposite of the intent.
+        # Scoped to chains that actually contain `&.` — on a plain `x.y.present?` chain, `x.y`
+        # is itself the latent nil bug this rule exists to report.
         NIL_FALSEY_SUFFIXES = %i[present?].freeze
         private_constant :NIL_FALSEY_SUFFIXES
 
@@ -3039,22 +2901,11 @@ module Rigor
           end
         end
 
-        # Issue #606 slice 2 — MEMBERSHIP. `collection.include?(x)` answering true proves `x` is one
-        # of the collection's elements, so if none of those can be nil, neither can `x`:
-        #
-        #   unless Redmine::Reaction::REACTABLE_TYPES.include?(object_type)   # redmine reactions_controller.rb
-        #     render_403
-        #     return
-        #   end
-        #   @object = object_type.constantize.find(...)                       # ← fired before this
-        #
-        # The proof lives entirely in the collection, which is why {.nil_free_collection?} answers
-        # only for shapes whose element types are actually known — a literal / `Tuple`, or an
-        # `Array` / `Set` carrying an element type. An untyped collection declines: `Dynamic` may
-        # hold nil, and "we do not know" must not read as "no nil here".
-        #
-        # Only the truthy edge narrows. A false `include?` says nothing about `x` — a nil `x` is
-        # simply not in the list, which is exactly what false means.
+        # Issue #606 slice 2 — MEMBERSHIP. `collection.include?(x)` answering true proves `x` is
+        # one of the collection's elements, so if none of those can be nil, neither can `x`. The
+        # proof lives entirely in the collection: {.nil_free_collection?} answers only for shapes
+        # with known element types (a literal / `Tuple`, an `Array` / `Set` with an element type),
+        # since `Dynamic` may hold nil. Only the truthy edge narrows.
         MEMBERSHIP_COLLECTION_CLASSES = %w[Array Set].freeze
         private_constant :MEMBERSHIP_COLLECTION_CLASSES
 

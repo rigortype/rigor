@@ -311,7 +311,7 @@ module DispatchAnswerCensus
 
   # Prepended over whichever module defines `array_conversion_free?`.
   module ArrayConversionInstrument
-    def array_conversion_free?(class_name, scope)
+    def array_conversion_free?(class_name, scope, **)
       Log.entry("array_conversion_free?", nil, class_name.to_s) { super }
     end
   end

@@ -180,6 +180,31 @@ RSpec.describe "Kernel#Array over a value that converts (#4544)", type: :runner 
     expect(dumped("#{source}dump_type(Array(1))\n")).to eq(unknown)
   end
 
+  it "keeps a bool a signature states, at every position" do
+    expect(dumped_param("Hash[Symbol, bool]")).to eq(["Array[[Symbol, bool]]"])
+    expect(dumped_param("Set[bool]")).to eq(["Array[bool]"])
+    expect(dumped_param("Set[bool | Symbol | nil]")).to eq(["Array[bool | Symbol | nil]"])
+    body = "class Holder\n  def run(v)\n    Array(v).each { |_, on| on.upcase }\n  end\nend\n"
+    sig = { "holder.rbs" => "class Holder\n  def run: (Hash[Symbol, bool] v) -> void\nend\n" }
+    expect(findings(body, sig: sig)).to include(a_string_matching(/undefined method .upcase' for /))
+  end
+
+  # A limit: the carrier does not say whether a signature or a literal put the values there.
+  it "widens a literal union a signature states" do
+    expect(dumped_param("Set[:asc | :desc]")).to eq(["Array[Dynamic[top] | Symbol]"])
+    expect(dumped_param("Hash[Symbol, true]")).to eq(["Array[[Symbol, Dynamic[top] | TrueClass]]"])
+  end
+
+  it "claims no empty Array for an Enumerator over an empty literal" do
+    expect(dumped("dump_type(Array([].each))\n")).to eq(unknown)
+    expect(dumped_param("Set[bot]")).to eq(unknown)
+  end
+
+  it "claims no element for a class whose signature does not resolve" do
+    expect(dumped_param("untyped", source: "class V; end\ndump_type(Array(V.new))", sig: "class V < Nope\nend\n").first)
+      .to eq(unknown.first)
+  end
+
   it "answers an empty Array for a value typed NilClass, as for nil" do
     expect(dumped_param("NilClass")).to eq(["Array[bot]"])
     expect(dumped("dump_type(Array(nil))\n")).to eq(["Array[bot]"])
@@ -210,8 +235,11 @@ RSpec.describe "Kernel#Array over a value that converts (#4544)", type: :runner 
         answer = hook == "to_a" ? ["Array[Symbol]"] : unknown
         expect(dumped_param("Integer", sig: sig)).to eq(answer)
         expect(dumped_param("Set[Integer]", sig: sig)).to eq(hook == "to_a" ? ["Array[Integer]"] : unknown)
-        source = "class V < StandardError; end\ndump_type(Array(V.new))\n"
-        expect(dumped(source, sig: { "object.rbs" => sig })).to eq(unknown)
+        ["class V < StandardError; end", "class V; def hi = 1; end", "class B; end\nclass V < B; end",
+         "class V; include Comparable; end"].each do |declared|
+          source = "#{declared}\ndump_type(Array(V.new))\n"
+          expect(dumped(source, sig: { "object.rbs" => sig })).to eq(unknown)
+        end
       end
     end
   end

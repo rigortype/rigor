@@ -23,6 +23,9 @@ module Rigor
       # Issue #4544 — what `Kernel#Array` asks for: the implicit conversion, and then an explicit `to_a`.
       KERNEL_ARRAY_HOOKS = [*ARRAY_CONVERSION_HOOKS, :to_a].freeze
 
+      # The hooks every object has a default of.
+      DEFAULTED_HOOKS = %i[method_missing respond_to_missing?].freeze
+
       # The owners whose declarations of those hooks are the defaults rather than an override:
       # `BasicObject#method_missing` raises and `Kernel#respond_to_missing?` answers false.
       ARRAY_CONVERSION_DEFAULT_OWNERS = %w[::BasicObject ::Object ::Kernel].freeze
@@ -89,8 +92,9 @@ module Rigor
           return false if scope.environment&.rbs_module?(name)
           return false if project_converts?(name, scope)
 
-          known = Rigor::Reflection.rbs_class_known?(name, environment: scope.environment)
-          return false if known && rbs_converts?(name, scope.environment)
+          # A class RBS does not declare still inherits what a signature gives every object.
+          declared = [name, "Object"].find { |owner| Rigor::Reflection.rbs_class_known?(owner, environment: scope.environment) }
+          return false if declared && rbs_converts?(declared, scope.environment)
 
           source_ancestry_free?(name, scope)
         end
@@ -111,7 +115,7 @@ module Rigor
           return true if chain.wildcard_mixin?
           return true if chain.opaque_tail?(scope) && scope.data_member_layout(chain.level_classes.last).nil?
 
-          %i[to_ary to_a].any? { |hook| Scope::ResolutionChain::ClassMixed.open?(scope, chain, hook) }
+          KERNEL_ARRAY_HOOKS.any? { |hook| Scope::ResolutionChain::ClassMixed.open?(scope, chain, hook) }
         end
 
         # An ancestor the chain does not walk: one RBS declares, or a project class or module with an empty body.
@@ -129,7 +133,10 @@ module Rigor
           definition = Rigor::Reflection.instance_definition(name, environment: environment)
           return true if definition.nil?
 
-          %i[to_ary to_a].any? { |hook| definition.methods.key?(hook) } || overridden_hook?(definition)
+          KERNEL_ARRAY_HOOKS.any? do |hook|
+            method = definition.methods[hook]
+            method && !(DEFAULTED_HOOKS.include?(hook) && default_owner?(method))
+          end
         end
 
         # ADR-17's boundary for what the project's source can add to a class: a `def` in the analysed file
@@ -164,9 +171,11 @@ module Rigor
         def overridden_hook?(definition)
           ARRAY_CONVERSION_HOOKS.any? do |hook|
             method = definition.methods[hook]
-            method && !ARRAY_CONVERSION_DEFAULT_OWNERS.include?(method.defined_in.to_s)
+            method && !default_owner?(method)
           end
         end
+
+        def default_owner?(method) = ARRAY_CONVERSION_DEFAULT_OWNERS.include?(method.defined_in.to_s)
       end
     end
   end

@@ -79,10 +79,9 @@ module Rigor
         # A `Dynamic` may hold more than its static part says (a constant a method mutates), so its elements stay
         # gradual, and a static part with no element does not make the result empty.
         def dynamic_element(type, context)
-          facet = type.static_facet
-          return nil if facet.is_a?(Type::Top)
+          return nil if Type::Combinator.untyped?(type)
 
-          element = element_type_of(facet, context)
+          element = element_type_of(type.static_facet, context)
           return element if element.nil?
           return unknown_element if element.is_a?(Type::Bot) || element.is_a?(Type::Dynamic)
 
@@ -131,7 +130,8 @@ module Rigor
 
         # The elements a literal was written with say nothing of the ones added since, so they take the mutation
         # floors' `E | Dynamic[top]`. A Hash literal's element stays a pair. Where a class states the elements
-        # (`Set[Symbol]`), only a literal among them does.
+        # (`Set[Symbol]`), only a literal among them does: the carrier does not say whether a signature or a literal put
+        # it there.
         def growable_element(type, element)
           return mutation_floor(element) if type.is_a?(Type::Constant)
 
@@ -142,13 +142,27 @@ module Rigor
         def each_position(type, &)
           case type
           when Type::Bot then mutation_floor(type)
-          when Type::Union then Type::Combinator.union(*type.members.map { |member| each_position(member, &) })
+          when Type::Union
+            booleans, others = split_bool(type)
+            Type::Combinator.union(*booleans, *others.map { |member| each_position(member, &) })
           when Type::Tuple then Type::Combinator.tuple_of(*type.elements.map(&))
           else yield type
           end
         end
 
-        def literal?(type) = type != Type::Combinator.widen_value_pinned(type)
+        # `true` and `false` together are the whole type `bool`, not two literals.
+        def literal?(type)
+          _, others = split_bool(type)
+          others.any? { |member| member != Type::Combinator.widen_value_pinned(member) }
+        end
+
+        def split_bool(type)
+          members = type.is_a?(Type::Union) ? type.members : [type]
+          booleans, others = members.partition { |member| boolean?(member) }
+          booleans.size == 2 ? [booleans, others] : [[], members]
+        end
+
+        def boolean?(type) = type.is_a?(Type::Constant) && [true, false].include?(type.value)
 
         def mutation_floor(type)
           Type::Combinator.union(DeepErasure.widen(type), DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR))

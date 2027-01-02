@@ -40,16 +40,13 @@ module Rigor
     # Loads RBS class declarations and method definitions from disk and exposes them to the inference engine
     # in a small, stable surface.
     #
-    # Slice 4 phase 1 only enabled the RBS *core* signatures shipped with the `rbs` gem (`Object`, `Integer`,
-    # `String`, `Array`, ...). Phase 2a adds opt-in stdlib library loading (`pathname`, `json`, `tempfile`,
-    # ...) and arbitrary-directory signature loading (typically the project's local `sig/` tree). Both are
-    # off by default on `RbsLoader.default` so the core-only fast path stays cheap; project-aware loading is
-    # opted into through {Environment.for_project} or by constructing a custom loader.
+    # Only the `rbs` gem's *core* signatures load by default so the core-only fast path stays cheap;
+    # opt-in stdlib library loading and arbitrary-directory signature loading (typically the project's
+    # local `sig/` tree) come through {Environment.for_project} or a custom loader.
     #
     # The default instance is shared across the process: building the core RBS environment costs hundreds of
     # milliseconds and the data is read-only. The shared instance is frozen, but holds a mutable state hash
-    # for lazy memoization of the heavy `RBS::Environment` and `RBS::DefinitionBuilder` -- the user-visible
-    # API stays purely functional.
+    # for lazy memoization of the heavy `RBS::Environment` and `RBS::DefinitionBuilder`.
     #
     # See docs/internal-spec/inference-engine.md for the binding contract.
     # rubocop:disable-next Metrics/ClassLength
@@ -271,12 +268,10 @@ module Rigor
           undeferred_files = project_files - project_sig_files(deferred_signature_paths)
           rbs_loader, loaded_libraries = library_loader(libraries, undeferred_files, virtual_rbs)
           gated_dirs = loadable_gated_dirs(libraries, loaded_libraries)
-          # Project `signature_paths:` are loaded per-file by {.add_project_signatures} AFTER `from_loader`,
-          # NOT added to the loader here: `RBS::Environment.from_loader` parses every added file all-or-nothing,
-          # so one unparseable user `.rbs` raises `RBS::ParsingError` and collapses the WHOLE env to nil (every
-          # type-of query then degrades to `Dynamic[top]` — the "sig looks harmful" failure of the 2026-07-06
-          # mastodon coverage note). Per-file loading quarantines the broken file instead. Vendored / core-overlay
-          # sigs are Rigor-shipped and trusted, so they stay on the loader's fast batch path.
+          # Project `signature_paths:` load per-file by {.add_project_signatures} AFTER `from_loader`:
+          # `from_loader` parses all-or-nothing, so one unparseable user `.rbs` would collapse the whole
+          # env to nil (every query degrading to `Dynamic[top]`). Vendored / core-overlay sigs are
+          # Rigor-shipped and trusted, so they stay on the fast batch path.
           env, vendored_plan = bundled_env(rbs_loader, loaded_libraries, gated_plan ? [] : gated_dirs,
                                            undeferred_files, vendored_excluded)
           gated_plan&.leading&.each { |source| add_parsed_decls(env, *source) }
@@ -369,16 +364,11 @@ module Rigor
           [rbs_loader, loaded_libraries]
         end
 
-        # Issue #1700 — what loading the gated vendored `dirs` costs `env`: each type they declare whose instance
-        # or singleton definition fails to build, plus each project signature file or inline-synthesized RBS
-        # buffer quarantined for a duplicate declaration. A vendored copy joins signatures the project chose — its
-        # own `sig/`, a `signature_paths:` entry, a gem's `sig/`, an `rbs collection` copy, plugin signatures,
-        # inline RBS — and any clash with them (a member both declare, a class one side declares as a module,
-        # a different superclass or generic arity) surfaces here as a failed definition or a quarantine, and
-        # degrades the whole class to `Dynamic[top]` or drops the project's file. A trial build is the oracle
-        # rather than a comparison of declarations because it answers exactly what RBS itself decides — an
-        # overload continuation (`| ...`), a superclass written relative or absolute, a type parameter — with no
-        # second reading of the rules to drift. It runs only when a gated directory joined, on an env-cache miss.
+        # Issue #1700 — what loading the gated vendored `dirs` costs `env`: each type they declare whose
+        # instance or singleton definition fails to build, plus each project signature or inline-RBS buffer
+        # quarantined for a duplicate declaration. A trial build is the oracle because it answers exactly
+        # what RBS itself decides, with no second reading of the rules to drift; it runs only when a gated
+        # directory joined, on an env-cache miss.
         def gated_trouble(env, dirs, inputs)
           failed, quarantined = gated_failures(env, dirs, inputs)
           failed.size + quarantined
@@ -436,23 +426,14 @@ module Rigor
           end
         end
 
-        # rbs ships `stdlib/bigdecimal/` and `stdlib/bigdecimal-math/` as two libraries, so
-        # `Environment::DEFAULT_LIBRARIES` names both. But `RBS::EnvironmentLoader` resolves a library to an
-        # INSTALLED GEM's `sig/` in preference to rbs's own `stdlib/` copy, and the `bigdecimal` gem has
-        # shipped `sig/big_math.rbs` — declaring the very same `BigMath` module — since 4.0. On such a host
-        # both declarations land in one environment, `RBS::DefinitionBuilder` raises
-        # `DuplicatedMethodDefinitionError` on `BigMath.E`, and the WHOLE module silently degrades to
-        # `Dynamic[top]` (issue #299) — every `BigMath` call, real method and typo alike, stops being
-        # witnessed.
+        # rbs ships `stdlib/bigdecimal/` and `stdlib/bigdecimal-math/` as two libraries, but the
+        # `bigdecimal` gem has shipped its own `sig/big_math.rbs` since 4.0, and the loader prefers an
+        # installed gem's `sig/` over rbs's `stdlib/` copy. On such a host both `BigMath` declarations land
+        # in one environment and the whole module degrades to `Dynamic[top]` (issue #299).
         #
-        # `bigdecimal-math` is the entry to drop, not `bigdecimal`: the gem's copy is maintained alongside
-        # the implementation, types `log10` / `log1p` / `expm1` / `tan` / `tanh` (which rbs's copy omits
-        # outright), and accepts `real | BigDecimal` where rbs's accepts only `BigDecimal`. Dropping it is
-        # therefore a strict typing gain, not a trade.
-        #
-        # Host-dependent by construction, and deliberately so: where `bigdecimal` resolves to rbs's own
-        # `stdlib/bigdecimal/` (an older gem with no `sig/`, or no gem at all), nothing collides, nothing is
-        # dropped, and `bigdecimal-math` still supplies `BigMath`.
+        # `bigdecimal-math` is the entry to drop: the gem's copy is maintained alongside the implementation
+        # and strictly more precise. Host-dependent by construction: where `bigdecimal` resolves to rbs's
+        # own copy, nothing collides and nothing is dropped.
         BIGDECIMAL_LIBRARY = "bigdecimal"
         private_constant :BIGDECIMAL_LIBRARY
         BIGDECIMAL_MATH_LIBRARY = "bigdecimal-math"
@@ -487,18 +468,11 @@ module Rigor
           false
         end
 
-        # Issue #1109 — the `rbs` gem (a `DEFAULT_LIBRARIES` entry, so in every run) ships the shims its
-        # own Steep check needs under `sig/shims/`, and one of them reopens a core module: `enumerable.rbs`
-        # prepends a `(2) -> Enumerator[[Elem, Elem], void]` overload to `Enumerable#each_slice`. That is
-        # a claim about rbs's own call sites, not about Ruby — `[1, 2, 3].each_slice(2)` yields `[3]` last
-        # — and it leaked into every analysed project: the blockless form typed as a fixed pair (so a
-        # `nil` guard on the second slot folded away) and the block form returned `void` instead of the
-        # receiver. Unloading the file leaves core's `Enumerator[Array[Elem], self]`, which agrees with the
-        # block form's `Array[Elem]`. The other shims (`bundler.rbs`, `rubygems.rbs`) only add missing
-        # declarations and stay. Fails soft to the env as built: a relocated or absent shim, or an rbs API
-        # shape this code does not recognise, keeps the pre-#1109 behaviour rather than failing the build.
-        # Because errors are rescued, the guard spec in `rbs_loader_spec.rb` is what catches a broken unload,
-        # so it must stay green on both lines of the RBS compatibility matrix.
+        # Issue #1109 — the `rbs` gem ships Steep-check shims under `sig/shims/`, and `enumerable.rbs`
+        # reopens a core module with an unsound `Enumerable#each_slice` overload (a claim about rbs's own
+        # call sites, not Ruby). Unloading it leaves core's `Enumerator[Array[Elem], self]`; the other shims
+        # only add missing declarations and stay. Fails soft to the env as built; the guard spec in
+        # `rbs_loader_spec.rb` must stay green on both lines of the RBS compatibility matrix.
         RBS_LIBRARY = "rbs"
         private_constant :RBS_LIBRARY
         UNSOUND_CORE_SHIMS = %w[shims/enumerable.rbs].freeze
@@ -607,26 +581,16 @@ module Rigor
           end
         end
 
-        # ADR-5 robustness, second tier. A project `signature_paths:` RBS that *references* a type no loaded
-        # signature declares — `def x: () -> DRb::DRbServer` when the `drb` RBS is not available, or a stale
-        # reference to its own removed `Textbringer::EditorError` — makes
-        # `RBS::DefinitionBuilder#build_instance` raise `NoTypeFoundError`, and (per RBS's all-or-nothing
-        # per-class build) that single unresolved reference takes down EVERY method on the class, not just
-        # the one signature. Observed on shugo/textbringer: one `DRb::DRbServer` reference left the whole
-        # `Textbringer::Commands` module — including its 186-call-site `define_command` DSL — resolving as
-        # `Dynamic[Top]`.
-        #
-        # We synthesize an empty stub for each such referenced-but- undeclared type so the rest of the class
-        # builds. A leaf type is stubbed as `class`, its enclosing namespaces as `module`. Stubbed types
-        # carry no methods, so a call against a value of a stubbed type would otherwise mis-fire
-        # `call.undefined-method`; {MethodDispatcher} consults {#synthesized_type_names} and resolves such
-        # calls to `Dynamic[Top]` instead (the same no-false-positive contract as the dependency-source
-        # tier).
+        # ADR-5 robustness, second tier. A project `signature_paths:` RBS that *references* a type no
+        # loaded signature declares makes `RBS::DefinitionBuilder#build_instance` raise `NoTypeFoundError`,
+        # and (per RBS's all-or-nothing per-class build) that one reference takes down EVERY method on the
+        # class. An empty stub is synthesized for each such type so the rest of the class builds; stubbed
+        # types carry no methods, so {MethodDispatcher} resolves calls against them to `Dynamic[Top]`
+        # instead of mis-firing `call.undefined-method` ({#synthesized_type_names}).
         #
         # Detection reads the PROJECT declarations and mirrors rbs's own membership test
-        # ({.unresolved_referenced_types}); it is bounded to `signature_paths` classes (stdlib / vendored RBS
-        # is well-formed) and to {MAX_STUB_PASSES} iterations — a fresh stub can expose a deeper reference the
-        # first pass could not see past, but empty stubs reference nothing, so the fixpoint converges quickly.
+        # ({.unresolved_referenced_types}); it is bounded to `signature_paths` classes and to
+        # {MAX_STUB_PASSES} iterations, which converges quickly since empty stubs reference nothing.
         MAX_STUB_PASSES = 5
 
         def stub_missing_referenced_types(base_env, resolved, project_files)
@@ -777,33 +741,18 @@ module Rigor
         end
 
         # Issue #610 — the DEFERRED half: signature files a bundled plugin contributes through its manifest,
-        # added after every other source so each can be asked a question the eager half cannot be asked —
-        # "does something already declare this class, at a different generic arity?".
+        # added after every other source so each can be asked whether something already declares its class
+        # at a different generic arity. The plugin stands down, not the user's source: the project's own
+        # sources are authoritative (`Reflection.constant_type_at`), and the surviving declaration builds
+        # where otherwise neither would.
         #
-        # `plugins/rigor-activerecord/sig` declares `class Relation[Elem]`; `rbs collection install` ships a
-        # NON-generic `ActiveRecord::Relation`. Two declarations of one class with different arity make
-        # `RBS::DefinitionBuilder` raise `GenericParameterMismatchError`, and Rigor keeps the class KNOWN
-        # after a failed build, so every call INTO a relation reads `Dynamic[top]` — the plugin and
-        # `rigor-project-init`'s own advice to install the collection cancel each other out.
+        # Granularity is the FILE, not the declaration: a bundled plugin's `sig/` file is single-purpose,
+        # so dropping the file drops exactly the conflicting declaration.
         #
-        # The plugin stands down, not the user's source, for the reason `Reflection.constant_type_at`
-        # already encodes: the project's own sources are authoritative for the project. Standing down is
-        # strictly better than the collision it replaces — the collection's own declaration builds, where
-        # today NEITHER does — and it cannot regress a project without a colliding declaration, because
-        # nothing triggers.
-        #
-        # Granularity is the FILE, not the declaration: a bundled plugin's `sig/` file is single-purpose
-        # (rigor-activerecord's is `relation.rbs`, declaring exactly `Relation`), so dropping the file drops
-        # exactly the conflicting declaration. Splitting a plugin file that mixes a colliding class with
-        # innocent ones is the change to make if that ever stops being true.
-        #
-        # Issue #2422 — at equal arity the plugin reopens the class, and a method both sources declare fails the
-        # definition build (`DuplicatedMethodDefinitionError`) for the class and everything under it; a constant
-        # both declare raises `DuplicatedDeclarationError` and drops the plugin's whole file. So the file is planned
-        # against the env before it is added ({DeferredSignaturePlan}): a colliding method composes with another
-        # source's `def` as an overload continuation, or stands down when the other source is the project's own
-        # (`own`, buffer names) or cannot be continued; a colliding declaration stands down on its own; the rest
-        # of the file loads. {.deferred_member_standdowns} reads what stood down back off the built env.
+        # Issue #2422 — at equal arity the file is planned against the env before it is added
+        # ({DeferredSignaturePlan}): a colliding method composes as an overload continuation or stands down
+        # to the project's own source, and the rest of the file loads. {.deferred_member_standdowns} reads
+        # what stood down back off the built env.
         #
         # @param parsed — {.add_project_signatures}' `{file => [buffer, directives, decls]}`, or nil to parse here.
         def add_deferred_signatures(env, deferred_files, own = Set.new, parsed: nil)
@@ -1028,38 +977,19 @@ module Rigor
         # The `::`-stripped names of every type a PROJECT signature references that no loaded declaration
         # provides — the input to {.append_stub_declarations}.
         #
-        # Detection READS the declarations; it does not build them. Until #207 it built every project class
-        # instance- and singleton-side with a throwaway `RBS::DefinitionBuilder` and recovered the name from
-        # the raised `NoTypeFoundError` — correct by construction, and **7.84M allocations, a third of a cold
-        # `check lib`** on Rigor's own tree, to find nothing once `sig/` is self-consistent. The walk below
-        # costs ~21k.
+        # Detection reads the declarations instead of building every project class (the pre-#207 sweep's
+        # cost), and mirrors rbs's raise sites so the answer is the builder's:
         #
-        # It mirrors rbs's raise sites, so the answer is the builder's:
+        # * `DefinitionBuilder#validate_type_presence` over a super class's, a module `self` type's, and a
+        #   mixin's ARGS — but not the name itself (`NoSuperclassFoundError` / `NoMixinFoundError` are
+        #   never stubbed).
+        # * `VarianceCalculator#type`, which raises only for `ClassInstance` / `Interface` / `Alias`, skips
+        #   `initialize`, and never runs for the singleton side.
         #
-        # * `DefinitionBuilder#validate_type_presence` over the ARGS of a super class, a module `self` type,
-        #   and a mixin. The name itself is deliberately NOT checked: a missing super class or mixin raises
-        #   `NoSuperclassFoundError` / `NoMixinFoundError`, which this pass has never stubbed.
-        # * `VarianceCalculator#type` over every method type `validate_type_params` reaches, which raises for
-        #   `ClassInstance` / `Interface` / `Alias` only. It skips `initialize`, and it is not called for the
-        #   singleton side — so a name reachable only through `def initialize:` or `def self.x:` is not
-        #   reported here, exactly as the builder did not report it. Stubbing those names anyway cost
-        #   allocations on the corpus and changed no diagnostic.
-        #
-        # Membership is decided with the builder's own predicate ({.declared_reference?}), so a name reported
-        # here is one no declaration in the env provides. A resolvable name can never be reported, which is
-        # what keeps the stub safe: ADR-5 tier 2 trades precision for a fail-soft, and a stub for a name that
-        # WOULD have resolved would shadow a real type instead.
-        #
-        # One reduction in scope. The builder also walked each project class's ANCESTORS, so a dangling
-        # reference inside a *gem's* signature reachable from a project class was reported too; this walk
-        # reads project declarations only. No such name occurs across the eight RBS-shipping projects the
-        # change was measured on, and the cost of missing one is the fail-soft `Dynamic` ADR-5 tier 2 already
-        # accepts — not a false diagnostic. A project INTERFACE's own dangling reference is likewise not
-        # reported, and likewise was not by the builder (`validate_type_params` does not variance-walk the
-        # methods a class imports from an interface) — pinned by spec so the two stay together.
-        #
-        # Equivalence with the builder sweep is pinned by spec, which keeps the sweep as its oracle. Full
-        # evaluation: `docs/notes/20260730-stub-pass1-static-detection-evaluation.md`.
+        # Membership uses the builder's own predicate ({.declared_reference?}), so a reported name is one no
+        # declaration provides — a stub can never shadow a real type. One reduction in scope: gem-ancestor
+        # and interface-imported references are not reported (as the builder did not), pinned by spec, which
+        # keeps the builder sweep as its oracle.
         def unresolved_referenced_types(env, project_files)
           missing = {}
           checked = {}

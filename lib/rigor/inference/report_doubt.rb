@@ -78,6 +78,8 @@ module Rigor
         element: VALUE_RULES,
         # A write in an operand no pass evaluates stored into the slot (#4097) or rebound the variable (#4303).
         typed: VALUE_RULES,
+        # A global a class body entered with, which code outside the body may have written since ({ClassBodyGlobals}).
+        class_entry: VALUE_RULES,
         # A mark set without a reason, where `:typed` stands beside it.
         plain: Set[].freeze
       }.freeze
@@ -115,7 +117,8 @@ module Rigor
       DESTRUCTURING = Set[Prism::MultiWriteNode, Prism::MatchRequiredNode, Prism::MatchPredicateNode].freeze
       BINDERS = Set[*PLAIN_WRITES.keys, *COMPOUND_WRITES.keys, *SLOT_WRITES, *DESTRUCTURING].freeze
       SEQUENCE = Set[:sequence].freeze
-      private_constant :SEQUENCE, :MATCH_DATA_REF, :READS, :TARGETS, :PLAIN_WRITES, :COMPOUND_WRITES, :SLOT_WRITES,
+      NONE = [].freeze
+      private_constant :SEQUENCE, :NONE, :MATCH_DATA_REF, :READS, :TARGETS, :PLAIN_WRITES, :COMPOUND_WRITES, :SLOT_WRITES,
                        :DESTRUCTURING, :BINDERS
 
       module_function
@@ -249,6 +252,22 @@ module Rigor
         reasons = entry.report_doubts[ref]
         plain = scope.without_report_doubt(ref)
         reasons ? plain.with_report_doubt(ref, *reasons) : plain
+      end
+
+      # The names of the variables of `kind` whose mark in `scope` has `reason`.
+      def names_with(reason, kind, scope)
+        return NONE if scope.report_doubts.empty?
+
+        scope.report_doubts.filter_map { |ref, reasons| ref.last if ref.first == kind && reasons.include?(reason) }
+      end
+
+      # `scope` with `reason` taken off the mark under `ref`, and the mark with it where that is all it had.
+      def without_reason(ref, reason, scope)
+        reasons = scope.report_doubts[ref]
+        return scope unless reasons&.include?(reason)
+
+        plain = scope.without_report_doubt(ref)
+        reasons.size == 1 ? plain : plain.with_report_doubt(ref, *(reasons.to_a - [reason]))
       end
 
       def unite(mine, theirs)

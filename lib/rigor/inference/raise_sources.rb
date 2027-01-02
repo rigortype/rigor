@@ -2,6 +2,7 @@
 
 require "prism"
 require_relative "../source/node_children"
+require_relative "class_body_globals"
 require_relative "control_flow_edges"
 require_relative "stored_block_call"
 require_relative "indexed_narrowing"
@@ -19,7 +20,8 @@ module Rigor
     #
     # The body's frame is its own statements and the bodies of the blocks its calls hold. A `def`, class or module
     # body, a `->` literal, `BEGIN`/`END` and a stored block (`lambda { }`, `define_method`, `Thread.new`, …;
-    # {StoredBlockCall}) run nothing at their literal, so no node under them is a source.
+    # {StoredBlockCall}) run nothing at their literal, so no node under them is a source. A class or module node
+    # whose body writes a global is one itself: the body may raise before its end ({ClassBodyGlobals}, issue #4508).
     #
     # A source inside a block carries a view: the local names the enclosing blocks declare. Such a source abstains on
     # a fact keyed on one of those names (the outer variable of that name cannot be written while it is shadowed),
@@ -229,6 +231,7 @@ module Rigor
 
       def walk(node, view, map)
         if BARRIER_CLASSES.include?(node.class)
+          map[node] = view if ClassBodyGlobals.written?(node)
           run_here = header(node)
           return run_here && walk(run_here, view, map)
         end

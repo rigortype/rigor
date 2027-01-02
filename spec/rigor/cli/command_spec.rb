@@ -4,6 +4,7 @@ require "spec_helper"
 require "stringio"
 require "tmpdir"
 require "rigor/cli/command"
+require "rigor/configuration"
 
 RSpec.describe Rigor::CLI::Command do
   describe "#initialize" do
@@ -49,6 +50,47 @@ RSpec.describe Rigor::CLI::Command do
 
       expect(result).to be_nil
       expect(err.string).to eq("type-scan: not a file or directory: /no/such/path\n")
+    end
+  end
+
+  describe "#collect_paths_reporting" do
+    subject(:command) { described_class.new(argv: [], err: err) }
+
+    let(:err) { StringIO.new }
+
+    it "applies configuration.exclude_patterns relative to exclude_base while keeping explicit files" do
+      Dir.mktmpdir do |raw_dir|
+        dir = File.realpath(raw_dir)
+        FileUtils.mkdir_p(File.join(dir, "lib"))
+        File.write(File.join(dir, "lib/keep.rb"), "")
+        File.write(File.join(dir, "lib/skip.rb"), "")
+        File.write(File.join(dir, ".rigor.yml"), "paths:\n  - lib\nexclude:\n  - lib/skip.rb\n")
+        configuration = Rigor::Configuration.load(File.join(dir, ".rigor.yml"))
+
+        paths = command.send(:collect_paths_reporting,
+                             [File.join(dir, "lib"), File.join(dir, "lib/skip.rb")],
+                             configuration: configuration)
+
+        expect(paths).to eq([File.join(dir, "lib/keep.rb"), File.join(dir, "lib/skip.rb")])
+        expect(err.string).to be_empty
+      end
+    end
+
+    it "upgrades an unusable path to an error when excludes leave no files to read" do
+      Dir.mktmpdir do |raw_dir|
+        dir = File.realpath(raw_dir)
+        FileUtils.mkdir_p(File.join(dir, "lib"))
+        File.write(File.join(dir, "lib/skip.rb"), "")
+        File.write(File.join(dir, ".rigor.yml"), "paths:\n  - lib\nexclude:\n  - lib/**\n")
+        configuration = Rigor::Configuration.load(File.join(dir, ".rigor.yml"))
+
+        result = command.send(:collect_paths_reporting,
+                              [File.join(dir, "missing.rb"), File.join(dir, "lib")],
+                              configuration: configuration)
+
+        expect(result).to be_nil
+        expect(err.string).to eq("#{File.join(dir, 'missing.rb')}:1:1: error: no such file or directory\n")
+      end
     end
   end
 end

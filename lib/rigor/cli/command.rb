@@ -67,10 +67,13 @@ module Rigor
 
       # #2206 — the `.rb` paths `args` names, with a path that is neither a directory nor a `.rb` file reported the way
       # `rigor check` reports it ({Analysis::PathExpansion.diagnostics}): a warning beside files that will be read, an
-      # error when nothing will be. The diagnostics go to stderr. Returns nil when one is an error, so the caller exits.
-      def collect_paths_reporting(args)
+      # error when nothing will be. Directory arguments apply `configuration.exclude_patterns` against
+      # `configuration.exclude_base` (explicit `.rb` file arguments stay verbatim, matching `rigor check`). The
+      # diagnostics go to stderr. Returns nil when one is an error, so the caller exits.
+      def collect_paths_reporting(args, configuration:)
         bad = Analysis::PathExpansion.unusable(args)
-        files = Analysis::PathExpansion.ruby_files(args, [])
+        files = Analysis::PathExpansion.ruby_files(args, configuration.exclude_patterns,
+                                                   base: configuration.exclude_base)
         diagnostics = Analysis::PathExpansion.diagnostics(bad, any_files: files.any?)
         diagnostics.each { |diagnostic| @err.puts(diagnostic.to_s) }
         return nil if diagnostics.any?(&:error?)

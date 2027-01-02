@@ -45,6 +45,15 @@ RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
     expect(reports("$x = 3\nclass Foo; $x = nil; end\n$x + 1")).to eq([[3, undefined]])
   end
 
+  it "reads the value the body assigned after a call of a method that writes the global" do
+    expect(reports("def set_x = $x = 5\n$x = 3\nclass Foo; set_x; $x = nil; end\n$x + 1")).to eq([[4, undefined]])
+  end
+
+  it "counts the globals of a body alone, each with whether it is assigned" do
+    body = Prism.parse("@a = 1; @b[:c] = 1; d = {}; d[:e] = 1; $f = 1; $f << 1; $g << 1").value
+    expect(described_class.changes(body)).to eq(:$f => true, :$g => false)
+  end
+
   it "reads a write after the one that surely ran as the same code outside a class does" do
     body = "$x = 1; $x = nil if ARGV.empty?"
     expect(dumps("$x = 's'\nclass Foo; #{body}; end\ndump_type($x)")).to eq(dumps("#{body}\ndump_type($x)"))
@@ -98,9 +107,10 @@ RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
     it "keeps its binding past a call that reaches no method that writes it" do
       source = "$name = 'x'\n$count = nil\ndef bump = $count = 1\nclass Foo; LABEL = $name.upcase; end\n$count + 1"
       expect(reports(source)).to eq([[5, undefined]])
-      source = "$count = nil\ndef bump = $count = 1\nclass Foo; define_method(:a) { 1 }; LATER = -> { bump }; end\n" \
+      source = "$count = nil\ndef bump = $count = 1\nclass Foo; define_method(:a) { 1 }; LATER = -> { bump }\n" \
+               "def a = bump\ndefined?(bump); end\n" \
                "$count + 1"
-      expect(reports(source)).to eq([[4, undefined]])
+      expect(reports(source)).to eq([[6, undefined]])
     end
 
     {
@@ -124,7 +134,7 @@ RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
 
   it "reads the receiver of a call in the body as the code there does" do
     bodies = ["class Bar; n = 'a'; n.upcase; end", "%w[a].each { |n| n.upcase }", "n = 'a'; n.upcase", "$name.upcase",
-              "$h[:a] = 1"]
+              "$h[:a] = 1", "$name = 'a'; $name.upcase", "1.times { n = 'a'; n.upcase }"]
     bodies.each do |body|
       source = "def set_x = $x = 5\n$name = 'x'; $h = {}\n$x = nil\nclass Foo; #{body}; end\n$x + 1"
       expect(reports(source)).to eq([[5, undefined]])
@@ -132,8 +142,8 @@ RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
   end
 
   it "follows a call on a global the body may have assigned to any method" do
-    source = "def set_x = $x = 5\n$name = 'x'\n$x = nil\nclass Foo; $name = UNKNOWN if ARGV.empty?; $name.size; end\n" \
-             "dump_type($x)"
+    source = "def set_x = $x = 5\n$name = 'x'\n$x = nil\n" \
+             "class Foo; $name = UNKNOWN if ARGV.empty?; $name << 'a'; end\ndump_type($x)"
     expect(dumps(source)).to eq([untyped])
   end
 

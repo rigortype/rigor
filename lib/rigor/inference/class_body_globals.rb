@@ -81,7 +81,7 @@ module Rigor
       def leave(body, outer, inner, changed)
         assigned = assigned(body, [])
         changed.each_key.reduce(outer) do |acc, name|
-          next copy(name, inner, acc) if assigned.include?(name) && inner.global(name)
+          next copy(name, inner, acc) if assigned.include?(name)
 
           acc.with_global(name, floor)
         end

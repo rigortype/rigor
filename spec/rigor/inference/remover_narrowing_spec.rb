@@ -556,10 +556,8 @@ RSpec.describe "collection remover narrowing", type: :runner do
       "an Enumerator's next" => "a = s.mstrs\nb = [a].each.next",
       "a self-returning call" => "a = s.mstrs\nb = a.push(\"b\")",
       "a method the project adds to Array" => "a = s.mstrs\nb = a.mine",
-      "an instance variable" => "@b = s.mstrs\nb = @b",
       "an `||=` of an answer" => "b = nil\nb ||= s.mstrs",
       "an `&&=` of an answer" => "b = []\nb &&= s.mstrs",
-      "a multiple assignment from a call" => "b, _c = Src.new.items, 1",
       "a write whose value an instance variable takes" => "@b = b = [ms, \"b\"]",
       "a copy an instance variable takes" => "a = s.mstrs\n@b = b = a.map { |x| x }",
       "a Data member named as a core method" => "t = Table.new(keys: [1], values: [ms, \"b\"])\nb = t.values"
@@ -567,6 +565,18 @@ RSpec.describe "collection remover narrowing", type: :runner do
       it "leaves the element gradual in #{value}" do
         prelude = "#{maybe_one}Table = Data.define(:keys, :values)\nclass Array\n  def mine = self\nend"
         expect(types("#{code}\nb.compact!\ndump_type(b.dup)", prelude)).to eq(["Array[Dynamic[top] | String]"])
+      end
+    end
+
+    # No value read a local there, so the other filters' scan narrows too, and a test for `nil` adds none back.
+    {
+      "a call on a new object" => "b = Src.new.items",
+      "an instance variable" => "@b = s.mstrs\nb = @b",
+      "a multiple assignment from a call" => "b, _c = Src.new.items, 1"
+    }.each do |value, code|
+      it "keeps dropping the nil in #{value}" do
+        expect(types("#{code}\nb.compact!\ndump_type(b.dup)")).to eq(["Array[String]"])
+        expect(nil_reports("#{code}\nb.compact!\nb.each { |v| puts 1 if v.nil?; v.upcase }")).to be_empty
       end
     end
 
@@ -836,7 +846,7 @@ RSpec.describe "collection remover narrowing", type: :runner do
     it "brings the nil back after a store in a block (guard)" do
       expect(types("a = s.mstrs\na.compact!\n1.times { a << nil }\ndump_type(a.dup)\nh = Src.new.mh\nh.compact!\n" \
                    "1.times { h[:k] = nil }\ndump_type(h.dup)"))
-        .to eq(["Array[Dynamic[top] | String | nil]", "Hash[Symbol, Dynamic[top] | String | nil]"])
+        .to eq(["Array[Dynamic[top] | String | nil]", "Hash[Symbol, String?]"])
     end
 
     it "does not bring it back after a store that holds none (control)" do

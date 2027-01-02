@@ -20,10 +20,11 @@ module Rigor
       #   receiver of a core call that answers neither its receiver nor a holder of it (`n = list.size`), an Array a
       #   multiple assignment takes apart and the subject of a pattern that binds only parts of it do not count;
       # - the local *owns* the collection ({.owned?}): every write binds it to a literal, a core constructor's answer,
-      #   or a new container a core collection's method answers. A parameter, which no write binds, counts as it does
-      #   for the other filters. The `nil` is gone;
-      # - anything else (`box.items`, `take(list)`, `@rows`) may have another name this body does not show, so the
-      #   element is left gradual ({RemoverNarrowing.narrow}).
+      #   or a new container a core collection's method answers. A local the other filters narrow counts too
+      #   ({RemoverHolderScan.unsafe_receiver?}): a parameter, or the answer of a call that reads no local
+      #   (`Src.new.items`). The `nil` is gone;
+      # - anything else (`box.items`, `take(list)`) may have another name this body does not show, so the element is
+      #   left gradual ({RemoverNarrowing.narrow}).
       module NilRemoval
         CARRIERS = %w[Array Hash Set].freeze
         SELECTORS = CARRIERS.flat_map { |name| Effects::ObjectEffects::TABLE.selectors(name) }.uniq.freeze
@@ -66,9 +67,9 @@ module Rigor
           holders = holders(scope)
           return false if holders.shared.include?(name)
           return true if scope.construction_fact?(name, :own_container)
-          return false if holders.unproven.include?(name)
+          return true if holders.literal.include?(name) && !holders.unproven.include?(name)
 
-          holders.literal.include?(name) || !RemoverHolderScan.unsafe_receiver?(scope, name)
+          !RemoverHolderScan.unsafe_receiver?(scope, name)
         end
 
         # Whether the write `node` binds its local to a new container of type `type` that may hold a `nil`: the call is

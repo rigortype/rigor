@@ -72,9 +72,10 @@ is inflated.
 
   Repeatable; globs match declaration paths relative to the project root and
   working directory.
-- **File-level references** outside `paths:` (initializers, `.rake` tasks)
-  automatically root what they name, because references are harvested from the
-  whole project while declarations come only from `paths:`.
+- **File-level references** outside `paths:` (initializers, `.rake` tasks,
+  `Rakefile`, `config.ru`, shebang scripts) automatically root what they name,
+  because references are harvested from the whole project while declarations
+  come only from `paths:`.
 
 ### Widening `paths:` is not the lever
 

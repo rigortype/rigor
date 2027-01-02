@@ -139,25 +139,17 @@ module Rigor
       end
 
       # ADR-103 WD9 (#391) — the envelope index this run resolved, for `rigor sig-gen`'s annotation
-      # emission to consult. Public for the same reason {#effect_table} is: a consumer outside the
-      # diagnostic stream needs what the run already computed, and rebuilding it from configuration
-      # alone would read a narrower set of strata — the accepted signatures and the rbs-inline virtual
-      # RBS both come from the built environment.
+      # emission to consult. Public like {#effect_table}: an outside consumer needs what the run computed,
+      # and rebuilding from configuration alone would read a narrower set of strata.
       #
-      # Built on demand when the run never analysed a file. A WARM whole-run cache hit serves the
-      # propagated table from cache, so {#analyze_with_effects} — the only caller of
-      # {#effect_envelope_index} — never runs and the ivar stays nil. Returning an empty index there
-      # would silently drop sig-gen's "the author already declared a bound" gate on exactly the runs a
-      # user makes most often: the same `sig-gen` invocation would withhold on its first run and emit on
-      # its second. `@run_environment` is resolved before the cache is consulted, so the warm build reads
-      # the same strata the cold one does.
+      # Built on demand when the run never analysed a file (a WARM whole-run cache hit leaves the ivar
+      # nil). Returning an empty index there would silently drop sig-gen's "already declared a bound"
+      # gate on the most common runs; `@run_environment` is resolved before the cache is consulted, so
+      # the warm build reads the same strata the cold one does.
       #
-      # `@run_environment` is nil only when the run resolved no environment at all — a run over zero
-      # project files, or one that never reached {#compute_run_diagnostics}. The build then falls back to
-      # the configuration-only strata (`sig/` annotations, class-level ones and `effects.envelopes:`,
-      # without the accepted signatures or the rbs-inline virtual RBS), which is the narrower answer but
-      # not a wrong one: a run with no environment analysed no file, so there is no candidate for the
-      # missing strata to have bounded.
+      # `@run_environment` is nil only when the run resolved no environment at all. The build then falls
+      # back to the configuration-only strata — narrower but not wrong, since a run with no environment
+      # analysed no file.
       def effect_envelopes
         return @effect_envelope_index if @effect_envelope_index
 
@@ -165,22 +157,15 @@ module Rigor
       end
 
       # ADR-103 WD2 / WD6 / WD10 / #387 — the loaded plugins' effect contributions, compiled once per
-      # process. Memoised on first use rather than built in the constructor for two reasons: the plugin
-      # registry is adopted after construction (`apply_prebuilt` / the plugin-load pre-pass), and the
-      # project's as-written superclass table — which is what makes an `ActiveRecord::Base` row reach
-      # `User.find` — is filled by the cross-file discovery pre-pass, which on the sequential path runs
-      # AFTER the first file has already asked for these facts.
+      # process. Built lazily (not in the constructor) because the registry is adopted after construction
+      # and the superclass table fills during the discovery pre-pass — after the first file already asked.
       #
-      # So the memo is keyed on the ancestry table's identity rather than being unconditional, exactly as
-      # {#effect_envelope_index}'s is keyed on the environment's. An unconditional `||=` pinned the whole
-      # run to the empty table the first file saw, and the measured symptom was the Rails layer's central
-      # claim silently failing: `Issue.find` on a `Issue < ApplicationRecord < ActiveRecord::Base` found no
-      # row on a sequential run, while a pooled one (whose workers are seeded with the finished table
-      # before they fork) worked.
+      # So the memo is keyed on the ancestry table's identity, exactly as {#effect_envelope_index}'s is
+      # keyed on the environment's: an unconditional `||=` pinned the run to the empty table the first
+      # file saw (`Issue.find` finding no row on sequential runs).
       #
-      # Public and declared here beside the other effect surfaces: `rigor effects` builds its snapshot off
-      # the run's own vocabulary and has to read the same compiled tables the collection window scanned
-      # under.
+      # Public beside the other effect surfaces: `rigor effects` reads the same compiled tables the
+      # collection window scanned under.
       def effect_plugin_facts
         table = @project_discovered_superclasses
         return @effect_plugin_facts if @effect_plugin_facts && @effect_plugin_facts_ancestry.equal?(table)
@@ -286,40 +271,23 @@ module Rigor
 
       # @param explain — surface fail-soft fallback events as `:info` diagnostics.
       # @param cache_store — the persistent cache the runner exposes to producers
-      #   (`RbsConstantTable` and successors). Pass `nil` to disable caching for this run; the CLI's
-      #   `--no-cache` flag wires `nil` through.
-      # @param workers — ADR-15 Phase 4b — when greater than zero, per-file analysis dispatches
-      #   across a pool of N workers. Default `0` keeps the sequential code path bit-for-bit unchanged.
-      #   Controlled via the `RIGOR_RACTOR_WORKERS` env var or `.rigor.yml` `parallel.workers:` (Phase 4c,
-      #   fully wired).
+      #   (`RbsConstantTable` and successors). Pass `nil` to disable caching (`--no-cache` wires `nil` through).
+      # @param workers — ADR-15 — when greater than zero, per-file analysis dispatches
+      #   across a pool of N workers (`RIGOR_RACTOR_WORKERS` or `.rigor.yml` `parallel.workers:`).
       # @param collect_stats — when true (default), `#run` builds a {RunStats} summary exposed via
-      #   `result.stats` — this forces the RBS env build at end-of-run so the `class_decl_paths` snapshot
-      #   has real source attribution. Set to false to skip the stats summary entirely; the CLI's
-      #   `--no-stats` threads `false` through to keep trivial-fixture runs from warming `.rigor/cache`.
-      # @param prebuilt — when supplied, the runner adopts the pre-built
-      #   plugin registry / dependency-source index / scanner outputs from the snapshot and skips the
-      #   per-call pre-passes that produce them. Used by long-lived integrations
-      #   (`Rigor::LanguageServer::ProjectContext`) to keep per-buffer requests fast — scanners walk the
-      #   project once per generation rather than once per request, and plugin `#prepare` runs once per
-      #   generation rather than once per request. Watched-file invalidation is the owner's responsibility;
-      #   the runner trusts the snapshot it was given.
-      # @param environment — opt-in Environment override. When supplied, sequential
-      #   mode uses the provided env instance in `#analyze_files` instead of building a fresh one via
-      #   `Environment.for_project`, and attaches the runner's per-run reporter pair onto the env's mutable
-      #   `Reporters` slot via `Environment#attach_reporters!`. Long-lived consumers (LSP `ProjectContext`)
-      #   pass a shared env so per-publish work doesn't repeat the `Environment.for_project` build (bundler
-      #   / lockfile / collection discovery, RbsLoader construction). Pool mode ignores the override — each
-      #   worker continues to build its own Environment.
+      #   `result.stats`, forcing the RBS env build so `class_decl_paths` has real source attribution.
+      #   Set to false to skip the summary (`--no-stats` threads `false` through).
+      # @param prebuilt — adopt a {ProjectScan} snapshot's plugin registry / dependency-source index /
+      #   scanner outputs and skip the per-call pre-passes that produce them. For long-lived integrations
+      #   (`Rigor::LanguageServer::ProjectContext`); watched-file invalidation is the owner's responsibility.
+      # @param environment — opt-in Environment override for sequential mode (pool workers each build
+      #   their own). Long-lived consumers pass a shared env so per-publish work skips the
+      #   `Environment.for_project` build.
       # @param discovery_seed — issue #260 — opt-in cross-file discovery tables, keyed by
-      #   {Scope::DiscoveryIndex} slot name, seeded onto every per-file scope through
-      #   `project_scope_seed_tables`. A `prebuilt:` runner computes no discovery tables of its own, so this is
-      #   how one learns the project: {Protection::DiagnosticOracle} threads the table set Tier 2's site filter
-      #   already judges anchors against, and (issue #2147, ADR-124) the LSP's per-buffer publish threads
-      #   `LanguageServer::ProjectContext#discovery_seed_for`, so a class another file declares is not an
-      #   external ancestor there. nil (the default) seeds nothing.
+      #   {Scope::DiscoveryIndex} slot name, seeded onto every per-file scope. How a `prebuilt:` runner
+      #   learns the project; nil (the default) seeds nothing.
       # @param no_tolerated_effects — ADR-103 WD1 / #385 — `rigor check --no-tolerated-effects`.
-      #   Judges effect envelopes as if `effects.tolerated:` were empty. A judgment-time switch only: the
-      #   run, its collection and its cache identity are unchanged.
+      #   Judges effect envelopes as if `effects.tolerated:` were empty; collection and cache identity are unchanged.
       def initialize(configuration:, explain: false, # rubocop:disable Metrics/ParameterLists,Metrics/AbcSize,Metrics/MethodLength
                      cache_store: Cache::Store.new(root: DEFAULT_CACHE_ROOT),
                      plugin_requirer: nil, workers: 0, collect_stats: true,
@@ -1638,33 +1606,22 @@ module Rigor
       end
 
       # ADR-45 WD2 (#1507) — the rows `rigor check --incremental`'s run-result slot records beside the analysed
-      # files (whose digests {IncrementalSession} holds itself). Every run reads these inputs again and re-derives
-      # its answer from them; they are split by when the row was taken, which decides whether the session's
-      # {IncrementalRunSlot::WriteGuard} must vouch for it:
+      # files. Every run re-derives its answer from these inputs; they split by when the row was taken, which
+      # decides whether the session's {IncrementalRunSlot::WriteGuard} must vouch for it:
       #
-      # - `observed` — every plugin row (`#prepare`, producers, template synthesis, and this run's per-file reads
-      #   too), recorded by the {Plugin::IoBoundary} as the plugin read. It includes each producer's `watch:`
-      #   globs, which a producer replays into its boundary whether it computed or was served (#1558). A save
-      #   after the read leaves the row stale, so no guard is needed.
-      # - `derived` — rows taken when the run ENDS: the template files and their claimed globs (#392, re-analysed
-      #   every run), and one `:kind` row per analysis root and per `pre_eval:` entry. A run's path errors (`no
-      #   such file or directory`, `not a Ruby file`, `pre-eval.file-not-found`) answer to those last rows, and the
-      #   incremental path regenerates the errors every run, so a slot that served one past the edit that retracts
-      #   it would print what no run of that tree prints. A kind row rather than an existence row (#1977): an
-      #   existence row reads a directory replaced by a file of the same name as fresh, ADR-45 WD1b's bound.
+      # - `observed` — every plugin row (`#prepare`, producers, template synthesis, this run's per-file reads),
+      #   recorded by the {Plugin::IoBoundary} as the plugin read (#1558). A save after the read leaves the
+      #   row stale, so no guard is needed.
+      # - `derived` — rows taken when the run ENDS: the template files and their claimed globs (#392), and one
+      #   `:kind` row per analysis root and per `pre_eval:` entry (a kind row rather than an existence row,
+      #   #1977: an existence row reads a directory replaced by a same-named file as fresh).
       # - `by_file` — `{path => Descriptor}`, the plugin reads each file's analysis made
-      #   ({Plugin::IoBoundary.attributing}). A narrowed run analyses only its closure, so the session carries the
-      #   other files' reads forward from the previous slot.
+      #   ({Plugin::IoBoundary.attributing}); a narrowed run carries the other files' reads forward.
       #
-      # The template rows stand in for the `template-units` slot the plain key carries, which only a run can
-      # compute. That digest is a function of each unit's compiled Ruby (the template's bytes, and whatever else
-      # the transform read, through its boundary), its transform (the plugin, whose identity and configuration
-      # the key carries) and the synthesis version (the engine's): each of those has a row or a key slot.
-      #
-      # The inputs a recheck does NOT re-derive are {#baseline_dependency_rows}. nil when this run cannot vouch for
-      # its rows — a pool run, whose workers' reads never reach this process; a run that recorded no dependencies,
-      # whose analysis no session owns; or a run in which a boundary row changed during the per-file loop that no
-      # file's analysis was credited with, such as a read from a thread the plugin started.
+      # The template rows stand in for the `template-units` slot only a run can compute. The inputs a recheck
+      # does NOT re-derive are {#baseline_dependency_rows}. nil when this run cannot vouch for its rows — a
+      # pool run, a run that recorded no dependencies, or a run whose boundary row changed mid-loop with no
+      # file credited (e.g. a read from a thread the plugin started).
       IncrementalSlotRows = Data.define(:observed, :derived, :by_file)
 
       # @param roots — the analysis roots the run was given.
@@ -1694,29 +1651,19 @@ module Rigor
         DependencyRows.analysis_reads_attributed?(post, pre, @analysis_reads)
       end
 
-      # ADR-45 WD2 (#1507) — the rows a FULL run records for the inputs an incremental recheck does not re-derive,
-      # which the session therefore carries unchanged from the full run that recorded them to every later slot:
+      # ADR-45 WD2 (#1507) — the rows a FULL run records for the inputs an incremental recheck does not
+      # re-derive, carried unchanged to every later slot:
       #
-      # - the signature tree the plain slot records (`RbsDescriptor.file_entries` / `.glob_entries` over the loader
-      #   roots this run's analysis resolved), and a `:kind` row per signature root, configured or the
-      #   auto-detected `sig` — a recheck rebuilds no environment unless its closure is non-empty. The snapshot
-      #   fingerprint digests the same roots, so a change to one makes the next full-path run a full run rather
-      #   than a recheck, but the engine-free slot probe serves before any fingerprint is consulted: a root that
-      #   turns from a file into a directory (or back) is declined there by this `:kind` row alone (#1977);
-      # - the discovered-not-analysed files (#684) and a listing row per discovery root — a narrowed recheck does
-      #   not widen discovery at all;
-      # - every `pre_eval:` file outside `files` (a stat row, or a kind row) — the session tracks only analysed
-      #   files, and one that is analysed is guarded by its own row.
+      # - the signature tree (`RbsDescriptor.file_entries` / `.glob_entries` over this run's loader roots),
+      #   and a `:kind` row per signature root — a recheck rebuilds no environment unless its closure is
+      #   non-empty, and the engine-free slot probe declines a root that changed kind by this row alone (#1977);
+      # - the discovered-not-analysed files (#684) and a listing row per discovery root;
+      # - every `pre_eval:` file outside `files` (a stat row, or a kind row).
       #
       # Recomputing any of these on a recheck would vouch for the tree the recheck saw while its answer still
-      # carries rows computed before the change, so a change to one keeps the probe declining until the next full
-      # run. nil when this process analysed no file itself — a pool run, or a run with no files.
-      #
-      # Split by what identifies the input. `pinned` holds the signature files outside the project's own signature
-      # roots, which the slot's key identifies already: the engine's own (`data/`, a bundled plugin's `sig/`, a
-      # gem overlay) by the engine slot, a gem's `sig/` and an `rbs collection` directory by the lockfiles. `owned`
-      # holds the rest, which only their rows identify. The session's write guard refuses an `owned` row whose
-      # change time it cannot read, and passes over a `pinned` one.
+      # carries pre-change rows. nil when this process analysed no file itself. Split by what identifies the
+      # input: `pinned` (engine / gem / collection signatures the slot's key already identifies) versus `owned`
+      # (the rest, identified only by their rows).
       BaselineRows = Data.define(:owned, :pinned)
 
       # @param files — the run's analysed-path set.
@@ -1804,28 +1751,18 @@ module Rigor
         DependencyRows.pre_eval_file_entries(@configuration.pre_eval, @buffer)
       end
 
-      # Runs every project-wide pre-pass (`load_plugins` +
-      # `plugin#prepare` + dependency-source builder +
-      # synthetic-method scanner + project-patched scanner)
-      # exactly once, then returns a frozen
-      # {Rigor::Analysis::ProjectScan} snapshot.
-      #
-      # Long-lived integrations (`Rigor::LanguageServer::ProjectContext`)
-      # call this once per project-state generation and feed the
-      # snapshot back into `Runner.new(prebuilt: scan)` for every
-      # subsequent per-buffer publish. The cold pre-pass cost is
+      # Runs every project-wide pre-pass exactly once, then returns a frozen
+      # {Rigor::Analysis::ProjectScan} snapshot. Long-lived integrations
+      # (`Rigor::LanguageServer::ProjectContext`) call this once per project-state generation and feed the
+      # snapshot back into `Runner.new(prebuilt: scan)` per per-buffer publish, so the cold pre-pass cost is
       # paid once per generation rather than once per keystroke.
       #
       # Notes for callers:
-      # - The runner this method is called on may be a "build only"
-      #   instance — `@buffer` is typically nil so the scanners
-      #   observe on-disk bytes for the full project. Callers that
-      #   want pre-passes to see a particular buffer's edits should
-      #   build the runner WITH `buffer:` set.
-      # - The returned ProjectScan is frozen and shareable; the
-      #   underlying `plugin_registry` is the same object that ran
-      #   `#prepare`, so the per-plugin `services.fact_store` is
-      #   already populated for subsequent dispatch use.
+      # - The runner this method is called on may be a "build only" instance — `@buffer` is typically nil so
+      #   the scanners observe on-disk bytes. Build the runner WITH `buffer:` set for pre-passes to see a
+      #   buffer's edits.
+      # - The returned ProjectScan is frozen and shareable; the underlying `plugin_registry` already ran
+      #   `#prepare`, so each plugin's `services.fact_store` is populated.
       def prepare_project_scan(paths: @configuration.paths)
         expansion = expand_paths(paths)
         Source::ProjectParse.with_target(@configuration.target_ruby) do
@@ -2036,51 +1973,33 @@ module Rigor
         [*result, defect]
       end
 
-      # Issue #684 — the file set the cross-file DISCOVERY pre-pass walks, when that is wider than the set
-      # being analysed. nil means "the same one", which is every whole-project run.
+      # Issue #684 — the file set the cross-file DISCOVERY pre-pass walks when wider than the set being
+      # analysed. nil means "the same one", which is every whole-project run.
       #
-      # `rigor check path/to/one_file.rb` — what an editor integration, a pre-commit hook and
-      # `git diff --name-only | xargs rigor check` all do — discovered only the files it was handed, so a
-      # class the project declares in `sig/` WITHOUT declaring every one of its methods drew a false
-      # `call.undefined-method` for any method whose defining file was outside the invocation. The class was
-      # RBS-known, source discovery could not supply the method, and the rule fired on correct code. The
-      # same check over the containing DIRECTORY reported nothing, which is also why per-directory sums
-      # over a tree over-reported against a whole-tree run (14 diagnostics of this shape against 2 during
-      # the #652 work).
+      # A single-file `rigor check` discovered only the file it was handed, so a class declared in `sig/`
+      # without every method drew a false `call.undefined-method` for methods defined elsewhere — while the
+      # same check over the directory reported nothing. Discovery widens so a file's diagnostics do not depend
+      # on what else was on the command line (the declined alternative — standing the rule down whenever
+      # evidence might be missing — would make one-file and whole-tree runs answer different questions).
       #
-      # Discovery is a parse pass, not an analysis: 0.55s over Rigor's own 444-file `lib` cold, and under
-      # ADR-85 seed bundles a warm run re-walks only what changed. The alternative — standing the rule down
-      # whenever evidence might be missing — buys the same FP safety by making `rigor check one_file.rb`
-      # answer a different question than `rigor check .`, and the diagnostics for a file should not depend
-      # on what else was on the command line.
+      # Discovery is a parse pass, not an analysis (0.55s over this repo's `lib` cold; a warm run re-walks only
+      # what changed under ADR-85 seed bundles). Excluded, each because its expansion is already the one it
+      # means: the LSP `prebuilt:` path (ADR-124) and `run_source`'s in-memory single file.
       #
-      # Excluded, each because its expansion is already the one it means: the LSP `prebuilt:` path (which
-      # seeds discovery from a snapshot, ADR-124) and `run_source`'s in-memory single file.
+      # Issue #2165 — editor `buffer:` mode widens like a plain run: the buffer's own path alone left every
+      # other file's class reading as an external ancestor. The pre-pass reads through the binding, so the
+      # buffer's file is walked from the buffer's bytes.
       #
-      # Issue #2165 — editor `buffer:` mode (`rigor check --tmp-file T --instead-of F F`) widens like a plain run.
-      # It was excluded on the reading that its expansion is already the one it means, but an editor passes the
-      # buffer's own path, so discovery saw that file alone: every class another file declares read as an external
-      # ancestor, and the run reported what `rigor check F` does not. The discovery pre-pass reads through the
-      # binding, so the buffer's file is walked from the buffer's bytes.
+      # Issue #1583 — ADR-46's `analyze_only` subset mode widens like a full run: `rigor check --incremental
+      # lib/b.rb` passes the argument's expansion, so rechecks discovered the argument alone while the baseline
+      # discovered the project.
       #
-      # Issue #1583 — ADR-46's `analyze_only` subset mode widens like a full run. It was excluded on the
-      # reading that it "already passes the full expansion", which holds only when the incremental session
-      # runs over the configured `paths:`. `rigor check --incremental lib/b.rb` passes the argument's
-      # expansion, so its rechecks (and `--verify-incremental`'s partitions) discovered the argument alone
-      # while its baseline discovered the project, and `lib/b.rb`'s report on a sibling's constant came and
-      # went with the run kind.
+      # Issue #1556 — the widened set holds each FILE once: `paths:` load absolute while an argument usually
+      # does not, so both spellings widened discovery and the pre-pass saw two writers for every constant (#644).
       #
-      # Issue #1556 — the widened set holds each FILE once. `.rigor.yml`'s `paths:` load as absolute paths and a
-      # path argument usually does not, so `rigor check lib` widened discovery over both spellings of every file:
-      # the pre-pass then saw two writers for every constant a file declares and withheld its publication (#644),
-      # and every file was a discovered-not-analysed dependency of the run's cache entry.
-      #
-      # Issue #2021 — an analysed file outside the configured paths has no project there, so the widened set also
-      # holds what it loads with a literal `require_relative` ({#required_outside_paths}). A plugin file checked on
-      # its own otherwise missed its sibling's nested `Effects` and resolved the project's `Rigor::Effects`.
-      #
-      # The widening decision itself compares the paths as spelled. `exclude:` patterns apply to both spellings
-      # alike (#1576), so the configured absolute `lib` and the argument `lib` exclude the same files.
+      # Issue #2021 — the widened set also holds what an analysed file outside the configured paths loads with
+      # a literal `require_relative` ({#required_outside_paths}). Paths compare as spelled; `exclude:` patterns
+      # apply to both spellings alike (#1576).
       def project_discovery_expansion(paths, expansion)
         return nil unless widen_discovery_to_project?(paths)
 

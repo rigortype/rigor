@@ -339,7 +339,7 @@
 7.23	spec/rigor/lens/claims/type_reader_spec.rb
 0.01	spec/rigor/lens/file_reader_spec.rb
 0.02	spec/rigor/mcp/loop_spec.rb
-302.46	spec/rigor/mcp/server_spec.rb
+16.58	spec/rigor/mcp/server_spec.rb
 0.04	spec/rigor/plugin/additional_initializer_spec.rb
 0.01	spec/rigor/plugin/attribution_sinks_resource_spec.rb
 0.14	spec/rigor/plugin/base_spec.rb

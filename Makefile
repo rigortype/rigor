@@ -132,12 +132,14 @@ check-incremental:
 # be byte-identical to the cold one over a corpus, and must actually have served
 # it from cache (the gate refuses a vacuous pass). Deliberately NOT in `verify`,
 # for the same reason `check-incremental` is not: three whole measurement passes
-# plus a snapshot warm-up. CI runs it after its other analysis gates.
+# plus a snapshot warm-up. CI runs it in acceptance-gates alongside the other
+# analysis gates.
 #
 # The corpus is a bounded subtree with `--limit` rather than all of `lib`: the
 # gate is about warm==cold, and a 350-file measurement would cost minutes per
-# arm without making the equality any harder to violate. It writes an ADR-46
-# snapshot for those roots, replacing any whole-project one in `.rigor/cache`.
+# arm without making the equality any harder to violate. It runs against an
+# isolated temp cache directory so it neither clobbers `.rigor/cache` nor
+# collides with the other gates in `acceptance-gates`.
 check-mutation-cache:
 	bundle exec ruby tool/mutation_cache_gate.rb --limit 5 lib/rigor/protection lib/rigor/cache
 

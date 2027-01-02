@@ -77,14 +77,39 @@ class MutationCacheGate
       @config_path = File.join(dir, "rigor.yml")
       File.write(@config_path, YAML.dump(isolated_config_hash))
       yield
+    ensure
+      @cache_dir = nil
+      @config_path = nil
     end
   end
 
+  # Writing the wrapper in a temp directory shifts `exclude_base` there (and `config_display_path` to the
+  # wrapper, which `warm_snapshot` discards and all three `coverage` arms share), so relative `exclude:`
+  # patterns that do not start with `**/` are anchored to the discovered config's directory.
   def isolated_config_hash
     base = Rigor::Configuration.discover
     config = { "cache" => { "path" => @cache_dir } }
-    config["includes"] = [File.expand_path(base)] if base
+    return config unless base
+
+    base_abs = File.expand_path(base)
+    config["includes"] = [base_abs]
+    anchored = anchored_excludes(base_abs)
+    config["exclude"] = anchored if anchored
     config
+  end
+
+  def anchored_excludes(base_abs)
+    raw = Rigor::Configuration.load_with_includes(base_abs)
+    patterns = Array(raw["exclude"])
+    return nil if patterns.empty?
+
+    base_dir = File.dirname(base_abs)
+    patterns.map do |pattern|
+      text = pattern.to_s
+      next text if text.start_with?("/", "**/")
+
+      File.expand_path(text.sub(%r{\A(?:\./+)+}, ""), base_dir)
+    end
   end
 
   def config_flags

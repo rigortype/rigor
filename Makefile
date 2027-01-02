@@ -132,7 +132,8 @@ check-incremental:
 # be byte-identical to the cold one over a corpus, and must actually have served
 # it from cache (the gate refuses a vacuous pass). Deliberately NOT in `verify`,
 # for the same reason `check-incremental` is not: three whole measurement passes
-# plus a snapshot warm-up. CI runs it after its other analysis gates.
+# plus a snapshot warm-up. CI runs it in acceptance-gates alongside the other
+# analysis gates.
 #
 # The corpus is a bounded subtree with `--limit` rather than all of `lib`: the
 # gate is about warm==cold, and a 350-file measurement would cost minutes per

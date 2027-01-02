@@ -20,6 +20,17 @@ RSpec.describe "bin/muse-lane" do
   let(:rex_log) { File.join(root, "rex.log") }
   let(:brief) { File.join(root, "brief.md") }
   let(:claim_log) { File.join(root, "claims.log") }
+  let(:author) { File.join(root, "author") }
+
+  attr_reader :template, :fork_point, :master_tip, :head
+
+  # The repositories are built once and copied for each example: building them is a score of git commands.
+  before(:context) do # rubocop:disable RSpec/BeforeAfterAll -- examples only read the template
+    @template = Dir.mktmpdir("muse-lane-template")
+    build_repositories(template)
+  end
+
+  after(:context) { FileUtils.rm_rf(template) } # rubocop:disable RSpec/BeforeAfterAll
 
   after { FileUtils.rm_rf(root) }
 
@@ -37,13 +48,9 @@ RSpec.describe "bin/muse-lane" do
   end
 
   def set_up
-    FileUtils.mkdir_p([work, stubs])
-    git(work, "init", "--quiet", "-b", "master")
-    git(work, "config", "user.name", "Muse Lane Spec")
-    git(work, "config", "user.email", "muse-lane@example.invalid")
-    File.write(File.join(work, "f"), "x")
-    git(work, "add", "f")
-    git(work, "commit", "--quiet", "-m", "Seed")
+    FileUtils.cp_r(File.join(template, "."), root)
+    FileUtils.mkdir_p(stubs)
+    File.write(File.join(root, "gh-head"), head)
     File.write(brief, "Do the thing.\n")
     stand_in("muse", "exit 0\n")
     stand_in_gh
@@ -58,14 +65,57 @@ RSpec.describe "bin/muse-lane" do
     SH
   end
 
+  # The script's clone `work`, and PR 55 on a scratch origin: it forked from `fork_point`, and master has
+  # moved on since. Everything past the seed is committed in a second clone, `author`, so `work` has neither
+  # the commits nor a current origin/master until the script fetches. The remotes are relative paths, so a
+  # copy of the whole directory stays self-contained.
+  def build_repositories(dir)
+    work, author = %w[work author].map { |name| File.join(dir, name) }
+    FileUtils.mkdir_p(work)
+    git(work, "init", "--quiet", "-b", "master")
+    identify(work)
+    File.write(File.join(work, "f"), "x")
+    git(work, "add", "f")
+    git(work, "commit", "--quiet", "-m", "Seed")
+    git(dir, "clone", "--quiet", "--bare", "work", "origin.git")
+    git(work, "remote", "add", "origin", "../origin.git")
+    git(work, "fetch", "--quiet", "origin")
+    git(dir, "clone", "--quiet", "origin.git", "author")
+    git(author, "remote", "set-url", "origin", "../origin.git")
+    identify(author)
+    @fork_point = commit(author, "Before the fork")
+    @master_tip = commit(author, "After the fork")
+    git(author, "push", "--quiet", "origin", "HEAD:refs/heads/master")
+    git(author, "checkout", "--quiet", "--detach", fork_point)
+    @head = commit(author, "Change")
+    git(author, "push", "--quiet", "origin", "HEAD:refs/pull/55/head")
+  end
+
+  def identify(dir)
+    git(dir, "config", "user.name", "Muse Lane Spec")
+    git(dir, "config", "user.email", "muse-lane@example.invalid")
+  end
+
+  def commit(dir, subject)
+    git(dir, "commit", "--quiet", "--allow-empty", "-m", subject)
+    git(dir, "rev-parse", "HEAD")
+  end
+
+  def push_pr_head(subject, force: false)
+    @head = commit(author, subject)
+    git(author, "push", "--quiet", *("--force" if force), "origin", "HEAD:refs/pull/55/head")
+    File.write(File.join(root, "gh-head"), head)
+  end
+
   def stand_in_gh
     stand_in("gh", <<~SH)
       # A stand-in `gh pr view <n> --json <field>`: the head, the base, the closing issues and the files
       # (the files come from `.gh-files`, one path per line, when present).
       printf '%s\\n' "$*" >> #{File.join(root, 'gh.log')}
       case "$*" in
-        *headRefOid*) cat #{File.join(root, 'gh-head')} 2>/dev/null || echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
-        *baseRefOid*) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
+        *headRefOid*) cat #{File.join(root, 'gh-head')} ;;
+        *baseRefOid*) echo #{master_tip} ;;
+        *baseRefName*) cat #{File.join(root, 'gh-base')} 2>/dev/null || echo master ;;
         *closingIssuesReferences*) echo "12 13" ;;
         *files*) cat #{File.join(root, 'gh-files')} 2>/dev/null || true ;;
       esac
@@ -129,12 +179,73 @@ RSpec.describe "bin/muse-lane" do
     out, _err, status = run_script("--review", "55", "--dry-run", brief)
 
     expect(status.exitstatus).to eq(0)
-    expect(out).to include("worktree   : ", "/wt/review-55", "PR 55 at head #{'a' * 40} (base #{'b' * 40})",
+    expect(out).to include("worktree   : ", "/wt/review-55", "PR 55 at head #{head} (base #{fork_point})",
                            "muse --model muse-wonder-1.0", "the issues it closes: 12 13",
                            "Load the rigor-reviewer skill first", "make no commits, pushes or comments",
                            "except a temporary one in this worktree",
                            "Severe N | Moderate N | Minor N | Nit N", "Edge: an empty tuple.")
     expect(out).not_to include("origin/master:.claude/skills/rigor-reviewer/SKILL.md` and do not load")
+  end
+
+  it "gives the reviewer the commit the PR forked from, not the newer tip of its base branch" do
+    out, err, status = run_script("--review", "55", "--dry-run")
+
+    expect(status.exitstatus).to eq(0), err
+    expect(out).to include("the base commit is #{fork_point};")
+    expect(out).not_to include(master_tip)
+  end
+
+  it "takes the fork point from the PR's own base branch when that is not master" do
+    parent = head
+    git(author, "push", "--quiet", "origin", "HEAD:refs/heads/stack/parent")
+    File.write(File.join(root, "gh-base"), "stack/parent\n")
+    push_pr_head("Stacked change")
+    out, err, status = run_script("--review", "55", "--dry-run")
+
+    expect(status.exitstatus).to eq(0), err
+    expect(out).to include("the base commit is #{parent};")
+  end
+
+  it "stops, without a plan, when it cannot fetch the base branch or the PR has no fork point" do
+    File.write(File.join(root, "gh-base"), "gone\n")
+    out, err, status = run_script("--review", "55", "--dry-run")
+
+    expect([status.exitstatus, out, err]).to match([2, "", include("cannot read the base branch gone")])
+
+    FileUtils.rm(File.join(root, "gh-base"))
+    git(author, "checkout", "--quiet", "--orphan", "unrelated")
+    push_pr_head("Unrelated history", force: true)
+    out, err, status = run_script("--review", "55", "--dry-run")
+
+    expect([status.exitstatus, out, err]).to match([2, "", include("cannot compute the merge base")])
+  end
+
+  it "writes no ref, which every worktree of the clone shares and a second launch could hold locked" do
+    refs = git(work, "for-each-ref")
+    _out, err, status = run_script("--review", "55", "--dry-run")
+
+    expect(status.exitstatus).to eq(0), err
+    expect(git(work, "for-each-ref")).to eq(refs)
+  end
+
+  it "stops when the PR's head is missing on origin or its base branch reads empty" do
+    git(author, "push", "--quiet", "origin", ":refs/pull/55/head")
+    _out, err, status = run_script("--review", "55", "--dry-run")
+
+    expect([status.exitstatus, err]).to match([2, include("cannot fetch the base branch master and the head")])
+
+    File.write(File.join(root, "gh-base"), "")
+    _out, err, status = run_script("--review", "55", "--dry-run")
+
+    expect([status.exitstatus, err]).to match([2, include("cannot read the head and base branch of PR 55")])
+  end
+
+  it "stops when the base branch already contains the PR's head" do
+    git(author, "push", "--quiet", "--force", "origin", "HEAD:refs/heads/master")
+    _out, err, status = run_script("--review", "55")
+
+    expect([status.exitstatus, err]).to match([2, include("there is no diff to review")])
+    expect(File.exist?(File.join(root, "wt", "review-55"))).to be(false)
   end
 
   it "tells the reviewer to read the contract from origin/master when the PR edits it" do
@@ -181,14 +292,7 @@ RSpec.describe "bin/muse-lane" do
   end
 
   context "when starting a reviewer for real" do
-    let(:head) { git(work, "rev-parse", "HEAD") }
-
     before do
-      origin = File.join(root, "origin.git")
-      git(root, "init", "--quiet", "--bare", origin)
-      git(work, "remote", "add", "origin", origin)
-      git(work, "push", "--quiet", "origin", "HEAD:refs/pull/55/head")
-      File.write(File.join(root, "gh-head"), head)
       FileUtils.mkdir_p(File.join(work, "vendor", "bundle"))
       File.write(File.join(work, "vendor", "bundle", "marker"), "gem")
     end
@@ -245,11 +349,7 @@ RSpec.describe "bin/muse-lane" do
       expect(status.exitstatus).to eq(2)
       expect(err).to include("has no vendor/bundle")
 
-      File.write(File.join(work, "g"), "y")
-      git(work, "add", "g")
-      git(work, "commit", "--quiet", "-m", "Next")
-      File.write(File.join(root, "gh-head"), git(work, "rev-parse", "HEAD"))
-      git(work, "push", "--quiet", "origin", "HEAD:refs/pull/55/head")
+      push_pr_head("Next")
       _out, err, status = run_script("--review", "55")
 
       expect(status.exitstatus).to eq(2)

@@ -26,13 +26,18 @@ made one reachable through one more shape.
 
 ## Decision
 
-The second, which fits all of the reports above. The PR has to fix a finding it introduced, a
+The second, which fits most of the reports above. The PR has to fix a finding it introduced, a
 pre-existing one it makes reachable more often, and one within what it or an issue it closes sets out
-to fix, another spelling of the same defect included. A reviewer who cannot tell answers `yes`. The severe
+to fix, another spelling of the same defect included. A reviewer who cannot tell answers `yes`.
+
+This is stricter than one accepted case. [#4270](https://github.com/rigortype/rigor/pull/4270) said
+`Fixes #4163`, left part of that defect for #4281, and its reviewer answered `no`; the rule now gives
+`yes`. Such a PR says `Refs #N` and names what it leaves, as the closing-keyword rule already asks. The severe
 finding stays in the first line's count, so a check that reads the count, such as
 `agents/pi-harness/scripts/check-approvals.rb`, still refuses the head.
 
 ## To undo
 
-Remove the `Severe remaining` bullet from `.claude/skills/rigor-reviewer/SKILL.md`. Nothing else
-depends on it.
+Remove the `Severe remaining` bullet from `.claude/skills/rigor-reviewer/SKILL.md`, and the clause
+"or it falls within what the PR, or an issue it closes, sets out to fix" from the Severity bullet above
+it. Nothing else depends on them.

@@ -75,9 +75,10 @@ bullet under Set up, which no brief loosens.
   mechanism and name it when one does.
 - **`Severe remaining`** is `yes` while the head has a severe finding this PR has to fix: one it
   introduced, a pre-existing one it makes reachable more often, or one within what the PR or an issue
-  it closes sets out to fix, another spelling of the same defect included. Any other pre-existing
-  severe finding stays in the first line's count and does not make it `yes`. When you cannot tell
-  which it is, answer `yes`.
+  it closes sets out to fix, another spelling of the same defect included. `Fixes #N` claims all
+  of #N, whatever the PR body lists as a limit; with `Refs #N`, a part the body says it leaves is
+  outside. Any other pre-existing severe finding stays in the first line's count and does not make it
+  `yes`. When you cannot tell which it is, answer `yes`.
 - **Delta rounds** come back to you by message. Set up a new worktree at the new head SHA, as
   under Set up; in one that was kept, run `git fetch origin` and `git checkout --detach <new sha>`.
   Re-check every earlier finding with its original repro, then hunt for regressions the fix

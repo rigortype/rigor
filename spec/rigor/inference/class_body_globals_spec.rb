@@ -29,7 +29,6 @@ RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
     "`class << self`" => "class << self; $x = 5; end",
     "`class <<` another object" => "class << Object.new; $x = 5; end",
     "a class whose header names nothing" => "class Object.new::Foo; $x = 5; end",
-    "a nested class" => "class Foo; class Bar; module Baz; $x = 5; end; end; end",
     "a class that is a value" => "v = class Foo; $x = 5; end",
     "a class that is an argument" => "puts(class Foo; $x = 5; end)",
     "a class that is an element" => "[1, class Foo; $x = 5; end]",
@@ -70,6 +69,7 @@ RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
     "by `+=`" => "$x += 5",
     "by a multiple assignment" => "$x, $y = 5, 2",
     "in a block" => "[1].each { $x = 5 }",
+    "in a nested class" => "class Bar; module Baz; $x = 5; end; end",
     "in a class under `if`" => "if ARGV.empty?; class Bar; $x = 5; end; end",
     "past a `raise` a clause of the body rescues" => "raise if ARGV.empty?; $x = 5; rescue StandardError; 1",
     "by a call of a method that writes it" => "set_x"

@@ -16,17 +16,16 @@ module Rigor
     # body's own scope starts with no global bound, so a read in it is `Dynamic[top]`; this module answers only what the
     # code after the body reads:
     #
-    # - a global a statement of the body itself assigns (`$x = 5`, in a nested body too) reads as the body left it;
+    # - a global a statement of the body itself assigns (`$x = 5`) reads as the body left it;
     # - any other global the body may have changed reads `Dynamic[top]`: one written under a condition, in a loop, a
-    #   block or a compound write, one whose collection the body changes in place, and one a call in the body may reach
-    #   a writer of ({GlobalWriterReach.may_write?});
+    #   block, a nested body or a compound write, one whose collection the body changes in place, and one a call in
+    #   the body may reach a writer of ({GlobalWriterReach.may_write?});
     # - every other global keeps its binding, narrowing and marks.
     #
     # The globals of the frame (`$_`, `$~` and the match globals) are not the body's to change: it has its own.
     module ClassBodyGlobals
-      BODY_NODES = [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
       FRAME_LOCAL = %i[$_ $~].freeze
-      private_constant :BODY_NODES, :FRAME_LOCAL
+      private_constant :FRAME_LOCAL
 
       module_function
 
@@ -43,7 +42,6 @@ module Rigor
 
           acc.with_global(name, changed&.fetch(name, false) ? floor : type)
         end
-        reading = GuardRebinding::ScanScope.with_scanned_locals(body, reading)
         writable.reduce(scope) do |acc, name|
           next acc if changed&.key?(name) || !reaches_writer?(body, name, reading)
 
@@ -79,24 +77,13 @@ module Rigor
       end
 
       def leave(body, outer, inner, changed)
-        assigned = assigned(body, [])
+        statements = body.instance_of?(Prism::StatementsNode) ? body.body : []
+        assigned = statements.grep(Prism::GlobalVariableWriteNode).map(&:name)
         changed.each_key.reduce(outer) do |acc, name|
           next copy(name, inner, acc) if assigned.include?(name)
 
           acc.with_global(name, floor)
         end
-      end
-
-      # The globals a statement of `body`, or of a body that is its statement, assigns.
-      def assigned(body, names)
-        return names unless body.instance_of?(Prism::StatementsNode)
-
-        body.body.each do |statement|
-          if statement.instance_of?(Prism::GlobalVariableWriteNode) then names << statement.name
-          elsif BODY_NODES.include?(statement.class) then assigned(statement.body, names)
-          end
-        end
-        names
       end
 
       # `to` with what `from` holds of the global `name`: its binding, its guard record and its marks.
@@ -113,28 +100,24 @@ module Rigor
         return false if unrun?(node) || node.instance_of?(Prism::LambdaNode)
         return true if node.instance_of?(Prism::CallNode) && GlobalWriterReach.may_write?(node, name, scope)
 
+        scope = GuardRebinding::ScanScope.with_scanned_locals(node, scope) if node.instance_of?(Prism::StatementsNode)
         found = false
-        node.rigor_each_child { |child| found ||= reaches_writer?(child, name, entry_scope(child, node, scope)) }
-        found
-      end
-
-      # The scope `child` of `node` is read in: a block's parameters and the locals of a nested body are its own.
-      def entry_scope(child, node, scope)
-        if child.instance_of?(Prism::BlockNode) && node.instance_of?(Prism::CallNode)
-          GuardRebinding::ScanScope.block_scope(node, child, scope)
-        elsif BODY_NODES.include?(node.class)
-          GuardRebinding::ScanScope.with_scanned_locals(child, scope)
-        else
-          scope
+        node.rigor_each_child do |child|
+          entry = scope
+          if child.instance_of?(Prism::BlockNode) && node.instance_of?(Prism::CallNode)
+            entry = GuardRebinding::ScanScope.block_parameter_scope(node, child, scope)
+          end
+          found ||= reaches_writer?(child, name, entry)
         end
+        found
       end
 
       def unrun?(node) = node.instance_of?(Prism::DefNode) || node.instance_of?(Prism::DefinedNode)
 
       def floor = DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR)
 
-      private_class_method :mutated_name, :element_read?, :leave, :assigned, :copy, :reaches_writer?,
-                           :entry_scope, :unrun?, :floor
+      private_class_method :mutated_name, :element_read?, :leave, :copy, :reaches_writer?,
+                           :unrun?, :floor
     end
   end
 end

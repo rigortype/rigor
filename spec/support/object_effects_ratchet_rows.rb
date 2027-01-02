@@ -177,6 +177,7 @@ module ObjectEffectsRatchet # rubocop:disable Metrics/ModuleLength -- a generate
     "rigor/inference/narrowing/class_object_equality.rb#ANSWERING" => [1, EQUALITY],
     "rigor/inference/narrowing/presence_predicates.rb#analyse_key_presence_predicate" => [1, nil],
     "rigor/inference/opaque_mutation.rb#METHOD_CALL_NAMES" => [1, INVOKER],
+    "rigor/inference/operand_ivar_rewrites.rb#IDENTITY_NAMES" => [1, PREDICATE],
     "rigor/inference/optimistic_origin.rb#NIL_COMPARISONS" => [1, EQUALITY],
     "rigor/inference/project_patched_definedness_guard.rb#guard_method_name" => [1, PREDICATE],
     "rigor/inference/project_yielder.rb#BLOCK_RUN_CALLS" => [1, INVOKER],

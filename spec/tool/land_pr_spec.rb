@@ -43,8 +43,7 @@ RSpec.describe "bin/land-pr" do
   end
 
   # Each reply is [stdout, exit status]; calls past the last reply fail.
-  def run_land_pr(*, replies:, env: {})
-    bin = File.join(root, "bin")
+  def write_gh_stub(bin, replies)
     FileUtils.mkdir_p(bin)
     replies.each_with_index do |(out, status), i|
       File.write(File.join(root, "reply-#{i}"), "#{out}\n")
@@ -61,9 +60,19 @@ RSpec.describe "bin/land-pr" do
       exit "$(cat "#{root}/status-$n")"
     SH
     FileUtils.chmod(0o755, File.join(bin, "gh"))
+  end
+
+  def run_land_pr_streams(*, replies:, env: {})
+    bin = File.join(root, "bin")
+    write_gh_stub(bin, replies)
     env = { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "LAND_PR_INTERVAL" => "0" }.merge(env)
-    out, status = Open3.capture2e(env, script, *, stdin_data: "")
-    [out, status.exitstatus]
+    out, err, status = Open3.capture3(env, script, *, stdin_data: "")
+    [out, err, status.exitstatus]
+  end
+
+  def run_land_pr(*, replies:, env: {})
+    out, err, code = run_land_pr_streams(*, replies:, env:)
+    ["#{out}#{err}", code]
   end
 
   def calls
@@ -325,8 +334,20 @@ RSpec.describe "bin/land-pr" do
   # The stand-in `gh` returns replies already in the `--jq` shape, so the filter that counts the reports is run
   # here on its own, through `jq`, over comment bodies in the shapes coordinators post. CI's runner image ships jq;
   # a local run without it skips, and CI fails rather than skips.
+  def report_counts_json(bodies, release_nodes: [{ "number" => 4592, "headRefName" => "release/0.5.2" },
+                                                 { "number" => 4593, "headRefName" => "topic" }])
+    nodes = bodies.map { |body| { "body" => body } }
+    repo = { "pullRequest" => { "comments" => { "nodes" => nodes } } }
+    repo["releasePrs"] = release_nodes.is_a?(Array) ? { "nodes" => release_nodes } : release_nodes
+    JSON.generate("data" => { "repository" => repo })
+  end
+
+  def jq_path
+    ENV.fetch("PATH").split(File::PATH_SEPARATOR).map { |d| File.join(d, "jq") }.find { |p| File.executable?(p) }
+  end
+
   it "counts review reports past the disclosure line, by the highest k, and only `(escalated` as escalated" do
-    jq = ENV.fetch("PATH").split(File::PATH_SEPARATOR).map { |d| File.join(d, "jq") }.find { |p| File.executable?(p) }
+    jq = jq_path
     raise "jq is not on PATH" if jq.nil? && ENV["CI"]
 
     skip "jq is not on PATH" if jq.nil?
@@ -334,12 +355,12 @@ RSpec.describe "bin/land-pr" do
     run_land_pr("42", sha, replies: [[info(state: "CLOSED"), 0]])
     filter = File.read(File.join(root, "jq-0"))
     count = lambda do |*bodies|
-      nodes = bodies.map { |body| { "body" => body } }
-      json = JSON.generate("data" => { "repository" => { "pullRequest" => { "comments" => { "nodes" => nodes } } } })
-      out, status = Open3.capture2(jq, "-r", filter, stdin_data: json)
+      out, status = Open3.capture2(jq, "-r", filter, stdin_data: report_counts_json(bodies))
       raise "jq failed: #{out}" unless status.success?
 
-      out.chomp.split("\t").last(2).map(&:to_i)
+      fields = out.chomp.split("\t", -1)
+      expect(fields.last).to eq("#4592 release/0.5.2")
+      fields[-3, 2].map(&:to_i)
     end
     disclosure = "_An AI agent (Claude Code) wrote this comment._\n\n"
     expect(count.call(*(1..5).map { |k| "#{disclosure}Review report #{k} (head abc)\nSevere 0" })).to eq([5, 0])
@@ -355,6 +376,58 @@ RSpec.describe "bin/land-pr" do
     replies = [[info(branch: "release/0.5.0", reviews: [6, 0]), 0], [checks, 0], ["queued", 0]]
     _, code = run_land_pr("42", sha, "--no-wait", env: { "RIGOR_RELEASE_APPROVED" => "1" }, replies: replies)
     expect([code, enqueued?]).to eq([0, true])
+  end
+
+  it "extracts empty, null, and multiple open release PRs in the GraphQL jq filter" do
+    jq = jq_path
+    raise "jq is not on PATH" if jq.nil? && ENV["CI"]
+
+    skip "jq is not on PATH" if jq.nil?
+
+    run_land_pr("42", sha, replies: [[info(state: "CLOSED"), 0]])
+    filter = File.read(File.join(root, "jq-0"))
+    extract = lambda do |nodes|
+      out, status = Open3.capture2(jq, "-r", filter, stdin_data: report_counts_json([], release_nodes: nodes))
+      raise "jq failed: #{out}" unless status.success?
+
+      out.chomp.split("\t", -1).last
+    end
+
+    expect(extract.call([])).to eq("")
+    expect(extract.call(nil)).to eq("")
+    expect(extract.call([{ "number" => 4592, "headRefName" => "release/0.5.2" },
+                         { "number" => 4600, "headRefName" => "release/0.5.3" }]))
+      .to eq("#4592 release/0.5.2, #4600 release/0.5.3")
+  end
+
+  it "warns on stderr without blocking when an open release PR targets master" do
+    replies = [["#{info}\t#4592 release/0.5.2", 0], [checks, 0], ["queued", 0]]
+    out, err, code = run_land_pr_streams("42", sha, "--no-wait", replies: replies)
+    expect([code, enqueued?]).to eq([0, true])
+    expect(out).not_to include("open release PR")
+    expect(err).to include("warning: open release PR (#4592 release/0.5.2) targets master")
+  end
+
+  it "does not warn when no open release PR exists (10-field or empty 11th field)" do
+    [info, "#{info}\t"].each do |reply|
+      FileUtils.rm_f(Dir.glob(File.join(root, "*")))
+      out, err, code = run_land_pr_streams("42", sha, "--no-wait", replies: [[reply, 0], [checks, 0], ["queued", 0]])
+      expect([code, enqueued?]).to eq([0, true])
+      expect("#{out}#{err}").not_to include("open release PR")
+    end
+  end
+
+  it "does not warn about open release PRs when landing a release PR or waiting on a queued PR" do
+    rel = [["#{info(branch: 'release/0.5.2')}\t#4592 release/0.5.2", 0], [checks, 0], ["queued", 0]]
+    out, code = run_land_pr("4592", sha, "--no-wait", env: { "RIGOR_RELEASE_APPROVED" => "1" }, replies: rel)
+    expect(code).to eq(0)
+    expect(out).not_to include("open release PR")
+
+    FileUtils.rm_f(Dir.glob(File.join(root, "*")))
+    queued = [["#{info(queued: true)}\t#4592 release/0.5.2", 0], [poll("MERGED", oid: "b" * 40), 0]]
+    out, code = run_land_pr("42", sha, replies: queued)
+    expect(code).to eq(0)
+    expect(out).not_to include("open release PR")
   end
 
   it "refuses when master has no merge queue, a draft, or a closed PR, before queueing" do

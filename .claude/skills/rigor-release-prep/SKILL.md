@@ -568,7 +568,9 @@ required gate is green:
 ```sh
 gh pr create --draft --base master --head release/x.y.z \
   --title "Bump up version to x.y.z" --body "<short release summary>"
-gh pr ready <pr>                 # at once: a Draft PR's CI is only the light gate
+# wait until the draft push's ci.yml run has started before marking ready, to avoid
+# the #3267 cancel race now that release/** PRs use cancel-in-progress
+gh pr ready <pr>
 # wait for the full run's required ci.yml gate on the head, not `gh pr checks --watch`
 # (docs/agents/contribution-flow.md § "GitHub and git traps"); repeat until SUCCESS or FAILURE
 bin/ci-required <full-head-sha>
@@ -585,9 +587,10 @@ Markdown table, one row per harness ([`measurement.md`](../../../docs/agents/mea
 § "CRuby-oracle row states"). A non-zero exit names a pinned issue that has
 closed; re-point its rows on `master` first.
 
-The release PR is created `--draft` like every other PR and marked ready at
-once, so the CI it waits on is the full run rather than the Draft's light
-gate. It lands by this skill's own rule, which `docs/agents/contribution-flow.md`
+The release PR is created `--draft` like every other PR and marked ready once
+its draft push's CI run has started (avoiding the #3267 cancel race now that
+`release/**` PRs cancel superseded runs), so the CI it waits on is the full run
+rather than the Draft's light gate. It lands by this skill's own rule, which `docs/agents/contribution-flow.md`
 § "Landing a pull request" defers to: the user reviews the sealed section on
 the PR, and their explicit word to land it, followed by `bin/land-pr` with
 `RIGOR_RELEASE_APPROVED=1` (set only on that word), is the hand-off from review

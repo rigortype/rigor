@@ -92,10 +92,9 @@ silently".
   that is cancelled still concludes it, as FAILURE ("A required job did not succeed (result:
   cancelled)"). A draft run that is cancelled concludes it CANCELLED instead. A newer push
   superseding the head makes this harmless. The trap is a push followed within seconds by
-  `gh pr ready` on a non-release PR: both runs start in the same second, and the push's draft run
+  `gh pr ready`: both runs start in the same second, and the push's draft run
   can cancel the full one. `bin/ci-required` then prints FAILURE, and once the light run finishes
-  SKIPPED, so the head never gets a full result (#3267, 2026-11-15). A `release/**` PR is exempt,
-  because `cancel-in-progress` is off for it. To recover, re-run the run whose `CI required` job
+  SKIPPED, so the head never gets a full result (#3267, 2026-11-15). To recover, re-run the run whose `CI required` job
   concluded FAILURE. List the head's `CI required` checks with their suites (`gh api
   "repos/rigortype/rigor/commits/<full-head-sha>/check-runs?check_name=CI%20required&filter=all"
   --jq '.check_runs[]|[.conclusion,.check_suite.id]'`), then map the FAILURE one's suite to its
@@ -353,8 +352,8 @@ through that script needs no separate run):
    (read on the full run, so after `gh pr ready`) is not queued until that hold is resolved. A PR
    that changes a skill also needs its `waza` review comment; until one is posted it stays Draft. A
    PR carrying a serious decision stays Draft until the user makes it. A skill with its own landing
-   rule (`rigor-release-prep`, `rigor-dependency-update`) keeps that rule: it marks its PR ready right
-   after creating it, so the CI it waits on is the full run, and the user's explicit go-ahead gates
+   rule (`rigor-release-prep`, `rigor-dependency-update`) keeps that rule: it marks its PR ready once
+   its draft push's CI run has started, so the CI it waits on is the full run, and the user's explicit go-ahead gates
    the queueing (`bin/land-pr` refuses a `release/**` PR without `RIGOR_RELEASE_APPROVED=1`). The review in steps 2–5 still runs.
 
 ## Decisions and the approval queue

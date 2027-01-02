@@ -47,8 +47,8 @@
 # == Why this file and not `spec/docs/`
 #
 # The classifier runs `SigGen::Generator` over all of `lib/` in-process — ~10 s on a 12-core M3 Max,
-# paid once at file load (measured 2026-09-08: this file loads in 10.4 s and its examples run in
-# 2.6 s). `make docs-check` is 1.2 s of load plus 5.4 s of examples today, so hanging this off it
+# paid once, by the first corpus example (measured 2026-09-08, when it ran at file load: 10.4 s to load and
+# its examples ran in 2.6 s). `make docs-check` is 1.2 s of load plus 5.4 s of examples today, so hanging this off it
 # would nearly triple the cheap gate. It belongs with the other `sig-gen` specs, where CI's sharded
 # `Tests` job already carries the cost.
 require "spec_helper"
@@ -64,11 +64,11 @@ SIG_PROVENANCE_ROOT = File.expand_path("../../..", __dir__)
 # example below until the markers that cite it move.
 GAP_ISSUE_ALLOW_LIST = YAML.safe_load_file(File.join(__dir__, "gap_issues.yml")).freeze
 
-# Computed once (a ~14 s generator pass) and shared read-only across the corpus examples.
-# `runtime: true` opts the #839 existence tiers in: the project index over `lib/`, then a require of
-# `lib/` and reflection over it (`spec/support/sig_source_index.rb`). Safe here and nowhere else in
-# this file — the fixture audits below write their own `lib/`, and requiring one would run it.
-SIG_PROVENANCE_ROWS = SigProvenanceAuditor.audit(root: SIG_PROVENANCE_ROOT, runtime: true)
+# Computed once, by the first corpus example that asks ({sig_provenance_rows} below), and shared read-only across the
+# corpus examples. It used to be computed when this file loaded: a ~14 s generator pass on a laptop and far longer on a
+# CI runner (run 53271758145 reported 9 min 19 s of file load for the batch this file rode in), all of it outside any
+# example, so binpacker's timings never saw it and the shard carrying this file was cut as if it cost 31 s. As an
+# example's own time it lands in the timing file, and the cut follows it.
 
 # A corpus failure must stay readable; the total is always stated even when the listing is truncated.
 SIG_PROVENANCE_LISTING_CAP = 200
@@ -1183,6 +1183,17 @@ RSpec.describe "sig/ provenance (ADR-107 G3)" do
   end
 
   describe "the corpus" do
+    # `runtime: true` opts the #839 existence tiers in: the project index over `lib/`, then a require of `lib/` and
+    # reflection over it (`spec/support/sig_source_index.rb`). Safe here and nowhere else in this file: the fixture
+    # audits above write their own `lib/`, and requiring one would run it.
+    def self.sig_provenance_rows
+      @sig_provenance_rows ||= SigProvenanceAuditor.audit(root: SIG_PROVENANCE_ROOT, runtime: true)
+    end
+
+    def sig_provenance_rows
+      self.class.sig_provenance_rows
+    end
+
     it "reads a non-empty sig tree (guards the glob against a tree reshuffle)" do
       paths = SigProvenanceAuditor.declarations(root: SIG_PROVENANCE_ROOT).map(&:path).uniq
       expect(paths.size).to be >= 30
@@ -1190,7 +1201,7 @@ RSpec.describe "sig/ provenance (ADR-107 G3)" do
     end
 
     it "carries a recorded-gap marker on every tighter-return over a stated return (ADR-14's contradiction rule)" do
-      unmarked = SIG_PROVENANCE_ROWS.select do |row|
+      unmarked = sig_provenance_rows.select do |row|
         row.classification == SigProvenanceAuditor::TIGHTER_RETURN && !row.marked?
       end
       expect(unmarked).to be_empty, -> { tighter_return_message(unmarked) }
@@ -1200,7 +1211,7 @@ RSpec.describe "sig/ provenance (ADR-107 G3)" do
     # `untyped` for good: the declaration states nothing a marker could record, so the row must adopt the
     # proposal like an unmarked one. Master has no such row; this fails one the day it appears.
     it "carries no marker on a tighter-return over a declared `untyped` return" do
-      marked_untyped = SIG_PROVENANCE_ROWS.select do |row|
+      marked_untyped = sig_provenance_rows.select do |row|
         row.classification == SigProvenanceAuditor::TIGHTER_RETURN && row.marked? &&
           row.declaration.untyped_return
       end
@@ -1234,14 +1245,14 @@ RSpec.describe "sig/ provenance (ADR-107 G3)" do
     end
 
     it "fits every declaration's parameter list to the def it declares (#3335)" do
-      result = SigParameterShape.check(SIG_PROVENANCE_ROWS)
+      result = SigParameterShape.check(sig_provenance_rows)
       expect(result.mismatches).to be_empty, -> { parameter_shape_message(result) }
     end
 
     it "accounts for every method declaration as compared or exempt by reason, and compares no fewer (#3335)" do
-      result = SigParameterShape.check(SIG_PROVENANCE_ROWS)
+      result = SigParameterShape.check(sig_provenance_rows)
       RSpec.configuration.reporter.message("sig/ parameter lists against the def: #{result.summary}")
-      methods = SIG_PROVENANCE_ROWS.count { |row| row.declaration.kind }
+      methods = sig_provenance_rows.count { |row| row.declaration.kind }
       expect(result.compared + result.exempt.values.sum).to eq(methods)
       expect(result.exempt.keys - SigParameterShape::EXEMPT_REASONS).to be_empty
       expect(result.compared).to be >= SIG_PARAMETER_SHAPE_COMPARED_FLOOR, lambda {
@@ -1251,7 +1262,7 @@ RSpec.describe "sig/ provenance (ADR-107 G3)" do
     end
 
     it "cites a listed gap issue from every corpus marker (the allow-list is the reviewed artefact)" do
-      stray = SIG_PROVENANCE_ROWS.filter_map do |row|
+      stray = sig_provenance_rows.filter_map do |row|
         next if row.declaration.marker.nil?
 
         issue = row.declaration.marker.to_i
@@ -1268,7 +1279,7 @@ RSpec.describe "sig/ provenance (ADR-107 G3)" do
     end
 
     it "keeps each file's hand-authored residue at its pinned count" do
-      actual = SigProvenanceAuditor.residue_counts(SIG_PROVENANCE_ROWS)
+      actual = SigProvenanceAuditor.residue_counts(sig_provenance_rows)
       drift = (actual.keys | SIG_PROVENANCE_RESIDUE.keys).filter_map do |path|
         pinned = SIG_PROVENANCE_RESIDUE.fetch(path, 0)
         found = actual.fetch(path, 0)
@@ -1285,7 +1296,7 @@ RSpec.describe "sig/ provenance (ADR-107 G3)" do
     end
 
     it "keeps each file's `parameter_only` count at its pin, marked and unmarked apart, in both directions" do
-      rows = SIG_PROVENANCE_ROWS.select { |row| row.classification == SigProvenanceAuditor::PARAMETER_ONLY }
+      rows = sig_provenance_rows.select { |row| row.classification == SigProvenanceAuditor::PARAMETER_ONLY }
       actual = rows.group_by { |row| row.declaration.path }.transform_values do |group|
         marked, unmarked = group.partition(&:marked?)
         { unmarked: unmarked.size, marked: marked.size }
@@ -1305,7 +1316,7 @@ RSpec.describe "sig/ provenance (ADR-107 G3)" do
     end
 
     it "carries no marker on a `parameter_only` row beyond the grandfathered two (a marker would make it permanent)" do
-      marked = SIG_PROVENANCE_ROWS.select { |row| row.classification == SigProvenanceAuditor::PARAMETER_ONLY && row.marked? }
+      marked = sig_provenance_rows.select { |row| row.classification == SigProvenanceAuditor::PARAMETER_ONLY && row.marked? }
       keys = marked.map { |row| "#{row.declaration.path} #{row.declaration.class_name}##{row.declaration.method_name}" }
       added = keys - SIG_PROVENANCE_PARAMETER_ONLY_MARKED
       expect(added).to be_empty, -> { parameter_only_marker_message(keys) }
@@ -1322,11 +1333,11 @@ RSpec.describe "sig/ provenance (ADR-107 G3)" do
     end
 
     it "reports the residue as a total, so the number is visible without a failure" do
-      expect(SIG_PROVENANCE_ROWS.count(&:residue?)).to eq(SIG_PROVENANCE_RESIDUE.values.sum)
+      expect(sig_provenance_rows.count(&:residue?)).to eq(SIG_PROVENANCE_RESIDUE.values.sum)
     end
 
     it "resolves every declaration to a def, a recognised shape, or a runtime-defined method (#839)" do
-      stale = SIG_PROVENANCE_ROWS.select { |row| row.classification == SigProvenanceAuditor::NO_SOURCE }
+      stale = sig_provenance_rows.select { |row| row.classification == SigProvenanceAuditor::NO_SOURCE }
       expect(stale).to be_empty, lambda {
         listing = stale.map { |row| "#{row.declaration} — no source" }
         "#{provenance_failure('stale declaration', listing)}\n\n" \
@@ -1344,7 +1355,7 @@ RSpec.describe "sig/ provenance (ADR-107 G3)" do
       # `sig/prism_node_children.rbs` declares `#rigor_each_child` on the abstract `Prism::Node` so
       # every subclass resolves against one declaration; `Source::NodeChildren` compiles it onto each
       # CONCRETE node class at load. Reflection is what tells that apart from a stale declaration.
-      row = SIG_PROVENANCE_ROWS.find { |r| r.declaration.method_name == "rigor_each_child" }
+      row = sig_provenance_rows.find { |r| r.declaration.method_name == "rigor_each_child" }
       expect(row.declaration.path).to eq("sig/prism_node_children.rbs")
       expect(row.classification).to eq(SigProvenanceAuditor::RUNTIME_DEFINED)
       expect(row.detail).to include("subclass")

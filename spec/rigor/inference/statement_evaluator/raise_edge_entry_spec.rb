@@ -654,8 +654,10 @@ RSpec.describe "the entry of a clause reached by raising", type: :runner do
       RUBY
     end
 
-    it "reports nothing on the value a loop's holder reads after a reset, on the check path" do
-      expect(diagnostics(loop_holders).map { |d| [d.line, d.qualified_rule] }).to eq([])
+    # `if_while` keeps master's false positive (#1257, #4037); the other four report nothing.
+    it "reports only master's condition on the value a loop's holder reads after a reset, on the check path" do
+      expect(diagnostics(loop_holders).map { |d| [d.line, d.qualified_rule] })
+        .to eq([[31, "flow.always-truthy-condition"]])
     end
 
     it "keeps the narrowing a called method's signature asserts" do

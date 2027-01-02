@@ -215,7 +215,7 @@ RSpec.describe Rigor::Inference::CertaintyGate do
         # no verdict reads them there (ADR-139 R2).
         "lib/rigor/scope/raise_edge.rb" => [%i[same_raise_marks? report_doubts], *raise_readers],
         # Marks a binding the reset past an operand's self-call did not widen in full, keeping a mark it had (#4501).
-        "operand_ivar_rewrites.rb" => [%i[mark stronger_cause], %i[mark optimistic_ivar]],
+        "operand_ivar_rewrites.rb" => [%i[mark optimistic_ivar], %i[mark optimistic_ivar_miss]],
         # Asks which names are marked already, and marks more.
         "loop_report_doubt.rb" => [%i[held_in report_doubts]],
         # Carries the match globals' marks from the first pass past a `for` loop, and judges nothing (#4492).

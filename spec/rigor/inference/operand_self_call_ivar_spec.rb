@@ -94,10 +94,24 @@ RSpec.describe "An instance variable past a self-call in another call's operands
         expect(rows("@x = 2\n#{call}\nv = @x\ndump_type(v)")).to eq(["dump_type: 2"])
       end
       expect(rows("@x = 2\n$stdout.puts(reset)\nv = @x\ndump_type(v)")).to match([/"s"/])
+      pair = "end\ndef pair = (@x, _y = build)\ndef other"
+      expect(rows("@x = 2\n$stdout.puts(pair)\nv = @x\ndump_type(v)\n#{pair}")).not_to eq(["dump_type: 2"])
       through = "end\ndef through(*) = tap { reset }\ndef other"
       expect(rows("@x = 2\n$stdout.puts(through(build))\nv = @x\ndump_type(v)\n#{through}")).to match([/"s"/])
       expect(rows("@x = 2\n$stdout.puts(build, reset)\nv = @x\ndump_type(v)")).to match([/"s"/])
     end
+  end
+
+  it "is not written by a callee's `||=` once it holds a truthy value" do
+    ["@x ||= \"s\"", "(@x ||= \"s\"; build)"].each do |body|
+      fill = "v = @x\ndump_type(v)\nend\ndef fill = (#{body})\ndef other"
+      expect(rows("@x = 2\n$stdout.puts(fill)\n#{fill}")).to eq(["dump_type: 2"])
+      expect(rows("@x = false\n$stdout.puts(fill)\n#{fill}")).to match([/"s"/])
+    end
+  end
+
+  it "keeps the value's truthiness in a type" do
+    expect(rows("@x = 2\n$stdout.puts(build)\nv = @x || [nil, 1].sample\ndump_type(v)")).to eq(["dump_type: 2"])
   end
 
   it "keeps the report past a call that asks self what it is, unless the project defines it" do

@@ -210,9 +210,23 @@ RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
   end
 
   it "keeps the narrowing of `$>` past a body that writes no stream, though a method writes `$stdout`" do
-    source = "require 'stringio'\ndef cap = $stdout = StringIO.new\n" \
-             "if $>.is_a?(StringIO)\n  class Foo; ARGV.size; end\n  dump_type($>)\nend"
-    expect(dumps(source)).to eq(["StringIO"])
+    source = "def cap = $stdout = Object.new\n$stdout = Object.new\n" \
+             "if $>.is_a?(File)\n  class Foo; ARGV.size; end\n  dump_type($>)\nend"
+    expect(dumps(source)).to eq(["File"])
+  end
+
+  it "keeps the mark of a seed Ruby's signature declares past a write that never runs" do
+    root = Prism.parse("class Foo; $stderr = 1 if false; end").value
+    scope = Rigor::Scope.empty(environment: Rigor::Environment.default)
+                        .seed_declaration_sourced_global(:$stderr, Rigor::Type::Combinator.nominal_of("IO"))
+    after = Rigor::Inference::StatementEvaluator.new(scope: scope).evaluate(root).last
+    expect(after.declaration_sourced?(:global, :$stderr)).to be(true)
+  end
+
+  it "counts a write in a class in a loop's condition once a pass, and none of an instance variable there" do
+    source = "$k = 0\n@k = 0\nj = 0\nwhile (class Foo; $k += 1; @k = 1; end; j < 3)\n  j += 1\nend\n" \
+             "dump_type($k)\ndump_type(@k)"
+    expect(dumps(source)).to eq(%w[Integer 0])
   end
 
   it "counts no write in a `def` or `defined?`, and none of `$_`, as one a raise in the body leaves" do

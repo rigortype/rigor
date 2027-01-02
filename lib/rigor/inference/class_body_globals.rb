@@ -60,11 +60,12 @@ module Rigor
         found
       end
 
-      # `fresh`, the scope the body starts with, with the globals of `outer` the body may change.
+      # `fresh`, the scope the body starts with, with the globals of `outer` the body may change. Neither list names a
+      # frame-local one.
       def enter(outer, fresh, written)
         names = written | GlobalWriterReach.candidates(outer)
         names.reduce(fresh) do |acc, name|
-          next acc if outer.global(name).nil? || frame_local?(name, outer)
+          next acc if outer.global(name).nil?
 
           copy(name, outer, acc).with_report_doubt([:global, name], REASON)
         end

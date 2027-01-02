@@ -25,7 +25,8 @@ module Rigor
       ].freeze
       # Code in a callee that runs later or on another `self`.
       NON_RUNNING_NODES = Set[*InterveningIvarReset::NON_RUNNING_NODES, Prism::LambdaNode].freeze
-      private_constant :WRITES, :NON_RUNNING_NODES
+      NIL_TYPE = Type::Combinator.constant_of(nil)
+      private_constant :WRITES, :NON_RUNNING_NODES, :NIL_TYPE
 
       module_function
 
@@ -39,15 +40,15 @@ module Rigor
       def before_block(call_node, scope) = forget_nils(call_node, scope)
 
       def forget_nils(call_node, scope)
-        nil_type = Type::Combinator.constant_of(nil)
-        names = scope.ivars.filter_map { |name, type| name if type == nil_type }
-        return scope if names.empty?
+        return scope unless scope.ivars.value?(NIL_TYPE)
 
         calls = self_calls(call_node, scope)
         return scope if calls.empty?
 
         written = written_names(calls, scope)
-        names.select { |name| written.include?(name) }.reduce(scope) do |acc, name|
+        written.reduce(scope) do |acc, name|
+          next acc unless scope.ivar(name) == NIL_TYPE
+
           acc.with_ivar(name, DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR))
         end
       end

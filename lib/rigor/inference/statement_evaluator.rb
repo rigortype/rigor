@@ -9394,7 +9394,7 @@ module Rigor
           sub_eval(node.body, entry, class_context: new_context, lexical_nesting: new_nesting,
                                      opaque_class: opaque_self)
         end
-        record_raise_source(node, raised) if raised
+        record_raise_source(node, raised)
         [type, past]
       end
 

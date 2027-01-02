@@ -35,12 +35,11 @@ module Rigor
       module_function
 
       # Runs the block, which evaluates `body` from the scope it is given, for a body written in `outer` that starts
-      # with `fresh`. Answers the body's type, `outer` past the body, and `outer` as a raise in the body may leave it,
-      # or nil where that is no different.
+      # with `fresh`. Answers the body's type, `outer` past the body, and `outer` as a raise in the body may leave it.
       def through(body, outer, fresh)
         names = written(body)
         type, inner = yield enter(outer, fresh, names)
-        [type, leave(outer, inner, names), (raised(outer, names) unless names.empty?)]
+        [type, leave(outer, inner, names), raised(outer, names)]
       end
 
       # The globals a class-like body writes where it runs, in any form, nested class bodies and blocks included. A
@@ -103,8 +102,6 @@ module Rigor
         bound = to.with_global(name, type)
         bound = bound.with_guarded_global(name, type, record) if record
         bound = bound.seed_declaration_sourced_global(name, type) if from.declaration_sourced?(:global, name)
-        classes = from.bot_guard_classes_for(:global, name)
-        bound = bound.with_bot_guard_classes(:global, name, classes) if classes
         %i[global reentered].reduce(bound) { |acc, kind| ReportDoubt.restore([kind, name], acc, from) }
       end
 

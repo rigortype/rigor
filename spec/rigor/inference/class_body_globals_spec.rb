@@ -136,6 +136,12 @@ RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
       expect(dumps(source)).to eq(["String?"])
     end
 
+    it "keeps a match or a last line in either from the other" do
+      expect(dumps("class Foo; raise unless 'abc' =~ /(b)/; end\ndump_type($1)")).to eq(["String?"])
+      source = "def a = $_ = 'q'\n$_ = nil\nclass Foo; dump_type($_); end"
+      expect(dumps(source)).to eq(["Dynamic[top]"])
+    end
+
     it "keeps `$_` and `$~` across a body that writes them" do
       expect(reports("$_ = 'a'\nclass Foo; $_ = nil; end\n$_.upcase")).to eq([])
       expect(reports("$_ = nil\nclass Foo; $_ = 'b'; end\n$_.upcase")).to eq([[3, undefined]])
@@ -172,8 +178,56 @@ RSpec.describe Rigor::Inference::ClassBodyGlobals, type: :runner do
       source = "$on = false\nclass Foo\n  GO = -> { $on ? 1 : nil }\n  def self.on! = $on = true\nend\n" \
                "Foo.on!\nFoo::GO.call + 1"
       expect(reports(source)).to eq([])
+      expect(dumps("$x = nil\nclass Foo\n  dump_type([1].map { $x })\n  $x = 5\nend")).to eq(["[nil]"])
       expect(dumps("$x = nil\nclass Foo\n  -> { dump_type($x) }\n  $x = 5\nend")).to eq(["Dynamic[top]"])
     end
+  end
+
+  # What a body that does not change the global hands back, and what marks and records go with one it may have changed:
+  # each program reads as it does with the class body's code in its place.
+  {
+    "a write that never runs, over a seed Ruby's signature declares" =>
+      ["def cap = $stderr = StringIO.new\n", "$stderr = StringIO.new if false", "$stderr.string"],
+    "a write that never runs, over a doubtful value" =>
+      ["class C; attr_accessor :n; end\nc = C.new\nc.n = 0\n$x = nil\nc.n += ($x = 5)\n", "$x = 1 if false", "$x + 1"],
+    "a write over a doubtful value" =>
+      ["class C; attr_accessor :n; end\nc = C.new\nc.n = 0\n$x = 1\nc.n += ($x = 5)\n", "$x = nil", "$x + 1"],
+    "a write past a loop that writes the global" =>
+      ["$x = 1\nwhile ARGV.shift; $x = 's'; end\n", "$x = nil", "$x + 1"],
+    "a call that may rebind a narrowed global" =>
+      ["$x = ARGV.empty? ? 1 : nil\nexit unless $x\n", "unseen_code; $x = 2 if ARGV.size > 1", "dump_type($x)"],
+    "the value a guard proved, written again" =>
+      ["$x = ARGV.empty? ? 1 : nil\nexit if $x\n", "$x = nil", "unseen_code; dump_type($x)"],
+    "a write of a global nothing binds" => ["", "($x, y = 5, 2) if ARGV.empty?", "dump_type($x)"]
+  }.each do |label, (before, body, after)|
+    it "reads past #{label} as past the same code outside a class" do
+      seen = lambda do |code|
+        diagnostics("#{before}#{code}\n#{after}").reject { |d| d.rule == "call.unresolved-toplevel" }
+                                                 .map { |d| [d.line, d.rule, d.message] }
+      end
+      expect(seen.call("class Foo; #{body}; end")).to eq(seen.call(body))
+    end
+  end
+
+  it "keeps the narrowing of `$>` past a body that writes no stream, though a method writes `$stdout`" do
+    source = "require 'stringio'\ndef cap = $stdout = StringIO.new\n" \
+             "if $>.is_a?(StringIO)\n  class Foo; ARGV.size; end\n  dump_type($>)\nend"
+    expect(dumps(source)).to eq(["StringIO"])
+  end
+
+  it "counts no write in a `def` or `defined?`, and none of `$_`, as one a raise in the body leaves" do
+    ["def a; $x = 5; end", "defined?($x = 5)"].each do |body|
+      expect(reports("$x = nil\nbegin\n  class Foo; #{body}; end\nrescue\n  $x + 1\nend")).to eq([[5, undefined]])
+    end
+    expect(reports("$_ = nil\nbegin\n  class Foo; $_ = 'b'; end\nrescue\n  $_.upcase\nend")).to eq([[5, undefined]])
+  end
+
+  it "ends a narrowing only for the global a class in a condition writes" do
+    nilable = "ARGV.empty? ? 1 : nil"
+    source = "$x = #{nilable}\nif $x && (class Foo; $x = nil; 1; end)\n  dump_type($x)\nend"
+    expect(dumps(source)).to eq(["nil"])
+    source = "@x = #{nilable}\nif @x && (class Foo; @x = nil; 1; end)\n  dump_type(@x)\nend"
+    expect(dumps(source)).to eq(["1"])
   end
 
   it "reads a global a class in a loop writes as the same write in the loop" do
